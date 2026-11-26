@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1218 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1222 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -242,6 +242,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Programm herunterladen** `F-PROGDOWNLOAD` | Tab „Program“ | 2 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Programm starten, pausieren, fortsetzen, Einzelschritt** `F-RUN` | Tab „Program“ | 15 | 4 | 4 | 0 |
 | **Start ab Zeile (mit Vormessung, sicherem Z, Spindel)** `F-RFL` | Einstellungen, Tab „Program“ | 20 | 3 | 3 | 0 |
+| **Startfrage: Start vor fertiger Kollisionsprüfung bestätigen (Start, Einzelschritt, Start ab Zeile)** `F-STARTASK` | Startfrage (Start, Einzelschritt, Start ab Zeile) | 2 | 5 | 5 | 0 |
 | **Satz ausblenden und optionaler Halt** `F-OPTSTOP` | Tab „Program“ | 6 | 1 | 1 | 0 |
 | **G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik** `F-GCODEVIEW` | G-Code-Referenz, Kopfzeile, Leiste › Sicherheit, Tab „Program“ | 13 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Vorschau des Werkzeugwegs** `F-PREVIEW` | Einstellungen | 10 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -288,6 +289,19 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_rfl_guard.py` — test_safe_z_reached_from_below_starts; gateway: `test_rfl_guard.py` — test_safe_z_above_zero_skips_mdi
 - **S3 (Wirkung):** Auf echtem LinuxCNC startet Start ab Zeile mit Vormessung das Programm an der gewählten Zeile: seine erste Bewegung ist diese Zeile, mit dem gemessenen Werkzeug, seiner Länge und dem Spindel-Sollwert; die Zeile und das Programm laufen bis zu ihrem Ende; keine frühere Zeile bewegt sich; der Einstieg beginnt in Ruhe am Einfahrpunkt auf sicherer Höhe, ohne Absenken davor — aus dem Servo-Strom, je Abtastung über die Zeilen der Texte zugeordnet (G61.1 im Testprogramm; Sätze ohne Bewegung sieht dieser Kanal nicht). — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — rfl-line; native: `native_run.py` — rfl-line.counter-line+1; native: `native_run.py` — rfl-no-earlier-line; native: `native_run.py` — rfl-start-point; native: `native_run.py` — rfl-start-point.counter-entry-x+1
+
+### Startfrage: Start vor fertiger Kollisionsprüfung bestätigen (Start, Einzelschritt, Start ab Zeile)
+
+- **S1 (Wirkung):** Eine Regel an drei Stellen (Eingang, Laufprotokoll, AUTO-Schreiben): fragt der Start, wird nichts geschrieben; die Zustimmung desselben Versuchs startet genau einmal. — gilt für: alle
+  - Beleg: gateway: `test_start_ask_gateway.py` — test_the_positive_chain_entry_record_write_exactly_once; gateway: `test_start_ask_gateway.py` — test_v10_verified_at_the_entry_v11_at_the_record_asks_at_the_record; gateway: `test_start_ask_gateway.py` — test_a_change_just_before_the_write_thread_asks_at_the_write
+- **S2 (Ablehnung):** Ein alter Client (ohne Prüfungsangabe) bekommt bei nötiger Zustimmung „Reload the page to confirm this start“; es wird nichts geschrieben. — gilt für: alle
+  - Beleg: gateway: `test_command_dispatch.py` — test_a_raw_start_gets_the_reload_words_and_writes_nothing; gateway: `test_start_ask_gateway.py` — test_an_old_client_gets_the_reload_words_and_a_changed_program_is_refused
+- **S3 (Abbruch):** Abbruch oder Not-Halt beendet jede offene Startfrage aller Verbindungen; ihr Dialog schließt, eine spätere Zustimmung startet nichts. — gilt für: alle
+  - Beleg: gateway: `test_start_ask_gateway.py` — test_abort_voids_every_connection_s_ask_and_a_later_consent_starts_nothing; gateway: `test_start_ask_gateway.py` — test_the_owner_hears_of_it_by_attempt_and_ask; browser: `start-ask.spec.ts` — an Abort voids the open question: the dialog closes and its action sends nothing
+- **S4 (Bedienbarkeit):** Die Frage öffnet erst nach dem Loslassen des Drucks, der sie auslöste; Abbrechen sendet nichts; die Aktion im Dialog ist ein Halten. — gilt für: alle
+  - Beleg: browser: `start-ask.spec.ts` — the question opens only after the press ends; Cancel sends nothing; the next press asks again; browser: `start-ask.spec.ts` — the dialog's action is a hold that sends the consent of exactly this ask once
+- **S5 (Unbekannt):** Ein Status im Widerspruch zum Interpreter (G5x-Code ≠ Vorrichtung, G49 mit Werkzeugversatz) ist nie geprüft — vorbereitet, Codex R507 offen. — gilt für: alle
+  - Beleg: gateway: `test_bulk_pipeline.py` — test_a_status_out_of_step_with_the_interpreter_is_never_verified; gateway: `test_gateway_util.py` — test_the_p2_state_the_fixture_out_of_step
 
 ### Satz ausblenden und optionaler Halt
 
@@ -611,7 +625,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 199 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 201 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 19 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -680,6 +694,7 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | Makro-Leiste | Abbrechen (Abort) `F-ABORT`<br>Makro starten (Tab, Leiste, Parameter-Dialog) `F-MACRORUN` |
 | Meldungen | Meldungen: Nachrichtenzentrale, Filter, Kopieren, Löschen `F-MESSAGES` |
 | Menü „More“ | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
+| Startfrage (Start, Einzelschritt, Start ab Zeile) | Startfrage: Start vor fertiger Kollisionsprüfung bestätigen (Start, Einzelschritt, Start ab Zeile) `F-STARTASK` |
 | Tab „MDI“ | MDI-Befehl senden, Verlauf `F-MDI` |
 | Tab „Macros“ | Abbrechen (Abort) `F-ABORT`<br>Makros verwalten: anlegen, bearbeiten, umbenennen, löschen, importieren, herunterladen `F-MACROFILES`<br>Makro starten (Tab, Leiste, Parameter-Dialog) `F-MACRORUN`<br>Makro-Leiste einrichten `F-MACROBAR` |
 | Tab „Offsets“ | Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen `F-WCS` |

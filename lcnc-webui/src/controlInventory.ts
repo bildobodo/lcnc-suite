@@ -122,6 +122,9 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   // ── CodeEditor.vue ──
   "CodeEditor.vue|div|@pointerup=onPointerUp":
     ["local", "opens the on-screen keyboard on the editor (an input helper, found by the scan since R213 BG-30); the text is the owner's draft, its save is gated"],
+  // ── StartCheckDialog.vue ──
+  "StartCheckDialog.vue|MachineBtn:dialogCancel|@click=emit('cancel')":
+    ["nav", "closes the start question: the start is not sent (its action is under the run / step Gate)"],
   // ── DetailsPopover.vue ──
   "DetailsPopover.vue|MachineBtn:{props.type}|@click=toggle @pointerdown=onPointerDown":
     ["nav", "opens a details card (detailsIcon / headerIcon): reading"],

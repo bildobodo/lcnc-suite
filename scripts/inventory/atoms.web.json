@@ -1374,6 +1374,12 @@
      "id": "control:SpindleStrip.vue|MachineToggle:coolant|@update:modelValue=emit('toggleMist')"
     },
     {
+     "id": "control:StartCheckDialog.vue|MachineBtn:{type}|@click=emit('confirm')"
+    },
+    {
+     "id": "control:StartCheckDialog.vue|MachineBtn:dialogCancel|@click=emit('cancel')"
+    },
+    {
      "id": "control:TabNav.vue|MachineBtn:{variant === 'main' ? 'tabMain' : 'tabSub'}|@click=emit('update:modelValue', t.id)",
      "family": [
       "t in tabs"
@@ -2233,7 +2239,13 @@
      "id": "buttonType:start"
     },
     {
+     "id": "buttonType:startAsk"
+    },
+    {
      "id": "buttonType:step"
+    },
+    {
+     "id": "buttonType:stepAsk"
     },
     {
      "id": "buttonType:surfaceRefresh"
@@ -2653,6 +2665,9 @@
     {
      "id": "cmd:auto_run",
      "members": [
+      "attempt",
+      "check",
+      "consent",
       "entry_units",
       "entry_wcs",
       "entry_x",
@@ -2671,7 +2686,12 @@
     },
     {
      "id": "cmd:auto_step",
-     "members": []
+     "members": [
+      "attempt",
+      "check",
+      "consent",
+      "program_id"
+     ]
     },
     {
      "id": "cmd:cal_apply",
@@ -2727,6 +2747,10 @@
     {
      "id": "cmd:cycle_start",
      "members": [
+      "attempt",
+      "check",
+      "consent",
+      "program_id",
       "via"
      ]
     },

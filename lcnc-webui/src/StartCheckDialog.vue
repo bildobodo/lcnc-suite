@@ -9,6 +9,7 @@
 import DialogFrame from "./DialogFrame.vue";
 import MachineBtn from "./MachineBtn.vue";
 import HelpIcon from "./HelpIcon.vue";
+import Gate from "./Gate.vue";
 import { fmtPct } from "./format";
 import type { StartLine, StartLineTone } from "./startCheck";
 
@@ -47,9 +48,13 @@ const TONE: Record<StartLineTone, string> = { muted: "", warn: "text-warn", ok: 
     </div>
     <template #actions>
       <MachineBtn type="dialogCancel" @click="emit('cancel')">Cancel</MachineBtn>
-      <MachineBtn :type="type" :hold-key="holdKey" data-start-action @click="emit('confirm')">
-        <span class="stable-width"><span v-for="w in labels" :key="w" :class="{ alt: w !== label }">{{ w }}</span></span>
-      </MachineBtn>
+      <!-- A program start under its own gate like every start dialog's
+           confirm (GcodePanel's run from line): `step` for a step, else `run` -->
+      <Gate :gate="type === 'step' || type === 'stepAsk' ? 'step' : 'run'" class="row-controls">
+        <MachineBtn :type="type" :hold-key="holdKey" data-start-action @click="emit('confirm')">
+          <span class="stable-width"><span v-for="w in labels" :key="w" :class="{ alt: w !== label }">{{ w }}</span></span>
+        </MachineBtn>
+      </Gate>
     </template>
   </DialogFrame>
 </template>
