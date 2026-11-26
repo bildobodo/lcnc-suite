@@ -897,6 +897,9 @@ COMMAND_GATES: Dict[str, str] = {
     # #5181… with G53 moves under identity kins. All three are closed where
     # the synch is refused (machine ON in AUTO).
     "read_g30": "parameterRead",
+    # F-G5X step 1: the deliberate coordinate read (Offsets → Read from
+    # LinuxCNC) — its forced switch to MDI is no detour out of ON + AUTO
+    "coord_read": "parameterRead",
     "capture_g30": "g30Capture",
     "set_g30": "g30Write",
     # A calibration's candidate (P5, plan v6): Apply / Discard decide the
@@ -984,6 +987,8 @@ COMMAND_EFFECTS: Dict[str, str] = {
     "tool_measure": "input_action", "tool_unload_measure": "input_action",
     # the confirming read synchs the parameters into the file (task_plan_synch)
     "read_g30": "input_action", "capture_g30": "input_action", "set_g30": "input_action",
+    # the coordinate read switches to MDI (task synchs) and writes its MDI lines
+    "coord_read": "input_action",
     # the active probe offset: #3032 goes out as an MDI line and into the
     # parameter file (the write's begin decides); a discard writes nothing
     "cal_apply": "input_action", "cal_reset": "input_action", "cal_discard": "none",

@@ -24,8 +24,8 @@ import linuxcnc
 
 from dataclasses import dataclass
 from dataclasses import replace as _dc_replace
-from typing import (Any, AsyncIterator, Callable, Concatenate, Dict, FrozenSet, Iterator, List, Literal, Mapping, Optional,
-                    ParamSpec, Tuple, Union)
+from typing import (Any, AsyncIterator, Callable, Concatenate, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
+                    ParamSpec, Sequence, Tuple, Union)
 from fastapi.staticfiles import StaticFiles
 import re
 from urllib.parse import urlsplit
@@ -43,6 +43,8 @@ _trace.init("gateway")
 _trace.install_crash_hooks("gateway")
 
 import session_bind as _session_bind
+import coord_basis as _cb             # F-G5X step 1: the coordinate basis (pure)
+import ini_start_record as _isr       # F-G5X step 1: the instance's INI start record
 from lcnc_iface import COMMAND_METHODS   # op() admits only these names
 
 # ---- Session binding: die with the launcher (2026-09-13) ----
@@ -1203,6 +1205,8 @@ _bulk = _bulk_mod.BulkPipeline(
     get_toolsetter_ctx=lambda: _toolsetter_parse_ctx(),
     # the run in progress (plan „Prüfung im Lauf“ 1a)
     get_run_basis=lambda: _run_basis,
+    # the coordinate basis known unconfirmed (start message, Codex R507)
+    get_coord_basis_unconfirmed=lambda: _coord_basis_unconfirmed(),
 )
 
 
@@ -1899,9 +1903,21 @@ async def _status_poller():
             cal_fields = _cal_fields(polled_link)
             err_chan = polled_link.err if polled_link is not None else _err_now()
             raw_errs, not_drained = await loop.run_in_executor(None, functools.partial(
-                _status_runtime.read_errors, err_chan, drain=_cal_wants_drain(cal_fields, polled_link)))
+                _status_runtime.read_errors, err_chan,
+                drain=_cal_wants_drain(cal_fields, polled_link) or _coord_wants_drain()))
             await _cal_migrate_once()
             raw_errs = _cal_status_cycle(t0, polled_link, cal_fields, st.estop, st.enabled, raw_errs, not_drained)
+            # F-G5X step 1: the coordinate basis's step of the cycle — the ONE
+            # reader's replies to a read, the effects without an own write,
+            # the touch-off's drain (v3 §2.4, §3.3; v4 §6.3)
+            try:
+                if _coord_inst is None or _coord_inst["instance"] != (tuple(_bound_instance) if _bound_instance
+                                                                      else None):
+                    await asyncio.to_thread(_coord_instance)   # the record: once per instance, off the loop
+            except Exception as e:  # noqa: BLE001 - a record read never stops the status loop
+                _trace.emit_exc("coord.instance_failed", e)
+            raw_errs = _coord_status_cycle(polled_link, raw_errs, not_drained)
+            _coord_wire_now["v"] = _coord_basis_status()
             t2 = time.monotonic()
             _set_phase("status_poller.post_poll")
             _poll_fails = 0
@@ -5214,7 +5230,8 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         written: Optional[Callable[[], None]] = None,
                         began: Optional[Callable[[], Any]] = None,
                         probe_effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT,
-                        probe_job: Optional[str] = None) -> int:
+                        probe_job: Optional[str] = None,
+                        coord_job: Optional[_cb.ReadJob] = None) -> int:
     """Run one command on the Link `conn` + optional wait_complete() on a
     worker thread (package 2b: the admission, the write, the serial the claim
     books and every wait slice belong to `conn`; a write whose Link is no
@@ -5274,6 +5291,14 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     re-initialised interpreter reads the parameter file again (any);
     `probe_effect` states the PROVEN set of a routine the gateway calls.
 
+    The COORDINATE booking (F-G5X step 1, v2 §2.2): at the same begin, in
+    the write's thread, the coordinate inputs the operation may change are
+    booked in the ledger (_coord_book_begin, by NML operation); the serial
+    the write got is checked for a foreign gap; a completion in ERROR books
+    ALL. `coord_job`: the gateway's own read job — its lines book nothing,
+    by the OBJECT (v3 §3.1), and touch neither the probe nor the toolsetter
+    book (their keys are not in a read's text: the empty set by provenance).
+
     Caller must hold `_cmd_lock` — NML command channel is not thread-safe.
 
     An MDI line LinuxCNC would not take as ONE command (a NUL, not UTF-8,
@@ -5300,7 +5325,9 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     kind = _start_kind(command.name, args)
     touches_probe = kind is not None or command.name == "reset_interpreter"
     probe_keys: Optional[FrozenSet[int]] = None
-    if kind:
+    if kind and coord_job is not None and coord_job.owns(command.name, args):
+        probe_keys = frozenset()         # the read job writes no parameter (by its object)
+    elif kind:
         text = str(args[0]) if args and kind == "mdi" else ""
         env = _remap_env() if kind == "mdi" else None
         if env is not None:
@@ -5369,11 +5396,13 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _calc_gen.began(command.name)
         if touches_probe:
             _probe_book.invalidate(probe_keys, probe_job or kind or command.name)
+        _coord_book_begin(conn, command, coord_job)   # before the effect (F-G5X v2 §2.2)
         if began is not None:
             began()
         try:
             getattr(conn.cmd, command.name)(*args)
         except BaseException:
+            _coord_write_failed(conn)  # booked at the begin: its effect stays unknown
             if obs is not None:
                 _actions.failed(obs)   # its effect is unknown — never "not written"
             if claim is not None:
@@ -5381,6 +5410,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             if run_basis is not None:
                 run_basis["state"] = "unsent"   # no run
             raise
+        _coord_write_ended(conn, getattr(conn.cmd, "serial", None))
         if obs is not None:
             _actions.sent(obs, getattr(conn.cmd, "serial", None), conn.seq)
         if written is not None:
@@ -5401,6 +5431,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 return -1
             rc = conn.cmd.wait_complete(min(_CMD_WAIT_SLICE, remaining))
             if rc != -1:
+                _coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
                 return rc
             if cancel.is_set():
                 return _RC_WAIT_CANCELLED
@@ -5507,6 +5538,875 @@ async def set_mode(mode: TaskMode, force: bool = False,
     if mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_AUTO):
         _active_jogs.clear()   # the switch took (or is unverifiable): no jog is active
         _jog_stop_failed.clear()
+
+
+# ============================================================================
+# F-G5X step 1 — the coordinate basis (plans v1–v6, Codex R508–R513)
+# ============================================================================
+# The gateway's knowledge of the frame the INTERPRETER applies, against the
+# STATUS the DRO and the preview read (coord_basis, pure). ONE ledger: every
+# own write books its possible effect at its BEGIN, in the write thread, by
+# NML operation (_coord_book_begin, called from _cmd_blocking); effects
+# without an own write — leaving ON, an own write ending in ERROR, an
+# error-kind message, a foreign serial — are booked by the poller and by
+# _cmd_blocking's completion. Only a FULL read (the Python job on a PYTHON
+# path) confirms; the DETECTOR (no [PYTHON]) only finds. The read's replies
+# come through the ONE error-channel reader, the status poller
+# (_coord_status_cycle). PATH and CAPABILITY come from the launcher's start
+# record of the bound instance (ini_start_record); the INI's hash is checked
+# again in the same step as every name read and every `;py,` attempt.
+
+_coord_ledger = _cb.Ledger()
+#: v3 §3.3 (i): the replies may come after the last line's DONE poll — up to
+#: two drains' worth (ERR_DRAIN_S 0.5)
+COORD_READ_REPLY_S = 1.0
+#: the drain before a touch-off's write (v4 §6.3): a cycle that BEGAN after the
+#: request and read the channel until it was EMPTY — at most this long
+COORD_DRAIN_S = 2.0
+#: one read line's own completion
+COORD_LINE_WAIT_S = 5.0
+#: the texts (≤ 60) the read and its callers give (plans v3 §10, v5 §9, v6 §5)
+COORD_TXT_CHANGED = "Coordinates changed during the read — try again"
+COORD_TXT_FULL_NO_REPLY = "Full coordinate read failed — no reply"
+COORD_TXT_FULL_UNREADABLE = "Full coordinate read failed — reply unreadable"
+COORD_TXT_DET_NO_REPLY = "Coordinate read incomplete — no reply"
+COORD_TXT_DET_UNREADABLE = "Coordinate read incomplete — reply unreadable"
+COORD_TXT_UNAVAILABLE = "Full coordinate read unavailable"
+COORD_TXT_UNKNOWN = "Coordinate read unknown — restart LinuxCNC"
+COORD_TXT_AUTO = "Offsets not readable in AUTO — switch to MDI"
+COORD_TXT_NEEDS_FULL = "Touch-off needs a full coordinate read"
+COORD_TXT_INCONSISTENT = "Touch-off refused — controller coordinates inconsistent"
+COORD_TXT_EOFFSET = "Z eoffset unknown — coordinates not read"
+COORD_TXT_NOT_DRAINED = "Touch-off refused — error channel not read to its end"
+
+_coord_own_lock = threading.Lock()
+#: link seq → {"last": the last own serial | None, "seen": own serials,
+#: "pending": the serial the write in flight will get | None, "any": a write in
+#: flight whose serial cannot be predicted (the Link's first)}
+_coord_own: Dict[int, Dict[str, Any]] = {}
+_coord_jobs: List[_cb.ReadJob] = []            # the read jobs being written (the booking's exemption)
+_coord_reads: List["_CoordReadReq"] = []      # registered collectors (served by the poller)
+_coord_drains: List["_CoordDrainReq"] = []    # touch-off drains (served by the poller)
+_coord_obs: Dict[str, Any] = {"seq": None, "task_state": None, "echo": None}
+_coord_inst: Optional[Dict[str, Any]] = None  # the bound instance's PATH and CAPABILITY
+_coord_cfg: Optional[Dict[str, Any]] = None   # the Link's INI facts (hook, remaps, delivery, unit)
+_coord_last: Optional[Dict[str, Any]] = None  # the last read: {at, id, kind, ok, reason}
+_coord_wire_now: Dict[str, Any] = {"v": None}  # the poller's `coord_basis` frame entry of its last cycle
+
+
+@dataclass
+class _CoordReadReq:
+    """ONE read's reply side, registered BEFORE its first write (v3 §3.3):
+    the poller feeds it every OPERATOR_DISPLAY text of the Link; `texts`
+    keeps everything else seen meanwhile (the plugin-init error's text)."""
+    collector: _cb.Collector
+    link_seq: int
+    cycle0: int
+    texts: List[Tuple[int, str]]
+    link_changed: bool = False
+
+
+@dataclass
+class _CoordDrainReq:
+    cycle0: int
+    link_seq: int
+    fut: "asyncio.Future[Optional[str]]"
+    deadline: float
+
+
+def _coord_instance() -> Dict[str, Any]:
+    """The bound instance's PATH and CAPABILITY (v6 §2.2), read from its
+    start record once per instance — never re-invented from today's file.
+    No record, another instance's, an incomplete one: PATH UNKNOWN."""
+    global _coord_inst
+    inst = _bound_instance
+    key = tuple(inst) if inst else None
+    cur = _coord_inst
+    if cur is not None and cur["instance"] == key:
+        return cur
+    log_dir = lcnc_paths.resolve()[0]
+    rec = _isr.load_record(log_dir, inst) if inst else None
+    start_path, why = _cb.record_path(rec, inst, (rec or {}).get("instance_start"))
+    cap = (_isr.load_capability(log_dir, inst) if inst else None) or _cb.CAP_UNTRIED
+    latched = _isr.load_path_latched(log_dir, inst) if inst else False
+    new = {"instance": key, "record": rec, "start_path": start_path, "path_why": why, "cap": cap,
+           "latched": latched, "log_dir": log_dir}
+    _coord_inst = new
+    _trace.emit("coord.instance", instance=list(key) if key else None, path=start_path, why=why, capability=cap,
+                latched=latched, toplevel=(rec or {}).get("python_toplevel"))
+    return new
+
+
+def _coord_path(check_hash: bool) -> str:
+    """The PATH now. `check_hash`: the INI's bytes compared with the start
+    record's in THIS step (before every name read and every `;py,` attempt,
+    v6 §2.2) — a difference latches UNKNOWN until a new instance, across a
+    gateway restart too (R513)."""
+    st = _coord_instance()
+    if not check_hash:
+        return _cb.PATH_UNKNOWN if st["latched"] else st["start_path"]
+    rec = st["record"] or {}
+    cur = _isr.current_sha(rec["ini"]) if rec.get("ini") else None
+    path, latched = _cb.current_path(st["start_path"], rec.get("sha256"), cur, st["latched"])
+    if latched and not st["latched"]:
+        st["latched"] = True
+        _trace.emit("coord.path_latched_unknown", level="warn", ini=rec.get("ini"),
+                    recorded=rec.get("sha256"), now=cur)
+        if st["instance"]:
+            try:
+                _isr.save_capability(st["log_dir"], st["instance"], st["cap"], path_latched=True)
+            except OSError as e:
+                _trace.emit_exc("coord.capability_save_failed", e)
+    return path
+
+
+def _coord_set_capability(cap: str) -> None:
+    st = _coord_instance()
+    if st["cap"] == cap:
+        return
+    _trace.emit("coord.capability", old=st["cap"], new=cap)
+    st["cap"] = cap
+    if st["instance"]:
+        try:
+            _isr.save_capability(st["log_dir"], st["instance"], cap, path_latched=st["latched"])
+        except OSError as e:
+            _trace.emit_exc("coord.capability_save_failed", e)
+
+
+def _coord_config(conn: Optional[Link]) -> Dict[str, Any]:
+    """The Link's INI facts the bookings and reads need, read once per Link:
+    the abort hook, the REMAP codes (None: unread — every MDI line books
+    ALL), the delivery mode, the machine's linear unit in mm."""
+    global _coord_cfg
+    seq = conn.seq if conn is not None else None
+    cur = _coord_cfg
+    if cur is not None and cur["seq"] == seq:
+        return cur
+    cfg: Dict[str, Any] = {"seq": seq, "hook": True, "remapped": None, "delivery": _cb.DELIVERY_ACTIVE,
+                           "delivery_invalid": None, "unit_mm": None}
+    try:
+        path = getattr(conn.stat, "ini_filename", None) if conn is not None else None
+        if not path:
+            raise FileNotFoundError("no INI file in the status")
+        ini = linuxcnc.ini(path)
+        cfg["hook"] = bool((ini.find("RS274NGC", "ON_ABORT_COMMAND") or "").strip())
+        cfg["remapped"] = frozenset(r.split()[0].upper() for r in (ini.findall("RS274NGC", "REMAP") or [])
+                                    if r.split())
+        cfg["delivery"], cfg["delivery_invalid"] = _cb.delivery_mode(ini.find("DISPLAY", "WEBUI_COORD_PROTECTION"))
+        lu = (ini.find("TRAJ", "LINEAR_UNITS") or "").strip().lower()
+        cfg["unit_mm"] = {"mm": 1.0, "metric": 1.0, "inch": 25.4, "in": 25.4, "imperial": 25.4}.get(lu)
+    except Exception as e:  # noqa: BLE001 - unread: the conservative facts stand
+        _trace.emit("coord.config_unread", level="warn", exc=type(e).__name__, msg=str(e))
+    if cfg["delivery_invalid"]:
+        _trace.emit("coord.delivery_invalid", level="warn", why=cfg["delivery_invalid"])
+    if conn is not None:
+        _coord_cfg = cfg
+    return cfg
+
+
+def _coord_axes(stat) -> Tuple[int, ...]:
+    mask = getattr(stat, "axis_mask", None)
+    if not isinstance(mask, int):
+        return (0, 1, 2)
+    return tuple(i for i in range(9) if mask & (1 << i))
+
+
+def _coord_own_rec(seq: int) -> Dict[str, Any]:
+    rec = _coord_own.get(seq)
+    if rec is None:
+        rec = {"last": None, "seen": collections.deque(maxlen=4096), "pending": None, "any": False}
+        _coord_own[seq] = rec
+    return rec
+
+
+def _coord_op_context(conn: Link, command: "CmdOp", cfg: Dict[str, Any]) -> _cb.OpContext:
+    """What the booking knows at the write's BEGIN — read in the write
+    thread itself (v3 §2.3: "empty" is proven only there): for a mode
+    switch, an abort and an AUTO write a fresh poll gives the mode, the
+    interpreter and the echo; the queue is proven empty when the echo is
+    the last own serial, the controller DONE and IDLE and nothing was booked
+    since the last read."""
+    ctx = _cb.OpContext(hook_configured=cfg["hook"], remapped=cfg["remapped"] or frozenset())
+    if command.name not in ("mode", "abort", "auto"):
+        return ctx
+    try:
+        conn.stat.poll()
+    except Exception as e:  # noqa: BLE001 - no poll: nothing proven
+        _trace.emit_exc("coord.context_poll_failed", e)
+        return ctx
+    mode = getattr(conn.stat, "task_mode", None)
+    interp = getattr(conn.stat, "interp_state", None)
+    echo = getattr(conn.stat, "echo_serial_number", None)
+    state = getattr(conn.stat, "state", None)
+    with _coord_own_lock:
+        last = _coord_own_rec(conn.seq)["last"]
+    snap = _coord_ledger.snapshot()
+    idle = None if interp is None else interp == getattr(linuxcnc, "INTERP_IDLE", 1)
+    proven = (echo is not None and last is not None and echo == last
+              and state == getattr(linuxcnc, "RCS_DONE", 1) and idle is True
+              and snap.quiet and snap.link_seq == conn.seq)
+    return _cb.OpContext(task_mode=mode if isinstance(mode, int) else None, interp_idle=idle,
+                         queue_empty_proven=proven, hook_configured=cfg["hook"],
+                         remapped=cfg["remapped"] or frozenset())
+
+
+def _coord_book_begin(conn: Link, command: "CmdOp", job: Optional[_cb.ReadJob]) -> None:
+    """The BOOKING at the write's BEGIN (v2 §2.2) — in the write thread,
+    after the admission and the second Link check, right before the NML
+    call: the effect the operation may have, classified by NML operation
+    (never by the web command). A read job's own line books nothing — by its
+    OBJECT, registered and owning exactly this text (v3 §3.1), never by the
+    text: a byte-identical client MDI books by the scan."""
+    if _coord_ledger.snapshot().link_seq != conn.seq:
+        _coord_ledger.link(conn.seq)
+    if job is not None and any(j is job for j in _coord_jobs) and job.owns(command.name, command.args):
+        eff: _cb.Effect = _cb.NOTHING
+    else:
+        cfg = _coord_config(conn)
+        if command.name == "mdi" and cfg["remapped"] is None:
+            eff = _cb.ALL                      # the REMAPs unread: any code may be one
+        else:
+            eff = _cb.op_effect(command.name, command.args, _coord_op_context(conn, command, cfg))
+    with _coord_own_lock:
+        rec = _coord_own_rec(conn.seq)
+        if rec["last"] is None:
+            rec["any"] = True
+        else:
+            rec["pending"] = rec["last"] + 1
+    if eff:
+        rev = _coord_ledger.book(eff, command.name)
+        _trace.emit("coord.booked", op=command.name, rev=rev,
+                    effect="ALL" if eff >= _cb.ALL else sorted(eff))
+
+
+def _coord_write_ended(conn: Link, serial: Optional[int]) -> None:
+    """The serial a returned write got (v2 §2.4 (a)): a gap after the last
+    own serial on this Link is a foreign write between — ALL."""
+    gap = None
+    with _coord_own_lock:
+        rec = _coord_own_rec(conn.seq)
+        prev = rec["last"]
+        if isinstance(serial, int):
+            if prev is not None and serial != prev + 1:
+                gap = (prev, serial)
+            rec["last"] = serial
+            rec["seen"].append(serial)
+        rec["pending"] = None
+        rec["any"] = False
+    if gap is not None:
+        rev = _coord_ledger.book(_cb.ALL, "foreign")
+        _trace.emit("coord.foreign_gap", level="warn", last=gap[0], serial=gap[1], rev=rev)
+
+
+def _coord_write_failed(conn: Link) -> None:
+    with _coord_own_lock:
+        rec = _coord_own_rec(conn.seq)
+        rec["pending"] = None
+        rec["any"] = False
+
+
+def _coord_completion(rc: int, command: "CmdOp") -> None:
+    """(v3 §2.4 d) an own write ending in ERROR ran the MDI error path and
+    emcAbortCleanup (the hook): ALL, reason own_error."""
+    if rc == getattr(linuxcnc, "RCS_ERROR", 3):
+        rev = _coord_ledger.book(_cb.ALL, "own_error")
+        _trace.emit("coord.booked", op=command.name, rev=rev, effect="ALL", why="own_error")
+
+
+def _coord_observe(polled: Optional[Link]) -> None:
+    """The poller's observation of effects without an own write (v3 §2.4):
+    (c) the task leaving ON — emcAbortCleanup ran with no gateway write;
+    (b) an echo serial that is not an own one on this Link — foreign."""
+    if polled is None:
+        return
+    st = polled.stat
+    ts = getattr(st, "task_state", None)
+    echo = getattr(st, "echo_serial_number", None)
+    o = _coord_obs
+    if o["seq"] != polled.seq:
+        o.update(seq=polled.seq, task_state=ts, echo=echo)    # the baseline of a new Link
+        return
+    on = getattr(linuxcnc, "STATE_ON", 4)
+    if o["task_state"] == on and isinstance(ts, int) and ts != on:
+        rev = _coord_ledger.book(_cb.ALL, "left_on")
+        _trace.emit("coord.booked", op="left_on", rev=rev, effect="ALL", task_state=ts)
+    if isinstance(ts, int):
+        o["task_state"] = ts
+    if isinstance(echo, int) and echo != o["echo"]:
+        o["echo"] = echo
+        with _coord_own_lock:
+            rec = _coord_own.get(polled.seq)
+            own = rec is not None and (echo in rec["seen"] or echo == rec["pending"] or rec["any"])
+        if not own:
+            rev = _coord_ledger.book(_cb.ALL, "foreign")
+            _trace.emit("coord.foreign_echo", level="warn", echo=echo, rev=rev)
+
+
+def _coord_status_cycle(polled: Optional[Link], messages: list, not_drained: Optional[str]) -> list:
+    """The coordinate step of one status cycle, right after the
+    calibration's and BEFORE the consumers and the forwarding: the
+    observation, (e) an error-kind message books ALL, the registered reads'
+    replies consumed (another nonce's passes on, traced), then the drains —
+    after the bookings, so a drain answers only when its cycle's effects are
+    booked (v4 §6.3). A Link replaced while it was read proves nothing."""
+    try:
+        if polled is None or current_link() is not polled:
+            not_drained = "the connection changed"
+            polled_seq = None
+        else:
+            polled_seq = polled.seq
+            _coord_observe(polled)
+        out = []
+        err_seen = False
+        for kind, text in messages:
+            t = str(text)
+            if kind not in (12, 13):
+                err_seen = True
+            consumed = False
+            if kind == 13 and _cb._REPLY_HEAD.match(t):
+                for req in _coord_reads:
+                    if polled_seq is not None and req.link_seq == polled_seq and req.collector.feed(t):
+                        consumed = True
+                        break
+                if not consumed:
+                    _trace.emit("coord.read_foreign_reply", text=t[:120])
+            if not consumed:
+                for req in _coord_reads:
+                    req.texts.append((kind, t))
+                out.append((kind, text))
+        if err_seen:
+            rev = _coord_ledger.book(_cb.ALL, "error_path")
+            _trace.emit("coord.booked", op="error_message", rev=rev, effect="ALL")
+        for req in _coord_reads:
+            if polled_seq is None or req.link_seq != polled_seq:
+                req.link_changed = True
+        now = time.monotonic()
+        for req in _coord_drains:
+            if req.fut.done() or _poll_cycle <= req.cycle0:
+                continue
+            if polled_seq is None or polled_seq != req.link_seq:
+                req.fut.set_result("the connection changed")
+            elif not_drained is None:
+                req.fut.set_result(None)
+            elif now > req.deadline:
+                req.fut.set_result(not_drained)
+        return out
+    except Exception as e:  # noqa: BLE001 - never stops the status loop; the messages pass on
+        _trace.emit_exc("coord.cycle_failed", e)
+        return messages
+
+
+def _coord_wants_drain() -> bool:
+    return bool(_coord_reads) or bool(_coord_drains)
+
+
+async def _coord_drain(conn: Link) -> Optional[str]:
+    """None: a status cycle that BEGAN after this question read the channel
+    of `conn` until it was EMPTY, and its error effects are booked (v4 §6.3).
+    Else why not."""
+    fut: "asyncio.Future[Optional[str]]" = asyncio.get_running_loop().create_future()
+    req = _CoordDrainReq(cycle0=_poll_cycle, link_seq=conn.seq, fut=fut,
+                         deadline=time.monotonic() + COORD_DRAIN_S)
+    _coord_drains.append(req)
+    try:
+        return await asyncio.wait_for(fut, COORD_DRAIN_S + 1.0)
+    except asyncio.TimeoutError:
+        return "no status cycle"
+    finally:
+        _coord_drains.remove(req)
+
+
+def _coord_stat_side(conn: Link, cfg: Dict[str, Any], axes: Sequence[int]) -> Tuple[Optional[_cb.StatSide], Optional[str]]:
+    """The STATUS side of the read's moment, from the poll just taken on
+    `conn` (machine units). The Z eoffset is the reader's: unknown or stale
+    while Z is configured — nothing read (v3 §3.4: Z UNCONFIRMED)."""
+    st = conn.stat
+    try:
+        pos = tuple(float(v) for v in (getattr(st, "position", None) or ())[:9])
+        g5x = tuple(float(v) for v in (getattr(st, "g5x_offset", None) or ())[:9])
+        g92 = tuple(float(v) for v in (getattr(st, "g92_offset", None) or ())[:9])
+        tlo = tuple(float(v) for v in (getattr(st, "tool_offset", None) or ())[:9])
+        rot = float(getattr(st, "rotation_xy", None))
+    except (TypeError, ValueError):
+        return None, "status not read"
+    if min(len(pos), len(g5x), len(g92), len(tlo)) < 9:
+        return None, "status not read"
+    eoff = [0.0] * 9
+    if 2 in axes:
+        z = _reader_get("z_eoffset")
+        if z is None or _reader_is_stale():
+            return None, COORD_TXT_EOFFSET
+        eoff[2] = float(z)
+    unit = cfg["unit_mm"]
+    if unit is None:
+        lu = getattr(st, "linear_units", None)
+        unit = (1.0 / float(lu)) if isinstance(lu, (int, float)) and lu > 0 else None
+    if unit is None:
+        return None, "machine unit not read"
+    idx = getattr(st, "g5x_index", None)
+    return _cb.StatSide(index=idx if isinstance(idx, int) else None, position=pos, g5x=g5x, rotation=rot,
+                        g92=g92, tlo=tlo, eoffset=tuple(eoff), machine_unit_mm=unit), None
+
+
+def _coord_standing(conn: Link) -> Optional[str]:
+    """In the thread: a fresh poll — the interpreter idle and the machine
+    standing (v3 §3.1). None or why not."""
+    try:
+        conn.stat.poll()
+    except Exception as e:  # noqa: BLE001
+        _trace.emit_exc("coord.poll_failed", e)
+        return _STATUS_NOT_READ
+    if getattr(conn.stat, "interp_state", None) != getattr(linuxcnc, "INTERP_IDLE", 1):
+        return MACHINE_BUSY
+    still = motion_still_of(getattr(conn.stat, "inpos", None), getattr(conn.stat, "current_vel", None))
+    if still is None:
+        return MOTION_UNKNOWN
+    if not still:
+        return MACHINE_MOVING
+    return None
+
+
+async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: str) -> Tuple[bool, Optional[str]]:
+    """ONE coordinate read (v3 §3, v4 §2–3, v5 §2). Caller holds _cmd_lock.
+    On a PYTHON path the FULL job (it can confirm); on a DETECTOR path, only
+    when `deliberate` (Offsets → Read), the DEBUG job (it can only find).
+    (ok, reason): ok = the read completed and its result was adopted into
+    the ledger (a finding included); reason = why not, or the finding."""
+    global _coord_last
+    path = _coord_path(check_hash=True)       # the hash in THIS step (v6 §2.2)
+    inst = _coord_instance()
+    if path == _cb.PATH_PYTHON:
+        if not _cb.may_attempt_full(path, inst["cap"], deliberate):
+            return False, COORD_TXT_UNAVAILABLE
+        full = True
+    elif path == _cb.PATH_DETECTOR and deliberate:
+        full = False
+    elif path == _cb.PATH_DETECTOR:
+        return False, "Coordinates not confirmed — no full read here"
+    else:
+        return False, COORD_TXT_UNKNOWN
+    cfg = _coord_config(conn)
+    why_not = await asyncio.to_thread(_coord_standing, conn)
+    if why_not:
+        return False, why_not
+    p0 = tuple(getattr(conn.stat, "position", None) or ())
+    axes = _coord_axes(conn.stat)
+    act = getattr(conn.stat, "g5x_index", None)
+    want = set(int(n) for n in rows) | ({act} if isinstance(act, int) and 1 <= act <= 9 else set())
+    nonce = os.urandom(8).hex()
+    job = (_cb.python_read_job if full else _cb.debug_read_job)(axes, want, nonce)
+    req = _CoordReadReq(collector=_cb.Collector(nonce, len(job.lines), debug=not full), link_seq=conn.seq,
+                        cycle0=_poll_cycle, texts=[])
+    read_id = f"{nonce[:8]}"
+    _coord_reads.append(req)                   # registered BEFORE the first write (v3 §3.3)
+    _coord_jobs.append(job)
+    completion_error = False
+    outcome_reason: Optional[str] = None
+    # an INPUT action of the gateway's own (v3 §3.1, §5.3): no exemption — its
+    # switch and its lines bump the generation like every MDI; its end opens
+    # the drift decision
+    act = _actions.internal("coord_read")
+    act_token = _current_action.set(act)
+    act_how = "error"
+    try:
+        _trace.emit("coord.read_begin", id=read_id, full=full, why=why, rows=sorted(want), lines=len(job.lines))
+        # the forced switch: `#<_…>` / `current_*` from the controller NOW
+        # (Interp::synch); it books by the queue-loss rule, BEFORE rev0
+        await set_mode(linuxcnc.MODE_MDI, force=True, conn=conn)
+        rev0 = _coord_ledger.snapshot().rev
+        last_serial = None
+        for line in job.lines:
+            rc = await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=COORD_LINE_WAIT_S, coord_job=job)
+            serial = getattr(conn.cmd, "serial", None)
+            if rc == getattr(linuxcnc, "RCS_ERROR", 3):
+                completion_error = True
+                if full:   # the plugin-init text may follow its ERROR: wait for it, bounded
+                    deadline = time.monotonic() + COORD_READ_REPLY_S
+                    while (time.monotonic() < deadline
+                           and not any(_cb.PLUGIN_UNINIT_TEXT in t for _k, t in req.texts)):
+                        await asyncio.sleep(0.01)
+                break
+            if _cmd_rc_failed(rc):
+                outcome_reason = "no completion"
+                break
+
+            def _own_done() -> bool:
+                conn.stat.poll()
+                return (getattr(conn.stat, "echo_serial_number", None) == serial
+                        and getattr(conn.stat, "state", None) == getattr(linuxcnc, "RCS_DONE", 1))
+            if not await asyncio.to_thread(_own_done):
+                outcome_reason = "changed"      # a higher echo: a foreign write after it
+                break
+            last_serial = serial
+        if not completion_error and outcome_reason is None:
+            deadline = time.monotonic() + COORD_READ_REPLY_S
+            while (not req.collector.complete() and req.collector.failure is None and not req.link_changed
+                   and time.monotonic() < deadline):
+                await asyncio.sleep(0.01)
+        act_how = "ok"
+    except asyncio.CancelledError:
+        act_how = "cancelled"
+        raise
+    finally:
+        _current_action.reset(act_token)
+        _release_action(act, act_how)
+        _coord_reads.remove(req)
+        _coord_jobs.remove(job)
+    texts = [t for _k, t in req.texts]
+    transport_ok = req.collector.complete() and not req.link_changed
+    if full:
+        outcome = _cb.job_outcome(completion_error, transport_ok or outcome_reason == "changed", texts)
+    else:
+        outcome = _cb.OUT_OK
+    result: Optional[_cb.ReadResult] = None
+    reason: Optional[str] = None
+    if completion_error:
+        reason = COORD_TXT_UNAVAILABLE if full else COORD_TXT_DET_UNREADABLE
+    elif outcome_reason == "changed" or req.link_changed:
+        reason = COORD_TXT_CHANGED
+    elif outcome_reason is not None or not req.collector.complete():
+        unreadable = req.collector.failure is not None
+        if full:
+            reason = COORD_TXT_FULL_UNREADABLE if unreadable else COORD_TXT_FULL_NO_REPLY
+        else:
+            reason = COORD_TXT_DET_UNREADABLE if unreadable else COORD_TXT_DET_NO_REPLY
+
+    def _recheck() -> Tuple[Optional[_cb.StatSide], Optional[str]]:
+        """After reception, in the read's own Link (v3 §3.3 step 5): the echo
+        is the last read line's, idle and DONE, the same Link, standing, the
+        position unchanged since the forced switch."""
+        why2 = _coord_standing(conn)
+        if why2:
+            return None, COORD_TXT_CHANGED
+        if not _link_is_current(conn):
+            return None, COORD_TXT_CHANGED
+        if (getattr(conn.stat, "echo_serial_number", None) != last_serial
+                or getattr(conn.stat, "state", None) != getattr(linuxcnc, "RCS_DONE", 1)):
+            return None, COORD_TXT_CHANGED
+        if tuple(getattr(conn.stat, "position", None) or ()) != p0:
+            return None, COORD_TXT_CHANGED
+        return _coord_stat_side(conn, cfg, axes)
+    adopted = False
+    if reason is None:
+        side, why2 = await asyncio.to_thread(_recheck)
+        if side is None:
+            reason = why2
+            if why2 not in (COORD_TXT_CHANGED,):
+                outcome = _cb.OUT_OK if full else outcome   # the transport worked; the basis stays open
+        else:
+            vals = _cb.job_values(job, req.collector.values())
+            if vals is None:
+                reason = COORD_TXT_FULL_UNREADABLE if full else COORD_TXT_DET_UNREADABLE
+                outcome = _cb.OUT_TRANSPORT
+            else:
+                ev = _cb.evaluate_full if full else _cb.evaluate_detector
+                result = ev(job, vals, side, conn.seq, read_id, time.time())
+                if result.failure:
+                    reason = COORD_TXT_FULL_UNREADABLE if full else COORD_TXT_DET_UNREADABLE
+                    outcome = _cb.OUT_TRANSPORT
+                else:
+                    # ONE step under the ledger lock: no booking since rev0
+                    adopted = _coord_ledger.adopt(result.values, result.findings, rev0, covers=result.covers,
+                                                  unproven=result.unproven)
+                    if not adopted:
+                        reason = COORD_TXT_CHANGED
+                    elif not full and result.point_agrees:
+                        _coord_ledger.point_statement(tuple(side.position), _coord_ledger.snapshot().rev,
+                                                      time.time())
+    if full:
+        _coord_set_capability(_cb.next_capability(inst["cap"], outcome))
+    finding = None
+    if adopted and result is not None and result.findings:
+        finding = next(iter(result.findings.values()))
+    _coord_last = {"at": time.time(), "id": read_id, "full": full, "ok": adopted, "reason": reason or finding}
+    _trace.emit("coord.read_end", level="info" if adopted else "warn", id=read_id, full=full, adopted=adopted,
+                reason=reason, findings=dict(result.findings) if result is not None else None,
+                unproven=result.unproven if result is not None else None, outcome=outcome)
+    return adopted, reason or finding
+
+
+def coordinate_basis_reason(need: Iterable[str], stat: Any = None) -> Optional[str]:
+    """THE gateway function (v1 §2.5): None when `need` is CONFIRMED on the
+    current Link, else the reason (≤ 60 characters) — the finding first,
+    then the path's / capability's reason. No file I/O (the start record
+    and the capability are read once per instance)."""
+    lk = current_link()
+    inst = _coord_inst
+    if inst is None or inst["instance"] != (tuple(_bound_instance) if _bound_instance else None):
+        path, cap = _cb.PATH_UNKNOWN, _cb.CAP_UNTRIED
+    else:
+        path = _cb.PATH_UNKNOWN if inst["latched"] else inst["start_path"]
+        cap = inst["cap"]
+    return _cb.basis_reason(_coord_ledger.snapshot(), need, lk.seq if lk is not None else None, path, cap)
+
+
+def _coord_patch_vec(patches: Mapping[str, str], n: int) -> Optional[Tuple[float, ...]]:
+    """Row n of a publication's var patches (9 axes + R, machine units)."""
+    base = _cb.row_base(n)
+    try:
+        return tuple(float(patches[str(base + 1 + j)]) for j in range(9)) + (float(patches[str(base + 10)]),)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _coord_pub_need() -> Optional[Tuple[int, set]]:
+    """The shown publication's fixture and the rows its program selects
+    LATER (v4 §2.4): every system it switches to, the start's own when it
+    returns to it (a switch away and back loads the STORED row); a
+    publication without the record (an older worker's): every row."""
+    ctx = _bulk.published_ctx or {}
+    params = _bulk.published_params or {}
+    pub_index = ctx.get("g5x_index")
+    if not isinstance(pub_index, int) or not 1 <= pub_index <= 9:
+        return None
+    selects = params.get("g5x_selects")
+    if isinstance(selects, list):
+        later = {int(n) for n in selects if isinstance(n, int) and 1 <= n <= 9 and n != pub_index}
+        if pub_index in selects:
+            later.add(pub_index)              # re-selected after another: loads its STORED row
+    else:
+        later = set(range(1, 10))
+    return pub_index, later
+
+
+async def _coord_start_read(why: str) -> Optional[str]:
+    """The read slot of a program start (v3 §5.2 B, v5 §1.1 (a)): after the
+    preparation (the start guard, the toolsetter sync), before the switch
+    to AUTO. Only on a PYTHON path, only when the START need of the shown
+    publication is UNCONFIRMED and the capability allows an automatic
+    attempt (`error` / `unavailable`: none); never from ON + AUTO — the
+    AUTO→MDI→AUTO detour is the operator's decision (Q508-1b, open). It
+    never refuses the start: the basis is a VERIFICATION term (MT509-04 A),
+    run_start_check names it. Caller holds _cmd_lock. The reason or None."""
+    if _coord_path(check_hash=False) != _cb.PATH_PYTHON:
+        return None
+    pn = _coord_pub_need()
+    if pn is None:
+        return None
+    rows = pn[1] | {pn[0]}
+    if coordinate_basis_reason(_cb.need_start(rows)) is None:
+        return None
+    conn = link()
+    try:
+        conn.stat.poll()
+    except Exception as e:  # noqa: BLE001 - no poll: no read; the start stays unverified
+        _trace.emit_exc("coord.start_poll_failed", e)
+        return _STATUS_NOT_READ
+    if (getattr(conn.stat, "task_mode", None) == linuxcnc.MODE_AUTO
+            and getattr(conn.stat, "task_state", None) == getattr(linuxcnc, "STATE_ON", 4)):
+        _trace.emit("coord.start_read_skipped", why="on_auto", start=why)
+        return COORD_TXT_AUTO
+    ok, reason = await _coord_read(conn, rows, deliberate=False, why=why)
+    return None if ok and reason is None else reason
+
+
+def _coord_basis_unconfirmed() -> Optional[str]:
+    """The START term on the shown publication (v4 §2.4, v5 §1.1): None when
+    the START need — the publication's fixture, every row its program
+    selects LATER, G92, TLO, units — is CONFIRMED and the publication was
+    built from the values the interpreter has (its initial APPLIED state
+    against the read's applied values; the rows selected later against the
+    read's STORED rows). Else a reason. Zero arguments, synchronous, no file
+    I/O: the seam run_start_check calls (the start branch's
+    `_coord_basis_unconfirmed()` at the same place)."""
+    bulk = _bulk
+    ctx = bulk.published_ctx or {}
+    params = bulk.published_params or {}
+    pn = _coord_pub_need()
+    if pn is None:
+        return "publication without a fixture"
+    pub_index, later = pn
+    need = _cb.need_start(later | {pub_index})
+    why = coordinate_basis_reason(need)
+    if why:
+        return why
+    vals = _coord_ledger.snapshot().values
+    patches = ctx.get("var_patches") or {}
+    active = _coord_patch_vec(patches, pub_index)
+    if vals is None or active is None:
+        return "publication not comparable"
+    later_rows = {}
+    for n in later:
+        v = _coord_patch_vec(patches, n)
+        if v is None:
+            return "publication not comparable"
+        later_rows[n] = v
+    lk = current_link()
+    axes = _coord_axes(lk.stat) if lk is not None else (0, 1, 2)
+    g92 = params.get("g92")
+    tb = bulk.tool_basis or {}
+    txyz = tb.get("xyz")
+    if not isinstance(g92, (list, tuple)) or len(g92) < 9 or not isinstance(txyz, (list, tuple)) or len(txyz) < 3:
+        return "publication not comparable"
+    pub_tlo = tuple(float(v) for v in txyz[:3]) + tuple(vals.tlo[3:] if vals.tlo else (0.0,) * 6)
+    return _cb.publication_refusal(vals, axes, pub_index, active, tuple(float(v) for v in g92[:9]), pub_tlo,
+                                   later_rows, q_patch=0.5e-6)
+
+
+#: the Plane route's need (v2 §4): G59 active, G54 written through the plane,
+#: G59–G59.3 the remap's scratch rows — opaque, so the post-write read is
+#: its effect proof; the L20 terms describe G10 L20, not the remap
+_COORD_PLANE_ROWS = (1, 6, 7, 8, 9)
+
+
+def _coord_need_touchoff(route: str, p: int) -> FrozenSet[str]:
+    if route == "plane":
+        return frozenset((_cb.INDEX, _cb.ORIGIN, _cb.G92, _cb.G92_STORED, _cb.TLO, _cb.UNITS)) \
+            | {_cb.row(n) for n in _COORD_PLANE_ROWS}
+    return _cb.need_touchoff(p)
+
+
+def _coord_stat_matches(conn: Link, vals: _cb.ReadValues, axes: Sequence[int]) -> Optional[str]:
+    """In the write thread: a FRESH poll still shows the status values the
+    confirmed read compared — index, active row, rotation, G92, TLO (v2 §5.1
+    step 5). The admit confirms nothing; it admits a basis still valid."""
+    try:
+        conn.stat.poll()
+    except Exception as e:  # noqa: BLE001
+        _trace.emit_exc("coord.admit_poll_failed", e)
+        return _STATUS_NOT_READ
+    st = conn.stat
+    if getattr(st, "g5x_index", None) != vals.index:
+        return COORD_TXT_CHANGED
+    try:
+        g5x = [float(v) for v in getattr(st, "g5x_offset")]
+        g92 = [float(v) for v in getattr(st, "g92_offset")]
+        tlo = [float(v) for v in getattr(st, "tool_offset")]
+        rot = float(getattr(st, "rotation_xy"))
+    except (AttributeError, TypeError, ValueError):
+        return _STATUS_NOT_READ
+    if vals.origin is None or vals.g92 is None or vals.tlo is None or vals.rotation is None:
+        return COORD_TXT_CHANGED
+    for i in axes:
+        for a, b in ((vals.origin[i], g5x[i]), (vals.g92[i], g92[i]), (vals.tlo[i], tlo[i])):
+            if abs(a - b) > _cb.e_component(a, b):
+                return COORD_TXT_CHANGED
+    if abs(vals.rotation - rot) > _cb.e_component(vals.rotation, rot):
+        return COORD_TXT_CHANGED
+    return None
+
+
+async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapping[str, float],
+                                    pstate: Any, expect: Any) -> Tuple[Optional[str], Optional[Callable[[], Optional[str]]], bool]:
+    """The touch-off's coordinate admission (v2 §5.1, v5 §1, v5 §5, v6 §1):
+    (refusal, the write's admit, post-write read wanted). After the hard
+    gates: the delivery and the PATH; INCONSISTENT refused; UNCONFIRMED read
+    first (a FULL read only — the touch-off never reads a name); everything
+    re-judged on the read (the keypad's target against the interpreter's
+    applied fixture); the L20 terms (L20-R, L20-G92 on the requested axes,
+    L20-ROW: no unrequested coordinate moves — never a healing); the drain
+    of the error channel (v4 §6.3); the write-thread admit (rev, Link, the
+    whole need CONFIRMED, a fresh poll equal to what the read compared).
+    `interim` (Q511-1, explicit only) on a path without a full read: as
+    dbd14cab, refused only on a KNOWN contradiction."""
+    if route != "plane" and not 1 <= p <= 9:
+        return f"Active fixture index {p} out of range", None, False
+    cfg = _coord_config(conn)
+    path = _coord_path(check_hash=False)
+    need = _coord_need_touchoff(route, p)
+    seq = conn.seq
+    if _coord_ledger.snapshot().link_seq != seq:
+        _coord_ledger.link(seq)
+    cls = _cb.classify(_coord_ledger.snapshot(), need, seq)
+    if path != _cb.PATH_PYTHON and cfg["delivery"] == _cb.DELIVERY_INTERIM:
+        if cls == _cb.INCONSISTENT:
+            return COORD_TXT_INCONSISTENT, None, False
+        _trace.emit("coord.touchoff_interim", path=path)
+        return None, None, False
+    if path == _cb.PATH_DETECTOR:
+        return COORD_TXT_NEEDS_FULL, None, False
+    if path != _cb.PATH_PYTHON:
+        return COORD_TXT_UNAVAILABLE, None, False
+    if cls == _cb.INCONSISTENT:
+        return COORD_TXT_INCONSISTENT, None, False
+    rows = set(_COORD_PLANE_ROWS) if route == "plane" else {p}
+    if cls != _cb.CONFIRMED:
+        ok, why = await _coord_read(conn, rows, deliberate=False, why="touchoff")
+        cls = _cb.classify(_coord_ledger.snapshot(), need, seq)
+        if cls == _cb.INCONSISTENT:
+            return COORD_TXT_INCONSISTENT, None, False
+        if cls != _cb.CONFIRMED:
+            return (why or coordinate_basis_reason(need) or COORD_TXT_CHANGED), None, False
+    snap = _coord_ledger.snapshot()
+    vals = snap.values
+    if vals is None or vals.index is None:
+        return COORD_TXT_CHANGED, None, False
+    # everything re-judged on the read: the applied fixture is the target
+    if route == "mdi":
+        if vals.index != p:
+            return (f"Touch-off target changed: interpreter {_cb.fixture_name(vals.index)}, "
+                    f"status {_cb.fixture_name(p)}"), None, False
+        why = touchoff_expect_check(_dc_replace(pstate, g5x_index=vals.index), expect)
+        if why:
+            return why, None, False
+        row_s = vals.rows.get(p)
+        g92s = vals.g92_stored
+        if row_s is None or g92s is None or vals.program_point is None or vals.origin is None or vals.g92 is None \
+                or vals.rotation is None:
+            return COORD_TXT_CHANGED, None, False
+        eff = tuple(g92s[1:10]) if g92s[0] else (0.0,) * 9
+        axes = _coord_axes(conn.stat)
+        requested = {"XYZABCUVW".index(k): float(v) for k, v in values.items() if k in "XYZABCUVW"}
+        why = _cb.touchoff_refusal(requested, axes, vals.program_point, vals.origin, vals.rotation, row_s,
+                                   row_s[9], vals.g92, eff)
+        if why:
+            _trace.emit("coord.touchoff_l20_refused", reason=why, requested=sorted(values), index=p)
+            return why, None, False
+    # the drain: every error effect booked before the final admit (v4 §6.3)
+    d = await _coord_drain(conn)
+    if d:
+        _trace.emit("coord.touchoff_not_drained", level="warn", why=d)
+        return COORD_TXT_NOT_DRAINED, None, False
+    snap = _coord_ledger.snapshot()
+    if _cb.classify(snap, need, seq) != _cb.CONFIRMED:
+        return COORD_TXT_CHANGED, None, False
+    rev = snap.rev
+    vals = snap.values
+    axes = _coord_axes(conn.stat)
+
+    def admit() -> Optional[str]:
+        s2 = _coord_ledger.snapshot()
+        if s2.rev != rev or s2.link_seq != seq or _cb.classify(s2, need, seq) != _cb.CONFIRMED:
+            return COORD_TXT_CHANGED
+        return _coord_stat_matches(conn, vals, axes)
+    return None, admit, True
+
+
+def _coord_basis_status() -> Dict[str, Any]:
+    """The `coord_basis` frame entry (v1 §4, v3 §10, v5 §9): the state of
+    the DISPLAY need, its reason, the path, capability and delivery, the
+    findings, the last read and the detector's point statement — built
+    from the ledger in the poller, never from the page."""
+    lk = current_link()
+    seq = lk.seq if lk is not None else None
+    s = _coord_ledger.snapshot()
+    inst = _coord_inst
+    path = (_cb.PATH_UNKNOWN if inst is None or inst["latched"] else inst["start_path"])
+    cap = inst["cap"] if inst is not None else _cb.CAP_UNTRIED
+    need = _cb.need_display()
+    state = _cb.classify(s, need, seq)
+    cfg = _coord_cfg if _coord_cfg is not None and _coord_cfg["seq"] == seq else None
+    point = None
+    if s.point is not None and lk is not None:
+        pos = getattr(lk.stat, "position", None)
+        if pos is not None and _cb.point_statement_holds(s, tuple(pos)[:9], seq, 1e-9):
+            point = {"at": s.point[3]}
+    v = s.values if (s.values is not None and s.values.full and s.values.link_seq == seq) else None
+    return {
+        "state": state.lower(),
+        "reason": None if state == _cb.CONFIRMED else _cb.basis_reason(s, need, seq, path, cap),
+        "path": path, "capability": cap,
+        "delivery": cfg["delivery"] if cfg else _cb.DELIVERY_ACTIVE,
+        "findings": dict(s.inconsistent),
+        "open_rows": sorted(int(r[3:]) for r in s.open if r.startswith("row")),
+        "index_open": _cb.INDEX in s.open,
+        "read": {"at": v.at, "id": v.read_id, "index": v.index, "index_stored": v.index_stored} if v else None,
+        "last": dict(_coord_last) if _coord_last else None,
+        "point": point,
+        # the SHOWN publication's own basis (v3 §10: named apart from the
+        # current one) — its START need and binding; None: confirmed
+        "publication": (_coord_basis_unconfirmed() if _bulk.published_ctx else None),
+    }
 
 
 #: a lease's stop for an axis whose row no longer carries that lease — another
@@ -9307,13 +10207,14 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             refused, ts_note = await _toolsetter_sync(armed, basis)
             if refused:
                 return refused
+            coord_note = await _coord_start_read("auto_step")          # as Cycle Start (F-G5X)
             admit = _basis_admit(basis, _start_admit("step", armed))   # as Cycle Start
             why = admit()
             if why:
                 return {"ok": False, "error": why}
             await set_mode(linuxcnc.MODE_AUTO, admit=admit)
             await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None, admit=admit)
-            return {"ok": True, "toolsetter": ts_note}
+            return {"ok": True, "toolsetter": ts_note, "coord": coord_note}
         return {"ok": True}
 
     if cmd == "auto_run":
@@ -9645,6 +10546,8 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         refused, ts_note = await _toolsetter_sync(armed, basis)
         if refused:
             return refused
+        # F-G5X: the read slot — after the preparation, before AUTO (v3 §5.2 B)
+        coord_note = await _coord_start_read("cycle_start")
         # The switch to AUTO aborts an MDI started since the snapshot
         # (Codex R216's rule): the class on a current read first, then at
         # the switch's write and at the start's, each with the kinematics
@@ -9655,7 +10558,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": why}
         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
         await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None, admit=admit)
-        return {"ok": True, "toolsetter": ts_note}
+        return {"ok": True, "toolsetter": ts_note, "coord": coord_note}
 
     if cmd == "cycle_pause":
         # Interrupting a running sequence is a stop (BG-08); resuming it
@@ -9910,6 +10813,19 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "cal_reset":
         require_armed(armed)
         return await _cal_reset(conn_key)
+
+    # F-G5X step 1: Offsets → Read from LinuxCNC — the deliberate read (a
+    # full read on a PYTHON path, the DETECTOR elsewhere; `error` tried once
+    # per press, `unavailable` / UNKNOWN never). Gate parameterRead: closed
+    # with the machine ON in AUTO (no automatic switch, Q508-1a).
+    if cmd == "coord_read":
+        require_armed(armed)
+        conn = link()
+        ok, why = await _coord_read(conn, range(1, 10), deliberate=True, why="offsets")
+        need = _cb.need_display()
+        confirmed = ok and coordinate_basis_reason(need) is None
+        return {"ok": ok, "confirmed": confirmed, "reason": why if not confirmed else None,
+                **({"error": why or "Coordinates not read"} if not ok else {})}
 
     # G30's stored position (operator P4): one sequence, three commands.
     if cmd == "read_g30":
@@ -10197,6 +11113,15 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                         snapshot_kins=pstate.kins_type, snapshot_g5x=pstate.g5x_index)
             return {"ok": False, "error": reason}
         pstate = _fstate
+        # F-G5X step 1: the coordinate admission — the read, the L20 terms,
+        # the drain and the write's own admit (v2 §5.1, v5 §5, v6 §1)
+        _p_target = 6 if route == "plane" else finite_int(pstate.g5x_index if pstate.g5x_index is not None else 0)
+        _cconn = link()
+        _cwhy, _cadmit, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect)
+        if _cwhy:
+            _trace.emit("touchoff.refused", level="warn", letters=sorted(values), reason=_cwhy,
+                        g5x_index=pstate.g5x_index, stage="coordinates")
+            return {"ok": False, "error": _cwhy}
         if route == "plane":
             extra = sorted(l for l in values if l not in ("X", "Y", "Z"))
             if extra:
@@ -10206,7 +11131,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                     f"[{values.get('Y', 0.0):.6f}] [{values.get('Z', 0.0):.6f}]")
             _datum_before = _status_runtime_mod.assemble_twp_datum(_reader_get)
             _seq_before = _reader_get("twp_datum_seq")
-            rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=30)
+            rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, line), wait=30, admit=_cadmit)
             if _cmd_rc_failed(rc):
                 _trace.emit("touchoff.plane_failed", level="warn", rc=rc, line=line)
                 return {"ok": False, "error": "Plane touch-off failed — see the error channel"}
@@ -10217,7 +11142,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _adopt_m535_datum(await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                               step="touchoff.plane")
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
-            return {"ok": True, "route": "plane", "index": 6}
+            _cnote = (await _coord_read(_cconn, _COORD_PLANE_ROWS, deliberate=False, why="touchoff_after"))[1] \
+                if _cpost else None
+            return {"ok": True, "route": "plane", "index": 6, "coord": _cnote}
         if "Z" in values:
             z_eoff = _reader_get("z_eoffset")
             if z_eoff is None:
@@ -10239,10 +11166,14 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # (interp_convert.cc convert_setup: p_int 0 → origin_index, then
         # find_current_in_system(p_int)), so for the normal case where the
         # named row IS active this is the same write as before.
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G10 L20 P{p} {words}"), wait=5)
+        if _p_target != p:
+            return {"ok": False, "error": COORD_TXT_CHANGED}
+        rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, f"G10 L20 P{p} {words}"), wait=5, admit=_cadmit)
         if _cmd_rc_failed(rc):
             _trace.emit("touchoff.mdi_failed", level="warn", rc=rc, words=words)
             return {"ok": False, "error": "Touch-off failed — see the error channel"}
+        # the post-write full read: the effect proof of the new row (v4 §4.1)
+        _cnote = (await _coord_read(_cconn, {p}, deliberate=False, why="touchoff_after"))[1] if _cpost else None
         link().stat.poll()
         _p_after = finite_int(getattr(_stat_now(), "g5x_index", p))
         if _p_after != p:
@@ -10251,12 +11182,12 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # poison the cache. The write itself was correct (explicit P).
             _trace.emit("touchoff.fixture_changed_after_write", level="warn",
                         wrote=p, active=_p_after, words=words)
-            return {"ok": True, "route": "mdi", "index": p,
+            return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
                     "table": [row.copy() for row in _wcs_cache]}
         off = list(getattr(_stat_now(), "g5x_offset", None) or [])
         if len(off) < 3:
             _trace.emit("touchoff.no_readback", level="warn", index=p)
-            return {"ok": True, "route": "mdi", "index": p,
+            return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
                     "table": [row.copy() for row in _wcs_cache]}
         for i, k in enumerate(_WCS_AXIS_KEYS):
             if i < len(off):
@@ -10269,7 +11200,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             wrote_all_xyz=wrote_all, prewrite_by_index={p: prewrite})
         _trace.emit("touchoff.mdi", level="info", index=p, words=words,
                     provenance=prov.get(p))
-        resp = {"ok": True, "route": "mdi", "index": p,
+        resp = {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
                 "table": [row.copy() for row in _wcs_cache]}
         if prov.get(p) == "cleared_mixed_angle":
             resp["provenance"] = {"index": p, "action": prov[p]}
@@ -14749,6 +15680,9 @@ async def ws_endpoint(ws: WebSocket):
                         rfl_status=_rfl_status,
                     )
 
+                    # F-G5X step 1: the coordinate basis of this cycle (small;
+                    # every frame — the DRO, strip, Offsets and Sim marks)
+                    status_msg["coord_basis"] = _coord_wire_now["v"]
                     # The toolsetter booking: on the connection's first frame and
                     # on every change (P2) — beside `data`, like tool_meta.
                     _booking = _ts_booking_for(client)

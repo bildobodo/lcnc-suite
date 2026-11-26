@@ -1701,7 +1701,8 @@ def parse(ctx: dict) -> dict:
     print("__TOOLSETTER__\t" + json.dumps({
         "routine": any(_ev[1] == "tool_touch_off" for _ev in canon.sub_events),
         "writes": None if _ts_writes is None else sorted(_ts_writes)}), file=sys.stderr, flush=True)
-    print("__PARAMS__\t" + json.dumps({"text": param_text, "g92": _g92_list}),
+    print("__PARAMS__\t" + json.dumps({"text": param_text, "g92": _g92_list,
+                                        "g5x_selects": list(getattr(canon, "g5x_selects", None) or [])}),
           file=sys.stderr, flush=True)
 
     result = {"file": filename,

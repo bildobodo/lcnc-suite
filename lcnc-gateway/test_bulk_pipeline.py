@@ -879,6 +879,28 @@ class TestRunBinding(unittest.TestCase):
         self._load()
         self.assertEqual(self._check(), (True, None))
 
+    def test_b_to_e_the_unconfirmed_basis_plugs_into_the_same_verdict(self):
+        """Codex R507 MT507-01 / F-G5X step 1: the basis the gateway knows
+        unconfirmed (its reason) is never verified; (d) a re-parse while it
+        stands stays unverified; (e) once the source answers None (a full
+        read, the publication's values equal), verified again. An equal
+        status, equal codes or an equal parse hash confirm nothing (MF4–MF6)."""
+        reason = {"now": None}
+        self.b._get_coord_basis_unconfirmed = lambda: reason["now"]
+        self._load()
+        self.assertEqual(self._check(), (True, None))
+        for why in ("Coordinates not confirmed — no full read here",
+                    "publication built from another G54 table",
+                    "Interpreter: G54 · Status: G55"):
+            with self.subTest(why=why):
+                reason["now"] = why
+                self.assertEqual(self._check(), (False, why))
+                self._load(reason="reparse")                                            # (d)
+                self.assertEqual(self._check(), (False, why), "a re-parse confirms nothing")
+        reason["now"] = None                                                          # (e)
+        self._load(reason="reparse")
+        self.assertEqual(self._check(), (True, None))
+
     def test_every_difference_from_the_published_start_is_not_verified(self):
         self._load()
 

@@ -117,6 +117,15 @@ class TestCapability(Base):
         self.assertEqual(isr.load_capability(self.dir, INST), cb.CAP_UNAVAILABLE)
         self.assertIsNone(isr.load_capability(self.dir, (1, 2)))  # a new instance starts untried
 
+    def test_the_path_latch_survives_a_gateway_restart(self):
+        """R513: UNKNOWN stays until a new session, even when the hash matches again."""
+        self.assertFalse(isr.load_path_latched(self.dir, INST))
+        isr.save_capability(self.dir, INST, cb.CAP_UNTRIED, path_latched=True)
+        self.assertTrue(isr.load_path_latched(self.dir, INST))
+        isr.save_capability(self.dir, INST, cb.CAP_OK)               # a later save never clears it
+        self.assertTrue(isr.load_path_latched(self.dir, INST))
+        self.assertFalse(isr.load_path_latched(self.dir, (1, 2)))  # a new instance: not latched
+
 
 class TestInstanceStart(Base):
     def test_start_wall(self):

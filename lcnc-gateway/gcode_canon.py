@@ -317,6 +317,11 @@ class PreviewCanon(Translated, ArcsToSegmentsMixin, StatMixin):
         # (which happens after the last move) never counts as a fixture used.
         self.wcs_used = []
         self._last_motion_g5x = None
+        # every fixture the PROGRAM switches to, in order, returns included
+        # (F-G5X step 1, v4 §2.4): a system selected after the start loads
+        # its STORED row — the publication binding compares exactly those
+        # rows with the interpreter's stored values; M2's reset counts too
+        self.g5x_selects = []
         # WCS EPOCH events (review P2 — the metre-off TWP preview): the
         # effective basis (g5x + g92 + rotation, per wcs_basis()) sampled at
         # every motion, recorded when it CHANGES: [(seq_at_change, g5x_index,
@@ -1055,6 +1060,8 @@ class PreviewCanon(Translated, ArcsToSegmentsMixin, StatMixin):
         idx = getattr(self, "g5x_index", None)
         if self._program_line():
             if idx != before:
+                if isinstance(idx, int):
+                    self.g5x_selects.append(idx)
                 # a switch reads the table (and re-applies G92 next: that call
                 # is the switch's, not a write)
                 self._switch_g92_line = self.lineno

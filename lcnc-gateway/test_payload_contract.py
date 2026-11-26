@@ -695,6 +695,8 @@ class TestTheMdiLine(_Dispatch):
         """Codex R367 VM-I11 rest B: z_eoffset −1 makes the 254-byte line of
         Z0 a 255-byte line — refused before the mode switch; with 0 the
         254-byte line goes out."""
+        import coord_fixture   # the dbd14cab write admission (F-G5X `interim`): the line's own guard
+        coord_fixture.interim(self)
         x = next(10.0 ** n for n in range(1, 300)
                  if len(f"G10 L20 P9 X{10.0 ** n:.6f} Z0.000000".encode()) == 254)
         r, _b = self._with_reader({"cmd": "touchoff", "axes": {"X": x, "Z": 0}}, z_eoffset=-1)

@@ -168,9 +168,25 @@ def load_capability(out_dir: str, instance: Optional[Sequence[int]]) -> Optional
     return cap if isinstance(cap, str) else None
 
 
-def save_capability(out_dir: str, instance: Sequence[int], capability: str) -> None:
+def save_capability(out_dir: str, instance: Sequence[int], capability: str,
+                    path_latched: Optional[bool] = None) -> None:
+    """The instance's capability — and its PATH latch (R513: an UNKNOWN
+    path stays UNKNOWN until a new session, even when the INI's hash
+    matches again later — across a gateway restart too). A latch once set
+    for the instance is never cleared here."""
+    old = load_json(os.path.join(out_dir, CAPABILITY_NAME))
+    same = old is not None and list(old.get("instance") or ()) == list(instance)
+    latched = bool(path_latched) or bool(same and old.get("path_latched"))
     write_json_atomic(os.path.join(out_dir, CAPABILITY_NAME),
-                      {"instance": list(instance), "capability": capability, "at": time.time()})
+                      {"instance": list(instance), "capability": capability, "path_latched": latched,
+                       "at": time.time()})
+
+
+def load_path_latched(out_dir: str, instance: Optional[Sequence[int]]) -> bool:
+    v = load_json(os.path.join(out_dir, CAPABILITY_NAME))
+    if v is None or instance is None or list(v.get("instance") or ()) != list(instance):
+        return False
+    return bool(v.get("path_latched"))
 
 
 def main(argv: List[str]) -> int:

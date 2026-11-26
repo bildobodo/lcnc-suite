@@ -118,6 +118,7 @@ class BulkPipeline:
         get_wcs_off_flat: Optional[Callable[[], Optional[list]]] = None,
         get_toolsetter_ctx: Optional[Callable[[], Optional[dict]]] = None,
         get_run_basis: Optional[Callable[[], Optional[dict]]] = None,
+        get_coord_basis_unconfirmed: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
         self._get_stat = get_stat
         # The run in progress (the gateway's run_basis, plan „Prüfung im
@@ -130,6 +131,9 @@ class BulkPipeline:
         # gateway's fixture cache + g92) — captured at spawn so a touch-off
         # DURING the parse can be recognised as staling it. None = no claim.
         self._get_wcs_off_flat = get_wcs_off_flat or (lambda: None)
+        # the coordinate basis the gateway knows to be unconfirmed (a reason,
+        # or None) — ONE more source of run_start_check's coordinate term
+        self._get_coord_basis_unconfirmed = get_coord_basis_unconfirmed or (lambda: None)
         # (live switchkins type, live plane frame [p,t1,t2]) for the parse
         # ctx — the fifth freshness input. Default (None, None): untracked
         # the parse inputs' generation (P2b-3, calc_lifetime.Generation) — set by
@@ -654,6 +658,14 @@ class BulkPipeline:
             return False, "no published start"
         if stat is None:
             return False, "no controller status"
+        # the coordinate basis (F-G5X step 1, Codex R507–R513): the START need
+        # of this publication confirmed by a full read, and the publication
+        # built from the values the interpreter has (its applied start state,
+        # the stored rows it selects later) — an equal status, equal codes or
+        # an equal parse hash confirm nothing
+        coord = self._get_coord_basis_unconfirmed()
+        if coord:
+            return False, coord
         if getattr(stat, "g5x_index", None) != ctx.get("g5x_index"):
             return False, "another fixture"
         if self._build_wcs_rotation_patches() != ctx.get("var_patches"):
