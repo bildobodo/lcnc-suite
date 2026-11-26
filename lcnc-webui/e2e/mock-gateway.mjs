@@ -388,6 +388,71 @@ let replies = {};
 // sets it null or resets; the client drops a key a frame lacks.
 let envelope = {};
 const withEnvelope = (frame) => ({ ...frame, ...envelope });
+// The start question (start message, plans v2 + v3, Codex R502–R505): how the
+// mock answers a start from idle — cycle_start, auto_step, auto_run. Unscripted
+// it is the gateway's ordinary verified start: ok, its `attempt` echoed
+// (auto_run the direct path's `auto: "written"`). {op: "startPolicy", policy}:
+//   ask: {reason, why, verified, offers, version, at}  — a start WITHOUT a
+//        consent of the connection's open ask is asked (the ask names the
+//        start's own attempt, program and action, like the gateway's); the
+//        matching consent (ask_id, an offered kind) starts it
+//   delayMs: the reply comes that much later; silent: no reply at all
+//   sequence: auto_run answers rfl "accepted" + a seq_id, and the rfl_status
+//        phases follow (`sequenceStatus`: "before" sends one BEFORE the reply)
+// An abort / estop voids every open ask (R505 S1) and tells its connection
+// (`start_ask_voided`, S3). A start without `attempt` is an old client's: an
+// ask becomes the reload words.
+const START_CMDS = new Set(["cycle_start", "auto_step", "auto_run"]);
+let startPolicy = null;
+let startAskSeq = 0;
+let rflSeq = 0;
+const openAsks = new Map();   // ws -> {ask_id, attempt, offers}
+const startAction = (cmd) => cmd === "auto_step" ? "step" : cmd === "auto_run" ? "rfl" : "start";
+function answerStart(ws, cmd, msg) {
+  const p = startPolicy ?? {};
+  if (p.silent) return;
+  const attempt = msg.attempt;
+  let reply;
+  const open = openAsks.get(ws);
+  const consent = msg.consent && typeof msg.consent === "object" ? msg.consent : null;
+  if (consent && open && consent.ask_id === open.ask_id && attempt === open.attempt && open.offers.includes(consent.kind)) {
+    openAsks.delete(ws);
+    reply = { ok: true };
+  } else if (p.ask && attempt === undefined) {
+    reply = { ok: false, error: "Reload the page to confirm this start" };
+  } else if (p.ask) {
+    const ask_id = ++startAskSeq;
+    const offers = Array.isArray(p.ask.offers) ? p.ask.offers : ["unchecked"];
+    openAsks.set(ws, { ask_id, attempt, offers });
+    reply = { ok: false, error: "Check not finished — confirm the start",
+              ask: { ask_id, attempt, program_id: msg.program_id ?? null,
+                     version: p.ask.version ?? (cmd === "auto_run" ? msg.version ?? null : msg.check?.version ?? null),
+                     verified: p.ask.verified ?? true, why: p.ask.why ?? null, reason: p.ask.reason ?? "check_running",
+                     action: startAction(cmd), start_line: cmd === "auto_run" ? Number(msg.line ?? 0) : 0, offers,
+                     at: p.ask.at ?? "entry", ask_restricted: false } };
+  } else {
+    reply = { ok: true };
+  }
+  if (reply.ok && cmd === "auto_run") {
+    if (p.sequence) {
+      const seq_id = ++rflSeq;
+      reply = { ...reply, rfl: "accepted", seq_id };
+      const rfl = (phase, ok = true) => broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: {},
+        rfl_status: { phase, ok, ts: Date.now() + Math.random(), seq_id, attempt: attempt ?? null } }));
+      if (p.sequenceStatus === "before") rfl("running");
+      else setTimeout(() => rfl("running"), 50);
+    } else reply = { ...reply, auto: "written" };
+  }
+  const frame = JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ...(attempt !== undefined ? { attempt } : {}), ...reply });
+  if (p.delayMs) setTimeout(() => { try { ws.send(frame); } catch { /* closed */ } }, p.delayMs);
+  else ws.send(frame);
+}
+function voidStartAsks(by) {
+  for (const [ws, oa] of openAsks) {
+    try { ws.send(JSON.stringify({ type: "start_ask_voided", ask_id: oa.ask_id, attempt: oa.attempt, by })); } catch { /* closed */ }
+  }
+  openAsks.clear();
+}
 // The gateway's settings store (button gates BG-19): a protected section
 // acts on the page only once the SERVER holds it — the real gateway answers
 // a save_settings and sends every client the full blob (settings_changed).
@@ -445,7 +510,7 @@ wss.on("connection", (ws, req) => {
   const conn = ++replayConn;
   // the HTTP record's id where a browser routed the handshake (Firefox, replay 5b)
   replay({ kind: "open", conn, origin: originOf(req), req_id: req.headers["x-e2e-req"] ?? null });
-  ws.on("close", () => replay({ kind: "close", conn }));
+  ws.on("close", () => { openAsks.delete(ws); replay({ kind: "close", conn }); });
   for (const frame of connectFrames()) ws.send(JSON.stringify(frame));
   ws.on("message", (buf) => {
     let msg = null;
@@ -474,8 +539,11 @@ wss.on("connection", (ws, req) => {
       ws.send(JSON.stringify({ type: "pong" }));
       if (Number.isInteger(msg?.seq)) ws.lastHbSeq = msg.seq;   // for {op: "hb_answer"} in quiet mode
     }
+    // an Abort / E-Stop voids every open start ask first (R505 S1)
+    if (cmd === "abort" || cmd === "estop") voidStartAsks(cmd);
     // "silent": a gateway that does not answer (yet) — the scripted slow read
     if (cmd && replies[cmd] === "silent") { /* no reply */ }
+    else if (cmd && START_CMDS.has(cmd) && !replies[cmd]) answerStart(ws, cmd, msg);
     // a table read names its table (P4-2) and its proof (P6 tool files read)
     // — a scripted read without them gets the mock's: the table, and a
     // COMPLETE proof over its rows (the gateway's reply for a table
@@ -558,6 +626,7 @@ wss.on("connection", (ws, req) => {
 //   {op: "renewals"}                   the jog lease's renewals and the heartbeats, timed (P1b)
 //   {op: "clearRenewals"}              forget them
 //   {op: "leaseExpired", id, …}        an IMITATION of the gateway's jog_lease_expired (P1b)
+//   {op: "startPolicy", policy}        how a start from idle is answered (the start question)
 ctlWss.on("connection", (ws) => {
   ws.on("error", () => {}); // spec closes the ctl socket right after the reply
   ws.on("message", (buf) => {
@@ -604,6 +673,8 @@ ctlWss.on("connection", (ws) => {
       refuseWs = false;
       replies = {};
       envelope = {};
+      startPolicy = null;
+      openAsks.clear();
       settingsStore = {};
       settingsEcho = true;
       settingsRevs = {};
@@ -737,6 +808,9 @@ ctlWss.on("connection", (ws) => {
       // one command's correlated reply, the others kept (null removes it)
       replies = { ...replies, [m.cmd]: m.reply ?? undefined };
       if (m.reply == null) delete replies[m.cmd];
+    } else if (m.op === "startPolicy") {
+      startPolicy = m.policy && typeof m.policy === "object" ? m.policy : null;
+      if (!startPolicy?.ask) openAsks.clear();
     } else if (m.op === "refuseWs") {
       refuseWs = m.on === true;
     } else if (m.op === "shutdownClose") {

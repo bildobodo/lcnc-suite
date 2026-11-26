@@ -167,7 +167,7 @@ VIEWER = ("bake-hold.viewer", "collisions.viewer", "fatpaths.viewer", "findings.
           "tool-shape-sim.viewer", "toolsetter.viewer", "viewcube.viewer", "viewer", "frames")
 PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
            "keyboard-guards", "feedback-channels", "disarmed", "tabs", "select-writes",
-           "sim-panel.viewer", "scrub-start.viewer", "strip-actions", "program-identity")
+           "sim-panel.viewer", "scrub-start.viewer", "strip-actions", "program-identity", "start-ask")
 TOOLS = ("example-tool-library", "freecad-import", "tool-geometry", "tool-holder", "tool-marker",
          "tool-import", "tool-table-read", "tool-preview", "tool-edit", "tool-load", "tool-forms")
 TOOLSETTER = ("toolsetter-setup", "g30", "forms", "toolsetter.viewer", "feature-switches")
@@ -280,6 +280,10 @@ RULES: tuple[Rule, ...] = (
              "gcodeHighlight.ts", "gcodeCmLanguage.ts", "gcodeRfl.ts", "subRows.ts",
              "runBasis.ts", "useMdiHistory.ts", "limitMarks.ts", "toolMarks.ts"),
          "the program panel, its editor and the run", browser=PROGRAM),
+    Rule(src("startCheck.ts", "startAttempt.ts", "StartCheckDialog.vue"),
+         "the start question (start message): every start from idle — the buttons, Space, the gamepad, "
+         "run from line — its one attempt and its dialog, held through the press",
+         browser=PROGRAM + ("dialogs", "press-release", "touch-hold")),
     Rule(src("FileBrowser.vue", "browseFailure.ts", "download.ts"),
          "the file browser: programs, macros and tool import",
          browser=PROGRAM + ("macros", "tool-import", "example-tool-library")),
