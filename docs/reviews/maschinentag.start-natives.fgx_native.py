@@ -211,6 +211,19 @@ def main(argv=None) -> int:
             report["journal_lines"] = len(j.splitlines())
     except Exception as e:  # noqa: BLE001
         report["journal_error"] = repr(e)
+    # LinuxCNC's own print / debug files (the linuxcnc script's mktemp under
+    # /tmp; a stopped instance leaves them): the newest of this run
+    try:
+        t0 = (a.run_dir / "pre.json").stat().st_mtime
+        for kind in ("print", "debug"):
+            files = sorted((p for p in Path("/tmp").glob(f"linuxcnc.{kind}.*") if p.stat().st_mtime >= t0),
+                           key=lambda p: p.stat().st_mtime)
+            if files:
+                text = files[-1].read_text(errors="replace")
+                report[f"lcnc_{kind}"] = {"file": str(files[-1]), "lines": [ln for ln in text.splitlines()
+                    if re.search(r"(?i)python|toplevel|plugin|syntax|error|exception|traceback", ln)][-40:]}
+    except Exception as e:  # noqa: BLE001
+        report["lcnc_files_error"] = repr(e)
     nr.write_json(a.run_dir / "report.json", report)
     print(f"fgx_native: {'error: ' + report['error'] if report.get('error') else 'done'} — restore "
           f"{report['restore']['outcome']} → {a.run_dir / 'report.json'}")
