@@ -834,7 +834,7 @@ class TestRunBinding(unittest.TestCase):
         self.live.axis_mask = 0b101111                      # X Y Z A C
         self.live.g92_offset = [0.0] * 9
         self.live.tool_offset = (0.0, 0.0, 41.5) + (0.0,) * 6
-        self.live.gcodes = (0, 10, 170, 430)
+        self.live.gcodes = (0, 10, 170, 430, 540)
         self.live.tool_in_spindle = 1
         self.live.tool_table = [types.SimpleNamespace(id=13, zoffset=48.2, diameter=8.0)]
         self.run = None
@@ -879,6 +879,29 @@ class TestRunBinding(unittest.TestCase):
         self._load()
         self.assertEqual(self._check(), (True, None))
 
+    def test_a_status_out_of_step_with_the_interpreter_is_never_verified(self):
+        """The VM's P2 state (start message, Step 0 P2, 2026-11-26): a
+        publication made with the status in G55; an abort before the first
+        move leaves the interpreter in G54 (an M2 read ahead) while the status
+        keeps g5x_index 2 — its own codes say 540. The fixture term compares
+        the status with the publication (2 == 2): without the status term the
+        start is VERIFIED, and the machine ran G54 (X10 Y10)."""
+        import unittest.mock
+        from gateway_util import STATUS_STALE_FIXTURE, STATUS_STALE_TLO
+        self.live.g5x_index = 2
+        self.live.gcodes = (0, 10, 170, 430, 550)
+        self._load()
+        self.assertEqual(self._check(), (True, None), "in step: verified")
+        self.live.gcodes = (0, 10, 170, 430, 540)       # the interpreter after the abort
+        self.assertEqual(self._check(), (False, STATUS_STALE_FIXTURE))
+        with unittest.mock.patch("bulk_pipeline.status_modal_mismatch", lambda *a: None):
+            self.assertEqual(self._check(), (True, None), "red without the term: the false VERIFIED")
+        # P3: the G49 read ahead, the status keeping its tool offset
+        self.live.gcodes = (0, 10, 170, 490, 550)
+        self.assertEqual(self._check(), (False, STATUS_STALE_TLO))
+        self.live.gcodes = (0, 10, 170, 430, 550)
+        self.assertEqual(self._check(), (True, None), "back in step")
+
     def test_every_difference_from_the_published_start_is_not_verified(self):
         self._load()
 
@@ -899,7 +922,7 @@ class TestRunBinding(unittest.TestCase):
             "rotary": lambda: setattr(self.live, "actual_position", [0.0] * 3 + [0.02] + [0.0] * 5),
             "rotary set": lambda: setattr(self.live, "axis_mask", 0b111111),
             "tool start": lambda: setattr(self.live, "tool_offset", (0.0, 0.0, 41.6) + (0.0,) * 6),
-            "tool mode": lambda: setattr(self.live, "gcodes", (0, 10, 170, 490)),
+            "tool mode": lambda: setattr(self.live, "gcodes", (0, 10, 170, 490, 540)),
             "tool in spindle": lambda: setattr(self.live, "tool_in_spindle", 2),
             "table row": lambda: setattr(self.live, "tool_table",
                                          [types.SimpleNamespace(id=13, zoffset=48.3, diameter=8.0)]),
@@ -1087,7 +1110,7 @@ class TestVerifyAtTheActualOffset(unittest.TestCase):
         self.ngc = os.path.join(self.tmp.name, "p.ngc")
         open(self.ngc, "w").write("G53 G0 Z0\nG43 H13\nG0 Z5\nM2\n")
         self.live = types.SimpleNamespace(ini_filename=self.ini, g5x_index=1, axis_mask=0b111,
-                                          actual_position=[0.0] * 9, gcodes=(430,),
+                                          actual_position=[0.0] * 9, gcodes=(430, 540),
                                           tool_offset=(0.0, 0.0, 65.0512) + (0.0,) * 6)
         self.b = BulkPipeline(get_stat=lambda: self.live, get_machine_units=lambda: "mm",
                               build_wcs_rotation_patches=lambda: {})

@@ -42,7 +42,7 @@ import lcnc_trace as _trace
 from tool_import import decode_tool_blob
 from gateway_util import (AXIS_LETTERS, PIN_UNSUPPORTED_EXIT, evaluate_limits_drift,
                           evaluate_start_drift, evaluate_tlo_drift, evaluate_wcs_offset_drift,
-                          program_source, rotary_seed_values, start_tlo_seed)
+                          program_source, rotary_seed_values, start_tlo_seed, status_modal_mismatch)
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 GCODE_WORKER_PATH = os.path.join(_BASE_DIR, "gcode_parse_worker.py")
@@ -654,6 +654,15 @@ class BulkPipeline:
             return False, "no published start"
         if stat is None:
             return False, "no controller status"
+        # the status in step with the interpreter (start message, Step-0
+        # P1/P2): after an abort that dropped the queued offset messages the
+        # status names a fixture / tool offset the interpreter no longer has —
+        # a publication made from it would verify a path the machine does not
+        # run (status_modal_mismatch)
+        stale = status_modal_mismatch(getattr(stat, "gcodes", None), getattr(stat, "g5x_index", None),
+                                      getattr(stat, "tool_offset", None))
+        if stale:
+            return False, stale
         if getattr(stat, "g5x_index", None) != ctx.get("g5x_index"):
             return False, "another fixture"
         if self._build_wcs_rotation_patches() != ctx.get("var_patches"):

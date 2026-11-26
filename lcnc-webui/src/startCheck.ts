@@ -104,6 +104,10 @@ export function startWhyWords(why: string | null | undefined): string {
   if (w.startsWith("drift open: limit")) return "Preview older than the soft limits";
   if (w.startsWith("drift open: tlo") || w.startsWith("drift open: tool")) return "Preview older than the tool offsets";
   if (w === "the program text is not the published one") return "Program changed on disk";
+  // the status out of step with the interpreter after an abort (start
+  // message, Step-0 P1/P2): what the strip shows is not what will run
+  if (w === "status out of step: fixture") return "Status shows another fixture than the controller";
+  if (w === "status out of step: tool offset") return "Status shows another tool offset than the controller";
   if (w === "another fixture" || w === "another fixture table" || w === "another G92") return "Preview made for other work offsets";
   if (w === "another kinematics state") return "Preview made for another kinematics mode";
   if (w === "another rotary pose") return "Preview made for another rotary position";

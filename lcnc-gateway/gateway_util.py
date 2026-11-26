@@ -1756,6 +1756,67 @@ _G43_FAMILY = (430, 431, 432)
 _G49_CODE = 490
 
 
+#: STAT.gcodes' coordinate-system codes (modal group 12, ×10): G54 … G59,
+#: G59.1 … G59.3 — interp_write.cc write_g_codes gez[8]: 530 + 10·i for
+#: i < 7, 584 + i above. No other modal group reports a value among them.
+G5X_CODES = (540, 550, 560, 570, 580, 590, 591, 592, 593)
+
+#: The whys of `status_modal_mismatch` (the page names each, startCheck.ts).
+STATUS_STALE_FIXTURE = "status out of step: fixture"
+STATUS_STALE_TLO = "status out of step: tool offset"
+STATUS_MODES_UNREAD = "status modal codes not read"
+
+
+def status_modal_mismatch(gcodes, g5x_index, tool_offset) -> Optional[str]:
+    """Does the status contradict ITSELF at a start from idle (start message,
+    Step-0 P1/P2, coordinator R507)? While the interpreter is idle (or the
+    task not in AUTO) STAT.gcodes IS the interpreter's own modal state
+    (2.9.4 emctask.cc emcTaskUpdate: interp.active_g_codes), whereas
+    g5x_index / g5x_offset / rotation_xy / tool_offset are written only when
+    the canon message queued for them EXECUTES (emctaskmain.cc
+    emcTaskIssueCommand, EMC_TRAJ_SET_G5X / _SET_OFFSET). An abort drops that
+    queue (emctask.cc emcTaskAbort: interp_list.clear()) after the read-ahead
+    changed the interpreter (an M2 read ahead resets to G54) — measured on
+    the VM: #5220 1, gcodes 540, g5x_index 2, and the program without a
+    fixture word ran in G54 while a preview of G55 was verified.
+
+    Two contradictions the codes can show: the active G5x code is not the
+    status's fixture index; G49 with a non-zero status tool offset, or a G43
+    code (the interpreter's offset is non-zero — write_g_codes gez[9]) with an
+    all-zero one. Not seen (blind): a stale VALUE inside the same code —
+    the fixture's offsets or rotation, the tool offset's length, G92.
+    Meaningful at idle only (running, the codes are the motion's tag). None:
+    no contradiction; an unread or malformed code set is its own why, never
+    a claim. Pure."""
+    try:
+        codes = [int(round(float(c))) for c in (gcodes or ())]
+    except (TypeError, ValueError):
+        return STATUS_MODES_UNREAD
+    if not codes:
+        return STATUS_MODES_UNREAD
+    g5x = [c for c in codes if c in G5X_CODES]
+    try:
+        idx = int(g5x_index)
+    except (TypeError, ValueError):
+        return STATUS_MODES_UNREAD
+    if len(g5x) != 1 or not 1 <= idx <= 9:
+        return STATUS_MODES_UNREAD
+    if g5x[0] != G5X_CODES[idx - 1]:
+        return STATUS_STALE_FIXTURE
+    try:
+        vals = [float(v) for v in (tool_offset or ())]
+    except (TypeError, ValueError):
+        return STATUS_MODES_UNREAD
+    if not vals or not all(math.isfinite(v) for v in vals):
+        return STATUS_MODES_UNREAD
+    nonzero = any(v != 0.0 for v in vals)
+    if _G49_CODE in codes and nonzero:
+        return STATUS_STALE_TLO
+    if set(codes) & set(_G43_FAMILY) and not nonzero:
+        return STATUS_STALE_TLO
+    return None
+
+
 def start_tlo_seed(applied, gcodes, axis_mask, override=None, seed_tool=None):
     """The tool offset a program STARTS with (VP-I20, Codex R51–R57): the
     machine inherits its modal G43 state at program start, so the preview

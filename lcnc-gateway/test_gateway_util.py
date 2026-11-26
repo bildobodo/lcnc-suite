@@ -29,6 +29,62 @@ from gateway_util import (
 )
 
 
+class TestStatusModalMismatch(unittest.TestCase):
+    """The status against its OWN modal codes at a start from idle (start
+    message, Step 0 P1–P3, 2026-11-26): STAT.gcodes is the interpreter's
+    state at idle, g5x_index / tool_offset the last EXECUTED messages."""
+    # STAT.gcodes as the binding gives it (17 groups, ×10): G54, G49
+    STAT = (0, 10, -1, 170, 400, 210, 900, 940, 540, 490, 980, 640, -1, 970, 911, 80, -1)
+
+    def codes(self, g5x=540, tlo=490):
+        c = list(self.STAT)
+        c[8], c[9] = g5x, tlo
+        return tuple(c)
+
+    def test_the_p2_state_the_fixture_out_of_step(self):
+        # VM P2: #5220 1, gcodes 540, g5x_index 2 — the machine ran G54
+        self.assertEqual(gateway_util.status_modal_mismatch(self.codes(540), 2, (0.0,) * 9),
+                         gateway_util.STATUS_STALE_FIXTURE)
+        self.assertEqual(gateway_util.status_modal_mismatch(self.codes(550), 1, (0.0,) * 9),
+                         gateway_util.STATUS_STALE_FIXTURE, "the other way round")
+
+    def test_every_fixture_in_step(self):
+        for i, code in enumerate((540, 550, 560, 570, 580, 590, 591, 592, 593), start=1):
+            with self.subTest(index=i):
+                self.assertIsNone(gateway_util.status_modal_mismatch(self.codes(code), i, (0.0,) * 9))
+                other = 540 if code != 540 else 550
+                self.assertEqual(gateway_util.status_modal_mismatch(self.codes(other), i, (0.0,) * 9),
+                                 gateway_util.STATUS_STALE_FIXTURE)
+
+    def test_the_p3_state_the_tool_offset_out_of_step(self):
+        z50 = (0.0, 0.0, 50.0) + (0.0,) * 6
+        # VM P3: the G49 read ahead, the status keeping H1's 50
+        self.assertEqual(gateway_util.status_modal_mismatch(self.codes(540, 490), 1, z50),
+                         gateway_util.STATUS_STALE_TLO)
+        # a G43 read ahead, the status still without an offset
+        for g43 in (430, 431, 432):
+            self.assertEqual(gateway_util.status_modal_mismatch(self.codes(540, g43), 1, (0.0,) * 9),
+                             gateway_util.STATUS_STALE_TLO)
+        self.assertIsNone(gateway_util.status_modal_mismatch(self.codes(540, 430), 1, z50))
+        self.assertIsNone(gateway_util.status_modal_mismatch(self.codes(540, 490), 1, (0.0,) * 9))
+
+    def test_the_blind_spots_a_value_inside_the_same_code(self):
+        # named, not detected: the tool offset's length (H1 → H2 read ahead,
+        # both G43); the fixture's own offsets, its rotation and G92 are not
+        # in the codes at all
+        self.assertIsNone(gateway_util.status_modal_mismatch(self.codes(540, 430), 1, (0.0, 0.0, 12.0) + (0.0,) * 6))
+
+    def test_unread_or_malformed_is_its_own_why_never_a_claim(self):
+        u = gateway_util.STATUS_MODES_UNREAD
+        z = (0.0,) * 9
+        for gcodes, idx, tlo in ((None, 1, z), ((), 1, z), ((0, 10, 170), 1, z), ((540, 550), 1, z),
+                                 (("x",), 1, z), (self.codes(), None, z), (self.codes(), 0, z),
+                                 (self.codes(), 10, z), (self.codes(), 1, None), (self.codes(), 1, (math.nan,) * 9),
+                                 (self.codes(), "a", z)):
+            with self.subTest(gcodes=gcodes, idx=idx, tlo=tlo):
+                self.assertEqual(gateway_util.status_modal_mismatch(gcodes, idx, tlo), u)
+
+
 class TestPathContainment(unittest.TestCase):
     """Uses a real temp tree + real symlinks so realpath behaviour (issue #20)
     is exercised deterministically rather than depending on the host FS."""

@@ -105,6 +105,17 @@ describe("the gateway's whys in the operator's words (≤ 60)", () => {
   const src = readFileSync(fileURLToPath(new URL("../../lcnc-gateway/bulk_pipeline.py", import.meta.url)), "utf8");
   const body = src.slice(src.indexOf("def run_start_check"), src.indexOf("def preview_origin_status"));
   const whys = [...body.matchAll(/return False, "([^"]+)"/g)].map(m => m[1]!);
+  // ... and the status term's whys (gateway_util.status_modal_mismatch: returned through a variable)
+  const util = readFileSync(fileURLToPath(new URL("../../lcnc-gateway/gateway_util.py", import.meta.url)), "utf8");
+  const statusWhys = [...util.matchAll(/^STATUS_[A-Z_]+ = "([^"]+)"$/gm)].map(m => m[1]!);
+  it("the status term's whys each have their own line", () => {
+    expect(statusWhys.length).toBe(3);
+    for (const w of statusWhys) {
+      const words = startWhyWords(w);
+      expect(words, w).not.toBe("Preview is not the start state");
+      expect(words.length, w).toBeLessThanOrEqual(60);
+    }
+  });
   it("each has its own line", () => {
     expect(whys.length).toBeGreaterThanOrEqual(12);
     for (const w of whys) {
@@ -115,5 +126,8 @@ describe("the gateway's whys in the operator's words (≤ 60)", () => {
     expect(startWhyWords("drift open: table_mtime")).toBe("Preview older than the tool table");
     expect(startWhyWords("toolsetter values to be written")).toBe("Preview older than the toolsetter values");
     expect(startWhyWords("toolsetter values the program writes")).toBe("The program sets toolsetter values itself");
+    expect(startWhyWords("status out of step: fixture")).toBe("Status shows another fixture than the controller");
+    expect(startWhyWords("status out of step: tool offset")).toBe("Status shows another tool offset than the controller");
+    expect(startWhyWords("status modal codes not read")).toBe("Start state not read");
   });
 });
