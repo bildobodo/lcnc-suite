@@ -29,7 +29,7 @@ def big_program(n: int) -> str:
     return "\n".join(lines + ["M2"]) + "\n"
 
 
-def make_step(nr):
+def make_step(nr, only=None):
     def step(ctx):
         c = ctx["client"]
         rep = ctx["report"].setdefault("start", {"cases": {}, "case_errors": {}})
@@ -115,6 +115,8 @@ def make_step(nr):
             return None
 
         def case(name, fn):
+            if only and not any(name.startswith(o) for o in only):
+                return
             t_ns = time.time_ns()
             try:
                 rep["cases"][name] = fn()
@@ -132,26 +134,22 @@ def make_step(nr):
         nr._routine(c, "G53 G0 Z0", require_busy=False, deadline=60.0)
         nr._routine(c, "G53 G0 X10 Y10", require_busy=False, deadline=60.0)
 
-        # N1: an early start — the preview is not this start's: the program
-        # text on disk changed right before the press (start2's big-program
-        # form was published before the page could press: no unverified start)
+        # N1: an unverified start from line 0 (plan v2 §8.3 N1's class): the
+        # preview is not this start's — an index-only fixture switch (G55 with
+        # G54's offsets) has no idle edge, so it stays "another fixture"
+        # (start2/start3: a text change or a big program re-published before
+        # the page could press)
         def n1():
             load("start_n1.ngc", PROG)
-            p = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "wait_file", "ready": str(ctx["run"] / "n1.ready"),
-                                                         "go": str(ctx["run"] / "n1.go")},
-                       {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"}, {"do": "wait", "ms": 1500},
-                       {"do": "hold_start"}, {"do": "dialog"}, {"do": "confirm"}, {"do": "wait", "ms": 3000},
-                       {"do": "words"}], background=True)
-            t0 = time.monotonic()
-            while not (ctx["run"] / "n1.ready").exists() and time.monotonic() - t0 < 120:
-                time.sleep(0.1)
-            path = Path(c.status.get("active_file") or "")
-            changed = path.is_file()
-            if changed:
-                path.write_text(PROG + "(changed on disk)\n")
-            (ctx["run"] / "n1.go").write_text("go")
-            o, e = p.communicate(timeout=600)
-            return {"text_changed": changed, "page": parse(o, e), "status_after": {"interp": c.status.get("interp_state")}}
+            prep = [nr._short(c, "G10 L2 P2 X0 Y0 Z0 R0"), nr._short(c, "G55")]
+            settle()
+            p = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"},
+                       {"do": "wait", "ms": 1500}, {"do": "hold_start"}, {"do": "dialog"}, {"do": "confirm"},
+                       {"do": "wait", "ms": 3000}, {"do": "words"}])
+            out = {"prep": [str(x)[:80] for x in prep], "page": p, "status_after": {"interp": c.status.get("interp_state")}}
+            abort_all()
+            nr._short(c, "G54")
+            return out
         case("N1_unverified_early_start", n1)
 
         load("start_prog.ngc", PROG)
@@ -222,8 +220,13 @@ def make_step(nr):
             return {"page": probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "space", "ms": 2000}, {"do": "dialog"}, {"do": "cancel"}])}
         case("N6_space_held", n6)
 
-        # N7: the dialog open, another client starts → it closes
+        # N7: the dialog open, another client starts → it closes. The page's
+        # question made sure: an unverified start (an index-only fixture switch;
+        # start3's page found its check finished and started without one)
         def n7():
+            nr._short(c, "G10 L2 P2 X0 Y0 Z0 R0")
+            nr._short(c, "G55")
+            settle()
             p = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "hold_start", "ms": 700}, {"do": "dialog"},
                        {"do": "wait_file", "ready": str(ctx["run"] / "n7.ready"), "go": str(ctx["run"] / "n7.go")},
                        {"do": "wait", "ms": 2500}, {"do": "dialog", "settle": 100}], background=True)
@@ -238,7 +241,10 @@ def make_step(nr):
                 r = raw("cycle_start", **base, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"})
             (ctx["run"] / "n7.go").write_text("go")
             o, e = p.communicate(timeout=300)
-            return {"other_client_start": {k: r.get(k) for k in ("ok", "error")}, "page": parse(o, e)}
+            out = {"other_client_start": {k: r.get(k) for k in ("ok", "error")}, "page": parse(o, e)}
+            abort_all()
+            nr._short(c, "G54")
+            return out
         case("N7_other_client_starts", n7)
         return []
     return ("start", step)
@@ -249,6 +255,7 @@ def main(argv=None) -> int:
     ap.add_argument("--scripts", type=Path, required=True)
     ap.add_argument("--run-dir", type=Path, required=True)
     ap.add_argument("--commit", required=True)
+    ap.add_argument("--only", nargs="*", default=None)
     a = ap.parse_args(argv)
     sys.path.insert(0, str(a.scripts.resolve() / "scripts"))
     import native_run as nr
@@ -259,7 +266,7 @@ def main(argv=None) -> int:
         print("start_native: runs only in the user unit `native-run` with the restore as its ExecStopPost")
         return 2
     steps = [nr.make_tree(a.commit, "3axis_xyz"), nr.make_copy("3axis_xyz"), nr.start_copy(), nr.connect_client(),
-             make_step(nr)]
+             make_step(nr, a.only)]
     with heavy_lock("startplan", wait=3600):
         try:
             report = nr.run(SystemHost(), steps, a.run_dir)
