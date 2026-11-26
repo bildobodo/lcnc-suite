@@ -1,0 +1,431 @@
+"""The start question in the gateway (start message, plans v2 + v3, Codex
+R502–R505): ONE rule at the entry (before any write), the record and the AUTO
+write's last term with the publication fence; the consent redeemed once into
+a proof; the run from line's accepted sequence; the void on Abort / E-Stop;
+the disposition boundary of a dispatched write (R505 S2)."""
+import asyncio
+import threading
+import time
+import unittest
+import unittest.mock
+from pathlib import Path
+import tempfile
+
+import fake_linuxcnc
+linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import gateway  # noqa: E402
+import start_ask  # noqa: E402
+from link_fixture import connect_fake, current, use  # noqa: E402
+from test_button_gates import controller_reads  # noqa: E402
+from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
+
+
+class _Cmd(_RecordingCmd):
+    def wait_complete(self, *_a):
+        return 1
+
+    def mode(self, m):   # task follows the switch, as set_mode verifies
+        self.calls.append(("mode", (m,), {}))
+        current().stat.task_mode = m
+        return 0
+
+
+class StartAskBase(unittest.TestCase):
+    """A loaded, published program on a ready controller; the verdict and the
+    publication are the test's (run_start_check patched; the publication's
+    identity set on the pipeline)."""
+
+    def setUp(self):
+        self.cmd = _Cmd()
+        connect_fake(self, cmd=self.cmd)
+        controller_reads(current().stat, task_mode=None)
+        use(self, cmd=self.cmd)
+        st = current().stat
+        st.enabled, st.task_mode, st.interp_state, st.paused = True, linuxcnc.MODE_AUTO, linuxcnc.INTERP_IDLE, False
+        st.inpos, st.current_vel = True, 0.0
+        st.joint_actual_position = (1.5, -2.0, 30.0) + (0.0,) * 13
+        saved = (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gateway._run_basis, gateway._run_seq,
+                 gateway._status_runtime.program, dict(gateway._asks.open), gateway._bulk.last_file,
+                 gateway._bulk.published_program, gateway._bulk.preview_version, gateway._bulk.published_source,
+                 gateway._calc_gen._fence)
+        def restore():
+            (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gateway._run_basis, gateway._run_seq,
+             gateway._status_runtime.program, opn, gateway._bulk.last_file, gateway._bulk.published_program,
+             gateway._bulk.preview_version, gateway._bulk.published_source, gateway._calc_gen._fence) = saved
+            gateway._asks.open.clear(); gateway._asks.open.update(opn)
+        self.addCleanup(restore)
+        gateway._skip_flag_unknown = False
+        gateway._rfl_task = gateway._rfl_flag_task = None
+        gateway._asks.open.clear()
+        clients = dict(gateway._clients)
+        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
+        self.writer = gateway.ClientState(ip="t", ws=None, armed=True)
+        gateway._clients[912] = self.writer
+        self.key = self.writer.conn_key
+        claims = list(gateway._source_claims)
+        self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
+        gateway._source_claims.clear()
+        # the program, loaded and published
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.prog = str(Path(tmp.name) / "a.ngc")
+        Path(self.prog).write_text("G0 X10\nG1 X11 F100\nM2\n")
+        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        program.update(None, True, time.monotonic())
+        program.request_load(self.prog, time.monotonic())
+        program.update(self.prog, True, time.monotonic())
+        self.pid = gateway._active_program_id()
+        gateway._bulk.last_file = self.prog
+        self.publish(10)
+        self.verdict = (True, None)
+        p = unittest.mock.patch.multiple(
+            gateway._bulk, run_start_check=lambda *a, **k: self.verdict,
+            preview_available=lambda: True, published_is_active=lambda: True, start_ctx=lambda f: {"ctx": 1})
+        p.start()
+        self.addCleanup(p.stop)
+        # no toolsetter routine in this program: no prediction
+        pts = gateway._bulk.published_toolsetter
+        gateway._bulk.published_toolsetter = None
+        self.addCleanup(lambda: setattr(gateway._bulk, "published_toolsetter", pts))
+
+    def publish(self, version):
+        gateway._bulk.published_program = self.pid
+        gateway._bulk.preview_version = version
+        gateway._bulk.published_source = gateway.program_source(self.prog)
+
+    def send(self, msg):
+        gateway._shared_status = _payload()
+        return _run(gateway.handle_command(msg, True, self.key))
+
+    def autos(self):
+        return [a for n, a, _k in self.cmd.calls if n == "auto"]
+
+    def writes(self):
+        return [n for n, _a, _k in self.cmd.calls if n in ("mode", "mdi", "auto")]
+
+    def start(self, **over):
+        return {"cmd": "cycle_start", "attempt": 1, "program_id": self.pid, "check": {"calc": "running", "version": 10},
+                **over}
+
+
+class TestTheEntry(StartAskBase):
+    def test_the_positive_chain_entry_record_write_exactly_once(self):
+        """THE positive case (Codex R503 A): ask → the same attempt's consent
+        → redeemed once → the record and the write match → ONE AUTO write."""
+        r = self.send(self.start())
+        self.assertFalse(r["ok"])
+        self.assertEqual((r["ask"]["at"], r["ask"]["offers"], r["ask"]["attempt"]), ("entry", ["continue", "unchecked"], 1))
+        self.assertEqual(self.writes(), [], "nothing written before the ask")
+        ask_id = r["ask"]["ask_id"]
+        r = self.send(self.start(consent={"ask_id": ask_id, "kind": "continue"}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self.autos()), 1)
+        rb = gateway._run_basis
+        self.assertEqual((rb["state"], rb["accepted"]["kind"], rb["accepted"]["needed"]), ("sent", "continue", True))
+        self.assertEqual(rb["verified_against"]["version"], 10)
+        self.assertEqual(gateway._asks.open, {}, "consumed")
+        self.assertFalse(gateway._calc_gen.fenced(), "the fence released after the write")
+
+    def test_the_same_consent_in_a_second_job_has_no_effect(self):
+        ask_id = self.send(self.start())["ask"]["ask_id"]
+        self.assertTrue(self.send(self.start(consent={"ask_id": ask_id, "kind": "continue"}))["ok"])
+        current().stat.interp_state = linuxcnc.INTERP_IDLE
+        before = len(self.autos())
+        r = self.send(self.start(consent={"ask_id": ask_id, "kind": "continue"}))
+        self.assertFalse(r["ok"])
+        self.assertIn("ask", r)
+        self.assertEqual(len(self.autos()), before)
+
+    def test_bindings_a_new_attempt_a_wrong_kind_another_connection(self):
+        ask_id = self.send(self.start())["ask"]["ask_id"]
+        r = self.send(self.start(attempt=2, consent={"ask_id": ask_id, "kind": "continue"}))
+        self.assertIn("ask", r, "a new attempt voids the old ask")
+        self.assertEqual(self.autos(), [])
+        ask_id = r["ask"]["ask_id"]
+        # an offer of `unchecked` only: `continue` is never redeemed against it
+        self.verdict = (False, "a parse runs or is pending")
+        r = self.send(self.start(attempt=3))
+        self.assertEqual(r["ask"]["offers"], ["unchecked"])
+        r = self.send(self.start(attempt=3, consent={"ask_id": r["ask"]["ask_id"], "kind": "continue"}))
+        self.assertIn("ask", r)
+        self.assertEqual(self.autos(), [])
+        # another connection cannot redeem it
+        r = self.send(self.start(attempt=4))
+        other = gateway.ClientState(ip="u", ws=None, armed=True)
+        gateway._clients[913] = other
+        gateway._shared_status = _payload()
+        r2 = _run(gateway.handle_command(self.start(attempt=4, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}),
+                                         True, other.conn_key))
+        self.assertIn("ask", r2)
+        self.assertEqual(self.autos(), [])
+
+    def test_a_finished_check_of_this_publication_starts_at_once(self):
+        r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self.autos()), 1)
+        self.assertIsNone(gateway._run_basis["accepted"])
+
+    def test_an_old_client_gets_the_reload_words_and_a_changed_program_is_refused(self):
+        self.verdict = (False, "no publication of this program")
+        r = self.send({"cmd": "cycle_start"})
+        self.assertEqual(r, {"ok": False, "error": "Reload the page to confirm this start"})
+        r = self.send(self.start(program_id="other.1"))
+        self.assertEqual(r["error"], "Program changed — start again")
+        self.assertEqual(self.writes(), [])
+
+    def test_a_step_from_idle_asks_a_paused_step_never(self):
+        r = self.send({"cmd": "auto_step", "attempt": 1, "program_id": self.pid, "check": {"calc": "running", "version": 10}})
+        self.assertEqual(r["ask"]["action"], "step")
+        self.assertEqual(self.writes(), [])
+        current().stat.paused = True
+        r = self.send({"cmd": "auto_step"})
+        self.assertTrue(r["ok"], r)
+
+
+class TestTheRecordAndTheWrite(StartAskBase):
+    def test_v10_verified_at_the_entry_v11_at_the_record_asks_at_the_record(self):
+        """Codex R502 MT502-01: the page's finished check is of v10; v11 is
+        published between the entry and the record and verified there."""
+        real = gateway._begin_run_basis
+
+        async def publish_first(*a, **k):
+            self.publish(11)
+            return await real(*a, **k)
+        with unittest.mock.patch.object(gateway, "_begin_run_basis", publish_first):
+            r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertEqual((r["ok"], r["ask"]["at"], r["ask"]["reason"]), (False, "record", "publication_changed"))
+        self.assertEqual(self.autos(), [])
+        self.assertEqual((gateway._run_basis["state"], gateway._run_basis["refused"]), ("unsent", "ask"))
+
+    def test_a_change_just_before_the_write_thread_asks_at_the_write(self):
+        real = gateway._start_admit
+        calls = {"n": 0}
+
+        def late(gate, armed):
+            inner = real(gate, armed)
+
+            def admit():
+                calls["n"] += 1
+                if calls["n"] == 2:   # the write thread's admission (the 1st is the handler's early check)
+                    self.publish(11)   # a publication between the record and the write's last term
+                return inner()
+            return admit
+        with unittest.mock.patch.object(gateway, "_start_admit", late):
+            r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertEqual((r["ok"], r["ask"]["at"]), (False, "write"))
+        self.assertEqual(self.autos(), [])
+        self.assertEqual(gateway._run_basis["state"], "unsent")
+        self.assertFalse(gateway._calc_gen.fenced())
+
+    def test_an_unchecked_consent_covers_a_change_at_the_write_and_downgrades_the_record(self):
+        """R504 point 7: verified:false, no legitimising verified_against,
+        the consent and its reference kept."""
+        self.verdict = (False, "a parse runs or is pending")
+        ask_id = self.send(self.start())["ask"]["ask_id"]
+        self.verdict = (True, None)
+        real = gateway._start_admit
+        calls = {"n": 0}
+
+        def late(gate, armed):
+            inner = real(gate, armed)
+
+            def admit():
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    self.publish(11)
+                return inner()
+            return admit
+        with unittest.mock.patch.object(gateway, "_start_admit", late):
+            r = self.send(self.start(consent={"ask_id": ask_id, "kind": "unchecked"}))
+        self.assertTrue(r["ok"], r)
+        rb = gateway._run_basis
+        self.assertEqual((rb["state"], rb["verified"], rb["verified_against"], rb["accepted"]["kind"]),
+                         ("sent", False, None, "unchecked"))
+        self.assertFalse(gateway._calc_gen.fenced())
+
+
+class TestTheFence(StartAskBase):
+    def test_publish_if_refuses_while_fenced_and_only_the_owner_releases(self):
+        g = gateway._calc_gen
+        a, b = object(), object()
+        self.assertTrue(g.fence_if(a, lambda: True))
+        snap = g.snapshot()
+        ok, _now, why = g.publish_if(snap, lambda: None)
+        self.assertEqual((ok, why), (False, "start"))
+        self.assertFalse(g.fence_release(b), "a foreign token never clears it")
+        self.assertTrue(g.fenced())
+        self.assertTrue(g.fence_release(a))
+        self.assertTrue(g.publish_if(snap, lambda: None)[0])
+
+    def test_the_fence_stands_through_the_call_and_ends_with_it(self):
+        seen = []
+        orig = self.cmd.__class__.__getattr__
+
+        class Spy(_Cmd):
+            def auto(self, *a):
+                seen.append(gateway._calc_gen.fenced())
+                self.calls.append(("auto", a, {}))
+                return 0
+        cmd = Spy()
+        use(self, cmd=cmd)
+        self.cmd = cmd
+        r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(seen, [True])
+        self.assertFalse(gateway._calc_gen.fenced())
+        del orig
+
+    def test_an_exception_in_the_call_or_a_link_change_after_the_admission_releases_it(self):
+        class Boom(_Cmd):
+            def auto(self, *a):
+                raise RuntimeError("NML refused")
+        use(self, cmd=Boom())
+        try:
+            r = _run(gateway.handle_command(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}),
+                                            True, self.key))
+            self.assertFalse(r.get("ok"), r)
+        except RuntimeError:
+            pass   # the dispatcher's own bounded reply is above it; either way nothing stands
+        self.assertFalse(gateway._calc_gen.fenced())
+        use(self, cmd=self.cmd)
+        # the link changes right after the write's admission (the fence set
+        # as its last term): the second link compare refuses — released
+        changed = {"now": False, "n": 0}
+        real_link, real_admit = gateway._link_is_current, gateway._start_admit
+
+        def admit_then_change(gate, armed):
+            inner = real_admit(gate, armed)
+
+            def admit():
+                changed["n"] += 1
+                why = inner()
+                if changed["n"] == 2:   # the write thread's admission
+                    changed["now"] = True
+                return why
+            return admit
+        with unittest.mock.patch.object(gateway, "_start_admit", admit_then_change), \
+                unittest.mock.patch.object(gateway, "_link_is_current", lambda c: not changed["now"] and real_link(c)):
+            r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self.autos(), [])
+        self.assertFalse(gateway._calc_gen.fenced())
+
+
+class TestTheVoid(StartAskBase):
+    def test_abort_voids_every_connection_s_ask_and_a_later_consent_starts_nothing(self):
+        """Codex R505 S1: in the same synchronous step; the guarantee is the
+        gateway's, not the frame's."""
+        a1 = self.send(self.start())["ask"]["ask_id"]
+        other = gateway.ClientState(ip="u", ws=None, armed=True)
+        gateway._clients[914] = other
+        gateway._shared_status = _payload()
+        _run(gateway.handle_command(self.start(attempt=7), True, other.conn_key))
+        self.assertEqual(len(gateway._asks.open), 2)
+        voided = gateway._void_start_asks("abort")
+        self.assertEqual(sorted(oa.attempt for oa in voided), [1, 7])
+        self.assertEqual(gateway._asks.open, {})
+        r = self.send(self.start(consent={"ask_id": a1, "kind": "continue"}))
+        self.assertIn("ask", r)
+        self.assertEqual(self.autos(), [])
+
+    def test_the_owner_hears_of_it_by_attempt_and_ask(self):
+        sent = []
+
+        async def capture(ws, obj):
+            sent.append((ws, obj))
+        self.writer.ws = "WS-A"
+        a1 = self.send(self.start())["ask"]["ask_id"]
+        voided = gateway._void_start_asks("estop")
+        with unittest.mock.patch.object(gateway, "ws_send_json", capture):
+            _run(gateway._tell_start_asks_voided(voided, "estop"))
+        self.assertEqual(sent, [("WS-A", {"type": "start_ask_voided", "ask_id": a1, "attempt": 1, "by": "estop"})])
+
+
+class TestTheDispositionBoundary(StartAskBase):
+    """Codex R505 S2: a cancel is no veto against a write job already
+    dispatched to its thread — at most that one write, then the abort ends
+    it; before the dispatch nothing is written. The fence is owned to the end
+    of the actual write job."""
+
+    def run_with_cancel(self, gate_at):
+        entered, release = threading.Event(), threading.Event()
+        real = gateway._start_admit
+        events = []
+
+        def blocking(gate, armed):
+            inner = real(gate, armed)
+
+            def admit():
+                if gate_at == "thread":
+                    entered.set()
+                    release.wait(2)
+                return inner()
+            return admit
+
+        async def go():
+            gateway._cmd_lock = None
+            gateway._shared_status = _payload()
+            task = asyncio.ensure_future(gateway.handle_command(
+                self.start(check={"calc": "ended", "result": "full-clear", "version": 10}), True, self.key))
+            if gate_at == "thread":
+                while not entered.is_set():
+                    await asyncio.sleep(0.005)
+                task.cancel()
+                release.set()
+            else:
+                await asyncio.sleep(0)   # the entry's first await: nothing dispatched yet
+                task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                events.append("cancelled")
+            return events
+        with unittest.mock.patch.object(gateway, "_start_admit", blocking):
+            return asyncio.run(go())
+
+    def test_before_the_dispatch_no_auto(self):
+        self.run_with_cancel("entry")
+        self.assertEqual(self.autos(), [])
+        self.assertFalse(gateway._calc_gen.fenced())
+
+    def test_dispatched_at_most_this_one_write_then_the_cancel_ends_it(self):
+        events = self.run_with_cancel("thread")
+        self.assertLessEqual(len(self.autos()), 1)
+        self.assertEqual(events, ["cancelled"])
+        self.assertFalse(gateway._calc_gen.fenced(), "released when the write job ended")
+
+
+class TestRunFromLine(StartAskBase):
+    def job(self, **over):
+        return {"cmd": "auto_run", "line": 2, "file": self.prog, "version": 10,
+                "source": gateway.program_source(self.prog), "program_id": self.pid, "safe_z": True, **over}
+
+    def test_always_asks_and_the_frozen_job_s_consent_is_accepted_as_a_sequence(self):
+        r = self.send({**self.job(), "attempt": 1, "check": {"calc": "none"}})
+        self.assertEqual((r["ask"]["reason"], r["ask"]["offers"]), ("run_from_line", ["unchecked"]))
+        self.assertEqual(self.writes(), [])
+        started = []
+        with unittest.mock.patch.object(gateway, "_rfl_start", lambda *a, **k: (started.append(k), gateway._rfl_current.update(
+                {"seq_id": 77, "attempt": k["start_ctx"].attempt}))):
+            r2 = self.send({**self.job(), "attempt": 1, "check": {"calc": "none"},
+                            "consent": {"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}})
+        self.assertEqual((r2["ok"], r2["rfl"], r2["seq_id"]), (True, "accepted", 77))
+        self.assertEqual(started[0]["start_ctx"].proof.kind, "unchecked")
+
+    def test_another_job_under_the_same_ask_asks_again(self):
+        r = self.send({**self.job(), "attempt": 1, "check": {"calc": "none"}})
+        r2 = self.send({**self.job(spindle_dir="forward", spindle_speed=1000), "attempt": 1, "check": {"calc": "none"},
+                        "consent": {"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}})
+        self.assertIn("ask", r2)
+        self.assertEqual(self.writes(), [])
+
+
+class TestReplies(StartAskBase):
+    def test_every_start_reply_echoes_its_attempt(self):
+        self.assertEqual(gateway._req_echo({"cmd": "cycle_start", "attempt": 3, "req_id": "x"}), {"req_id": "x", "attempt": 3})
+        self.assertEqual(gateway._req_echo({"cmd": "mdi", "attempt": 3}), {})
+        self.assertEqual(gateway._req_echo({"cmd": ["x"], "attempt": 3}), {}, "a malformed cmd")
+
+
+if __name__ == "__main__":
+    unittest.main()
