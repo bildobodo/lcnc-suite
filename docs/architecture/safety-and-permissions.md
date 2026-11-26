@@ -1507,6 +1507,23 @@ Offsets → Read is offered only where no read runs by itself: the last full
 read ended in an error (capability `error`). A refused touch-off says why
 at the control.
 
+**The cache writers only invalidate** (v3 §2.5): each status cycle
+compares the STATUS's applied side (index, active row, rotation, G92, TLO)
+with the values a full read confirmed; a confirmed input that moved without
+an own booking is booked open (`coord.changed_outside_read`) — the next
+start or touch-off reads again, silently. The stored rows against the
+var-file seed are NOT compared: the read's own switch rewrites the file and
+the seed follows a poll later, so the compare would un-verify the start
+that read (owed with a seed bound to its file's identity).
+
+**The three moments** (v3 §5.4): the read the start's verdict rests on; the
+run record's `coord` (rev, the read's id and time, the term's reason) —
+immutable with the record, kept in the gateway and the trace
+(`run_basis.start`), off the wire (no notice, operator 2026-11-26); from the
+AUTO write's own booking (ALL) the ledger is open for the FUTURE start. The
+C6 calm notes (stored ≠ applied) are not built: by the operator's principle
+they are standing notices without a finding.
+
 **Owed** (natively, stage 10): NR12 (the eoffset), NR13 (multi-line
 budgets), NR14 (G20/G21 of rows and G92), NR15 (a healthy R ≠ 0), NR17 (the
 MANUAL switch), NR18 (the full read in every routine row), NR19 (L20's G92

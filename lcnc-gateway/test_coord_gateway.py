@@ -177,6 +177,17 @@ class TestPollerObservations(_Base):
             gateway._observe_actions(0.0, self.link)
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
+    def test_a_status_change_without_a_booking_reopens_silently(self):
+        """v3 §2.5: the STATUS moving a confirmed value (a foreign writer the
+        serial did not show) books it open — the next start reads again."""
+        self.read()
+        self._cycle()
+        self.assertEqual(self.cls(cb.need_display()), cb.CONFIRMED)
+        self.ctl.conn.stat.g92_offset = (2.0,) + (0.0,) * 8
+        self._cycle()
+        self.assertEqual(self.cls({cb.G92}), cb.UNCONFIRMED)
+        self.assertEqual(self.cls({cb.INDEX}), cb.CONFIRMED)
+
     def test_operator_texts_book_nothing(self):
         self.read()
         rev = self.snap().rev
@@ -388,6 +399,9 @@ class TestStart(_Base):
         self.assertIn("read", order)
         self.assertLess(order.index("read"), order.index("auto"), "the read before the AUTO write")
         self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
+        moment = gateway._run_basis["coord"]                 # v3 §5.4: the record keeps its read
+        self.assertIsNone(moment["reason"])
+        self.assertIsNotNone(moment["read"])
         # from the AUTO_RUN BEGIN the ledger is open again for a FUTURE start (v3 §5.4)
         self.assertIsNotNone(gateway._coord_basis_unconfirmed())
 

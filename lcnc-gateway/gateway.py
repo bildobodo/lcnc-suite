@@ -5174,9 +5174,13 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False) -> Opt
           "version": _bulk.preview_version if _bulk.last_file == file and _bulk.published_is_active() else None,
           "ctx": ctx, "ctx_digest": _bulk_mod.ctx_digest(ctx), "tool_basis_rev": _bulk.tool_basis_rev,
           "start": start, "start_line": start_line, "verified": bool(ok and ctx is not None),
-          "why": why if not ok else (None if ctx is not None else "no published start")}
+          "why": why if not ok else (None if ctx is not None else "no published start"),
+          # the coordinate basis this start was judged on (v3 §5.4, the second
+          # of the three moments): immutable with the record — the AUTO
+          # write's own booking (ALL) is the FUTURE start's, never this one's
+          "coord": _coord_start_moment()}
     _run_basis = rb
-    _trace.emit("run_basis.start", run_id=_run_seq, verified=rb["verified"], why=rb["why"],
+    _trace.emit("run_basis.start", run_id=_run_seq, verified=rb["verified"], why=rb["why"], coord=rb.get("coord"),
                 start_line=start_line, file=os.path.basename(file or ""))
     return rb
 
@@ -5202,7 +5206,9 @@ def _run_basis_status() -> Optional[Dict[str, Any]]:
     rb = _run_basis
     if rb is None:
         return None
-    return {k: v for k, v in rb.items() if k != "ctx"}
+    # `coord` (the start's coordinate moment, F-G5X) stays in the gateway's
+    # record and the trace: the page shows no notice for it (operator 2026-11-26)
+    return {k: v for k, v in rb.items() if k not in ("ctx", "coord")}
 
 
 def _run_for_pin(file: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -5858,6 +5864,54 @@ def _coord_observe(polled: Optional[Link]) -> None:
             _trace.emit("coord.foreign_echo", level="warn", echo=echo, rev=rev)
 
 
+def _coord_cache_check(polled: Link) -> None:
+    """The cache writers can only INVALIDATE (v2 §2.5, v3 §2.5) — here the
+    STATUS (the applied side: index, active row, rotation, G92, TLO)
+    compared with the values a full read confirmed; a confirmed input whose value changed without an
+    own booking is booked OPEN (`changed_outside_read`) — the next start or
+    touch-off reads again. Never a message (operator Q508-4). An input with
+    a finding is left alone: its status side already differs."""
+    s = _coord_ledger.snapshot()
+    v = s.values
+    if v is None or not v.full or v.link_seq != polled.seq or s.link_seq != polled.seq:
+        return
+    st = polled.stat
+    axes = _coord_axes(st)
+    changed: set = set()
+
+    def differs(a: Optional[float], b: Any, q: float = 0.0) -> bool:
+        try:
+            fb = float(b)
+        except (TypeError, ValueError):
+            return False                       # unread: no evidence either way
+        return a is None or abs(a - fb) > q + _cb.e_component(a, fb)
+
+    def vec(name: str, read: Optional[Tuple[float, ...]], field: str) -> None:
+        if name in s.open or name in s.inconsistent or read is None:
+            return
+        cur = getattr(st, field, None)
+        if cur is None:
+            return
+        if any(differs(read[i], cur[i]) for i in axes if i < len(cur)):
+            changed.add(name)
+    idx = getattr(st, "g5x_index", None)
+    if _cb.INDEX not in s.open and _cb.INDEX not in s.inconsistent and isinstance(idx, int) and v.index is not None \
+            and idx != v.index:
+        changed.add(_cb.INDEX)
+    vec(_cb.ORIGIN, v.origin, "g5x_offset")
+    if _cb.ORIGIN not in s.open and _cb.ORIGIN not in s.inconsistent and differs(v.rotation, getattr(st, "rotation_xy", None)):
+        changed.add(_cb.ORIGIN)
+    vec(_cb.G92, v.g92, "g92_offset")
+    vec(_cb.TLO, v.tlo, "tool_offset")
+    # The STORED rows against the var-file seed are NOT compared here: the
+    # read's own switch rewrites the file and the seed follows only at a
+    # later poll — a compare between the two would book a row the read just
+    # confirmed and un-verify the very start that read (named, owed).
+    if changed:
+        rev = _coord_ledger.book(frozenset(changed), "changed_outside_read")
+        _trace.emit("coord.changed_outside_read", level="warn", inputs=sorted(changed), rev=rev)
+
+
 def _coord_status_cycle(polled: Optional[Link], messages: list, not_drained: Optional[str]) -> list:
     """The coordinate step of one status cycle, right after the
     calibration's and BEFORE the consumers and the forwarding: the
@@ -5872,6 +5926,7 @@ def _coord_status_cycle(polled: Optional[Link], messages: list, not_drained: Opt
         else:
             polled_seq = polled.seq
             _coord_observe(polled)
+            _coord_cache_check(polled)
         out = []
         err_seen = False
         for kind, text in messages:
@@ -6226,6 +6281,19 @@ async def _coord_start_read(why: str) -> Optional[str]:
     conn = link()
     ok, reason = await _coord_read_safe(conn, rows, deliberate=False, why=why)
     return None if ok and reason is None else reason
+
+
+def _coord_start_moment() -> Optional[Dict[str, Any]]:
+    """The ledger at a start's record (v3 §5.4): its rev, the read it rests
+    on, the START term's reason (None: confirmed). Never raises."""
+    try:
+        s = _coord_ledger.snapshot()
+        v = s.values
+        return {"rev": s.rev, "reason": _coord_basis_unconfirmed(),
+                "read": {"id": v.read_id, "at": v.at} if v is not None and v.full else None}
+    except Exception as e:  # noqa: BLE001 - a record without it, said
+        _trace.emit_exc("coord.start_moment_failed", e)
+        return None
 
 
 def _coord_basis_unconfirmed() -> Optional[str]:
