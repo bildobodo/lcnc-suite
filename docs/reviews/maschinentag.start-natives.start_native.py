@@ -135,6 +135,7 @@ def make_step(nr):
         def n1():
             p = probe_bg = probe([{"do": "arm"}, {"do": "wait_file", "ready": str(ctx["run"] / "n1.ready"),
                                                     "go": str(ctx["run"] / "n1.go")},
+                                   {"do": "wait", "ms": 1500},
                                    {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"}, {"do": "wait", "ms": 1500},
                                    {"do": "hold_start"}, {"do": "dialog"}, {"do": "confirm"}, {"do": "wait", "ms": 3000},
                                    {"do": "words"}], background=True)
@@ -181,8 +182,16 @@ def make_step(nr):
 
         # N4: run from line 3, variant A; a raw auto_run without consent
         def n4():
-            out = {"page": probe([{"do": "arm"}, {"do": "select_line", "n": 3}, {"do": "rfl_open", "n": 3},
-                                  {"do": "rfl_hold"}, {"do": "wait", "ms": 3000}, {"do": "dialog"}, {"do": "words"}])}
+            # run from line is a setting (default off): the machine section
+            # saved with it on, as the Settings form does (its revision named)
+            sec = dict(((c.settings or {}).get("machine") or {}))
+            sec.update(runFromLine=True, rflSpindleDir="off")
+            rev = (c.settings_revs or {}).get("machine")
+            saved = raw("save_settings", section="machine", data=sec, base_rev=rev if isinstance(rev, int) else 0)
+            time.sleep(1.0)
+            out = {"setting": {k: saved.get(k) for k in ("ok", "error", "rev")}}
+            out["page"] = probe([{"do": "arm"}, {"do": "select_line", "n": 3}, {"do": "rfl_open", "n": 3},
+                                  {"do": "rfl_hold"}, {"do": "wait", "ms": 3000}, {"do": "dialog"}, {"do": "words"}])
             abort_all()
             src = c.status.get("program_id")
             v = (c.preview_origin or {}).get("version")
