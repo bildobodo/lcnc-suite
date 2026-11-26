@@ -1917,7 +1917,11 @@ async def _status_poller():
             except Exception as e:  # noqa: BLE001 - a record read never stops the status loop
                 _trace.emit_exc("coord.instance_failed", e)
             raw_errs = _coord_status_cycle(polled_link, raw_errs, not_drained)
-            _coord_wire_now["v"] = _coord_basis_status()
+            try:
+                _coord_wire_now["v"] = _coord_basis_status()
+            except Exception as e:  # noqa: BLE001 - never stops the status loop: the entry says unknown
+                _trace.emit_exc("coord.status_failed", e)
+                _coord_wire_now["v"] = None
             t2 = time.monotonic()
             _set_phase("status_poller.post_poll")
             _poll_fails = 0
@@ -6201,6 +6205,16 @@ async def _coord_start_read(why: str) -> Optional[str]:
 
 
 def _coord_basis_unconfirmed() -> Optional[str]:
+    """The START term — fail closed: an error while comparing is a reason,
+    never a verified start (and never a broken status loop)."""
+    try:
+        return _coord_basis_unconfirmed_now()
+    except Exception as e:  # noqa: BLE001 - fail closed
+        _trace.emit_exc("coord.start_term_failed", e)
+        return "coordinate basis not comparable"
+
+
+def _coord_basis_unconfirmed_now() -> Optional[str]:
     """The START term on the shown publication (v4 §2.4, v5 §1.1): None when
     the START need — the publication's fixture, every row its program
     selects LATER, G92, TLO, units — is CONFIRMED and the publication was
@@ -6297,8 +6311,9 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     L20-ROW: no unrequested coordinate moves — never a healing); the drain
     of the error channel (v4 §6.3); the write-thread admit (rev, Link, the
     whole need CONFIRMED, a fresh poll equal to what the read compared).
-    `interim` (Q511-1, explicit only) on a path without a full read: as
-    dbd14cab, refused only on a KNOWN contradiction."""
+    `interim` (Q511-1, explicit only) changes ONE cell — the DETECTOR path:
+    as dbd14cab, refused only on a KNOWN contradiction; UNKNOWN stays
+    refused (v5 §1.4)."""
     if route != "plane" and not 1 <= p <= 9:
         return f"Active fixture index {p} out of range", None, False
     cfg = _coord_config(conn)
@@ -6308,7 +6323,7 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     if _coord_ledger.snapshot().link_seq != seq:
         _coord_ledger.link(seq)
     cls = _cb.classify(_coord_ledger.snapshot(), need, seq)
-    if path != _cb.PATH_PYTHON and cfg["delivery"] == _cb.DELIVERY_INTERIM:
+    if path == _cb.PATH_DETECTOR and cfg["delivery"] == _cb.DELIVERY_INTERIM:   # ONE cell (v5 §1.4)
         if cls == _cb.INCONSISTENT:
             return COORD_TXT_INCONSISTENT, None, False
         _trace.emit("coord.touchoff_interim", path=path)
@@ -10824,6 +10839,8 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         ok, why = await _coord_read(conn, range(1, 10), deliberate=True, why="offsets")
         need = _cb.need_display()
         confirmed = ok and coordinate_basis_reason(need) is None
+        if ok and not confirmed and why is None:
+            why = "Work position checked here — no full read"   # the DETECTOR's agreement (v4 §3.2)
         return {"ok": ok, "confirmed": confirmed, "reason": why if not confirmed else None,
                 **({"error": why or "Coordinates not read"} if not ok else {})}
 

@@ -55,16 +55,16 @@ const coordLine = computed(() => droLine(coordBasis.value,
 const rowIndex = (name: string) => (G5X_LABELS as readonly string[]).indexOf(name) + 1;
 const rowOpen = (name: string) => rowUnconfirmed(coordBasis.value, rowIndex(name));
 const coordReading = ref(false);
-const coordReply = ref<{ ok: boolean; text: string } | null>(null);
+const coordReply = ref<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
 async function readCoordinates() {
   if (coordReading.value) return;
   coordReading.value = true;
   coordReply.value = null;
   try {
     const r = await request({ cmd: "coord_read" }, 15000);
-    if (!r) coordReply.value = { ok: false, text: "No answer — the read's result is unknown" };
-    else if (r.confirmed) coordReply.value = { ok: true, text: "Offsets read — confirmed" };
-    else coordReply.value = { ok: false, text: r.reason ?? r.error ?? "Coordinates not read" };
+    if (!r) coordReply.value = { tone: "error", text: "No answer — the read's result is unknown" };
+    else if (r.confirmed) coordReply.value = { tone: "ok", text: "Offsets read — confirmed" };
+    else coordReply.value = { tone: r.ok ? "warn" : "error", text: r.reason ?? r.error ?? "Coordinates not read" };
   } finally {
     coordReading.value = false;
   }
@@ -288,7 +288,7 @@ function clearAll() {
     <div v-if="coordLine" class="row-tight" :class="coordLine.loud ? 'text-warn' : 'text-muted'" data-coord-basis>
       <span>{{ coordLine.text }}</span><HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon>
     </div>
-    <div v-if="coordReply" class="statusNote" :class="coordReply.ok ? 'ok' : 'error'" role="status">{{ coordReply.text }}</div>
+    <div v-if="coordReply" class="statusNote" :class="coordReply.tone" role="status">{{ coordReply.text }}</div>
     <!-- ONE line: nothing in effect only when every source is known; an
          unknown source is named, never shown as zero (Codex R21/R22). -->
     <div v-if="aux.summary" class="offsetSummary text-muted">

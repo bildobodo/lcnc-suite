@@ -309,6 +309,63 @@ class TestStart(_Base):
         self.assertIsNone(why)
         self.assertIsNone(gateway._coord_basis_unconfirmed())
 
+    def test_the_real_cycle_start_records_verified_after_its_read(self):
+        """The load-bearing path through the REAL handler: after a run (ALL
+        booked) Cycle Start reads in its slot, switches to AUTO booking
+        nothing, and the run record — the seam inside run_start_check — is
+        VERIFIED. The rest of run_start_check (its drift and parse terms) is
+        NR8's, native."""
+        import unittest.mock as um
+        gateway._coord_ledger.link(self.link.seq)
+        gateway._coord_ledger.book(cb.ALL, "run")
+        st = self.ctl.conn.stat
+        st.estop, st.enabled, st.joints, st.homed, st.paused = False, True, 3, (1, 1, 1) + (0,) * 6, False
+        st.joint = tuple({"homing": 0} for _ in range(9))
+        saved = (gateway._run_basis, gateway._run_seq, gateway._status_runtime.program)
+        self.addCleanup(lambda: (setattr(gateway, "_run_basis", saved[0]), setattr(gateway, "_run_seq", saved[1]),
+                                 setattr(gateway._status_runtime, "program", saved[2])))
+        import time as _time
+        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        program.update(None, True, _time.monotonic())
+        program.request_load("/x.ngc", _time.monotonic())
+        program.update("/x.ngc", True, _time.monotonic())
+
+        async def no_guard(*a, **k):
+            return None
+
+        async def no_sync(*a, **k):
+            return None, None
+
+        def check(f, stat, src, open_drift=None):
+            why = gateway._coord_basis_unconfirmed()
+            return why is None, why
+        order = []
+        orig_mdi, orig_auto = self.ctl.conn.cmd.mdi, self.ctl.conn.cmd.auto
+        self.ctl.conn.cmd.mdi = lambda line: (order.append("read" if line.startswith(";py,") else "mdi"),
+                                              orig_mdi(line))[1]
+        self.ctl.conn.cmd.auto = lambda *a: (order.append("auto"), orig_auto(*a))[1]
+        with um.patch.object(gateway, "_start_guard", no_guard), \
+                um.patch.object(gateway, "_toolsetter_sync", no_sync), \
+                um.patch.object(gateway, "_toolsetter_basis", lambda: None), \
+                um.patch.object(gateway, "_basis_admit", lambda basis, admit: admit), \
+                um.patch.object(gateway, "_start_admit", lambda kind, armed: (lambda: None)), \
+                um.patch.object(gateway, "_ts_open_drift", lambda: None), \
+                um.patch.object(gateway, "program_source", lambda f: "G0 X10 Y10\nM2\n"), \
+                um.patch.object(gateway._bulk, "start_ctx", lambda f: {"file": f, "g5x_index": 1}), \
+                um.patch.object(gateway._bulk, "run_start_check", check):
+            gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
+
+            async def go():
+                return await gateway.handle_command({"cmd": "cycle_start"}, True)
+            r = _run(with_poller(self.ctl, go()))
+        self.assertTrue(r["ok"], r)
+        self.assertIsNone(r["coord"])
+        self.assertIn("read", order)
+        self.assertLess(order.index("read"), order.index("auto"), "the read before the AUTO write")
+        self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
+        # from the AUTO_RUN BEGIN the ledger is open again for a FUTURE start (v3 §5.4)
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+
     def test_stored_row_selected_later_differs(self):
         """G25 (R510): stored G54 X5, applied and patch X0; G55 then G54 → not verified."""
         self.ctl.interp["params[5221]"] = 5.0
@@ -411,6 +468,14 @@ class TestTouchoff(_Base):
         r = self.send({"Z": 0.0})
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.mdis(), ["G10 L20 P1 Z0.000000"])
+
+    def test_interim_never_opens_an_unknown_path(self):
+        """v5 §1.4: interim changes the DETECTOR cell only."""
+        self.inst["start_path"] = cb.PATH_UNKNOWN
+        coord_fixture.delivery(self, cb.DELIVERY_INTERIM)
+        r = self.send({"Z": 0.0})
+        self.assertEqual(r["error"], gateway.COORD_TXT_UNAVAILABLE)
+        self.assertEqual(self.mdis(), [])
 
     def test_a_basis_changed_between_admission_and_write_is_refused(self):
         """MF2 / MF28: the write-thread admit."""

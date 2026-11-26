@@ -39,6 +39,9 @@ def delivery(testcase: unittest.TestCase, mode: str) -> None:
 
 
 def interim(testcase: unittest.TestCase) -> None:
+    """The dbd14cab touch-off: `interim` on a DETECTOR path (the one cell
+    v5 §1.4 changes; UNKNOWN stays refused)."""
+    path(testcase, cb.PATH_DETECTOR)
     delivery(testcase, cb.DELIVERY_INTERIM)
 
 
