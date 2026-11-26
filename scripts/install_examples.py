@@ -425,6 +425,93 @@ def render_ini(text, template, repo, migrate_datum=False, nc_files=None, macro_d
     return "\n".join(output) + "\n"
 
 
+#: F-G5X step 1 (plans v5 §7, v6 §3; Codex R511–R513): the full coordinate
+#: read needs LinuxCNC's Python plugin. The 3- and 5-axis templates carry no
+#: [PYTHON]; the installed copies get one pointing at this SHARED suite asset,
+#: which the installer never deletes. Ownership of the inserted lines is
+#: recorded per INI beside them; the opt-out removes only what is recorded
+#: and still byte-equal.
+PYTHON_MIGRATION_FILE = ".lcnc-suite-python-migration.json"
+PYTHON_TOPLEVEL_ASSET = "examples/sim_config/python/read_toplevel.py"
+
+
+def _python_section(lines):
+    """(header index, end index) of the first [PYTHON] section, or (None, None)."""
+    h = None
+    for i, raw in enumerate(lines):
+        st = raw.strip()
+        if st.startswith("[") and "]" in st:
+            if h is not None:
+                return h, i
+            if st[1:st.index("]")].strip() == "PYTHON":
+                h = i
+    return (h, len(lines)) if h is not None else (None, None)
+
+
+def _key_of(raw):
+    st = raw.strip()
+    if not st or st[0] in "#;" or "=" not in st:
+        return None
+    return st.split("=", 1)[0].strip()
+
+
+def python_read_migration(text, ini_name, profile, asset, entry, opt_out, report):
+    """The [PYTHON] section of ONE installed INI — its own change, never the
+    managed-key mechanism (render_ini would replace an own TOPLEVEL and
+    cannot create a missing section). Returns (text, the ownership entry or
+    None). Opt-in: no section → inserted with `TOPLEVEL = <asset>` (header
+    and line recorded); a section without TOPLEVEL → the line inserted
+    (recorded); an own TOPLEVEL → kept and reported, never replaced; the
+    recorded lines present → unchanged (idempotent). Opt-out: only the
+    recorded lines that are still byte-equal go; the header only when the
+    migration inserted it AND no other key remains; anything else is kept and
+    reported. The asset file is never touched."""
+    lines = text.splitlines(keepends=True)
+    h, e = _python_section(lines)
+    line = f"TOPLEVEL = {asset}"
+    if opt_out:
+        if not entry:
+            return text, None
+        if h is None:
+            report.append(f"{ini_name}: no [PYTHON] section any more — nothing to remove")
+            return text, None
+        recorded = list(entry.get("lines") or [])
+        body, removed = [], []
+        for raw in lines[h + 1:e]:
+            plain = raw.rstrip("\r\n")
+            if plain in recorded and plain not in removed:
+                removed.append(plain)
+                continue
+            body.append(raw)
+        for r in recorded:
+            if r not in removed:
+                report.append(f"{ini_name}: [PYTHON] line changed since the install — kept: {r}")
+        others = [raw for raw in body if _key_of(raw)]
+        drop_header = bool(entry.get("inserted_header")) and not others
+        if not drop_header and entry.get("inserted_header"):
+            report.append(f"{ini_name}: [PYTHON] keeps other keys — its header stays")
+        new = lines[:h] + ([] if drop_header else [lines[h]]) + body + lines[e:]
+        report.append(f"{ini_name}: the coordinate read's [PYTHON] lines removed ({len(removed)})"
+                      + (" with the section header" if drop_header else ""))
+        return "".join(new), None
+    if h is None:
+        out = text if text.endswith("\n") or not text else text + "\n"
+        out += f"\n[PYTHON]\n{line}\n"
+        report.append(f"{ini_name}: [PYTHON] added for the full coordinate read ({asset})")
+        return out, {"lines": [line], "inserted_header": True, "profile": profile}
+    present = [raw.rstrip("\r\n") for raw in lines[h + 1:e]]
+    has_top = any(_key_of(raw) == "TOPLEVEL" for raw in lines[h + 1:e])
+    if entry and all(r in present for r in entry.get("lines") or []):
+        return text, entry
+    if has_top:
+        report.append(f"{ini_name}: own Python TOPLEVEL kept; the full coordinate read uses it")
+        return text, entry
+    new = lines[:h + 1] + [line + "\n"] + lines[h + 1:]
+    report.append(f"{ini_name}: TOPLEVEL added to its [PYTHON] section for the full coordinate read")
+    return "".join(new), {"lines": [line], "inserted_header": bool(entry and entry.get("inserted_header")),
+                          "profile": profile}
+
+
 def assert_stopped():
     for proc in Path("/proc").glob("[0-9]*/comm"):
         try:
@@ -477,7 +564,7 @@ def resolve_directory(value, ini_directory):
 
 
 def install(repo, destination, backup_root, settings_path=None, report=None, nc_files=None, macro_dir=None,
-            confine=None):
+            confine=None, python_read=True):
     """Plan every write, refuse what cannot be done, back up, then write.
 
     `settings_path` is the gateway's settings.json (the WebUI's per-INI
@@ -486,7 +573,9 @@ def install(repo, destination, backup_root, settings_path=None, report=None, nc_
     should know (printed by main). `nc_files` / `macro_dir` go to
     render_ini; `confine` (the native stage's run folder) refuses, before the
     first write, every target that resolves outside it — a folder, a link
-    in the way, a backup."""
+    in the way, a backup. `python_read` (default) gives the 3- and 5-axis
+    profiles the [PYTHON] section of the full coordinate read; False is the
+    opt-out (python_read_migration)."""
     repo, destination, backup_root = (Path(p).expanduser().resolve()
                                       for p in (repo, destination, backup_root))
     report = [] if report is None else report
@@ -499,6 +588,13 @@ def install(repo, destination, backup_root, settings_path=None, report=None, nc_
         raise ValueError("Backups must be outside the LinuxCNC configs directory")
     catalog = json.loads((source / "profiles.json").read_text())
     writes, links, libraries = {}, {}, {}
+    mig_path = destination / PYTHON_MIGRATION_FILE
+    try:
+        migration = json.loads(mig_path.read_text()) if mig_path.is_file() else {}
+    except ValueError:
+        raise ValueError(f"{mig_path}: not readable as the [PYTHON] ownership record — fix or remove it")
+    migration_before = json.dumps(migration, sort_keys=True)
+    asset = str(repo / PYTHON_TOPLEVEL_ASSET)
     for profile in catalog["profiles"]:
         name = profile["ini"]
         current = destination / name
@@ -507,7 +603,15 @@ def install(repo, destination, backup_root, settings_path=None, report=None, nc_
         template = (source / name).read_text()
         text = existing.read_text() if existing.is_file() else template
         migrate_datum = name == XYZAC_INI and existing.is_file() and xyzac_datum(text, name) == "old"
-        writes[name] = render_ini(text, template, repo, migrate_datum, nc_files, macro_dir).encode()
+        rendered_text = render_ini(text, template, repo, migrate_datum, nc_files, macro_dir)
+        if "[PYTHON]" not in template:
+            rendered_text, own = python_read_migration(rendered_text, name, profile.get("id", name), asset,
+                                                       migration.get(name), not python_read, report)
+            if own is None:
+                migration.pop(name, None)
+            else:
+                migration[name] = own
+        writes[name] = rendered_text.encode()
         problems = ini_line_problems(writes[name].decode())
         if problems:
             raise ValueError(f"{name}: " + "; ".join(problems))
@@ -623,6 +727,8 @@ def install(repo, destination, backup_root, settings_path=None, report=None, nc_
         links[rel] = source / rel
     for rel in catalog.get("documents", []):
         writes[rel] = (source / rel).read_bytes()
+    if json.dumps(migration, sort_keys=True) != migration_before:
+        writes[PYTHON_MIGRATION_FILE] = (json.dumps(migration, indent=1, sort_keys=True) + "\n").encode()
     writes["profiles.json"] = (source / "profiles.json").read_bytes()
     writes["README.md"] = (source / "README.md").read_bytes()
     writes = {rel: content for rel, content in writes.items()
@@ -692,10 +798,14 @@ def main():
     ap.add_argument("--nc-files", help="PROGRAM_PREFIX + TOOL_LIBRARY_DIR (the native stage: relative)")
     ap.add_argument("--macro-dir", help="WEBUI_MACRO_DIR + the last SUBROUTINE_PATH entry (relative)")
     ap.add_argument("--confine", type=Path, help="refuse any write that resolves outside this folder")
+    ap.add_argument("--no-python-read", action="store_true",
+                    help="opt out of the [PYTHON] section the full coordinate read needs (3/5-axis): "
+                         "removes only the lines this installer inserted and recorded")
     args = ap.parse_args()
     report = []
     backup = install(args.repo, args.destination, args.backup_root, report=report,
-                     nc_files=args.nc_files, macro_dir=args.macro_dir, confine=args.confine)
+                     nc_files=args.nc_files, macro_dir=args.macro_dir, confine=args.confine,
+                     python_read=not args.no_python_read)
     print(f"Three example profiles installed: {args.destination}")
     for line in report:
         print(f"  {line}")

@@ -27,7 +27,8 @@ import json
 import shutil
 from pathlib import Path
 
-from install_examples import render_ini, ini_line_problems
+from install_examples import (render_ini, ini_line_problems, python_read_migration, PYTHON_MIGRATION_FILE,
+                              PYTHON_TOPLEVEL_ASSET)
 import re
 import sys
 
@@ -242,6 +243,12 @@ def check(repo_dir, deployed_dir, out=sys.stdout):
     catalog = json.loads(manifest.read_text()) if manifest.is_file() else None
     selected = ({p["ini"] for p in catalog["profiles"]}
                 | {f for p in catalog["profiles"] for f in p["programs"]}) if catalog else None
+    # the installer's own [PYTHON] lines (F-G5X step 1) are no drift: the
+    # expected INI carries what its ownership record says it inserted
+    try:
+        owned = json.loads((Path(deployed_dir) / PYTHON_MIGRATION_FILE).read_text())
+    except (OSError, ValueError):
+        owned = {}
     for root, _dirs, files in os.walk(repo_dir):
         for name in sorted(files):
             ext = os.path.splitext(name)[1].lower()
@@ -266,7 +273,11 @@ def check(repo_dir, deployed_dir, out=sys.stdout):
                 with open(rpath, errors="replace") as f:
                     rtext = f.read()
                     if catalog and ext == ".ini":
-                        rtext = render_ini(rtext, rtext, Path(repo_dir).resolve().parents[1])
+                        suite = Path(repo_dir).resolve().parents[1]
+                        rtext = render_ini(rtext, rtext, suite)
+                        if isinstance(owned, dict) and owned.get(rel):
+                            rtext, _own = python_read_migration(rtext, rel, owned[rel].get("profile"),
+                                                                str(suite / PYTHON_TOPLEVEL_ASSET), None, False, [])
                 with open(dpath, errors="replace") as f:
                     dtext = f.read()
             except OSError as e:
