@@ -5419,7 +5419,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             if run_basis is not None:
                 run_basis["state"] = "unsent"   # no run
             raise
-        _coord_write_ended(conn, getattr(conn.cmd, "serial", None))
+        _coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
         if obs is not None:
             _actions.sent(obs, getattr(conn.cmd, "serial", None), conn.seq)
         if written is not None:
@@ -5778,8 +5778,8 @@ def _coord_book_begin(conn: Link, command: "CmdOp", job: Optional[_cb.ReadJob]) 
             eff = _cb.op_effect(command.name, command.args, _coord_op_context(conn, command, cfg))
     with _coord_own_lock:
         rec = _coord_own_rec(conn.seq)
-        if rec["last"] is None:
-            rec["any"] = True
+        if rec["last"] is None or _COORD_SERIALS_PER_CALL.get(command.name, 1) > 1:
+            rec["any"] = True                  # the serial(s) it will get cannot be named one by one
         else:
             rec["pending"] = rec["last"] + 1
     if eff:
@@ -5788,18 +5788,26 @@ def _coord_book_begin(conn: Link, command: "CmdOp", job: Optional[_cb.ReadJob]) 
                     effect="ALL" if eff >= _cb.ALL else sorted(eff))
 
 
-def _coord_write_ended(conn: Link, serial: Optional[int]) -> None:
+#: binding calls that send MORE than one NML command (emcmodule.cc): the
+#: program open sends PLAN_CLOSE before PLAN_OPEN — two serials (native smoke
+#: 20261126T171112: a "foreign gap" 33 → 35 at every load)
+_COORD_SERIALS_PER_CALL = {"program_open": 2}
+
+
+def _coord_write_ended(conn: Link, serial: Optional[int], name: str = "") -> None:
     """The serial a returned write got (v2 §2.4 (a)): a gap after the last
     own serial on this Link is a foreign write between — ALL."""
     gap = None
+    n = _COORD_SERIALS_PER_CALL.get(name, 1)
     with _coord_own_lock:
         rec = _coord_own_rec(conn.seq)
         prev = rec["last"]
         if isinstance(serial, int):
-            if prev is not None and serial != prev + 1:
+            if prev is not None and serial != prev + n:
                 gap = (prev, serial)
             rec["last"] = serial
-            rec["seen"].append(serial)
+            for k in range(n - 1, -1, -1):
+                rec["seen"].append(serial - k)
         rec["pending"] = None
         rec["any"] = False
     if gap is not None:

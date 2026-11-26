@@ -117,6 +117,23 @@ class TestBooking(_Base):
         _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
+    def test_a_program_open_is_two_own_serials_not_a_foreign_gap(self):
+        """The binding sends PLAN_CLOSE before PLAN_OPEN (native smoke 20261126T171112)."""
+        import unittest.mock as um
+        self.read()
+        cmd = self.ctl.conn.cmd
+        orig = cmd.program_open
+
+        def program_open(path):
+            cmd.serial += 1          # PLAN_CLOSE
+            orig(path)               # PLAN_OPEN
+        cmd.program_open = program_open
+        with um.patch.object(gateway._trace, "emit") as emit:
+            _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.program_open, "/x.ngc"), wait=1))
+            self.assertNotIn("coord.foreign_gap", [c.args[0] for c in emit.call_args_list])
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
+        self.assertEqual(gateway._coord_own[self.link.seq]["last"], cmd.serial)
+
     def test_a_tool_table_write_never_books_tlo(self):
         """G14: `load_tool_table` books the table, never the applied TLO."""
         self.read()
