@@ -4,7 +4,6 @@ the ONE error-channel reader, the start's read slot and binding, the
 touch-off's coordinate admission. The fake controller answers a read job
 like the interpreter (coord_fixture)."""
 import asyncio
-import os
 import unittest
 
 import fake_linuxcnc

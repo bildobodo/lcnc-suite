@@ -193,8 +193,8 @@ def save_capability(out_dir: str, instance: Sequence[int], capability: str,
     matches again later — across a gateway restart too). A latch once set
     for the instance is never cleared here."""
     old = load_json(os.path.join(out_dir, CAPABILITY_NAME))
-    same = old is not None and list(old.get("instance") or ()) == list(instance)
-    latched = bool(path_latched) or bool(same and old.get("path_latched"))
+    latched = bool(path_latched) or bool(old is not None and list(old.get("instance") or ()) == list(instance)
+                                          and old.get("path_latched"))
     write_json_atomic(os.path.join(out_dir, CAPABILITY_NAME),
                       {"instance": list(instance), "capability": capability, "path_latched": latched,
                        "at": time.time()})

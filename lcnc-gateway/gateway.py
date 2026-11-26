@@ -5943,7 +5943,10 @@ def _coord_stat_side(conn: Link, cfg: Dict[str, Any], axes: Sequence[int]) -> Tu
         g5x = tuple(float(v) for v in (getattr(st, "g5x_offset", None) or ())[:9])
         g92 = tuple(float(v) for v in (getattr(st, "g92_offset", None) or ())[:9])
         tlo = tuple(float(v) for v in (getattr(st, "tool_offset", None) or ())[:9])
-        rot = float(getattr(st, "rotation_xy", None))
+        rot_raw = getattr(st, "rotation_xy", None)
+        if rot_raw is None:
+            return None, "status not read"
+        rot = float(rot_raw)
     except (TypeError, ValueError):
         return None, "status not read"
     if min(len(pos), len(g5x), len(g92), len(tlo)) < 9:
@@ -6121,7 +6124,7 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
                 if result.failure:
                     reason = COORD_TXT_FULL_UNREADABLE if full else COORD_TXT_DET_UNREADABLE
                     outcome = _cb.OUT_TRANSPORT
-                else:
+                elif result.values is not None:
                     # ONE step under the ledger lock: no booking since rev0
                     adopted = _coord_ledger.adopt(result.values, result.findings, rev0, covers=result.covers,
                                                   unproven=result.unproven)
@@ -6296,10 +6299,10 @@ def _coord_stat_matches(conn: Link, vals: _cb.ReadValues, axes: Sequence[int]) -
     if getattr(st, "g5x_index", None) != vals.index:
         return COORD_TXT_CHANGED
     try:
-        g5x = [float(v) for v in getattr(st, "g5x_offset")]
-        g92 = [float(v) for v in getattr(st, "g92_offset")]
-        tlo = [float(v) for v in getattr(st, "tool_offset")]
-        rot = float(getattr(st, "rotation_xy"))
+        g5x = [float(v) for v in st.g5x_offset]
+        g92 = [float(v) for v in st.g92_offset]
+        tlo = [float(v) for v in st.tool_offset]
+        rot = float(st.rotation_xy)
     except (AttributeError, TypeError, ValueError):
         return _STATUS_NOT_READ
     if vals.origin is None or vals.g92 is None or vals.tlo is None or vals.rotation is None:
@@ -6389,14 +6392,16 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     if _cb.classify(snap, need, seq) != _cb.CONFIRMED:
         return COORD_TXT_CHANGED, None, False
     rev = snap.rev
-    vals = snap.values
+    held = snap.values
+    if held is None:
+        return COORD_TXT_CHANGED, None, False
     axes = _coord_axes(conn.stat)
 
     def admit() -> Optional[str]:
         s2 = _coord_ledger.snapshot()
         if s2.rev != rev or s2.link_seq != seq or _cb.classify(s2, need, seq) != _cb.CONFIRMED:
             return COORD_TXT_CHANGED
-        return _coord_stat_matches(conn, vals, axes)
+        return _coord_stat_matches(conn, held, axes)
     return None, admit, True
 
 
