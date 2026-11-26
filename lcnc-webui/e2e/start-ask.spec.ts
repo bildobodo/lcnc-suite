@@ -159,16 +159,21 @@ test("an E-Stop (Escape) or another client's Abort voids the open question: the 
 
 test("a press while a start is on its way sends nothing; the late ok ends it", async ({ page }) => {
   await ready(page);
-  await ctl({ op: "startPolicy", policy: { delayMs: 1500 } });
+  // the reply 6 s late (real time): the second press lands while the first
+  // start is surely on its way, however loaded the runner is
+  await ctl({ op: "startPolicy", policy: { delayMs: 6000 } });
   await hold(page, startBtn(page));
   await expect.poll(async () => (await starts()).length).toBe(1);
   await hold(page, startBtn(page));
   await page.waitForTimeout(300);
   expect((await starts()).length, "the second press found a start on its way").toBe(1);
-  await page.waitForTimeout(1600);
+  // the late ok ends the attempt: the next press is a new one
+  await ctl({ op: "startPolicy", policy: {} });
+  await expect.poll(async () => {
+    await hold(page, startBtn(page));
+    return (await starts()).map(c => c.attempt);
+  }, { timeout: 15_000, intervals: [1000] }).toEqual([1, 2]);
   await expect(dialog(page)).toHaveCount(0);
-  await hold(page, startBtn(page));
-  await expect.poll(async () => (await starts()).map(c => c.attempt)).toEqual([1, 2]);
 });
 
 test("no reply: the outcome is unknown, said once, never retried", async ({ page }) => {
