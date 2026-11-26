@@ -5644,8 +5644,9 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _start_at_record(start_ctx, run_basis)
             orig_admit = admit
 
-            def admit() -> Optional[str]:   # the write's LAST admission: the fence (v3 §E)
+            def _fenced_admit() -> Optional[str]:   # the write's LAST admission: the fence (v3 §E)
                 return (orig_admit() if orig_admit is not None else None) or _start_write_term(start_ctx, run_basis)
+            admit = _fenced_admit
         else:
             start_ctx = None   # no new run: nothing to decide, no fence
     try:
