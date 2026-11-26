@@ -37,6 +37,8 @@ label, title or message follows this page. The CSS audit
 | The boundary itself | **Soft limit** | — |
 | A machine body contact found by the sweep | **Collision(s)** ("2 collisions", "No collision so far") | "clash" |
 | A run the collision check does not cover (a run from line N, or a start line not proven) | **Not checked** ("Not checked · run from line 7", "Not checked · start line not proven") | "Clear", "skipped", "lines before N not run" |
+| A start before the page's collision check of it is done (the start question) | the dialog's action **Start now** / **Step now** / **Run from Line 7**; its consequence "Started now, the collision check goes on during the run." / "Start without a complete collision check." / "Started now, this run is not checked."; the gateway's refusal "Check not finished — confirm the start"; an old page "Reload the page to confirm this start"; a question an Abort ended "Aborted — press Start again" | "Are you sure?", "Warning" |
+| The status out of step with the interpreter after an abort | "Status shows another fixture than the controller" / "Status shows another tool offset than the controller" | "stale", "desync" |
 | An unbound key or gamepad button | **None** | "Unassigned" |
 | The simulation's return to position 0 — the program's beginning (the timeline's ⏮) | **Back to start** | "Rewind", "Restart", "Go to start" |
 | A calibration's measured result before it is taken over | **Candidate**, **Apply** / **Discard** | "New offset", "Accept" |

@@ -1385,3 +1385,93 @@ send (Codex R378 VM-I19); the row is judged after that
 mark and formed once on every way out of the step, and the outage's `latch-same-cycle` row from its recorded
 HAL section too (VM-I20); the early reset is asked on the first frame
 received after the SIGCONT bracket's end (VM-I21).
+
+### The start question (start message: machine day F14 + P2b-F2; plans v2 + v3, Codex R502–R505; operator 2026-11-25 Q1)
+
+A start from idle — Cycle Start, Step from idle, Run from line; the button,
+Space and the gamepad alike — before the page's collision check of the start
+is done asks the operator ONCE and starts at once on the answer; nothing
+waits, nothing starts by itself (Q-S3).
+
+**ONE rule, three points** (`start_ask.py`, pure; `decide`). The handler's
+ENTRY before anything is written (`_start_entry`: the connection's ask
+redeemed, a fresh poll, the handler's own text hash, the verdict
+`run_start_check` and the toolsetter prediction), the run RECORD
+(`_start_at_record` in `_cmd_blocking`, on the record's own verdict — a
+start that must ask leaves the record `unsent`, refused "ask") and the AUTO
+write's LAST admission term (`_start_write_term`: the publication fence,
+below). Consent is needed for a run from line (never checked, P6-d0), an
+unverified start, and — from the page's claim `check {calc, result,
+version}` — a check still running, not possible, or of another publication
+(`consent_reason`); `limited` (a check that ended restricted) is its own kind
+and DORMANT behind the one switch `start_ask.ASK_RESTRICTED` (Q-S6, default
+off — carried to the page in each ask). An old page (no `check`) cannot
+answer: "Reload the page to confirm this start".
+
+**Consent is a proof, redeemed once.** The ask is the connection's ONE open
+ask (`AskBook`): a new attempt of the connection, its end and the redemption
+end it. The confirming command of the same attempt carries `consent
+{ask_id, kind}`; `redeem` turns it into an immutable `StartProof` bound to
+the attempt, connection, program, action, start line and job digest
+(`job_digest`: the frozen run-from-line job), its kind among the ask's offers;
+`continue` is bound to its publication version and a running claim. A proof
+covers exactly its situation at each point (`proof_matches`); `unchecked`
+covers any publication but promises no coverage.
+
+**The publication fence.** From the write's admission to the end of the
+write's call the publication does not change under it:
+`calc_lifetime.Generation.fence_if(token, same)` / `fence_release(token)`
+(owner only; in ONE try/finally from the admission through the call), and
+`publish_if` refuses while fenced (the discarded parse restarts named
+`discarded:start`). A change seen at the last term decides again: an
+`unchecked` proof covers it and DOWNGRADES the record (verified false, "why"
+"publication changed after the record", no `verified_against`, the consent
+stays visible); anything else asks at the write ("publication changed"). No
+I/O and no NML write under the Generation lock.
+
+**Run from line.** The dialog's hold authorised exactly its frozen job: an
+entry ask naming that job (version, line, offers `unchecked`) is answered by
+the page with `unchecked` at once. The sequence answers `rfl: "accepted",
+seq_id`; `rfl_status` carries `seq_id` and `attempt`, and the page's
+attempt ends on ITS sequence's status — also one that arrived before the
+reply. The direct path (no pre-measurement) answers `auto: "written"`: a bare
+ok never hangs in the sequence wait.
+
+**Abort voids the question** (R505 S1/S3). An `abort` or `estop` arrival
+voids EVERY connection's open ask in the reader's synchronous entry step,
+before the stop is queued (`_void_start_asks`; the hook the central Abort
+package's stop arrival will take over), and tells each owner
+`start_ask_voided {ask_id, attempt, by}`; the page closes only the MATCHING
+attempt and ask. **The disposition boundary (R505 S2):** a start job not yet
+dispatched to its write thread writes no AUTO; a job already dispatched may
+perform at most its one write, and the abort then ends it — the fence stays
+owned until that write's job ends. Nothing here promises that a start
+cancelled before its admission writes nothing.
+
+**What the entry does not predict** (deviation #7, coordinator 2026-11-26):
+the toolsetter values a program's text may write. The AUTO write books them
+from the parameter file read after its own mode switch's synch; at the entry
+the file is only as fresh as the last synch — the entry reads no file and
+asks ("toolsetter values the program writes"). The entry runs under the
+dispatcher's `_cmd_lock` and takes no `_var_file_lock`.
+
+**The status out of step with the interpreter** (PREPARED, Codex R507 open).
+After an abort that drops the queued offset messages, the status names a
+fixture or tool offset the interpreter no longer has (VM, 2026-11-26: an M2
+read ahead put the interpreter in G54 while the status kept G55; a G55
+preview was VERIFIED and the machine ran G54). `status_modal_mismatch`
+(gateway_util): the active G5x code in `STAT.gcodes` — the interpreter's own
+state at idle — not the status's `g5x_index`, or G49 with a non-zero /
+G43 with an all-zero status tool offset → never verified, its own why.
+Blind: values inside the same code (the fixture's offsets, its rotation, the
+tool length), G92, an inactive fixture written by raw MDI (invisible until
+the next synch).
+
+**Guards.** `test_start_ask.py` (the pure rule), `test_start_ask_gateway.py`
+(the chain once, the record and the write, the fence, the void, the
+disposition boundary, run from line, the reply echo, the toolsetter
+prediction), `test_command_dispatch.py`
+`TestAnOldClientsStartWithTheQuestionInPlace` (the hooks put back: the reload
+words, nothing written — four modules neutralise the hooks,
+`start_ask_fixture.neutral()`, their subject is not the question),
+`startAttempt.test.ts`, `startCheck.test.ts`, `e2e/start-ask.spec.ts`.

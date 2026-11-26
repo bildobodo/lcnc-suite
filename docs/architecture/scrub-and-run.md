@@ -1109,3 +1109,43 @@ viewer's own coordinator functions out of ThreeViewer.vue for it. The parity har
 joints. Tests: `test_start_dep_worker.py` (native, E10 + R132–R134, `TestPosWrites`),
 `suite_py_bind_probe.py`, `startDepPayloads.test.ts`
 (`scripts/gen_start_dep_payloads.py`).
+
+## The run check at a confirmed start (start message, plans v2 + v3, Codex R502–R504)
+
+**Path 2 — a start verified against its publication.** `admitRunCheck`
+admits an UNPINNED origin for a run only through the record's
+`verified_against` (`admitVerifiedStart`, `checkBasis.ts`): the record is
+verified, sent, from line 0, its program, version, source, context digest and
+tool basis revision are the shown publication's (R462's nine conditions) —
+`path: "verified_start"`; a pinned parse made for the run stays
+`path: "pinned"`. The gateway projects `verified_against` from the record
+only when it is verified (`_begin_run_basis`; its own comparison basis
+`_against` never leaves the gateway); `runBasis.ts` reads it null when
+inconsistent. The record and `preview_origin` are dropped on disconnect
+(`ws/statusStore.ts resetOnClose`): a reconnect admits nothing from an old
+frame. The bar names such a check "Run check".
+
+**The job key and the reuse at run entry.** A finished IDLE main result is
+taken over by the run only when its job is the run's job: `jobKey(msg, track)`
+(`viewer/colJobKey.ts`, FNV-1a in two lanes over a canonical serialisation;
+typed arrays by their bytes with type and length) over the worker message
+`_colMsgContent` builds — with an EXPLICIT exclusion list
+(`JOB_KEY_EXCLUDED`: the message id, the witness, maxShards, sliceMs, the run
+generation, the bodies — keyed by the model key — and the track, keyed once by
+its publication object's identity, `trackIdentity`). Everything else — the
+machine, the live tool, the model key, the WCS, the options, the range — stays
+in, so a new field changes the key by itself (Codex R504 point 3). The key is
+taken BEFORE the transfer (a transferred buffer reads empty) and never in the
+gesture (the hold computes nothing). A running or parked main is not adopted:
+`_startRunCheck` posts the run's own under the run budget. The program's
+start-dependent beginning is always bound to `run_basis.start.joints` as the
+run's side job. Guards: `colJobKey.test.ts` (a positive control for the id and
+budget fields; negative controls for the eoffset, the tool, the model and a
+new option field).
+
+**"Started before the check".** `uncheckedRun` also names a run from line 0
+whose record is proven unverified and SENT (`started: true`): the operator
+consented to an unchecked start (the start question, safety-and-permissions
+"The start question"), so the run is not checked — "Not checked · started
+before the check" — never a check of a preview the start was not verified
+against.
