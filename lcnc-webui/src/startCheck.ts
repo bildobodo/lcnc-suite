@@ -99,6 +99,7 @@ export function startWhyWords(why: string | null | undefined): string {
   if (w === "a parse runs or is pending") return "Preview being updated";
   if (w === "drift open: table_mtime" || w === "drift open: table_row") return "Preview older than the tool table";
   if (w === "drift open: toolsetter" || w === "toolsetter values to be written") return "Preview older than the toolsetter values";
+  if (w === "toolsetter values the program writes") return "The program sets toolsetter values itself";
   if (w.startsWith("drift open: wcs")) return "Preview older than the work offsets";
   if (w.startsWith("drift open: limit")) return "Preview older than the soft limits";
   if (w.startsWith("drift open: tlo") || w.startsWith("drift open: tool")) return "Preview older than the tool offsets";

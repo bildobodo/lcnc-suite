@@ -5282,56 +5282,49 @@ def _start_verdict(file: Optional[str], source: Optional[str]):
     return bool(ok), why, against
 
 
-def _ts_predicted_open_drift(basis: Dict[str, Any], marks: Optional[Dict[int, Optional[float]]]) -> Optional[str]:
+def _ts_predicted_open_drift(basis: Dict[str, Any], may_write: bool) -> Optional[str]:
     """Will the start's OWN preparation open the toolsetter edge (Codex R503
     Q-C2)? The program start's sync (its own condition, `_toolsetter_sync`)
-    books the chosen basis `applied`; the AUTO write's `_ts_mark_assumed`
-    books the program's writable keys `assumed` from the file (`marks`: the
-    file's values of those keys, None: no keys) — each with `_ts_book`'s own
-    change rule. Simulated on a copy; then the same comparison as
-    `_ts_open_drift`. None: no edge predicted."""
+    books the chosen basis `applied` — simulated on a copy with `_ts_book`'s
+    change rule, then the same comparison as `_ts_open_drift`. A program
+    whose text may write the toolsetter's keys (`may_write`) is NEVER
+    predicted (coordinator 2026-11-26, deviation #7): the AUTO write books
+    those keys `assumed` from the parameter file read after its own mode
+    switch's synch — at the entry the file is only as fresh as the last
+    synch, so the entry reads no file and asks. None: no edge predicted."""
     pts = _bulk.published_toolsetter
     if not pts or not pts.get("routine"):
         return None
+    if may_write:
+        return "toolsetter values the program writes"
     sim = {k: dict(v) for k, v in _ts_basis.items()}
     ver = _ts_basis_version
-
-    def book(values: Dict[int, Optional[float]], origin: str) -> None:
-        nonlocal ver
-        changed = False
-        for k, v in values.items():
-            if k not in TOOLSETTER_BASIS_KEYS:
-                continue
-            old = sim.get(k)
-            if old is None or old["value"] != v or old["origin"] != origin:
-                changed = True
-            sim[k] = {"value": v, "origin": origin, "t": 0.0}
-        if changed:
-            ver += 1
-
+    changed = False
     if not _feature_refusal("toolsetter") and basis.get("ok"):
         vals = basis["values"]
         if not all((_ts_basis.get(k) or {}).get("origin") in ("applied", "read")
                    and (_ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
-            book({int(k): v for k, v in vals.items()}, "applied")
-    if marks:
-        book(marks, "assumed")
+            for k, v in vals.items():
+                k = int(k)
+                if k not in TOOLSETTER_BASIS_KEYS:
+                    continue
+                old = sim.get(k)
+                if old is None or old["value"] != v or old["origin"] != "applied":
+                    changed = True
+                sim[k] = {"value": v, "origin": "applied", "t": 0.0}
+    if changed:
+        ver += 1
     pv, pub = _ts_published_input()
     if pv == ver or toolsetter_inputs_equal(pub, toolsetter_ctx(sim, ver)):
         return None
     return "toolsetter values to be written"
 
 
-async def _ts_mark_values() -> Optional[Dict[int, Optional[float]]]:
-    """The file's values of the keys the AUTO write's `_ts_mark_assumed`
-    will book (the loaded program's writable keys) — read in a thread (a few
-    KB). None: no keys."""
-    _ts_ensure()
+def _ts_program_may_write() -> bool:
+    """May the loaded program's text write a toolsetter key (the worker's
+    scan, `_ts_program_writes`; None: any)? No file is read."""
     keys = _ts_program_writes()
-    ks = list(TOOLSETTER_BASIS_KEYS) if keys is None else [k for k in keys if k in TOOLSETTER_BASIS_KEYS]
-    if not ks:
-        return None
-    return await asyncio.to_thread(_ts_file_values, ks)
+    return keys is None or any(k in TOOLSETTER_BASIS_KEYS for k in keys)
 
 
 def _start_situation(sctx: _StartCtx, verified: bool, why: Optional[str],
@@ -5414,10 +5407,9 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
     except Exception as e:  # noqa: BLE001 - no poll: the start is not verified
         _trace.emit_exc("start.entry_poll_failed", e)
     source = await asyncio.to_thread(program_source, file) if file else None
-    marks = await _ts_mark_values()
     verified, why, against = _start_verdict(file, source)
     if verified:
-        predicted = _ts_predicted_open_drift(basis, marks)
+        predicted = _ts_predicted_open_drift(basis, _ts_program_may_write())
         if predicted:
             verified, why = False, predicted
     sit = _start_situation(sctx, verified, why, against)

@@ -114,5 +114,6 @@ describe("the gateway's whys in the operator's words (≤ 60)", () => {
     }
     expect(startWhyWords("drift open: table_mtime")).toBe("Preview older than the tool table");
     expect(startWhyWords("toolsetter values to be written")).toBe("Preview older than the toolsetter values");
+    expect(startWhyWords("toolsetter values the program writes")).toBe("The program sets toolsetter values itself");
   });
 });

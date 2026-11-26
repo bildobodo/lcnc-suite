@@ -1599,6 +1599,42 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertLess(names.index("mode"), names.index("jog"))
 
 
+class TestAnOldClientsStartWithTheQuestionInPlace(unittest.TestCase):
+    """Deviation #2 (coordinator 2026-11-26): this module takes the start
+    question's hooks out (setUpModule, start_ask_fixture) — its tests are
+    not about the question. Here they are put BACK, so the module cannot be
+    green for the wrong reason: an OLD client's raw start (no `attempt`, no
+    `check`) on this fake controller, which publishes nothing for its
+    program, meets the ONE rule (not verified: "no publication of this
+    program") and gets the reload words — with nothing written: no mode
+    switch, no flag clear, no MDI, no AUTO."""
+
+    def setUp(self):
+        _START_QUESTION_NEUTRAL.stop()
+        self.addCleanup(_START_QUESTION_NEUTRAL.start)
+        TestHandlerExecution.setUp(self)
+        TestHandlerExecution._with_program(self)
+        import time as _time
+        saved = gateway._status_runtime.program
+        self.addCleanup(lambda: setattr(gateway._status_runtime, "program", saved))
+        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        program.update(None, True, _time.monotonic())
+        program.request_load(self.prog, _time.monotonic())
+        program.update(self.prog, True, _time.monotonic())
+
+    def test_a_raw_start_gets_the_reload_words_and_writes_nothing(self):
+        import start_ask
+        for name, msg in (("cycle_start", {"cmd": "cycle_start"}), ("auto_step", {"cmd": "auto_step"})):
+            with self.subTest(start=name):
+                cmd = TestHandlerExecution._rcs(self)
+                gateway._skip_flag_unknown = True     # a start would clear it first: nothing may
+                r = TestHandlerExecution._send(self, msg)
+                self.assertEqual(r, {"ok": False, "error": start_ask.OLD_CLIENT_ERROR})
+                self.assertEqual([c for c in cmd.calls if c[0] in ("mode", "mdi", "auto")], [],
+                                 "nothing written")
+                self.assertTrue(gateway._skip_flag_unknown, "the flag clear did not run")
+
+
 class TestPayloadValidation(unittest.TestCase):
     """Bad numeric payloads return a bounded {ok:false} via the dispatch, rather
     than crashing the socket or (the #27 bug) silently flowing a non-finite

@@ -420,6 +420,56 @@ class TestRunFromLine(StartAskBase):
         self.assertEqual(self.writes(), [])
 
 
+class TestTheToolsetterPrediction(StartAskBase):
+    """Deviation #7 (coordinator 2026-11-26): the entry reads NO parameter
+    file — it is only as fresh as the last synch. A program whose text may
+    write the toolsetter's keys asks at the entry, never predicted. The
+    entry runs under the dispatcher's _cmd_lock (handle_command) and takes
+    no _var_file_lock: the order `_cmd_lock` then `_var_file_lock` holds."""
+
+    def setUp(self):
+        super().setUp()
+        gateway._bulk.published_toolsetter = {"routine": True, "writes": []}
+        reads = []
+        p = unittest.mock.patch.multiple(
+            gateway, _ts_file_values=lambda keys: reads.append(list(keys)) or {k: None for k in keys},
+            _ts_published_input=lambda: (gateway._ts_basis_version, None))
+        p.start()
+        self.addCleanup(p.stop)
+        self.reads = reads
+        self.lock_states = []
+        entry = gateway._start_entry
+
+        async def spy(sctx, basis):
+            self.lock_states.append((gateway._get_cmd_lock().locked(), gateway._get_var_file_lock().locked()))
+            r = await entry(sctx, basis)
+            self.lock_states.append((gateway._get_cmd_lock().locked(), gateway._get_var_file_lock().locked()))
+            return r
+        q = unittest.mock.patch.object(gateway, "_start_entry", spy)
+        q.start()
+        self.addCleanup(q.stop)
+
+    def test_a_program_that_may_write_the_keys_asks_at_the_entry_without_a_file_read(self):
+        for writes in ([3009], None):
+            with self.subTest(writes=writes):
+                gateway._bulk.published_toolsetter = {"routine": True, "writes": writes}
+                self.reads.clear(); self.cmd.calls.clear(); self.lock_states.clear()
+                r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+                self.assertFalse(r["ok"], r)
+                self.assertEqual((r["ask"]["at"], r["ask"]["why"], r["ask"]["verified"]),
+                                 ("entry", "toolsetter values the program writes", False))
+                self.assertEqual(self.reads, [], "no parameter file read at the entry")
+                self.assertEqual(self.writes(), [], "nothing written")
+                self.assertEqual(self.lock_states, [(True, False), (True, False)],
+                                 "under the dispatcher's _cmd_lock, no _var_file_lock")
+
+    def test_a_program_that_writes_none_of_them_is_not_asked_by_this_term(self):
+        gateway._bulk.published_toolsetter = {"routine": True, "writes": [3200]}
+        r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self.autos()), 1)
+
+
 class TestReplies(StartAskBase):
     def test_every_start_reply_echoes_its_attempt(self):
         self.assertEqual(gateway._req_echo({"cmd": "cycle_start", "attempt": 3, "req_id": "x"}), {"req_id": "x", "attempt": 3})
