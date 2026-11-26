@@ -1486,4 +1486,5 @@ prediction), `test_command_dispatch.py`
 `TestAnOldClientsStartWithTheQuestionInPlace` (the hooks put back: the reload
 words, nothing written — four modules neutralise the hooks,
 `start_ask_fixture.neutral()`, their subject is not the question),
-`startAttempt.test.ts`, `startCheck.test.ts`, `e2e/start-ask.spec.ts`.
+`startAttempt.test.ts`, `startCheck.test.ts`, `e2e/start-ask.spec.ts`,
+`e2e/start-cost.spec.ts` (the main thread's cost, measured in real time).

@@ -11,6 +11,7 @@
 import { test, expect, type Page } from "./test";
 import { ctl } from "./ctl";
 import { STALL_HINT } from "./holdJudge";
+import { readHints, resetHints } from "./hintRecorder";
 import { ASK, HOLD_MS, dialog, pointAt, ready, startBtn, starts } from "./startAskFixture";
 
 test.afterEach(async () => { await ctl({ op: "reset" }); });
@@ -43,16 +44,19 @@ test("the cost on the main thread: the start gesture and the dialog opening (the
   let gesture: number | null = null;
   for (let attempt = 1; attempt <= 3 && gesture === null; attempt++) {
     await pointAt(page, startBtn(page));
+    // the hints of THIS press (its own pointerdown arms the recorder): the
+    // stall's hint lives 1.5 s, long gone once the start is known missing
+    await resetHints(page);
     await arm(page);
     await page.mouse.down();
     await page.waitForTimeout(HOLD_MS);
     const sentOne = await expect.poll(async () => (await starts()).length, { timeout: 3000 }).toBe(1)
       .then(() => true, () => false);
     if (sentOne) { gesture = await read(page); break; }
-    const why = await page.getByText(STALL_HINT).count();
+    const hints = await readHints(page);
     await read(page);
     await page.mouse.up();
-    expect(why, `attempt ${attempt}: a hold that sent nothing says why`).toBeGreaterThan(0);
+    expect(hints, `attempt ${attempt}: a hold that sent nothing says why`).toContain(STALL_HINT);
     expect((await starts()).length, "a stalled hold sends nothing").toBe(0);
     stalled.push(attempt);
     console.log(`[start-cost] attempt ${attempt}: the hold ended by a stall (the runner's load) — taken again`);
