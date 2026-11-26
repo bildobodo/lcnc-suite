@@ -12282,3 +12282,34 @@ The metadata are now CHANGED before the table is replaced too (an entry that is 
 **After Codex R498 (2026-11-26): the end of a class.** Three rounds (R494, R495, R498) found the live tool's raw drawing path and the store admitting a row differently — text, required values, the branch, and now wrong JS types in optional numbers (`true`, `[16]` drew as 1 / 16) and a branch's presence (`native_mesh: {}` / `[]` / a mesh with only one of its lists threw a TypeError into the live marker). The raw path kept its own checks beside the store's. Now there is ONE admission: `drawableToolGeometries` — the one entry for every drawing of a tool's metadata — passes the metadata through `toolForm.admitToolMeta` (the record `formSteps` makes of that one row, at once, within the row's bounds) and draws only an admitted record; a refused one is the table's cylinder with the store's reason ("shape not usable: oal"); a form the admission made already (the tab's record) is taken as it is, so a record admitted again is the same record. Any exception of the admission or the drawing is the named cylinder, never a throw into the live marker (the shape cache's jobs likewise end as "shape not usable"). `numericMeta` and the raw path's own checks are gone. The admission of one metadata object is kept per object and unit: once per metadata change, never per status tick. Guards: Codex's probe case for case (C 15, D 15 with the controls), R494/R495 again through the one admission, any exception, the re-admission, and a property over 4 000 random rows from the store's field grammar (wrong JS types, absent, empty and mixed branches) — the store's kind and reason, the same geometry both ways, never a throw. Red on 606003e0's drawing path: 42 (`docs/reviews/p6c1.r498-red.txt`).
 
 **On TF-2 (integrated 2026-11-26, Codex R492 Q3).** TF-2's notes — the write note's head and tail, the load request's note, the "Load table" offer — read the view's `owner`, `loadRefusal` and `rev`. With bell 1 they come from the store's applied read: the panel decides what stands (the owner last named, a written table's outcome, a load request's result) in ONE watch on `applied`, the read that follows, never before it; a `same` read adds exactly the six form payload fields and nothing of the read itself from a cache (`toolTableStore.test.ts` "the read's own fields beside the forms": full, a resolved same, a read error, an older gateway, another owner, a late reply). The mock's library revision follows its tools' content — a constant one was the same library to the page's form cache.
+
+## 2026-11-26 — F-G5X step 1: the coordinate basis is protected, not repaired (plans v1–v6, Codex R508–R513)
+
+**Decision.** The gateway owns ONE ledger of what it knows about the frame
+LinuxCNC's interpreter applies; every own write books its possible effect
+before it, by NML operation; only a FULL component read through the
+interpreter's Python binding confirms. A config without `[PYTHON]` (DETECTOR
+path) never reaches CONFIRMED: under the default `active` delivery its
+Touch-off and Zero are refused in every state and every start is unverified;
+`interim` (explicit, Q511-1) keeps the dbd14cab touch-off there. The shipped
+3- and 5-axis examples get a `[PYTHON]` section pointing at the shared asset
+`examples/sim_config/python/read_toplevel.py` (install_examples, ownership
+per INI, opt-out `--no-python-read`).
+
+**Why.** An abort drops queued coordinate messages: the status then shows
+other offsets than the interpreter applies — a start was recorded VERIFIED
+while the machine went to X14.0904 Y10.8335 against a preview at X10 Y10
+(native, dbd14cab). Three rounds offered a confirmation without a full read
+(a poll sequence, the parameter file's inode, a point compare); each was
+refuted (R508–R510). A point agreement proves nothing about the path that
+follows (R510 A: R90 vs R0 agree at the origin).
+
+**Not in this step.** The automatic recovery of the STATUS (step 2). The
+start's ask and consent belong to the start package (feat/start-ask); this
+branch supplies the seam `get_coord_basis_unconfirmed` at the same place.
+
+**Merge consequence (plan v5 §8).** `active` on the operator's machine
+(no `[PYTHON]` as of now) refuses Touch-off and Zero; development reaches
+the machine before every start — the merge waits for Q509-2 or Q511-1.
+
+Details: docs/architecture/safety-and-permissions.md "The coordinate basis".

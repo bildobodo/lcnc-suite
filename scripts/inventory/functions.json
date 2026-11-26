@@ -167,13 +167,23 @@
     {"id": "S3b", "kind": "Wirkung", "text": "Plane: das Remap schreibt den angetippten Wert in G54.", "applies": ["Plane"], "evidence": [{"layer": "script", "file": "twp_touchoff_plane_check.py", "title": "{label}: G54 moved by the touch-off amount", "instances": ["A=0", "A=35"], "live": true}, {"layer": "script", "file": "twp_touchoff_plane_check.py", "title": "{label}: G54 moved ALONG the plane normal (table frame)", "instances": ["A=0", "A=35"], "live": true}]}
    ]},
   {"id": "F-WCS", "area": "koordinaten", "name": "Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen",
-   "atoms": ["control:SetupStrip.vue|ChoiceGroup:Work offset|*=1", "control:OffsetPanel.vue|*=5",
+   "atoms": ["control:SetupStrip.vue|ChoiceGroup:Work offset|*=1", "control:OffsetPanel.vue|*=6",
              "cmd:get_wcs_table", "cmd:set_wcs", "cmd:clear_wcs", "status:data.wcs_table", "status:data.wcs_prov_a",
              "status:data.rotation_xy"],
    "statements": [
     {"id": "S1", "kind": "Unbekannt", "text": "Unbekannt ist nie null: die Zusammenfassung nennt, was unbekannt ist, und sagt „none“ nur, wenn alles bekannt ist.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "offsets.spec.ts", "title": "unknown is never zero: the summary names what is unknown, and says 'none' only when all is known"}]},
     {"id": "S2", "kind": "Ablehnung", "text": "Ein Nullpunkt wird bei aktiver Flächenkompensation nicht geschrieben.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_command_policy.py", "title": "test_touchoff_blocked_with_eoffset"}]},
     {"id": "S3", "kind": "Bedienbarkeit", "text": "Die aktive Zeile ist benannt, nicht nur gefärbt; ein Klick auf eine Zeile wählt sie für Löschen und wechselt nie das System.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "offsets.spec.ts", "title": "the active fixture is named, not only tinted; a row click selects for Clear and never switches the WCS"}]}
+   ]},
+  {"id": "F-COORD", "area": "koordinaten", "name": "Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige",
+   "atoms": ["cmd:coord_read", "ini:DISPLAY/WEBUI_COORD_PROTECTION"],
+   "uses": ["control:OffsetPanel.vue|MachineBtn:coordRead|@click=readCoordinates", "cmd:touchoff"],
+   "statements": [
+    {"id": "S1", "kind": "Daten", "text": "Jede eigene Schreibung bucht ihre mögliche Wirkung vor der Wirkung, im Schreib-Thread, nach NML-Operation; die Zeilen des eigenen Lese-Auftrags buchen nichts — am Objekt, nie am Text.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_mdi_books_its_scan_before_the_effect"}, {"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_the_jobs_lines_book_nothing_but_a_twin_mdi_does"}]},
+    {"id": "S2", "kind": "Ablehnung", "text": "Ohne [PYTHON] (kein vollständiger Read) wird Antasten/Nullen unter active in jedem Zustand verweigert; interim antastet wie bisher.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_detector_path_refuses_in_every_state"}, {"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_interim_on_the_detector_path_writes_as_before"}]},
+    {"id": "S3", "kind": "Ablehnung", "text": "Antasten auf PYTHON: Read zuerst; L20-ROW, L20-G92 (angetastete Achsen), L20-R; Widerspruch verweigert; Prüfung im Schreib-Thread; Read nach dem Schreiben.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_reads_then_writes_then_reads_again"}, {"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_g37a_z_only_with_stored_x_differing_is_refused"}, {"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_g37d_g92_z_refuses_a_z_touchoff"}, {"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_g37e_rotation_not_in_effect"}, {"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_inconsistent_is_refused"}]},
+    {"id": "S4", "kind": "Daten", "text": "Ein Start ist nur verifiziert, wenn die gezeigte Veröffentlichung aus den gelesenen Werten gebaut ist — auch die später gewählten gespeicherten Zeilen.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_read_then_auto_then_the_term_is_none"}, {"layer": "gateway", "file": "test_coord_gateway.py", "title": "test_stored_row_selected_later_differs"}]},
+    {"id": "S5", "kind": "Unbekannt", "text": "Unbestätigt ist nie Clear: eine Prüfung auf unbestätigter Basis liest „Check basis not confirmed“; im Leerlauf eine ruhige Zeile, ein Widerspruch als Warnung.", "applies": ["alle"], "evidence": [{"layer": "unit", "file": "coordBasisView.test.ts", "title": "a check on an unconfirmed basis never reads Clear"}, {"layer": "unit", "file": "coordBasisView.test.ts", "title": "no mark while running; calm at idle; loud for a finding"}]}
    ]},
   {"id": "F-KINS", "area": "koordinaten", "name": "Kinematik-Modus umschalten: Machine, TCP, Plane",
    "atoms": ["control:JogStrip.vue|ChoiceGroup:Kinematics frame|*=1", "cmd:set_kins_mode", "status:data.kins_type"],
@@ -734,7 +744,7 @@
              "control:FloatingOverlays.vue|*=1", "listener:inputSession.ts:*=8", "listener:MachineInput.vue:*=2",
              "listener:FloatingOverlays.vue:*=4"]},
   {"id": "SYS-CONTROLS", "area": "system", "name": "Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe",
-   "atoms": ["buttonType:*=112", "inputDef:*=49", "control:Btn.vue|*=1", "control:MachineBtn.vue|*=1",
+   "atoms": ["buttonType:*=113", "inputDef:*=49", "control:Btn.vue|*=1", "control:MachineBtn.vue|*=1",
              "control:MachineChoice.vue|*=1", "control:MachineColor.vue|*=1", "control:MachineInput.vue|*=2",
              "control:MachineRadio.vue|*=1", "control:MachineSelect.vue|*=1", "control:MachineSlider.vue|*=1",
              "control:MachineToggle.vue|*=2", "control:ChoiceGroup.vue|*=1", "control:HelpIcon.vue|*=1",
@@ -765,7 +775,7 @@
              "status:data.joints_beyond_limit"]},
   {"id": "SYS-CONFIG", "area": "system", "name": "Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile",
    "atoms": ["ini:AXIS_*=4", "ini:JOINT_*=3", "ini:TRAJ/LINEAR_UNITS", "ini:TRAJ/MAX_*_VELOCITY=2",
-             "ini:KINS/KINEMATICS", "ini:HAL/HALCMD", "ini:RS274NGC/*=3", "profile:*=3", "status:config_warning"]}
+             "ini:KINS/KINEMATICS", "ini:HAL/HALCMD", "ini:RS274NGC/*=4", "profile:*=3", "status:config_warning"]}
  ],
  "excludedAtoms": {}
 }

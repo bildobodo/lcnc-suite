@@ -541,6 +541,9 @@ class TestReadJobs(unittest.TestCase):
             self.assertTrue(line.startswith(";py,import emccanon;emccanon.MESSAGE('F5X" + self.NONCE))
             self.assertLessEqual(len(line), cb.LINE_BOUND)
             self.assertNotIn("#<", line)                        # no named built-in (MF61)
+            # a parameter only by its NUMBER: a name (`params['_x']`) can be shadowed (native 999, MF55)
+            import re
+            self.assertEqual(re.findall(r"params\[(?!\d+\])", line), [])
         flat = [f for g in job.fields for f in g]
         self.assertIn("tool_offset.tran.z", flat)
         self.assertIn("params[5221]", flat)
