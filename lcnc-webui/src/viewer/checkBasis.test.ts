@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parsePreviewOrigin, parseRunBasis, runInProgress } from "../runBasis";
+import { parsePreviewOrigin, parseRunBasis, runInProgress, type PreviewOrigin } from "../runBasis";
 import { admitRunCheck, basisFromLive, basisFromRun, checkState, sameCheckInputs, uncheckedRun, type CheckBasis, type LiveCheckInputs, type RunCheckInputs } from "./checkBasis";
 
 // The status envelope as the gateway sends it — the gateway's tests hold its
@@ -17,6 +17,9 @@ describe("run_basis and preview_origin on the wire (plan „Prüfung im Lauf“ 
     expect(rb).toEqual({
       runId: 3, state: "sent", file: WIRE.run_basis.file, source: WIRE.run_basis.source, version: 12,
       programId: "a1b2c3d4.7", ctxDigest: WIRE.run_basis.ctx_digest, toolBasisRev: 4, startLine: 0, verified: true, why: null,
+      verifiedAgainst: { programId: "a1b2c3d4.7", version: 12, source: WIRE.run_basis.source, ctxDigest: WIRE.run_basis.ctx_digest,
+                         toolBasisRev: 4 },
+      accepted: null,
       start: {
         g5xIndex: 1, g5xOffset: [10, 20, -30, 0, 0, 0, 0, 0, 0], g92Offset: [0, 0, 1.5, 0, 0, 0, 0, 0, 0],
         rotationXy: 0, wcsTable: WIRE.run_basis.start.wcs_table,
@@ -77,17 +80,21 @@ describe("run_basis and preview_origin on the wire (plan „Prüfung im Lauf“ 
       expect(rb!.startLine, name).toBeNull();
       expect(rb!.runId, name).toBe(3);
       expect(runInProgress(rb, AUTO, READING, AUTO, IDLE), `${name}: still the run in progress`).toBe(true);
-      expect(uncheckedRun(rb, true), `${name}: a run not checked`).toEqual({ runId: 3, startLine: null });
+      expect(uncheckedRun(rb, true), `${name}: a run not checked`).toEqual({ runId: 3, startLine: null, started: false });
     }
   });
 
   it("a run is not checked unless it started at a proven line 0 (P6-d0, Codex R464)", () => {
     const rb = parseRunBasis(WIRE.run_basis)!;
     expect(uncheckedRun(rb, true), "a start from 0").toBeNull();
-    expect(uncheckedRun({ ...rb, startLine: 13 }, true)).toEqual({ runId: 3, startLine: 13 });
-    expect(uncheckedRun({ ...rb, startLine: null }, true)).toEqual({ runId: 3, startLine: null });
+    expect(uncheckedRun({ ...rb, startLine: 13 }, true)).toEqual({ runId: 3, startLine: 13, started: false });
+    expect(uncheckedRun({ ...rb, startLine: null }, true)).toEqual({ runId: 3, startLine: null, started: false });
     // unverified, unpinned: still named by its line
-    expect(uncheckedRun({ ...rb, startLine: 13, verified: false }, true)).toEqual({ runId: 3, startLine: 13 });
+    expect(uncheckedRun({ ...rb, startLine: 13, verified: false }, true)).toEqual({ runId: 3, startLine: 13, started: false });
+    // start message (Codex R503 Q-C5): a PROVEN unverified run from 0 started
+    // before its check — not checked, named so; a verified one from 0 stays
+    expect(uncheckedRun({ ...rb, verified: false }, true)).toEqual({ runId: 3, startLine: 0, started: true });
+    expect(uncheckedRun({ ...rb, verified: false }, false), "no run in progress").toBeNull();
     expect(uncheckedRun({ ...rb, startLine: 13 }, false), "no run in progress").toBeNull();
     expect(uncheckedRun({ ...rb, startLine: 13, state: "unsent" }, true), "a start not written").toBeNull();
     expect(uncheckedRun(null, true)).toBeNull();
@@ -184,7 +191,7 @@ describe("admitting a check during the run (plan „Prüfung im Lauf“ 3a)", ()
     running: true,
   });
   it("the pinned parse made for this run, on screen, while it runs", () => {
-    expect(admitRunCheck(ok())).toEqual({ ok: true });
+    expect(admitRunCheck(ok())).toEqual({ ok: true, path: "pinned" });
   });
   it("only a run proven to start at line 0 (P6-d0, Codex R464)", () => {
     const o = ok();
@@ -254,5 +261,49 @@ describe("the external Z offset rides the basis (parity-ef F3, Codex R126 VP-I76
     expect(b).toMatchObject({ eoffsetZ: 0, eoffsetEnabled: false });
     const off = parseRunBasis({ ...WIRE.run_basis, start: { ...WIRE.run_basis.start, eoffset_z: null, eoffset_enabled: 1 } })!;
     expect(off.start).toMatchObject({ eoffsetZ: null, eoffsetEnabled: true });
+  });
+});
+
+// ---- Path 2 (start message; P6-d v4 P1–P3, Codex R461 F14-1 / R462): an
+// UNPINNED publication is checked during a run only with the run's own start
+// proof for exactly it — never on the version alone ----
+describe("the start proof admits the shown publication (path 2)", () => {
+  const run = () => parseRunBasis(WIRE.run_basis)!;   // verified against version 12
+  const origin = (): PreviewOrigin => ({ ...parsePreviewOrigin(WIRE.preview_origin)!, version: 12, pinned: false, forRun: null,
+    programId: "a1b2c3d4.7", file: WIRE.run_basis.file, source: WIRE.run_basis.source, toolBasisRev: 4, toolBasisRevNow: 4 });
+  const ok = (): RunCheckInputs => ({ origin: origin(), run: run(), shownVersion: 12, shownFile: WIRE.run_basis.file,
+                                      shownProgramId: "a1b2c3d4.7", running: true, adopted: true });
+
+  it("C1: a verified, sent, running run and the publication it was verified against, adopted on screen", () => {
+    expect(run().verifiedAgainst).toMatchObject({ version: 12, programId: "a1b2c3d4.7", toolBasisRev: 4 });
+    expect(admitRunCheck(ok())).toEqual({ ok: true, path: "verified_start" });
+  });
+
+  it("C2: each condition alone refuses — and the version alone never admits", () => {
+    const o = ok();
+    const cases: Array<[string, RunCheckInputs]> = [
+      ["an unverified run", { ...o, run: { ...o.run!, verified: false } }],
+      ["an unsent run", { ...o, run: { ...o.run!, state: "unsent" } }],
+      ["a sending run", { ...o, run: { ...o.run!, state: "sending" } }],
+      ["no start proof", { ...o, run: { ...o.run!, verifiedAgainst: null } }],
+      ["the origin is V+1, the run names V", { ...o, origin: { ...o.origin!, version: 13 }, shownVersion: 13 }],
+      ["shown V while the origin is V+1", { ...o, origin: { ...o.origin!, version: 13 } }],
+      ["the payload not adopted yet", { ...o, adopted: false }],
+      ["another load of the same file", { ...o, origin: { ...o.origin!, programId: "a1b2c3d4.8" }, shownProgramId: "a1b2c3d4.8" }],
+      ["another gateway epoch", { ...o, origin: { ...o.origin!, programId: "ffff0000.7" }, shownProgramId: "ffff0000.7" }],
+      ["another source", { ...o, origin: { ...o.origin!, source: "other" } }],
+      ["another tool basis revision", { ...o, origin: { ...o.origin!, toolBasisRev: 5, toolBasisRevNow: 5 } }],
+      ["the tool basis moved since", { ...o, origin: { ...o.origin!, toolBasisRevNow: 5 } }],
+      ["only the version equal", { ...o, origin: { ...o.origin!, programId: "x.1", file: "/x.ngc", source: "y", toolBasisRev: 9, toolBasisRevNow: 9 },
+                                   shownProgramId: "x.1", shownFile: "/x.ngc" }],
+    ];
+    for (const [name, inputs] of cases) expect(admitRunCheck(inputs).ok, name).toBe(false);
+  });
+
+  it("an inconsistent proof parses to null — never trusted half", () => {
+    const bad = parseRunBasis({ ...WIRE.run_basis, verified_against: { ...WIRE.run_basis.verified_against, version: 11 } })!;
+    expect(bad.verifiedAgainst).toBeNull();
+    expect(parseRunBasis({ ...WIRE.run_basis, verified: false })!.verifiedAgainst, "not verified: no proof").toBeNull();
+    expect(admitRunCheck({ ...ok(), run: bad })).toEqual({ ok: false, why: "not a parse made during the run" });
   });
 });

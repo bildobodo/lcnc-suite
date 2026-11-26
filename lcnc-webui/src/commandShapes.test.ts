@@ -119,6 +119,12 @@ const DATA_MAPS: Record<string, string> = {
   "jog_incr_multi.axes": "entries {axis, vel, distance}: 1 ≤ count ≤ n_axes, each entry like jog_incr (Entry)",
   // P1b: the change's new jogs — a fault WIDENS (the change ends its lease), never refuses
   "jog_change.axes": "entries {axis, vel}: 0 ≤ count ≤ n_axes, each entry like jog_cont (Entry); a fault ends the lease",
+  // the start question (start message, Codex R502–R504): the page's claim of
+  // its OWN check and the consent naming the gateway's ask (Entry, start_ask.py)
+  ...Object.fromEntries(["cycle_start", "auto_step", "auto_run"].flatMap(c => [
+    [`${c}.check`, "exactly {calc: running|ended|not_checked|none (required), result: full-clear|full-findings|restricted, version: integer ≥ 0} (Entry)"],
+    [`${c}.consent`, "exactly {ask_id: integer ≥ 1, kind: continue|limited|unchecked}, both required (Entry) — redeemed once against the connection's open ask"],
+  ])),
 };
 /** Opaque values: the exact path and why this check stops there. */
 const OPAQUE: Record<string, string> = {

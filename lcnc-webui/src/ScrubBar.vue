@@ -100,6 +100,8 @@ const props = defineProps<{
    *  one on screen while the full check runs. */
   collisionRunCheck?: { phase: "provisional" | "full"; fromLine: number | null; fromCum: number | null;
                         provisionalShown: boolean;
+                        /** the admission: a pinned parse for the run, or the start proof (start message) */
+                        path?: "pinned" | "verified_start";
                         /** the program's start-dependent beginning in this run check (Codex R133 VP-I86) */
                         begin?: RunBegin; beginWhy?: string | null } | null;
   /** A run the collision check does not cover is in progress (P6-d0, Codex
@@ -107,7 +109,7 @@ const props = defineProps<{
    *  proven (null). It overrides every result branch: no result, contact,
    *  mark, coverage or card of a check is shown — the slot and the tab say
    *  "not checked". The limit and tool-change marks are the program's and stay. */
-  collisionRunNotChecked?: { startLine: number | null } | null;
+  collisionRunNotChecked?: { startLine: number | null; started?: boolean } | null;
   /** The contact view of what a track shows (step 4 package 2, round B3):
    *  every finding the bar and the tab name, mark, band and step through is
    *  read from it — the result objects carry what the check covered and why.
@@ -1170,10 +1172,19 @@ const sweepView = computed<SimSweepView | null>(() => {
   const view = (state: SimSweepView["state"], frac: number, tone: Tone, cav: boolean, det: string,
                 res: string, cov: string, label?: string): SimSweepView => {
     const coverage = cov;
+    // the start question's class (start message, Codex R502 MT502-03): the
+    // calculation's end apart from its coverage — never "Clear" for a
+    // result that checked nothing or less than the whole program
+    const klass: SimSweepView["klass"] = state === "checking" || state === "paused" ? "running"
+      : state === "partial" ? "restricted"
+      : state === "nopairs" ? (res === "No moving pairs" ? "full-clear" : "not_checked")
+      : res === "Not checked" || res === "Depends on the machine's position" ? "not_checked"
+      : cov === "checked in full" && !cav ? (n ? "full-findings" : "full-clear")
+      : "restricted";
     return { state, frac, tone, caveat: cav, detail: det, ...(label ? { label } : {}),
              verdict: coverage ? `${res} · ${coverage}` : res, result: res, coverage,
              coverageShort: cov ? shortCov(cov) : "",
-             short: n ? `${n}${state === "done" ? "" : "…"}` : res };
+             short: n ? `${n}${state === "done" ? "" : "…"}` : res, klass };
   };
   // No moving pair: nothing to check — unless a body was left out or lost
   // damaged facets (VP-I46, Codex R87): then "nothing to check" would hide
@@ -1187,7 +1198,9 @@ const sweepView = computed<SimSweepView | null>(() => {
   if (rc) {
     // The check during a run (plan „Prüfung im Lauf“ 3d): provisional from
     // the machine's presumed line, then in full — never "measured".
-    const label = "Run check · tool table updated";
+    // a pinned parse made for the run (its tool table changed) or the
+    // start proof of the shown publication (start message, path 2)
+    const label = rc.path === "verified_start" ? "Run check" : "Run check · tool table updated";
     const from = rc.fromLine != null ? `L${rc.fromLine}` : "the run's point";
     const runDetail = (rc.phase === "provisional" || rc.provisionalShown
       ? `Checked from ${from}, where the machine presumably is; the program's start follows in the full check. `
@@ -1298,6 +1311,8 @@ const checkHalt = computed<"paused" | "stopped" | null>(() => {
 const notChecked = computed<string | null>(() => {
   const u = props.collisionRunNotChecked;
   if (!u) return null;
+  // a run from 0 started before its check (start message, Codex R503 Q-C5)
+  if (u.started) return "started before the check";
   return u.startLine != null ? `run from line ${u.startLine}` : "start line not proven";
 });
 const checkPctTitle = computed(() => (notChecked.value ? `Collision check: not checked · ${notChecked.value}`

@@ -29,7 +29,7 @@ import { pushMessage } from "./ws/statusStore";
 
 import { isRotaryAxis } from "./useAxes";
 import { JogGestures, type JogGesture } from "./jogGesture";
-import { ACTION_GATES, startAdmitted, type StartContext } from "./actionAdmission";
+import { startAdmitted, type StartContext } from "./actionAdmission";
 
 interface UseKeyboardShortcutsOptions {
   jogVel: Ref<number>;
@@ -45,6 +45,9 @@ interface UseKeyboardShortcutsOptions {
   jogAxisRefusal: (axis: number) => string | null;
   /** True while a dialog or the number keypad is open (modalRegistry). */
   modalOpen: ComputedRef<boolean>;
+  /** A start from idle (start message): the ONE start attempt — it may ask
+   *  the start question instead of starting (App.requestStart). */
+  requestStart: () => void;
   /** lcncWs.send: the req_id it went out with (a leased start watches its
    *  reply), null when nothing went out. */
   send: (cmd: WsCommand) => string | null | void;
@@ -174,9 +177,12 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
     // before, while a start needs a runnable program that nobody is editing.
     if (action === "cycle") {
       e.preventDefault();
+      // a HELD key is one gesture (start message, R502 MT502-04): its
+      // repeats start, pause or resume nothing
+      if (e.repeat) return;
       if (opts.permissions.value.resume) opts.fire({ cmd: "cycle_resume" }, 'resume');
       else if (opts.permissions.value.pause) opts.fire({ cmd: "cycle_pause" }, 'pause');
-      else if (startAdmitted(opts.permissions.value, opts.startContext.value)) opts.fire({ cmd: "cycle_start" }, ACTION_GATES.start);
+      else if (startAdmitted(opts.permissions.value, opts.startContext.value)) opts.requestStart();
       return;
     }
 

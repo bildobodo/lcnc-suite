@@ -47,7 +47,7 @@ function setup(step: number, closed: number[] = [], deadMan = false) {
   const pad_ = useGamepad({
     jogVel, angularJogVel: ref(5), jogIncrement,
     permissions: computed(() => ({ jog: true, run: true, zero: true, override: true, abort: true, pause: false, resume: false, spindleStop: true })),
-    send: (c) => { sent.push(c); }, fire: () => {},
+    send: (c) => { sent.push(c); }, fire: () => {}, requestStart: () => {},
     startContext: computed(() => ({ activeFile: null, editing: false, loading: false })), jogAxisRefusal: (a) => closed.includes(a) ? "Gantry axis — jog it after Home All" : null, config,
     axes: computed(() => ["X", "Y", "Z"]), gated: ref(false),
   });
@@ -166,7 +166,7 @@ describe("useGamepad button actions (the function inventory's F-GAMEPAD S3)", ()
   // is (actionAdmission.ts ACTION_GATES); its gate closed, nothing — E-Stop
   // always. Pressed on button 0 (A), every other button unmapped.
   const BTN_A = 0;
-  type Out = { cmd: string; gate?: string; how: "send" | "fire" };
+  type Out = { cmd: string; gate?: string; how: "send" | "fire" | "requestStart" };
   function press(action: GamepadAction, perms: Record<string, boolean>, opts: { coolantOn?: boolean; buttonsEnabled?: boolean } = {}): Out[] {
     status.value = { type: "status", data: { flood: !!opts.coolantOn, mist: !!opts.coolantOn } } as never;
     const out: Out[] = [];
@@ -178,6 +178,8 @@ describe("useGamepad button actions (the function inventory's F-GAMEPAD S3)", ()
       permissions: computed(() => perms as never),
       send: (c) => { out.push({ cmd: c.cmd, how: "send" }); },
       fire: (c, gate) => { out.push({ cmd: c.cmd, gate, how: "fire" }); },
+      // the start goes through the ONE start attempt (start message)
+      requestStart: () => { out.push({ cmd: "cycle_start", gate: ACTION_GATES.start, how: "requestStart" }); },
       startContext: computed(() => ({ activeFile: "/A.ngc", editing: false, loading: false })),
       jogAxisRefusal: () => null, config, axes: computed(() => ["X", "Y", "Z"]), gated: ref(false),
     });
@@ -191,7 +193,7 @@ describe("useGamepad button actions (the function inventory's F-GAMEPAD S3)", ()
     return out;
   }
   const CASES: { action: GamepadAction; open: Record<string, boolean>; want: Out; coolantOn?: boolean }[] = [
-    { action: "start", open: { run: true, resume: false }, want: { cmd: "cycle_start", gate: ACTION_GATES.start, how: "fire" } },
+    { action: "start", open: { run: true, resume: false }, want: { cmd: "cycle_start", gate: ACTION_GATES.start, how: "requestStart" } },
     // a real pause: run is closed (idle needed), resume open — Start resumes (Codex R278 FI-I15)
     { action: "start", open: { run: false, resume: true }, want: { cmd: "cycle_resume", gate: ACTION_GATES.resume, how: "fire" } },
     { action: "pause", open: { pause: true }, want: { cmd: "cycle_pause", gate: ACTION_GATES.pause, how: "fire" } },

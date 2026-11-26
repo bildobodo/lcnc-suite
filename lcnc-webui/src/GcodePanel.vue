@@ -5,6 +5,8 @@ import type { CollisionLineQuery } from "./viewer/collisionMarks";
 import { listFiles, uploadFile, saveFile, fetchSubfile, fetchProgramFile, UploadConflictError, type FileEntry } from "./lcncApi";
 import { saveAsFile } from "./download";
 import DialogFrame from "./DialogFrame.vue";
+import HelpIcon from "./HelpIcon.vue";
+import { RFL_NOTE, RFL_HELP } from "./startCheck";
 import MoreMenu from "./MoreMenu.vue";
 import { closeTextSessionIf, EDITOR_OWNER } from "./inputSession";
 import { splitSubLines, expansionAllowed, totalRows, rowAt, rowForMain, rowForSub, type SubExpansion } from "./subRows";
@@ -1400,6 +1402,11 @@ async function saveEdit() {
     <DialogFrame v-if="showRunDialog" kind="form" size="md" box-class="runDialog" :title="`Run from Line ${selectedLine}`"
                  close-label="Close run-from-line" @close="showRunDialog = false">
         <div class="dialogContent">
+          <!-- The start question for a run from line (start message, variant
+               A): never checked (P6-d0) — said here, before anything moves;
+               the action's hold is the consent (startAttempt.ts answers the
+               gateway's ask at the entry with exactly this job) -->
+          <div class="dialogSection"><div class="statusNote warn" data-rfl-unchecked><span>{{ RFL_NOTE(selectedLine ?? 0) }}<HelpIcon label="Run from line not checked">{{ RFL_HELP }}</HelpIcon></span></div></div>
           <div class="dialogBody">
             Lines 1–{{ (selectedLine ?? 1) - 1 }} will be interpreted but motion suppressed.
             Arc commands (G2/G3) before the start line may cause

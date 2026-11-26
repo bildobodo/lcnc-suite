@@ -70,6 +70,16 @@ export type ParamPurpose = "probe" | "surface" | "toolsetter";
  *  off the gateway refuses them, its stops excepted. Only the commands the
  *  gamepad sends declare it (the gateway's `features.GAMEPAD_COMMANDS`). */
 export interface Via { via?: "gamepad" }
+/** The start question's fields (start message, Codex R502–R504): the page's
+ *  attempt, the load it shows, its claim of its OWN check and — only from
+ *  the dialog or the run-from-line hold — the consent naming the gateway's
+ *  ask and an offered kind. Bounded by command_policy._START_ASK_FIELDS. */
+export interface StartAskFields {
+  attempt?: number;
+  program_id?: string;
+  check?: { calc: "running" | "ended" | "not_checked" | "none"; result?: "full-clear" | "full-findings" | "restricted"; version?: number };
+  consent?: { ask_id: number; kind: "continue" | "limited" | "unchecked" };
+}
 
 export type WsCommand =
   // Machine control
@@ -85,9 +95,9 @@ export type WsCommand =
   | { cmd: "unhome"; axis: number }
   | { cmd: "unhome_all" }
   // Program execution
-  | ({ cmd: "cycle_start" } & Via)
-  | { cmd: "auto_run"; line: number; file: string; version: number; source: string; program_id: string; spindle_dir?: string; spindle_speed?: number; pre_tool?: number; probe_vars?: Record<string, number>; safe_z?: boolean; entry_x?: number; entry_y?: number; entry_wcs?: string; entry_units?: string }
-  | { cmd: "auto_step" }
+  | ({ cmd: "cycle_start" } & Via & StartAskFields)
+  | ({ cmd: "auto_run"; line: number; file: string; version: number; source: string; program_id: string; spindle_dir?: string; spindle_speed?: number; pre_tool?: number; probe_vars?: Record<string, number>; safe_z?: boolean; entry_x?: number; entry_y?: number; entry_wcs?: string; entry_units?: string } & Omit<StartAskFields, "program_id">)
+  | ({ cmd: "auto_step" } & StartAskFields)
   | ({ cmd: "cycle_pause" } & Via)
   | ({ cmd: "cycle_resume" } & Via)
   | ({ cmd: "abort" } & Via)

@@ -9,7 +9,7 @@ import { runLineState, subExecState, resolveCurrentLine } from "./trackHighlight
 import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown } from "./lcncWs";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -29,6 +29,11 @@ import OverridesStrip from "./OverridesStrip.vue";
 import SpindleStrip from "./SpindleStrip.vue";
 import ToolStrip from "./ToolStrip.vue";
 import HelpIcon from "./HelpIcon.vue";
+import StartCheckDialog from "./StartCheckDialog.vue";
+import { createStartAttempts, VOIDED_WORDS, type Attempt } from "./startAttempt";
+import { claimOf, pageCheck, startAction, startHoldKey, startLines, startTitle, START_ASK_HELP,
+         type StartAction } from "./startCheck";
+import { connKey } from "./connKey";
 import SettingsPanel from "./SettingsPanel.vue";
 import ToolTablePanel from "./ToolTablePanel.vue";
 import ProbePanel from "./ProbePanel.vue";
@@ -1840,8 +1845,93 @@ const homeAxes = computed(() => Array.isArray(st.value.home_axes) ? st.value.hom
 
 
 
+// ---- The start question (start message, plans v2 + v3, Codex R502–R504) ----
+// ONE attempt at a time, owned from its send (startAttempt.ts): the button,
+// Space and the gamepad start through `requestStart`; the gateway answers
+// ok, an error or `ask`. The question's dialog shows what is not finished
+// and the ONE action startCheck.ts picks; it opens held through the press
+// that caused it (heldThroughPress — the hold fires with the finger down).
+const START_GATE: Record<StartAction, keyof Permissions> = { start: ACTION_GATES.start, step: "step", rfl: "run" };
+const startAttempts = createStartAttempts({
+  // the attempt's sends: the gate re-checked, no busy latch (the attempt
+  // itself sends nothing twice; its consent may follow its ask within ms)
+  send(cmd) {
+    const gate = START_GATE[(startAttempts.current.value?.action ?? "start") as StartAction];
+    if (!permissions.value[gate]) {
+      pushMessage(OPERATOR_ERROR, `${String(cmd.cmd)} not sent — ${permissionReasons.value[gate] ?? "not available"}`);
+      return null;
+    }
+    return send(cmd as unknown as WsCommand);
+  },
+  awaitReply: (id, ms) => awaitReply(id, ms),
+  connKey: () => connKey(),
+  activeProgramId: () => activeProgramId.value,
+  claim: () => claimOf(startPage.value),
+  report: reportStart,
+});
+const startAttempt = startAttempts.current;
+/** The page's own check, live (startCheck.pageCheck). */
+const startPage = computed(() => {
+  const g = viewerGcode.value, o = previewOrigin.value, pr = previewRefresh.value;
+  const sweep = simView.sweep;
+  return pageCheck({
+    simulationOn: simulationOn.value,
+    activeId: activeProgramId.value,
+    shownProgramId: g?.programId ?? null, shownVersion: g?.publishedVersion ?? null,
+    originProgramId: o?.programId ?? null, originVersion: o?.version ?? null,
+    previewWords: previewWaitView.value.hud,
+    refresh: pr && pr.programId === activeProgramId.value
+      ? { first: !!pr.first, label: previewRefreshLabel(pr.reason), pct: previewRefreshPct.value } : null,
+    decoding: previewDecoding.value, basisPending: previewBasisPending.value,
+    sweep,
+  });
+});
+function reportStart(a: Attempt): void {
+  const what = a.action === "rfl" ? "Run from line" : a.action === "step" ? "Step" : "Start";
+  if (a.state === "refused" && a.error && a.error !== "not sent") pushMessage(OPERATOR_ERROR, `${what} not started — ${a.error}`);
+  else if (a.state === "no_reply") pushMessage(OPERATOR_ERROR, "Start sent — no reply; see the machine state");
+  else if (a.state === "superseded" && a.error === VOIDED_WORDS) pushMessage(OPERATOR_DISPLAY, VOIDED_WORDS, "status");
+}
+/** A start from idle, whatever gesture. The base is the command as it will
+ *  go out on every send of this attempt (Run from line: the frozen job). */
+function requestStart(action: StartAction, base: Record<string, unknown>): void {
+  const r = startAttempts.request(action, base);
+  if (r !== "sent") console.warn(`[start] ${action} not sent: ${r === "pending" ? "a start is on its way" : "the question is open"}`);
+}
+// The question, held through the press that caused it: it opens once every
+// press has had its click, it closes once every press has ended (R502
+// MT502-04 — the hold fires with the finger still down).
+const startAskShown = heldThroughPress(() => (startAttempt.value?.state === "asking" ? startAttempt.value : null), v => v === null);
+const startAskView = computed(() => {
+  const a = startAskShown.value;
+  if (!a || !a.ask) return null;
+  const view = startAction(a.ask, startPage.value, a.ask.ask_restricted === true, a.action, a.ask.start_line);
+  const now = a.action === "step" ? "Step now" : a.action === "rfl" ? `Run from Line ${a.ask.start_line}` : "Start now";
+  const plain = a.action === "step" ? "Step" : a.action === "rfl" ? now : "Start";
+  const type = a.action === "step" ? (view.consent ? "stepAsk" : "step")
+    : view.consent || view.variant === "warn" ? "startAsk" : "start";
+  return { title: startTitle(view, a.action, a.ask.start_line), lines: startLines(a.ask, startPage.value),
+           consequence: view.consequence, label: view.label, labels: [...new Set([now, plain])],
+           type: type as "start" | "startAsk" | "step" | "stepAsk", consent: view.consent,
+           holdKey: startHoldKey(a.id, a.ask, view) };
+});
+function confirmStartAsk(): void {
+  const v = startAskView.value;
+  if (v) startAttempts.confirm(v.consent);
+}
+// the ground of an open question changed: it closes (a sent start's own
+// reply decides — startAttempt.ts)
+watch(activeProgramId, () => startAttempts.supersede("program changed"));
+watch(connected, (c) => { if (!c) startAttempts.connectionLost(); });
+watch(() => status.value?.data?.interp_state, (st) => {
+  if (st != null && st !== INTERP_IDLE) startAttempts.supersede("a run began");
+});
+watch(rflStatus, (st) => { if (st) startAttempts.onRflStatus(st); });
+// an Abort or E-Stop voided the gateway's open ask (Codex R505 S3)
+watch(startAskVoided, (v) => { if (v) startAttempts.onVoided(v.askId, v.attempt); });
+
 function cycleStart() {
-  fire({ cmd: "cycle_start" }, ACTION_GATES.start);
+  requestStart("start", { cmd: "cycle_start" });
 }
 
 function runFromLine(opts: import("./gcodeRfl").RflRunOptions) {
@@ -1856,7 +1946,10 @@ function runFromLine(opts: import("./gcodeRfl").RflRunOptions) {
     if (!setup.ok) { pushMessage(OPERATOR_ERROR, `Run from line not started — ${setup.reason}`); return; }
     probeVars = toolsetterVarMap(setup.values);
   }
-  fire({
+  // ONE frozen job (start message v3 §D.1): every send of this attempt —
+  // the first, and the consent its ask at the entry may draw — carries it
+  // unchanged; nothing is read again from the dialog
+  requestStart("rfl", {
     cmd: "auto_run",
     line: opts.line,
     file: opts.program.file,
@@ -1875,11 +1968,14 @@ function runFromLine(opts: import("./gcodeRfl").RflRunOptions) {
     entry_y: opts.entry?.y ?? undefined,
     entry_wcs: opts.entry?.wcs ?? undefined,
     entry_units: opts.entry?.units ?? undefined,
-  }, 'run');
+  });
 }
 
 function cycleStep() {
-  fire({ cmd: "auto_step" }, 'step');
+  // a step in a paused run continues it (no new record, no question); a
+  // step from idle starts the program — the start question (Codex R502 Q-C6)
+  if (status.value?.data?.paused) fire({ cmd: "auto_step" }, 'step');
+  else requestStart("step", { cmd: "auto_step" });
 }
 
 function cyclePause() {
@@ -1986,6 +2082,7 @@ const {
   startContext,
   jogAxisRefusal: axisJogRefusal,
   modalOpen,
+  requestStart: () => requestStart("start", { cmd: "cycle_start" }),
   send,
   fire,
 });
@@ -2013,6 +2110,7 @@ const gamepad = useGamepad({
   send: (cmd) => send(viaGamepad(cmd)),
   fire: (cmd, gate) => fire(viaGamepad(cmd), gate),
   startContext,
+  requestStart: () => requestStart("start", viaGamepad({ cmd: "cycle_start" }) as unknown as Record<string, unknown>),
   jogAxisRefusal: axisJogRefusal,
   config: gamepadConfig,
   axes: computed(() => axes.value),
@@ -2794,6 +2892,14 @@ watch(viewerGcode, (newGcode) => {
                         @click="confirmMacroParams">Execute</MachineBtn>
           </template>
       </DialogFrame>
+
+      <!-- The start question (start message): opened by the gateway's ask,
+           held through the press that caused it -->
+      <StartCheckDialog v-if="startAskView" :title="startAskView.title" :help="START_ASK_HELP"
+                        :lines="startAskView.lines" :consequence="startAskView.consequence"
+                        :label="startAskView.label" :labels="startAskView.labels" :type="startAskView.type"
+                        :hold-key="startAskView.holdKey"
+                        @cancel="startAttempts.cancel()" @confirm="confirmStartAsk" />
 
       <DialogFrame v-if="showShutdownConfirm" kind="flow" title="Shut Down LinuxCNC?" danger>
         <div class="dialogBody">This will stop all motion and exit LinuxCNC.</div>

@@ -57,6 +57,8 @@ export function useGamepad(deps: {
   fire: (cmd: GamepadCommand, gate?: GateKey) => void;
   /** Start's program context (actionAdmission.ts — the button's own rule). */
   startContext: ComputedRef<StartContext>;
+  /** A start from idle (start message): the ONE start attempt (App). */
+  requestStart: () => void;
   /** Why this axis may not jog now beyond the `jog` class — before homing, an
    *  axis the machine closes (package E, jointJog.ts); null when it may. A
    *  stop is never refused. */
@@ -240,7 +242,9 @@ export function useGamepad(deps: {
       // `zero`, the coolant `override`.
       case "start":
         if (perms.resume) deps.fire({ cmd: "cycle_resume" }, ACTION_GATES.resume);
-        else if (startAdmitted(perms, deps.startContext.value)) deps.fire({ cmd: "cycle_start" }, ACTION_GATES.start);
+        // the ONE start attempt (start message): it may ask instead; a second
+        // press while it is on its way or its question is open sends nothing
+        else if (startAdmitted(perms, deps.startContext.value)) deps.requestStart();
         break;
       case "pause":
         if (perms.pause) deps.fire({ cmd: "cycle_pause" }, 'pause');

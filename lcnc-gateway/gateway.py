@@ -5341,6 +5341,35 @@ def _start_situation(sctx: _StartCtx, verified: bool, why: Optional[str],
                          action=sctx.action, start_line=sctx.start_line)
 
 
+def _void_start_asks(by: str) -> list:
+    """Every connection's open start ask ends (start message, Codex R505 S1:
+    an Abort or an E-Stop arrived). Synchronous — the reader calls it before
+    it queues the stop. Returns the voided asks (their owners are told,
+    _tell_start_asks_voided). A redeemed proof is not an ask: it lives and
+    dies with its start job — a job already dispatched to its write thread
+    may still write, no later phase of it runs (R505 S2)."""
+    voided = list(_asks.open.values())
+    _asks.open.clear()
+    if voided:
+        _trace.emit("start.asks_voided", by=by, asks=[[oa.ask_id, oa.attempt] for oa in voided])
+    return voided
+
+
+async def _tell_start_asks_voided(voided: list, by: str) -> None:
+    """S3: each owning connection gets `start_ask_voided` naming its ask and
+    attempt — the page closes exactly that question (a late frame closes no
+    fresh one). Best effort: a lost frame changes nothing at the gateway."""
+    for oa in voided:
+        for c in list(_clients.values()):
+            if c.conn_key != oa.conn:
+                continue
+            try:
+                await ws_send_json(c.ws, {"type": "start_ask_voided", "ask_id": oa.ask_id, "attempt": oa.attempt,
+                                          "by": by})
+            except Exception as e:  # noqa: BLE001 - the void stands; only the word is lost
+                _trace.emit("start.ask_void_unsent", level="warn", ask_id=oa.ask_id, exc=type(e).__name__)
+
+
 def _start_ask_reply(sctx: _StartCtx, at: str, decision: "_sa.Ask", sit: "_sa.Situation") -> Dict[str, Any]:
     """Issue the ask for this connection (it replaces the connection's open
     one) and build the reply."""
@@ -15862,6 +15891,15 @@ async def ws_endpoint(ws: WebSocket):
                 # class commands get 4× the headroom and are never rejected first.
                 _rcmd = msg.get("cmd")
                 if _rcmd in _WS_PREEMPT_CMDS:
+                    # The start question (start message, Codex R505 S1): an
+                    # Abort or E-Stop voids EVERY connection's open start ask
+                    # in this same synchronous step, before the stop is queued
+                    # — a confirmation sent after it redeems nothing; the
+                    # owners hear of it (S3, best effort: the guarantee is the
+                    # gateway's, never the frame's delivery)
+                    _voided_asks = _void_start_asks(str(_rcmd))
+                    if _voided_asks:
+                        register_bg_task(asyncio.create_task(_tell_start_asks_voided(_voided_asks, str(_rcmd))))
                     # A stop supersedes the work this client sent before it: drop
                     # the queued non-stop commands (replied + traced, never
                     # silent), keep stops/arm in their FIFO order ahead of this

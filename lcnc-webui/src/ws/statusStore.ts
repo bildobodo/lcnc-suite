@@ -152,6 +152,18 @@ export const previewOrigin = ref<PreviewOrigin | null>(null);
 // written; rides every frame until the next start — a client connecting
 // mid-run has it too.
 export const runBasis = ref<RunBasis | null>(null);
+/** The run-from-line sequence's latest status (`rfl_status`, start message
+ *  v3 §D.2): its phase and the sequence it belongs to. */
+/** The last `start_ask_voided` frame (start message, Codex R505 S3): an
+ *  Abort or E-Stop voided this connection's open start question. */
+export const startAskVoided = shallowRef<{ askId: number; attempt: number; by: string; n: number } | null>(null);
+let _voidSeq = 0;
+/** A `start_ask_voided` frame from the gateway. */
+export function handleStartAskVoided(msg: any): void {
+  if (typeof msg?.ask_id !== "number" || typeof msg?.attempt !== "number") return;
+  startAskVoided.value = { askId: msg.ask_id, attempt: msg.attempt, by: String(msg.by ?? ""), n: ++_voidSeq };
+}
+export const rflStatus = shallowRef<{ phase: string; ok: boolean; error: string; seq_id?: number; attempt: number | null } | null>(null);
 // The gateway's first drift decision after an idle transition or an input
 // action's end (P2b-2): what an idle collision check waits for. Null: the
 // frame carried none (a gateway without decisions).
@@ -690,6 +702,11 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   const rfl = msg.rfl_status;
   if (rfl && rfl.ts !== _lastRflTs) {
     _lastRflTs = rfl.ts;
+    // the sequence's id and attempt (start message v3 §D.2): the page's
+    // start attempt ends on ITS sequence's status only
+    rflStatus.value = { phase: String(rfl.phase ?? ""), ok: rfl.ok !== false, error: typeof rfl.error === "string" ? rfl.error : "",
+                        seq_id: typeof rfl.seq_id === "number" ? rfl.seq_id : undefined,
+                        attempt: typeof rfl.attempt === "number" ? rfl.attempt : null };
     const phaseText: Record<string, string> = {
       measuring: "Run-from-line: measuring tool via MDI…",
       safe_z: "Run-from-line: retracting to safe Z…",
@@ -847,6 +864,14 @@ export function resetOnClose(): void {
   networkLatency.value = null;
   _tsBooking = null;   // the booking was this connection's (P2)
   _probeState = {};    // and so were these (P5)
+  // the run record and the publication origin were this connection's
+  // (start message path 2, P6-d v4 P2.9 / C4, Codex R462): cleared WITH
+  // their keys, so the same record on the next connection is taken again
+  runBasis.value = null;
+  previewOrigin.value = null;
+  _runBasisKey = "";
+  _previewOriginKey = "";
+  rflStatus.value = null;
   _heartbeatSentAt = _rtSentAt = 0;
   // The carry deliberately SURVIVES a reconnect: the surface map on screen did
   // not stop being true because the socket blipped, and the gateway re-pings

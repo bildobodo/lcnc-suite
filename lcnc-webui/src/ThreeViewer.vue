@@ -32,6 +32,7 @@ import { g30Confirmed } from "./g30Shared";
 import { INTERP_IDLE, TASK_MODE_AUTO } from "./lcnc";
 import { runInProgress } from "./runBasis";
 import { admitRunCheck, basisFromLive, basisFromRun, sameCheckInputs, uncheckedRun, type CheckBasis } from "./viewer/checkBasis";
+import { jobKey } from "./viewer/colJobKey";
 import { captureCheckContext, headerOf, nextHeaderCache, type CheckContext, type HeaderCache } from "./viewer/checkContext";
 import { runPlayhead } from "./viewer/runPlayhead";
 import { fmtCoord, fmtProgressTimes, fmtRpm, fmtNum, fmtPct, NO_VALUE } from "./format";
@@ -3271,7 +3272,7 @@ const collisionRunCheckView = computed(() => {
   const r = collisionRun.value;
   if (!r) return null;
   const t = viewerGcode.value?.scrubTrack;
-  return { phase: r.phase, fromLine: r.fromLine,
+  return { phase: r.phase, fromLine: r.fromLine, path: r.path,
            fromCum: r.fromIndex != null && t ? t.cum[r.fromIndex] ?? null : null,
            provisionalShown: r.phase === "full" && collisionBusy.value && !!collisionResult.value?.range,
            ...runBeginNow(r) };
@@ -3320,7 +3321,12 @@ let _colRunGen = 0;
 const collisionRun = shallowRef<{ version: number; runId: number; gen: number; phase: "provisional" | "full";
                                   fromIndex: number | null; fromLine: number | null; basis: CheckBasis;
                                   // the program's start-dependent beginning (Codex R133 VP-I86)
-                                  begin: RunBeginStart; beginWhy: string | null } | null>(null);
+                                  begin: RunBeginStart; beginWhy: string | null;
+                                  // the admission (start message): a pinned parse for this run (path
+                                  // 1) or the start proof for the shown publication (path 2)
+                                  path: "pinned" | "verified_start";
+                                  // a finished idle main result taken over, not swept again (R504)
+                                  reused?: boolean } | null>(null);
 // A run the collision check does not cover (P6-d0, Codex R464): a run in
 // progress whose start line is not a proven 0 (checkBasis.uncheckedRun, on
 // the run basis and the same status frame). A STATE of the run's identity —
@@ -3333,10 +3339,12 @@ const collisionRun = shallowRef<{ version: number; runId: number; gen: number; p
 // line, the tool-change and limit marks are not the check's and stay.
 const _runNotCheckedKey = computed(() => {
   const u = uncheckedRun(runBasis.value, _runInProgress(status.value?.data));
-  return u ? `${u.runId}:${u.startLine ?? "?"}` : "";
+  return u ? `${u.runId}:${u.startLine ?? "?"}${u.started ? ":started" : ""}` : "";
 });
-/** What the bar and the Sim tab name: the run's start line, null = not proven. */
-const collisionRunNotChecked = computed(() => (_runNotCheckedKey.value ? { startLine: runBasis.value?.startLine ?? null } : null));
+/** What the bar and the Sim tab name: the run's start line (null = not
+ *  proven) and whether it started before its check (start message). */
+const collisionRunNotChecked = computed(() => (_runNotCheckedKey.value
+  ? { startLine: runBasis.value?.startLine ?? null, started: _runNotCheckedKey.value.endsWith(":started") } : null));
 /** A run the check does not cover is in progress NOW (P6-d0): the start
  *  paths' gate. */
 function _colNotChecked(): boolean {
@@ -4172,25 +4180,57 @@ function _colBuildRequest(track: ScrubTrack, id: number, side: boolean, basis: C
     id,
     // a check during a run stamps its slices for the browser-PC report (Codex R185)
     ...(witness ? { witness: true } : {}),
-    machine: _pfMachine(init),           // same shape as CollisionMachine
+    ..._colMsgContent(track, basis, side, range, init, modelKey),
     bodies: sendBodies ? bodies : undefined,
+    track: trackCopy,
+    // During a run at most two workers (plan „Prüfung im Lauf“ 4: the
+    // machine is cutting; the check must not take the cores from the page).
+    maxShards: _runInProgress(status.value?.data) ? Math.min(2, _colMaxShards ?? 2) : _colMaxShards,
+    // ... and shorter slices between its message checks (20 instead of 40 ms)
+    sliceMs: _runInProgress(status.value?.data) ? 20 : undefined,
+  };
+  // the job's key — taken BEFORE the transfer, from the message itself
+  // (start message, Codex R504 points 3–4): a finished main result is
+  // reused for a run only under the same key (viewer/colJobKey.ts)
+  _colReqJob.set(id, { key: jobKey(msg, track), range: range?.from ?? null, side });
+  if (_colReqJob.size > 16) _colReqJob.delete(_colReqJob.keys().next().value as number);
+  const modelGen = _colModelGenOf(modelKey);
+  _colReqModelGen.set(id, modelGen);
+  if (_colReqModelGen.size > 16) _colReqModelGen.delete(_colReqModelGen.keys().next().value as number);
+  return { msg, transfer, modelKey, modelGen, bodies: bodies.length, copies };
+}
+
+/** The main sweep's JOB keys by request id (start message, R504): the key,
+ *  its range and whether a side job — bounded like _colReqModelGen. */
+const _colReqJob = new Map<number, { key: string; range: number | null; side: boolean }>();
+
+/** The key a sweep of `track` on `basis` WOULD have (no range, main) —
+ *  the same content the request carries, built without copies or bookings
+ *  (R504 point 4: the pure descriptor feeds both). */
+function _colKeyFor(track: ScrubTrack, basis: CheckBasis): string | null {
+  const init = viewerInit.value;
+  if (!init) return null;
+  return jobKey(_colMsgContent(track, basis, false, undefined, init, _colModelKey(init, basis)), track);
+}
+
+/** The JOB part of a sweep's worker message — everything but its id, its
+ *  transferred copies (bodies, track) and its budget. Pure: reads state,
+ *  copies nothing, books nothing. */
+function _colMsgContent(track: ScrubTrack, basis: CheckBasis, side: boolean, range: { from: number } | undefined,
+                        init: ViewerInit, modelKey: string) {
+  return {
+    machine: _pfMachine(init),           // same shape as CollisionMachine
     modelKey,
     // The DISPLAYED marker dims — same visual-length formula as the marker
     // build (min length + shank sink into the holder). Using the raw tool
     // length made the collision body SHORTER than the tool on screen: the
     // model visibly touched while the sweep saw clearance.
     tool: _toolVisual(basis.toolDiam, basis.toolLen),
-    track: trackCopy,
     wcs: _colWcs(basis),
     side: side || undefined,   // beside the main sweep (entry segment)
     // the contact tables — what the sweep finds (step 4 package 2; a side
     // run's share is the worker's T/8)
     contacts: { generation: 0 },
-    // During a run at most two workers (plan „Prüfung im Lauf“ 4: the
-    // machine is cutting; the check must not take the cores from the page).
-    maxShards: _runInProgress(status.value?.data) ? Math.min(2, _colMaxShards ?? 2) : _colMaxShards,
-    // ... and shorter slices between its message checks (20 instead of 40 ms)
-    sliceMs: _runInProgress(status.value?.data) ? 20 : undefined,
     options: {
       margin: COLLISION_MARGIN_MM * _unitScale,
       // Per-epoch re-add terms (review P2) — the sweep converts each
@@ -4222,10 +4262,6 @@ function _colBuildRequest(track: ScrubTrack, id: number, side: boolean, basis: C
       ...(range ? { range } : {}),
     },
   };
-  const modelGen = _colModelGenOf(modelKey);
-  _colReqModelGen.set(id, modelGen);
-  if (_colReqModelGen.size > 16) _colReqModelGen.delete(_colReqModelGen.keys().next().value as number);
-  return { msg, transfer, modelKey, modelGen, bodies: bodies.length, copies };
 }
 
 /** A check DURING a run (plan „Prüfung im Lauf“ 3a/3b): the provisional
@@ -4434,7 +4470,8 @@ function _startRunCheck(): boolean {
   const g = viewerGcode.value, track = g?.scrubTrack, rb = runBasis.value;
   if (!g || !track || !rb || collisionRun.value) return false;
   const adm = admitRunCheck({ origin: previewOrigin.value, shownVersion: g.publishedVersion ?? null,
-    shownFile: g.file ?? null, shownProgramId: g.programId ?? null, run: rb, running: _runInProgress(status.value?.data) });
+    shownFile: g.file ?? null, shownProgramId: g.programId ?? null, run: rb, running: _runInProgress(status.value?.data),
+    adopted: !previewBasisPending.value && !previewDecoding.value });
   if (!adm.ok) {
     emitTelemetry("collision.run_check_refused", { why: adm.why, version: g.publishedVersion ?? null, run: rb.runId });
     return false;
@@ -4453,7 +4490,7 @@ function _startRunCheck(): boolean {
   const bound = K > 0 ? _runBoundTrack(track, basis) : null;
   const begin = runBeginOf(K, !!bound, !!track.startUnbound?.length, !!basis.startJoints);
   const gen = ++_colRunGen;
-  collisionRun.value = { version: g.publishedVersion!, runId: rb.runId, gen, basis,
+  collisionRun.value = { version: g.publishedVersion!, runId: rb.runId, gen, basis, path: adm.path,
     begin, beginWhy: begin === "nojoints" ? rb.start?.jointsWhy ?? null
       : begin === "failed" ? "no start could be bound to it" : null,
     phase: from != null ? "provisional" : "full", fromIndex: from,
@@ -4461,13 +4498,75 @@ function _startRunCheck(): boolean {
     // (a point nothing vouches for keeps its own number, collision.ts noteLine)
     fromLine: from != null ? displayLineForPoint(track, from + 1, true).line ?? track.lines[from + 1] ?? null : null };
   if (collisionBusy.value || collisionResumable.value) cancelCollisionCheck();
-  emitTelemetry("collision.run_check_start", { version: g.publishedVersion ?? null, run: rb.runId, from, gen });
+  emitTelemetry("collision.run_check_start", { version: g.publishedVersion ?? null, run: rb.runId, from, gen, path: adm.path });
   _colRunLog.push(from != null ? `start provisional ${from}` : "start full");
   runCollisionCheck(track, { basis, gen, ...(from != null ? { range: { from } } : {}) });
   if (bound) _colPostSide(sliceTrack(bound, 0, Math.min(K + 1, bound.count - 1) + 1), bound, track,
                           bound.cum[Math.min(K + 1, bound.count - 1)]!, false, { gen, basis });
   return true;
 }
+
+/** A run admitted by its start proof (path 2, start message) whose shown
+ *  idle MAIN result is finished on the same publication object under the
+ *  same job key (viewer/colJobKey.ts: the message the run's own main sweep
+ *  would post — machine, model, tool, wcs, external offset, options …): the
+ *  result is taken over by a NEW run generation instead of being swept
+ *  again (Codex R502 MT502-02, R504 points 2–4). The beginning is never
+ *  taken over — neither the idle result's nor a simulation entry's: it is
+ *  bound to the run's start joints and swept as the run's own side job. No
+ *  coverage figure comes from another track. A running or parked main is
+ *  never reused (its budget was set at its post): the caller re-posts it. */
+function _colReuseFinishedMain(): boolean {
+  const g = viewerGcode.value, track = g?.scrubTrack, rb = runBasis.value, r = collisionResult.value;
+  if (!g || !track || !rb || !r || collisionBusy.value || collisionResumable.value || collisionRun.value) return false;
+  if (collisionTrack.value !== track || !_colBasis || _colBasis.kind !== "idle" || _colResultReq == null) return false;
+  const job = _colReqJob.get(_colResultReq);
+  if (!job || job.side || job.range != null) return false;
+  const basis = basisFromRun(rb, g.toolBasis ?? null);
+  if (!basis) return false;
+  const key = _colKeyFor(track, basis);
+  if (!key || key !== job.key) {
+    emitTelemetry("collision.run_check_reuse_refused", { why: key ? "another job" : "no key", run: rb.runId });
+    return false;
+  }
+  const K = track.depEnd ?? 0;
+  const bound = K > 0 ? _runBoundTrack(track, basis) : null;
+  const begin = runBeginOf(K, !!bound, !!track.startUnbound?.length, !!basis.startJoints);
+  const gen = ++_colRunGen;
+  _colDropEntry();   // the simulation's own beginning is never the run's
+  collisionRun.value = { version: g.publishedVersion!, runId: rb.runId, gen, basis, path: "verified_start", reused: true,
+    begin, beginWhy: begin === "nojoints" ? rb.start?.jointsWhy ?? null
+      : begin === "failed" ? "no start could be bound to it" : null,
+    phase: "full", fromIndex: null, fromLine: null };
+  // the result belongs to the run's generation from here: its end, an abort,
+  // another publication, the connection and idle discard it like any run check
+  _colReqRunGen = gen;
+  _colBasis = basis;
+  emitTelemetry("collision.run_check_reused", { version: g.publishedVersion ?? null, run: rb.runId, gen, key });
+  _colRunLog.push("reuse");
+  if (bound) _colPostSide(sliceTrack(bound, 0, Math.min(K + 1, bound.count - 1) + 1), bound, track,
+                          bound.cum[Math.min(K + 1, bound.count - 1)]!, false, { gen, basis });
+  return true;
+}
+
+/** A run from line 0 admitted by its start proof began (start message):
+ *  its check is the reused finished main or a fresh run check from the
+ *  record under the run budget. A pinned parse's run check starts when its
+ *  publication arrives (path 1, unchanged). */
+function _colOnRunEntry(): void {
+  if (!simulationOn.value || _colNotChecked() || collisionRun.value) return;
+  const g = viewerGcode.value, rb = runBasis.value;
+  if (!g?.scrubTrack || !rb) return;
+  const adm = admitRunCheck({ origin: previewOrigin.value, shownVersion: g.publishedVersion ?? null,
+    shownFile: g.file ?? null, shownProgramId: g.programId ?? null, run: rb, running: _runInProgress(status.value?.data),
+    adopted: !previewBasisPending.value && !previewDecoding.value });
+  if (!adm.ok || adm.path !== "verified_start") return;
+  if (_colReuseFinishedMain()) return;
+  if (!_startRunCheck()) _colHeldByRun = true;
+}
+watch(() => (_runInProgress(status.value?.data) ? runBasis.value?.runId ?? null : null), (id, old) => {
+  if (id != null && id !== old) _colOnRunEntry();
+});
 
 /** The base track's start-dependent beginning bound to a run's start
  *  joints (parity-ef plan E5): the same entry construction the simulation

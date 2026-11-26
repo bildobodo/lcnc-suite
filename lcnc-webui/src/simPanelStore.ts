@@ -34,6 +34,11 @@ export interface SimSweepView {
    *  caveat words — the tab's last form (Codex R137 VP-I94). */
   coverageShort: string;
   short: string;
+  /** The check's class for the start question (start message, plan v2
+   *  §2.2, Codex R502 MT502-03): still calculating, ended with a full or a
+   *  restricted result, or not checked at all — the calculation's end kept
+   *  apart from what it covers. Derived from the same words this view shows. */
+  klass: "running" | "full-clear" | "full-findings" | "restricted" | "not_checked";
 }
 
 /** What the list shows: every kind, or one. */

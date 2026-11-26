@@ -44,6 +44,10 @@ export const BUTTON_TYPES = {
   // to the program (holdKey). Pause and Abort stop motion: taps.
   start:          { gate: 'run',      variant: 'primary', size: 'md', hold: true },
   step:           { gate: 'step',     variant: 'default', size: 'md', hold: true },
+  // the start question's override (start message): a start without its
+  // finished check — amber like jogging before homing, always a hold
+  startAsk:       { gate: 'run',      variant: 'warn',    size: 'md', hold: true },
+  stepAsk:        { gate: 'step',     variant: 'warn',    size: 'md', hold: true },
   pause:          { gate: 'pause',    variant: 'default', size: 'md' },
   resume:         { gate: 'resume',   variant: 'default', size: 'md', hold: true },
   abort:          { gate: 'abort',    variant: 'danger',  size: 'md' },

@@ -134,6 +134,9 @@ export interface RunCheckInputs {
   /** The run in progress (run_basis) — and whether the frame shows it running. */
   run: RunBasis | null;
   running: boolean;
+  /** The shown payload is ADOPTED: decoded, no verified tool basis pending
+   *  (path 2's "matching shown payload", P6-d v4 P2 cond. 4). */
+  adopted?: boolean;
 }
 
 /** A run the collision check does not cover (P6-d0, Codex R464): a run in
@@ -144,9 +147,14 @@ export interface RunCheckInputs {
  *  the run is NOT CHECKED — its own check is never begun, and an earlier
  *  check's result is no verdict on it. Null without a run or for a run from
  *  0. `running`: runInProgress on the same status frame. Pure. */
-export function uncheckedRun(rb: RunBasis | null, running: boolean): { runId: number; startLine: number | null } | null {
-  if (!running || !rb || rb.state !== "sent" || rb.startLine === 0) return null;
-  return { runId: rb.runId, startLine: rb.startLine };
+export function uncheckedRun(rb: RunBasis | null, running: boolean):
+    { runId: number; startLine: number | null; started: boolean } | null {
+  if (!running || !rb || rb.state !== "sent") return null;
+  // a run from line 0 whose start is PROVEN not the preview's — started
+  // before its check (start message, Codex R503 Q-C5): no check is this
+  // run's, and no earlier Clear stands for it
+  if (rb.startLine === 0) return rb.verified === false ? { runId: rb.runId, startLine: 0, started: true } : null;
+  return { runId: rb.runId, startLine: rb.startLine, started: false };
 }
 
 /** May a check run DURING the run on the displayed payload (plan „Prüfung im
@@ -155,13 +163,15 @@ export function uncheckedRun(rb: RunBasis | null, running: boolean): { runId: nu
  *  start context and tool basis revision, the basis not moved since, the
  *  run's start verified, a start from line 0 proven (Codex R464) and the run
  *  going on. Anything else waits for idle (the full check there). Pure. */
-export function admitRunCheck(i: RunCheckInputs): { ok: true } | { ok: false; why: string } {
+export function admitRunCheck(i: RunCheckInputs):
+    { ok: true; path: "pinned" | "verified_start" } | { ok: false; why: string } {
   const o = i.origin, r = i.run;
   if (!i.running || !r || r.state !== "sent") return { ok: false, why: "no run in progress" };
   // the check covers a run from the program's beginning only (P6-d0)
   if (r.startLine == null) return { ok: false, why: "start line not proven" };
   if (r.startLine !== 0) return { ok: false, why: `a run from line ${r.startLine} is not checked` };
   if (!r.verified) return { ok: false, why: `the run's start is not the preview's${r.why ? ` (${r.why})` : ""}` };
+  if (o && !o.pinned) return admitVerifiedStart(i, o, r);
   if (!o || !o.pinned) return { ok: false, why: "not a parse made during the run" };
   if (i.shownVersion == null || o.version !== i.shownVersion) return { ok: false, why: "another version on screen" };
   if (o.file !== r.file || i.shownFile !== r.file) return { ok: false, why: "another program" };
@@ -176,5 +186,31 @@ export function admitRunCheck(i: RunCheckInputs): { ok: true } | { ok: false; wh
     return { ok: false, why: "not made for this run" };
   }
   if (o.toolBasisRevNow !== o.toolBasisRev) return { ok: false, why: "the tool basis moved since" };
-  return { ok: true };
+  return { ok: true, path: "pinned" };
+}
+
+/** Path 2 (P6-d v4 P2, Codex R461 F14-1 / R462, start message): an UNPINNED
+ *  origin only with the run's explicit start proof for exactly this
+ *  publication — the run sent and verified (checked by the caller), its
+ *  `verified_against` the origin's version and the shown one, the payload
+ *  adopted, one load (program id: the same gateway instance too), one file,
+ *  one source, one tool basis revision unmoved. The version alone never
+ *  admits. The connection is the store's: both records are cleared on a
+ *  disconnect (statusStore). */
+function admitVerifiedStart(i: RunCheckInputs, o: PreviewOrigin, r: RunBasis):
+    { ok: true; path: "verified_start" } | { ok: false; why: string } {
+  const va = r.verifiedAgainst;
+  if (!va) return { ok: false, why: "not a parse made during the run" };
+  if (o.version !== va.version || i.shownVersion == null || i.shownVersion !== o.version) {
+    return { ok: false, why: "another version on screen" };
+  }
+  if (i.adopted !== true) return { ok: false, why: "the preview on screen is not adopted yet" };
+  if (o.programId == null || o.programId !== r.programId || o.programId !== va.programId
+      || (i.shownProgramId ?? null) !== o.programId) return { ok: false, why: "another program" };
+  if (o.file !== r.file || i.shownFile !== r.file) return { ok: false, why: "another program" };
+  if (o.source == null || o.source !== r.source || o.source !== va.source) return { ok: false, why: "another program text" };
+  if (o.toolBasisRev !== r.toolBasisRev || o.toolBasisRev !== va.toolBasisRev || o.toolBasisRevNow !== o.toolBasisRev) {
+    return { ok: false, why: "the tool basis moved since" };
+  }
+  return { ok: true, path: "verified_start" };
 }

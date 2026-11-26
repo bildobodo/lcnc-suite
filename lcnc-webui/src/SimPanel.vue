@@ -26,11 +26,16 @@ import { admit, grow, isComplete, nextRange, renderedStop, widestOf, type ListRa
 const can = usePermissions();
 /** The card before any check (step 4 plan 1c). */
 const NO_CHECK = "No check has run on this program yet.";
+/** The not-checked reason of a run from 0 started before its check (the
+ *  bar's words, ScrubBar.notChecked). */
+const STARTED_BEFORE_CHECK = "started before the check";
 /** A run the check does not cover (P6-d0, Codex R464): the card and the
  *  "?" say why — a check covers a run from the program's beginning only. */
 const notCheckedCard = computed(() => `This run is not checked (${simView.notChecked}).`);
 const notCheckedHelp = computed(() => {
   const w = simView.notChecked ?? "";
+  // started before its check (start message): the reason is not the line
+  if (w === STARTED_BEFORE_CHECK) return "Started before its check was finished: this run is not checked for collisions.";
   return `${w.charAt(0).toUpperCase()}${w.slice(1)}: not checked for collisions — the check covers a run from the program's beginning only.`;
 });
 

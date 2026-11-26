@@ -34,7 +34,7 @@ import {
   handleToolTableChanged, handleViewerGcode, handleViewerGcodeReady, handleViewerInit,
 } from "./ws/bulkData";
 import {
-  handleStatusError, handleStatusMessage, noteBulkData,
+  handleStatusError, handleStatusMessage, handleStartAskVoided, noteBulkData,
   noteFrameSample, noteHeartbeatSent, notePong, pushMessage,
   rebaseStatusDelta, resetOnClose, safetyTrip,
 } from "./ws/statusStore";
@@ -55,7 +55,7 @@ export const serverShuttingDown = ref(false);
 export {
   status, lcncError, safetyTrip, tripReasonLabel, readerStale, safetyChainIncomplete, configWarning,
   previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, type PreviewRefresh,
-  previewTableStale, previewBasisPending, previewOrigin, runBasis, driftDecision, previewWait, statusReceiptOf,
+  previewTableStale, previewBasisPending, previewOrigin, runBasis, rflStatus, startAskVoided, driftDecision, previewWait, statusReceiptOf,
   latency, networkLatency, timingStats, messages, unreadCount,
   resetTimingStats, getTimingCsv, dismissMessage, clearAllMessages, markMessagesRead,
   pushMessage,
@@ -370,6 +370,8 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       if (msg.ok === false && msg.error && !awaited) {
         pushMessage(OPERATOR_ERROR, `Command: ${msg.error}`);
       }
+    } else if (msg.type === "start_ask_voided") {
+      handleStartAskVoided(msg);
     } else if (msg.type === "viewer_init") {
       handleViewerInit(msg);
     } else if (msg.type === "viewer_gcode") {

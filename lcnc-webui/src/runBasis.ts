@@ -54,6 +54,22 @@ export interface RunBasis {
   /** The published preview is this program's start (gateway's direct comparison). */
   verified: boolean;
   why: string | null;
+  /** The start proof (P6-d v4 G6/P1, Codex R461 F14-1): the publication the
+   *  verified start compared with, projected from the record's OWN fields —
+   *  null when not verified, and null when any field disagrees with the
+   *  record (never trusted half). */
+  verifiedAgainst: VerifiedAgainst | null;
+  /** The operator's consent this start was written under (start message):
+   *  its ask, kind and the version it named; null: none needed or given. */
+  accepted: { askId: number; kind: "continue" | "limited" | "unchecked"; version: number | null; needed: boolean } | null;
+}
+
+export interface VerifiedAgainst {
+  programId: string;
+  version: number;
+  source: string;
+  ctxDigest: string | null;
+  toolBasisRev: number;
 }
 
 export interface ForRun {
@@ -113,13 +129,38 @@ export function parseRunBasis(raw: unknown): RunBasis | null {
   const runId = num(r.run_id);
   const state = r.state;
   if (runId == null || (state !== "sending" && state !== "sent" && state !== "unsent")) return null;
-  return {
+  const rb: RunBasis = {
     runId, state, file: str(r.file), source: str(r.source), version: num(r.version),
     programId: str(r.program_id) || null,
     ctxDigest: str(r.ctx_digest), toolBasisRev: num(r.tool_basis_rev) ?? -1,
     // an invalid line is an unknown line — the record (and the run) stays
     start: readStart(r.start), startLine: lineNo(r.start_line), verified: r.verified === true, why: str(r.why),
+    verifiedAgainst: null, accepted: readAccepted(r.accepted),
   };
+  rb.verifiedAgainst = readVerifiedAgainst(r.verified_against, rb);
+  return rb;
+}
+
+/** `verified_against`, only when the record is verified and every field is
+ *  the record's own (P6-d v4 P1): an inconsistent proof parses to null. */
+function readVerifiedAgainst(raw: unknown, rb: RunBasis): VerifiedAgainst | null {
+  if (!rb.verified || !raw || typeof raw !== "object") return null;
+  const v = raw as Record<string, unknown>;
+  const programId = str(v.program_id), version = num(v.version), source = str(v.source);
+  const rev = num(v.tool_basis_rev);
+  if (programId == null || version == null || source == null || rev == null) return null;
+  const ctxDigest = str(v.ctx_digest);
+  if (programId !== rb.programId || version !== rb.version || source !== rb.source
+      || ctxDigest !== rb.ctxDigest || rev !== rb.toolBasisRev) return null;
+  return { programId, version, source, ctxDigest, toolBasisRev: rev };
+}
+
+function readAccepted(raw: unknown): RunBasis["accepted"] {
+  if (!raw || typeof raw !== "object") return null;
+  const a = raw as Record<string, unknown>;
+  const askId = num(a.ask_id), kind = a.kind;
+  if (askId == null || (kind !== "continue" && kind !== "limited" && kind !== "unchecked")) return null;
+  return { askId, kind, version: num(a.version), needed: a.needed === true };
 }
 
 function readForRun(raw: unknown): ForRun | null {

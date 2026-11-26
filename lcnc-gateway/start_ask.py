@@ -150,10 +150,13 @@ def job_digest(action: str, start_line: int, job: Optional[Dict[str, Any]] = Non
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def consent_reason(sit: Situation, claim: Optional[Claim], ask_restricted: bool = ASK_RESTRICTED) -> Optional[str]:
+def consent_reason(sit: Situation, claim: Optional[Claim], ask_restricted: Optional[bool] = None) -> Optional[str]:
     """Why this start needs the operator's consent — None when it needs none.
     `claim` None (an old client) or calc "none" (a device that runs no check)
-    adds no reason of the page's."""
+    adds no reason of the page's. `ask_restricted` None: the ONE switch
+    (ASK_RESTRICTED), read at the call."""
+    if ask_restricted is None:
+        ask_restricted = ASK_RESTRICTED
     if sit.start_line > 0:
         return "run_from_line"            # never checked (P6-d0)
     if not sit.verified:
@@ -170,10 +173,12 @@ def consent_reason(sit: Situation, claim: Optional[Claim], ask_restricted: bool 
     return None
 
 
-def offers_for(sit: Situation, claim: Optional[Claim], ask_restricted: bool = ASK_RESTRICTED) -> Tuple[str, ...]:
+def offers_for(sit: Situation, claim: Optional[Claim], ask_restricted: Optional[bool] = None) -> Tuple[str, ...]:
     """The consent kinds an ask offers: `unchecked` always; `continue` for a
     verified start from 0 whose page check still runs on THIS publication;
     `limited` for one whose page check ended with a named limit (policy)."""
+    if ask_restricted is None:
+        ask_restricted = ASK_RESTRICTED
     offers = ["unchecked"]
     same_pub = claim is not None and claim.version is not None and claim.version == sit.pub_version
     if sit.verified and sit.start_line == 0 and claim is not None and same_pub:
@@ -226,7 +231,7 @@ def proof_matches(proof: StartProof, sit: Situation, claim: Optional[Claim], dig
 
 
 def decide(sit: Situation, claim: Optional[Claim], proof: Optional[StartProof], digest: str,
-           ask_restricted: bool = ASK_RESTRICTED) -> "Go | Ask":
+           ask_restricted: Optional[bool] = None) -> "Go | Ask":
     """ONE rule, the same at every point: start when no consent is needed
     (an ordinary start, whatever proof came along), or when the proof covers
     this situation; else ask with the current facts."""
@@ -291,4 +296,5 @@ def ask_reply(oa: OpenAsk, at: str, old_client: bool) -> Dict[str, Any]:
     return {"ok": False, "error": ASK_ERROR,
             "ask": {"ask_id": oa.ask_id, "attempt": oa.attempt, "program_id": oa.program_id,
                     "version": oa.version, "verified": oa.verified, "why": oa.why, "reason": oa.reason,
-                    "action": oa.action, "start_line": oa.start_line, "offers": list(oa.offers), "at": at}}
+                    "action": oa.action, "start_line": oa.start_line, "offers": list(oa.offers), "at": at,
+                    "ask_restricted": ASK_RESTRICTED}}
