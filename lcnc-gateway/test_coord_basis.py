@@ -460,10 +460,175 @@ class TestJobsAndCollector(unittest.TestCase):
 
     def test_end_proves_completeness_only(self):
         c = cb.Collector(self.NONCE, 1, debug=True)
-        self.assertFalse(c.feed(f"F5X{self.NONCE} 1/1 1.000000 2.0"))      # cut off: not this read's form
-        self.assertFalse(c.complete())
-        c.feed(f"F5X{self.NONCE} 1/1 1000000000.000000 END")                # out of range despite END
+        self.assertTrue(c.feed(f"F5X{self.NONCE} 1/1 1.000000 2.0"))       # this read's, cut off (v3 G6)
         self.assertEqual(c.failure, "reply unreadable")
+        self.assertFalse(c.complete())
+        c = cb.Collector(self.NONCE, 1, debug=True)
+        c.feed(f"F5X{self.NONCE} 1/1 1000000000.000000 END")                # out of range despite END (G28)
+        self.assertEqual(c.failure, "reply unreadable")
+
+
+class TestCovers(unittest.TestCase):
+    """A need-restricted read confirms what it READ (advisor on stage 1):
+    a row it did not read stays open; `quiet` says nothing was booked since."""
+
+    def test_unread_row_stays_open(self):
+        lg = Ledger()
+        lg.link(1)
+        self.assertTrue(lg.adopt(full(rows={1: Z9 + (0.0,)}), {}, lg.snapshot().rev))
+        s = lg.snapshot()
+        self.assertEqual(cb.classify(s, cb.need_start([1]), 1), CONFIRMED)
+        self.assertEqual(cb.classify(s, cb.need_start([1, 2]), 1), UNCONFIRMED)   # G55 never read
+        self.assertTrue(s.quiet)
+        lg.book(frozenset({TOOLTABLE}))
+        self.assertFalse(lg.snapshot().quiet)
+
+    def test_a_later_read_keeps_an_earlier_rows_confirmation(self):
+        lg = Ledger()
+        lg.link(1)
+        lg.adopt(full(rows={2: Z9 + (0.0,)}), {}, lg.snapshot().rev)
+        lg.adopt(full(rows={1: Z9 + (0.0,)}), {}, lg.snapshot().rev)
+        s = lg.snapshot()
+        self.assertEqual(cb.classify(s, cb.need_start([1, 2]), 1), CONFIRMED)
+        self.assertEqual(set(s.values.rows), {1, 2})
+        lg.book(frozenset({cb.row(2)}))
+        lg.adopt(full(rows={1: Z9 + (0.0,)}), {}, lg.snapshot().rev)
+        self.assertNotIn(2, lg.snapshot().values.rows)             # re-opened: not carried
+
+    def test_unproven_rotation_leaves_origin_open(self):
+        lg = Ledger()
+        lg.link(1)
+        cov = cb.read_covers(full()) - {ORIGIN, G92, TLO}
+        lg.adopt(full(), {}, lg.snapshot().rev, covers=cov, unproven="Rotation outside the checked range")
+        s = lg.snapshot()
+        self.assertEqual(cb.classify(s, cb.need_display(), 1), UNCONFIRMED)
+        self.assertEqual(cb.basis_reason(s, cb.need_display(), 1, cb.PATH_PYTHON, cb.CAP_OK),
+                         "Rotation outside the checked range")
+        self.assertEqual(cb.classify(s, {INDEX}, 1), CONFIRMED)
+
+
+def _stat(**kw):
+    base = dict(index=1, position=v9(x=10, y=20, z=50), g5x=Z9, rotation=0.0, g92=Z9, tlo=v9(z=50), eoffset=Z9,
+                machine_unit_mm=1.0)
+    base.update(kw)
+    return cb.StatSide(**base)
+
+
+def _py_vals(job, **over):
+    """A Python reply for `job`: G54 at 0, TLO Z50, machine (10, 20, 50)."""
+    d = {"origin_index": 1, "length_units": 2, "rotation_xy": 0.0, "params[5220]": 1.0, "params[5210]": 0.0}
+    for i in job.axes:
+        d[cb._PY_ORIGIN[i]] = 0.0
+        d[cb._PY_G92[i]] = 0.0
+        d[cb._PY_TLO[i]] = 50.0 if i == 2 else 0.0
+        d[cb._PY_CURRENT[i]] = (10.0, 20.0, 0.0)[i] if i < 3 else 0.0
+        d[f"params[{5211 + i}]"] = 0.0
+        for n in job.rows:
+            d[f"params[{cb.row_base(n) + 1 + i}]"] = 0.0
+    for n in job.rows:
+        d[f"params[{cb.row_base(n) + 10}]"] = 0.0
+    d.update(over)
+    return d
+
+
+class TestReadJobs(unittest.TestCase):
+    NONCE = "00112233aabbccdd"
+
+    def test_python_job_shape(self):
+        job = cb.python_read_job((0, 1, 2), (1,), self.NONCE)
+        self.assertTrue(job.full)
+        for line in job.lines:
+            self.assertTrue(line.startswith(";py,import emccanon;emccanon.MESSAGE('F5X" + self.NONCE))
+            self.assertLessEqual(len(line), cb.LINE_BOUND)
+            self.assertNotIn("#<", line)                        # no named built-in (MF61)
+        flat = [f for g in job.fields for f in g]
+        self.assertIn("tool_offset.tran.z", flat)
+        self.assertIn("params[5221]", flat)
+        self.assertIn("params[5230]", flat)                     # G54 R
+        self.assertIn("%d", job.lines[0])                       # origin_index / length_units as integers
+
+    def test_job_is_identity_not_text(self):
+        """G5 / MF35: a client MDI byte-identical to a read line is not the job."""
+        job = cb.python_read_job((0, 1, 2), (1,), self.NONCE)
+        twin = cb.python_read_job((0, 1, 2), (1,), self.NONCE)
+        self.assertTrue(job.owns("mdi", (job.lines[0],)))
+        self.assertIsNot(job, twin)
+        self.assertNotEqual(job, twin)
+        self.assertEqual(cb.mdi_effect(job.lines[0]), ALL)      # the same text by the scan: ALL
+
+    def test_debug_job_shape(self):
+        job = cb.debug_read_job((0, 1, 2), (1,), self.NONCE)
+        self.assertFalse(job.full)
+        flat = [f for g in job.fields for f in g]
+        self.assertEqual(flat[0], "#<_coord_system>")
+        for line in job.lines:
+            self.assertLessEqual(len(line), cb.LINE_BOUND)
+
+    def test_full_read_healthy_confirms(self):
+        job = cb.python_read_job((0, 1, 2), (1,), self.NONCE)
+        r = cb.evaluate_full(job, _py_vals(job), _stat(), 1, "r1", 1.0)
+        self.assertIsNone(r.failure)
+        self.assertEqual(dict(r.findings), {})
+        self.assertIn(ORIGIN, r.covers)
+        self.assertIn(cb.row(1), r.covers)
+
+    def test_full_read_finds_the_native_stale_row(self):
+        """NR-src pass 2: interpreter G54 X5 R5, STAT G54 X0 R0 — equal codes."""
+        job = cb.python_read_job((0, 1, 2), (1,), self.NONCE)
+        # the interpreter's own point for machine (10, 20): rotate back by 5 deg around its X5 origin
+        cx, cy = cb.canon_rotate(10.0 - 5.0, 20.0, -5.0)
+        vals = _py_vals(job, origin_offset_x=5.0, rotation_xy=5.0, current_x=cx, current_y=cy)
+        r = cb.evaluate_full(job, vals, _stat(), 1, "r1", 1.0)
+        self.assertIsNone(r.failure)
+        self.assertIn(ORIGIN, r.findings)
+
+    def test_full_read_self_check_is_a_condition(self):
+        """v4 §2.2 / MF62: a point the applied components do not rebuild fails the read."""
+        job = cb.python_read_job((0, 1, 2), (1,), self.NONCE)
+        r = cb.evaluate_full(job, _py_vals(job, current_x=11.0), _stat(), 1, "r1", 1.0)
+        self.assertEqual(r.failure, "reply unreadable")
+
+    def test_full_read_in_inches(self):
+        """G20 on a mm machine: the Python fields are program units (NR-src: 1.968504 in for 50 mm)."""
+        job = cb.python_read_job((0, 1, 2), (1,), self.NONCE)
+        vals = _py_vals(job, length_units=1, **{"tool_offset.tran.z": 50.0 / 25.4, "current_x": 10.0 / 25.4,
+                                                 "current_y": 20.0 / 25.4})
+        r = cb.evaluate_full(job, vals, _stat(), 1, "r1", 1.0)
+        self.assertIsNone(r.failure)
+        self.assertEqual(dict(r.findings), {})
+
+    def test_full_read_outside_the_angle_domain_is_unproven(self):
+        """v6 §4.2 / R513: R100000 — UNPROVEN, never INCONSISTENT nor unreadable."""
+        job = cb.python_read_job((0, 1, 2), (1,), self.NONCE)
+        vals = _py_vals(job, rotation_xy=100000.0)
+        r = cb.evaluate_full(job, vals, _stat(rotation=100000.0), 1, "r1", 1.0)
+        self.assertIsNone(r.failure)
+        self.assertEqual(r.unproven, "Rotation outside the checked range")
+        self.assertNotIn(ORIGIN, r.covers)
+        self.assertNotIn(ORIGIN, r.findings)
+
+    def test_detector_finds_the_stale_tlo(self):
+        """NR-src pass 2: interpreter G49, STAT TLO 50 — the flag finding."""
+        job = cb.debug_read_job((0, 1, 2), (1,), self.NONCE)
+        vals = {f: 0.0 for g in job.fields for f in g}
+        vals.update({"#<_coord_system>": 540.0, "#<_metric>": 1.0, "#<_metric_machine>": 1.0,
+                     "#<_tool_offset>": 0.0, "#<_x>": 10.0, "#<_y>": 20.0, "#<_z>": 50.0,
+                     "#<_abs_x>": 10.0, "#<_abs_y>": 20.0, "#<_abs_z>": 50.0})
+        r = cb.evaluate_detector(job, vals, _stat(), 1, "d1", 1.0)
+        self.assertIsNone(r.failure)
+        self.assertEqual(r.findings[TLO], "Tool length: interpreter none · status applied")
+        self.assertIn(ORIGIN, r.findings)                       # Z deviates by 50 as well
+        self.assertFalse(r.point_agrees)
+
+    def test_detector_agreement_confirms_nothing(self):
+        job = cb.debug_read_job((0, 1, 2), (1,), self.NONCE)
+        vals = {f: 0.0 for g in job.fields for f in g}
+        vals.update({"#<_coord_system>": 540.0, "#<_metric>": 1.0, "#<_metric_machine>": 1.0,
+                     "#<_tool_offset>": 1.0, "#<_x>": 10.0, "#<_y>": 20.0, "#<_z>": 0.0,
+                     "#<_abs_x>": 10.0, "#<_abs_y>": 20.0, "#<_abs_z>": 50.0})
+        r = cb.evaluate_detector(job, vals, _stat(), 1, "d1", 1.0)
+        self.assertTrue(r.point_agrees)
+        self.assertEqual(r.covers, NOTHING)
 
 
 if __name__ == "__main__":

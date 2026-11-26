@@ -299,6 +299,13 @@ class Snapshot:
     open: FrozenSet[str] = ALL
     inconsistent: Mapping[str, str] = field(default_factory=dict)   # input → finding text
     point: Optional[Tuple[Vec, int, int, float]] = None              # (position, rev, link, at): DETECTOR agreement
+    #: nothing booked since the last adopted read on this Link (v3 §2.3's
+    #: "nothing booked in the ledger since the last confirmed read") — a
+    #: need-restricted read leaves other inputs open, so `open` cannot say it
+    quiet: bool = False
+    #: why the last full read left inputs it READ unconfirmed (v6 §4.2: the
+    #: XY self-check outside |R| <= 360 deg is UNPROVEN, never a finding)
+    unproven: Optional[str] = None
 
 
 CONFIRMED, UNCONFIRMED, INCONSISTENT = "CONFIRMED", "UNCONFIRMED", "INCONSISTENT"
@@ -324,27 +331,38 @@ class Ledger:
                 return self._s.rev
             inc = {k: v for k, v in self._s.inconsistent.items() if k not in effect}
             self._s = replace(self._s, rev=self._s.rev + 1, open=self._s.open | effect, inconsistent=inc,
-                              point=None)
+                              point=None, quiet=False)
             return self._s.rev
 
     def link(self, seq: Optional[int]) -> None:
         """A Link published: values of another Link confirm nothing."""
         with self._lock:
             if seq != self._s.link_seq:
-                self._s = replace(self._s, rev=self._s.rev + 1, link_seq=seq, open=ALL, point=None)
+                self._s = replace(self._s, rev=self._s.rev + 1, link_seq=seq, open=ALL, point=None, quiet=False)
 
-    def adopt(self, values: ReadValues, findings: Mapping[str, str], rev0: int) -> bool:
+    def adopt(self, values: ReadValues, findings: Mapping[str, str], rev0: int,
+              covers: Optional[Iterable[str]] = None, unproven: Optional[str] = None) -> bool:
         """Adopt a completed read in ONE step under the lock: only if no
         booking came since `rev0` and the Link is the read's. A FULL read
-        covers every input (open empties); a DETECTOR read confirms nothing —
-        it only records its findings."""
+        confirms exactly the inputs it COVERS (default: what it read —
+        `read_covers`); the rest keep their state, rows of an earlier read
+        that nothing re-opened stay with it. A DETECTOR read confirms
+        nothing — it only records its findings."""
         with self._lock:
             s = self._s
             if s.rev != rev0 or values.link_seq != s.link_seq:
                 return False
             if values.full:
-                self._s = replace(s, rev=s.rev + 1, values=values, open=NOTHING, inconsistent=dict(findings),
-                                  point=None)
+                cov = frozenset(read_covers(values) if covers is None else covers)
+                old = s.values if (s.values is not None and s.values.full
+                                   and s.values.link_seq == values.link_seq) else None
+                if old is not None:
+                    kept = {n: r for n, r in old.rows.items() if row(n) not in s.open and n not in values.rows}
+                    values = replace(values, rows={**kept, **dict(values.rows)})
+                inc = {k: v for k, v in s.inconsistent.items() if k not in cov}
+                inc.update(findings)
+                self._s = replace(s, rev=s.rev + 1, values=values, open=s.open - cov, inconsistent=inc,
+                                  point=None, quiet=True, unproven=unproven)
             else:
                 inc = dict(s.inconsistent)
                 inc.update(findings)
@@ -359,6 +377,26 @@ class Ledger:
             lk = self._s.link_seq if self._s.link_seq is not None else -1
             self._s = replace(self._s, point=(tuple(position), rev, lk, at))
             return True
+
+
+def read_covers(v: ReadValues) -> FrozenSet[str]:
+    """The inputs a full read READ (a need-restricted read covers its need
+    only: a row it did not read stays open — advisor 2026-11-26 on stage 1)."""
+    out = {UNITS}
+    if v.index is not None:
+        out.add(INDEX)
+    if v.index_stored is not None:
+        out.add(INDEX_STORED)
+    if v.origin is not None and v.rotation is not None:
+        out.add(ORIGIN)
+    if v.g92 is not None:
+        out.add(G92)
+    if v.g92_stored is not None:
+        out.add(G92_STORED)
+    if v.tlo is not None:
+        out.add(TLO)
+    out |= {row(n) for n in v.rows if 1 <= n <= 9}
+    return frozenset(out)
 
 
 def classify(s: Snapshot, need: Iterable[str], link_seq: Optional[int]) -> str:
@@ -767,6 +805,9 @@ def basis_reason(s: Snapshot, need: Iterable[str], link_seq: Optional[int], path
         for k in sorted(need):
             if k in s.inconsistent:
                 return s.inconsistent[k]
+    if (s.unproven and path == PATH_PYTHON and s.values is not None and s.values.link_seq == link_seq
+            and need & s.open & frozenset((ORIGIN, G92, TLO))):
+        return s.unproven
     if path == PATH_DETECTOR:
         return "Coordinates not confirmed — no full read here"
     if path == PATH_UNKNOWN:
@@ -830,6 +871,7 @@ def python_lines(fields: Sequence[str], nonce: str) -> List[str]:
 
 
 _REPLY = re.compile(r"^\s*F5X([0-9a-f]{16})\s+(\d+)/(\d+)\s+(.*?)\s*END\s*$", re.IGNORECASE)
+_REPLY_HEAD = re.compile(r"^\s*F5X([0-9a-f]{16})\s", re.IGNORECASE)
 
 
 @dataclass
@@ -847,7 +889,13 @@ class Collector:
     def feed(self, text: str) -> bool:
         """True: the text was this read's (consumed)."""
         m = _REPLY.match(str(text))
-        if not m or m.group(1).lower() != self.nonce.lower():
+        if not m:
+            h = _REPLY_HEAD.match(str(text))
+            if h and h.group(1).lower() == self.nonce.lower():
+                self.failure = "reply unreadable"      # this read's, cut off (no END)
+                return True
+            return False
+        if m.group(1).lower() != self.nonce.lower():
             return False
         part, n = int(m.group(2)), int(m.group(3))
         if n != self.parts or not 1 <= part <= n or part in self.got:
@@ -869,3 +917,260 @@ class Collector:
 
     def values(self) -> List[float]:
         return [v for i in range(1, self.parts + 1) for v in self.got.get(i, [])]
+
+
+# ---------------------------------------------------------------------------
+# The read JOB — provenance is the object, never the text (v3 §3.1, MT509-02)
+# ---------------------------------------------------------------------------
+
+#: the interpreter's applied fields per axis (interpmodule.cc:910–1011)
+_PY_ORIGIN = ("origin_offset_x", "origin_offset_y", "origin_offset_z", "AA_origin_offset", "BB_origin_offset",
+              "CC_origin_offset", "u_origin_offset", "v_origin_offset", "w_origin_offset")
+_PY_G92 = ("axis_offset_x", "axis_offset_y", "axis_offset_z", "AA_axis_offset", "BB_axis_offset",
+           "CC_axis_offset", "u_axis_offset", "v_axis_offset", "w_axis_offset")
+_PY_TLO = ("tool_offset.tran.x", "tool_offset.tran.y", "tool_offset.tran.z", "tool_offset.a", "tool_offset.b",
+           "tool_offset.c", "tool_offset.u", "tool_offset.v", "tool_offset.w")
+_PY_CURRENT = ("current_x", "current_y", "current_z", "AA_current", "BB_current", "CC_current", "u_current",
+               "v_current", "w_current")
+_PY_INT = frozenset(("origin_index", "length_units"))     # printed with %d (the NR-src form)
+LINEAR = (0, 1, 2, 6, 7, 8)
+#: CANON_UNITS_INCHES 1, _MM 2, _CM 3 (canon.hh) → mm per program unit
+_PROGRAM_UNIT_MM = {1: 25.4, 2: 1.0, 3: 10.0}
+
+
+def row_base(n: int) -> int:
+    """The stored row n's parameter base (#5221 = G54 X … #5230 = G54 R)."""
+    return 5200 + 20 * n
+
+
+@dataclass(frozen=True, eq=False)
+class ReadJob:
+    """ONE generated read: its lines, nonce and the field each value is.
+    `eq=False`: identity — the booking exempts exactly this object (v3
+    §3.1), never a line that only looks like it. `full`: the PYTHON job (a
+    component read that can confirm); else the DETECTOR's DEBUG job."""
+    nonce: str
+    full: bool
+    lines: Tuple[str, ...]
+    fields: Tuple[Tuple[str, ...], ...]       # per line, in value order
+    axes: Tuple[int, ...]
+    rows: Tuple[int, ...]
+
+    def owns(self, name: str, args: Sequence[Any]) -> bool:
+        return name == "mdi" and bool(args) and str(args[0]) in self.lines
+
+
+def _py_lines(fields: Sequence[str], nonce: str) -> List[List[str]]:
+    pre = ";py,import emccanon;emccanon.MESSAGE('F5X" + nonce + " 00/00 "
+    return pack(fields, len(pre), lambda x: len("this.") + len(x) + 1 + 3, PY_VALUE_WIDTH, len("END'%())"))
+
+
+def python_read_job(axes: Sequence[int], rows: Iterable[int], nonce: str) -> ReadJob:
+    """The FULL job (v5 §2.1): applied, units and stored in separate groups;
+    fixed generated field accesses of `this`, no client text, no named
+    built-in (`#<_…>` can be shadowed by a namedparams module: native 999)."""
+    ax = tuple(sorted(set(int(i) for i in axes if 0 <= int(i) <= 8)))
+    rws = tuple(sorted(set(int(n) for n in rows if 1 <= int(n) <= 9)))
+    fields: List[str] = ["origin_index", "length_units", "rotation_xy"]
+    fields += [_PY_ORIGIN[i] for i in ax] + [_PY_G92[i] for i in ax] + [_PY_TLO[i] for i in ax]
+    fields += [_PY_CURRENT[i] for i in ax]
+    fields += ["params[5220]", "params[5210]"] + [f"params[{5211 + i}]" for i in ax]
+    for n in rws:
+        fields += [f"params[{row_base(n) + 1 + i}]" for i in ax] + [f"params[{row_base(n) + 10}]"]
+    groups = _py_lines(fields, nonce)
+    n = len(groups)
+    lines = []
+    for k, g in enumerate(groups):
+        fmt_s = " ".join("%d" if f in _PY_INT else "%r" for f in g)
+        args = ",".join(f"this.{f}" for f in g) + ("," if len(g) == 1 else "")
+        lines.append(f";py,import emccanon;emccanon.MESSAGE('F5X{nonce} {k + 1}/{n} {fmt_s} END'%({args}))")
+    return ReadJob(nonce=nonce, full=True, lines=tuple(lines), fields=tuple(tuple(g) for g in groups), axes=ax,
+                   rows=rws)
+
+
+def debug_read_job(axes: Sequence[int], rows: Iterable[int], nonce: str) -> ReadJob:
+    """The DETECTOR job (v3 §3.2, v4 §3): numeric stored values, the
+    interpreter's program point, its machine-point self-check and the flags
+    — `#<_…>` names, read ONLY on a DETECTOR path (no plugin can shadow)."""
+    ax = tuple(sorted(set(int(i) for i in axes if 0 <= int(i) <= 8)))
+    rws = tuple(sorted(set(int(n) for n in rows if 1 <= int(n) <= 9)))
+    refs: List[str] = ["#<_coord_system>", "#<_metric>", "#<_metric_machine>", "#<_tool_offset>", "#5220"]
+    refs += [f"#<_{AXES[i]}>" for i in ax] + [f"#<_abs_{AXES[i]}>" for i in ax if i <= 5]
+    refs += ["#5210"] + [f"#{5211 + i}" for i in ax]
+    for n in rws:
+        refs += [f"#{row_base(n) + 1 + i}" for i in ax] + [f"#{row_base(n) + 10}"]
+    groups = pack(refs, len("(DEBUG,F5X") + len(nonce) + len(" 00/00 %.6f"), lambda x: len(x) + 1,
+                  DEBUG_VALUE_WIDTH, len("END)"))
+    n = len(groups)
+    lines = tuple(f"(DEBUG,F5X{nonce} {k + 1}/{n} %.6f" + " ".join(g) + " END)" for k, g in enumerate(groups))
+    return ReadJob(nonce=nonce, full=False, lines=lines, fields=tuple(tuple(g) for g in groups), axes=ax, rows=rws)
+
+
+def job_values(job: ReadJob, values: Sequence[float]) -> Optional[Dict[str, float]]:
+    """field → value, None when the count does not match the job."""
+    names = [f for g in job.fields for f in g]
+    if len(names) != len(values):
+        return None
+    return dict(zip(names, (float(v) for v in values)))
+
+
+# ---------------------------------------------------------------------------
+# Evaluating a completed read against the re-check poll (v3 §3.4, v4 §2–3)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class StatSide:
+    """The STATUS side of the read's moment — the re-check poll, machine
+    units. `eoffset`: the external offset per axis (only Z is ever set)."""
+    index: Optional[int]
+    position: Vec
+    g5x: Vec
+    rotation: float
+    g92: Vec
+    tlo: Vec
+    eoffset: Vec
+    machine_unit_mm: float
+
+
+@dataclass(frozen=True)
+class ReadResult:
+    """What one completed read gives: the values (for the ledger), its
+    findings (input → text), the inputs it covers, an UNPROVEN note, and a
+    `failure` (the read confirms nothing and records nothing)."""
+    values: Optional[ReadValues]
+    findings: Mapping[str, str]
+    covers: FrozenSet[str]
+    unproven: Optional[str] = None
+    failure: Optional[str] = None
+    point_agrees: bool = False
+
+
+def _vec9(get, names: Sequence[str], axes: Sequence[int], f: float = 1.0, linear_only: bool = True) -> Vec:
+    out = [0.0] * 9
+    for i in axes:
+        v = get(names[i])
+        out[i] = v * (f if (i in LINEAR or not linear_only) else 1.0)
+    return tuple(out)
+
+
+def evaluate_full(job: ReadJob, vals: Mapping[str, float], st: StatSide, link_seq: int, read_id: str,
+                  at: float) -> ReadResult:
+    """A FULL (Python) read: every applied component against its STAT field
+    (the FULL class, v5 §1.1); the self-check — the machine point rebuilt
+    from the applied components (the `#<_abs_…>` mirror) equals STAT's
+    position minus the eoffset — is a CONDITION (v4 §2.2, never dropped);
+    outside |R| <= 360 deg it is UNPROVEN: no XY confirmation, no finding."""
+    get = vals.__getitem__
+    try:
+        lu = int(round(get("length_units")))
+        if lu not in _PROGRAM_UNIT_MM:
+            return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+        f = _PROGRAM_UNIT_MM[lu] / st.machine_unit_mm
+        ax = job.axes
+        idx_v = get("origin_index")
+        if abs(idx_v - round(idx_v)) > 0 or not 1 <= int(round(idx_v)) <= 9:
+            return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+        rot = get("rotation_xy")
+        origin = _vec9(get, _PY_ORIGIN, ax, f)
+        g92 = _vec9(get, _PY_G92, ax, f)
+        tlo = _vec9(get, _PY_TLO, ax, f)
+        cur = _vec9(get, _PY_CURRENT, ax, f)
+        stored_idx = get("params[5220]")
+        g92s = [get("params[5210]")] + [0.0] * 9
+        for i in ax:
+            g92s[1 + i] = get(f"params[{5211 + i}]")
+        rows: Dict[int, Vec] = {}
+        for n in job.rows:
+            r = [0.0] * 10
+            for i in ax:
+                r[i] = get(f"params[{row_base(n) + 1 + i}]")
+            r[9] = get(f"params[{row_base(n) + 10}]")
+            rows[n] = tuple(r)
+    except KeyError:
+        return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+    allv = [rot, stored_idx] + list(origin) + list(g92) + list(tlo) + list(cur) + list(g92s) \
+        + [x for r in rows.values() for x in r]
+    if not finite(*allv):
+        return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+    si = int(round(stored_idx))
+    values = ReadValues(link_seq=link_seq, read_id=read_id, at=at, full=True, index=int(round(idx_v)),
+                        index_stored=si if abs(stored_idx - si) == 0 else None, origin=origin, rotation=rot,
+                        g92=g92, tlo=tlo, rows=rows, g92_stored=tuple(g92s), position=tuple(st.position),
+                        program_point=cur)
+    findings = full_compare(values, ax, st.index if st.index is not None else -1, st.g5x, st.rotation, st.g92,
+                            st.tlo)
+    covers = set(read_covers(values))
+    unproven = None
+    # the self-check: rotate(cur + G92) + origin + TLO == position − eoffset
+    if (0 in ax or 1 in ax) and not angle_in_domain(rot):
+        unproven = "Rotation outside the checked range"
+        covers -= {ORIGIN, G92, TLO}
+    fwd = interp_forward(cur, g92, origin, tlo, rot)
+    for i in ax:
+        if i > 5:
+            continue                                     # #<_abs_…> has no U/V/W (interp_namedparams.cc:725–762)
+        if i in (0, 1) and unproven:
+            continue
+        mach = st.position[i] - st.eoffset[i]
+        ops = (st.position[i], st.eoffset[i], cur[i], g92[i], origin[i], tlo[i])
+        bound = e_point(ops)
+        if i in (0, 1):
+            rho = abs(cur[0] + g92[0]) + abs(cur[1] + g92[1]) + abs(mach - tlo[0] - origin[0]) \
+                + abs(st.position[1] - st.eoffset[1] - tlo[1] - origin[1])
+            bound += 2.0 * e_theta(rot, rho)
+        if abs(fwd[i] - mach) > bound:
+            return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+    return ReadResult(values, findings, frozenset(covers), unproven=unproven)
+
+
+def evaluate_detector(job: ReadJob, vals: Mapping[str, float], st: StatSide, link_seq: int, read_id: str,
+                      at: float) -> ReadResult:
+    """The DETECTOR (v4 §3, v5 §6): the applied index, the point compare
+    (canon's unoffset mirrored on STAT, XY jointly) and the `tlo_on` flag —
+    each a FINDING when it disagrees; an agreement confirms nothing (only
+    a point statement bound to this position). The `#<_abs_…>` self-check
+    is a condition (v4 §3.2)."""
+    get = vals.__getitem__
+    try:
+        metric, metric_m = get("#<_metric>"), get("#<_metric_machine>")
+        p_mm = 1.0 if metric == 1 else 25.4 if metric == 0 else None
+        if p_mm is None or metric_m not in (0, 1):
+            return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+        f = p_mm / st.machine_unit_mm
+        q = q_debug(p_mm, st.machine_unit_mm)
+        ax = job.axes
+        idx = decode_coord_system(get("#<_coord_system>"))
+        pp = [0.0] * 9
+        absp = [0.0] * 9
+        for i in ax:
+            pp[i] = get(f"#<_{AXES[i]}>") * (f if i in LINEAR else 1.0)
+            if i <= 5:
+                absp[i] = get(f"#<_abs_{AXES[i]}>") * (f if i in LINEAR else 1.0)
+        flag = get("#<_tool_offset>")
+    except KeyError:
+        return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+    if idx is None:
+        return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+    for i in ax:
+        if i > 5:
+            continue
+        mach = st.position[i] - st.eoffset[i]
+        if abs(absp[i] - mach) > q + e_point((st.position[i], st.eoffset[i], absp[i])):
+            return ReadResult(None, {}, NOTHING, failure="reply unreadable")
+    values = ReadValues(link_seq=link_seq, read_id=read_id, at=at, full=False, index=idx,
+                        position=tuple(st.position), program_point=tuple(pp))
+    findings: Dict[str, str] = {}
+    if st.index != idx:
+        findings[INDEX] = f"Interpreter: {fixture_name(idx)} · Status: {fixture_name(st.index)}"
+    differ, unproven = point_compare(tuple(pp), ax, st.position, st.eoffset, st.tlo, st.g5x, st.rotation, st.g92, q)
+    if differ:
+        a = differ[0]
+        i = AXES.index(a.lower())
+        ps = canon_unoffset(tuple(p - e for p, e in zip(st.position, st.eoffset)), st.tlo, st.g5x, st.rotation,
+                            st.g92)
+        findings[ORIGIN] = f"Work {a}: interpreter {fmt(pp[i])} · status {fmt(ps[i])}"
+    tf = tlo_flag_finding(flag, st.tlo)
+    if tf:
+        findings[TLO] = tf
+    return ReadResult(values, findings, NOTHING, unproven=unproven,
+                      point_agrees=not findings and differ is not None and not unproven)
