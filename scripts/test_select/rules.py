@@ -234,7 +234,7 @@ RULES: tuple[Rule, ...] = (
          "central: every surface, every dialog or every connection depends on it",
          browser=FULL, firefox=True),
     Rule(src("macroFiles.ts", "runBasis.ts", "previewWait.ts", "viewerPerf.ts", "stallWindow.ts", "viewer/eventIndex.ts",
-             "viewer/driftWait.ts",
+             "viewer/driftWait.ts", "coordBasisView.ts",
              "viewer/kinematics.ts", "viewer/kins.ts", "viewer/partFrame.ts",
              "viewer/tloEvents.ts", "viewer/wcsEpochs.ts"),
          "the connection's status and bulk path (lcncWs, ws/statusStore, ws/bulkData) "
@@ -312,8 +312,6 @@ RULES: tuple[Rule, ...] = (
              "SetupActions.vue", "SetupIcon.vue", "setupLayout.ts"),
          "offsets, touch-off and the Setup section", browser=SETUP,
          live=("twp-buttons",)),
-    Rule(src("coordBasisView.ts"), "the coordinate basis on screen (F-G5X step 1): the DRO card, the Setup "
-         "strip's frame title, the Offsets marks and Read, the check's Clear", browser=SETUP + VIEWER),
     Rule(src("wcs.ts", "twpPose.ts"), "fixtures and the plane pose: Setup and the viewer",
          browser=SETUP + VIEWER, live=("twp-buttons",)),
     Rule(src("JogStrip.vue", "jointJog.ts", "jogGesture.ts", "useJogPointers.ts",
