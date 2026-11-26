@@ -71,6 +71,7 @@ elif _launcher_bind.get("needs_poll"):
 # Pure, linuxcnc-free helpers (importable under pytest without the binding).
 from gateway_util import (
     var_file_numbers,
+    coordinate_state_contradiction,
     mode_switch_ignored_message,
     axis_joint_rows,
     step_span_refusal,
@@ -1205,6 +1206,8 @@ _bulk = _bulk_mod.BulkPipeline(
     get_toolsetter_ctx=lambda: _toolsetter_parse_ctx(),
     # the run in progress (plan „Prüfung im Lauf“ 1a)
     get_run_basis=lambda: _run_basis,
+    # the coordinate basis known unconfirmed (start message, Codex R507)
+    get_coord_basis_unconfirmed=lambda: _coord_basis_unconfirmed(),
 )
 
 
@@ -5282,7 +5285,7 @@ def _start_verdict(file: Optional[str], source: Optional[str]):
     return bool(ok), why, against
 
 
-def _ts_predicted_open_drift(basis: Dict[str, Any], may_write: bool) -> Optional[str]:
+def _ts_predicted_open_drift(basis: Dict[str, Any], may_write) -> Optional[str]:
     """Will the start's OWN preparation open the toolsetter edge (Codex R503
     Q-C2)? The program start's sync (its own condition, `_toolsetter_sync`)
     books the chosen basis `applied` — simulated on a copy with `_ts_book`'s
@@ -5291,10 +5294,15 @@ def _ts_predicted_open_drift(basis: Dict[str, Any], may_write: bool) -> Optional
     predicted (coordinator 2026-11-26, deviation #7): the AUTO write books
     those keys `assumed` from the parameter file read after its own mode
     switch's synch — at the entry the file is only as fresh as the last
-    synch, so the entry reads no file and asks. None: no edge predicted."""
+    synch, so the entry reads no file and asks — "toolsetter values the
+    program writes" where the scan proves a write site, "toolsetter inputs
+    cannot be confirmed before start" where its write set is unknown (Codex
+    R507). `may_write`: True / "unknown" / False. None: no edge predicted."""
     pts = _bulk.published_toolsetter
     if not pts or not pts.get("routine"):
         return None
+    if may_write == "unknown":
+        return "toolsetter inputs cannot be confirmed before start"
     if may_write:
         return "toolsetter values the program writes"
     sim = {k: dict(v) for k, v in _ts_basis.items()}
@@ -5320,11 +5328,15 @@ def _ts_predicted_open_drift(basis: Dict[str, Any], may_write: bool) -> Optional
     return "toolsetter values to be written"
 
 
-def _ts_program_may_write() -> bool:
+def _ts_program_may_write():
     """May the loaded program's text write a toolsetter key (the worker's
-    scan, `_ts_program_writes`; None: any)? No file is read."""
+    scan, `_ts_program_writes`)? True: a write site is proven; "unknown":
+    the scan's write set is unknown (None: any); False: none. No file is
+    read."""
     keys = _ts_program_writes()
-    return keys is None or any(k in TOOLSETTER_BASIS_KEYS for k in keys)
+    if keys is None:
+        return "unknown"
+    return any(k in TOOLSETTER_BASIS_KEYS for k in keys)
 
 
 def _start_situation(sctx: _StartCtx, verified: bool, why: Optional[str],
@@ -5439,6 +5451,26 @@ def _start_at_record(sctx: _StartCtx, rb: Dict[str, Any]) -> None:
                           "needed": False}
 
 
+def _coord_basis_unconfirmed() -> Optional[str]:
+    """The coordinate basis the gateway KNOWS to be unconfirmed — a reason,
+    or None (start message, Codex R507 MT507-01). The plug-in of the
+    unconfirmed-basis rule (F-G5X step 1, planned apart: which coordinate-
+    relevant write or queue drop makes which value unconfirmed, and which
+    named reconciliation alone confirms it again — no new status, equal code,
+    equal parse hash or finished check does). Until it lands: no source, None.
+    Read by run_start_check (entry, record) and the AUTO write's last term."""
+    return None
+
+
+def _coord_start_reason(stat) -> Optional[str]:
+    """The coordinate term on ONE controller snapshot (`stat`, the write
+    admission's own poll): its contradiction (gateway_util), else the
+    unconfirmed basis — the same reason run_start_check gives."""
+    return (coordinate_state_contradiction(getattr(stat, "gcodes", None), getattr(stat, "g5x_index", None),
+                                           getattr(stat, "tool_offset", None))
+            or _coord_basis_unconfirmed())
+
+
 def _start_write_term(sctx: _StartCtx, rb: Dict[str, Any]) -> Optional[str]:
     """The AUTO write's LAST admission (plan v2 §3.3, v3 §E): in the write's
     own thread, under the Generation lock, the published identity compared
@@ -5448,29 +5480,39 @@ def _start_write_term(sctx: _StartCtx, rb: Dict[str, Any]) -> Optional[str]:
     kept — Codex R504), anything else raises _StartAsk. Nothing is read from
     a file and nothing is written under the lock."""
     against = sctx.against
+    # the coordinate term on the admission's own poll (the caller's admit
+    # polled the controller in this thread just before — ONE snapshot; Codex
+    # R507: a contradiction arising between the record and the write)
+    coord = _coord_start_reason(_stat_now())
 
     def same() -> bool:
         now = ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
                if _bulk.preview_available() and _bulk.published_is_active() else None)
         return now == against
     if _calc_gen.fence_if(sctx.token, same):
-        return None
-    now = _calc_gen.read(lambda: ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
-                                  if _bulk.preview_available() and _bulk.published_is_active() else None))
-    sit = _start_situation(sctx, False, "publication changed", now)
+        if not coord:
+            return None
+        why, now = coord, against
+    else:
+        now = _calc_gen.read(lambda: ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
+                                      if _bulk.preview_available() and _bulk.published_is_active() else None))
+        why = coord or "publication changed"
+    sit = _start_situation(sctx, False, why, now)
     decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
     if isinstance(decision, _sa.Ask):
         raise _StartAsk("write", decision, sit)
     # covered by the broad consent: the record names it, nothing legitimises
-    # the earlier publication (R504 point 7) — and the fence still stands for
-    # the write that follows
+    # the earlier publication (R504 point 7) — an `unchecked` consent never
+    # makes it verified (R507) — and the fence still stands for the write
+    if rb.get("verified"):
+        rb["why"] = coord or "publication changed after the record"
     rb["verified"] = False
-    rb["why"] = "publication changed after the record"
     rb["verified_against"] = None
     rb["ctx"] = None
     rb["ctx_digest"] = None
     _calc_gen.fence_if(sctx.token, lambda: True)
-    _trace.emit("start.downgraded", run_id=rb.get("run_id"), kind=sctx.proof.kind if sctx.proof else None)
+    _trace.emit("start.downgraded", run_id=rb.get("run_id"), kind=sctx.proof.kind if sctx.proof else None,
+                why=why)
     return None
 
 

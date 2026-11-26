@@ -43,6 +43,9 @@ class StartAskBase(unittest.TestCase):
         st = current().stat
         st.enabled, st.task_mode, st.interp_state, st.paused = True, linuxcnc.MODE_AUTO, linuxcnc.INTERP_IDLE, False
         st.inpos, st.current_vel = True, 0.0
+        # the coordinate state in step (G54, G49, no offset): STAT.gcodes ×10
+        st.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 490, 980, 640, -1, 970, 911, 80, -1)
+        st.g5x_index, st.tool_offset = 1, (0.0,) * 9
         st.joint_actual_position = (1.5, -2.0, 30.0) + (0.0,) * 13
         saved = (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gateway._run_basis, gateway._run_seq,
                  gateway._status_runtime.program, dict(gateway._asks.open), gateway._bulk.last_file,
@@ -450,14 +453,17 @@ class TestTheToolsetterPrediction(StartAskBase):
         self.addCleanup(q.stop)
 
     def test_a_program_that_may_write_the_keys_asks_at_the_entry_without_a_file_read(self):
-        for writes in ([3009], None):
+        # a proven write site names it; an unknown write set says only that
+        # the inputs cannot be confirmed (Codex R507)
+        for writes, why in (([3009], "toolsetter values the program writes"),
+                            (None, "toolsetter inputs cannot be confirmed before start")):
             with self.subTest(writes=writes):
                 gateway._bulk.published_toolsetter = {"routine": True, "writes": writes}
                 self.reads.clear(); self.cmd.calls.clear(); self.lock_states.clear()
                 r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
                 self.assertFalse(r["ok"], r)
                 self.assertEqual((r["ask"]["at"], r["ask"]["why"], r["ask"]["verified"]),
-                                 ("entry", "toolsetter values the program writes", False))
+                                 ("entry", why, False))
                 self.assertEqual(self.reads, [], "no parameter file read at the entry")
                 self.assertEqual(self.writes(), [], "nothing written")
                 self.assertEqual(self.lock_states, [(True, False), (True, False)],
@@ -468,6 +474,58 @@ class TestTheToolsetterPrediction(StartAskBase):
         r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertTrue(r["ok"], r)
         self.assertEqual(len(self.autos()), 1)
+
+
+class TestTheCoordinateTerm(StartAskBase):
+    """The coordinate term at every point of the ONE rule (Codex R507): the
+    entry and the record through run_start_check, the AUTO write's last term
+    on the admission's own controller poll — a contradiction that arises
+    BETWEEN two points is caught at the later one; an `unchecked` consent
+    never makes the record verified."""
+
+    def test_between_the_entry_and_the_record_it_asks_at_the_record(self):
+        from gateway_util import COORD_INCONSISTENT
+        verdicts = iter([(True, None), (False, COORD_INCONSISTENT)])
+        with unittest.mock.patch.object(gateway._bulk, "run_start_check", lambda *a, **k: next(verdicts)):
+            r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertEqual((r["ok"], r["ask"]["at"], r["ask"]["why"]), (False, "record", COORD_INCONSISTENT))
+        self.assertEqual(self.autos(), [])
+
+    def test_between_the_record_and_the_write_it_asks_at_the_write(self):
+        from gateway_util import COORD_INCONSISTENT
+        st = current().stat
+        real = gateway._begin_run_basis
+
+        async def abort_between(*a, **k):
+            rb = await real(*a, **k)
+            # the P2 state arises after the record: the status keeps G55, the
+            # interpreter's codes say G54 — the admission's own poll sees it
+            st.g5x_index = 2
+            return rb
+        with unittest.mock.patch.object(gateway, "_begin_run_basis", abort_between):
+            r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertEqual((r["ok"], r["ask"]["at"], r["ask"]["why"]), (False, "write", COORD_INCONSISTENT))
+        self.assertEqual(self.autos(), [], "nothing written")
+        # the same attempt consents `unchecked`: it starts, the record NOT verified
+        ask_id = r["ask"]["ask_id"]
+        r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10},
+                                 consent={"ask_id": ask_id, "kind": "unchecked"}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self.autos()), 1)
+        rb = gateway._run_basis
+        self.assertEqual((rb["verified"], rb["why"], rb["verified_against"]), (False, COORD_INCONSISTENT, None))
+
+    def test_in_step_at_every_point_it_starts_verified(self):
+        r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(gateway._run_basis["verified"])
+
+    def test_the_unconfirmed_basis_source_reaches_the_write(self):
+        why = "G55 row unconfirmed"
+        with unittest.mock.patch.object(gateway, "_coord_basis_unconfirmed", lambda: why):
+            r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertEqual((r["ok"], r["ask"]["at"], r["ask"]["why"]), (False, "write", why))
+        self.assertEqual(self.autos(), [])
 
 
 class TestReplies(StartAskBase):

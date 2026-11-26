@@ -1455,17 +1455,29 @@ the file is only as fresh as the last synch — the entry reads no file and
 asks ("toolsetter values the program writes"). The entry runs under the
 dispatcher's `_cmd_lock` and takes no `_var_file_lock`.
 
-**The status out of step with the interpreter** (PREPARED, Codex R507 open).
-After an abort that drops the queued offset messages, the status names a
-fixture or tool offset the interpreter no longer has (VM, 2026-11-26: an M2
-read ahead put the interpreter in G54 while the status kept G55; a G55
-preview was VERIFIED and the machine ran G54). `status_modal_mismatch`
-(gateway_util): the active G5x code in `STAT.gcodes` — the interpreter's own
-state at idle — not the status's `g5x_index`, or G49 with a non-zero /
-G43 with an all-zero status tool offset → never verified, its own why.
-Blind: values inside the same code (the fixture's offsets, its rotation, the
-tool length), G92, an inactive fixture written by raw MDI (invisible until
-the next synch).
+**The coordinate term** (Codex R507). After an abort that drops the queued
+offset messages, the status names a fixture or tool offset the interpreter no
+longer has (VM, 2026-11-26: an M2 read ahead put the interpreter in G54 while
+the status kept G55; a G55 preview was VERIFIED and the machine ran G54).
+`coordinate_state_contradiction` (gateway_util) reads ONE controller
+snapshot: the fixture index's code, mapped explicitly (`G5X_CODE_BY_INDEX`:
+540 … 590, 591, 592, 593), against the ONE coordinate-system code in
+`STAT.gcodes` — the interpreter's own state at idle, the motion's tag in AUTO
+while running, so it is a start-from-idle term, never a running gate — and
+G49 against the FULL tool offset vector (`TLO_ZERO_TOL`, every component), a
+G43 code against an all-zero one. A contradiction: "controller coordinate
+state is inconsistent" (not its direction); a missing, ambiguous or
+unreadable value never matches: "controller coordinate state not read". It
+runs in `run_start_check` (entry, record, run from line) and again in the AUTO
+write's last term on the admission's own poll (`_coord_start_reason`): a
+contradiction arising between two points is caught at the later one; an
+`unchecked` consent starts the run with the record NOT verified. No
+contradiction is no confirmation — an equal code confirms no row's values,
+rotation, G92 or tool length. ONE more source plugs into the same verdict:
+`_coord_basis_unconfirmed()` (a reason or None) — the unconfirmed coordinate
+basis rule (F-G5X step 1, planned apart: which write or queue drop makes which
+value unconfirmed, and which named reconciliation alone confirms it again).
+**The start package's merge waits for that rule** (Codex R507 MT507-01).
 
 **Guards.** `test_start_ask.py` (the pure rule), `test_start_ask_gateway.py`
 (the chain once, the record and the write, the fence, the void, the

@@ -42,7 +42,7 @@ import lcnc_trace as _trace
 from tool_import import decode_tool_blob
 from gateway_util import (AXIS_LETTERS, PIN_UNSUPPORTED_EXIT, evaluate_limits_drift,
                           evaluate_start_drift, evaluate_tlo_drift, evaluate_wcs_offset_drift,
-                          program_source, rotary_seed_values, start_tlo_seed, status_modal_mismatch)
+                          program_source, rotary_seed_values, start_tlo_seed, coordinate_state_contradiction)
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 GCODE_WORKER_PATH = os.path.join(_BASE_DIR, "gcode_parse_worker.py")
@@ -118,6 +118,7 @@ class BulkPipeline:
         get_wcs_off_flat: Optional[Callable[[], Optional[list]]] = None,
         get_toolsetter_ctx: Optional[Callable[[], Optional[dict]]] = None,
         get_run_basis: Optional[Callable[[], Optional[dict]]] = None,
+        get_coord_basis_unconfirmed: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
         self._get_stat = get_stat
         # The run in progress (the gateway's run_basis, plan „Prüfung im
@@ -130,6 +131,9 @@ class BulkPipeline:
         # gateway's fixture cache + g92) — captured at spawn so a touch-off
         # DURING the parse can be recognised as staling it. None = no claim.
         self._get_wcs_off_flat = get_wcs_off_flat or (lambda: None)
+        # the coordinate basis the gateway knows to be unconfirmed (a reason,
+        # or None) — ONE more source of run_start_check's coordinate term
+        self._get_coord_basis_unconfirmed = get_coord_basis_unconfirmed or (lambda: None)
         # (live switchkins type, live plane frame [p,t1,t2]) for the parse
         # ctx — the fifth freshness input. Default (None, None): untracked
         # the parse inputs' generation (P2b-3, calc_lifetime.Generation) — set by
@@ -654,15 +658,17 @@ class BulkPipeline:
             return False, "no published start"
         if stat is None:
             return False, "no controller status"
-        # the status in step with the interpreter (start message, Step-0
-        # P1/P2): after an abort that dropped the queued offset messages the
-        # status names a fixture / tool offset the interpreter no longer has —
-        # a publication made from it would verify a path the machine does not
-        # run (status_modal_mismatch)
-        stale = status_modal_mismatch(getattr(stat, "gcodes", None), getattr(stat, "g5x_index", None),
-                                      getattr(stat, "tool_offset", None))
-        if stale:
-            return False, stale
+        # the coordinate state (start message, Step-0 P1/P2, Codex R507): ONE
+        # snapshot that contradicts itself — after an abort that dropped the
+        # queued offset messages the status names a fixture / tool offset the
+        # interpreter no longer has, and a publication made from it would
+        # verify a path the machine does not run — or a basis the gateway
+        # knows to be unconfirmed (the caller's source, F-G5X step 1)
+        coord = (coordinate_state_contradiction(getattr(stat, "gcodes", None), getattr(stat, "g5x_index", None),
+                                                getattr(stat, "tool_offset", None))
+                 or self._get_coord_basis_unconfirmed())
+        if coord:
+            return False, coord
         if getattr(stat, "g5x_index", None) != ctx.get("g5x_index"):
             return False, "another fixture"
         if self._build_wcs_rotation_patches() != ctx.get("var_patches"):

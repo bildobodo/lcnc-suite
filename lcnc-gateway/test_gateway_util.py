@@ -29,60 +29,72 @@ from gateway_util import (
 )
 
 
-class TestStatusModalMismatch(unittest.TestCase):
-    """The status against its OWN modal codes at a start from idle (start
-    message, Step 0 P1–P3, 2026-11-26): STAT.gcodes is the interpreter's
-    state at idle, g5x_index / tool_offset the last EXECUTED messages."""
+class TestCoordinateStateContradiction(unittest.TestCase):
+    """ONE controller snapshot against its OWN modal codes at a start from
+    idle (start message, Step 0 P1–P3; Codex R507): STAT.gcodes is the
+    interpreter's state at idle, g5x_index / tool_offset the last EXECUTED
+    messages. A contradiction, not its direction; unread never matches."""
     # STAT.gcodes as the binding gives it (17 groups, ×10): G54, G49
     STAT = (0, 10, -1, 170, 400, 210, 900, 940, 540, 490, 980, 640, -1, 970, 911, 80, -1)
+    Z0 = (0.0,) * 9
+    Z50 = (0.0, 0.0, 50.0) + (0.0,) * 6
+    f = staticmethod(gateway_util.coordinate_state_contradiction)
+    BAD, UNREAD = gateway_util.COORD_INCONSISTENT, gateway_util.COORD_UNREAD
 
     def codes(self, g5x=540, tlo=490):
         c = list(self.STAT)
         c[8], c[9] = g5x, tlo
         return tuple(c)
 
-    def test_the_p2_state_the_fixture_out_of_step(self):
+    def test_the_explicit_map(self):
+        self.assertEqual(gateway_util.G5X_CODE_BY_INDEX,
+                         {1: 540, 2: 550, 3: 560, 4: 570, 5: 580, 6: 590, 7: 591, 8: 592, 9: 593})
+
+    def test_a_the_p2_state_is_a_contradiction(self):
         # VM P2: #5220 1, gcodes 540, g5x_index 2 — the machine ran G54
-        self.assertEqual(gateway_util.status_modal_mismatch(self.codes(540), 2, (0.0,) * 9),
-                         gateway_util.STATUS_STALE_FIXTURE)
-        self.assertEqual(gateway_util.status_modal_mismatch(self.codes(550), 1, (0.0,) * 9),
-                         gateway_util.STATUS_STALE_FIXTURE, "the other way round")
+        self.assertEqual(self.f(self.codes(540), 2, self.Z0), self.BAD)
+        self.assertEqual(self.f(self.codes(550), 1, self.Z0), self.BAD, "the other direction: the same why")
 
-    def test_every_fixture_in_step(self):
-        for i, code in enumerate((540, 550, 560, 570, 580, 590, 591, 592, 593), start=1):
+    def test_every_fixture_in_step_and_out(self):
+        for i, code in gateway_util.G5X_CODE_BY_INDEX.items():
             with self.subTest(index=i):
-                self.assertIsNone(gateway_util.status_modal_mismatch(self.codes(code), i, (0.0,) * 9))
-                other = 540 if code != 540 else 550
-                self.assertEqual(gateway_util.status_modal_mismatch(self.codes(other), i, (0.0,) * 9),
-                                 gateway_util.STATUS_STALE_FIXTURE)
+                self.assertIsNone(self.f(self.codes(code), i, self.Z0))
+                self.assertEqual(self.f(self.codes(540 if code != 540 else 550), i, self.Z0), self.BAD)
 
-    def test_the_p3_state_the_tool_offset_out_of_step(self):
-        z50 = (0.0, 0.0, 50.0) + (0.0,) * 6
+    def test_the_tool_offset_against_the_full_vector(self):
         # VM P3: the G49 read ahead, the status keeping H1's 50
-        self.assertEqual(gateway_util.status_modal_mismatch(self.codes(540, 490), 1, z50),
-                         gateway_util.STATUS_STALE_TLO)
-        # a G43 read ahead, the status still without an offset
+        self.assertEqual(self.f(self.codes(540, 490), 1, self.Z50), self.BAD)
+        # not Z alone: an offset in X or in W under G49 is applied too
+        for i in range(9):
+            v = [0.0] * 9
+            v[i] = 0.5
+            with self.subTest(component=i):
+                self.assertEqual(self.f(self.codes(540, 490), 1, tuple(v)), self.BAD)
+                self.assertIsNone(self.f(self.codes(540, 430), 1, tuple(v)))
+        # the named rule: |v| > TLO_ZERO_TOL counts, at the tolerance it does not
+        tol = gateway_util.TLO_ZERO_TOL
+        self.assertIsNone(self.f(self.codes(540, 490), 1, (0.0, 0.0, tol) + (0.0,) * 6))
+        self.assertEqual(self.f(self.codes(540, 490), 1, (0.0, 0.0, 2 * tol) + (0.0,) * 6), self.BAD)
+        # a G43 code with nothing applied: the interpreter's offset is non-zero
         for g43 in (430, 431, 432):
-            self.assertEqual(gateway_util.status_modal_mismatch(self.codes(540, g43), 1, (0.0,) * 9),
-                             gateway_util.STATUS_STALE_TLO)
-        self.assertIsNone(gateway_util.status_modal_mismatch(self.codes(540, 430), 1, z50))
-        self.assertIsNone(gateway_util.status_modal_mismatch(self.codes(540, 490), 1, (0.0,) * 9))
+            self.assertEqual(self.f(self.codes(540, g43), 1, self.Z0), self.BAD)
+        self.assertIsNone(self.f(self.codes(540, 490), 1, self.Z0))
 
-    def test_the_blind_spots_a_value_inside_the_same_code(self):
-        # named, not detected: the tool offset's length (H1 → H2 read ahead,
-        # both G43); the fixture's own offsets, its rotation and G92 are not
-        # in the codes at all
-        self.assertIsNone(gateway_util.status_modal_mismatch(self.codes(540, 430), 1, (0.0, 0.0, 12.0) + (0.0,) * 6))
+    def test_c_no_contradiction_is_no_confirmation(self):
+        # named, never claimed: a G43 code confirms no offset VALUE (H1 → H2
+        # read ahead, both G43); an equal fixture code no row's values,
+        # rotation or G92 — the unconfirmed-basis source's work (Codex R507)
+        self.assertIsNone(self.f(self.codes(540, 430), 1, (0.0, 0.0, 12.0) + (0.0,) * 6))
 
-    def test_unread_or_malformed_is_its_own_why_never_a_claim(self):
-        u = gateway_util.STATUS_MODES_UNREAD
-        z = (0.0,) * 9
-        for gcodes, idx, tlo in ((None, 1, z), ((), 1, z), ((0, 10, 170), 1, z), ((540, 550), 1, z),
-                                 (("x",), 1, z), (self.codes(), None, z), (self.codes(), 0, z),
-                                 (self.codes(), 10, z), (self.codes(), 1, None), (self.codes(), 1, (math.nan,) * 9),
-                                 (self.codes(), "a", z)):
+    def test_missing_ambiguous_or_unreadable_never_matches(self):
+        z = self.Z0
+        for gcodes, idx, tlo in ((None, 1, z), ((), 1, z), ((0, 10, 170, 490), 1, z), ((540, 550, 490), 1, z),
+                                 ((540,), 1, z), ((540, 490, 430), 1, z), (("x",), 1, z),
+                                 (self.codes(), None, z), (self.codes(), 0, z), (self.codes(), 10, z),
+                                 (self.codes(), "a", z), (self.codes(), 1, None), (self.codes(), 1, (0.0,) * 3),
+                                 (self.codes(), 1, (math.nan,) * 9), (self.codes(), 1, ("x",) * 9)):
             with self.subTest(gcodes=gcodes, idx=idx, tlo=tlo):
-                self.assertEqual(gateway_util.status_modal_mismatch(gcodes, idx, tlo), u)
+                self.assertEqual(self.f(gcodes, idx, tlo), self.UNREAD)
 
 
 class TestPathContainment(unittest.TestCase):

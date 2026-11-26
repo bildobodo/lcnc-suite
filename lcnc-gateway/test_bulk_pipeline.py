@@ -879,28 +879,52 @@ class TestRunBinding(unittest.TestCase):
         self._load()
         self.assertEqual(self._check(), (True, None))
 
-    def test_a_status_out_of_step_with_the_interpreter_is_never_verified(self):
-        """The VM's P2 state (start message, Step 0 P2, 2026-11-26): a
+    def test_a_a_status_out_of_step_with_the_interpreter_is_never_verified(self):
+        """(a) The VM's P2 state (start message, Step 0 P2, 2026-11-26): a
         publication made with the status in G55; an abort before the first
         move leaves the interpreter in G54 (an M2 read ahead) while the status
         keeps g5x_index 2 — its own codes say 540. The fixture term compares
-        the status with the publication (2 == 2): without the status term the
-        start is VERIFIED, and the machine ran G54 (X10 Y10)."""
+        the status with the publication (2 == 2): without the coordinate term
+        the start is VERIFIED, and the machine ran G54 (X10 Y10)."""
         import unittest.mock
-        from gateway_util import STATUS_STALE_FIXTURE, STATUS_STALE_TLO
+        from gateway_util import COORD_INCONSISTENT
         self.live.g5x_index = 2
         self.live.gcodes = (0, 10, 170, 430, 550)
         self._load()
         self.assertEqual(self._check(), (True, None), "in step: verified")
         self.live.gcodes = (0, 10, 170, 430, 540)       # the interpreter after the abort
-        self.assertEqual(self._check(), (False, STATUS_STALE_FIXTURE))
-        with unittest.mock.patch("bulk_pipeline.status_modal_mismatch", lambda *a: None):
+        self.assertEqual(self._check(), (False, COORD_INCONSISTENT))
+        with unittest.mock.patch("bulk_pipeline.coordinate_state_contradiction", lambda *a: None):
             self.assertEqual(self._check(), (True, None), "red without the term: the false VERIFIED")
         # P3: the G49 read ahead, the status keeping its tool offset
         self.live.gcodes = (0, 10, 170, 490, 550)
-        self.assertEqual(self._check(), (False, STATUS_STALE_TLO))
+        self.assertEqual(self._check(), (False, COORD_INCONSISTENT))
         self.live.gcodes = (0, 10, 170, 430, 550)
         self.assertEqual(self._check(), (True, None), "back in step")
+
+    def test_b_to_e_the_unconfirmed_basis_plugs_into_the_same_verdict(self):
+        """Codex R507 MT507-01, prepared against the plug-in (F-G5X step 1
+        supplies the real source): the codes agree, the basis is KNOWN
+        unconfirmed — (b) a stale inactive row, (c) an equal G43 mode with an
+        unconfirmed offset value — never verified; (d) a re-parse while it
+        stands stays unverified; (e) once the source reports a proven
+        reconciliation and a publication matches, verified again."""
+        reason = {"now": None}
+        self.b._get_coord_basis_unconfirmed = lambda: reason["now"]
+        self._load()
+        self.assertEqual(self._check(), (True, None))
+        for why in ("G55 row unconfirmed (an inactive G10 not reconciled)",           # (b)
+                    "tool offset value unconfirmed (an H change not reconciled)"):   # (c)
+            with self.subTest(why=why):
+                reason["now"] = why
+                self.assertIsNone(__import__("gateway_util").coordinate_state_contradiction(
+                    self.live.gcodes, self.live.g5x_index, self.live.tool_offset), "the codes agree")
+                self.assertEqual(self._check(), (False, why))
+                self._load(reason="reparse")                                            # (d)
+                self.assertEqual(self._check(), (False, why), "a re-parse confirms nothing")
+        reason["now"] = None                                                          # (e)
+        self._load(reason="reparse")
+        self.assertEqual(self._check(), (True, None))
 
     def test_every_difference_from_the_published_start_is_not_verified(self):
         self._load()

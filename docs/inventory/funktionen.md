@@ -300,8 +300,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_start_ask_gateway.py` — test_abort_voids_every_connection_s_ask_and_a_later_consent_starts_nothing; gateway: `test_start_ask_gateway.py` — test_the_owner_hears_of_it_by_attempt_and_ask; browser: `start-ask.spec.ts` — an Abort voids the open question: the dialog closes and its action sends nothing
 - **S4 (Bedienbarkeit):** Die Frage öffnet erst nach dem Loslassen des Drucks, der sie auslöste; Abbrechen sendet nichts; die Aktion im Dialog ist ein Halten. — gilt für: alle
   - Beleg: browser: `start-ask.spec.ts` — the question opens only after the press ends; Cancel sends nothing; the next press asks again; browser: `start-ask.spec.ts` — the dialog's action is a hold that sends the consent of exactly this ask once
-- **S5 (Unbekannt):** Ein Status im Widerspruch zum Interpreter (G5x-Code ≠ Vorrichtung, G49 mit Werkzeugversatz) ist nie geprüft — vorbereitet, Codex R507 offen. — gilt für: alle
-  - Beleg: gateway: `test_bulk_pipeline.py` — test_a_status_out_of_step_with_the_interpreter_is_never_verified; gateway: `test_gateway_util.py` — test_the_p2_state_the_fixture_out_of_step
+- **S5 (Unbekannt):** Eine Controller-Aufnahme, die sich über den Koordinatenzustand widerspricht (G5x-Code ≠ Vorrichtung, G49 mit Versatz im vollen Vektor), ist an jeder Stelle nie geprüft; die Zustimmung „ungeprüft“ macht sie nicht geprüft. — gilt für: alle
+  - Beleg: gateway: `test_bulk_pipeline.py` — test_a_a_status_out_of_step_with_the_interpreter_is_never_verified; gateway: `test_gateway_util.py` — test_a_the_p2_state_is_a_contradiction
 
 ### Satz ausblenden und optionaler Halt
 

@@ -1756,64 +1756,72 @@ _G43_FAMILY = (430, 431, 432)
 _G49_CODE = 490
 
 
-#: STAT.gcodes' coordinate-system codes (modal group 12, ×10): G54 … G59,
-#: G59.1 … G59.3 — interp_write.cc write_g_codes gez[8]: 530 + 10·i for
-#: i < 7, 584 + i above. No other modal group reports a value among them.
-G5X_CODES = (540, 550, 560, 570, 580, 590, 591, 592, 593)
+#: STAT.gcodes' coordinate-system codes (modal group 12, ×10), mapped
+#: EXPLICITLY by fixture index: G54 … G59 = 540 … 590, G59.1 … G59.3 = 591,
+#: 592, 593 (interp_write.cc write_g_codes gez[8]: 530 + 10·i for i < 7,
+#: 584 + i above). No other modal group reports a value among them.
+G5X_CODE_BY_INDEX = {1: 540, 2: 550, 3: 560, 4: 570, 5: 580, 6: 590, 7: 591, 8: 592, 9: 593}
+G5X_CODES = tuple(G5X_CODE_BY_INDEX.values())
 
-#: The whys of `status_modal_mismatch` (the page names each, startCheck.ts).
-STATUS_STALE_FIXTURE = "status out of step: fixture"
-STATUS_STALE_TLO = "status out of step: tool offset"
-STATUS_MODES_UNREAD = "status modal codes not read"
+#: The named numeric rule for "an offset is applied" (machine units): a tool
+#: offset component counts as applied when |value| > TLO_ZERO_TOL — the FULL
+#: vector (X … W), never Z alone.
+TLO_ZERO_TOL = 1e-6
+
+#: The whys of `coordinate_state_contradiction` (the page names each,
+#: startCheck.ts). It names a contradiction, not its direction (Codex R507).
+COORD_INCONSISTENT = "controller coordinate state is inconsistent"
+COORD_UNREAD = "controller coordinate state not read"
 
 
-def status_modal_mismatch(gcodes, g5x_index, tool_offset) -> Optional[str]:
-    """Does the status contradict ITSELF at a start from idle (start message,
-    Step-0 P1/P2, coordinator R507)? While the interpreter is idle (or the
-    task not in AUTO) STAT.gcodes IS the interpreter's own modal state
-    (2.9.4 emctask.cc emcTaskUpdate: interp.active_g_codes), whereas
-    g5x_index / g5x_offset / rotation_xy / tool_offset are written only when
-    the canon message queued for them EXECUTES (emctaskmain.cc
-    emcTaskIssueCommand, EMC_TRAJ_SET_G5X / _SET_OFFSET). An abort drops that
-    queue (emctask.cc emcTaskAbort: interp_list.clear()) after the read-ahead
-    changed the interpreter (an M2 read ahead resets to G54) — measured on
-    the VM: #5220 1, gcodes 540, g5x_index 2, and the program without a
-    fixture word ran in G54 while a preview of G55 was verified.
+def coordinate_state_contradiction(gcodes, g5x_index, tool_offset) -> Optional[str]:
+    """Does ONE controller snapshot contradict ITSELF about the coordinate
+    state (start message, Step-0 P1–P3; Codex R507)? While the interpreter is
+    idle (or the task not in AUTO) STAT.gcodes is the interpreter's own modal
+    state (2.9.4 emctask.cc emcTaskUpdate 715–730: interp.active_g_codes);
+    in AUTO with the interpreter not idle it is the motion's state TAG —
+    so this is a START-FROM-IDLE term, never a running gate. g5x_index and
+    tool_offset are written only when the canon message queued for them
+    EXECUTES (emctaskmain.cc emcTaskIssueCommand, EMC_TRAJ_SET_G5X /
+    _SET_OFFSET); an abort drops that queue (emctask.cc emcTaskAbort:
+    interp_list.clear()) after the read-ahead changed the interpreter —
+    measured on the VM: #5220 1, gcodes 540, g5x_index 2, the program ran
+    G54 while a G55 preview was verified.
 
-    Two contradictions the codes can show: the active G5x code is not the
-    status's fixture index; G49 with a non-zero status tool offset, or a G43
-    code (the interpreter's offset is non-zero — write_g_codes gez[9]) with an
-    all-zero one. Not seen (blind): a stale VALUE inside the same code —
-    the fixture's offsets or rotation, the tool offset's length, G92.
-    Meaningful at idle only (running, the codes are the motion's tag). None:
-    no contradiction; an unread or malformed code set is its own why, never
-    a claim. Pure."""
+    A contradiction: the fixture index's code (G5X_CODE_BY_INDEX) is not the
+    ONE coordinate-system code the codes name; G49 with any applied
+    component of the full tool offset vector, or a G43-family code (the
+    interpreter's offset is non-zero — write_g_codes gez[9]) with none
+    applied (TLO_ZERO_TOL). A missing, ambiguous or unreadable value never
+    counts as a match: COORD_UNREAD. No contradiction is no confirmation:
+    a G43 code confirms no offset VALUE, an equal code no row's values,
+    rotation or G92 (the unconfirmed coordinate basis is its own source).
+    Pure."""
     try:
         codes = [int(round(float(c))) for c in (gcodes or ())]
-    except (TypeError, ValueError):
-        return STATUS_MODES_UNREAD
-    if not codes:
-        return STATUS_MODES_UNREAD
-    g5x = [c for c in codes if c in G5X_CODES]
-    try:
         idx = int(g5x_index)
     except (TypeError, ValueError):
-        return STATUS_MODES_UNREAD
-    if len(g5x) != 1 or not 1 <= idx <= 9:
-        return STATUS_MODES_UNREAD
-    if g5x[0] != G5X_CODES[idx - 1]:
-        return STATUS_STALE_FIXTURE
+        return COORD_UNREAD
+    g5x = [c for c in codes if c in G5X_CODES]
+    want = G5X_CODE_BY_INDEX.get(idx)
+    if want is None or len(g5x) != 1:
+        return COORD_UNREAD
+    tlo_codes = [c for c in codes if c == _G49_CODE or c in _G43_FAMILY]
+    if len(tlo_codes) != 1:
+        return COORD_UNREAD
     try:
         vals = [float(v) for v in (tool_offset or ())]
     except (TypeError, ValueError):
-        return STATUS_MODES_UNREAD
-    if not vals or not all(math.isfinite(v) for v in vals):
-        return STATUS_MODES_UNREAD
-    nonzero = any(v != 0.0 for v in vals)
-    if _G49_CODE in codes and nonzero:
-        return STATUS_STALE_TLO
-    if set(codes) & set(_G43_FAMILY) and not nonzero:
-        return STATUS_STALE_TLO
+        return COORD_UNREAD
+    if len(vals) != 9 or not all(math.isfinite(v) for v in vals):
+        return COORD_UNREAD
+    if g5x[0] != want:
+        return COORD_INCONSISTENT
+    applied = any(abs(v) > TLO_ZERO_TOL for v in vals)
+    if tlo_codes[0] == _G49_CODE and applied:
+        return COORD_INCONSISTENT
+    if tlo_codes[0] in _G43_FAMILY and not applied:
+        return COORD_INCONSISTENT
     return None
 
 

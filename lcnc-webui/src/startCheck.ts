@@ -100,14 +100,16 @@ export function startWhyWords(why: string | null | undefined): string {
   if (w === "drift open: table_mtime" || w === "drift open: table_row") return "Preview older than the tool table";
   if (w === "drift open: toolsetter" || w === "toolsetter values to be written") return "Preview older than the toolsetter values";
   if (w === "toolsetter values the program writes") return "The program sets toolsetter values itself";
+  if (w === "toolsetter inputs cannot be confirmed before start") return "Toolsetter inputs cannot be confirmed before start";
   if (w.startsWith("drift open: wcs")) return "Preview older than the work offsets";
   if (w.startsWith("drift open: limit")) return "Preview older than the soft limits";
   if (w.startsWith("drift open: tlo") || w.startsWith("drift open: tool")) return "Preview older than the tool offsets";
   if (w === "the program text is not the published one") return "Program changed on disk";
-  // the status out of step with the interpreter after an abort (start
-  // message, Step-0 P1/P2): what the strip shows is not what will run
-  if (w === "status out of step: fixture") return "Status shows another fixture than the controller";
-  if (w === "status out of step: tool offset") return "Status shows another tool offset than the controller";
+  // one controller snapshot contradicting itself about the coordinate
+  // state (start message, Step-0 P1/P2, Codex R507): a contradiction, not
+  // its direction
+  if (w === "controller coordinate state is inconsistent") return "Controller coordinate state is inconsistent";
+  if (w === "controller coordinate state not read") return "Controller coordinate state not read";
   if (w === "another fixture" || w === "another fixture table" || w === "another G92") return "Preview made for other work offsets";
   if (w === "another kinematics state") return "Preview made for another kinematics mode";
   if (w === "another rotary pose") return "Preview made for another rotary position";
