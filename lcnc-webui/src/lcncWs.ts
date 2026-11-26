@@ -56,6 +56,7 @@ export {
   status, lcncError, safetyTrip, tripReasonLabel, readerStale, safetyChainIncomplete, configWarning,
   previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, type PreviewRefresh,
   previewTableStale, previewBasisPending, previewOrigin, runBasis, driftDecision, previewWait, statusReceiptOf,
+  coordBasis,
   latency, networkLatency, timingStats, messages, unreadCount,
   resetTimingStats, getTimingCsv, dismissMessage, clearAllMessages, markMessagesRead,
   pushMessage,

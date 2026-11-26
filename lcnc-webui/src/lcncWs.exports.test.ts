@@ -26,7 +26,7 @@ export type TypeExportSurface = {
 };
 
 const REF_EXPORTS = [
-  "activeProgramId", "armed", "configWarning", "connected", "driftDecision", "gcodeContent", "gcodeLinesBound", "gcodeProgramId",
+  "activeProgramId", "armed", "configWarning", "connected", "coordBasis", "driftDecision", "gcodeContent", "gcodeLinesBound", "gcodeProgramId",
   "gcodeRevision", "gcodeTextRevision", "gcodeTextSource", "gcodeTextState",
   "halInitialized", "halParams", "halPins", "halSignals",
   "lastReply", "latency", "lcncError", "messages", "networkLatency",

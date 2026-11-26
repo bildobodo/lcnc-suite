@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import { usePermissions, useFire, useOwnerPermissions, usePermissionReasons } from "./permissions";
+import { coordBasis, request, status } from "./lcncWs";
+import { INTERP_IDLE } from "./lcnc";
+import { droLine, rowUnconfirmed, TXT as COORD_TXT, HELP as COORD_HELP } from "./coordBasisView";
 import { fmtOffset, NO_VALUE } from "./format";
 import { openKeypad, closeKeypadIf, keypadState, newKeypadOwnerId, dropDrafts } from "./useNumberKeypad";
 import { G5X_LABELS } from "./wcs";
@@ -41,6 +44,31 @@ const selectedWcs = computed<string | null>(() =>
   pinned.value ?? ((G5X_LABELS as readonly string[]).includes(props.g5xLabel) ? props.g5xLabel : null));
 
 const offsetColumns = computed(() => [...props.axes.map(l => l.toLowerCase()), "r"]);
+
+// ─── The coordinate basis (F-G5X step 1) ──────────────────────
+// The panel's one line: calm while the offsets LinuxCNC applies are not
+// confirmed, a warning for a finding (coordBasisView); a row the last full
+// read did not cover is muted and says so. Read from LinuxCNC is the
+// deliberate read — its answer shows here, where it began.
+const coordLine = computed(() => droLine(coordBasis.value,
+  (status.value?.data?.interp_state ?? INTERP_IDLE) !== INTERP_IDLE));
+const rowIndex = (name: string) => (G5X_LABELS as readonly string[]).indexOf(name) + 1;
+const rowOpen = (name: string) => rowUnconfirmed(coordBasis.value, rowIndex(name));
+const coordReading = ref(false);
+const coordReply = ref<{ ok: boolean; text: string } | null>(null);
+async function readCoordinates() {
+  if (coordReading.value) return;
+  coordReading.value = true;
+  coordReply.value = null;
+  try {
+    const r = await request({ cmd: "coord_read" }, 15000);
+    if (!r) coordReply.value = { ok: false, text: "No answer — the read's result is unknown" };
+    else if (r.confirmed) coordReply.value = { ok: true, text: "Offsets read — confirmed" };
+    else coordReply.value = { ok: false, text: r.reason ?? r.error ?? "Coordinates not read" };
+  } finally {
+    coordReading.value = false;
+  }
+}
 
 // Formatting imported from format.ts (fmtOffset)
 
@@ -161,6 +189,10 @@ function clearAll() {
       <div class="header row-controls">
         <span class="sub">Work Offsets</span>
         <div class="actions row-tight">
+          <MachineBtn type="coordRead" :disabled="coordReading" reason="A read is running"
+                      :aria-label="COORD_TXT.readAction" :title="COORD_TXT.readAction"
+                      @click="readCoordinates">Read</MachineBtn>
+          <HelpIcon label="Read from LinuxCNC">{{ COORD_HELP.read }}</HelpIcon>
           <Gate gate="probe">
             <div class="row-tight">
               <!-- Both are hold-to-fire (operator decision 2026-09-19); the title
@@ -204,7 +236,9 @@ function clearAll() {
               :class="{ activeRow: row.name === g5xLabel, selectedRow: row.name === selectedWcs }"
               :aria-current="row.name === g5xLabel ? 'true' : undefined"
               @click="pinned = row.name as string">
-            <td class="offLabel" :title="row.name === g5xLabel ? 'Active work offset' : undefined">{{ row.name }}</td>
+            <td class="offLabel" :class="{ 'text-muted': rowOpen(row.name as string) }"
+                :title="rowOpen(row.name as string) ? `${row.name} not confirmed — not read since the last program`
+                  : row.name === g5xLabel ? 'Active work offset' : undefined">{{ row.name }}</td>
             <td v-for="axis in offsetColumns" :key="axis"
                 :class="{
                   'text-warn': axis === 'r' && row[axis] !== 0,
@@ -249,6 +283,12 @@ function clearAll() {
         </tbody>
       </table>
     </div>
+    <!-- The coordinate basis: ONE line, calm or a warning, and the Read's
+         own answer where it began (F-G5X step 1). -->
+    <div v-if="coordLine" class="row-tight" :class="coordLine.loud ? 'text-warn' : 'text-muted'" data-coord-basis>
+      <span>{{ coordLine.text }}</span><HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon>
+    </div>
+    <div v-if="coordReply" class="statusNote" :class="coordReply.ok ? 'ok' : 'error'" role="status">{{ coordReply.text }}</div>
     <!-- ONE line: nothing in effect only when every source is known; an
          unknown source is named, never shown as zero (Codex R21/R22). -->
     <div v-if="aux.summary" class="offsetSummary text-muted">
