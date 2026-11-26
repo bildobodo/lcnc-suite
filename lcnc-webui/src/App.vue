@@ -9,7 +9,8 @@ import { runLineState, subExecState, resolveCurrentLine } from "./trackHighlight
 import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown } from "./lcncWs";
+import { stopOutcomeText } from "./stopOutcome";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -184,10 +185,14 @@ watch(lcncError, (newVal, oldVal) => {
 function reloadPage() { location.reload(); }
 
 /** ---------- permanent status banner ---------- */
-type MachineStateKey = 'disconnected' | 'estop' | 'off' | 'unhomed' | 'toolchange' | 'running' | 'paused' | 'idle';
+type MachineStateKey = 'disconnected' | 'nostatus' | 'estop' | 'off' | 'unhomed' | 'toolchange' | 'running' | 'paused' | 'idle';
 
 const machineState = computed<MachineStateKey>(() => {
   if (!connected.value || lcncError.value) return 'disconnected';
+  // connected, but no status of THIS connection adopted yet (first connect,
+  // a reconnect): no machine words at all — "MACHINE OFF" from an empty or
+  // the old connection's status was a claim (central Abort, plan v2 §5)
+  if (!statusFresh.value) return 'nostatus';
   if (isEstop.value) return 'estop';
   if (!isEnabled.value) return 'off';
   if (!isHomed.value) return 'unhomed';
@@ -199,6 +204,7 @@ const machineState = computed<MachineStateKey>(() => {
 
 const STATE_COLORS: Record<MachineStateKey, string> = {
   disconnected: '--state-danger',
+  nostatus: '--state-neutral',
   estop: '--state-danger',
   off: '--state-warn',
   unhomed: '--state-warn',
@@ -290,6 +296,7 @@ const machineStateColor = computed(() => {
 
 const STATE_LABELS: Record<MachineStateKey, string> = {
   disconnected: 'DISCONNECTED',
+  nostatus: 'WAITING FOR MACHINE STATUS',
   estop: 'E-STOP',
   off: 'MACHINE OFF',
   unhomed: 'NOT HOMED',
@@ -335,7 +342,36 @@ const machineStateLabel = computed(() => {
   return label;
 });
 
-const bannerShowAbort = computed(() => isRunning.value || isPaused.value);
+// A running or paused program keeps its run line in the banner (the 5 s
+// message line waits) — the banner Abort no longer reads this: it is there
+// in every state (central Abort).
+const runLineOwnsBanner = computed(() => isRunning.value || isPaused.value);
+
+// ── The banner Abort (central Abort, plan v1 §3 + v2 §4; operator 2026-11-26) ──
+// Always rendered, always live, in its own slot at the banner's right end;
+// it fires on RELEASE (the click — releaseClick gives a long touch press its
+// click) and stops program/MDI, every jog, homing and the spindle (LinuxCNC's
+// task abort), also when those controls are scrolled out of view. ONE abort
+// per press, nothing else sent. Each press follows ITS request (sendStop):
+// the button says what is NOT proven — not sent, no reply, not taken, queued
+// without an outcome of its own — and says nothing on a written abort: the
+// banner then shows what the controller reports. Only the LATEST press owns
+// the answer; an older press's late outcome never replaces it.
+const bannerAbortBtn = ref<{ $el?: HTMLElement } | null>(null);
+let bannerAbortSeq = 0;
+async function pressBannerAbort() {
+  const seq = ++bannerAbortSeq;
+  // never through fire(): the gate is always open and a stop is never
+  // debounced (NEVER_DEBOUNCED) — the request is followed to its outcome
+  const outcome = await sendStop({ cmd: "abort" });
+  if (seq !== bannerAbortSeq) return;
+  const text = stopOutcomeText(outcome);
+  if (text) showBtnHint(() => bannerAbortBtn.value?.$el, text);
+}
+/** A held Enter or Space repeats; a stop acts once per key press. */
+function onStopKeyRepeat(e: KeyboardEvent) {
+  if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+}
 
 const bannerFlashMode = computed<'none' | 'pulse' | 'flash'>(() => {
   if (safetyTrip.value) return 'flash';
@@ -941,10 +977,16 @@ const canEstop = computed(() => !isEstop.value);
  *  Memoized: returns the same object reference when values haven't changed,
  *  so child components using usePermissions() don't re-render on every status update. */
 let _prevPerms: Permissions | null = null;
+// The machine's permission classes as THIS connection's adopted status has
+// them — none before it (central Abort, plan v2 §5 / Codex R506): every
+// machine gate closed, `always`, arming and the Abort open, never the old
+// connection's classes after a reconnect.
+const machinePermissions = computed(() => (statusFresh.value ? st.value.permissions : undefined));
+const machinePermissionReasons = computed(() => (statusFresh.value ? st.value.permission_reasons : undefined));
 const permissions = computed(() => {
   // Policy lives on the backend now (issue #19): consume the broadcast
   // permission classes and overlay only the client-local armed + busy terms.
-  const next = applyClientOverlay(st.value.permissions, armed.value, busy.value, simMode.value);
+  const next = applyClientOverlay(machinePermissions.value, armed.value, busy.value, simMode.value);
   const keys = Object.keys(next) as (keyof typeof next)[];
   if (_prevPerms && keys.every(k => _prevPerms![k] === next[k])) return _prevPerms;
   _prevPerms = next;
@@ -957,7 +999,7 @@ provide(PERMISSIONS_KEY, permissions);
 // UI-I05). Memoized like `permissions`.
 let _prevOwnerPerms: Permissions | null = null;
 const ownerPermissions = computed(() => {
-  const next = applyClientOverlay(st.value.permissions, armed.value, false, simMode.value);
+  const next = applyClientOverlay(machinePermissions.value, armed.value, false, simMode.value);
   const keys = Object.keys(next) as (keyof typeof next)[];
   if (_prevOwnerPerms && keys.every(k => _prevOwnerPerms![k] === next[k])) return _prevOwnerPerms;
   _prevOwnerPerms = next;
@@ -971,7 +1013,7 @@ provide("busy", busy);
 // client-local overlay's own — what a dimmed control shows on hover and
 // says on tap (MachineBtn), and what fire() reports when it drops a send.
 const permissionReasons = computed<PermissionReasons>(() =>
-  applyClientOverlayReasons(st.value.permission_reasons, armed.value, busy.value, simMode.value, st.value.permissions));
+  applyClientOverlayReasons(machinePermissionReasons.value, armed.value, busy.value, simMode.value, machinePermissions.value));
 provide(PERMISSION_REASONS_KEY, permissionReasons);
 
 // Provide a probing flag so catalog-aware MachineBtn instances with
@@ -2322,7 +2364,7 @@ watch(viewerGcode, (newGcode) => {
             <span>Re-parsing · {{ previewRefreshLabel(previewRefresh.reason) }} · {{ previewRefreshFile }}{{ previewRefresh.queued ? ' · queued' : '' }}</span>
             <div class="progressTrack" :title="previewRefreshTimes"><div class="progressFill" :style="{ width: previewRefreshPct + '%' }"></div></div>
           </span>
-          <span v-else-if="bannerMessage && !bannerShowAbort" :key="'msg'" :class="{ 'bannerError text-danger': bannerMessageKind <= 2 }">
+          <span v-else-if="bannerMessage && !runLineOwnsBanner" :key="'msg'" :class="{ 'bannerError text-danger': bannerMessageKind <= 2 }">
             {{ bannerMessage }}
           </span>
           <span v-else :key="machineState">
@@ -2330,12 +2372,10 @@ watch(viewerGcode, (newGcode) => {
           </span>
         </Transition>
       </div>
-      <!-- Abort is ALWAYS the last action: a stop must not move when a
-           message count or a Refresh appears beside it (P2). -->
       <div class="bannerActions row-controls">
         <!-- data-dialog-reachable: in Tab reach from inside an open dialog
              (modalRegistry focus scope, UI-D01) — the trip acknowledgement
-             and the running program's Abort, nothing else of the banner. -->
+             and the banner Abort, nothing else of the banner. -->
         <MachineBtn v-if="safetyTrip" type="bannerAck" data-dialog-reachable @click="acknowledgeSafetyTrip">Acknowledge</MachineBtn>
         <MachineBtn v-if="bannerLine?.key === 'preview-error' && activeFile" type="bannerReload" @click="loadFile(activeFile)">Reload program</MachineBtn>
         <MachineBtn v-if="bannerLine?.key === 'program-unconfirmed' && programUnconfirmed" type="bannerReload" @click="loadFile(programUnconfirmed)">Load program</MachineBtn>
@@ -2344,7 +2384,14 @@ watch(viewerGcode, (newGcode) => {
           {{ unreadCount }} message{{ unreadCount === 1 ? '' : 's' }}
         </MachineBtn>
         <MachineBtn v-if="needsRefresh" type="bannerAction" @click="reloadPage">Refresh</MachineBtn>
-        <MachineBtn v-if="bannerShowAbort" type="bannerAbort" data-dialog-reachable @click="fire({ cmd: 'abort' }, 'abort')" />
+      </div>
+      <!-- The Abort's OWN slot (central Abort): rendered in every state, the
+           banner's last child, never shrinking — the transient actions
+           shrink and whatever they need past their box lies UNDER it. It
+           has the size of the other banner buttons (operator 2026-11-26). -->
+      <div class="bannerAbortSlot">
+        <MachineBtn ref="bannerAbortBtn" type="bannerAbort" data-banner-abort data-dialog-reachable
+                    @click="pressBannerAbort" @keydown="onStopKeyRepeat" />
       </div>
     </div>
 
@@ -2855,6 +2902,7 @@ watch(viewerGcode, (newGcode) => {
         :gcodes="activeGcodes"
         :mcodes="activeMcodes"
         :elapsed="elapsedDisplay"
+        :known="statusFresh"
         @arm="arm"
         @estop="sendEstop"
         @estop-reset="sendEstopReset"
@@ -3273,8 +3321,18 @@ watch(viewerGcode, (newGcode) => {
    .bannerWarn: program, preview, configuration); their colour is the text
    role beside them (.text-danger / .text-warn). */
 
+/* The transient actions may shrink (the text first, then they); the
+   Abort's slot never does and paints above whatever they need past their
+   box — the Abort cannot be pushed or covered by its own banner. */
 .bannerActions {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.bannerAbortSlot {
+  flex: 0 0 auto;
+  display: flex;
+  position: relative;
+  z-index: var(--z-raised);
 }
 
 .banner-fade-enter-active,

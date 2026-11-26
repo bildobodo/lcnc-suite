@@ -486,6 +486,20 @@ let _flushScheduled = false;
 let _pendingRx = 0;
 const _rxOf = new WeakMap<object, number>();
 
+// The status of THIS connection (central Abort, plan v2 §5; Codex R506): a
+// connection generation, bumped when a connection ends; the pending status
+// carries the generation it arrived on, and `statusFresh` turns true only
+// when the rAF ADOPTS a status of the current generation — together with the
+// status itself, so no reader ever sees the old connection's state as fresh
+// (a freshness bit set at receipt would have legitimised the old adopted
+// state until the next frame). Before that the banner reads WAITING FOR
+// MACHINE STATUS and the machine permissions are read as absent. A merge
+// patch (status_error's clients) or a bulk value never makes a status fresh.
+let _connGen = 0;
+let _pendingGen = -1;
+/** A status of the current connection was adopted (see above). */
+export const statusFresh = ref(false);
+
 /** The oldest socket receipt (global clock) of the frames folded into this
  *  flushed status object; undefined for a status no frame carried (a merge
  *  patch, a frame without a stamp). */
@@ -501,10 +515,16 @@ let _lastToolMeta: { num: number; meta: any } | null = null;
  * self-heals within a few seconds. (Mutates msg in place — same object then
  * flows into handleStatusMessage.)
  */
-export function rebaseStatusDelta(msg: any): void {
-  const base = _pendingStatus?.data ?? status.value?.data ?? {};
+export function rebaseStatusDelta(msg: any): boolean {
+  // the base is THIS connection's: the pending full status, or the adopted
+  // one once fresh — never the previous connection's machine state (R506).
+  // Without one the delta is not adopted (false): the gateway's first frame
+  // of a connection is a full status.
+  const base = _pendingStatus?.data ?? (statusFresh.value ? status.value?.data : undefined);
+  if (base === undefined) return false;
   msg.data = { ...base, ...(msg.data ?? {}) };
   msg.type = "status";
+  return true;
 }
 
 /** The full former `status` branch of onFrame — behavior preserved verbatim.
@@ -715,6 +735,7 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   // Buffer status as plain data — flush to reactive ref once per rAF.
   // When messages queue up, only the latest triggers Vue reactivity.
   _pendingStatus = msg;
+  _pendingGen = _connGen;
   lcncError.value = null;
   if (!_flushScheduled) {
     _flushScheduled = true;
@@ -758,6 +779,8 @@ function _flushPending(): void {
     if (_pendingRx > 0) _rxOf.set(_pendingStatus, _pendingRx);
     _pendingRx = 0;
     status.value = _pendingStatus;
+    // adopted together: the status and that it is this connection's
+    statusFresh.value = _pendingGen === _connGen;
     _pendingStatus = null;
   }
 }
@@ -840,6 +863,13 @@ function _applyBulkCarry(msg: any): void {
 
 /** WS close: latency readouts and RTT anchors are connection-scoped. */
 export function resetOnClose(): void {
+  // the connection's status ends with it: a status still waiting for its
+  // rAF is the closed connection's and is never adopted; nothing is fresh
+  // until the next connection's first status is (R506)
+  _connGen++;
+  _pendingStatus = null;
+  _pendingRx = 0;
+  statusFresh.value = false;
   // a parse seen on the closed socket: its end is not seen here (a restarted
   // gateway numbers its jobs from 1 again)
   _parseSeenOff(null, "closed");
