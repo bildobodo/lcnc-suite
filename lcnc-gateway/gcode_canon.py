@@ -1061,7 +1061,8 @@ class PreviewCanon(Translated, ArcsToSegmentsMixin, StatMixin):
         if self._program_line():
             if idx != before:
                 if isinstance(idx, int):
-                    self.g5x_selects.append(idx)
+                    # setdefault: a canon built without __init__ (the backstop's unit tests) records too
+                    self.__dict__.setdefault("g5x_selects", []).append(idx)
                 # a switch reads the table (and re-applies G92 next: that call
                 # is the switch's, not a write)
                 self._switch_g92_line = self.lineno
