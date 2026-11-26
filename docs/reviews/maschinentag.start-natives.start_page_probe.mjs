@@ -44,6 +44,21 @@ try {
         if (await arm.count()) await arm.click();
         await page.locator(".pill.armed").waitFor({ timeout: 10_000 });
         rec("armed", {});
+      } else if (s.do === "sim_on") {
+        // this device's simulation (Settings › Devices): a new browser is a
+        // new device, simulation off — then it runs no check and its starts
+        // claim "none"
+        await page.getByTitle("Settings", { exact: true }).click();
+        const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+        await settings.waitFor({ timeout: 10_000 });
+        await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+        const sim = settings.locator("[data-devices=this]").getByRole("checkbox");
+        await sim.waitFor({ timeout: 10_000 });
+        if (!(await sim.isChecked())) await sim.check({ force: true });
+        await page.waitForTimeout(1000);
+        rec("sim_on", { checked: await sim.isChecked() });
+        await settings.getByRole("button", { name: /^Close/ }).first().click().catch(() => page.keyboard.press("Tab"));
+        await page.waitForTimeout(500);
       } else if (s.do === "wait") {
         await page.waitForTimeout(s.ms);
       } else if (s.do === "wait_file") {

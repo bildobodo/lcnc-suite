@@ -133,7 +133,7 @@ def make_step(nr):
 
         # N1: an early start, before the first preview of a big program
         def n1():
-            p = probe_bg = probe([{"do": "arm"}, {"do": "wait_file", "ready": str(ctx["run"] / "n1.ready"),
+            p = probe_bg = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "wait_file", "ready": str(ctx["run"] / "n1.ready"),
                                                     "go": str(ctx["run"] / "n1.go")},
                                    {"do": "wait", "ms": 1500},
                                    {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"}, {"do": "wait", "ms": 1500},
@@ -152,19 +152,19 @@ def make_step(nr):
 
         # N3: the page's check still running on a current preview (a fresh page)
         def n3():
-            return {"page": probe([{"do": "arm"}, {"do": "hold_start", "ms": 700}, {"do": "dialog"}, {"do": "confirm"},
+            return {"page": probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "hold_start", "ms": 700}, {"do": "dialog"}, {"do": "confirm"},
                                    {"do": "wait", "ms": 2500}, {"do": "words"}])}
         case("N3_check_running", n3)
 
         # N3b: a finished idle check → no dialog
         def n3b():
-            return {"page": probe([{"do": "arm"}, {"do": "wait_check_done", "timeout": 240000}, {"do": "hold_start"},
+            return {"page": probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "wait_check_done", "timeout": 240000}, {"do": "hold_start"},
                                    {"do": "dialog"}, {"do": "wait", "ms": 1500}, {"do": "words"}])}
         case("N3b_check_finished", n3b)
 
         # N2: within 2 s of an MDI T1 M600 (the WebUI's measurement)
         def n2():
-            p = probe([{"do": "arm"}, {"do": "wait_check_done", "timeout": 240000},
+            p = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "wait_check_done", "timeout": 240000},
                        {"do": "wait_file", "ready": str(ctx["run"] / "n2.ready"), "go": str(ctx["run"] / "n2.go")},
                        {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"},
                        {"do": "wait_check_done", "timeout": 240000}, {"do": "hold_start"}, {"do": "dialog"}],
@@ -190,7 +190,7 @@ def make_step(nr):
             saved = raw("save_settings", section="machine", data=sec, base_rev=rev if isinstance(rev, int) else 0)
             time.sleep(1.0)
             out = {"setting": {k: saved.get(k) for k in ("ok", "error", "rev")}}
-            out["page"] = probe([{"do": "arm"}, {"do": "select_line", "n": 3}, {"do": "rfl_open", "n": 3},
+            out["page"] = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "select_line", "n": 3}, {"do": "rfl_open", "n": 3},
                                   {"do": "rfl_hold"}, {"do": "wait", "ms": 3000}, {"do": "dialog"}, {"do": "words"}])
             abort_all()
             src = c.status.get("program_id")
@@ -204,18 +204,18 @@ def make_step(nr):
         # N5: a program that writes a toolsetter key and runs the routine
         def n5():
             load("start_n5.ngc", "G21 G90\n#3104=5\nT1 M600\nG0 X20 Y20\nM2\n")
-            return {"page": probe([{"do": "arm"}, {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"}])}
+            return {"page": probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"}])}
         case("N5_program_writes_toolsetter", n5)
         load("start_prog.ngc", PROG)
 
         # N6: Space held 2 s
         def n6():
-            return {"page": probe([{"do": "arm"}, {"do": "space", "ms": 2000}, {"do": "dialog"}, {"do": "cancel"}])}
+            return {"page": probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "space", "ms": 2000}, {"do": "dialog"}, {"do": "cancel"}])}
         case("N6_space_held", n6)
 
         # N7: the dialog open, another client starts → it closes
         def n7():
-            p = probe([{"do": "arm"}, {"do": "hold_start", "ms": 700}, {"do": "dialog"},
+            p = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "hold_start", "ms": 700}, {"do": "dialog"},
                        {"do": "wait_file", "ready": str(ctx["run"] / "n7.ready"), "go": str(ctx["run"] / "n7.go")},
                        {"do": "wait", "ms": 2500}, {"do": "dialog", "settle": 100}], background=True)
             t0 = time.monotonic()
