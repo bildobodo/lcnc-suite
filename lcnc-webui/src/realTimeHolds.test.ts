@@ -14,7 +14,10 @@ import { HOLD_STALL_MS } from "./holdGesture";
 const DIR = new URL("../e2e/", import.meta.url);
 
 /** Real time on purpose: the stall itself is their subject. */
-const STALL_GUARDS = new Set(["hold-stall.spec.ts", "hold-stall-mouse.spec.ts"]);
+const STALL_GUARDS = new Set(["hold-stall.spec.ts", "hold-stall-mouse.spec.ts",
+  // the start question's cost: the main thread's longest task through a real
+  // hold (a stalled hold named and taken again)
+  "start-cost.spec.ts"]);
 
 /** Real-time presses on controls that are NOT holds — file → their count. */
 const NOT_A_HOLD: Record<string, { count: number; what: string }> = {

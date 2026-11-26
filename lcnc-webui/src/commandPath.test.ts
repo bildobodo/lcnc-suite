@@ -125,6 +125,15 @@ const VARIABLE_SENDS: Record<string, { path: "raw" | "fired" | "relay" | "transp
   "useKeyboardShortcuts.ts|opts.send(stop)": { path: "raw", cmds: ["jog_stop", "jog_stop_multi"] },
   "useKeyboardShortcuts.ts|opts.send(c)": { path: "raw", cmds: ["jog_stop", "jog_stop_multi"] },
   "JogStrip.vue|send(c)": { path: "raw", cmds: ["jog_stop", "jog_stop_multi"] },
+  // The start attempt (startAttempt.ts): ONE attempt at a time owns its sends
+  // — the attempt is the latch (nothing sent twice; its consent may follow
+  // its ask within ms, so no busy latch) and App's deps.send re-checks the
+  // action's gate (START_GATE) before it sends.
+  "App.vue|send(cmd)": { path: "relay", cmds: [] },                                // deps.send's definition (method shorthand)
+  "App.vue|send(cmd as unknown as WsCommand)": { path: "fired", cmds: ["cycle_start", "auto_step", "auto_run"] }, // START_GATE re-checked
+  "App.vue|startAttempts.request(action, base)": { path: "relay", cmds: [] },      // requestStart → the attempt
+  "startAttempt.ts|send(cmd: Record<string, unknown>)": { path: "transport", cmds: [] }, // StartAttemptDeps' declaration
+  "startAttempt.ts|deps.send(cmd)": { path: "relay", cmds: [] },                   // emit() → App's deps.send
 };
 
 const CALL = String.raw`\b(?<!function\s)((?:[\w$]+!?\.)?(?:send|fire|request))\(\s*`;

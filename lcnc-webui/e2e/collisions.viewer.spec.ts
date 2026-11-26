@@ -1181,6 +1181,7 @@ for (const viewport of ["desktop", "touch-fullhd", "touch-portrait"] as const) {
 
 // The state belongs to the run, not to a track (Codex R464): without a preview
 // the Sim tab says it, and a preview that arrives during the run starts no check.
+// A run from 0 is named once its record proves it not the preview's (R503 Q-C5).
 test("a run from line without a preview: the Sim tab names it; the publication that arrives in the run lifts nothing (P6-d0, Codex R464)", async ({ page, context }) => {
   test.setTimeout(150_000);
   const file = "/rfl-nopreview.ngc";
@@ -1193,7 +1194,10 @@ test("a run from line without a preview: the Sim tab names it; the publication t
   const at = { joint_pos: [120, 0, -380, 0, 0], actual_position: [120, 0, -380, 0, 0] };
   await enterRun(file, { run_id: 17, start_line: 0, verified: false, why: "no preview" }, 7, at);
   await expect(page.locator(".statusBanner"), "the run from 0 is on screen").toContainText(/RUNNING/i);
-  await expect(named, "a run from 0: nothing of the kind").toHaveCount(0);
+  // a run from 0 PROVEN not the preview's (verified: false) started before its
+  // check (start message, Codex R503 Q-C5) — named too, never a Clear
+  await expect(named, "a run from 0, not verified: started before the check").toHaveText(
+    "This run is not checked (started before the check).");
   await enterRun(file, { run_id: 18, start_line: 7, verified: false, why: "no preview" }, 7, at);
   await expect(named, "without a preview: the Sim tab").toHaveText("This run is not checked (run from line 7).");
   expect(await activity(page)).toMatchObject(IDLE_ACTIVITY);

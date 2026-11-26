@@ -30,8 +30,8 @@ const REF_EXPORTS = [
   "gcodeRevision", "gcodeTextRevision", "gcodeTextSource", "gcodeTextState",
   "halInitialized", "halParams", "halPins", "halSignals",
   "lastReply", "latency", "lcncError", "messages", "networkLatency",
-  "previewBasisPending", "previewDecodeFailure", "previewDecoding", "previewLoadError", "previewOrigin", "previewParseError", "previewRefresh", "previewRefreshElapsedMs", "previewRefreshPct", "previewRefusal", "previewTableStale", "previewWait", "previewWaitView", "readerStale", "runBasis", "safetyChainIncomplete",
-  "safetyTrip", "serverShuttingDown",
+  "previewBasisPending", "previewDecodeFailure", "previewDecoding", "previewLoadError", "previewOrigin", "previewParseError", "previewRefresh", "previewRefreshElapsedMs", "previewRefreshPct", "previewRefusal", "previewTableStale", "previewWait", "previewWaitView", "readerStale", "rflStatus", "runBasis", "safetyChainIncomplete",
+  "safetyTrip", "serverShuttingDown", "startAskVoided",
   "status", "timingStats", "toolTableVersion", "unreadCount",
   "viewerGcode", "viewerInit",
 ] as const;

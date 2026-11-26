@@ -1,7 +1,7 @@
-import { test, expect, type Page, type Locator } from "./test";
-import { installHoldClock, onPageClock } from "./holdClock";
+import { test, expect } from "./test";
+import { onPageClock } from "./holdClock";
 import { ctl, MOCK } from "./ctl";
-import { publishFile, routeText } from "./programFixture";
+import { ASK, HOLD_MS, dialog, hold, pointAt, ready, sent, startBtn, starts } from "./startAskFixture";
 
 // The start question (start message, plans v2 + v3, Codex R502–R505). A start
 // from idle — Start, Step, Run from line; the button, Space and the gamepad —
@@ -20,61 +20,9 @@ import { publishFile, routeText } from "./programFixture";
 //     when it comes BEFORE the `accepted` reply (R504 point 6).
 //
 // The mock answers a start like the gateway (mock-gateway.mjs `startPolicy`).
-
-const PERMS_ALL = {
-  idle: true, jog: true, override: true, ready: true, run: true, pause: false,
-  resume: false, step: true, abort: true, spindleStop: true, probe: true, zero: true,
-  machineFrame: true, goZero: true, planeFrame: true,
-  touchoff: true, touchoffRotary: true, twpCapture: true,
-  surfaceComp: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true, armed: true, always: true,
-  programLoad: true, modeManual: true, modeCoord: true, parameterRead: true, g30Write: true, spindleManual: true, armEnable: true, estopReset: true,
-};
-const PROGRAM = "(program A)\nG0 X0\nG1 X10 F100\nG1 Y10\nM2\n";
-const HOLD_MS = 700;   // > HOLD_FIRE_MS (500)
-const ASK = { reason: "check_running", verified: true, why: null, offers: ["continue", "unchecked"] };
-
-const PAGE_OWN = ["hello", "arm", "client_diag", "tab_visibility", "get_tool_table", "heartbeat"];
-type Sent = { cmd?: string; attempt?: number; consent?: { ask_id: number; kind: string }; check?: Record<string, unknown>; line?: number };
-async function sent(): Promise<Sent[]> {
-  const r = await ctl({ op: "lastCmds" }) as { cmds?: Sent[] };
-  return (r.cmds ?? []).filter(c => !PAGE_OWN.includes(c.cmd ?? ""));
-}
-const starts = async (cmd = "cycle_start") => (await sent()).filter(c => c.cmd === cmd);
-
-async function ready(page: Page, settings: Record<string, unknown> = {}, realClock = false) {
-  if (!realClock) await installHoldClock(page);
-  await ctl({ op: "reset" });
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  await routeText(page, PROGRAM);
-  await page.goto(MOCK);
-  await expect(page.locator("input.setupInput").first()).toBeVisible();
-  await ctl({ op: "status_delta", data: { active_file: "/A.ngc", homed: [1, 1, 1], permissions: PERMS_ALL } });
-  await ctl({ op: "raw", frame: { type: "settings_init", settings } });
-  await publishFile("/A.ngc", 700, PROGRAM);
-  await expect(page.locator(".codeLine").first()).toContainText("(program A)");
-  await ctl({ op: "clearCmds" });
-}
-
-async function pointAt(page: Page, target: Locator) {
-  await expect(target).toBeVisible();
-  let box = await target.boundingBox();
-  for (let i = 0; !box && i < 40; i++) { await page.waitForTimeout(50); box = await target.boundingBox(); }
-  if (!box) throw new Error("pointAt: the control has no box");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-}
-
-/** A complete hold on `target` (down, the hold time on the page's clock, up). */
-async function hold(page: Page, target: Locator) {
-  await pointAt(page, target);
-  await onPageClock(page, async () => {
-    await page.mouse.down();
-    await page.clock.runFor(HOLD_MS);
-    await page.mouse.up();
-  });
-}
-
-const dialog = (page: Page) => page.locator("[data-start-ask]");
-const startBtn = (page: Page) => page.getByRole("button", { name: "Start", exact: true });
+//
+// The main thread's cost of the gesture is measured in real time apart
+// (start-cost.spec.ts).
 
 test.afterEach(async () => { await ctl({ op: "reset" }); });
 
@@ -151,10 +99,11 @@ test("an E-Stop (Escape) or another client's Abort voids the open question: the 
   await other.goto(MOCK);
   await expect(other.locator("input.setupInput").first()).toBeVisible();
   await other.getByRole("button", { name: "Abort", exact: true }).first().click();
-  await other.close();
   await expect(dialog(page)).toHaveCount(0);
   await page.waitForTimeout(300);
   expect((await starts()).map(c => c.attempt)).toEqual([1, 2]);
+  // the second page goes with its context: closed on its own it sends its
+  // page-hide telemetry without the HTTP record's id (browser-replay)
 });
 
 test("a press while a start is on its way sends nothing; the late ok ends it", async ({ page }) => {
@@ -221,49 +170,4 @@ test("Run from line: the entry ask for the frozen job is answered with `unchecke
   expect(consent!.attempt).toBe(ask!.attempt);
   expect(consent!.line).toBe(ask!.line);
   await expect(dialog(page), "no second question for the run from line").toHaveCount(0);
-});
-
-test("the cost on the main thread: the start gesture and the dialog opening (the longest task, measured)", async ({ page }, info) => {
-  // Real time on purpose (no page clock: it fakes performance.now). A
-  // MessageChannel loop records the longest gap between two of its turns —
-  // the longest task that ran in between. Three windows: idle (the
-  // baseline), the hold through the send and the reply, the question's
-  // dialog opening on the release.
-  await ready(page, {}, true);
-  await ctl({ op: "startPolicy", policy: { ask: ASK } });
-  const arm = () => page.evaluate(() => {
-    const w = window as unknown as { __gap: { max: number; last: number; on: boolean } };
-    w.__gap = { max: 0, last: performance.now(), on: true };
-    const ch = new MessageChannel();
-    ch.port1.onmessage = () => {
-      const now = performance.now();
-      w.__gap.max = Math.max(w.__gap.max, now - w.__gap.last);
-      w.__gap.last = now;
-      if (w.__gap.on) ch.port2.postMessage(0);
-    };
-    ch.port2.postMessage(0);
-  });
-  const read = () => page.evaluate(() => {
-    const w = window as unknown as { __gap: { max: number; on: boolean } };
-    w.__gap.on = false;
-    return Math.round(w.__gap.max * 10) / 10;
-  });
-  await arm();
-  await page.waitForTimeout(1500);
-  const idle = await read();
-  await pointAt(page, startBtn(page));
-  await arm();
-  await page.mouse.down();
-  await page.waitForTimeout(HOLD_MS);
-  await expect.poll(async () => (await starts()).length).toBe(1);
-  const gesture = await read();
-  await arm();
-  await page.mouse.up();
-  await expect(dialog(page)).toBeVisible();
-  await page.waitForTimeout(300);
-  const opening = await read();
-  info.annotations.push({ type: "longest task ms", description: JSON.stringify({ idle, gesture, opening }) });
-  console.log(`[start-cost] longest task ms: idle ${idle}, hold+send+reply ${gesture}, dialog opening ${opening}`);
-  expect(gesture, "the gesture computes nothing heavy").toBeLessThan(200);
-  expect(opening, "the dialog opens without a long task").toBeLessThan(200);
 });
