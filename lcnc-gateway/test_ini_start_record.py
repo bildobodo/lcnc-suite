@@ -133,8 +133,12 @@ class TestInstanceStart(Base):
         os.makedirs(proc)
         with open(os.path.join(proc, "stat"), "w") as f:
             f.write("cpu 1 2 3\nbtime 1000\n")
-        self.assertEqual(isr.instance_start_wall(250, proc, clk_tck=100), 1002.5)
+        self.assertEqual(isr.instance_start_wall(250, proc, clk_tck=100), 1002.5)   # no uptime: btime + ticks
         self.assertIsNone(isr.instance_start_wall(None, proc, clk_tck=100))
+        with open(os.path.join(proc, "uptime"), "w") as f:
+            f.write("100.37 50.0\n")
+        # to the tick: btime 1000 is a WHOLE second; now 1100.87 − (100.37 − 2.5)
+        self.assertAlmostEqual(isr.instance_start_wall(250, proc, clk_tck=100, now=1100.87), 1003.0, places=6)
 
 
 if __name__ == "__main__":

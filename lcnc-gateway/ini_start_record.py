@@ -97,13 +97,31 @@ def boot_time(proc_root: str = "/proc") -> Optional[float]:
     return None
 
 
+def uptime(proc_root: str = "/proc") -> Optional[float]:
+    try:
+        with open(f"{proc_root}/uptime", "r") as f:
+            return float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def instance_start_wall(start_ticks: Optional[int], proc_root: str = "/proc",
-                        clk_tck: Optional[int] = None) -> Optional[float]:
-    """The instance's start as wall time: boot time + start ticks / CLK_TCK."""
-    bt = boot_time(proc_root)
-    if bt is None or start_ticks is None:
+                        clk_tck: Optional[int] = None, now: Optional[float] = None) -> Optional[float]:
+    """The instance's start as wall time: NOW minus how long ago it started
+    by the boot clock (/proc/uptime − start ticks / CLK_TCK) — to the tick.
+    `btime` is a WHOLE second: boot + ticks put the start up to 1 s early,
+    and an INI written in the second before LinuxCNC started then read as
+    "changed after the start" (native smoke 20261126T170933: INI mtime
+    0.37 s past the btime start). Without /proc/uptime: btime + ticks."""
+    if start_ticks is None:
         return None
     hz = clk_tck or os.sysconf("SC_CLK_TCK")
+    up = uptime(proc_root)
+    if up is not None:
+        return (time.time() if now is None else now) - (up - start_ticks / float(hz))
+    bt = boot_time(proc_root)
+    if bt is None:
+        return None
     return bt + start_ticks / float(hz)
 
 
