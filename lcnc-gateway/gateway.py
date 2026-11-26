@@ -4738,6 +4738,11 @@ def _observe_actions(polled_at: float, owner: "Link") -> None:
         if owner is not _link:
             return
         _actions.apply(decisions)
+    # F-G5X (v3 §2.4 d): a write sent WITHOUT a wait that ended in ERROR ran
+    # the error path (emcAbortCleanup, the hook) — booked from its observer
+    if any(how == "error" for _o, how, _m in decisions):
+        rev = _coord_ledger.book(_cb.ALL, "own_error")
+        _trace.emit("coord.booked", op="observer_error", rev=rev, effect="ALL")
     for o in _actions.overdue_files():
         # named, never ended: the writer still runs (Codex R447 MT-I25 A)
         _trace.emit("action.file_overdue", level="warn", what=o.what, limit_s=o.limit_s)

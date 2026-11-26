@@ -152,6 +152,15 @@ class TestPollerObservations(_Base):
         self.assertEqual(out, [(11, "Probe tripped during non-probe move")])
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
+    def test_a_no_wait_writes_error_outcome_books_all(self):
+        """§2.4 (d) for a write sent without a wait: its observer's error."""
+        import unittest.mock as um
+        self.read()
+        with um.patch.object(gateway._actions, "decide", lambda *a, **k: [(object(), "error", (None, None))]), \
+                um.patch.object(gateway._actions, "apply", lambda d: None):
+            gateway._observe_actions(0.0, self.link)
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
     def test_operator_texts_book_nothing(self):
         self.read()
         rev = self.snap().rev
