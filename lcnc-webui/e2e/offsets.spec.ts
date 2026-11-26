@@ -158,7 +158,7 @@ test("the coordinate basis: no mark while merely not confirmed; a finding marks 
   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: COORD } });
   await expect(page.locator(".offsetPanel .offLabel").first()).toBeVisible();
   await expect(marks(page), "unconfirmed: no notice anywhere").toHaveCount(0);
-  await expect(page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC" })).toHaveCount(0);
+  await expect(page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC", exact: true })).toHaveCount(0);
   const finding = "G54 X: interpreter 5 · status 0";
   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: { ...COORD, state: "inconsistent", reason: finding,
                                                                        findings: { origin: finding } } } });
@@ -175,9 +175,9 @@ test("the coordinate basis: no mark while merely not confirmed; a finding marks 
 test("Offsets → Read is offered only after a read ended in an error, and sends coord_read", async ({ page }) => {
   await openOffsets(page, {});
   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: { ...COORD, capability: "failed" } } });
-  await expect(page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC" })).toHaveCount(0);
+  await expect(page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC", exact: true })).toHaveCount(0);
   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: { ...COORD, capability: "error" } } });
-  const read = page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC" });
+  const read = page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC", exact: true });
   await expect(read).toBeVisible();
   await read.click();
   await expect.poll(async () => (await sent()).map(c => c.cmd)).toContain("coord_read");
