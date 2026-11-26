@@ -18,16 +18,29 @@ const browser = await chromium.launch({ args: ["--use-angle=gl-egl", "--ignore-g
                                         env: { ...process.env, LP_NUM_THREADS: "2" } });
 try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 0.25 });
-  page.on("console", (m) => { if (m.type() === "error" || m.text().includes("[start]")) out.console.push(m.text().slice(0, 300)); });
+  // a refused hold (MachineBtn: "[hold] <type> cancelled after …" — a stall
+  // of the page, R397) is held again, as the operator would: at most 3
+  let refusedHolds = 0;
+  page.on("console", (m) => {
+    if (m.text().includes("[hold]") && m.text().includes("cancelled")) { refusedHolds++; out.console.push(m.text().slice(0, 300)); }
+    else if (m.type() === "error" || m.text().includes("[start]")) out.console.push(m.text().slice(0, 300));
+  });
   await page.goto(url);
   await page.locator("input.setupInput").first().waitFor({ timeout: 30_000 });
   const dialog = page.locator("[data-start-ask]");
   const holdOn = async (loc, ms) => {
-    await loc.waitFor({ timeout: 15_000 });
-    await loc.hover();
-    await page.mouse.down();
-    await page.waitForTimeout(ms);
-    await page.mouse.up();
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await loc.waitFor({ timeout: 15_000 });
+      await loc.hover();
+      const before = refusedHolds;
+      await page.mouse.down();
+      await page.waitForTimeout(ms);
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+      if (refusedHolds === before) return;
+      rec("hold_refused", { attempt });
+      await page.waitForTimeout(500);
+    }
   };
   const readDialog = async () => {
     if (!(await dialog.count()) || !(await dialog.isVisible())) return { visible: false };
