@@ -101,9 +101,9 @@ function axisHomeReason(i: number): string | null {
 
 const { entries } = useAxes(computed(() => props.axes));
 const can = usePermissions();
-/** The frame title's coordinate mark (F-G5X step 1): "G54?" at idle while the
- *  applied offsets are not confirmed — calm, or a warning for a finding;
- *  the title runs out to the left, so the mark moves nothing. */
+/** The frame title's coordinate mark (F-G5X step 1): "G54?" ONLY with a
+ *  finding (operator 2026-11-26), loud; the title runs out to the left, so
+ *  the mark moves nothing. */
 const coordMark = computed(() => stripMark(coordBasis.value,
   (status.value?.data?.interp_state ?? INTERP_IDLE) !== INTERP_IDLE));
 const rootEl = ref<HTMLElement | null>(null);
@@ -266,7 +266,7 @@ const actionEvents = {
       <div class="wcsTitle foldOnEntry">
         <div class="wcsTitleInner row-tight">
           <span class="sub">WCS</span>
-          <span v-if="coordMark" class="val-status" :class="coordMark.loud ? 'warn' : 'muted'" data-coord-basis
+          <span v-if="coordMark" class="val-status warn" data-coord-basis="finding"
                 :title="coordMark.text">{{ g5xLabel }}?<HelpIcon label="Coordinates">{{ coordMark.text }}</HelpIcon></span>
           <!-- Fixed slot on switchable-kins machines: the chip appearing must
                not change the title line (P2). -->

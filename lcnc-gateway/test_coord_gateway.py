@@ -410,12 +410,25 @@ class TestStart(_Base):
             why = _run(with_poller(self.ctl, gateway._coord_start_read("test")))
         self.assertEqual(why, gateway.COORD_TXT_CHANGED)
 
-    def test_no_detour_from_on_auto(self):
-        """Q508-1b open: a start from ON + AUTO idle reads nothing."""
+    def test_the_detour_from_on_auto(self):
+        """Q508-1b yes (operator 2026-11-26): a start from ON + AUTO idle
+        reads through MDI; the start's own switch back to AUTO books nothing,
+        and the term is None — "run to M2, then start" never asks."""
+        gateway._coord_ledger.link(self.link.seq)
+        gateway._coord_ledger.book(cb.ALL, "run")
         self.ctl.conn.stat.task_mode = linuxcnc.MODE_AUTO
-        why = _run(with_poller(self.ctl, gateway._coord_start_read("test")))
-        self.assertEqual(why, gateway.COORD_TXT_AUTO)
-        self.assertEqual(self.ctl.calls, [])
+
+        async def start():
+            why = await gateway._coord_start_read("test")
+            rev = gateway._coord_ledger.snapshot().rev
+            await gateway.set_mode(linuxcnc.MODE_AUTO, conn=self.link)
+            return why, rev
+        why, rev = _run(with_poller(self.ctl, start()))
+        self.assertIsNone(why)
+        modes = [c[1][0] for c in self.ctl.calls if c[0] == "mode"]
+        self.assertEqual(modes, [linuxcnc.MODE_MDI, linuxcnc.MODE_AUTO], "AUTO → MDI → read → AUTO")
+        self.assertEqual(gateway._coord_ledger.snapshot().rev, rev, "the switch back booked nothing")
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
 
     def test_detector_path_never_verified(self):
         self.inst["start_path"] = cb.PATH_DETECTOR

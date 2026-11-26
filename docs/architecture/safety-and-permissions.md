@@ -1481,7 +1481,8 @@ term where canon's and the interpreter's degree→radian paths meet).
 - **A start** (a VERIFICATION term, never a refusal): the read slot after
   the preparation (start guard, toolsetter sync), before the switch to AUTO
   — PYTHON only, only when the START need is open, never from ON+AUTO
-  (Q508-1b open). `run_start_check` asks `_coord_basis_unconfirmed()` (the
+  (from ON+AUTO idle it detours AUTO → MDI → read → AUTO: operator Q508-1b
+  yes, 2026-11-26 — "run to M2, then start" never asks). `run_start_check` asks `_coord_basis_unconfirmed()` (the
   start branch's seam, same name and place): the shown publication's
   fixture, every row its program selects LATER (the parse records every
   switch, `g5x_selects`) and G92/TLO confirmed, and the publication built
@@ -1489,16 +1490,22 @@ term where canon's and the interpreter's degree→radian paths meet).
   against the read's applied values, the later rows against the read's
   STORED rows). Run from line stays unverified (P6-d0).
 - **Offsets → Read** (`coord_read`, gate `parameterRead`): the deliberate
-  read — closed with the machine ON in AUTO (no automatic switch, Q508-1a).
+  read — shown only in capability `error`; closed with the machine ON in
+  AUTO (no automatic switch, Q508-1a).
 
-**On screen** (`coordBasisView.ts`, the frame's `coord_basis`): no mark while
-a program or MDI runs; at idle a CALM line while the DISPLAY need is not
-confirmed (the viewer card's muted mode-line form, the Setup strip's frame
-title `G54?`, the Offsets panel's line; its words by path and capability);
-a WARNING for a finding; Offsets rows the last full read did not cover
-muted with their reason (PYTHON path only); a finished check without
-findings on a publication whose basis is not confirmed reads "Check basis
-not confirmed", never Clear.
+**On screen** (`coordBasisView.ts`, the frame's `coord_basis`) — the
+operator's principle (2026-11-26): "Reduce messages … only when truly
+necessary; otherwise take the safe decision ourselves." A mark ONLY for a
+real FINDING (the interpreter and the status disagree), loud and short: the
+viewer card's warning line, the Setup strip's frame title `G54?`, the
+Offsets panel's line; none while a program or MDI runs. Nothing for a
+basis merely not confirmed (the start and the touch-off read by
+themselves) — no calm line, no row mutes, no tool-length notice. A
+finished check without findings on a publication whose basis is not
+confirmed shows NO verdict word (never Clear, no notice in its place).
+Offsets → Read is offered only where no read runs by itself: the last full
+read ended in an error (capability `error`). A refused touch-off says why
+at the control.
 
 **Owed** (natively, stage 10): NR12 (the eoffset), NR13 (multi-line
 budgets), NR14 (G20/G21 of rows and G92), NR15 (a healthy R ≠ 0), NR17 (the

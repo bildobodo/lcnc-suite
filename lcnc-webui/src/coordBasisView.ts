@@ -77,37 +77,18 @@ export function parseCoordBasis(raw: unknown): CoordBasis | null {
 export interface CoordLine {
   text: string;
   help: string;
-  /** a finding (a warning); else a calm line */
-  loud: boolean;
+  /** always a finding (a warning): no calm line exists (operator 2026-11-26) */
+  loud: true;
 }
 
 export const TXT = {
-  notConfirmed: "Work position not confirmed",
-  detector: "Coordinates not confirmed — no full read here",
-  unknown: "Coordinate read unknown — restart LinuxCNC",
-  unavailable: "Full coordinate read unavailable",
-  failed: "Full coordinate read failed — no reply",
-  checkBasis: "Check basis not confirmed",
   readAction: "Read from LinuxCNC",
 } as const;
 
 export const HELP = {
-  notConfirmed: "The offsets LinuxCNC applies were not read since the last program. A start, touch-off or Read confirms them.",
-  detector: "This configuration has no [PYTHON] section with a TOPLEVEL, so the applied offsets cannot be read.",
-  unknown: "The INI changed since LinuxCNC started, or its start was not recorded. A new LinuxCNC session can read.",
-  unavailable: "LinuxCNC's Python plugin did not start. Fix the [PYTHON] section, then restart LinuxCNC.",
-  error: "The read ended in an error. Offsets → Read from LinuxCNC tries it once more.",
-  failed: "No answer from LinuxCNC. Another program reading its messages can cause this; the next start reads again.",
   finding: "LinuxCNC's interpreter applies other offsets than its status shows. Touch-off is refused; a start is not verified.",
-  point: "Checked at this machine position only. Any move ends it; it confirms no start or touch-off.",
-  checkBasis: "The check used offsets LinuxCNC has not confirmed. A start, touch-off or Read confirms them.",
-  read: "Read takes the offsets LinuxCNC applies now: it switches to MDI and LinuxCNC rewrites its parameter file. Not in AUTO.",
+  readAgain: "The last read ended in an error, so none runs by itself. Read tries once; it switches to MDI.",
 } as const;
-
-function clock(at: number): string {
-  const d = new Date(at * 1000);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
 
 /** The first finding — the loud line's words. */
 export function findingText(cb: CoordBasis): string | null {
@@ -115,37 +96,34 @@ export function findingText(cb: CoordBasis): string | null {
   return vals.length ? vals[0] ?? null : null;
 }
 
-/** The DRO's line (the viewer card and the Setup strip) — null: no mark. */
+/** The DRO's line (the viewer card, the Offsets panel) — ONLY a real
+ *  finding: LinuxCNC's interpreter and its status disagree. Nothing for a
+ *  basis merely not confirmed (operator Q509-1, 2026-11-26: "Reduce
+ *  messages … only when truly necessary") — the start and the touch-off
+ *  read by themselves; none while running. null: no mark. */
 export function droLine(cb: CoordBasis | null, running: boolean): CoordLine | null {
-  if (!cb || running) return null;
-  if (cb.state === "inconsistent") {
-    return { text: findingText(cb) ?? cb.reason ?? TXT.notConfirmed, help: HELP.finding, loud: true };
-  }
-  if (cb.state === "confirmed") return null;
-  if (cb.point) return { text: `Work position checked here ${clock(cb.point.at)}`, help: HELP.point, loud: false };
-  if (cb.path === "detector") return { text: TXT.detector, help: HELP.detector, loud: false };
-  if (cb.path === "unknown") return { text: TXT.unknown, help: HELP.unknown, loud: false };
-  if (cb.capability === "unavailable") return { text: TXT.unavailable, help: HELP.unavailable, loud: false };
-  if (cb.capability === "error") return { text: TXT.unavailable, help: HELP.error, loud: false };
-  if (cb.capability === "failed") return { text: TXT.failed, help: HELP.failed, loud: false };
-  return { text: TXT.notConfirmed, help: HELP.notConfirmed, loud: false };
+  if (!cb || running || cb.state !== "inconsistent") return null;
+  const text = findingText(cb) ?? cb.reason;
+  return text ? { text, help: HELP.finding, loud: true } : null;
 }
 
-/** The Setup strip's frame title mark: "?" after the fixture while the DRO
- *  line stands — the title stays where it is (it runs out to the left). */
+/** The Setup strip's frame title mark: "G54?" — only with a finding. */
 export function stripMark(cb: CoordBasis | null, running: boolean): CoordLine | null {
   return droLine(cb, running);
 }
 
-/** An Offsets row (1 = G54 … 9 = G59.3): its own "not confirmed" — only on
- *  a path with a full read (elsewhere the panel's one line says it, once). */
-export function rowUnconfirmed(cb: CoordBasis | null, n: number): boolean {
-  return !!cb && cb.path === "python" && cb.openRows.includes(n);
+/** Offsets → Read: offered ONLY where no read runs by itself and the
+ *  touch-off stays refused — the instance's last full read ended in an
+ *  ERROR (capability `error`: a deliberate read is the agreed retry, v5
+ *  §2.2). Never a standing button. */
+export function offerRead(cb: CoordBasis | null): boolean {
+  return !!cb && cb.path === "python" && cb.capability === "error";
 }
 
-/** The scrub bar's / Sim tab's words for a finished check without
- *  findings: null = its Clear stands; else the words in its place. */
-export function checkBasisWords(cb: CoordBasis | null): string | null {
-  if (!cb) return null;
-  return cb.publication ? TXT.checkBasis : null;
+/** A finished check without findings: may it say Clear? Not on a
+ *  publication whose coordinate basis is not confirmed — then NO verdict
+ *  word stands in its place (operator 2026-11-26: no standing notice; the
+ *  start reads anyway). */
+export function clearWithheld(cb: CoordBasis | null): boolean {
+  return !!cb && !!cb.publication;
 }

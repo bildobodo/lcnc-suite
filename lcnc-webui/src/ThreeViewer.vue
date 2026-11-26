@@ -5783,12 +5783,11 @@ const hudFit = reactive({ scale: viewerDefaults.hud.scale as (typeof HUD_SCALES)
 /** The operator opened the folded findings (a deliberate tap: the card may
  *  then cover the DRO until it is folded again). */
 const notesOpen = ref(false);
-/** The coordinate basis's line (F-G5X step 1): at idle a calm line while
- *  the applied offsets are not confirmed, a warning for a finding — none
- *  while a program or MDI runs (coordBasisView.droLine). */
+/** The coordinate basis's line (F-G5X step 1): ONLY a real finding, loud —
+ *  none while a program or MDI runs (coordBasisView.droLine). */
 const coordLine = computed(() => droLine(coordBasis.value, (vst.value?.interp_state ?? INTERP_IDLE) !== INTERP_IDLE));
 /** The warning lines the findings card holds (the mode chip aside). */
-const hudWarnCount = computed(() => [coordLine.value?.loud, vst.value?.eoffset_enabled, vst.value?.rotation_xy, foreignWcs.value.length,
+const hudWarnCount = computed(() => [coordLine.value, vst.value?.eoffset_enabled, vst.value?.rotation_xy, foreignWcs.value.length,
   rewrittenWcs.value.length, kinsEndWarn.value, previewSchemaStale.value, previewRefresh.value,
   showWcsStaleLine.value, !previewRefresh.value && previewTloStale.value,
   previewTableStale.value, toolpathOverflow.value, previewWaitView.value.hud,
@@ -5814,7 +5813,7 @@ const hudNotesSummary = computed(() => [hudModeLine(false),
  *  from the ONE list of warning lines (hudWarnCount). A second list of its
  *  own left the mid-run tool-table line out: on a machine with no mode chip
  *  the card never rendered and the muted path went unexplained (Codex R42). */
-const hasHudNotes = computed(() => !!hudMode.value || hudWarnCount.value > 0 || !!coordLine.value);
+const hasHudNotes = computed(() => !!hudMode.value || hudWarnCount.value > 0);
 const wrapEl = ref<HTMLDivElement | null>(null);
 const hudEl = ref<HTMLDivElement | null>(null);
 const viewCubeRef = ref<InstanceType<typeof ViewCube> | null>(null);
@@ -6265,11 +6264,10 @@ defineExpose({
           {{ hudModeLine(true) }}<HelpIcon v-if="hudMode.help" label="Kinematics state">{{ hudMode.help }}</HelpIcon>
         </div>
 
-        <!-- The coordinate basis (F-G5X step 1): a finding is a warning; the
-             calm line (not confirmed, no full read here) is the mode line's
-             muted form — never counted as a warning (plan v3 §10). -->
-        <div v-if="coordLine?.loud" class="hudWarn" data-coord-basis="finding">{{ coordLine.text }}<HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon></div>
-        <div v-else-if="coordLine" class="hudMode val-status muted" data-coord-basis="calm">{{ coordLine.text }}<HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon></div>
+        <!-- The coordinate basis (F-G5X step 1): ONLY a real finding — the
+             interpreter and the status disagree — loud and short; nothing for a
+             basis merely not confirmed (operator 2026-11-26). -->
+        <div v-if="coordLine" class="hudWarn" data-coord-basis="finding">{{ coordLine.text }}<HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon></div>
         <div v-if="vst?.eoffset_enabled" class="hudWarn">Comp Z {{ fmtNum(vst.eoffset_z, 3) }}</div>
         <div v-if="vst?.rotation_xy" class="hudWarn">Rotation {{ fmtNum(vst.rotation_xy, 1) }}°</div>
         <div v-if="foreignWcs.length" class="hudWarn">Program cuts in {{ foreignWcs.join(', ') }} — {{ props.g5xLabel }} active</div>

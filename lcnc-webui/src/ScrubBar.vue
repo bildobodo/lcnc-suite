@@ -11,7 +11,7 @@
 // joint motion as a backstop). ThreeViewer shows the .simBanner while active.
 import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from "vue";
 import { status, viewerGcode, viewerInit, gcodeContent, coordBasis } from "./lcncWs";
-import { checkBasisWords } from "./coordBasisView";
+import { clearWithheld } from "./coordBasisView";
 import { INTERP_IDLE } from "./lcnc";
 import { simMode } from "./simMode";
 import { simulationOn } from "./defaults";
@@ -1261,17 +1261,14 @@ const sweepView = computed<SimSweepView | null>(() => {
   }
   return view("done", 1, n ? findTone : "ok", caveat, detail, result("Clear"), caveat ? "checked to the end" : "checked in full");
 });
-/** The view shown — a Clear on a publication whose coordinate basis is
- *  not confirmed reads "Check basis not confirmed" (F-G5X step 1, plan v3
- *  §10): an unconfirmed basis is no Clear. Findings stand as they are. */
+/** The view shown — a finished check without findings on a publication
+ *  whose coordinate basis is not confirmed says NO verdict word: never
+ *  Clear, and no notice in its place (F-G5X step 1; operator 2026-11-26 —
+ *  the start reads anyway). Its coverage stays; findings stand as they are. */
 const sweepShown = computed<SimSweepView | null>(() => {
   const v = sweepView.value;
-  const words = checkBasisWords(coordBasis.value);
-  if (!v || !words || v.state !== "done" || v.result !== "Clear") return v;
-  const why = coordBasis.value?.publication ?? "";
-  return { ...v, tone: "warn", result: words, short: words,
-           verdict: v.coverage ? `${words} · ${v.coverage}` : words,
-           detail: `${v.detail} Check basis: ${why}.`.trim() };
+  if (!v || v.state !== "done" || v.result !== "Clear" || !clearWithheld(coordBasis.value)) return v;
+  return { ...v, tone: "muted", result: "", short: "", verdict: v.coverage };
 });
 /** The check's coverage beside the timeline: how far it has come while it
  *  checks, is paused by a rotary jog or stopped short — the SHOWN result's

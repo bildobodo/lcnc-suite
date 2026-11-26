@@ -195,7 +195,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 |---|---|---|---|---|---|
 | **Antippen (Touch-off) und Nullen je Achse** `F-TOUCHOFF` | Leiste › Setup | 9 | 4 | 4 | 0 |
 | **Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen** `F-WCS` | Leiste › Setup, Tab „Offsets“ | 13 | 3 | 3 | 0 |
-| **Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige** `F-COORD` | — | 2 | 5 | 5 | 0 |
+| **Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige** `F-COORD` | — | 2 | 6 | 6 | 0 |
 | **Kinematik-Modus umschalten: Machine, TCP, Plane** `F-KINS` | Leiste › Jog | 3 | 1 | 1 | 0 |
 | **Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten** `F-TWP` | Leiste › Setup | 31 | 3 | 3 | 0 |
 
@@ -229,8 +229,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_coord_gateway.py` — test_reads_then_writes_then_reads_again; gateway: `test_coord_gateway.py` — test_g37a_z_only_with_stored_x_differing_is_refused; gateway: `test_coord_gateway.py` — test_g37d_g92_z_refuses_a_z_touchoff; gateway: `test_coord_gateway.py` — test_g37e_rotation_not_in_effect; gateway: `test_coord_gateway.py` — test_inconsistent_is_refused
 - **S4 (Daten):** Ein Start ist nur verifiziert, wenn die gezeigte Veröffentlichung aus den gelesenen Werten gebaut ist — auch die später gewählten gespeicherten Zeilen. — gilt für: alle
   - Beleg: gateway: `test_coord_gateway.py` — test_read_then_auto_then_the_term_is_none; gateway: `test_coord_gateway.py` — test_stored_row_selected_later_differs
-- **S5 (Unbekannt):** Unbestätigt ist nie Clear: eine Prüfung auf unbestätigter Basis liest „Check basis not confirmed“; im Leerlauf eine ruhige Zeile, ein Widerspruch als Warnung. — gilt für: alle
-  - Beleg: unit: `coordBasisView.test.ts` — a check on an unconfirmed basis never reads Clear; unit: `coordBasisView.test.ts` — no mark while running; calm at idle; loud for a finding
+- **S5 (Unbekannt):** Unbestätigt ist nie Clear: eine Prüfung auf unbestätigter Basis zeigt kein Urteilswort; eine Marke nur bei einem echten Widerspruch, laut und kurz — keine ständige Meldung (Operator 2026-11-26). — gilt für: alle
+  - Beleg: unit: `coordBasisView.test.ts` — a check on an unconfirmed basis never reads Clear — and says nothing in its place; unit: `coordBasisView.test.ts` — no mark for a basis merely not confirmed, on any path or capability (Q509-1); unit: `coordBasisView.test.ts` — a finding is loud and short; none while running
+- **S6 (Daten):** Ein Start aus ON + AUTO im Leerlauf liest über MDI und kehrt nach AUTO zurück; „Lauf bis M2, dann Start“ fragt nicht (Operator Q508-1b). — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_the_detour_from_on_auto
 
 ### Kinematik-Modus umschalten: Machine, TCP, Plane
 

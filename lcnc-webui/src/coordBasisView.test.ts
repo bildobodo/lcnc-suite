@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { checkBasisWords, droLine, HELP, parseCoordBasis, rowUnconfirmed, stripMark, TXT } from "./coordBasisView";
+import { clearWithheld, droLine, HELP, offerRead, parseCoordBasis, stripMark, TXT } from "./coordBasisView";
 
 const base = {
-  state: "unconfirmed", reason: "Work position not confirmed", path: "python", capability: "ok",
+  state: "unconfirmed", reason: "Coordinate basis not confirmed", path: "python", capability: "ok",
   delivery: "active", findings: {}, open_rows: [2, 3], index_open: false, read: null, last: null, point: null,
   publication: null,
 };
 
-describe("coordBasisView (F-G5X step 1)", () => {
+describe("coordBasisView (F-G5X step 1, operator 2026-11-26: findings only)", () => {
   it("parses the frame entry and refuses a foreign shape", () => {
     expect(parseCoordBasis(null)).toBeNull();
     expect(parseCoordBasis({ state: "green" })).toBeNull();
@@ -16,39 +16,33 @@ describe("coordBasisView (F-G5X step 1)", () => {
     expect(cb.path).toBe("python");
   });
 
-  it("no mark while running; calm at idle; loud for a finding", () => {
-    const cb = parseCoordBasis(base)!;
-    expect(droLine(cb, true)).toBeNull();
-    expect(droLine(cb, false)).toEqual({ text: TXT.notConfirmed, help: HELP.notConfirmed, loud: false });
+  it("no mark for a basis merely not confirmed, on any path or capability (Q509-1)", () => {
+    for (const over of [{}, { path: "detector" }, { path: "unknown" }, { capability: "unavailable" },
+                        { capability: "error" }, { capability: "failed" }, { point: { at: 0 } },
+                        { state: "confirmed" }]) {
+      expect(droLine(parseCoordBasis({ ...base, ...over }), false)).toBeNull();
+      expect(stripMark(parseCoordBasis({ ...base, ...over }), false)).toBeNull();
+    }
+  });
+
+  it("a finding is loud and short; none while running", () => {
     const inc = parseCoordBasis({ ...base, state: "inconsistent", findings: { index: "Interpreter: G54 · Status: G55" } })!;
-    expect(droLine(inc, false)).toMatchObject({ text: "Interpreter: G54 · Status: G55", loud: true });
+    expect(droLine(inc, false)).toEqual({ text: "Interpreter: G54 · Status: G55", help: HELP.finding, loud: true });
+    expect(stripMark(inc, false)).toEqual(droLine(inc, false));
     expect(droLine(inc, true)).toBeNull();
-    expect(droLine(parseCoordBasis({ ...base, state: "confirmed" }), false)).toBeNull();
   });
 
-  it("words by the read path and the capability", () => {
-    expect(droLine(parseCoordBasis({ ...base, path: "detector" }), false)!.text).toBe(TXT.detector);
-    expect(droLine(parseCoordBasis({ ...base, path: "unknown" }), false)!.text).toBe(TXT.unknown);
-    expect(droLine(parseCoordBasis({ ...base, capability: "unavailable" }), false)!.help).toBe(HELP.unavailable);
-    expect(droLine(parseCoordBasis({ ...base, capability: "error" }), false)!.help).toBe(HELP.error);
-    expect(droLine(parseCoordBasis({ ...base, point: { at: 0 } }), false)!.text).toMatch(/^Work position checked here \d\d:\d\d$/);
+  it("Read only where no read runs by itself: the last full read ended in an error", () => {
+    expect(offerRead(parseCoordBasis(base))).toBe(false);
+    expect(offerRead(parseCoordBasis({ ...base, capability: "failed" }))).toBe(false);
+    expect(offerRead(parseCoordBasis({ ...base, capability: "error" }))).toBe(true);
+    expect(offerRead(parseCoordBasis({ ...base, capability: "error", path: "detector" }))).toBe(false);
   });
 
-  it("the strip mark follows the DRO line", () => {
-    const cb = parseCoordBasis(base)!;
-    expect(stripMark(cb, false)).toEqual(droLine(cb, false));
-  });
-
-  it("row marks only where a full read exists", () => {
-    expect(rowUnconfirmed(parseCoordBasis(base), 2)).toBe(true);
-    expect(rowUnconfirmed(parseCoordBasis(base), 1)).toBe(false);
-    expect(rowUnconfirmed(parseCoordBasis({ ...base, path: "detector" }), 2)).toBe(false);
-  });
-
-  it("a check on an unconfirmed basis never reads Clear", () => {
-    expect(checkBasisWords(parseCoordBasis(base))).toBeNull();
-    expect(checkBasisWords(parseCoordBasis({ ...base, publication: "Coordinates not confirmed — no full read here" })))
-      .toBe(TXT.checkBasis);
+  it("a check on an unconfirmed basis never reads Clear — and says nothing in its place", () => {
+    expect(clearWithheld(parseCoordBasis(base))).toBe(false);
+    expect(clearWithheld(parseCoordBasis({ ...base, publication: "Coordinate basis not confirmed" }))).toBe(true);
+    expect(clearWithheld(null)).toBe(false);
   });
 
   it("texts ≤ 60, help ≤ 120", () => {

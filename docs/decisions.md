@@ -12313,3 +12313,26 @@ branch supplies the seam `get_coord_basis_unconfirmed` at the same place.
 the machine before every start — the merge waits for Q509-2 or Q511-1.
 
 Details: docs/architecture/safety-and-permissions.md "The coordinate basis".
+
+## 2026-11-26 (evening) — F-G5X: the operator's decisions — fewer messages, the read at every start
+
+**The principle (operator):** "Reduce messages. They confuse a plain
+operator. Only when truly necessary. Otherwise design the software so the
+need never arises, or take the safe decision ourselves."
+
+- **Q509-2 yes:** `[PYTHON]` goes into the machine INI (with the operator's
+  go, at the update) — the machine becomes the PYTHON path.
+- **Q508-1b yes:** a start from ON+AUTO idle detours AUTO → MDI → read →
+  AUTO (NR7: both switches on an empty queue have no coordinate effect).
+  "Run to M2, then start" never asks.
+- **Q509-1 / Q508-2:** no calm "not confirmed" line, no row mutes, no
+  tool-length notice. A mark only on a real finding, loud and short; the
+  strip title `G54?` only then.
+- **The check's verdict:** on an unconfirmed basis no Clear and no notice —
+  no verdict word (replaces plan v3 §10's "Check basis not confirmed"; the
+  "no Clear" contract stands).
+- **Offsets → Read:** only in capability `error` — the one state where no
+  read runs by itself and the touch-off stays refused (v5 §2.2: a
+  deliberate read is the agreed retry).
+- **Q508-4:** the foreign-command handling stays (other machines may run
+  halui); it causes a re-read, never a message.

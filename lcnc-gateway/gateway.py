@@ -5582,7 +5582,6 @@ COORD_TXT_DET_NO_REPLY = "Coordinate read incomplete — no reply"
 COORD_TXT_DET_UNREADABLE = "Coordinate read incomplete — reply unreadable"
 COORD_TXT_UNAVAILABLE = "Full coordinate read unavailable"
 COORD_TXT_UNKNOWN = "Coordinate read unknown — restart LinuxCNC"
-COORD_TXT_AUTO = "Offsets not readable in AUTO — switch to MDI"
 COORD_TXT_NEEDS_FULL = "Touch-off needs a full coordinate read"
 COORD_TXT_INCONSISTENT = "Touch-off refused — controller coordinates inconsistent"
 COORD_TXT_EOFFSET = "Z eoffset unknown — coordinates not read"
@@ -6209,10 +6208,13 @@ async def _coord_start_read(why: str) -> Optional[str]:
     preparation (the start guard, the toolsetter sync), before the switch
     to AUTO. Only on a PYTHON path, only when the START need of the shown
     publication is UNCONFIRMED and the capability allows an automatic
-    attempt (`error` / `unavailable`: none); never from ON + AUTO — the
-    AUTO→MDI→AUTO detour is the operator's decision (Q508-1b, open). It
-    never refuses the start: the basis is a VERIFICATION term (MT509-04 A),
-    run_start_check names it. Caller holds _cmd_lock. The reason or None."""
+    attempt (`error` / `unavailable`: none). From ON + AUTO idle the read
+    detours AUTO → MDI → read → AUTO (operator Q508-1b yes, 2026-11-26: the
+    routine "run to M2, then start" must not ask; NR7 measured both switches
+    on an empty queue as no coordinate effect) — the start's own switch to
+    AUTO follows the read. It never refuses the start: the basis is a
+    VERIFICATION term (MT509-04 A), run_start_check names it. Caller holds
+    _cmd_lock. The reason or None."""
     if _coord_path(check_hash=False) != _cb.PATH_PYTHON:
         return None
     pn = _coord_pub_need()
@@ -6222,15 +6224,6 @@ async def _coord_start_read(why: str) -> Optional[str]:
     if coordinate_basis_reason(_cb.need_start(rows)) is None:
         return None
     conn = link()
-    try:
-        conn.stat.poll()
-    except Exception as e:  # noqa: BLE001 - no poll: no read; the start stays unverified
-        _trace.emit_exc("coord.start_poll_failed", e)
-        return _STATUS_NOT_READ
-    if (getattr(conn.stat, "task_mode", None) == linuxcnc.MODE_AUTO
-            and getattr(conn.stat, "task_state", None) == getattr(linuxcnc, "STATE_ON", 4)):
-        _trace.emit("coord.start_read_skipped", why="on_auto", start=why)
-        return COORD_TXT_AUTO
     ok, reason = await _coord_read_safe(conn, rows, deliberate=False, why=why)
     return None if ok and reason is None else reason
 
