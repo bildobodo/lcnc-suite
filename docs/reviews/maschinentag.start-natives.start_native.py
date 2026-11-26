@@ -19,7 +19,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PROBE = HERE / "start_page_probe.mjs"
 URL = "http://127.0.0.1:8000/"
-PROG = "(start natives)\nG21 G90 G17 G94\nG4 P1\nG0 X20 Y20\nG1 X60 F600\nG1 Y40\nG1 X20\nG0 X10 Y10\nM2\n"
+PROG = ("(start natives)\nG21 G90 G17 G94\nG4 P1\nG0 Z-5\nG0 X20 Y20\nG1 X60 F600\nG1 Y40\nG1 X20\n"
+        "G0 Z0\nG0 X10 Y10\nM2\n")   # every axis set: the check can finish (start2: no Z word → start-dependent to its end)
 
 
 def big_program(n: int) -> str:
@@ -131,22 +132,27 @@ def make_step(nr):
         nr._routine(c, "G53 G0 Z0", require_busy=False, deadline=60.0)
         nr._routine(c, "G53 G0 X10 Y10", require_busy=False, deadline=60.0)
 
-        # N1: an early start, before the first preview of a big program
+        # N1: an early start — the preview is not this start's: the program
+        # text on disk changed right before the press (start2's big-program
+        # form was published before the page could press: no unverified start)
         def n1():
-            p = probe_bg = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "wait_file", "ready": str(ctx["run"] / "n1.ready"),
-                                                    "go": str(ctx["run"] / "n1.go")},
-                                   {"do": "wait", "ms": 1500},
-                                   {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"}, {"do": "wait", "ms": 1500},
-                                   {"do": "hold_start"}, {"do": "dialog"}, {"do": "confirm"}, {"do": "wait", "ms": 3000},
-                                   {"do": "words"}], background=True)
+            load("start_n1.ngc", PROG)
+            p = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "wait_file", "ready": str(ctx["run"] / "n1.ready"),
+                                                         "go": str(ctx["run"] / "n1.go")},
+                       {"do": "hold_start"}, {"do": "dialog"}, {"do": "cancel"}, {"do": "wait", "ms": 1500},
+                       {"do": "hold_start"}, {"do": "dialog"}, {"do": "confirm"}, {"do": "wait", "ms": 3000},
+                       {"do": "words"}], background=True)
             t0 = time.monotonic()
-            while not (ctx["run"] / "n1.ready").exists() and time.monotonic() - t0 < 60:
+            while not (ctx["run"] / "n1.ready").exists() and time.monotonic() - t0 < 120:
                 time.sleep(0.1)
-            load("start_n1.ngc", big_program(20000), wait_pub=False)
+            path = Path(c.status.get("active_file") or "")
+            changed = path.is_file()
+            if changed:
+                path.write_text(PROG + "(changed on disk)\n")
             (ctx["run"] / "n1.go").write_text("go")
             o, e = p.communicate(timeout=600)
-            return {"page": parse(o, e), "status_after": {"interp": c.status.get("interp_state")}}
-        case("N1_early_start", n1)
+            return {"text_changed": changed, "page": parse(o, e), "status_after": {"interp": c.status.get("interp_state")}}
+        case("N1_unverified_early_start", n1)
 
         load("start_prog.ngc", PROG)
 
@@ -193,9 +199,12 @@ def make_step(nr):
             out["page"] = probe([{"do": "arm"}, {"do": "sim_on"}, {"do": "select_line", "n": 3}, {"do": "rfl_open", "n": 3},
                                   {"do": "rfl_hold"}, {"do": "wait", "ms": 3000}, {"do": "dialog"}, {"do": "words"}])
             abort_all()
-            src = c.status.get("program_id")
+            import hashlib
+            f = c.status.get("active_file")
             v = (c.preview_origin or {}).get("version")
-            out["raw_auto_run"] = raw("auto_run", attempt=1, program_id=src, line=3, version=v,
+            source = hashlib.sha256(Path(f).read_bytes()).hexdigest() if f else None
+            out["raw_auto_run"] = raw("auto_run", attempt=1, program_id=c.status.get("program_id"), file=f, line=3,
+                                      version=v, source=source,
                                       check={"calc": "ended", "result": "full-clear", "version": v})
             out["interp_after_raw"] = c.status.get("interp_state")
             return out
