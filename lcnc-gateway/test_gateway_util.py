@@ -86,10 +86,24 @@ class TestCoordinateStateContradiction(unittest.TestCase):
         # rotation or G92 — the unconfirmed-basis source's work (Codex R507)
         self.assertIsNone(self.f(self.codes(540, 430), 1, (0.0, 0.0, 12.0) + (0.0,) * 6))
 
+    def test_by_position_never_by_membership(self):
+        # [0] is the sequence (line) number: line 540 / 490 / 430 is no code
+        for line in (540, 550, 490, 430, 593):
+            c = list(self.codes(540, 490))
+            c[0] = line
+            with self.subTest(line=line):
+                self.assertIsNone(self.f(tuple(c), 1, self.Z0))
+        c = list(self.codes(540, 490))
+        c[2] = 530          # G53 in the non-modal group: no fixture code
+        self.assertIsNone(self.f(tuple(c), 1, self.Z0))
+
     def test_missing_ambiguous_or_unreadable_never_matches(self):
         z = self.Z0
-        for gcodes, idx, tlo in ((None, 1, z), ((), 1, z), ((0, 10, 170, 490), 1, z), ((540, 550, 490), 1, z),
-                                 ((540,), 1, z), ((540, 490, 430), 1, z), (("x",), 1, z),
+        short = (0, 10, 170, 490, 540)
+        not_a_code = list(self.codes()); not_a_code[8] = 170
+        no_tlo = list(self.codes()); no_tlo[9] = -1
+        for gcodes, idx, tlo in ((None, 1, z), ((), 1, z), (short, 1, z), (self.codes() + (0,), 1, z),
+                                 (tuple(not_a_code), 1, z), (tuple(no_tlo), 1, z), (("x",), 1, z),
                                  (self.codes(), None, z), (self.codes(), 0, z), (self.codes(), 10, z),
                                  (self.codes(), "a", z), (self.codes(), 1, None), (self.codes(), 1, (0.0,) * 3),
                                  (self.codes(), 1, (math.nan,) * 9), (self.codes(), 1, ("x",) * 9)):

@@ -834,7 +834,7 @@ class TestRunBinding(unittest.TestCase):
         self.live.axis_mask = 0b101111                      # X Y Z A C
         self.live.g92_offset = [0.0] * 9
         self.live.tool_offset = (0.0, 0.0, 41.5) + (0.0,) * 6
-        self.live.gcodes = (0, 10, 170, 430, 540)
+        self.live.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 430, 980, 640, -1, 970, 911, 80, -1)
         self.live.tool_in_spindle = 1
         self.live.tool_table = [types.SimpleNamespace(id=13, zoffset=48.2, diameter=8.0)]
         self.run = None
@@ -889,17 +889,17 @@ class TestRunBinding(unittest.TestCase):
         import unittest.mock
         from gateway_util import COORD_INCONSISTENT
         self.live.g5x_index = 2
-        self.live.gcodes = (0, 10, 170, 430, 550)
+        self.live.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 550, 430, 980, 640, -1, 970, 911, 80, -1)
         self._load()
         self.assertEqual(self._check(), (True, None), "in step: verified")
-        self.live.gcodes = (0, 10, 170, 430, 540)       # the interpreter after the abort
+        self.live.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 430, 980, 640, -1, 970, 911, 80, -1)       # the interpreter after the abort
         self.assertEqual(self._check(), (False, COORD_INCONSISTENT))
         with unittest.mock.patch("bulk_pipeline.coordinate_state_contradiction", lambda *a: None):
             self.assertEqual(self._check(), (True, None), "red without the term: the false VERIFIED")
         # P3: the G49 read ahead, the status keeping its tool offset
-        self.live.gcodes = (0, 10, 170, 490, 550)
+        self.live.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 550, 490, 980, 640, -1, 970, 911, 80, -1)
         self.assertEqual(self._check(), (False, COORD_INCONSISTENT))
-        self.live.gcodes = (0, 10, 170, 430, 550)
+        self.live.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 550, 430, 980, 640, -1, 970, 911, 80, -1)
         self.assertEqual(self._check(), (True, None), "back in step")
 
     def test_b_to_e_the_unconfirmed_basis_plugs_into_the_same_verdict(self):
@@ -946,7 +946,7 @@ class TestRunBinding(unittest.TestCase):
             "rotary": lambda: setattr(self.live, "actual_position", [0.0] * 3 + [0.02] + [0.0] * 5),
             "rotary set": lambda: setattr(self.live, "axis_mask", 0b111111),
             "tool start": lambda: setattr(self.live, "tool_offset", (0.0, 0.0, 41.6) + (0.0,) * 6),
-            "tool mode": lambda: setattr(self.live, "gcodes", (0, 10, 170, 490, 540)),
+            "tool mode": lambda: setattr(self.live, "gcodes", (0, 10, -1, 170, 400, 210, 900, 940, 540, 490, 980, 640, -1, 970, 911, 80, -1)),
             "tool in spindle": lambda: setattr(self.live, "tool_in_spindle", 2),
             "table row": lambda: setattr(self.live, "tool_table",
                                          [types.SimpleNamespace(id=13, zoffset=48.3, diameter=8.0)]),
@@ -1134,7 +1134,7 @@ class TestVerifyAtTheActualOffset(unittest.TestCase):
         self.ngc = os.path.join(self.tmp.name, "p.ngc")
         open(self.ngc, "w").write("G53 G0 Z0\nG43 H13\nG0 Z5\nM2\n")
         self.live = types.SimpleNamespace(ini_filename=self.ini, g5x_index=1, axis_mask=0b111,
-                                          actual_position=[0.0] * 9, gcodes=(430, 540),
+                                          actual_position=[0.0] * 9, gcodes=(0, 10, -1, 170, 400, 210, 900, 940, 540, 430, 980, 640, -1, 970, 911, 80, -1),
                                           tool_offset=(0.0, 0.0, 65.0512) + (0.0,) * 6)
         self.b = BulkPipeline(get_stat=lambda: self.live, get_machine_units=lambda: "mm",
                               build_wcs_rotation_patches=lambda: {})

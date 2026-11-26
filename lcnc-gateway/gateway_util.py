@@ -1762,6 +1762,11 @@ _G49_CODE = 490
 #: 584 + i above). No other modal group reports a value among them.
 G5X_CODE_BY_INDEX = {1: 540, 2: 550, 3: 560, 4: 570, 5: 580, 6: 590, 7: 591, 8: 592, 9: 593}
 G5X_CODES = tuple(G5X_CODE_BY_INDEX.values())
+#: STAT.gcodes' layout (interp_base.hh ACTIVE_G_CODES = 17; write_g_codes):
+#: [0] the sequence number, [8] the coordinate system, [9] G43 / G49
+STAT_GCODES_LEN = 17
+STAT_GCODE_G5X = 8
+STAT_GCODE_TLO = 9
 
 #: The named numeric rule for "an offset is applied" (machine units): a tool
 #: offset component counts as applied when |value| > TLO_ZERO_TOL — the FULL
@@ -1789,7 +1794,7 @@ def coordinate_state_contradiction(gcodes, g5x_index, tool_offset) -> Optional[s
     G54 while a G55 preview was verified.
 
     A contradiction: the fixture index's code (G5X_CODE_BY_INDEX) is not the
-    ONE coordinate-system code the codes name; G49 with any applied
+    coordinate-system code at its POSITION ([8]); G49 with any applied
     component of the full tool offset vector, or a G43-family code (the
     interpreter's offset is non-zero — write_g_codes gez[9]) with none
     applied (TLO_ZERO_TOL). A missing, ambiguous or unreadable value never
@@ -1802,12 +1807,15 @@ def coordinate_state_contradiction(gcodes, g5x_index, tool_offset) -> Optional[s
         idx = int(g5x_index)
     except (TypeError, ValueError):
         return COORD_UNREAD
-    g5x = [c for c in codes if c in G5X_CODES]
+    # BY POSITION, never by membership: STAT.gcodes[0] is the sequence
+    # (line) number — line 540 or 490 would read as a code — [8] the
+    # coordinate system, [9] the tool length offset (write_g_codes gez[8],
+    # gez[9]; ACTIVE_G_CODES = 17)
     want = G5X_CODE_BY_INDEX.get(idx)
-    if want is None or len(g5x) != 1:
+    if want is None or len(codes) != STAT_GCODES_LEN:
         return COORD_UNREAD
-    tlo_codes = [c for c in codes if c == _G49_CODE or c in _G43_FAMILY]
-    if len(tlo_codes) != 1:
+    g5x, tlo = codes[STAT_GCODE_G5X], codes[STAT_GCODE_TLO]
+    if g5x not in G5X_CODES or not (tlo == _G49_CODE or tlo in _G43_FAMILY):
         return COORD_UNREAD
     try:
         vals = [float(v) for v in (tool_offset or ())]
@@ -1815,12 +1823,12 @@ def coordinate_state_contradiction(gcodes, g5x_index, tool_offset) -> Optional[s
         return COORD_UNREAD
     if len(vals) != 9 or not all(math.isfinite(v) for v in vals):
         return COORD_UNREAD
-    if g5x[0] != want:
+    if g5x != want:
         return COORD_INCONSISTENT
     applied = any(abs(v) > TLO_ZERO_TOL for v in vals)
-    if tlo_codes[0] == _G49_CODE and applied:
+    if tlo == _G49_CODE and applied:
         return COORD_INCONSISTENT
-    if tlo_codes[0] in _G43_FAMILY and not applied:
+    if tlo in _G43_FAMILY and not applied:
         return COORD_INCONSISTENT
     return None
 
