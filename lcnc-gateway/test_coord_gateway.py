@@ -400,6 +400,16 @@ class TestStart(_Base):
         gateway._bulk.published_params["g5x_selects"] = []          # staying in G54: verified
         self.assertIsNone(gateway._coord_basis_unconfirmed())
 
+    def test_a_read_that_raises_never_refuses_the_start(self):
+        """The basis is a verification term: a read that raises is a reason."""
+        import unittest.mock as um
+
+        async def boom(*a, **k):
+            raise ValueError("LinuxCNC refused the mode switch to MDI (rc=3)")
+        with um.patch.object(gateway, "_coord_read", boom):
+            why = _run(with_poller(self.ctl, gateway._coord_start_read("test")))
+        self.assertEqual(why, gateway.COORD_TXT_CHANGED)
+
     def test_no_detour_from_on_auto(self):
         """Q508-1b open: a start from ON + AUTO idle reads nothing."""
         self.ctl.conn.stat.task_mode = linuxcnc.MODE_AUTO

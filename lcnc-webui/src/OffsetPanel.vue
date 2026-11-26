@@ -284,8 +284,8 @@ function clearAll() {
     </div>
     <!-- The coordinate basis: ONE line, calm or a warning, and the Read's
          own answer where it began (F-G5X step 1). -->
-    <div v-if="coordLine" class="row-tight" :class="coordLine.loud ? 'text-warn' : 'text-muted'" data-coord-basis>
-      <span>{{ coordLine.text }}</span><HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon>
+    <div v-if="coordLine" :class="coordLine.loud ? 'text-warn' : 'text-muted'" data-coord-basis>
+      {{ coordLine.text }}<HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon>
     </div>
     <div v-if="coordReply" class="statusNote" :class="coordReply.tone" role="status">{{ coordReply.text }}</div>
     <!-- ONE line: nothing in effect only when every source is known; an

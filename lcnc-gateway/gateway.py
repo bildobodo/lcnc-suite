@@ -6145,6 +6145,21 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
     return adopted, reason or finding
 
 
+async def _coord_read_safe(conn: Link, rows: Iterable[int], deliberate: bool, why: str) -> Tuple[bool, Optional[str]]:
+    """_coord_read for a caller that must not fail by it — a start (the
+    basis is a verification term, never a refusal) and a post-write read (the
+    write is done; its reply, cache adoption and stamp follow): a raise
+    (a refused mode switch, a Link change, a failed poll) is a reason,
+    traced. A cancel stays a cancel."""
+    try:
+        return await _coord_read(conn, rows, deliberate, why)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 - said as the read's reason; nothing confirmed
+        _trace.emit_exc("coord.read_raised", e, why=why)
+        return False, COORD_TXT_CHANGED
+
+
 def coordinate_basis_reason(need: Iterable[str], stat: Any = None) -> Optional[str]:
     """THE gateway function (v1 §2.5): None when `need` is CONFIRMED on the
     current Link, else the reason (≤ 60 characters) — the finding first,
@@ -6216,7 +6231,7 @@ async def _coord_start_read(why: str) -> Optional[str]:
             and getattr(conn.stat, "task_state", None) == getattr(linuxcnc, "STATE_ON", 4)):
         _trace.emit("coord.start_read_skipped", why="on_auto", start=why)
         return COORD_TXT_AUTO
-    ok, reason = await _coord_read(conn, rows, deliberate=False, why=why)
+    ok, reason = await _coord_read_safe(conn, rows, deliberate=False, why=why)
     return None if ok and reason is None else reason
 
 
@@ -11177,7 +11192,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _adopt_m535_datum(await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                               step="touchoff.plane")
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
-            _cnote = (await _coord_read(_cconn, _COORD_PLANE_ROWS, deliberate=False, why="touchoff_after"))[1] \
+            _cnote = (await _coord_read_safe(_cconn, _COORD_PLANE_ROWS, deliberate=False, why="touchoff_after"))[1] \
                 if _cpost else None
             return {"ok": True, "route": "plane", "index": 6, "coord": _cnote}
         if "Z" in values:
@@ -11208,7 +11223,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _trace.emit("touchoff.mdi_failed", level="warn", rc=rc, words=words)
             return {"ok": False, "error": "Touch-off failed — see the error channel"}
         # the post-write full read: the effect proof of the new row (v4 §4.1)
-        _cnote = (await _coord_read(_cconn, {p}, deliberate=False, why="touchoff_after"))[1] if _cpost else None
+        _cnote = (await _coord_read_safe(_cconn, {p}, deliberate=False, why="touchoff_after"))[1] if _cpost else None
         link().stat.poll()
         _p_after = finite_int(getattr(_stat_now(), "g5x_index", p))
         if _p_after != p:
