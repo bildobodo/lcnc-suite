@@ -101,7 +101,7 @@ export const HELP = {
   finding: "LinuxCNC's interpreter applies other offsets than its status shows. Touch-off is refused; a start is not verified.",
   point: "Checked at this machine position only. Any move ends it; it confirms no start or touch-off.",
   checkBasis: "The check used offsets LinuxCNC has not confirmed. A start, touch-off or Read confirms them.",
-  read: "Reads the offsets LinuxCNC applies now. Switches to MDI; LinuxCNC rewrites its parameter file. Not in AUTO.",
+  read: "Read takes the offsets LinuxCNC applies now: it switches to MDI and LinuxCNC rewrites its parameter file. Not in AUTO.",
 } as const;
 
 function clock(at: number): string {

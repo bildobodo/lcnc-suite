@@ -187,12 +187,11 @@ function clearAll() {
          height in every state, so nothing moves when the gate closes. -->
     <div class="stack-tight">
       <div class="header row-controls">
-        <span class="sub">Work Offsets</span>
+        <span class="sub">Work Offsets<HelpIcon label="Read from LinuxCNC">{{ COORD_HELP.read }}</HelpIcon></span>
         <div class="actions row-tight">
           <MachineBtn type="coordRead" :disabled="coordReading" reason="A read is running"
                       :aria-label="COORD_TXT.readAction" :title="COORD_TXT.readAction"
                       @click="readCoordinates">Read</MachineBtn>
-          <HelpIcon label="Read from LinuxCNC">{{ COORD_HELP.read }}</HelpIcon>
           <Gate gate="probe">
             <div class="row-tight">
               <!-- Both are hold-to-fire (operator decision 2026-09-19); the title
