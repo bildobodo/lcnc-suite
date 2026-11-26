@@ -64,7 +64,7 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
         serial booked — in this order in _cmd_blocking's write thread."""
         (_n, src), = [(n, s) for n, s in functions() if n.name == "_cmd_blocking"]
         order = ["input_write_class(command.name", "obs = (_actions.begin(", "refused = admit()",
-                 "if not _link_is_current(conn):\n                _refused_before()",
+                 "if not _link_is_current(conn):\n                    _refused_before()",
                  "_calc_gen.began(command.name)", "getattr(conn.cmd, command.name)(*args)",
                  "_actions.failed(obs)", "_actions.sent(obs, getattr(conn.cmd, \"serial\", None), conn.seq)"]
         at = [src.find(s) for s in order]

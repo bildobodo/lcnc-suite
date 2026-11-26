@@ -66,7 +66,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
         async def _fake_set_mode(mode, **_kw):
             return None
 
-        async def _fake_cmd_blocking(conn, command, wait=None, admit=None):
+        async def _fake_cmd_blocking(conn, command, wait=None, admit=None, **_kw):   # start_ctx (start message)
             # the real one's last check before the write (button gates BG-09)
             if admit is not None and admit():
                 raise gateway._WriteRefused(admit())

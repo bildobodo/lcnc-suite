@@ -785,5 +785,23 @@ class TestTaskModeConstants(unittest.TestCase):
                          (linuxcnc.MODE_MANUAL, linuxcnc.MODE_AUTO, linuxcnc.MODE_MDI))
 
 
+# The start question (start message, Codex R502–R504) is not this module's
+# subject: its starts are an old client's on a fake controller without a
+# publication of the program — start_ask_fixture.neutral() lets the ONE rule
+# say "go" (the question's own guards: test_start_ask*.py).
+import start_ask_fixture as _start_ask_fixture  # noqa: E402
+
+_START_QUESTION_NEUTRAL = _start_ask_fixture.neutral()
+
+
+def setUpModule():  # noqa: N802 - unittest's module hook
+    _START_QUESTION_NEUTRAL.start()
+
+
+def tearDownModule():  # noqa: N802 - unittest's module hook
+    _START_QUESTION_NEUTRAL.stop()
+
+
+
 if __name__ == "__main__":
     unittest.main()

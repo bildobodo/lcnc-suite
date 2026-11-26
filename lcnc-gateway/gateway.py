@@ -23,6 +23,7 @@ from pathlib import Path
 import linuxcnc
 
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from dataclasses import replace as _dc_replace
 from typing import (Any, AsyncIterator, Callable, Concatenate, Dict, FrozenSet, Iterator, List, Literal, Mapping, Optional,
                     ParamSpec, Tuple, Union)
@@ -146,6 +147,7 @@ from settings_store import (SettingsStore, VALID_SECTIONS as _VALID_SETTINGS_SEC
                             DEVICE_SECTIONS as _DEVICE_SECTIONS, NO_INI as _NO_INI, Stale as _SettingsStale,
                             UnknownDevice as _UnknownDevice)
 import features as _features
+import start_ask as _sa
 from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CalState, CounterError, Cycle, DrainRequest,
                       WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
 from probe_book import OFFSET_KEY, PROBE_KEYS, ProbeBook, machine_outcome, routine_effect, routine_reads_offset
@@ -5098,7 +5100,8 @@ def _unverified_run_basis(why: str, start_line: Optional[int]) -> Dict[str, Any]
     rb = {"run_id": _run_seq, "state": "sending", "file": file, "source": None, "version": None,
           "program_id": _active_program_id(),
           "ctx": None, "ctx_digest": None, "tool_basis_rev": _bulk.tool_basis_rev,
-          "start": None, "start_line": start_line, "verified": False, "why": why}
+          "start": None, "start_line": start_line, "verified": False, "why": why,
+          "verified_against": None, "accepted": None, "_against": None}
     _run_basis = rb
     _trace.emit("run_basis.start", run_id=_run_seq, verified=False, why=why,
                 start_line=start_line, file=os.path.basename(file or ""))
@@ -5141,6 +5144,11 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False) -> Opt
     except Exception as e:  # noqa: BLE001 - the start goes out; it names no start
         _trace.emit_exc("run_basis.capture_failed", e)
         return _unverified_run_basis("start not captured", start_line)
+    # the publication the check compared with, read in the SAME step as the
+    # check (no await since): the start question's record decision is made
+    # against it (start message, Codex R502 MT502-01) — server-side only
+    against = ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
+               if _bulk.preview_available() and _bulk.published_is_active() else None)
     _run_seq += 1
     rb = {"run_id": _run_seq, "state": "sending", "file": file, "source": source,
           # the program identity at the start's capture (P2b-F1-1); the
@@ -5149,7 +5157,13 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False) -> Opt
           "version": _bulk.preview_version if _bulk.last_file == file and _bulk.published_is_active() else None,
           "ctx": ctx, "ctx_digest": _bulk_mod.ctx_digest(ctx), "tool_basis_rev": _bulk.tool_basis_rev,
           "start": start, "start_line": start_line, "verified": bool(ok and ctx is not None),
-          "why": why if not ok else (None if ctx is not None else "no published start")}
+          "why": why if not ok else (None if ctx is not None else "no published start"),
+          "accepted": None, "_against": against}
+    # the start proof (P6-d v4 G6, Codex R461 F14-1): projected from the
+    # record's OWN fields, only when verified — never filled from elsewhere
+    rb["verified_against"] = ({"program_id": rb["program_id"], "version": rb["version"], "source": rb["source"],
+                               "ctx_digest": rb["ctx_digest"], "tool_basis_rev": rb["tool_basis_rev"]}
+                              if rb["verified"] else None)
     _run_basis = rb
     _trace.emit("run_basis.start", run_id=_run_seq, verified=rb["verified"], why=rb["why"],
                 start_line=start_line, file=os.path.basename(file or ""))
@@ -5177,7 +5191,7 @@ def _run_basis_status() -> Optional[Dict[str, Any]]:
     rb = _run_basis
     if rb is None:
         return None
-    return {k: v for k, v in rb.items() if k != "ctx"}
+    return {k: v for k, v in rb.items() if k not in ("ctx", "_against")}
 
 
 def _run_for_pin(file: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -5200,6 +5214,245 @@ class _WriteRefused(PermissionError):
     the manual commands): the reply says why, nothing was written."""
 
 
+# ---- The start question (start message, plans v2 + v3, Codex R502–R504) ----
+# A start from idle whose run would not be checked asks the operator: the
+# start command itself is the question (start_ask.py decides, purely). ONE
+# rule at three points — the handler's entry before anything is written, the
+# run record, and the AUTO write's last admission (with the publication
+# fence). The consent is redeemed ONCE at the entry into an immutable proof of
+# this start job; the record and the write check that proof, never the ask
+# store. The machine never waits: it asks.
+_asks = _sa.AskBook()
+
+
+class _StartAsk(_WriteRefused):
+    """A start that must ask (again) at its record or its write: nothing of
+    the run was written. Raised in the write's thread too — the handler
+    issues the ask on the event loop (`_start_ask_reply`)."""
+
+    def __init__(self, at: str, decision: "_sa.Ask", sit: "_sa.Situation") -> None:
+        super().__init__(_sa.ASK_ERROR)
+        self.at = at
+        self.decision = decision
+        self.sit = sit
+
+
+@dataclass
+class _StartCtx:
+    """One start command's question context, from its entry to its write:
+    the page's claim and the redeemed proof travel with it (Codex R502
+    MT502-01). `token` owns the publication fence of THIS start."""
+    action: str
+    start_line: int
+    claim: Optional["_sa.Claim"]
+    old_client: bool
+    attempt: Optional[int]
+    conn: Optional[str]
+    program_id: Optional[str]
+    digest: str
+    consent: Optional[Dict[str, Any]] = None
+    proof: Optional["_sa.StartProof"] = None
+    against: Optional[Tuple[Optional[str], Optional[int], Optional[str]]] = None
+    token: object = dataclass_field(default_factory=object)
+
+
+def _start_ctx_from(msg: Dict[str, Any], action: str, start_line: int, conn_key: Optional[str],
+                    job: Optional[Dict[str, Any]] = None) -> _StartCtx:
+    """The start's question context from its command (the fields are bounded
+    by COMMAND_SCHEMA; absent = an old client)."""
+    raw_attempt = msg.get("attempt")
+    attempt = raw_attempt if isinstance(raw_attempt, int) and not isinstance(raw_attempt, bool) else None
+    claim = _sa.parse_claim(msg.get("check"))
+    pid = msg.get("program_id")
+    consent = msg.get("consent")
+    return _StartCtx(action=action, start_line=start_line, claim=claim, old_client=claim is None,
+                     attempt=attempt, conn=conn_key, program_id=pid if isinstance(pid, str) else None,
+                     digest=_sa.job_digest(action, start_line, job),
+                     consent=consent if isinstance(consent, dict) else None)
+
+
+def _start_verdict(file: Optional[str], source: Optional[str]):
+    """The ONE start check (P6-d v4 G1): `run_start_check` on a fresh status
+    and the publication it compared with, read in the SAME synchronous step
+    — (verified, why, against). `against` = (published program, version,
+    source), None without an active publication."""
+    ok, why = _bulk.run_start_check(file, _stat_now(), source, open_drift=_ts_open_drift())
+    against = ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
+               if _bulk.preview_available() and _bulk.published_is_active() else None)
+    return bool(ok), why, against
+
+
+def _ts_predicted_open_drift(basis: Dict[str, Any], marks: Optional[Dict[int, Optional[float]]]) -> Optional[str]:
+    """Will the start's OWN preparation open the toolsetter edge (Codex R503
+    Q-C2)? The program start's sync (its own condition, `_toolsetter_sync`)
+    books the chosen basis `applied`; the AUTO write's `_ts_mark_assumed`
+    books the program's writable keys `assumed` from the file (`marks`: the
+    file's values of those keys, None: no keys) — each with `_ts_book`'s own
+    change rule. Simulated on a copy; then the same comparison as
+    `_ts_open_drift`. None: no edge predicted."""
+    pts = _bulk.published_toolsetter
+    if not pts or not pts.get("routine"):
+        return None
+    sim = {k: dict(v) for k, v in _ts_basis.items()}
+    ver = _ts_basis_version
+
+    def book(values: Dict[int, Optional[float]], origin: str) -> None:
+        nonlocal ver
+        changed = False
+        for k, v in values.items():
+            if k not in TOOLSETTER_BASIS_KEYS:
+                continue
+            old = sim.get(k)
+            if old is None or old["value"] != v or old["origin"] != origin:
+                changed = True
+            sim[k] = {"value": v, "origin": origin, "t": 0.0}
+        if changed:
+            ver += 1
+
+    if not _feature_refusal("toolsetter") and basis.get("ok"):
+        vals = basis["values"]
+        if not all((_ts_basis.get(k) or {}).get("origin") in ("applied", "read")
+                   and (_ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
+            book({int(k): v for k, v in vals.items()}, "applied")
+    if marks:
+        book(marks, "assumed")
+    pv, pub = _ts_published_input()
+    if pv == ver or toolsetter_inputs_equal(pub, toolsetter_ctx(sim, ver)):
+        return None
+    return "toolsetter values to be written"
+
+
+async def _ts_mark_values() -> Optional[Dict[int, Optional[float]]]:
+    """The file's values of the keys the AUTO write's `_ts_mark_assumed`
+    will book (the loaded program's writable keys) — read in a thread (a few
+    KB). None: no keys."""
+    _ts_ensure()
+    keys = _ts_program_writes()
+    ks = list(TOOLSETTER_BASIS_KEYS) if keys is None else [k for k in keys if k in TOOLSETTER_BASIS_KEYS]
+    if not ks:
+        return None
+    return await asyncio.to_thread(_ts_file_values, ks)
+
+
+def _start_situation(sctx: _StartCtx, verified: bool, why: Optional[str],
+                     against: Optional[Tuple[Optional[str], Optional[int], Optional[str]]]) -> "_sa.Situation":
+    return _sa.Situation(verified=verified, why=why, program_id=_active_program_id(),
+                         pub_program=against[0] if against else None, pub_version=against[1] if against else None,
+                         action=sctx.action, start_line=sctx.start_line)
+
+
+def _start_ask_reply(sctx: _StartCtx, at: str, decision: "_sa.Ask", sit: "_sa.Situation") -> Dict[str, Any]:
+    """Issue the ask for this connection (it replaces the connection's open
+    one) and build the reply."""
+    if sctx.conn is None or sctx.attempt is None:
+        oa = _sa.OpenAsk(ask_id=0, conn="", attempt=0, program_id=sit.program_id, version=sit.pub_version,
+                         verified=sit.verified, why=decision.why, reason=decision.reason, action=sit.action,
+                         start_line=sit.start_line, offers=decision.offers, job_digest=sctx.digest, run_seq=_run_seq)
+    else:
+        oa = _asks.issue(conn=sctx.conn, attempt=sctx.attempt, sit=sit, claim=sctx.claim, ask=decision,
+                         digest=sctx.digest, run_seq=_run_seq)
+    _trace.emit("start.ask", at=at, ask_id=oa.ask_id, reason=decision.reason, why=decision.why,
+                verified=sit.verified, version=sit.pub_version, offers=list(decision.offers),
+                action=sit.action, start_line=sit.start_line, old_client=sctx.old_client,
+                claim=None if sctx.claim is None else [sctx.claim.calc, sctx.claim.result, sctx.claim.version])
+    return _sa.ask_reply(oa, at, sctx.old_client or sctx.conn is None or sctx.attempt is None)
+
+
+async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The question at the handler's ENTRY, before anything is written (plan
+    v2 §3.2): the consent redeemed once (v3 §A.2), the verdict on a fresh
+    poll and the handler's own text hash, the two predictions (§3.5).
+    Returns the ask reply, or None — go on (the proof, if any, is on
+    `sctx`)."""
+    if sctx.program_id is not None and sctx.program_id != _active_program_id():
+        return {"ok": False, "error": "Program changed — start again"}
+    consent = sctx.consent
+    oa = _asks.take(sctx.conn, sctx.attempt, consent is not None) if sctx.conn else None
+    if consent is not None:
+        proof = _sa.redeem(oa, conn=sctx.conn or "", attempt=sctx.attempt, program_id=sctx.program_id,
+                           active_program_id=_active_program_id(), action=sctx.action,
+                           start_line=sctx.start_line, digest=sctx.digest, consent=consent, run_seq=_run_seq)
+        if proof is not None:
+            _asks.consume(proof.conn, proof.ask_id)
+            sctx.proof = proof
+            _trace.emit("start.redeemed", ask_id=proof.ask_id, kind=proof.kind, version=proof.version,
+                        action=proof.action, start_line=proof.start_line)
+        else:
+            _trace.emit("start.consent_unredeemed", ask_id=consent.get("ask_id"), kind=consent.get("kind"))
+    file = _status_runtime.program.loaded
+    try:
+        link().stat.poll()
+    except Exception as e:  # noqa: BLE001 - no poll: the start is not verified
+        _trace.emit_exc("start.entry_poll_failed", e)
+    source = await asyncio.to_thread(program_source, file) if file else None
+    marks = await _ts_mark_values()
+    verified, why, against = _start_verdict(file, source)
+    if verified:
+        predicted = _ts_predicted_open_drift(basis, marks)
+        if predicted:
+            verified, why = False, predicted
+    sit = _start_situation(sctx, verified, why, against)
+    decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
+    if isinstance(decision, _sa.Ask):
+        return _start_ask_reply(sctx, "entry", decision, sit)
+    return None
+
+
+def _start_at_record(sctx: _StartCtx, rb: Dict[str, Any]) -> None:
+    """The same rule at the run record (plan v2 §3.2, Codex R502 MT502-01):
+    the record's own verdict and the publication it compared with. A start
+    that must ask writes nothing — the record `unsent`, refused "ask"."""
+    against = rb.get("_against")
+    sit = _start_situation(sctx, bool(rb.get("verified")), rb.get("why"), against)
+    decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
+    if isinstance(decision, _sa.Ask):
+        rb["state"] = "unsent"
+        rb["refused"] = "ask"
+        raise _StartAsk("record", decision, sit)
+    sctx.against = against
+    if decision.needed and sctx.proof is not None:
+        rb["accepted"] = {"ask_id": sctx.proof.ask_id, "kind": sctx.proof.kind, "version": sctx.proof.version,
+                          "needed": True}
+    elif sctx.proof is not None:
+        rb["accepted"] = {"ask_id": sctx.proof.ask_id, "kind": sctx.proof.kind, "version": sctx.proof.version,
+                          "needed": False}
+
+
+def _start_write_term(sctx: _StartCtx, rb: Dict[str, Any]) -> Optional[str]:
+    """The AUTO write's LAST admission (plan v2 §3.3, v3 §E): in the write's
+    own thread, under the Generation lock, the published identity compared
+    with the record's and the fence set for this start in ONE step. A change
+    since the record: the same rule — an `unchecked` proof covers it (the
+    record is downgraded: not verified, no verified_against, the consent
+    kept — Codex R504), anything else raises _StartAsk. Nothing is read from
+    a file and nothing is written under the lock."""
+    against = sctx.against
+
+    def same() -> bool:
+        now = ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
+               if _bulk.preview_available() and _bulk.published_is_active() else None)
+        return now == against
+    if _calc_gen.fence_if(sctx.token, same):
+        return None
+    now = _calc_gen.read(lambda: ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
+                                  if _bulk.preview_available() and _bulk.published_is_active() else None))
+    sit = _start_situation(sctx, False, "publication changed", now)
+    decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
+    if isinstance(decision, _sa.Ask):
+        raise _StartAsk("write", decision, sit)
+    # covered by the broad consent: the record names it, nothing legitimises
+    # the earlier publication (R504 point 7) — and the fence still stands for
+    # the write that follows
+    rb["verified"] = False
+    rb["why"] = "publication changed after the record"
+    rb["verified_against"] = None
+    rb["ctx"] = None
+    rb["ctx_digest"] = None
+    _calc_gen.fence_if(sctx.token, lambda: True)
+    _trace.emit("start.downgraded", run_id=rb.get("run_id"), kind=sctx.proof.kind if sctx.proof else None)
+    return None
+
+
 class _ByText:
     """The default of _cmd_blocking's `probe_effect`: the line's own text
     decides (never a set — None means "any")."""
@@ -5214,7 +5467,8 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         written: Optional[Callable[[], None]] = None,
                         began: Optional[Callable[[], Any]] = None,
                         probe_effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT,
-                        probe_job: Optional[str] = None) -> int:
+                        probe_job: Optional[str] = None,
+                        start_ctx: Optional[_StartCtx] = None) -> int:
     """Run one command on the Link `conn` + optional wait_complete() on a
     worker thread (package 2b: the admission, the write, the serial the claim
     books and every wait slice belong to `conn`; a write whose Link is no
@@ -5320,6 +5574,17 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         # it sets to `sent` names where the run starts
         run_basis = await _begin_run_basis(_auto_start_line(args),
                                            step=args[0] == getattr(linuxcnc, "AUTO_STEP", None))
+        if run_basis is not None and start_ctx is not None:
+            # the start question at the record (start message, R502
+            # MT502-01): the same rule on the record's own verdict; a start
+            # that must ask writes nothing (_StartAsk, the record unsent)
+            _start_at_record(start_ctx, run_basis)
+            orig_admit = admit
+
+            def admit() -> Optional[str]:   # the write's LAST admission: the fence (v3 §E)
+                return (orig_admit() if orig_admit is not None else None) or _start_write_term(start_ctx, run_basis)
+        else:
+            start_ctx = None   # no new run: nothing to decide, no fence
     try:
         if claim is None and kind:
             async with _get_source_lock():
@@ -5352,35 +5617,44 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         if not _link_is_current(conn):
             _refused_before()
             raise _WriteRefused(LINK_CHANGED)
-        if admit is not None:
-            try:
-                refused = admit()
-            except BaseException:
-                _refused_before()   # an admission that failed admitted nothing
-                raise
-            if refused:
-                _refused_before()
-                raise _WriteRefused(refused)
-            if not _link_is_current(conn):
-                _refused_before()
-                raise _WriteRefused(LINK_CHANGED)
-        # the BEGIN: the last check passed, the effect is next (P2b-3)
-        if obs is not None:
-            _calc_gen.began(command.name)
-        if touches_probe:
-            _probe_book.invalidate(probe_keys, probe_job or kind or command.name)
-        if began is not None:
-            began()
+        # The start fence's lifetime (start message v3 §E, Codex R503 Q-C8):
+        # from its set as the admission's last term through the write — the
+        # second link compare, the begin, the probe booking, `began` and the
+        # call, an exception in any of them included. Released by ITS owner
+        # only (a no-op when this start never set it).
         try:
-            getattr(conn.cmd, command.name)(*args)
-        except BaseException:
+            if admit is not None:
+                try:
+                    refused = admit()
+                except BaseException:
+                    _refused_before()   # an admission that failed admitted nothing
+                    raise
+                if refused:
+                    _refused_before()
+                    raise _WriteRefused(refused)
+                if not _link_is_current(conn):
+                    _refused_before()
+                    raise _WriteRefused(LINK_CHANGED)
+            # the BEGIN: the last check passed, the effect is next (P2b-3)
             if obs is not None:
-                _actions.failed(obs)   # its effect is unknown — never "not written"
-            if claim is not None:
-                claim.state = "unsent"   # nothing reached the controller
-            if run_basis is not None:
-                run_basis["state"] = "unsent"   # no run
-            raise
+                _calc_gen.began(command.name)
+            if touches_probe:
+                _probe_book.invalidate(probe_keys, probe_job or kind or command.name)
+            if began is not None:
+                began()
+            try:
+                getattr(conn.cmd, command.name)(*args)
+            except BaseException:
+                if obs is not None:
+                    _actions.failed(obs)   # its effect is unknown — never "not written"
+                if claim is not None:
+                    claim.state = "unsent"   # nothing reached the controller
+                if run_basis is not None:
+                    run_basis["state"] = "unsent"   # no run
+                raise
+        finally:
+            if start_ctx is not None:
+                _calc_gen.fence_release(start_ctx.token)
         if obs is not None:
             _actions.sent(obs, getattr(conn.cmd, "serial", None), conn.seq)
         if written is not None:
@@ -6840,6 +7114,14 @@ _rfl_task: Optional[asyncio.Task] = None
 _rfl_flag_task: Optional[asyncio.Task] = None
 # A phase the body sets on its way; any other phase is a verdict.
 _RFL_UNDECIDED = frozenset({"queued", "measuring", "safe_z", "positioning", "starting"})
+#: the run-from-line job the dialog confirmed, frozen (start message v3 §D.1,
+#: Codex R503 Q-C7): its digest binds the ask, the consent and the sequence
+_RFL_JOB_FIELDS = ("file", "version", "source", "program_id", "line", "pre_tool", "probe_vars", "safe_z",
+                   "entry_x", "entry_y", "entry_wcs", "entry_units", "spindle_dir", "spindle_speed")
+#: the sequence that owns the latch and its start proof — its id and the
+#: page's attempt ride every `rfl_status` (v3 §D.2)
+_rfl_seq_counter = 0
+_rfl_current: Dict[str, Any] = {}
 # May the one-shot skip flag #3116 be non-zero in the interpreter? The gateway
 # cannot read it live (the var file holds it as of the last synch or shutdown),
 # so it tracks what it sent (Codex R18 XZ-11). True at boot — the var file
@@ -6966,11 +7248,16 @@ def _rfl_finished(task: asyncio.Task) -> None:
             _rfl_phase("failed", False, f"{type(exc).__name__}: {exc}" if exc else "ended without a verdict")
 
 
-def _rfl_start(*args, **kwargs) -> asyncio.Task:
-    """Queue the sequence as the background task that owns the latch."""
-    global _rfl_task
+def _rfl_start(*args, start_ctx: Optional[_StartCtx] = None, **kwargs) -> asyncio.Task:
+    """Queue the sequence as the background task that owns the latch — and
+    its start proof (start message v3 §D.2). Its id is `_rfl_current
+    ["seq_id"]`; every `rfl_status` names it and the page's attempt."""
+    global _rfl_task, _rfl_seq_counter, _rfl_current
+    _rfl_seq_counter += 1
+    _rfl_current = {"seq_id": _rfl_seq_counter,
+                    "attempt": start_ctx.attempt if start_ctx is not None else None}
     _rfl_phase("queued")
-    task = asyncio.create_task(_rfl_sequence(*args, **kwargs))
+    task = asyncio.create_task(_rfl_sequence(*args, start_ctx=start_ctx, **kwargs))
     _rfl_task = task
     task.add_done_callback(_rfl_finished)
     register_bg_task(task)
@@ -7084,9 +7371,9 @@ async def _rfl_mdi_step(text: str, timeout_s: float):
 
 def _rfl_phase(phase: str, ok: bool = True, error: str = "") -> None:
     global _rfl_status
-    _rfl_status = {"phase": phase, "ok": ok, "error": error, "ts": int(time.time() * 1000)}
+    _rfl_status = {"phase": phase, "ok": ok, "error": error, "ts": int(time.time() * 1000), **_rfl_current}
     _trace.emit("rfl.phase", level="info" if ok else "warn",
-                phase=phase, ok=ok, error=error)
+                phase=phase, ok=ok, error=error, **_rfl_current)
 
 
 _RFL_WCS_OK = {"G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"}
@@ -7140,7 +7427,8 @@ def _rfl_entry_reached(entry: dict):
 async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                         spindle_dir: Optional[str], spindle_speed: int,
                         entry: Optional[dict] = None, program=None,
-                        basis: Optional[Dict[str, Any]] = None) -> None:
+                        basis: Optional[Dict[str, Any]] = None,
+                        start_ctx: Optional[_StartCtx] = None) -> None:
     global _skip_flag_unknown
     flag_armed = False
 
@@ -7258,7 +7546,14 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 # the switch admitted in its own write thread too (Codex R311
                 # FI-I38): a section saved after the early check switches nothing
                 await set_mode(linuxcnc.MODE_AUTO, admit=admit)
-                await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None, admit=admit)
+                await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,
+                                    admit=admit, start_ctx=start_ctx)
+            except _StartAsk as asked:
+                # the sequence's proof is `unchecked` (it covers any later
+                # publication): only a changed program or job reaches here —
+                # ended by name, nothing replayed (v3 §D.2)
+                _rfl_phase("failed", False, f"not started — {asked.decision.reason.replace('_', ' ')}")
+                return
             except _WriteRefused as refused:
                 _rfl_phase("failed", False, str(refused))
                 return
@@ -9301,6 +9596,12 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # start already cleared the skip flag for — or run from
             # line's own, whose skim owns it; no MDI while paused.
             basis = _toolsetter_basis()      # as Cycle Start (P2)
+            # a Step from idle starts the program: the same question (Codex
+            # R502 Q-C6); a step in a paused run and Resume take no record
+            sctx = _start_ctx_from(msg, "step", 0, conn_key)
+            asked = await _start_entry(sctx, basis)
+            if asked is not None:
+                return asked
             refused = await _start_guard(armed, program=True)
             if refused:
                 return refused
@@ -9312,7 +9613,11 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             if why:
                 return {"ok": False, "error": why}
             await set_mode(linuxcnc.MODE_AUTO, admit=admit)
-            await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None, admit=admit)
+            try:
+                await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None, admit=admit,
+                                    start_ctx=sctx)
+            except _StartAsk as a:
+                return _start_ask_reply(sctx, a.at, a.decision, a.sit)
             return {"ok": True, "toolsetter": ts_note}
         return {"ok": True}
 
@@ -9394,6 +9699,15 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             if sent != {str(k): v for k, v in basis["values"].items()}:
                 _trace.emit("toolsetter.rfl_values_refused", digest=basis["digest"])
                 return {"ok": False, "error": "Toolsetter values changed — confirm Run from line again"}
+        # the start question at the ENTRY (start message plan v2 §3.2, v3
+        # §D): bound to the WHOLE frozen job the dialog confirmed — a run
+        # from line always asks (never checked, P6-d0) unless the command
+        # carries the consent of its own ask
+        sctx = _start_ctx_from(msg, "rfl", start_line, conn_key,
+                               job={k: msg[k] for k in _RFL_JOB_FIELDS if k in msg})
+        asked = await _start_entry(sctx, basis)
+        if asked is not None:
+            return asked
 
         if pre_tool or safe_z or entry:
             # RFL guard path (see _rfl_sequence): long-running — the
@@ -9425,8 +9739,11 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                 if refused:
                     return refused
             _rfl_start(start_line, pre_tool, safe_z, spindle_dir, spindle_speed, entry,
-                       program=identity, basis=basis)
-            return {"ok": True, "rfl": "started", "toolsetter": ts_note}
+                       program=identity, basis=basis, start_ctx=sctx)
+            seq_id = _rfl_current.get("seq_id")
+            # the SEQUENCE was accepted — not the AUTO write (v3 §D.2): its
+            # end comes through `rfl_status` with this seq_id
+            return {"ok": True, "rfl": "accepted", "seq_id": seq_id, "toolsetter": ts_note}
 
         refused = await _start_guard(armed, program=True)
         if refused:
@@ -9442,8 +9759,15 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                 await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, spindle_speed), wait=None)
         admit = _basis_admit(basis, lambda: _program_start_refusal(armed))
         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
-        await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None, admit=admit)
-        return {"ok": True, "toolsetter": ts_note}
+        try:
+            await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,
+                                admit=admit, start_ctx=sctx)
+        except _StartAsk as a:
+            return _start_ask_reply(sctx, a.at, a.decision, a.sit)
+        # the direct path (no pre-measurement, retract or entry): AUTO is
+        # WRITTEN by this reply — said so, never left to a sequence wait
+        # (Codex R504 point 5)
+        return {"ok": True, "auto": "written", "toolsetter": ts_note}
     return _UNHANDLED
 
 
@@ -9639,6 +9963,12 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "cycle_start":
         require_armed(armed)
         basis = _toolsetter_basis()          # chosen once, bound to the write (P2)
+        # the start question at the ENTRY, before anything is written
+        # (start message plan v2 §3.2): ask, or go on with the proof
+        sctx = _start_ctx_from(msg, "start", 0, conn_key)
+        asked = await _start_entry(sctx, basis)
+        if asked is not None:
+            return asked
         refused = await _start_guard(armed, program=True)
         if refused:
             return refused
@@ -9654,7 +9984,11 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         if why:
             return {"ok": False, "error": why}
         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
-        await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None, admit=admit)
+        try:
+            await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None, admit=admit,
+                                start_ctx=sctx)
+        except _StartAsk as a:
+            return _start_ask_reply(sctx, a.at, a.decision, a.sit)
         return {"ok": True, "toolsetter": ts_note}
 
     if cmd == "cycle_pause":
@@ -14338,7 +14672,19 @@ def _req_echo(msg: Dict[str, Any]) -> Dict[str, Any]:
     """`{"req_id": …}` to splice into a reply when the command carried one
     (UI-12 request correlation), else `{}` — replies never invent an id."""
     rid = msg.get("req_id") if isinstance(msg, dict) else None
-    return {"req_id": rid} if rid is not None else {}
+    out = {"req_id": rid} if rid is not None else {}
+    # a start's attempt (start message v3 §D.4): echoed on EVERY reply of
+    # the start commands — ok, error, ask, preempted, superseded — so the
+    # page takes only its active attempt's answer
+    if isinstance(msg, dict) and isinstance(msg.get("cmd"), str) and msg["cmd"] in _START_ASK_CMDS:
+        att = msg.get("attempt")
+        if isinstance(att, int) and not isinstance(att, bool):
+            out["attempt"] = att
+    return out
+
+
+#: the start commands that ask (start message): their replies echo `attempt`
+_START_ASK_CMDS = frozenset({"cycle_start", "auto_step", "auto_run"})
 
 
 async def _execute_client_command(client_id: int, client, ws: WebSocket, msg: Dict[str, Any]) -> None:
@@ -15617,6 +15963,8 @@ async def ws_endpoint(ws: WebSocket):
         # them any more; an armed client's jogs stop below, a disarmed one's
         # had already stopped at its disarm
         _end_client_leases(client.conn_key, why="disconnect", drop=True)
+        # its open start question ends with it (start message v3 §A.1)
+        _asks.drop_conn(client.conn_key)
         if _dropped is not None and _dropped.device_id:
             _note_device_presence()   # the device list's online state and tab count
         _halshow_topology_sent.pop(client_id, None)

@@ -90,6 +90,13 @@ class Generation:
         self._program = 0
         self._inputs = 0
         self._last_why: Optional[str] = None
+        # The start fence (start message, plan v2 §3.3 / v3 §E, Codex R503
+        # Q-C8): set by a program start's AUTO write in its own thread, under
+        # this lock, together with the comparison of the published identity
+        # the start was decided against — no publication applies while it is
+        # set, so the decision and the write see ONE publication. Its owner
+        # (one token per start) clears it; nobody else can.
+        self._fence: Optional[object] = None
 
     def snapshot(self) -> Tuple[int, int]:
         with self._lock:
@@ -119,13 +126,46 @@ class Generation:
     def publish_if(self, snap: Tuple[int, int], apply: Callable[[], None]) -> Tuple[bool, Tuple[int, int], Optional[str]]:
         """Apply the publication when `snap` is still the current generation —
         checked and applied in ONE step under the lock. (applied, now, the
-        last begin's reason). `apply` assigns fields only: no await, no I/O."""
+        last begin's reason). `apply` assigns fields only: no await, no I/O.
+        While a start's fence stands nothing is applied (why "start"): the
+        parse is discarded, named, and its restart waits like any other."""
         with self._lock:
             now = (self._program, self._inputs)
             if now != snap:
                 return False, now, self._last_why
+            if self._fence is not None:
+                return False, now, "start"
             apply()
             return True, now, None
+
+    def fence_if(self, token: object, same: Callable[[], bool]) -> bool:
+        """The start fence: under the lock, `same()` (a pure read of the
+        published identity — no I/O, no write) and, when it holds, the fence
+        set for `token`. Returns whether it held."""
+        with self._lock:
+            if not same():
+                return False
+            self._fence = token
+            return True
+
+    def read(self, fn: Callable[[], Any]) -> Any:
+        """`fn()` under the lock — a pure read of fields a publication assigns
+        (one consistent publication, never half of one)."""
+        with self._lock:
+            return fn()
+
+    def fence_release(self, token: object) -> bool:
+        """Clear the fence when `token` owns it — another start's token, or
+        none, changes nothing. Returns whether it was released."""
+        with self._lock:
+            if self._fence is token:
+                self._fence = None
+                return True
+            return False
+
+    def fenced(self) -> bool:
+        with self._lock:
+            return self._fence is not None
 
 
 def inflight_outdated(inflight_gen: Optional[Tuple[int, int]], now: Tuple[int, int]) -> bool:

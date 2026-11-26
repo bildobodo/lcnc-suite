@@ -1425,6 +1425,19 @@ _POCKET = Num(lo=0, hi=TOOL_NUMBER_MAX, integer=True)
 _TOOL_FIELDS: Dict[str, object] = {"pocket": _POCKET, "z_offset": Num(), "diameter": Num(lo=0),
                                    "remark": Text(max_len=255)}
 
+#: the start question's fields (start message): `check` = the page's claim of
+#: its OWN collision check (calc, result, the publication version it is about),
+#: `consent` = the ask it answers and the offered kind it chose
+_START_ASK_FIELDS: Dict[str, object] = {
+    "program_id": Text(max_len=64),
+    "attempt": Num(lo=1, hi=SAFE_INT_MAX, integer=True),
+    "check": Entry({"calc": Choice(frozenset({"running", "ended", "not_checked", "none"}), required=True),
+                    "result": Choice(frozenset({"full-clear", "full-findings", "restricted"})),
+                    "version": Num(lo=0, hi=SAFE_INT_MAX, integer=True)}),
+    "consent": Entry({"ask_id": Num(lo=1, hi=SAFE_INT_MAX, integer=True, required=True),
+                      "kind": Choice(frozenset({"continue", "limited", "unchecked"}), required=True)}),
+}
+
 COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     # --- jogging: axis INDEX is structural (reject), velocity is a slider (clamp)
     #
@@ -1485,7 +1498,14 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     "set_block_delete":  {"value": Flag(required=True)},
     "set_mode": {"mode": Enum(frozenset({1, 2, 3}), required=True)},      # MANUAL / AUTO / MDI
     # --- program run
-    "auto_run": {"line": Num(lo=0, hi=INT_MAX, integer=True, required=True),
+    # the start question (start message, plans v2/v3, Codex R502–R504): the
+    # page's claim of its own check, its attempt and the load it shows; the
+    # consent names the gateway's ask and an offered kind — all optional (an
+    # old client sends none and gets the reload words when a start asks)
+    "cycle_start": dict(_START_ASK_FIELDS),
+    "auto_step": dict(_START_ASK_FIELDS),
+    "auto_run": {**_START_ASK_FIELDS,
+                 "line": Num(lo=0, hi=INT_MAX, integer=True, required=True),
                  "file": Text(max_len=PATH_MAX, required=True),
                  "version": Num(lo=0, hi=SAFE_INT_MAX, integer=True, required=True),
                  "source": Text(max_len=64, required=True),   # the confirmed text's sha256 (R17 XZ-07)
