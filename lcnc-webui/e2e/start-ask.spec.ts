@@ -41,8 +41,8 @@ async function sent(): Promise<Sent[]> {
 }
 const starts = async (cmd = "cycle_start") => (await sent()).filter(c => c.cmd === cmd);
 
-async function ready(page: Page, settings: Record<string, unknown> = {}) {
-  await installHoldClock(page);
+async function ready(page: Page, settings: Record<string, unknown> = {}, realClock = false) {
+  if (!realClock) await installHoldClock(page);
   await ctl({ op: "reset" });
   await page.setViewportSize({ width: 1600, height: 1000 });
   await routeText(page, PROGRAM);
@@ -130,20 +130,30 @@ test("the dialog's action is a hold that sends the consent of exactly this ask o
   expect(all[1]!.consent).toEqual({ ask_id: expect.any(Number), kind: "continue" });
 });
 
-test("an Abort voids the open question: the dialog closes and its action sends nothing", async ({ page }) => {
+test("an E-Stop (Escape) or another client's Abort voids the open question: the dialog closes, nothing is sent after it", async ({ page }) => {
+  // the dialog is a modal flow: the panel's Abort lies behind it — the
+  // operator's way is E-Stop (Escape, the strip), and another client's
+  // Abort reaches every connection's ask at the gateway (R505 S1/S3)
   await ready(page);
   await ctl({ op: "startPolicy", policy: { ask: ASK } });
   await hold(page, startBtn(page));
   await expect(dialog(page)).toBeVisible();
-  await ctl({ op: "status_delta", data: { permissions: { ...PERMS_ALL } } });
-  await page.getByRole("button", { name: "Abort", exact: true }).first().click();
+  await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await page.waitForTimeout(300);
-  const all = await starts();
-  expect(all.length, "nothing after the void").toBe(1);
-  // the next press is a new attempt
+  expect((await starts()).length, "nothing after the void").toBe(1);
+  expect((await sent()).some(c => c.cmd === "estop"), "Escape is E-Stop").toBe(true);
+  // the next press is a new attempt; another client's Abort voids it too
   await hold(page, startBtn(page));
   await expect(dialog(page)).toBeVisible();
+  // another device presses Abort (a second app page on the same gateway)
+  const other = await page.context().newPage();
+  await other.goto(MOCK);
+  await expect(other.locator("input.setupInput").first()).toBeVisible();
+  await other.getByRole("button", { name: "Abort", exact: true }).first().click();
+  await other.close();
+  await expect(dialog(page)).toHaveCount(0);
+  await page.waitForTimeout(300);
   expect((await starts()).map(c => c.attempt)).toEqual([1, 2]);
 });
 
@@ -206,4 +216,49 @@ test("Run from line: the entry ask for the frozen job is answered with `unchecke
   expect(consent!.attempt).toBe(ask!.attempt);
   expect(consent!.line).toBe(ask!.line);
   await expect(dialog(page), "no second question for the run from line").toHaveCount(0);
+});
+
+test("the cost on the main thread: the start gesture and the dialog opening (the longest task, measured)", async ({ page }, info) => {
+  // Real time on purpose (no page clock: it fakes performance.now). A
+  // MessageChannel loop records the longest gap between two of its turns —
+  // the longest task that ran in between. Three windows: idle (the
+  // baseline), the hold through the send and the reply, the question's
+  // dialog opening on the release.
+  await ready(page, {}, true);
+  await ctl({ op: "startPolicy", policy: { ask: ASK } });
+  const arm = () => page.evaluate(() => {
+    const w = window as unknown as { __gap: { max: number; last: number; on: boolean } };
+    w.__gap = { max: 0, last: performance.now(), on: true };
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => {
+      const now = performance.now();
+      w.__gap.max = Math.max(w.__gap.max, now - w.__gap.last);
+      w.__gap.last = now;
+      if (w.__gap.on) ch.port2.postMessage(0);
+    };
+    ch.port2.postMessage(0);
+  });
+  const read = () => page.evaluate(() => {
+    const w = window as unknown as { __gap: { max: number; on: boolean } };
+    w.__gap.on = false;
+    return Math.round(w.__gap.max * 10) / 10;
+  });
+  await arm();
+  await page.waitForTimeout(1500);
+  const idle = await read();
+  await pointAt(page, startBtn(page));
+  await arm();
+  await page.mouse.down();
+  await page.waitForTimeout(HOLD_MS);
+  await expect.poll(async () => (await starts()).length).toBe(1);
+  const gesture = await read();
+  await arm();
+  await page.mouse.up();
+  await expect(dialog(page)).toBeVisible();
+  await page.waitForTimeout(300);
+  const opening = await read();
+  info.annotations.push({ type: "longest task ms", description: JSON.stringify({ idle, gesture, opening }) });
+  console.log(`[start-cost] longest task ms: idle ${idle}, hold+send+reply ${gesture}, dialog opening ${opening}`);
+  expect(gesture, "the gesture computes nothing heavy").toBeLessThan(200);
+  expect(opening, "the dialog opens without a long task").toBeLessThan(200);
 });
