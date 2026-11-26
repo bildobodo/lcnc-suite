@@ -213,8 +213,9 @@ class TheLinkContracts(unittest.TestCase):
         connect_fake(self)
         replies = []
 
-        async def reply(_ws, m):
+        def reply(_client, m):   # the handler's reply into its outbox (central Abort, R506)
             replies.append(m)
+            return True
 
         async def revoked_during(msg, armed, conn_key=None):
             gateway._revoke_link("test: the connection went away")
@@ -222,7 +223,7 @@ class TheLinkContracts(unittest.TestCase):
 
         client = types.SimpleNamespace(armed=True, conn_key="k", cmd_preempted_by=None)
         with mock.patch.object(gateway, "handle_command", revoked_during), \
-                mock.patch.object(gateway, "ws_send_json", reply):
+                mock.patch.object(gateway, "_client_reply", reply):
             asyncio.run(gateway._execute_client_command(7, client, None, {"cmd": "mdi", "req_id": 3}))
         self.assertEqual(replies[-1]["ok"], False)
         self.assertEqual(replies[-1]["error"], "LinuxCNC not connected")

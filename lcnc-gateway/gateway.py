@@ -391,6 +391,48 @@ _JOG_LEASE_FRAMES = frozenset({"jog_cont", "jog_cont_multi", "jog_change", "jog_
 # branch jog-stops under _cmd_lock and flips client.armed; cancelling it
 # would leave the flip with no reply.
 _WS_NO_PREEMPT = _WS_STOP_CMDS | {"arm"}
+
+
+def _is_disarm(msg: Mapping[str, Any]) -> bool:
+    """An `arm` that disarms — the handler's own test: only the literal
+    `true` arms (package 3a, R363), anything else disarms."""
+    return msg.get("cmd") == "arm" and msg.get("armed") is not True
+
+
+def _dropped_at_stop(msg: Mapping[str, Any]) -> bool:
+    """Q505-1 (operator 2026-11-26, Codex R514): an Abort or E-Stop arrival
+    drops every QUEUED command of EVERY connection except the stops — ONE
+    predicate for the sender's queue and every other one. `arm` is decided
+    by its payload: a queued re-arm drops (an Abort leaves nobody armed by a
+    command read before it); a queued DISARM stays with its owed jog stop.
+    Stop-class commands stay (a jog_change keeps only its stop half — its
+    lease ends at the arrival). An arm already in flight is never cancelled
+    (_WS_NO_PREEMPT): a dispatched state change is not taken back."""
+    cmd = msg.get("cmd")
+    if cmd in _WS_STOP_CMDS:
+        return False
+    if cmd == "arm":
+        return not _is_disarm(msg)
+    return True
+
+
+def _kept_at_disconnect(msg: Mapping[str, Any]) -> bool:
+    """A closing connection's QUEUED command that still runs (plan v2 §1.3,
+    Codex R505 MT505-01): the stop class, handed to its orphan task in
+    order. `arm` never — a closed connection is never armed afterwards, and
+    a queued disarm's jog stop is the disconnect's own (the client is still
+    armed then)."""
+    return msg.get("cmd") in _WS_STOP_CMDS
+
+
+def _finished_at_disconnect(msg: Optional[Mapping[str, Any]]) -> bool:
+    """A command IN FLIGHT at the disconnect that runs to its end instead of
+    being cancelled: a stop, and a disarm — its state change happened at its
+    start, its jog stop is owed (Codex R514: an in-flight disarm must not
+    vanish between the two; the disconnect's own jog stop skips a client no
+    longer armed). A re-arm in flight is cancelled: nothing of it runs
+    after the close."""
+    return msg is not None and (_kept_at_disconnect(msg) or _is_disarm(msg))
 # Client heartbeat budget (s): status_loop disarms an armed client whose
 # last heartbeat is older than this. Module-level so tests can shrink it.
 _HB_STALL_SEC = 3.0
@@ -6076,13 +6118,12 @@ async def _expire_jog_lease(lease: "_jog_lease_mod.Lease") -> None:
 
 
 async def _notify_lease_owner(conn_key: str, frame: Dict[str, Any]) -> None:
-    """Send `frame` to the connection that owns the lease (if still open)."""
+    """Send `frame` to the connection that owns the lease (if still open) —
+    into its outbox (R506: no producer awaits a socket)."""
     for c in list(_clients.values()):
         if hmac.compare_digest(c.conn_key, conn_key):
-            try:
-                await ws_send_json(c.ws, frame)
-            except Exception as e:  # noqa: BLE001 - a closing socket: its jogs stop on the disconnect path
-                _trace.emit("jog.lease_notify_failed", level="warn", exc=type(e).__name__)
+            if not _client_reply(c, frame):   # a closing socket: its jogs stop on the disconnect path
+                _trace.emit("jog.lease_notify_failed", level="warn", exc="outbox_closed")
             return
 
 
@@ -6171,17 +6212,16 @@ def _settle_leases_ended_by(whys: Tuple[str, ...], conn_key: Optional[str] = Non
         _settle_lease(lz.key)
 
 
-async def _tell_leases_ended(ws: Any, ids: List[int], why: str) -> None:
+def _tell_leases_ended(client: Any, ids: List[int], why: str) -> None:
     """Tell the page its leases were ended by a STOP (abort, E-Stop, a
     disarm): each gesture ends WITHOUT the page-delay words — the operator
-    (or the safety path) stopped it. Best effort: a renewal the page sends
-    meanwhile is answered dead, and the page has ended the id by then."""
+    (or the safety path) stopped it. Into the connection's outbox (never
+    awaited, R506); best effort: a renewal the page sends meanwhile is
+    answered dead, and the page has ended the id by then."""
     for lease_id in ids:
-        try:
-            await ws_send_json(ws, {"type": "jog_lease_expired", "id": lease_id, "axes": [], "stop_failed": [],
-                                    "reason": why})
-        except Exception as e:  # noqa: BLE001 - a closing socket: the page ends its gestures with it
-            _trace.emit("jog.lease_notify_failed", level="warn", exc=type(e).__name__)
+        if not _client_reply(client, {"type": "jog_lease_expired", "id": lease_id, "axes": [], "stop_failed": [],
+                                      "reason": why}):
+            _trace.emit("jog.lease_notify_failed", level="warn", exc="outbox_closed")
             return
 
 
@@ -6650,7 +6690,8 @@ async def _send_settings_view(ws, client, kind: str, created: bool = False) -> N
     """This connection's settings view — the machine's sections and its
     device's — as `settings_init` / `settings_changed`; remembered, so the
     status loop pushes only a CHANGED view (a device's change reaches only
-    that device's connections)."""
+    that device's connections). Into the connection's outbox (R506): it
+    answers a hello / get_settings, after that reply."""
     try:
         view = await asyncio.to_thread(settings_view, client.device_id)
     except Exception as e:
@@ -6660,8 +6701,8 @@ async def _send_settings_view(ws, client, kind: str, created: bool = False) -> N
     device = dict(view["device"])
     if created:
         device["created"] = True   # made by THIS hello: a browser that had one sees it was removed
-    await ws_send_json(ws, {"type": kind, "settings": view["settings"], "revs": view["revs"],
-                            "device": device, "armed": client.armed})
+    _client_reply(client, {"type": kind, "settings": view["settings"], "revs": view["revs"],
+                           "device": device, "armed": client.armed})
 
 
 def _settings_refusal(echo: Dict[str, Any], error: str, **extra) -> Dict[str, Any]:
@@ -12185,6 +12226,9 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # during the pre-first-client window. The poller's `if not _clients`
     # branch sleeps cheaply, so running from boot is harmless.
     _start_status_poller()
+    # The stop lane (central Abort): ONE gateway-owned task writes every
+    # Abort / E-Stop from its arrival on, independent of any socket.
+    _start_stop_lane()
     # Bound-instance liveness, independent of connected clients (session binding).
     register_bg_task(asyncio.create_task(_instance_watch_loop()))
     # The tool table file: LinuxCNC's own writes reach the clients (P4-2)
@@ -14341,7 +14385,411 @@ def _req_echo(msg: Dict[str, Any]) -> Dict[str, Any]:
     return {"req_id": rid} if rid is not None else {}
 
 
-async def _execute_client_command(client_id: int, client, ws: WebSocket, msg: Dict[str, Any]) -> None:
+# ── The reply outbox (central Abort, plan v2 §3.2; Codex R506 MT505-03) ──
+# Every frame that ANSWERS a connection goes into its outbox and is sent by
+# ONE sender task per connection, in the order it went in. No producer — the
+# reader, the command worker, a handler, the stop lane, a lease timer — ever
+# awaits a socket: an Abort's way to the controller never waits behind a
+# reply (R505's probe: the worker's "Preempted by abort" send held the
+# queued Abort until the reply went out). The send itself keeps its 200 ms
+# bound (ws_fanout.WS_SEND_TIMEOUT_S). The status fan-out and the
+# connect-time frames keep their own path (R506: no move of the whole fan-out).
+#
+# The migrated sends, listed once (R506): the reader's direct answers —
+# binary / invalid / malformed frame, `pong`, `jog_renew`'s dead ids, the
+# hello's reply and its settings_init, safety_trip_ack, get_settings /
+# save_settings, the device commands, timing_log, halshow_live /
+# halshow_refresh, a full queue, a refused frame; the supersede replies (own
+# and other connections); the worker's "Preempted by" and exception replies;
+# every handler reply (_execute_client_command, the arm handshake and its
+# early refusal); the lease notices (_tell_leases_ended, the expiry's
+# _notify_lease_owner); the stop lane's outcomes; the status loop's
+# heartbeat-timeout reply.
+_WS_REPLY_OUTBOX_MAX = 256
+# The frames a stop's origin is owed: an undeliverable one is named in the
+# trace (ws.stop_reply_undelivered), never lost silently.
+_STOP_REPLY_CMDS = frozenset({"abort", "estop"})
+
+
+def _client_reply(client: Any, frame: Dict[str, Any]) -> bool:
+    """Queue ONE answer frame for `client` (synchronous — never awaited by
+    its producer). False when it cannot go out any more: the connection
+    closed, or its outbox overflowed — that overflow closes the connection
+    as a slow consumer, the same rule as a send past its timeout (Codex
+    R506 Q2-C3: the transition to closing happens ONCE, synchronously; no
+    further frames, no second close task). Never raises."""
+    box = getattr(client, "outbox", None)
+    if box is None:
+        _trace.emit("ws.reply_no_outbox", level="error", frame=str(frame.get("type")), cmd=frame.get("cmd"))
+        return False
+    if client.outbox_closed:
+        return False
+    if box.qsize() >= _WS_REPLY_OUTBOX_MAX:
+        client.outbox_closed = True
+        _trace.emit("ws.reply_outbox_overflow", level="warn", peer=getattr(client, "ip", "?"),
+                    depth=box.qsize(), frame=str(frame.get("type")), cmd=frame.get("cmd"))
+        _outbox_undelivered(client, [frame, *_drain_queue(box)], "overflow")
+        ws = getattr(client, "ws", None)
+        if ws is not None:
+            try:
+                register_bg_task(asyncio.get_running_loop().create_task(
+                    _ws_fanout._safe_ws_close(ws, getattr(client, "ip", "?"))))
+            except RuntimeError:   # no running loop (a direct call in a test): nothing to close on
+                pass
+        return False
+    box.put_nowait(frame)
+    return True
+
+
+def _drain_queue(q: "asyncio.Queue") -> List[Any]:
+    """Every item still in `q`, taken now (loop thread, no await)."""
+    out: List[Any] = []
+    while True:
+        try:
+            out.append(q.get_nowait())
+        except asyncio.QueueEmpty:
+            return out
+
+
+def _outbox_undelivered(client: Any, frames: List[Dict[str, Any]], why: str) -> None:
+    """Answers that will not reach their connection: a stop's outcome is
+    named one by one (its origin pressed a stop), the rest counted."""
+    if not frames:
+        return
+    for fr in frames:
+        if fr.get("type") == "reply" and fr.get("cmd") in _STOP_REPLY_CMDS:
+            _trace.emit("ws.stop_reply_undelivered", level="warn", peer=getattr(client, "ip", "?"),
+                        cmd=fr.get("cmd"), req_id=fr.get("req_id"), ok=fr.get("ok"), why=why)
+    _trace.emit("ws.reply_outbox_undelivered", level="info", peer=getattr(client, "ip", "?"), why=why,
+                count=len(frames), types=sorted({str(fr.get("cmd") or fr.get("type")) for fr in frames}))
+
+
+async def _outbox_send(ws: Any, frame: Dict[str, Any]) -> bool:
+    """ONE outbox frame through the bounded send: False when it did not go
+    out — a send past its 200 ms bound closes the socket and returns without
+    raising (ws_fanout), a closed socket answers nothing. Module global:
+    tests stand in a blocking send."""
+    _enc_ms, sent = await ws_send_measured(ws, frame)
+    return sent > 0
+
+
+async def _outbox_sender(client_id: int, client: Any) -> None:
+    """The connection's ONE reply sender: frames in the order they went in.
+    A frame that does not go out ends it — the socket is closing, the rest
+    is undeliverable (traced)."""
+    box = client.outbox
+    while True:
+        frame = await box.get()
+        why = "send_failed"
+        try:
+            ok = await _outbox_send(client.ws, frame)
+        except asyncio.CancelledError:
+            # the connection closed under this send: the frame is named (a
+            # stop's outcome among them), the rest is the close's to name
+            _outbox_undelivered(client, [frame], "disconnect")
+            raise
+        except Exception as e:  # noqa: BLE001 - a dying socket: the rest is undeliverable, said once
+            ok, why = False, type(e).__name__
+        if not ok:
+            client.outbox_closed = True
+            _outbox_undelivered(client, [frame, *_drain_queue(box)], why)
+            _trace.emit("ws.reply_sender_ended", level="info", client_id=client_id, why=why)
+            return
+
+
+# ── The stop lane (central Abort, plan v2 §1.2 / §2; Codex R505 MT505-01/02, R506) ──
+# Abort and E-Stop never enter a connection's queue: their ARRIVAL creates or
+# joins a job of this gateway-owned lane, and ONE lane task writes each job
+# through handle_command (which takes _cmd_lock itself — R506: no second
+# lock around it). The lane is no client task: neither a disconnect of an
+# origin nor another Abort's preemption can cancel a job between its arrival
+# and its write; only the lifespan's end does (traced). A job runs exactly
+# once: joins go to PENDING jobs only, a later arrival after the take is a new
+# job. Coalescing bounds the lane (≤ one pending job per kind, ≤ 2 pending +
+# 1 taken): an arrival of a kind already pending JOINS it — one write per
+# JOB, not per gesture (R506) — and is answered with the job's outcome as its
+# own reply; E-Stop never folds into Abort. Jobs run in the order of their
+# FIRST origin. Abort/E-Stop overtake the stops their sender queued before
+# them (Q2-C1, accepted R506) — they still wait for a write lock already held.
+_STOP_ORIGINS_MAX = 64
+#: what a stop's origin is told when the job's write failed (an exception, a
+#: refused or failed handler reply — R506: a returned ok:false counts too)
+STOP_NOT_TAKEN = {"abort": "Abort not taken — press E-Stop if it still moves",
+                  "estop": "E-Stop not taken — press the machine's E-Stop"}
+#: an arrival past the origin bound: joined to the pending job, its effect is
+#: the job's, but no outcome of its own follows (R506 Q2-C2 — never ok:true)
+STOP_JOINED_UNREPLIED = {"abort": "Abort queued — outcome not reported",
+                         "estop": "E-Stop queued — outcome not reported"}
+
+
+@dataclass
+class _StopJob:
+    job_id: int
+    kind: str                              # "abort" | "estop"
+    msg: Dict[str, Any]                    # the first origin's frame (what handle_command runs)
+    armed: bool                            # the first origin's arm at its arrival
+    conn_key: Optional[str]
+    origins: List[Dict[str, Any]]          # {client_id, conn_key, req_id, arrived_mono}, ≤ _STOP_ORIGINS_MAX
+    state: str = "pending"                 # pending → taken → written | write_failed
+    why: Optional[str] = None
+    unreplied: int = 0                     # joins past the bound (traced, not kept)
+
+
+class _StopLaneState:
+    """The lane's state, bound to the loop its task runs on (every lifespan
+    of the in-process tests opens a new loop)."""
+
+    def __init__(self) -> None:
+        self.jobs: "collections.deque[_StopJob]" = collections.deque()
+        self.taken: Optional[_StopJob] = None
+        self.wake: Optional[asyncio.Event] = None
+        self.task: Optional[asyncio.Task] = None
+        self.loop: Optional[asyncio.AbstractEventLoop] = None
+        self.seq = 0
+
+
+_stop_lane = _StopLaneState()
+
+
+def _start_stop_lane() -> None:
+    """The lane task on the running loop — started at lifespan start and
+    again by an arrival that finds none alive (a pending job without a task
+    would be a lost stop). Synchronous."""
+    loop = asyncio.get_running_loop()
+    lane = _stop_lane
+    if lane.task is not None and not lane.task.done() and lane.loop is loop:
+        return
+    if lane.loop is not loop and (lane.jobs or lane.taken):
+        # jobs of a loop that ended (a test's lifespan): never run here
+        _trace.emit("stop_lane.jobs_of_ended_loop", level="warn",
+                    jobs=[[j.job_id, j.kind, j.state] for j in lane.jobs])
+        lane.jobs.clear()
+        lane.taken = None
+    elif lane.task is not None and lane.loop is loop:
+        _trace.emit("stop_lane.restarted", level="error", pending=len(lane.jobs))
+    lane.loop = loop
+    lane.wake = asyncio.Event()
+    if lane.jobs:
+        lane.wake.set()
+    lane.task = register_bg_task(loop.create_task(_stop_lane_run()))
+
+
+def _stop_lane_admit(kind: str, client_id: int, client: Any, msg: Dict[str, Any]) -> Tuple[_StopJob, bool]:
+    """Create or join the lane job for one arrival. Returns (job, unreplied):
+    unreplied = joined past the origin bound (answered at once, `joined`)."""
+    _start_stop_lane()
+    lane = _stop_lane
+    origin = {"client_id": client_id, "conn_key": getattr(client, "conn_key", None),
+              "req_id": msg.get("req_id"), "arrived_mono": time.monotonic()}
+    for job in lane.jobs:
+        if job.kind == kind and job.state == "pending":
+            if len(job.origins) < _STOP_ORIGINS_MAX:
+                job.origins.append(origin)
+                _trace.emit("stop_lane.joined", job_id=job.job_id, kind=kind, client_id=client_id,
+                            origins=len(job.origins))
+                return job, False
+            job.unreplied += 1
+            _trace.emit("ws.stop_join_unreplied", level="warn", job_id=job.job_id, kind=kind,
+                        client_id=client_id, req_id=origin["req_id"], unreplied=job.unreplied)
+            return job, True
+    lane.seq += 1
+    job = _StopJob(job_id=lane.seq, kind=kind, msg=dict(msg), armed=bool(getattr(client, "armed", False)),
+                   conn_key=origin["conn_key"], origins=[origin])
+    lane.jobs.append(job)
+    assert lane.wake is not None
+    lane.wake.set()
+    _trace.emit("stop_lane.job_created", job_id=job.job_id, kind=kind, client_id=client_id,
+                pending=len(lane.jobs))
+    return job, False
+
+
+async def _run_stop_job(job: _StopJob) -> Any:
+    """ONE job's write: the command's existing body through handle_command
+    (its _cmd_lock, its pinned Link, its policy). Module global: tests stand
+    in a gate before the handler (the "taken, not yet started" point)."""
+    return await handle_command(job.msg, job.armed, job.conn_key)
+
+
+def _stop_job_done(job: _StopJob, reply: Any, ms: int) -> None:
+    """The job's outcome to every origin's outbox, each with its own req_id —
+    an origin whose connection is gone is named in the trace, never a reply
+    rerouted to another connection (R506)."""
+    ok = isinstance(reply, dict) and reply.get("ok") is True
+    job.state = "written" if ok else "write_failed"
+    if not ok:
+        job.why = str(reply.get("error")) if isinstance(reply, dict) else repr(reply)
+    _trace.emit("stop_lane.job_written" if ok else "stop_lane.job_failed", level="info" if ok else "error",
+                job_id=job.job_id, kind=job.kind, origins=len(job.origins), unreplied=job.unreplied,
+                ms=ms, why=job.why)
+    for o in job.origins:
+        frame: Dict[str, Any] = {"type": "reply", "cmd": job.kind,
+                                 **({"req_id": o["req_id"]} if o["req_id"] is not None else {})}
+        if ok:
+            frame.update(reply)
+        else:
+            frame.update({"ok": False, "error": STOP_NOT_TAKEN[job.kind], "why": job.why})
+        c = _clients.get(o["client_id"])
+        if c is None or c.conn_key != o["conn_key"]:
+            _trace.emit("ws.stop_reply_undelivered", level="warn", job_id=job.job_id, cmd=job.kind,
+                        client_id=o["client_id"], req_id=o["req_id"], ok=ok, why="disconnected")
+        elif not _client_reply(c, frame):
+            _trace.emit("ws.stop_reply_undelivered", level="warn", job_id=job.job_id, cmd=job.kind,
+                        client_id=o["client_id"], req_id=o["req_id"], ok=ok, why="outbox_closed")
+
+
+async def _stop_lane_run() -> None:
+    """THE lane task: the jobs in the order of their first origin, each
+    written once; a job's failure ends that job with its outcome and the
+    lane runs on (R506) — a following E-Stop is never left lying."""
+    lane = _stop_lane
+    try:
+        while True:
+            while not lane.jobs:
+                assert lane.wake is not None
+                lane.wake.clear()
+                await lane.wake.wait()
+            job = lane.jobs.popleft()
+            job.state = "taken"
+            lane.taken = job
+            t0 = time.monotonic()
+            try:
+                reply = await _run_stop_job(job)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - a failed write is the job's outcome, never the lane's end
+                _trace.emit_exc("stop_lane.write_exception", e, job_id=job.job_id, kind=job.kind)
+                reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            lane.taken = None
+            try:
+                _stop_job_done(job, reply, round((time.monotonic() - t0) * 1000))
+            except Exception as e:  # noqa: BLE001 - delivery never ends the lane
+                _trace.emit_exc("stop_lane.delivery_failed", e, job_id=job.job_id)
+    except asyncio.CancelledError:
+        left = ([lane.taken] if lane.taken is not None else []) + list(lane.jobs)
+        if left:
+            _trace.emit("stop_lane.cancelled_at_shutdown", level="warn",
+                        jobs=[[j.job_id, j.kind, j.state, len(j.origins)] for j in left])
+        raise
+
+
+def _void_start_asks_at_stop(by: str) -> list:
+    """INTEGRATION SEAM — the start message's S1 (Codex R505 Q-C11, plan v2
+    §8.3): an Abort or E-Stop arrival voids EVERY connection's open start
+    ask, in the same loop step as the drains, at EVERY arrival (a join and
+    one past the origin bound too). The start package (`feat/start-ask`)
+    lands S1 at the old abort entry as `_void_start_asks(by)`; at its
+    integration this body becomes `return _void_start_asks(by)` — kept as
+    _stop_arrival's own step 3. This branch has no start asks: nothing to
+    void."""
+    return []
+
+
+def _tell_start_asks_voided_at_stop(voided: list, by: str) -> None:
+    """INTEGRATION SEAM — S3: each voided ask's owning connection is told
+    (`start_ask_voided {ask_id, attempt, by}`) THROUGH ITS OUTBOX
+    (_client_reply), never an awaited send (R506 MT505-03 — the start
+    package's _tell_start_asks_voided awaits ws_send_json in a task and
+    moves here at integration). Nothing to tell on this branch."""
+    return None
+
+
+def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -> Optional[_StopJob]:
+    """An Abort or E-Stop ARRIVED at its reader (plan v1 §6.2, v2 §3.3; Codex
+    R505 Q-C2, R506 Q2-C1). Synchronous — ONE loop step, no await, no lock —
+    and run in FULL at every arrival, a join and one past the origin bound
+    too (R506: what began between two Aborts must not survive the second):
+      1. drain every connection's queue (_dropped_at_stop, Q505-1),
+      2. release every dropped item's action hold — before any reply exists,
+      3. void every open start ask (S1 seam),
+      4. preempt every connection's in-flight non-stop handler,
+      5. end every connection's live jog leases (ended_by = the stop's kind:
+         its written stop settles them),
+      6. create or join the lane job — never skipped (a failure above is
+         traced; the stop still goes to the lane),
+      7. the replies and notices into the outboxes.
+    Returns the job (None only when the lane itself failed — traced)."""
+    dropped: List[Tuple[int, Any, list]] = []
+    ended: List[Tuple[Any, List[int]]] = []
+    voided: list = []
+    job: Optional[_StopJob] = None
+    unreplied = False
+    try:
+        for cid, c in list(_clients.items()):            # 1
+            try:
+                items = _drain_queue(c.cmd_queue)
+                drop = [it for it in items if _dropped_at_stop(it[0])]
+                for it in items:
+                    if not _dropped_at_stop(it[0]):
+                        c.cmd_queue.put_nowait(it)       # kept: in their FIFO order
+                if drop:
+                    dropped.append((cid, c, drop))
+            except Exception as e:  # noqa: BLE001 - one connection's fault never skips the stop
+                _trace.emit_exc("stop.drain_failed", e, client_id=cid, by=by)
+        for _cid, _c, drop in dropped:                   # 2
+            for _m, _t, act in drop:
+                _release_action(act, "superseded")       # never run: only its hold ends
+        voided = _void_start_asks_at_stop(by)            # 3
+        _preempt_inflight(by=by, from_client=from_client)   # 4
+        for _cid, c in list(_clients.items()):           # 5
+            ids = _end_client_leases(c.conn_key, why=by)
+            if ids:
+                ended.append((c, ids))
+    except Exception as e:  # noqa: BLE001 - traced; the job below is created regardless
+        _trace.emit_exc("stop.arrival_step_failed", e, by=by, from_client=from_client)
+    finally:
+        try:                                             # 6
+            job, unreplied = _stop_lane_admit(by, from_client, sender, msg)
+        except Exception as e:  # noqa: BLE001 - the one way this stop could be lost: said loudly
+            _trace.emit_exc("stop.lane_admit_failed", e, by=by, from_client=from_client)
+    for cid, c, drop in dropped:                         # 7
+        text = f"Superseded by {by}" if cid == from_client else f"Superseded by {by} from another client"
+        for m, _t, _a in drop:
+            _client_reply(c, {"type": "reply", "cmd": m.get("cmd"), "ok": False, "error": text, **_req_echo(m)})
+        _trace.emit("ws.command_superseded", level="warn", client_id=cid, by=by, from_client=from_client,
+                    count=len(drop), cmds=[m.get("cmd") for m, _, _ in drop])
+    for c, ids in ended:
+        _tell_leases_ended(c, ids, by)
+    _tell_start_asks_voided_at_stop(voided, by)
+    if job is None:
+        _client_reply(sender, {"type": "reply", "cmd": by, "ok": False, "error": STOP_NOT_TAKEN[by],
+                               **_req_echo(msg)})
+    elif unreplied:
+        _client_reply(sender, {"type": "reply", "cmd": by, "ok": False, "joined": job.job_id,
+                               "error": STOP_JOINED_UNREPLIED[by], **_req_echo(msg)})
+    return job
+
+
+async def _orphan_stops(client_id: int, client: Any, inflight: Optional[asyncio.Task],
+                        inflight_msg: Optional[Dict[str, Any]], stops: List[Tuple[Dict[str, Any], Any]]) -> None:
+    """A closed connection's owed stops (plan v2 §1.3, Codex R505 MT505-01,
+    R506): the handler in flight at the close — a stop, or a disarm past its
+    state change — runs to its END; then the stops still queued run in their
+    order, each exactly once, through the same command body, their replies
+    discarded (the outbox is closed). A failure of one never drops the rest.
+    A jog_change among them runs under its lease already ended at the close:
+    its stop half is written, its start half refused at the write."""
+    if inflight is not None:
+        await asyncio.wait({inflight})
+        _trace.emit("ws.stop_finished_after_disconnect", level="warn", client_id=client_id,
+                    cmd=(inflight_msg or {}).get("cmd"), cancelled=inflight.cancelled(),
+                    exc=(type(inflight.exception()).__name__
+                         if not inflight.cancelled() and inflight.exception() is not None else None))
+    for msg, act in stops:
+        ctx = contextvars.copy_context()
+        ctx.run(_current_action.set, act)
+        t = asyncio.get_running_loop().create_task(_execute_client_command(client_id, client, None, msg),
+                                                   context=ctx)
+        t.add_done_callback(_retrieve_task_exc)
+        try:
+            await asyncio.wait({t})
+        finally:
+            _release_action(act, _handler_end(t) if t.done() else "dropped")
+        exc = t.exception() if t.done() and not t.cancelled() else None
+        _trace.emit("ws.stop_written_after_disconnect", level="warn", client_id=client_id,
+                    cmd=msg.get("cmd"), exc=type(exc).__name__ if exc is not None else None)
+
+
+async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket], msg: Dict[str, Any]) -> None:
     """ONE queued command for ONE client — run by that client's cmd_worker in
     ws_endpoint, never by the reader (2026-09-03, see _WS_CMD_QUEUE_MAX).
 
@@ -14368,7 +14816,7 @@ async def _execute_client_command(client_id: int, client, ws: WebSocket, msg: Di
         # before the machine can come back up. Disarming is always
         # allowed.
         if want_armed and _unacked_trip is not None:
-            await ws_send_json(ws, {
+            _client_reply(client, {
                 "type": "reply",
                 "cmd": "arm",
                 "ok": False,
@@ -14387,7 +14835,7 @@ async def _execute_client_command(client_id: int, client, ws: WebSocket, msg: Di
         # the released-jog-button hazard and matches the "all paths
         # to disarmed do the same thing" principle.
         if _was_armed and not client.armed:
-            await _tell_leases_ended(ws, _end_client_leases(client.conn_key, why="disarm"), "disarm")
+            _tell_leases_ended(client, _end_client_leases(client.conn_key, why="disarm"), "disarm")
             if _cmd_now() is not None and not _shutting_down:
                 try:
                     async with _get_cmd_lock():
@@ -14408,7 +14856,7 @@ async def _execute_client_command(client_id: int, client, ws: WebSocket, msg: Di
                 "safety.explicit_armed",
                 client_id=client_id,
             )
-        await ws_send_json(ws, {"type": "reply", "cmd": "arm", "ok": True, "armed": client.armed, **_echo})
+        _client_reply(client, {"type": "reply", "cmd": "arm", "ok": True, "armed": client.armed, **_echo})
         return
 
     _set_phase(f"handle_command cmd={msg.get('cmd', '?')} client#{client_id}")
@@ -14445,7 +14893,7 @@ async def _execute_client_command(client_id: int, client, ws: WebSocket, msg: Di
             _bulk.preview_version += 1
             _bulk.last_file = None
             _bulk.last_mtime = None
-    await ws_send_json(ws, {"type": "reply", "cmd": msg.get("cmd"), **_echo, **reply})
+    _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), **_echo, **reply})
 
 
 @app.websocket("/ws")
@@ -14611,8 +15059,8 @@ async def ws_endpoint(ws: WebSocket):
                             client.viewer_init_sent = False
                         if client.armed:
                             client.armed = False
-                            await _tell_leases_ended(ws, _end_client_leases(client.conn_key, why="not_connected"),
-                                                     "not_connected")
+                            _tell_leases_ended(client, _end_client_leases(client.conn_key, why="not_connected"),
+                                               "not_connected")
                         try:
                             await ws_send_json(ws, {
                                 "type": "status_error",
@@ -15010,8 +15458,8 @@ async def ws_endpoint(ws: WebSocket):
                         if _hb_stalled(_clients[client_id].last_hb_mono, time.monotonic()):
                             if client.armed:
                                 client.armed = False
-                                await _tell_leases_ended(ws, _end_client_leases(client.conn_key, why="hb_stall"),
-                                                         "hb_stall")
+                                _tell_leases_ended(client, _end_client_leases(client.conn_key, why="hb_stall"),
+                                                   "hb_stall")
                                 try:
                                     async with _get_cmd_lock():
                                         await _jog_stop_for_client()
@@ -15051,18 +15499,16 @@ async def ws_endpoint(ws: WebSocket):
                                     inflight_ms=(round((_now_m - _c.cmd_inflight_since_mono) * 1000)
                                                  if _c.cmd_inflight else None),
                                 )
-                                try:
-                                    await ws_send_json(ws, {"type": "reply", "ok": False, "error": "Heartbeat timeout \u2014 disarmed for safety", "armed": False})
-                                except Exception as _e:
+                                if not _client_reply(client, {"type": "reply", "ok": False, "error": "Heartbeat timeout \u2014 disarmed for safety", "armed": False}):
                                     # Server-side disarm already happened; the
-                                    # notification just didn't reach the client.
+                                    # notification just can't reach the client.
                                     # UI may show stale armed state until the
                                     # next status frame. Logged so the missed
                                     # signal is auditable rather than silently
                                     # lost.
                                     _trace.emit(
                                         "safety.disarm_notify_failed", level="warn",
-                                        client_id=client_id, exc=type(_e).__name__, err=str(_e),
+                                        client_id=client_id, exc="outbox_closed", err="",
                                     )
                             else:
                                 # Non-armed client stalled — evict to keep _clients accurate
@@ -15109,7 +15555,9 @@ async def ws_endpoint(ws: WebSocket):
         # jog_cont → jog_stop); the reader returns to ws.receive() at once,
         # so this client's heartbeats can never wait behind a handler (the
         # touchoff/capture false-disarm class — see _WS_CMD_QUEUE_MAX).
-        cmd_queue = asyncio.Queue()
+        # The queue lives on the ClientState (central Abort: an Abort on ANY
+        # connection drains it in one loop step, _stop_arrival).
+        cmd_queue = client.cmd_queue
 
         async def cmd_worker():
             _set_phase(f"ws.worker.entry client#{client_id}")
@@ -15119,6 +15567,7 @@ async def ws_endpoint(ws: WebSocket):
                 _wcmd = _wmsg.get("cmd")
                 _wecho = _req_echo(_wmsg)
                 client.cmd_inflight = _wcmd
+                client.cmd_inflight_msg = _wmsg
                 client.cmd_inflight_since_mono = time.monotonic()
                 client.cmd_preempted_by = None
                 _queued_ms = round((client.cmd_inflight_since_mono - _enq) * 1000)
@@ -15146,10 +15595,22 @@ async def ws_endpoint(ws: WebSocket):
                     try:
                         await asyncio.wait({inflight})
                     except asyncio.CancelledError:
-                        inflight.cancel()
-                        _trace.emit("ws.command_cancelled_on_disconnect", level="warn",
-                                    client_id=client_id, cmd=_wcmd,
-                                    ran_ms=round((time.monotonic() - client.cmd_inflight_since_mono) * 1000))
+                        # The disconnect (or the lifespan's end) cancels THIS
+                        # worker. A stop in flight — or a disarm, whose state
+                        # change already happened and whose jog stop is owed
+                        # (Codex R514) — is NOT cancelled: the disconnect hands
+                        # it to its orphan task, which awaits it to its end
+                        # (plan v2 §1.3, Codex R505 MT505-01). Everything else
+                        # is cancelled as before.
+                        if _finished_at_disconnect(_wmsg):
+                            _trace.emit("ws.command_detached_on_disconnect", level="warn",
+                                        client_id=client_id, cmd=_wcmd,
+                                        ran_ms=round((time.monotonic() - client.cmd_inflight_since_mono) * 1000))
+                        else:
+                            inflight.cancel()
+                            _trace.emit("ws.command_cancelled_on_disconnect", level="warn",
+                                        client_id=client_id, cmd=_wcmd,
+                                        ran_ms=round((time.monotonic() - client.cmd_inflight_since_mono) * 1000))
                         raise
                     _ran_ms = round((time.monotonic() - client.cmd_inflight_since_mono) * 1000)
                     if inflight.cancelled():
@@ -15157,12 +15618,11 @@ async def ws_endpoint(ws: WebSocket):
                         if _by:
                             _trace.emit("ws.command_preempted", level="warn", client_id=client_id,
                                         cmd=_wcmd, by=_by, ran_ms=_ran_ms)
-                            try:
-                                await ws_send_json(ws, {"type": "reply", "cmd": _wcmd, "ok": False,
-                                                        "error": f"Preempted by {_by}", **_wecho})
-                            except Exception as _we2:  # noqa: BLE001
-                                _trace.emit("ws.command_error_reply_failed", level="warn",
-                                            client_id=client_id, cmd=_wcmd, exc=type(_we2).__name__)
+                            # into the outbox — the worker takes its next item
+                            # at once (R505 MT505-03: this awaited send held a
+                            # queued Abort until the reply went out)
+                            _client_reply(client, {"type": "reply", "cmd": _wcmd, "ok": False,
+                                                   "error": f"Preempted by {_by}", **_wecho})
                         else:
                             # Lifespan shutdown cancels bg tasks directly.
                             _trace.emit("ws.command_cancelled", level="warn", client_id=client_id,
@@ -15182,20 +15642,19 @@ async def ws_endpoint(ws: WebSocket):
                     else:  # never kill the socket silently
                         _trace.emit("ws.command_exception", level="error", client_id=client_id,
                                     cmd=_wcmd, exc=type(_we).__name__, msg=str(_we))
-                        try:
-                            await ws_send_json(ws, {"type": "reply", "cmd": _wcmd, "ok": False,
-                                                    "error": f"{type(_we).__name__}: {_we}", **_wecho})
-                        except Exception as _we2:  # noqa: BLE001
-                            _trace.emit("ws.command_error_reply_failed", level="warn",
-                                        client_id=client_id, cmd=_wcmd, exc=type(_we2).__name__)
+                        _client_reply(client, {"type": "reply", "cmd": _wcmd, "ok": False,
+                                               "error": f"{type(_we).__name__}: {_we}", **_wecho})
                 finally:
                     client.cmd_inflight = None
+                    client.cmd_inflight_msg = None
                     client.cmd_inflight_since_mono = 0.0
                     client.cmd_inflight_task = None
                     client.cmd_preempted_by = None
                     _set_phase(f"ws.worker.done cmd={_wcmd} client#{client_id}")
 
         cmd_task = register_bg_task(asyncio.create_task(cmd_worker()))
+        # The connection's ONE reply sender (outbox, R506 MT505-03).
+        outbox_task = register_bg_task(asyncio.create_task(_outbox_sender(client_id, client)))
 
     _disc_reason = "unknown"
     # Captured on `cmd:"hello"`; the finally block uses this to register
@@ -15225,13 +15684,13 @@ async def ws_endpoint(ws: WebSocket):
                     _trace.emit("ws.binary_frame_rejected", level="warn",
                                 client_id=client_id,
                                 bytes=len(_wsmsg.get("bytes") or b""))
-                await ws_send_json(ws, {"type": "reply", "ok": False,
+                _client_reply(client, {"type": "reply", "ok": False,
                                         "error": "Commands must be text JSON frames"})
                 continue
             try:
                 msg = json.loads(raw)
             except Exception:
-                await ws_send_json(ws, {"type": "reply", "ok": False, "error": "Invalid JSON"})
+                _client_reply(client, {"type": "reply", "ok": False, "error": "Invalid JSON"})
                 continue
             # package 3a (#27, Codex R363 VM363-03): a frame that is no object, or
             # whose cmd is no string, is answered and the socket keeps reading —
@@ -15243,7 +15702,7 @@ async def ws_endpoint(ws: WebSocket):
                     _clients[client_id].frames_rx += 1
                 _trace.emit("ws.frame_malformed", level="warn", client_id=client_id, kind=type(msg).__name__,
                             cmd_type=type(msg.get("cmd")).__name__ if isinstance(msg, dict) else None)
-                await ws_send_json(ws, {"type": "reply", "ok": False, "error": "Malformed frame — reload the page",
+                _client_reply(client, {"type": "reply", "ok": False, "error": "Malformed frame — reload the page",
                                         **(_req_echo(msg) if isinstance(msg, dict) else {})})
                 continue
             try:
@@ -15261,7 +15720,7 @@ async def ws_endpoint(ws: WebSocket):
                         _clients[client_id].hb_seq = (_hb_seq if isinstance(_hb_seq, int) and not isinstance(_hb_seq, bool)
                                                       and 0 <= _hb_seq < 2**53 else None)
                         _clients[client_id].hb_ring.append(_now_mono)
-                    await ws_send_json(ws, {"type": "pong"})
+                    _client_reply(client, {"type": "pong"})
                     continue
 
                 if msg.get("cmd") == "jog_renew":
@@ -15271,7 +15730,7 @@ async def ws_endpoint(ws: WebSocket):
                     # it (jogLease.ts). No reply on success; a dead id is
                     # answered so the page ends that gesture.
                     for _dead in _receive_jog_renew(client.conn_key, msg):
-                        await ws_send_json(ws, {"type": "jog_lease_expired", "id": _dead, "late_renewal": True})
+                        _client_reply(client, {"type": "jog_lease_expired", "id": _dead, "late_renewal": True})
                     continue
 
                 if msg.get("cmd") == "hello":
@@ -15292,7 +15751,7 @@ async def ws_endpoint(ws: WebSocket):
                         # and its TypeError ended the reader
                         _trace.emit("session.hello_malformed", level="warn", client_id=client_id,
                                     kind=type(_sid).__name__)
-                        await ws_send_json(ws, {"type": "reply", "ok": False,
+                        _client_reply(client, {"type": "reply", "ok": False,
                                                 "error": "Malformed hello — reload the page"})
                         continue
                     if isinstance(_sid, str) and _sid:
@@ -15351,7 +15810,7 @@ async def ws_endpoint(ws: WebSocket):
                     # This connection's key for protected HTTP writes (button
                     # gates BG-14) — minted with the connection, the same for
                     # every hello on it.
-                    await ws_send_json(ws, {"type": "reply", "ok": True, "armed": client.armed,
+                    _client_reply(client, {"type": "reply", "ok": True, "armed": client.armed,
                                             "conn_key": client.conn_key})
                     await _send_settings_view(ws, client, "settings_init", created=client.device_created)
                     client.device_created = False
@@ -15372,7 +15831,7 @@ async def ws_endpoint(ws: WebSocket):
                     if acked is None or msg.get("id") != acked:
                         _trace.emit("safety.trip_ack_refused", level="warn", client_id=client_id,
                                     trip_id=acked, named=str(msg.get("id"))[:40])
-                        await ws_send_json(ws, {"type": "reply", "ok": False, "error":
+                        _client_reply(client, {"type": "reply", "ok": False, "error":
                                                 "No trip to acknowledge" if acked is None
                                                 else "Trip changed — acknowledge again"})
                         continue
@@ -15381,7 +15840,7 @@ async def ws_endpoint(ws: WebSocket):
                     # Audit: without this, an acknowledged trip is invisible in the
                     # trace — an armed client after a trip looks like a gate bypass.
                     _trace.emit("safety.trip_acknowledged", client_id=client_id, trip_id=acked)
-                    await ws_send_json(ws, {"type": "reply", "ok": True})
+                    _client_reply(client, {"type": "reply", "ok": True})
                     continue
 
                 if msg.get("cmd") == "get_settings":
@@ -15393,15 +15852,15 @@ async def ws_endpoint(ws: WebSocket):
                         # under _source_lock (a program upload may hold it): never
                         # awaited here — the reader keeps reading heartbeats
                         async def _reply_later(m=msg):
-                            await ws_send_json(ws, await _ws_save_settings(client, m))
+                            _client_reply(client, await _ws_save_settings(client, m))
                         register_bg_task(asyncio.create_task(_reply_later()))
                         continue
-                    await ws_send_json(ws, await _ws_save_settings(client, msg))
+                    _client_reply(client, await _ws_save_settings(client, msg))
                     continue
 
                 if (msg.get("cmd") == "device_rename" or msg.get("cmd") == "device_reset"
                         or msg.get("cmd") == "device_delete"):
-                    await ws_send_json(ws, await _ws_device_command(client, msg))
+                    _client_reply(client, await _ws_device_command(client, msg))
                     continue
 
                 if msg.get("cmd") == "client_diag":
@@ -15425,7 +15884,7 @@ async def ws_endpoint(ws: WebSocket):
                 if msg.get("cmd") == "timing_log":
                     global _timing_log_enabled, _timing_log_path
                     if not isinstance(msg.get("enable"), bool):   # a JSON boolean (R363)
-                        await ws_send_json(ws, {"type": "reply", "ok": False, "enabled": _timing_log_enabled,
+                        _client_reply(client, {"type": "reply", "ok": False, "enabled": _timing_log_enabled,
                                                 "error": "timing_log: enable must be true or false"})
                         continue
                     _timing_log_enabled = msg["enable"]
@@ -15436,7 +15895,7 @@ async def ws_endpoint(ws: WebSocket):
                         if not base:
                             _trace.emit("timing.log_no_log_dir", level="error")
                             _timing_log_enabled = False
-                            await ws_send_json(ws, {"type": "reply", "ok": False, "enabled": False})
+                            _client_reply(client, {"type": "reply", "ok": False, "enabled": False})
                             continue
                         timing_dir = os.path.join(base, "timing")
                         os.makedirs(timing_dir, exist_ok=True)
@@ -15445,12 +15904,12 @@ async def ws_endpoint(ws: WebSocket):
                     else:
                         if _timing_log_path:
                             _trace.emit("timing.log_stopped", path=_timing_log_path)
-                    await ws_send_json(ws, {"type": "reply", "ok": True, "enabled": _timing_log_enabled})
+                    _client_reply(client, {"type": "reply", "ok": True, "enabled": _timing_log_enabled})
                     continue
 
                 if msg.get("cmd") == "halshow_live":
                     if not isinstance(msg.get("on"), bool):   # a JSON boolean (R363)
-                        await ws_send_json(ws, {"type": "reply", "ok": False,
+                        _client_reply(client, {"type": "reply", "ok": False,
                                                 "error": "halshow_live: on must be true or false"})
                         continue
                     on = msg["on"]
@@ -15462,7 +15921,7 @@ async def ws_endpoint(ws: WebSocket):
                         # Drop any stale flag so subscriber gets a fresh snapshot
                         _halshow_topology_sent.pop(client_id, None)
                         _ensure_halshow_loop()
-                    await ws_send_json(ws, {"type": "reply", "ok": True})
+                    _client_reply(client, {"type": "reply", "ok": True})
                     continue
 
                 if msg.get("cmd") == "halshow_refresh":
@@ -15470,7 +15929,7 @@ async def ws_endpoint(ws: WebSocket):
                     # Clears every subscriber's sent-flag so the rebuilt graph re-sends.
                     _invalidate_halshow_topology()
                     _halshow_topology_sent.clear()
-                    await ws_send_json(ws, {"type": "reply", "ok": True})
+                    _client_reply(client, {"type": "reply", "ok": True})
                     continue
 
                 if msg.get("cmd") == "tab_visibility":
@@ -15516,33 +15975,17 @@ async def ws_endpoint(ws: WebSocket):
                 # class commands get 4× the headroom and are never rejected first.
                 _rcmd = msg.get("cmd")
                 if _rcmd in _WS_PREEMPT_CMDS:
-                    # A stop supersedes the work this client sent before it: drop
-                    # the queued non-stop commands (replied + traced, never
-                    # silent), keep stops/arm in their FIFO order ahead of this
-                    # one, and cancel every client's in-flight handler. All on
-                    # the loop thread — the worker is either parked in get() or
-                    # inside its sub-task, never touching the queue.
-                    _kept, _sup = [], []
-                    while True:
-                        try:
-                            _qitem = cmd_queue.get_nowait()
-                        except asyncio.QueueEmpty:
-                            break
-                        (_kept if _qitem[0].get("cmd") in _WS_NO_PREEMPT else _sup).append(_qitem)
-                    for _qitem in _kept:
-                        cmd_queue.put_nowait(_qitem)
-                    for _qm, _qt, _qa in _sup:
-                        _release_action(_qa, "superseded")   # never run: only its hold ends
-                        await ws_send_json(ws, {"type": "reply", "cmd": _qm.get("cmd"), "ok": False,
-                                                "error": f"Superseded by {_rcmd}", **_req_echo(_qm)})
-                    if _sup:
-                        _trace.emit("ws.command_superseded", level="warn", client_id=client_id,
-                                    by=_rcmd, count=len(_sup), cmds=[m.get("cmd") for m, _, _ in _sup])
-                    _preempt_inflight(by=_rcmd, from_client=client_id)
-                    # ... and ends this client's jog leases (P1b): a change it
-                    # queued before the stop keeps its stop half (a stop is
-                    # never superseded) but starts nothing at its write
-                    await _tell_leases_ended(ws, _end_client_leases(client.conn_key, why=_rcmd), _rcmd)
+                    # Abort / E-Stop: the ARRIVAL is the boundary (central
+                    # Abort, plan v1 §6 + v2 §1–3; Codex R505/R506/R514). In
+                    # this one synchronous step every connection's queued
+                    # non-stops drop (Q505-1), their holds end, open start
+                    # asks are voided, in-flight handlers are preempted and
+                    # every live jog lease ends — then the stop joins or
+                    # creates its job in the gateway-owned stop lane, which
+                    # writes it independent of this socket. It never enters
+                    # this connection's queue: no cap can refuse it.
+                    _stop_arrival(str(_rcmd), client_id, client, msg)
+                    continue
                 if _rcmd in _JOG_LEASE_FRAMES:
                     _receive_jog_lease(client.conn_key, msg)   # the deadline's anchor: receipt
                 _depth = cmd_queue.qsize()
@@ -15552,7 +15995,7 @@ async def ws_endpoint(ws: WebSocket):
                                 cmd=_rcmd, depth=_depth, inflight_cmd=client.cmd_inflight,
                                 inflight_ms=(round((time.monotonic() - client.cmd_inflight_since_mono) * 1000)
                                              if client.cmd_inflight else None))
-                    await ws_send_json(ws, {"type": "reply", "cmd": _rcmd, "ok": False,
+                    _client_reply(client, {"type": "reply", "cmd": _rcmd, "ok": False,
                                             "error": f"Command queue full ({_depth} pending) — command dropped",
                                             **_req_echo(msg)})
                     continue
@@ -15570,7 +16013,7 @@ async def ws_endpoint(ws: WebSocket):
                 # end of the connection. Each field still has its own check —
                 # this catch only keeps a missed form from tearing it down.
                 _trace.emit_exc("ws.reader_frame_failed", _frame_e, client_id=client_id, cmd=msg.get("cmd"))
-                await ws_send_json(ws, {"type": "reply", "cmd": msg.get("cmd"), "ok": False,
+                _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), "ok": False,
                                         "error": f"Frame refused — {type(_frame_e).__name__}", **_req_echo(msg)})
 
     except (WebSocketDisconnect, RuntimeError) as _disc_e:
@@ -15625,21 +16068,51 @@ async def ws_endpoint(ws: WebSocket):
         # the lock until the NML call returns, so this is a request, not a
         # wait (never awaited here: the SIGTERM path must not linger behind a
         # 30 s wait_complete; the lifespan bg-task gather covers it). Queued
-        # commands are dropped and said so.
+        # non-stops are dropped and said so.
+        #
+        # Every accepted stop has ONE owner to its write (central Abort, plan
+        # v2 §1.3, Codex R505 MT505-01 / R506): Abort and E-Stop are the stop
+        # lane's (no client task). The handler in flight — a stop, or a
+        # disarm past its state change (R514) — is taken over BEFORE the
+        # worker's own cleanup clears the fields: the worker does not cancel
+        # it, ONE orphan task awaits it to its end, then runs the stops still
+        # queued in their order. `arm` is never handed off: a queued one is
+        # dropped, a re-arm in flight cancelled.
         _set_phase(f"ws_endpoint.finally.cancel_cmd_worker client#{client_id}")
         _inflight_at_drop = client.cmd_inflight
+        _inflight_task = client.cmd_inflight_task
+        _inflight_msg = client.cmd_inflight_msg
         cmd_task.cancel()
         _dropped = []
-        while True:
-            try:
-                _dm, _, _da = cmd_queue.get_nowait()
-            except asyncio.QueueEmpty:
-                break
+        _orphans: List[Tuple[Dict[str, Any], Any]] = []
+        for _dm, _, _da in _drain_queue(cmd_queue):
+            if _kept_at_disconnect(_dm):
+                _orphans.append((_dm, _da))
+                continue
             _release_action(_da, "dropped")   # never run: only its hold ends
             _dropped.append(_dm.get("cmd"))
+            if _dm.get("cmd") == "arm":
+                _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id,
+                            queued=True, disarm=_is_disarm(_dm))
+        if _inflight_msg is not None and _inflight_msg.get("cmd") == "arm" and not _is_disarm(_inflight_msg):
+            _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id,
+                        queued=False, disarm=False)
         if _dropped:
             _trace.emit("ws.command_dropped_on_disconnect", level="warn",
                         client_id=client_id, count=len(_dropped), cmds=_dropped)
+        _detached = (_inflight_task if _inflight_task is not None and not _inflight_task.done()
+                     and _finished_at_disconnect(_inflight_msg) else None)
+        if _detached is not None or _orphans:
+            _trace.emit("ws.stops_handed_off", level="warn", client_id=client_id,
+                        inflight=(_inflight_msg or {}).get("cmd") if _detached is not None else None,
+                        queued=[m.get("cmd") for m, _ in _orphans])
+            register_bg_task(asyncio.get_running_loop().create_task(
+                _orphan_stops(client_id, client, _detached, _inflight_msg, _orphans)))
+        # The reply outbox ends with its connection: what is still in it is
+        # undeliverable (a stop's outcome named in the trace).
+        client.outbox_closed = True
+        outbox_task.cancel()
+        _outbox_undelivered(client, _drain_queue(client.outbox), "disconnect")
         # Disconnect of an armed client: jog-stop any in-flight jog this
         # client started, then register a 10s armed-resume hold keyed by
         # session_id so a Ctrl-R / Wi-Fi blip can transparently re-arm.

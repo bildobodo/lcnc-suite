@@ -920,8 +920,8 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             release.wait(5)
             return real(*a)
 
-        async def gone(_ws, _m):
-            raise gateway.WebSocketDisconnect()
+        def gone(_client, _m):   # the outbox of a closed connection takes nothing (central Abort, R506)
+            return False
 
         async def run():
             gateway._cmd_lock = None
@@ -942,7 +942,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             gc.collect()
             await asyncio.sleep(0)
             return job, gateway._get_cmd_lock().locked()
-        with patch.object(gateway, "write_tool_table", write), patch.object(gateway, "ws_send_json", gone):
+        with patch.object(gateway, "write_tool_table", write), patch.object(gateway, "_client_reply", gone):
             job, locked = asyncio.run(run())
         self.assertEqual((locked, job.outcome, lost), (False, "confirmed", []))
         self.assertEqual((self.tools()[1], self.libraries()), (49.0, {INI: WITH_METADATA["save_tool"][1]}))
