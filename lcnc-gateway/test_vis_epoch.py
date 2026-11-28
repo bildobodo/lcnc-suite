@@ -22,6 +22,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
+import anyio  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
@@ -33,6 +34,18 @@ AUTO = linuxcnc.MODE_AUTO
 MANUAL = linuxcnc.MODE_MANUAL
 
 
+async def _receive_within(rx, seconds):
+    with anyio.move_on_after(seconds):
+        return await rx.receive()
+    return None
+
+
+def _receive(ws, seconds):
+    """The next frame within `seconds`, else None (TestClient's own receive()
+    blocks for good on a quiet socket — a hidden client gets no status)."""
+    return ws.portal.call(_receive_within, ws._send_rx, seconds)
+
+
 def _status_frames(ws, seconds, *, stop=None):
     """Status frames, each with `_data`: its data rebased like the page's
     (a delta folds onto the last frame's)."""
@@ -42,7 +55,10 @@ def _status_frames(ws, seconds, *, stop=None):
         if time.monotonic() - beat > 0.2:
             ws.send_json({"cmd": "heartbeat"})
             beat = time.monotonic()
-        f = _decode(ws.receive())
+        m = _receive(ws, 0.3)
+        if m is None or m.get("type") == "websocket.close":
+            continue
+        f = _decode(m)
         if f.get("type") in ("status", "status_delta"):
             cur = dict(f.get("data") or {}) if f["type"] == "status" else {**cur, **(f.get("data") or {})}
             f["_data"] = cur
