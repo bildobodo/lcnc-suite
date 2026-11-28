@@ -15,6 +15,12 @@ import { fulfillPreview, loadOf, publishFile, routeText } from "./programFixture
 const MODEL = new URL("../../examples/sim_config/machine-5axis-xyzac/", import.meta.url);
 const machine = JSON.parse(readFileSync(new URL("machine.json", MODEL), "utf8"));
 
+// The seam's hold lives until its own release (plan checks v3 §4): every test
+// that set it releases it itself; this clears it in any case.
+test.afterEach(async ({ page }) => {
+  await page.evaluate(() => window.__viewerDiag?.setSweepHold?.(false)).catch(() => { /* the page is gone */ });
+});
+
 async function prepare(page: Page, context: BrowserContext, o: {
   file: string; version: number; feed: number[][]; lines: number[]; joints: number[]; extra?: Record<string, unknown>;
   /** Runs once the viewer is up, before the program is published. */
@@ -302,10 +308,10 @@ test("a shown side result keeps its contact tables while the main request sends 
   for (let k = 0; k < 80; k++) { feed.push([k % 2 ? 0 : 240, 0, -380]); lines.push(7); }
   feed.push([0, 0, -100]); lines.push(8);
   await prepare(page, context, { file: "/side-tables.ngc", version: 2212, lines, joints: [-100, 0, 0, 0, 0], feed,
-    // the main sweep holds after its first slice, as under a camera drag
-    before: () => expect.poll(() => page.evaluate(() => { window.__viewerDiag?.setCameraHold?.(true); return !!window.__viewerDiag?.setCameraHold; })).toBe(true) });
+    // the main sweep holds after its first slice — the test seam's hold
+    before: () => expect.poll(() => page.evaluate(() => { window.__viewerDiag?.setSweepHold?.(true); return !!window.__viewerDiag?.setSweepHold; })).toBe(true) });
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.getCollisionHoldLog?.() ?? []), { timeout: 60_000 })
-    .toContain("camera on");
+    .toContain("diag on");
   // the simulation's entry move: a side run beside the held main request
   await page.locator(".scrubBar").getByRole("checkbox", { name: "Sim" }).check();
   await expect(page.locator(".simBanner")).toBeVisible();
@@ -315,7 +321,7 @@ test("a shown side result keeps its contact tables while the main request sends 
   expect(await sweepDone(page), "the main request still runs").toBe(false);
   const msgs = await page.evaluate(() => window.__viewerDiag!.getContacts!().messages);
   // the main request sends on: its tables are applied, the shown side's stay
-  await page.evaluate(() => window.__viewerDiag!.setCameraHold!(false));
+  await page.evaluate(() => window.__viewerDiag!.setSweepHold!(false));
   await expect.poll(() => sweepDone(page), { timeout: 60_000 }).toBe(true);
   const c = await page.evaluate(() => window.__viewerDiag!.getContacts!());
   expect(c.messages, "the main request's tables arrived after the side result").toBeGreaterThan(msgs);
@@ -713,6 +719,9 @@ test("a parse made for the run is checked during it: provisional from the machin
     await route.fulfill({ status: 204, body: "" });
   });
   await runReady(page, context, file, 4201);
+  // G4 (plan checks v2, Q-C2/Q-C3): the run's 2-shard cap is gone — the seam's
+  // three reach the run check's request; its slices stay 20 ms
+  await page.evaluate(() => window.__viewerDiag!.setCollisionShards!(3));
   await ctl({ op: "quiet", on: true });
   await runOnL7(page, file, 4201);
   // quiet mode answers no heartbeat: answer them here while the check runs —
@@ -722,10 +731,11 @@ test("a parse made for the run is checked during it: provisional from the machin
     // the table edge's pinned parse, published for run 9 — and the run's table
     // turns its rotaries meanwhile: a run's own motion parks nothing (plan 4)
     await publishInRun(page, file, 4202, pinnedFor(9));
-    // the decode held the sweep and let it go (plan 4)
-    expect(await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!())).toEqual(expect.arrayContaining(["decode on", "decode off"]));
+    // the decode holds nothing (operator 2026-11-26: the check runs through —
+    // inverted from plan „Prüfung im Lauf“ 4's decode hold): no hold at all
+    expect(await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!()), "no product hold").toEqual([]);
     await expect.poll(() => runLog(page), { timeout: 10_000 }).toContain("start provisional 1");
-    // during a run: two workers at most, shorter slices (plan 4)
+    // during a run: the general shard rule (the seam's 3), shorter slices
     const meta = (await page.evaluate(() => window.__viewerDiag!.getCollisionRequestMeta!()))!;
     expect(meta.sliceMs).toBe(20);
     // every track column copied for the worker went over by transfer — taken
@@ -733,7 +743,7 @@ test("a parse made for the run is checked during it: provisional from the machin
     expect(meta.copies).toBeGreaterThanOrEqual(5);
     expect(meta.transferred).toBeGreaterThanOrEqual(meta.copies!);
     expect(meta.detached, "every listed buffer was taken by the send").toBe(meta.transferred);
-    expect(meta.maxShards).toBeLessThanOrEqual(2);
+    expect(meta.maxShards, "no run cap (G4)").toBe(3);
     for (const a of [5, 10, 15]) await ctl({ op: "status_delta", data: { rotary_abc: [a, 0, 0] } });
     await expect.poll(() => runLog(page), { timeout: 60_000 }).toEqual(["start provisional 1", "full", "done"]);
   } finally {
@@ -998,7 +1008,7 @@ test("a finished idle Clear does not carry into a run from line: not checked, no
   await ctl({ op: "reset" });
 });
 
-// The idle check still RUNNING (held, as under a camera drag) or PARKED (a
+// The idle check still RUNNING (held by the test seam) or PARKED (a
 // rotary jog) when a run from line begins: the job is let go, and neither a
 // late reply of it nor a settled rotary brings anything back.
 const LONG_FEED = (() => {
@@ -1044,10 +1054,10 @@ test("a running idle check when a run from line begins: let go — its late repl
   await installLateTap(page);
   const file = "/rfl-running.ngc";
   await prepare(page, context, { file, version: 4321, joints: [-100, 0, 0, 0, 0], ...LONG_FEED,
-    // the idle sweep holds after its first slice, as under a camera drag
-    before: () => expect.poll(() => page.evaluate(() => { window.__viewerDiag?.setCameraHold?.(true); return !!window.__viewerDiag?.setCameraHold; })).toBe(true) });
+    // the idle sweep holds after its first slice — the test seam's hold
+    before: () => expect.poll(() => page.evaluate(() => { window.__viewerDiag?.setSweepHold?.(true); return !!window.__viewerDiag?.setSweepHold; })).toBe(true) });
   await ctl({ op: "status_delta", data: { is_enabled: true, enabled: true, interp_state: 1, task_mode: 1 } });
-  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.getCollisionHoldLog?.() ?? []), { timeout: 60_000 }).toContain("camera on");
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.getCollisionHoldLog?.() ?? []), { timeout: 60_000 }).toContain("diag on");
   await expect.poll(async () => (await activity(page)).busy, { timeout: 30_000 }).toBe(true);
   const main = await page.evaluate(() => (window as any).__lateTap.mains.at(-1) as number);
   const { starts } = await activity(page);
@@ -1063,7 +1073,7 @@ test("a running idle check when a run from line begins: let go — its late repl
   }, [main, LATE_RESULT] as const);
   await expectNotChecked(page, 7, "a late reply");
   // the hold ends: the worker's own last word for the job is its cancel's
-  await page.evaluate(() => window.__viewerDiag!.setCameraHold!(false));
+  await page.evaluate(() => window.__viewerDiag!.setSweepHold!(false));
   await expect.poll(() => page.evaluate(id => (window as any).__lateTap.words.filter((w: any) => w.id === id && (w.cancelled || w.result)).length, main),
                     { timeout: 60_000 }).toBeGreaterThan(0);
   await expectNotChecked(page, 7, "the worker's last word");
@@ -2156,7 +2166,7 @@ test("a side run stopped by its budget keeps its contact band at its own coverag
 // The worker script is served with a hook in front (no seam in the product):
 // once a sub-worker's contact reached the coordinator, the sub-workers' words
 // wait (so the pool cannot end first), and on the page's word sub-worker 0
-// fails. The rerun is held by a camera hold: its own tables have nothing yet.
+// fails. The rerun is held by the seam's hold: its own tables have nothing yet.
 const FAIL_HOOK = `(() => {
   const RealWorker = self.Worker;
   if (!RealWorker) return;
@@ -2223,9 +2233,9 @@ test("a sweep worker fails mid-run: the earlier run's finding stays listed throu
     before: () => expect.poll(() => page.evaluate(() => { window.__viewerDiag?.setCollisionShards?.(2); return !!window.__viewerDiag?.setCollisionShards; })).toBe(true) });
   // the pool found the nose in the yoke; its words wait from here
   await expect.poll(() => page.evaluate(() => (window as any).__b4.poolHeld), { timeout: 60_000 }).toBe(true);
-  // a camera hold, then sub-worker 0 fails: the pool's tables are delivered,
-  // the request runs again here as generation 1 — held
-  await page.evaluate(() => { window.__viewerDiag!.setCameraHold!(true); (window as any).__b4.w.postMessage({ __failShard: 0 }); });
+  // the seam's hold, then sub-worker 0 fails: the pool's tables are delivered,
+  // the request runs again here as generation 1 — held (the hold carried over)
+  await page.evaluate(() => { window.__viewerDiag!.setSweepHold!(true); (window as any).__b4.w.postMessage({ __failShard: 0 }); });
   const row = page.locator('.simPanel tbody tr[data-sim-at="C7"]');
   await expect(row, "the pool's collision on L7").toHaveCount(1, { timeout: 30_000 });
   const key = await row.getAttribute("data-sim-row");
@@ -2244,7 +2254,7 @@ test("a sweep worker fails mid-run: the earlier run's finding stays listed throu
   await expect(row, "listed from the earlier run though the rerun found nothing yet").toHaveCount(1);
   await expect(row).toHaveAttribute("data-sim-row", key!);
   // the rerun goes on and ends: still that one finding, under the same key
-  await page.evaluate(() => window.__viewerDiag!.setCameraHold!(false));
+  await page.evaluate(() => window.__viewerDiag!.setSweepHold!(false));
   await expect.poll(() => sweepDone(page), { timeout: 60_000 }).toBe(true);
   await expect.poll(() => page.evaluate(() => window.__viewerDiag!.getContacts!().main?.rows?.intervals ?? 0), { timeout: 60_000 }).toBeGreaterThan(0);
   await expect(page.locator(`.simPanel tbody tr[data-sim-row="${key}"]`), "the same event, one row").toHaveCount(1);

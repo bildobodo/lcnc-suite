@@ -126,10 +126,14 @@ const replyKept = (page: Page) => expect.poll(() => page.evaluate(() => window._
 // E1: the check
 const activity = (page: Page) => page.evaluate(() => window.__viewerDiag!.getCollisionActivity!());
 const holdLog = (page: Page) => page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!());
-const reparseLog = async (page: Page) => (await holdLog(page)).filter(l => l.startsWith("reparse"));
+/** The hold log's product entries: everything but the test seam's "diag" —
+ *  empty since the check runs through (operator 2026-11-26, plan checks v2 §1). */
+const productHolds = async (page: Page) => (await holdLog(page)).filter(l => !l.startsWith("diag "));
 /** The offsets the last main check read: its G54 Z. */
 const checkZ = (page: Page) => page.evaluate(() => window.__viewerDiag!.getCollisionBasis!()?.g5x[2] ?? null);
-const camera = (page: Page, on: boolean) => page.evaluate(o => window.__viewerDiag!.setCameraHold!(o), on);
+/** The test seam's hold (why "diag"): kept through a stop and a park,
+ *  released only here (plan checks v2 §1.2). */
+const sweepHold = (page: Page, on: boolean) => page.evaluate(o => window.__viewerDiag!.setSweepHold!(o), on);
 /** A check with its result on hand, none running, none parked (a parked
  *  check shows its sweep so far as a result too). */
 async function waitChecked(page: Page) {
@@ -137,7 +141,8 @@ async function waitChecked(page: Page) {
                     { timeout: 30_000 }).toBe(true);
 }
 
-test.afterEach(async () => {
+test.afterEach(async ({ page }) => {
+  await sweepHold(page, false).catch(() => { /* the page is gone */ });
   await ctl({ op: "reset" });
 });
 
@@ -569,11 +574,11 @@ for (const c of BUSY) {
   });
 }
 
-// ---- E1 (plan basiswechsel-last Fassung 5 3e, Codex R197): the collision
-// check waits at the same hold. Beside the gateway's parse its restart took
-// the browser's frames; while the program re-parses no check starts, a
-// running one pauses (its own worker hold), and the publication brings
-// exactly one check of the new version at the live offsets. ----
+// ---- E1 (plan basiswechsel-last Fassung 5 3e, Codex R197; split by plan
+// checks v2 §1.3, operator 2026-11-26): while the program re-parses no NEW
+// check starts, and the publication brings exactly one check of the new
+// version at the live offsets — but a check already running computes on
+// through the parse (it used to pause: the check runs through now). ----
 
 test("E1: an offset change without a parse re-checks once, at the new offsets", async ({ page, context }) => {
   test.setTimeout(60_000);
@@ -586,31 +591,33 @@ test("E1: an offset change without a parse re-checks once, at the new offsets", 
   expect(await checkZ(page)).toBe(-10);
 });
 
-test("E1: a running check pauses at the parse signal; later changes start none; the adoption starts ONE check at the live offsets", async ({ page, context }) => {
+test("E1: a running check computes on through the parse; later changes start none; the adoption starts ONE check at the live offsets", async ({ page, context }) => {
   test.setTimeout(90_000);
   await prepare(page, context);
   await waitChecked(page);
   const s0 = (await activity(page)).starts;
-  // a check still running when the parse begins (a camera hold keeps it so)
-  await camera(page, true);
+  // a check still running when the parse begins (the seam holds it so)
+  await sweepHold(page, true);
   await setZ(page, -5);
   await expect.poll(async () => (await activity(page)).starts, { timeout: 5_000 }).toBe(s0 + 1);
   expect((await activity(page)).busy).toBe(true);
+  const p0 = (await activity(page)).progress;
   await parse(1);
   await waitHold(page, "parsing");
-  expect(await reparseLog(page)).toEqual(["reparse on"]);
-  // the camera lets go: the re-parse still holds it — no result comes
-  await camera(page, false);
-  await page.waitForTimeout(2_000);
-  let a = await activity(page);
-  expect([a.busy, a.result], "still held by the re-parse").toEqual([true, false]);
-  // a later change: the paused check ends with its findings, the restart is noted
+  expect(await productHolds(page), "the parse pauses nothing").toEqual([]);
+  // (i) the seam lets go: the owned check computes on INSIDE the hold —
+  // progress rises or its own result lands while the parse still runs
+  await sweepHold(page, false);
+  await expect.poll(async () => { const a = await activity(page); return a.result || a.progress > p0; },
+                    { timeout: 30_000, message: "the owned check progresses through `parsing`" }).toBe(true);
+  expect((await basis(page)).hold, "still inside the hold").toBe("parsing");
+  // (ii) a later change: the check ends (cancelled or its result dropped), the restart is noted
   await debounced(page, "check", () => setZ(page, -10));
-  a = await activity(page);
+  let a = await activity(page);
   expect(a.starts, "no check starts in the hold").toBe(s0 + 1);
   expect([a.busy, a.result]).toEqual([false, false]);
   expect((await basis(page)).checkHeld).toBe(true);
-  // nothing left to re-check (the paused check ended): this change sets no
+  // nothing left to re-check (that check ended): this change sets no
   // re-check timer — its bake timer fired (the change was taken), none is set
   await debounced(page, "bake", () => setZ(page, -20));
   expect(await page.evaluate(() => window.__viewerDiag!.checkTimerPending!()), "no re-check timer for the third change").toBe(false);
@@ -623,29 +630,40 @@ test("E1: a running check pauses at the parse signal; later changes start none; 
   await waitChecked(page);
   expect(await checkZ(page)).toBe(-20);
   await page.waitForTimeout(1_500);
-  expect((await activity(page)).starts, "exactly one").toBe(s0 + 2);
-  expect(await reparseLog(page)).toEqual(["reparse on", "reparse off"]);
+  a = await activity(page);
+  expect(a.starts, "exactly one").toBe(s0 + 2);
+  expect(await productHolds(page)).toEqual([]);
+  expect(await holdLog(page), "only the seam's own hold").toEqual(["diag on", "diag off"]);
 });
 
-test("E1: the supersede gap sends the check's hold once — not at every window", async ({ page, context }) => {
+test("E1: the supersede gaps send no hold at all; the noted re-check starts once", async ({ page, context }) => {
   test.setTimeout(60_000);
   await prepare(page, context);
   await waitChecked(page);
+  const s0 = (await activity(page)).starts;
   await parse(1);
   await waitHold(page, "parsing");
+  // a change in the hold: noted, not started
+  await debounced(page, "check", () => setZ(page, -10));
+  expect((await basis(page)).checkHeld).toBe(true);
   await parse(null);
   await waitHold(page, "after_parse");
   await parse(2);
   await waitHold(page, "parsing");
   await parse(null);
   await waitHold(page, "after_parse");
-  expect(await reparseLog(page), "on once, through the gaps").toEqual(["reparse on"]);
+  expect(await holdLog(page), "no hold through the gaps").toEqual([]);
+  expect((await activity(page)).starts, "none in the gaps").toBe(s0);
   await publish(101);
   await waitHold(page, "free");
-  expect(await reparseLog(page)).toEqual(["reparse on", "reparse off"]);
+  await expect.poll(async () => (await activity(page)).starts, { timeout: 10_000 }).toBe(s0 + 1);
+  await waitChecked(page);
+  await page.waitForTimeout(1_500);
+  expect((await activity(page)).starts, "exactly once").toBe(s0 + 1);
+  expect(await holdLog(page)).toEqual([]);
 });
 
-test("E1: a parse that ends without a publication — a noted restart checks once after the gap; without one the paused check goes on", async ({ page, context }) => {
+test("E1: a parse that ends without a publication — a noted restart checks once after the gap; without one the running check simply finishes", async ({ page, context }) => {
   test.setTimeout(90_000);
   // noted: one check after the 6 s gap, at the live offsets
   await prepare(page, context);
@@ -662,20 +680,21 @@ test("E1: a parse that ends without a publication — a noted restart checks onc
   await expect.poll(async () => (await activity(page)).starts, { message: "one check at the gap's end", timeout: 6_000 }).toBe(s0 + 1);
   await waitChecked(page);
   expect(await checkZ(page)).toBe(-10);
-  // nothing noted: the check paused by the hold goes on — no new start
-  await camera(page, true);
+  // nothing noted: a check running into the parse finishes inside it — no new start
+  await sweepHold(page, true);
   await setZ(page, -20);
   await expect.poll(async () => (await activity(page)).starts, { timeout: 5_000 }).toBe(s0 + 2);
   s0 += 2;
   await parse(2);
   await waitHold(page, "parsing");
-  await camera(page, false);
+  await sweepHold(page, false);
+  await waitChecked(page);
+  expect((await basis(page)).hold, "finished while the parse still runs").toBe("parsing");
   await parse(null);
   await waitHold(page, "after_parse");
   await waitHold(page, "free");
-  await waitChecked(page);
-  expect((await activity(page)).starts, "the paused check went on, none started").toBe(s0);
-  expect((await reparseLog(page)).slice(-2)).toEqual(["reparse on", "reparse off"]);
+  expect((await activity(page)).starts, "the running check finished, none started").toBe(s0);
+  expect(await productHolds(page)).toEqual([]);
   expect(await checkZ(page)).toBe(-20);
 });
 
@@ -715,18 +734,21 @@ test("E1: a check parked by a rotary jog under the hold goes on after the hold �
   await ctl({ op: "status_delta", data: { rotary_abc: [0, 0, 0] } });
   await waitChecked(page);
   const s0 = (await activity(page)).starts;
-  await camera(page, true);
+  // the seam keeps the check running until the jog parks it (the parse
+  // itself pauses nothing any more)
+  await sweepHold(page, true);
   await setZ(page, -5);
   await expect.poll(async () => (await activity(page)).starts, { timeout: 5_000 }).toBe(s0 + 1);
   await parse(1);
   await waitHold(page, "parsing");
-  await camera(page, false);
   await parse(null);
   await waitHold(page, "after_parse");
   await page.waitForTimeout(3_000);
-  // a rotary jog parks the check the re-parse holds
+  // a rotary jog parks the running check (the park stays: a pose change)
   await ctl({ op: "status_delta", data: { rotary_abc: [1, 0, 0] } });
   await expect.poll(async () => (await activity(page)).resumable, { timeout: 5_000 }).toBe(true);
+  // the seam lets go of the PARKED check: what continues it is the settle
+  await sweepHold(page, false);
   // the hold ends (the gap's 6 s) before the pose counts as settled (4.5 s
   // after the jog): it lets go of the PARKED check, which the settle continues
   await waitHold(page, "free");
