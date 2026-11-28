@@ -1137,7 +1137,9 @@ machine, the live tool, the model key, the WCS, the options, the range — stays
 in, so a new field changes the key by itself (Codex R504 point 3). The key is
 taken BEFORE the transfer (a transferred buffer reads empty) and never in the
 gesture (the hold computes nothing). A running or parked main is not adopted:
-`_startRunCheck` posts the run's own under the run budget. The program's
+`_startRunCheck` posts the run's own job — as a run check (its 20 ms slices;
+the general shard rule — the run's 2-shard cap is gone, plan checks v2,
+operator 2026-11-26). The program's
 start-dependent beginning is always bound to `run_basis.start.joints` as the
 run's side job. Guards: `colJobKey.test.ts` (a positive control for the id and
 budget fields; negative controls for the eoffset, the tool, the model and a

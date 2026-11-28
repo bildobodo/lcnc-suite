@@ -2,7 +2,8 @@
 // a digest of the WORKER MESSAGE of a main sweep, so a run may reuse a
 // finished idle main result only when the job it would post is the same
 // job. Built from the message with an EXPLICIT exclusion list — the message
-// id, the run/owner generation, the budget (`maxShards`, `sliceMs`), the
+// id, the run/owner generation, the worker sizing (`maxShards` — the shard
+// seam — and `sliceMs`, a run check's 20 ms slices), the
 // witness stamp — and two representations: `bodies` by the message's own
 // `modelKey`, the track by its identity bound to its publication (one id
 // per track object, given once). Every other field — machine, tool,
@@ -10,7 +11,7 @@
 // a NEW message field changes it unless it is added to the list. Typed
 // arrays count by their CONTENTS with their type and length. Pure.
 
-/** The message fields that are not the job: identity, budget, stamps, and
+/** The message fields that are not the job: identity, sizing, stamps, and
  *  the two representations (bodies → modelKey, track → its identity). */
 export const JOB_KEY_EXCLUDED = ["id", "witness", "maxShards", "sliceMs", "runGen", "bodies", "track"] as const;
 

@@ -4666,7 +4666,9 @@ function _startRunCheck(): boolean {
  *  taken over — neither the idle result's nor a simulation entry's: it is
  *  bound to the run's start joints and swept as the run's own side job. No
  *  coverage figure comes from another track. A running or parked main is
- *  never reused (its budget was set at its post): the caller re-posts it. */
+ *  never reused — the run check is posted as the run's own job (its run
+ *  basis and range, the witness, the deltas in flight belong to it; Codex
+ *  R514 Q-C4): the caller re-posts it. */
 function _colReuseFinishedMain(): boolean {
   if (!_colStartAdmitted("reuse")) return false;
   const g = viewerGcode.value, track = g?.scrubTrack, rb = runBasis.value, r = collisionResult.value;
@@ -4709,7 +4711,8 @@ function _colReuseFinishedMain(): boolean {
 
 /** A run from line 0 admitted by its start proof began (start message):
  *  its check is the reused finished main or a fresh run check from the
- *  record under the run budget. A pinned parse's run check starts when its
+ *  record as the run's own job (its 20 ms slices; the general shard rule). A
+ *  pinned parse's run check starts when its
  *  publication arrives (path 1, unchanged). */
 function _colOnRunEntry(): void {
   if (!simulationOn.value || !_colStartAdmitted("run_entry") || _colNotChecked() || collisionRun.value) return;
