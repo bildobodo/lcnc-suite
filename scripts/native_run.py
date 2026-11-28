@@ -171,7 +171,7 @@ TS_DEADLINE = 240.0
 LATCH_STOP_S, LATCH_POST_S, RECOVERY_POST_S = 0.9, 1.5, 1.0
 #: how long the latch step waits for the first frame after the continue
 LATCH_RESUME_WAIT_S = 10.0
-VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5")
+VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort")
 #: P5: the rect-boss calibration over the 3-axis sim's workpiece — a solid
 #: 80 × 80 mm body (nc.SURFACE: the component's window is ± 40 mm of the
 #: CONTROL POINT, so a side is touched at 510 / 590 whatever the tip's
@@ -3613,6 +3613,166 @@ def clients_cases():
     return ("clients", step)
 
 
+# ── The central Abort's natives (plan v1 §10 N8/N9 + v2 §9; Codex R505/R506,
+#    R514 Part 2). Case ids LITERAL (the binder finds them in this file). ──
+ABORT_CASES = ("abort-n8-other-queue", "abort-n8-after-is-new", "abort-n9-m6-pending", "abort-n9-probe")
+ABORT_START = (300.0, 300.0, -50.0)      # G53, inner: X has 300 mm to its target
+ABORT_TARGET_X = 600.0                   # B's victim MDI: a long G1 toward it
+ABORT_READS = 40                         # read_g30s queued ahead of the victim (each a task_plan_synch)
+ABORT_AFTER_S = 2.0                      # the window after A's Abort
+
+
+def _samples_between(sec, m1, m2=None) -> list:
+    """The servo samples from the phase mark m1 (incl.) to m2 (excl.; None:
+    to the section's end). Marks are column MARK_INDEX of every sample."""
+    from test_support import servo as sv
+    out, on = [], False
+    for _t, _n, vals in sec["samples"]:
+        mk = vals[sv.MARK_INDEX]
+        if mk == m1:
+            on = True
+        if m2 is not None and mk == m2:
+            break
+        if on:
+            out.append(vals)
+    return out
+
+
+def abort_cases():
+    """N8: B's MDI queued behind its own read_g30s when A's Abort ARRIVES is
+    dropped — superseded by its req_id, never at the interpreter: joint X,
+    sampled every servo period from before A's press to 2 s after, never moves
+    toward B's target; the gateway's own trace names B's dropped mdi. Then B's
+    MDI sent AFTER the Abort runs (a new operation, no lock-out). N9: an
+    Abort over a pending M6 (nobody confirms) and over a probe move ends them
+    — no continuation afterwards (motion observed before the Abort, standing
+    after; the M6 request gone, the program not resumed)."""
+    def step(ctx):
+        from test_support import servo as sv
+        from test_support import servo_cases as sc
+        from test_support.live_session import SimulatorClient
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        token = (lt.ini_values(ctx["ini"].read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+        j0, vz = sv.CHANNELS.index("joint.0.pos-fb"), sv.CHANNELS.index("joint.2.vel-cmd")
+        # ── N8 ──
+        _to(c, *ABORT_START)
+        x0 = _pos(c.status, 0)
+        b = SimulatorClient(token, session=f"native-abort-b-{ctx['run'].name}", auto_confirm=False)
+        try:
+            b.start(arm=True)
+            ids_before = {e.get("client_id") for e in _trace_events(ctx, lambda e: e.get("tag") == "ws.connect.accept")}
+            replies: list = []
+            with _section(ctx, "abort-n8-other-queue") as box:
+                for i in range(ABORT_READS):
+                    b.send({"cmd": "read_g30", "req_id": f"n8-r{i}"})
+                b.send({"cmd": "mdi", "text": f"G53 G1 X{ABORT_TARGET_X:g} F3000", "req_id": "n8-victim"})
+                first = None
+                end = time.monotonic() + 10
+                while first is None and time.monotonic() < end:
+                    try:
+                        first = b.replies.get(timeout=0.5)
+                        replies.append(first)
+                    except Exception:  # noqa: BLE001 - queue.Empty
+                        pass
+                m1 = ctx["servo"].phase(box["attempt"], 1)
+                c.request("abort")
+                ctx["servo"].phase(box["attempt"], 2)
+                time.sleep(ABORT_AFTER_S)
+                while True:
+                    try:
+                        replies.append(b.replies.get(timeout=0.2))
+                    except Exception:  # noqa: BLE001 - queue.Empty
+                        break
+            sec = box.get("section") or {"samples": []}
+            victim = [r for r in replies if r.get("req_id") == "n8-victim"]
+            xs = [vals[j0] for _t, _n, vals in sec["samples"]]
+            towards = max(xs) - x0 if xs else None
+            b_id = sorted({e.get("client_id") for e in _trace_events(ctx, lambda e: e.get("tag") == "ws.connect.accept")}
+                          - ids_before - {None}) or [None]
+            sup = _trace_events(ctx, lambda e: e.get("tag") == "ws.command_superseded" and e.get("by") == "abort"
+                                and "mdi" in (e.get("cmds") or []))
+            problems = []
+            if first is None:
+                problems.append("B's first read never answered — the queue was not under way at the Abort")
+            if [r.get("error") for r in victim] != ["Superseded by abort from another client"]:
+                problems.append(f"B's victim reply: {victim}")
+            if towards is None or towards > 0.01:
+                problems.append(f"joint X moved toward B's target by {towards} mm")
+            if not sup:
+                problems.append("no ws.command_superseded naming B's mdi")
+            if not xs:
+                problems.append("no servo samples")
+            rows.append({"case": "abort-n8-other-queue", "status": "PASS" if not problems else "FAIL",
+                         "problems": problems, "x0": x0, "max_x": max(xs) if xs else None, "samples": len(xs),
+                         "b_client": b_id[0], "superseded": sup[:2], "victim_reply": victim,
+                         "reads_answered": sum(1 for r in replies if str(r.get("req_id", "")).startswith("n8-r")),
+                         "reads_superseded": sum(1 for r in replies if str(r.get("req_id", "")).startswith("n8-r")
+                                                 and str(r.get("error", "")).startswith("Superseded"))})
+            _servo_failed(box, rows, "abort-n8-other-queue")
+            # read after the arrival: a new operation — it runs
+            after = x0 + 5.0
+            b.request("mdi", text=f"G53 G1 X{after:g} F3000")
+            try:
+                _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE and _near(s, (after, ABORT_START[1], ABORT_START[2]), 0.02), 20,
+                      "B's later MDI ran")
+                rows.append({"case": "abort-n8-after-is-new", "status": "PASS", "x": _pos(c.status, 0)})
+            except RuntimeError as e:
+                rows.append({"case": "abort-n8-after-is-new", "status": "FAIL", "detail": str(e)})
+        finally:
+            b.drop()
+        _to(c, *ABORT_START)
+        # ── N9: a pending M6, nobody confirms ──
+        prog = "\n".join(["G21 G90 G94", f"T{PROBE_TOOL} M6", "G53 G0 X400", "M2", ""])
+        _load_program(ctx, c, "native_abort_m6.ngc", prog)
+        c.request("cycle_start")
+        try:
+            _wait(c, lambda s: s.get("tool_change_requested") is True, 20, "the M6 request")
+            with _section(ctx, "abort-n9-m6-pending") as box:
+                m1 = ctx["servo"].phase(box["attempt"], 1)
+                c.request("abort")
+                time.sleep(ABORT_AFTER_S)
+            sec = box.get("section") or {"samples": []}
+            st = dict(c.status)
+            xs = [vals[j0] for vals in _samples_between(sec, m1)]
+            problems = []
+            if st.get("tool_change_requested"):
+                problems.append("the M6 request still open")
+            if st.get("interp_state") != sc.INTERP_IDLE:
+                problems.append(f"interp {st.get('interp_state')}")
+            if xs and max(abs(x - ABORT_START[0]) for x in xs) > 0.01:
+                problems.append("X moved after the Abort (the program went on)")
+            rows.append({"case": "abort-n9-m6-pending", "status": "PASS" if not problems else "FAIL",
+                         "problems": problems, "samples": len(xs)})
+            _servo_failed(box, rows, "abort-n9-m6-pending")
+        except RuntimeError as e:
+            rows.append({"case": "abort-n9-m6-pending", "status": "incomplete", "detail": str(e)})
+            c.request("abort")
+        _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 15, "idle after the M6 case")
+        # ── N9: a probe move ──
+        _to(c, *ABORT_START)
+        c.request("mdi", text="G91 G38.3 Z-60 F120")
+        with _section(ctx, "abort-n9-probe") as box:
+            time.sleep(1.0)
+            m1 = ctx["servo"].phase(box["attempt"], 1)
+            c.request("abort")
+            time.sleep(ABORT_AFTER_S)
+        sec = box.get("section") or {"samples": []}
+        pre = [vals for _t, _n, vals in sec["samples"]]
+        mark_i = next((i for i, v in enumerate(pre) if v[sv.MARK_INDEX] == m1), None)
+        moving_before = mark_i is not None and any(abs(v[vz]) > 1e-6 for v in pre[max(0, mark_i - 50):mark_i])
+        tail = pre[mark_i + 300:] if mark_i is not None else []
+        still_after = bool(tail) and all(abs(v[vz]) < 1e-9 for v in tail)
+        st = dict(c.status)
+        status = "PASS" if moving_before and still_after and st.get("interp_state") == sc.INTERP_IDLE else (
+            "incomplete" if not moving_before else "FAIL")
+        rows.append({"case": "abort-n9-probe", "status": status, "moving_before": moving_before,
+                     "still_after_0_3s": still_after, "interp": st.get("interp_state"), "samples": len(pre)})
+        _servo_failed(box, rows, "abort-n9-probe")
+        _short(c, "G90")
+        return rows
+    return ("abort", step)
+
+
 def _gateway_pid(ctx) -> int:
     """The gateway of THIS run's test instance: a `gateway:app` process in the
     test unit's own cgroup — never another instance's."""
@@ -3831,6 +3991,8 @@ def main(argv=None) -> int:
         steps = base + [estop_reset_cases(), error_line_cases()]
     elif a.variant == "p5":
         steps = base + [home_cases(joints), calibration_cases()]
+    elif a.variant == "abort":
+        steps = base + [home_cases(joints), abort_cases()]
     else:
         steps = base + [home_cases(joints), jog_cases(joints), plateau_cases(), goto_cases(),
                         io_cases(), probe_cases(), surface_cases(), m600_cases(), m6_hold_case(), ts_sync_cases(), rfl_cases(),
