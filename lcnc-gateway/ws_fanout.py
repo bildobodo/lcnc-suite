@@ -136,7 +136,20 @@ class ClientState:
     device_bound: bool = False            # its hello was handled (bound or not)
     device_created: bool = False          # its hello MADE the profile (said once in settings_init)
     settings_sent: Optional[str] = None   # the settings view last sent (JSON), for change-only pushes
+    # The settings reconcile (settings_reconcile.py, plan checks v3 §1): the
+    # store version this connection's view was last proven current at —
+    # booked only after a send that reported bytes, or a read equal to what
+    # it has (None = not yet) — and whether its view reads are failing (one
+    # trace per streak).
+    settings_ver: Optional[int] = None
+    settings_read_failing: bool = False
     devices_sent: Optional[tuple] = None  # the device-list version last announced
+    # The connection is being ENDED by the gateway (Codex R516 rest A: a
+    # terminal send outcome — its reason), and whether its reader still runs
+    # its receive loop (cleared as the endpoint's cleanup begins): the end
+    # closes the socket AND ends the reader, so the cleanup runs.
+    ending: Optional[str] = None
+    reader_live: bool = False
     # Forensics for hb-stall disarms (delivery-vs-generation attribution): the
     # browser proved it generated+sent heartbeats on time while the gateway saw a
     # 3 s gap (the Vite dev proxy stalled the relay). On a stall, the arrival ring

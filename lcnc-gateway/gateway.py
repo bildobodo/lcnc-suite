@@ -328,6 +328,7 @@ MACHINE_DIR = Path(_machine_dir_env).expanduser() if _machine_dir_env else BASE_
 # ---- Wire format / send policy ---- moved to ws_fanout (M3). Constants
 # rebound here; the WsFanout instance + method rebinds live after _set_phase.
 import ws_fanout as _ws_fanout_mod
+from settings_reconcile import settings_reconcile
 
 _WIRE_FORMAT = _ws_fanout_mod.WIRE_FORMAT
 _STATUS_DELTA_ENABLED = _ws_fanout_mod.STATUS_DELTA_ENABLED
@@ -7008,6 +7009,39 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
     client.device_created = created
     _note_device_presence()
     _trace.emit("device.bound", client_id=client_id, device=client.device_id, created=created)
+
+
+async def _read_settings_view(device_id: Optional[str]) -> dict:
+    """A connection's settings view, read off the loop (the reconcile's reader)."""
+    return await asyncio.to_thread(settings_view, device_id)
+
+
+# The cancel message that marks a gateway-side END of a connection (Codex R516
+# rest A) — the endpoint's CancelledError branch tells it from a shutdown.
+_END_CANCEL_MSG = "lcnc:end-connection"
+# The bound on the close an end sends (a slow consumer's buffer may be full).
+_END_CLOSE_S = 0.5
+
+
+async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["asyncio.Task"], why: str) -> None:
+    """END this connection for good (Codex R516 rest A, plan checks v3 §1.2):
+    a terminal send outcome — zero bytes after a send timeout (whose own close
+    is already scheduled: taken over here), zero bytes after a RuntimeError
+    with NO close at all, or a raising send — must not leave an open socket
+    whose status producer stopped. A bounded close (1011), then the READER
+    ends (its task is cancelled with `_END_CANCEL_MSG`; the endpoint's
+    cleanup runs: the client leaves `_clients`, its leases and worker end).
+    Idempotent: a second end, a close already sent, a reader already in its
+    cleanup do nothing more."""
+    if client.ending is None:
+        client.ending = why
+        _trace.emit("ws.connection_ended", level="warn", client_id=client_id, why=why)
+    try:
+        await asyncio.wait_for(ws.close(code=1011), timeout=_END_CLOSE_S)
+    except Exception:  # noqa: BLE001 — closed or closing already (the send timeout's own close): taken over
+        pass
+    if client.reader_live and reader_task is not None and not reader_task.done():
+        reader_task.cancel(_END_CANCEL_MSG)
 
 
 async def _send_settings_view(ws, client, kind: str, created: bool = False) -> None:
@@ -14887,6 +14921,9 @@ async def _execute_client_command(client_id: int, client, ws: WebSocket, msg: Di
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     _conn_t0 = time.monotonic()  # === LIFECYCLE DIAGNOSTICS anchor for [CONN] deltas ===
+    # This task IS the connection's reader: a gateway-side end of the
+    # connection (_end_ws_connection, Codex R516 rest A) ends it too.
+    _reader_task = asyncio.current_task()
     # Per-client init under the WS-init semaphore. Released at block
     # exit (before the recv loop) so live connections aren't capped by
     # WEBUI_WS_INIT_CONCURRENCY. With cached build_viewer_init() this
@@ -15041,6 +15078,22 @@ async def ws_endpoint(ws: WebSocket):
             _cycles_since_full = 0
             while True:
                 try:
+                    # The settings reconcile FIRST, for every connection —
+                    # visible or hidden, linked or not, with or without a new
+                    # poll generation (plan checks v3 §1, Codex R515/R516
+                    # rest A): a device switched off elsewhere reaches a
+                    # hidden tab computing a check. ONE settings path; a
+                    # terminal send outcome has ended the connection.
+                    if await settings_reconcile(
+                            client, version=lambda: _settings_store.version,
+                            read_view=_read_settings_view,
+                            send=lambda m: ws_send_measured(ws, m),
+                            end_connection=lambda why: _end_ws_connection(ws, client, client_id, _reader_task, why),
+                            on_read_failed=lambda e: _trace.emit(
+                                "status.settings_changed_broadcast_failed", level="warn",
+                                client_id=client_id, exc=type(e).__name__, msg=str(e))) == "closed":
+                        return
+
                     # Not connected — disarm and send error to this client
                     if current_link() is None:
                         if client.viewer_init_sent:
@@ -15316,7 +15369,10 @@ async def ws_endpoint(ws: WebSocket):
                         _last_macros_ver = _macros_version
                         await ws_send_json(ws, {"type": "macros_changed", "version": _macros_version})
 
-                    # Settings broadcast: send full settings when version changes
+                    # The machine side of a settings change (the spindle
+                    # feedback scale, the spindle-load pin) under its own
+                    # version mark, on the linked path. The connection's view
+                    # goes out through the reconcile at the loop's top.
                     if _last_settings_ver != _settings_store.version:
                         _last_settings_ver = _settings_store.version
                         try:
@@ -15328,23 +15384,8 @@ async def ws_endpoint(ws: WebSocket):
                             if _new_load_pin != _spindle_load_pin:
                                 _spindle_load_pin = _new_load_pin
                                 asyncio.create_task(_reader_configure_extra_pins())
-                            # This connection's view, pushed only when IT
-                            # changed (a device's change reaches that device's
-                            # connections only) — and only once its hello bound it.
-                            if client.device_bound:
-                                _view = await loop.run_in_executor(None, settings_view, client.device_id)
-                                _vj = json.dumps(_view, sort_keys=True)
-                                if _vj != client.settings_sent:
-                                    client.settings_sent = _vj
-                                    await ws_send_json(ws, {
-                                        "type": "settings_changed",
-                                        "settings": _view["settings"],
-                                        "revs": _view["revs"],
-                                        "device": _view["device"],
-                                        "armed": client.armed,
-                                    })
                         except (OSError, json.JSONDecodeError, ValueError) as e:
-                            _trace.emit("status.settings_changed_broadcast_failed", level="warn",
+                            _trace.emit("status.machine_settings_read_failed", level="warn",
                                         exc=type(e).__name__, msg=str(e))
 
                     # The device list changed (a profile made, renamed,
@@ -15641,6 +15682,7 @@ async def ws_endpoint(ws: WebSocket):
     _disc_session_id: Optional[str] = None
     _binary_frame_warned = False
     try:
+        client.reader_live = True
         while True:
             _set_phase(f"ws.receive client#{client_id}")
             # Not receive_text(): a BINARY frame makes starlette's
@@ -16021,35 +16063,48 @@ async def ws_endpoint(ws: WebSocket):
     except (WebSocketDisconnect, RuntimeError) as _disc_e:
         _set_phase(f"ws_endpoint.WebSocketDisconnect_caught client#{client_id}")
         _disc_reason = type(_disc_e).__name__
-    except asyncio.CancelledError:
-        # Server going down (WS-B). uvicorn cancels live WS handler tasks
-        # BEFORE lifespan shutdown runs, so by the time the lifespan
-        # server_shutdown broadcast executes, every handler's finally has
-        # already popped its client and the broadcast sees zero clients —
-        # the browser historically got a bare 1006 with no frame. This is
-        # the only window where a goodbye can still reach the client:
-        # best-effort server_shutdown frame + going-away close (1001 — the
-        # frontend maps both the frame and the 1001/1012 close codes to the
-        # shutdown banner). Each await is hard-bounded so a stuck peer can't
-        # stretch the graceful-shutdown window, and the CancelledError is
-        # re-raised — the task must still report cancelled to uvicorn.
-        _set_phase(f"ws_endpoint.cancelled client#{client_id}")
-        _disc_reason = "CancelledError"
-        try:
-            await asyncio.wait_for(
-                ws_send_json(ws, {"type": "server_shutdown"}), timeout=0.25)
-            await asyncio.wait_for(ws.close(code=1001), timeout=0.25)
-            _trace.emit("ws.shutdown_goodbye_sent", client_id=client_id)
-        except (Exception, asyncio.CancelledError) as _bye_e:
-            # Socket may already be torn down, or a second cancel arrived
-            # mid-send — the goodbye is best-effort, but trace the miss so
-            # a silent-1006 regression stays auditable.
-            _trace.emit(
-                "ws.shutdown_goodbye_failed", level="warn",
-                client_id=client_id, exc=type(_bye_e).__name__,
-            )
-        raise
+    except asyncio.CancelledError as _cancel_e:
+        _me = asyncio.current_task()
+        if (client.ending is not None and not _shutting_down and _cancel_e.args == (_END_CANCEL_MSG,)
+                and _me is not None and _me.cancelling() == 1):
+            # The gateway ENDED this connection (_end_ws_connection, Codex
+            # R516 rest A): its close went out; the reader ends here and the
+            # cleanup below runs — no shutdown goodbye, nothing re-raised
+            # (only this one cancel was asked: a server shutdown's own
+            # cancel on top would count two and take the branch below).
+            _me.uncancel()
+            _set_phase(f"ws_endpoint.ended client#{client_id}")
+            _disc_reason = f"ended: {client.ending}"
+        else:
+            # Server going down (WS-B). uvicorn cancels live WS handler tasks
+            # BEFORE lifespan shutdown runs, so by the time the lifespan
+            # server_shutdown broadcast executes, every handler's finally has
+            # already popped its client and the broadcast sees zero clients —
+            # the browser historically got a bare 1006 with no frame. This is
+            # the only window where a goodbye can still reach the client:
+            # best-effort server_shutdown frame + going-away close (1001 — the
+            # frontend maps both the frame and the 1001/1012 close codes to the
+            # shutdown banner). Each await is hard-bounded so a stuck peer can't
+            # stretch the graceful-shutdown window, and the CancelledError is
+            # re-raised — the task must still report cancelled to uvicorn.
+            _set_phase(f"ws_endpoint.cancelled client#{client_id}")
+            _disc_reason = "CancelledError"
+            try:
+                await asyncio.wait_for(
+                    ws_send_json(ws, {"type": "server_shutdown"}), timeout=0.25)
+                await asyncio.wait_for(ws.close(code=1001), timeout=0.25)
+                _trace.emit("ws.shutdown_goodbye_sent", client_id=client_id)
+            except (Exception, asyncio.CancelledError) as _bye_e:
+                # Socket may already be torn down, or a second cancel arrived
+                # mid-send — the goodbye is best-effort, but trace the miss so
+                # a silent-1006 regression stays auditable.
+                _trace.emit(
+                    "ws.shutdown_goodbye_failed", level="warn",
+                    client_id=client_id, exc=type(_bye_e).__name__,
+                )
+            raise
     finally:
+        client.reader_live = False   # (before any await: an end in progress cancels no cleanup)
         _finally_t0 = time.monotonic()
         _set_phase(f"ws_endpoint.finally.entry client#{client_id}")
         # Capture heartbeat freshness BEFORE removing the client (review #1): the
