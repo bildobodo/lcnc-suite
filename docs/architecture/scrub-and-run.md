@@ -1143,6 +1143,19 @@ run's side job. Guards: `colJobKey.test.ts` (a positive control for the id and
 budget fields; negative controls for the eoffset, the tool, the model and a
 new option field).
 
+The take-over sets a context of ITS OWN (Codex R517 MT-I56): the card names
+the run — its start ("The run's start (run N)"), the rotary axes at its start
+joints, the publication the result was swept on — and says "Taken over from the
+check finished before the start — the same inputs as this run's."
+(`CheckContext.reused`); it never stays on the idle check's basis. The browser
+proofs (`collisions.viewer.spec`, real worker on the 5-axis model, the final
+notes and the card): unchanged → no new main job, the idle result's notes, the
+card naming the run, released by its end, an abort and a connection change;
+the external Z offset enabled at 0, another value, unread, another tool
+dimension on the same model and a model change → the run's own check with the
+notes of its inputs; a taken-over check gets the run's own beginning from its
+start joints beside it.
+
 **"Started before the check".** `uncheckedRun` also names a run from line 0
 whose record is proven unverified and SENT (`started: true`): the operator
 consented to an unchecked start (the start question, safety-and-permissions

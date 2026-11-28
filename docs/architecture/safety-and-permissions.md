@@ -1408,6 +1408,19 @@ and DORMANT behind the one switch `start_ask.ASK_RESTRICTED` (Q-S6, default
 off — carried to the page in each ask). An old page (no `check`) cannot
 answer: "Reload the page to confirm this start".
 
+**A failed entry poll verifies nothing** (Codex R517 MT-I54). A failed
+`stat.poll()` leaves the last good poll's values in the status object; the
+entry compared them as fresh, so a fixture switched meanwhile surfaced only at
+the record — after the mode switch. Now one bounded re-read before any
+preparation (`_START_ENTRY_POLL_TRIES` = 2, inline in `_start_entry`); both
+failing hand the ONE rule `verified: false`, why `START_ENTRY_UNREAD`
+("controller status not read" → "Start state not read"): the question at the
+ENTRY with no mode, MDI or AUTO write — Start, Step from idle and run from
+line alike; an `unchecked` consent still starts (the record and the write
+decide again on their own reads). Guards: `test_start_ask_gateway.py`
+`TestTheEntryPoll` (red with the stale verdict put back), Codex's executable
+probe `maschinentag.r517.codex-entry-probe.py`.
+
 **Consent is a proof, redeemed once.** The ask is the connection's ONE open
 ask (`AskBook`): a new attempt of the connection, its end and the redemption
 end it. The confirming command of the same attempt carries `consent
@@ -1488,3 +1501,17 @@ words, nothing written — four modules neutralise the hooks,
 `start_ask_fixture.neutral()`, their subject is not the question),
 `startAttempt.test.ts`, `startCheck.test.ts`, `e2e/start-ask.spec.ts`,
 `e2e/start-cost.spec.ts` (the main thread's cost, measured in real time).
+
+**A question that comes back about the old ground opens nothing** (Codex R517
+MT-I55, the page's half of v3 §D.1). A program change or a run that began
+while a send is on its way (`awaiting` / `submitting`) is RECORDED on the
+attempt (`overtaken`); that send's own `ok` / `accepted` still decides (the
+run that began may be its own sequence — R504 point 6 — so no watcher breaks
+the result), but an `ask` it brings back — and above all the run from line's
+automatic `unchecked` — is checked first against the recorded change and the
+program active NOW: superseded, no dialog, no second send. An ask means
+nothing of that start was written, so a run that began meanwhile is not its
+own. Guards: `startAttempt.test.ts` (a late ask after a program change —
+reported or not yet — and after a foreign run, for Start and run from line;
+its own sequence's run before `accepted` stays its outcome), `start-ask.spec`
+(a late ask after another client's run, through the App watchers).
