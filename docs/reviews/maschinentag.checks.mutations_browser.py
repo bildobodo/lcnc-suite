@@ -40,6 +40,9 @@ def main():
     for name, path, old, new, specs, grep in MUTS:
         if only and not any(o in name for o in only):
             continue
+        if Path("/home/cnc/claude-work/live-tier/codex-review.flag").exists():
+            print(f"{'STOPPED':12} the codex-review flag is set — {name} and the rest not run", flush=True)
+            break
         src = path.read_text()
         if src.count(old) != 1:
             print(f"{'NOT APPLIED':12} {name} ({src.count(old)} matches)", flush=True); continue

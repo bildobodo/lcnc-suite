@@ -1,0 +1,195 @@
+// checks-through: the VM measurement's page probe (plans checks v2 §3.3, v3 §3).
+// A real page — headful Chromium on the VM's display when there is one —
+// on the run tree's gateway. The steps come from the driver; every record has
+// the wall clock (`t`, shared with the gateway's trace on the same host) and,
+// for the phase proof, the PAGE clock (performance.now) of the phase's edges.
+// The witness log is read through CDP (page.evaluate works on a background tab).
+//
+//   node checks_page_probe.mjs <tree> <url> <steps.json> <out.json>
+import { createRequire } from "node:module";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import path from "node:path";
+
+const [tree, url, stepsFile, outFile] = process.argv.slice(2);
+const steps = JSON.parse(readFileSync(stepsFile, "utf8"));
+const require = createRequire(path.join(tree, "lcnc-webui", "package.json"));
+const { chromium } = require("@playwright/test");
+
+const out = { records: [], errors: [], console: [], phases: [], logs: {}, headful: !!process.env.DISPLAY };
+const rec = (kind, data = {}) => out.records.push({ t: Date.now(), kind, ...data });
+const save = () => writeFileSync(outFile, JSON.stringify(out));
+const browser = await chromium.launch({ headless: !process.env.DISPLAY,
+  args: ["--use-angle=gl-egl", "--ignore-gpu-blocklist"], env: { ...process.env, LP_NUM_THREADS: "2" } });
+try {
+  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+  const page = await context.newPage();
+  page.on("console", (m) => { if (m.type() === "error") out.console.push(m.text().slice(0, 300)); });
+  await page.goto(url);
+  await page.locator("input.setupInput").first().waitFor({ timeout: 60_000 });
+  const diag = (fn, arg) => page.evaluate(fn, arg);
+  const pageNow = () => page.evaluate(() => performance.now());
+  const tick = () => page.evaluate(() => window.__viewerDiag?.collisionTick?.() ?? null);
+  const activity = () => page.evaluate(() => window.__viewerDiag?.getCollisionActivity?.() ?? null);
+  let other = null;   // the tab in front during a REAL hidden phase
+  // The witness log is bounded (4000 per list): drained — read AND cleared in
+  // ONE evaluate — into the phase's own record; model words kept for all.
+  out.models = [];
+  const drain = async (acc) => {
+    const l = await page.evaluate(() => {
+      const d = window.__viewerDiag; const v = d?.getWitnessLog?.() ?? null; d?.clearWitnessLog?.(); return v;
+    });
+    if (!l) return;
+    out.models.push(...l.models);
+    if (acc) for (const k of ["ticks", "words", "ends", "results"]) acc[k].push(...l[k]);
+  };
+  const progressRate = async (ms = 6000) => {
+    const a0 = await activity(); const t0 = Date.now();
+    await page.waitForTimeout(ms);
+    const a1 = await activity();
+    if (!a0 || !a1 || !a1.busy || a1.progress <= a0.progress) return { remaining_s: 0, a0, a1 };
+    const rate = (a1.progress - a0.progress) / ((Date.now() - t0) / 1000);
+    return { remaining_s: (1 - a1.progress) / rate, rate, a0, a1 };
+  };
+  const kinds = {
+    camera: {
+      async enter(st) {
+        const box = await page.locator(".viewerHost canvas").first().boundingBox();
+        st.x = box.x + box.width * 0.35; st.y = box.y + box.height * 0.6;
+        await page.mouse.move(st.x, st.y); await page.mouse.down();
+      },
+      async during(st) { st.x += 3; await page.mouse.move(st.x, st.y, { steps: 2 }); },
+      async exit() { await page.mouse.up(); },
+    },
+    dialog: {
+      async enter() { await page.getByTitle("Settings", { exact: true }).click();
+                      await page.getByRole("dialog", { name: "Settings" }).waitFor({ timeout: 10_000 }); },
+      async exit() { await page.getByRole("button", { name: "Close settings" }).click(); },
+    },
+    hidden_synthetic: {
+      async enter() { await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange")); }); },
+      async exit() { await page.evaluate(() => {
+        Reflect.deleteProperty(document, "hidden"); Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange")); }); },
+    },
+    hidden_real: {
+      // another tab of the same window in front: the browser hides the page itself
+      async enter() { other = await context.newPage(); await other.goto("about:blank"); await other.bringToFront();
+                      rec("vis_after_enter", { vis: await page.evaluate(() => document.visibilityState) }); },
+      async exit() { await page.bringToFront(); await other.close(); other = null;
+                     rec("vis_after_exit", { vis: await page.evaluate(() => document.visibilityState) }); },
+    },
+    run: {
+      async enter(st, s) { writeFileSync(s.ready, String(Date.now()));
+        const end = Date.now() + 120_000;
+        while (!existsSync(s.go) && Date.now() < end) await page.waitForTimeout(50); },
+      async exit(st, s) { if (s.done) writeFileSync(s.done, String(Date.now())); },
+    },
+  };
+  for (const s of steps) {
+    try {
+      if (s.do === "witness_on") {
+        await diag(() => window.__viewerDiag?.setCollisionWitness?.(true)); rec("witness_on");
+      } else if (s.do === "sim") {
+        await page.getByTitle("Settings", { exact: true }).click();
+        const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+        await settings.waitFor({ timeout: 10_000 });
+        await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+        const sim = settings.locator("[data-devices=this]").getByRole("checkbox");
+        await sim.waitFor({ timeout: 10_000 });
+        if ((await sim.isChecked()) !== s.on) await (s.on ? sim.check({ force: true }) : sim.uncheck({ force: true }));
+        await page.waitForTimeout(1000);
+        rec("sim", { on: await sim.isChecked() });
+        await page.getByRole("button", { name: "Close settings" }).click();
+      } else if (s.do === "ensure") {
+        // a check computing before a ticked phase: a finished one is renewed by
+        // the driver (an offset change — a new check), named in the record
+        let a = await activity();
+        const pr = a?.busy ? await progressRate() : { remaining_s: 0 };
+        if (!(a?.busy && pr.remaining_s * 1000 > (s.need_ms ?? 30_000))) {
+          writeFileSync(s.ready, "restart");
+          const end = Date.now() + 120_000;
+          while (!existsSync(s.go) && Date.now() < end) await page.waitForTimeout(50);
+          const e2 = Date.now() + (s.timeout ?? 300_000);
+          while (Date.now() < e2) { a = await activity(); if (a?.busy && a.progress > 0) break; await page.waitForTimeout(500); }
+          const pr2 = await progressRate();
+          rec("ensure", { renewed: true, activity: a, remaining_s: pr2.remaining_s, need_ms: s.need_ms });
+          if (pr2.remaining_s * 1000 < (s.need_ms ?? 30_000)) out.errors.push(`ensure: a fresh check lasts ${Math.round(pr2.remaining_s)} s, the phase needs ${Math.round((s.need_ms ?? 0) / 1000)} s — more --lines`);
+        } else rec("ensure", { renewed: false, activity: a, remaining_s: pr.remaining_s });
+      } else if (s.do === "computing") {
+        const end = Date.now() + (s.timeout ?? 600_000);
+        let a = null;
+        while (Date.now() < end) { a = await activity(); if (a?.busy && a.progress > 0) break; await page.waitForTimeout(500); }
+        const pr = a?.busy ? await progressRate(15_000) : { remaining_s: 0 };
+        rec("computing", { activity: a, remaining_s: pr.remaining_s });
+      } else if (s.do === "phase") {
+        // ticks every 200 ms before (the shards known), during and after it
+        const k = kinds[s.kind], st = {}, ticking = !!s.ticks;
+        const acc = { ticks: [], words: [], ends: [], results: [] };
+        if (ticking) await drain(null);   // what came before this phase is not its own (models kept)
+        for (let i = 0; ticking && i < 5; i++) { await tick(); await page.waitForTimeout(200); }
+        const a0 = await activity();
+        const w0 = Date.now();
+        await k.enter(st, s);
+        if (s.kind === "run" && ticking) {
+          // the run's own check: the phase begins at its first word (its
+          // provisional and full requests are judged each in its own window)
+          const before = Math.max(-1, ...acc.words.map((w) => w.request));
+          const end = Date.now() + 60_000;
+          let seen = false;
+          while (!seen && Date.now() < end) {
+            await tick(); await page.waitForTimeout(200); await drain(acc);
+            const rl = await page.evaluate(() => window.__viewerDiag?.getRunCheckLog?.() ?? []);
+            seen = rl.some((l) => l.startsWith("start")) && acc.words.some((w) => w.request > before);
+          }
+          rec("run_check_seen", { seen });
+        }
+        const entry = await pageNow();
+        const t0 = Date.now();
+        let n = 0;
+        while (Date.now() - t0 < s.ms) {
+          if (ticking) await tick();
+          if (k.during) await k.during(st, s);
+          await page.waitForTimeout(200);
+          if (ticking && ++n % 10 === 0) await drain(acc);
+        }
+        const exit = await pageNow();
+        const w1 = Date.now();
+        await k.exit(st, s);
+        // the follow-up after the exit (R516 B), apart from the phase
+        let follow = null;
+        const fa = Date.now();
+        while (ticking && Date.now() - fa < 6_000) {
+          await tick(); await page.waitForTimeout(200);
+          await drain(acc);
+          const issued = new Map(acc.ticks.map((t) => [t.tick, t.at]));
+          const w = acc.words.find((w) => (issued.get(w.tick) ?? -1) > exit);
+          follow = w ? { tick: w.tick, recv: w.recv, request: w.request, shard: w.shard } : null;
+          if (follow) break;
+        }
+        if (ticking) await drain(acc);
+        out.phases.push({ name: s.name, kind: s.kind, ticks: ticking, entry, exit, wall_entry: w0, wall_exit: w1,
+                          activity_before: a0, activity_after: await activity(), follow, witness: ticking ? acc : null,
+                          vis: s.kind === "hidden_real" ? out.records.filter((r) => r.kind === "vis_after_enter").at(-1)?.vis ?? null : null });
+        rec("phase", { name: s.name });
+        save();
+      } else if (s.do === "log") {
+        out.logs[s.name] = await page.evaluate(() => ({ witness: window.__viewerDiag?.getWitnessLog?.() ?? null,
+          activity: window.__viewerDiag?.getCollisionActivity?.() ?? null, gate: window.__viewerDiag?.getStartGate?.() ?? null,
+          holds: window.__viewerDiag?.getCollisionHoldLog?.() ?? null, runlog: window.__viewerDiag?.getRunCheckLog?.() ?? null }));
+        if (s.clear) await page.evaluate(() => window.__viewerDiag?.clearWitnessLog?.());
+      } else if (s.do === "wait") {
+        await page.waitForTimeout(s.ms);
+      }
+    } catch (e) {
+      out.errors.push(`${s.do}${s.name ? ":" + s.name : ""}: ${String(e?.message ?? e).slice(0, 400)}`);
+    }
+    save();
+  }
+} finally {
+  save();
+  await browser.close();
+}
+console.log(JSON.stringify({ done: true, errors: out.errors.length, phases: out.phases.length }));

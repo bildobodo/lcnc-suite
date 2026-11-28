@@ -32,6 +32,7 @@ describe("the positive control", () => {
     expect(v.ok).toBe(true);
     expect(v.computingAtExit).toBe(1);
     expect(v.shards[0]!.leftAt).toBe("exit");
+    expect(v.issueGapMs, "the driver's cadence inside the phase").toBe(200);
   });
 
   it("a shard that finishes INSIDE the phase leaves with its compute end; red without the end word", () => {

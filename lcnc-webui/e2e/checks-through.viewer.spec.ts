@@ -130,7 +130,7 @@ async function phase(page: Page, name: string, enter: () => Promise<void>, exit:
     .map(m => ({ request, shard: m.shard, gen, instance: m.instance }));
   const v = evaluatePhase({ phase: { name, entry, exit: exitAt }, ticks: log.ticks,
     words: log.words.filter(w => w.request === request), ends: log.ends.filter(e => e.request === request), shards });
-  test.info().annotations.push({ type: `phase ${name}`, description: JSON.stringify({ ok: v.ok, why: v.why,
+  test.info().annotations.push({ type: `phase ${name}`, description: JSON.stringify({ ok: v.ok, why: v.why, issueGapMs: v.issueGapMs,
     shards: v.shards.map(s => ({ key: s.key, ok: s.ok, n: s.confirmed.length, leftAt: s.leftAt, atExit: s.computingAtExit })) }) });
   return v;
 }
@@ -154,7 +154,7 @@ test("G1: the check computes through a camera drag (phase proof)", async ({ page
     async () => { await page.mouse.move(x, y); await page.mouse.down(); },
     async () => { await page.mouse.up(); },
     async () => { x += 4; await page.mouse.move(x, y, { steps: 2 }); });
-  expect(v.why, "the check computed through the drag").toEqual([]);
+  expect(v.why, `the check computed through the drag (largest gap between issued ticks: ${v.issueGapMs} ms)`).toEqual([]);
   expect(await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!()), "no hold at all").toEqual([]);
 });
 
@@ -163,7 +163,7 @@ test("G2: the check computes through a hidden tab (synthetic; phase proof)", asy
   await prepare(page, context, { file: "/g2.ngc", version: 9201 });
   await computing(page);
   const v = await phase(page, "hidden", () => setHidden(page, true), () => setHidden(page, false));
-  expect(v.why, "the check computed through the hidden phase").toEqual([]);
+  expect(v.why, `the check computed through the hidden phase (largest issue gap ${v.issueGapMs} ms)`).toEqual([]);
   expect(await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!())).toEqual([]);
 });
 
@@ -174,7 +174,7 @@ test("G3: the check computes through an open dialog (phase proof)", async ({ pag
   const v = await phase(page, "dialog",
     async () => { await page.getByTitle("Settings", { exact: true }).click(); await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible(); },
     async () => { await page.getByRole("button", { name: "Close settings" }).click(); });
-  expect(v.why, "the check computed with the dialog open").toEqual([]);
+  expect(v.why, `the check computed with the dialog open (largest issue gap ${v.issueGapMs} ms)`).toEqual([]);
 });
 
 // ── G6 / G7(a): no product path posts a pause — whoever would post it ───────

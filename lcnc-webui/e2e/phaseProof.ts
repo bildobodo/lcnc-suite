@@ -70,6 +70,11 @@ export interface PhaseVerdict {
   shards: ShardVerdict[];
   /** How many duty-bound shards were proven computing at X. */
   computingAtExit: number;
+  /** The largest gap between two consecutive ticks ISSUED inside the phase
+   *  (page clock) — the driver's own cadence: a rule 2 failure with a gap
+   *  this large is the page's main thread late, not a shard (informational;
+   *  the bound is never moved by it). Null with fewer than two ticks. */
+  issueGapMs: number | null;
 }
 
 export const DEFAULT_BOUND_MS = 1000;
@@ -133,5 +138,8 @@ export function evaluatePhase(input: PhaseInput): PhaseVerdict {
   if (!input.shards.length) why.push("the job's shards are not named (its model words)");
   if (!duty.length) why.push("no shard was duty-bound at the entry");
   if (!computingAtExit) why.push("no shard proven computing at the exit (a word for a tick issued after it)");
-  return { phase: phase.name, ok: why.length === 0, why, shards, computingAtExit };
+  const issued = ticks.map(t => t.at).filter(a => a >= E && a <= X).sort((a, b) => a - b);
+  let issueGapMs: number | null = null;
+  for (let k = 1; k < issued.length; k++) issueGapMs = Math.max(issueGapMs ?? 0, issued[k]! - issued[k - 1]!);
+  return { phase: phase.name, ok: why.length === 0, why, shards, computingAtExit, issueGapMs };
 }
