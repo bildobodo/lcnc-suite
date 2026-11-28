@@ -6606,10 +6606,19 @@ async def _wcs_read_back(what: str, rows: Sequence[int], owner: Link) -> Optiona
         for k, (n, field) in want.items():
             got.setdefault(n, {})[field] = float(vals[k])
         source = "file"
+    # The cells to write, built OUTSIDE _link_lock from the read alone (no
+    # row content is read here, so nothing can go stale before the put);
+    # under the lock only plain item assignments IN PLACE — the same cells
+    # the former `row.update(fields)` wrote, each row object kept: a
+    # concurrent writer of another field (the poller's var-file seed, a
+    # touch-off's g5x read-back) keeps its value, and a holder of the row
+    # object never writes into a dropped one (no whole-row replacement).
+    cells = [(n - 1, field, value) for n, fields in got.items() if 1 <= n <= len(_wcs_cache)
+             for field, value in fields.items()]
+
     def adopt() -> None:
-        for n, fields in got.items():
-            if 1 <= n <= len(_wcs_cache):
-                _wcs_cache[n - 1].update(fields)
+        for i, field, value in cells:
+            _wcs_cache[i][field] = value
     if not _owned_store("wcs_read_back", owner, adopt):
         _trace.emit("wcs.read_back_link_changed", level="warn", what=what, source=source, seq=owner.seq)
         return WCS_TXT_LINK_CHANGED

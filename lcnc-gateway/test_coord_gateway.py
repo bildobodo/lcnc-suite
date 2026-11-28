@@ -976,6 +976,8 @@ class TestR518NamedRows(_Base):
         value = 7.0 if cmd == "set_wcs" else 0.0
         self._detector_file("fresh", value)
         reads = self._lose_link_after("read_var_snapshot", change)
+        row = gateway._wcs_cache[0]
+        row["a"] = 1.25                       # a field the read-back does not carry (3 axes)
         msg = {"cmd": cmd, "target": "G54", **({"x": 7} if cmd == "set_wcs" else {})}
         r = self._send_any(msg)
         self.assertEqual(len(reads), 1)
@@ -983,6 +985,10 @@ class TestR518NamedRows(_Base):
             self.assertTrue(r["ok"], r)
             self.assertEqual(gateway._wcs_cache[0]["x"], value)
             self.assertEqual(len(self.stamps), 1)
+            # the adoption writes its cells IN PLACE (fg5x-15: assignments only
+            # under _link_lock) — the row object and its other fields stay
+            self.assertIs(gateway._wcs_cache[0], row)
+            self.assertEqual(row["a"], 1.25)
         else:
             self.assertFalse(r["ok"], r)
             self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
