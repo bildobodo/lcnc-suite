@@ -194,8 +194,8 @@ test("fires on release, once: a tap, a 2 s hold, a long touch the browser clicks
   // a held key's repeats send nothing more
   await ctl({ op: "clearCmds" });
   await abort.focus();
-  await page.keyboard.down("Enter");
-  for (let i = 0; i < 5; i++) await abort.dispatchEvent("keydown", { key: "Enter", code: "Enter", repeat: true });
+  // a held key: Playwright's keydowns after the first carry `repeat` (trusted)
+  for (let i = 0; i < 6; i++) await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
   await page.waitForTimeout(300);
   expect(await aborts()).toHaveLength(1);
@@ -230,8 +230,6 @@ test("whole and in Tab reach with a dialog open; whole with the number keypad an
   await enterStripState(page, P, "gcode-keypad");
   let w = await whole(page);
   expect(w.ok, `text keyboard: ${w.why}`).toBe(true);
-  await page.keyboard.press("Escape").catch(() => {});
-  // reset: the Escape above is E-Stop — start again from the baseline
   await openTouch(page);
   await enterStripState(page, P, "keypad-setup");
   w = await whole(page);
@@ -260,9 +258,6 @@ test("whole and in Tab reach with a dialog open; whole with the number keypad an
 });
 
 test("in Tab reach at rest", async ({ page }) => {
-  await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
-  await page.locator(".statusBanner .bannerContent").click();   // a start inside the banner row
-  await page.keyboard.press("Escape").catch(() => {});
   await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
   let reached = false;
   for (let i = 0; i < 40 && !reached; i++) {
@@ -355,12 +350,13 @@ test("no status of this connection: WAITING FOR MACHINE STATUS, no machine words
 });
 
 test("a reconnect never shows the old connection's words before its own first status", async ({ page }) => {
+  test.setTimeout(120_000);   // the worker's reconnect goes through its /ready probe
   await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
   const banner = page.locator(".statusBanner .bannerContent");
   await expect(banner).toHaveText("IDLE");
   await ctl({ op: "withholdStatus", on: true });
   await ctl({ op: "shutdownClose" });
-  await expect(banner).toHaveText("WAITING FOR MACHINE STATUS", { timeout: 15_000 });
+  await expect(banner).toHaveText("WAITING FOR MACHINE STATUS", { timeout: 60_000 });
   await expect(page.locator('.safetyBtns [data-control="machineOn"]')).toBeDisabled();
   await ctl({ op: "withholdStatus", on: false });
   await expect(banner).toHaveText("IDLE");

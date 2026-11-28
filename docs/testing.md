@@ -1170,6 +1170,7 @@ AND in the collision request — and is turned over by bell 2. The mock answers
 - Page: `lcncWs.stop.test.ts`, `ws/statusStore.test.ts` (`statusFresh`), `stopOutcome.test.ts`, `wsWorker.test.ts`; browser: `e2e/banner-abort.spec.ts` (the mock's `withholdStatus` op withholds every status frame; `replyFor abort` scripts a refusal, `joined` or `"silent"`).
 - Real browser zoom (R505 Q-C8): `DISPLAY=:0 node lcnc-webui/scripts/bannerAbortZoom.mjs <out.json>` — Chromium HEADED with the profile's default zoom level 150 % (headless ignores it); its own mock on a free port 4590–4598; run under the heavy lock, never in the suite.
 - Mutations: `~/claude-work/abort/mutations.py <tree> <out> [--kind py|unit|e2e]` — each must be red at its guard (e2e ones rebuild dist: heavy lock).
+- Natives: `scripts/native_run.py --variant abort` (N8: another screen's queued MDI dropped at the Abort's arrival — its superseded reply, the gateway's trace, joint X servo-sampled never moving toward the target; a later MDI runs; N9: an Abort over a pending M6 and over a probe move — no continuation). Owed with the start package: N9 after a confirmed M6/RFL start and during its next step (`seq_id`).
 
 ## Live TWP setup
 
