@@ -357,13 +357,19 @@ server.on("upgrade", (req, socket, head) => {
 // its own: `__visEpoch` a number, or "stale" (the connection's epoch − 1 — a
 // recording from before the show).
 const isStatusFrame = (f) => !!f && (f.type === "status" || f.type === "status_delta");
+// The gateway's delta baseline is per connection and moves only with what it
+// SENT: the first status after a hidden spell carries every change the tab
+// missed — here the whole state (a delta of the mock's broadcast would rebase
+// onto what the tab last saw and lose them).
 function sendTo(ws, frame) {
   if (ws.readyState !== 1) return;
   if (!isStatusFrame(frame)) { ws.send(JSON.stringify(frame)); return; }
-  if (ws.visHidden) return;
+  if (ws.visHidden) { ws.missedStatus = true; return; }
   const { __visEpoch: own, ...f } = frame;
   const epoch = own === "stale" ? (ws.visEpoch ?? 0) - 1 : own !== undefined ? own : (ws.visEpoch ?? null);
-  ws.send(JSON.stringify({ ...f, vis_epoch: epoch }));
+  const whole = ws.missedStatus && f.type === "status_delta" ? { ...f, type: "status", data: state.data } : f;
+  ws.missedStatus = false;
+  ws.send(JSON.stringify({ ...whole, vis_epoch: epoch }));
 }
 function broadcast(frame) {
   for (const client of wss.clients) sendTo(client, frame);
@@ -528,6 +534,7 @@ wss.on("connection", (ws, req) => {
   ws.on("close", () => { openAsks.delete(ws); replay({ kind: "close", conn }); });
   ws.visEpoch = null;    // not told yet: no status qualifies (plan checks v3 §2)
   ws.visHidden = false;
+  ws.missedStatus = false;
   for (const frame of connectFrames()) sendTo(ws, frame);
   ws.on("message", (buf) => {
     let msg = null;

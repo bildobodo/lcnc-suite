@@ -701,6 +701,43 @@ async function runOnL7(page: Page, file: string, version: number) {
   await expect(simLine(page)).toHaveText(/L7/);
 }
 
+// The run check's full phase is the SAME admitted job continued (plan checks
+// v3 §2.3, a named deviation): its provisional range ends while the tab is
+// hidden — the start admission closed — and the full check still follows and
+// ends there; a refused continuation would stand "provisional" for good.
+test("a run check's provisional phase ending in a hidden tab: the full phase follows through the closed start admission", async ({ page, context }) => {
+  test.setTimeout(150_000);
+  const file = "/runcheck-hidden.ngc";
+  await runReady(page, context, file, 4251);
+  await ctl({ op: "quiet", on: true });
+  await runOnL7(page, file, 4251);
+  const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
+  try {
+    // the provisional check is held from its post (the seam) …
+    await page.evaluate(() => window.__viewerDiag!.setSweepHold!(true));
+    await publishInRun(page, file, 4252, pinnedFor(9));
+    await expect.poll(() => runLog(page), { timeout: 10_000 }).toContain("start provisional 1");
+    // … the tab hides, the hold lets go: the provisional range ends hidden
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect((await page.evaluate(() => window.__viewerDiag!.getStartGate!())).admitted, "hidden: closed").toBe(false);
+    await page.evaluate(() => window.__viewerDiag!.setSweepHold!(false));
+    await expect.poll(() => runLog(page), { timeout: 60_000, message: "the full phase followed and ended while hidden" })
+      .toEqual(["start provisional 1", "full", "done"]);
+    expect((await page.evaluate(() => window.__viewerDiag!.getStartGate!())).admitted, "still hidden").toBe(false);
+  } finally {
+    clearInterval(answering);
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, "hidden");
+      Reflect.deleteProperty(document, "visibilityState");
+      document.dispatchEvent(new Event("visibilitychange"));
+    }).catch(() => { /* the page is gone */ });
+  }
+});
+
 test("a parse made for the run is checked during it: provisional from the machine's line, then in full; idle checks in full (plan „Prüfung im Lauf“ 3)", async ({ page, context }) => {
   test.setTimeout(150_000);
   const file = "/runcheck.ngc";

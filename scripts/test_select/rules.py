@@ -90,6 +90,7 @@ READ_SITES: dict[str, tuple[Read, ...]] = {
         Read('readFileSync(path.join(dir, "machine.json")', 1, HEAVY_LOADER),
         Read("readFileSync(path.join(dir, partCollisionFile(p)))", 1, HEAVY_LOADER)),
     _E + "bake-hold.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
+    _E + "checks-through.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
     _E + "collisions.viewer.spec.ts": (
         _MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5),
         Read('readFileSync(new URL("../../scripts/test_fixtures/start_dep_payloads/e_single.msgpack"', 3,
@@ -161,7 +162,7 @@ FULL_ONLY = {
 # ── Spec groups ──────────────────────────────────────────────────────────
 # Every rendered surface: what any component change can move or recolour.
 UI_SWEEP = ("layout", "layout-audit", "contrast", "visual", "dialogs", "help-icons", "strip-fit")
-VIEWER = ("bake-hold.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer",
+VIEWER = ("bake-hold.viewer", "checks-through.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer",
           "rapids.viewer", "reach.viewer", "scenes.viewer", "scrub-start.viewer", "sim-panel.viewer",
           "start-believed.viewer", "program-header.viewer",
           "tool-shape-sim.viewer", "toolsetter.viewer", "viewcube.viewer", "viewer", "frames")

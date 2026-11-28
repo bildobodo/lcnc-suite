@@ -24,9 +24,19 @@ const work = (page: Page) => page.evaluate(() => window.__viewerDiag!.getSimulat
 const IDLE_WORK = { worker: false, busy: false, result: false, run: false, scheduled: false };
 const simTab = (page: Page) => page.getByRole("tab", { name: "Sim", exact: true });
 
-async function prepare(page: Page, context: BrowserContext, file: string, version: number, simulation: boolean) {
-  const preview = Buffer.from(encode({ file, preview_schema: 11, feed: FEED, feed_lines: LINES,
-    feed_seq: LINES.map((_, i) => i + 1), feed_outside: new Uint8Array(FEED.length), rapid: [],
+/** A LONG check (plan checks S1/S5/S6): the nose through the yoke's wall,
+ *  back and forth — still computing when the simulation goes off. */
+const LONG = (() => {
+  const feed: number[][] = [[0, 0, -100], [0, 0, -380]], lines = [1, 6];
+  for (let k = 0; k < 1200; k++) { feed.push([k % 2 ? 0 : 240, 0, -380]); lines.push(7); }
+  feed.push([0, 0, -100]); lines.push(8);
+  return { feed, lines };
+})();
+
+async function prepare(page: Page, context: BrowserContext, file: string, version: number, simulation: boolean,
+                       track: { feed: number[][]; lines: number[] } = { feed: FEED, lines: LINES }) {
+  const preview = Buffer.from(encode({ file, preview_schema: 11, feed: track.feed, feed_lines: track.lines,
+    feed_seq: track.lines.map((_, i) => i + 1), feed_outside: new Uint8Array(track.feed.length), rapid: [],
     violations: [], violations_total: 0 }));
   await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body: preview }));
   await routeText(context, TEXT);
@@ -261,3 +271,64 @@ test("the Sim switch focused under a press elsewhere on the bar: its focus to th
   await page.mouse.up();
   await expect(bar).toHaveCount(0);
 });
+
+// ── "Off" reaches a hidden tab (plan checks v2 §2 / v3 §1, Codex R514 MT514-02,
+// R515/R516 rest A). The gateway's half — the reconcile at the top of its
+// status loop, without a link or a new poll generation, hidden clients too —
+// is test_settings_reconcile.py; the mock delivers settings to a hidden tab
+// as the gateway now does. Here the page's half: a hidden tab, computing,
+// ends its worker on the settings message alone. (S2 — another profile keeps
+// its check — is the gateway's device scoping: R6, test_device_profiles.)
+async function setHidden(page: Page, hidden: boolean) {
+  await page.evaluate(h => {
+    if (h) {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    } else {
+      Reflect.deleteProperty(document, "hidden");
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+const computing = (page: Page) => expect.poll(async () => {
+  const a = await page.evaluate(() => window.__viewerDiag!.getCollisionActivity!());
+  return a.busy && a.progress > 0;
+}, { timeout: 90_000, message: "the long check computes" }).toBe(true);
+
+test("S1: the simulation off from elsewhere ends the check in a visible AND a hidden tab of the device; late results start nothing", async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await prepare(page, context, "/s1.ngc", 7901, true, LONG);
+  const hidden = await context.newPage();
+  await hidden.setViewportSize({ width: 1280, height: 900 });
+  await hidden.goto(page.url());
+  await expect(hidden.locator("input.setupInput").first()).toBeVisible();
+  await publishFile("/s1.ngc", 7902);   // both tabs adopt it: both compute
+  await computing(page);
+  await computing(hidden);
+  await setHidden(hidden, true);
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { simulation: { enabled: false } } } });
+  await expect.poll(() => work(page)).toEqual(IDLE_WORK);
+  await expect.poll(() => work(hidden), { message: "the hidden tab's worker ended" }).toEqual(IDLE_WORK);
+  // S3: a late publication starts nothing in either
+  await publishFile("/s1.ngc", 7903);
+  await expect(page.locator(".codeLine.toolChange .lineNumber")).toHaveText(["3"]);
+  expect(await work(page)).toEqual(IDLE_WORK);
+  expect(await work(hidden)).toEqual(IDLE_WORK);
+  await hidden.close();
+});
+
+for (const mode of ["status_error", "quiet"] as const) {
+  test(`${mode === "status_error" ? "S5: the controller gone (status_error)" : "S6: the poller quiet"}: a hidden tab computing ends its worker on the off`, async ({ page, context }) => {
+    test.setTimeout(180_000);
+    await prepare(page, context, `/s-${mode}.ngc`, mode === "quiet" ? 7951 : 7961, true, LONG);
+    await computing(page);
+    await setHidden(page, true);
+    await ctl({ op: "quiet", on: true });
+    if (mode === "status_error")
+      await ctl({ op: "raw", frame: { type: "status_error", error: "LinuxCNC not connected", clients: [], armed: false } });
+    expect((await work(page)).worker, "still computing, hidden").toBe(true);
+    await ctl({ op: "raw", frame: { type: "settings_changed", settings: { simulation: { enabled: false } } } });
+    await expect.poll(() => work(page), { message: "the hidden tab's worker ended" }).toEqual(IDLE_WORK);
+  });
+}
