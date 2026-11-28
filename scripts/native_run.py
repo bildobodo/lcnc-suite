@@ -3657,12 +3657,19 @@ def abort_cases():
         # ── N8 ──
         _to(c, *ABORT_START)
         x0 = _pos(c.status, 0)
+        # B's client id: the accept event that is new after B's connect
+        ids_before = {e.get("client_id") for e in _trace_events(ctx, lambda e: e.get("tag") == "ws.connect.accept")}
         b = SimulatorClient(token, session=f"native-abort-b-{ctx['run'].name}", auto_confirm=False)
         try:
             b.start(arm=True)
-            ids_before = {e.get("client_id") for e in _trace_events(ctx, lambda e: e.get("tag") == "ws.connect.accept")}
+            b_ids = sorted({e.get("client_id") for e in _trace_events(
+                ctx, lambda e: e.get("tag") == "ws.connect.accept")} - ids_before - {None})
+            b_id = b_ids[0] if len(b_ids) == 1 else None
             replies: list = []
             with _section(ctx, "abort-n8-other-queue") as box:
+                # the phase mark BEFORE the burst: a halcmd round trip between
+                # B's first reply and A's Abort would let the queue drain
+                ctx["servo"].phase(box["attempt"], 1)
                 for i in range(ABORT_READS):
                     b.send({"cmd": "read_g30", "req_id": f"n8-r{i}"})
                 b.send({"cmd": "mdi", "text": f"G53 G1 X{ABORT_TARGET_X:g} F3000", "req_id": "n8-victim"})
@@ -3674,7 +3681,6 @@ def abort_cases():
                         replies.append(first)
                     except Exception:  # noqa: BLE001 - queue.Empty
                         pass
-                m1 = ctx["servo"].phase(box["attempt"], 1)
                 c.request("abort")
                 ctx["servo"].phase(box["attempt"], 2)
                 time.sleep(ABORT_AFTER_S)
@@ -3687,10 +3693,8 @@ def abort_cases():
             victim = [r for r in replies if r.get("req_id") == "n8-victim"]
             xs = [vals[j0] for _t, _n, vals in sec["samples"]]
             towards = max(xs) - x0 if xs else None
-            b_id = sorted({e.get("client_id") for e in _trace_events(ctx, lambda e: e.get("tag") == "ws.connect.accept")}
-                          - ids_before - {None}) or [None]
             sup = _trace_events(ctx, lambda e: e.get("tag") == "ws.command_superseded" and e.get("by") == "abort"
-                                and "mdi" in (e.get("cmds") or []))
+                                and e.get("client_id") == b_id and "mdi" in (e.get("cmds") or []))
             problems = []
             if first is None:
                 problems.append("B's first read never answered — the queue was not under way at the Abort")
@@ -3698,13 +3702,15 @@ def abort_cases():
                 problems.append(f"B's victim reply: {victim}")
             if towards is None or towards > 0.01:
                 problems.append(f"joint X moved toward B's target by {towards} mm")
+            if b_id is None:
+                problems.append(f"B's client id not bound from the trace ({b_ids})")
             if not sup:
-                problems.append("no ws.command_superseded naming B's mdi")
+                problems.append("no ws.command_superseded naming B's mdi for B's client id")
             if not xs:
                 problems.append("no servo samples")
             rows.append({"case": "abort-n8-other-queue", "status": "PASS" if not problems else "FAIL",
                          "problems": problems, "x0": x0, "max_x": max(xs) if xs else None, "samples": len(xs),
-                         "b_client": b_id[0], "superseded": sup[:2], "victim_reply": victim,
+                         "b_client": b_id, "superseded": sup[:2], "victim_reply": victim,
                          "reads_answered": sum(1 for r in replies if str(r.get("req_id", "")).startswith("n8-r")),
                          "reads_superseded": sum(1 for r in replies if str(r.get("req_id", "")).startswith("n8-r")
                                                  and str(r.get("error", "")).startswith("Superseded"))})
@@ -3724,7 +3730,7 @@ def abort_cases():
         # ── N9: a pending M6, nobody confirms ──
         prog = "\n".join(["G21 G90 G94", f"T{PROBE_TOOL} M6", "G53 G0 X400", "M2", ""])
         _load_program(ctx, c, "native_abort_m6.ngc", prog)
-        c.request("cycle_start")
+        _when_free(c, "cycle_start")
         try:
             _wait(c, lambda s: s.get("tool_change_requested") is True, 20, "the M6 request")
             with _section(ctx, "abort-n9-m6-pending") as box:
