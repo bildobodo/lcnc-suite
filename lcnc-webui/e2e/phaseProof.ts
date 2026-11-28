@@ -42,9 +42,10 @@ export interface PhaseInput {
   ticks: readonly TickIssue[];
   words: readonly WitnessWord[];
   ends: readonly ComputeEndWord[];
-  /** The job's shards (from its model words) — a shard that never said a
-   *  word is still one; words and ends add theirs. */
-  shards?: readonly ShardId[];
+  /** The job's shards (from its model words) — REQUIRED: a shard that never
+   *  said a word is still one and fails its duty; words and ends add theirs.
+   *  An empty list proves nothing (no shard is no phase). */
+  shards: readonly ShardId[];
   /** The bound (ms), 1000 by default (Codex R516 Q-C14: never loosened to pass). */
   boundMs?: number;
 }
@@ -83,7 +84,7 @@ export function evaluatePhase(input: PhaseInput): PhaseVerdict {
   const issue = new Map<number, number>();
   for (const t of ticks) if (!issue.has(t.tick)) issue.set(t.tick, t.at);
   const keys = new Map<string, ShardId>();
-  for (const s of [...(input.shards ?? []), ...words, ...ends]) {
+  for (const s of [...input.shards, ...words, ...ends]) {
     const k = shardKey(s);
     if (!keys.has(k)) keys.set(k, { request: s.request, shard: s.shard, gen: s.gen, instance: s.instance });
   }
@@ -129,6 +130,7 @@ export function evaluatePhase(input: PhaseInput): PhaseVerdict {
   }
   const duty = shards.filter(s => !s.finishedBefore);
   const computingAtExit = duty.filter(s => s.computingAtExit).length;
+  if (!input.shards.length) why.push("the job's shards are not named (its model words)");
   if (!duty.length) why.push("no shard was duty-bound at the entry");
   if (!computingAtExit) why.push("no shard proven computing at the exit (a word for a tick issued after it)");
   return { phase: phase.name, ok: why.length === 0, why, shards, computingAtExit };

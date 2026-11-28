@@ -7018,8 +7018,9 @@ async def _read_settings_view(device_id: Optional[str]) -> dict:
     return await asyncio.to_thread(settings_view, device_id)
 
 
-# The cancel message that marks a gateway-side END of a connection (Codex R516
-# rest A) — the endpoint's CancelledError branch tells it from a shutdown.
+# The cancel message of a gateway-side END of a connection (Codex R516 rest A)
+# — for the trace and a debugger; the endpoint tells the end from a shutdown
+# by `client.end_cancelled`, set right before the cancel.
 _END_CANCEL_MSG = "lcnc:end-connection"
 # The bound on the close an end sends (a slow consumer's buffer may be full).
 _END_CLOSE_S = 0.5
@@ -7043,6 +7044,7 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
     except Exception:  # noqa: BLE001 — closed or closing already (the send timeout's own close): taken over
         pass
     if client.reader_live and reader_task is not None and not reader_task.done():
+        client.end_cancelled = True
         reader_task.cancel(_END_CANCEL_MSG)
 
 
@@ -16090,8 +16092,7 @@ async def ws_endpoint(ws: WebSocket):
         _disc_reason = type(_disc_e).__name__
     except asyncio.CancelledError as _cancel_e:
         _me = asyncio.current_task()
-        if (client.ending is not None and not _shutting_down and _cancel_e.args == (_END_CANCEL_MSG,)
-                and _me is not None and _me.cancelling() == 1):
+        if (client.end_cancelled and not _shutting_down and _me is not None and _me.cancelling() == 1):
             # The gateway ENDED this connection (_end_ws_connection, Codex
             # R516 rest A): its close went out; the reader ends here and the
             # cleanup below runs — no shutdown goodbye, nothing re-raised

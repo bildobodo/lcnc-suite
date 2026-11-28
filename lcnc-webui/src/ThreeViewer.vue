@@ -3791,7 +3791,7 @@ function _colOnMessage(m: ColMessage) {
         // admission (plan checks v3 §2.3), bound to the logical job, its
         // track and its basis
         runCollisionCheck(_colPendingTrack ?? undefined, _colPendingRun,
-                          { repairOf: _colJob, track: _colPendingTrack, basis: _colPendingRun?.basis ?? null });
+                          { repairOf: _colJobOfReq.get(m.id) ?? 0, track: _colPendingTrack, basis: _colPendingRun?.basis ?? null });
         return;
       }
       if (m.progress != null && !m.result) {
@@ -3970,7 +3970,10 @@ function _rotaryNow(): number[] | null {
  *  sweep still running or parked falls back to the full entry-track sweep
  *  (the worker holds one sweep). */
 function runEntryCheck(entry: ScrubTrack, base: ScrubTrack | null) {
-  if (!simulationOn.value || !_colStartAdmitted("entry") || _colNotChecked()) return;
+  if (!simulationOn.value) return;
+  if (!_colStartAdmitted("entry")) { _colEntryOwed = { entry, base }; return; }
+  _colEntryOwed = null;
+  if (_colNotChecked()) return;
   // The program's own sweep is never cancelled for a sim entry; the entry
   // segment runs BESIDE it as a side sweep (viewer/sweepEntry.ts).
   const plan = planEntryCheck({
@@ -4358,11 +4361,14 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep, own?: Own
   const track = toRaw(trackOverride ?? viewerGcode.value?.scrubTrack ?? null) as ScrubTrack | null;
   // the job this page owns, on its own track and basis — never a passed
   // `run` alone (Codex R515: no proof of ownership)
-  const owned = !!own && own.repairOf !== 0 && own.repairOf === _colJob && !!track && own.track === track
+  const owned = !!own && own.repairOf !== 0 && own.repairOf === _colJob && !!track && toRaw(own.track) === track
     && !!run && own.basis === run.basis;
   if (!simulationOn.value || (!owned && !_colStartAdmitted("check")) || _colNotChecked() || !track || collisionBusy.value) return;
   if (!owned) _colJob = ++_colJobSeq;   // a new logical job (a superseding start)
   const id = ++_colReqId;
+  // the job this request belongs to: a reply's repair names it (never the job now)
+  _colJobOfReq.set(id, _colJob);
+  if (_colJobOfReq.size > 16) _colJobOfReq.delete(_colJobOfReq.keys().next().value as number);
   _colReleaseContacts();
   const basis = run?.basis ?? _checkBasisNow();
   // the witness: a run check always (Codex R185), an idle one under the seam
@@ -4462,9 +4468,15 @@ function _colPostSide(slice: ScrubTrack, entry: ScrubTrack, base: ScrubTrack, sh
 // is owed: the flush that opens the admission catches up ONCE (after the
 // watchers that fresh status set off) — a re-check, a settle wait for a
 // parked check. Nothing running is cancelled by a show.
-/** The logical job this page owns (a gated start's), 0 = none. */
+/** The logical job this page owns (a gated start's), 0 = none, and each
+ *  request's job (a reply's repair names the job its request was posted for). */
 let _colJob = 0;
 let _colJobSeq = 0;
+const _colJobOfReq = new Map<number, number>();
+/** A simulation entry refused while the admission was closed: replayed at
+ *  the opening if the simulation is still entered (the re-check timer does
+ *  nothing in the simulation mode — ScrubBar's entry asks for it). */
+let _colEntryOwed: { entry: ScrubTrack; base: ScrubTrack | null } | null = null;
 let _colStartOwed = false;
 let _colContinueOwed = false;
 /** Refusals by path while the admission was closed (__viewerDiag.getStartGate). */
@@ -4480,9 +4492,12 @@ function _colStartAdmitted(path: string): boolean {
   return false;
 }
 function _colCatchUp() {
-  const start = _colStartOwed, cont = _colContinueOwed;
+  const start = _colStartOwed, cont = _colContinueOwed, entry = _colEntryOwed;
   _colStartOwed = _colContinueOwed = false;
+  _colEntryOwed = null;
   if (!simulationOn.value || !startAdmitted()) return;
+  // the simulation's entry, asked while closed: asked again (ScrubBar's own)
+  if (entry && simMode.value) runEntryCheck(entry.entry, entry.base);
   if (cont && collisionResumable.value && collisionStopped.value?.reason === "motion") {
     // the pose must still settle: the settle wait again, from now
     clearTimeout(_colSettleTimer);

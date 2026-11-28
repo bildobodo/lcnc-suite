@@ -157,6 +157,11 @@ class ClientState:
     # closes the socket AND ends the reader, so the cleanup runs.
     ending: Optional[str] = None
     reader_live: bool = False
+    # The gateway cancelled the reader to end the connection (set right before
+    # the cancel): the endpoint's CancelledError branch tells that end from a
+    # server shutdown by this flag — never by the cancel's message, which a
+    # transport's receive chain need not carry through.
+    end_cancelled: bool = False
     # Forensics for hb-stall disarms (delivery-vs-generation attribution): the
     # browser proved it generated+sent heartbeats on time while the gateway saw a
     # 3 s gap (the Vite dev proxy stalled the relay). On a stall, the arrival ring

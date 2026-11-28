@@ -125,6 +125,18 @@ describe("Codex R516's counter-models are red", () => {
   });
 });
 
+describe("the job's shards are named", () => {
+  it("a silent shard named by its model word fails; no shards named proves nothing", () => {
+    const ticks = ticksEvery(0, 12_000);
+    const v = run({ phase: phase(1000, 10_000), ticks, words: healthy(S0, ticks, 150), ends: [], shards: [S0, S1] });
+    expect(v.ok).toBe(false);
+    expect(v.shards.find(s => s.key.includes("i1"))!.why).toBe("no confirmed slice inside the phase");
+    const none = run({ phase: phase(1000, 10_000), ticks, words: [], ends: [], shards: [] });
+    expect(none.ok).toBe(false);
+    expect(none.why).toContain("the job's shards are not named (its model words)");
+  });
+});
+
 describe("M26: the phase's edges are checked", () => {
   it("a word received after the exit or for a tick issued before the entry confirms nothing", () => {
     const ticks: TickIssue[] = [{ tick: 1, at: 500 }, { tick: 2, at: 11_000 }];
