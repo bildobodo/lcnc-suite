@@ -91,6 +91,10 @@ const VPS: LayoutViewport[] = [
   { name: "1280-touch", width: 1280, height: 800, touch: true },
   { name: "1000-desktop", width: 1000, height: 800, touch: false },
   { name: "portrait-touch", width: 900, height: 1200, touch: true },
+  // 900 × 1200 under real 150 % zoom is 600 × 800 CSS px (measured 595 wide
+  // with Chromium's own zoom, bannerAbortZoom.mjs): the narrow header wraps
+  // there, and a pill that grew with a state moved the banner 14.7 px
+  { name: "portrait-150-css", width: 600, height: 800, touch: true },
 ];
 const STATES = ["rest", "running", "message-running", "paused", "disarmed", "estop", "trip", "all-actions"];
 
@@ -98,7 +102,7 @@ for (const vp of VPS) {
   test(`always there, live, whole, the other buttons' size, one place in every state — ${vp.name}`, async ({ page }) => {
     test.setTimeout(90_000);
     await openLayout(page, P, vp);
-    const rows: Array<{ state: string } & Whole & { banner: number; peers: number[] }> = [];
+    const rows: Array<{ state: string } & Whole & { banner: number; top: number; peers: number[] }> = [];
     for (const state of STATES) {
       await bannerState(page, state);
       const w = await whole(page);
@@ -106,7 +110,7 @@ for (const vp of VPS) {
         const b = document.querySelector(".statusBanner")!.getBoundingClientRect();
         const peers = [...document.querySelectorAll(".statusBanner .bannerActions button")]
           .map(e => Math.round(e.getBoundingClientRect().height * 10) / 10);
-        return { banner: Math.round(b.height * 10) / 10, peers };
+        return { banner: Math.round(b.height * 10) / 10, top: Math.round(b.top * 10) / 10, peers };
       });
       rows.push({ state, ...w, ...geo });
     }
@@ -118,6 +122,7 @@ for (const vp of VPS) {
       if (!r.ok) fail.push(`${r.state}: Abort not whole (${r.why})`);
       if (JSON.stringify(r.rect) !== JSON.stringify(ref.rect)) fail.push(`${r.state}: Abort moved ${JSON.stringify(ref.rect)} -> ${JSON.stringify(r.rect)}`);
       if (r.banner !== ref.banner) fail.push(`${r.state}: the banner's height changed ${ref.banner} -> ${r.banner}`);
+      if (r.top !== ref.top) fail.push(`${r.state}: the banner's top moved ${ref.top} -> ${r.top} (something above it grew)`);
       for (const h of r.peers) if (h !== r.rect[3]) fail.push(`${r.state}: a banner button ${h} px high beside the Abort's ${r.rect[3]}`);
     }
     expect(rows.some(r => r.peers.length > 0), "a state with banner buttons beside the Abort").toBe(true);

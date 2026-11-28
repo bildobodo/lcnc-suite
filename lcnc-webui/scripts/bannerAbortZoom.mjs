@@ -133,14 +133,24 @@ try {
       rows.push({ state: s, ...(await whole(page)) });
     }
     // a dialog with its number keypad (Tools › New), then the text keyboard (MDI)
+    let step = "rest";
+    const seen = () => page.evaluate(() => ({ visibility: document.visibilityState,
+      banner: document.querySelector(".statusBanner .bannerContent")?.textContent?.trim().slice(0, 80),
+      ws: [...document.querySelectorAll("header .pill")].map(p => p.textContent?.trim()).filter(Boolean).slice(0, 4) }));
+    report.seen = report.seen ?? {};
+    report.seen[`${win.name}/after-states`] = await seen();
     try {
     await state(page, "rest");
+    step = "the Tools tab";
     await sideTab(page, "tools", "Tools");
+    step = "Tools › More";
     const more = page.locator(".toolsHead").getByRole("button", { name: /^More\b/ });
-    await more.click();
-    await page.locator(`[id="${await more.getAttribute("aria-controls")}"]`).getByRole("button", { name: "New", exact: true }).click();
-    await page.locator(".editDialog input.inputField").first().click();
-    await page.locator(".nkStrip").waitFor();
+    await more.click({ timeout: 10_000 });
+    step = "More › New";
+    await page.locator(`[id="${await more.getAttribute("aria-controls")}"]`).getByRole("button", { name: "New", exact: true }).click({ timeout: 10_000 });
+    step = "the dialog's number field";
+    await page.locator(".editDialog input.inputField").first().click({ timeout: 10_000 });
+    await page.locator(".nkStrip").waitFor({ timeout: 10_000 });
     rows.push({ state: "dialog+keypad", ...(await whole(page)) });
     await ctl({ op: "clearCmds" });
     await page.locator(".statusBanner [data-banner-abort]").click();
@@ -152,21 +162,25 @@ try {
     await page.goto(MOCK);
     await page.waitForSelector("input.setupInput", { timeout: 20_000 });
     await state(page, "rest");
+    step = "the MDI tab";
     await sideTab(page, "mdi", "MDI");
-    await page.locator(".mdiInput").click();
-    await page.locator(".tkStrip").waitFor();
+    step = "the MDI line";
+    await page.locator(".mdiInput").click({ timeout: 10_000 });
+    await page.locator(".tkStrip").waitFor({ timeout: 10_000 });
     rows.push({ state: "text-keyboard", ...(await whole(page)) });
     await ctl({ op: "reset" });
     await page.goto(MOCK);
     await page.waitForSelector("input.setupInput", { timeout: 20_000 });
     await state(page, "rest");
-    await page.locator("input.setupInput").first().click();
-    await page.locator(".nkStrip").waitFor();
+    step = "a Setup field";
+    await page.locator("input.setupInput").first().click({ timeout: 10_000 });
+    await page.locator(".nkStrip").waitFor({ timeout: 10_000 });
     rows.push({ state: "number-keypad", ...(await whole(page)) });
     } catch (e) {
       const shot = OUT.replace(/\.json$/, `-${win.name}.png`);
       await page.screenshot({ path: shot }).catch(() => {});
-      report.fail.push(`${win.name}: the helper cases did not complete — ${String(e).split("\n")[0]} (${shot})`);
+      report.seen[`${win.name}/at-failure`] = await seen().catch(() => null);
+      report.fail.push(`${win.name}: the helper cases did not complete at ${step} — ${String(e).split("\n")[0]} (${shot})`);
     }
     const ref = rows[0].rect;
     for (const r of rows) {
