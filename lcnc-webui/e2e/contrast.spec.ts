@@ -291,7 +291,7 @@ for (const pass of PASSES) {
     // Machine states: running (Abort in the banner, Pause live), a preview
     // re-parse (warn banner, the HUD's stale chip), E-Stop (danger tier).
     await delta({ interp_state: 2, permissions: { ...PERMS_ALL, pause: true, idle: false, ready: false, run: false } });
-    await expect(page.locator(".bannerActions").getByRole("button", { name: "Abort" })).toBeVisible();
+    await expect(page.locator(".statusBanner [data-banner-abort]")).toBeVisible();
     await take("running", "header.hdr, .statusBanner, .strip, .sidePane, .viewerPane .overlay-card");
     await delta({ interp_state: 1, permissions: PERMS_ALL });
     await ctl({ op: "quiet", on: true });

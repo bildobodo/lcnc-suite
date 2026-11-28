@@ -1164,6 +1164,13 @@ AND in the collision request — and is turned over by bell 2. The mock answers
 `have_library` like the gateway for a scripted reply that names a `library.rev`
 (`withLibrary`). Red proofs: `docs/reviews/p6c1.mutations.py`.
 
+## The central Abort (banner Abort, stop lane, outbox)
+
+- Gateway: `lcnc-gateway/test_stop_lane.py` (the arrival transaction, Q505-1's one predicate, the lane, the outbox — one loop per test, no TestClient) and `test_ws_command_worker.py` (two connections, the five disconnect points × Abort/E-Stop, the orphan hand-off, arm at the close, the sender's socket blocked).
+- Page: `lcncWs.stop.test.ts`, `ws/statusStore.test.ts` (`statusFresh`), `stopOutcome.test.ts`, `wsWorker.test.ts`; browser: `e2e/banner-abort.spec.ts` (the mock's `withholdStatus` op withholds every status frame; `replyFor abort` scripts a refusal, `joined` or `"silent"`).
+- Real browser zoom (R505 Q-C8): `DISPLAY=:0 node lcnc-webui/scripts/bannerAbortZoom.mjs <out.json>` — Chromium HEADED with the profile's default zoom level 150 % (headless ignores it); its own mock on a free port 4590–4598; run under the heavy lock, never in the suite.
+- Mutations: `~/claude-work/abort/mutations.py <tree> <out> [--kind py|unit|e2e]` — each must be red at its guard (e2e ones rebuild dist: heavy lock).
+
 ## Live TWP setup
 
 Use **6 Axis TWP XYZABC**, the 45-degree gantry installed by the suite.

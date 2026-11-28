@@ -982,3 +982,41 @@ class TestNoSocketWaitInAStopsPath(unittest.TestCase):
     def test_while_a_pong_blocks(self):
         self._blocked(lambda ws, c, ev: ws.send_json({"cmd": "heartbeat"}),
                       lambda f: f.get("type") == "pong")
+
+
+class TestTheWorkerNeverWaitsForAReply(unittest.TestCase):
+    def test_the_next_command_runs_while_the_preempted_reply_blocks(self):
+        """v2 §3.2: the worker takes its next item as soon as a handler ENDS —
+        a kept jog_stop never waits behind the socket of an earlier reply."""
+        with _Harness():
+            _spy_link()
+            log = []
+            with TestClient(gateway.app) as client:
+                ev = client.portal.call(asyncio.Event)
+                gate = client.portal.call(asyncio.Event)
+                real_send = gateway._outbox_send
+                blocked = threading.Event()
+
+                async def send(ws, frame):
+                    if frame.get("error") == "Preempted by abort":
+                        blocked.set()
+                        await gate.wait()
+                    return await real_send(ws, frame)
+                gateway.handle_command = _stand_in(gateway.handle_command, {"mdi"}, ev, log)
+                try:
+                    with client.websocket_connect("/ws") as ws:
+                        _arm(ws, "next-item")
+                        gateway._outbox_send = send
+                        ws.send_json({"cmd": "mdi", "text": "G1 X9", "req_id": "m"})
+                        self.assertTrue(_until(lambda: ("mdi", "m", "start") in log))
+                        ws.send_json({"cmd": "abort", "req_id": "ab"})
+                        self.assertTrue(blocked.wait(3))
+                        ws.send_json({"cmd": "jog_stop", "axis": 0, "req_id": "j"})
+                        self.assertTrue(_until(lambda: ("jog_stop", "j", "end") in log),
+                                        "the worker waited for the blocked reply")
+                        self.assertFalse(gate.is_set())
+                        client.portal.call(gate.set)
+                        client.portal.call(ev.set)
+                        _drain(ws, 3.0, 0.5, stop=lambda f: _is_reply(f, "jog_stop"))
+                finally:
+                    gateway._outbox_send = real_send

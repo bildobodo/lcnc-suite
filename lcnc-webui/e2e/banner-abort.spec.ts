@@ -1,0 +1,367 @@
+// The banner Abort (central Abort, plan v1 §3 + v2 §4/§5; Codex R505/R506,
+// R514 Part 2; operator 2026-11-26): ALWAYS in its own slot at the banner's
+// right end, always live, the size of the other banner buttons; it fires on
+// RELEASE (a tap, the panel's long press, Enter / Space — once per key
+// press), never moves under a held press, stays whole and reachable with a
+// dialog or an input helper open, and answers AT the button for the request
+// its own press sent: not sent / no reply / not taken / queued — nothing for
+// a written abort. Without a status of this connection the banner reads
+// WAITING FOR MACHINE STATUS and the Abort still answers.
+//
+// "Whole" = 13 hit points (3 × 3 at the quarters + the 4 edge midpoints 2 px
+// in), each topmost on the button or a child. Every expectation about a
+// command is on what the mock gateway RECEIVED.
+import { test, expect, type Page, type Locator } from "./test";
+import { ctl, MOCK } from "./ctl";
+import { PROFILES, openLayout, setLayoutState, enterStripState, settleLayout, type LayoutViewport } from "./layout-fixtures";
+import { clickMore } from "./more";
+
+const P = PROFILES[0];
+const ABORT = '.statusBanner [data-banner-abort]';
+const HINT = "[data-btn-hint]";
+const MESSAGE = "Banner probe message — a long operator message the banner must hold without moving its Abort";
+const NOT_SENT = "Not sent — no connection to the gateway";
+const NO_REPLY = "No reply from the gateway — press E-Stop if it moves";
+const NOT_TAKEN = "Abort not taken — press E-Stop if it still moves";
+const QUEUED = "Abort queued — outcome not reported";
+
+type Sent = { cmd?: string; [k: string]: unknown };
+async function aborts(): Promise<Sent[]> {
+  return (((await ctl({ op: "lastCmds" })) as { cmds?: Sent[] }).cmds ?? []).filter(c => c.cmd === "abort");
+}
+
+type Whole = { ok: boolean; why: string; rect: number[] | null; disabled: boolean };
+async function whole(page: Page, sel = ABORT): Promise<Whole> {
+  return page.evaluate((s) => {
+    const e = document.querySelector(s) as HTMLButtonElement | null;
+    if (!e) return { ok: false, why: "missing", rect: null, disabled: true };
+    const r = e.getBoundingClientRect();
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    const rect = [r1(r.left), r1(r.top), r1(r.width), r1(r.height)];
+    if (r.width === 0 || r.height === 0) return { ok: false, why: "zero", rect, disabled: e.disabled };
+    const mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2, qw = r.width / 4, qh = r.height / 4;
+    const pts: Array<[number, number]> = [[r.left + 2, my], [r.right - 2, my], [mx, r.top + 2], [mx, r.bottom - 2]];
+    for (const x of [mx - qw, mx, mx + qw]) for (const y of [my - qh, my, my + qh]) pts.push([x, y]);
+    const bad: string[] = [];
+    for (const [x, y] of pts) {
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) { bad.push(`out@${Math.round(x)},${Math.round(y)}`); continue; }
+      const h = document.elementFromPoint(x, y);
+      if (!h || !(h === e || e.contains(h))) bad.push(`${h ? String(h.className || h.tagName).slice(0, 40) : "none"}@${Math.round(x)},${Math.round(y)}`);
+    }
+    return { ok: bad.length === 0, why: bad.slice(0, 3).join(" "), rect, disabled: e.disabled };
+  }, sel);
+}
+
+async function bannerState(page: Page, state: string) {
+  await ctl({ op: "status_delta", envelope: { safety_trip: null }, data: { program_unconfirmed: null } });
+  switch (state) {
+    case "rest": await setLayoutState(page, P, "homed"); break;
+    case "running": await setLayoutState(page, P, "running"); break;
+    case "paused": await setLayoutState(page, P, "paused"); break;
+    case "disarmed": await setLayoutState(page, P, "disarmed"); break;
+    case "estop": await setLayoutState(page, P, "estop"); break;
+    case "message-running":
+      await setLayoutState(page, P, "running");
+      await ctl({ op: "raw", frame: { type: "reply", cmd: "banner-probe", ok: false, error: MESSAGE } });
+      break;
+    case "trip":
+      await setLayoutState(page, P, "estop");
+      await ctl({ op: "status_delta", envelope: { safety_trip: { reason: "hal_heartbeat_timeout", id: "banner-abort-1" } }, data: {} });
+      for (let i = 0; i < 3; i++) await ctl({ op: "raw", frame: { type: "reply", cmd: "banner-probe", ok: false, error: MESSAGE } });
+      await expect(page.locator(".statusBanner")).toContainText("SAFETY TRIPPED");
+      await expect(page.locator(".statusBanner").getByRole("button", { name: "Acknowledge", exact: true })).toBeVisible();
+      break;
+    case "all-actions":
+      // the widest set that stands together: a line with its button (Load
+      // program), Home All, the message count, Refresh
+      await setLayoutState(page, P, "unhomed");
+      await ctl({ op: "raw", frame: { type: "status_error", error: "probe: LinuxCNC gone" } });
+      await ctl({ op: "status_delta", data: { program_unconfirmed: "/home/cnc/linuxcnc/nc_files/a-very-long-program-name-for-the-banner.ngc" } });
+      for (let i = 0; i < 12; i++) await ctl({ op: "raw", frame: { type: "reply", cmd: "banner-probe", ok: false, error: MESSAGE } });
+      await expect(page.locator(".statusBanner").getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
+      await expect(page.locator(".statusBanner").getByRole("button", { name: "Load program", exact: true })).toBeVisible();
+      await expect(page.locator(".statusBanner").getByRole("button", { name: "Home All", exact: true })).toBeVisible();
+      break;
+  }
+  await settleLayout(page);
+}
+
+const VPS: LayoutViewport[] = [
+  { name: "fullhd-touch", width: 1920, height: 1080, touch: true },
+  { name: "1280-touch", width: 1280, height: 800, touch: true },
+  { name: "1000-desktop", width: 1000, height: 800, touch: false },
+  { name: "portrait-touch", width: 900, height: 1200, touch: true },
+];
+const STATES = ["rest", "running", "message-running", "paused", "disarmed", "estop", "trip", "all-actions"];
+
+for (const vp of VPS) {
+  test(`always there, live, whole, the other buttons' size, one place in every state — ${vp.name}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await openLayout(page, P, vp);
+    const rows: Array<{ state: string } & Whole & { banner: number; peers: number[] }> = [];
+    for (const state of STATES) {
+      await bannerState(page, state);
+      const w = await whole(page);
+      const geo = await page.evaluate(() => {
+        const b = document.querySelector(".statusBanner")!.getBoundingClientRect();
+        const peers = [...document.querySelectorAll(".statusBanner .bannerActions button")]
+          .map(e => Math.round(e.getBoundingClientRect().height * 10) / 10);
+        return { banner: Math.round(b.height * 10) / 10, peers };
+      });
+      rows.push({ state, ...w, ...geo });
+    }
+    const fail: string[] = [];
+    const ref = rows[0]!;
+    for (const r of rows) {
+      if (!r.rect) { fail.push(`${r.state}: no Abort`); continue; }
+      if (r.disabled) fail.push(`${r.state}: Abort disabled`);
+      if (!r.ok) fail.push(`${r.state}: Abort not whole (${r.why})`);
+      if (JSON.stringify(r.rect) !== JSON.stringify(ref.rect)) fail.push(`${r.state}: Abort moved ${JSON.stringify(ref.rect)} -> ${JSON.stringify(r.rect)}`);
+      if (r.banner !== ref.banner) fail.push(`${r.state}: the banner's height changed ${ref.banner} -> ${r.banner}`);
+      for (const h of r.peers) if (h !== r.rect[3]) fail.push(`${r.state}: a banner button ${h} px high beside the Abort's ${r.rect[3]}`);
+    }
+    expect(rows.some(r => r.peers.length > 0), "a state with banner buttons beside the Abort").toBe(true);
+    expect(fail).toEqual([]);
+  });
+}
+
+test("the slot holds its place when the actions need more than their box", async ({ page }) => {
+  // a constructed overflow: the actions are forced wider than the banner
+  // minus the slot (no measured state did that) — the Abort stays whole
+  await openLayout(page, P, { name: "narrow", width: 700, height: 900, touch: false });
+  await bannerState(page, "all-actions");
+  await page.evaluate(() => {
+    const a = document.querySelector(".statusBanner .bannerActions") as HTMLElement;
+    for (const b of a.querySelectorAll("button")) (b as HTMLElement).style.minWidth = "260px";
+  });
+  await settleLayout(page);
+  const w = await whole(page);
+  expect(w.ok, w.why).toBe(true);
+  const box = await page.locator(".statusBanner").boundingBox();
+  expect(w.rect![0] + w.rect![2]).toBeLessThanOrEqual(box!.x + box!.width);
+});
+
+async function openTouch(page: Page) {
+  await openLayout(page, P, { name: "1280-touch", width: 1280, height: 800, touch: true });
+  await ctl({ op: "clearCmds" });
+}
+
+/** The panel's long press as the flight recorder captured it: pointerdown,
+ *  the long-press contextmenu, the release — NO click (releaseClick.ts
+ *  gives the click). `moveBy` slides off first. */
+async function panelLongPress(target: Locator, ms: number, moveBy = 0) {
+  await target.evaluate(async (el, o) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const ev = (type: string, cx: number, cy: number) => new PointerEvent(type, {
+      bubbles: true, cancelable: true, composed: true, pointerId: 51, pointerType: "touch", isPrimary: true,
+      clientX: cx, clientY: cy, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1,
+    });
+    el.dispatchEvent(ev("pointerdown", x, y));
+    await new Promise(res => setTimeout(res, 650));
+    if (o.moveBy) el.dispatchEvent(ev("pointermove", x + o.moveBy, y));
+    el.dispatchEvent(ev("contextmenu", x, y));
+    await new Promise(res => setTimeout(res, Math.max(0, o.ms - 650)));
+    const ux = x + o.moveBy;
+    (document.elementFromPoint(ux, y) ?? el).dispatchEvent(ev("pointerup", ux, y));
+  }, { ms, moveBy });
+}
+
+test("fires on release, once: a tap, a 2 s hold, a long touch the browser clicks, Enter, Space", async ({ page }) => {
+  await openTouch(page);
+  const abort = page.locator(ABORT);
+  await abort.tap();
+  await expect.poll(async () => (await aborts()).length).toBe(1);
+  await ctl({ op: "clearCmds" });
+  // the operator's 2 s hold on the panel (machine 2026-11-27: today's Abort
+  // fires on tap and on a 2 s hold — the release click, P1a)
+  await panelLongPress(abort, 2000);
+  await expect.poll(async () => (await aborts()).length).toBe(1);
+  await ctl({ op: "clearCmds" });
+  const b = (await abort.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2, id: 1 }] });
+  await page.waitForTimeout(900);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(async () => (await aborts()).length).toBe(1);
+  await page.waitForTimeout(300);
+  expect(await aborts()).toHaveLength(1);
+  await ctl({ op: "clearCmds" });
+  await abort.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press(" ");
+  await expect.poll(async () => (await aborts()).length).toBe(2);
+  // a held key's repeats send nothing more
+  await ctl({ op: "clearCmds" });
+  await abort.focus();
+  await page.keyboard.down("Enter");
+  for (let i = 0; i < 5; i++) await abort.dispatchEvent("keydown", { key: "Enter", code: "Enter", repeat: true });
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  expect(await aborts()).toHaveLength(1);
+});
+
+test("a press that slides off acts nowhere", async ({ page }) => {
+  await openTouch(page);
+  await panelLongPress(page.locator(ABORT), 900, 60);
+  await page.waitForTimeout(400);
+  expect(await aborts()).toHaveLength(0);
+});
+
+test("nothing moves under a held press: the banner changes state, one abort at the release", async ({ page }) => {
+  await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
+  await bannerState(page, "running");
+  await ctl({ op: "clearCmds" });
+  const at = (await whole(page)).rect!;
+  await page.mouse.move(at[0] + at[2] / 2, at[1] + at[3] / 2);
+  await page.mouse.down();
+  for (const state of ["paused", "trip", "all-actions", "rest", "disarmed", "running"]) {
+    await bannerState(page, state);
+    expect((await whole(page)).rect, `held through ${state}`).toEqual(at);
+  }
+  expect(await aborts()).toHaveLength(0);
+  await page.mouse.up();
+  await expect.poll(async () => (await aborts()).length).toBe(1);
+});
+
+test("whole and in Tab reach with a dialog open; whole with the number keypad and the text keyboard", async ({ page }) => {
+  await openTouch(page);
+  // the text keyboard (MDI line)
+  await enterStripState(page, P, "gcode-keypad");
+  let w = await whole(page);
+  expect(w.ok, `text keyboard: ${w.why}`).toBe(true);
+  await page.keyboard.press("Escape").catch(() => {});
+  // reset: the Escape above is E-Stop — start again from the baseline
+  await openTouch(page);
+  await enterStripState(page, P, "keypad-setup");
+  w = await whole(page);
+  expect(w.ok, `number keypad: ${w.why}`).toBe(true);
+  await openTouch(page);
+  // a dialog with its number keypad (Tools › New)
+  await enterStripState(page, P, "keypad-panel");
+  w = await whole(page);
+  expect(w.ok, `dialog + keypad: ${w.why}`).toBe(true);
+  await page.locator(ABORT).tap();
+  await expect.poll(async () => (await aborts()).length, "pressable over an open dialog").toBe(1);
+  // Tab from inside the dialog reaches the banner Abort (the dialog focus scope)
+  await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  await clickMore(page.locator(".toolsHead"), "New");
+  await expect(page.locator(".editDialog")).toBeVisible();
+  let reached = false;
+  for (let i = 0; i < 60 && !reached; i++) {
+    await page.keyboard.press("Tab");
+    reached = await page.evaluate((s) => document.activeElement === document.querySelector(s), ABORT);
+  }
+  expect(reached, "Tab from the dialog reaches the banner Abort").toBe(true);
+  await ctl({ op: "clearCmds" });
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await aborts()).length).toBe(1);
+});
+
+test("in Tab reach at rest", async ({ page }) => {
+  await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
+  await page.locator(".statusBanner .bannerContent").click();   // a start inside the banner row
+  await page.keyboard.press("Escape").catch(() => {});
+  await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
+  let reached = false;
+  for (let i = 0; i < 40 && !reached; i++) {
+    await page.keyboard.press("Tab");
+    reached = await page.evaluate((s) => document.activeElement === document.querySelector(s), ABORT);
+  }
+  expect(reached).toBe(true);
+});
+
+test("the answer at the button: not taken, queued, nothing for a written abort", async ({ page }) => {
+  await openTouch(page);
+  const abort = page.locator(ABORT);
+  await abort.tap();
+  await expect.poll(async () => (await aborts()).length).toBe(1);
+  await page.waitForTimeout(500);
+  await expect(page.locator(HINT), "a written abort says nothing at the button").toHaveCount(0);
+  await ctl({ op: "replyFor", cmd: "abort", reply: { ok: false, error: NOT_TAKEN, why: "LinuxCNC not connected" } });
+  await abort.tap();
+  await expect(page.locator(HINT)).toHaveText(NOT_TAKEN);
+  // joined past the origin bound: read BEFORE the generic refusal
+  await ctl({ op: "replyFor", cmd: "abort", reply: { ok: false, joined: 7, error: QUEUED } });
+  await abort.tap();
+  await expect(page.locator(HINT)).toHaveText(QUEUED);
+  await expect(page.locator(".statusBanner")).not.toContainText("Command:");
+});
+
+test("no reply in 3 s: said at the button — and an older press's late outcome never replaces the newest", async ({ page }) => {
+  await openTouch(page);
+  const abort = page.locator(ABORT);
+  await ctl({ op: "replyFor", cmd: "abort", reply: "silent" });
+  await abort.tap();
+  const t0 = Date.now();
+  await expect(page.locator(HINT)).toHaveText(NO_REPLY, { timeout: 5000 });
+  expect(Date.now() - t0).toBeGreaterThanOrEqual(2500);
+  // press 1 stays silent; press 2 is refused at once — press 1's "no reply"
+  // at its 3 s must not replace press 2's answer
+  await page.mouse.click(5, 300);   // closes the hint
+  await abort.tap();
+  const t1 = Date.now();
+  await page.waitForTimeout(400);
+  await ctl({ op: "replyFor", cmd: "abort", reply: { ok: false, error: NOT_TAKEN } });
+  await abort.tap();
+  await expect(page.locator(HINT)).toHaveText(NOT_TAKEN);
+  while (Date.now() - t1 < 3400) {
+    const t = await page.locator(HINT).textContent().catch(() => null);
+    expect(t === null || t === NOT_TAKEN, `the hint read "${t}"`).toBe(true);
+    await page.waitForTimeout(100);
+  }
+});
+
+test("disconnected: the press answers Not sent at the button and nothing reaches the gateway", async ({ page }) => {
+  await openTouch(page);
+  await ctl({ op: "refuseWs", on: true });
+  await ctl({ op: "shutdownClose" });
+  await expect(page.locator(".statusBanner")).toContainText(/DISCONNECTED|shutting down/i);
+  await ctl({ op: "clearCmds" });
+  const w = await whole(page);
+  expect(w.ok && !w.disabled, w.why).toBe(true);
+  await page.locator(ABORT).tap();
+  await expect(page.locator(HINT)).toHaveText(NOT_SENT);
+  expect(await aborts()).toHaveLength(0);
+  await ctl({ op: "refuseWs", on: false });
+});
+
+test("no status of this connection: WAITING FOR MACHINE STATUS, no machine words, the Abort pressable", async ({ page }) => {
+  await ctl({ op: "reset" });
+  await ctl({ op: "withholdStatus", on: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(MOCK);
+  const banner = page.locator(".statusBanner .bannerContent");
+  await expect(banner).toHaveText("WAITING FOR MACHINE STATUS");
+  for (const word of ["MACHINE OFF", "E-STOP", "IDLE", "NOT HOMED"]) await expect(banner).not.toContainText(word);
+  // the Safety strip's state words read "—"
+  const word = (label: string) => page.locator(".safetyStrip .statusRow")
+    .filter({ has: page.locator(".label-muted", { hasText: new RegExp(`^${label}$`) }) })
+    .locator(".stable-width > span:not(.alt)");
+  for (const label of ["E-Stop", "Power", "Axes", "Mode", "Interp"]) await expect(word(label)).toHaveText("—");
+  await expect(page.locator('.safetyBtns [data-control="machineOn"]')).toBeDisabled();
+  const w = await whole(page);
+  expect(w.ok && !w.disabled, w.why).toBe(true);
+  await ctl({ op: "clearCmds" });
+  await page.locator(ABORT).click();
+  await expect.poll(async () => (await aborts()).length).toBe(1);
+  await page.waitForTimeout(400);
+  await expect(page.locator(HINT), "answered (ok) — nothing at the button").toHaveCount(0);
+  // the first status: the real state at once
+  await ctl({ op: "withholdStatus", on: false });
+  await expect(banner).not.toHaveText("WAITING FOR MACHINE STATUS");
+  await expect(word("E-Stop")).not.toHaveText("—");
+});
+
+test("a reconnect never shows the old connection's words before its own first status", async ({ page }) => {
+  await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
+  const banner = page.locator(".statusBanner .bannerContent");
+  await expect(banner).toHaveText("IDLE");
+  await ctl({ op: "withholdStatus", on: true });
+  await ctl({ op: "shutdownClose" });
+  await expect(banner).toHaveText("WAITING FOR MACHINE STATUS", { timeout: 15_000 });
+  await expect(page.locator('.safetyBtns [data-control="machineOn"]')).toBeDisabled();
+  await ctl({ op: "withholdStatus", on: false });
+  await expect(banner).toHaveText("IDLE");
+});
