@@ -84,6 +84,12 @@ async function state(page, s) {
   }
   await page.waitForTimeout(400);
 }
+/** The side pane's tab: its tab button, or — a narrow pane — its select. */
+async function sideTab(page, id, name) {
+  const tab = page.getByRole("tab", { name, exact: true });
+  if (await tab.isVisible()) await tab.click();
+  else await page.getByRole("combobox", { name: "Side panel", exact: true }).selectOption(id);
+}
 async function whole(page) {
   return page.evaluate(() => {
     const e = document.querySelector(".statusBanner [data-banner-abort]");
@@ -128,7 +134,7 @@ try {
     }
     // a dialog with its number keypad (Tools › New), then the text keyboard (MDI)
     await state(page, "rest");
-    await page.getByRole("tab", { name: "Tools", exact: true }).click();
+    await sideTab(page, "tools", "Tools");
     const more = page.locator(".toolsHead").getByRole("button", { name: /^More\b/ });
     await more.click();
     await page.locator(`[id="${await more.getAttribute("aria-controls")}"]`).getByRole("button", { name: "New", exact: true }).click();
@@ -145,7 +151,7 @@ try {
     await page.goto(MOCK);
     await page.waitForSelector("input.setupInput", { timeout: 20_000 });
     await state(page, "rest");
-    await page.getByRole("tab", { name: "MDI", exact: true }).click();
+    await sideTab(page, "mdi", "MDI");
     await page.locator(".mdiInput").click();
     await page.locator(".tkStrip").waitFor();
     rows.push({ state: "text-keyboard", ...(await whole(page)) });

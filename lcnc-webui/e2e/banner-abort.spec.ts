@@ -359,11 +359,19 @@ test("a reconnect never shows the old connection's words before its own first st
   test.setTimeout(120_000);   // the worker's reconnect goes through its /ready probe
   await openLayout(page, P, { name: "1280", width: 1280, height: 800, touch: false });
   const banner = page.locator(".statusBanner .bannerContent");
-  await expect(banner).toHaveText("IDLE");
+  // a program runs: Pause is open — a stop the backend alone judges (no arm
+  // term), so only the machine classes can close it after the reconnect
+  await setLayoutState(page, P, "running");
+  const pause = page.locator('.sidePane [data-control="pause"]:visible').first();
+  await expect(pause).toBeEnabled();
   await ctl({ op: "withholdStatus", on: true });
   await ctl({ op: "shutdownClose" });
   await expect(banner).toHaveText("WAITING FOR MACHINE STATUS", { timeout: 60_000 });
+  await expect(banner).not.toContainText("RUNNING");
+  await expect(pause, "the old connection's classes never open a gate").toBeDisabled();
   await expect(page.locator('.safetyBtns [data-control="machineOn"]')).toBeDisabled();
+  await expect(page.locator(ABORT)).toBeEnabled();
   await ctl({ op: "withholdStatus", on: false });
-  await expect(banner).toHaveText("IDLE");
+  await expect(banner).toContainText("RUNNING");
+  await expect(pause).toBeEnabled();
 });
