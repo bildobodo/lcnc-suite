@@ -5592,6 +5592,7 @@ COORD_TXT_NEEDS_FULL = "Touch-off needs a full coordinate read"
 COORD_TXT_INCONSISTENT = "Touch-off refused — controller coordinates inconsistent"
 COORD_TXT_EOFFSET = "Z eoffset unknown — coordinates not read"
 COORD_TXT_NOT_DRAINED = "Touch-off refused — error channel not read to its end"
+COORD_TXT_DRAIN = "Coordinate read incomplete — messages still waiting"
 
 _coord_own_lock = threading.Lock()
 #: link seq → {"last": the last own serial | None, "seen": own serials,
@@ -5666,6 +5667,8 @@ def _coord_path(check_hash: bool) -> str:
         st["latched"] = True
         _trace.emit("coord.path_latched_unknown", level="warn", ini=rec.get("ini"),
                     recorded=rec.get("sha256"), now=cur)
+        # an old confirmation does not outlive the PATH it was read on (R518 MT-I60)
+        _coord_ledger.book(_cb.ALL, "path_unknown")
         if st["instance"]:
             try:
                 _isr.save_capability(st["log_dir"], st["instance"], st["cap"], path_latched=True)
@@ -6075,6 +6078,7 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
     _coord_reads.append(req)                   # registered BEFORE the first write (v3 §3.3)
     _coord_jobs.append(job)
     completion_error = False
+    attempted = False
     outcome_reason: Optional[str] = None
     # an INPUT action of the gateway's own (v3 §3.1, §5.3): no exemption — its
     # switch and its lines bump the generation like every MDI; its end opens
@@ -6087,6 +6091,7 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
         # the forced switch: `#<_…>` / `current_*` from the controller NOW
         # (Interp::synch); it books by the queue-loss rule, BEFORE rev0
         await set_mode(linuxcnc.MODE_MDI, force=True, conn=conn)
+        attempted = True
         rev0 = _coord_ledger.snapshot().rev
         last_serial = None
         for line in job.lines:
@@ -6162,6 +6167,14 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
         return _coord_stat_side(conn, cfg, axes)
     adopted = False
     if reason is None:
+        # v4 §6.3 (R518 MT-I58): a drain that BEGAN after this read's start,
+        # read the channel of this Link to EMPTY and booked its error effects
+        # — before the read may confirm; a complete reply is no such proof
+        d = await _coord_drain(conn)
+        if d:
+            _trace.emit("coord.read_not_drained", level="warn", why=d)
+            reason = COORD_TXT_DRAIN
+    if reason is None:
         side, why2 = await asyncio.to_thread(_recheck)
         if side is None:
             reason = why2
@@ -6189,6 +6202,11 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
                                                       time.time())
     if full:
         _coord_set_capability(_cb.next_capability(inst["cap"], outcome))
+    if attempted and not adopted:
+        # an unsuccessful CURRENT attempt leaves no older confirmation
+        # standing (R518 MT-I60, v5 G31 "after ok"); the values stay as history
+        rev_f = _coord_ledger.book(_cb.ALL, "read_failed")
+        _trace.emit("coord.booked", op="read_failed", rev=rev_f, effect="ALL")
     finding = None
     if adopted and result is not None and result.findings:
         finding = next(iter(result.findings.values()))
@@ -6481,6 +6499,24 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     return None, admit, True
 
 
+async def _wcs_read_back(what: str, rows: Sequence[int]) -> Optional[str]:
+    """After a named-row write (set_wcs / clear_wcs) that LinuxCNC answered
+    DONE: the table comes back from the CONTROLLER — its parameter synch
+    (`Interp::synch` writes the file from its own values, machine units)
+    re-read into the cache — never from the request (R518 MT-I57: a G20
+    value typed is no machine value); on a PYTHON path the full read after
+    the write is the ledger's effect proof (v2 §7). None, or why the
+    table could not be read back (nothing adopted, nothing stamped)."""
+    rc, how = await _synch_interp_params()
+    if rc is None or _cmd_rc_failed(rc):
+        _trace.emit("wcs.read_back_failed", level="warn", what=what, rc=rc, how=how)
+        return "Work offset written — table not read back"
+    await asyncio.to_thread(_status_runtime.seed_wcs_cache)
+    if rows and _coord_path(check_hash=False) == _cb.PATH_PYTHON:
+        await _coord_read_safe(link(), rows, deliberate=False, why=f"{what}_after")
+    return None
+
+
 def _coord_basis_status() -> Dict[str, Any]:
     """The `coord_basis` frame entry (v1 §4, v3 §10, v5 §9): the state of
     the DISPLAY need, its reason, the path, capability and delivery, the
@@ -6494,6 +6530,8 @@ def _coord_basis_status() -> Dict[str, Any]:
     cap = inst["cap"] if inst is not None else _cb.CAP_UNTRIED
     need = _cb.need_display()
     state = _cb.classify(s, need, seq)
+    if state == _cb.CONFIRMED and path != _cb.PATH_PYTHON:
+        state = _cb.UNCONFIRMED              # one state for the page, the start and the touch-off (R518 MT-I60)
     cfg = _coord_cfg if _coord_cfg is not None and _coord_cfg["seq"] == seq else None
     point = None
     if s.point is not None and lk is not None:
@@ -11119,21 +11157,34 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         stat.poll()
         machine_axes = [a.lower() for a in _axes_from_mask(stat.axis_mask)]
         zero_parts = " ".join(f"{k.upper()}0" for k in machine_axes) + " R0"
+        written: List[int] = []
+        failed_at: Optional[int] = None
         for p in indices:
-            await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
+            rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
+            if _cmd_rc_failed(rc):
+                failed_at = p
+                _trace.emit("wcs.clear_failed", level="warn", rc=rc, index=p, written=written)
+                break
+            written.append(p)
+        if failed_at is not None:
+            # R518 MT-I57: a partial clear is no success; what LinuxCNC holds
+            # now comes back from its own file, never from the request
+            await _wcs_read_back("clear_wcs", written)
+            done = ", ".join(_WCS_NAMES[q - 1] for q in written)
+            return {"ok": False, "error": (f"{_WCS_NAMES[failed_at - 1]} not cleared — see the error channel"
+                                           + (f" ({done} cleared)" if done else "")),
+                    "table": [row.copy() for row in _wcs_cache]}
+        why = await _wcs_read_back("clear_wcs", indices)
+        if why:
+            return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
         # A cleared offset is still an ESTABLISHED one — zeros touched
         # off at whatever pose the table is at now. Stamping it keeps
         # the record true; leaving the previous stamp behind would make
         # it describe an offset that no longer exists. (Full-triple
         # write, so the mixed-angle decision always stamps.)
         await _stamp_wcs_provenance(
-            indices, {p: [0.0, 0.0, 0.0] for p in indices},
+            indices, {p: [finite_float(_wcs_cache[p - 1].get(k, 0.0)) for k in ("x", "y", "z")] for p in indices},
             wrote_all_xyz=True)
-        # Update cache immediately
-        for p in indices:
-            ci = p - 1
-            if 0 <= ci < 9:
-                _wcs_cache[ci] = {"name": _WCS_NAMES[ci], **{k: 0.0 for k in _WCS_AXIS_KEYS}, "r": 0.0}
         return {"ok": True, "table": [row.copy() for row in _wcs_cache]}
 
     if cmd == "touchoff":
@@ -11466,11 +11517,15 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # writes shows up as a mismatch here).
         prewrite = [finite_float(_wcs_cache[ci].get(k, 0.0))
                     for k in ("x", "y", "z")]
-        await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=5)
-        for axis in all_keys:
-            val = msg.get(axis)
-            if val is not None:
-                _wcs_cache[ci][axis] = finite_float(val)
+        rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=5)
+        if _cmd_rc_failed(rc):
+            # F-G5X (v2 §7, R518 MT-I57): an ERROR or an unknown completion
+            # writes nothing into the cache and stamps nothing
+            _trace.emit("wcs.set_failed", level="warn", rc=rc, line=line)
+            return {"ok": False, "error": "Work offset not written — see the error channel"}
+        why = await _wcs_read_back("set_wcs", [p])
+        if why:
+            return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
         # Stamp AFTER the cache update, and from the cache: a touch-off
         # may name only some axes (Z alone is the common one), so the
         # values just written are not the offset's X/Y/Z. The stamp has

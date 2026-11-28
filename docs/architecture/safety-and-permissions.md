@@ -1514,7 +1514,21 @@ an own booking is booked open (`coord.changed_outside_read`) — the next
 start or touch-off reads again, silently. The stored rows against the
 var-file seed are NOT compared: the read's own switch rewrites the file and
 the seed follows a poll later, so the compare would un-verify the start
-that read (owed with a seed bound to its file's identity).
+that read. **So v3 §2.5 is only half built (R518):** the owed half is
+the stored rows, compared against a copy of the parameter file the READ
+itself binds (the file its own synch wrote — inode and mtime taken in the
+read's step), never a poll's seed; no general file reader in the poller.
+
+**R518 (the code review of 43ba83b2), closed:** set_wcs / clear_wcs check
+their completion (ERROR or unknown: no cache, no stamp, never ok; a partial
+clear names what was cleared) and take the table back from the
+controller's own synch, never the request; a read confirms only after a
+drain of the same Link that began after it reached EMPTY; configured F/S
+remaps book ALL like T; an UNKNOWN latch and a failed current read book ALL
+(PATH, capability, page, start term and touch-off see one state); a new
+Link starts UNCONFIRMED (an old finding stays history); the page shows
+Clear only for an entry that explicitly confirms the shown publication
+(the field present and null) — missing or malformed is unknown.
 
 **The three moments** (v3 §5.4): the read the start's verdict rests on; the
 run record's `coord` (rev, the read's id and time, the term's reason) —

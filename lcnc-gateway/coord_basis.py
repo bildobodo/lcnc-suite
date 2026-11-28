@@ -154,8 +154,11 @@ def mdi_effect(text: str, remapped: FrozenSet[str] = frozenset()) -> Effect:
     for m in ms:
         if f"M{m:g}" in remapped:
             return ALL
-    if "T" in letters and "T" in remapped:
-        return ALL
+    # every remappable WORD class of 2.9.4 (rs274ngc_pre.cc:651–666: T, S, F
+    # beside the G/M codes): a configured remap is an opaque job (R518 MT-I59)
+    for w in ("T", "S", "F"):
+        if w in letters and w in remapped:
+            return ALL
     for g in gs:
         if g in _FIXTURE_G:
             eff |= SELECT
@@ -338,7 +341,11 @@ class Ledger:
         """A Link published: values of another Link confirm nothing."""
         with self._lock:
             if seq != self._s.link_seq:
-                self._s = replace(self._s, rev=self._s.rev + 1, link_seq=seq, open=ALL, point=None, quiet=False)
+                # a new Link starts UNCONFIRMED: an old finding is no finding
+                # of this Link (R518 MT-I61) — its read values stay as
+                # history, bound to their own Link
+                self._s = replace(self._s, rev=self._s.rev + 1, link_seq=seq, open=ALL, point=None, quiet=False,
+                                  inconsistent={})
 
     def adopt(self, values: ReadValues, findings: Mapping[str, str], rev0: int,
               covers: Optional[Iterable[str]] = None, unproven: Optional[str] = None) -> bool:
@@ -799,7 +806,9 @@ def basis_reason(s: Snapshot, need: Iterable[str], link_seq: Optional[int], path
     finding first. The contract af48's `_coord_basis_unconfirmed()` reads."""
     need = frozenset(need)
     cls = classify(s, need, link_seq)
-    if cls == CONFIRMED:
+    # the PATH first: only a PYTHON path can hold a confirmation (R518
+    # MT-I60 — an UNKNOWN latch never leaves an old one standing)
+    if cls == CONFIRMED and path == PATH_PYTHON:
         return None
     if cls == INCONSISTENT:
         for k in sorted(need):
@@ -810,7 +819,7 @@ def basis_reason(s: Snapshot, need: Iterable[str], link_seq: Optional[int], path
         return s.unproven
     if path == PATH_DETECTOR:
         return "Coordinates not confirmed — no full read here"
-    if path == PATH_UNKNOWN:
+    if path != PATH_PYTHON:
         return "Coordinate read unknown — restart LinuxCNC"
     if cap in (CAP_UNAVAILABLE, CAP_ERROR):
         return "Full coordinate read unavailable"

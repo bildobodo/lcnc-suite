@@ -386,7 +386,14 @@ let replies = {};
 // beside `data`): run_basis, preview_origin (plan „Prüfung im Lauf“ 1a/1b).
 // A key set once rides every frame after — full and delta — until a spec
 // sets it null or resets; the client drops a key a frame lacks.
-let envelope = {};
+// F-G5X step 1: the real gateway sends `coord_basis` with every frame; the
+// mock's pristine one confirms the shown publication's basis (its field
+// present and null) — a spec sets another or null (R518 MT-I62: a missing
+// entry is unknown and withholds Clear).
+const COORD_CONFIRMED = { state: "confirmed", reason: null, path: "python", capability: "ok", delivery: "active",
+                          findings: {}, open_rows: [], index_open: false, read: null, last: null, point: null,
+                          publication: null };
+let envelope = { coord_basis: COORD_CONFIRMED };
 const withEnvelope = (frame) => ({ ...frame, ...envelope });
 // The gateway's settings store (button gates BG-19): a protected section
 // acts on the page only once the SERVER holds it — the real gateway answers
@@ -603,7 +610,7 @@ ctlWss.on("connection", (ws) => {
       quiet = false;
       refuseWs = false;
       replies = {};
-      envelope = {};
+      envelope = { coord_basis: COORD_CONFIRMED };
       settingsStore = {};
       settingsEcho = true;
       settingsRevs = {};

@@ -312,12 +312,10 @@ class TestDetectorPath(_Base):
         self.assertIsNone(gateway._coord_basis_status()["point"])
 
 
-class TestStart(_Base):
-    """The start's read slot and the publication binding (v4 §2.4, v5 §1.1)."""
-
-    def setUp(self):
-        super().setUp()
-        b = gateway._bulk
+def _publish(self):
+    """A shown publication of G54 at 0 with TLO Z50 (the TestStart fixture)."""
+    b = gateway._bulk
+    if True:
         saved = (b.published_ctx, b.published_params, b.tool_basis)
         self.addCleanup(lambda: (setattr(b, "published_ctx", saved[0]), setattr(b, "published_params", saved[1]),
                                  setattr(b, "tool_basis", saved[2])))
@@ -330,6 +328,14 @@ class TestStart(_Base):
         b.published_ctx = {"g5x_index": 1, "var_patches": patches, "file": "/x.ngc"}
         b.published_params = {"text": "", "g92": [0.0] * 9, "g5x_selects": []}
         b.tool_basis = {"xyz": [0.0, 0.0, 50.0], "mode": "g43"}
+
+
+class TestStart(_Base):
+    """The start's read slot and the publication binding (v4 §2.4, v5 §1.1)."""
+
+    def setUp(self):
+        super().setUp()
+        _publish(self)
 
     def test_read_then_auto_then_the_term_is_none(self):
         """The load-bearing path: run → start → full read → AUTO books nothing → verified."""
@@ -452,11 +458,8 @@ class TestStart(_Base):
         self.assertEqual(self.ctl.calls, [])
 
 
-class TestTouchoff(_Base):
-    """v5 §1, v6 §1: the touch-off's own admission."""
-
-    def setUp(self):
-        super().setUp()
+def _touchoff_setup(self):
+    if True:
         saved = (gateway._kins_is_switchable, gateway._shared_status)
         gateway._kins_is_switchable = lambda: False
         self.addCleanup(lambda: (setattr(gateway, "_kins_is_switchable", saved[0]),
@@ -464,6 +467,14 @@ class TestTouchoff(_Base):
         st = self.ctl.conn.stat
         st.estop, st.enabled, st.joints, st.homed = False, True, 3, (1, 1, 1) + (0,) * 6
         st.joint = tuple({"homing": 0} for _ in range(9))
+
+
+class TestTouchoff(_Base):
+    """v5 §1, v6 §1: the touch-off's own admission."""
+
+    def setUp(self):
+        super().setUp()
+        _touchoff_setup(self)
 
     def send(self, axes):
         gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
@@ -543,9 +554,13 @@ class TestTouchoff(_Base):
         """MF2 / MF28: the write-thread admit."""
         orig = gateway._coord_drain
 
+        calls = {"n": 0}
+
         async def drain_then_book(conn):
             why = await orig(conn)
-            self.ctl.conn.stat.g92_offset = (1.0,) + (0.0,) * 8   # the status moved, nothing booked
+            calls["n"] += 1
+            if calls["n"] == 2:   # the touch-off's own drain (the read's came first)
+                self.ctl.conn.stat.g92_offset = (1.0,) + (0.0,) * 8   # the status moved, nothing booked
             return why
         gateway._coord_drain = drain_then_book
         self.addCleanup(setattr, gateway, "_coord_drain", orig)
@@ -617,3 +632,187 @@ import unittest.mock  # noqa: E402
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestR518(_Base):
+    """Codex R518 (the code review of 43ba83b2): his counter-guards, red at
+    that head, and their positive controls."""
+
+    def _start_fixture(self):
+        _publish(self)
+
+    def test_mt_i59_configured_f_and_s_remaps_open_the_basis(self):
+        self.assertEqual(cb.mdi_effect("F100"), cb.NOTHING)
+        self.assertEqual(cb.mdi_effect("S100"), cb.NOTHING)
+        for w in ("F", "S", "T"):
+            self.assertEqual(cb.mdi_effect(w + "100", frozenset({w})), cb.ALL, w)
+        # through the writer's booking: a confirmed basis, a remapped F written → ALL before the write
+        self.read()
+        saved = gateway._coord_config
+        gateway._coord_config = lambda conn: {**saved(conn), "remapped": frozenset({"F"})}
+        self.addCleanup(setattr, gateway, "_coord_config", saved)
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "S100"), wait=1))
+        self.assertEqual(self.cls(cb.need_display()), cb.CONFIRMED, "S is not remapped here: no invalidation")
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "F100"), wait=1))
+        self.assertEqual(self.cls(cb.need_display()), cb.UNCONFIRMED)
+
+    def test_mt_i58_a_complete_reply_is_no_empty_drain(self):
+        self._start_fixture()
+        import re as _re
+
+        async def go():
+            stop = asyncio.Event()
+            last = asyncio.Event()
+
+            async def bounded_poller():
+                while not stop.is_set():
+                    gateway._poll_cycle += 1
+                    msgs = list(self.ctl.errors)
+                    self.ctl.errors.clear()
+                    final = any((m := _re.search(r" (\d+)/(\d+) ", t)) and m[1] == m[2] for _k, t in msgs)
+                    gateway._coord_status_cycle(self.link, msgs, "packet bound" if final else None)
+                    if final:
+                        last.set()
+                        await stop.wait()
+                    await asyncio.sleep(.003)
+            task = asyncio.create_task(bounded_poller())
+            try:
+                reason = await gateway._coord_start_read("R518")
+                before = gateway._coord_basis_unconfirmed()
+            finally:
+                stop.set()
+                await task
+            return reason, before, last.is_set()
+        reason, before, complete = _run(go())
+        self.assertTrue(complete)
+        self.assertIsNotNone(before, "a complete reply is not an EMPTY error-channel drain")
+        self.assertIsNotNone(reason)
+        # the positive control: a poller that drains to EMPTY confirms
+        reason = _run(with_poller(self.ctl, gateway._coord_start_read("R518")))
+        self.assertIsNone(reason)
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+    def test_mt_i58_an_error_after_the_last_part_in_the_same_drain_confirms_nothing(self):
+        orig = self.ctl._answer
+
+        def answer(line):
+            orig(line)
+            self.ctl.errors.append((11, "controller error behind the reply"))
+        self.ctl._answer = answer
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(self.cls(cb.need_display()), cb.UNCONFIRMED)
+
+    def test_mt_i60_unknown_after_a_confirmation_keeps_nothing(self):
+        self._start_fixture()
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        with open(self.inst["record"]["ini"], "ab") as f:
+            f.write(b"# edited after the read\n")
+        ok, why = self.read(deliberate=True)
+        self.assertFalse(ok)
+        self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertEqual(gateway._coord_basis_status()["state"], "unconfirmed")
+
+    def test_mt_i60_a_failed_reread_keeps_nothing_and_a_good_one_confirms_again(self):
+        """v5 G31 'after ok'."""
+        self._start_fixture()
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.ctl.drop_reply = True
+        ok, why = self.read(deliberate=True)
+        self.assertFalse(ok)
+        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_FAILED)
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertEqual(gateway._coord_basis_status()["state"], "unconfirmed")
+        self.ctl.drop_reply = False
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+    def test_mt_i61_a_new_link_does_not_claim_the_old_finding(self):
+        self.ctl.interp.update(origin_offset_x=5.0, current_x=5.0)
+        self.assertTrue(self.read()[0])
+        self.assertEqual(self.cls(cb.need_display()), cb.INCONSISTENT)
+        gateway._coord_ledger.link(self.link.seq + 1)
+        new = self.snap()
+        self.assertEqual(cb.classify(new, cb.need_display(), self.link.seq + 1), cb.UNCONFIRMED)
+        self.assertEqual(dict(new.inconsistent), {})
+        self.assertEqual(new.values.link_seq, self.link.seq, "the history stays bound to its Link")
+
+
+class TestR518NamedRows(_Base):
+    """R518 MT-I57: set_wcs / clear_wcs on an ERROR or an unknown completion
+    write nothing into the cache, stamp nothing, never answer ok; a partial
+    clear is no success; a DONE takes the table from the controller."""
+
+    def _send(self, msg):
+        gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+
+        async def go():
+            return await gateway.handle_command(msg, True)
+        return _run(with_poller(self.ctl, go()))
+
+    def setUp(self):
+        super().setUp()
+        _touchoff_setup(self)
+        import copy
+        old = copy.deepcopy(gateway._wcs_cache)
+
+        def restore():
+            for i, r in enumerate(old):
+                gateway._wcs_cache[i] = r
+        self.addCleanup(restore)
+        self.stamps = []
+
+        async def stamp(*a, **k):
+            self.stamps.append(a)
+            return {}
+        saved = gateway._stamp_wcs_provenance
+        gateway._stamp_wcs_provenance = stamp
+        self.addCleanup(setattr, gateway, "_stamp_wcs_provenance", saved)
+
+    def test_an_error_never_updates_the_cache(self):
+        for msg, wanted in (({"cmd": "set_wcs", "target": "G54", "x": 7}, 7.0),
+                            ({"cmd": "clear_wcs", "target": "G54"}, 0.0)):
+            with self.subTest(cmd=msg["cmd"]):
+                gateway._wcs_cache[0]["x"] = 3.0
+                self.ctl.force_rc = linuxcnc.RCS_ERROR
+                r = self._send(msg)
+                self.ctl.force_rc = None
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+                self.assertEqual(self.stamps, [])
+
+    def test_an_unknown_completion_is_no_success(self):
+        gateway._wcs_cache[0]["x"] = 3.0
+        self.ctl.force_rc = -1
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.ctl.force_rc = None
+        self.assertFalse(r["ok"])
+        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+
+    def test_a_partial_clear_is_no_success(self):
+        orig = self.ctl.conn.cmd.wait_complete
+
+        def wait(t=5.0):
+            if self.ctl.calls and self.ctl.calls[-1][0] == "mdi" and self.ctl.calls[-1][1][0].startswith("G10 L2 P2"):
+                return linuxcnc.RCS_ERROR
+            return orig(t)
+        self.ctl.conn.cmd.wait_complete = wait
+        r = self._send({"cmd": "clear_wcs", "target": "all"})
+        self.assertFalse(r["ok"])
+        self.assertIn("G55 not cleared", r["error"])
+        self.assertIn("G54 cleared", r["error"])
+        self.assertEqual(self.stamps, [])
+
+    def test_a_done_reads_the_table_back_from_the_controller(self):
+        gateway._wcs_cache[0]["x"] = 3.0
+        synchs = []
+        orig = self.ctl.conn.cmd.task_plan_synch
+        self.ctl.conn.cmd.task_plan_synch = lambda: (synchs.append(1), orig())[1]
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(synchs, [1], "the table comes back from the controller's own synch")
+        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0, "never the request's number (no var file in a test)")
+        self.assertEqual(len(self.stamps), 1)

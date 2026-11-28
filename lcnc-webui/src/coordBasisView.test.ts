@@ -40,9 +40,18 @@ describe("coordBasisView (F-G5X step 1, operator 2026-11-26: findings only)", ()
   });
 
   it("a check on an unconfirmed basis never reads Clear — and says nothing in its place", () => {
-    expect(clearWithheld(parseCoordBasis(base))).toBe(false);
+    expect(clearWithheld(parseCoordBasis(base))).toBe(false);          // the field present and null: confirmed
     expect(clearWithheld(parseCoordBasis({ ...base, publication: "Coordinate basis not confirmed" }))).toBe(true);
-    expect(clearWithheld(null)).toBe(false);
+  });
+
+  it("unknown is never Clear: a missing entry, a foreign shape, a missing or malformed field (R518 MT-I62)", () => {
+    expect(clearWithheld(null)).toBe(true);
+    expect(clearWithheld(parseCoordBasis({ state: "green" }))).toBe(true);
+    const { publication: _p, ...noField } = base;
+    expect(clearWithheld(parseCoordBasis(noField))).toBe(true);
+    expect(clearWithheld(parseCoordBasis({ ...noField, state: "inconsistent", findings: { index: "x" } }))).toBe(true);
+    expect(clearWithheld(parseCoordBasis({ ...base, publication: 42 }))).toBe(true);
+    expect(clearWithheld(parseCoordBasis({ ...base, publication: "" }))).toBe(true);
   });
 
   it("texts ≤ 60, help ≤ 120", () => {

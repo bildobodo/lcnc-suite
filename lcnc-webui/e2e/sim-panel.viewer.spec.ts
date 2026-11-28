@@ -888,6 +888,18 @@ test("the bar's coverage after the check: 100 % where the route was checked, not
   // a moving pair, checked in full: 100 %, like the tab
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.setCollisionHits?.([]) ?? false)).toBe(true);
   await expect(item).toHaveAttribute("aria-label", "Clear · checked in full");
+  // F-G5X (R518 MT-I62): unknown is never Clear — a missing coord_basis, one
+  // without its publication field; a confirming entry brings Clear back
+  const COORD_OK = { state: "confirmed", reason: null, path: "python", capability: "ok", delivery: "active",
+                     findings: {}, open_rows: [], index_open: false, read: null, last: null, point: null,
+                     publication: null };
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: null } });
+  await expect(item, "no coord_basis: no Clear").not.toHaveAttribute("aria-label", /Clear/);
+  const { publication: _pub, ...noField } = COORD_OK;
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: noField } });
+  await expect(item, "no publication field: no Clear").not.toHaveAttribute("aria-label", /Clear/);
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: COORD_OK } });
+  await expect(item).toHaveAttribute("aria-label", "Clear · checked in full");
   await expect(slot, "checked in full").toHaveText("100 %");
   await expect(slot).toHaveAttribute("title", "Collision check: checked in full");
   await expect(slot.locator(".checkGlyph")).toHaveCount(0);

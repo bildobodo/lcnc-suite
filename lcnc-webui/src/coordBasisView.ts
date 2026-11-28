@@ -30,6 +30,10 @@ export interface CoordBasis {
   point: { at: number } | null;
   /** The SHOWN publication's own basis: null = confirmed; else why not. */
   publication: string | null;
+  /** The entry NAMED the publication's basis (the field present, a string
+   *  or an explicit null) — a missing or malformed field is unknown, never
+   *  the confirming null (R518 MT-I62). */
+  publicationKnown: boolean;
 }
 
 const STATES = new Set(["confirmed", "unconfirmed", "inconsistent"]);
@@ -71,6 +75,8 @@ export function parseCoordBasis(raw: unknown): CoordBasis | null {
       : null,
     point: point && num(point.at) != null ? { at: point.at as number } : null,
     publication: str(r.publication),
+    publicationKnown: "publication" in r && (r.publication === null || (typeof r.publication === "string"
+                                                                        && r.publication !== "")),
   };
 }
 
@@ -120,10 +126,11 @@ export function offerRead(cb: CoordBasis | null): boolean {
   return !!cb && cb.path === "python" && cb.capability === "error";
 }
 
-/** A finished check without findings: may it say Clear? Not on a
- *  publication whose coordinate basis is not confirmed — then NO verdict
- *  word stands in its place (operator 2026-11-26: no standing notice; the
- *  start reads anyway). */
+/** A finished check without findings: may it say Clear? ONLY on a valid
+ *  entry that explicitly confirms the shown publication's basis (its field
+ *  present and null). A missing or unreadable entry, a missing field or a
+ *  reason withholds it — then NO verdict word stands in its place
+ *  (operator 2026-11-26; R518 MT-I62: unknown is never Clear). */
 export function clearWithheld(cb: CoordBasis | null): boolean {
-  return !!cb && !!cb.publication;
+  return !cb || !cb.publicationKnown || cb.publication !== null;
 }
