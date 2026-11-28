@@ -26,6 +26,12 @@ class TestBuildStatusEnvelope(unittest.TestCase):
         self.assertEqual(msg["type"], "status")
         self.assertTrue(msg["armed"])
 
+    def test_vis_epoch_attached_only_when_the_recording_qualifies(self):
+        # plan checks v3 §2.1: absent = a frame the page's start admission
+        # never opens on; 0 is an epoch
+        self.assertNotIn("vis_epoch", build_status_envelope(**self.BASE))
+        self.assertEqual(build_status_envelope(**self.BASE, vis_epoch=0)["vis_epoch"], 0)
+
     def test_safety_trip_acked_attached_only_when_present(self):
         ack = {"id": "0a1b2c3d-1"}
         self.assertIs(build_status_envelope(**self.BASE, safety_trip_acked=ack)["safety_trip_acked"], ack)

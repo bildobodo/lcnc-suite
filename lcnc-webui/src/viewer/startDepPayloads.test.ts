@@ -495,6 +495,7 @@ function coordinator(track: any, wcs: any, opts: { joints?: number[] | null; why
   const simulationOn = ref(!opts.simOff);   // this device runs the simulation (settings split package 2)
   const previewBasisPending = ref(false), previewDecoding = ref(false);   // the shown preview adopted (start message)
   const _colNotChecked = () => false;   // a run from line 0 (P6-d0: else nothing starts)
+  const _colStartAdmitted = () => true;   // the start admission open (plan checks v3 §2: a fresh status adopted)
   const collisionRun = ref(null), collisionRunSide = ref(null), collisionRunSideState = ref(null), collisionEntry = ref(null);
   const collisionBusy = ref(false), collisionResumable = ref(false), collisionResult = ref(null), collisionTrack = ref(null);
   const collisionPartial = ref(null), collisionPartialTrack = ref(null), collisionSideFirst = ref(null), collisionProgress = ref(0);

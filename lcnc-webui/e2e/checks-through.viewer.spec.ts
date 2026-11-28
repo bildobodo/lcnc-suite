@@ -145,6 +145,11 @@ test.afterEach(async ({ page }) => {
 test("G1: the check computes through a camera drag (phase proof)", async ({ page, context }) => {
   test.setTimeout(180_000);
   await prepare(page, context, { file: "/g1.ngc", version: 9101 });
+  // a small canvas: the drag re-renders the machine at every move, and on the
+  // loaded runner's software GL a full-size frame held the page's main
+  // thread up to 0.9 s — the driver's own ticks late (gate 1, 2026-11-28:
+  // issueGapMs 896) — what the phase proves is the WORKER computing through
+  await page.setViewportSize({ width: 800, height: 600 });
   await computing(page);
   const canvas = page.locator(".viewerHost canvas").first();
   const box = (await canvas.boundingBox())!;
@@ -153,7 +158,7 @@ test("G1: the check computes through a camera drag (phase proof)", async ({ page
   const v = await phase(page, "camera",
     async () => { await page.mouse.move(x, y); await page.mouse.down(); },
     async () => { await page.mouse.up(); },
-    async () => { x += 4; await page.mouse.move(x, y, { steps: 2 }); });
+    async () => { x += 4; await page.mouse.move(x, y); });
   expect(v.why, `the check computed through the drag (largest gap between issued ticks: ${v.issueGapMs} ms)`).toEqual([]);
   expect(await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!()), "no hold at all").toEqual([]);
 });
@@ -211,7 +216,10 @@ test("G6: the worker boundary sees no pause or resume through a drag, a dialog, 
   await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: { reason: "file_changed", file: "/g6.ngc",
     expected_ms: null, started_ms: Date.now(), queued: false, superseded: 0, phase: "running" } } });
   await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: null } });
+  const s6 = (await activity(page)).starts;
   await publishFile("/g6.ngc", 9602);
+  // the publication's OWN check (the earlier one is cancelled by it): parked below
+  await expect.poll(async () => (await activity(page)).starts, { timeout: 30_000 }).toBeGreaterThan(s6);
   await computing(page);
   // a rotary jog parks the check, a settled pose continues it (the park: a stop, never a pause)
   await ctl({ op: "status_delta", data: { rotary_abc: [5, 0, 0] } });

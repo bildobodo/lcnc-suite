@@ -41,7 +41,7 @@ READER_FIELDS = {
     "save_settings": {"section", "data", "base_rev", "device"},
     "device_rename": {"name", "device"}, "device_reset": {"device"}, "device_delete": {"device"},
     "client_diag": {"data"},
-    "timing_log": {"enable"}, "halshow_live": {"on"}, "halshow_refresh": set(), "tab_visibility": {"hidden"},
+    "timing_log": {"enable"}, "halshow_live": {"on"}, "halshow_refresh": set(), "tab_visibility": {"hidden", "epoch"},
 }
 #: the worker's own frame: `arm` — anything but the literal true disarms (N5)
 WORKER_FIELDS = {"arm": {"armed"}}

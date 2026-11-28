@@ -69,10 +69,9 @@ def _status_frames(ws, seconds, *, stop=None):
 
 
 class TestEnvelopeField(unittest.TestCase):
-    def test_every_envelope_names_its_epoch_none_by_default(self):
+    def test_an_envelope_names_its_epoch_only_when_it_qualifies(self):
         msg = ws_fanout.build_status_envelope(status_data={}, errors=[], clients_list=[], armed=False)
-        self.assertIn("vis_epoch", msg)
-        self.assertIsNone(msg["vis_epoch"])
+        self.assertNotIn("vis_epoch", msg)
         msg = ws_fanout.build_status_envelope(status_data={}, errors=[], clients_list=[], armed=False, vis_epoch=4)
         self.assertEqual(msg["vis_epoch"], 4)
 
@@ -118,11 +117,11 @@ class TestOnTheRoute(unittest.TestCase):
         with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             ws.send_json({"cmd": "hello", "session": "ep2", "resume_armed": False})
             early = _status_frames(ws, 0.4)
-            self.assertTrue(early and all(f["vis_epoch"] is None for f in early), "no epoch told: none qualifies")
+            self.assertTrue(early and all(f.get("vis_epoch") is None for f in early), "no epoch told: none qualifies")
             ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 1})
-            frames = _status_frames(ws, 3.0, stop=lambda f: f["vis_epoch"] == 1)
-            self.assertEqual(frames[-1]["vis_epoch"], 1)
-            self.assertTrue(all(f["vis_epoch"] in (None, 1) for f in frames))
+            frames = _status_frames(ws, 3.0, stop=lambda f: f.get("vis_epoch") == 1)
+            self.assertEqual(frames[-1].get("vis_epoch"), 1)
+            self.assertTrue(all(f.get("vis_epoch") in (None, 1) for f in frames))
 
     def test_a_recording_selected_before_a_hide_show_never_carries_the_new_epoch(self):
         """R516 rest B: the loop's viewer_init send held between the recording
@@ -167,10 +166,10 @@ class TestOnTheRoute(unittest.TestCase):
                     time.sleep(0.01)
                 self.assertEqual(c.vis_epoch, 3)
                 release.set()
-                frames = _status_frames(ws, 4.0, stop=lambda f: f["vis_epoch"] == 3)
+                frames = _status_frames(ws, 4.0, stop=lambda f: f.get("vis_epoch") == 3)
         self.assertTrue(frames, "status after the release")
-        self.assertNotEqual(frames[0]["vis_epoch"], 3, "the held recording went out with the NEW epoch")
-        fresh = [f for f in frames if f["vis_epoch"] == 3]
+        self.assertNotEqual(frames[0].get("vis_epoch"), 3, "the held recording went out with the NEW epoch")
+        fresh = [f for f in frames if f.get("vis_epoch") == 3]
         self.assertTrue(fresh, "a recording after the show qualifies")
         for f in fresh:
             self.assertEqual(f["_data"].get("task_mode"), AUTO, "a qualified frame shows the machine as of after the show")
@@ -203,7 +202,7 @@ class TestOnTheRoute(unittest.TestCase):
             with client.websocket_connect("/ws") as ws:
                 ws.send_json({"cmd": "hello", "session": "ep4", "resume_armed": False})
                 ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 1})
-                _status_frames(ws, 3.0, stop=lambda f: f["vis_epoch"] == 1)
+                _status_frames(ws, 3.0, stop=lambda f: f.get("vis_epoch") == 1)
                 c = gateway._clients[(set(gateway._clients) - before).pop()]
                 block.set()
                 self.assertTrue(in_poll.wait(5), "a poll read MANUAL and holds")
@@ -215,8 +214,8 @@ class TestOnTheRoute(unittest.TestCase):
                     time.sleep(0.01)
                 self.assertEqual(c.vis_epoch, 3)
                 go.set()
-                frames = _status_frames(ws, 4.0, stop=lambda f: f["vis_epoch"] == 3)
-        fresh = [f for f in frames if f["vis_epoch"] == 3]
+                frames = _status_frames(ws, 4.0, stop=lambda f: f.get("vis_epoch") == 3)
+        fresh = [f for f in frames if f.get("vis_epoch") == 3]
         self.assertTrue(fresh, "a poll begun after the show qualifies")
         for f in fresh:
             self.assertEqual(f["_data"].get("task_mode"), AUTO, "the poll in flight at the show carried the new epoch")

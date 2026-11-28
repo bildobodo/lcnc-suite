@@ -768,13 +768,20 @@ test("a parse made for the run is checked during it: provisional from the machin
   const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
   const ticking = setInterval(() => { void page.evaluate(() => window.__viewerDiag?.collisionTick?.()).catch(() => {}); }, 40);
   try {
+    // the run check is held from its post (the test seam): a witness tick
+    // reaches it before its first slice — with the seam's three shards it
+    // otherwise ended within one slice, before any tick (gate 1, 2026-11-28)
+    await page.evaluate(() => window.__viewerDiag!.setSweepHold!(true));
     // the table edge's pinned parse, published for run 9 — and the run's table
     // turns its rotaries meanwhile: a run's own motion parks nothing (plan 4)
     await publishInRun(page, file, 4202, pinnedFor(9));
     // the decode holds nothing (operator 2026-11-26: the check runs through —
-    // inverted from plan „Prüfung im Lauf“ 4's decode hold): no hold at all
-    expect(await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!()), "no product hold").toEqual([]);
+    // inverted from plan „Prüfung im Lauf“ 4's decode hold): no product hold
+    expect((await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!())).filter(l => !l.startsWith("diag ")),
+           "no product hold").toEqual([]);
     await expect.poll(() => runLog(page), { timeout: 10_000 }).toContain("start provisional 1");
+    await page.evaluate(() => window.__viewerDiag!.collisionTick!());
+    await page.evaluate(() => window.__viewerDiag!.setSweepHold!(false));
     // during a run: the general shard rule (the seam's 3), shorter slices
     const meta = (await page.evaluate(() => window.__viewerDiag!.getCollisionRequestMeta!()))!;
     expect(meta.sliceMs).toBe(20);

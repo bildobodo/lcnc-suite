@@ -261,13 +261,14 @@ def build_status_envelope(
         "errors": errors,
         "clients": clients_list,
         "armed": armed,
-        # The visibility epoch this frame's RECORDING qualifies for (plan
-        # checks v3 §2.1, Codex R516 rest B), in every full and delta frame:
-        # the epoch the connection had told when the status loop SELECTED the
-        # publication, and only for a poll begun after that epoch's show —
-        # else None (a frame the page's start admission never opens on).
-        "vis_epoch": vis_epoch,
     }
+    if vis_epoch is not None:
+        # The visibility epoch this frame's RECORDING qualifies for (plan
+        # checks v3 §2.1, Codex R516 rest B), full and delta frames alike: the
+        # epoch the connection had told when the status loop SELECTED the
+        # publication, and only for a poll begun after that epoch's show —
+        # absent otherwise (a frame the page's start admission never opens on).
+        msg["vis_epoch"] = vis_epoch
     if safety_trip is not None:
         msg["safety_trip"] = safety_trip
     if trip_basis is not None:
