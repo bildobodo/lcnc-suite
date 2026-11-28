@@ -335,7 +335,8 @@ a check computing with the witness: a run check always, an idle one under
 `setCollisionWitness(true)`, `_colWitnessReqs`; the pool hands it to every
 shard), a real slice that BEGAN after a tick says it after it ENDED (`{id,
 witness: {shard, gen, tick, progress, instance}}`, the page's
-`collision.sweep_witness` numbered `n` with its kind and receipt `rx_ms`); a
+`collision.sweep_witness` numbered `n` with its request's kind `req_kind` — a
+field named `kind` would replace the event's own name — and its receipt `rx_ms`); a
 shard's iterator that ends REGULARLY says `{computeEnd: {shard, gen, tick,
 instance}}` before any wait for its last acknowledgement (never at a cancel,
 a park, an error or a generation swap; `collision.sweep_compute_end`); its

@@ -35,7 +35,9 @@ function longFeed(passes: number) {
 const PASSES = 1200;
 const TEXT = Array.from({ length: 10 }, (_, i) => `G1 X${i} F100`).join("\n");
 
-const activity = (page: Page) => page.evaluate(() => window.__viewerDiag!.getCollisionActivity!());
+// (tolerant: gate 2 met a __viewerDiag without the viewer's own seams for a moment)
+const activity = (page: Page) => page.evaluate(() => window.__viewerDiag?.getCollisionActivity?.()
+  ?? { starts: -1, busy: false, resumable: false, result: false, progress: 0 });
 const gate = (page: Page) => page.evaluate(() => window.__viewerDiag!.getStartGate!());
 const work = (page: Page) => page.evaluate(() => window.__viewerDiag!.getSimulationWork!());
 

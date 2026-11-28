@@ -319,7 +319,8 @@ test("S1: the simulation off from elsewhere ends the check in a visible AND a hi
   await expect(page.locator(".codeLine.toolChange .lineNumber")).toHaveText(["3"]);
   expect(await work(page)).toEqual(IDLE_WORK);
   expect(await work(hidden)).toEqual(IDLE_WORK);
-  await hidden.close();
+  // (the second page closes with the test's context — its unload beacon then
+  // carries the attempt; a page.close() here sent one without it: gate 2's replay)
 });
 
 for (const mode of ["status_error", "quiet"] as const) {

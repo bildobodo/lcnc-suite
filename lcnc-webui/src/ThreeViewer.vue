@@ -3408,7 +3408,8 @@ function _colNoteWitness(id: number, w: CollisionWitness) {
   const n = ++_colWitnessN, recv = performance.now();
   _witPush(_colWitLog.words, { request: id, shard: w.shard, gen: w.gen, instance: w.instance ?? "?", tick: w.tick, recv,
                                ...(w.progress != null ? { progress: w.progress } : {}) });
-  emitTelemetry("collision.sweep_witness", { id, kind: r.kind, run_gen: r.gen, range_from: r.range, shard: w.shard, gen: w.gen,
+  // (`req_kind`: a field named `kind` would replace the event's own name)
+  emitTelemetry("collision.sweep_witness", { id, req_kind: r.kind, run_gen: r.gen, range_from: r.range, shard: w.shard, gen: w.gen,
                                              instance: w.instance ?? null, progress: w.progress ?? null,
                                              tick: w.tick, n, rx_ms: Math.round(recv * 10) / 10 });
   noteWitnessDone(w.tick, n);
@@ -3419,7 +3420,7 @@ function _colNoteComputeEnd(id: number, e: CollisionComputeEnd) {
   if (!r) return;
   const recv = performance.now();
   _witPush(_colWitLog.ends, { request: id, shard: e.shard, gen: e.gen, instance: e.instance, tick: e.tick, recv });
-  emitTelemetry("collision.sweep_compute_end", { id, kind: r.kind, run_gen: r.gen, shard: e.shard, gen: e.gen,
+  emitTelemetry("collision.sweep_compute_end", { id, req_kind: r.kind, run_gen: r.gen, shard: e.shard, gen: e.gen,
                                                  instance: e.instance, tick: e.tick, rx_ms: Math.round(recv * 10) / 10 });
 }
 /** A witness tick — viewerPerf issues one after each heartbeat answer it
