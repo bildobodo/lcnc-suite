@@ -86,9 +86,9 @@ async function state(page, s) {
 }
 /** The side pane's tab: its tab button, or — a narrow pane — its select. */
 async function sideTab(page, id, name) {
-  const tab = page.getByRole("tab", { name, exact: true });
-  if (await tab.isVisible()) await tab.click();
-  else await page.getByRole("combobox", { name: "Side panel", exact: true }).selectOption(id);
+  const select = page.getByRole("combobox", { name: "Side panel", exact: true });
+  if (await select.isVisible()) await select.selectOption(id);
+  else await page.getByRole("tab", { name, exact: true }).click({ timeout: 10_000 });
 }
 async function whole(page) {
   return page.evaluate(() => {
@@ -133,6 +133,7 @@ try {
       rows.push({ state: s, ...(await whole(page)) });
     }
     // a dialog with its number keypad (Tools › New), then the text keyboard (MDI)
+    try {
     await state(page, "rest");
     await sideTab(page, "tools", "Tools");
     const more = page.locator(".toolsHead").getByRole("button", { name: /^More\b/ });
@@ -162,6 +163,11 @@ try {
     await page.locator("input.setupInput").first().click();
     await page.locator(".nkStrip").waitFor();
     rows.push({ state: "number-keypad", ...(await whole(page)) });
+    } catch (e) {
+      const shot = OUT.replace(/\.json$/, `-${win.name}.png`);
+      await page.screenshot({ path: shot }).catch(() => {});
+      report.fail.push(`${win.name}: the helper cases did not complete — ${String(e).split("\n")[0]} (${shot})`);
+    }
     const ref = rows[0].rect;
     for (const r of rows) {
       if (!r.ok) report.fail.push(`${win.name}/${r.state}: not whole (${r.why})`);
