@@ -13,7 +13,7 @@ import { openLayout, PROFILES, VIEWPORTS, settleLayout } from "./layout-fixtures
 import { openSimTab, simLine, simShow, simStepBtn } from "./simTab";
 import { FIRST_ROWS } from "../src/viewer/simListRange";
 import { withLimitRuns } from "./limitRuns";
-import { fulfillPreview, publishFile, routeText } from "./programFixture";
+import { fulfillPreview, loadOf, publishFile, routeText } from "./programFixture";
 
 const FEED = Array.from({ length: 30 }, (_, i) => [i * 3, i % 2 ? 20 : 0, 0]);
 FEED[17]![0] = 110;   // line 20 out of the X window
@@ -864,6 +864,70 @@ test("a part left out of the check stays marked, with or without moving pairs", 
   await page.evaluate(n => window.__viewerDiag?.setCollisionNote?.(n), note);
   await expect(item).toHaveAttribute("aria-label", "Clear · checked to the end (not certified)");
   await expect(item.locator('span[title^="Not certified"]')).toHaveCount(1);
+});
+
+// F-G5X (Codex R519/R520 MT-I62): the coordinate verdict holds only for the
+// publication it judged — the one the page SHOWS. B's preview is held at its
+// HTTP fetch over many status frames that confirm B: A, still shown, never
+// reads Clear; once the page adopted B, Clear; an old confirming verdict about
+// A while B is shown, none; a new C does not inherit B's verdict.
+const COORD_VERDICT = { state: "confirmed", reason: null, path: "python", capability: "ok", delivery: "active",
+                        findings: {}, open_rows: [], index_open: false, read: null, last: null, point: null };
+test("the coordinate verdict holds for the SHOWN publication only: a held B, many B frames, then B adopted, then a new C", async ({ page, context }) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>(res => { release = res; });
+  const asked: string[] = [];
+  await context.route(/\/preview(\?|$)/, async r => {
+    const v = new URL(r.request().url()).searchParams.get("v") ?? "";
+    asked.push(v);
+    if (v === "5202") await held;
+    await fulfillPreview(r, { contentType: "application/octet-stream", body: PREVIEW });
+  });
+  await routeText(context, TEXT);
+  await openLayout(page, PROFILES[1]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  await ctl({ op: "status_delta", data: { active_file: "/sim.ngc", is_enabled: false, enabled: false } });
+  const pid = loadOf("/sim.ngc", TEXT).id;
+  const verdict = (version: number, publication: string | null) =>
+    ({ ...COORD_VERDICT, publication, publication_id: { version, program_id: pid } });
+  const item = page.locator(".simPanel .simSummary .sumItem").first();
+  const shown = () => page.evaluate(() => window.__viewerDiag?.getShownVersion?.() ?? null);
+  // the check of the publication the page SHOWS (setCollisionHits answers false until its result exists)
+  const checkOf = async (version: number) => {
+    await expect.poll(shown, { timeout: 30_000 }).toBe(version);
+    await expect.poll(() => page.evaluate(() => window.__viewerDiag?.setCollisionHits?.([]) ?? false), { timeout: 30_000 }).toBe(true);
+  };
+  const WITHHELD = "checked in full";             // a done check, no verdict word (the basis is not confirmed for it)
+  const CLEAR = "Clear · checked in full";
+  // A shown, its own verdict refused: no Clear
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5201, "publication built from another G54 X") } });
+  await publishFile("/sim.ngc", 5201, TEXT);
+  await expect.poll(() => page.locator(".simPanel .checkVerdict").count(), { timeout: 30_000 }).toBe(1);
+  await openSimTab(page);
+  await checkOf(5201);
+  await expect(item).toHaveAttribute("aria-label", WITHHELD, { timeout: 30_000 });
+  // B announced, its preview HELD at the fetch; many frames confirming B: A is still shown, never Clear
+  await publishFile("/sim.ngc", 5202, TEXT);
+  await expect.poll(() => asked.includes("5202")).toBe(true);
+  for (let i = 0; i < 8; i++) {
+    await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5202, null) } });
+    expect(await shown(), `B frame ${i}: B is held`).toBe(5201);
+    await expect(item, `B frame ${i}: A shown, the verdict names B`).toHaveAttribute("aria-label", WITHHELD);
+  }
+  // B adopted (the fetch released): its own confirming verdict allows Clear
+  release();
+  await checkOf(5202);
+  await expect(item).toHaveAttribute("aria-label", CLEAR, { timeout: 30_000 });
+  // the other direction: an old confirming verdict about A while B is shown
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5201, null) } });
+  await expect(item).toHaveAttribute("aria-label", WITHHELD);
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5202, null) } });
+  await expect(item).toHaveAttribute("aria-label", CLEAR);
+  // C: a new publication does not inherit B's confirming verdict
+  await publishFile("/sim.ngc", 5203, TEXT);
+  await checkOf(5203);
+  await expect(item, "C shown, the verdict names B").toHaveAttribute("aria-label", WITHHELD, { timeout: 30_000 });
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: "default" } });   // names C (its announcement)
+  await expect(item).toHaveAttribute("aria-label", CLEAR, { timeout: 30_000 });
 });
 
 // Operator 2026-10-31: the bar's coverage stays once the check is done — 100 %

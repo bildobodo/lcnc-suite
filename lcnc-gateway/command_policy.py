@@ -241,6 +241,11 @@ _R_COORD_REACHABLE: Requirement = (lambda s: s.is_homed or s.coord_without_homin
 _R_TASK_MODE_KNOWN: Requirement = (lambda s: s.task_mode is not None, STATE_UNKNOWN)
 G30_NOT_IN_AUTO = "G30 not confirmed in AUTO — switch to MDI first"
 _R_SYNCH_POSSIBLE: Requirement = (lambda s: not (s.is_enabled and s.task_mode == TASK_MODE_AUTO), G30_NOT_IN_AUTO)
+# parameterRead serves TWO reads — the G30 Refresh and the coordinate Read
+# (F-G5X `coord_read`): its reason names no G30 operation at the Offsets'
+# Read (Codex R518/R520); the control names what it reads.
+READ_NOT_IN_AUTO = "Not readable in AUTO — switch to MDI first"
+_R_READ_POSSIBLE: Requirement = (_R_SYNCH_POSSIBLE[0], READ_NOT_IN_AUTO)
 # The recovery order (BG-11): acknowledge a trip → Arm → E-Stop Reset → On.
 TRIP_UNACKED = "Acknowledge the safety trip first"
 _R_TRIP_ACKED: Requirement = (lambda s: not s.trip_unacked, TRIP_UNACKED)
@@ -660,7 +665,7 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # The confirmed G30 READ (BG-13): it synchs the interpreter (no motion) —
     # no power or homing term, closed only where the synch is refused (ON +
     # AUTO) and named so.
-    "parameterRead": (_R_ARMED,) + _IDLE + _G30_SYNCH,
+    "parameterRead": (_R_ARMED,) + _IDLE + (_R_TASK_MODE_KNOWN, _R_READ_POSSIBLE),
     # The → Zero button: Machine frame (subroutine) or Plane frame (retract
     # along the tool axis, then X0 Y0 in the plane); TCP refuses.
     "goZero":   _BASE + _IDLE + (_R_HOMED, _R_GOZERO),

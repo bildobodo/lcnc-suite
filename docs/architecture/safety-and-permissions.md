@@ -627,7 +627,9 @@ joint jog before homing in E.
   Both stay open in viewer simulation (the Reset had no sim term before).
 - *G30* (BG-13): `parameterRead` = armed + idle + not (machine ON in AUTO) —
   the confirming synch is refused there (`_synch_interp_params`, R118
-  unchanged); off, E-Stop and unhomed read. `g30Capture` and the new
+  unchanged); off, E-Stop and unhomed read. Its reason there is "Not
+  readable in AUTO — switch to MDI first" (it serves the coordinate Read
+  too, F-G5X R520). `g30Capture` and the new
   `g30Write` (Save) carry the same condition; the capture's take-over re-check
   reads the task mode from its current poll.
 - *The spindle before homing* (operator Q1): `[DISPLAY]
@@ -1542,6 +1544,21 @@ books ALL on its own Link. The page holds the publication verdict to the
 identity it judged (`publication_id`: version + program, captured with the
 verdict) against the SHOWN result's — a verdict about another publication
 is no Clear.
+
+**R520, closed:** the named-row read-back belongs to the Link its write
+went through (`owner`): the adoption into the table is re-admitted under
+`_link_lock` after every await of the read (`_owned_store("wcs_read_back")`,
+both result sources), and the answer judges the Link again before and
+after the stamp (`_wcs_link_lost` — the stamp catches its own errors, as
+`_g30_synch_read` does). A revoked or replaced Link: nothing adopted, no
+stamp, no success — "Work offset written — connection changed, not read
+back" (the G10 may have taken effect; a partial clear appends "connection
+changed" to its own text). The `parameterRead` class serves the G30 Refresh
+AND the coordinate Read, so its AUTO reason names no G30 operation: "Not
+readable in AUTO — switch to MDI first" (`g30Capture` / `g30Write` keep
+the G30 text). The browser guard holds B's preview at its HTTP fetch over
+many confirming B frames (`sim-panel.viewer.spec`): A shows no Clear, B
+adopted does, an old A verdict under B does not, a new C inherits nothing.
 
 **The three moments** (v3 §5.4): the read the start's verdict rests on; the
 run record's `coord` (rev, the read's id and time, the term's reason) —

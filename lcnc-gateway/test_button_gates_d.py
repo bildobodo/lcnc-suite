@@ -24,7 +24,7 @@ from link_fixture import connect_fake, current  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, controller_reads  # noqa: E402
 from command_policy import (  # noqa: E402
-    G30_NOT_IN_AUTO, GATE_REQUIREMENTS, NOT_ARMED, STATE_UNKNOWN, TASK_MODE_AUTO,
+    G30_NOT_IN_AUTO, READ_NOT_IN_AUTO, GATE_REQUIREMENTS, NOT_ARMED, STATE_UNKNOWN, TASK_MODE_AUTO,
     TASK_MODE_MANUAL, TASK_MODE_MDI, TRIP_UNACKED, UNHOMED_SPINDLE_MANUAL, MachineState,
     evaluate_permissions, permission_reasons,
 )
@@ -125,7 +125,7 @@ class TestG30Read(unittest.TestCase):
                 self.assertEqual(gate("parameterRead", **over), (True, None))
 
     def test_read_closed_on_in_auto_and_with_the_mode_unread(self):
-        self.assertEqual(gate("parameterRead", task_mode=TASK_MODE_AUTO), (False, G30_NOT_IN_AUTO))
+        self.assertEqual(gate("parameterRead", task_mode=TASK_MODE_AUTO), (False, READ_NOT_IN_AUTO))
         self.assertEqual(gate("parameterRead", task_mode=None), (False, STATE_UNKNOWN))
         self.assertEqual(gate("parameterRead", armed=False), (False, NOT_ARMED))
 
@@ -354,7 +354,14 @@ class TestG30ReadGate(_Writer):
 
     def test_on_in_auto_is_refused_before_the_synch(self):
         r = self.send({"cmd": "read_g30"}, task_mode=linuxcnc.MODE_AUTO)
-        self.assertEqual(r, {"ok": False, "error": G30_NOT_IN_AUTO})
+        self.assertEqual(r, {"ok": False, "error": READ_NOT_IN_AUTO})
+
+    def test_the_coordinate_read_is_refused_without_a_g30_text(self):
+        """Codex R518/R520: the class serves the coordinate Read too — its
+        reason suggests no G30 operation."""
+        r = self.send({"cmd": "coord_read"}, task_mode=linuxcnc.MODE_AUTO)
+        self.assertEqual(r, {"ok": False, "error": READ_NOT_IN_AUTO})
+        self.assertNotIn("G30", r["error"])
 
     def test_off_and_unhomed_reach_the_handler(self):
         for over in ({"enabled": False, "task_mode": linuxcnc.MODE_AUTO}, {"homed": False}):

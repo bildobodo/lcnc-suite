@@ -12336,3 +12336,18 @@ need never arises, or take the safe decision ourselves."
   deliberate read is the agreed retry).
 - **Q508-4:** the foreign-command handling stays (other machines may run
   halui); it causes a re-read, never a message.
+
+## 2026-11-28 — F-G5X R520: a read-back belongs to its Link; one neutral AUTO reason for the reads
+
+- **The named-row read-back** (set_wcs / clear_wcs) adopts into the table
+  only while the Link its write went through is still the published one —
+  re-admitted under `_link_lock` after the read's last await; the answer
+  judges the Link again after the stamp. A changed connection is said as
+  such ("Work offset written — connection changed, not read back"), never
+  as "not written" (Codex R520 MT-I57 Rest A).
+- **`parameterRead`'s AUTO reason** is "Not readable in AUTO — switch to MDI
+  first": the class serves the G30 Refresh and the coordinate Read, and a
+  G30 text at the Offsets' Read suggested a G30 operation (Codex R518/R520).
+  One class, one text — no per-command reason map beside
+  `GATE_REQUIREMENTS` (its decision and its message stay one table); the
+  control names what it reads. Capture and Save keep the G30 text.

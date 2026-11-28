@@ -177,7 +177,7 @@ TIER 2 — Machine power (no enabled needed)
   programLoad ────────── armed + interp KNOWN idle — no E-Stop, power or homing term; no AUTO pre-step; the commit adds _write_admission_refusal (BG-03)   Load/unload/reload, a program file row
   modeManual ─────────── armed + interp KNOWN idle + the machine STANDS + no homing under way — no power term (BG-04)   Mode Manual
   modeCoord ──────────── modeManual + (homed OR identity kins with NO_FORCE_HOMING) — the handler re-checks the target's class on a CURRENT controller read, before the queue and at the write (R216 / R217)   Mode MDI / Auto
-  parameterRead ──────── armed + interp KNOWN idle + not (machine ON in AUTO: no synch) (BG-13)   G30 Refresh (the confirmed read)
+  parameterRead ──────── armed + interp KNOWN idle + not (machine ON in AUTO: no synch — "Not readable in AUTO", no G30 text) (BG-13)   G30 Refresh (the confirmed read), Offsets → Read (F-G5X)
   sourceWrite ────────── armed + interp KNOWN idle, no start claim / run from line / program change; E-Stop allowed (BG-14)   Program + macro upload, save, edit, delete
   toolTableWrite ─────── sourceWrite + no M6 request (fresh reader) (BG-14); a write that sends a RELOAD adds at its commit: the machine stands, a prepared tool keeps index, T and P (tool guard)   Tool add/edit/delete/renumber, library import, metadata refresh, Load table (TF-2)
 

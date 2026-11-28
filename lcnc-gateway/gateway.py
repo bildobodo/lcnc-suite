@@ -6521,6 +6521,22 @@ def _wcs_outcome_text(what: str, rc: Optional[int]) -> str:
     return f"{what} not confirmed — check the table"
 
 
+#: a named-row read-back whose Link was revoked or replaced before it was
+#: adopted, or before the answer (R520 MT-I57 Rest A): the G10 may have taken
+#: effect — only its read-back is not confirmed
+WCS_TXT_LINK_CHANGED = "Work offset written — connection changed, not read back"
+
+
+def _wcs_link_lost(owner: Link) -> Optional[Dict[str, Any]]:
+    """The answer of a named-row write whose Link is no longer the published
+    one (R520): no success, the table as the gateway holds it; None while
+    `owner` is still current."""
+    if _link_is_current(owner):
+        return None
+    _trace.emit("wcs.link_changed", level="warn", seq=owner.seq)
+    return {"ok": False, "error": WCS_TXT_LINK_CHANGED, "table": [row.copy() for row in _wcs_cache]}
+
+
 def _wcs_file_identity() -> Optional[Tuple[str, int]]:
     """The parameter file's path and inode now (None: no file)."""
     path = _status_runtime.resolve_var_file_path()
@@ -6532,7 +6548,7 @@ def _wcs_file_identity() -> Optional[Tuple[str, int]]:
         return None
 
 
-async def _wcs_read_back(what: str, rows: Sequence[int]) -> Optional[str]:
+async def _wcs_read_back(what: str, rows: Sequence[int], owner: Link) -> Optional[str]:
     """After a named-row write (set_wcs / clear_wcs) answered DONE: the rows
     `rows` come back from the CONTROLLER as ONE bound, complete result —
     never from the request (a G20 value typed is no machine value) and never
@@ -6544,14 +6560,18 @@ async def _wcs_read_back(what: str, rows: Sequence[int]) -> Optional[str]:
       the synch alone does not prove a write, as for G30) and COMPLETE (every
       configured axis + R of each row, finite) — a table read, never a
       coordinate confirmation.
-    The cache rows change only then, together. None, or why not (nothing
-    adopted; the caller stamps nothing)."""
+    The cache rows change only then, together — and only while `owner`, the
+    Link the write went through, is still the published one: the adoption is
+    re-admitted under _link_lock (_owned_store), after every await of the
+    read (R520 MT-I57 Rest A — a file read that returns after a reconnect
+    adopts nothing into the table). None, or why not (nothing adopted; the
+    caller stamps nothing)."""
     before = _wcs_file_identity()
     rc, how = await _synch_interp_params()
     if rc is None or _cmd_rc_failed(rc):
         _trace.emit("wcs.read_back_failed", level="warn", what=what, rc=rc, how=how)
         return "Work offset written — table not read back"
-    conn = link()
+    conn = owner
     axes = _coord_axes(conn.stat)
     keys = list(_WCS_AXIS_KEYS)
     got: Dict[int, Dict[str, float]] = {}
@@ -6586,9 +6606,13 @@ async def _wcs_read_back(what: str, rows: Sequence[int]) -> Optional[str]:
         for k, (n, field) in want.items():
             got.setdefault(n, {})[field] = float(vals[k])
         source = "file"
-    for n, fields in got.items():
-        if 1 <= n <= len(_wcs_cache):
-            _wcs_cache[n - 1].update(fields)
+    def adopt() -> None:
+        for n, fields in got.items():
+            if 1 <= n <= len(_wcs_cache):
+                _wcs_cache[n - 1].update(fields)
+    if not _owned_store("wcs_read_back", owner, adopt):
+        _trace.emit("wcs.read_back_link_changed", level="warn", what=what, source=source, seq=owner.seq)
+        return WCS_TXT_LINK_CHANGED
     _trace.emit("wcs.read_back", what=what, rows=sorted(got), source=source)
     return None
 
@@ -11247,7 +11271,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         else:
             return {"ok": False, "error": f"Invalid target: {target}"}
         await set_mode(linuxcnc.MODE_MDI)
-        stat = link().stat
+        owner = link()                     # the Link every write and the read-back belong to (R520)
+        stat = owner.stat
         stat.poll()
         machine_axes = [a.lower() for a in _axes_from_mask(stat.axis_mask)]
         zero_parts = " ".join(f"{k.upper()}0" for k in machine_axes) + " R0"
@@ -11255,7 +11280,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         failed_at: Optional[int] = None
         failed_rc: Optional[int] = None
         for p in indices:
-            rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
+            rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
             if _cmd_rc_failed(rc):
                 failed_at, failed_rc = p, rc
                 _trace.emit("wcs.clear_failed", level="warn", rc=rc, index=p, written=written)
@@ -11264,14 +11289,19 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         if failed_at is not None:
             # R518 MT-I57: a partial clear is no success; what LinuxCNC holds
             # now comes back from its own file, never from the request
-            await _wcs_read_back("clear_wcs", written)
+            why = await _wcs_read_back("clear_wcs", written, owner)
             done = ", ".join(_WCS_NAMES[q - 1] for q in written)
+            lost = why == WCS_TXT_LINK_CHANGED or not _link_is_current(owner)
             return {"ok": False, "error": (_wcs_outcome_text(f"{_WCS_NAMES[failed_at - 1]} clear", failed_rc)
-                                           + (f" ({done} cleared)" if done else "")),
+                                           + (f" ({done} cleared)" if done else "")
+                                           + ("; connection changed" if lost else "")),
                     "table": [row.copy() for row in _wcs_cache]}
-        why = await _wcs_read_back("clear_wcs", indices)
+        why = await _wcs_read_back("clear_wcs", indices, owner)
         if why:
             return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
+        lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
+        if lost:
+            return lost
         # A cleared offset is still an ESTABLISHED one — zeros touched
         # off at whatever pose the table is at now. Stamping it keeps
         # the record true; leaving the previous stamp behind would make
@@ -11280,7 +11310,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         await _stamp_wcs_provenance(
             indices, {p: [finite_float(_wcs_cache[p - 1].get(k, 0.0)) for k in ("x", "y", "z")] for p in indices},
             wrote_all_xyz=True)
-        return {"ok": True, "table": [row.copy() for row in _wcs_cache]}
+        # the stamp catches its own errors: the Link is judged once more
+        # before the answer, as _g30_synch_read does (R520)
+        return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in _wcs_cache]}
 
     if cmd == "touchoff":
         # Operator touch-off from the DRO / Zero buttons. Was a client-built
@@ -11612,16 +11644,20 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # writes shows up as a mismatch here).
         prewrite = [finite_float(_wcs_cache[ci].get(k, 0.0))
                     for k in ("x", "y", "z")]
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=5)
+        owner = link()                     # the Link the write and its read-back belong to (R520)
+        rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5)
         if _cmd_rc_failed(rc):
             # F-G5X (v2 §7, R518 MT-I57, R519 Rest B): an ERROR or an unknown
             # completion writes nothing into the cache and stamps nothing — and
             # claims no more than it knows: a timeout is no "not written"
             _trace.emit("wcs.set_failed", level="warn", rc=rc, line=line)
             return {"ok": False, "error": _wcs_outcome_text("Work offset write", rc)}
-        why = await _wcs_read_back("set_wcs", [p])
+        why = await _wcs_read_back("set_wcs", [p], owner)
         if why:
             return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
+        lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
+        if lost:
+            return lost
         # Stamp AFTER the cache update, and from the cache: a touch-off
         # may name only some axes (Z alone is the common one), so the
         # values just written are not the offset's X/Y/Z. The stamp has
@@ -11638,6 +11674,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # falsifies the stamp exactly as a pose change would (the
             # override feeds the mixed-angle decision too).
             pose_override=(0.0, 0.0))
+        lost = _wcs_link_lost(owner)       # the stamp catches its own errors (R520, as _g30_synch_read)
+        if lost:
+            return lost
         resp = {"ok": True, "table": [row.copy() for row in _wcs_cache]}
         if prov.get(p) == "cleared_mixed_angle":
             # Surface it: the operator mixed table poses in one fixture,

@@ -12,7 +12,7 @@ import gateway  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
 from coord_fixture import FakeController, with_poller  # noqa: E402
-from link_fixture import connect_fake, current  # noqa: E402
+from link_fixture import FakeConnection, connect_fake, current, swap_connection  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 
 
@@ -871,8 +871,9 @@ class TestR518NamedRows(_Base):
         self.assertEqual(gateway._wcs_cache[0]["x"], 6.5, "the controller's value, not the request's 7")
         self.assertEqual(self.stamps[0][1][1][0], 6.5)
 
-    def _detector_file(self, kind):
-        """The DETECTOR path: the table only from a FRESH, COMPLETE file."""
+    def _detector_file(self, kind, value=7.0):
+        """The DETECTOR path: the table only from a FRESH, COMPLETE file
+        (`fresh_partial`: a NEW inode without 5221 — R520's detector case)."""
         import tempfile
         from pathlib import Path
         self.inst["start_path"] = cb.PATH_DETECTOR
@@ -884,13 +885,16 @@ class TestR518NamedRows(_Base):
             p.write_text(rows)
         elif kind == "partial":
             p.write_text("5222 0.0\n")
-        if kind == "fresh":
+        if kind == "fresh_partial":
+            p.write_text(rows)
+        if kind in ("fresh", "fresh_partial"):
             orig = self.ctl.conn.cmd.task_plan_synch
+            first = 1 if kind == "fresh_partial" else 0
 
             def synch():
                 orig()
                 new = p.with_suffix(".new")
-                new.write_text("".join(f"{5221 + i} {7.0 if i == 0 else 0.0}\n" for i in range(10)))
+                new.write_text("".join(f"{5221 + i} {value if i == 0 else 0.0}\n" for i in range(first, 10)))
                 new.replace(p)
             self.ctl.conn.cmd.task_plan_synch = synch
         saved = gateway._status_runtime.resolve_var_file_path
@@ -914,6 +918,159 @@ class TestR518NamedRows(_Base):
         self.assertTrue(r["ok"], r)
         self.assertEqual(gateway._wcs_cache[0]["x"], 7.0)
         self.assertEqual(self.stamps[0][1][1][0], 7.0)
+
+    def test_a_new_but_incomplete_file_is_no_table(self):
+        """R520 (test note): a FRESH inode that lacks a row reaches the
+        completeness check — not the freshness one."""
+        import unittest.mock as um
+        gateway._wcs_cache[0]["x"] = 3.0
+        self._detector_file("fresh_partial")
+        with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
+            r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        seen = [c.args[0] for c in emit.call_args_list]
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(r["error"], "Work offset written — table not read back")
+        self.assertIn("wcs.read_back_file_incomplete", seen)
+        self.assertNotIn("wcs.read_back_file_not_fresh", seen)
+        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+        self.assertEqual(self.stamps, [])
+
+    # R520 MT-I57 Rest A: the read-back belongs to the Link its write went
+    # through — re-admitted at the adoption, after every await of the read
+
+    def _lose_link_after(self, name, change):
+        """gateway.<name> runs for real, then the Link is revoked / replaced
+        before it returns (the read finished; its Link did not)."""
+        real = getattr(gateway, name)
+        calls = []
+
+        def lose():
+            if change == "revoke":
+                swap_connection(None)
+            elif change == "replace":
+                swap_connection(FakeConnection())
+        if asyncio.iscoroutinefunction(real):
+            async def wrapped(*a, **k):
+                out = await real(*a, **k)
+                calls.append(out)
+                lose()
+                return out
+        else:
+            def wrapped(*a, **k):
+                out = real(*a, **k)
+                calls.append(out)
+                lose()
+                return out
+        setattr(gateway, name, wrapped)
+        self.addCleanup(setattr, gateway, name, real)
+        return calls
+
+    def _send_any(self, msg):
+        try:
+            return self._send(msg)
+        except gateway.NotConnected as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def _file_case(self, cmd, change):
+        gateway._wcs_cache[0]["x"] = 3.0
+        value = 7.0 if cmd == "set_wcs" else 0.0
+        self._detector_file("fresh", value)
+        reads = self._lose_link_after("read_var_snapshot", change)
+        msg = {"cmd": cmd, "target": "G54", **({"x": 7} if cmd == "set_wcs" else {})}
+        r = self._send_any(msg)
+        self.assertEqual(len(reads), 1)
+        if change == "none":
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(gateway._wcs_cache[0]["x"], value)
+            self.assertEqual(len(self.stamps), 1)
+        else:
+            self.assertFalse(r["ok"], r)
+            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+            self.assertNotIn("not written", r["error"])         # the G10 may have taken effect
+            self.assertEqual(gateway._wcs_cache[0]["x"], 3.0, "a read of a gone Link adopts nothing")
+            self.assertEqual(self.stamps, [])
+
+    def test_set_file_read_back_control(self):
+        self._file_case("set_wcs", "none")
+
+    def test_set_file_read_back_revoked(self):
+        self._file_case("set_wcs", "revoke")
+
+    def test_set_file_read_back_replaced(self):
+        self._file_case("set_wcs", "replace")
+
+    def test_clear_file_read_back_control(self):
+        self._file_case("clear_wcs", "none")
+
+    def test_clear_file_read_back_revoked(self):
+        self._file_case("clear_wcs", "revoke")
+
+    def test_clear_file_read_back_replaced(self):
+        self._file_case("clear_wcs", "replace")
+
+    def test_the_full_read_source_obeys_the_same_owner(self):
+        """PYTHON path: the full read adopted on its Link, the Link replaced
+        before the table takes it — no table, no stamp, no success."""
+        reads = self._lose_link_after("_coord_read_safe", "replace")
+        for cmd, x in (("set_wcs", 6.5), ("clear_wcs", 0.0)):
+            with self.subTest(cmd=cmd):
+                gateway._wcs_cache[0]["x"] = 3.0
+                self.stamps.clear()
+                reads.clear()
+                self._applies_g10(x)
+                saved = gateway._link
+                try:
+                    r = self._send_any({"cmd": cmd, "target": "G54", **({"x": 7} if cmd == "set_wcs" else {})})
+                finally:
+                    with gateway._link_lock:
+                        gateway._link = saved
+                self.assertEqual(len(reads), 1)
+                self.assertTrue(reads[0][0], "the read itself adopted")
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+                self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+                self.assertEqual(self.stamps, [])
+
+    def test_a_partial_clear_names_the_changed_connection(self):
+        orig = self.ctl.conn.cmd.wait_complete
+        failed = []
+
+        def wait(t=5.0):
+            if not failed and self.ctl.calls and self.ctl.calls[-1][0] == "mdi" \
+                    and self.ctl.calls[-1][1][0].startswith("G10 L2 P2"):
+                failed.append(1)
+                return linuxcnc.RCS_ERROR
+            return orig(t)
+        self.ctl.conn.cmd.wait_complete = wait
+        gateway._wcs_cache[0]["x"] = 3.0
+        self._applies_g10(0.0)
+        reads = self._lose_link_after("_coord_read_safe", "replace")
+        r = self._send_any({"cmd": "clear_wcs", "target": "all"})
+        self.assertEqual(len(reads), 1, "the read-back ran")
+        self.assertFalse(r["ok"], r)
+        self.assertIn("G55 clear failed", r["error"])
+        self.assertIn("connection changed", r["error"])
+        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+        self.assertEqual(self.stamps, [])
+
+    def test_a_link_lost_during_the_stamp_is_no_success(self):
+        """The stamp catches its own errors: the answer judges the Link once
+        more (as _g30_synch_read)."""
+        async def stamp(*a, **k):
+            self.stamps.append(a)
+            swap_connection(FakeConnection())
+            return {}
+        gateway._stamp_wcs_provenance = stamp
+        for msg in ({"cmd": "set_wcs", "target": "G54", "x": 7}, {"cmd": "clear_wcs", "target": "G54"}):
+            with self.subTest(cmd=msg["cmd"]):
+                saved = gateway._link
+                try:
+                    r = self._send_any(msg)
+                finally:
+                    with gateway._link_lock:
+                        gateway._link = saved
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
 
     def test_a_timeout_after_the_effect_claims_no_more_than_it_knows(self):
         """R519 Rest B: a timeout is an UNKNOWN completion, never "not written"."""
