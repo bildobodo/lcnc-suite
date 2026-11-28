@@ -50,6 +50,7 @@ TOK_B = "b" * 32
 @dataclass
 class _Client:
     device_bound: bool = True
+    settings_ready: bool = True
     device_id: Optional[str] = "A"
     send_pending: bool = False
     armed: bool = False
@@ -198,6 +199,18 @@ class TestReconcileHelper(unittest.TestCase):
         self.assertEqual(env.step(c), "none")
         self.assertEqual([m["settings"]["simulation"] for m in env.sent], [{"sim": False}], "only the latest view")
 
+    def test_nothing_before_the_connections_own_settings_init(self):
+        store = _Store()
+        c = _Client(settings_ready=False, settings_sent=None)   # the hello's bind still running
+        env = _Env(store)
+        store.save("A", False)
+        for _ in range(3):
+            self.assertEqual(env.step(c), "none")
+        self.assertEqual((env.sent, c.settings_ver), ([], None))
+        c.settings_ready, c.settings_sent = True, _sent_json(store, "A")
+        self.assertEqual(env.step(c), "none", "its settings_init had the view")
+        self.assertEqual(c.settings_ver, 1)
+
     def test_r6_another_device_and_an_unbound_connection_get_nothing(self):
         store = _Store()
         b = _bound(store, "B")
@@ -281,9 +294,10 @@ class _RouteCase(unittest.TestCase):
         self.h = _Harness()
         self.h.__enter__()
         self.addCleanup(self.h.__exit__)
-        # the waits between heartbeats here are the test's, never a stalled page
-        # (the harness restores it)
-        gateway._HB_STALL_SEC = 60.0
+        # (diagnosis: on a failure the captured output names how each
+        # connection ended)
+        self.addCleanup(lambda: print("DISCONNECTS", self.h.tags("ws.disconnect"), "ENDED",
+                                      self.h.tags("ws.connection_ended"), "HBSTALL", self.h.tags("safety.hb_stall_disarmed")))
 
     def _quiet_poller(self, *, event: bool):
         """No poller: no new generation ever (R2) — `_published` none, the
@@ -422,7 +436,8 @@ class TestTerminalSendEndsTheConnection(_RouteCase):
 class TestClientStateFields(unittest.TestCase):
     def test_the_reconcile_fields_exist_with_their_defaults(self):
         c = ws_fanout.ClientState(ip="x", ws=None)  # type: ignore[arg-type]
-        self.assertEqual((c.settings_ver, c.settings_read_failing, c.ending, c.reader_live), (None, False, None, False))
+        self.assertEqual((c.settings_ver, c.settings_read_failing, c.settings_ready, c.ending, c.reader_live, c.end_cancelled),
+                         (None, False, False, None, False, False))
 
 
 if __name__ == "__main__":

@@ -8,9 +8,10 @@ switched off from another tab must reach a hidden tab computing a check
 (operator 2026-11-26: the check runs through; "off" must still mean no
 worker). The rules:
 
-1. Only a device-bound connection (its hello was handled) and only while no
-   send of this connection is in flight (`send_pending`). Otherwise nothing —
-   the next iteration tries again.
+1. Only a connection whose hello was handled AND whose settings_init went
+   out (`settings_ready` — a reconcile racing the hello's bind once sent the
+   template's view first), and only while no send of this connection is in
+   flight (`send_pending`). Otherwise nothing — the next iteration tries again.
 2. The store's version `v` is read BEFORE the view, so the view is at least
    as new as `v`; only `v` is booked, never a version that appeared during an
    await. One integer compare per iteration when nothing changed.
@@ -48,6 +49,7 @@ READ_ERRORS: Tuple[type[Exception], ...] = (OSError, json.JSONDecodeError, Value
 
 class ReconcileClient(Protocol):
     device_bound: bool
+    settings_ready: bool
     device_id: Optional[str]
     send_pending: bool
     armed: bool
@@ -66,7 +68,7 @@ async def settings_reconcile(
     on_read_failed: Callable[[BaseException], None],
 ) -> Outcome:
     """One reconcile step for `client` (see the module docstring)."""
-    if not client.device_bound or client.send_pending:
+    if not client.device_bound or not client.settings_ready or client.send_pending:
         return "none"
     v = version()                       # BEFORE the view (rule 2)
     if client.settings_ver == v:

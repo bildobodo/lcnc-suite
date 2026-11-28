@@ -15846,6 +15846,7 @@ async def ws_endpoint(ws: WebSocket):
                                             "conn_key": client.conn_key})
                     await _send_settings_view(ws, client, "settings_init", created=client.device_created)
                     client.device_created = False
+                    client.settings_ready = True   # the reconcile acts from here (settings_reconcile.py rule 1)
                     continue
 
                 if msg.get("cmd") == "safety_trip_ack":

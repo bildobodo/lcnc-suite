@@ -71,9 +71,10 @@ class TestOnTheRoute(unittest.TestCase):
         self.h = _Harness()
         self.h.__enter__()
         self.addCleanup(self.h.__exit__)
-        # the waits between heartbeats here are the test's, never a stalled page
-        # (the harness restores it)
-        gateway._HB_STALL_SEC = 60.0
+        # (diagnosis: on a failure the captured output names how each
+        # connection ended)
+        self.addCleanup(lambda: print("DISCONNECTS", self.h.tags("ws.disconnect"), "ENDED",
+                                      self.h.tags("ws.connection_ended"), "HBSTALL", self.h.tags("safety.hb_stall_disarmed")))
 
     def test_the_reader_takes_an_integer_epoch_and_refuses_a_bool_or_negative(self):
         with TestClient(gateway.app) as client:

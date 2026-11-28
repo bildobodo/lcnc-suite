@@ -150,6 +150,10 @@ class ClientState:
     # trace per streak).
     settings_ver: Optional[int] = None
     settings_read_failing: bool = False
+    # Its hello's settings_init went out (or was tried): the reconcile acts
+    # only from then — never a settings_changed before the connection's own
+    # settings_init (a reconcile racing the hello's bind sent the template).
+    settings_ready: bool = False
     devices_sent: Optional[tuple] = None  # the device-list version last announced
     # The connection is being ENDED by the gateway (Codex R516 rest A: a
     # terminal send outcome — its reason), and whether its reader still runs
