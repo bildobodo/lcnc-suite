@@ -30,7 +30,7 @@
      "id": "control:App.vue|MachineBtn:abort|@click=fire({ cmd: 'abort' }, 'abort')#3"
     },
     {
-     "id": "control:App.vue|MachineBtn:bannerAbort|@click=fire({ cmd: 'abort' }, 'abort')"
+     "id": "control:App.vue|MachineBtn:bannerAbort|@click=pressBannerAbort @keydown=onStopKeyRepeat"
     },
     {
      "id": "control:App.vue|MachineBtn:bannerAck|@click=acknowledgeSafetyTrip"

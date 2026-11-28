@@ -9,7 +9,7 @@ import { runLineState, subExecState, resolveCurrentLine } from "./trackHighlight
 import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
-import { stopOutcomeText } from "./stopOutcome";
+import { latestPress, stopOutcomeText } from "./stopOutcome";
 import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
@@ -358,13 +358,13 @@ const runLineOwnsBanner = computed(() => isRunning.value || isPaused.value);
 // banner then shows what the controller reports. Only the LATEST press owns
 // the answer; an older press's late outcome never replaces it.
 const bannerAbortBtn = ref<{ $el?: HTMLElement } | null>(null);
-let bannerAbortSeq = 0;
+const bannerAbortPresses = latestPress();
 async function pressBannerAbort() {
-  const seq = ++bannerAbortSeq;
+  const press = bannerAbortPresses.begin();
   // never through fire(): the gate is always open and a stop is never
   // debounced (NEVER_DEBOUNCED) — the request is followed to its outcome
   const outcome = await sendStop({ cmd: "abort" });
-  if (seq !== bannerAbortSeq) return;
+  if (!bannerAbortPresses.isLatest(press)) return;
   const text = stopOutcomeText(outcome);
   if (text) showBtnHint(() => bannerAbortBtn.value?.$el, text);
 }

@@ -26,3 +26,11 @@ export function stopOutcomeText(o: StopOutcome): string | null {
     case "refused": return STOP_OUTCOME_WORDS.notTaken;
   }
 }
+
+/** The LATEST press owns the button's answer (plan v2 §4): each press takes
+ *  a number at its release; an outcome is shown only while its press is
+ *  still the newest — an older press's late outcome never replaces it. */
+export function latestPress(): { begin(): number; isLatest(n: number): boolean } {
+  let seq = 0;
+  return { begin: () => ++seq, isLatest: (n: number) => n === seq };
+}
