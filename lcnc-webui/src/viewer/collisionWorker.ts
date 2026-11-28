@@ -101,7 +101,25 @@ export interface CollisionTick { tick: number }
  *  tick, after the first slice that began with it. `shard` is the pool's
  *  index (null: this worker alone), `gen` the contact generation (a fall
  *  back to one core is the next). */
-export interface CollisionWitness { shard: number | null; gen: number | null; tick: number }
+export interface CollisionWitness { shard: number | null; gen: number | null; tick: number;
+  /** The shard's own progress after that slice (plan checks v2 §3.2: a
+   *  finished shard is told apart from one still owing work). */
+  progress?: number;
+  /** The worker instance that computed the slice (plan checks v3 §3.4: every
+   *  word binds to instance, shard, generation and request). */
+  instance?: string }
+/** A shard's COMPUTE END (plan checks v3 §3.1, Codex R516 rest C): its
+ *  iterator finished REGULARLY — never at a cancel, a park, an error or a
+ *  generation swap — and the word leaves before any wait for the last contact
+ *  acknowledgement. `tick`: the witness tick the last slice began after; the
+ *  identities are the witness words'. Only for a request with `witness`. */
+export interface CollisionComputeEnd { shard: number | null; gen: number | null; tick: number; instance: string }
+/** A shard's costs on ITS OWN clock (plan checks v3 §3.3), with its result:
+ *  active slice time to the compute end, the gaps between one slice's end and
+ *  the next one's start up to it (parked time excluded), and the compute end
+ *  to its final post (the last contact acknowledgement, the result). */
+export interface ShardCost { shard: number | null; instance: string; gen: number | null;
+  sweepMs: number; gapMs: number; finalMs: number }
 
 export interface CollisionCancel { cancel: number }
 /** The owner applied the oldest contact delta out of request `contactsAck`
@@ -169,6 +187,13 @@ interface Run {
   pairsSent: boolean;
   /** Its witness words, when the request asks (Codex R186): the last tick said. */
   witness: { shard: number | null; gen: number | null; said: number } | null;
+  /** Its costs (plan checks v3 §3.3, this worker's clock): the last slice's
+   *  end (0 = none yet, or parked since), the summed gaps between slices, the
+   *  compute end (0 = not yet) and the cost row of its regular end. */
+  lastSliceEnd: number;
+  gapMs: number;
+  computeEndAt: number;
+  cost: ShardCost | null;
 }
 
 let _resident: { key: string; model: CollisionModel } | null = null;
@@ -256,6 +281,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
     if (!run?.store || run.store.generation !== d.generation) return;   // another run's — late or early
     run.store.ack();
     if (run.final) {
+      stampFinal(run);
       if (sendContacts(run, run.final)) { run.final = null; _contactRuns.delete(run.id); }
     } else sendContacts(run);
     return;
@@ -309,6 +335,9 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
   try {
     let model: CollisionModel;
     const use: ModelUse = { instance: _instance, built: false, ms: 0, variantMs: 0 };
+    // the shard this instance computes (plan checks v3 §3.4): a sub-worker's
+    // index, null on the single path (the coordinator names its shards' words)
+    const shardOf = options.shard?.index ?? null;
     if (d.bodies) {
       // Never the request's own array: the coordinator keeps it for its
       // shards, and a tool pushed into it rode along as a second tool body.
@@ -342,7 +371,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       // relative motion — nothing to check. Surface it honestly.
       // No moving pair: nothing to certify, so the guarantee holds vacuously
       // — unless a body was left out for having no facet with area (VP-I46).
-      self.postMessage({ id, model: use });
+      self.postMessage({ id, model: use, shard: shardOf });
       const bodies = bodyClasses(model);
       const empty = d.contacts ? new ContactStore(id, d.contacts.generation).takeDelta(true) : null;
       self.postMessage({ id, result: { staticContacts: [], samples: 0, coarsened: false, uncertified: geometryNote(model), pairCount: 0, bvhMs: model.bvhMs, sweepMs: 0, truncated: null, ...(bodies ? { bodies } : {}),
@@ -357,7 +386,8 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       snapshot: { take: null, meta: null },
       stopped: false, stopRequested: false, lastMeta: null, nextMetaAt: 0, pump: () => {},
       model, store: null, final: null, pairsSent: false,
-      witness: d.witness ? { shard: options.shard?.index ?? null, gen: d.contacts?.generation ?? null, said: 0 } : null,
+      witness: d.witness ? { shard: shardOf, gen: d.contacts?.generation ?? null, said: 0 } : null,
+      lastSliceEnd: 0, gapMs: 0, computeEndAt: 0, cost: null,
     };
     if (d.contacts) {
       // a shard's share of the request's budget, a side run's T/8 (plan 2.4)
@@ -386,7 +416,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
     use.variantMs = Math.round(performance.now() - tv0);
     // this instance's word for the join — before the sweep: a check cancelled
     // later still counts the build it caused
-    self.postMessage({ id, model: use });
+    self.postMessage({ id, model: use, shard: shardOf });
     run.it = sweepCollisionsIter(model, track, wcs, { ...options, maxMs: undefined, clock: activeClock, snapshot: run.snapshot,
                                                        ...(baseTool ? { baseTool } : {}),
                                                        ...(run.store ? { contacts: { store: run.store, origin: d.contacts!.origin } } : {}) });
@@ -397,6 +427,8 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
     const park = () => {
       run.stopRequested = false;
       run.stopped = true;
+      run.lastSliceEnd = 0;   // parked time is no gap between slices
+
       self.postMessage({ id, stopped: true, result: run.snapshot.take!("stopped") });
       sendContacts(run);
     };
@@ -415,8 +447,10 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       const tick = _tick;
       try {
         run.sliceStart = performance.now();
+        if (run.lastSliceEnd) run.gapMs += run.sliceStart - run.lastSliceEnd;
         slice = runSweepSlice(run.it, run.sliceMs, () => run.cancelled);
-        run.activeMs += performance.now() - run.sliceStart;
+        run.lastSliceEnd = performance.now();
+        run.activeMs += run.lastSliceEnd - run.sliceStart;
         run.sliceStart = 0;
       } catch (err) {
         release();
@@ -429,7 +463,8 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       // cut short by a cancel ran only the epilogue, no sweep
       if (run.witness && !slice.cancelled && tick > run.witness.said) {
         run.witness.said = tick;
-        self.postMessage({ id, witness: { shard: run.witness.shard, gen: run.witness.gen, tick } });
+        self.postMessage({ id, witness: { shard: run.witness.shard, gen: run.witness.gen, tick,
+                                          progress: slice.done ? 1 : slice.progress, instance: _instance } });
       }
       if (!slice.done) {
         // The running sweep's metadata: after the first slice, then when it
@@ -452,21 +487,38 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       release();
       clearSnapshot(run.snapshot);
       if (slice.cancelled) { _contactRuns.delete(id); self.postMessage({ id, cancelled: true }); return; }
+      // the iterator ended REGULARLY: the compute end, before any wait for the
+      // last acknowledgement (plan checks v3 §3.1; never at a cancel, a park,
+      // an error — those return above or never reach here)
+      run.computeEndAt = performance.now();
+      if (run.witness) {
+        const end: CollisionComputeEnd = { shard: run.witness.shard, gen: run.witness.gen, tick, instance: _instance };
+        self.postMessage({ id, computeEnd: end });
+      }
+      run.cost = { shard: shardOf, instance: _instance, gen: d.contacts?.generation ?? null,
+                   sweepMs: Math.round(run.activeMs), gapMs: Math.round(run.gapMs), finalMs: 0 };
       if (run.store) {
         // the last delta rides with the result — after the owner acknowledged
         // the one before it (one unacknowledged per path)
         const result = { ...slice.result, modelBuilds: _modelBuilds };
-        if (sendContacts(run, { result })) _contactRuns.delete(id);
-        else run.final = { result };
+        run.final = { result, costs: [run.cost] };
+        stampFinal(run);
+        if (sendContacts(run, run.final)) { run.final = null; _contactRuns.delete(id); }
         return;
       }
-      self.postMessage({ id, result: { ...slice.result, modelBuilds: _modelBuilds } });
+      run.cost.finalMs = Math.round(performance.now() - run.computeEndAt);
+      self.postMessage({ id, result: { ...slice.result, modelBuilds: _modelBuilds }, costs: [run.cost] });
     };
     run.pump = pump;
     pump();
   } catch (err) {
     self.postMessage({ id, error: String((err as Error)?.message ?? err) });
   }
+}
+
+/** The final post's cost: its compute end to now (the post goes right after). */
+function stampFinal(run: Run): void {
+  if (run.cost && run.computeEndAt) run.cost.finalMs = Math.round(performance.now() - run.computeEndAt);
 }
 
 // ─── The parallel sweep (operator 2026-10-07: "dass mehrere Kerne daran
@@ -542,6 +594,8 @@ interface PoolRun {
    *  whether they went on to the owner (once, with the first forward). */
   pairs: Array<[string, string]> | null;
   pairsSent: boolean;
+  /** Each shard's costs with its regular result (plan checks v3 §3.3). */
+  costs: Array<ShardCost[] | undefined>;
 }
 /** A parked pooled sweep whose shards failed: nothing computes until the
  *  owner continues it (from the beginning, here) or cancels it. */
@@ -629,9 +683,12 @@ function onShardMessage(k: number, m: any): void {
   // a shard's witness words go on as they come, whatever became of its run —
   // real work is evidence of its own (Codex R185); named by the shard
   if (m.witness) { self.postMessage({ id: m.id, witness: { ...m.witness, shard: k } }); return; }
+  // its compute end likewise (plan checks v3 §3.1), named by the shard
+  if (m.computeEnd) { self.postMessage({ id: m.id, computeEnd: { ...m.computeEnd, shard: k } }); return; }
   // a shard's word for the join goes on as it comes — the build happened,
-  // whatever becomes of the run (P2b-1)
-  if (m.model) { self.postMessage({ id: m.id, model: m.model }); return; }
+  // whatever becomes of the run (P2b-1) — named by the shard (plan checks v3
+  // §3.4: a warm model's `model_reused` binds its instance to a shard too)
+  if (m.model) { self.postMessage({ id: m.id, model: m.model, shard: k }); return; }
   if (_sideOnShard && m.id === _sideOnShard.req.id) {
     if (m.progress !== undefined) _sideOnShard.progress = m.progress;
     self.postMessage(m);
@@ -670,6 +727,7 @@ function onShardMessage(k: number, m: any): void {
   if (m.result) {
     run.final[k] = m.result;
     run.parked[k] = !!m.stopped;
+    if (!m.stopped && Array.isArray(m.costs)) run.costs[k] = (m.costs as ShardCost[]).map(c => ({ ...c, shard: k }));
     // Done: its own coverage from now on — 1 when it swept its pairs whole,
     // what its backstop let it sweep when it stopped there (Codex R91 VP-I47:
     // counted as 1, the pool showed 80 % swept where 20 % was).
@@ -683,8 +741,9 @@ function onShardMessage(k: number, m: any): void {
         forwardContacts(run);
       } else {
         run.ended = true;
-        if (run.stores) { if (!forwardContacts(run, { result: merged })) run.finalMsg = { result: merged }; }
-        else self.postMessage({ id: run.id, result: merged });
+        const costs = run.costs.flatMap(c => c ?? []);
+        if (run.stores) { if (!forwardContacts(run, { result: merged, costs })) run.finalMsg = { result: merged, costs }; }
+        else self.postMessage({ id: run.id, result: merged, costs });
       }
       return;
     }
@@ -712,7 +771,7 @@ function drainForward(dr: PoolDrain): void {
       // delivered and acknowledged: the path is the newer generation's now
       _drain = null;
       const run = _contactRuns.get(dr.id);
-      if (run?.final) { if (sendContacts(run, run.final)) { run.final = null; _contactRuns.delete(run.id); } }
+      if (run?.final) { stampFinal(run); if (sendContacts(run, run.final)) { run.final = null; _contactRuns.delete(run.id); } }
       else if (run) sendContacts(run);
     }
     return;
@@ -912,7 +971,7 @@ self.onmessage = (e: MessageEvent<Msg>) => {
   _poolRun = { id: req.id, k, req, progress: new Array(k).fill(0), partial: new Array(k).fill(undefined),
                final: new Array(k).fill(undefined), parked: new Array(k).fill(false), cancelled: 0, ended: false,
                posted: -1, partialDirty: false, nextPartialAt: 0, pausedDiag: false,
-               stopPending: false, parkedPosted: false, cancelling: false,
+               stopPending: false, parkedPosted: false, cancelling: false, costs: new Array(k).fill(undefined),
                stores: req.contacts
                  ? Array.from({ length: k }, () => new ContactStore(req.id, req.contacts!.generation, shareOf(req.contacts!.budget ?? REQUEST_BUDGET, k)))
                  : null,

@@ -450,7 +450,8 @@ describe("a check during a run says its real slices against the page's ticks (th
     expect(slices).toBeGreaterThan(10);
     const words = sent.map((m, i) => [m, i] as const).filter(([m]) => m.witness);
     // tick 4 came after 5: no word of its own (the highest so far is said)
-    expect(words.map(([m]) => m.witness)).toEqual([
+    // (the word's progress and instance: plan checks v3, the next describe)
+    expect(words.map(([m]) => ({ shard: m.witness.shard, gen: m.witness.gen, tick: m.witness.tick }))).toEqual([
       { shard: null, gen: 2, tick: 1 }, { shard: null, gen: 2, tick: 2 }, { shard: null, gen: 2, tick: 5 }]);
     // each word follows the slice that BEGAN with its tick (slices 3, 6, 7),
     // never the tick's arrival
@@ -953,5 +954,123 @@ describe("a tool change rebuilds no model (P2b-1, Codex R439)", () => {
     send({ cancel: 44 });
     workers[1]!.emit({ id: 44, model: word(1) });
     expect(sent.filter(m => m.model).map(m => [m.id, m.model.instance, m.model.ms])).toEqual([[44, "s0", 70], [44, "s1", 71]]);
+  });
+});
+
+// The phase proof's worker side (plan checks v3 §3, Codex R516 rest C): the
+// compute end goes out ONLY at a regular iterator end — never at a cancel, a
+// park, an error — before the wait for the last acknowledgement; every word
+// binds to instance, shard, generation and request; the costs are the
+// shard's own clock.
+describe("the compute end, the costs and the join (plan checks v3 §3)", () => {
+  async function local(o: { witness?: boolean; fail?: boolean } = {}) {
+    let slices = 0;
+    vi.doMock("./sweepPump", () => ({ runSweepSlice: (it: Iterator<number | undefined, CollisionResult>, _ms: number, cancelled: () => boolean) => {
+      slices++;
+      if (o.fail && slices === 3) throw new Error("synthetic slice failure");
+      const cancel = cancelled();
+      const r = it.next(cancel);
+      if (cancel) { for (let g = 0; g < 4 && !it.next(true).done; g++); return { done: true, cancelled: true, result: null, progress: 0, checkpoints: 1 }; }
+      return r.done ? { done: true, cancelled: false, result: r.value, progress: 1, checkpoints: 1 }
+                    : { done: false, cancelled: false, result: null, progress: r.value ?? 0, checkpoints: 1 };
+    } }));
+    const { sent, send } = await setup(2);   // one core: the local path
+    const n = 201, pos = new Float32Array(n * 3), cum = new Float32Array(n), lines = new Uint32Array(n);
+    for (let i = 0; i < n; i++) { pos[i * 3] = 10 - i * 0.1; cum[i] = i * 0.1; lines[i] = i + 1; }
+    send({ tick: 7 });
+    send({ ...req(51), contacts: { generation: 3 }, ...(o.witness === false ? {} : { witness: true }),
+           track: { pos, abc: new Float32Array(n * 3), cum, rapid: new Uint8Array(n).fill(1), lines, count: n } });
+    let acking = true;
+    const ack = () => { if (acking && sent.some(m => m.contacts)) send({ contactsAck: 51, generation: 3 }); };
+    const run = async (ms: number) => { for (let t = 0; t < ms; t += 50) { await vi.advanceTimersByTimeAsync(50); ack(); } };
+    const step = async (k: number) => { for (let i = 0; i < k; i++) { await vi.advanceTimersToNextTimerAsync(); ack(); } };
+    return { sent, send, run, step, stopAcking: () => { acking = false; }, ack: () => send({ contactsAck: 51, generation: 3 }),
+             done: () => sent.some(m => m.id === 51 && m.result && !m.stopped) };
+  }
+  const ends = (sent: Msg[]) => sent.filter(m => m.computeEnd);
+
+  it("a regular end: ONE compute end, before the result, bound like the witness words; the costs with the result", async () => {
+    const t = await local();
+    await t.run(30_000);
+    expect(t.done()).toBe(true);
+    const w = t.sent.filter(m => m.witness);
+    expect(w.length).toBeGreaterThan(0);
+    const inst = w[0]!.witness.instance;
+    expect(typeof inst).toBe("string");
+    for (const m of w) expect([m.id, m.witness.shard, m.witness.gen, m.witness.instance, typeof m.witness.progress]).toEqual([51, null, 3, inst, "number"]);
+    expect(ends(t.sent)).toEqual([{ id: 51, computeEnd: { shard: null, gen: 3, tick: 7, instance: inst } }]);
+    const iEnd = t.sent.findIndex(m => m.computeEnd), iRes = t.sent.findIndex(m => m.id === 51 && m.result);
+    expect(iEnd).toBeLessThan(iRes);
+    const res = t.sent[iRes]!;
+    expect(res.costs).toHaveLength(1);
+    expect(res.costs[0]).toMatchObject({ shard: null, instance: inst, gen: 3 });
+    for (const k of ["sweepMs", "gapMs", "finalMs"]) expect(res.costs[0][k], k).toBeGreaterThanOrEqual(0);
+    // the model word names its shard (null on the single path) — the join
+    expect(t.sent.filter(m => m.model).map(m => [m.id, m.shard, m.model.instance])).toEqual([[51, null, inst]]);
+  });
+
+  it("the final wait is the compute end to the final post: an acknowledgement held 400 ms shows there, not in the sweep", async () => {
+    const t = await local();
+    await t.step(3);
+    t.stopAcking();
+    for (let i = 0; i < 400 && !ends(t.sent).length; i++) await vi.advanceTimersToNextTimerAsync();
+    expect(ends(t.sent), "computed").toHaveLength(1);
+    expect(t.done(), "the result waits for the acknowledgement").toBe(false);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(t.done()).toBe(false);
+    // (up to two deltas in flight: the first interval's goes beside one waiting)
+    for (let i = 0; i < 3 && !t.done(); i++) { t.ack(); await vi.advanceTimersByTimeAsync(10); }
+    expect(t.done()).toBe(true);
+    const c = t.sent.find(m => m.id === 51 && m.result)!.costs[0];
+    expect(c.finalMs).toBeGreaterThanOrEqual(400);
+  });
+
+  it("no compute end at a cancel, at a park or at an error — a continued park ends regularly once", async () => {
+    let t = await local();
+    await t.step(3);
+    t.send({ cancel: 51 });
+    await t.run(5_000);
+    expect(t.sent.some(m => m.id === 51 && m.cancelled)).toBe(true);
+    expect(ends(t.sent), "a cancel").toEqual([]);
+
+    t = await local();
+    await t.step(3);
+    t.send({ stop: 51 });
+    await t.step(2);
+    expect(t.sent.some(m => m.id === 51 && m.stopped), "parked").toBe(true);
+    expect(ends(t.sent), "a park").toEqual([]);
+    t.send({ continue: 51 });
+    await t.run(30_000);
+    expect(ends(t.sent)).toHaveLength(1);
+
+    t = await local({ fail: true });
+    await t.run(5_000);
+    expect(t.sent.some(m => m.id === 51 && m.error)).toBe(true);
+    expect(ends(t.sent), "an error").toEqual([]);
+  });
+
+  it("without the witness: no compute end word, the costs still come", async () => {
+    const t = await local({ witness: false });
+    await t.run(30_000);
+    expect(ends(t.sent)).toEqual([]);
+    expect(t.sent.filter(m => m.witness)).toEqual([]);
+    expect(t.sent.find(m => m.id === 51 && m.result)!.costs).toHaveLength(1);
+  });
+
+  it("a pool: the coordinator names each shard's model word, compute end and costs by its index", async () => {
+    const { sent, workers, send } = await setup();
+    send({ ...req(52), witness: true });
+    workers[0]!.emit({ id: 52, model: { instance: "s0", built: true, ms: 5, variantMs: 0 }, shard: 0 });
+    workers[1]!.emit({ id: 52, model: { instance: "s1", built: false, ms: 0, variantMs: 0 }, shard: null });
+    expect(sent.filter(m => m.model).map(m => [m.shard, m.model.instance])).toEqual([[0, "s0"], [1, "s1"]]);
+    workers[1]!.emit({ id: 52, witness: { shard: null, gen: null, tick: 3, progress: 0.5, instance: "s1" } });
+    workers[1]!.emit({ id: 52, computeEnd: { shard: null, gen: null, tick: 4, instance: "s1" } });
+    expect(sent.filter(m => m.witness || m.computeEnd).map(m => [m.witness?.shard ?? m.computeEnd?.shard, (m.witness ?? m.computeEnd).instance]))
+      .toEqual([[1, "s1"], [1, "s1"]]);
+    const cost = (inst: string) => ({ shard: null, instance: inst, gen: null, sweepMs: 10, gapMs: 2, finalMs: 1 });
+    workers[0]!.emit({ id: 52, result: result(), costs: [cost("s0")] });
+    workers[1]!.emit({ id: 52, result: result(), costs: [cost("s1")] });
+    const fin = sent.find(m => m.id === 52 && m.result && !m.partial)!;
+    expect(fin.costs.map((c: Msg) => [c.shard, c.instance])).toEqual([[0, "s0"], [1, "s1"]]);
   });
 });
