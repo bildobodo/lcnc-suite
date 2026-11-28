@@ -156,6 +156,8 @@ FULL_ONLY = {
     "http-paths": "the replay's HTTP paths (e2e/httpRecord.ts, the mock, step 5b) — central",
     "telemetry-metrics": "the page's telemetry — stall rows, hold refusals, transport losses (ws/telemetry, "
                          "viewerPerf, stallWindow, MachineBtn's holds: P3) — central",
+    "banner-abort": "the banner Abort: App's banner slot, lcncWs' per-request stop outcome, statusStore's "
+                    "freshness (nostatus), the mock's withholdStatus — central",
 }
 
 # ── Spec groups ──────────────────────────────────────────────────────────
