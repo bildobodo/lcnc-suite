@@ -120,8 +120,12 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
         i_full, i_hold = SRC.find('"error": f"Command queue full'), SRC.find("_actions.hold(str(_rcmd)")
         self.assertTrue(0 < i_full < i_hold, "the hold after the queue-full refusal")
         self.assertEqual(SRC.count("_actions.hold("), 1, "one place takes a queue hold")
-        for site in ('_release_action(_qa, "superseded")', '_release_action(_da, "dropped")',
-                     "inflight.add_done_callback(lambda _t, _a=_wact: _release_action(_a, _handler_end(_t)))"):
+        # central Abort: the supersede is the stop arrival's, for EVERY
+        # connection's queue (_stop_arrival); a stop handed to a closed
+        # connection's orphan task ends its hold when it ran
+        for site in ('_release_action(act, "superseded")', '_release_action(_da, "dropped")',
+                     "inflight.add_done_callback(lambda _t, _a=_wact: _release_action(_a, _handler_end(_t)))",
+                     '_release_action(act, _handler_end(t) if t.done() else "dropped")'):
             self.assertEqual(SRC.count(site), 1, site)
 
     def test_the_publication_reads_the_gateways_generation(self):
