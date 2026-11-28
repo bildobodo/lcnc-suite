@@ -91,10 +91,11 @@ const VPS: LayoutViewport[] = [
   { name: "1280-touch", width: 1280, height: 800, touch: true },
   { name: "1000-desktop", width: 1000, height: 800, touch: false },
   { name: "portrait-touch", width: 900, height: 1200, touch: true },
-  // 900 × 1200 under real 150 % zoom is 600 × 800 CSS px (measured 595 wide
-  // with Chromium's own zoom, bannerAbortZoom.mjs): the narrow header wraps
-  // there, and a pill that grew with a state moved the banner 14.7 px
-  { name: "portrait-150-css", width: 600, height: 800, touch: true },
+  // 900 × 1200 under real 150 % zoom: 595 CSS px wide (measured with
+  // Chromium's own zoom, bannerAbortZoom.mjs, desktop density): the narrow
+  // header wraps there, and a pill that grew with a state moved the banner
+  // 14.7 px
+  { name: "portrait-150-css", width: 595, height: 795, touch: false },
 ];
 const STATES = ["rest", "running", "message-running", "paused", "disarmed", "estop", "trip", "all-actions"];
 
