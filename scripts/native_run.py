@@ -3970,6 +3970,8 @@ def main(argv=None) -> int:
     ap.add_argument("--commit", default="HEAD")
     ap.add_argument("--profile", default="3axis_xyz", choices=sorted(PROFILES))
     ap.add_argument("--variant", choices=VARIANTS, help="a step-3 variant: its own run and instance")
+    ap.add_argument("--lock-wait", type=float, default=0.0,
+                    help="seconds to queue for the heavy lock like a gate (default 0: refused when it is held)")
     a = ap.parse_args(argv)
     if not in_restore_unit():
         print("native_run: runs only in the user unit `native-run` with the restore as its ExecStopPost (see --help)")
@@ -3997,17 +3999,27 @@ def main(argv=None) -> int:
         steps = base + [home_cases(joints), jog_cases(joints), plateau_cases(), goto_cases(),
                         io_cases(), probe_cases(), surface_cases(), m600_cases(), m6_hold_case(), ts_sync_cases(), rfl_cases(),
                         disconnect_cases(), clients_cases(), latch_cases()]
-    with heavy_lock("native_run", wait=0):
-        try:
-            report = run(SystemHost(), steps, a.run_dir)
-        except rl.TakeOverRefused as e:
-            # refused before anything was touched (record): no LAN instance
-            # running, or a trip that is the operator's — named, never a
-            # traceback (package 4: a down LAN sim was a TypeError)
-            if a.run_dir.is_dir():
-                write_json(a.run_dir / "report.json", {"verdict": "REFUSED", "refused": str(e), "variant": a.variant})
-            print(f"native_run: refused — {e}")
-            return 2
+    acquired = False
+    try:
+        # --lock-wait queues like a gate (central Abort's natives: the lock was
+        # never free for a wait-0 taker while gates queued — 100 min of probes)
+        with heavy_lock("native_run", wait=a.lock_wait):
+            acquired = True
+            try:
+                report = run(SystemHost(), steps, a.run_dir)
+            except rl.TakeOverRefused as e:
+                # refused before anything was touched (record): no LAN instance
+                # running, or a trip that is the operator's — named, never a
+                # traceback (package 4: a down LAN sim was a TypeError)
+                if a.run_dir.is_dir():
+                    write_json(a.run_dir / "report.json", {"verdict": "REFUSED", "refused": str(e), "variant": a.variant})
+                print(f"native_run: refused — {e}")
+                return 2
+    except TimeoutError as e:
+        if acquired:
+            raise
+        print(f"native_run: the heavy lock stayed held — {e}")
+        return 2
     report["variant"] = a.variant
     report["verdict"] = verdict(report)
     write_json(a.run_dir / "report.json", report)
