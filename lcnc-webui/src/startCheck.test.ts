@@ -130,4 +130,11 @@ describe("the gateway's whys in the operator's words (≤ 60)", () => {
     expect(startWhyWords("controller coordinate state not read")).toBe("Controller coordinate state not read");
     expect(startWhyWords("toolsetter inputs cannot be confirmed before start")).toBe("Toolsetter inputs cannot be confirmed before start");
   });
+  // the entry's failed controller read (gateway.START_ENTRY_UNREAD, Codex R517 MT-I54)
+  const gw = readFileSync(fileURLToPath(new URL("../../lcnc-gateway/gateway.py", import.meta.url)), "utf8");
+  const unread = /^START_ENTRY_UNREAD = "([^"]+)"$/m.exec(gw)?.[1];
+  it("the entry's unread controller status says the start state was not read", () => {
+    expect(unread).toBe("controller status not read");
+    expect(startWhyWords(unread)).toBe("Start state not read");
+  });
 });

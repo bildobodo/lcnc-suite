@@ -184,6 +184,86 @@ class TestTheEntry(StartAskBase):
         self.assertTrue(r["ok"], r)
 
 
+class TestTheEntryPoll(StartAskBase):
+    """A failed entry poll (Codex R517 MT-I54): the status object keeps the
+    last good poll's values — never a verdict of now. The ONE rule gets
+    `verified: false`, "controller status not read": the question at the
+    ENTRY, nothing written (no mode switch, MDI or AUTO); an `unchecked`
+    consent still starts. A bounded re-read that succeeds verifies as ever.
+    The poll fails only when the entry calls it (the caller's frame), and
+    the controller's next reads show G55 — the state the stale values hid."""
+
+    def setUp(self):
+        super().setUp()
+        st = current().stat
+        st.task_mode = linuxcnc.MODE_MANUAL   # a start switches the mode: the first preparation write
+        self.entry_fails = 2                  # both tries of the entry
+        self.failed = 0
+        self.shift = True                     # after the failed entry the controller reads G55
+        real = st.poll
+
+        def poll(*a, **k):
+            import inspect
+            if inspect.currentframe().f_back.f_code.co_name == "_start_entry" and self.failed < self.entry_fails:
+                self.failed += 1
+                raise RuntimeError("poll failed; the last values remain")
+            if self.shift and self.failed and self.failed >= self.entry_fails:
+                st.g5x_index = 2
+                st.gcodes = tuple(550 if i == 8 else v for i, v in enumerate(st.gcodes))
+            return real(*a, **k)
+        p = unittest.mock.patch.object(st, "poll", poll)
+        p.start()
+        self.addCleanup(p.stop)
+        # the verdict follows the controller's fixture (the "another fixture" term)
+        self.verdict = None
+        q = unittest.mock.patch.object(gateway._bulk, "run_start_check",
+                                       lambda *a, **k: (True, None) if st.g5x_index == 1 else (False, "another fixture"))
+        q.start()
+        self.addCleanup(q.stop)
+
+    def assert_unread_ask(self, r, action):
+        self.assertFalse(r["ok"], r)
+        a = r["ask"]
+        self.assertEqual((a["at"], a["verified"], a["why"], a["action"]),
+                         ("entry", False, gateway.START_ENTRY_UNREAD, action))
+        self.assertEqual(self.writes(), [], "no mode switch, MDI or AUTO before the question")
+
+    def test_start_asks_at_the_entry_and_an_unchecked_consent_still_starts(self):
+        done = {"check": {"calc": "ended", "result": "full-clear", "version": 10}}
+        r = self.send(self.start(**done))
+        self.assert_unread_ask(r, "start")
+        self.assertEqual(r["ask"]["offers"], ["unchecked"])
+        self.failed = 0
+        r = self.send(self.start(**done, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self.autos()), 1)
+        rb = gateway._run_basis
+        self.assertEqual((rb["verified"], rb["accepted"]["kind"]), (False, "unchecked"))
+
+    def test_step_from_idle_asks_at_the_entry(self):
+        r = self.send({"cmd": "auto_step", "attempt": 1, "program_id": self.pid,
+                       "check": {"calc": "ended", "result": "full-clear", "version": 10}})
+        self.assert_unread_ask(r, "step")
+
+    def test_run_from_line_asks_at_the_entry_and_its_unchecked_consent_is_accepted(self):
+        job = {"cmd": "auto_run", "line": 2, "file": self.prog, "version": 10, "source": gateway.program_source(self.prog),
+               "program_id": self.pid, "safe_z": True, "attempt": 1, "check": {"calc": "none"}}
+        r = self.send(job)
+        self.assert_unread_ask(r, "rfl")
+        self.failed = 0
+        with unittest.mock.patch.object(gateway, "_rfl_start", lambda *a, **k: gateway._rfl_current.update(
+                {"seq_id": 78, "attempt": k["start_ctx"].attempt})):
+            r2 = self.send({**job, "consent": {"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}})
+        self.assertEqual((r2["ok"], r2["rfl"]), (True, "accepted"))
+
+    def test_a_bounded_re_read_that_succeeds_verifies_as_ever(self):
+        self.entry_fails, self.shift = 1, False   # the first try fails, the re-read reads the unchanged controller
+        r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self.autos()), 1)
+        self.assertTrue(gateway._run_basis["verified"])
+
+
 class TestTheRecordAndTheWrite(StartAskBase):
     def test_v10_verified_at_the_entry_v11_at_the_record_asks_at_the_record(self):
         """Codex R502 MT502-01: the page's finished check is of v10; v11 is

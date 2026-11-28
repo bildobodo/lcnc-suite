@@ -5274,15 +5274,27 @@ def _start_ctx_from(msg: Dict[str, Any], action: str, start_line: int, conn_key:
                      consent=consent if isinstance(consent, dict) else None)
 
 
+def _start_against():
+    """The publication a start decision names: (published program, version,
+    source), None without an active publication."""
+    return ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
+            if _bulk.preview_available() and _bulk.published_is_active() else None)
+
+
 def _start_verdict(file: Optional[str], source: Optional[str]):
     """The ONE start check (P6-d v4 G1): `run_start_check` on a fresh status
     and the publication it compared with, read in the SAME synchronous step
     — (verified, why, against). `against` = (published program, version,
     source), None without an active publication."""
     ok, why = _bulk.run_start_check(file, _stat_now(), source, open_drift=_ts_open_drift())
-    against = ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
-               if _bulk.preview_available() and _bulk.published_is_active() else None)
-    return bool(ok), why, against
+    return bool(ok), why, _start_against()
+
+
+#: The entry's controller read failed (Codex R517 MT-I54): the start is NOT
+#: verified — the status object still holds the last good poll's values, which
+#: are no read of now. One bounded re-read; both failing names this why.
+START_ENTRY_UNREAD = "controller status not read"
+_START_ENTRY_POLL_TRIES = 2
 
 
 def _ts_predicted_open_drift(basis: Dict[str, Any], may_write) -> Optional[str]:
@@ -5414,12 +5426,26 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
         else:
             _trace.emit("start.consent_unredeemed", ask_id=consent.get("ask_id"), kind=consent.get("kind"))
     file = _status_runtime.program.loaded
-    try:
-        link().stat.poll()
-    except Exception as e:  # noqa: BLE001 - no poll: the start is not verified
-        _trace.emit_exc("start.entry_poll_failed", e)
+    # a FRESH poll or no verdict on the status (Codex R517 MT-I54): a failed
+    # poll leaves the last good values in the status object — compared as
+    # fresh they verified a state that is no read of now, and the first
+    # question came only at the record, after the mode switch. A bounded
+    # re-read before any preparation; both failing: not verified, named —
+    # the ONE rule asks at the entry (an `unchecked` consent still covers it)
+    polled = False
+    for n in range(_START_ENTRY_POLL_TRIES):
+        try:
+            link().stat.poll()
+            polled = True
+            break
+        except Exception as e:  # noqa: BLE001 - traced; not verified below
+            _trace.emit_exc("start.entry_poll_failed", e, attempt=n + 1)
     source = await asyncio.to_thread(program_source, file) if file else None
-    verified, why, against = _start_verdict(file, source)
+    if polled:
+        verified, why, against = _start_verdict(file, source)
+    else:
+        verified, why, against = False, START_ENTRY_UNREAD, _start_against()
+        _trace.emit("start.entry_unread", tries=_START_ENTRY_POLL_TRIES)
     if verified:
         predicted = _ts_predicted_open_drift(basis, _ts_program_may_write())
         if predicted:
