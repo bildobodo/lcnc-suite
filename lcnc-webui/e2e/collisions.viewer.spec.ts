@@ -2653,7 +2653,9 @@ async function reuseReady(page: Page, context: BrowserContext, file: string, ver
       await ctl({ op: "status_delta", data: { eoffset_enabled: false, eoffset_z: 0 } });
     } });
   await ctl({ op: "status_delta", data: { is_enabled: true, enabled: true, interp_state: 1, task_mode: 1 } });
-  await expect.poll(async () => (await activity(page)).result, { timeout: 30_000 }).toBe(true);
+  // the viewer may still be building (its diagnostics a placeholder until then)
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.getCollisionActivity?.()?.result ?? false),
+    { timeout: 30_000 }).toBe(true);
   await expect.poll(() => sweepDone(page), { timeout: 30_000 }).toBe(true);
   const basis = await basisOf(page);
   expect(basis?.kind).toBe("idle");
