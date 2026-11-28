@@ -125,6 +125,25 @@ test("a press while a start is on its way sends nothing; the late ok ends it", a
   await expect(dialog(page)).toHaveCount(0);
 });
 
+test("a question that comes back after another client's run began opens nothing (Codex R517 MT-I55)", async ({ page }) => {
+  await ready(page);
+  // the ask 3 s late (real time): another client's run begins and ends while
+  // this start is on its way — the question is about the old ground
+  await ctl({ op: "startPolicy", policy: { ask: ASK, delayMs: 3000 } });
+  await hold(page, startBtn(page));
+  await expect.poll(async () => (await starts()).length).toBe(1);
+  await ctl({ op: "status_delta", data: { task_mode: 2, interp_state: 2 } });
+  await expect(page.locator(".statusBanner"), "the foreign run is on screen").toContainText(/RUNNING/i);
+  await ctl({ op: "status_delta", data: { task_mode: 1, interp_state: 1 } });
+  await expect(page.locator(".statusBanner")).not.toContainText(/RUNNING/i);
+  // an open question would hold every press ("asking"): a NEW attempt goes
+  // out only once the late ask came back and opened nothing
+  await expect.poll(async () => {
+    await hold(page, startBtn(page));
+    return (await starts()).map(c => c.attempt);
+  }, { timeout: 20_000, intervals: [1000] }).toEqual([1, 2]);
+});
+
 test("no reply: the outcome is unknown, said once, never retried", async ({ page }) => {
   await ready(page);
   await ctl({ op: "startPolicy", policy: { silent: true } });

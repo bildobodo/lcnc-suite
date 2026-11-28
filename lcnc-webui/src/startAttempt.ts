@@ -36,6 +36,10 @@ export interface Attempt {
   seqId: number | null;
   /** Why it ended (refused / superseded / no_reply), the gateway's words. */
   error: string | null;
+  /** The ground changed while a send of it was on its way (a program change,
+   *  a run that began — Codex R517 MT-I55): its own ok / accepted still
+   *  decides, a QUESTION it brings back is about the old ground. */
+  overtaken: string | null;
 }
 
 /** An `rfl_status` as the status carries it. */
@@ -93,7 +97,7 @@ export function createStartAttempts(deps: StartAttemptDeps) {
     if (c && c.state === "asking") return "asking";
     if (c && LIVE.has(c.state)) return "pending";
     const a: Attempt = { id: ++seq, state: "awaiting", action, base: { ...base }, programId: deps.activeProgramId(),
-                         conn: deps.connKey(), reqId: null, ask: null, seqId: null, error: null };
+                         conn: deps.connKey(), reqId: null, ask: null, seqId: null, error: null, overtaken: null };
     current.value = a;
     emit(a, {});
     return "sent";
@@ -112,12 +116,16 @@ export function createStartAttempts(deps: StartAttemptDeps) {
     if (a && a.state === "asking") set(a, { state: "cancelled" });
   }
 
-  /** The program changed or a run began while the question stood open: the
-   *  question is about another ground — it closes (only `asking`: a sent
-   *  start's own reply decides, never a watcher). */
+  /** The program changed or a run began. An open question is about another
+   *  ground — it closes. A SENT start's own reply decides its outcome (never a
+   *  watcher: ok / accepted — the run that began may be its own, R504 point
+   *  6), but the change is RECORDED: a question that reply brings back is
+   *  about the old ground and opens nothing (Codex R517 MT-I55). */
   function supersede(why: string): void {
     const a = current.value;
-    if (a && a.state === "asking") set(a, { state: "superseded", error: why });
+    if (!a) return;
+    if (a.state === "asking") set(a, { state: "superseded", error: why });
+    else if (SENT.has(a.state) && !a.overtaken) set(a, { overtaken: why });
   }
 
   /** The connection ended: an open question closes; a SENT start's outcome
@@ -150,6 +158,12 @@ export function createStartAttempts(deps: StartAttemptDeps) {
         set(a, { state: "refused", error: "the question names another start" });
         return;
       }
+      // the ground moved while this send was on its way (Codex R517 MT-I55):
+      // a question — and above all the run from line's automatic consent —
+      // only on the ground it was sent on. An ask means nothing of this
+      // start was written, so the run that began is not its own
+      const moved = a.overtaken ?? (deps.activeProgramId() !== a.programId ? "program changed" : null);
+      if (moved) { set(a, { state: "superseded", error: moved }); return; }
       // Run from line (v3 §D.1, Codex R503 Q-C7): the dialog's hold already
       // authorised the unchecked run of exactly this job — an ask AT THE
       // ENTRY that names it is answered once, with the identical job

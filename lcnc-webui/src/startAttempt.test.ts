@@ -6,6 +6,9 @@ import { createStartAttempts, VOIDED_WORDS, type Attempt } from "./startAttempt"
 import type { StartAsk } from "./startCheck";
 
 function harness(conn = "k1", program = "E.1") {
+  return harnessWith(() => program, conn);
+}
+function harnessWith(program: () => string, conn = "k1") {
   const sent: Record<string, unknown>[] = [];
   const pending = new Map<string, (r: Record<string, unknown> | null) => void>();
   const reports: Attempt[] = [];
@@ -15,7 +18,7 @@ function harness(conn = "k1", program = "E.1") {
     send: (cmd) => { sent.push(cmd); const id = `r${++n}`; return id; },
     awaitReply: (id) => new Promise(res => pending.set(id, res)),
     connKey: () => key,
-    activeProgramId: () => program,
+    activeProgramId: program,
     claim: () => ({ calc: "running", version: 10 }),
     report: (a) => reports.push(a),
   });
@@ -75,11 +78,43 @@ describe("the start attempt (MT502-04)", () => {
   it("an open question closes on a program change or a run; a sent start's reply decides", async () => {
     const h = harness();
     h.s.request("start", { cmd: "cycle_start" });
-    h.s.supersede("a run began");   // awaiting: our own start's run — not superseded
+    h.s.supersede("a run began");   // awaiting: maybe our own start's run — its reply decides
     expect(h.s.current.value!.state).toBe("awaiting");
+    await h.reply("r1", { ok: true, attempt: 1 });
+    expect(h.s.current.value!.state).toBe("started");
+    const q = harness();
+    q.s.request("start", { cmd: "cycle_start" });
+    await q.reply("r1", { ok: false, ask: askOf() });
+    q.s.supersede("program changed");
+    expect(q.s.current.value!.state).toBe("superseded");
+  });
+
+  // Codex R517 MT-I55: the ground moved while the send was on its way
+  it("a question that comes back after a program change opens nothing", async () => {
+    let program = "E.1";
+    const h = harnessWith(() => program);
+    h.s.request("start", { cmd: "cycle_start" });
+    program = "E.2"; h.s.supersede("program changed");   // the watcher, before the reply
     await h.reply("r1", { ok: false, ask: askOf() });
-    h.s.supersede("program changed");
-    expect(h.s.current.value!.state).toBe("superseded");
+    expect(h.s.current.value).toMatchObject({ state: "superseded", error: "program changed" });
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it("a program change the watcher has not reported yet is read at the question", async () => {
+    let program = "E.1";
+    const h = harnessWith(() => program);
+    h.s.request("start", { cmd: "cycle_start" });
+    program = "E.2";
+    await h.reply("r1", { ok: false, ask: askOf() });
+    expect(h.s.current.value).toMatchObject({ state: "superseded", error: "program changed" });
+  });
+
+  it("a question that comes back after a run began opens nothing", async () => {
+    const h = harness();
+    h.s.request("start", { cmd: "cycle_start" });
+    h.s.supersede("a run began");   // an ask means nothing of this start was written: the run is foreign
+    await h.reply("r1", { ok: false, ask: askOf() });
+    expect(h.s.current.value).toMatchObject({ state: "superseded", error: "a run began" });
   });
 
   it("a reply on another connection than the send's is not taken", async () => {
@@ -115,6 +150,33 @@ describe("run from line (v3 §D, R504 points 5–6)", () => {
     await h.reply("r1", { ok: false, ask: rflAsk });
     h.s.onRflStatus({ phase: "aborted", ok: false, error: "aborted", seq_id: 4 });   // another sequence
     h.s.onRflStatus({ phase: "running", ok: true, seq_id: 5 });                       // ours, early
+    await h.reply("r2", { ok: true, rfl: "accepted", seq_id: 5, attempt: 1 });
+    expect(h.s.current.value!.state).toBe("started");
+  });
+
+  it("after a program change or a foreign run its entry ask gets no automatic consent", async () => {
+    let program = "E.1";
+    const h = harnessWith(() => program);
+    h.s.request("rfl", job);
+    program = "E.2"; h.s.supersede("program changed");
+    await h.reply("r1", { ok: false, ask: rflAsk });
+    expect(h.s.current.value).toMatchObject({ state: "superseded", error: "program changed" });
+    expect(h.sent, "one send only").toHaveLength(1);
+    const f = harness();
+    f.s.request("rfl", job);
+    f.s.supersede("a run began");   // another client's run, before the entry's ask came back
+    await f.reply("r1", { ok: false, ask: rflAsk });
+    expect(f.s.current.value).toMatchObject({ state: "superseded", error: "a run began" });
+    expect(f.sent, "one send only").toHaveLength(1);
+  });
+
+  it("its own sequence's run before the accepted reply stays its outcome (R504 point 6)", async () => {
+    const h = harness();
+    h.s.request("rfl", job);
+    await h.reply("r1", { ok: false, ask: rflAsk });
+    expect(h.sent).toHaveLength(2);                         // the consent went out
+    h.s.supersede("a run began");                           // our own sequence's MDI, before the reply
+    h.s.onRflStatus({ phase: "running", ok: true, seq_id: 5 });
     await h.reply("r2", { ok: true, rfl: "accepted", seq_id: 5, attempt: 1 });
     expect(h.s.current.value!.state).toBe("started");
   });
