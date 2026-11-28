@@ -394,7 +394,12 @@ const COORD_CONFIRMED = { state: "confirmed", reason: null, path: "python", capa
                           findings: {}, open_rows: [], index_open: false, read: null, last: null, point: null,
                           publication: null };
 let envelope = { coord_basis: COORD_CONFIRMED };
-const withEnvelope = (frame) => ({ ...frame, ...envelope });
+// the identity of the latest announced publication (viewer_gcode_ready): the
+// pristine verdict names it, as the gateway's does (R519 MT-I62) — a spec's
+// own coord_basis names its own
+let lastPub = null;
+const withEnvelope = (frame) => ({ ...frame, ...envelope,
+  ...(envelope.coord_basis === COORD_CONFIRMED ? { coord_basis: { ...COORD_CONFIRMED, publication_id: lastPub } } : {}) });
 // The gateway's settings store (button gates BG-19): a protected section
 // acts on the page only once the SERVER holds it — the real gateway answers
 // a save_settings and sends every client the full blob (settings_changed).
@@ -578,7 +583,9 @@ ctlWss.on("connection", (ws) => {
       if ("tool_meta" in m) state.tool_meta = m.tool_meta;
       // {envelope: {key: value | null}} — persistent top-level keys (above)
       for (const [k, v] of Object.entries(m.envelope ?? {})) {
-        if (v === null) delete envelope[k]; else envelope[k] = v;
+        if (v === null) delete envelope[k];
+        else if (k === "coord_basis" && v === "default") envelope[k] = COORD_CONFIRMED;   // the pristine verdict again
+        else envelope[k] = v;
       }
       broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: m.data ?? {},
         ...("tool_meta" in m ? { tool_meta: m.tool_meta } : {}) }));
@@ -611,6 +618,7 @@ ctlWss.on("connection", (ws) => {
       refuseWs = false;
       replies = {};
       envelope = { coord_basis: COORD_CONFIRMED };
+      lastPub = null;
       settingsStore = {};
       settingsEcho = true;
       settingsRevs = {};
@@ -685,10 +693,14 @@ ctlWss.on("connection", (ws) => {
       Object.assign(state.data, { active_file: "/leak.ngc", program_id: programId });
       broadcast(withEnvelope({ type: "status_delta", armed: state.armed,
                                data: { active_file: "/leak.ngc", program_id: programId } }));
+      lastPub = { version: _gcodeVer, program_id: programId };
       broadcast({ type: "viewer_gcode_ready", version: _gcodeVer, file: "/leak.ngc", program_id: programId,
                   origin: { source: typeof m.source === "string" ? m.source : null } });
     } else if (m.op === "raw") {
       let frame = m.frame;
+      if (frame?.type === "viewer_gcode_ready" && Number.isFinite(frame.version)) {
+        lastPub = { version: frame.version, program_id: frame.program_id ?? null };
+      }
       if (frame?.type === "settings_init" || frame?.type === "settings_changed") {
         frame = withDevice(frame);
         settingsStore = structuredClone(frame.settings);

@@ -898,7 +898,11 @@ test("the bar's coverage after the check: 100 % where the route was checked, not
   const { publication: _pub, ...noField } = COORD_OK;
   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: noField } });
   await expect(item, "no publication field: no Clear").not.toHaveAttribute("aria-label", /Clear/);
-  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: COORD_OK } });
+  // R519 MT-I62: a confirming verdict about ANOTHER publication is no Clear for the shown one
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: { ...COORD_OK,
+                                                                       publication_id: { version: 9999, program_id: "other" } } } });
+  await expect(item, "a verdict about another publication: no Clear").not.toHaveAttribute("aria-label", /Clear/);
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: "default" } });   // names the shown one
   await expect(item).toHaveAttribute("aria-label", "Clear · checked in full");
   await expect(slot, "checked in full").toHaveText("100 %");
   await expect(slot).toHaveAttribute("title", "Collision check: checked in full");

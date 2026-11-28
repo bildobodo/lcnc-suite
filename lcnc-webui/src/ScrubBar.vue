@@ -1267,7 +1267,9 @@ const sweepView = computed<SimSweepView | null>(() => {
  *  the start reads anyway). Its coverage stays; findings stand as they are. */
 const sweepShown = computed<SimSweepView | null>(() => {
   const v = sweepView.value;
-  if (!v || v.state !== "done" || v.result !== "Clear" || !clearWithheld(coordBasis.value)) return v;
+  const g = viewerGcode.value;
+  const shown = g ? { version: g.publishedVersion, programId: g.programId } : null;
+  if (!v || v.state !== "done" || v.result !== "Clear" || !clearWithheld(coordBasis.value, shown)) return v;
   return { ...v, tone: "muted", result: "", short: "", verdict: v.coverage };
 });
 /** The check's coverage beside the timeline: how far it has come while it

@@ -1530,6 +1530,19 @@ Link starts UNCONFIRMED (an old finding stays history); the page shows
 Clear only for an entry that explicitly confirms the shown publication
 (the field present and null) — missing or malformed is unknown.
 
+**R519, the rests closed:** the named-row write's table and its stamp come
+from ONE bound, complete result — the full read's stored rows on a PYTHON
+path, else the parameter file the synch wrote, proven fresh (a new inode)
+and complete (every configured axis + R), read under the var-file lock;
+never the request, never older cache fields. A timeout or other unknown
+completion is said as "not confirmed", an ERROR as "failed" — never "not
+written". The read attempt's lifetime covers every exit (an exception, a
+cancel before the drain or the adoption): a begun attempt without adoption
+books ALL on its own Link. The page holds the publication verdict to the
+identity it judged (`publication_id`: version + program, captured with the
+verdict) against the SHOWN result's — a verdict about another publication
+is no Clear.
+
 **The three moments** (v3 §5.4): the read the start's verdict rests on; the
 run record's `coord` (rev, the read's id and time, the term's reason) —
 immutable with the record, kept in the gateway and the trace

@@ -34,7 +34,13 @@ export interface CoordBasis {
    *  or an explicit null) — a missing or malformed field is unknown, never
    *  the confirming null (R518 MT-I62). */
   publicationKnown: boolean;
+  /** WHICH publication the verdict judged (R519 MT-I62): its version and
+   *  program identity, captured with the verdict; null: none named. */
+  publicationId: { version: number; programId: string | null } | null;
 }
+
+/** The identity of the result the page SHOWS (its payload's publication). */
+export interface ShownPublication { version: number | null | undefined; programId: string | null | undefined }
 
 const STATES = new Set(["confirmed", "unconfirmed", "inconsistent"]);
 
@@ -77,7 +83,18 @@ export function parseCoordBasis(raw: unknown): CoordBasis | null {
     publication: str(r.publication),
     publicationKnown: "publication" in r && (r.publication === null || (typeof r.publication === "string"
                                                                         && r.publication !== "")),
+    publicationId: readPubId(r.publication_id),
   };
+}
+
+function readPubId(v: unknown): CoordBasis["publicationId"] {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const version = num(o.version);
+  if (version == null) return null;
+  const pid = o.program_id;
+  if (pid !== null && typeof pid !== "string") return null;
+  return { version, programId: pid };
 }
 
 export interface CoordLine {
@@ -131,6 +148,10 @@ export function offerRead(cb: CoordBasis | null): boolean {
  *  present and null). A missing or unreadable entry, a missing field or a
  *  reason withholds it — then NO verdict word stands in its place
  *  (operator 2026-11-26; R518 MT-I62: unknown is never Clear). */
-export function clearWithheld(cb: CoordBasis | null): boolean {
-  return !cb || !cb.publicationKnown || cb.publication !== null;
+export function clearWithheld(cb: CoordBasis | null, shown: ShownPublication | null): boolean {
+  if (!cb || !cb.publicationKnown || cb.publication !== null) return true;
+  // the confirming verdict must be about the SHOWN result (R519 MT-I62)
+  const id = cb.publicationId;
+  return !id || !shown || shown.version == null || id.version !== shown.version
+    || (id.programId ?? null) !== (shown.programId ?? null);
 }

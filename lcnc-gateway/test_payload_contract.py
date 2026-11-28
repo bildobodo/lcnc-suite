@@ -746,7 +746,9 @@ class TestTheMdiLine(_Dispatch):
 
     def test_a_generated_line_within_the_limit_still_goes_out(self):
         r = self.send({"cmd": "set_wcs", "target": "G54", "x": 1.5})
-        self.assertTrue(r["ok"], r)
+        # the line goes out; without a parameter file or a full read in this
+        # harness the table is honestly "not read back" (F-G5X, R519 Rest A)
+        self.assertTrue(r["ok"] or r.get("error") == "Work offset written — table not read back", r)
         self.assertEqual(self.last_mdi(), ("G10 L2 P1 X1.500000",))
 
     def test_a_large_parameter_value_its_line_holds_goes_out(self):

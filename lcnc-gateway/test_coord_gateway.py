@@ -730,6 +730,48 @@ class TestR518(_Base):
         self.assertTrue(self.read()[0])
         self.assertIsNone(gateway._coord_basis_unconfirmed())
 
+    def test_mt_i60_a_throwing_poll_and_a_cancel_revoke_the_old_confirmation(self):
+        """R519: every exit of a begun attempt without adoption; then a good read confirms again."""
+        import inspect
+        import unittest.mock as um
+        self._start_fixture()
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        orig = self.ctl.conn.stat.poll
+
+        def poll():
+            if inspect.currentframe().f_back.f_code.co_name == "_own_done":
+                raise RuntimeError("completion poll failed")
+            return orig()
+        self.ctl.conn.stat.poll = poll
+        r = _run(with_poller(self.ctl, gateway._coord_read_safe(self.link, (1,), True, "R519")))
+        self.ctl.conn.stat.poll = orig
+        self.assertFalse(r[0])
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+        async def cancel_before_empty():
+            entered = asyncio.Event()
+
+            async def pause(conn):
+                entered.set()
+                await asyncio.Event().wait()
+            with um.patch.object(gateway, "_coord_drain", pause):
+                task = asyncio.create_task(gateway._coord_read_safe(self.link, (1,), True, "R519"))
+                await entered.wait()
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    return True
+            return False
+        self.assertTrue(_run(with_poller(self.ctl, cancel_before_empty())), "the cancel propagates")
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertEqual((len(gateway._coord_reads), len(gateway._coord_jobs)), (0, 0), "cleaned up")
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
     def test_mt_i61_a_new_link_does_not_claim_the_old_finding(self):
         self.ctl.interp.update(origin_offset_x=5.0, current_x=5.0)
         self.assertTrue(self.read()[0])
@@ -802,17 +844,89 @@ class TestR518NamedRows(_Base):
         self.ctl.conn.cmd.wait_complete = wait
         r = self._send({"cmd": "clear_wcs", "target": "all"})
         self.assertFalse(r["ok"])
-        self.assertIn("G55 not cleared", r["error"])
+        self.assertIn("G55 clear failed", r["error"])
         self.assertIn("G54 cleared", r["error"])
         self.assertEqual(self.stamps, [])
 
-    def test_a_done_reads_the_table_back_from_the_controller(self):
+    def _applies_g10(self, x):
+        orig = self.ctl._answer
+
+        def answer(line):
+            if line.startswith("G10 L2 P1 X"):
+                self.ctl.interp["params[5221]"] = x        # the interpreter's stored row (machine mm)
+            orig(line)
+        self.ctl._answer = answer
+
+    def test_a_done_takes_the_row_from_the_full_read(self):
+        """R519 Rest A: the table and its stamp from ONE bound result — on a
+        PYTHON path the read's stored row, never the request nor old cache."""
         gateway._wcs_cache[0]["x"] = 3.0
+        self._applies_g10(6.5)                           # the controller holds 6.5, the request said 7
         synchs = []
         orig = self.ctl.conn.cmd.task_plan_synch
         self.ctl.conn.cmd.task_plan_synch = lambda: (synchs.append(1), orig())[1]
         r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
         self.assertTrue(r["ok"], r)
-        self.assertEqual(synchs, [1], "the table comes back from the controller's own synch")
-        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0, "never the request's number (no var file in a test)")
-        self.assertEqual(len(self.stamps), 1)
+        self.assertEqual(synchs, [1])
+        self.assertEqual(gateway._wcs_cache[0]["x"], 6.5, "the controller's value, not the request's 7")
+        self.assertEqual(self.stamps[0][1][1][0], 6.5)
+
+    def _detector_file(self, kind):
+        """The DETECTOR path: the table only from a FRESH, COMPLETE file."""
+        import tempfile
+        from pathlib import Path
+        self.inst["start_path"] = cb.PATH_DETECTOR
+        coord_fixture.interim(self)          # interim keeps the DETECTOR touch-off path; set_wcs has no basis gate
+        d = tempfile.mkdtemp(prefix="wcsrb-")
+        p = Path(d) / "sim.var"
+        rows = "".join(f"{5221 + i} {3.0 if i == 0 else 0.0}\n" for i in range(10))
+        if kind in ("unchanged", "fresh"):
+            p.write_text(rows)
+        elif kind == "partial":
+            p.write_text("5222 0.0\n")
+        if kind == "fresh":
+            orig = self.ctl.conn.cmd.task_plan_synch
+
+            def synch():
+                orig()
+                new = p.with_suffix(".new")
+                new.write_text("".join(f"{5221 + i} {7.0 if i == 0 else 0.0}\n" for i in range(10)))
+                new.replace(p)
+            self.ctl.conn.cmd.task_plan_synch = synch
+        saved = gateway._status_runtime.resolve_var_file_path
+        gateway._status_runtime.resolve_var_file_path = lambda: str(p)
+        self.addCleanup(setattr, gateway._status_runtime, "resolve_var_file_path", saved)
+
+    def test_detector_needs_a_fresh_complete_file(self):
+        for kind in ("absent", "unchanged", "partial"):
+            with self.subTest(kind=kind):
+                gateway._wcs_cache[0]["x"] = 3.0
+                self.stamps.clear()
+                self._detector_file(kind)
+                r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(r["error"], "Work offset written — table not read back")
+                self.assertEqual(self.stamps, [])
+        gateway._wcs_cache[0]["x"] = 3.0
+        self.stamps.clear()
+        self._detector_file("fresh")
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(gateway._wcs_cache[0]["x"], 7.0)
+        self.assertEqual(self.stamps[0][1][1][0], 7.0)
+
+    def test_a_timeout_after_the_effect_claims_no_more_than_it_knows(self):
+        """R519 Rest B: a timeout is an UNKNOWN completion, never "not written"."""
+        orig = self.ctl._answer
+
+        def answer(line):
+            if line.startswith("G10 L2 P1 X7"):
+                self.ctl.interp["params[5221]"] = 7.0
+                self.ctl.force_rc = -1
+            orig(line)
+        self.ctl._answer = answer
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.ctl.force_rc = None
+        self.assertFalse(r["ok"])
+        self.assertNotIn("not written", r["error"])
+        self.assertIn("not confirmed", r["error"])

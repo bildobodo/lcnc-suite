@@ -6044,6 +6044,24 @@ def _coord_standing(conn: Link) -> Optional[str]:
 
 
 async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: str) -> Tuple[bool, Optional[str]]:
+    """ONE coordinate read (see _coord_read_attempt). The lifetime of the
+    attempt covers EVERY exit (R519 MT-I60 rest): once its first write
+    began, an exit without a valid adoption — a refusal, an exception (a
+    failed poll, a refused switch), a cancel before the drain or the
+    adoption — leaves no older confirmation standing. The booking is bound
+    to the read's own Link: a late exit never touches a newer Link (a new
+    Link starts open anyway). The cancel propagates; the cleanup stays."""
+    st = {"attempted": False, "adopted": False}
+    try:
+        return await _coord_read_attempt(conn, rows, deliberate, why, st)
+    finally:
+        if st["attempted"] and not st["adopted"] and _coord_ledger.snapshot().link_seq == conn.seq:
+            rev_f = _coord_ledger.book(_cb.ALL, "read_failed")
+            _trace.emit("coord.booked", op="read_failed", rev=rev_f, effect="ALL", why=why)
+
+
+async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool, why: str,
+                              st: Dict[str, bool]) -> Tuple[bool, Optional[str]]:
     """ONE coordinate read (v3 §3, v4 §2–3, v5 §2). Caller holds _cmd_lock.
     On a PYTHON path the FULL job (it can confirm); on a DETECTOR path, only
     when `deliberate` (Offsets → Read), the DEBUG job (it can only find).
@@ -6078,7 +6096,6 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
     _coord_reads.append(req)                   # registered BEFORE the first write (v3 §3.3)
     _coord_jobs.append(job)
     completion_error = False
-    attempted = False
     outcome_reason: Optional[str] = None
     # an INPUT action of the gateway's own (v3 §3.1, §5.3): no exemption — its
     # switch and its lines bump the generation like every MDI; its end opens
@@ -6090,8 +6107,8 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
         _trace.emit("coord.read_begin", id=read_id, full=full, why=why, rows=sorted(want), lines=len(job.lines))
         # the forced switch: `#<_…>` / `current_*` from the controller NOW
         # (Interp::synch); it books by the queue-loss rule, BEFORE rev0
+        st["attempted"] = True                 # the first write begins here
         await set_mode(linuxcnc.MODE_MDI, force=True, conn=conn)
-        attempted = True
         rev0 = _coord_ledger.snapshot().rev
         last_serial = None
         for line in job.lines:
@@ -6202,11 +6219,7 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
                                                       time.time())
     if full:
         _coord_set_capability(_cb.next_capability(inst["cap"], outcome))
-    if attempted and not adopted:
-        # an unsuccessful CURRENT attempt leaves no older confirmation
-        # standing (R518 MT-I60, v5 G31 "after ok"); the values stay as history
-        rev_f = _coord_ledger.book(_cb.ALL, "read_failed")
-        _trace.emit("coord.booked", op="read_failed", rev=rev_f, effect="ALL")
+    st["adopted"] = adopted   # an unsuccessful attempt is booked by _coord_read on every exit
     finding = None
     if adopted and result is not None and result.findings:
         finding = next(iter(result.findings.values()))
@@ -6499,22 +6512,101 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     return None, admit, True
 
 
+def _wcs_outcome_text(what: str, rc: Optional[int]) -> str:
+    """A named-row write that was not DONE, said as far as it is known
+    (R519 Rest B): an ERROR failed; anything else is UNKNOWN — it may have
+    taken effect; the table shows what LinuxCNC holds."""
+    if rc == getattr(linuxcnc, "RCS_ERROR", 3):
+        return f"{what} failed — see the error channel"
+    return f"{what} not confirmed — check the table"
+
+
+def _wcs_file_identity() -> Optional[Tuple[str, int]]:
+    """The parameter file's path and inode now (None: no file)."""
+    path = _status_runtime.resolve_var_file_path()
+    if not path:
+        return None
+    try:
+        return path, os.stat(path).st_ino
+    except OSError:
+        return None
+
+
 async def _wcs_read_back(what: str, rows: Sequence[int]) -> Optional[str]:
-    """After a named-row write (set_wcs / clear_wcs) that LinuxCNC answered
-    DONE: the table comes back from the CONTROLLER — its parameter synch
-    (`Interp::synch` writes the file from its own values, machine units)
-    re-read into the cache — never from the request (R518 MT-I57: a G20
-    value typed is no machine value); on a PYTHON path the full read after
-    the write is the ledger's effect proof (v2 §7). None, or why the
-    table could not be read back (nothing adopted, nothing stamped)."""
+    """After a named-row write (set_wcs / clear_wcs) answered DONE: the rows
+    `rows` come back from the CONTROLLER as ONE bound, complete result —
+    never from the request (a G20 value typed is no machine value) and never
+    from older cache fields (R518 MT-I57, R519 Rest A):
+    - on a PYTHON path the full read after the write: its STORED rows
+      (machine units, every configured axis + R) — the ledger's effect proof;
+    - else (or when that read did not adopt) the parameter file the
+      interpreter's own synch wrote, proven FRESH (a new inode — RCS_DONE of
+      the synch alone does not prove a write, as for G30) and COMPLETE (every
+      configured axis + R of each row, finite) — a table read, never a
+      coordinate confirmation.
+    The cache rows change only then, together. None, or why not (nothing
+    adopted; the caller stamps nothing)."""
+    before = _wcs_file_identity()
     rc, how = await _synch_interp_params()
     if rc is None or _cmd_rc_failed(rc):
         _trace.emit("wcs.read_back_failed", level="warn", what=what, rc=rc, how=how)
         return "Work offset written — table not read back"
-    await asyncio.to_thread(_status_runtime.seed_wcs_cache)
+    conn = link()
+    axes = _coord_axes(conn.stat)
+    keys = list(_WCS_AXIS_KEYS)
+    got: Dict[int, Dict[str, float]] = {}
+    source = None
     if rows and _coord_path(check_hash=False) == _cb.PATH_PYTHON:
-        await _coord_read_safe(link(), rows, deliberate=False, why=f"{what}_after")
+        ok, why = await _coord_read_safe(conn, rows, deliberate=False, why=f"{what}_after")
+        v = _coord_ledger.snapshot().values
+        if ok and v is not None and v.full and v.link_seq == conn.seq and all(n in v.rows for n in rows):
+            for n in rows:
+                r = v.rows[n]
+                got[n] = {**{keys[i]: float(r[i]) for i in axes}, "r": float(r[9])}
+            source = "read"
+        else:
+            _trace.emit("wcs.read_back_read_not_adopted", level="warn", what=what, why=why)
+    if source is None:
+        after = _wcs_file_identity()
+        if after is None or (before is not None and after == before):
+            _trace.emit("wcs.read_back_file_not_fresh", level="warn", what=what, before=before, after=after)
+            return "Work offset written — table not read back"
+        want = {str(_cb.row_base(n) + 1 + i): (n, keys[i]) for n in rows for i in axes}
+        want.update({str(_cb.row_base(n) + 10): (n, "r") for n in rows})
+        try:
+            async with _get_var_file_lock():       # after _cmd_lock, never the reverse
+                ino, vals = await _var_file_thread(read_var_snapshot, after[0], list(want))
+        except OSError as e:
+            _trace.emit_exc("wcs.read_back_file_unread", e)
+            return "Work offset written — table not read back"
+        if ino != after[1] or any(vals.get(k) is None for k in want):
+            _trace.emit("wcs.read_back_file_incomplete", level="warn", what=what,
+                        missing=sorted(k for k in want if vals.get(k) is None))
+            return "Work offset written — table not read back"
+        for k, (n, field) in want.items():
+            got.setdefault(n, {})[field] = float(vals[k])
+        source = "file"
+    for n, fields in got.items():
+        if 1 <= n <= len(_wcs_cache):
+            _wcs_cache[n - 1].update(fields)
+    _trace.emit("wcs.read_back", what=what, rows=sorted(got), source=source)
     return None
+
+
+def _coord_publication_verdict() -> Dict[str, Any]:
+    """The publication verdict and the identity it belongs to, in ONE
+    capture: (version, program id) read before and after the judgement — a
+    publication that changed in between names no identity (the page then
+    withholds Clear)."""
+    b = _bulk
+    if not b.published_ctx:
+        return {"publication": "no publication", "publication_id": None}
+    ident0 = (b.preview_version, b.published_program)
+    reason = _coord_basis_unconfirmed()
+    ident1 = (b.preview_version, b.published_program)
+    if ident0 != ident1:
+        return {"publication": "publication changed", "publication_id": None}
+    return {"publication": reason, "publication_id": {"version": ident0[0], "program_id": ident0[1]}}
 
 
 def _coord_basis_status() -> Dict[str, Any]:
@@ -6550,9 +6642,11 @@ def _coord_basis_status() -> Dict[str, Any]:
         "read": {"at": v.at, "id": v.read_id, "index": v.index, "index_stored": v.index_stored} if v else None,
         "last": dict(_coord_last) if _coord_last else None,
         "point": point,
-        # the SHOWN publication's own basis (v3 §10: named apart from the
-        # current one) — its START need and binding; None: confirmed
-        "publication": (_coord_basis_unconfirmed() if _bulk.published_ctx else None),
+        # the publication's own basis (v3 §10: named apart from the current
+        # one) — its START need and binding; None: confirmed — and WHICH
+        # publication it judged, captured in the same step (R519 MT-I62: the
+        # page holds the verdict to the identity of the result it SHOWS)
+        **_coord_publication_verdict(),
     }
 
 
@@ -11159,10 +11253,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         zero_parts = " ".join(f"{k.upper()}0" for k in machine_axes) + " R0"
         written: List[int] = []
         failed_at: Optional[int] = None
+        failed_rc: Optional[int] = None
         for p in indices:
             rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
             if _cmd_rc_failed(rc):
-                failed_at = p
+                failed_at, failed_rc = p, rc
                 _trace.emit("wcs.clear_failed", level="warn", rc=rc, index=p, written=written)
                 break
             written.append(p)
@@ -11171,7 +11266,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # now comes back from its own file, never from the request
             await _wcs_read_back("clear_wcs", written)
             done = ", ".join(_WCS_NAMES[q - 1] for q in written)
-            return {"ok": False, "error": (f"{_WCS_NAMES[failed_at - 1]} not cleared — see the error channel"
+            return {"ok": False, "error": (_wcs_outcome_text(f"{_WCS_NAMES[failed_at - 1]} clear", failed_rc)
                                            + (f" ({done} cleared)" if done else "")),
                     "table": [row.copy() for row in _wcs_cache]}
         why = await _wcs_read_back("clear_wcs", indices)
@@ -11519,10 +11614,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                     for k in ("x", "y", "z")]
         rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=5)
         if _cmd_rc_failed(rc):
-            # F-G5X (v2 §7, R518 MT-I57): an ERROR or an unknown completion
-            # writes nothing into the cache and stamps nothing
+            # F-G5X (v2 §7, R518 MT-I57, R519 Rest B): an ERROR or an unknown
+            # completion writes nothing into the cache and stamps nothing — and
+            # claims no more than it knows: a timeout is no "not written"
             _trace.emit("wcs.set_failed", level="warn", rc=rc, line=line)
-            return {"ok": False, "error": "Work offset not written — see the error channel"}
+            return {"ok": False, "error": _wcs_outcome_text("Work offset write", rc)}
         why = await _wcs_read_back("set_wcs", [p])
         if why:
             return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
