@@ -3618,7 +3618,11 @@ def clients_cases():
 ABORT_CASES = ("abort-n8-other-queue", "abort-n8-after-is-new", "abort-n9-m6-pending", "abort-n9-probe")
 ABORT_START = (300.0, 300.0, -50.0)      # G53, inner: X has 300 mm to its target
 ABORT_TARGET_X = 600.0                   # B's victim MDI: a long G1 toward it
-ABORT_READS = 40                         # read_g30s queued ahead of the victim (each a task_plan_synch)
+# read_g30s queued ahead of the victim (each a task_plan_synch): with the one in
+# flight and the victim it stays under the connection's queue cap
+# (_WS_CMD_QUEUE_MAX 32 non-stops) — the first run's 40 overfilled it: the cap
+# refused the victim BEFORE the Abort (a harness error, 2026-11-28)
+ABORT_READS = 20
 ABORT_AFTER_S = 2.0                      # the window after A's Abort
 
 
@@ -3698,6 +3702,9 @@ def abort_cases():
             problems = []
             if first is None:
                 problems.append("B's first read never answered — the queue was not under way at the Abort")
+            full = [r.get("req_id") for r in replies if "queue full" in str(r.get("error", ""))]
+            if full:
+                problems.append(f"harness: B's queue overfilled before the Abort — refused by the cap: {full}")
             if [r.get("error") for r in victim] != ["Superseded by abort from another client"]:
                 problems.append(f"B's victim reply: {victim}")
             if towards is None or towards > 0.01:
