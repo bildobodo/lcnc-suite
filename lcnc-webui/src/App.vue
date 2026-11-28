@@ -903,13 +903,9 @@ const configName = computed(() => {
   return parts.length >= 2 ? parts[parts.length - 2] : parts[parts.length - 1];
 });
 
-const LCNC_LABEL_ERROR = "LCNC error";
-const LCNC_LABEL_NONE = "LCNC: -";
-const lcncLabel = computed(() => {
-  if (lcncError.value) return LCNC_LABEL_ERROR;
-  if (configName.value) return configName.value;
-  return LCNC_LABEL_NONE;
-});
+// the header pill's words never change with an error (its colour does): a
+// wider label re-wrapped the narrow header and moved the banner (central Abort)
+const lcncLabel = computed(() => configName.value ?? "LCNC: -");
 
 // HAL safety chain (iocontrol.0.emc-enable-in) is the *truth* about whether the
 // machine can move; STAT.estop / STAT.enabled go through iocontrol's edge-
@@ -2304,18 +2300,15 @@ watch(viewerGcode, (newGcode) => {
         <div class="pill" :class="connected ? 'ok' : 'bad'">
           <span class="stable-width"><span :class="{ alt: !connected }">WS connected</span><span :class="{ alt: connected }">WS disconnected</span></span>
         </div>
-        <!-- ONE width for every LinuxCNC state (stable-width, like the WS and
-             arm pills): the narrow header wraps by its content, and a pill
-             that grew with an error ("LCNC error") added a row — the banner
-             and its Abort moved 14.7 px under real 150 % zoom at 900 × 1200
-             (central Abort: the Abort stays at one place in every state) -->
-        <div class="pill" :class="lcncError ? 'bad' : (configName ? 'ok' : '')">
-          <span class="stable-width">
-            <span v-if="configName" :class="{ alt: lcncLabel !== configName }">{{ configName }}</span>
-            <span :class="{ alt: lcncLabel !== LCNC_LABEL_ERROR }">{{ LCNC_LABEL_ERROR }}</span>
-            <span :class="{ alt: lcncLabel !== LCNC_LABEL_NONE }">{{ LCNC_LABEL_NONE }}</span>
-          </span>
-        </div>
+        <!-- The configuration's name in EVERY LinuxCNC state; an error turns
+             it red and the banner says it in words. Its text swapped to
+             "LCNC error" once: the narrow header wraps by its content, the
+             wider pill added a row and moved the banner and its Abort 14.7 px
+             under real 150 % zoom at 900 × 1200 (central Abort: the Abort
+             stays at one place in every state). Reserving the error label's
+             width instead made the header a row taller in every state there. -->
+        <div class="pill" :class="lcncError ? 'bad' : (configName ? 'ok' : '')"
+             :title="lcncError ? 'LinuxCNC error — the banner says what' : undefined">{{ lcncLabel }}</div>
         <div class="pill" :class="armed ? 'armed' : 'disarmed'"><span class="stable-width"><span :class="{ alt: !armed }">ARMED</span><span :class="{ alt: armed }">DISARMED</span></span></div>
         <div v-if="gamepad.gamepadConnected.value" class="pill ok iconPill" :title="gamepad.gamepadName.value"><Gamepad2 :size="14" /></div>
         <div v-if="keyboardConfig.jogEnabled || keyboardConfig.buttonsEnabled" class="pill ok iconPill" title="Keyboard shortcuts active"><Keyboard :size="14" /></div>
