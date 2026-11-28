@@ -633,7 +633,8 @@ test("E1: a running check computes on through the parse; later changes start non
   a = await activity(page);
   expect(a.starts, "exactly one").toBe(s0 + 2);
   expect(await productHolds(page)).toEqual([]);
-  expect(await holdLog(page), "only the seam's own hold").toEqual(["diag on", "diag off"]);
+  // only the seam's own hold (re-applied at the check's post: "diag on" twice)
+  expect(new Set(await holdLog(page)), "only the seam's own hold").toEqual(new Set(["diag on", "diag off"]));
 });
 
 test("E1: the supersede gaps send no hold at all; the noted re-check starts once", async ({ page, context }) => {

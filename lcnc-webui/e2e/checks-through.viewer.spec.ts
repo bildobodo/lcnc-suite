@@ -57,8 +57,16 @@ async function prepare(page: Page, context: BrowserContext, o: { file: string; v
   await ctl({ op: "status_delta", data: { active_file: o.file, joint_pos: [-100, 0, 0, 0, 0], actual_position: [-100, 0, 0, 0, 0],
     g5x_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], g92_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0],
     rotation_xy: 0, rotary_abc: [0, 0, 0], is_enabled: false, enabled: false, interp_state: 1, task_mode: 1 } });
-  // every main check carries the witness from its post (plan checks v3 §3.4)
-  await expect.poll(() => page.evaluate(() => { window.__viewerDiag?.setCollisionWitness?.(true); return !!window.__viewerDiag?.setCollisionWitness; })).toBe(true);
+  // every main check carries the witness from its post (plan checks v3 §3.4);
+  // ONE worker: these long checks run beside the other browser workers' tests
+  // (the 6-core runner: four shards each starved their pages — a 1.2 s gap in
+  // G1 and a preview that never loaded next door, e2e-1 2026-11-28); the pool's
+  // own paths are the unit's (collisionWorker.test.ts) and the VM measurement's
+  await expect.poll(() => page.evaluate(() => {
+    window.__viewerDiag?.setCollisionWitness?.(true);
+    window.__viewerDiag?.setCollisionShards?.(1);
+    return !!window.__viewerDiag?.setCollisionWitness;
+  })).toBe(true);
   if (o.before) await o.before();
   await publishFile(o.file, o.version);
 }

@@ -44,6 +44,9 @@ async function prepare(page: Page, context: BrowserContext, file: string, versio
     body: readFileSync(new URL(new URL(r.request().url()).pathname.split("/").pop()!, MODEL)) }));
   await openLayout(page, PROFILES[1]!, VIEWPORTS.find(v => v.name === "desktop")!, () =>
     ctl({ op: "raw", frame: { type: "settings_init", settings: { simulation: { enabled: simulation } } } }));
+  // a LONG check runs on ONE worker (it runs beside the other browser workers' tests)
+  if (track.feed.length > 100)
+    await expect.poll(() => page.evaluate(() => { window.__viewerDiag?.setCollisionShards?.(1); return !!window.__viewerDiag?.setCollisionShards; })).toBe(true);
   await ctl({ op: "setViewerInit", data: { units: "mm", stl_base_url: "/xyzac-model/", axes: ["X", "Y", "Z", "A", "C"],
     parts: machine.parts, groups: machine.groups, kinematics: machine.kinematics,
     workGroup: machine.workGroup, toolGroup: machine.toolGroup } });
@@ -303,6 +306,7 @@ test("S1: the simulation off from elsewhere ends the check in a visible AND a hi
   await hidden.setViewportSize({ width: 1280, height: 900 });
   await hidden.goto(page.url());
   await expect(hidden.locator("input.setupInput").first()).toBeVisible();
+  await expect.poll(() => hidden.evaluate(() => { window.__viewerDiag?.setCollisionShards?.(1); return !!window.__viewerDiag?.setCollisionShards; })).toBe(true);
   await publishFile("/s1.ngc", 7902);   // both tabs adopt it: both compute
   await computing(page);
   await computing(hidden);

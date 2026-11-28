@@ -762,8 +762,11 @@ test("a parse made for the run is checked during it: provisional from the machin
   await ctl({ op: "quiet", on: true });
   await runOnL7(page, file, 4201);
   // quiet mode answers no heartbeat: answer them here while the check runs —
-  // the browser-PC witness ticks follow answers (Codex R186)
+  // the browser-PC witness ticks follow answers (Codex R186) — and the
+  // driver's ticks on the same counter (plan checks v3 §3.1): three shards
+  // finish the run check between two answers (e2e-1 2026-11-28)
   const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
+  const ticking = setInterval(() => { void page.evaluate(() => window.__viewerDiag?.collisionTick?.()).catch(() => {}); }, 40);
   try {
     // the table edge's pinned parse, published for run 9 — and the run's table
     // turns its rotaries meanwhile: a run's own motion parks nothing (plan 4)
@@ -785,6 +788,7 @@ test("a parse made for the run is checked during it: provisional from the machin
     await expect.poll(() => runLog(page), { timeout: 60_000 }).toEqual(["start provisional 1", "full", "done"]);
   } finally {
     clearInterval(answering);
+    clearInterval(ticking);
   }
   const label = page.locator(".simPanel .checkRow .sub");
   await expect(label).toHaveText("Run check · tool table updated");
