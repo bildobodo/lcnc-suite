@@ -56,8 +56,10 @@ interface ViewerDiag {
   /** A request's contact rows by name: the shown result's, or the request in flight's. */
   getContactRows?: (which?: "result" | "main") => Array<{ pair: string[]; flags: number; onset: number; end: number; closeAt: number;
     closeDist: number; ivs: number[][] }> | null;
-  /** Hold the main sweep as a camera interaction does. */
-  setCameraHold?: (on: boolean) => void;
+  /** Hold the main sweep — the test seam's hold (why "diag"), the only one
+   *  there is: kept through a stop, park and continue, the pool and its fall
+   *  back; released only by setSweepHold(false). */
+  setSweepHold?: (on: boolean) => void;
   /** The simulation's work on this device (settings split package 2): a
    *  collision worker alive, a check busy, a result, a run check, a check
    *  scheduled — all false with the simulation off. */
@@ -78,7 +80,7 @@ interface ViewerDiag {
   /** P2b-2: the idle check's decision wait — open or not, since when (page clock). */
   getDriftWait?: () => { waiting: boolean; why: string | null; since: number | null; gen: [number, number] | null; round: number | null; now: number };
   /** Main checks started; one running, one parked, a result on hand (E1). */
-  getCollisionActivity?: () => { starts: number; busy: boolean; resumable: boolean; result: boolean };
+  getCollisionActivity?: () => { starts: number; busy: boolean; resumable: boolean; result: boolean; progress: number };
   getCollisionRange?: () => { fromCum: number; fromLine: number; empty?: true; boundary: number } | null;
   getLabels?: () => { total: number; laidOut: number };
   // Viewer contrast plan (R1/R2): each role's drawn material kind (the form

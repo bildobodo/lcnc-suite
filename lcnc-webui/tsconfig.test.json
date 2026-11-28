@@ -53,6 +53,7 @@
     "src/fieldState.test.ts", "src/probeVarFiles.test.ts",
     "src/probePanelJobs.test.ts",
     "src/propShadow.test.ts",
+    "src/viewer/sweepHoldSeam.test.ts",
     "src/exampleToolLibrary.test.ts",
     "src/freecadGeometry.test.ts",
     "src/toolGeometry.test.ts",

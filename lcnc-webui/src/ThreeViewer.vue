@@ -2384,11 +2384,15 @@ async function buildFromInit(init: ViewerInit) {
             return out;
           });
         },
-        // Hold the main sweep as a camera interaction does (round B2's guard:
+        // Hold the main sweep — the TEST seam's hold, the only one there is
+        // (operator 2026-11-26: no product path pauses a check). It lives
+        // like the former re-parse hold: kept through a stop (the stop parks
+        // at once), a park and continue, the pool and its fall back, released
+        // only by setSweepHold(false) (plan checks v2 §1.2; round B2's guard:
         // a side run finishing while the main one still sends its tables).
-        setCameraHold: (on: boolean) => {
-          _camMoving = on;
-          _colSetPaused("camera", on);
+        setSweepHold: (on: boolean) => {
+          _diagHold = on;
+          _colSetPaused(on);
         },
         getSimulationWork: () => ({ worker: !!_colWorker, busy: collisionBusy.value, result: !!collisionResult.value,
                                     run: !!collisionRun.value, scheduled: _colAutoPending }),
@@ -2423,7 +2427,7 @@ async function buildFromInit(init: ViewerInit) {
         // Main checks started, and whether one runs, waits parked, or has a
         // result (VP188-02 E1: the check waits at the re-parse hold).
         getCollisionActivity: () => ({ starts: _colStarts, busy: collisionBusy.value,
-          resumable: collisionResumable.value, result: !!collisionResult.value }),
+          resumable: collisionResumable.value, result: !!collisionResult.value, progress: collisionProgress.value }),
         getCollisionRange: () => (collisionResult.value?.range ? { ...collisionResult.value.range,
           boundary: (collisionResult.value.boundaryContacts ?? []).length } : null),
         // The earlier preview's verdict, kept named while a run goes on (1c).
@@ -3881,7 +3885,7 @@ function continueCollisionCheck() {
   _colStartedAt = performance.now();
   _colRotaryAtStart = _rotaryNow();
   _colWorker.postMessage({ continue: _colReqId });
-  _colApplyPauses();
+  _colApplyDiagHold();
 }
 
 function _rotaryNow(): number[] | null {
@@ -4030,33 +4034,29 @@ function _colOnRotarySettled() {
   continueCollisionCheck();
 }
 
-// Pauses (2026-09-13): camera interaction in progress (OrbitControls
-// start→end — a busy worker starves the GPU side of the browser) and a
-// HIDDEN tab (a sweep must not burn a core behind another window). A sweep
-// posted while either holds starts paused; a running one is paused/resumed
-// by the events. Two independent holds in the worker, both must release.
-let _camMoving = false;
-// Every hold the viewer asked for, in order (__viewerDiag.getCollisionHoldLog).
+// The check runs THROUGH (operator 2026-11-26, plan checks v1–v3, Codex
+// R514–R516): no camera, hidden-tab, decode or re-parse pause — a check once
+// admitted computes while the view turns, a dialog is open, a payload decodes,
+// the gateway re-parses or the tab is hidden. Only the rotary park stops it (a
+// pose change, not a compute pause). The ONE hold left is the test seam's
+// (`__viewerDiag.setSweepHold`, why "diag"): set only there, re-applied at a
+// post and a continue (the specs set it before the check starts).
+let _diagHold = false;
+// Every hold the viewer asked for, in order (__viewerDiag.getCollisionHoldLog):
+// only the seam's "diag on" / "diag off" can appear.
 const _colHoldLog: string[] = [];
 // Main checks started (__viewerDiag.getCollisionActivity — the E1 guards).
 let _colStarts = 0;
-function _colSetPaused(why: PauseWhy, on: boolean) {
+function _colSetPaused(on: boolean) {
+  const why: PauseWhy = "diag";
   _colHoldLog.push(`${why} ${on ? "on" : "off"}`);
   if (_colHoldLog.length > 50) _colHoldLog.shift();
-  // a parked check holds too: a continue under a hold computes nothing (R197)
+  // a parked check holds too: a continue under the hold computes nothing (R197)
   if (!_colWorker || (!collisionBusy.value && !collisionResumable.value)) return;
   _colWorker.postMessage(on ? { pause: _colReqId, why } : { resume: _colReqId, why });
 }
-function _colApplyPauses() {
-  if (_camMoving) _colSetPaused("camera", true);
-  if (document.hidden) _colSetPaused("hidden", true);
-  if (previewDecoding.value) _colSetPaused("decode", true);
-  if (_holdActive()) _colSetPaused("reparse", true);
-}
-// A payload being decoded: the sweep waits (plan „Prüfung im Lauf“ 4).
-watch(previewDecoding, (on) => _colSetPaused("decode", on));
-function _colOnVisibility() {
-  _colSetPaused("hidden", document.hidden);
+function _colApplyDiagHold() {
+  if (_diagHold) _colSetPaused(true);
 }
 
 // Identity of the collision model the worker keeps resident: the loaded
@@ -4184,10 +4184,13 @@ function _colBuildRequest(track: ScrubTrack, id: number, side: boolean, basis: C
     ..._colMsgContent(track, basis, side, range, init, modelKey),
     bodies: sendBodies ? bodies : undefined,
     track: trackCopy,
-    // During a run at most two workers (plan „Prüfung im Lauf“ 4: the
-    // machine is cutting; the check must not take the cores from the page).
-    maxShards: _runInProgress(status.value?.data) ? Math.min(2, _colMaxShards ?? 2) : _colMaxShards,
-    // ... and shorter slices between its message checks (20 instead of 40 ms)
+    // The general shard rule in a run too (operator 2026-11-26: the check
+    // runs through — the run's 2-shard cap is gone; K = cores − 2, at least
+    // one, at most eight, within the copy budget). Only the seam sets it.
+    maxShards: _colMaxShards,
+    // A check during a run takes shorter slices between its message checks
+    // (20 instead of 40 ms): a latency choice — a cancel, stop or witness
+    // tick lands sooner — not a pause (plan checks v2, Codex R514 Q-C2).
     sliceMs: _runInProgress(status.value?.data) ? 20 : undefined,
   };
   // the job's key — taken BEFORE the transfer, from the message itself
@@ -4316,7 +4319,7 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep) {
     _colReqMeta = { ..._colReqMeta!, copies: req.copies, transferred: req.transfer.length,
                     detached: req.transfer.filter(b => b.byteLength === 0).length };
     _colModelSent = req.modelKey;   // the worker now holds (or is building) this model
-    _colApplyPauses();
+    _colApplyDiagHold();
   } catch (err) {
     // postMessage throws SYNCHRONOUSLY on an uncloneable payload
     // (DataCloneError — a Vue Proxy in the track was the live case). The
@@ -5015,15 +5018,12 @@ function _refreshWantKey() {
   wantKey.value = g && _wantMode && bakeFollowsOffsets(_wantMode, g.wcsEvents, vst.value?.g5x_index ?? 0)
     ? _bakeKeyOf(g, _wantMode, _pfWcs()) : null;
 }
-/** A hold is on: a re-parse of the displayed program is in flight. */
-function _holdActive(): boolean {
-  return _hold.state !== "free";
-}
 /** One step of the hold; a new window arms its timer (named by its number —
- *  an old timer does nothing). The check pauses as the hold begins and goes
- *  on as it ends — at those two edges only, not at every window (E1). */
+ *  an old timer does nothing). A check already running is never paused by
+ *  it (operator 2026-11-26, plan checks v2 §1): the hold only defers a NEW
+ *  check's start (`checkHeld`) and the path's re-bake. */
 function _holdApply(e: HoldEvent): HoldStep {
-  const before = _hold.n, wasOn = _holdActive();
+  const before = _hold.n;
   const r = holdStep(_hold, e);
   _hold = r.hold;
   if (_hold.n !== before) {
@@ -5034,7 +5034,6 @@ function _holdApply(e: HoldEvent): HoldStep {
                               Math.max(0, _hold.deadline - performance.now()));
     }
   }
-  if (_holdActive() !== wasOn) _colSetPaused("reparse", !wasOn);
   return r;
 }
 /** An event from outside the bake timer: a catch-up bake runs at once; a
@@ -5564,7 +5563,6 @@ function updateSceneTheme() {
 watch(themeMode, updateSceneTheme, { flush: "post" });
 
 onMounted(() => {
-  document.addEventListener("visibilitychange", _colOnVisibility);
   themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
   themeMedia.addEventListener("change", updateSceneTheme);
   scene = new THREE.Scene();
@@ -5616,11 +5614,10 @@ onMounted(() => {
 
   // Render-on-demand: any user-initiated camera move flags a render.
   controls.addEventListener("change", requestRender);
-  // A running collision sweep pauses while the camera moves — the busy
-  // worker starved the GPU side of the browser (2026-09-10); its budget
-  // counts active time only, so the pause costs the sweep nothing.
-  controls.addEventListener("start", () => { _camMoving = true; _colSetPaused("camera", true); });
-  controls.addEventListener("end", () => { _camMoving = false; _colSetPaused("camera", false); });
+  // (A running collision check does NOT pause while the camera moves — it
+  // used to, for the GPU side of a busy browser, 2026-09-10; the operator
+  // decided on 2026-11-26 that the check runs through. README: no check on
+  // a weak machine PC.)
 
   // Pause RAF when the document is hidden (browser tab switch / system sleep).
   // Independent of props.active, which gates Vue tab visibility within the SPA.
@@ -5701,7 +5698,6 @@ onUnmounted(() => {
   if (_g30Timer) clearTimeout(_g30Timer);
   _g30Timer = null;
   _g30Gen++;
-  document.removeEventListener("visibilitychange", _colOnVisibility);
   themeMedia?.removeEventListener("change", updateSceneTheme);
   document.removeEventListener("visibilitychange", _onVisibilityChange);
   setViewerPerfContext(null);

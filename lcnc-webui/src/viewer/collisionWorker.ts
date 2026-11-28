@@ -9,20 +9,22 @@
 //     terminate, no worker recreation, no BVH rebuild for the next sweep;
 //   - a new request supersedes the running sweep the same way;
 //   - `{stop: id}` (2026-09-12) parks the sweep at its next slice boundary
-//     (immediately while paused — the generator is at a checkpoint) and
+//     (immediately while held — the generator is at a checkpoint) and
 //     posts the sweep-so-far (`stopped` + a `truncated` result); the
 //     generator stays RESIDENT with every certificate and contact state, and
 //     `{continue: id}` resumes it. The owner parks a sweep while a rotary
 //     axis moves (its track is about to be re-parsed). A stop is never a
 //     loss; only a cancel or a superseding request drops a parked sweep.
-//   - `{pause: id, why}` / `{resume: id, why}` hold the sweep while the
-//     operator moves the camera (a busy worker starves the GPU side of the
-//     browser; auto-expires after PAUSE_MAX_MS — a lost pointer-up must not
-//     pin a sweep) or while the tab is hidden (no expiry: a hidden tab must
-//     not burn a core). Sweeps are OPEN-ENDED (2026-09-13): the 300 s budget
-//     of the certificate-fix era is gone — the pauses and the park are what
-//     keep a busy worker off the operator; the iterator's 4 M-sample
-//     backstop is the only hard limit, reported as `truncated`.
+//   - `{pause: id, why: "diag"}` / `{resume: id, why: "diag"}` hold the
+//     sweep for a TEST only (`__viewerDiag.setSweepHold`): no product path
+//     pauses a sweep (operator 2026-11-26 — the check runs THROUGH a run, a
+//     re-parse, a dialog, the camera and a hidden tab; plan checks v1–v3,
+//     Codex R514–R516). The hold is kept through a stop (the stop parks at
+//     once), a park and continue, the pool and its fall back, and is released
+//     only by its own resume; any other `why` holds nothing. Sweeps are
+//     OPEN-ENDED (2026-09-13): the rotary park is what keeps a sweep off a
+//     pose about to change; the iterator's 4 M-sample backstop is the only
+//     hard limit, reported as `truncated`.
 //   - `side: true` (2026-09-12) runs a SIDE sweep on the resident model
 //     without touching the main run — the sim-entry segment (a two-point
 //     slice, milliseconds) while the program's own sweep runs or sits parked.
@@ -111,14 +113,13 @@ export interface CollisionContactsAck { contactsAck: number; generation: number 
 export interface CollisionStop { stop: number }
 /** Resume a parked sweep. */
 export interface CollisionContinue { continue: number }
-/** camera: interaction (expires after PAUSE_MAX_MS); hidden: a hidden tab;
- *  decode: a preview payload being decoded (plan „Prüfung im Lauf“ 4);
- *  reparse: the gateway re-parses the displayed program (VP188-02 E1 — the
- *  check beside the parse took the browser's frames) — independent holds,
- *  each released by its own resume. */
-export type PauseWhy = "camera" | "hidden" | "decode" | "reparse";
+/** The ONE hold reason: the test seam's (`__viewerDiag.setSweepHold`). The
+ *  camera, hidden-tab, decode and re-parse pauses are gone (operator
+ *  2026-11-26: the check runs through); a message with another `why` holds
+ *  nothing. */
+export type PauseWhy = "diag";
 /** Hold the running sweep (see header); `resume` with the same `why` lets
- *  it go — both holds must be released. */
+ *  it go. */
 export interface CollisionPause { pause: number; why: PauseWhy }
 export interface CollisionResume { resume: number; why: PauseWhy }
 
@@ -126,11 +127,8 @@ export interface CollisionResume { resume: number; why: PauseWhy }
  *  yields every ~8 ms of active time (collision.ts YIELD_MS), so a slice
  *  overruns this by at most one sample's queries + one snapshot. */
 const SLICE_MS = 40;
-/** Poll cadence while paused. */
+/** Poll cadence while the seam holds. */
 const PAUSE_POLL_MS = 50;
-/** A CAMERA pause with no resume for this long resumes by itself — a lost
- *  pointer-up must not leave a sweep pinned "busy" forever. */
-const PAUSE_MAX_MS = 30_000;
 /** Minimum interval between a running sweep's metadata posts (its first
  *  goes after the first slice). */
 const META_MS = 500;
@@ -141,11 +139,8 @@ interface Run {
   id: number;
   it: SweepIter;
   cancelled: boolean;
-  pausedCam: boolean;
-  pausedCamAt: number;
-  pausedHidden: boolean;
-  pausedDecode: boolean;
-  pausedReparse: boolean;
+  /** The test seam's hold (see PauseWhy). */
+  pausedDiag: boolean;
   sliceMs: number;
   /** Active (unpaused) time accumulated by finished slices. */
   activeMs: number;
@@ -241,20 +236,16 @@ function sendContacts(run: Run, extra?: Record<string, unknown>): boolean {
 type Msg = CollisionReq | CollisionCancel | CollisionPause | CollisionResume | CollisionStop | CollisionContinue | CollisionContactsAck
   | CollisionTick;
 
-/** Holds a run starts with — the owner's pause, carried over when a pooled
+/** Holds a run starts with — the seam's hold, carried over when a pooled
  *  sweep falls back to this core (Codex R90 VP-I49). */
-interface Holds { pausedCam?: boolean; pausedCamAt?: number; pausedHidden?: boolean; pausedDecode?: boolean;
-                  pausedReparse?: boolean }
-/** The owner's holds as a run, a pooled run and a lost parked one keep them. */
-interface HoldFlags { pausedCam: boolean; pausedCamAt: number; pausedHidden: boolean; pausedDecode: boolean;
-                      pausedReparse: boolean }
-/** One hold set or released — the others untouched (each its own resume). */
+interface Holds { pausedDiag?: boolean }
+/** The seam's hold as a run, a pooled run and a lost parked one keep it. */
+interface HoldFlags { pausedDiag: boolean }
+/** The seam's hold set or released. Only `"diag"` holds: an unknown reason —
+ *  the retired camera, hidden, decode or re-parse words included — holds
+ *  NOTHING (plan checks G8; a default branch that held was the camera). */
 function setHold(h: HoldFlags, why: PauseWhy, on: boolean): void {
-  if (why === "hidden") h.pausedHidden = on;
-  else if (why === "decode") h.pausedDecode = on;
-  else if (why === "reparse") h.pausedReparse = on;
-  else if (!on) h.pausedCam = false;
-  else if (!h.pausedCam) { h.pausedCam = true; h.pausedCamAt = performance.now(); }
+  if (why === "diag") h.pausedDiag = on;
 }
 
 /** One sweep in THIS worker — the single-core path, a shard's work, and every
@@ -361,8 +352,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
     }
     const run: Run = {
       id, it: null as unknown as SweepIter, cancelled: false,
-      pausedCam: !!holds.pausedCam, pausedCamAt: holds.pausedCamAt ?? 0, pausedHidden: !!holds.pausedHidden,
-      pausedDecode: !!holds.pausedDecode, pausedReparse: !!holds.pausedReparse, sliceMs: d.sliceMs ?? SLICE_MS,
+      pausedDiag: !!holds.pausedDiag, sliceMs: d.sliceMs ?? SLICE_MS,
       activeMs: 0, sliceStart: 0,
       snapshot: { take: null, meta: null },
       stopped: false, stopRequested: false, lastMeta: null, nextMetaAt: 0, pump: () => {},
@@ -411,15 +401,14 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       sendContacts(run);
     };
     const pump = () => {
-      if ((run.pausedCam || run.pausedHidden || run.pausedDecode || run.pausedReparse) && !run.cancelled) {
-        // A stop during a pause parks right here — the generator is
-        // suspended at a checkpoint already; waiting for the pause to end
-        // and one more slice to run would be the stop the operator saw
-        // ignored (2026-09-12). The re-parse hold stays: a continue while
-        // the owner still holds computes nothing (Codex R197).
-        if (run.stopRequested && run.snapshot.take) { run.pausedCam = false; run.pausedHidden = false; run.pausedDecode = false; park(); return; }
-        if (run.pausedCam && performance.now() - run.pausedCamAt >= PAUSE_MAX_MS) run.pausedCam = false;   // lost resume
-        if (run.pausedCam || run.pausedHidden || run.pausedDecode || run.pausedReparse) { setTimeout(pump, PAUSE_POLL_MS); return; }
+      if (run.pausedDiag && !run.cancelled) {
+        // A stop under the seam's hold parks right here — the generator is
+        // suspended at a checkpoint already (2026-09-12: a stop must never
+        // wait for a hold to end). The hold stays: a continue while the seam
+        // still holds computes nothing (the former re-parse lifetime, R197).
+        if (run.stopRequested && run.snapshot.take) { park(); return; }
+        setTimeout(pump, PAUSE_POLL_MS);
+        return;
       }
       let slice;
       // the tick this slice begins after (a message handled before it ran)
@@ -503,7 +492,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
 // A sub-worker that FAILS (it does not load, or throws past its own handler)
 // takes the pool down for good, and what was in flight moves to this core
 // with the owner's state (VP-I48/I49): a running sweep starts again here with
-// its pauses; a cancelled one is acknowledged; a parked one — or one whose
+// the seam's hold; a cancelled one is acknowledged; a parked one — or one whose
 // stop is not answered yet — computes nothing: the owner keeps (or gets) what
 // the shards swept as the parked result, and a continue starts it again from
 // the beginning here (the shards' generators are gone) — with nothing swept
@@ -536,11 +525,7 @@ interface PoolRun {
   partialDirty: boolean;
   nextPartialAt: number;
   /** The owner's controls, kept for a fall back to this core. */
-  pausedCam: boolean;
-  pausedCamAt: number;
-  pausedHidden: boolean;
-  pausedDecode: boolean;
-  pausedReparse: boolean;
+  pausedDiag: boolean;
   /** A stop went out and is not answered yet. */
   stopPending: boolean;
   /** The owner holds a `stopped` result: parked until continue. */
@@ -786,8 +771,7 @@ function poolFailed(): void {
   }
   if (run && !run.ended) {
     run.ended = true;
-    const holds = { pausedCam: run.pausedCam, pausedCamAt: run.pausedCamAt, pausedHidden: run.pausedHidden,
-                    pausedDecode: run.pausedDecode, pausedReparse: run.pausedReparse };
+    const holds = { pausedDiag: run.pausedDiag };
     if (run.cancelling) {
       self.postMessage({ id: run.id, cancelled: true });
     } else if (run.parkedPosted || run.stopPending) {
@@ -795,7 +779,7 @@ function poolFailed(): void {
       if (run.stopPending && !swept) {
         // Nothing swept yet to hand over, and no generator here to park (a
         // run started for it would compute under a pause until its first
-        // checkpoint — Codex R91 VP-I49: a hidden tab never let it): the stop
+        // checkpoint — Codex R91 VP-I49: a hold never let it): the stop
         // is answered at once, as the end of this sweep. The owner shows the
         // check as not run; the next request sweeps afresh.
         self.postMessage({ id: run.id, error: "a sweep worker failed before anything was swept — stopped, not resumable" });
@@ -927,8 +911,8 @@ self.onmessage = (e: MessageEvent<Msg>) => {
   if (_run) handleLocal({ cancel: _run.id });
   _poolRun = { id: req.id, k, req, progress: new Array(k).fill(0), partial: new Array(k).fill(undefined),
                final: new Array(k).fill(undefined), parked: new Array(k).fill(false), cancelled: 0, ended: false,
-               posted: -1, partialDirty: false, nextPartialAt: 0, pausedCam: false, pausedCamAt: 0,
-               pausedHidden: false, pausedDecode: false, pausedReparse: false, stopPending: false, parkedPosted: false, cancelling: false,
+               posted: -1, partialDirty: false, nextPartialAt: 0, pausedDiag: false,
+               stopPending: false, parkedPosted: false, cancelling: false,
                stores: req.contacts
                  ? Array.from({ length: k }, () => new ContactStore(req.id, req.contacts!.generation, shareOf(req.contacts!.budget ?? REQUEST_BUDGET, k)))
                  : null,

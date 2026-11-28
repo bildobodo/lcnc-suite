@@ -1,7 +1,7 @@
 // The parallel sweep's coordinator (collisionWorker.ts) — the messages it
 // owes its owner, driven through fake sub-workers (Codex R90's probe, made a
 // test): every shard's latest word in a partial (VP-I47), a side request
-// answered when the pool fails (VP-I48), the owner's pause, park, stop and
+// answered when the pool fails (VP-I48), the seam's hold, park, stop and
 // cancel kept through the fall back to this core (VP-I49), the side id −1
 // (VP-I50) — and the bodies the coordinator keeps for its shards never wear
 // a tool pushed by a run on this core. The local runs are real sweeps on a
@@ -156,35 +156,35 @@ describe("a failing sub-worker (VP-I48, VP-I49)", () => {
     await vi.runAllTimersAsync();
     expect(sent.filter(m => m.id === -13 && terminal(m))).toEqual([{ id: -13, cancelled: true }]);
   });
-  it("a hidden-tab pause holds the run here until resume", async () => {
-    const { sent, workers, send } = await setup();
-    send(req(14));
-    send({ pause: 14, why: "hidden" });
-    workers[1]!.fail();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(sent.some(m => m.id === 14 && m.result), "paused").toBe(false);
-    send({ resume: 14, why: "hidden" });
-    await vi.runAllTimersAsync();
-    expect(sent.filter(m => m.id === 14 && m.result)).toHaveLength(1);
+  it("a camera, hidden, decode or re-parse word holds nothing — the run here finishes as without it (plan checks G8, operator 2026-11-26)", async () => {
+    // inverted from "a hidden-tab pause holds the run here until resume": the
+    // check runs through; the retired reasons are unknown words now
+    for (const why of ["camera", "hidden", "decode", "reparse"]) {
+      const { sent, workers, send } = await setup();
+      send(req(14));
+      send({ pause: 14, why });
+      workers[1]!.fail();
+      await vi.runAllTimersAsync();
+      expect(sent.filter(m => m.id === 14 && m.result), `"${why}" holds nothing`).toHaveLength(1);
+    }
   });
-  it("a decode pause holds the run here until its own resume — apart from the hidden-tab hold (plan „Prüfung im Lauf“ 4)", async () => {
+  it("the seam's hold holds the run here until its own resume — a retired word releases nothing", async () => {
     const { sent, workers, send } = await setup();
     send(req(19));
-    send({ pause: 19, why: "decode" });
-    send({ pause: 19, why: "hidden" });
+    send({ pause: 19, why: "diag" });
     workers[1]!.fail();
-    send({ resume: 19, why: "hidden" });
+    for (const why of ["camera", "hidden", "decode", "reparse"]) send({ resume: 19, why });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(sent.some(m => m.id === 19 && m.result), "still decoding").toBe(false);
-    send({ resume: 19, why: "decode" });
+    expect(sent.some(m => m.id === 19 && m.result), "still held").toBe(false);
+    send({ resume: 19, why: "diag" });
     await vi.runAllTimersAsync();
     expect(sent.filter(m => m.id === 19 && m.result)).toHaveLength(1);
   });
-  it("a decode pause released while the pool ran holds nothing after the fall back", async () => {
+  it("the seam's hold released while the pool ran holds nothing after the fall back", async () => {
     const { sent, workers, send } = await setup();
     send(req(22));
-    send({ pause: 22, why: "decode" });
-    send({ resume: 22, why: "decode" });
+    send({ pause: 22, why: "diag" });
+    send({ resume: 22, why: "diag" });
     workers[1]!.fail();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sent.filter(m => m.id === 22 && m.result)).toHaveLength(1);
@@ -232,13 +232,14 @@ describe("a failing sub-worker (VP-I48, VP-I49)", () => {
     expect(parked[0]!.result.truncated).toEqual({ covered: 0, reason: "stopped" });
     expect(sent.some(m => m.id === 17 && m.result && !m.stopped), "parked, not run").toBe(false);
   });
-  it("an unanswered stop with nothing swept yet is answered at once as the end — paused or not", async () => {
-    // Codex R91 VP-I49: the run started here for it waited under a hidden
-    // pause for a resume that never came, and the owner's stop stayed open.
+  it("an unanswered stop with nothing swept yet is answered at once as the end — held or not", async () => {
+    // Codex R91 VP-I49: the run started here for it waited under a (then
+    // hidden-tab) pause for a resume that never came, and the owner's stop
+    // stayed open — the seam's hold has the same lifetime.
     for (const paused of [false, true]) {
       const { sent, workers, send } = await setup();
       send(req(18));
-      if (paused) send({ pause: 18, why: "hidden" });
+      if (paused) send({ pause: 18, why: "diag" });
       send({ stop: 18 });
       workers[1]!.fail();
       await vi.advanceTimersByTimeAsync(60_000);
@@ -260,7 +261,12 @@ describe("a failing sub-worker (VP-I48, VP-I49)", () => {
   });
 });
 
-describe("the re-parse hold (VP188-02 E1, plan basiswechsel-last 3e, Codex R197)", () => {
+// The re-parse hold of a RUNNING check is gone (operator 2026-11-26, plan
+// checks v2 §1): its lifetime — kept through a stop, a park and continue, the
+// pool and its fall back, released only by its own resume (Codex R197) — is
+// the test seam's now (why "diag"), and these cases keep the worker's
+// hold-carrying paths proven (plan checks v2 §1.3 G7(d)).
+describe("the seam's hold (the former re-parse lifetime, VP188-02 E1, Codex R197)", () => {
   /** A local run (one core) whose slices are counted, its contact deltas
    *  acknowledged as they come. */
   async function counted() {
@@ -287,30 +293,41 @@ describe("the re-parse hold (VP188-02 E1, plan basiswechsel-last 3e, Codex R197)
     return { sent, send, run, step, slices: () => slices, done: () => sent.some(m => m.id === 41 && m.result && !m.stopped) };
   }
 
-  it("a running check computes no slice while held — the decode hold released apart — and goes on at its own resume", async () => {
+  it("a running check computes no slice while held — a retired word released apart — and goes on at its own resume", async () => {
     const t = await counted();
     await t.step(3);
     expect(t.slices(), "it ran before the hold").toBeGreaterThan(0);
     expect(t.done()).toBe(false);
-    t.send({ pause: 41, why: "reparse" });
-    t.send({ pause: 41, why: "decode" });
+    t.send({ pause: 41, why: "diag" });
+    t.send({ pause: 41, why: "reparse" });   // a retired word: holds nothing, releases nothing
     await t.step(1);                         // a slice already due ends at its checkpoint
     const held = t.slices();
     await t.run(5000);
     expect(t.slices(), "no slice under the hold").toBe(held);
-    t.send({ resume: 41, why: "decode" });
-    await t.run(5000);
-    expect(t.slices(), "decode released, the re-parse still holds").toBe(held);
     t.send({ resume: 41, why: "reparse" });
+    await t.run(5000);
+    expect(t.slices(), "the retired word released nothing — the seam still holds").toBe(held);
+    t.send({ resume: 41, why: "diag" });
     await t.run(20_000);
     expect(t.done(), "its own resume lets it finish").toBe(true);
+  });
+
+  it("a retired word alone holds nothing: the slices go on (plan checks G8)", async () => {
+    const t = await counted();
+    await t.step(3);
+    for (const why of ["camera", "hidden", "decode", "reparse"]) t.send({ pause: 41, why });
+    const before = t.slices();
+    await t.run(5000);
+    expect(t.slices(), "slices under the retired words").toBeGreaterThan(before);
+    await t.run(20_000);
+    expect(t.done()).toBe(true);
   });
 
   it("a check parked under the hold computes nothing after continue until the hold ends", async () => {
     const t = await counted();
     await t.step(3);
     expect(t.done()).toBe(false);
-    t.send({ pause: 41, why: "reparse" });
+    t.send({ pause: 41, why: "diag" });
     t.send({ stop: 41 });
     await t.run(200);
     expect(t.sent.filter(m => m.id === 41 && m.stopped), "parked").toHaveLength(1);
@@ -319,7 +336,7 @@ describe("the re-parse hold (VP188-02 E1, plan basiswechsel-last 3e, Codex R197)
     await t.run(5000);
     expect(t.slices(), "continued, still held").toBe(held);
     expect(t.done()).toBe(false);
-    t.send({ resume: 41, why: "reparse" });
+    t.send({ resume: 41, why: "diag" });
     await t.run(20_000);
     expect(t.done()).toBe(true);
   });
@@ -327,14 +344,14 @@ describe("the re-parse hold (VP188-02 E1, plan basiswechsel-last 3e, Codex R197)
   it("a pooled check: the hold reaches every shard and stays through the fall back until its own resume", async () => {
     const { sent, workers, send } = await setup();
     send(req(42));
-    send({ pause: 42, why: "reparse" });
-    send({ pause: 42, why: "decode" });
-    for (const w of workers) expect(w.messages).toContainEqual({ pause: 42, why: "reparse" });
+    send({ pause: 42, why: "diag" });
+    send({ pause: 42, why: "decode" });      // a retired word: holds nothing
+    for (const w of workers) expect(w.messages).toContainEqual({ pause: 42, why: "diag" });
     workers[1]!.fail();
     send({ resume: 42, why: "decode" });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sent.some(m => m.id === 42 && m.result), "still held").toBe(false);
-    send({ resume: 42, why: "reparse" });
+    send({ resume: 42, why: "diag" });
     await vi.runAllTimersAsync();
     expect(sent.filter(m => m.id === 42 && m.result)).toHaveLength(1);
   });
@@ -342,8 +359,8 @@ describe("the re-parse hold (VP188-02 E1, plan basiswechsel-last 3e, Codex R197)
   it("a hold released while the pool ran holds nothing after the fall back", async () => {
     const { sent, workers, send } = await setup();
     send(req(43));
-    send({ pause: 43, why: "reparse" });
-    send({ resume: 43, why: "reparse" });
+    send({ pause: 43, why: "diag" });
+    send({ resume: 43, why: "diag" });
     workers[1]!.fail();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sent.filter(m => m.id === 43 && m.result)).toHaveLength(1);
@@ -355,11 +372,11 @@ describe("the re-parse hold (VP188-02 E1, plan basiswechsel-last 3e, Codex R197)
     send({ stop: 44 });
     for (const w of workers) w.emit({ id: 44, stopped: true, result: result([], 0.2, "stopped") });
     workers[1]!.fail();
-    send({ pause: 44, why: "reparse" });     // the lost parked sweep keeps it
+    send({ pause: 44, why: "diag" });        // the lost parked sweep keeps it
     send({ continue: 44 });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sent.some(m => m.id === 44 && m.result && !m.stopped), "held").toBe(false);
-    send({ resume: 44, why: "reparse" });
+    send({ resume: 44, why: "diag" });
     await vi.runAllTimersAsync();
     expect(sent.filter(m => m.id === 44 && m.result && !m.stopped)).toHaveLength(1);
   });

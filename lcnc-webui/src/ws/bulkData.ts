@@ -691,8 +691,10 @@ export const toolTableVersion = ref(0);
 // broadcasts. Null when no program is loaded or the fetch failed.
 export const gcodeContent = ref<string | null>(null);
 // A preview payload is being decoded off-thread (previewWorker) — from the
-// post to its reply or failure. The collision check pauses meanwhile (plan
-// „Prüfung im Lauf“ 4: the decode and a sweep would compete for the cores).
+// post to its reply or failure. A new collision check waits for the adoption
+// (`_colAdopted`, the run admission); a check already running computes on
+// through the decode (operator 2026-11-26 — it used to pause, plan „Prüfung
+// im Lauf“ 4).
 export const previewDecoding = ref(false);
 // THIS preview request's own failure (VP188-02 E2, Codex R191 rest B): the
 // decode of `version` of `file` failed — the worker's error reply or its

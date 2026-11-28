@@ -672,8 +672,9 @@ const posTitle = computed(() => probeStops.value.length
 // has covered the route (operator 2026-10-31), and the clashes found so far
 // show as the sweep finds them (collisionPartial); the Sim tab keeps its own
 // bar. There is no
-// button (2026-09-13): sweeps are open-ended, pause on camera interaction
-// and hidden tabs, park on a rotary jog and resume by themselves; a sweep is
+// button (2026-09-13): sweeps are open-ended and run through (operator
+// 2026-11-26: no pause for a run, a re-parse, a dialog, the camera or a
+// hidden tab), park on a rotary jog and resume by themselves; a sweep is
 // only dropped by a superseding change (program, touch-off, tool).
 const stoppedTitle = computed(() => {
   const st = props.collisionStopped;
