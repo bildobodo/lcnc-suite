@@ -267,7 +267,7 @@ def main(argv=None) -> int:
         return 2
     steps = [nr.make_tree(a.commit, "3axis_xyz"), nr.make_copy("3axis_xyz"), nr.start_copy(), nr.connect_client(),
              make_step(nr, a.only)]
-    with heavy_lock("startplan", wait=3600):
+    with heavy_lock("startplan", wait=None):   # as a gate: behind every holder
         try:
             report = nr.run(SystemHost(), steps, a.run_dir)
         except rl.TakeOverRefused as e:
