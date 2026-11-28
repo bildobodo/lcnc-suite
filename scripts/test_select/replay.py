@@ -177,8 +177,9 @@ def _reader_rules() -> dict[str, dict[str, Rule]]:
                   "device_token": (OPT, lambda v: v is None or isinstance(v, str)), "device_storage": (OPT, _str)},
         # "heartbeat": a seq outside [0, 2^53) is booked as none; none is fine
         "heartbeat": {"seq": (OPT, _seq)},
-        # "tab_visibility": not a JSON boolean → dropped, the state stays
-        "tab_visibility": {"hidden": (REQ, _bool)},
+        # "tab_visibility": not a JSON boolean → dropped, the state stays; the
+        # visibility epoch (plan checks v3 §2.1) an integer ≥ 0, a bool none
+        "tab_visibility": {"hidden": (REQ, _bool), "epoch": (OPT, _nonneg_int)},
         # "safety_trip_ack": a missing or other id clears nothing — the CURRENT
         # trip's id, offline only its form
         "safety_trip_ack": {"id": (REQ, _nonempty_str)},

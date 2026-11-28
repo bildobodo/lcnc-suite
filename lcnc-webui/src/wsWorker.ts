@@ -15,13 +15,15 @@
 // anything changed — same single socket, same client_id, byte-identical frames.
 
 type Cfg = { url: string; session: string; resumeArmed: boolean; hidden: boolean;
-  deviceToken: string | null; deviceStorage: string };
+  deviceToken: string | null; deviceStorage: string;
+  /** The page's visibility epoch (plan checks v3 §2.1): every tab_visibility names it. */
+  epoch: number };
 
 type MainMsg =
   | { type: "connect"; url: string; session: string; resumeArmed: boolean; hidden: boolean;
-      deviceToken: string | null; deviceStorage: string }
+      deviceToken: string | null; deviceStorage: string; epoch?: number }
   | { type: "send"; payload: string; cmd?: string; dropIfClosed?: boolean }
-  | { type: "updateConfig"; resumeArmed?: boolean; hidden?: boolean; fireHeartbeat?: boolean }
+  | { type: "updateConfig"; resumeArmed?: boolean; hidden?: boolean; epoch?: number; fireHeartbeat?: boolean }
   | { type: "witness"; tick: number; n: number }
   | { type: "clock"; p0: number }
   | { type: "close" };
@@ -292,7 +294,7 @@ function openSocket(probed = false) {
     }
     cfg!.resumeArmed = false; // consumed
     try {
-      ws!.send(JSON.stringify({ cmd: "tab_visibility", hidden: cfg!.hidden }));
+      ws!.send(JSON.stringify({ cmd: "tab_visibility", hidden: cfg!.hidden, epoch: cfg!.epoch }));
     } catch { /* safe-silent: advisory hint; a throw means the socket is dying and onclose recovers */ }
     // Flush queued user commands AFTER the handshake.
     while (preOpenQueue.length) {
@@ -373,7 +375,7 @@ self.onmessage = (ev: MessageEvent<MainMsg>) => {
     case "connect":
       teardown();
       cfg = { url: msg.url, session: msg.session, resumeArmed: msg.resumeArmed, hidden: msg.hidden,
-        deviceToken: msg.deviceToken, deviceStorage: msg.deviceStorage };
+        deviceToken: msg.deviceToken, deviceStorage: msg.deviceStorage, epoch: msg.epoch ?? 0 };
       wantConnected = true;
       openSocket();
       break;
@@ -405,10 +407,11 @@ self.onmessage = (ev: MessageEvent<MainMsg>) => {
     case "updateConfig":
       if (cfg) {
         if (msg.resumeArmed !== undefined) cfg.resumeArmed = msg.resumeArmed;
+        if (msg.epoch !== undefined) cfg.epoch = msg.epoch;
         if (msg.hidden !== undefined) {
           cfg.hidden = msg.hidden;
           if (ws && ws.readyState === WebSocket.OPEN) {
-            try { ws.send(JSON.stringify({ cmd: "tab_visibility", hidden: cfg.hidden })); } catch { /* safe-silent: advisory hint; a throw means the socket is dying and onclose recovers */ }
+            try { ws.send(JSON.stringify({ cmd: "tab_visibility", hidden: cfg.hidden, epoch: cfg.epoch })); } catch { /* safe-silent: advisory hint; a throw means the socket is dying and onclose recovers */ }
           }
         }
       }

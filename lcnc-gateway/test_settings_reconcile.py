@@ -281,6 +281,9 @@ class _RouteCase(unittest.TestCase):
         self.h = _Harness()
         self.h.__enter__()
         self.addCleanup(self.h.__exit__)
+        # the waits between heartbeats here are the test's, never a stalled page
+        # (the harness restores it)
+        gateway._HB_STALL_SEC = 60.0
 
     def _quiet_poller(self, *, event: bool):
         """No poller: no new generation ever (R2) — `_published` none, the

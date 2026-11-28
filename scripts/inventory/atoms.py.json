@@ -858,6 +858,9 @@
     },
     {
      "id": "status:type"
+    },
+    {
+     "id": "status:vis_epoch"
     }
    ],
    "unresolved": []

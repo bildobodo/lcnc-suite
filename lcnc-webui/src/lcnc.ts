@@ -223,7 +223,7 @@ export type WsCommand =
   | { cmd: "halshow_live"; on: boolean }
   // Tab visibility — gateway pauses status fan-out to hidden tabs to keep
   // the asyncio loop responsive under multi-tab storm conditions.
-  | { cmd: "tab_visibility"; hidden: boolean }
+  | { cmd: "tab_visibility"; hidden: boolean; epoch: number }
   // Safety trip acknowledgment (clears sticky trip, re-allows arming)
   | { cmd: "safety_trip_ack"; id: string };
 

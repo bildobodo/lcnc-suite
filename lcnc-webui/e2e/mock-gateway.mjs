@@ -349,9 +349,24 @@ server.on("upgrade", (req, socket, head) => {
   target.handleUpgrade(req, socket, head, (ws) => target.emit("connection", ws, req));
 });
 
+// The gateway's per-connection status rules (plan checks v2 §2 / v3 §2,
+// Codex R514 MT514-02, R516 rest B): a HIDDEN connection gets no status (the
+// storm guard) — every other frame, settings_changed included, still goes —
+// and every status names the visibility epoch its connection told with
+// `tab_visibility` (`vis_epoch`; null before it did). A ctl status may name
+// its own: `__visEpoch` a number, or "stale" (the connection's epoch − 1 — a
+// recording from before the show).
+const isStatusFrame = (f) => !!f && (f.type === "status" || f.type === "status_delta");
+function sendTo(ws, frame) {
+  if (ws.readyState !== 1) return;
+  if (!isStatusFrame(frame)) { ws.send(JSON.stringify(frame)); return; }
+  if (ws.visHidden) return;
+  const { __visEpoch: own, ...f } = frame;
+  const epoch = own === "stale" ? (ws.visEpoch ?? 0) - 1 : own !== undefined ? own : (ws.visEpoch ?? null);
+  ws.send(JSON.stringify({ ...f, vis_epoch: epoch }));
+}
 function broadcast(frame) {
-  const s = JSON.stringify(frame);
-  for (const client of wss.clients) if (client.readyState === 1) client.send(s);
+  for (const client of wss.clients) sendTo(client, frame);
 }
 
 // While true, the mock stops echoing full status on incoming messages (initial
@@ -511,7 +526,9 @@ wss.on("connection", (ws, req) => {
   // the HTTP record's id where a browser routed the handshake (Firefox, replay 5b)
   replay({ kind: "open", conn, origin: originOf(req), req_id: req.headers["x-e2e-req"] ?? null });
   ws.on("close", () => { openAsks.delete(ws); replay({ kind: "close", conn }); });
-  for (const frame of connectFrames()) ws.send(JSON.stringify(frame));
+  ws.visEpoch = null;    // not told yet: no status qualifies (plan checks v3 §2)
+  ws.visHidden = false;
+  for (const frame of connectFrames()) sendTo(ws, frame);
   ws.on("message", (buf) => {
     let msg = null;
     try { msg = JSON.parse(String(buf)); } catch { /* non-JSON — fall through */ }
@@ -523,6 +540,11 @@ wss.on("connection", (ws, req) => {
       if (hellos.length > 50) hellos.shift();
       if (refuseWs) { try { ws.close(1001, "server shutdown"); } catch { /* ignore */ } return; }
       if (settingsOnHello) ws.send(JSON.stringify(withDevice({ type: "settings_init", settings: settingsStore })));
+    }
+    if (cmd === "tab_visibility") {
+      // the reader's rules: a JSON boolean, an integer epoch ≥ 0 (else kept)
+      if (typeof msg.hidden === "boolean") ws.visHidden = msg.hidden;
+      if (Number.isInteger(msg.epoch) && msg.epoch >= 0) ws.visEpoch = msg.epoch;
     }
     if (cmd === "jog_renew") {
       renewals.push({ t: performance.now(), ids: msg.ids });
@@ -611,16 +633,17 @@ wss.on("connection", (ws, req) => {
     // the gateway's first status after one (`timing.server_ms`, `hb_seq` —
     // the page's round-trip bound pairs them), with its monotonic stamp and
     // pid (`g_mono_ms`, `g_pid` — the browser-PC report's ordering, R185)
-    if (!quiet) ws.send(JSON.stringify(cmd === "heartbeat"
+    if (!quiet) sendTo(ws, cmd === "heartbeat"
       ? { ...withEnvelope(state), timing: { server_ms: 0.2, ...(Number.isInteger(msg?.seq) ? { hb_seq: msg.seq } : {}),
                                             g_mono_ms: Math.round(performance.now() * 1000) / 1000, g_pid: process.pid } }
-      : withEnvelope(state)));
+      : withEnvelope(state));
   });
 });
 
 // Control protocol (frames.spec.ts): each message gets an {ok} reply so the
 // spec can sequence assert-before -> broadcast -> assert-after without races.
 //   {op: "status_delta", data: {...}}  fold into state.data + broadcast delta
+//                                      (visEpoch: a number or "stale" — the frame's own vis_epoch)
 //   {op: "raw", frame: {...}}          broadcast any frame verbatim
 //   {op: "hb_answer"}                  answer each client's latest heartbeat (quiet mode)
 //   {op: "renewals"}                   the jog lease's renewals and the heartbeats, timed (P1b)
@@ -643,7 +666,8 @@ ctlWss.on("connection", (ws) => {
         if (v === null) delete envelope[k]; else envelope[k] = v;
       }
       broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: m.data ?? {},
-        ...("tool_meta" in m ? { tool_meta: m.tool_meta } : {}) }));
+        ...("tool_meta" in m ? { tool_meta: m.tool_meta } : {}),
+        ...(m.visEpoch !== undefined ? { __visEpoch: m.visEpoch } : {}) }));
     } else if (m.op === "quiet") {
       quiet = m.on === true;
     } else if (m.op === "hb_answer") {
@@ -652,8 +676,8 @@ ctlWss.on("connection", (ws) => {
       // — the browser-PC witness ticks follow answers (Codex R186)
       for (const client of wss.clients) {
         if (client.readyState !== 1 || !Number.isInteger(client.lastHbSeq)) continue;
-        client.send(JSON.stringify(withEnvelope({ type: "status_delta", armed: state.armed, data: {},
-          timing: { server_ms: 0.2, hb_seq: client.lastHbSeq, g_mono_ms: Math.round(performance.now() * 1000) / 1000, g_pid: process.pid } })));
+        sendTo(client, withEnvelope({ type: "status_delta", armed: state.armed, data: {},
+          timing: { server_ms: 0.2, hb_seq: client.lastHbSeq, g_mono_ms: Math.round(performance.now() * 1000) / 1000, g_pid: process.pid } }));
       }
     } else if (m.op === "reset") {
       // Restore the pristine state: the worker's baseline fixture sends this

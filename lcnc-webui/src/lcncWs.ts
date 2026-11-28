@@ -27,7 +27,7 @@ import { macroFilesVersion } from "./macroFiles";
 import { noteClockExchange, noteHeartbeatReply, noteHeartbeatSentAt, receiptOnPage, resetClockRelation } from "./viewerPerf";
 import {
   buildWsUrl, captureArmedForResume, connectTransport, rebindTransport,
-  persistArmedForReload, postWorkerConfig, postWorkerProbe, sendCommand, terminateTransport,
+  persistArmedForReload, postWorkerConfig, postWorkerProbe, sendCommand, setTransportVisEpoch, terminateTransport,
 } from "./ws/wsTransport";
 import {
   fetchCompGrid, fetchSurfacePoints, resetBulkVersionsOnClose,
@@ -36,7 +36,7 @@ import {
 import {
   handleStatusError, handleStatusMessage, handleStartAskVoided, noteBulkData,
   noteFrameSample, noteHeartbeatSent, notePong, pushMessage,
-  rebaseStatusDelta, resetOnClose, safetyTrip,
+  rebaseStatusDelta, resetOnClose, safetyTrip, noteVisibility, noteConnectionEdge,
 } from "./ws/statusStore";
 
 // ---------- Connection-level state (owned here) ----------
@@ -56,6 +56,7 @@ export {
   status, lcncError, safetyTrip, tripReasonLabel, readerStale, safetyChainIncomplete, configWarning,
   previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, type PreviewRefresh,
   previewTableStale, previewBasisPending, previewOrigin, runBasis, rflStatus, startAskVoided, driftDecision, previewWait, statusReceiptOf,
+  startAdmitted, onStartAdmission,
   latency, networkLatency, timingStats, messages, unreadCount,
   resetTimingStats, getTimingCsv, dismissMessage, clearAllMessages, markMessagesRead,
   pushMessage,
@@ -100,9 +101,13 @@ const _onVisibility = () => {
     visibilityState: document.visibilityState,
     hidden,
   });
+  // A new visibility epoch (plan checks v3 §2): the collision start
+  // admission closes until a status recorded for it is adopted.
+  const epoch = noteVisibility(hidden);
+  setTransportVisEpoch(epoch);
   // Relay to the worker, which owns the socket. When becoming visible, also
   // request an immediate heartbeat so the gateway's last_hb is fresh at once.
-  postWorkerConfig({ hidden, fireHeartbeat: !hidden });
+  postWorkerConfig({ hidden, epoch, fireHeartbeat: !hidden });
 };
 if (typeof window !== "undefined") {
   document.addEventListener("visibilitychange", _onVisibility);
@@ -112,6 +117,7 @@ if (typeof window !== "undefined") {
  *  what belonged to it ends here. */
 function connectionGone() {
   connected.value = false;
+  noteConnectionEdge();       // its frames, flushed later, open no check start (R516 B)
   noteSaveConnectionLost();   // a settings save in flight is not saved (UX-08)
   noteFieldsConnectionLost(); // … and refuses no field (P5)
   settleAwaitedReplies();     // a request in flight has no answer coming
@@ -159,6 +165,7 @@ function onWorkerMessage(m: any) {
   switch (m?.type) {
     case "open":
       emitTelemetry("ws.open", { dt_ms: m.dtMs, attempt: m.attempt });
+      noteConnectionEdge();       // a new connection: its own status opens the start admission
       connected.value = true;
       serverShuttingDown.value = false;
       macroFilesVersion.value++;   // the macro list as this gateway has it

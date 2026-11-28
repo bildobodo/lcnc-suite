@@ -171,6 +171,7 @@ function spawnWorker(): void {
     session: _sessionId,
     resumeArmed: _prevArmed,
     hidden: typeof document !== "undefined" ? document.hidden : false,
+    epoch: _visEpoch,
     // The device profile the connection binds to with its hello (settings
     // split): the token, or why there is none.
     deviceToken: deviceToken(),
@@ -213,6 +214,13 @@ export function postWorkerProbe(m: { type: "witness"; tick: number; n: number } 
   if (wsWorker) {
     try { wsWorker.postMessage(m); } catch { /* safe-silent: worker mid-teardown — a lost probe is a missing proof, never a false one */ }
   }
+}
+
+/** The page's visibility epoch (statusStore.noteVisibility): a new
+ *  connection's `tab_visibility` names it (plan checks v3 §2.1). */
+let _visEpoch = 0;
+export function setTransportVisEpoch(epoch: number): void {
+  _visEpoch = epoch;
 }
 
 /** Relay config to the worker (hidden state, immediate heartbeat, resume). */

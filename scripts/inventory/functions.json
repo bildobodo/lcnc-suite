@@ -626,7 +626,7 @@
     "setting:macroBar.bar": "readable"
    }}},
   {"id": "F-SIM", "area": "ansicht", "name": "Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab",
-   "atoms": ["control:ScrubBar.vue|*=6", "control:SimPanel.vue|*=5", "status:drift_decision"],
+   "atoms": ["control:ScrubBar.vue|*=6", "control:SimPanel.vue|*=5", "status:drift_decision", "status:vis_epoch"],
    "statements": [
     {"id": "S1", "kind": "Daten", "text": "Ein in dieser Sitzung nie geladenes Werkzeug zeigt die Simulation als Zylinder der Tabelle, und genau diesen Körper prüft die Kollisionsprüfung — keine Bibliotheksform wird gezeigt, bevor sie geprüft wird.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "tool-shape-sim.viewer.spec.ts", "title": "a tool never loaded: today's cylinder is drawn and is what the check poses"}]}
    ]},

@@ -506,6 +506,54 @@ export function statusReceiptOf(st: unknown): number | undefined {
 }
 let _lastToolMeta: { num: number; meta: any } | null = null;
 
+// ---------- The collision check's start admission (plan checks v3 §2, R516 B) ----------
+// A hidden tab gets no status (the gateway's storm guard), so its view of
+// the machine stops at the hide. After a show, a NEW check may start only
+// once a status RECORDED for this connection and this visibility epoch is
+// adopted — never on `document.hidden` turning false, an old frame flushed
+// at the show, or a client-list patch. The page counts its visibility
+// epochs (each change) and its connection edges (each open and close); the
+// WS worker sends the epoch with `tab_visibility`, the gateway echoes it as
+// `vis_epoch` only on a status recorded after that show; the frame keeps the
+// connection it came on, and the flush that ADOPTS a qualifying frame opens
+// the admission — in the same task. Hiding again or a connection edge
+// closes it (the epoch or the connection no longer match).
+let _visEpoch = 0;
+let _pageHidden = typeof document !== "undefined" ? document.hidden : false;
+let _conn = 0;
+let _pendingConn = -1;
+let _admitted: { conn: number; epoch: number } | null = null;
+const _admitListeners = new Set<() => void>();
+
+/** The page's visibility changed: a new epoch (returned — the worker sends
+ *  it with `tab_visibility`); the admission closes until a status of it. */
+export function noteVisibility(hidden: boolean): number {
+  _visEpoch++;
+  _pageHidden = hidden;
+  _admitted = null;
+  return _visEpoch;
+}
+/** The epoch the page is in (what a new connection's `tab_visibility` says). */
+export function currentVisEpoch(): number {
+  return _visEpoch;
+}
+/** A connection opened or closed: frames of another connection, adopted
+ *  later, open nothing. */
+export function noteConnectionEdge(): void {
+  _conn++;
+  _admitted = null;
+}
+/** May a NEW collision check start now (plan checks v3 §2.2)? */
+export function startAdmitted(): boolean {
+  return !!_admitted && _admitted.conn === _conn && _admitted.epoch === _visEpoch && !_pageHidden;
+}
+/** Called in the flush that opens the admission (synchronously, after the
+ *  qualifying status is `status.value`). Returns the unsubscribe. */
+export function onStartAdmission(fn: () => void): () => void {
+  _admitListeners.add(fn);
+  return () => { _admitListeners.delete(fn); };
+}
+
 /**
  * status_delta frame: merge incoming changed fields onto the most recent
  * known data, then the caller falls through as a normal status. Server
@@ -732,6 +780,7 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   // Buffer status as plain data — flush to reactive ref once per rAF.
   // When messages queue up, only the latest triggers Vue reactivity.
   _pendingStatus = msg;
+  _pendingConn = _conn;   // the connection it came on — checked at the flush (R516 B)
   lcncError.value = null;
   if (!_flushScheduled) {
     _flushScheduled = true;
@@ -774,8 +823,18 @@ function _flushPending(): void {
     _applyBulkCarry(_pendingStatus);
     if (_pendingRx > 0) _rxOf.set(_pendingStatus, _pendingRx);
     _pendingRx = 0;
-    status.value = _pendingStatus;
+    const st = _pendingStatus;
+    // a status recorded for THIS connection and THIS epoch, adopted now (an
+    // older frame, another connection's, a hidden page's opens nothing)
+    const qualifies = _pendingConn === _conn && typeof st.vis_epoch === "number" && st.vis_epoch === _visEpoch && !_pageHidden;
+    status.value = st;
     _pendingStatus = null;
+    if (qualifies && !startAdmitted()) {
+      _admitted = { conn: _conn, epoch: _visEpoch };
+      for (const fn of _admitListeners) {
+        try { fn(); } catch (e) { console.error("[status] start admission listener failed:", e); }
+      }
+    }
   }
 }
 

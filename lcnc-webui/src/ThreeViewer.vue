@@ -16,7 +16,7 @@ import {
   failedParts, loadMachineAssets, getCachedGeometry, getCollisionGeometry, getToolMeta, setToolMeta, machineReady,
 } from "./viewer/machineAssetCache";
 
-import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, type ViewerInit, type ViewerGcode } from "./lcncWs";
+import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, type ViewerInit, type ViewerGcode } from "./lcncWs";
 import { driftVerdict, type DriftWait } from "./viewer/driftWait";
 import { loadViewerDefaults, loadCameraDefaults, saveCameraDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, type OnTopLayer, type Vec3, type Layer } from "./defaults";
 import { useProgramMarks, useRunDisplay } from "./viewer/runDisplay";
@@ -2323,6 +2323,10 @@ async function buildFromInit(init: ViewerInit) {
         // time, words and compute ends with their receipt (page clock), the
         // model words (instance ↔ shard), the results' receipt.
         setCollisionWitness: (on: boolean) => { _colWitnessAll = on; },
+        // The start admission (plan checks v3 §2): open or not, what is
+        // owed, the refusals by path, the logical job owned.
+        getStartGate: () => ({ admitted: startAdmitted(), owed: _colStartOwed, continueOwed: _colContinueOwed,
+                               refused: { ..._colGateRefused }, job: _colJob }),
         collisionTick: () => issueWitnessTick(),
         getWitnessLog: () => ({ ticks: _colWitLog.ticks.slice(), words: _colWitLog.words.slice(), ends: _colWitLog.ends.slice(),
                                 models: _colWitLog.models.slice(), results: _colWitLog.results.slice() }),
@@ -3783,7 +3787,11 @@ function _colOnMessage(m: ColMessage) {
         // the same request again — its basis, its range, its run and whether
         // the result on screen stays (Codex R116 VP-I70: it went out as a
         // whole-track check of no run, and the run check stuck "provisional")
-        runCollisionCheck(_colPendingTrack ?? undefined, _colPendingRun);
+        // — a repair of the job this page OWNS: it passes a closed start
+        // admission (plan checks v3 §2.3), bound to the logical job, its
+        // track and its basis
+        runCollisionCheck(_colPendingTrack ?? undefined, _colPendingRun,
+                          { repairOf: _colJob, track: _colPendingTrack, basis: _colPendingRun?.basis ?? null });
         return;
       }
       if (m.progress != null && !m.result) {
@@ -3870,10 +3878,14 @@ function _colOnMessage(m: ColMessage) {
       if (run && _colReqRunGen === run.gen && run.phase === "provisional") {
         _colRunLog.push("full");
         collisionRun.value = { ...run, phase: "full" };
-        const t = collisionTrack.value;
+        const t = collisionTrack.value, job = _colJob;
         setTimeout(() => {
           if (collisionRun.value?.gen !== run.gen || !t) return;
-          runCollisionCheck(t, { basis: run.basis, gen: run.gen, keepShown: true });
+          // the full phase of the SAME admitted run check (plan 3b: one job,
+          // its basis fixed at the run's start) — continued through a closed
+          // start admission like a repair (a deviation named in the decision
+          // record: plan checks v3 §2.3 names only the needBodies repairs)
+          runCollisionCheck(t, { basis: run.basis, gen: run.gen, keepShown: true }, { repairOf: job, track: t, basis: run.basis });
         }, 0);
       }
 }
@@ -3883,6 +3895,7 @@ function _colOnMessage(m: ColMessage) {
 // (runCollisionCheck early-returns on it, and every auto-run goes through
 // runCollisionCheck).
 function _colFail() {
+  _colJob = 0;
   collisionBusy.value = false;
   _colStopPending = false;
   collisionProgress.value = 0;
@@ -3909,6 +3922,7 @@ function cancelCollisionCheck() {
   // next sweep (it used to be terminated + recreated + rebuilt per cancel).
   if (_colWorker && (collisionBusy.value || collisionResumable.value)) _colWorker.postMessage({ cancel: _colReqId });
   _colReqId++;
+  _colJob = 0;   // the job is no one's: a late needBodies repairs nothing
   _colReleaseContacts();
   collisionBusy.value = false;
   _colStopPending = false;
@@ -3932,6 +3946,9 @@ function stopCollisionCheck() {
 /** Resume the parked sweep where it stopped. */
 function continueCollisionCheck() {
   if (!simulationOn.value || _colNotChecked() || !_colWorker || collisionBusy.value || !collisionResumable.value) return;
+  // a parked check continues only on a fresh status (plan checks v3 §2.2):
+  // hidden, it stays parked — part of the park
+  if (!_colStartAdmitted("continue")) return;
   collisionBusy.value = true;
   collisionResumable.value = false;
   collisionStopped.value = null;
@@ -3953,7 +3970,7 @@ function _rotaryNow(): number[] | null {
  *  sweep still running or parked falls back to the full entry-track sweep
  *  (the worker holds one sweep). */
 function runEntryCheck(entry: ScrubTrack, base: ScrubTrack | null) {
-  if (!simulationOn.value || _colNotChecked()) return;
+  if (!simulationOn.value || !_colStartAdmitted("entry") || _colNotChecked()) return;
   // The program's own sweep is never cancelled for a sim entry; the entry
   // segment runs BESIDE it as a side sweep (viewer/sweepEntry.ts).
   const plan = planEntryCheck({
@@ -4027,7 +4044,8 @@ function _colOnSideMessage(m: { id: number; progress?: number; firstTouch?: bool
       return;
     }
     _colModelSent = null;
-    _colPostSide(side.slice, side.entry, side.base, side.shift, true, side.run);
+    // a repair of the side job this page owns (plan checks v3 §2.3)
+    _colPostSide(side.slice, side.entry, side.base, side.shift, true, side.run, { repairOf: side.id });
     return;
   }
   _colSide = null; collisionSideFirst.value = null;
@@ -4326,7 +4344,11 @@ function _colMsgContent(track: ScrubTrack, basis: CheckBasis, side: boolean, ran
  *  `keepShown`: the provisional result stays on screen while the full one
  *  runs (its findings land only when it is done). */
 interface RunSweep { basis: CheckBasis; gen: number | null; range?: { from: number }; keepShown?: boolean }
-function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep) {
+/** A repair or continuation of the job this page OWNS (plan checks v3 §2.3):
+ *  its logical job, track and basis — passed only by the needBodies repost
+ *  and the run check's full phase. */
+interface OwnedJob { repairOf: number; track: ScrubTrack | null; basis: CheckBasis | null }
+function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep, own?: OwnedJob) {
   // The MAIN sweep always runs the program's own (base) track; the sim
   // entry segment is a side sweep (runEntryCheck).
   // toRaw: structured clone refuses Vue Proxies. The gcode payload is
@@ -4334,7 +4356,12 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep) {
   // arrives with its nested arrays proxied — unwrap at the boundary so the
   // post below cannot throw on a caller's reactivity choice.
   const track = toRaw(trackOverride ?? viewerGcode.value?.scrubTrack ?? null) as ScrubTrack | null;
-  if (!simulationOn.value || _colNotChecked() || !track || collisionBusy.value) return;
+  // the job this page owns, on its own track and basis — never a passed
+  // `run` alone (Codex R515: no proof of ownership)
+  const owned = !!own && own.repairOf !== 0 && own.repairOf === _colJob && !!track && own.track === track
+    && !!run && own.basis === run.basis;
+  if (!simulationOn.value || (!owned && !_colStartAdmitted("check")) || _colNotChecked() || !track || collisionBusy.value) return;
+  if (!owned) _colJob = ++_colJobSeq;   // a new logical job (a superseding start)
   const id = ++_colReqId;
   _colReleaseContacts();
   const basis = run?.basis ?? _checkBasisNow();
@@ -4391,8 +4418,12 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep) {
  *  becomes the overlay merged at display time. Never touches the busy flag
  *  or the main run's state. */
 function _colPostSide(slice: ScrubTrack, entry: ScrubTrack, base: ScrubTrack, shift: number, retried = false,
-                      run?: { gen: number; basis: CheckBasis }) {
-  if (!simulationOn.value || _colNotChecked()) return;
+                      run?: { gen: number; basis: CheckBasis }, own?: { repairOf: number }) {
+  // the retry of the side job this page owns: the same slice, entry, base
+  // and run (plan checks v3 §2.3)
+  const owned = !!own && !!_colSide && _colSide.id === own.repairOf && _colSide.slice === slice
+    && _colSide.entry === entry && _colSide.base === base && _colSide.run === run;
+  if (!simulationOn.value || (!owned && !_colStartAdmitted("side")) || _colNotChecked()) return;
   const id = -(++_colSideSeq);
   // sim entry: the machine is off and idle — the live state, which is the
   // base result's basis (a change since cleared it, _colOnInputChange); a
@@ -4419,6 +4450,50 @@ function _colPostSide(slice: ScrubTrack, entry: ScrubTrack, base: ScrubTrack, sh
     if (run) _colRunSideFailed(run.gen, "the check could not be sent");
   }
 }
+
+// ---- The start admission (plan checks v3 §2, Codex R515/R516 rest B) ----
+// A hidden tab gets no status, so after a show its view of the machine is
+// old until a status RECORDED for this connection and this visibility epoch
+// is adopted (ws/statusStore.ts startAdmitted). Every path that starts a NEW
+// check — the re-check timer, a run check and its reuse, the run's entry, a
+// simulation entry, a parked check's continue, a main or side post — asks
+// this ONE admission before it changes anything; a check already admitted
+// computes on, and the repairs of an owned job (`_colJob`) pass. A refusal
+// is owed: the flush that opens the admission catches up ONCE (after the
+// watchers that fresh status set off) — a re-check, a settle wait for a
+// parked check. Nothing running is cancelled by a show.
+/** The logical job this page owns (a gated start's), 0 = none. */
+let _colJob = 0;
+let _colJobSeq = 0;
+let _colStartOwed = false;
+let _colContinueOwed = false;
+/** Refusals by path while the admission was closed (__viewerDiag.getStartGate). */
+const _colGateRefused: Record<string, number> = {};
+function _colStartAdmitted(path: string): boolean {
+  if (!simulationOn.value) return false;
+  if (startAdmitted()) return true;
+  // a parked check's continue is owed as a settle wait, every other start as
+  // the refused re-check replayed (never a restart of a parked check)
+  if (path === "continue") _colContinueOwed = true;
+  else _colStartOwed = true;
+  _colGateRefused[path] = (_colGateRefused[path] ?? 0) + 1;
+  return false;
+}
+function _colCatchUp() {
+  const start = _colStartOwed, cont = _colContinueOwed;
+  _colStartOwed = _colContinueOwed = false;
+  if (!simulationOn.value || !startAdmitted()) return;
+  if (cont && collisionResumable.value && collisionStopped.value?.reason === "motion") {
+    // the pose must still settle: the settle wait again, from now
+    clearTimeout(_colSettleTimer);
+    _colSettleTimer = setTimeout(_colOnRotarySettled, ROTARY_SETTLE_MS);
+  }
+  // the refused start replayed: the re-check timer — what a refused timer
+  // body, run check or entry would have done goes through it once
+  if (start) _colScheduleAuto();
+}
+const _offStartAdmission = onStartAdmission(() => nextTick(_colCatchUp));
+onUnmounted(_offStartAdmission);
 
 // The sweep keeps itself current — no manual trigger. Auto-runs: on
 // program load (base track — marks appear before sim is ever entered), on
@@ -4448,6 +4523,8 @@ function _colScheduleAuto() {
     _colAutoPending = false;
     _debounceFired.check++;
     if (!simulationOn.value) return;
+    // no NEW check on a state the page has not seen fresh (plan checks v3 §2)
+    if (!_colStartAdmitted("auto")) return;
     if (_colNotChecked()) { _colHeldByRun = true; return; }
     if (simMode.value) return;               // ScrubBar re-checks with the entry track
     if (!machineReady.value) return;         // geometry loading — machineReady watcher retries
@@ -4525,7 +4602,7 @@ watch(() => [viewerGcode.value?.publishedVersion, previewBasisPending.value, pre
  *  (plan 3a): the provisional range from the run's point — read once, here —
  *  then the full check; without an attached position the full one at once. */
 function _startRunCheck(): boolean {
-  if (!simulationOn.value || _colNotChecked()) return false;
+  if (!simulationOn.value || !_colStartAdmitted("run") || _colNotChecked()) return false;
   const g = viewerGcode.value, track = g?.scrubTrack, rb = runBasis.value;
   if (!g || !track || !rb || collisionRun.value) return false;
   const adm = admitRunCheck({ origin: previewOrigin.value, shownVersion: g.publishedVersion ?? null,
@@ -4576,6 +4653,7 @@ function _startRunCheck(): boolean {
  *  coverage figure comes from another track. A running or parked main is
  *  never reused (its budget was set at its post): the caller re-posts it. */
 function _colReuseFinishedMain(): boolean {
+  if (!_colStartAdmitted("reuse")) return false;
   const g = viewerGcode.value, track = g?.scrubTrack, rb = runBasis.value, r = collisionResult.value;
   if (!g || !track || !rb || !r || collisionBusy.value || collisionResumable.value || collisionRun.value) return false;
   if (collisionTrack.value !== track || !_colBasis || _colBasis.kind !== "idle" || _colResultReq == null) return false;
@@ -4619,7 +4697,7 @@ function _colReuseFinishedMain(): boolean {
  *  record under the run budget. A pinned parse's run check starts when its
  *  publication arrives (path 1, unchanged). */
 function _colOnRunEntry(): void {
-  if (!simulationOn.value || _colNotChecked() || collisionRun.value) return;
+  if (!simulationOn.value || !_colStartAdmitted("run_entry") || _colNotChecked() || collisionRun.value) return;
   const g = viewerGcode.value, rb = runBasis.value;
   if (!g?.scrubTrack || !rb) return;
   const adm = admitRunCheck({ origin: previewOrigin.value, shownVersion: g.publishedVersion ?? null,

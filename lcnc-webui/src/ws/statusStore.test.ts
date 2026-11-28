@@ -600,3 +600,90 @@ describe("the toolsetter booking (P2, Codex R308–R309 FI308-04)", () => {
     expect(status.value?.toolsetter_booking ?? null).toBeNull();
   });
 });
+
+// The collision start admission (plan checks v3 §2, Codex R516 rest B): it
+// opens only in the flush that ADOPTS a status recorded for this connection
+// and this visibility epoch — never an old frame flushed at a show, a frame
+// of a closed connection, a client-list patch or a hidden page.
+describe("the collision start admission", () => {
+  async function store() {
+    vi.resetModules();
+    const m = await import("./statusStore");
+    m.noteConnectionEdge();                 // a connection opens
+    const opened: number[] = [];
+    m.onStartAdmission(() => opened.push(m.currentVisEpoch()));
+    return { m, opened };
+  }
+  const frame = (epoch: number | null | undefined, data: Record<string, unknown> = {}) =>
+    ({ type: "status", data, ...(epoch !== undefined ? { vis_epoch: epoch } : {}) });
+
+  it("opens ONCE in the flush that adopts a status of its epoch, after the status is the store's", async () => {
+    const { m, opened } = await store();
+    const e = m.noteVisibility(false);
+    m.handleStatusMessage(frame(e, { n: 1 }));
+    expect(m.startAdmitted(), "not before the flush").toBe(false);
+    let seen: unknown = null;
+    m.onStartAdmission(() => { seen = m.status.value?.data; });
+    flushRaf();
+    expect(m.startAdmitted()).toBe(true);
+    expect(opened).toEqual([e]);
+    expect(seen, "the listener sees the adopted status").toEqual({ n: 1 });
+    m.handleStatusMessage(frame(e, { n: 2 }));
+    flushRaf();
+    expect(opened, "once per epoch").toEqual([e]);
+  });
+
+  it("S4b: a status pending at the hide, flushed at the show, opens nothing; nor does a client-list patch", async () => {
+    const { m, opened } = await store();
+    const e1 = m.noteVisibility(false);
+    m.handleStatusMessage(frame(e1, { interp_state: 1 }));   // pending in the rAF buffer …
+    m.noteVisibility(true);                                   // … the tab hides …
+    m.noteVisibility(false);                                  // … and shows: a new epoch
+    flushRaf();                                               // the old frame is flushed now
+    expect(m.status.value?.data).toEqual({ interp_state: 1 }, );
+    expect(m.startAdmitted(), "the old frame's epoch is not the show's").toBe(false);
+    m.handleStatusError({ type: "status_error", error: "x", clients: [] });
+    expect(m.startAdmitted(), "a client-list patch opens nothing").toBe(false);
+    m.handleStatusMessage(frame(undefined));                  // a frame naming no epoch (an older gateway)
+    flushRaf();
+    m.handleStatusMessage(frame(null));                       // an unqualified recording
+    flushRaf();
+    expect(m.startAdmitted()).toBe(false);
+    expect(opened).toEqual([]);
+  });
+
+  it("S4d: hidden again before the qualifying frame drops the release; a frame of a closed connection opens nothing", async () => {
+    const { m, opened } = await store();
+    const e1 = m.noteVisibility(false);
+    m.noteVisibility(true);
+    m.handleStatusMessage(frame(e1));                         // the shown epoch's frame, adopted while hidden
+    flushRaf();
+    expect(m.startAdmitted()).toBe(false);
+    const e3 = m.noteVisibility(false);
+    m.handleStatusMessage(frame(e3));                         // pending …
+    m.noteConnectionEdge();                                   // … the connection closes …
+    m.noteConnectionEdge();                                   // … and a new one opens
+    flushRaf();                                               // the old connection's frame
+    expect(m.startAdmitted(), "another connection's frame").toBe(false);
+    m.handleStatusMessage(frame(e3));                         // the new connection's own
+    flushRaf();
+    expect(m.startAdmitted()).toBe(true);
+    expect(opened).toEqual([e3]);
+    m.noteVisibility(true);
+    expect(m.startAdmitted(), "hiding closes it").toBe(false);
+    m.noteConnectionEdge();
+    expect(m.startAdmitted()).toBe(false);
+  });
+
+  it("resetOnClose keeps the bulk carry and the pending frame's own connection (R516 B)", async () => {
+    const { m } = await store();
+    const e = m.noteVisibility(false);
+    m.noteBulkData("surface_points", 3, [1, 2]);
+    m.handleStatusMessage(frame(e));
+    m.resetOnClose();
+    m.noteConnectionEdge();
+    flushRaf();
+    expect(m.startAdmitted()).toBe(false);
+    expect(m.status.value?.surface_points, "the carry survives").toEqual([1, 2]);
+  });
+});

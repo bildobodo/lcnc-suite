@@ -1884,6 +1884,7 @@ async def _status_poller():
             # same hop so StatusPayload serialisation stays off the event
             # loop too.
             _poll_cycle += 1                 # (P5: a drain request is answered by a cycle that began after it)
+            _cycle_of_poll = _poll_cycle     # (and a show's epoch by a poll that began after it — plan checks v3 §2)
             t0 = time.monotonic()
             polled_link = current_link()     # the Link this poll reads (VM-I09)
             _set_phase("status_poller.poll_and_serialize")
@@ -2533,7 +2534,8 @@ async def _status_poller():
             _published = _ws_fanout_mod.StatusPublication(
                 gen=_gen, status=st, status_dict=status_dict, data_msgpack=_data_msgpack,
                 errors=errs, clients_list=_clients_list, probe_updates=probe_updates,
-                trip_basis={"gen": _gen, "epoch": _TRIP_EPOCH, **_trip_basis_in, "t_pub": _t_pub})
+                trip_basis={"gen": _gen, "epoch": _TRIP_EPOCH, **_trip_basis_in, "t_pub": _t_pub},
+                poll_cycle=_cycle_of_poll)
             # Broadcast: swap in a fresh unset event for future waiters, then
             # set the old one to wake all current waiters. This avoids the
             # clear/set race where a client checking _status_gen between set()
@@ -15135,6 +15137,14 @@ async def ws_endpoint(ws: WebSocket):
                             pass  # re-check on next iteration
                         continue
                     _last_gen = pub.gen
+                    # The visibility epoch bound to THIS recording (plan checks
+                    # v3 §2.1, Codex R516 rest B) — read in the same synchronous
+                    # stretch as `pub`: the epoch the connection had told, and
+                    # whether this poll BEGAN after that epoch's show. An await
+                    # below (the viewer_init send) never moves it onto a newer
+                    # epoch: an epoch changed meanwhile sends the frame unqualified.
+                    _vis_epoch_sel = client.vis_epoch
+                    _vis_fresh = pub.poll_cycle > client.show_cycle
                     # Phase-mark the per-client build (#35 fanout): with delta on,
                     # _use_shared is False so each client copies the shared dict
                     # (6005) + runs _diff_status_data (6066) + encodes its own
@@ -15236,6 +15246,7 @@ async def ws_endpoint(ws: WebSocket):
                         ),
                         probe_results=client.probe_results,
                         rfl_status=_rfl_status,
+                        vis_epoch=(_vis_epoch_sel if _vis_fresh and client.vis_epoch == _vis_epoch_sel else None),
                     )
 
                     # The toolsetter booking: on the connection's first frame and
@@ -15972,11 +15983,25 @@ async def ws_endpoint(ws: WebSocket):
                         _trace.emit("ws.tab_visibility_malformed", level="warn", client_id=client_id,
                                     kind=type(hidden).__name__)
                         continue
+                    # The page's visibility epoch (plan checks v3 §2.1): an
+                    # integer ≥ 0 — a bool is no epoch — else the state stays
+                    # and the trace says why. Absent: an older page, no epoch.
+                    epoch = msg.get("epoch")
+                    if epoch is not None and not (type(epoch) is int and epoch >= 0):
+                        _trace.emit("ws.tab_visibility_malformed", level="warn", client_id=client_id,
+                                    kind=type(epoch).__name__, field="epoch")
+                        continue
                     if client_id in _clients:
-                        _clients[client_id].hidden = hidden
+                        _c = _clients[client_id]
+                        _c.hidden = hidden
+                        if epoch is not None:
+                            _c.vis_epoch = epoch
+                            # the show boundary: polls begun so far are older
+                            # than this show; only a later one qualifies
+                            _c.show_cycle = _poll_cycle
                     _trace.emit(
                         "ws.tab_visibility",
-                        client_id=client_id, hidden=hidden,
+                        client_id=client_id, hidden=hidden, epoch=epoch,
                     )
                     continue
 

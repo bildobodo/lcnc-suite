@@ -90,6 +90,7 @@ const UNBOUNDED: Record<string, string> = {
   "device_delete.device": "a public profile id the store looks up",
   "timing_log.enable": "the reader's: a JSON boolean, else refused", "halshow_live.on": "the reader's: a JSON boolean, else refused",
   "tab_visibility.hidden": "the reader's: a JSON boolean, else the state stays (no reply by design)",
+  "tab_visibility.epoch": "the reader's: an integer ≥ 0 (a bool is none), else the state stays (plan checks v3 §2.1)",
   "safety_trip_ack.id": "the reader's: the CURRENT trip's id, else refused (package 3a Q363-2)",
   "jog_renew.ids": "the reader's: 1..16 positive integers (jog_lease.parse_renew_ids), else nothing renewed — the leases run out",
 };
@@ -132,7 +133,7 @@ const OPAQUE: Record<string, string> = {
   "client_diag.data": "diagnostics without effect",
 };
 /** The worker's own frames (wsWorker.ts): the fields each carries. */
-const WORKER_FRAMES: Record<string, string[]> = { hello: ["session", "resume_armed", "device_token", "device_storage"], tab_visibility: ["hidden"], heartbeat: ["seq"] };
+const WORKER_FRAMES: Record<string, string[]> = { hello: ["session", "resume_armed", "device_token", "device_storage"], tab_visibility: ["hidden", "epoch"], heartbeat: ["seq"] };
 
 const isMapType = (t: string) => /^Record<|^\{|^any$|^unknown$|\[\]$/.test(t) && !/^(string|number|boolean)\[\]$/.test(t);
 

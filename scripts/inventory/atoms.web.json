@@ -3162,6 +3162,7 @@
     {
      "id": "cmd:tab_visibility",
      "members": [
+      "epoch",
       "hidden"
      ]
     },
@@ -3254,6 +3255,7 @@
     {
      "id": "frame:tab_visibility",
      "members": [
+      "epoch",
       "hidden"
      ]
     }

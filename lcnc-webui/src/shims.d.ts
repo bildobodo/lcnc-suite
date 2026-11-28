@@ -53,6 +53,9 @@ interface ViewerDiag {
     results: Array<{ request: number; recv: number }>;
   };
   clearWitnessLog?: () => void;
+  /** The collision start admission (plan checks v3 §2): open or not, the
+   *  catch-up owed, the refusals by start path, the logical job owned. */
+  getStartGate?: () => { admitted: boolean; owed: boolean; continueOwed: boolean; refused: Record<string, number>; job: number };
   /** The published main view's questions, each kind's worst time in ms (Codex R158's measurement). */
   timeContactQueries?: () => { targets: number; ms: Record<string, number> } | null;
   getContacts?: () => {

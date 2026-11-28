@@ -112,6 +112,13 @@ class ClientState:
                                   # answers so the page pairs reply and send by id (Codex R183 VP182-02)
     send_pending: bool = False # status fan-out is in-flight to this client
     hidden: bool = False       # client tab is backgrounded (visibilityState)
+    # The page's visibility epoch as last told with `tab_visibility` (plan
+    # checks v3 §2, Codex R516 rest B; None = not told), and the poller's
+    # cycle count when a SHOW of that epoch was processed: a status qualifies
+    # for the epoch only from a poll that BEGAN after it (`poll_cycle >
+    # show_cycle`) — an older recording never becomes fresh by late wrapping.
+    vis_epoch: Optional[int] = None
+    show_cycle: int = 0
     session_id: Optional[str] = None  # tab-scoped UUID; basis for armed-resume across brief reconnects
     # This CONNECTION's key for protected HTTP writes (button gates BG-14,
     # Codex R204): unguessable, minted when the connection is accepted (not
@@ -202,6 +209,10 @@ class StatusPublication:
     clients_list: Any
     probe_updates: Any
     trip_basis: dict
+    # The poller cycle this tick's poll BEGAN in (`gateway._poll_cycle`,
+    # counted before the poll is dispatched): the show boundary of the
+    # visibility epoch compares against it (plan checks v3 §2.1, R516 B).
+    poll_cycle: int = 0
 
 
 def build_status_envelope(
@@ -225,6 +236,7 @@ def build_status_envelope(
     trip_basis: Optional[dict] = None,
     preview_wait: Optional[dict] = None,
     drift_decision: Optional[dict] = None,
+    vis_epoch: Optional[int] = None,
 ) -> dict:
     """Assemble the per-tick status envelope.
 
@@ -240,6 +252,12 @@ def build_status_envelope(
         "errors": errors,
         "clients": clients_list,
         "armed": armed,
+        # The visibility epoch this frame's RECORDING qualifies for (plan
+        # checks v3 §2.1, Codex R516 rest B), in every full and delta frame:
+        # the epoch the connection had told when the status loop SELECTED the
+        # publication, and only for a poll begun after that epoch's show —
+        # else None (a frame the page's start admission never opens on).
+        "vis_epoch": vis_epoch,
     }
     if safety_trip is not None:
         msg["safety_trip"] = safety_trip
