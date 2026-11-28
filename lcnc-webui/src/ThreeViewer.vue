@@ -38,7 +38,7 @@ import { runPlayhead } from "./viewer/runPlayhead";
 import { fmtCoord, fmtProgressTimes, fmtRpm, fmtNum, fmtPct, NO_VALUE } from "./format";
 import { framePose as defaultFramePose, DEFAULT_FRAME_DIR, orthoEyeDistance } from "./viewer/cameraFraming";
 import { useAxes, DEFAULT_AXES } from "./useAxes";
-import { notePendingReceipt, recordApply, recordRafTick, recordRender, setViewerPerfContext, setViewerPerfGl, setWitnessTickSink, timeSpan } from "./viewerPerf";
+import { issueWitnessTick, notePendingReceipt, recordApply, recordRafTick, recordRender, setViewerPerfContext, setViewerPerfGl, setWitnessTickSink, timeSpan } from "./viewerPerf";
 import { disposeObject } from "./viewer/disposal";
 import { normalizeKinematics, type KinRuntime } from "./viewer/kinematics";
 import { lineDistances, tipWcs, wcsTerms, type PartFrameMachine, type PartFrameWcs, anchorTerms, type AnchorTerms } from "./viewer/partFrame";
@@ -56,7 +56,7 @@ import { displayDecision } from "./viewer/displayPipeline";
 import type { CollisionBody, CollisionResult, ModelUse } from "./viewer/collision";
 import { partCollides, startDependentOf } from "./viewer/collision";
 import type { CollisionLineQuery } from "./viewer/collisionMarks";
-import type { CollisionWitness, PauseWhy } from "./viewer/collisionWorker";
+import type { CollisionComputeEnd, CollisionWitness, PauseWhy, ShardCost } from "./viewer/collisionWorker";
 import { copyTrackForWorker } from "./viewer/colTrackCopy";
 import { freeHold, holdStep, type Hold, type HoldEvent, type HoldStep } from "./viewer/bakeHold";
 import { bakeFollowsOffsets, bakeKey, pathBehind, type BakeMode } from "./viewer/pathBasis";
@@ -2316,6 +2316,17 @@ async function buildFromInit(init: ViewerInit) {
         // findings row with them (review round 7, UI-DI15). Needs a finished
         // sweep; a program change drops them with the result.
         setCollisionShards: (n: number | null) => { _colMaxShards = n ?? undefined; },
+        // The phase proof's seams (plan checks v3 §3, e2e/phaseProof.ts): every
+        // main check carries the witness (idle ones too), the driver issues a
+        // witness tick on the ONE counter the heartbeat's ticks use, and the
+        // witness log holds what the evaluator binds — ticks with their issue
+        // time, words and compute ends with their receipt (page clock), the
+        // model words (instance ↔ shard), the results' receipt.
+        setCollisionWitness: (on: boolean) => { _colWitnessAll = on; },
+        collisionTick: () => issueWitnessTick(),
+        getWitnessLog: () => ({ ticks: _colWitLog.ticks.slice(), words: _colWitLog.words.slice(), ends: _colWitLog.ends.slice(),
+                                models: _colWitLog.models.slice(), results: _colWitLog.results.slice() }),
+        clearWitnessLog: () => { for (const a of Object.values(_colWitLog)) a.length = 0; },
         // The shown sweep's shape: how many workers swept it (the parallel
         // sweep), what it found and left out.
         // The contact tables held here (round B2): per request and generation
@@ -2511,7 +2522,8 @@ async function buildFromInit(init: ViewerInit) {
       };
     }
 
-    // the browser-PC witness ticks go to a check during a run (Codex R186)
+    // the witness ticks go to a check computing with the witness (Codex R186;
+    // plan checks v3 §3: idle checks under the seam too)
     setWitnessTickSink(_colTick);
     // Per-emit context for the frame-timing probe (viewerPerf). Closes over
     // module-level state so it always reads live values; invoked once per
@@ -3137,9 +3149,11 @@ const _colReqVariantMs = new Map<number, number>();
  *  instance, request, model generation) — `collision.model_built` where the
  *  request built the model, `collision.model_reused` where the instance held
  *  it; posted before the sweep, so a cancelled check counts its build too. */
-function _colNoteModel(id: number, u: ModelUse) {
+function _colNoteModel(id: number, u: ModelUse, shard: number | null) {
+  // instance ↔ shard (plan checks v3 §3.4): a warm model's reuse binds too
+  if (_colWitnessReqs.has(id)) _witPush(_colWitLog.models, { request: id, shard, instance: u.instance, built: u.built, recv: performance.now() });
   emitTelemetry(u.built ? "collision.model_built" : "collision.model_reused",
-    { id, instance: u.instance, model_gen: _colReqModelGen.get(id) ?? null, ...(u.built ? { ms: u.ms } : {}),
+    { id, instance: u.instance, shard, model_gen: _colReqModelGen.get(id) ?? null, ...(u.built ? { ms: u.ms } : {}),
       tool_variant_ms: u.variantMs });
   _colReqVariantMs.set(id, Math.max(_colReqVariantMs.get(id) ?? 0, u.variantMs));
   if (_colReqVariantMs.size > 16) _colReqVariantMs.delete(_colReqVariantMs.keys().next().value as number);
@@ -3358,28 +3372,58 @@ function _colNotChecked(): boolean {
 // whether the result on screen stays while it runs (the full after the
 // provisional — its partial findings are not shown).
 let _colReqRunGen: number | null = null;
-/** The run checks' requests by id — their run generation and range start —
- *  for the witness telemetry, which may come after a newer request took the
- *  slot (the run check a publication discards is the one that ran during the
- *  next parse, Codex R185). The last few only. */
-const _colRunReqs = new Map<number, { gen: number; range: number | null }>();
+/** The witness requests by id (plan checks v3 §3.4): the run checks — their
+ *  run generation and range start — and, under the seam
+ *  (`setCollisionWitness`), the idle checks; for the witness telemetry, which
+ *  may come after a newer request took the slot (the run check a publication
+ *  discards is the one that ran during the next parse, Codex R185). The last
+ *  few only. */
+const _colWitnessReqs = new Map<number, { kind: "idle" | "run"; gen: number | null; range: number | null }>();
+/** Every main check carries the witness (the seam; run checks always do). */
+let _colWitnessAll = false;
+/** What the phase evaluator binds (`__viewerDiag.getWitnessLog`), page clock,
+ *  bounded: the issued ticks, the words and compute ends with their receipt,
+ *  the model words, the results' receipt. */
+const WIT_LOG_MAX = 4000;
+const _colWitLog = {
+  ticks: [] as Array<{ tick: number; at: number }>,
+  words: [] as Array<{ request: number; shard: number | null; gen: number | null; instance: string; tick: number; recv: number; progress?: number }>,
+  ends: [] as Array<{ request: number; shard: number | null; gen: number | null; instance: string; tick: number; recv: number }>,
+  models: [] as Array<{ request: number; shard: number | null; instance: string; built: boolean; recv: number }>,
+  results: [] as Array<{ request: number; recv: number }>,
+};
+function _witPush<T>(a: T[], v: T) { a.push(v); if (a.length > WIT_LOG_MAX) a.shift(); }
 /** The witness words' numbers on this page (Codex R186's causal link). */
 let _colWitnessN = 0;
 function _colNoteWitness(id: number, w: CollisionWitness) {
-  const r = _colRunReqs.get(id);
+  const r = _colWitnessReqs.get(id);
   if (!r) return;
-  // a run check's real slice began after tick `w.tick` and has ended: say it,
-  // then hand it to the WebSocket worker — every heartbeat it sends after
+  // a witness check's real slice began after tick `w.tick` and has ended: say
+  // it, then hand it to the WebSocket worker — every heartbeat it sends after
   // carries it (viewerPerf hb_pairs dt / dn)
-  const n = ++_colWitnessN;
-  emitTelemetry("collision.sweep_witness", { id, run_gen: r.gen, range_from: r.range, shard: w.shard, gen: w.gen,
-                                             tick: w.tick, n });
+  const n = ++_colWitnessN, recv = performance.now();
+  _witPush(_colWitLog.words, { request: id, shard: w.shard, gen: w.gen, instance: w.instance ?? "?", tick: w.tick, recv,
+                               ...(w.progress != null ? { progress: w.progress } : {}) });
+  emitTelemetry("collision.sweep_witness", { id, kind: r.kind, run_gen: r.gen, range_from: r.range, shard: w.shard, gen: w.gen,
+                                             instance: w.instance ?? null, progress: w.progress ?? null,
+                                             tick: w.tick, n, rx_ms: Math.round(recv * 10) / 10 });
   noteWitnessDone(w.tick, n);
 }
-/** A witness tick (viewerPerf issues one after each heartbeat answer it
- *  handled) goes to the worker while a check during a run computes. */
-function _colTick(tick: number) {
-  if (_colWorker && collisionBusy.value && _colRunReqs.has(_colReqId)) _colWorker.postMessage({ tick });
+/** A shard's regular compute end (plan checks v3 §3.1). */
+function _colNoteComputeEnd(id: number, e: CollisionComputeEnd) {
+  const r = _colWitnessReqs.get(id);
+  if (!r) return;
+  const recv = performance.now();
+  _witPush(_colWitLog.ends, { request: id, shard: e.shard, gen: e.gen, instance: e.instance, tick: e.tick, recv });
+  emitTelemetry("collision.sweep_compute_end", { id, kind: r.kind, run_gen: r.gen, shard: e.shard, gen: e.gen,
+                                                 instance: e.instance, tick: e.tick, rx_ms: Math.round(recv * 10) / 10 });
+}
+/** A witness tick — viewerPerf issues one after each heartbeat answer it
+ *  handled, the driver's seam on the same counter — goes to the worker while
+ *  a witness check computes. */
+function _colTick(tick: number, at: number) {
+  _witPush(_colWitLog.ticks, { tick, at });
+  if (_colWorker && collisionBusy.value && _colWitnessReqs.has(_colReqId)) _colWorker.postMessage({ tick });
 }
 let _colKeepShown = false;
 // The main request in flight, whole: re-sent unchanged when the worker asks
@@ -3668,10 +3712,13 @@ function _colGetWorker(): Worker {
       // a terminated worker's late word (the simulation switched off) is no one's
       if (_colWorker !== w) return;
       const m = ev.data as ColMessage;
-      // a run check's slices, whatever became of its request (Codex R185)
+      // a witness check's slices, whatever became of its request (Codex R185)
       if (m.witness) { _colNoteWitness(m.id, m.witness); return; }
-      // a worker instance's word for the join (P2b-1)
-      if (m.model) { _colNoteModel(m.id, m.model); return; }
+      // its shards' regular compute ends (plan checks v3 §3.1)
+      if (m.computeEnd) { _colNoteComputeEnd(m.id, m.computeEnd); return; }
+      // a worker instance's word for the join (P2b-1), named by its shard
+      if (m.model) { _colNoteModel(m.id, m.model, m.shard ?? null); return; }
+      if (m.result && !m.stopped && _colWitnessReqs.has(m.id)) _witPush(_colWitLog.results, { request: m.id, recv: performance.now() });
       const mine = m.id === _colReqId || (!!_colSide && m.id === _colSide.id);
       // a superseded request's (its cancel went out), the bodies again, our
       // own cancel: at once — everything else of a request's path goes
@@ -3706,7 +3753,8 @@ function _colGetWorker(): Worker {
 }
 /** A message of the collision worker — `firstTouch` set here: it brings
  *  the request's first touch interval. */
-type ColMessage = { id: number; witness?: CollisionWitness; model?: ModelUse; progress?: number; partial?: CollisionResult; firstTouch?: boolean; error?: string; result?: CollisionResult;
+type ColMessage = { id: number; witness?: CollisionWitness; computeEnd?: CollisionComputeEnd; model?: ModelUse; shard?: number | null;
+                    costs?: ShardCost[]; progress?: number; partial?: CollisionResult; firstTouch?: boolean; error?: string; result?: CollisionResult;
                     needBodies?: boolean; cancelled?: boolean; stopped?: boolean; contacts?: StoreDelta[]; contactPairs?: Array<[string, string]>;
                     heldCoverage?: { generation: number; covered: number[] } };
 
@@ -3802,6 +3850,11 @@ function _colOnMessage(m: ColMessage) {
         model_builds: result.modelBuilds ?? null,
         model_gen: _colReqModelGen.get(m.id) ?? null, shards: result.shards ?? 1,
         tool_variant_ms: _colReqVariantMs.get(m.id) ?? null,
+        // each shard's costs on its OWN clock (plan checks v3 §3.3): compute,
+        // inter-slice gaps, compute end → final post — never subtracted from
+        // a page time
+        shard_costs: (m.costs ?? []).map(c => ({ shard: c.shard, instance: c.instance, gen: c.gen,
+          sweep_ms: c.sweepMs, gap_ms: c.gapMs, final_ms: c.finalMs })),
         samples: result.samples, coarsened: result.coarsened,
         uncertified: result.uncertified != null,
         truncated: result.truncated?.reason ?? null,
@@ -4285,16 +4338,18 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep) {
   const id = ++_colReqId;
   _colReleaseContacts();
   const basis = run?.basis ?? _checkBasisNow();
-  const req = timeSpan("col_copy", () => _colBuildRequest(track, id, false, basis, run?.range, run?.gen != null));
+  // the witness: a run check always (Codex R185), an idle one under the seam
+  const witness = run?.gen != null || _colWitnessAll;
+  const req = timeSpan("col_copy", () => _colBuildRequest(track, id, false, basis, run?.range, witness));
   if (!req) return;
   _colBasis = basis;
   _colPendingCtx = _colContextFor(basis, track, run);
   if (!run?.keepShown) collisionContext.value = _colPendingCtx;
   _colReqMeta = { maxShards: req.msg.maxShards ?? null, sliceMs: req.msg.sliceMs ?? null, range: run?.range?.from ?? null };
   _colReqRunGen = run?.gen ?? null;
-  if (run?.gen != null) {
-    _colRunReqs.set(id, { gen: run.gen, range: run.range?.from ?? null });
-    if (_colRunReqs.size > 8) _colRunReqs.delete(_colRunReqs.keys().next().value as number);
+  if (witness) {
+    _colWitnessReqs.set(id, { kind: run?.gen != null ? "run" : "idle", gen: run?.gen ?? null, range: run?.range?.from ?? null });
+    if (_colWitnessReqs.size > 8) _colWitnessReqs.delete(_colWitnessReqs.keys().next().value as number);
   }
   _colKeepShown = !!run?.keepShown;
   _colPendingRun = run ? { ...run, basis } : { basis, gen: null };

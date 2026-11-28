@@ -40,6 +40,19 @@ interface ViewerDiag {
   setCollisionNote?: (note: string | null) => boolean;
   setCollisionStartDependent?: (sd: { fromLine: number; toLine: number; whole: boolean; untracked?: boolean; unbound?: boolean } | null) => boolean;
   setCollisionShards?: (n: number | null) => void;
+  /** Every main check carries the witness, idle ones too (plan checks v3 §3). */
+  setCollisionWitness?: (on: boolean) => void;
+  /** Issue a witness tick now on the ONE counter (driver ticks, plan checks v3 §3.1). */
+  collisionTick?: () => { tick: number; at: number };
+  /** What the phase evaluator binds (e2e/phaseProof.ts), page clock. */
+  getWitnessLog?: () => {
+    ticks: Array<{ tick: number; at: number }>;
+    words: Array<{ request: number; shard: number | null; gen: number | null; instance: string; tick: number; recv: number; progress?: number }>;
+    ends: Array<{ request: number; shard: number | null; gen: number | null; instance: string; tick: number; recv: number }>;
+    models: Array<{ request: number; shard: number | null; instance: string; built: boolean; recv: number }>;
+    results: Array<{ request: number; recv: number }>;
+  };
+  clearWitnessLog?: () => void;
   /** The published main view's questions, each kind's worst time in ms (Codex R158's measurement). */
   timeContactQueries?: () => { targets: number; ms: Record<string, number> } | null;
   getContacts?: () => {

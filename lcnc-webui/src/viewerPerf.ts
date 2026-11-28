@@ -184,10 +184,19 @@ interface HbPair { seq: number; hs: number; hr: number; g: number; pid: number; 
 const _hbPairs: HbPair[] = [];
 let _hbPairsDropped = 0;
 // The witness ticks (Codex R186): one after each valid answer, handed to the
-// sink (the viewer posts it to a check during a run).
+// sink (the viewer posts it to a check computing with the witness). ONE
+// monotone counter for the heartbeat's ticks and the driver's
+// (`__viewerDiag.collisionTick`, plan checks v3 §3.1): a number is never
+// issued twice, so the worker's highest tick stays meaningful.
 let _tick = 0;
-let _tickSink: ((tick: number) => void) | null = null;
-export function setWitnessTickSink(fn: ((tick: number) => void) | null): void { _tickSink = fn; }
+let _tickSink: ((tick: number, at: number) => void) | null = null;
+export function setWitnessTickSink(fn: ((tick: number, at: number) => void) | null): void { _tickSink = fn; }
+/** Issue the next witness tick NOW (page clock `at`) and hand it to the sink. */
+export function issueWitnessTick(): { tick: number; at: number } {
+  const tick = ++_tick, at = performance.now();
+  _tickSink?.(tick, at);
+  return { tick, at };
+}
 
 // Main-thread SPANS (VP188-02 step 0, plan basiswechsel-last 2): the
 // synchronous work a change of the work offsets sets off, by a FIXED list of
@@ -370,8 +379,7 @@ export function noteHeartbeatReply(rxEpochMs: unknown, serverMs: unknown, hbSeq?
   if (net > _rtNetMax) _rtNetMax = net;
   // the tick goes out after this answer was handled — whatever computes after
   // it computes after the answer's g was stamped
-  const ta = ++_tick;
-  _tickSink?.(ta);
+  const ta = issueWitnessTick().tick;
   if (typeof gMonoMs === 'number' && Number.isFinite(gMonoMs) && typeof gPid === 'number') {
     if (_hbPairs.length < HB_PAIRS_MAX) {
       _hbPairs.push({ seq: hbSeq as number, hs: sentAt as number, hr: rxEpochMs as number, g: gMonoMs, pid: gPid,

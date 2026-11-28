@@ -13,7 +13,7 @@ import {
   binOf, flushViewerPerf, noteClockExchange, noteHeartbeatReply, noteHeartbeatSentAt, noteInput, noteMainThreadProbe,
   notePendingReceipt, noteSlowInput, noteVisibilityChanged,
   receiptOnPage, recordApply, recordRafTick, recordRender, resetClockRelation, resetViewerPerf, setViewerPerfGl,
-  setViewerPerfContext, setWitnessTickSink, noteSpan, timeSpan,
+  setViewerPerfContext, setWitnessTickSink, issueWitnessTick, noteSpan, timeSpan,
 } from "./viewerPerf";
 
 function last(): Record<string, unknown> {
@@ -380,6 +380,24 @@ describe("the gateway → socket bound, timed in the worker and paired by number
     recordApply(2, 1000);
     flushViewerPerf();
     expect(last().hb_pairs).toEqual([]);                 // a window keeps its own
+    setWitnessTickSink(null);
+  });
+
+  it("J2: the driver's ticks and the heartbeat's share ONE counter — no number twice, in order (plan checks v3 §3.1)", () => {
+    const seen: Array<[number, number]> = [];
+    setWitnessTickSink((k, at) => seen.push([k, at]));
+    const d1 = issueWitnessTick();
+    noteHeartbeatSentAt(T0 + 10, 1);
+    noteHeartbeatReply(T0 + 130, 20, 1, 5_000, 4242);    // the heartbeat's tick
+    const d2 = issueWitnessTick();
+    const d3 = issueWitnessTick();
+    noteHeartbeatSentAt(T0 + 1010, 2);
+    noteHeartbeatReply(T0 + 1130, 20, 2, 6_000, 4242);
+    const nums = seen.map(([k]) => k);
+    expect(nums).toEqual([1, 2, 3, 4, 5]);
+    expect([d1.tick, d2.tick, d3.tick]).toEqual([1, 3, 4]);
+    // the issue time is the page clock at the issue, handed to the sink with it
+    expect(seen[0]![1]).toBe(d1.at);
     setWitnessTickSink(null);
   });
 
