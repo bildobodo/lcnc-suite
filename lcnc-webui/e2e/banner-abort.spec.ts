@@ -141,6 +141,10 @@ test("the slot holds its place when the actions need more than their box", async
   expect(w.rect![0] + w.rect![2]).toBeLessThanOrEqual(box!.x + box!.width);
 });
 
+// the presses below are touches: a context with touch input
+test.describe("touch presses", () => {
+test.use({ hasTouch: true });
+
 async function openTouch(page: Page) {
   await openLayout(page, P, { name: "1280-touch", width: 1280, height: 800, touch: true });
   await ctl({ op: "clearCmds" });
@@ -320,6 +324,8 @@ test("disconnected: the press answers Not sent at the button and nothing reaches
   await expect(page.locator(HINT)).toHaveText(NOT_SENT);
   expect(await aborts()).toHaveLength(0);
   await ctl({ op: "refuseWs", on: false });
+});
+
 });
 
 test("no status of this connection: WAITING FOR MACHINE STATUS, no machine words, the Abort pressable", async ({ page }) => {
