@@ -2632,3 +2632,176 @@ test("a fresh pending round after none waits its own three seconds, at the same 
   await expect.poll(() => tel.filter(e => e.kind === "collision.check_fallback").map(e => e.round), { timeout: 30_000 }).toEqual([2]);
   await ctl({ op: "reset" });
 });
+
+// ---- Start message (plan v3 §B, R504; Codex R517 MT-I56): a run admitted by
+// its start proof (path 2) takes over the FINISHED idle main check only under
+// the same job key. Real page, real worker on the 5-axis model; what is read
+// is what the operator sees — the result's final notes and the Check basis
+// card — never the return value of the decision. ----
+/** A predicted measurement's braking range on L6 and the path after it: the
+ *  external Z offset's note applies there (collision.ts). */
+const BAND = { probe_bands: [[1, 2, 1, 6]] };
+const notesOf = async (page: Page) => (await page.evaluate(() => window.__viewerDiag!.getCollisionSummary!()))?.uncertified ?? null;
+/** `file`'s idle check done (the external Z offset read off at 0): its basis,
+ *  its final notes, the main jobs so far. `before`: runs before the publish. */
+async function reuseReady(page: Page, context: BrowserContext, file: string, version: number,
+  o: { extra?: Record<string, unknown>; before?: () => Promise<unknown> } = {}) {
+  await prepare(page, context, { file, version, feed: RUN_FEED, lines: [1, 6, 7, 8], joints: [-100, 0, 0, 0, 0],
+    extra: o.extra ?? BAND,
+    before: async () => {
+      await o.before?.();
+      await ctl({ op: "status_delta", data: { eoffset_enabled: false, eoffset_z: 0 } });
+    } });
+  await ctl({ op: "status_delta", data: { is_enabled: true, enabled: true, interp_state: 1, task_mode: 1 } });
+  await expect.poll(async () => (await activity(page)).result, { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => sweepDone(page), { timeout: 30_000 }).toBe(true);
+  const basis = await basisOf(page);
+  expect(basis?.kind).toBe("idle");
+  return { basis: basis!, notes: await notesOf(page), starts: (await activity(page)).starts };
+}
+/** The run's start as the gateway took it: the idle basis's own values, `over` changed. */
+const startFrom = (b: any, over: Record<string, unknown> = {}) => ({ g5x_index: 1, g5x_offset: b.g5x, g92_offset: b.g92,
+  rotation_xy: b.rotationXy, wcs_table: b.wcsTable, tool_number: b.toolNum, tool_diameter: b.toolDiam,
+  tool_length: b.toolLen, tool_table_z: null, tool_offset: b.toolOffset, eoffset_z: b.eoffsetZ,
+  eoffset_enabled: b.eoffsetEnabled, ...over });
+/** A verified start of `version` enters its run: the record carries the proof
+ *  for exactly that publication (`verified_against`), the origin is ordinary. */
+async function enterProvenRun(file: string, version: number, runId: number, start: Record<string, unknown>) {
+  const proof = { program_id: loadOf(file).id, version, source: "s", ctx_digest: "d", tool_basis_rev: 1 };
+  await ctl({ op: "status_delta", envelope: { ...runEnv(file, { run_id: runId, version, start, verified_against: proof }),
+                                              ...originEnv(file, version) },
+              data: { interp_state: 2, task_mode: 2, motion_line: 6 } });
+}
+const TAKEN = "Taken over from the check finished before the start";
+
+/** Unchanged: the finished idle check is the run's (no new main job, the same
+ *  notes), the card names the run; `release` ends the run's take-over. */
+for (const [release, how] of [
+  ["its end", "idle"],
+  ["an abort", "idle"],
+  ["a connection change", "connection"],
+] as const) {
+  test(`a run with the same job key takes over the finished idle check — the card names the run; ${release} releases it (R504, R517 MT-I56)`, async ({ page, context }) => {
+    test.setTimeout(150_000);
+    const file = `/reuse-${how}-${release.length}.ngc`;
+    const idle = await reuseReady(page, context, file, 5101);
+    expect(idle.notes ?? "", "the band's own notes, no external offset").not.toMatch(/external Z offset/);
+    expect(await basisCard(page)).toContain("The machine when the check started");
+    await ctl({ op: "quiet", on: true });
+    const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
+    try {
+      await enterProvenRun(file, 5101, 21, startFrom(idle.basis));
+      await expect.poll(() => runLog(page), { timeout: 10_000 }).toContain("reuse");
+      expect((await activity(page)).starts, "no new main job").toBe(idle.starts);
+      expect(await notesOf(page), "the idle result's notes").toBe(idle.notes);
+      expect((await basisOf(page))?.kind).toBe("run");
+      const card = await basisCard(page);
+      expect(card, "the card names the run, not the idle check").toContain("The run's start (run 21)");
+      expect(card).not.toContain("The machine when the check started");
+      expect(card).toContain(TAKEN);
+      if (release === "an abort") {
+        await page.getByRole("button", { name: "Abort", exact: true }).first().click();
+        await expect.poll(async () => ((await ctl({ op: "lastCmds" }) as { cmds?: { cmd?: string }[] }).cmds ?? [])
+          .some(c => c.cmd === "abort")).toBe(true);
+      }
+      if (how === "connection") await ctl({ op: "shutdownClose" });
+      else await ctl({ op: "status_delta", data: { interp_state: 1, task_mode: 1, motion_line: 0 } });
+      await expect.poll(() => runLog(page), { timeout: 15_000 }).toContain(`discard ${how}`);
+      if (how === "idle") {
+        // the check on the state then: the idle card again
+        await expect.poll(async () => (await basisOf(page))?.kind, { timeout: 15_000 }).toBe("idle");
+        await expect.poll(() => sweepDone(page), { timeout: 60_000 }).toBe(true);
+        const after = await basisCard(page);
+        expect(after).toContain("The machine when the check started");
+        expect(after).not.toContain(TAKEN);
+      }
+    } finally {
+      clearInterval(answering);
+    }
+    await ctl({ op: "quiet", on: false });
+    await ctl({ op: "reset" });
+  });
+}
+
+/** A different job key at the run's start: never taken over — the run's own
+ *  main check, with the notes of ITS inputs; the card names the run. */
+for (const [name, over, note] of [
+  ["the external Z offset enabled at 0", { eoffset_enabled: true, eoffset_z: 0 }, /an external Z offset is enabled/],
+  ["another external Z offset", { eoffset_z: 0.25 }, /an external Z offset of 0\.25 is applied/],
+  ["an unread external Z offset", { eoffset_enabled: null, eoffset_z: null }, /the external Z offset was not read/],
+  ["another tool dimension on the same model", { tool_diameter: 10, tool_length: 50 }, null],
+] as const) {
+  test(`${name} at the run's start: the run's own check, never the idle result (R504 B, R517 MT-I56)`, async ({ page, context }) => {
+    test.setTimeout(150_000);
+    const file = `/rerun-${name.length}.ngc`;
+    const idle = await reuseReady(page, context, file, 5111);
+    await ctl({ op: "quiet", on: true });
+    const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
+    try {
+      await enterProvenRun(file, 5111, 22, startFrom(idle.basis, over));
+      await expect.poll(() => runLog(page), { timeout: 60_000 }).toEqual(["start full", "done"]);
+    } finally {
+      clearInterval(answering);
+    }
+    expect((await activity(page)).starts, "a new main job").toBe(idle.starts + 1);
+    expect((await basisOf(page))?.kind).toBe("run");
+    const notes = (await notesOf(page)) ?? "";
+    if (note) expect(notes, "the final note names the run's external offset").toMatch(note);
+    else expect(notes, "the notes of its own inputs").toBe(idle.notes ?? "");
+    const card = await basisCard(page);
+    expect(card).toContain("The run's start (run 22)");
+    expect(card).not.toContain(TAKEN);
+    await ctl({ op: "quiet", on: false });
+    await ctl({ op: "reset" });
+  });
+}
+
+test("a model change before the run's start: the run's own check on the new model, never the old result (R504 B, R517 MT-I56)", async ({ page, context }) => {
+  test.setTimeout(150_000);
+  const file = "/rerun-model.ngc";
+  const idle = await reuseReady(page, context, file, 5121);
+  await ctl({ op: "quiet", on: true });
+  const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
+  try {
+    // the bed 0.01 mm higher: another model key (the rebuild drops the idle result)
+    const parts = machine.parts.map((p: any) => (p.id === "machine_bed" ? { ...p, translate: [0, 0, 0.01] } : p));
+    await ctl({ op: "setViewerInit", data: { units: "mm", stl_base_url: "/xyzac-model/", axes: ["X", "Y", "Z", "A", "C"],
+      parts, groups: machine.groups, kinematics: machine.kinematics, workGroup: machine.workGroup, toolGroup: machine.toolGroup } });
+    await enterProvenRun(file, 5121, 23, startFrom(idle.basis));
+    await expect.poll(() => runLog(page), { timeout: 90_000 }).toContain("done");
+    expect(await runLog(page), "never taken over").not.toContain("reuse");
+  } finally {
+    clearInterval(answering);
+  }
+  expect((await activity(page)).starts).toBeGreaterThan(idle.starts);
+  expect((await basisOf(page))?.kind).toBe("run");
+  const card = await basisCard(page);
+  expect(card).toContain("The run's start (run 23)");
+  expect(card).not.toContain(TAKEN);
+  await ctl({ op: "quiet", on: false });
+  await ctl({ op: "reset" });
+});
+
+test("a taken-over check gets the run's own beginning: swept from the run's start joints beside it (R504, R517 MT-I56)", async ({ page, context }) => {
+  test.setTimeout(150_000);
+  const file = "/reuse-begin.ngc";
+  // a native payload with a start-dependent beginning (parity-ef E7)
+  const native = decode(readFileSync(new URL("../../scripts/test_fixtures/start_dep_payloads/e_single.msgpack", import.meta.url))) as any;
+  const idle = await reuseReady(page, context, file, 5131, { before: () => context.route(/\/preview(\?|$)/,
+    r => fulfillPreview(r, { contentType: "application/octet-stream", body: Buffer.from(encode({ ...native, file })) })) });
+  await ctl({ op: "quiet", on: true });
+  const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
+  try {
+    await enterProvenRun(file, 5131, 24, startFrom(idle.basis, { joints: [-100, 0, -100, 0, 0], joints_why: null }));
+    await expect.poll(() => runLog(page), { timeout: 60_000 }).toEqual(["reuse", "beginning"]);
+  } finally {
+    clearInterval(answering);
+  }
+  expect((await activity(page)).starts, "the program part: no new main job").toBe(idle.starts);
+  const card = await basisCard(page);
+  expect(card).toContain("The run's start (run 24)");
+  expect(card).toContain(TAKEN);
+  expect(card, "the rotary axes at the run's start joints").toContain("In a run, the rotary axes are the run's start joints.");
+  await ctl({ op: "quiet", on: false });
+  await ctl({ op: "reset" });
+});

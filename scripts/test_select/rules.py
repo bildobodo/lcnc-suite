@@ -92,7 +92,7 @@ READ_SITES: dict[str, tuple[Read, ...]] = {
     _E + "bake-hold.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
     _E + "collisions.viewer.spec.ts": (
         _MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5),
-        Read('readFileSync(new URL("../../scripts/test_fixtures/start_dep_payloads/e_single.msgpack"', 2,
+        Read('readFileSync(new URL("../../scripts/test_fixtures/start_dep_payloads/e_single.msgpack"', 3,
              ("scripts/test_fixtures/start_dep_payloads/**",))),
     _E + "reach.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
     _E + "start-believed.viewer.spec.ts": (

@@ -57,6 +57,10 @@ export interface CheckContext {
   program: { id: string | null; version: number | null; source: string | null };
   /** That publication's machine linear unit ("mm" / "in"), null = not read. */
   unit: string | null;
+  /** A run's check whose program part is the idle check finished before the
+   *  start, taken over under the same job key (start message, Codex R517
+   *  MT-I56): the card names it. */
+  reused?: boolean;
 }
 
 export interface ContextInputs {
@@ -78,6 +82,8 @@ export interface ContextInputs {
    *  `publishedVersion`, `publishedSource`) and its `stats.unit`. */
   program?: { id?: string | null; version?: number | null; source?: string | null } | null;
   unit?: string | null;
+  /** The program part taken over from the finished idle check (a run's). */
+  reused?: boolean;
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -129,6 +135,7 @@ export function captureCheckContext(i: ContextInputs): CheckContext {
     program: { id: i.program?.id || null, version: finite(i.program?.version) ? i.program!.version! : null,
                source: i.program?.source || null },
     unit: i.unit === "mm" || i.unit === "in" ? i.unit : null,
+    ...(run && i.reused ? { reused: true } : {}),
   };
 }
 
@@ -236,6 +243,8 @@ export function checkCard(ctx: CheckContext | null, r: CollisionResult | null,
       : { label: "Rotary axes", value: ctx.rotary.map(x => `${x.letter} ${fmtCoord(x.deg, x.letter)}`).join(" ") });
     if (run) notes.push("In a run, the rotary axes are the run's start joints.");
   }
+  // the program part taken over at the run's start (Codex R517 MT-I56)
+  if (run && ctx.reused) notes.push("Taken over from the check finished before the start — the same inputs as this run's.");
   // the work offset, G92 and the XY rotation
   const fx = ctx.fixture == null ? "Fixture not read" : g5xLabel(ctx.fixture);
   const offs = b.g5x.length ? axisValues(ctx.axes, b.g5x, false) : "";

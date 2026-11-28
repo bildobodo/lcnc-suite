@@ -4101,7 +4101,7 @@ let _colBasis: CheckBasis | null = null;
  *  plan 1c): the kinematics the track is posed in; the rotary axes and the
  *  fixture idle from the status when the check begins, in a run from the
  *  run's start. */
-function _colContextFor(basis: CheckBasis, track: ScrubTrack, run?: RunSweep): CheckContext {
+function _colContextFor(basis: CheckBasis, track: ScrubTrack, run?: RunSweep, reused = false): CheckContext {
   const init = viewerInit.value, d = vst.value, g = viewerGcode.value;
   const inRun = basis.kind === "run";
   // the sweep poses each segment by its label; a track without labels in
@@ -4120,6 +4120,7 @@ function _colContextFor(basis: CheckBasis, track: ScrubTrack, run?: RunSweep): C
     // header joins the card only from a text proven for exactly it
     program: { id: g?.programId, version: g?.publishedVersion, source: g?.publishedSource },
     unit: (g?.stats?.unit as string | undefined) ?? null,
+    reused,
   });
 }
 function _colWcs(basis: CheckBasis): PartFrameWcs {
@@ -4542,6 +4543,12 @@ function _colReuseFinishedMain(): boolean {
   // another publication, the connection and idle discard it like any run check
   _colReqRunGen = gen;
   _colBasis = basis;
+  // the card names THIS run (Codex R517 MT-I56): its start, the rotary axes
+  // at its start joints, the publication the result was swept on (the same
+  // track and key) — never the idle check's basis; and that the program part
+  // was taken over
+  _colPendingCtx = _colContextFor(basis, track, { basis, gen }, true);
+  collisionContext.value = _colPendingCtx;
   emitTelemetry("collision.run_check_reused", { version: g.publishedVersion ?? null, run: rb.runId, gen, key });
   _colRunLog.push("reuse");
   if (bound) _colPostSide(sliceTrack(bound, 0, Math.min(K + 1, bound.count - 1) + 1), bound, track,

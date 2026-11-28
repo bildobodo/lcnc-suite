@@ -41,6 +41,19 @@ describe("the check basis card (step 4 plan 1c)", () => {
     expect(v.notes).toEqual(["In a run, the rotary axes are the run's start joints.", BODY]);
   });
 
+  it("a run's program part taken over from the finished idle check is named; idle never (Codex R517 MT-I56)", () => {
+    const TAKEN = "Taken over from the check finished before the start — the same inputs as this run's.";
+    const ctx = captureCheckContext(inputs({ basis: runBasis([1, 2, 3, 40, 90]), kins: 0, reused: true }));
+    expect(ctx.reused).toBe(true);
+    const v = checkCard(ctx, null, opts);
+    expect(row(v, "Basis")!.value).toBe("The run's start (run 7)");
+    expect(v.notes).toContain(TAKEN);
+    expect(checkCard(captureCheckContext(inputs({ basis: runBasis([1, 2, 3, 40, 90]), kins: 0 })), null, opts).notes).not.toContain(TAKEN);
+    const idle = captureCheckContext(inputs({ reused: true }));
+    expect(idle.reused, "only a run's check is taken over").toBeUndefined();
+    expect(checkCard(idle, null, opts).notes).not.toContain(TAKEN);
+  });
+
   it("a run without start joints says the rotary axes were not read (warn)", () => {
     const v = checkCard(captureCheckContext(inputs({ basis: runBasis(null) })), null, opts);
     expect(row(v, "Rotary axes")).toEqual({ label: "Rotary axes", value: "Not read", warn: true });
