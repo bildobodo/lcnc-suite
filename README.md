@@ -283,6 +283,16 @@ The message panel shows a persistent log of all LinuxCNC errors and operator mes
 ### Reference UI
 - Node.js 18+ and npm (22.x LTS recommended; installed automatically by `install.sh`)
 
+### Simulation and collision check (optional, per device)
+
+Each browser switches its own simulation in **Settings › Devices** ("Simulation: timeline, collision check, Sim tab"); a new device starts with it off. With it on, the collision check runs **through**: it does not pause while a program runs, while a dialog is open, while you rotate or move the 3D view, or while the tab is in the background. Only a rotary-axis jog parks it until the axis has settled; a change of the program, an offset or the tool replaces it with a new check. Running through does not mean every run is checked: a run the preview does not cover (for example a run from a line) is shown as "not checked".
+
+In a background tab the check that is already running goes on with what the tab last received. The tab learns nothing new from the machine while it is hidden — no new program, no run start — so it starts no new check there; that happens when the tab is shown again. Switching the simulation off, here or for this device from another one, stops it in every tab of the device, a hidden one too — unless the browser has frozen that tab, which then computes nothing either. Every open tab of a device with the simulation on runs its own check.
+
+The check runs in Web Workers on the computer the browser runs on: one per core, keeping two cores free — at least one, at most eight, and fewer for very large machine models.
+
+**Recommendation:** do not switch the simulation on for a browser on a weak machine PC — for example a mini PC whose real-time setup isolates cores (`isolcpus`) and leaves the desktop two. There the check keeps a core busy for minutes on a large program, beside the gateway, LinuxCNC's non-real-time side and the browser itself. The page then reacts more slowly — to every input, stop buttons included — and a hold may be refused ("Page delayed — hold again"). Run the simulation on a second computer instead, any browser on the LAN with its own device profile, and leave it off on the machine panel.
+
 ## Installation
 
 ### Option A: One-line bootstrap (recommended)
