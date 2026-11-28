@@ -1057,6 +1057,25 @@ describe("the compute end, the costs and the join (plan checks v3 §3)", () => {
     expect(t.sent.find(m => m.id === 51 && m.result)!.costs).toHaveLength(1);
   });
 
+  it("J1: after a pool's fall back, the run on this core binds its words to the coordinator's own instance, shard null, the next generation", async () => {
+    const { sent, workers, send } = await setup();
+    send({ ...req(53), witness: true, contacts: { generation: 0 } });
+    workers[0]!.emit({ id: 53, model: { instance: "s0", built: true, ms: 5, variantMs: 0 }, shard: 0 });
+    send({ tick: 4 });
+    workers[1]!.fail();                       // the request runs again here, generation 1
+    await vi.runAllTimersAsync();
+    const local = sent.filter(m => m.id === 53 && m.model && m.shard === null);
+    expect(local, "the coordinator's own model word, shard null").toHaveLength(1);
+    const inst = local[0]!.model.instance;
+    expect(inst).not.toBe("s0");
+    const words = sent.filter(m => m.id === 53 && m.witness);
+    expect(words.length).toBeGreaterThan(0);
+    for (const m of words) expect([m.witness.shard, m.witness.gen, m.witness.instance]).toEqual([null, 1, inst]);
+    const end = sent.filter(m => m.id === 53 && m.computeEnd);
+    expect(end.map(m => [m.computeEnd.shard, m.computeEnd.gen, m.computeEnd.instance])).toEqual([[null, 1, inst]]);
+    expect(sent.find(m => m.id === 53 && m.result && !m.partial)!.costs).toEqual([expect.objectContaining({ shard: null, gen: 1, instance: inst })]);
+  });
+
   it("a pool: the coordinator names each shard's model word, compute end and costs by its index", async () => {
     const { sent, workers, send } = await setup();
     send({ ...req(52), witness: true });
