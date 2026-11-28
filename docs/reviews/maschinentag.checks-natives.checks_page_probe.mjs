@@ -130,13 +130,20 @@ try {
         const acc = { ticks: [], words: [], ends: [], results: [] };
         if (ticking) await drain(null);   // what came before this phase is not its own (models kept)
         for (let i = 0; ticking && i < 5; i++) { await tick(); await page.waitForTimeout(200); }
+        // `before`: the highest request the page had posted before the run
+        // began (read BEFORE the driver starts it: the run's own check may be
+        // posted the moment its status arrives)
+        let before = -1;
+        if (s.kind === "run" && ticking) {
+          await drain(acc);
+          before = Math.max(-1, ...acc.words.map((w) => w.request), ...out.models.map((m) => m.request));
+        }
         const a0 = await activity();
         const w0 = Date.now();
         await k.enter(st, s);
         if (s.kind === "run" && ticking) {
           // the run's own check: the phase begins at its first word (its
           // provisional and full requests are judged each in its own window)
-          const before = Math.max(-1, ...acc.words.map((w) => w.request));
           const end = Date.now() + 60_000;
           let seen = false;
           while (!seen && Date.now() < end) {
@@ -170,7 +177,7 @@ try {
           if (follow) break;
         }
         if (ticking) await drain(acc);
-        out.phases.push({ name: s.name, kind: s.kind, ticks: ticking, entry, exit, wall_entry: w0, wall_exit: w1,
+        out.phases.push({ name: s.name, kind: s.kind, ticks: ticking, entry, exit, wall_entry: w0, wall_exit: w1, before,
                           activity_before: a0, activity_after: await activity(), follow, witness: ticking ? acc : null,
                           vis: s.kind === "hidden_real" ? out.records.filter((r) => r.kind === "vis_after_enter").at(-1)?.vis ?? null : null });
         rec("phase", { name: s.name });

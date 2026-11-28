@@ -161,7 +161,7 @@ def instruments(logs: Path) -> dict:
     """The gateway's and the page's own records of the whole run (raw)."""
     out = {"hb_wake": [], "trace": [], "boot_wall_ns": None}
     tags = ("lag.window", "wd.hb_edge", "safety.", "browser.viewer.perf", "browser.stall", "browser.longtask",
-            "browser.ws.hb_delivery_stall", "collision.", "ws.slow_client_drop", "ws.connection_ended", "ws.tab_visibility")
+            "browser.ws.hb_delivery_stall", "browser.collision.", "ws.slow_client_drop", "ws.connection_ended", "ws.tab_visibility")
     for tf in sorted(logs.glob("trace.ndjson*")):
         try:
             for line in open(tf):

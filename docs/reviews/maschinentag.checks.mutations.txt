@@ -1,4 +1,4 @@
-# checks-through: unit / pytest mutations (runner: maschinentag.checks.mutations_unit.py), head 52e051c4, 2026-11-28
+# checks-through: unit / pytest mutations (runner: maschinentag.checks.mutations_unit.py), head 559f8a83, 2026-11-28 (re-run after the sparse vis_epoch, issueGapMs and req_kind)
 # every line must read RED; the guard named in the runner per mutation
 RED          M8 setHold's default branch holds
 RED          M7 a product path posts diag (camera start)
@@ -6,6 +6,7 @@ RED          M10 the re-parse pause restored (a product call of the seam's sende
 RED          M28 the model word without its shard
 RED          compute end at a cancel
 RED          compute end at a park
+RED          J2 the driver's ticks on a counter of their own
 RED          M25 receipt gaps instead of recv - issue
 RED          M26 the phase's edges unchecked
 RED          M27 no end received by X counts as computing
@@ -25,6 +26,6 @@ RED          R516 A: a terminal outcome books and goes on
 RED          M21 the reconcile behind the early continues
 RED          R516 B: the epoch read at envelope time
 RED          R516 B: the show boundary ignored
-RED          J2 the driver's ticks on a counter of their own   (rerun: a counter of its own, no ReferenceError)
-RED          R516 B: a bool taken as an epoch   (rerun after the test's timed receive: the first run hung, killed by pid)
+RED          R516 B: a bool taken as an epoch
 # M18 (a repair admitted for any run): EQUIVALENT — a reply for another request is dropped by m.id !== _colReqId before the repair; the repair names the job of ITS request (_colJobOfReq)
+# browser mutations (maschinentag.checks.mutations_browser.py): every mutant BUILDS (vue-tsc -b) at 559f8a83 — NOT YET RUN (Playwright, under the heavy lock)

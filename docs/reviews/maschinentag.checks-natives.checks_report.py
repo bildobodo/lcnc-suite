@@ -65,7 +65,10 @@ def main(run: Path) -> int:
         words = w.get("words", [])
         # each request in its own window (the run's provisional and full checks
         # are two requests — a named deviation); one request for the others
-        reqs = sorted({x["request"] for x in words}) if ph.get("kind") == "run" else ([words[-1]["request"]] if words else [-1])
+        # (the run phase: only the run's own requests — after the one the page
+        # had before the run began, `before`)
+        reqs = (sorted({x["request"] for x in words if x["request"] > ph.get("before", -1)}) if ph.get("kind") == "run"
+                else ([words[-1]["request"]] if words else [-1]))
         for req in reqs:
             gen = next((x["gen"] for x in words if x["request"] == req), 0)
             mine = [m for m in models if m["request"] == req]
@@ -114,7 +117,7 @@ def main(run: Path) -> int:
         visible[ph["name"]] = {"rows": len(rows), "vis": sorted({str(r.get("vis")) for r in rows}),
                                **{k: [r.get(k) for r in rows][:12] for k in ("age_p95", "gap_p95", "age_max", "gap_max", "in_delay_p95")}}
     costs = [{"id": e.get("id"), "ms": e.get("ms"), "sweep_ms": e.get("sweep_ms"), "shard_costs": e.get("shard_costs")}
-             for e in inst.get("trace", []) if e.get("tag") == "collision.sweep_done"]
+             for e in inst.get("trace", []) if e.get("tag") == "browser.collision.sweep_done"]
     out = {"skipped": skipped, "verdicts": [{"phase": n, "ok": v["ok"], "why": v["why"], "computingAtExit": v["computingAtExit"],
                          "issueGapMs": v.get("issueGapMs"),
                          "shards": [{"key": s["key"], "ok": s["ok"], "n": len(s["confirmed"]), "leftAt": s["leftAt"]} for s in v["shards"]]}

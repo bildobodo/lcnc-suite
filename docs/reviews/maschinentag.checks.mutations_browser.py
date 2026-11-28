@@ -18,7 +18,7 @@ MUTS = [
   ["e2e/collisions.viewer.spec.ts"], "a parse made for the run is checked during it"),
  ("M6 a pause while a dialog is open", TV, "function _colApplyDiagHold() {", "setInterval(() => { const d = !!document.querySelector('[role=\"dialog\"]'); if (d !== _m6) { _m6 = d; _colWorker?.postMessage(d ? { pause: _colReqId, why: \"diag\" } : { resume: _colReqId, why: \"diag\" }); } }, 50);\nlet _m6 = false;\nfunction _colApplyDiagHold() {",
   ["e2e/checks-through.viewer.spec.ts"], "G3"),
- ("M9 the rotary park removed", TV, "    stopCollisionCheck();\n  }\n  clearTimeout(_colSettleTimer);", "  }\n  clearTimeout(_colSettleTimer);",
+ ("M9 the rotary park removed", TV, "    stopCollisionCheck();\n  }\n  clearTimeout(_colSettleTimer);", "    void stopCollisionCheck;\n  }\n  clearTimeout(_colSettleTimer);",
   ["e2e/collisions.viewer.spec.ts", "e2e/bake-hold.viewer.spec.ts"], "rotary"),
  ("M10 the re-parse pause restored", TV, "  const before = _hold.n;\n  const r = holdStep(_hold, e);", "  const before = _hold.n, wasOn = _hold.state !== \"free\";\n  const r = holdStep(_hold, e);\n  if ((_hold.state !== \"free\") !== wasOn) _colSetPaused(!wasOn);",
   ["e2e/bake-hold.viewer.spec.ts"], "E1"),
@@ -26,11 +26,11 @@ MUTS = [
   ["e2e/checks-through.viewer.spec.ts"], "S4"),
  ("M15 the admission on document.hidden alone", TV, "  if (!simulationOn.value) return false;\n  if (startAdmitted()) return true;", "  if (!simulationOn.value) return false;\n  if (!document.hidden) return true;",
   ["e2e/checks-through.viewer.spec.ts"], "S4"),
- ("M19 a repair blocked by the admission", TV, "  const owned = !!own && own.repairOf !== 0 && own.repairOf === _colJob", "  const owned = false && !!own && own.repairOf !== 0 && own.repairOf === _colJob",
+ ("M19 a repair blocked by the admission", TV, "  const owned = !!own && own.repairOf !== 0 && own.repairOf === _colJob", "  const owned = !!own && own.repairOf === -1 && own.repairOf === _colJob",
   ["e2e/checks-through.viewer.spec.ts"], "S7"),
- ("the run check's full phase refused while closed", TV, "runCollisionCheck(t, { basis: run.basis, gen: run.gen, keepShown: true }, { repairOf: job, track: t, basis: run.basis });", "runCollisionCheck(t, { basis: run.basis, gen: run.gen, keepShown: true });",
+ ("the run check's full phase refused while closed", TV, "runCollisionCheck(t, { basis: run.basis, gen: run.gen, keepShown: true }, { repairOf: job, track: t, basis: run.basis });", "runCollisionCheck(t, { basis: run.basis, gen: run.gen, keepShown: true }, { repairOf: job * 0 - 1, track: t, basis: run.basis });",
   ["e2e/collisions.viewer.spec.ts"], "provisional phase ending in a hidden tab"),
- ("no catch-up at the opening", TV, "const _offStartAdmission = onStartAdmission(() => nextTick(_colCatchUp));", "const _offStartAdmission = onStartAdmission(() => {});",
+ ("no catch-up at the opening", TV, "const _offStartAdmission = onStartAdmission(() => nextTick(_colCatchUp));", "const _offStartAdmission = onStartAdmission(() => { void _colCatchUp; });",
   ["e2e/checks-through.viewer.spec.ts"], "S4c|S4d"),
 ]
 def sh(cmd, **kw):
