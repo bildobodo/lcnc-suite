@@ -1,4 +1,4 @@
-/* global process, setTimeout, clearTimeout, console, document, devicePixelRatio, innerWidth, outerWidth */
+/* global process, setTimeout, clearTimeout, console, document, devicePixelRatio, innerWidth, outerWidth, requestAnimationFrame */
 // The banner Abort under REAL browser zoom (Codex R505 Q-C8 / R506 §10 /
 // R514 Part 2: "tatsächlicher Browserzoom an den Engstellen"): Chromium's own
 // default zoom level (the profile preference the zoom menu writes,
@@ -119,12 +119,25 @@ try {
     writeFileSync(path.join(udd, "Default/Preferences"),
       JSON.stringify({ partition: { default_zoom_level: { x: Math.log(ZOOM) / Math.log(1.2) } } }));
     const ctx = await chromium.launchPersistentContext(udd, { headless: false, viewport: null,
-      args: [`--window-size=${win.w},${win.h}`, "--window-position=0,0"] });
+      // a headed window the VM's display does not show is OCCLUDED: Chromium
+      // then runs no animation frames — Playwright's stability check (two
+      // equal frames) never ends and Vue's out-in transitions stay on their
+      // first text (the 2026-11-28 run: clicks timed out, the banner stood
+      // at its load-time "DISCONNECTED" while every evaluate read live data)
+      args: [`--window-size=${win.w},${win.h}`, "--window-position=0,0", "--disable-backgrounding-occluded-windows",
+             "--disable-renderer-backgrounding", "--disable-background-timer-throttling"] });
     const page = ctx.pages()[0] ?? await ctx.newPage();
     await ctl({ op: "reset" });
     await page.goto(MOCK);
     await page.waitForSelector("input.setupInput", { timeout: 20_000 });
-    const metrics = await page.evaluate(() => ({ dpr: devicePixelRatio, innerWidth, outerWidth }));
+    const metrics = await page.evaluate(() => ({ dpr: devicePixelRatio, innerWidth, outerWidth,
+      visibility: document.visibilityState }));
+    // frames are rendered: two rAFs within 2 s (else every click waits for ever)
+    metrics.frames = await page.evaluate(() => new Promise(res => {
+      const t = setTimeout(() => res(false), 2000);
+      requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); res(true); }));
+    }));
+    if (!metrics.frames) report.fail.push(`${win.name}: the window renders no frames (occluded?) — ${metrics.visibility}`);
     const real = Math.abs(metrics.dpr - ZOOM) < 0.01 && metrics.innerWidth < metrics.outerWidth / 1.3;
     if (!real) report.fail.push(`${win.name}: not zoomed ${JSON.stringify(metrics)}`);
     const rows = [];
