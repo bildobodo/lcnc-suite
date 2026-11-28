@@ -278,10 +278,14 @@ contact over a provisional one; VP-I69). A
 worker that asks for the bodies (`needBodies`) gets the SAME request again —
 basis, range, run and whether the result on screen stays (`_colPendingRun`,
 VP-I70). A new publication, another basis revision, another run, a
-lost connection and idle discard it; idle starts the full check. Load: during
-a run at most two workers and 20 ms slices (`sliceMs`), a decoding payload
-holds the sweep (`previewDecoding`, worker hold "decode"), the run's own
-rotary motion parks nothing. The browser-PC measurement (status frame age
+lost connection and idle discard it; idle starts the full check. Load: the
+check RUNS THROUGH (operator 2026-11-26, plan checks v1–v3, Codex R514–R516):
+during a run the general shard rule (the 2-shard run cap is gone — a no-op
+on the N100's two reported cores anyway) and 20 ms slices (`sliceMs`, a
+latency choice: a cancel, stop or witness tick lands sooner — Q-C2); a
+decoding payload holds nothing (the worker hold "decode" is gone; a NEW
+check still waits for the adoption, `_colAdopted`); the run's own rotary
+motion parks nothing. The browser-PC measurement (status frame age
 p95 < 50 ms, heartbeat gap p99 < 300 ms) on the operator's Mac — which hosts
 the VM, no separate PC — is done (2026-10-23, two full runs, Codex R188/R189;
 `~/claude-work/bpc`, `drive2.py` / `bpc2.py report`): the run check's overlap
@@ -325,10 +329,26 @@ against another: the worker stamps `time.monotonic_ns()` right around
 parse cut short without an end); the gateway's heartbeat answer carries
 `g_mono_ms` (its CLOCK_MONOTONIC after the heartbeat's receipt, before the
 answer's send) and `g_pid`; the page issues a witness TICK after each answer
-it handled (`viewerPerf` → the viewer posts it to a check during a run; the
-pool hands it to every shard), a real slice that BEGAN after a tick says it
-after it ENDED (`{id, witness: {shard, gen, tick}}`, the page's
-`collision.sweep_witness` numbered `n`), the page hands the word to the WS
+it handled (`viewerPerf.issueWitnessTick` — ONE counter, the driver's
+`__viewerDiag.collisionTick` too, plan checks v3 §3.1 — the viewer posts it to
+a check computing with the witness: a run check always, an idle one under
+`setCollisionWitness(true)`, `_colWitnessReqs`; the pool hands it to every
+shard), a real slice that BEGAN after a tick says it after it ENDED (`{id,
+witness: {shard, gen, tick, progress, instance}}`, the page's
+`collision.sweep_witness` numbered `n` with its kind and receipt `rx_ms`); a
+shard's iterator that ends REGULARLY says `{computeEnd: {shard, gen, tick,
+instance}}` before any wait for its last acknowledgement (never at a cancel,
+a park, an error or a generation swap; `collision.sweep_compute_end`); its
+result carries its costs on ITS OWN clock (`shard_costs` in `sweep_done`:
+compute, inter-slice gaps, compute end → final post); a model word names its
+shard. The phase proof of a check running through (camera, dialog, hidden,
+run) is ONE pure evaluator, `e2e/phaseProof.ts`, over the page-clock log
+(`__viewerDiag.getWitnessLog`): per shard duty-bound at the entry — every
+shard but one whose compute end was RECEIVED before it — its confirmed ticks
+inside the phase with the first word within 1 s of the entry, receipt minus
+the previous tick's ISSUE within 1 s, the exit (or its compute end) within 1 s
+of the last issue; the phase counts only with a shard PROVEN computing at the
+exit (a word for a tick issued after it); the page hands the word to the WS
 worker, and every heartbeat it sends after carries the highest (`dt`, `dn`);
 `hb_pairs` holds `{seq, hs, hr, g, pid, ta, dt, dn}`. Two heartbeats whose g
 lie inside a parse, B carrying a word for a tick after A's answer: that slice
@@ -372,10 +392,10 @@ on the page) met it (p95 36), so the COLLISION CHECK waits at the SAME hold:
 its re-check (`_colScheduleAuto`, asked at the 400 ms timer's expiry) is NOTED
 in a hold (`checkHeld`, apart from the bake's `held`) and asked again ONCE on
 an end without an adoption (an adoption schedules the new version's own
-check); a running check PAUSES through the worker hold `reparse` (independent
-of camera / hidden / decode), sent only on the free ↔ held edges, posted to a
-parked check too, and kept by the worker through a park, the pool, its fall
-back and a lost parked run — a continue under the hold computes nothing. Its
+check). A check already RUNNING computes on through the parse (operator
+2026-11-26, plan checks v2 §1, Codex R514 MT514-01: its pause, the worker hold
+`reparse`, was a load measure and unbounded in a hidden tab — gone; the
+adoption still cancels it and starts ONE check of the new version). Its
 admission has no path scope since E1: the check follows the offsets for every
 program.
 The DRAWN path has its own state (`viewer/pathBasis.ts`, VP193-01): every bake
@@ -389,15 +409,16 @@ part-frame reply is still out, or a change back to the preview's basis while
 the drawn path stands elsewhere, stays muted until the matching path is drawn.
 Any `applyGcode` consumes a pending 300 ms re-bake. The WANTED display is decided at every `applyGcode` (`_wantMode`: the part frame where the preview mode and payload ask for it) and never changed by a fallback: a programmed path drawn because the part-frame transform failed (the reply's error, a missing anchor, the worker's onerror, the post's own catch) is drawn and named in `drawnKey` (mode programmed) and stays MUTED until the part frame is drawn again. `__viewerDiag.getPathBasis`
 ({drawn, want, behind, stale, hold, held, checkHeld, mode, admission}),
-`getCollisionActivity` ({starts, busy, resumable, result}),
+`getCollisionActivity` ({starts, busy, resumable, result, progress}),
 `holdPartFrameReplies` / `releasePartFrameReplies`, `setBakeDebounceMs`, `failNextPartFrameReply` (seams);
 `bakeHold.test.ts`, `pathBasis.test.ts`, `e2e/bake-hold.viewer.spec.ts` (A→B→A
 with the gap and the loading, a reply out after the adoption, a pre-hold reply
 after a held change, the windows, THIS decode's failure, the run before and
 during a hold, the connection, the consumed timer, the programmed scope, a failed part bake, a scene rebuild,
-the teardown, the controller's idle; E1: the paused check, no start in the hold, ONE at the adoption at the live
-offsets, the gap's edges, the catch-up after a parse without publication, a run in the hold, a check parked by a
-rotary jog under the hold, the help line), `collisionWorker.test.ts` (the `reparse` hold through every owner).
+the teardown, the controller's idle; E1: the owned check progressing through the parse, no start in the hold, ONE at
+the adoption at the live offsets, no hold through the gaps, the catch-up after a parse without publication, a run in
+the hold, a check parked by a rotary jog under the hold, the help line), `collisionWorker.test.ts` (the test seam's
+`diag` hold through every owner — the former `reparse` lifetime; a retired word holds nothing).
 Tests:
 `test_bulk_pipeline.TestRunBinding`, `test_command_dispatch` (run basis),
 `checkBasis.test.ts`, `collisionRange.test.ts`, `collisionRangeOracle.test.ts`,
