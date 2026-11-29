@@ -3811,20 +3811,37 @@ def abort_cases():
     return ("abort", step)
 
 
-def _rfl_job(ctx, c) -> dict:
+def _rfl_job(ctx, c, name) -> dict:
     """Run from line 7 of RFL_PROGRAM with the pre-measurement of T1 (the
     server's toolsetter section saved first, P2) — the job as the dialog
-    sends it; the client's start protocol answers its ask `unchecked`."""
+    sends it; the client's start protocol answers its ask `unchecked`.
+    `name`: each job its OWN file — a second load of an already published
+    file returned at once on the old publication (its source and file
+    match), whose load and version a reload replaces ("Program changed").
+    The job is read once the publication is QUIET: no parse in flight, no
+    drift decision pending, 1.5 s unchanged (an M600 before it may have
+    changed the table — the drift re-parse publishes anew)."""
     import hashlib
     ts = {**_vars(c, TOOLSETTER_VARS), 3005: M600_SLOW}
     _save_toolsetter(ctx, c, ts)
     for line in ("G54", "G92.1", "G10 L2 P1 X0 Y0 Z0"):
         _short(c, line)
-    _load_program(ctx, c, RFL_FILE, RFL_PROGRAM)
+    path = _load_program(ctx, c, name, RFL_PROGRAM, timeout=120.0)
     digest = hashlib.sha256(RFL_PROGRAM.encode()).hexdigest()
-    o = dict(c.preview_origin or {})
-    if o.get("source") != digest:
-        raise Refused(f"the published origin is not RFL_PROGRAM: {o}")
+    end, since, last = time.monotonic() + 120, None, None
+    while True:
+        o = dict(c.preview_origin or {})
+        key = (o.get("version"), o.get("program_id"), c.status.get("program_id"))
+        quiet = (c.preview_refresh is None and (c.drift_decision or {}).get("state") != "pending"
+                 and o.get("source") == digest and o.get("program_id") == c.status.get("program_id")
+                 and Path(str(o.get("file"))).resolve() == path.resolve())
+        if not quiet or key != last or since is None:
+            since, last = (time.monotonic() if quiet else None), key
+        elif time.monotonic() - since >= 1.5:
+            break
+        if time.monotonic() > end:
+            raise Refused(f"the RFL publication did not settle: {o} (status load {c.status.get('program_id')})")
+        time.sleep(0.1)
     return dict(line=RFL_LINE, file=o["file"], version=o["version"], source=o["source"],
                 program_id=o.get("program_id"), pre_tool=MEASURED_TOOL,
                 probe_vars={str(k): v for k, v in ts.items()}, safe_z=True, entry_x=RFL_ENTRY[0],
@@ -3855,7 +3872,7 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
     rows: list = []
     # ── rfl-measuring ──
     try:
-        job = _rfl_job(ctx, c)
+        job = _rfl_job(ctx, c, RFL_FILE)
         hist_from, asks_from = len(c.rfl_history), len(c.start_asks)
         reply = c.start_program("auto_run", **job)
         seq, attempt = reply.get("seq_id"), c.start_attempt
@@ -3904,7 +3921,7 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
     _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after rfl-measuring")
     # ── rfl-running ──
     try:
-        job = _rfl_job(ctx, c)
+        job = _rfl_job(ctx, c, "native_abort_rfl_b.ngc")
         hist_from = len(c.rfl_history)
         # a record stays "sent" at idle (R524): this start's is a NEW run_id
         prev_run = (c.run_basis or {}).get("run_id")
