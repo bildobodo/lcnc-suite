@@ -189,9 +189,10 @@ const named = (n: string) => ({ ...INIT_BASE, ini_config: { ini_filename: `/home
  *  session the worker holds every viewer_init until `__releaseInit()`. */
 async function watchInits(page: Page) {
   await page.addInitScript(() => {
-    const W = window as unknown as { Worker: typeof Worker; __initSeen: number; __releaseInit?: () => void };
+    const W = window as unknown as { Worker: typeof Worker; __initSeen: number; __initTexts: string[]; __releaseInit?: () => void };
     const Original = W.Worker;
     W.__initSeen = 0;
+    W.__initTexts = [];
     W.Worker = class extends Original {
       constructor(url: string | URL, opts?: WorkerOptions) {
         if (String(url).includes("wsWorker") && sessionStorage.getItem("e2eHoldInit") === "1") {
@@ -216,13 +217,16 @@ async function watchInits(page: Page) {
         this.addEventListener("message", (ev: MessageEvent) => {
           const d = ev.data;
           if (d && d.type === "message" && typeof d.data === "string" && d.data.includes('"viewer_init"'))
-            setTimeout(() => { W.__initSeen++; }, 0);
+            setTimeout(() => { W.__initSeen++; W.__initTexts.push(d.data); }, 0);
         });
       }
     } as typeof Worker;
   });
 }
 const initsSeen = (page: Page) => page.evaluate(() => (window as unknown as { __initSeen: number }).__initSeen);
+/** Handled viewer_inits that name this configuration. */
+const initsNamed = (page: Page, name: string) => page.evaluate((n) =>
+  (window as unknown as { __initTexts: string[] }).__initTexts.filter(t => t.includes(`/configs/${n}/`)).length, name);
 const frames2 = (page: Page) => page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 const abortRect = async (page: Page) => (await whole(page)).rect!;
 
@@ -302,18 +306,26 @@ test("the configuration's name lands between presses — first receipt, a width 
   await expect.poll(async () => (await aborts()).length).toBe(1);
   await page.evaluate(() => sessionStorage.removeItem("e2eHoldInit"));
 
-  // A reconnect to ANOTHER configuration under a held press.
+  // A reconnect to ANOTHER configuration under a held press. The press comes
+  // FIRST and the other configuration only after it: the page reconnects in
+  // a loop meanwhile, and the mock sends every attempt its connect frames —
+  // the current viewer_init included — before it refuses the attempt's hello
+  // (refuseWs). Set before the press, the new name could land before the
+  // press began (merge gate mg-integ2: the pill changed 1 s before the
+  // pointerdown, no press in progress). The receipt is the page's handling
+  // of a viewer_init that NAMES the new configuration, not any viewer_init
+  // (each refused attempt delivers the old one too).
   await ctl({ op: "refuseWs", on: true });
   await ctl({ op: "shutdownClose" });
   await expect(page.locator(".statusBanner")).toContainText(/DISCONNECTED|shutting down/i);
-  await ctl({ op: "setViewerInit", data: named("another_machine_configuration") });
   await frames2(page);
   const c0 = await abortRect(page);
-  const n0 = await initsSeen(page);
   await page.mouse.move(c0[0]! + c0[2]! / 2, c0[1]! + c0[3]! / 2);
   await page.mouse.down();
+  expect(await initsNamed(page, "another_machine_configuration"), "no receipt of the other configuration before the press").toBe(0);
+  await ctl({ op: "setViewerInit", data: named("another_machine_configuration") });
   await ctl({ op: "refuseWs", on: false });
-  await expect.poll(() => initsSeen(page), { timeout: 30_000 }).toBeGreaterThan(n0);
+  await expect.poll(() => initsNamed(page, "another_machine_configuration"), { timeout: 30_000 }).toBeGreaterThan(0);
   await expect(page.locator(".statusBanner .bannerContent")).toHaveText("WAITING FOR MACHINE STATUS");
   await frames2(page);
   expect(await abortRect(page), "the reconnect's configuration moved the held Abort").toEqual(c0);
