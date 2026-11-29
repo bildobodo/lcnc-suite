@@ -3837,13 +3837,16 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
       rfl-measuring: run from line with its pre-measurement, consented
         `unchecked`; the Abort while the sequence measures → its rfl_status
         ends `aborted` (ok false) under ITS seq_id and attempt; no AUTO and
-        no run record after it; the skip flag cleared; interp idle.
+        no run record after it; the skip flag never left armed (none armed
+        during the M600; one armed is cleared once, positively); interp
+        idle.
       rfl-running: the same job past its AUTO write (rfl_status running, the
         run record sent with the consent) → the Abort ends the run; the
         record stays that run's; the SAME consent sent again starts nothing
         (the proof was redeemed once — the gateway asks anew).
-      m6-confirmed: a Cycle Start of an M6 program through the question,
-        the M6 request pending; a SECOND client holds an open ask → A's Abort
+      m6-confirmed: a Cycle Start of an M6 program confirmed through its ask
+        (`unchecked`, the run record's `accepted`), the M6 request pending; a
+        SECOND client holds an open ask → A's Abort
         ends the request (no continuation: X stands) and voids B's ask — B
         hears `start_ask_voided {ask_id, attempt, by: "abort"}` through its
         outbox; B's later consent of it starts nothing."""
@@ -3859,17 +3862,28 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
         _wait(c, lambda s: any(p.get("seq_id") == seq and p.get("phase") == "measuring"
                                for _, p in c.rfl_history[hist_from:]), 60, "the sequence measures")
         rb_before = c.run_basis
+
+        def flag_events():
+            return _trace_events(ctx, lambda e: e.get("tag") in ("rfl.flag_cleared", "rfl.flag_clear_failed"))
+        flags_before = len(flag_events())     # the start's own clear is before the Abort
         with _section(ctx, "abort-n9-rfl-measuring") as box:
             ctx["servo"].phase(box["attempt"], 1)
             t_abort = time.monotonic()
             c.request("abort")
             time.sleep(ABORT_AFTER_S)
         _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after the Abort")
+        # the skip flag is armed only after the measurement succeeded (just
+        # before `#3116=<tool>`); an armed flag is cleared by the sequence's
+        # end (`_rfl_clear_flag`: 0.3 s idle, then one MDI, within 10 s). An
+        # Abort during the M600 arms none — no event is expected then
+        end = time.monotonic() + 12
+        while len(flag_events()) == flags_before and time.monotonic() < end:
+            time.sleep(0.2)
+        flags_after = flag_events()[flags_before:]
         mine = [p for _, p in c.rfl_history[hist_from:] if p.get("seq_id") == seq]
         last = mine[-1] if mine else {}
         later_runs = [rb for t, rb in c.run_basis_history if t >= t_abort and rb != rb_before
                       and (rb or {}).get("state") == "sent"]
-        cleared = _trace_events(ctx, lambda e: e.get("tag") in ("rfl.flag_cleared", "rfl.flag_clear_failed"))
         asks = c.start_asks[asks_from:]
         problems = []
         if [a.get("reason") for a in asks] != ["run_from_line"]:
@@ -3878,10 +3892,11 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
             problems.append(f"the sequence's end under seq {seq} / attempt {attempt}: {last}")
         if later_runs:
             problems.append(f"a run was sent after the Abort: {later_runs}")
-        if not cleared:
-            problems.append("no skip-flag clear traced")
+        if any(e.get("tag") != "rfl.flag_cleared" for e in flags_after) or len(flags_after) > 1:
+            problems.append(f"the skip flag after the Abort: {[(e.get('tag'), e.get('err')) for e in flags_after]}")
         rows.append({"case": "abort-n9-rfl-measuring", "status": "PASS" if not problems else "FAIL",
-                     "problems": problems, "seq_id": seq, "attempt": attempt, "phases": [p.get("phase") for p in mine]})
+                     "problems": problems, "seq_id": seq, "attempt": attempt, "phases": [p.get("phase") for p in mine],
+                     "flag_after_abort": [e.get("tag") for e in flags_after]})
         _servo_failed(box, rows, "abort-n9-rfl-measuring")
     except (RuntimeError, KeyError) as e:
         rows.append({"case": "abort-n9-rfl-measuring", "status": "incomplete", "detail": str(e)})
@@ -3891,11 +3906,14 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
     try:
         job = _rfl_job(ctx, c)
         hist_from = len(c.rfl_history)
+        # a record stays "sent" at idle (R524): this start's is a NEW run_id
+        prev_run = (c.run_basis or {}).get("run_id")
         reply = c.start_program("auto_run", **job)
         seq, attempt = reply.get("seq_id"), c.start_attempt
         _wait(c, lambda s: any(p.get("seq_id") == seq and p.get("phase") == "running"
                                for _, p in c.rfl_history[hist_from:]), 240, "the sequence's AUTO write")
-        _wait(c, lambda s: (c.run_basis or {}).get("state") == "sent", 10, "the run record sent")
+        _wait(c, lambda s: (c.run_basis or {}).get("state") == "sent" and (c.run_basis or {}).get("run_id") != prev_run
+              and (c.run_basis or {}).get("start_line") == RFL_LINE, 10, "this start's run record sent")
         rb = dict(c.run_basis)
         with _section(ctx, "abort-n9-rfl-running") as box:
             ctx["servo"].phase(box["attempt"], 1)
@@ -3938,12 +3956,22 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
     b = SimulatorClient(token, session=f"native-abort-n9c-{ctx['run'].name}", auto_confirm=False)
     try:
         b.start(arm=True)
-        b_ask = b._raw_reply("cycle_start", {"attempt": 1, "check": {"calc": "none"},
-                                             **({"program_id": c.status["program_id"]} if c.status.get("program_id") else {})})
-        if not isinstance(b_ask.get("ask"), dict):
+        v = (c.preview_origin or {}).get("version")
+        if not isinstance(v, int):
+            raise Refused(f"no publication shown for the M6 program: {c.preview_origin}")
+        # a page whose check still RUNS on the shown publication: every start
+        # asks (start_ask.consent_reason "check_running"); a claim "none" of a
+        # verified start needs no consent — B would START the program
+        running = {"calc": "running", "version": v}
+        pid = {"program_id": c.status["program_id"]} if c.status.get("program_id") else {}
+        b_ask = b._raw_reply("cycle_start", {"attempt": 1, "check": running, **pid})
+        if b_ask.get("ok") or not isinstance(b_ask.get("ask"), dict):
             raise Refused(f"B's start was not asked: {b_ask}")
-        _when_free(c, "cycle_start")
+        asks_from, prev_run = len(c.start_asks), (c.run_basis or {}).get("run_id")
+        _when_free(c, "cycle_start", check=running)
         _wait(c, lambda s: s.get("tool_change_requested") is True, 20, "the M6 request")
+        a_rb = dict(c.run_basis or {})
+        a_asks = c.start_asks[asks_from:]
         with _section(ctx, "abort-n9-m6-confirmed") as box:
             m1 = ctx["servo"].phase(box["attempt"], 1)
             c.request("abort")
@@ -3952,10 +3980,15 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
         xs = [vals[j0] for vals in _samples_between(sec, m1)]
         st = dict(c.status)
         heard = [m for _t, m in b.voided_asks]
-        late = b._raw_reply("cycle_start", {"attempt": 1, "check": {"calc": "none"},
-                                            "consent": {"ask_id": b_ask["ask"]["ask_id"], "kind": "unchecked"},
-                                            **({"program_id": c.status["program_id"]} if c.status.get("program_id") else {})})
+        # B's consent of the voided ask, the same claim: unredeemed → asked
+        # anew (the entry asks before any claim refusal), nothing starts
+        late = b._raw_reply("cycle_start", {"attempt": 1, "check": running, **pid,
+                                            "consent": {"ask_id": b_ask["ask"]["ask_id"], "kind": "unchecked"}})
         problems = []
+        if len(a_asks) != 1 or (a_rb.get("accepted") or {}).get("kind") != "unchecked" \
+                or (a_rb.get("accepted") or {}).get("ask_id") != a_asks[0].get("ask_id") \
+                or a_rb.get("run_id") == prev_run or a_rb.get("state") != "sent":
+            problems.append(f"A's start not confirmed through its ask: asks {a_asks}, record {a_rb}")
         if st.get("tool_change_requested"):
             problems.append("the M6 request still open")
         if xs and max(abs(x - ABORT_START[0]) for x in xs) > 0.01:
@@ -3963,10 +3996,11 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
         want = {"type": "start_ask_voided", "ask_id": b_ask["ask"]["ask_id"], "attempt": 1, "by": "abort"}
         if heard != [want]:
             problems.append(f"B's void word: {heard}")
-        if late.get("ok") or not isinstance(late.get("ask"), dict):
+        if late.get("ok") or (late.get("ask") or {}).get("ask_id") in (None, b_ask["ask"]["ask_id"]):
             problems.append(f"B's late consent: {late}")
         rows.append({"case": "abort-n9-m6-confirmed", "status": "PASS" if not problems else "FAIL",
-                     "problems": problems, "samples": len(xs), "b_heard": heard})
+                     "problems": problems, "samples": len(xs), "b_heard": heard, "a_run": a_rb.get("run_id"),
+                     "a_accepted": a_rb.get("accepted"), "b_late": {k: late.get(k) for k in ("ok", "error")}})
         _servo_failed(box, rows, "abort-n9-m6-confirmed")
         c.request("abort")
     except (RuntimeError, KeyError) as e:

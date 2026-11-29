@@ -2383,6 +2383,69 @@ def test_the_client_keeps_a_void_word_with_its_arrival_in_the_record_region():
     assert [m for _t, m in c.voided_asks] == [word] and c.replies.empty() and c.status == {}
 
 
+def _gateway_module(name, monkeypatch):
+    """A PURE gateway-side module by its path (no gateway import: that binds
+    the running sim) — its own pure imports (features, json_types) from the
+    gateway's folder for this test only."""
+    import importlib.util
+    monkeypatch.syspath_prepend(str(HERE.parent / "lcnc-gateway"))
+    spec = importlib.util.spec_from_file_location(f"_native_{name}", HERE.parent / "lcnc-gateway" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod            # dataclasses resolve their module
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_native_start_payloads_hold_the_gateway_schema_and_ask_where_the_cases_need_it(monkeypatch):
+    """The payloads the native start protocol sends — the first start, its
+    consent, the redeemed consent sent again (rfl-running), B's ask and late
+    consent (m6-confirmed) — pass the gateway's ONE payload check
+    (command_policy.validate_payload) for every start command; and the claims
+    the cases rely on decide as they assume (start_ask.decide): a running
+    check of the shown publication ASKS a verified start from 0 and offers
+    `unchecked`, a claim "none" of it does not ask (B must never claim none:
+    its start would run), a run from line always asks."""
+    cp, sa = _gateway_module("command_policy", monkeypatch), _gateway_module("start_ask", monkeypatch)
+    assert "gateway" not in sys.modules and "linuxcnc" not in sys.modules
+    limits = cp.MachineLimits()
+    sent = []
+    c = ls.SimulatorClient("t", auto_confirm=False)
+    c.preview_origin, c.status = {"version": 7, "file": "/p/a.ngc"}, {"program_id": "E.3"}
+    job = dict(line=7, file="/p/a.ngc", version=7, source="ab" * 32, program_id="E.3", pre_tool=1,
+               probe_vars={"3005": 50.0}, safe_z=True, entry_x=10.0, entry_y=5.0, entry_wcs="G54",
+               entry_units="G21")
+    for cmd, kw in (("cycle_start", {}), ("auto_step", {}), ("cycle_start", {"check": {"calc": "running", "version": 7}}),
+                    ("auto_run", job)):
+        c.ws = _Scripted(c, [{"cmd": cmd, "ok": False, "error": "asked",
+                              "ask": {"ask_id": 5, "attempt": c.start_attempt + 1, "offers": ["unchecked"]}},
+                             {"cmd": cmd, "ok": True}])
+        c.start_program(cmd, **kw)
+        sent += [(cmd, {k: v for k, v in m.items() if k != "cmd"}) for m in c.ws.sent]
+    # rfl-running's `again`, B's first start and late consent, as the cases build them
+    running = {"calc": "running", "version": 7}
+    sent += [("auto_run", {**job, "attempt": 4, "check": {"calc": "ended", "result": "full-clear", "version": 7},
+                           "consent": {"ask_id": 5, "kind": "unchecked"}}),
+             ("cycle_start", {"attempt": 1, "check": running, "program_id": "E.3"}),
+             ("cycle_start", {"attempt": 1, "check": running, "program_id": "E.3",
+                              "consent": {"ask_id": 9, "kind": "unchecked"}})]
+    assert len(sent) == 11
+    for cmd, payload in sent:
+        cp.validate_payload(cmd, payload, limits)          # raises on a refused payload
+    with pytest.raises(ValueError):                         # the check is real
+        cp.validate_payload("cycle_start", {"attempt": 1, "consent": {"ask_id": 5, "kind": "maybe"}}, limits)
+    verified = sa.Situation(verified=True, why=None, program_id="E.3", pub_program="E.3", pub_version=7,
+                            action="start", start_line=0)
+    ask = sa.decide(verified, sa.parse_claim(running), None, "d")
+    assert isinstance(ask, sa.Ask) and ask.reason == "check_running" and "unchecked" in ask.offers
+    assert not isinstance(sa.decide(verified, sa.parse_claim({"calc": "none"}), None, "d"), sa.Ask)
+    assert not isinstance(sa.decide(verified, sa.parse_claim({"calc": "ended", "result": "full-clear", "version": 7}),
+                                    None, "d"), sa.Ask)
+    rfl = sa.Situation(verified=True, why=None, program_id="E.3", pub_program="E.3", pub_version=7,
+                       action="rfl", start_line=7)
+    ask = sa.decide(rfl, sa.parse_claim({"calc": "ended", "result": "full-clear", "version": 7}), None, "d")
+    assert isinstance(ask, sa.Ask) and ask.reason == "run_from_line" and "unchecked" in ask.offers
+
+
 def test_a_start_after_a_routine_goes_through_the_start_protocol_and_takes_no_send_mark():
     """`_when_free` sends a start through the client's start protocol (never a
     raw start: the gateway answers an old client "Reload the page"), a write
