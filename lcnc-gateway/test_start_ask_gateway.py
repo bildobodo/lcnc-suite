@@ -89,6 +89,12 @@ class StartAskBase(unittest.TestCase):
         pts = gateway._bulk.published_toolsetter
         gateway._bulk.published_toolsetter = None
         self.addCleanup(lambda: setattr(gateway._bulk, "published_toolsetter", pts))
+        # the coordinate basis CONFIRMED (F-G5X's START term answers None): the
+        # question is this module's subject — the real rule at the entry, the
+        # record and the write's last term: test_start_coord.py
+        c = unittest.mock.patch.object(gateway, "_coord_basis_unconfirmed", lambda: None)
+        c.start()
+        self.addCleanup(c.stop)
 
     def publish(self, version):
         gateway._bulk.published_program = self.pid

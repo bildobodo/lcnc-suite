@@ -331,11 +331,20 @@ def _publish(self):
 
 
 class TestStart(_Base):
-    """The start's read slot and the publication binding (v4 §2.4, v5 §1.1)."""
+    """The start's read slot and the publication binding (v4 §2.4, v5 §1.1).
+    Its subject is the coordinate read, not the start question: an old
+    client's raw start would get the reload words (start message), so the
+    question's hooks are out here (start_ask_fixture.neutral(), as in the
+    start branch's four modules); the real rule WITH the question at all
+    three points: test_start_ask_gateway.TestTheRealCoordinateRule."""
 
     def setUp(self):
         super().setUp()
         _publish(self)
+        import start_ask_fixture
+        p = start_ask_fixture.neutral()
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_read_then_auto_then_the_term_is_none(self):
         """The load-bearing path: run → start → full read → AUTO books nothing → verified."""
