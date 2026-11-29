@@ -40,6 +40,9 @@ export interface Attempt {
    *  a run that began — Codex R517 MT-I55): its own ok / accepted still
    *  decides, a QUESTION it brings back is about the old ground. */
   overtaken: string | null;
+  /** The sent run record known when this attempt was sent (its id; null:
+   *  none) — that run is no new event for it (Codex R524). */
+  knownRunId: number | null;
 }
 
 /** An `rfl_status` as the status carries it. */
@@ -55,6 +58,9 @@ export interface StartAttemptDeps {
   claim(): Record<string, unknown>;
   /** The terminal states a caller reports (message center). */
   report?(a: Attempt): void;
+  /** The id of the run record the status shows SENT now (null: none) — the
+   *  run known at a send (Codex R524). */
+  knownRunId?(): number | null;
 }
 
 /** The question an Abort or E-Stop voided (R505 S3), at the start control. */
@@ -97,7 +103,8 @@ export function createStartAttempts(deps: StartAttemptDeps) {
     if (c && c.state === "asking") return "asking";
     if (c && LIVE.has(c.state)) return "pending";
     const a: Attempt = { id: ++seq, state: "awaiting", action, base: { ...base }, programId: deps.activeProgramId(),
-                         conn: deps.connKey(), reqId: null, ask: null, seqId: null, error: null, overtaken: null };
+                         conn: deps.connKey(), reqId: null, ask: null, seqId: null, error: null, overtaken: null,
+                         knownRunId: deps.knownRunId?.() ?? null };
     current.value = a;
     emit(a, {});
     return "sent";
@@ -127,6 +134,19 @@ export function createStartAttempts(deps: StartAttemptDeps) {
     if (!a) return;
     if (a.state === "asking") set(a, { state: "superseded", error: why });
     else if (SENT.has(a.state) && !a.overtaken) set(a, { overtaken: why });
+  }
+
+  /** A run record turned SENT (App: its identity — even when the frame shows
+   *  the interpreter idle again, a short foreign run or `sending` → `sent`
+   *  both at idle, Codex R524): a PROGRAM run began. The run known when this
+   *  attempt was sent is no new event; another connection's view counts for
+   *  nothing (the attempt ends by its own path there). Then as `supersede`:
+   *  an open question closes, a SENT start records it — its own ok /
+   *  accepted still decides (the run may be its own, R504 point 6). */
+  function runSent(id: number): void {
+    const a = current.value;
+    if (!a || deps.connKey() !== a.conn || a.knownRunId === id) return;
+    supersede("a run began");
   }
 
   /** The interpreter left idle — ANY reason, MDI included. An open question
@@ -212,7 +232,7 @@ export function createStartAttempts(deps: StartAttemptDeps) {
     else if (st.ok === false) set(a, { state: "refused", error: st.error || st.phase });
   }
 
-  return { current, request, confirm, cancel, supersede, machineBusy, connectionLost, onRflStatus, onVoided };
+  return { current, request, confirm, cancel, supersede, runSent, machineBusy, connectionLost, onRflStatus, onVoided };
 }
 
 export type StartAttempts = ReturnType<typeof createStartAttempts>;

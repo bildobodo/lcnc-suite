@@ -69,6 +69,7 @@
     "src/inventory/webAtoms.test.ts",
     "src/viewer/checkBasis.test.ts",
     "src/startCheck.test.ts",
+    "src/startRunWatch.test.ts",
     "src/viewer/collisionRangeOracle.test.ts"
   ]
 }

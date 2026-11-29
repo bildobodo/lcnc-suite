@@ -8,7 +8,7 @@ import type { StartAsk } from "./startCheck";
 function harness(conn = "k1", program = "E.1") {
   return harnessWith(() => program, conn);
 }
-function harnessWith(program: () => string, conn = "k1") {
+function harnessWith(program: () => string, conn = "k1", known: () => number | null = () => 30) {
   const sent: Record<string, unknown>[] = [];
   const pending = new Map<string, (r: Record<string, unknown> | null) => void>();
   const reports: Attempt[] = [];
@@ -21,6 +21,7 @@ function harnessWith(program: () => string, conn = "k1") {
     activeProgramId: program,
     claim: () => ({ calc: "running", version: 10 }),
     report: (a) => reports.push(a),
+    knownRunId: known,   // the run record SENT when the attempt goes out (30: an earlier run)
   });
   const reply = async (id: string, r: Record<string, unknown> | null) => { pending.get(id)!(r); await Promise.resolve(); await Promise.resolve(); };
   return { s, sent, reply, reports, setConn: (k: string | null) => { key = k; } };
@@ -165,6 +166,63 @@ describe("the start's own preparation is no run (Codex R522 MT-I64)", () => {
     await h.reply("r1", { ok: false, ask: askOf() });
     h.s.machineBusy("a run began");
     expect(h.s.current.value).toMatchObject({ state: "superseded", error: "a run began" });
+  });
+});
+
+// Codex R524: a PROGRAM run that began is a run record turned SENT — its
+// identity, even when the frame already shows the interpreter idle again (a
+// short foreign run; `sending` → `sent` both at idle); App's programRunId calls
+// runSent with it. The run known at the send is none; nor another connection's.
+describe("a run record that turned sent overtakes a sent start (Codex R524)", () => {
+  const cmdOf = (a: "start" | "step" | "rfl") => (a === "rfl"
+    ? { cmd: "auto_run", line: 7, file: "/p.ngc", version: 10, source: "s", program_id: "E.1" }
+    : { cmd: a === "step" ? "auto_step" : "cycle_start" });
+  const lateAsk = (a: "start" | "step" | "rfl") => askOf(a === "rfl"
+    ? { action: "rfl", start_line: 7, offers: ["unchecked"], reason: "run_from_line" } : { action: a });
+  for (const action of ["start", "step", "rfl"] as const) {
+    it(`${action}: a new run record seen only at idle — the late ask opens nothing, no automatic consent`, async () => {
+      const h = harness();
+      h.s.request(action, cmdOf(action));
+      h.s.runSent(31);                       // run 31, sent, the interpreter already idle
+      await h.reply("r1", { ok: false, ask: lateAsk(action) });
+      expect(h.s.current.value).toMatchObject({ state: "superseded", error: "a run began" });
+      expect(h.sent, "one send only").toHaveLength(1);
+    });
+    it(`${action}: the run known at the send is no new event`, async () => {
+      const h = harness();
+      h.s.request(action, cmdOf(action));
+      h.s.runSent(30);
+      await h.reply("r1", { ok: false, ask: lateAsk(action) });
+      expect(h.s.current.value!.state).toBe(action === "rfl" ? "submitting" : "asking");
+    });
+    it(`${action}: a new run record, then its own ok — its outcome (the run may be its own)`, async () => {
+      const h = harness();
+      h.s.request(action, cmdOf(action));
+      h.s.runSent(31);
+      await h.reply("r1", { ok: true, attempt: 1, ...(action === "rfl" ? { auto: "written" } : {}) });
+      expect(h.s.current.value!.state).toBe("started");
+    });
+    it(`${action}: its own MDI preparation is no run record — the late ask opens (MT-I64)`, async () => {
+      const h = harness();
+      h.s.request(action, cmdOf(action));
+      h.s.machineBusy("a run began");
+      await h.reply("r1", { ok: false, ask: lateAsk(action) });
+      expect(h.s.current.value!.state).toBe(action === "rfl" ? "submitting" : "asking");
+    });
+  }
+  it("another connection's run record counts for nothing", async () => {
+    const h = harness();
+    h.s.request("start", cmdOf("start"));
+    h.setConn("k2");
+    h.s.runSent(31);
+    expect(h.s.current.value!.overtaken).toBeNull();
+  });
+  it("no run known at the send: any sent run record is new", async () => {
+    const h = harnessWith(() => "E.1", "k1", () => null);
+    h.s.request("start", cmdOf("start"));
+    h.s.runSent(30);
+    await h.reply("r1", { ok: false, ask: lateAsk("start") });
+    expect(h.s.current.value!.state).toBe("superseded");
   });
 });
 

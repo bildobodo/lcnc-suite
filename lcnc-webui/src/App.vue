@@ -31,7 +31,6 @@ import ToolStrip from "./ToolStrip.vue";
 import HelpIcon from "./HelpIcon.vue";
 import StartCheckDialog from "./StartCheckDialog.vue";
 import { createStartAttempts, VOIDED_WORDS, type Attempt } from "./startAttempt";
-import { runInProgress } from "./runBasis";
 import { claimOf, pageCheck, startAction, startHoldKey, startLines, startTitle, START_ASK_HELP,
          type StartAction } from "./startCheck";
 import { connKey } from "./connKey";
@@ -85,7 +84,7 @@ import { forceStopAllJogs, initJogPointerSafety, destroyJogPointerSafety, active
 import { endAllLeases } from "./jogLease";
 import {
   INTERP_IDLE, INTERP_READING, INTERP_PAUSED, INTERP_WAITING,
-  TRAJ_MODE_FREE, TRAJ_MODE_TELEOP, TASK_MODE_MANUAL, TASK_MODE_AUTO,
+  TRAJ_MODE_FREE, TRAJ_MODE_TELEOP, TASK_MODE_MANUAL,
   SPINDLE_FORWARD, SPINDLE_REVERSE,
   OPERATOR_DISPLAY,
   OPERATOR_ERROR,
@@ -1869,6 +1868,8 @@ const startAttempts = createStartAttempts({
   activeProgramId: () => activeProgramId.value,
   claim: () => claimOf(startPage.value),
   report: reportStart,
+  // the run record SENT now — the run known at a send (Codex R524)
+  knownRunId: () => (runBasis.value?.state === "sent" ? runBasis.value.runId : null),
 });
 const startAttempt = startAttempts.current;
 /** The page's own check, live (startCheck.pageCheck). */
@@ -1930,14 +1931,14 @@ watch(connected, (c) => { if (!c) startAttempts.connectionLost(); });
 watch(() => status.value?.data?.interp_state, (st) => {
   if (st != null && st !== INTERP_IDLE) startAttempts.machineBusy("a run began");
 });
-// a PROGRAM run began — its record sent, AUTO, the interpreter busy
-// (runInProgress), by its run id: the ground of a sent start's later question
-// moved (R517 MT-I55; its own ok / accepted still decides)
-const programRunId = computed(() => {
-  const d = status.value?.data, rb = runBasis.value;
-  return rb && runInProgress(rb, d?.task_mode, d?.interp_state, TASK_MODE_AUTO, INTERP_IDLE) ? rb.runId : null;
-});
-watch(programRunId, (id) => { if (id != null) startAttempts.supersede("a run began"); });
+// a PROGRAM run began — a run record that turned SENT, by its identity, even
+// when the frame already shows the interpreter idle again (a short foreign run,
+// `sending` → `sent` both at idle — Codex R524; `sending` alone and `unsent`
+// prove no run): the ground of a sent start's later question moved (R517
+// MT-I55; its own ok / accepted still decides; the run known at the send is no
+// new event — startAttempt.runSent). Never the start's own MDI (MT-I64).
+const programRunId = computed(() => (runBasis.value?.state === "sent" ? runBasis.value.runId : null));
+watch(programRunId, (id) => { if (id != null) startAttempts.runSent(id); });
 watch(rflStatus, (st) => { if (st) startAttempts.onRflStatus(st); });
 // an Abort or E-Stop voided the gateway's open ask (Codex R505 S3)
 watch(startAskVoided, (v) => { if (v) startAttempts.onVoided(v.askId, v.attempt); });
