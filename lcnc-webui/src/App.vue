@@ -9,7 +9,7 @@ import { runLineState, subExecState, resolveCurrentLine } from "./trackHighlight
 import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown } from "./lcncWs";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -31,6 +31,7 @@ import ToolStrip from "./ToolStrip.vue";
 import HelpIcon from "./HelpIcon.vue";
 import StartCheckDialog from "./StartCheckDialog.vue";
 import { createStartAttempts, VOIDED_WORDS, type Attempt } from "./startAttempt";
+import { runInProgress } from "./runBasis";
 import { claimOf, pageCheck, startAction, startHoldKey, startLines, startTitle, START_ASK_HELP,
          type StartAction } from "./startCheck";
 import { connKey } from "./connKey";
@@ -84,7 +85,7 @@ import { forceStopAllJogs, initJogPointerSafety, destroyJogPointerSafety, active
 import { endAllLeases } from "./jogLease";
 import {
   INTERP_IDLE, INTERP_READING, INTERP_PAUSED, INTERP_WAITING,
-  TRAJ_MODE_FREE, TRAJ_MODE_TELEOP, TASK_MODE_MANUAL,
+  TRAJ_MODE_FREE, TRAJ_MODE_TELEOP, TASK_MODE_MANUAL, TASK_MODE_AUTO,
   SPINDLE_FORWARD, SPINDLE_REVERSE,
   OPERATOR_DISPLAY,
   OPERATOR_ERROR,
@@ -1923,9 +1924,20 @@ function confirmStartAsk(): void {
 // reply decides — startAttempt.ts)
 watch(activeProgramId, () => startAttempts.supersede("program changed"));
 watch(connected, (c) => { if (!c) startAttempts.connectionLost(); });
+// a busy interpreter — MDI included — closes an OPEN question only: a sent
+// start's own preparation writes MDI before its record and AUTO write, and
+// their question stays its own (Codex R522 MT-I64)
 watch(() => status.value?.data?.interp_state, (st) => {
-  if (st != null && st !== INTERP_IDLE) startAttempts.supersede("a run began");
+  if (st != null && st !== INTERP_IDLE) startAttempts.machineBusy("a run began");
 });
+// a PROGRAM run began — its record sent, AUTO, the interpreter busy
+// (runInProgress), by its run id: the ground of a sent start's later question
+// moved (R517 MT-I55; its own ok / accepted still decides)
+const programRunId = computed(() => {
+  const d = status.value?.data, rb = runBasis.value;
+  return rb && runInProgress(rb, d?.task_mode, d?.interp_state, TASK_MODE_AUTO, INTERP_IDLE) ? rb.runId : null;
+});
+watch(programRunId, (id) => { if (id != null) startAttempts.supersede("a run began"); });
 watch(rflStatus, (st) => { if (st) startAttempts.onRflStatus(st); });
 // an Abort or E-Stop voided the gateway's open ask (Codex R505 S3)
 watch(startAskVoided, (v) => { if (v) startAttempts.onVoided(v.askId, v.attempt); });

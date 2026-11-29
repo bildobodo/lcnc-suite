@@ -126,6 +126,48 @@ describe("the start attempt (MT502-04)", () => {
   });
 });
 
+// Codex R522 MT-I64: the start's own preparation (the skip flag, the toolsetter
+// values) writes MDI before its record and AUTO write — the interpreter busy is
+// no foreign run; only a PROGRAM run (`supersede`) moves a sent start's ground
+describe("the start's own preparation is no run (Codex R522 MT-I64)", () => {
+  for (const action of ["start", "step"] as const) {
+    for (const at of ["record", "write"] as const) {
+      it(`${action}: after its own preparation's MDI, the ask at the ${at} opens`, async () => {
+        const h = harness();
+        h.s.request(action, { cmd: action === "start" ? "cycle_start" : "auto_step" });
+        h.s.machineBusy("a run began");   // MODE_MDI / INTERP_READING: #3116=0
+        expect(h.s.current.value).toMatchObject({ state: "awaiting", overtaken: null });
+        await h.reply("r1", { ok: false, ask: askOf({ action, at, version: 11, reason: "publication_changed", offers: ["unchecked"] }) });
+        expect(h.s.current.value!.state).toBe("asking");
+        expect(h.sent).toHaveLength(1);
+      });
+    }
+    it(`${action}: after its own preparation, its ok is its outcome`, async () => {
+      const h = harness();
+      h.s.request(action, { cmd: action === "start" ? "cycle_start" : "auto_step" });
+      h.s.machineBusy("a run began");
+      h.s.supersede("a run began");   // its own program run, before the reply
+      await h.reply("r1", { ok: true, attempt: 1 });
+      expect(h.s.current.value!.state).toBe("started");
+    });
+    it(`${action}: a foreign PROGRAM run beside its preparation still closes the late ask`, async () => {
+      const h = harness();
+      h.s.request(action, { cmd: action === "start" ? "cycle_start" : "auto_step" });
+      h.s.machineBusy("a run began");
+      h.s.supersede("a run began");
+      await h.reply("r1", { ok: false, ask: askOf({ action, at: "record", version: 11, reason: "publication_changed" }) });
+      expect(h.s.current.value).toMatchObject({ state: "superseded", error: "a run began" });
+    });
+  }
+  it("an OPEN question still closes when the interpreter leaves idle", async () => {
+    const h = harness();
+    h.s.request("start", { cmd: "cycle_start" });
+    await h.reply("r1", { ok: false, ask: askOf() });
+    h.s.machineBusy("a run began");
+    expect(h.s.current.value).toMatchObject({ state: "superseded", error: "a run began" });
+  });
+});
+
 describe("run from line (v3 §D, R504 points 5–6)", () => {
   const job = { cmd: "auto_run", line: 7, file: "/p.ngc", version: 10, source: "s", program_id: "E.1", pre_tool: 3, safe_z: true };
   const rflAsk = askOf({ action: "rfl", start_line: 7, offers: ["unchecked"], reason: "run_from_line" });
@@ -168,6 +210,21 @@ describe("run from line (v3 §D, R504 points 5–6)", () => {
     await f.reply("r1", { ok: false, ask: rflAsk });
     expect(f.s.current.value).toMatchObject({ state: "superseded", error: "a run began" });
     expect(f.sent, "one send only").toHaveLength(1);
+  });
+
+  it("its own sequence's MDI before or after the accepted reply never closes it (R522 MT-I64)", async () => {
+    for (const before of [true, false]) {
+      const h = harness();
+      h.s.request("rfl", job);
+      await h.reply("r1", { ok: false, ask: rflAsk });
+      expect(h.sent).toHaveLength(2);
+      if (before) { h.s.machineBusy("a run began"); h.s.onRflStatus({ phase: "measuring", ok: true, seq_id: 5 }); }
+      await h.reply("r2", { ok: true, rfl: "accepted", seq_id: 5, attempt: 1 });
+      if (!before) h.s.machineBusy("a run began");
+      expect(h.s.current.value!.state).toBe("sequence");
+      h.s.onRflStatus({ phase: "running", ok: true, seq_id: 5 });
+      expect(h.s.current.value!.state, before ? "status before accepted" : "status after accepted").toBe("started");
+    }
   });
 
   it("its own sequence's run before the accepted reply stays its outcome (R504 point 6)", async () => {

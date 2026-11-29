@@ -116,16 +116,28 @@ export function createStartAttempts(deps: StartAttemptDeps) {
     if (a && a.state === "asking") set(a, { state: "cancelled" });
   }
 
-  /** The program changed or a run began. An open question is about another
-   *  ground — it closes. A SENT start's own reply decides its outcome (never a
-   *  watcher: ok / accepted — the run that began may be its own, R504 point
-   *  6), but the change is RECORDED: a question that reply brings back is
-   *  about the old ground and opens nothing (Codex R517 MT-I55). */
+  /** The program changed or a PROGRAM run began (App: the run record sent,
+   *  AUTO, the interpreter busy). An open question is about another ground —
+   *  it closes. A SENT start's own reply decides its outcome (never a watcher:
+   *  ok / accepted — the run that began may be its own, R504 point 6), but
+   *  the change is RECORDED: a question that reply brings back is about the
+   *  old ground and opens nothing (Codex R517 MT-I55). */
   function supersede(why: string): void {
     const a = current.value;
     if (!a) return;
     if (a.state === "asking") set(a, { state: "superseded", error: why });
     else if (SENT.has(a.state) && !a.overtaken) set(a, { overtaken: why });
+  }
+
+  /** The interpreter left idle — ANY reason, MDI included. An open question
+   *  closes, as ever. A SENT start records nothing (Codex R522 MT-I64): its
+   *  own preparation writes MDI (the skip flag, the toolsetter values) before
+   *  the record and the AUTO write, and their question stays this start's; a
+   *  busy interpreter alone is no proof of a foreign run — a program run is
+   *  (`supersede`). */
+  function machineBusy(why: string): void {
+    const a = current.value;
+    if (a && a.state === "asking") set(a, { state: "superseded", error: why });
   }
 
   /** The connection ended: an open question closes; a SENT start's outcome
@@ -160,8 +172,9 @@ export function createStartAttempts(deps: StartAttemptDeps) {
       }
       // the ground moved while this send was on its way (Codex R517 MT-I55):
       // a question — and above all the run from line's automatic consent —
-      // only on the ground it was sent on. An ask means nothing of this
-      // start was written, so the run that began is not its own
+      // only on the ground it was sent on. An ask means this start's AUTO was
+      // not written (its own preparation may have run MDI — no run, R522
+      // MT-I64), so a PROGRAM run that began meanwhile is not its own
       const moved = a.overtaken ?? (deps.activeProgramId() !== a.programId ? "program changed" : null);
       if (moved) { set(a, { state: "superseded", error: moved }); return; }
       // Run from line (v3 §D.1, Codex R503 Q-C7): the dialog's hold already
@@ -199,7 +212,7 @@ export function createStartAttempts(deps: StartAttemptDeps) {
     else if (st.ok === false) set(a, { state: "refused", error: st.error || st.phase });
   }
 
-  return { current, request, confirm, cancel, supersede, connectionLost, onRflStatus, onVoided };
+  return { current, request, confirm, cancel, supersede, machineBusy, connectionLost, onRflStatus, onVoided };
 }
 
 export type StartAttempts = ReturnType<typeof createStartAttempts>;

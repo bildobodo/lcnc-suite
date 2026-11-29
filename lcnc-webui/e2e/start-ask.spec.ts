@@ -26,6 +26,10 @@ import { ASK, HOLD_MS, dialog, hold, pointAt, ready, sent, startBtn, starts } fr
 
 test.afterEach(async () => { await ctl({ op: "reset" }); });
 
+/** Another start's program run as the gateway records it (run_basis, sent). */
+const FOREIGN_RUN = { run_id: 31, state: "sent", file: "/B.ngc", source: "b", version: 3, program_id: "B.1",
+                      ctx_digest: "d", tool_basis_rev: 1, start: null, start_line: 0, verified: true, why: null };
+
 test("the question opens only after the press ends; Cancel sends nothing; the next press asks again", async ({ page }) => {
   await ready(page);
   await ctl({ op: "startPolicy", policy: { ask: ASK } });
@@ -132,7 +136,9 @@ test("a question that comes back after another client's run began opens nothing 
   await ctl({ op: "startPolicy", policy: { ask: ASK, delayMs: 3000 } });
   await hold(page, startBtn(page));
   await expect.poll(async () => (await starts()).length).toBe(1);
-  await ctl({ op: "status_delta", data: { task_mode: 2, interp_state: 2 } });
+  // a PROGRAM run — its own run record, sent (a busy interpreter alone is no
+  // run: Codex R522 MT-I64)
+  await ctl({ op: "status_delta", envelope: { run_basis: FOREIGN_RUN }, data: { task_mode: 2, interp_state: 2 } });
   await expect(page.locator(".statusBanner"), "the foreign run is on screen").toContainText(/RUNNING/i);
   await ctl({ op: "status_delta", data: { task_mode: 1, interp_state: 1 } });
   await expect(page.locator(".statusBanner")).not.toContainText(/RUNNING/i);
@@ -142,6 +148,21 @@ test("a question that comes back after another client's run began opens nothing 
     await hold(page, startBtn(page));
     return (await starts()).map(c => c.attempt);
   }, { timeout: 20_000, intervals: [1000] }).toEqual([1, 2]);
+});
+
+test("after the start's own MDI preparation the question at its record opens (Codex R522 MT-I64)", async ({ page }) => {
+  await ready(page);
+  // the ask at the RECORD 3 s late: before it the gateway's own preparation of
+  // this start wrote MDI (the skip flag) — MODE_MDI, the interpreter busy, idle again
+  await ctl({ op: "startPolicy", policy: { ask: { ...ASK, at: "record", reason: "publication_changed", version: 11,
+    offers: ["unchecked"] }, delayMs: 3000 } });
+  await hold(page, startBtn(page));
+  await expect.poll(async () => (await starts()).length).toBe(1);
+  await ctl({ op: "status_delta", data: { task_mode: 3, interp_state: 2 } });
+  await expect(page.locator(".statusBanner"), "its own MDI is on screen").toContainText(/RUNNING/i);
+  await ctl({ op: "status_delta", data: { task_mode: 2, interp_state: 1 } });
+  await expect(page.locator(".statusBanner")).not.toContainText(/RUNNING/i);
+  await expect(dialog(page), "the question this start owes is asked").toBeVisible({ timeout: 10_000 });
 });
 
 test("no reply: the outcome is unknown, said once, never retried", async ({ page }) => {
