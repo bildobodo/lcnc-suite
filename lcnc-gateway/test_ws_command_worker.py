@@ -1025,7 +1025,7 @@ class TestTheArrivalIsTheReadersStep(unittest.TestCase):
                         _arm(b, "r1-b")
                         state["b"] = _by_session("r1-b")
                         if b_setup is not None:
-                            b_setup(b)
+                            b_setup(b, log)
                         a.send_json({"cmd": "abort", "req_id": "r1-abort"})
                         _drain(a, 4.0, 0.5, stop=lambda f: _is_reply(f, "abort"))
                         fb = _drain(b, 3.0, 0.5, stop=lambda f: f.get("req_id") == "r1-b")
@@ -1057,9 +1057,10 @@ class TestTheArrivalIsTheReadersStep(unittest.TestCase):
         Abort wakes it — the preemption lands before it resumes: it never
         reaches its end (a yield between the drain and the preemption would
         let it finish)."""
-        def b_setup(b):
+        def b_setup(b, log):
             b.send_json({"cmd": "mdi", "text": "G1 X9", "req_id": "r1-b"})
-            _drain(b, 0.4, 0.5)    # in flight, waiting for ev inside the lock
+            # in flight: the handler began and waits for ev inside the lock
+            self.assertTrue(_until(lambda: ("mdi", "r1-b", "start") in log), "B's handler never began")
 
         def step(state):
             state["ev"].set()
@@ -1093,7 +1094,7 @@ class TestTheArrivalIsTheReadersStep(unittest.TestCase):
                         _arm(a, "m11-a")
                         _arm(b, "m11-b")
                         b.send_json({"cmd": "mdi", "text": "G1 X9", "req_id": "b0"})
-                        _drain(b, 0.4, 0.5)
+                        self.assertTrue(_until(lambda: ("mdi", "b0", "start") in log), "B's handler never began")
                         b.send_json({"cmd": "mdi", "text": "G1 X8", "req_id": "b1"})
                         _drain(b, 0.2, 0)
                         _drain(a, 0.3, 0.5)     # A's heartbeat fresh: the stall below is B's alone
