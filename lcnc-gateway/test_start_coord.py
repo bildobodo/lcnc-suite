@@ -338,6 +338,116 @@ class TestTheDetourAndTheRecord(_StartCoord):
         self.assertTrue(rb["verified"], "the record verified on the read basis")
 
 
+class TestRunFromLineSequence(_StartCoord):
+    """Run from line's SEQUENCE path (Codex R524/R526: owed) with F-G5X's real
+    rule: the entry asks run_from_line (always, §1.3) with `verified` from the
+    rule; the `unchecked` consent starts the sequence — the pre-measurement
+    (`T5 M600`, the skip flag), the retract (`G53 G0 Z0`) and the entry move
+    run as REAL MDI writes through `_cmd_blocking` (F-G5X books their
+    effects); then the AUTO write with the start context: the record and the
+    write's last term under the consent. NO coordinate read anywhere (no read
+    slot on this path; a redeemed `unchecked` reads nothing). The fake
+    controller's MDI gives each step's effect: the measured tool, Z at 0, the
+    entry XY."""
+
+    def setUp(self):
+        super().setUp()
+        st = self.conn.stat
+        st.tool_in_spindle = 0
+        st.position = (10.0, 20.0, -10.0) + (0.0,) * 6              # below the top: the retract moves
+        self.ctl.interp[cb._PY_CURRENT[2]] = -60.0                    # work Z = machine -10 - TLO 50
+        cmd = self.ctl.conn.cmd
+        mdi = cmd.mdi
+
+        def effect(line):
+            if line == "T5 M600":                                     # the measurement: tool 5, applied TLO
+                st.tool_in_spindle = 5
+                st.tool_offset = (0.0, 0.0, 47.69) + (0.0,) * 6
+                self.ctl.interp[cb._PY_TLO[2]] = 47.69
+            elif line == "G53 G0 Z0":
+                st.position = st.position[:2] + (0.0,) + st.position[3:]
+            elif line.startswith("G90 G0") or " G90 G0" in line:
+                st.position = (15.0, 25.0) + st.position[2:]
+            return mdi(line)
+        cmd.mdi = effect
+
+        async def idle(*a, **k):
+            return True, ""                                           # the wait helper — not the subject
+        basis = {"ok": True, "values": {"3009": 1.0}, "digest": "d", "reason": None}
+
+        async def applied(*a, **k):
+            return None, True
+        p = um.patch.multiple(gateway, _rfl_wait_interp_idle=idle, _toolsetter_basis=lambda: basis,
+                              _apply_probe_vars=applied, _basis_refusal=lambda b: None)
+        p.start()
+        self.addCleanup(p.stop)
+        saved = (gateway._rfl_task, gateway._rfl_status, dict(gateway._rfl_current), gateway._rfl_flag_task)
+        self.addCleanup(lambda: (setattr(gateway, "_rfl_task", saved[0]), setattr(gateway, "_rfl_status", saved[1]),
+                                 gateway._rfl_current.clear(), gateway._rfl_current.update(saved[2]),
+                                 setattr(gateway, "_rfl_flag_task", saved[3])))
+
+    def job(self, **over):
+        j = {**self.start("rfl"), "pre_tool": 5, "probe_vars": {"3009": 1.0}, "entry_x": 15.0, "entry_y": 25.0, **over}
+        return {k: v for k, v in j.items() if v is not None}
+
+    def run_sequence(self, job):
+        """The entry's ask, then the consented job — the sequence awaited."""
+        r = self.send(job)
+        self.assertIn("ask", r, r)
+        self.assertEqual((r["ask"]["at"], r["ask"]["reason"]), ("entry", "run_from_line"))
+        ask = r["ask"]
+        self.order.clear()
+        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
+
+        async def go():
+            r2 = await gateway.handle_command({**job, "consent": {"ask_id": ask["ask_id"], "kind": "unchecked"}},
+                                              True, self.key)
+            if gateway._rfl_task is not None:
+                await gateway._rfl_task
+            return r2
+        return ask, _run(with_poller(self.ctl, go()))
+
+    def assert_ran_unverified_without_a_read(self, r):
+        self.assertEqual((r["ok"], r["rfl"]), (True, "accepted"), r)
+        self.assertEqual(gateway._rfl_status["phase"], "running", gateway._rfl_status)
+        mdis = [n for n in self.order if n == "mdi"]
+        self.assertGreaterEqual(len(mdis), 4, f"M600, the flag, the retract, the entry move: {self.order}")
+        self.assertEqual(self.order[-1], "auto", "the AUTO write last")
+        self.assertNotIn("read", self.order, "no coordinate read on this path")
+        rb = gateway._run_basis
+        self.assertEqual((rb["state"], rb["start_line"]), ("sent", 2))
+        self.assertEqual(rb["accepted"]["kind"], "unchecked", "the record decided under the consent")
+        self.assertFalse(rb["verified"], "a run from line is unverified")
+        self.assertIsNotNone(rb["coord"]["reason"], "the record names the basis it ran on")
+
+    def test_confirmed_before_the_sequence_still_runs_unverified_and_reads_nothing(self):
+        self.confirm()
+        ask, r = self.run_sequence(self.job())
+        self.assertTrue(ask["verified"], "the entry's verdict: the basis confirmed")
+        self.assert_ran_unverified_without_a_read(r)
+        self.assertEqual(self.conn.stat.tool_in_spindle, 5)
+
+    def test_unconfirmed_before_the_sequence_runs_unverified_and_reads_nothing(self):
+        self.unconfirm()
+        ask, r = self.run_sequence(self.job())
+        self.assertFalse(ask["verified"])
+        self.assertEqual(ask["why"], "Coordinate basis not confirmed", "the reason in the question")
+        self.assert_ran_unverified_without_a_read(r)
+
+    def test_a_known_finding_is_in_the_question_and_the_consent_still_runs_it(self):
+        cx, cy = cb.canon_rotate(10.0 - 5.0, 20.0, -5.0)
+        self.ctl.interp.update(origin_offset_x=5.0, rotation_xy=5.0, current_x=cx, current_y=cy)
+        ok, _why = self.read(rows=(1,))
+        self.assertTrue(ok)
+        ask, r = self.run_sequence(self.job(pre_tool=0, probe_vars=None))
+        self.assertFalse(ask["verified"])
+        self.assertIn("G54 X", ask["why"], "the finding in the question")
+        self.assertEqual((r["ok"], r["rfl"]), (True, "accepted"), r)
+        self.assertEqual(gateway._rfl_status["phase"], "running", gateway._rfl_status)
+        self.assertNotIn("read", self.order)
+        self.assertFalse(gateway._run_basis["verified"])
+
+
 class TestDetectorEntry(_StartCoord):
     """No [PYTHON] (the DETECTOR path): no full read is possible — every
     start's basis is unconfirmed; the ONE rule asks at the entry."""
