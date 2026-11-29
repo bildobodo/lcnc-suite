@@ -2446,6 +2446,24 @@ def test_the_native_start_payloads_hold_the_gateway_schema_and_ask_where_the_cas
     assert isinstance(ask, sa.Ask) and ask.reason == "run_from_line" and "unchecked" in ask.offers
 
 
+def test_the_request_after_an_abort_is_read_from_the_received_frames():
+    """rfl-measuring's product check (joint run 2026-11-29): the tool-change
+    request's end after the Abort is the first RECEIVED frame with none open
+    (requested False AND no sequence) — a frame before the Abort or past the
+    span never counts, a request still open has no end."""
+    class C:
+        frames = [(9.0, {"tool_change_requested": False, "tool_change_seq": None}),
+                  (10.03, {"tool_change_requested": True, "tool_change_seq": 2, "tool_change_tool": 1, "interp_state": 1}),
+                  (10.12, {"tool_change_requested": False, "tool_change_seq": 2}),
+                  (10.15, {"tool_change_requested": False, "tool_change_seq": None, "interp_state": 1}),
+                  (13.0, {"tool_change_requested": False, "tool_change_seq": None})]
+    end_s, rec = nr._request_after(C(), 10.0)
+    assert end_s == 0.15 and [r[0] for r in rec] == [0.03, 0.12, 0.15]
+    C.frames = [(10.1, {"tool_change_requested": True, "tool_change_seq": 2}), (11.9, {"tool_change_requested": True, "tool_change_seq": 2})]
+    assert nr._request_after(C(), 10.0)[0] is None
+    assert nr.REQUEST_END_S == 1.0
+
+
 def test_a_start_after_a_routine_goes_through_the_start_protocol_and_takes_no_send_mark():
     """`_when_free` sends a start through the client's start protocol (never a
     raw start: the gateway answers an old client "Reload the page"), a write

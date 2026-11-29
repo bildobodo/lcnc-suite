@@ -3806,7 +3806,7 @@ def abort_cases():
                      "still_after_0_3s": still_after, "interp": st.get("interp_state"), "samples": len(pre)})
         _servo_failed(box, rows, "abort-n9-probe")
         _short(c, "G90")
-        rows += _abort_n9_confirmed(ctx, c, token, j0)
+        _abort_n9_confirmed(ctx, c, token, j0, rows)   # its rows go into the step's own list
         return rows
     return ("abort", step)
 
@@ -3848,19 +3848,58 @@ def _rfl_job(ctx, c, name) -> dict:
                 entry_y=RFL_ENTRY[1], entry_wcs="G54", entry_units="G21")
 
 
-def _abort_n9_confirmed(ctx, c, token, j0) -> list:
+#: after an Abort, the tool-change request ends at iocontrol's next cycle
+#: ([EMCIO] CYCLE_TIME 0.100 in every shipped sim profile) plus the reader's
+#: 30 Hz — longer than this bound is a request the Abort left standing
+REQUEST_END_S = 1.0
+
+
+class _CaseEnded(Exception):
+    """A case wrote its own row and ends here (its machine is aborted by the caller)."""
+
+
+def _no_request(c, timeout=5.0, what="no tool change request open"):
+    """No tool-change request open — read, never assumed (an unread pin is
+    no clean start)."""
+    _wait(c, lambda s: s.get("tool_change_requested") is False and s.get("tool_change_seq") is None, timeout, what)
+
+
+def _request_after(c, t0, span=2.0):
+    """The tool-change request after `t0` (monotonic) from the RECEIVED
+    frames: (s to the first frame with none open — None if none within
+    `span`, the frames' record (dt, requested, seq, tool, interp, mode))."""
+    out, end_s = [], None
+    for t, st in list(c.frames):
+        if t < t0 or t > t0 + span:
+            continue
+        out.append((round(t - t0, 3), st.get("tool_change_requested"), st.get("tool_change_seq"),
+                    st.get("tool_change_tool"), st.get("interp_state"), st.get("task_mode")))
+        if end_s is None and st.get("tool_change_requested") is False and st.get("tool_change_seq") is None:
+            end_s = round(t - t0, 3)
+    return end_s, out
+
+
+def _abort_n9_confirmed(ctx, c, token, j0, rows) -> None:
     """N9 on the joint head (start message × central Abort, Codex R526): an
-    Abort after a CONFIRMED start, judged by the run's identity.
+    Abort after a CONFIRMED start, judged by the run's identity. Each case's
+    row goes into `rows` (the step's own list) the moment it is made — a
+    later case's failure never takes it.
       rfl-measuring: run from line with its pre-measurement, consented
-        `unchecked`; the Abort while the sequence measures → its rfl_status
-        ends `aborted` (ok false) under ITS seq_id and attempt; no AUTO and
-        no run record after it; the skip flag never left armed (none armed
-        during the M600; one armed is cleared once, positively); interp
-        idle.
-      rfl-running: the same job past its AUTO write (rfl_status running, the
-        run record sent with the consent) → the Abort ends the run; the
-        record stays that run's; the SAME consent sent again starts nothing
-        (the proof was redeemed once — the gateway asks anew).
+        `unchecked`; the Abort lands while the M600 WAITS at its own M6 (the
+        request for T1 open, nobody confirms) → the request ENDS within
+        REQUEST_END_S (iocontrol's tool-change pin, from the received
+        frames — the joint run of 2026-11-29 met it still open 26–77 ms
+        after the Abort and could not tell a standing request from iocontrol's
+        100 ms cycle); the spindle tool unchanged; its rfl_status ends
+        `aborted` (ok false) under ITS seq_id and attempt; no run record
+        after it; no skip-flag event (the flag is armed only after the
+        M600 finished); interp idle.
+      rfl-running: the same job with its ONE declared change (T1) confirmed
+        (tool_change.ToolChanges, as rfl_cases) past its AUTO write
+        (rfl_status running, the run record sent with the consent) → the
+        Abort ends the run; the record stays that run's; the SAME consent
+        sent again starts nothing (the proof was redeemed once — the gateway
+        asks anew).
       m6-confirmed: a Cycle Start of an M6 program confirmed through its ask
         (`unchecked`, the run record's `accepted`), the M6 request pending; a
         SECOND client holds an open ask → A's Abort
@@ -3868,20 +3907,25 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
         hears `start_ask_voided {ask_id, attempt, by: "abort"}` through its
         outbox; B's later consent of it starts nothing."""
     from test_support import servo_cases as sc
+    from test_support import tool_change as tc
     from test_support.live_session import SimulatorClient
-    rows: list = []
-    # ── rfl-measuring ──
+
+    def flag_events():
+        return _trace_events(ctx, lambda e: e.get("tag") in ("rfl.flag_cleared", "rfl.flag_clear_failed"))
+    # ── rfl-measuring: the Abort while the M600 waits at its own M6 ──
     try:
+        _no_request(c, what="no tool change request open before rfl-measuring")
         job = _rfl_job(ctx, c, RFL_FILE)
+        refusal = tc.ToolChanges([MEASURED_TOOL]).precheck(c.status)
+        if refusal:
+            raise Refused(f"rfl-measuring: {refusal}")
         hist_from, asks_from = len(c.rfl_history), len(c.start_asks)
+        tool_before, rb_before = c.status.get("tool_number"), c.run_basis
         reply = c.start_program("auto_run", **job)
         seq, attempt = reply.get("seq_id"), c.start_attempt
-        _wait(c, lambda s: any(p.get("seq_id") == seq and p.get("phase") == "measuring"
-                               for _, p in c.rfl_history[hist_from:]), 60, "the sequence measures")
-        rb_before = c.run_basis
-
-        def flag_events():
-            return _trace_events(ctx, lambda e: e.get("tag") in ("rfl.flag_cleared", "rfl.flag_clear_failed"))
+        st_req = _wait(c, lambda s: s.get("tool_change_requested") is True
+                       and s.get("tool_change_tool") == MEASURED_TOOL, 90, "the M600's own T1 request")
+        req_seq = st_req.get("tool_change_seq")
         flags_before = len(flag_events())     # the start's own clear is before the Abort
         with _section(ctx, "abort-n9-rfl-measuring") as box:
             ctx["servo"].phase(box["attempt"], 1)
@@ -3889,13 +3933,8 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
             c.request("abort")
             time.sleep(ABORT_AFTER_S)
         _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after the Abort")
-        # the skip flag is armed only after the measurement succeeded (just
-        # before `#3116=<tool>`); an armed flag is cleared by the sequence's
-        # end (`_rfl_clear_flag`: 0.3 s idle, then one MDI, within 10 s). An
-        # Abort during the M600 arms none — no event is expected then
-        end = time.monotonic() + 12
-        while len(flag_events()) == flags_before and time.monotonic() < end:
-            time.sleep(0.2)
+        end_s, after = _request_after(c, t_abort)
+        time.sleep(1.0)                       # a flag clear, were one armed, starts after 0.3 s idle
         flags_after = flag_events()[flags_before:]
         mine = [p for _, p in c.rfl_history[hist_from:] if p.get("seq_id") == seq]
         last = mine[-1] if mine else {}
@@ -3903,34 +3942,55 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
                       and (rb or {}).get("state") == "sent"]
         asks = c.start_asks[asks_from:]
         problems = []
+        if end_s is None or end_s > REQUEST_END_S:
+            problems.append(f"the M600's tool-change request (seq {req_seq}, T{MEASURED_TOOL}) still open "
+                            f"{'past 2 s' if end_s is None else f'{end_s} s'} after the Abort — iocontrol's "
+                            f"tool-change stands: {after[:12]}")
+        if c.status.get("tool_number") != tool_before:
+            problems.append(f"the spindle tool changed: {tool_before} → {c.status.get('tool_number')}")
         if [a.get("reason") for a in asks] != ["run_from_line"]:
             problems.append(f"the entry's ask: {asks}")
         if (last.get("phase"), last.get("ok"), last.get("attempt")) != ("aborted", False, attempt):
             problems.append(f"the sequence's end under seq {seq} / attempt {attempt}: {last}")
         if later_runs:
             problems.append(f"a run was sent after the Abort: {later_runs}")
-        if any(e.get("tag") != "rfl.flag_cleared" for e in flags_after) or len(flags_after) > 1:
-            problems.append(f"the skip flag after the Abort: {[(e.get('tag'), e.get('err')) for e in flags_after]}")
+        if flags_after:
+            problems.append(f"a skip-flag event after an Abort in the M600: {[(e.get('tag'), e.get('err')) for e in flags_after]}")
         rows.append({"case": "abort-n9-rfl-measuring", "status": "PASS" if not problems else "FAIL",
                      "problems": problems, "seq_id": seq, "attempt": attempt, "phases": [p.get("phase") for p in mine],
+                     "request_seq": req_seq, "request_end_s": end_s, "frames_after_abort": after[:40],
                      "flag_after_abort": [e.get("tag") for e in flags_after]})
         _servo_failed(box, rows, "abort-n9-rfl-measuring")
     except (RuntimeError, KeyError) as e:
         rows.append({"case": "abort-n9-rfl-measuring", "status": "incomplete", "detail": str(e)})
         c.request("abort")
     _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after rfl-measuring")
-    # ── rfl-running ──
+    # ── rfl-running: the declared T1 change confirmed, the Abort in the AUTO run ──
     try:
+        _no_request(c, what="no tool change request open before rfl-running")
         job = _rfl_job(ctx, c, "native_abort_rfl_b.ngc")
+        changes = tc.ToolChanges([MEASURED_TOOL])
+        refusal = changes.precheck(c.status)
+        if refusal:
+            raise Refused(f"rfl-running: {refusal}")
         hist_from = len(c.rfl_history)
         # a record stays "sent" at idle (R524): this start's is a NEW run_id
         prev_run = (c.run_basis or {}).get("run_id")
+        cursor = len(c.frames)
         reply = c.start_program("auto_run", **job)
         seq, attempt = reply.get("seq_id"), c.start_attempt
-        _wait(c, lambda s: any(p.get("seq_id") == seq and p.get("phase") == "running"
-                               for _, p in c.rfl_history[hist_from:]), 240, "the sequence's AUTO write")
-        _wait(c, lambda s: (c.run_basis or {}).get("state") == "sent" and (c.run_basis or {}).get("run_id") != prev_run
-              and (c.run_basis or {}).get("start_line") == RFL_LINE, 10, "this start's run record sent")
+
+        def running(t, st):
+            rb_now = c.run_basis or {}
+            return (any(p.get("seq_id") == seq and p.get("phase") == "running" for _, p in c.rfl_history[hist_from:])
+                    and rb_now.get("state") == "sent" and rb_now.get("run_id") != prev_run
+                    and rb_now.get("start_line") == RFL_LINE)
+        try:
+            tc.serve(c, changes, running, RFL_DEADLINE, cursor=cursor)   # confirms the M600's T1, nothing else
+        except tc.ToolChangeError as e:
+            rows.append({"case": "abort-n9-rfl-running", "status": "incomplete" if e.cause == "unobserved" else "FAIL",
+                         "detail": f"the job's tool change: {e}", "cause": e.cause})
+            raise _CaseEnded() from None
         rb = dict(c.run_basis)
         with _section(ctx, "abort-n9-rfl-running") as box:
             ctx["servo"].phase(box["attempt"], 1)
@@ -3960,14 +4020,22 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
         elif used and (again.get("ask") or {}).get("ask_id") in (None, used.get("ask_id")):
             problems.append(f"the used consent was not asked anew: {again}")
         rows.append({"case": "abort-n9-rfl-running", "status": "PASS" if not problems else "FAIL",
-                     "problems": problems, "seq_id": seq, "attempt": attempt, "run_id": rb.get("run_id")})
+                     "problems": problems, "seq_id": seq, "attempt": attempt, "run_id": rb.get("run_id"),
+                     "served": changes.served})
         _servo_failed(box, rows, "abort-n9-rfl-running")
+    except _CaseEnded:
+        c.request("abort")
     except (RuntimeError, KeyError) as e:
         rows.append({"case": "abort-n9-rfl-running", "status": "incomplete", "detail": str(e)})
         c.request("abort")
     _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after rfl-running")
     # ── m6-confirmed ──
-    _to(c, *ABORT_START)
+    try:
+        _no_request(c, what="no tool change request open before m6-confirmed")
+        _to(c, *ABORT_START)
+    except (RuntimeError, KeyError) as e:
+        rows.append({"case": "abort-n9-m6-confirmed", "status": "incomplete", "detail": f"its start point: {e}"})
+        return
     prog = "\n".join(["G21 G90 G94", f"T{PROBE_TOOL} M6", "G53 G0 X400", "M2", ""])
     _load_program(ctx, c, "native_abort_m6c.ngc", prog)
     b = SimulatorClient(token, session=f"native-abort-n9c-{ctx['run'].name}", auto_confirm=False)
@@ -4026,7 +4094,6 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
     finally:
         b.drop()
     _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after m6-confirmed")
-    return rows
 
 
 def _gateway_pid(ctx) -> int:
