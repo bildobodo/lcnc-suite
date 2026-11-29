@@ -212,6 +212,21 @@ class TestTheEntryAfterARun(_StartCoord):
         test_after_a_run_on_a_python_path_the_start_goes_on_to_its_read_slot)
 
 
+class TestTheFirstStartAfterAnUpdate(_StartCoord):
+    """A fresh LinuxCNC instance on a PYTHON path (the operator updates the
+    machine before every start): nothing read yet. TODAY the entry asks —
+    the same open point as TestTheEntryAfterARun (the read slot after the
+    preparation never got its turn); recorded, not agreed."""
+
+    def test_the_fresh_ledger_asks_at_the_entry_before_any_read(self):
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed(), "a fresh ledger: nothing confirmed")
+        r = self.send(self.start("start"))
+        self.assertFalse(r["ok"], r)
+        self.assertEqual((r["ask"]["at"], r["ask"]["verified"], r["ask"]["why"]),
+                         ("entry", False, "Coordinate basis not confirmed"))
+        self.assertEqual(self.order, [], "nothing written, no read")
+
+
 class TestTheDetourAndTheRecord(_StartCoord):
     """Where F-G5X's start detour sits (operator Q508-1b: from ON + AUTO idle,
     AUTO → MDI → read → AUTO) against the start question: entry, the
@@ -234,7 +249,8 @@ class TestTheDetourAndTheRecord(_StartCoord):
         cmd.mdi = lambda line: (seen.append(self.conn.stat.task_mode) if line.startswith(";py,") else None,
                                 mdi(line))[1]
         r = self.send(self.start("start"))
-        self.assertEqual(r["ask"]["at"], "entry")             # TestTheEntryAfterARun's open point
+        self.assertEqual((r["ask"]["at"], r["ask"]["why"]), ("entry", "Coordinate basis not confirmed"),
+                         "TestTheEntryAfterARun's open point")
         self.order.clear()
         with um.patch.object(gateway, "_begin_run_basis", begin):
             r = self.send(self.start("start", consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}))
