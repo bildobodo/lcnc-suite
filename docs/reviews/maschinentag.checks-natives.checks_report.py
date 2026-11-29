@@ -115,7 +115,8 @@ def main(run: Path) -> int:
     for ph in phases:
         rows = [e for e in perf if ph["wall_entry"] * 1e6 <= e["t_wall_ns"] <= ph["wall_exit"] * 1e6 + 5e9]
         visible[ph["name"]] = {"rows": len(rows), "vis": sorted({str(r.get("vis")) for r in rows}),
-                               **{k: [r.get(k) for r in rows][:12] for k in ("age_p95", "gap_p95", "age_max", "gap_max", "in_delay_p95")}}
+                               **{k: [r.get(k) for r in rows][:12] for k in ("gap_p95_ms", "gap_max_ms", "age_max_ms", "in_delay_max_ms",
+                                                                        "mt_late_max_ms", "jank_ms")}}
     costs = [{"id": e.get("id"), "ms": e.get("ms"), "sweep_ms": e.get("sweep_ms"), "shard_costs": e.get("shard_costs")}
              for e in inst.get("trace", []) if e.get("tag") == "browser.collision.sweep_done"]
     out = {"skipped": skipped, "verdicts": [{"phase": n, "ok": v["ok"], "why": v["why"], "computingAtExit": v["computingAtExit"],

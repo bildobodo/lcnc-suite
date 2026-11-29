@@ -7,7 +7,8 @@
 //
 //   node checks_page_probe.mjs <tree> <url> <steps.json> <out.json>
 import { createRequire } from "node:module";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 const [tree, url, stepsFile, outFile] = process.argv.slice(2);
@@ -18,11 +19,16 @@ const { chromium } = require("@playwright/test");
 const out = { records: [], errors: [], console: [], phases: [], logs: {}, headful: !!process.env.DISPLAY };
 const rec = (kind, data = {}) => out.records.push({ t: Date.now(), kind, ...data });
 const save = () => writeFileSync(outFile, JSON.stringify(out));
-const browser = await chromium.launch({ headless: !process.env.DISPLAY,
+// A PERSISTENT context: its new pages open as TABS of the one window, so a
+// tab in front hides the page for real (the plan's "background tab"); a
+// plain context opened each page as its own window and a minimized window
+// stayed "visible" on the VM's display (runs of 2026-11-29)
+const userDir = mkdtempSync(path.join(tmpdir(), "checks-probe-"));
+const context = await chromium.launchPersistentContext(userDir, { headless: !process.env.DISPLAY,
+  viewport: { width: 1600, height: 1000 },
   args: ["--use-angle=gl-egl", "--ignore-gpu-blocklist"], env: { ...process.env, LP_NUM_THREADS: "2" } });
 try {
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
-  const page = await context.newPage();
+  const page = context.pages()[0] ?? await context.newPage();
   // as the browser specs run (openLayout): no motion — a pulsing banner or a
   // dialog's transition kept the Close button "not stable" for Playwright
   // (VM run 2026-11-29: the Settings dialog never closed, the simulation was
@@ -90,11 +96,31 @@ try {
         document.dispatchEvent(new Event("visibilitychange")); }); },
     },
     hidden_real: {
-      // another tab of the same window in front: the browser hides the page itself
-      async enter() { other = await context.newPage(); await other.goto("about:blank"); await other.bringToFront();
-                      rec("vis_after_enter", { vis: await page.evaluate(() => document.visibilityState) }); },
-      async exit() { await page.bringToFront(); await other.close(); other = null;
-                     rec("vis_after_exit", { vis: await page.evaluate(() => document.visibilityState) }); },
+      // the BROWSER hides the page itself: another page in front first; on the
+      // VM's display that left it "visible" (first run, 2026-11-29: Playwright
+      // opens it as its own window) — then the page's window is minimized
+      // through CDP (Browser.setWindowBounds), Chromium's own visibility
+      // logic; the report counts the phase only when the page read "hidden"
+      async enter(st) {
+        other = await context.newPage(); await other.goto("about:blank"); await other.bringToFront();
+        let vis = await page.evaluate(() => document.visibilityState), how = "other page in front";
+        if (vis !== "hidden") {
+          st.cdp = await context.newCDPSession(page);
+          const { windowId } = await st.cdp.send("Browser.getWindowForTarget");
+          st.windowId = windowId;
+          await st.cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+          await page.waitForTimeout(500);
+          vis = await page.evaluate(() => document.visibilityState); how = "window minimized";
+        }
+        rec("vis_after_enter", { vis, how });
+      },
+      async exit(st) {
+        if (st.cdp) { await st.cdp.send("Browser.setWindowBounds", { windowId: st.windowId, bounds: { windowState: "normal" } });
+                      await st.cdp.detach().catch(() => {}); }
+        await page.bringToFront(); await other.close(); other = null;
+        await page.waitForTimeout(300);
+        rec("vis_after_exit", { vis: await page.evaluate(() => document.visibilityState) });
+      },
     },
     run: {
       async enter(st, s) { writeFileSync(s.ready, String(Date.now()));
@@ -216,6 +242,7 @@ try {
   }
 } finally {
   save();
-  await browser.close();
+  await context.close();
+  rmSync(userDir, { recursive: true, force: true });
 }
 console.log(JSON.stringify({ done: true, errors: out.errors.length, phases: out.phases.length }));
