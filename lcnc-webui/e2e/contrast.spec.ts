@@ -560,6 +560,44 @@ const BANNER_STATE_COLOURS = ["--state-ok", "--state-warn", "--state-danger", "-
 for (const pass of PASSES) {
   test(`${pass}: the banner's Abort keeps a 3 : 1 edge on every banner background`, async ({ page }) => {
     await ready(page, pass);
+    // The ring is PAINTED (not a declaration a parse accepts): the slot is
+    // the button's box, its shadow outset with a spread, and a rendered
+    // pixel just outside the button's edge holds 3 : 1 on the banner beside
+    // it (reduced motion here: the static tint).
+    await expect(page.locator(".statusBanner [data-banner-abort]")).toBeVisible();
+    const decl = await page.evaluate(() => {
+      const btn = document.querySelector(".statusBanner [data-banner-abort]")!;
+      const slot = btn.closest(".bannerAbortSlot")!;
+      const a = btn.getBoundingClientRect(), b = slot.getBoundingClientRect();
+      const sh = getComputedStyle(slot).boxShadow;
+      const px = (sh.replace(/rgba?\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+      return { same: [a.left - b.left, a.top - b.top, a.width - b.width, a.height - b.height].every(d => Math.abs(d) < 0.5),
+        inset: /inset/.test(sh), spread: px[3] ?? 0, shadow: sh };
+    });
+    expect(decl.same, "the slot is the button's box").toBe(true);
+    expect(decl.inset, `an outset ring (${decl.shadow})`).toBe(false);
+    expect(decl.spread, `a ring with a spread (${decl.shadow})`).toBeGreaterThanOrEqual(1);
+    const shot = await page.screenshot();
+    const painted = await page.evaluate(async ({ png }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const cv = document.createElement("canvas");
+      cv.width = img.width; cv.height = img.height;
+      const cx = cv.getContext("2d", { willReadFrequently: true })!;
+      cx.drawImage(img, 0, 0);
+      const at = (x: number, y: number) => Array.from(cx.getImageData(x, y, 1, 1).data.slice(0, 3));
+      const lum = (c: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!); };
+      const ratio = (a: number[], b: number[]) => { const l = [lum(a), lum(b)].sort((x, y) => y - x); return (l[0]! + 0.05) / (l[1]! + 0.05); };
+      const r = document.querySelector(".statusBanner [data-banner-abort]")!.getBoundingClientRect();
+      const k = img.width / innerWidth;
+      const y = Math.round((r.top + r.height / 2) * k);
+      const ring = at(Math.floor(r.left * k) - 1, y);       // the device pixel just outside the left edge
+      const beside = at(Math.floor((r.left - 6) * k), y);   // the banner in the gap before the slot
+      return { q: ratio(ring, beside), ring, beside };
+    }, { png: shot.toString("base64") });
+    expect(painted.q, `the painted edge rgb(${painted.ring}) on the banner rgb(${painted.beside})`).toBeGreaterThanOrEqual(3);
     // the pulse and the flash run (ready() asks for reduced motion)
     await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: pass === "auto-dark" ? "dark" : "light" });
     await ctl({ op: "quiet", on: true });   // no status re-renders the banner under the forced inputs

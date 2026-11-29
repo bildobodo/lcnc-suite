@@ -3357,6 +3357,13 @@ watch(viewerGcode, (newGcode) => {
   display: flex;
   position: relative;
   z-index: var(--z-raised);
+  /* ONE edge that holds 3 : 1 on every banner background — each state
+     tint, both phases of the pulse and the flash, every theme (Codex
+     R525; contrast.spec): the danger button's own edge reaches 1.2–2.6
+     there and --control-edge 1.5–2.8; --fg (the slider thumbs' identifier
+     role) ≥ 6.2. A ring outside the button's border: no geometry. */
+  border-radius: var(--radius-xl);
+  box-shadow: 0 0 0 1px var(--fg);
 }
 
 .banner-fade-enter-active,
