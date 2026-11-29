@@ -1,0 +1,47 @@
+[
+  {
+    "name": "plain_30",
+    "source": "(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n",
+    "expected_upper_bound_at_least": 30,
+    "scanner_count": 30,
+    "scanner_terminated": false,
+    "scanner_notes": [],
+    "undercount": false
+  },
+  {
+    "name": "comment_mentions_M6",
+    "source": "(documentation: this is not M6)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n",
+    "expected_upper_bound_at_least": 30,
+    "scanner_count": 0,
+    "scanner_terminated": true,
+    "scanner_notes": [],
+    "undercount": true
+  },
+  {
+    "name": "zero_iteration_while",
+    "source": "o100 while [0]\nG38.2 Z-1 F1\no100 endwhile\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n",
+    "expected_upper_bound_at_least": 30,
+    "scanner_count": 0,
+    "scanner_terminated": true,
+    "scanner_notes": [],
+    "undercount": true
+  },
+  {
+    "name": "nonexhaustive_elseif",
+    "source": "o100 if [0]\nM66 P0 L0\no100 elseif [0]\nM66 P0 L0\no100 endif\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n(DEBUG,flood)\n",
+    "expected_upper_bound_at_least": 30,
+    "scanner_count": 0,
+    "scanner_terminated": true,
+    "scanner_notes": [],
+    "undercount": true
+  },
+  {
+    "name": "actual_M66_control",
+    "source": "(DEBUG,before)\nM66 P0 L0\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n(DEBUG,after)\n",
+    "expected_upper_bound_at_least": 1,
+    "scanner_count": 1,
+    "scanner_terminated": true,
+    "scanner_notes": [],
+    "undercount": false
+  }
+]

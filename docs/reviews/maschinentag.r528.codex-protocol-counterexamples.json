@@ -1,0 +1,53 @@
+{
+  "kind": "plan counterexamples, not executed product tests",
+  "cases": [
+    {
+      "id": "P1",
+      "steps": [
+        "gateway holds GIL in send",
+        "reader drains NML and writes into full IPC socket",
+        "reader awaits socket space or ACK",
+        "NML fills again; task waits for reader; gateway waits for task"
+      ],
+      "required": "drain and retention/loss accounting independent of gateway read progress"
+    },
+    {
+      "id": "P2",
+      "steps": [
+        "gateway asks drain",
+        "reader empties channel while calibration still running",
+        "calibration emits final result/error",
+        "gateway sees idle status",
+        "older EMPTY marker accepted only because its timestamp is after original request"
+      ],
+      "required": "new same-Link status cycle; barrier issued after status read; all <=k effects applied before resolve"
+    },
+    {
+      "id": "P3",
+      "steps": [
+        "reader consumes message seq k into private buffer",
+        "reader dies before gateway receives it",
+        "replacement reader starts seq 1 and sees NML empty"
+      ],
+      "required": "reader epoch plus unknown-loss invalidation; fresh EMPTY cannot silently heal missing history"
+    },
+    {
+      "id": "P4",
+      "steps": [
+        "IPC data up to k transmitted but not dispatched through calibration/coordinate consumers",
+        "EMPTY(k) reaches RPC waiter",
+        "new start granted before lost/error effects booked"
+      ],
+      "required": "processed contiguous watermark, not send watermark only"
+    },
+    {
+      "id": "P5",
+      "steps": [
+        "normal event retention full",
+        "last record of burst discarded",
+        "no following record to reveal a sequence jump"
+      ],
+      "required": "sticky loss range/count independent of future data delivery"
+    }
+  ]
+}

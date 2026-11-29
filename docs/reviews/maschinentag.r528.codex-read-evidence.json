@@ -1,0 +1,343 @@
+{
+  "review": "R528",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "document_head": "f11bdcf172028b8ce7398d82e0cfbd07b336af1c",
+  "native_runs": [
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/20261129T152626-flood-150-dbd14cab/report.json",
+      "sha256": "528166b204b89bf9c3a9fdd5dd91358a72e9bbcdd3e60b48588bc3888f049ff8",
+      "trace_path": "/home/cnc/claude-work/fg5x/nr-natives/runs/20261129T152626-flood-150-dbd14cab/logs/trace.ndjson",
+      "trace_sha256": "3b711590cc723722666c5a458f0fe77d9032eebf45522738061d362c4f7b3a92",
+      "commit": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+      "profile": "3axis_xyz",
+      "flood": {
+        "n": 150,
+        "before": {
+          "is_estop": false,
+          "is_enabled": true,
+          "task_mode": 3,
+          "interp_state": 1
+        },
+        "mdi": {
+          "ok": true,
+          "s": 5.006
+        },
+        "after": {
+          "is_estop": true,
+          "is_enabled": false,
+          "task_mode": 3,
+          "interp_state": 1,
+          "safety_trip": null
+        },
+        "messages": 25,
+        "tripped": true
+      },
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          453867,
+          289808702
+        ],
+        "isolation": [],
+        "cleanup": []
+      },
+      "crashes": [],
+      "events": [
+        {
+          "t_wall_ns": 1795962431950408470,
+          "t_mono_ms": 22312.651,
+          "proc": "hal_watchdog",
+          "pid": 452794,
+          "tag": "wd.hb_edge",
+          "level": "warn",
+          "edge": "falling",
+          "trip_count": 1
+        },
+        {
+          "t_wall_ns": 1795962436463883642,
+          "t_mono_ms": 26147.934,
+          "proc": "gateway",
+          "pid": 452890,
+          "tag": "lag.window",
+          "level": "warn",
+          "drift_ms": 5000.2,
+          "window_ms": 5005.2,
+          "dominant_phase": "handle_command cmd=mdi client#0",
+          "last_phase": "handle_command cmd=mdi client#0",
+          "last_phase_age_ms": 5003.8,
+          "phases": [
+            {
+              "start_ms": 0.0,
+              "dur_ms": 1.41,
+              "name": "ws_send_measured.send_done peer=127.0.0.1:35520"
+            },
+            {
+              "start_ms": 1.41,
+              "dur_ms": 0.0,
+              "name": "handle_msg cmd=mdi client#0"
+            },
+            {
+              "start_ms": 1.41,
+              "dur_ms": 0.01,
+              "name": "ws.enqueue cmd=mdi client#0"
+            },
+            {
+              "start_ms": 1.42,
+              "dur_ms": 0.02,
+              "name": "ws.receive client#0"
+            },
+            {
+              "start_ms": 1.44,
+              "dur_ms": 0.0,
+              "name": "ws.worker.handle cmd=mdi client#0"
+            },
+            {
+              "start_ms": 1.45,
+              "dur_ms": 5003.77,
+              "name": "handle_command cmd=mdi client#0"
+            }
+          ]
+        },
+        {
+          "t_wall_ns": 1795962436466554156,
+          "t_mono_ms": 26150.605,
+          "proc": "gateway",
+          "pid": 452890,
+          "tag": "safety.tripped",
+          "level": "error",
+          "trip_id": "791ea2e5-1"
+        }
+      ]
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/20261129T152743-flood-60-dbd14cab/report.json",
+      "sha256": "3b14521d10134b87bea6bf75d48dfd25c491e8a4d64ef3900a303b76f56a24c8",
+      "trace_path": "/home/cnc/claude-work/fg5x/nr-natives/runs/20261129T152743-flood-60-dbd14cab/logs/trace.ndjson",
+      "trace_sha256": "83544e2d13787132b91baf5baf7b562c268ffc414b59cc770fe1271addb027df",
+      "commit": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+      "profile": "3axis_xyz",
+      "flood": {
+        "n": 60,
+        "before": {
+          "is_estop": false,
+          "is_enabled": true,
+          "task_mode": 3,
+          "interp_state": 1
+        },
+        "mdi": {
+          "ok": true,
+          "s": 5.006
+        },
+        "after": {
+          "is_estop": true,
+          "is_enabled": false,
+          "task_mode": 3,
+          "interp_state": 1,
+          "safety_trip": null
+        },
+        "messages": 25,
+        "tripped": true
+      },
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          455853,
+          289816494
+        ],
+        "isolation": [],
+        "cleanup": []
+      },
+      "crashes": [],
+      "events": [
+        {
+          "t_wall_ns": 1795962509653640840,
+          "t_mono_ms": 22504.539,
+          "proc": "hal_watchdog",
+          "pid": 454787,
+          "tag": "wd.hb_edge",
+          "level": "warn",
+          "edge": "falling",
+          "trip_count": 1
+        },
+        {
+          "t_wall_ns": 1795962514185189360,
+          "t_mono_ms": 26353.688,
+          "proc": "gateway",
+          "pid": 454883,
+          "tag": "lag.window",
+          "level": "warn",
+          "drift_ms": 4982.0,
+          "window_ms": 4987.0,
+          "dominant_phase": "handle_command cmd=mdi client#0",
+          "last_phase": "handle_command cmd=mdi client#0",
+          "last_phase_age_ms": 5004.1,
+          "phases": [
+            {
+              "start_ms": 0.0,
+              "dur_ms": 4987.04,
+              "name": "handle_command cmd=mdi client#0"
+            }
+          ]
+        },
+        {
+          "t_wall_ns": 1795962514187372663,
+          "t_mono_ms": 26355.872,
+          "proc": "gateway",
+          "pid": 454883,
+          "tag": "safety.tripped",
+          "level": "error",
+          "trip_id": "db8d468b-1"
+        }
+      ]
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/20261129T152900-flood-30-dbd14cab/report.json",
+      "sha256": "ca141b60f9529f1e52ba233f1533a840360828d9d15e3c19d14dd1a5448c98b2",
+      "trace_path": "/home/cnc/claude-work/fg5x/nr-natives/runs/20261129T152900-flood-30-dbd14cab/logs/trace.ndjson",
+      "trace_sha256": "49b022c896d05283fc55f975d124f9576655874ee869a6cee8f42deac9617696",
+      "commit": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+      "profile": "3axis_xyz",
+      "flood": {
+        "n": 30,
+        "before": {
+          "is_estop": false,
+          "is_enabled": true,
+          "task_mode": 3,
+          "interp_state": 1
+        },
+        "mdi": {
+          "ok": true,
+          "s": 5.01
+        },
+        "after": {
+          "is_estop": true,
+          "is_enabled": false,
+          "task_mode": 3,
+          "interp_state": 1,
+          "safety_trip": null
+        },
+        "messages": 25,
+        "tripped": true
+      },
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          457813,
+          289824087
+        ],
+        "isolation": [],
+        "cleanup": []
+      },
+      "crashes": [],
+      "events": [
+        {
+          "t_wall_ns": 1795962585535666330,
+          "t_mono_ms": 22271.91,
+          "proc": "hal_watchdog",
+          "pid": 456749,
+          "tag": "wd.hb_edge",
+          "level": "warn",
+          "edge": "falling",
+          "trip_count": 1
+        },
+        {
+          "t_wall_ns": 1795962590061166151,
+          "t_mono_ms": 26129.352,
+          "proc": "gateway",
+          "pid": 456845,
+          "tag": "lag.window",
+          "level": "warn",
+          "msg": "",
+          "truncated": true
+        },
+        {
+          "t_wall_ns": 1795962590063361746,
+          "t_mono_ms": 26131.547,
+          "proc": "gateway",
+          "pid": 456845,
+          "tag": "safety.tripped",
+          "level": "error",
+          "trip_id": "9cb577ef-1"
+        }
+      ]
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/20261129T153017-flood-15-dbd14cab/report.json",
+      "sha256": "250c2cdc0720f4ce46b43bd229c95139850baabb7e9525af76afbfda965c505c",
+      "trace_path": "/home/cnc/claude-work/fg5x/nr-natives/runs/20261129T153017-flood-15-dbd14cab/logs/trace.ndjson",
+      "trace_sha256": "0bd719e65ac7dc3784fcf811f2d423029310c6a7154ae3f8dbbce10014de2234",
+      "commit": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+      "profile": "3axis_xyz",
+      "flood": {
+        "n": 15,
+        "before": {
+          "is_estop": false,
+          "is_enabled": true,
+          "task_mode": 3,
+          "interp_state": 1
+        },
+        "mdi": {
+          "ok": true,
+          "s": 0.021
+        },
+        "after": {
+          "is_estop": false,
+          "is_enabled": true,
+          "task_mode": 3,
+          "interp_state": 1,
+          "safety_trip": null
+        },
+        "messages": 15,
+        "tripped": false
+      },
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          459705,
+          289831290
+        ],
+        "isolation": [],
+        "cleanup": []
+      },
+      "crashes": [],
+      "events": []
+    }
+  ],
+  "external_sources": [
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc",
+      "read": "emcSendCommand, mdi, emcabort, Py_BEGIN_ALLOW_THREADS in Logger_start; 5s timeout, GIL not released around send, wrapper ignores return"
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc",
+      "read": "emcErrorBufferOKtoWrite, emcOperatorDisplay, status echo and final status write"
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/rs274ngc/interp_execute.cc",
+      "read": "execute_block probe/input/toolchange flags return INTERP_EXECUTE_FINISH; ordinary motion not a read-ahead barrier"
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emccanon.cc",
+      "read": "MESSAGE flushes segments and appends operator display to interp_list"
+    },
+    {
+      "url": "https://linuxcnc.org/docs/2.9/html/remap/remap.html#_queue_busters_break_position_prediction",
+      "read": "17.4-17.9 read-ahead and queue busters, not all motion commands"
+    }
+  ],
+  "scanner": {
+    "original_path": "/home/cnc/claude-work/flood/msgs_before_buster.py",
+    "sha256": "7e39b3aa092e7b23e3090aad44e6f0b261aed631c6bf26a80acba9b6081e79de",
+    "scope": "pure Python helper copied to /tmp, synthetic NGC inputs never executed by LinuxCNC",
+    "results": "3 undercounts (0 instead of >=30), 2 positive controls (30 and 1)",
+    "initial_harness_correction": "Initial probe called Lib.sub with mixed-case filenames for two cases; corrected to lower-case as the real main does. Initial artifact kept, not used as evidence of scanner behavior.",
+    "bundled_read": "git archive dbd14cab subroutines examples/sim_config/twp/remap_subs; same top counts reproduced; not a sound upper-bound proof"
+  },
+  "prototype_implemented": false,
+  "native_rerun": false,
+  "second_readers": "dbd14cab:docs/reviews/button-gates.e.live-check.py:149:        err = linuxcnc.error_channel()\ndbd14cab:lcnc-gateway/gateway.py:2857:        err = linuxcnc.error_channel()\ndbd14cab:lcnc-gateway/link_fixture.py:39:    err: Any = field(default_factory=lambda: linuxcnc.error_channel())\ndbd14cab:scripts/twp_adverse_check.py:43:err = linuxcnc.error_channel()\ndbd14cab:scripts/twp_buttons_check.py:41:err = linuxcnc.error_channel()\ndbd14cab:scripts/twp_capture_check.py:45:err = linuxcnc.error_channel()\ndbd14cab:scripts/twp_g683_check.py:33:err = linuxcnc.error_channel()\ndbd14cab:scripts/twp_reorient_check.py:33:err = linuxcnc.error_channel()\ndbd14cab:scripts/twp_touchoff_check.py:44:_errch = linuxcnc.error_channel()   # not `err`: section C reuses that name for the angle\ndbd14cab:scripts/twp_touchoff_plane_check.py:43:err = linuxcnc.error_channel()\n"
+}

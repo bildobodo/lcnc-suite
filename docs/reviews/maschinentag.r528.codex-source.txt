@@ -1,0 +1,473 @@
+Sources read at the specified commits. No module imported from these trees.
+
+dbd14cab:lcnc-gateway/gateway.py
+2845:     # by the publish or revoke itself, in the same step as the Link change
+2846:     # (_clear_session_caches, Codex R360 VM-I08) — not here, where the old
+2847:     # Link was still published and a reader could refill them from it.
+2848:     if not _nml_connectable():
+2849:         # LinuxCNC's NML server is not reachable: the Link this attempt found
+2850:         # is no connection any more (Codex R359 VM-I07)
+2851:         if found is not None and _link is found:
+2852:             _revoke_link("the NML server is not reachable")
+2853:         return False
+2854:     try:
+2855:         stat = linuxcnc.stat()
+2856:         cmd = linuxcnc.command()
+2857:         err = linuxcnc.error_channel()
+2858:         stat.poll()  # verify it actually works
+2859:         pid = _get_lcnc_pid()
+2860:         inst = _session_bind.instance_for_pid(pid)
+2861:         if _bound_instance is None:
+2862:             if inst is None:
+2863:                 # Can't identify the instance (no live linuxcncsvr found for
+2864:                 # the pid, or the fake binding): connect, but stay unbound —
+2865:                 # the HAL helpers will not admit an unbound gateway.
+5348:                 _actions.refused(obs)   # nothing written: nothing invalidated
+5349:         # The Link is current before the admission AND after it: a Link is
+5350:         # published once, so the admission (which reads the controller through
+5351:         # the published Link) read THIS one, and the write goes to it.
+5352:         if not _link_is_current(conn):
+5353:             _refused_before()
+5354:             raise _WriteRefused(LINK_CHANGED)
+5355:         if admit is not None:
+5356:             try:
+5357:                 refused = admit()
+5358:             except BaseException:
+5359:                 _refused_before()   # an admission that failed admitted nothing
+5360:                 raise
+5361:             if refused:
+5362:                 _refused_before()
+5363:                 raise _WriteRefused(refused)
+5364:             if not _link_is_current(conn):
+5365:                 _refused_before()
+5366:                 raise _WriteRefused(LINK_CHANGED)
+5367:         # the BEGIN: the last check passed, the effect is next (P2b-3)
+5368:         if obs is not None:
+5369:             _calc_gen.began(command.name)
+5370:         if touches_probe:
+5371:             _probe_book.invalidate(probe_keys, probe_job or kind or command.name)
+5372:         if began is not None:
+5373:             began()
+5374:         try:
+5375:             getattr(conn.cmd, command.name)(*args)
+5376:         except BaseException:
+5377:             if obs is not None:
+5378:                 _actions.failed(obs)   # its effect is unknown — never "not written"
+5379:             if claim is not None:
+5380:                 claim.state = "unsent"   # nothing reached the controller
+5381:             if run_basis is not None:
+5382:                 run_basis["state"] = "unsent"   # no run
+5383:             raise
+5384:         if obs is not None:
+5385:             _actions.sent(obs, getattr(conn.cmd, "serial", None), conn.seq)
+5386:         if written is not None:
+5387:             written()
+5388:         if run_basis is not None:
+5389:             run_basis["state"] = "sent"
+5390:         if claim is not None:
+5391:             claim.serial = getattr(conn.cmd, "serial", None)
+5392:             claim.link_seq = conn.seq
+5393:             claim.sent_t = time.monotonic()
+5394:             claim.state = "sent"
+5395:         if wait is None:
+5396:             return 0
+5397:         deadline = time.monotonic() + float(wait)
+5398:         while True:
+5399:             remaining = deadline - time.monotonic()
+5400:             if remaining <= 0:
+5401:                 return -1
+5402:             rc = conn.cmd.wait_complete(min(_CMD_WAIT_SLICE, remaining))
+5403:             if rc != -1:
+5404:                 return rc
+5405:             if cancel.is_set():
+5406:                 return _RC_WAIT_CANCELLED
+5407:     # Shield-and-wait (2026-09-03): the caller holds _cmd_lock via `async
+5408:     # with`, which RELEASES on CancelledError — but a thread cannot be
+5409:     # cancelled, so a plain `await to_thread()` would free the lock while
+5410:     # CMD.mdi / wait_complete is still running on the thread, and the next
+
+22808f40:lcnc-gateway/status_runtime.py
+991:     def read_errors_nonblocking(self) -> list:
+992:         return self.read_errors(self._get_err())[0]
+993: 
+994:     #: one packet of a status cycle: caps an error flood's hold of the thread
+995:     ERR_PACKET = 50
+996:     #: a drain (P5): this many packets and this long at most
+997:     ERR_DRAIN_PACKETS = 20
+998:     ERR_DRAIN_S = 0.5
+999: 
+1000:     def read_errors(self, err, *, drain: bool = False) -> Tuple[list, Optional[str]]:
+1001:         """(the messages, why the channel is NOT proven empty — None: an
+1002:         `err.poll()` came back empty). ONE packet per cycle; `drain` (P5, plan
+1003:         v6: a calibration start's proof, a run's end) reads packet after
+1004:         packet to that empty poll, bounded. The messages stand beside the
+1005:         proof: no channel and a failed read give an empty list too, which
+1006:         proves nothing."""
+1007:         if err is None:
+1008:             return [], "no error channel"
+1009:         out: list = []
+1010:         packets = self.ERR_DRAIN_PACKETS if drain else 1
+1011:         t0 = time.monotonic()
+1012:         try:
+1013:             for _ in range(packets):
+1014:                 for _ in range(self.ERR_PACKET):   # cap: prevents executor stall on pathological error floods
+1015:                     e = err.poll()
+1016:                     if not e:
+1017:                         return out, None
+1018:                     out.append(e)
+1019:                 if time.monotonic() - t0 > self.ERR_DRAIN_S:
+1020:                     break
+1021:         except Exception as e:
+1022:             # Error buffer may be briefly invalid after reconnect — log first
+1023:             # failure per reconnect window so a persistent issue surfaces;
+1024:             # reset via reset_warn_flags() so each reconnect gets one log line max.
+1025:             if not self._err_poll_warned:
+1026:                 _trace.emit("err_chan.poll_failed", level="warn",
+1027:                             exc=type(e).__name__, msg=str(e))
+1028:                 self._err_poll_warned = True
+1029:             return out, f"error channel not read ({type(e).__name__})"
+1030:         return out, "more messages than one read takes"
+1031: 
+1032:     # ---- sampling ----
+1033: 
+1034:     def poll_status(self) -> StatusPayload:
+
+22808f40:lcnc-gateway/gateway.py
+1880:             # run_in_executor lets the event loop serve HTTP (STL files)
+1881:             # between GIL switches during that time. asdict() runs in the
+1882:             # same hop so StatusPayload serialisation stays off the event
+1883:             # loop too.
+1884:             _poll_cycle += 1                 # (P5: a drain request is answered by a cycle that began after it)
+1885:             t0 = time.monotonic()
+1886:             polled_link = current_link()     # the Link this poll reads (VM-I09)
+1887:             _set_phase("status_poller.poll_and_serialize")
+1888:             st, status_dict = await loop.run_in_executor(None, _poll_and_serialize)
+1889:             _release_after_poll(t0, polled_link)
+1890:             _note_poll(t0, polled_link)
+1891:             _check_macro_folder()
+1892:             t1 = time.monotonic()
+1893:             _set_phase("status_poller.read_errors")
+1894:             # ERR.poll() is a C-extension call that holds the GIL for its
+1895:             # NML read; running it inline on the main thread blocks the
+1896:             # event loop in the same way STAT.poll does. Move it to the
+1897:             # default executor so heartbeat / WS sends can interleave.
+1898:             # The calibration's proofs (P5, plan v6): the controller's fields
+1899:             # of THIS poll, then the channel of the SAME Link — read until it
+1900:             # is empty when a calibration start asks for it or an open run may
+1901:             # be through (status_runtime.read_errors; the poller is the one
+1902:             # reader).
+1903:             cal_fields = _cal_fields(polled_link)
+1904:             err_chan = polled_link.err if polled_link is not None else _err_now()
+1905:             raw_errs, not_drained = await loop.run_in_executor(None, functools.partial(
+1906:                 _status_runtime.read_errors, err_chan,
+1907:                 drain=_cal_wants_drain(cal_fields, polled_link) or _coord_wants_drain()))
+1908:             await _cal_migrate_once()
+1909:             raw_errs = _cal_status_cycle(t0, polled_link, cal_fields, st.estop, st.enabled, raw_errs, not_drained)
+1910:             # F-G5X step 1: the coordinate basis's step of the cycle — the ONE
+1911:             # reader's replies to a read, the effects without an own write,
+1912:             # the touch-off's drain (v3 §2.4, §3.3; v4 §6.3)
+1913:             try:
+1914:                 if _coord_inst is None or _coord_inst["instance"] != (tuple(_bound_instance) if _bound_instance
+1915:                                                                       else None):
+1916:                     await asyncio.to_thread(_coord_instance)   # the record: once per instance, off the loop
+1917:             except Exception as e:  # noqa: BLE001 - a record read never stops the status loop
+1918:                 _trace.emit_exc("coord.instance_failed", e)
+1919:             raw_errs = _coord_status_cycle(polled_link, raw_errs, not_drained)
+1920:             try:
+1921:                 _coord_wire_now["v"] = _coord_basis_status()
+1922:             except Exception as e:  # noqa: BLE001 - never stops the status loop: the entry says unknown
+1923:                 _trace.emit_exc("coord.status_failed", e)
+1924:                 _coord_wire_now["v"] = None
+1925:             t2 = time.monotonic()
+1926:             _set_phase("status_poller.post_poll")
+1927:             _poll_fails = 0
+1928: 
+1929:             # Parse probe results from DEBUG EVAL messages; detect surface scan completion
+1930:             errs = []
+5943: def _coord_status_cycle(polled: Optional[Link], messages: list, not_drained: Optional[str]) -> list:
+5944:     """The coordinate step of one status cycle, right after the
+5945:     calibration's and BEFORE the consumers and the forwarding: the
+5946:     observation, (e) an error-kind message books ALL, the registered reads'
+5947:     replies consumed (another nonce's passes on, traced), then the drains —
+5948:     after the bookings, so a drain answers only when its cycle's effects are
+5949:     booked (v4 §6.3). A Link replaced while it was read proves nothing."""
+5950:     try:
+5951:         if polled is None or current_link() is not polled:
+5952:             not_drained = "the connection changed"
+5953:             polled_seq = None
+5954:         else:
+5955:             polled_seq = polled.seq
+5956:             _coord_observe(polled)
+5957:             _coord_cache_check(polled)
+5958:         out = []
+5959:         err_seen = False
+5960:         for kind, text in messages:
+5961:             t = str(text)
+5962:             if kind not in (12, 13):
+5963:                 err_seen = True
+5964:             consumed = False
+5965:             if kind == 13 and _cb._REPLY_HEAD.match(t):
+5966:                 for req in _coord_reads:
+5967:                     if polled_seq is not None and req.link_seq == polled_seq and req.collector.feed(t):
+5968:                         consumed = True
+5969:                         break
+5970:                 if not consumed:
+5971:                     _trace.emit("coord.read_foreign_reply", text=t[:120])
+5972:             if not consumed:
+5973:                 for req in _coord_reads:
+5974:                     req.texts.append((kind, t))
+5975:                 out.append((kind, text))
+5976:         if err_seen:
+5977:             rev = _coord_ledger.book(_cb.ALL, "error_path")
+5978:             _trace.emit("coord.booked", op="error_message", rev=rev, effect="ALL")
+5979:         for req in _coord_reads:
+5980:             if polled_seq is None or req.link_seq != polled_seq:
+5981:                 req.link_changed = True
+5982:         now = time.monotonic()
+5983:         for req in _coord_drains:
+5984:             if req.fut.done() or _poll_cycle <= req.cycle0:
+5985:                 continue
+5986:             if polled_seq is None or polled_seq != req.link_seq:
+5987:                 req.fut.set_result("the connection changed")
+5988:             elif not_drained is None:
+5989:                 req.fut.set_result(None)
+5990:             elif now > req.deadline:
+5991:                 req.fut.set_result(not_drained)
+5992:         return out
+5993:     except Exception as e:  # noqa: BLE001 - never stops the status loop; the messages pass on
+5994:         _trace.emit_exc("coord.cycle_failed", e)
+5995:         return messages
+5996: 
+5997: 
+5998: def _coord_wants_drain() -> bool:
+5999:     return bool(_coord_reads) or bool(_coord_drains)
+6000: 
+6001: 
+6002: async def _coord_drain(conn: Link) -> Optional[str]:
+6003:     """None: a status cycle that BEGAN after this question read the channel
+6004:     of `conn` until it was EMPTY, and its error effects are booked (v4 §6.3).
+6005:     Else why not."""
+6006:     fut: "asyncio.Future[Optional[str]]" = asyncio.get_running_loop().create_future()
+6007:     req = _CoordDrainReq(cycle0=_poll_cycle, link_seq=conn.seq, fut=fut,
+6008:                          deadline=time.monotonic() + COORD_DRAIN_S)
+6009:     _coord_drains.append(req)
+6010:     try:
+6011:         return await asyncio.wait_for(fut, COORD_DRAIN_S + 1.0)
+6012:     except asyncio.TimeoutError:
+6013:         return "no status cycle"
+6014:     finally:
+6015:         _coord_drains.remove(req)
+6016: 
+6017: 
+6018: def _coord_stat_side(conn: Link, cfg: Dict[str, Any], axes: Sequence[int]) -> Tuple[Optional[_cb.StatSide], Optional[str]]:
+6019:     """The STATUS side of the read's moment, from the poll just taken on
+6020:     `conn` (machine units). The Z eoffset is the reader's: unknown or stale
+6021:     while Z is configured — nothing read (v3 §3.4: Z UNCONFIRMED). It is
+6022:     subtracted only while motion APPLIES it — canon's own rule
+6023:     (GET_EXTERNAL_POSITION, emccanon.cc:2667: only when
+9519: def _cal_wants_drain(fields: Dict[str, Any], polled: Optional[Link]) -> bool:
+9520:     """Must this status cycle read the error channel until it is empty — a
+9521:     calibration start asks for the proof, or the open run may be through?"""
+9522:     return bool(_cal_drains) or _cal.wants_drain(fields, polled.seq if polled is not None else None)
+9523: 
+9524: 
+9525: def _cal_status_cycle(polled_at: float, polled: Optional[Link], fields: Dict[str, Any], estop: Optional[bool],
+9526:                       enabled: Optional[bool], messages: list, not_drained: Optional[str]) -> list:
+9527:     """The calibration's step of one status cycle: its messages (the result
+9528:     lines consumed; the rest comes back), the open run, the candidate, the
+9529:     waiting drain proofs. A Link replaced while it was read proves nothing."""
+9530:     if polled is None or current_link() is not polled:
+9531:         not_drained = "the connection changed"
+9532:     try:
+9533:         c = Cycle(polled_at=polled_at, link_seq=polled.seq if polled is not None else None, fields=fields, estop=estop,
+9534:                   enabled=enabled, messages=tuple((k, str(x)) for k, x in messages), drained=not_drained)
+9535:         out = _cal.cycle(c, _cal_base_rev(polled))      # the record of the machine just polled
+9536:         _serve_cal_drains(c)
+9537:         return out
+9538:     except Exception as e:  # noqa: BLE001 - a calibration's fault never stops the status loop: said, nothing offered
+9539:         _trace.emit_exc("cal.cycle_failed", e)
+9540:         return messages
+9541: 
+9542: 
+9543: def _serve_cal_drains(c: Cycle) -> None:
+9544:     """Answer the calibration starts waiting for a drain proof from this
+9545:     cycle (one that BEGAN after their question); an open start claim is work
+9546:     not through yet."""
+9547:     if not _cal_drains:
+9548:         return
+9549:     now = time.monotonic()
+9550:     if _source_claims:
+9551:         c = _dc_replace(c, fields={**c.fields, "queued": None})     # not at rest
+9552:     for req in list(_cal_drains):
+9553:         req.serve(_poll_cycle, c, now, _CONTROLLER_CONSTS)
+9554: 
+9555: 
+9556: async def _cal_drain_proof(conn: Link) -> Optional[str]:
+9557:     """None: the controller rests on `conn` and its error channel was then
+9558:     read until it was empty — no message of an earlier run can still come
+9559:     (P5-1 b). Else why not. Asked of the status poller, the channel's one
+9560:     reader; only a cycle that begins after the question answers it."""
+9561:     fut: "asyncio.Future[Optional[str]]" = asyncio.get_running_loop().create_future()
+9562: 
+9563:     def done(why: Optional[str]) -> None:
+9564:         if not fut.done():
+9565:             fut.set_result(why)
+9566:     req = DrainRequest(cycle=_poll_cycle, link_seq=conn.seq, done=done, deadline=time.monotonic() + CAL_SETTLE_S)
+9567:     _cal_drains.append(req)
+9568:     try:
+9569:         return await asyncio.wait_for(fut, CAL_SETTLE_S + 1.0)
+9570:     except asyncio.TimeoutError:
+9571:         return "no status cycle"
+9572:     finally:
+
+22808f40:lcnc-gateway/coord_basis.py
+955: class Collector:
+956:     """The reply side of ONE read (v3 §3.3): registered before the first
+957:     write; the poller feeds every operator-display text; complete = every
+958:     part once with END. Values are range-checked after parsing (END proves
+959:     completeness only)."""
+960:     nonce: str
+961:     parts: int
+962:     debug: bool
+963:     got: Dict[int, List[float]] = field(default_factory=dict)
+964:     failure: Optional[str] = None
+965: 
+966:     def feed(self, text: str) -> bool:
+967:         """True: the text was this read's (consumed)."""
+968:         m = _REPLY.match(str(text))
+969:         if not m:
+970:             h = _REPLY_HEAD.match(str(text))
+971:             if h and h.group(1).lower() == self.nonce.lower():
+972:                 self.failure = "reply unreadable"      # this read's, cut off (no END)
+973:                 return True
+974:             return False
+975:         if m.group(1).lower() != self.nonce.lower():
+976:             return False
+977:         part, n = int(m.group(2)), int(m.group(3))
+978:         if n != self.parts or not 1 <= part <= n or part in self.got:
+979:             self.failure = "reply unreadable"
+980:             return True
+981:         try:
+982:             vals = [float(t) for t in m.group(4).split()]
+983:         except ValueError:
+984:             self.failure = "reply unreadable"
+985:             return True
+986:         if self.debug and any(math.isfinite(v) and abs(v) >= DEBUG_RANGE for v in vals):
+987:             self.failure = "reply unreadable"
+988:             return True
+989:         self.got[part] = vals
+990:         return True
+991: 
+992:     def complete(self) -> bool:
+993:         return self.failure is None and len(self.got) == self.parts
+994: 
+995:     def values(self) -> List[float]:
+996:         return [v for i in range(1, self.parts + 1) for v in self.got.get(i, [])]
+997: 
+
+dbd14cab:scripts/twp_buttons_check.py
+16: on the datum; release the A jog mid-move → the move completes).
+17: 
+18: Pattern: twp_touchoff_plane_check.py (mdi/snap/check, refuses on a machine
+19: that cannot execute, restores every row it touches) + twp_capture_check.py's
+20: armed WS helper. Needs the suite live and the gateway that carries
+21: go_to_zero (2026-09-04) — an older gateway answers "Unknown command" and
+22: that is a FAIL, not a skip.
+23: """
+24: import atexit
+25: import json
+26: import os
+27: import select
+28: import subprocess
+29: import sys
+30: import threading
+31: import time
+32: 
+33: import linuxcnc
+34: 
+35: sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+36:                                 "..", "lcnc-gateway"))
+37: from gateway_util import wcs_prov_params  # noqa: E402
+38: 
+39: c = linuxcnc.command()
+40: s = linuxcnc.stat()
+41: err = linuxcnc.error_channel()
+42: RESULTS = []          # (row, mode, verdict, detail)
+43: MODES = ("Machine", "TCP", "Plane")
+44: 
+90: 
+91: def _drain_errors():
+92:     msgs = []
+93:     while True:
+94:         e = err.poll()
+95:         if not e:
+96:             return msgs
+97:         kind, text = e
+98:         if kind in (linuxcnc.NML_ERROR, linuxcnc.OPERATOR_ERROR):
+99:             msgs.append(str(text))
+100: 
+101: 
+102: def mdi(line, timeout=180.0):
+103:     _drain_errors()
+104:     c.mode(linuxcnc.MODE_MDI)
+105:     c.wait_complete()
+106:     c.mdi(line)
+107:     rc = c.wait_complete(timeout)
+108:     idle = wait_idle(timeout)
+109:     poll()
+110:     errors = _drain_errors()
+111:     if rc == linuxcnc.RCS_ERROR or rc == -1 or not idle or errors:
+112:         raise SystemExit(f"MDI {line!r} did not complete cleanly: rc={rc} idle={idle} errors={errors}")
+
+dbd14cab:lcnc-gateway/hal_reader.py
+183: 
+184: 
+185: def _send(sock, obj: dict):
+186:     sock.sendall((json.dumps(obj) + "\n").encode())
+187: 
+188: 
+334:                 buf += data.decode()
+335:                 _consume_buf()
+336: 
+337:         # Pending clients that never presented a hello are closed here
+338:         # (after the readable pass, so a socket is handled at most once/tick).
+339:         _gate.expire()
+340: 
+341:         # Periodic snapshot push
+342:         now = time.monotonic()
+343:         if now >= next_push:
+344:             next_push = now + (1.0 / POLL_HZ)
+345:             if client is not None:
+346:                 _t0 = time.monotonic()
+347:                 snap = _build_snapshot()
+348:                 _t1 = time.monotonic()
+349:                 try:
+350:                     _send(client, snap)
+351:                 except Exception:
+352:                     _drop_client(client)
+353:                     client = None
+354:                     buf = ""
+355:                 _t2 = time.monotonic()
+356:                 pin_ms = (_t1 - _t0) * 1000
+357:                 send_ms = (_t2 - _t1) * 1000
+358:                 _tick_agg.record(pin_ms=pin_ms, send_ms=send_ms)
+359:                 # Always-on individual-tick event for slow ticks: anything
+
+dbd14cab:lcnc-gateway/session_bind.py
+333:         self._max_pending = max_pending
+334:         self._reject_interval = reject_log_interval
+335:         self._pending: Dict[socket.socket, _Pending] = {}
+336:         # (reason, peer_pid) -> [last_logged_monotonic, occurrences since then]
+337:         self._reject_log: Dict[Tuple[str, Optional[int]], List[float]] = {}
+338: 
+339:     # -- registry --
+340: 
+341:     def add(self, sock: socket.socket, now: Optional[float] = None) -> None:
+342:         try:
+343:             sock.setblocking(False)  # CPython accept() returns a BLOCKING socket
+344:         except OSError:
+345:             pass  # safe-silent: a socket that fails setblocking is about to fail recv too
+346:         if len(self._pending) >= self._max_pending:
+347:             self._reject(sock, "too_many_pending", None, None)
+348:             return
+349:         self._pending[sock] = _Pending(since=now if now is not None else time.monotonic())

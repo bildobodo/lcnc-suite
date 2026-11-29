@@ -1,0 +1,115 @@
+{
+  "review": "R528",
+  "at": "2026-11-29T16:28:20.134416+01:00",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "document_head": "f11bdcf172028b8ce7398d82e0cfbd07b336af1c",
+  "plan_path": "docs/reviews/maschinentag.r528.plan-flood-v1.md",
+  "plan_sha256": "0bf89c2fe722a0713aae7a5201880016a92343beec6fe5b8923db57431e4217f",
+  "scratch": "/tmp/codex-r528-review",
+  "no_product_changes": true,
+  "no_simulator_connection": true,
+  "no_heavy_lock_needed": true,
+  "scope": "plan review, source reads, saved native evidence, pure offline scanner counterexamples",
+  "limits": [
+    "No err_reader implementation exists; protocol counterexamples are ordered hypothetical executions of the proposed contract.",
+    "Saved native reports and raw traces read, not rerun.",
+    "30-message lag trace is truncated even in the raw file: no exact drift_ms claim for that run.",
+    "No installed Debian binding binary or physical machine behavior independently inspected.",
+    "Scanner probes show unsound bounds, not an actual flooding path in any shipped routine."
+  ],
+  "artifacts": [
+    {
+      "path": "maschinentag.r528.codex-bundled-scanner.txt",
+      "bytes": 6927,
+      "sha256": "94686a8c9e7c363754413268334ea1920d948d40b1babba10b6cdb5c6eb40347"
+    },
+    {
+      "path": "maschinentag.r528.codex-protocol-counterexamples.json",
+      "bytes": 1847,
+      "sha256": "00bca36c2589cff0bf91eea1c834577f1dc620807bc91c4069eb3831f4ef454f"
+    },
+    {
+      "path": "maschinentag.r528.codex-read-evidence.json",
+      "bytes": 11670,
+      "sha256": "3d3661e570954c2b439770cd26557e33c1ac1be00f8c5c7cc5c8c60ab6987509"
+    },
+    {
+      "path": "maschinentag.r528.codex-scanner-initial-harness.json",
+      "bytes": 3522,
+      "sha256": "b846fd515baa0aec82586c46d953bca2f1db977616d3dc4e08ebc8115d21d0d0"
+    },
+    {
+      "path": "maschinentag.r528.codex-scanner-input.py",
+      "bytes": 7152,
+      "sha256": "7e39b3aa092e7b23e3090aad44e6f0b261aed631c6bf26a80acba9b6081e79de"
+    },
+    {
+      "path": "maschinentag.r528.codex-scanner-probe.py",
+      "bytes": 842,
+      "sha256": "e3ce970fa3ed69e95a15f1e955b610cccd9077601f9872b8424d28c2bacd9a46"
+    },
+    {
+      "path": "maschinentag.r528.codex-scanner-reproduction.txt",
+      "bytes": 562,
+      "sha256": "1051b30a1889ac97c53c20cd07e8ec77d7f08cae82f4c2697c98b6905ca34f60"
+    },
+    {
+      "path": "maschinentag.r528.codex-scanner-results.json",
+      "bytes": 3450,
+      "sha256": "9c101e4cd7d88d5df75b241031783386047d59887bfe16bb342fca628d032289"
+    },
+    {
+      "path": "maschinentag.r528.codex-source.txt",
+      "bytes": 23584,
+      "sha256": "a7dacd4c4c14f47cb0743522bb074b4d1114c46ab511d67202f2c4ca6a308fc2"
+    }
+  ],
+  "reproduction": {
+    "command": "python3 -B /tmp/codex-r528-review/maschinentag.r528.codex-scanner-probe.py",
+    "exit": 0,
+    "results": [
+      {
+        "name": "plain_30",
+        "expected_upper_bound_at_least": 30,
+        "count": 30,
+        "notes": [],
+        "undercount": false
+      },
+      {
+        "name": "comment_mentions_M6",
+        "expected_upper_bound_at_least": 30,
+        "count": 0,
+        "notes": [],
+        "undercount": true
+      },
+      {
+        "name": "zero_iteration_while",
+        "expected_upper_bound_at_least": 30,
+        "count": 0,
+        "notes": [],
+        "undercount": true
+      },
+      {
+        "name": "nonexhaustive_elseif",
+        "expected_upper_bound_at_least": 30,
+        "count": 0,
+        "notes": [],
+        "undercount": true
+      },
+      {
+        "name": "actual_M66_control",
+        "expected_upper_bound_at_least": 1,
+        "count": 1,
+        "notes": [],
+        "undercount": false
+      }
+    ]
+  },
+  "append_only_review": {
+    "file": "docs/reviews/maschinentag.review.md",
+    "prefix_bytes": 1729154,
+    "prefix_sha256": "940632f27ddc91ddca88619d86fd757310f60bb7143ace3fc8101e0ef220b4a1",
+    "addition_sha256": "b81e72fac00454ea16edfa6d7e1ccd1fd421505d511cf30c3e8c7fe1364bc0c7",
+    "heading_line": 11522
+  }
+}
