@@ -54,7 +54,7 @@ def near_program(z: float, rows: int, length: float, pitch: float) -> str:
     lines = ["(checks-through VM measurement: contact-near serpentine)", "G21 G90 G17 G94", "G53 G0 Z-5",
              "G53 G0 X100 Y100", f"G53 G1 Z{z:.3f} F3000"]
     for r in range(rows):
-        y = 100 + r * pitch
+        y = 100 + (r % max(1, int(500 // pitch))) * pitch   # passes over ONE 500 mm band of the table
         a, b = (100 + length, 100) if r % 2 else (100, 100 + length)
         if r:
             lines.append(f"G53 G1 X{a:.3f} Y{y:.3f} F6000")
@@ -110,6 +110,8 @@ def make_step(nr, args):
         nr._load_program(ctx, c, "checks_big.ngc", text, timeout=600)
         settle(timeout=600)
         rep["program"] = {**prog, "load_s": round(time.time() - t0, 1)}
+        # the near fixture's height assumes the sweep's default tool body (no tool data): the spindle tool, recorded
+        rep["spindle_tool"] = c.status.get("tool_number")
 
         steps = [{"do": "wait", "ms": 5000}]
         # the BASELINE: this new device's simulation is off — no check

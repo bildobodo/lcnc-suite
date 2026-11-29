@@ -108,13 +108,35 @@ try {
   };
   const kinds = {
     camera: {
+      // the press lands where the CANVAS itself takes it (never an overlay),
+      // and the camera before and after is recorded: a drag that moved no
+      // camera is no camera phase (G1 at 3d5891b8 passed with the camera pause
+      // restored — why is still open)
       async enter(st) {
-        const box = await page.locator(".viewerHost canvas").first().boundingBox();
-        st.x = box.x + box.width * 0.35; st.y = box.y + box.height * 0.6;
+        const p = await page.evaluate(() => {
+          const c = document.querySelector(".viewerHost canvas");
+          if (!c) return null;
+          const r = c.getBoundingClientRect();
+          for (const fy of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65])
+            for (const fx of [0.35, 0.45, 0.25, 0.55, 0.65]) {
+              const x = r.left + r.width * fx, y = r.top + r.height * fy;
+              if (document.elementFromPoint(x, y) === c) return { x, y };
+            }
+          return null;
+        });
+        if (!p) throw new Error("camera: no point on the canvas that no overlay covers");
+        st.x = p.x; st.y = p.y;
+        st.cam0 = await page.evaluate(() => window.__viewerDiag?.getCamera?.()?.position ?? null);
         await page.mouse.move(st.x, st.y); await page.mouse.down();
       },
       async during(st) { st.x += 3; await page.mouse.move(st.x, st.y, { steps: 2 }); },
-      async exit() { await page.mouse.up(); },
+      async exit(st) {
+        await page.mouse.up();
+        const cam1 = await page.evaluate(() => window.__viewerDiag?.getCamera?.()?.position ?? null);
+        const moved = !!(st.cam0 && cam1 && cam1.some((v, i) => Math.abs(v - st.cam0[i]) > 1e-6));
+        rec("camera_moved", { moved, cam0: st.cam0, cam1 });
+        if (!moved) out.errors.push("camera phase: the drag moved no camera — the phase proves nothing");
+      },
     },
     dialog: {
       async enter() { await click(page.getByTitle("Settings", { exact: true }));

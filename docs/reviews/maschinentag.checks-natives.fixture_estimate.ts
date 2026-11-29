@@ -51,7 +51,7 @@ if (Number.isFinite(z)) {
   const x0 = Number(args[5] ?? 100), y0 = Number(args[6] ?? 100);
   const pts: number[][] = [];
   for (let r = 0; r < rows; r++) {
-    const y = y0 + r * pitch;
+    const y = y0 + (r % Math.max(1, Math.floor(500 / pitch))) * pitch;   // passes over ONE 500 mm band of the table
     pts.push(r % 2 ? [x0 + len, y, z] : [x0, y, z]);
     pts.push(r % 2 ? [x0, y, z] : [x0 + len, y, z]);
   }

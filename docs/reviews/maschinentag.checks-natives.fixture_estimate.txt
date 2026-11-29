@@ -1,0 +1,19 @@
+# checks-through VM measurement, plan A: the offline estimate of a contact-near fixture (2026-11-29, this VM, node,
+# maschinentag.checks-natives.fixture_estimate.ts at the head; the 3-axis model lcnc-gateway/machine whole, tool body 6 x 80, margin 2 mm)
+#
+# Clearances: z_axis-x_axis and tool-x_axis are equal at every XY tried (100,100 / 300,300 / 500,200 / 600,500): the
+# table top is (machine Z + 194) mm below the spindle side — 4.00 at Z -190, 0 (contact) at Z -200. frame-x_axis,
+# y_axis-frame and y_axis-z_axis are static (inside the margin at the first pose, excluded).
+#
+# Sweeps (one sweep = one shard; samples, time, flags):
+run-2 raster geometry (Z -170, 24 mm clearance), 4000 lines of 580 mm: 118015 samples, 391 ms (3.3 us/sample, ~30 samples/line, ~98 us/line)
+serpentine Z -191.8 (2.2 mm clearance), 20 rows of 400 mm:      32192 samples,    367 ms (11.4 us/sample cold, 4.00 samples/mm)
+serpentine Z -191.8, 2600 rows on one 500 mm band:            4205832 samples,  12103 ms (2.9 us/sample), coarsened (past the 4 M soft limit), not truncated
+serpentine Z -191.8, 11000 rows on one 500 mm band:          16000001 samples,  68097 ms (4.3 us/sample), coarsened, TRUNCATED {"covered": 0.899, "reason": "samples"}
+#
+# The ceiling: ONE sweep stops at 16 M samples (maxSamples 4 M x 4, the hard runaway backstop) — ~68 s of one core on
+# this model at its densest (4 samples/mm, MIN_ADV 0.25 mm); past 4 M the near pairs keep their 0.25 mm steps. Shards
+# run in parallel, each with its own limit, so a check's WALL time cannot exceed one shard's ~68 s (more with the page
+# competing, not minutes). A check computing past 5 min (plan v2 §201: "one past 5 min for Chromium's intensive
+# throttling of chained timers"; v3: real compute open past the exit) is NOT reachable on this model at the product's
+# sample limits, whatever the fixture. Not measured offline: the live worker's contact store and its "budget" stop.
