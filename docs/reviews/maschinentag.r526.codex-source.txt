@@ -1,0 +1,319 @@
+R526 source at 007f74fbefa59bd44e6b776868d4342e7006d752
+
+### lcnc-webui/src/App.vue
+1858:   send(cmd) {
+1859:     const gate = START_GATE[(startAttempts.current.value?.action ?? "start") as StartAction];
+1860:     if (!permissions.value[gate]) {
+1861:       pushMessage(OPERATOR_ERROR, `${String(cmd.cmd)} not sent — ${permissionReasons.value[gate] ?? "not available"}`);
+1862:       return null;
+1863:     }
+1864:     return send(cmd as unknown as WsCommand);
+1865:   },
+1866:   awaitReply: (id, ms) => awaitReply(id, ms),
+1867:   connKey: () => connKey(),
+1868:   activeProgramId: () => activeProgramId.value,
+1869:   claim: () => claimOf(startPage.value),
+1870:   report: reportStart,
+1871:   // the run record SENT now — the run known at a send (Codex R524)
+1872:   knownRunId: () => (runBasis.value?.state === "sent" ? runBasis.value.runId : null),
+1873: });
+1874: const startAttempt = startAttempts.current;
+1875: /** The page's own check, live (startCheck.pageCheck). */
+1876: const startPage = computed(() => {
+1877:   const g = viewerGcode.value, o = previewOrigin.value, pr = previewRefresh.value;
+1878:   const sweep = simView.sweep;
+1924: // the ground of an open question changed: it closes (a sent start's own
+1925: // reply decides — startAttempt.ts)
+1926: watch(activeProgramId, () => startAttempts.supersede("program changed"));
+1927: watch(connected, (c) => { if (!c) startAttempts.connectionLost(); });
+1928: // a busy interpreter — MDI included — closes an OPEN question only: a sent
+1929: // start's own preparation writes MDI before its record and AUTO write, and
+1930: // their question stays its own (Codex R522 MT-I64)
+1931: watch(() => status.value?.data?.interp_state, (st) => {
+1932:   if (st != null && st !== INTERP_IDLE) startAttempts.machineBusy("a run began");
+1933: });
+1934: // a PROGRAM run began — a run record that turned SENT, by its identity, even
+1935: // when the frame already shows the interpreter idle again (a short foreign run,
+1936: // `sending` → `sent` both at idle — Codex R524; `sending` alone and `unsent`
+1937: // prove no run): the ground of a sent start's later question moved (R517
+1938: // MT-I55; its own ok / accepted still decides; the run known at the send is no
+1939: // new event — startAttempt.runSent). Never the start's own MDI (MT-I64).
+1940: const programRunId = computed(() => (runBasis.value?.state === "sent" ? runBasis.value.runId : null));
+1941: watch(programRunId, (id) => { if (id != null) startAttempts.runSent(id); });
+1942: watch(rflStatus, (st) => { if (st) startAttempts.onRflStatus(st); });
+1943: // an Abort or E-Stop voided the gateway's open ask (Codex R505 S3)
+1944: watch(startAskVoided, (v) => { if (v) startAttempts.onVoided(v.askId, v.attempt); });
+1945: 
+1946: function cycleStart() {
+1947:   requestStart("start", { cmd: "cycle_start" });
+1948: }
+
+### lcnc-webui/src/startAttempt.ts
+37:   /** Why it ended (refused / superseded / no_reply), the gateway's words. */
+38:   error: string | null;
+39:   /** The ground changed while a send of it was on its way (a program change,
+40:    *  a run that began — Codex R517 MT-I55): its own ok / accepted still
+41:    *  decides, a QUESTION it brings back is about the old ground. */
+42:   overtaken: string | null;
+43:   /** The sent run record known when this attempt was sent (its id; null:
+44:    *  none) — that run is no new event for it (Codex R524). */
+45:   knownRunId: number | null;
+46: }
+47: 
+48: /** An `rfl_status` as the status carries it. */
+49: export interface RflStatusLite { phase: string; ok: boolean; error?: string; seq_id?: number; attempt?: number | null }
+50: 
+51: export interface StartAttemptDeps {
+52:   /** fire(): the req_id, or null when nothing was sent (gate, latch). */
+53:   send(cmd: Record<string, unknown>): string | null;
+54:   awaitReply(reqId: string, ms: number): Promise<Record<string, unknown> | null>;
+55:   connKey(): string | null;
+56:   activeProgramId(): string | null;
+57:   /** The page's claim of its own check at THIS moment (`check`). */
+58:   claim(): Record<string, unknown>;
+59:   /** The terminal states a caller reports (message center). */
+60:   report?(a: Attempt): void;
+61:   /** The id of the run record the status shows SENT now (null: none) — the
+62:    *  run known at a send (Codex R524). */
+63:   knownRunId?(): number | null;
+64: }
+98:   /** A start gesture. Returns what happened to it: "sent", or why nothing
+99:    *  was sent ("pending" — an attempt is on its way, "asking" — the open
+100:    *  question is the way on). */
+101:   function request(action: StartAction, base: Record<string, unknown>): "sent" | "pending" | "asking" {
+102:     const c = current.value;
+103:     if (c && c.state === "asking") return "asking";
+104:     if (c && LIVE.has(c.state)) return "pending";
+105:     const a: Attempt = { id: ++seq, state: "awaiting", action, base: { ...base }, programId: deps.activeProgramId(),
+106:                          conn: deps.connKey(), reqId: null, ask: null, seqId: null, error: null, overtaken: null,
+107:                          knownRunId: deps.knownRunId?.() ?? null };
+108:     current.value = a;
+109:     emit(a, {});
+110:     return "sent";
+111:   }
+112: 
+113:   /** The dialog's action: the consent it shows (null: an ordinary start). */
+114:   function confirm(kind: ConsentKind | null): void {
+115:     const a = current.value;
+116:     if (!a || a.state !== "asking" || !a.ask) return;
+117:     set(a, { state: "submitting" });
+118:     emit(current.value!, kind ? { consent: { ask_id: a.ask.ask_id, kind } } : {});
+119:   }
+120: 
+121:   function cancel(): void {
+122:     const a = current.value;
+123:     if (a && a.state === "asking") set(a, { state: "cancelled" });
+124:   }
+125: 
+126:   /** The program changed or a PROGRAM run began (App: the run record sent,
+127:    *  AUTO, the interpreter busy). An open question is about another ground —
+128:    *  it closes. A SENT start's own reply decides its outcome (never a watcher:
+129:    *  ok / accepted — the run that began may be its own, R504 point 6), but
+130:    *  the change is RECORDED: a question that reply brings back is about the
+131:    *  old ground and opens nothing (Codex R517 MT-I55). */
+132:   function supersede(why: string): void {
+133:     const a = current.value;
+134:     if (!a) return;
+135:     if (a.state === "asking") set(a, { state: "superseded", error: why });
+136:     else if (SENT.has(a.state) && !a.overtaken) set(a, { overtaken: why });
+137:   }
+138: 
+139:   /** A run record turned SENT (App: its identity — even when the frame shows
+140:    *  the interpreter idle again, a short foreign run or `sending` → `sent`
+141:    *  both at idle, Codex R524): a PROGRAM run began. The run known when this
+142:    *  attempt was sent is no new event; another connection's view counts for
+143:    *  nothing (the attempt ends by its own path there). Then as `supersede`:
+144:    *  an open question closes, a SENT start records it — its own ok /
+145:    *  accepted still decides (the run may be its own, R504 point 6). */
+146:   function runSent(id: number): void {
+147:     const a = current.value;
+148:     if (!a || deps.connKey() !== a.conn || a.knownRunId === id) return;
+149:     supersede("a run began");
+150:   }
+151: 
+152:   /** The interpreter left idle — ANY reason, MDI included. An open question
+153:    *  closes, as ever. A SENT start records nothing (Codex R522 MT-I64): its
+154:    *  own preparation writes MDI (the skip flag, the toolsetter values) before
+155:    *  the record and the AUTO write, and their question stays this start's; a
+156:    *  busy interpreter alone is no proof of a foreign run — a program run is
+174:     if (!a || a.id !== id || a.reqId !== reqId || !SENT.has(a.state)) return;   // a late or foreign reply
+175:     if (deps.connKey() !== a.conn) { set(a, { state: "superseded", error: "connection changed" }); return; }
+176:     if (r === null) { set(a, { state: "no_reply", error: "no reply" }); return; }
+177:     if (r.attempt !== undefined && r.attempt !== a.id) return;
+178:     if (r.ok === true) {
+179:       if (r.rfl === "accepted" && typeof r.seq_id === "number") {
+180:         set(a, { state: "sequence", seqId: r.seq_id });
+181:         if (lastRfl) onRflStatus(lastRfl);   // a status that came before the reply
+182:         return;
+183:       }
+184:       set(a, { state: "started" });
+185:       return;
+186:     }
+187:     const ask = r.ask as StartAsk | undefined;
+188:     if (ask && typeof ask === "object" && typeof ask.ask_id === "number") {
+189:       if (ask.attempt !== a.id || ask.program_id !== a.programId || ask.action !== a.action) {
+190:         set(a, { state: "refused", error: "the question names another start" });
+191:         return;
+192:       }
+193:       // the ground moved while this send was on its way (Codex R517 MT-I55):
+194:       // a question — and above all the run from line's automatic consent —
+195:       // only on the ground it was sent on. An ask means this start's AUTO was
+196:       // not written (its own preparation may have run MDI — no run, R522
+197:       // MT-I64), so a PROGRAM run that began meanwhile is not its own
+198:       const moved = a.overtaken ?? (deps.activeProgramId() !== a.programId ? "program changed" : null);
+199:       if (moved) { set(a, { state: "superseded", error: moved }); return; }
+200:       // Run from line (v3 §D.1, Codex R503 Q-C7): the dialog's hold already
+201:       // authorised the unchecked run of exactly this job — an ask AT THE
+202:       // ENTRY that names it is answered once, with the identical job
+203:       if (a.action === "rfl" && a.state === "awaiting" && ask.at === "entry" && ask.offers.includes("unchecked")
+204:           && ask.version === a.base.version && ask.start_line === a.base.line) {
+205:         set(a, { state: "submitting", ask });
+206:         emit(current.value!, { consent: { ask_id: ask.ask_id, kind: "unchecked" } });
+207:         return;
+208:       }
+209:       set(a, { state: "asking", ask });
+210:       return;
+211:     }
+212:     set(a, { state: "refused", error: typeof r.error === "string" ? r.error : "refused" });
+213:   }
+214: 
+215:   /** `start_ask_voided` (Codex R505 S3): an Abort or E-Stop voided the
+216:    *  gateway's open ask. Only the MATCHING attempt and ask close — a late
+
+### lcnc-webui/src/startRunWatch.test.ts
+12: import ts from "typescript";
+13: import * as vue from "vue";
+14: import { describe, expect, it } from "vitest";
+15: import { createStartAttempts } from "./startAttempt";
+16: import { parseRunBasis, runInProgress } from "./runBasis";
+17: 
+18: const APP = readFileSync(fileURLToPath(new URL("./App.vue", import.meta.url)), "utf8");
+19: const script = APP.slice(APP.indexOf(">", APP.indexOf("<script")) + 1, APP.indexOf("</script>"));
+20: const ast = ts.createSourceFile("App.ts", script, ts.ScriptTarget.Latest, true);
+21: const picked = ast.statements.filter(n =>
+22:   (ts.isVariableStatement(n) && n.declarationList.declarations.some(d => d.name.getText(ast) === "programRunId"))
+23:   || (ts.isExpressionStatement(n) && ts.isCallExpression(n.expression) && n.expression.expression.getText(ast) === "watch"
+24:       && ["() => status.value?.data?.interp_state", "programRunId"].includes(n.expression.arguments[0]!.getText(ast))));
+25: const CODE = ts.transpileModule(picked.map(n => n.getText(ast)).join("\n"),
+26:   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+27: // App's own `knownRunId` dependency of the attempts (read from its source)
+28: const KNOWN = 'knownRunId: () => (runBasis.value?.state === "sent" ? runBasis.value.runId : null)';
+29: 
+30: type Action = "start" | "step" | "rfl";
+31: type Ev = { id?: number; state?: string; mode: number; interp: number };
+32: const raw = (id: number, state = "sent") => ({ run_id: id, state, file: "/same.ngc", source: "s", version: 10,
+33:   program_id: "E.1", ctx_digest: "d", tool_basis_rev: 1, start_line: 0, start: null, verified: true, why: null });
+34: const ask = (action: Action) => ({ ok: false, ask: { ask_id: 8, attempt: 1, program_id: "E.1", version: 10, verified: true,
+35:   why: null, reason: action === "rfl" ? "run_from_line" : "check_running", action, start_line: action === "rfl" ? 7 : 0,
+36:   offers: ["continue", "unchecked"], at: "entry" } });
+37: 
+38: async function run(action: Action, events: Ev[], outcome: "ask" | "ok" = "ask") {
+39:   const sent: unknown[] = [];
+40:   let answer: (r: Record<string, unknown> | null) => void = () => {};
+41:   const status = vue.ref<{ data: Record<string, number> }>({ data: { task_mode: 2, interp_state: 1 } });
+42:   const runBasis = vue.ref(parseRunBasis(raw(30)));       // an earlier run, sent, idle
+43:   const s = createStartAttempts({
+44:     send: (x) => { sent.push(x); return String(sent.length); },
+45:     awaitReply: () => new Promise(r => { answer = r; }), connKey: () => "k1", activeProgramId: () => "E.1",
+46:     claim: () => ({ calc: "running", version: 10 }),
+47:     knownRunId: () => (runBasis.value?.state === "sent" ? runBasis.value.runId : null),
+48:   });
+49:   const scope = vue.effectScope();
+50:   scope.run(() => vm.runInNewContext(CODE, { watch: vue.watch, computed: vue.computed, status, runBasis,
+51:     startAttempts: s, runInProgress, TASK_MODE_AUTO: 2, INTERP_IDLE: 1 }));
+52:   s.request(action, action === "rfl"
+53:     ? { cmd: "auto_run", file: "/same.ngc", version: 10, line: 7, source: "s", program_id: "E.1" }
+54:     : { cmd: action === "step" ? "auto_step" : "cycle_start" });
+55:   for (const e of events) {
+56:     if (e.id != null) runBasis.value = parseRunBasis(raw(e.id, e.state ?? "sent"));
+57:     status.value = { data: { task_mode: e.mode, interp_state: e.interp } };
+58:     await vue.nextTick();
+59:   }
+60:   answer(outcome === "ok" ? { ok: true, attempt: 1 } : ask(action));
+61:   await Promise.resolve(); await vue.nextTick(); await Promise.resolve();
+62:   const out = { state: s.current.value!.state, sends: sent.length };
+63:   scope.stop();
+64:   return out;
+65: }
+66: 
+67: describe("the App's run watchers (Codex R524, real Vue scheduling)", () => {
+68:   it("takes the App's programRunId and its two watches verbatim, and its knownRunId", () => {
+69:     expect(picked).toHaveLength(3);
+70:     expect(APP).toContain(KNOWN);
+71:   });
+72:   const opened = (a: Action) => (a === "rfl" ? { state: "submitting", sends: 2 } : { state: "asking", sends: 1 });
+73:   for (const action of ["start", "step", "rfl"] as const) {
+74:     describe(action, () => {
+75:       it("a new run seen busy, then idle: the late ask opens nothing", async () => {
+76:         expect(await run(action, [{ id: 31, mode: 2, interp: 2 }, { id: 31, mode: 2, interp: 1 }]))
+77:           .toEqual({ state: "superseded", sends: 1 });
+78:       });
+79:       it("a new run first seen SENT at idle: the late ask opens nothing, no automatic consent", async () => {
+80:         expect(await run(action, [{ id: 31, mode: 2, interp: 1 }])).toEqual({ state: "superseded", sends: 1 });
+81:       });
+82:       it("a new run seen sending, then sent, both at idle: the same", async () => {
+83:         expect(await run(action, [{ id: 31, state: "sending", mode: 2, interp: 1 }, { id: 31, mode: 2, interp: 1 }]))
+84:           .toEqual({ state: "superseded", sends: 1 });
+85:       });
+86:       it("sending alone, or unsent, proves no run: the late ask opens", async () => {
+87:         expect(await run(action, [{ id: 31, state: "sending", mode: 2, interp: 1 }])).toEqual(opened(action));
+88:         expect(await run(action, [{ id: 31, state: "unsent", mode: 2, interp: 1 }])).toEqual(opened(action));
+89:       });
+90:       it("the run known at the send, seen again: no new event", async () => {
+91:         expect(await run(action, [{ id: 30, mode: 2, interp: 1 }])).toEqual(opened(action));
+92:       });
+93:       it("its own MDI preparation (MT-I64): the late ask opens", async () => {
+94:         expect(await run(action, [{ mode: 3, interp: 2 }, { mode: 2, interp: 1 }])).toEqual(opened(action));
+95:       });
+96:       it("a new run at idle, then its own ok: started", async () => {
+97:         expect(await run(action, [{ id: 31, mode: 2, interp: 1 }], "ok")).toEqual({ state: "started", sends: 1 });
+98:       });
+99:     });
+100:   }
+101: });
+
+### lcnc-webui/e2e/start-ask.spec.ts
+168: // Codex R524 (MT-I55 rest): a run record that turned SENT is a program run
+169: // that began — even when the page first sees it with the interpreter already
+170: // idle again (a short foreign run; `sending` → `sent` both at idle). The late
+171: // ask of a start on its way opens nothing; run from line sends no automatic
+172: // consent. An open question would hold every press and an attempt still
+173: // submitting holds it too: a NEW attempt (Start, attempt 2) goes out only once
+174: // the late ask came back and ended the first.
+175: const runRecord = (run_id: number, state: string) => ({ ...FOREIGN_RUN, run_id, state });
+176: for (const action of ["start", "step", "rfl"] as const) {
+177:   for (const [seq, frames] of [
+178:     ["first seen sent at idle", [runRecord(31, "sent")]],
+179:     ["seen sending, then sent, both at idle", [runRecord(31, "sending"), runRecord(31, "sent")]],
+180:   ] as const) {
+181:     test(`${action}: a foreign run ${seq} — the late ask opens nothing (Codex R524)`, async ({ page }) => {
+182:       await ready(page, action === "rfl" ? { machine: { runFromLine: true, rflSpindleDir: "off" } } : {});
+183:       // an earlier run, sent and idle: the run known when the start goes out
+184:       await ctl({ op: "status_delta", envelope: { run_basis: runRecord(30, "sent") }, data: { task_mode: 2, interp_state: 1 } });
+185:       const first = action === "rfl" ? "auto_run" : action === "step" ? "auto_step" : "cycle_start";
+186:       await ctl({ op: "startPolicy", policy: { delayMs: 3000, ask: action === "rfl"
+187:         ? { reason: "run_from_line", verified: true, why: null, offers: ["unchecked"] } : ASK } });
+188:       if (action === "rfl") {
+189:         await page.locator(".codeLine").nth(2).click();
+190:         await page.getByRole("button", { name: "Start L3", exact: true }).click();
+191:         const rfl = page.locator(".dialog").filter({ hasText: /Run from line/i }).first();
+192:         await expect(rfl).toBeVisible();
+193:         await hold(page, rfl.getByRole("button", { name: /^Run from Line/ }).first());
+194:       } else {
+195:         await hold(page, action === "step" ? page.getByRole("button", { name: "Step", exact: true }) : startBtn(page));
+196:       }
+197:       await expect.poll(async () => (await starts(first)).length).toBe(1);
+198:       // the foreign run: its record, the interpreter never seen busy
+199:       for (const rb of frames) await ctl({ op: "status_delta", envelope: { run_basis: rb }, data: { task_mode: 2, interp_state: 1 } });
+200:       await expect.poll(async () => {
+201:         await hold(page, startBtn(page));
+202:         return (await starts("cycle_start")).map(c => c.attempt);
+203:       }, { timeout: 20_000, intervals: [1000] }).toEqual(action === "start" ? [1, 2] : [2]);
+204:       expect((await starts(first)).length, "no automatic consent, no second send").toBe(action === "start" ? 2 : 1);
+205:     });
+206:   }
+207: }
+208: 
+209: test("no reply: the outcome is unknown, said once, never retried", async ({ page }) => {
+210:   await ready(page);
+211:   await ctl({ op: "startPolicy", policy: { silent: true } });

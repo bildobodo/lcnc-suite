@@ -1,0 +1,22 @@
+[
+  {
+    "name": "old-busy-filter",
+    "exit": 1,
+    "target": "lcnc-webui/src/App.vue",
+    "replacement": {
+      "from": "const programRunId = computed(() => (runBasis.value?.state === \"sent\" ? runBasis.value.runId : null));",
+      "to": "const programRunId = computed(() => (runBasis.value?.state === \"sent\" && status.value?.data?.task_mode === 2 && status.value?.data?.interp_state !== INTERP_IDLE ? runBasis.value.runId : null));"
+    },
+    "original_sha256": "c68f6dce4394cdb0bd320450e783730bab19adcbe5ca99aa797f50ebb1d69456"
+  },
+  {
+    "name": "known-run-counts-as-new",
+    "exit": 1,
+    "target": "lcnc-webui/src/startAttempt.ts",
+    "replacement": {
+      "from": "deps.connKey() !== a.conn || a.knownRunId === id",
+      "to": "deps.connKey() !== a.conn"
+    },
+    "original_sha256": "8ff8e22e31cdc1f62361e56a146e26952b3d9e95dcb76fe90a97fd9be91e22b9"
+  }
+]

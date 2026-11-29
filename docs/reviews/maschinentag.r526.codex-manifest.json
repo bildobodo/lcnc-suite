@@ -1,0 +1,113 @@
+{
+  "round": "R526",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "head": "007f74fbefa59bd44e6b776868d4342e7006d752",
+  "delta": "a7222796..007f74fb",
+  "own_archive": "/tmp/codex-r526-review",
+  "product_tree": "/home/cnc/lcnc-suite-start",
+  "product_status": "",
+  "scope": "Review only; source pinned in isolated archive, dependencies read from worktree, local caches. No product changes, no live-tree tests/builds/imports, no own browser/native/live-controller run or heavy lock.",
+  "results": {
+    "unit_files": 5,
+    "unit_passed": 101,
+    "unchanged_R524_short_run": {
+      "passed": 15,
+      "failed": 0
+    },
+    "unchanged_preparation": {
+      "passed": 6,
+      "failed": 0
+    },
+    "additional_identity_probe": {
+      "passed": 20,
+      "failed": 0
+    },
+    "mutants": [
+      {
+        "name": "old-busy-filter",
+        "failed": 6
+      },
+      {
+        "name": "known-run-counts-as-new",
+        "failed": 3
+      }
+    ],
+    "mutant_sources_restored_byte_exact": true
+  },
+  "commands": [
+    "cd lcnc-webui && node node_modules/vitest/vitest.mjs run src/startAttempt.test.ts src/startRunWatch.test.ts src/startCheck.test.ts src/viewer/checkContext.test.ts src/viewer/colJobKey.test.ts --allowOnly=false --retry=0",
+    "node r524-short-run.cjs /tmp/codex-r526-review",
+    "node r522-preparation.cjs /tmp/codex-r526-review /tmp/codex-r526-review/r522-input.json",
+    "node identity-probe.cjs /tmp/codex-r526-review",
+    "node node_modules/vitest/vitest.mjs run src/startRunWatch.test.ts --allowOnly=false --retry=0 --reporter=verbose # old-busy-filter mutation",
+    "node node_modules/vitest/vitest.mjs run src/startAttempt.test.ts --allowOnly=false --retry=0 --reporter=verbose # known-run-counts-as-new mutation"
+  ],
+  "reproduction": "Archive pinned head to your own tree. JS probes take the root as argv[2] and read TypeScript/Vue from the start worktree; adjust that dependency path if necessary. Preparation probe argv[3] is the preserved input. Mutation replacements are exact in mutations.json; apply one at a time only to the isolated archive and restore each source afterward.",
+  "artifacts": [
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-tests.txt",
+      "bytes": 220,
+      "sha256": "76c58bce7d36126dbc11f318271cc35ae1d07a2d256a0898ba559b3e3e5d597b"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-short-run-probe.cjs",
+      "bytes": 5074,
+      "sha256": "ba1f4f466fc57df3ef3e655b80cafd8b303b77d1209b99675a3107c1e0d14322"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-short-run-results.json",
+      "bytes": 7363,
+      "sha256": "08812be2db67c7e65d1911e5d392b6c8702acd5249759d8d4c3160a420272abc"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-preparation-probe.cjs",
+      "bytes": 3051,
+      "sha256": "f1bab4911e0455624cd69ac1d091a83f00a7c15eb8f408bfc8afe67797826449"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-preparation-input.json",
+      "bytes": 6036,
+      "sha256": "0d1ebb1dff1693b194a996e949202bb32142b8382c406cbb20e1c974457ec0bf"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-preparation-results.json",
+      "bytes": 1745,
+      "sha256": "b9a759128685c39110eb66e0af6e129fa6b3989bd489b4e86bfd9be0184b6926"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-identity-probe.cjs",
+      "bytes": 5478,
+      "sha256": "847d1c97bc43d08f593385f8ed1116a1ebb3d4281a295947f89b90851bb0807b"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-identity-results.json",
+      "bytes": 5082,
+      "sha256": "d2315f98b0e86ec6397561e0b79ad70e094687f1202bb74e67b4975dc2859fa3"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-mutations.json",
+      "bytes": 883,
+      "sha256": "3d4318d5938e64e2874a1670e905c7aba78a34144b6409d8935fb60e2a164c84"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-mutation-busy.txt",
+      "bytes": 8251,
+      "sha256": "abf7a45e7694a737a405041c38986f215597a7d2209a3a51e0334ba872f85659"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-mutation-known.txt",
+      "bytes": 8519,
+      "sha256": "85a08ddbf36f0d19961d002d87b0f64bffdd7fbe6cc2f627936beac2fffc7bda"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-read-evidence.json",
+      "bytes": 10326,
+      "sha256": "a5a8b59dd4f03d6456c9c9b7df97abf6a72c08df7ba793eb16fdd3f82d9e3579"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r526.codex-source.txt",
+      "bytes": 19515,
+      "sha256": "4727c82040846e64154b58aaa421b5358404b8451b932bc4f5664db22e1b916a"
+    }
+  ]
+}

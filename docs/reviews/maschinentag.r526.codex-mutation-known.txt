@@ -1,0 +1,88 @@
+
+ RUN  v4.1.8 /tmp/codex-r526-review/lcnc-webui
+
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > sends once; a gesture while it is on its way or asking sends nothing 2ms
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > the confirmation carries the consent of its ask; ok ends it started 0ms
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > a late or foreign reply changes nothing; Cancel is final 0ms
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > no reply: the outcome is unknown, said, never resent; a lost connection likewise 0ms
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > an open question closes on a program change or a run; a sent start's reply decides 0ms
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > a question that comes back after a program change opens nothing 0ms
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > a program change the watcher has not reported yet is read at the question 0ms
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > a question that comes back after a run began opens nothing 0ms
+ ✓ src/startAttempt.test.ts > the start attempt (MT502-04) > a reply on another connection than the send's is not taken 0ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > start: after its own preparation's MDI, the ask at the record opens 0ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > start: after its own preparation's MDI, the ask at the write opens 0ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > start: after its own preparation, its ok is its outcome 0ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > start: a foreign PROGRAM run beside its preparation still closes the late ask 0ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > step: after its own preparation's MDI, the ask at the record opens 1ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > step: after its own preparation's MDI, the ask at the write opens 0ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > step: after its own preparation, its ok is its outcome 0ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > step: a foreign PROGRAM run beside its preparation still closes the late ask 0ms
+ ✓ src/startAttempt.test.ts > the start's own preparation is no run (Codex R522 MT-I64) > an OPEN question still closes when the interpreter leaves idle 0ms
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > start: a new run record seen only at idle — the late ask opens nothing, no automatic consent 0ms
+ × src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > start: the run known at the send is no new event 4ms
+   → expected 'superseded' to be 'asking' // Object.is equality
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > start: a new run record, then its own ok — its outcome (the run may be its own) 0ms
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > start: its own MDI preparation is no run record — the late ask opens (MT-I64) 0ms
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > step: a new run record seen only at idle — the late ask opens nothing, no automatic consent 0ms
+ × src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > step: the run known at the send is no new event 0ms
+   → expected 'superseded' to be 'asking' // Object.is equality
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > step: a new run record, then its own ok — its outcome (the run may be its own) 0ms
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > step: its own MDI preparation is no run record — the late ask opens (MT-I64) 0ms
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > rfl: a new run record seen only at idle — the late ask opens nothing, no automatic consent 0ms
+ × src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > rfl: the run known at the send is no new event 0ms
+   → expected 'superseded' to be 'submitting' // Object.is equality
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > rfl: a new run record, then its own ok — its outcome (the run may be its own) 0ms
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > rfl: its own MDI preparation is no run record — the late ask opens (MT-I64) 0ms
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > another connection's run record counts for nothing 0ms
+ ✓ src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > no run known at the send: any sent run record is new 0ms
+ ✓ src/startAttempt.test.ts > run from line (v3 §D, R504 points 5–6) > the entry's ask is answered once with the identical frozen job; accepted is not started 0ms
+ ✓ src/startAttempt.test.ts > run from line (v3 §D, R504 points 5–6) > a status before the accepted reply is evaluated with the seq id; a foreign sequence stays foreign 0ms
+ ✓ src/startAttempt.test.ts > run from line (v3 §D, R504 points 5–6) > after a program change or a foreign run its entry ask gets no automatic consent 0ms
+ ✓ src/startAttempt.test.ts > run from line (v3 §D, R504 points 5–6) > its own sequence's MDI before or after the accepted reply never closes it (R522 MT-I64) 0ms
+ ✓ src/startAttempt.test.ts > run from line (v3 §D, R504 points 5–6) > its own sequence's run before the accepted reply stays its outcome (R504 point 6) 0ms
+ ✓ src/startAttempt.test.ts > run from line (v3 §D, R504 points 5–6) > an ask that does not name the frozen job opens the question; the direct path is written at once 0ms
+ ✓ src/startAttempt.test.ts > the void (Codex R505 S3) > closes only the matching attempt and ask; its pending reply cannot reopen it 0ms
+ ✓ src/startAttempt.test.ts > the void (Codex R505 S3) > a hold still running when the void arrives sends nothing 0ms
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 37 passed (40)
+   Start at  06:06:45
+   Duration  177ms (transform 54ms, setup 0ms, import 96ms, tests 13ms, environment 0ms)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > start: the run known at the send is no new event
+ FAIL  src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > step: the run known at the send is no new event
+AssertionError: expected 'superseded' to be 'asking' // Object.is equality
+
+Expected: "asking"
+Received: "superseded"
+
+ ❯ src/startAttempt.test.ts:196:40
+    194|       h.s.runSent(30);
+    195|       await h.reply("r1", { ok: false, ask: lateAsk(action) });
+    196|       expect(h.s.current.value!.state).toBe(action === "rfl" ? "submit…
+       |                                        ^
+    197|     });
+    198|     it(`${action}: a new run record, then its own ok — its outcome (th…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/startAttempt.test.ts > a run record that turned sent overtakes a sent start (Codex R524) > rfl: the run known at the send is no new event
+AssertionError: expected 'superseded' to be 'submitting' // Object.is equality
+
+Expected: "submitting"
+Received: "superseded"
+
+ ❯ src/startAttempt.test.ts:196:40
+    194|       h.s.runSent(30);
+    195|       await h.reply("r1", { ok: false, ask: lateAsk(action) });
+    196|       expect(h.s.current.value!.state).toBe(action === "rfl" ? "submit…
+       |                                        ^
+    197|     });
+    198|     it(`${action}: a new run record, then its own ok — its outcome (th…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+

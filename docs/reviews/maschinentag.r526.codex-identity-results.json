@@ -1,0 +1,206 @@
+{
+  "head": "007f74fb",
+  "scope": "actual App knownRunId and watches, real Vue scheduling",
+  "rows": [
+    {
+      "action": "start",
+      "name": "watch queued BEFORE request observes its known record",
+      "state": "asking",
+      "overtaken": null,
+      "known": 31,
+      "sends": 1,
+      "expected": "asking",
+      "pass": true
+    },
+    {
+      "action": "start",
+      "name": "known record disappears and returns: no new run",
+      "state": "asking",
+      "overtaken": null,
+      "known": 30,
+      "sends": 1,
+      "expected": "asking",
+      "pass": true
+    },
+    {
+      "action": "start",
+      "name": "sending known before request, sent after request: new write",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "known": null,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "start",
+      "name": "new sent status and ask settled in SAME task",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "start",
+      "name": "already open question closes on a new idle run",
+      "state": "superseded",
+      "overtaken": null,
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "start",
+      "name": "connection changed: no old question or automatic RFL consent",
+      "state": "superseded",
+      "overtaken": null,
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "step",
+      "name": "watch queued BEFORE request observes its known record",
+      "state": "asking",
+      "overtaken": null,
+      "known": 31,
+      "sends": 1,
+      "expected": "asking",
+      "pass": true
+    },
+    {
+      "action": "step",
+      "name": "known record disappears and returns: no new run",
+      "state": "asking",
+      "overtaken": null,
+      "known": 30,
+      "sends": 1,
+      "expected": "asking",
+      "pass": true
+    },
+    {
+      "action": "step",
+      "name": "sending known before request, sent after request: new write",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "known": null,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "step",
+      "name": "new sent status and ask settled in SAME task",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "step",
+      "name": "already open question closes on a new idle run",
+      "state": "superseded",
+      "overtaken": null,
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "step",
+      "name": "connection changed: no old question or automatic RFL consent",
+      "state": "superseded",
+      "overtaken": null,
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "rfl",
+      "name": "watch queued BEFORE request observes its known record",
+      "state": "submitting",
+      "overtaken": null,
+      "known": 31,
+      "sends": 2,
+      "expected": "submitting",
+      "pass": true
+    },
+    {
+      "action": "rfl",
+      "name": "known record disappears and returns: no new run",
+      "state": "submitting",
+      "overtaken": null,
+      "known": 30,
+      "sends": 2,
+      "expected": "submitting",
+      "pass": true
+    },
+    {
+      "action": "rfl",
+      "name": "sending known before request, sent after request: new write",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "known": null,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "rfl",
+      "name": "new sent status and ask settled in SAME task",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "rfl",
+      "name": "already open question closes on a new idle run",
+      "state": "superseded",
+      "overtaken": null,
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "rfl",
+      "name": "connection changed: no old question or automatic RFL consent",
+      "state": "superseded",
+      "overtaken": null,
+      "known": 30,
+      "sends": 1,
+      "expected": "superseded",
+      "pass": true
+    },
+    {
+      "action": "rfl",
+      "name": "own accepted with status after reply",
+      "state": "started",
+      "overtaken": "a run began",
+      "known": 30,
+      "sends": 1,
+      "expected": "started",
+      "pass": true
+    },
+    {
+      "action": "rfl",
+      "name": "own accepted with status before reply",
+      "state": "started",
+      "overtaken": "a run began",
+      "known": 30,
+      "sends": 1,
+      "expected": "started",
+      "pass": true
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+
+ RUN  v4.1.8 /tmp/codex-r526-review/lcnc-webui
+
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > takes the App's programRunId and its two watches verbatim, and its knownRunId 1ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > a new run seen busy, then idle: the late ask opens nothing 2ms
+ × src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > a new run first seen SENT at idle: the late ask opens nothing, no automatic consent 3ms
+   → expected { state: 'asking', sends: 1 } to deeply equal { state: 'superseded', sends: 1 }
+ × src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > a new run seen sending, then sent, both at idle: the same 1ms
+   → expected { state: 'asking', sends: 1 } to deeply equal { state: 'superseded', sends: 1 }
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > sending alone, or unsent, proves no run: the late ask opens 1ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > the run known at the send, seen again: no new event 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > its own MDI preparation (MT-I64): the late ask opens 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > a new run at idle, then its own ok: started 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > a new run seen busy, then idle: the late ask opens nothing 1ms
+ × src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > a new run first seen SENT at idle: the late ask opens nothing, no automatic consent 1ms
+   → expected { state: 'asking', sends: 1 } to deeply equal { state: 'superseded', sends: 1 }
+ × src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > a new run seen sending, then sent, both at idle: the same 1ms
+   → expected { state: 'asking', sends: 1 } to deeply equal { state: 'superseded', sends: 1 }
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > sending alone, or unsent, proves no run: the late ask opens 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > the run known at the send, seen again: no new event 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > its own MDI preparation (MT-I64): the late ask opens 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > a new run at idle, then its own ok: started 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > a new run seen busy, then idle: the late ask opens nothing 0ms
+ × src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > a new run first seen SENT at idle: the late ask opens nothing, no automatic consent 1ms
+   → expected { state: 'submitting', sends: 2 } to deeply equal { state: 'superseded', sends: 1 }
+ × src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > a new run seen sending, then sent, both at idle: the same 0ms
+   → expected { state: 'submitting', sends: 2 } to deeply equal { state: 'superseded', sends: 1 }
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > sending alone, or unsent, proves no run: the late ask opens 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > the run known at the send, seen again: no new event 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > its own MDI preparation (MT-I64): the late ask opens 0ms
+ ✓ src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > a new run at idle, then its own ok: started 0ms
+
+ Test Files  1 failed (1)
+      Tests  6 failed | 16 passed (22)
+   Start at  06:06:44
+   Duration  452ms (transform 114ms, setup 0ms, import 374ms, tests 16ms, environment 0ms)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > a new run first seen SENT at idle: the late ask opens nothing, no automatic consent
+ FAIL  src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > a new run first seen SENT at idle: the late ask opens nothing, no automatic consent
+AssertionError: expected { state: 'asking', sends: 1 } to deeply equal { state: 'superseded', sends: 1 }
+
+- Expected
++ Received
+
+  {
+    "sends": 1,
+-   "state": "superseded",
++   "state": "asking",
+  }
+
+ ❯ src/startRunWatch.test.ts:80:69
+     78|       });
+     79|       it("a new run first seen SENT at idle: the late ask opens nothin…
+     80|         expect(await run(action, [{ id: 31, mode: 2, interp: 1 }])).to…
+       |                                                                     ^
+     81|       });
+     82|       it("a new run seen sending, then sent, both at idle: the same", …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > start > a new run seen sending, then sent, both at idle: the same
+ FAIL  src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > step > a new run seen sending, then sent, both at idle: the same
+AssertionError: expected { state: 'asking', sends: 1 } to deeply equal { state: 'superseded', sends: 1 }
+
+- Expected
++ Received
+
+  {
+    "sends": 1,
+-   "state": "superseded",
++   "state": "asking",
+  }
+
+ ❯ src/startRunWatch.test.ts:84:12
+     82|       it("a new run seen sending, then sent, both at idle: the same", …
+     83|         expect(await run(action, [{ id: 31, state: "sending", mode: 2,…
+     84|           .toEqual({ state: "superseded", sends: 1 });
+       |            ^
+     85|       });
+     86|       it("sending alone, or unsent, proves no run: the late ask opens"…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > a new run first seen SENT at idle: the late ask opens nothing, no automatic consent
+AssertionError: expected { state: 'submitting', sends: 2 } to deeply equal { state: 'superseded', sends: 1 }
+
+- Expected
++ Received
+
+  {
+-   "sends": 1,
+-   "state": "superseded",
++   "sends": 2,
++   "state": "submitting",
+  }
+
+ ❯ src/startRunWatch.test.ts:80:69
+     78|       });
+     79|       it("a new run first seen SENT at idle: the late ask opens nothin…
+     80|         expect(await run(action, [{ id: 31, mode: 2, interp: 1 }])).to…
+       |                                                                     ^
+     81|       });
+     82|       it("a new run seen sending, then sent, both at idle: the same", …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  src/startRunWatch.test.ts > the App's run watchers (Codex R524, real Vue scheduling) > rfl > a new run seen sending, then sent, both at idle: the same
+AssertionError: expected { state: 'submitting', sends: 2 } to deeply equal { state: 'superseded', sends: 1 }
+
+- Expected
++ Received
+
+  {
+-   "sends": 1,
+-   "state": "superseded",
++   "sends": 2,
++   "state": "submitting",
+  }
+
+ ❯ src/startRunWatch.test.ts:84:12
+     82|       it("a new run seen sending, then sent, both at idle: the same", …
+     83|         expect(await run(action, [{ id: 31, state: "sending", mode: 2,…
+     84|           .toEqual({ state: "superseded", sends: 1 });
+       |            ^
+     85|       });
+     86|       it("sending alone, or unsent, proves no run: the late ask opens"…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+

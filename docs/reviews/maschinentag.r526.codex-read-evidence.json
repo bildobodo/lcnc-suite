@@ -1,0 +1,334 @@
+{
+  "gate_path": "/home/cnc/gate-tmp/start-r8.json",
+  "gate_sha256": "1e61d9df0137f268b8d8dbe19f9fd61f70922077eee72ada51362e5cd0f6f986",
+  "gate": {
+    "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+    "head": "007f74fbefa59bd44e6b776868d4342e7006d752",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "command": "/home/cnc/lcnc-suite-start/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider /home/cnc/lcnc-suite-start/scripts/test_select/test_selector.py",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 6
+      },
+      {
+        "name": "lint",
+        "command": "npm run lint",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 11
+      },
+      {
+        "name": "build",
+        "command": "npm run build",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 18
+      },
+      {
+        "name": "unit-light",
+        "command": "npx vitest run --exclude src/viewer/collisionContacts.test.ts --exclude src/viewer/collisionRangeOracle.test.ts --exclude src/viewer/sweepShards.test.ts --exclude src/viewer/contactViewCross.test.ts --exclude src/viewer/collisionLineSample.test.ts --exclude src/viewer/collisionOracle.test.ts --exclude src/viewer/collisionBounds.test.ts --exclude src/viewer/contactViewIndexed.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/start-r8.logs/unit-light.json --reporter=/home/cnc/lcnc-suite-start/scripts/test_select/vitest_options_reporter.mjs",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 82,
+        "files": 200,
+        "tests": 3559,
+        "passed": 3559,
+        "failed": 0,
+        "skipped": 0,
+        "listed": 3559
+      },
+      {
+        "name": "backend",
+        "command": "/home/cnc/lcnc-suite-start/lcnc-gateway/.venv/bin/python3 /home/cnc/lcnc-suite-start/scripts/test_suite.py offline --component backend --out-dir /home/cnc/gate-tmp/start-r8.logs/backend --run-id backend-2494fc11-a000-4842-89ac-1eadc611ef90",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 360,
+        "run": "backend-2494fc11-a000-4842-89ac-1eadc611ef90"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 2128,
+        "tests": 1205,
+        "passed": 1205,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1205
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS",
+        "run": "gate-0a7d5e30-2923-4181-8b51-eb82babb94cb",
+        "mocks": 3
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS",
+        "report": "replay.json",
+        "frames": 10616,
+        "attempts": 1205,
+        "http": {
+          "aborted": 2,
+          "rewritten": 3,
+          "replaced": 5001,
+          "fetched": 5,
+          "fetch-fallback": 1,
+          "fetch-unknown": 1,
+          "other-server": 35,
+          "redirect-chain": 1,
+          "served": 19964,
+          "fallback": 4101,
+          "redirect-hop": 2,
+          "closing": 642,
+          "held": 6,
+          "aborted-early": 31
+        },
+        "outside": [
+          "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+          "the gates and the handlers (admission, effect)",
+          "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+          "coverage against the inventory (step 5c)"
+        ]
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS",
+        "seconds": 0.0,
+        "cache": "hit"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-core",
+        "command": "npx playwright test -c playwright.firefox.config.ts --forbid-only --trace off --reporter=line,json --output /home/cnc/gate-tmp/start-r8.logs/test-results",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 113,
+        "tests": 94,
+        "passed": 94,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS",
+        "run": "firefox-bd3f4751-c370-45ba-9e4c-08120c1c3e55"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "loaded": 90,
+        "unloads": 90,
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS",
+        "seconds": 9,
+        "run": "firefox-guard-703927e4-1e49-48b6-80c0-42bdf8cae164"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS",
+        "version": "160.0"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS",
+        "webgl": "none"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS",
+        "report": "firefox-replay.json",
+        "frames": 450,
+        "attempts": 94,
+        "http": {
+          "replaced": 23,
+          "ws-handshake": 93,
+          "other-server": 41,
+          "served": 1343,
+          "fallback": 308
+        },
+        "outside": [
+          "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+          "the gates and the handlers (admission, effect)",
+          "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+          "coverage against the inventory (step 5c)"
+        ],
+        "seconds": 0.0
+      }
+    ],
+    "pending": [
+      {
+        "check": "live-twp",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/bulk_pipeline.py",
+          "lcnc-gateway/calc_lifetime.py"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/command_policy.py",
+          "lcnc-gateway/gateway.py"
+        ]
+      }
+    ]
+  },
+  "browser_report": "/home/cnc/gate-tmp/start-r8.logs/playwright.json",
+  "browser_sha256": "1a6cb514177b3d415493fab9940277916134c326d8379d5e4a522db1344538b1",
+  "start_ask_cases": [
+    {
+      "title": "the question opens only after the press ends; Cancel sends nothing; the next press asks again",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "the dialog's action is a hold that sends the consent of exactly this ask once",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "an E-Stop (Escape) or another client's Abort voids the open question: the dialog closes, nothing is sent after it",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "a press while a start is on its way sends nothing; the late ok ends it",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "a question that comes back after another client's run began opens nothing (Codex R517 MT-I55)",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "after the start's own MDI preparation the question at its record opens (Codex R522 MT-I64)",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "start: a foreign run first seen sent at idle — the late ask opens nothing (Codex R524)",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "start: a foreign run seen sending, then sent, both at idle — the late ask opens nothing (Codex R524)",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "step: a foreign run first seen sent at idle — the late ask opens nothing (Codex R524)",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "step: a foreign run seen sending, then sent, both at idle — the late ask opens nothing (Codex R524)",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "rfl: a foreign run first seen sent at idle — the late ask opens nothing (Codex R524)",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "rfl: a foreign run seen sending, then sent, both at idle — the late ask opens nothing (Codex R524)",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "no reply: the outcome is unknown, said once, never retried",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "Space held through the question: one start, the dialog after the key's release",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "Run from line: the entry ask for the frozen job is answered with `unchecked`; its sequence's status ends the attempt even before the reply",
+      "status": "expected",
+      "results": [
+        "passed"
+      ]
+    }
+  ],
+  "coordination_wrapper": {
+    "path": "/home/cnc/claude-work/start/gate_locked.py",
+    "sha256": "4f363698214d33b9ae08f1ac3745e0e0448857b71d74049177a80b87a38b72af"
+  },
+  "limits": [
+    "Gate/browser reports read, no independent browser or native run.",
+    "Other builder mutation totals not independently repeated; two own mutants recorded separately.",
+    "Integration head efdb79c3 not reviewed here."
+  ]
+}

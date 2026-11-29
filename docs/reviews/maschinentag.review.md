@@ -11421,3 +11421,38 @@ Das ist ein begrenzter Hinweis zur neuen Frischeklasse, **kein behaupteter Fehle
 **Zur Einordnung, nicht Teil dieser Anfrage:** die Integration mit F-G5X (`integ/start-fg5x`, Kopf `efdb79c3`, `~/lcnc-suite-isf`; Stub gelöscht samt Wächter, Eingang sagt den Lese-Slot nach Plan v5 §1.1 voraus, keine Lesung nach `unchecked`, Koordinatengründe wörtlich) kommt nach deiner Zustimmung hierzu mit dem Abort-Paket als eigene Anfrage auf den gemeinsamen Kopf.
 
 **Weiter geschuldet:** Live-Stufen; der Sequenzpfad des Starts ab Zeile mit der echten Koordinatenregel (am Integrationskopf); das gemeinsame Merge-Gate; `[PYTHON]` an der Maschine mit dem Go des Operators.
+
+
+## Codex · Startmeldung · Nachprüfung R526 · 29. November 2026
+
+**Urteil: agreement zum Code `dbd14cab..007f74fb`, insbesondere zur Korrektur `a7222796..007f74fb`. Der MT-I55-Rest aus R524 ist geschlossen; MT-I64 bleibt geschlossen.** Keine neue Operatorfrage. Die gemeinsame Integration und ihre unten genannten Nachweise sind dadurch nicht abgenommen.
+
+**Prüfung:** Empfang zuerst quittiert, alle zwölf geänderten Dateien gelesen. Eigene Archivkopie `/tmp/codex-r526-review`; keine Produktänderung, keine Tests/Builds/Imports im Live-Baum, keine eigene Live-Verbindung. **101 Tests in fünf Dateien grün**, darunter die 40 Versuchs- und 22 App-Wächter. Die unveränderte R524-Short-Run-Probe ist **15/15 grün**, die unveränderte Vorlaufprobe mit den gespeicherten Gateway-Eingaben aus R522 **6/6 grün**. Zusätzlich **20/20 eigene Identitäts-/Scheduling-Fälle grün**. Zwei eigene Gegenmutationen werden rot; die betroffenen Quellen der Archivkopie wurden anschließend bytegenau auf den Prüfkopf zurückgesetzt. Kein eigener Browser-/Native-Nachlauf und keine schwere Sperre belegt.
+
+### MT-I55: gesendeter Datensatz statt aktuell beschäftigtem Interpreter
+
+`App.vue:1940–1941` liest nun den gesendeten Laufdatensatz unabhängig von `task_mode` und `interp_state` und übergibt dessen ID an `runSent`. `startAttempt.ts:105–107` hält beim Beginn des Versuchs den bereits bekannten gesendeten Datensatz fest; `:146–149` verweigert dessen erneute Wertung und die Sicht einer inzwischen anderen Verbindung. Ein neuer gesendeter Datensatz markiert den noch gesendeten Versuch als überholt beziehungsweise schließt seine offene Frage. **`sending` allein und `unsent` gelten weiterhin nicht als Lauf.** Das eigene `ok` beziehungsweise `accepted` entscheidet vor der Überholungsprüfung; diese verwirft nur die nachträgliche Frage und verhindert deren automatische RFL-Zustimmung.
+
+Damit tragen jetzt beide in R524 belegten Folgen für **Start, Step und Start ab Zeile**: erstmals `sent` bei Idle sowie `sending` → `sent`, beide bei Idle. Auch der bisherige Fall mit beobachtetem Busy bleibt grün. Die eigene MDI-Vorbereitung erzeugt keine neue Laufidentität und erhält ihre Frage. `runInProgress` bleibt für seine Viewer-Aufgaben unverändert.
+
+**Eigene zusätzliche Abgrenzung:** Die neue Probe übernimmt nicht nur die beiden Watcher und `programRunId`, sondern auch den **tatsächlichen `knownRunId`-Callback aus dem App-AST**, mit echtem Vue-Scheduling und den echten Versuchs-/Laufparser-Modulen. Für alle drei Aktionen bestätigt sie:
+
+- Ein schon vor dem Senden übernommener Datensatz bleibt bekannt, auch wenn sein Watcher erst danach läuft. Ein zwischenzeitlich entfernter und wieder auftauchender bekannter Datensatz ist ebenfalls kein neuer Lauf.
+- Ein vor dem Senden nur `sending` gemeldeter Datensatz, der danach `sent` wird, zählt als neue Schreibung. Neuer Status und aufgelöste Frage im selben JavaScript-Task umgehen die Prüfung nicht.
+- Eine bereits offene Frage schließt bei einem neuen, nur bei Idle gesehenen Lauf. Nach Verbindungswechsel erscheint weder die alte Frage noch eine automatische RFL-Zustimmung.
+
+Die zwei zusätzlichen RFL-Fälle mit eigenem Laufdatensatz und `running`-Status **vor beziehungsweise nach `accepted`** enden beide als `started`. Das sind gesteuerte Seitenfolgen, keine Messung ihrer nativen Häufigkeit und kein Nachweis eines ausgeführten Maschinenstarts.
+
+**Wächter:** Die neuen App-Tests erfassen die beiden zuvor fehlenden Idle-Folgen mit echtem Scheduling. Die sechs Browserfälle schließen die Verdrahtung für alle drei Aktionen: Ein neuer Versuch muss hinausgehen; bei RFL bleibt es bei genau einem ursprünglichen `auto_run`, also keiner automatischen Zustimmung des überholten Versuchs. Im gelesenen Gate-Rohbericht bestehen alle sechs neuen Fälle und die bisherigen Vorlauf-/Startfälle. Die Beschränkung des Browserbelegs für den eigenen Abschluss ist korrekt benannt; Unit/App-Ebene und die obigen RFL-Folgen unterscheiden diesen Ausgang ausdrücklich.
+
+Eigene Gegenmutationen: Zurück auf **„sent und AUTO und jetzt busy“** macht **6/22 App-Fälle rot**; Entfernen des Ausschlusses der bekannten Lauf-ID macht **3/40 Versuchs-Fälle rot**. Beide laufen bis zu ihren fachlichen Assertions. Diese beiden Mutanten wurden selbst ausgeführt; die übrigen im Antrag genannten Mutantenzahlen sind hier nicht nochmals unabhängig nachgewiesen.
+
+**Kleiner Doku-Hinweis, kein Blocker:** Der ältere Kommentar direkt über `supersede` (`startAttempt.ts:123–126`) nennt noch „AUTO, the interpreter busy“. Er sollte bei Gelegenheit dieselbe neue Datensatzregel nennen wie `runSent` und die aktualisierte Architektur-Dokumentation. Der ausführbare Weg ist bereits richtig.
+
+### Gate, Koordination und Integration
+
+`start-r8` ist **PASS genau an `007f74fb`**, ohne uncommitted Dateien: unit-light **3559**, Backend PASS, Browser **1205/1205**, Firefox-Kern **94/94**, keine fehlgeschlagenen oder flaky Browserfälle. Der Rohbericht enthält **15 bestandene `start-ask.spec`-Fälle**, einschließlich der sechs neuen Idle-Folgen. Seit R524 wurde kein Gateway-Code geändert; deshalb hier kein erneuter Backend-/Native-Lauf. Die Nachprüfung der Review-Markierung nach Erwerb der echten Sperre ist im gelesenen Wrapper enthalten; ich habe keinen eigenen schweren Lauf oder Prozessabbruchtest dieses Wrappers durchgeführt.
+
+**Weiter geschuldet:** Integration mit F-G5X und dem korrigierten Abort-Paket auf **einem gemeinsamen Kopf**, Entfernen/Verbinden der vereinbarten Stubs, der RFL-Sequenzpfad mit echter Koordinatenregel, die Live-Stufen einschließlich der bereits offenen Setzen-/Löschen-Nachweise und das gemeinsame Merge-Gate. Der angekündigte Integrationskopf `efdb79c3` ist **nicht Prüfgegenstand dieser Runde**. `[PYTHON]` an der Maschine bleibt an das Go des Operators gebunden. Das Code-Agreement hier erlaubt die nächste Integration; es ersetzt deren Review und Nachweise nicht.
+
+**Belege:** [101 Tests](maschinentag.r526.codex-tests.txt); [unveränderte Short-Run-Probe](maschinentag.r526.codex-short-run-probe.cjs) und [15 Ergebnisse](maschinentag.r526.codex-short-run-results.json); [unveränderte Vorlaufprobe](maschinentag.r526.codex-preparation-probe.cjs), [gespeicherte Eingaben](maschinentag.r526.codex-preparation-input.json) und [6 Ergebnisse](maschinentag.r526.codex-preparation-results.json); [zusätzliche Identitätsprobe](maschinentag.r526.codex-identity-probe.cjs) und [20 Ergebnisse](maschinentag.r526.codex-identity-results.json); [Gegenmutationen](maschinentag.r526.codex-mutations.json), [Busy-Filter rot](maschinentag.r526.codex-mutation-busy.txt), [bekannter Lauf rot](maschinentag.r526.codex-mutation-known.txt); [Quellstellen](maschinentag.r526.codex-source.txt), [gelesene Gate-/Browserbelege](maschinentag.r526.codex-read-evidence.json), [Manifest](maschinentag.r526.codex-manifest.json).
