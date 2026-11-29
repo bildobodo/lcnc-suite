@@ -1,0 +1,165 @@
+{
+  "config": {
+    "configFile": "/tmp/codex-r525-review/lcnc-webui/playwright.codex.config.ts",
+    "rootDir": "/tmp/codex-r525-review/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "3181960-1795922388232",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/codex-r525-review/lcnc-webui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "3181960-1795922388232",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/codex-r525-review/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/codex-r525\\.spec\\.ts$/"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/codex-r525-review/browser.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "codex-r525.spec.ts",
+      "file": "codex-r525.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R525 first configuration arrival under a held Abort keeps its place",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 28758,
+                  "error": {
+                    "message": "Error: first viewer_init moved the Abort under the press\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeCloseTo\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m, \u001b[22mprecision\u001b[2m)\u001b[22m\n\nExpected: \u001b[32m111.5\u001b[39m\nReceived: \u001b[31m127.5\u001b[39m\n\nExpected precision:    0\nExpected difference: < \u001b[32m0.5\u001b[39m\nReceived difference:   \u001b[31m16\u001b[39m",
+                    "stack": "Error: first viewer_init moved the Abort under the press\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeCloseTo\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m, \u001b[22mprecision\u001b[2m)\u001b[22m\n\nExpected: \u001b[32m111.5\u001b[39m\nReceived: \u001b[31m127.5\u001b[39m\n\nExpected precision:    0\nExpected difference: < \u001b[32m0.5\u001b[39m\nReceived difference:   \u001b[31m16\u001b[39m\n    at /tmp/codex-r525-review/lcnc-webui/e2e/codex-r525.spec.ts:56:71",
+                    "location": {
+                      "file": "/tmp/codex-r525-review/lcnc-webui/e2e/codex-r525.spec.ts",
+                      "column": 71,
+                      "line": 56
+                    },
+                    "snippet": "  54 |   await info.attach('held-initialization',{body:JSON.stringify({before,after},null,2),contentType:'application/json'});\n  55 |   await page.mouse.up();\n> 56 |   expect(after.y,'first viewer_init moved the Abort under the press').toBeCloseTo(before.y,0);\n     |                                                                       ^\n  57 | });\n  58 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/codex-r525-review/lcnc-webui/e2e/codex-r525.spec.ts",
+                        "column": 71,
+                        "line": 56
+                      },
+                      "message": "Error: first viewer_init moved the Abort under the press\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeCloseTo\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m, \u001b[22mprecision\u001b[2m)\u001b[22m\n\nExpected: \u001b[32m111.5\u001b[39m\nReceived: \u001b[31m127.5\u001b[39m\n\nExpected precision:    0\nExpected difference: < \u001b[32m0.5\u001b[39m\nReceived difference:   \u001b[31m16\u001b[39m\n\n  54 |   await info.attach('held-initialization',{body:JSON.stringify({before,after},null,2),contentType:'application/json'});\n  55 |   await page.mouse.up();\n> 56 |   expect(after.y,'first viewer_init moved the Abort under the press').toBeCloseTo(before.y,0);\n     |                                                                       ^\n  57 | });\n  58 |\n    at /tmp/codex-r525-review/lcnc-webui/e2e/codex-r525.spec.ts:56:71"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-29T03:19:48.514Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "width-sweep",
+                      "contentType": "application/json",
+                      "body": "WwogIHsKICAgICJ3aWR0aCI6IDU0OCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNDQ4LAogICAgICAieSI6IDEyNy41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9LAogICAgImFmdGVyIjogewogICAgICAieCI6IDQ0OCwKICAgICAgInkiOiAxMjcuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfQogIH0sCiAgewogICAgIndpZHRoIjogNTUyLAogICAgImJlZm9yZSI6IHsKICAgICAgIngiOiA0NTIsCiAgICAgICJ5IjogMTI3LjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNDUyLAogICAgICAieSI6IDEyNy41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9CiAgfSwKICB7CiAgICAid2lkdGgiOiA1NTYsCiAgICAiYmVmb3JlIjogewogICAgICAieCI6IDQ1NiwKICAgICAgInkiOiAxMTEuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfSwKICAgICJhZnRlciI6IHsKICAgICAgIngiOiA0NTYsCiAgICAgICJ5IjogMTI3LjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDU2MCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNDYwLAogICAgICAieSI6IDExMS41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9LAogICAgImFmdGVyIjogewogICAgICAieCI6IDQ2MCwKICAgICAgInkiOiAxMjcuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfQogIH0sCiAgewogICAgIndpZHRoIjogNTY0LAogICAgImJlZm9yZSI6IHsKICAgICAgIngiOiA0NjQsCiAgICAgICJ5IjogMTExLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNDY0LAogICAgICAieSI6IDEyNy41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9CiAgfSwKICB7CiAgICAid2lkdGgiOiA1NjgsCiAgICAiYmVmb3JlIjogewogICAgICAieCI6IDQ2OCwKICAgICAgInkiOiAxMTEuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfSwKICAgICJhZnRlciI6IHsKICAgICAgIngiOiA0NjgsCiAgICAgICJ5IjogMTI3LjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDU3MiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNDcyLAogICAgICAieSI6IDExMS41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9LAogICAgImFmdGVyIjogewogICAgICAieCI6IDQ3MiwKICAgICAgInkiOiAxMjcuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfQogIH0sCiAgewogICAgIndpZHRoIjogNTc2LAogICAgImJlZm9yZSI6IHsKICAgICAgIngiOiA0NzYsCiAgICAgICJ5IjogMTExLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNDc2LAogICAgICAieSI6IDExMS41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9CiAgfSwKICB7CiAgICAid2lkdGgiOiA1ODAsCiAgICAiYmVmb3JlIjogewogICAgICAieCI6IDQ4MCwKICAgICAgInkiOiAxMTEuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfSwKICAgICJhZnRlciI6IHsKICAgICAgIngiOiA0ODAsCiAgICAgICJ5IjogMTExLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDU4NCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNDg0LAogICAgICAieSI6IDExMS41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9LAogICAgImFmdGVyIjogewogICAgICAieCI6IDQ4NCwKICAgICAgInkiOiAxMTEuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfQogIH0sCiAgewogICAgIndpZHRoIjogNTg4LAogICAgImJlZm9yZSI6IHsKICAgICAgIngiOiA0ODgsCiAgICAgICJ5IjogMTExLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNDg4LAogICAgICAieSI6IDExMS41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9CiAgfSwKICB7CiAgICAid2lkdGgiOiA1OTIsCiAgICAiYmVmb3JlIjogewogICAgICAieCI6IDQ5MiwKICAgICAgInkiOiAxMTEuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfSwKICAgICJhZnRlciI6IHsKICAgICAgIngiOiA0OTIsCiAgICAgICJ5IjogMTExLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDU5NiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNDk2LAogICAgICAieSI6IDExMS41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9LAogICAgImFmdGVyIjogewogICAgICAieCI6IDQ5NiwKICAgICAgInkiOiAxMTEuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfQogIH0sCiAgewogICAgIndpZHRoIjogNjAwLAogICAgImJlZm9yZSI6IHsKICAgICAgIngiOiA1MDAsCiAgICAgICJ5IjogMTExLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTAwLAogICAgICAieSI6IDExMS41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9CiAgfSwKICB7CiAgICAid2lkdGgiOiA2MDQsCiAgICAiYmVmb3JlIjogewogICAgICAieCI6IDUwNCwKICAgICAgInkiOiA5MS41LAogICAgICAid2lkdGgiOiA3OCwKICAgICAgImhlaWdodCI6IDMzCiAgICB9LAogICAgImFmdGVyIjogewogICAgICAieCI6IDUwNCwKICAgICAgInkiOiAxMTEuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfQogIH0sCiAgewogICAgIndpZHRoIjogNjA4LAogICAgImJlZm9yZSI6IHsKICAgICAgIngiOiA1MDgsCiAgICAgICJ5IjogOTEuNSwKICAgICAgIndpZHRoIjogNzgsCiAgICAgICJoZWlnaHQiOiAzMwogICAgfSwKICAgICJhZnRlciI6IHsKICAgICAgIngiOiA1MDgsCiAgICAgICJ5IjogMTExLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDYxMiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTEyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTEyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDYxNiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTE2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTE2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDYyMCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTIwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTIwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDYyNCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTI0LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTI0LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDYyOCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTI4LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTI4LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDYzMiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTMyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTMyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDYzNiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTM2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTM2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY0MCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTQwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTQwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY0NCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTQ0LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTQ0LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY0OCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTQ4LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTQ4LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY1MiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTUyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTUyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY1NiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTU2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTU2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY2MCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTYwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTYwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY2NCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTY0LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTY0LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY2OCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTY4LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTY4LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY3MiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTcyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTcyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY3NiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTc2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTc2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY4MCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTgwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTgwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY4NCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTg0LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTg0LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY4OCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTg4LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTg4LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY5MiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTkyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTkyLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDY5NiwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNTk2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNTk2LAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9LAogIHsKICAgICJ3aWR0aCI6IDcwMCwKICAgICJiZWZvcmUiOiB7CiAgICAgICJ4IjogNjAwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0sCiAgICAiYWZ0ZXIiOiB7CiAgICAgICJ4IjogNjAwLAogICAgICAieSI6IDkxLjUsCiAgICAgICJ3aWR0aCI6IDc4LAogICAgICAiaGVpZ2h0IjogMzMKICAgIH0KICB9Cl0="
+                    },
+                    {
+                      "name": "held-initialization",
+                      "contentType": "application/json",
+                      "body": "ewogICJiZWZvcmUiOiB7CiAgICAieCI6IDQ1NiwKICAgICJ5IjogMTExLjUsCiAgICAid2lkdGgiOiA3OCwKICAgICJoZWlnaHQiOiAzMwogIH0sCiAgImFmdGVyIjogewogICAgIngiOiA0NTYsCiAgICAieSI6IDEyNy41LAogICAgIndpZHRoIjogNzgsCiAgICAiaGVpZ2h0IjogMzMKICB9Cn0="
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/codex-r525-review/lcnc-webui/test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/codex-r525-review/lcnc-webui/test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/codex-r525-review/lcnc-webui/test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/codex-r525-review/lcnc-webui/e2e/codex-r525.spec.ts",
+                    "column": 71,
+                    "line": 56
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "f431bb3331864c495f8b-c50197bb44387cb5cbe0",
+          "file": "codex-r525.spec.ts",
+          "line": 7,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-11-29T03:19:48.235Z",
+    "duration": 29793.654,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

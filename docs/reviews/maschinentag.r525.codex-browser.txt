@@ -1,0 +1,47 @@
+
+Running 1 test using 1 worker
+
+(node:3181993) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3181993) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 [e2e] › e2e/codex-r525.spec.ts:7:1 › R525 first configuration arrival under a held Abort keeps its place (28.8s)
+
+
+  1) [e2e] › e2e/codex-r525.spec.ts:7:1 › R525 first configuration arrival under a held Abort keeps its place 
+
+    Error: first viewer_init moved the Abort under the press
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBeCloseTo[2m([22m[32mexpected[39m[2m, [22mprecision[2m)[22m
+
+    Expected: [32m111.5[39m
+    Received: [31m127.5[39m
+
+    Expected precision:    0
+    Expected difference: < [32m0.5[39m
+    Received difference:   [31m16[39m
+
+      54 |   await info.attach('held-initialization',{body:JSON.stringify({before,after},null,2),contentType:'application/json'});
+      55 |   await page.mouse.up();
+    > 56 |   expect(after.y,'first viewer_init moved the Abort under the press').toBeCloseTo(before.y,0);
+         |                                                                       ^
+      57 | });
+      58 |
+        at /tmp/codex-r525-review/lcnc-webui/e2e/codex-r525.spec.ts:56:71
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [e2e] › e2e/codex-r525.spec.ts:7:1 › R525 first configuration arrival under a held Abort keeps its place 

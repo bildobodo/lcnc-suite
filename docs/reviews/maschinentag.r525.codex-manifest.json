@@ -1,0 +1,127 @@
+{
+  "round": "R525",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "head": "e848739606624395184ec9a273588c5db97e96d9",
+  "product_tree": "/home/cnc/lcnc-suite-abort",
+  "own_archive": "/tmp/codex-r525-review",
+  "product_status": "",
+  "method": "Read-only product review; tests in a pinned git archive. Existing clean-head built dist copied; dependencies read through per-package symlinks, local test caches. No product change, build in live tree, or live-simulator connection.",
+  "dist_equal_to_product": {
+    "files": 26,
+    "sha256_of_entries": "5a60d5cd3b9876575122f8a560bbbf71c526899a4f1340024adbcd3ce0808d8c"
+  },
+  "tests": [
+    {
+      "cwd": "/tmp/codex-r525-review/lcnc-webui",
+      "command": "node node_modules/vitest/vitest.mjs run src/lcncWs.stop.test.ts src/stopOutcome.test.ts src/ws/statusStore.test.ts src/ws/wsTransport.test.ts src/wsWorker.test.ts src/permissions.test.ts --allowOnly=false --retry=0",
+      "exit": 0,
+      "files": 6,
+      "passed": 114
+    },
+    {
+      "cwd": "/tmp/codex-r525-review/lcnc-gateway",
+      "command": "timeout 150 /home/cnc/lcnc-suite-abort/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p conftest -p no:cacheprovider test_stop_lane.py test_ws_command_worker.py test_jog_lease_gateway.py",
+      "exit": 0,
+      "passed": 100,
+      "isolation": "Fake controller installed by conftest before gateway import; run outside sandbox after sandbox invocation timed out with no output (exit 124). No native controller contact."
+    },
+    {
+      "cwd": "/tmp/codex-r525-review/lcnc-webui",
+      "command": "node node_modules/vitest/vitest.mjs run src/codex-r525.test.ts --allowOnly=false --retry=0 --reporter=verbose",
+      "exit": 1,
+      "passed": 3,
+      "failed": 4,
+      "meaning": "Three delayed-result counterexamples plus one HMR/explicit worker-replacement case fail; three controls pass."
+    },
+    {
+      "cwd": "/tmp/codex-r525-review/lcnc-webui",
+      "command": "timeout 120 python3 -I ../scripts/test_support/heavy_lock.py --who codex-r525-browser --wait 10 -- node node_modules/@playwright/test/cli.js test -c playwright.codex.config.ts --forbid-only --workers=1",
+      "exit": 1,
+      "failed": 1,
+      "meaning": "Actual Chromium pointer held across first viewer_init; y 111.5 to 127.5 at 556 x 795 CSS px. Full width sweep attached. Shared heavy lock, only own mock."
+    }
+  ],
+  "harness_failures": [
+    "Initial sandbox backend run: empty output, timeout exit 124; outside-sandbox identical fake-only run passes.",
+    "Initial browser invocation from archive root failed before a test: event-log parent missing. Corrected working directory to webui; preserved initial report/log separately. Not a product failure."
+  ],
+  "browser_trace_local": {
+    "path": "/tmp/codex-r525-review/lcnc-webui/test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/trace.zip",
+    "bytes": 14047791,
+    "sha256": "7201b07ec283558501930a2008502ac3133f792b0c77903f3d18089196314a43",
+    "note": "14 MB trace retained locally; portable report, measurements, screenshot and exact spec included in review evidence."
+  },
+  "reproduction": "Copy page-probe.test.ts to src/codex-r525.test.ts, header-probe.spec.ts to e2e/codex-r525.spec.ts, browser-config.ts to playwright.codex.config.ts in your own head archive. Adjust absolute output paths to your run. Run from webui; fake Python tests from lcnc-gateway with -p conftest.",
+  "artifacts": [
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-unit-tests.txt",
+      "sha256": "def901086dce81614efe6f1e2a98412379543b02129c385aae298871cda89b36",
+      "bytes": 221
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-gateway-tests.txt",
+      "sha256": "5dcfdb65e1e3e9f4fcfac6202d4e9dbe11bce86b9c2c90e69c92324a9e0b1b9e",
+      "bytes": 537
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-page-probes.txt",
+      "sha256": "a619e4b01a48ac16e92e42927ad66a67e145cd6c428e4a5f76360c0d74f92a5f",
+      "bytes": 3085
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-page-probe.test.ts",
+      "sha256": "75b5adb7e3b2aca7acd3c6041397a502dc35de4f292181ba8cf4cad84b923818",
+      "bytes": 4562
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-header-probe.spec.ts",
+      "sha256": "3d27277489b455e0aedeb3fc3f300622ac97dd368b37e425ac292745450a4338",
+      "bytes": 3602
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-browser-config.ts",
+      "sha256": "e8e9af7ab72745112044eef31c221b256a5786ee3004156fbb576ad2c28f6203",
+      "bytes": 285
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-browser.txt",
+      "sha256": "66e6b1f368e0fb650e927a53db72a45e6da8fb6467fc58e1757b5b792a213023",
+      "bytes": 3006
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-browser.json",
+      "sha256": "48f262d694c226e37497acb7fcbf79d235ffa6d53c3afc1f1bbf9c02bab4a81f",
+      "bytes": 18546
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-held-init.png",
+      "sha256": "2089d2c36f53f846e7d7fe845faab998833fdb51bf76649328d018fb43ed778e",
+      "bytes": 75742
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-browser-harness-error.txt",
+      "sha256": "84464380b7c91b3e0de8b2c14d9da67486a629b92244be93df0d62ccaa8d8e76",
+      "bytes": 2126
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-browser-harness-error.json",
+      "sha256": "5c7a90db71174d844861dd4816e3f6f8af1c7f30b3abc9930813376c695b4014",
+      "bytes": 5281
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-header-measurements.json",
+      "sha256": "bd1729d1e0a564fef91941ee57bd21bffad4943d5bff3fcf88b29f2c93cdfd88",
+      "bytes": 9787
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-read-evidence.json",
+      "sha256": "a7955777f0cbe7ccf6e6aa15eb14fa05e666b8729510fa5018d4dfe5c45560a7",
+      "bytes": 25659
+    },
+    {
+      "path": "docs/reviews/maschinentag.r525.codex-source.txt",
+      "sha256": "aa25d21d65031c861da8b0f95cc95c65a34fc2b1ffecc1d24bc170a3c9a121b7",
+      "bytes": 40574
+    }
+  ]
+}

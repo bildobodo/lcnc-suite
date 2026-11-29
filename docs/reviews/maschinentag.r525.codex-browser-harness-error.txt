@@ -1,0 +1,36 @@
+
+Running 1 test using 1 worker
+
+(node:3181114) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3181114) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 [e2e] › lcnc-webui/e2e/codex-r525.spec.ts:7:1 › R525 first configuration arrival under a held Abort keeps its place (0ms)
+
+
+  1) [e2e] › lcnc-webui/e2e/codex-r525.spec.ts:7:1 › R525 first configuration arrival under a held Abort keeps its place 
+
+    Error: ENOENT: no such file or directory, open '/tmp/codex-r525-review/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/codex-r525-review/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/codex-r525-review/lcnc-webui/e2e/test.ts:212:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    lcnc-webui/test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace lcnc-webui/test-results/codex-r525-R525-first-conf-8fdd4--held-Abort-keeps-its-place-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [e2e] › lcnc-webui/e2e/codex-r525.spec.ts:7:1 › R525 first configuration arrival under a held Abort keeps its place 

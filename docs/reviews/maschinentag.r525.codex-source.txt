@@ -1,0 +1,738 @@
+R525 exact-head source excerpts: e848739606624395184ec9a273588c5db97e96d9
+
+### lcnc-webui/src/App.vue
+179: });
+180: 
+181: watch(lcncError, (newVal, oldVal) => {
+182:   if (oldVal && !newVal) needsRefresh.value = true;
+183: });
+184: 
+185: function reloadPage() { location.reload(); }
+186: 
+187: /** ---------- permanent status banner ---------- */
+188: type MachineStateKey = 'disconnected' | 'nostatus' | 'estop' | 'off' | 'unhomed' | 'toolchange' | 'running' | 'paused' | 'idle';
+189: 
+190: const machineState = computed<MachineStateKey>(() => {
+191:   if (!connected.value || lcncError.value) return 'disconnected';
+192:   // connected, but no status of THIS connection adopted yet (first connect,
+193:   // a reconnect): no machine words at all — "MACHINE OFF" from an empty or
+194:   // the old connection's status was a claim (central Abort, plan v2 §5)
+195:   if (!statusFresh.value) return 'nostatus';
+196:   if (isEstop.value) return 'estop';
+197:   if (!isEnabled.value) return 'off';
+198:   if (!isHomed.value) return 'unhomed';
+199:   if (toolChangeRequested.value) return 'toolchange';
+200:   if (isRunning.value) return 'running';
+201:   if (isPaused.value) return 'paused';
+202:   return 'idle';
+203: });
+204: 
+205: const STATE_COLORS: Record<MachineStateKey, string> = {
+350: // ── The banner Abort (central Abort, plan v1 §3 + v2 §4; operator 2026-11-26) ──
+351: // Always rendered, always live, in its own slot at the banner's right end;
+352: // it fires on RELEASE (the click — releaseClick gives a long touch press its
+353: // click) and stops program/MDI, every jog, homing and the spindle (LinuxCNC's
+354: // task abort), also when those controls are scrolled out of view. ONE abort
+355: // per press, nothing else sent. Each press follows ITS request (sendStop):
+356: // the button says what is NOT proven — not sent, no reply, not taken, queued
+357: // without an outcome of its own — and says nothing on a written abort: the
+358: // banner then shows what the controller reports. Only the LATEST press owns
+359: // the answer; an older press's late outcome never replaces it.
+360: const bannerAbortBtn = ref<{ $el?: HTMLElement } | null>(null);
+361: const bannerAbortPresses = latestPress();
+362: async function pressBannerAbort() {
+363:   const press = bannerAbortPresses.begin();
+364:   // never through fire(): the gate is always open and a stop is never
+365:   // debounced (NEVER_DEBOUNCED) — the request is followed to its outcome
+366:   const outcome = await sendStop({ cmd: "abort" });
+367:   if (!bannerAbortPresses.isLatest(press)) return;
+368:   const text = stopOutcomeText(outcome);
+369:   if (text) showBtnHint(() => bannerAbortBtn.value?.$el, text);
+370: }
+371: /** A held Enter or Space repeats; a stop acts once per key press. */
+372: function onStopKeyRepeat(e: KeyboardEvent) {
+373:   if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+374: }
+897: // LinuxCNC config name from INI path (e.g. "/home/cnc/.../my-mill/my-mill.ini" → "my-mill")
+898: const configName = computed(() => {
+899:   const iniFile = ini.value.ini_filename;
+900:   if (!iniFile) return null;
+901:   const parts = iniFile.replace(/\\/g, "/").split("/");
+902:   // Use parent folder name (the config directory)
+903:   return parts.length >= 2 ? parts[parts.length - 2] : parts[parts.length - 1];
+904: });
+905: 
+906: // the header pill's words never change with an error (its colour does): a
+907: // wider label re-wrapped the narrow header and moved the banner (central Abort)
+908: const lcncLabel = computed(() => configName.value ?? "LCNC: -");
+970: /** ---------- permissions (arming + machine state) ---------- */
+971: const canEstop = computed(() => !isEstop.value);
+972: 
+973: 
+974: /** Centralized permissions — single source of truth for all button enable/disable.
+975:  *  Memoized: returns the same object reference when values haven't changed,
+976:  *  so child components using usePermissions() don't re-render on every status update. */
+977: let _prevPerms: Permissions | null = null;
+978: // The machine's permission classes as THIS connection's adopted status has
+979: // them — none before it (central Abort, plan v2 §5 / Codex R506): every
+980: // machine gate closed, `always`, arming and the Abort open, never the old
+981: // connection's classes after a reconnect.
+982: const machinePermissions = computed(() => (statusFresh.value ? st.value.permissions : undefined));
+983: const machinePermissionReasons = computed(() => (statusFresh.value ? st.value.permission_reasons : undefined));
+984: const permissions = computed(() => {
+985:   // Policy lives on the backend now (issue #19): consume the broadcast
+986:   // permission classes and overlay only the client-local armed + busy terms.
+987:   const next = applyClientOverlay(machinePermissions.value, armed.value, busy.value, simMode.value);
+988:   const keys = Object.keys(next) as (keyof typeof next)[];
+989:   if (_prevPerms && keys.every(k => _prevPerms![k] === next[k])) return _prevPerms;
+990:   _prevPerms = next;
+991:   return next;
+992: });
+993: provide(PERMISSIONS_KEY, permissions);
+994: // The same gates WITHOUT the busy debounce — what an input OWNER's context
+995: // (MachineInput, OffsetPanel cells) lives by: a real backend revocation ends
+996: // it even inside the latch, the latch alone never does (review round 3,
+997: // UI-I05). Memoized like `permissions`.
+998: let _prevOwnerPerms: Permissions | null = null;
+999: const ownerPermissions = computed(() => {
+1000:   const next = applyClientOverlay(machinePermissions.value, armed.value, false, simMode.value);
+1001:   const keys = Object.keys(next) as (keyof typeof next)[];
+1002:   if (_prevOwnerPerms && keys.every(k => _prevOwnerPerms![k] === next[k])) return _prevOwnerPerms;
+1003:   _prevOwnerPerms = next;
+1004:   return next;
+1005: });
+1006: provide(OWNER_PERMISSIONS_KEY, ownerPermissions);
+1007: // MachineBtn shows "Busy — try again" at the control when this latch would
+1008: // drop its click (fire()); read-only for children.
+2303:     <!-- ══ Header ══ -->
+2304:     <header class="hdr">
+2305:       <div class="title">LinuxCNC WebUI ({{ connLabel }})</div>
+2306:       <div class="hdrRight">
+2307:         <!-- ONE width whatever the time: the narrow header wraps by its
+2308:              items, and the clock's text moved by a pixel as its digits
+2309:              changed (hinting rounds figures apart). The hidden forms put
+2310:              every figure in every place (the scrub bar's rule). -->
+2311:         <div class="pill mono"><span class="stable-width"><span>{{ clockTime }}</span><span v-for="f in clockSizers" :key="f" class="alt" aria-hidden="true">{{ f }}</span></span></div>
+2312:         <div class="pill" :class="connected ? 'ok' : 'bad'">
+2313:           <span class="stable-width"><span :class="{ alt: !connected }">WS connected</span><span :class="{ alt: connected }">WS disconnected</span></span>
+2314:         </div>
+2315:         <!-- The configuration's name in EVERY LinuxCNC state; an error turns
+2316:              it red and the banner says it in words. Its text swapped to
+2317:              "LCNC error" once: the narrow header wraps by its content, the
+2318:              wider pill added a row and moved the banner and its Abort 14.7 px
+2319:              under real 150 % zoom at 900 × 1200 (central Abort: the Abort
+2320:              stays at one place in every state). Reserving the error label's
+2321:              width instead made the header a row taller in every state there. -->
+2322:         <div class="pill" :class="lcncError ? 'bad' : (configName ? 'ok' : '')"
+2323:              :title="lcncError ? 'LinuxCNC error — the banner says what' : undefined">{{ lcncLabel }}</div>
+2324:         <div class="pill" :class="armed ? 'armed' : 'disarmed'"><span class="stable-width"><span :class="{ alt: !armed }">ARMED</span><span :class="{ alt: armed }">DISARMED</span></span></div>
+2325:         <div v-if="gamepad.gamepadConnected.value" class="pill ok iconPill" :title="gamepad.gamepadName.value"><Gamepad2 :size="14" /></div>
+2326:         <div v-if="keyboardConfig.jogEnabled || keyboardConfig.buttonsEnabled" class="pill ok iconPill" title="Keyboard shortcuts active"><Keyboard :size="14" /></div>
+2327: 
+2415: 
+2416:     <!-- ══ Content area — no outer Gate (button gates BG-01, package C):
+2417:          navigation, views, reading and the dialogs' close are open to a
+2418:          disarmed client; every action is gated by its own catalog gate or
+2419:          an inner <Gate>. The id is the dialogs' Teleport target. ══ -->
+2420:     <div class="content" id="content-dialog-area">
+2421:       <!-- ══ Left pane — 3D Viewer (always visible); in portrait the macro
+2422:            bar sits under it, in the same column (package 5, stage A) ══ -->
+2423:       <div class="viewerColumn stack-controls">
+2424:       <div class="viewerPane">
+2425:         <ThreeViewer
+2426:           ref="viewerRef"
+2427:           :active="true"
+2428:           :g5xLabel="g5xLabel"
+2429:           :linearUnit="linearUnit"
+2430:           :activeFile="activeFile"
+2431:           :spindleSpeed="spindleSpeed"
+2432:           :spindleActual="spindleActual"
+2433:           :spindleDirection="spindleDirection"
+2434:           :surfacePoints="surfacePoints"
+2435:           :compGrid="compGrid"
+2436:           :axes="axes"
+2437:           @open-settings="openSettingsTab"
+2438:           @open-sim-tab="requestTab('sim')"
+2439:           @scrub-line="scrubLine = $event"
+2440:           @scrub-start="scrubStart = $event"
+2441:           @scrub-back="scrubBack = $event"
+2442:           @collision-lines="collisionLines = $event"
+2443:         />
+2444:       </div>
+2445:       <MacroBar v-if="isPortrait && macrosShown && macroBar.items.length" data-feature="macros" :items="macroBar.items" @run="runBarItem" />
+2446:       </div>
+2447: 
+2448:       <!-- ══ Right pane — Program / Probing tabs ══ -->
+2449:       <div ref="sidePaneEl" class="sidePane bordered-panel" :class="{ narrow: sideNarrow }">
+2450:         <TabPanel ref="contentTabPanel" :tabs="contentTabs" :modelValue="activeTab" label="Side panel" variant="main" :narrow="sideNarrow"
+2451:                   @update:modelValue="requestTab($event)">
+2452:           <template #bar>
+2453:             <MachineSelect v-if="activeTab === 'probe'" gate="tabSelect" name="probe-view"
+2454:                            aria-label="Probing procedure" v-model="probeView">
+2455:               <option v-for="v in probeViews" :key="v.id" :value="v.id">{{ v.label }}</option>
+2456:             </MachineSelect>
+2457:           </template>
+2458:           <template #gcode>
+2459:             <GcodePanel
+2460:               :activeFile="activeFile"
+2461:               :gcodeContent="gcodeContent"
+2462:               :programRevision="gcodeRevision"
+2463:               :programTextRevision="gcodeTextRevision"
+2464:               :programTextSource="gcodeTextSource"
+2465:               :programId="gcodeProgramId"
+
+### lcnc-webui/src/lcncWs.ts
+112: /** The connection is gone — closed, or left for another device binding:
+113:  *  what belonged to it ends here. */
+114: function connectionGone() {
+115:   connected.value = false;
+116:   noteSaveConnectionLost();   // a settings save in flight is not saved (UX-08)
+117:   noteFieldsConnectionLost(); // … and refuses no field (P5)
+118:   settleAwaitedReplies();     // a request in flight has no answer coming
+119:   armed.value = false;        // the next connection starts disarmed
+120:   setConnKey(null);           // the key died with its connection (button gates BG-14)
+121:   try { disableWakeLock(); } catch { /* ignored */ }
+122:   resetOnClose();             // latency readouts + RTT anchors are connection-scoped
+123:   // Bulk version sentinels are connection-scoped too: the gateway re-pings
+124:   // versions per connection, and those pings are the only fetch trigger.
+125:   resetBulkVersionsOnClose();
+126:   // Server forgets per-client halshow subscription on disconnect — clear
+127:   // so the panel honestly shows "no data" (see halshowStore.resetHalshow).
+128:   resetHalshow();
+129: }
+130: 
+131: export function connectWs() {
+132:   // The worker owns reconnect; connectWs is only called for the initial
+133:   // connection and on HMR (connectTransport tears down any prior worker).
+134:   const wsUrl = buildWsUrl();
+135:   // Identify the browser engine in the trace: WS-delivery behavior differs per
+136:   // engine (WebKit proxies worker WebSocket I/O via the main thread; Chromium
+137:   // uses a separate network process), which matters for hb-stall attribution.
+138:   // Host only — the URL may carry the auth token, which must not hit the trace.
+139:   emitTelemetry("ws.client_env", { ua: navigator.userAgent, ws_host: new URL(wsUrl).host });
+140:   // The stored device token changed (another tab's first start won, R336):
+141:   // this tab binds anew — a NEW connection, unarmed; what it had not saved
+142:   // yet does not move to the other profile.
+143:   onDeviceRebind(() => {
+144:     emitTelemetry("device.rebind", {});
+145:     // The old binding ends NOW, not when the new connection answers (Codex
+146:     // R338 SS-I02): its unsaved changes, its saves in flight and its
+147:     // requests end with their result; its settings stop acting (nothing is
+148:     // saved, the simulation stops); its arm and its connection key go.
+149:     dropPendingSaves("device binding renewed — not saved");
+150:     invalidateServerSettings();
+151:     connectionGone();
+152:     rebindTransport();
+153:   });
+154:   connectTransport(wsUrl, onWorkerMessage);
+155: }
+159: function onWorkerMessage(m: any) {
+160:   switch (m?.type) {
+161:     case "open":
+162:       emitTelemetry("ws.open", { dt_ms: m.dtMs, attempt: m.attempt });
+163:       connected.value = true;
+164:       serverShuttingDown.value = false;
+165:       macroFilesVersion.value++;   // the macro list as this gateway has it
+166:       recheckDeviceToken();        // a reconnect reads the stored token again (R336)
+167:       // Acquire screen wake-lock if enabled (not gated on armed, so passive
+168:       // viewer tabs stay awake too). Released on close.
+169:       try {
+170:         if (loadDisplayDefaults().keepAwake) void enableWakeLock();
+171:       } catch { /* defaults may be unavailable pre-init; fine */ }
+172:       break;
+173: 
+174:     case "close":
+175:       emitTelemetry("ws.close", {
+176:         code: m.code, reason: m.reason, clean: m.wasClean, since_attempt_ms: m.sinceAttemptMs,
+177:       });
+178:       // Capture armed state FIRST so the worker's NEXT reconnect hello can
+179:       // ask the gateway to restore armed=true via a still-valid armed-resume
+180:       // hold — connectionGone() disarms the page.
+228: 
+229:     case "spawned":
+230:       resetClockRelation();   // a new worker: a new clock relation
+231:       break;
+232: 
+267:         emitTelemetry("ws.error", { type: m.msg });
+268:       } else if (m.kind === "dropped_command") {
+269:         // A mutating command was dropped because the socket was closed
+270:         // (issue #18). Surface to the operator and the telemetry timeline.
+271:         // A TRACKED request (a stop whose button answers, central Abort)
+272:         // is told at its control; the message center keeps it as protocol
+273:         // only — ONE channel per trigger.
+274:         emitTelemetry("ws.dropped_command", { cmd: m.msg, req_id: m.req_id ?? null });
+275:         const tracked = noteTransport(m.req_id, "dropped");
+276:         pushMessage(OPERATOR_ERROR, `Command dropped — not connected: ${m.msg}`, tracked ? "log" : "notify");
+277:       } else if (m.kind === "send_failed") {
+278:         // send() threw on an OPEN socket (died mid-send) — the command is
+279:         // as lost as a dropped one; give it the same operator visibility.
+280:         emitTelemetry("ws.send_failed", { cmd: m.msg, req_id: m.req_id ?? null });
+281:         const tracked = noteTransport(m.req_id, "send_failed");
+282:         pushMessage(OPERATOR_ERROR, `Command send failed — connection lost: ${m.msg}`, tracked ? "log" : "notify");
+283:       } else {
+284:         emitTelemetry("ws.worker_error", { kind: m.kind, msg: m.msg });
+367:     } else if (msg.type === "reply") {
+368:       // The hello reply names this connection's key for protected HTTP
+369:       // writes (button gates BG-14); the same for every hello on it.
+370:       if (typeof msg.conn_key === "string" && msg.conn_key) setConnKey(msg.conn_key);
+371:       lastReply.value = msg;
+372:       // A caller that WAITED for this reply (request()) reports the outcome
+373:       // itself, where the operation began — the generic line said it twice.
+374:       const awaited = typeof msg.req_id === "string" ? _awaited.get(msg.req_id) : undefined;
+375:       awaited?.(msg);
+376:       // A reply to one of this tab's OWN settings saves names the section's
+377:       // new revision — or, when another writer changed it since (stale), its
+378:       // current state (settings split, SS334-06). A save into another
+379:       // device's profile never touches this tab's (Codex R338 SS-I01).
+380:       if (msg.cmd === "save_settings" && typeof msg.req_id === "string") noteOwnSaveReply(msg.req_id, msg);
+381:       // A settings save's reply moves the Settings header's status (UX-08).
+382:       if (typeof msg.req_id === "string") noteSaveReply(msg.req_id, msg.ok !== false, msg.error);
+383:       if (msg.ok === false && msg.error && !awaited) {
+384:         pushMessage(OPERATOR_ERROR, `Command: ${msg.error}`);
+385:       }
+386:     } else if (msg.type === "viewer_init") {
+387:       handleViewerInit(msg);
+499: // end: the worker's transport outcome for exactly this `req_id` (sent /
+500: // dropped / send failed), then the gateway's reply. What each proves (Codex
+501: // R505/R506): a reply `ok` the NML write — never standstill; `joined` a
+502: // place in a pending job whose outcome is not reported to this request —
+503: // checked BEFORE the generic `ok: false`; a drop or no worker "not sent";
+504: // a send that failed, or a send without a reply in time, "no reply". Never
+505: // "sent" from the mere post to the worker, never "not sent" from a timeout.
+506: export type StopOutcome =
+507:   | { kind: "ok" }
+508:   | { kind: "not_sent" }
+509:   | { kind: "no_reply" }
+510:   | { kind: "joined"; error: string }
+511:   | { kind: "refused"; error: string };
+512: const STOP_REPLY_MS = 3000;
+513: 
+514: type Transport = "sent" | "dropped" | "send_failed";
+515: const _transport = new Map<string, (t: Transport) => void>();
+516: 
+517: /** The worker named a tracked request's transport outcome: true when the
+518:  *  request was one this page tracks (its control answers). */
+519: function noteTransport(reqId: unknown, t: Transport): boolean {
+520:   if (typeof reqId !== "string") return false;
+521:   const f = _transport.get(reqId);
+522:   f?.(t);
+523:   return f !== undefined;
+524: }
+525: 
+526: /**
+527:  * Send a stop and follow ITS request to its outcome. Resolves exactly once:
+528:  * the reply (joined first, then a refusal, else ok), or the transport's drop
+529:  * ("not sent"), or a failed send / no reply within `timeoutMs` ("no reply").
+530:  * A connection that closes before the reply waits for the worker's word on
+531:  * the send (it may still be "not sent"). Each press is its own request — no
+532:  * press waits for another, none is debounced.
+533:  */
+534: export function sendStop(obj: WsCommand, timeoutMs = STOP_REPLY_MS): Promise<StopOutcome> {
+535:   const reqId = nextReqId();
+536:   return new Promise<StopOutcome>(resolve => {
+537:     let settled = false;
+538:     let transport: Transport | null = null;
+539:     let replyGone = false;
+540:     const finish = (o: StopOutcome) => {
+541:       if (settled) return;
+542:       settled = true;
+543:       clearTimeout(timer);
+544:       _awaited.delete(reqId);
+545:       _transport.delete(reqId);
+546:       resolve(o);
+547:     };
+548:     const timer = setTimeout(() => finish({ kind: "no_reply" }), timeoutMs);
+549:     _awaited.set(reqId, (reply: any) => {
+550:       if (reply === null) {             // the connection closed before a reply
+551:         _awaited.delete(reqId);
+552:         if (transport === null) { replyGone = true; return; }
+553:         finish(transport === "dropped" ? { kind: "not_sent" } : { kind: "no_reply" });
+554:         return;
+555:       }
+556:       if (reply.joined !== undefined && reply.joined !== null) {
+557:         finish({ kind: "joined", error: String(reply.error ?? "") });
+558:       } else if (reply.ok === false) {
+559:         finish({ kind: "refused", error: String(reply.error ?? "") });
+560:       } else {
+561:         finish({ kind: "ok" });
+562:       }
+563:     });
+564:     _transport.set(reqId, (t: Transport) => {
+565:       transport = t;
+566:       if (t === "dropped") finish({ kind: "not_sent" });
+567:       else if (t === "send_failed") finish({ kind: "no_reply" });
+568:       else if (replyGone) finish({ kind: "no_reply" });
+569:     });
+570:     const posted = sendCommand(JSON.stringify({ ...obj, req_id: reqId }), obj.cmd, !isQueueSafe(obj.cmd), reqId, true);
+571:     if (!posted) finish({ kind: "not_sent" });   // no worker: nothing can come back (R506)
+572:   });
+573: }
+574: 
+
+### lcnc-webui/src/ws/wsTransport.ts
+116: }
+117: 
+118: /**
+119:  * Spawn the WS worker and connect. The worker owns reconnect; this is only
+120:  * called for the initial connection and on HMR (any prior worker is torn
+121:  * down first — HMR safety). Every worker event is relayed to onEvent.
+122:  */
+123: export function connectTransport(url: string, onEvent: (m: any) => void): void {
+124:   terminateTransport();
+125:   _url = url;
+126:   _onEvent = onEvent;
+127:   _respawnDelay = WORKER_RESPAWN_MIN_MS;
+128:   spawnWorker();
+129: }
+130: 
+131: function clearStartTimer(): void {
+132:   if (_startTimer !== null) { clearTimeout(_startTimer); _startTimer = null; }
+133: }
+134: 
+135: function spawnWorker(): void {
+136:   const w = new Worker(new URL("../wsWorker.ts", import.meta.url), { type: "module" });
+137:   wsWorker = w;
+138:   // a new context: its clock relation to the page is a new one (Codex R186)
+139:   _onEvent?.({ type: "spawned" });
+140:   let heard = false;
+141:   w.onmessage = (ev: MessageEvent) => {
+142:     // a replaced worker's word already on its way (a rebind, a respawn) is
+143:     // no one's: the page belongs to the current connection (Codex R338 SS-I02)
+144:     if (w !== wsWorker) return;
+145:     if (!heard) {
+146:       heard = true;
+147:       clearStartTimer();
+148:       _respawnDelay = WORKER_RESPAWN_MIN_MS;
+149:     }
+150:     _onEvent?.(ev.data);
+151:   };
+152:   w.onerror = (ev: ErrorEvent) => {
+153:     const msg = String(ev?.message || "worker failed to load");
+154:     if (heard) {
+252:   if (!onEvent) return;
+253:   _prevArmed = false;
+254:   persistArmedForReload(false);
+255:   connectTransport(_url, onEvent);
+256: }
+257: 
+258: /** Tear down the worker (HMR dispose, reconnect-from-scratch). */
+259: export function terminateTransport(): void {
+260:   clearStartTimer();
+261:   if (_respawnTimer !== null) { clearTimeout(_respawnTimer); _respawnTimer = null; }
+262:   _onEvent = null;
+263:   if (wsWorker) {
+264:     try { wsWorker.postMessage({ type: "close" }); } catch { /* ignore */ }
+265:     wsWorker.terminate();
+266:     wsWorker = null;
+267:   }
+268: }
+
+### lcnc-webui/src/ws/statusStore.ts
+720:     } else if (phaseText[rfl.phase]) {
+721:       pushMessage(OPERATOR_DISPLAY, phaseText[rfl.phase]!, "status");
+722:     }
+723:   }
+724: 
+725:   const cw = msg.config_warning;
+726:   if (cw) {
+727:     const units = cw.units === true;
+728:     if (configWarning.value?.reason !== cw.reason || configWarning.value?.units !== units) {
+729:       configWarning.value = { reason: cw.reason, units };
+730:     }
+731:   } else if (configWarning.value !== null) {
+732:     configWarning.value = null;
+733:   }
+734: 
+735:   // Buffer status as plain data — flush to reactive ref once per rAF.
+736:   // When messages queue up, only the latest triggers Vue reactivity.
+737:   _pendingStatus = msg;
+738:   _pendingGen = _connGen;
+739:   lcncError.value = null;
+740:   if (!_flushScheduled) {
+741:     _flushScheduled = true;
+742:     requestAnimationFrame(_flushPending);
+743:   }
+744: }
+745: 
+746: // The gateway's parse in flight as this page SAW it (Codex R183 VP183-01):
+747: // each parse's first and last status frames, by the frame's socket receipt
+748: // on this page's clock. The gateway names the parse by its job (the trace's
+749: // `job`, Codex R185 — no match on its start time; `started_ms`, its wall
+750: // clock, rides along). Information beside the report's proof, which orders
+751: // the parse's own bounds against paired heartbeats (viewerPerf `hb_pairs`).
+752: let _parseSeen: { key: string; job: number | null; started: number | null; reason: string } | null = null;
+753: function _parseSeenOff(rxMs: number | null, why?: string): void {
+754:   if (_parseSeen) emitTelemetry("preview.parse_seen", { state: "off", job: _parseSeen.job, started_ms: _parseSeen.started,
+755:                                                         rx_ms: rxMs, ...(why ? { why } : {}) });
+756:   _parseSeen = null;
+757: }
+758: function _noteParseSeen(pr: any, rx: number | undefined): void {
+759:   const rxMs = typeof rx === "number" && rx > 0 ? Math.round((rx - performance.timeOrigin) * 10) / 10 : null;
+760:   if (!pr) { _parseSeenOff(rxMs); return; }
+761:   const job = typeof pr.job === "number" ? pr.job : null;
+762:   const started = typeof pr.started_ms === "number" ? pr.started_ms : null;
+763:   const key = job !== null ? `j${job}` : `s${started}`;
+764:   if (_parseSeen && _parseSeen.key === key) return;
+765:   _parseSeenOff(rxMs);
+766:   _parseSeen = { key, job, started, reason: String(pr.reason ?? "") };
+767:   emitTelemetry("preview.parse_seen", { state: "on", job, started_ms: started, reason: _parseSeen.reason, rx_ms: rxMs });
+768: }
+769: 
+770: // Hoisted rAF callback (WS-E): one module-level function instead of a fresh
+771: // closure per scheduled flush on the 30 Hz status path.
+772: function _flushPending(): void {
+773:   _flushScheduled = false;
+774:   if (_pendingStatus) {
+775:     // Fold the bulk carry in HERE — the last moment before the object becomes
+776:     // `status.value`, so it always carries the freshest fetched value even if
+777:     // that fetch resolved while this frame was sitting in the buffer.
+778:     _applyBulkCarry(_pendingStatus);
+779:     if (_pendingRx > 0) _rxOf.set(_pendingStatus, _pendingRx);
+780:     _pendingRx = 0;
+781:     status.value = _pendingStatus;
+782:     // adopted together: the status and that it is this connection's
+783:     statusFresh.value = _pendingGen === _connGen;
+784:     _pendingStatus = null;
+785:   }
+786: }
+787: 
+788: /** status_error frame: surface the error; clients list still updates. */
+789: export function handleStatusError(msg: any): void {
+790:   lcncError.value = msg.error;
+791:   if (msg.clients != null) {
+792:     mergeStatusPatch({ clients: msg.clients });
+793:   }
+794: }
+795: 
+796: /**
+797:  * Merge fields into the CURRENT status object.
+798:  *
+799:  * Only for values the SERVER re-sends on every status envelope (the
+800:  * status_error clients list), because the next full status frame replaces the
+854: }
+855: 
+856: function _applyBulkCarry(msg: any): void {
+857:   if (_bulkCarry.size === 0) return;
+858:   for (const [k, v] of _bulkCarry) {
+859:     if (msg[k] === undefined) msg[k] = v.value;   // by reference, see above
+860:   }
+861:   msg.bulk_versions = _bulkVersions();
+862: }
+863: 
+864: /** WS close: latency readouts and RTT anchors are connection-scoped. */
+865: export function resetOnClose(): void {
+866:   // the connection's status ends with it: a status still waiting for its
+867:   // rAF is the closed connection's and is never adopted; nothing is fresh
+868:   // until the next connection's first status is (R506)
+869:   _connGen++;
+870:   _pendingStatus = null;
+871:   _pendingRx = 0;
+872:   statusFresh.value = false;
+873:   // a parse seen on the closed socket: its end is not seen here (a restarted
+874:   // gateway numbers its jobs from 1 again)
+875:   _parseSeenOff(null, "closed");
+876:   latency.value = null;
+877:   networkLatency.value = null;
+878:   _tsBooking = null;   // the booking was this connection's (P2)
+879:   _probeState = {};    // and so were these (P5)
+880:   _heartbeatSentAt = _rtSentAt = 0;
+881:   // The carry deliberately SURVIVES a reconnect: the surface map on screen did
+882:   // not stop being true because the socket blipped, and the gateway re-pings
+883:   // its version on the new connection anyway.
+884: }
+
+### lcnc-webui/src/stopOutcome.ts
+1: // The banner Abort's answer AT the button (central Abort, plan v1 §3.4 +
+2: // v2 §4 + §7; Codex R505 / R506): what a press's own request did NOT prove,
+3: // in words ≤ 60 characters — nothing at all for a written stop (the banner
+4: // shows what the controller then reports; a reply proves the NML write,
+5: // never standstill). ONE channel per trigger: the hint at the control.
+6: import type { StopOutcome } from "./lcncWs";
+7: 
+8: export const STOP_OUTCOME_WORDS = {
+9:   /** nothing went to the gateway: the socket was closed, or no worker */
+10:   notSent: "Not sent — no connection to the gateway",
+11:   /** sent (or its send failed) and no reply in time: the effect is unknown */
+12:   noReply: "No reply from the gateway — press E-Stop if it moves",
+13:   /** the gateway's write failed or it refused (its reply said so) */
+14:   notTaken: "Abort not taken — press E-Stop if it still moves",
+15:   /** joined a pending Abort past its origin bound: queued, no outcome of its
+16:    *  own will follow (R506 Q2-C2 — never "ok") */
+17:   joined: "Abort queued — outcome not reported",
+18: } as const;
+19: 
+20: export function stopOutcomeText(o: StopOutcome): string | null {
+21:   switch (o.kind) {
+22:     case "ok": return null;
+23:     case "not_sent": return STOP_OUTCOME_WORDS.notSent;
+24:     case "no_reply": return STOP_OUTCOME_WORDS.noReply;
+25:     case "joined": return STOP_OUTCOME_WORDS.joined;
+26:     case "refused": return STOP_OUTCOME_WORDS.notTaken;
+27:   }
+28: }
+29: 
+30: /** The LATEST press owns the button's answer (plan v2 §4): each press takes
+31:  *  a number at its release; an outcome is shown only while its press is
+32:  *  still the newest — an older press's late outcome never replaces it. */
+33: export function latestPress(): { begin(): number; isLatest(n: number): boolean } {
+34:   let seq = 0;
+35:   return { begin: () => ++seq, isLatest: (n: number) => n === seq };
+36: }
+
+### lcnc-webui/e2e/banner-abort.spec.ts
+140: test("no LinuxCNC state changes the header's height — a width sweep where the narrow header wraps", async ({ page }) => {
+141:   // The real risk: the header's right group wraps by its content, so a label
+142:   // that grows with a state adds a row at SOME width and the banner and its
+143:   // Abort move (measured 14.7 px at 595 CSS px under real 150 % zoom). Where
+144:   // the row breaks depends on fonts and density, so the sweep crosses the
+145:   // narrow portrait in 4 px steps, each width at rest and with a LinuxCNC
+146:   // error (the pill showed "LCNC error" instead of "LCNC: -").
+147:   test.setTimeout(120_000);
+148:   await openLayout(page, P, { name: "sweep", width: 640, height: 800, touch: false });
+149:   // quiet: no status answers the page's heartbeats, so a LinuxCNC error
+150:   // stays until the next scripted status (every status frame clears it)
+151:   await ctl({ op: "quiet", on: true });
+152:   const read = () => page.evaluate(() => {
+153:     const h = document.querySelector("header.hdr")!.getBoundingClientRect().height;
+154:     const tops = new Set([...document.querySelectorAll("header.hdr .hdrRight > *")]
+155:       .map(e => Math.round(e.getBoundingClientRect().top)));
+156:     return { h: Math.round(h * 10) / 10, rows: tops.size, top: Math.round(document.querySelector(".statusBanner")!.getBoundingClientRect().top * 10) / 10 };
+157:   });
+158:   const moved: string[] = [];
+159:   let wraps = 0;
+160:   for (let w = 548; w <= 700; w += 4) {
+161:     await page.setViewportSize({ width: w, height: 800 });
+162:     await bannerState(page, "rest");
+163:     const at = await read();
+164:     if (at.rows > 1) wraps++;
+165:     await ctl({ op: "raw", frame: { type: "status_error", error: "probe: LinuxCNC gone" } });
+166:     await expect(page.locator("header.hdr .pill.bad")).toHaveCount(1);
+167:     await settleLayout(page);
+168:     const err = await read();
+169:     if (err.h !== at.h || err.top !== at.top || err.rows !== at.rows)
+170:       moved.push(`${w}px: header ${at.h} -> ${err.h} (rows ${at.rows} -> ${err.rows}), banner top ${at.top} -> ${err.top}`);
+171:   }
+172:   expect(wraps, "the sweep crosses widths where the header's right group wraps").toBeGreaterThan(0);
+173:   expect(moved, "a LinuxCNC state changed the header's height").toEqual([]);
+174: });
+336:   await expect(page.locator(".statusBanner")).not.toContainText("Command:");
+337: });
+338: 
+339: test("no reply in 3 s: said at the button — and an older press's late outcome never replaces the newest", async ({ page }) => {
+340:   await openTouch(page);
+341:   const abort = page.locator(ABORT);
+342:   await ctl({ op: "replyFor", cmd: "abort", reply: "silent" });
+343:   await abort.tap();
+344:   const t0 = Date.now();
+345:   await expect(page.locator(HINT)).toHaveText(NO_REPLY, { timeout: 5000 });
+346:   expect(Date.now() - t0).toBeGreaterThanOrEqual(2500);
+347:   // press 1 stays silent; press 2 is refused at once — press 1's "no reply"
+348:   // at its 3 s must not replace press 2's answer
+349:   await page.mouse.click(5, 300);   // closes the hint
+350:   await abort.tap();
+351:   const t1 = Date.now();
+352:   await page.waitForTimeout(400);
+353:   await ctl({ op: "replyFor", cmd: "abort", reply: { ok: false, error: NOT_TAKEN } });
+354:   await abort.tap();
+355:   await expect(page.locator(HINT)).toHaveText(NOT_TAKEN);
+356:   while (Date.now() - t1 < 3400) {
+357:     const t = await page.locator(HINT).textContent().catch(() => null);
+358:     expect(t === null || t === NOT_TAKEN, `the hint read "${t}"`).toBe(true);
+359:     await page.waitForTimeout(100);
+360:   }
+361: });
+362: 
+363: test("disconnected: the press answers Not sent at the button and nothing reaches the gateway", async ({ page }) => {
+
+### lcnc-gateway/gateway.py
+14675: def _void_start_asks_at_stop(by: str) -> list:
+14676:     """INTEGRATION SEAM — the start message's S1 (Codex R505 Q-C11, plan v2
+14677:     §8.3): an Abort or E-Stop arrival voids EVERY connection's open start
+14678:     ask, in the same loop step as the drains, at EVERY arrival (a join and
+14679:     one past the origin bound too). The start package (`feat/start-ask`)
+14680:     lands S1 at the old abort entry as `_void_start_asks(by)`; at its
+14681:     integration this body becomes `return _void_start_asks(by)` — kept as
+14682:     _stop_arrival's own step 3. This branch has no start asks: nothing to
+14683:     void."""
+14684:     return []
+14685: 
+14686: 
+14687: def _tell_start_asks_voided_at_stop(voided: list, by: str) -> None:
+14688:     """INTEGRATION SEAM — S3: each voided ask's owning connection is told
+14689:     (`start_ask_voided {ask_id, attempt, by}`) THROUGH ITS OUTBOX
+14690:     (_client_reply), never an awaited send (R506 MT505-03 — the start
+14691:     package's _tell_start_asks_voided awaits ws_send_json in a task and
+14692:     moves here at integration). Nothing to tell on this branch."""
+14693:     return None
+14694: 
+14695: 
+14696: def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -> Optional[_StopJob]:
+14697:     """An Abort or E-Stop ARRIVED at its reader (plan v1 §6.2, v2 §3.3; Codex
+14698:     R505 Q-C2, R506 Q2-C1). Synchronous — ONE loop step, no await, no lock —
+14699:     and run in FULL at every arrival, a join and one past the origin bound
+14700:     too (R506: what began between two Aborts must not survive the second):
+14701:       1. drain every connection's queue (_dropped_at_stop, Q505-1),
+14702:       2. release every dropped item's action hold — before any reply exists,
+14703:       3. void every open start ask (S1 seam),
+14704:       4. preempt every connection's in-flight non-stop handler,
+14705:       5. end every connection's live jog leases (ended_by = the stop's kind:
+14706:          its written stop settles them),
+14707:       6. create or join the lane job — never skipped (a failure above is
+14708:          traced; the stop still goes to the lane),
+14709:       7. the replies and notices into the outboxes.
+14710:     Returns the job (None only when the lane itself failed — traced)."""
+14711:     dropped: List[Tuple[int, Any, list]] = []
+14712:     ended: List[Tuple[Any, List[int]]] = []
+14713:     voided: list = []
+14714:     job: Optional[_StopJob] = None
+14715:     unreplied = False
+14716:     try:
+14717:         for cid, c in list(_clients.items()):            # 1
+14718:             try:
+14719:                 items = _drain_queue(c.cmd_queue)
+14720:                 drop = [it for it in items if _dropped_at_stop(it[0])]
+14721:                 for it in items:
+14722:                     if not _dropped_at_stop(it[0]):
+14723:                         c.cmd_queue.put_nowait(it)       # kept: in their FIFO order
+14724:                 if drop:
+14725:                     dropped.append((cid, c, drop))
+14726:             except Exception as e:  # noqa: BLE001 - one connection's fault never skips the stop
+14727:                 _trace.emit_exc("stop.drain_failed", e, client_id=cid, by=by)
+14728:         for _cid, _c, drop in dropped:                   # 2
+14729:             for _m, _t, act in drop:
+14730:                 _release_action(act, "superseded")       # never run: only its hold ends
+14731:         voided = _void_start_asks_at_stop(by)            # 3
+14732:         _preempt_inflight(by=by, from_client=from_client)   # 4
+14733:         for _cid, c in list(_clients.items()):           # 5
+14734:             ids = _end_client_leases(c.conn_key, why=by)
+14735:             if ids:
+14736:                 ended.append((c, ids))
+14737:     except Exception as e:  # noqa: BLE001 - traced; the job below is created regardless
+14738:         _trace.emit_exc("stop.arrival_step_failed", e, by=by, from_client=from_client)
+14739:     finally:
+14740:         try:                                             # 6
+14741:             job, unreplied = _stop_lane_admit(by, from_client, sender, msg)
+14742:         except Exception as e:  # noqa: BLE001 - the one way this stop could be lost: said loudly
+14743:             _trace.emit_exc("stop.lane_admit_failed", e, by=by, from_client=from_client)
+14744:     for cid, c, drop in dropped:                         # 7
+14745:         text = f"Superseded by {by}" if cid == from_client else f"Superseded by {by} from another client"
+14746:         for m, _t, _a in drop:
+14747:             _client_reply(c, {"type": "reply", "cmd": m.get("cmd"), "ok": False, "error": text, **_req_echo(m)})
+14748:         _trace.emit("ws.command_superseded", level="warn", client_id=cid, by=by, from_client=from_client,
+14749:                     count=len(drop), cmds=[m.get("cmd") for m, _, _ in drop])
+14750:     for c, ids in ended:
+14751:         _tell_leases_ended(c, ids, by)
+14752:     _tell_start_asks_voided_at_stop(voided, by)
+14753:     if job is None:
+14754:         _client_reply(sender, {"type": "reply", "cmd": by, "ok": False, "error": STOP_NOT_TAKEN[by],
+14755:                                **_req_echo(msg)})
+14756:     elif unreplied:
+14757:         _client_reply(sender, {"type": "reply", "cmd": by, "ok": False, "joined": job.job_id,
+14758:                                "error": STOP_JOINED_UNREPLIED[by], **_req_echo(msg)})
+14759:     return job
+14760: 
+14761: 
+14762: async def _orphan_stops(client_id: int, client: Any, inflight: Optional[asyncio.Task],
+14763:                         inflight_msg: Optional[Dict[str, Any]], stops: List[Tuple[Dict[str, Any], Any]]) -> None:
+14764:     """A closed connection's owed stops (plan v2 §1.3, Codex R505 MT505-01,
+14765:     R506): the handler in flight at the close — a stop, or a disarm past its

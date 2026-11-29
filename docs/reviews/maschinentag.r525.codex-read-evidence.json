@@ -1,0 +1,987 @@
+{
+  "gate_path": "/home/cnc/gate-tmp/abort-6.json",
+  "gate_sha256": "d03aa9e4bdbd7c638af16113ac3838fbe67ff1624cb6cefe56ff55727ec5a930",
+  "gate": {
+    "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+    "head": "e848739606624395184ec9a273588c5db97e96d9",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "command": "/home/cnc/lcnc-suite-abort/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider /home/cnc/lcnc-suite-abort/scripts/test_select/test_selector.py",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 6
+      },
+      {
+        "name": "lint",
+        "command": "npm run lint",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 10
+      },
+      {
+        "name": "build",
+        "command": "npm run build",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 18
+      },
+      {
+        "name": "unit-light",
+        "command": "npx vitest run --exclude src/viewer/collisionContacts.test.ts --exclude src/viewer/collisionRangeOracle.test.ts --exclude src/viewer/sweepShards.test.ts --exclude src/viewer/contactViewCross.test.ts --exclude src/viewer/collisionLineSample.test.ts --exclude src/viewer/collisionOracle.test.ts --exclude src/viewer/collisionBounds.test.ts --exclude src/viewer/contactViewIndexed.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/abort-6.logs/unit-light.json --reporter=/home/cnc/lcnc-suite-abort/scripts/test_select/vitest_options_reporter.mjs",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 86,
+        "files": 198,
+        "tests": 3498,
+        "passed": 3498,
+        "failed": 0,
+        "skipped": 0,
+        "listed": 3498
+      },
+      {
+        "name": "backend",
+        "command": "/home/cnc/lcnc-suite-abort/lcnc-gateway/.venv/bin/python3 /home/cnc/lcnc-suite-abort/scripts/test_suite.py offline --component backend --out-dir /home/cnc/gate-tmp/abort-6.logs/backend --run-id backend-07f4ac76-2ce9-4ec5-a981-d11ee9747653",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 377,
+        "run": "backend-07f4ac76-2ce9-4ec5-a981-d11ee9747653"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 2664,
+        "tests": 1197,
+        "passed": 1197,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1197
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS",
+        "run": "gate-6e6f8eff-cbbd-45d3-a905-1c14e5685512",
+        "mocks": 3
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS",
+        "report": "replay.json",
+        "frames": 12082,
+        "attempts": 1197,
+        "http": {
+          "aborted": 2,
+          "rewritten": 3,
+          "replaced": 4700,
+          "fetched": 5,
+          "fetch-fallback": 1,
+          "fetch-unknown": 1,
+          "other-server": 34,
+          "redirect-chain": 1,
+          "served": 19775,
+          "fallback": 4509,
+          "redirect-hop": 2,
+          "closing": 651,
+          "held": 6,
+          "aborted-early": 33
+        },
+        "outside": [
+          "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+          "the gates and the handlers (admission, effect)",
+          "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+          "coverage against the inventory (step 5c)"
+        ]
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS",
+        "seconds": 0.0,
+        "cache": "hit"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-core",
+        "command": "npx playwright test -c playwright.firefox.config.ts --forbid-only --trace off --reporter=line,json --output /home/cnc/gate-tmp/abort-6.logs/test-results",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 252,
+        "tests": 94,
+        "passed": 94,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS",
+        "run": "firefox-fec6c652-da32-44cb-ab4f-1ef75b18379e"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "loaded": 90,
+        "unloads": 90,
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS",
+        "seconds": 14,
+        "run": "firefox-guard-cd15b1e0-a25b-4d80-a5a8-f920891b9a54"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS",
+        "version": "160.0"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS",
+        "webgl": "none"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS",
+        "report": "firefox-replay.json",
+        "frames": 639,
+        "attempts": 94,
+        "http": {
+          "replaced": 23,
+          "ws-handshake": 93,
+          "other-server": 40,
+          "served": 1342,
+          "fallback": 384,
+          "aborted-early": 1
+        },
+        "outside": [
+          "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+          "the gates and the handlers (admission, effect)",
+          "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+          "coverage against the inventory (step 5c)"
+        ],
+        "seconds": 0.1
+      }
+    ],
+    "omitted": [
+      {
+        "check": "unit-heavy",
+        "reason": "no heavy file changed, reached or read for"
+      },
+      {
+        "check": "coverage",
+        "reason": "the coverage needs every set of the run — the merge gate runs it (replay step 5c)"
+      }
+    ],
+    "pending": [
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/ws_fanout.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-webui/src/SafetyStrip.vue"
+        ]
+      }
+    ]
+  },
+  "gate_browser_path": "/home/cnc/gate-tmp/abort-6.logs/playwright.json",
+  "gate_browser_sha256": "6fa945de0ab2e36af4a3fc1d9f4cad3235744fd9de6f8e34fee867571555f0a5",
+  "gate_banner_cases": [
+    {
+      "title": "always there, live, whole, the other buttons' size, one place in every state — fullhd-touch",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "always there, live, whole, the other buttons' size, one place in every state — 1280-touch",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "always there, live, whole, the other buttons' size, one place in every state — 1000-desktop",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "always there, live, whole, the other buttons' size, one place in every state — portrait-touch",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "always there, live, whole, the other buttons' size, one place in every state — portrait-150-css",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "no LinuxCNC state changes the header's height — a width sweep where the narrow header wraps",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "the slot holds its place when the actions need more than their box",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "no status of this connection: WAITING FOR MACHINE STATUS, no machine words, the Abort pressable",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "a reconnect never shows the old connection's words before its own first status",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "fires on release, once: a tap, a 2 s hold, a long touch the browser clicks, Enter, Space",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "a press that slides off acts nowhere",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "nothing moves under a held press: the banner changes state, one abort at the release",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "whole and in Tab reach with a dialog open; whole with the number keypad and the text keyboard",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "in Tab reach at rest",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "the answer at the button: not taken, queued, nothing for a written abort",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "no reply in 3 s: said at the button — and an older press's late outcome never replaces the newest",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    },
+    {
+      "title": "disconnected: the press answers Not sent at the button and nothing reaches the gateway",
+      "outcome": "expected",
+      "results": [
+        "passed"
+      ]
+    }
+  ],
+  "native_path": "/home/cnc/claude-work/live-tier/abort-native-20261129T011052/report.json",
+  "native_sha256": "d9d4baeb493b17ba16865fc338e7b786476868ac08c1c719ee086caacde057e1",
+  "native": {
+    "commit": "e4f4e38680cf1b59f9137da7b290484aaa42d660",
+    "variant": "abort",
+    "verdict": "PASS",
+    "rows": [
+      {
+        "case": "home-all",
+        "status": "PASS",
+        "detail": "as expected",
+        "expected": [
+          true,
+          true,
+          true
+        ],
+        "observed": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "case": "home-joint-0",
+        "status": "PASS",
+        "detail": "as expected",
+        "expected": [
+          true,
+          false,
+          false
+        ],
+        "observed": [
+          true,
+          false,
+          false
+        ]
+      },
+      {
+        "case": "home-joint-1",
+        "status": "PASS",
+        "detail": "as expected",
+        "expected": [
+          false,
+          true,
+          false
+        ],
+        "observed": [
+          false,
+          true,
+          false
+        ]
+      },
+      {
+        "case": "home-joint-2",
+        "status": "PASS",
+        "detail": "as expected",
+        "expected": [
+          false,
+          false,
+          true
+        ],
+        "observed": [
+          false,
+          false,
+          true
+        ]
+      },
+      {
+        "case": "abort-n8-other-queue",
+        "status": "PASS",
+        "problems": [],
+        "x0": 300.00000000000006,
+        "max_x": 300.0,
+        "samples": 2319,
+        "b_client": 1,
+        "superseded": [
+          {
+            "t_wall_ns": 1795911102101381015,
+            "t_mono_ms": 27840.881,
+            "proc": "gateway",
+            "pid": 2724281,
+            "tag": "ws.command_superseded",
+            "level": "warn",
+            "client_id": 1,
+            "by": "abort",
+            "from_client": 0,
+            "count": 19,
+            "cmds": [
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "read_g30",
+              "mdi"
+            ]
+          }
+        ],
+        "victim_reply": [
+          {
+            "type": "reply",
+            "cmd": "mdi",
+            "ok": false,
+            "error": "Superseded by abort from another client",
+            "req_id": "n8-victim"
+          }
+        ],
+        "reads_answered": 20,
+        "reads_superseded": 18
+      },
+      {
+        "case": "abort-n8-after-is-new",
+        "status": "PASS",
+        "x": 305.00000000000006
+      },
+      {
+        "case": "abort-n9-m6-pending",
+        "status": "PASS",
+        "problems": [],
+        "samples": 2078
+      },
+      {
+        "case": "abort-n9-probe",
+        "status": "PASS",
+        "moving_before": true,
+        "still_after_0_3s": true,
+        "interp": 1,
+        "samples": 3076
+      }
+    ],
+    "restore": {
+      "outcome": "complete",
+      "instance": [
+        "linuxcncsvr",
+        2725627,
+        284675992
+      ],
+      "isolation": [],
+      "cleanup": []
+    },
+    "crashes": [],
+    "servo_sections": [
+      {
+        "case": "abort-n8-other-queue",
+        "attempt": 1,
+        "end_error": null,
+        "start_mark": 3,
+        "end_mark": 4,
+        "first_n": 26065,
+        "end_n": 28384,
+        "integrity": {
+          "enable_start": true,
+          "enable_end": true,
+          "overruns_start": 0,
+          "overruns_end": 0,
+          "depth_end": 3,
+          "depth": 65536,
+          "period_ns": 1000000,
+          "ini_period_ns": 1000000,
+          "period_ns_start": 1000000,
+          "period_ns_end": 1000000,
+          "thread_start": [
+            "motion-command-handler",
+            "motion-controller",
+            "ddt_x",
+            "ddt_xv",
+            "ddt_y",
+            "ddt_yv",
+            "ddt_z",
+            "ddt_zv",
+            "vel_xy",
+            "vel_xyz",
+            "surf-dx",
+            "surf-dy",
+            "surf-dx2",
+            "surf-dy2",
+            "surf-tilt",
+            "surf-curve",
+            "surf-z",
+            "sim-toolsetter.1",
+            "sim-toolsetter.0",
+            "limit_speed",
+            "lowpass_velocity",
+            "scale_to_rpm",
+            "near_speed",
+            "encoder.capture-position",
+            "sim-encoder.update-speed",
+            "comp_x",
+            "comp_y",
+            "comp_z",
+            "or2_0",
+            "scale.servo",
+            "pwmgen.update",
+            "pwmgen.make-pulses",
+            "oneshot.0",
+            "and2.0",
+            "and2.1",
+            "and2.2",
+            "webui-hb-latch",
+            "time.0",
+            "not.0",
+            "sampler.0"
+          ],
+          "thread_end": [
+            "motion-command-handler",
+            "motion-controller",
+            "ddt_x",
+            "ddt_xv",
+            "ddt_y",
+            "ddt_yv",
+            "ddt_z",
+            "ddt_zv",
+            "vel_xy",
+            "vel_xyz",
+            "surf-dx",
+            "surf-dy",
+            "surf-dx2",
+            "surf-dy2",
+            "surf-tilt",
+            "surf-curve",
+            "surf-z",
+            "sim-toolsetter.1",
+            "sim-toolsetter.0",
+            "limit_speed",
+            "lowpass_velocity",
+            "scale_to_rpm",
+            "near_speed",
+            "encoder.capture-position",
+            "sim-encoder.update-speed",
+            "comp_x",
+            "comp_y",
+            "comp_z",
+            "or2_0",
+            "scale.servo",
+            "pwmgen.update",
+            "pwmgen.make-pulses",
+            "oneshot.0",
+            "and2.0",
+            "and2.1",
+            "and2.2",
+            "webui-hb-latch",
+            "time.0",
+            "not.0",
+            "sampler.0"
+          ],
+          "reader_overrun": false,
+          "reader_alive": true,
+          "end_read_errors": []
+        },
+        "problems": [],
+        "hal": [
+          [
+            "getp",
+            "sampler.0.enable"
+          ],
+          [
+            "getp",
+            "sampler.0.overruns"
+          ],
+          [
+            "show",
+            "thread",
+            "servo-thread"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "3"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "-101"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "-102"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "4"
+          ],
+          [
+            "getp",
+            "sampler.0.enable"
+          ],
+          [
+            "getp",
+            "sampler.0.overruns"
+          ],
+          [
+            "getp",
+            "sampler.0.curr-depth"
+          ],
+          [
+            "show",
+            "thread",
+            "servo-thread"
+          ]
+        ],
+        "samples": 2319,
+        "file": "servo-abort-n8-other-queue.jsonl",
+        "time_file": "servo-abort-n8-other-queue.time.json"
+      },
+      {
+        "case": "abort-n9-m6-pending",
+        "attempt": 2,
+        "end_error": null,
+        "start_mark": 5,
+        "end_mark": 6,
+        "first_n": 31700,
+        "end_n": 33784,
+        "integrity": {
+          "enable_start": true,
+          "enable_end": true,
+          "overruns_start": 0,
+          "overruns_end": 0,
+          "depth_end": 7,
+          "depth": 65536,
+          "period_ns": 1000000,
+          "ini_period_ns": 1000000,
+          "period_ns_start": 1000000,
+          "period_ns_end": 1000000,
+          "thread_start": [
+            "motion-command-handler",
+            "motion-controller",
+            "ddt_x",
+            "ddt_xv",
+            "ddt_y",
+            "ddt_yv",
+            "ddt_z",
+            "ddt_zv",
+            "vel_xy",
+            "vel_xyz",
+            "surf-dx",
+            "surf-dy",
+            "surf-dx2",
+            "surf-dy2",
+            "surf-tilt",
+            "surf-curve",
+            "surf-z",
+            "sim-toolsetter.1",
+            "sim-toolsetter.0",
+            "limit_speed",
+            "lowpass_velocity",
+            "scale_to_rpm",
+            "near_speed",
+            "encoder.capture-position",
+            "sim-encoder.update-speed",
+            "comp_x",
+            "comp_y",
+            "comp_z",
+            "or2_0",
+            "scale.servo",
+            "pwmgen.update",
+            "pwmgen.make-pulses",
+            "oneshot.0",
+            "and2.0",
+            "and2.1",
+            "and2.2",
+            "webui-hb-latch",
+            "time.0",
+            "not.0",
+            "sampler.0"
+          ],
+          "thread_end": [
+            "motion-command-handler",
+            "motion-controller",
+            "ddt_x",
+            "ddt_xv",
+            "ddt_y",
+            "ddt_yv",
+            "ddt_z",
+            "ddt_zv",
+            "vel_xy",
+            "vel_xyz",
+            "surf-dx",
+            "surf-dy",
+            "surf-dx2",
+            "surf-dy2",
+            "surf-tilt",
+            "surf-curve",
+            "surf-z",
+            "sim-toolsetter.1",
+            "sim-toolsetter.0",
+            "limit_speed",
+            "lowpass_velocity",
+            "scale_to_rpm",
+            "near_speed",
+            "encoder.capture-position",
+            "sim-encoder.update-speed",
+            "comp_x",
+            "comp_y",
+            "comp_z",
+            "or2_0",
+            "scale.servo",
+            "pwmgen.update",
+            "pwmgen.make-pulses",
+            "oneshot.0",
+            "and2.0",
+            "and2.1",
+            "and2.2",
+            "webui-hb-latch",
+            "time.0",
+            "not.0",
+            "sampler.0"
+          ],
+          "reader_overrun": false,
+          "reader_alive": true,
+          "end_read_errors": []
+        },
+        "problems": [],
+        "hal": [
+          [
+            "getp",
+            "sampler.0.enable"
+          ],
+          [
+            "getp",
+            "sampler.0.overruns"
+          ],
+          [
+            "show",
+            "thread",
+            "servo-thread"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "5"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "-201"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "6"
+          ],
+          [
+            "getp",
+            "sampler.0.enable"
+          ],
+          [
+            "getp",
+            "sampler.0.overruns"
+          ],
+          [
+            "getp",
+            "sampler.0.curr-depth"
+          ],
+          [
+            "show",
+            "thread",
+            "servo-thread"
+          ]
+        ],
+        "samples": 2084,
+        "file": "servo-abort-n9-m6-pending.jsonl",
+        "time_file": "servo-abort-n9-m6-pending.time.json"
+      },
+      {
+        "case": "abort-n9-probe",
+        "attempt": 3,
+        "end_error": null,
+        "start_mark": 7,
+        "end_mark": 8,
+        "first_n": 35946,
+        "end_n": 39022,
+        "integrity": {
+          "enable_start": true,
+          "enable_end": true,
+          "overruns_start": 0,
+          "overruns_end": 0,
+          "depth_end": 4,
+          "depth": 65536,
+          "period_ns": 1000000,
+          "ini_period_ns": 1000000,
+          "period_ns_start": 1000000,
+          "period_ns_end": 1000000,
+          "thread_start": [
+            "motion-command-handler",
+            "motion-controller",
+            "ddt_x",
+            "ddt_xv",
+            "ddt_y",
+            "ddt_yv",
+            "ddt_z",
+            "ddt_zv",
+            "vel_xy",
+            "vel_xyz",
+            "surf-dx",
+            "surf-dy",
+            "surf-dx2",
+            "surf-dy2",
+            "surf-tilt",
+            "surf-curve",
+            "surf-z",
+            "sim-toolsetter.1",
+            "sim-toolsetter.0",
+            "limit_speed",
+            "lowpass_velocity",
+            "scale_to_rpm",
+            "near_speed",
+            "encoder.capture-position",
+            "sim-encoder.update-speed",
+            "comp_x",
+            "comp_y",
+            "comp_z",
+            "or2_0",
+            "scale.servo",
+            "pwmgen.update",
+            "pwmgen.make-pulses",
+            "oneshot.0",
+            "and2.0",
+            "and2.1",
+            "and2.2",
+            "webui-hb-latch",
+            "time.0",
+            "not.0",
+            "sampler.0"
+          ],
+          "thread_end": [
+            "motion-command-handler",
+            "motion-controller",
+            "ddt_x",
+            "ddt_xv",
+            "ddt_y",
+            "ddt_yv",
+            "ddt_z",
+            "ddt_zv",
+            "vel_xy",
+            "vel_xyz",
+            "surf-dx",
+            "surf-dy",
+            "surf-dx2",
+            "surf-dy2",
+            "surf-tilt",
+            "surf-curve",
+            "surf-z",
+            "sim-toolsetter.1",
+            "sim-toolsetter.0",
+            "limit_speed",
+            "lowpass_velocity",
+            "scale_to_rpm",
+            "near_speed",
+            "encoder.capture-position",
+            "sim-encoder.update-speed",
+            "comp_x",
+            "comp_y",
+            "comp_z",
+            "or2_0",
+            "scale.servo",
+            "pwmgen.update",
+            "pwmgen.make-pulses",
+            "oneshot.0",
+            "and2.0",
+            "and2.1",
+            "and2.2",
+            "webui-hb-latch",
+            "time.0",
+            "not.0",
+            "sampler.0"
+          ],
+          "reader_overrun": false,
+          "reader_alive": true,
+          "end_read_errors": []
+        },
+        "problems": [],
+        "hal": [
+          [
+            "getp",
+            "sampler.0.enable"
+          ],
+          [
+            "getp",
+            "sampler.0.overruns"
+          ],
+          [
+            "show",
+            "thread",
+            "servo-thread"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "7"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "-301"
+          ],
+          [
+            "sets",
+            "natv-mark",
+            "8"
+          ],
+          [
+            "getp",
+            "sampler.0.enable"
+          ],
+          [
+            "getp",
+            "sampler.0.overruns"
+          ],
+          [
+            "getp",
+            "sampler.0.curr-depth"
+          ],
+          [
+            "show",
+            "thread",
+            "servo-thread"
+          ]
+        ],
+        "samples": 3076,
+        "file": "servo-abort-n9-probe.jsonl",
+        "time_file": "servo-abort-n9-probe.time.json"
+      }
+    ]
+  },
+  "limits": [
+    "Builder gate and native report read, not independently rerun in full.",
+    "Native report predates the final browser/header-only commits; no native run by Codex.",
+    "Mutant totals in the request are not independently certified here.",
+    "Own browser test: Chromium, mocked gateway, CSS viewport; not real browser zoom."
+  ]
+}

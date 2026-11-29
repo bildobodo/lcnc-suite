@@ -1,0 +1,81 @@
+
+ RUN  v4.1.8 /tmp/codex-r525-review/lcnc-webui
+
+ × src/codex-r525.test.ts > R525: late dropped_command of a tracked stop stays in the button channel 21ms
+   → expected 1 to be +0 // Object.is equality
+ × src/codex-r525.test.ts > R525: late send_failed of a tracked stop stays in the button channel 1ms
+   → expected 1 to be +0 // Object.is equality
+ × src/codex-r525.test.ts > R525: an old stop's late refusal after a newer successful press stays out of the generic channel 1ms
+   → expected 1 to be +0 // Object.is equality
+ ✓ src/codex-r525.test.ts > R525 control: a current refusal belongs to its button 0ms
+ ✓ src/codex-r525.test.ts > R525 control: an untracked command's error remains a generic notification 0ms
+ × src/codex-r525.test.ts > R525: replacing the worker ends its old status before the new open 1ms
+   → expected true to be false // Object.is equality
+ ✓ src/codex-r525.test.ts > R525 control: normal close invalidates the old status 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/codex-r525.test.ts > R525: late dropped_command of a tracked stop stays in the button channel
+ FAIL  src/codex-r525.test.ts > R525: late send_failed of a tracked stop stays in the button channel
+AssertionError: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ src/codex-r525.test.ts:62:29
+     60|   await expect(p).resolves.toEqual({ kind: "no_reply" });
+     61|   onEvent!({ type: "error", kind, msg: "abort", req_id: id });
+     62|   expect(unreadCount.value).toBe(0);
+       |                             ^
+     63|   expect(messages.value.at(-1)).toMatchObject({ quiet: true, uncounted…
+     64| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  src/codex-r525.test.ts > R525: an old stop's late refusal after a newer successful press stays out of the generic channel
+AssertionError: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ src/codex-r525.test.ts:75:29
+     73|   await expect(second).resolves.toEqual({kind:"ok"});
+     74|   reply({req_id:oldId,ok:false,error:"STOP_NOT_TAKEN: controller read …
+     75|   expect(unreadCount.value).toBe(0);
+       |                             ^
+     76| });
+     77|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  src/codex-r525.test.ts > R525: replacing the worker ends its old status before the new open
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/codex-r525.test.ts:98:29
+     96|   onEvent!({ type: "open", attempt:0, dtMs:1 });
+     97|   expect(status.value?.data?.marker).toBe("old");
+     98|   expect(statusFresh.value).toBe(false);
+       |                             ^
+     99| });
+    100|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 3 passed (7)
+   Start at  04:23:59
+   Duration  295ms (transform 155ms, setup 0ms, import 212ms, tests 25ms, environment 0ms)
+

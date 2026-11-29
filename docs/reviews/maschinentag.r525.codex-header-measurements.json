@@ -1,0 +1,604 @@
+{
+  "width-sweep": [
+    {
+      "width": 548,
+      "before": {
+        "x": 448,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 448,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 552,
+      "before": {
+        "x": 452,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 452,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 556,
+      "before": {
+        "x": 456,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 456,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 560,
+      "before": {
+        "x": 460,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 460,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 564,
+      "before": {
+        "x": 464,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 464,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 568,
+      "before": {
+        "x": 468,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 468,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 572,
+      "before": {
+        "x": 472,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 472,
+        "y": 127.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 576,
+      "before": {
+        "x": 476,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 476,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 580,
+      "before": {
+        "x": 480,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 480,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 584,
+      "before": {
+        "x": 484,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 484,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 588,
+      "before": {
+        "x": 488,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 488,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 592,
+      "before": {
+        "x": 492,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 492,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 596,
+      "before": {
+        "x": 496,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 496,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 600,
+      "before": {
+        "x": 500,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 500,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 604,
+      "before": {
+        "x": 504,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 504,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 608,
+      "before": {
+        "x": 508,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 508,
+        "y": 111.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 612,
+      "before": {
+        "x": 512,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 512,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 616,
+      "before": {
+        "x": 516,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 516,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 620,
+      "before": {
+        "x": 520,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 520,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 624,
+      "before": {
+        "x": 524,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 524,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 628,
+      "before": {
+        "x": 528,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 528,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 632,
+      "before": {
+        "x": 532,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 532,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 636,
+      "before": {
+        "x": 536,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 536,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 640,
+      "before": {
+        "x": 540,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 540,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 644,
+      "before": {
+        "x": 544,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 544,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 648,
+      "before": {
+        "x": 548,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 548,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 652,
+      "before": {
+        "x": 552,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 552,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 656,
+      "before": {
+        "x": 556,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 556,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 660,
+      "before": {
+        "x": 560,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 560,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 664,
+      "before": {
+        "x": 564,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 564,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 668,
+      "before": {
+        "x": 568,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 568,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 672,
+      "before": {
+        "x": 572,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 572,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 676,
+      "before": {
+        "x": 576,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 576,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 680,
+      "before": {
+        "x": 580,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 580,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 684,
+      "before": {
+        "x": 584,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 584,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 688,
+      "before": {
+        "x": 588,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 588,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 692,
+      "before": {
+        "x": 592,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 592,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 696,
+      "before": {
+        "x": 596,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 596,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    },
+    {
+      "width": 700,
+      "before": {
+        "x": 600,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      },
+      "after": {
+        "x": 600,
+        "y": 91.5,
+        "width": 78,
+        "height": 33
+      }
+    }
+  ],
+  "held-initialization": {
+    "before": {
+      "x": 456,
+      "y": 111.5,
+      "width": 78,
+      "height": 33
+    },
+    "after": {
+      "x": 456,
+      "y": 127.5,
+      "width": 78,
+      "height": 33
+    }
+  },
+  "cold_start_width_css_px": 556
+}
