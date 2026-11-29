@@ -24,9 +24,21 @@ const save = () => writeFileSync(outFile, JSON.stringify(out));
 // plain context opened each page as its own window and a minimized window
 // stayed "visible" on the VM's display (runs of 2026-11-29)
 const userDir = mkdtempSync(path.join(tmpdir(), "checks-probe-"));
+// The display mode (the driver's --display): "xvfb" — headful on a private
+// Xvfb display (xvfb-run -a); "screen" — headful on the VM's own display
+// (:0: a headed window there got ONE frame per 16.7 s, run 2, 2026-11-29);
+// "headless" — no window (a background tab is never hidden there).
+const MODE = process.env.CHECKS_DISPLAY_MODE ?? (process.env.DISPLAY ? "screen" : "headless");
+// the page must render: below this many frames per second the run stops (the
+// status flush and every rAF-paced step starve — nothing measured would hold)
+const MIN_RAF = Number(process.env.CHECKS_MIN_RAF ?? 20);
+out.display = { mode: MODE, display: process.env.DISPLAY ?? null, min_raf: MIN_RAF };
 const context = await chromium.launchPersistentContext(userDir, { headless: !process.env.DISPLAY,
   viewport: { width: 1600, height: 1000 },
-  args: ["--use-angle=gl-egl", "--ignore-gpu-blocklist"], env: { ...process.env, LP_NUM_THREADS: "2" } });
+  // on Xvfb there is no GPU and no EGL display of its own: ANGLE on SwiftShader
+  args: MODE === "xvfb" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+                        : ["--use-angle=gl-egl", "--ignore-gpu-blocklist"],
+  env: { ...process.env, LP_NUM_THREADS: "2" } });
 try {
   const page = context.pages()[0] ?? await context.newPage();
   // as the browser specs run (openLayout): no motion — a pulsing banner or a
@@ -37,6 +49,27 @@ try {
   page.on("console", (m) => { if (m.type() === "error") out.console.push(m.text().slice(0, 300)); });
   await page.goto(url);
   await page.locator("input.setupInput").first().waitFor({ timeout: 60_000 });
+  // The pre-check: frames per second over 3 s (a starved loop answers when the
+  // timer does, with what it counted) and the WebGL renderer the page gets.
+  const rafRate = (ms) => page.evaluate((ms) => new Promise((res) => {
+    let n = 0, on = true; const t0 = performance.now();
+    const f = () => { if (!on) return; n++; requestAnimationFrame(f); };
+    requestAnimationFrame(f);
+    setTimeout(() => { on = false; const dt = performance.now() - t0; res({ n, ms: Math.round(dt), per_s: +(n * 1000 / dt).toFixed(1) }); }, ms);
+  }), ms);
+  const pre = await rafRate(3000);
+  const gl = await page.evaluate(() => {
+    const g = document.createElement("canvas").getContext("webgl2");
+    return g ? String(g.getParameter(g.RENDERER)) : null;
+  });
+  const vis0 = await page.evaluate(() => document.visibilityState);
+  rec("raf_check", { at: "start", ...pre, gl, vis: vis0 });
+  out.raf_check = { ...pre, gl, vis: vis0 };
+  if (!(pre.per_s >= MIN_RAF) || !gl) {
+    out.errors.push(`pre-check failed (${MODE}): ${pre.per_s} frames/s (needs ${MIN_RAF}), WebGL ${gl ?? "none"} — nothing run`);
+    save();
+    throw new Error(out.errors.at(-1));
+  }
   const diag = (fn, arg) => page.evaluate(fn, arg);
   const pageNow = () => page.evaluate(() => performance.now());
   const tick = () => page.evaluate(() => window.__viewerDiag?.collisionTick?.() ?? null);
@@ -119,7 +152,8 @@ try {
                       await st.cdp.detach().catch(() => {}); }
         await page.bringToFront(); await other.close(); other = null;
         await page.waitForTimeout(300);
-        rec("vis_after_exit", { vis: await page.evaluate(() => document.visibilityState) });
+        // and it renders again (1 s of frames, recorded — the follow-up's ticks wait that long)
+        rec("vis_after_exit", { vis: await page.evaluate(() => document.visibilityState), raf: await rafRate(1000) });
       },
     },
     run: {

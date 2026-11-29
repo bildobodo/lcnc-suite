@@ -6,6 +6,9 @@ set -uo pipefail
 C=$1; TAG=${2:-checks}; shift 2; EXTRA="$*"
 WT=/home/cnc/lcnc-suite-checks; PY=$WT/lcnc-gateway/.venv/bin/python3
 FLAG=/home/cnc/claude-work/live-tier/codex-review.flag
+# the default display is a private Xvfb (checks_native --display xvfb): refused here, before any unit, without xvfb-run
+case " $EXTRA " in *" --display screen "*|*" --display headless "*) ;; *)
+  command -v xvfb-run >/dev/null || { echo "$(date -Is) xvfb-run not installed — pass --display screen or headless"; exit 2; } ;; esac
 while [ -e "$FLAG" ]; do echo "$(date -Is) codex flag present — waiting"; sleep 60; done
 while systemctl --user is-active -q native-run; do echo "$(date -Is) a native-run unit is active — waiting"; sleep 10; done
 RUN=/home/cnc/claude-work/checks/natives/runs/$(date +%Y%m%dT%H%M%S)-$TAG

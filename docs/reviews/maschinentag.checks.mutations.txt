@@ -29,18 +29,22 @@ RED          R516 B: the show boundary ignored
 RED          R516 B: a bool taken as an epoch
 # M18 (a repair admitted for any run): EQUIVALENT — a reply for another request is dropped by m.id !== _colReqId before the repair; the repair names the job of ITS request (_colJobOfReq)
 # browser mutations (runner: maschinentag.checks.mutations_browser.py), each built (vue-tsc -b) and its guard specs run under the heavy lock in the run worktree
-# at d4a45088 (2026-11-29, chain-3) — the PRE-REBASE head (now d81c7ce6 on the branch): these ten predate the rebase onto start and G6's rewrite (1d61b118, 6e560dd6); only M3 and M10 below are proven on the rebased tree; RED = a non-zero exit of the guard specs (the runner names no assertion):
-RED          M1 the camera pause restored
-RED          M2 the hidden pause restored
-RED          M4 the run's 2-shard cap restored
-RED          M6 a pause while a dialog is open
-RED          M9 the rotary park removed
-RED          M13 a start allowed while hidden
-RED          M15 the admission on document.hidden alone
-RED          M19 a repair blocked by the admission
-RED          the run check's full phase refused while closed
-RED          no catch-up at the opening
-# M3 the decode pause restored: GREEN at d4a45088 — a guard gap: G6 had no step with a check COMPUTING through a decode; 1d61b118 pinned the re-parse and the decode edges (a busy check asserted at each), 6e560dd6 named the parse by the program's base name (a full path held nothing), then:
-RED          M3 the decode pause restored (6e560dd6)
-# M10 the re-parse pause restored: GREEN at d4a45088 and 6e560dd6 — an INERT mutant, not a guard gap: its edge test read _hold.state before `_hold = r.hold`, so it compared the old state with itself and never posted a pause; the mutant now reads r.hold.state, then:
-RED          M10 the re-parse pause restored (6e560dd6, 2026-11-29: G6 "the re-parse paused nothing" got {pause, why: "diag"}; E1 "no hold through the gaps" got "diag on")
+# at the head 3d5891b8 (2026-11-29, the whole table; the failing test and its assertion per mutant, from the runner's per-mutant log):
+RED          M1 the camera pause restored — G6 "a drag, a dialog, a hidden tab: no pause" (G1 PASSED: see below)
+RED          M2 the hidden pause restored — G2 "the check computed through the hidden phase"; G6 "a drag, a dialog, a hidden tab: no pause"
+RED          M3 the decode pause restored — G6 "the decode paused nothing"
+RED          M4 the run's 2-shard cap restored — collisions:741 "no run cap (G4)"
+RED          M6 a pause while a dialog is open — G3 "the check computed with the dialog open"
+RED          M9 the rotary park removed — bake-hold:732 E1 (parked by a rotary jog), collisions:911 (a rotary move parks), collisions:1136 (P6-d0)
+RED          M10 the re-parse pause restored — G6 "the re-parse paused nothing"; E1 "no hold through the gaps"
+RED          M13 a start allowed while hidden — S4c "closed, owed, refused"; S4a "the adoption's re-check was refused"; S4d "the older epoch's frame opens nothing"
+RED          M15 the admission on document.hidden alone — S4a "the adoption's re-check was refused"
+RED          M19 a repair blocked by the admission — S7 "the repair re-posted"
+RED          the run check's full phase refused while closed — collisions:708 "the full phase followed and ended while hidden"
+RED          no catch-up at the opening — S4c, S4d (the opening's re-check)
+# M1: G1 ("the check computes through a camera drag") PASSED with the camera pause restored — green for the wrong reason: its drag pressed at a
+#   fixed fraction of the canvas box, where (at its 800 x 600 viewport) an overlay may take the press, so no camera moved and nothing paused.
+#   G1 now presses where the canvas itself takes it (elementFromPoint) and asserts the drag moved the camera — NOT YET RUN (G1 clean + M1 owed).
+# Earlier: M3 was GREEN at d4a45088 (a guard gap: G6 had no step with a check computing through a decode; 1d61b118 pinned it, 6e560dd6 named
+#   the parse by its base name); M10 was GREEN at d4a45088 and 6e560dd6 (an INERT mutant: it read _hold.state before `_hold = r.hold`; it now
+#   reads r.hold.state). The runner's earlier table (d4a45088, the pre-rebase head) is superseded by this one.

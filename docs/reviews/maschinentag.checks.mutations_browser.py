@@ -3,9 +3,10 @@ the build and its guard specs run, the file restored. Run under the heavy
 lock from the RUN worktree's root (never the working tree):
     python3 /home/cnc/claude-work/checks/mutations_browser.py [name-filter…]
 Every line must read RED."""
-import subprocess, sys, time
+import os, re, subprocess, sys, time
 from pathlib import Path
 TV = Path("lcnc-webui/src/ThreeViewer.vue")
+LOGDIR = os.environ.get("MUT_LOG_DIR")   # optional: the whole Playwright output per mutant
 ONM = '  controls.addEventListener("change", requestRender);\n'
 MUTS = [
  ("M1 the camera pause restored", TV, ONM, ONM + '  controls.addEventListener("start", () => { _colWorker?.postMessage({ pause: _colReqId, why: "diag" }); });\n  controls.addEventListener("end", () => { _colWorker?.postMessage({ resume: _colReqId, why: "diag" }); });\n',
@@ -53,7 +54,19 @@ def main():
             if b.returncode:
                 print(f"{'BUILD FAIL':12} {name}: {b.stdout[-400:]}{b.stderr[-400:]}", flush=True); continue
             r = sh(["npx", "playwright", "test", *specs, "--grep", grep, "--reporter=line"], cwd="lcnc-webui", timeout=3600)
-            fails = [ln.strip() for ln in r.stdout.splitlines() if "›" in ln and ("✘" in ln or "failed" in ln.lower())][:4]
+            # the whole output per mutant, and each failing test with its assertion
+            # (the line reporter prints "  N) [project] › spec:line › title" then "Error: …")
+            if LOGDIR:
+                (Path(LOGDIR) / f"{name.split()[0] if name[0] == 'M' else name.replace(' ', '_')[:40]}.log").write_text(r.stdout + r.stderr)
+            out = [re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", ln) for ln in r.stdout.splitlines()]   # the reporter's cursor codes
+            fails = []
+            for i, ln in enumerate(out):
+                m = re.match(r"^\s+\d+\) .*› (.*)$", ln)
+                if not m:
+                    continue
+                err = next((x.strip() for x in out[i + 1:i + 12] if x.strip().startswith("Error:")), "?")
+                fails.append(f"{m.group(1).rstrip(' ─')[:60]} :: {err[:120]}")
+            fails = list(dict.fromkeys(fails))[:4]
             print(f"{'RED' if r.returncode else 'GREEN (!)':12} {name} [{round(time.time()-t0)} s] {fails}", flush=True)
         finally:
             path.write_text(src)

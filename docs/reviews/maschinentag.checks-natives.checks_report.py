@@ -125,7 +125,10 @@ def main(run: Path) -> int:
                         for n, v in zip(names, verdicts)],
            "follow_up": {ph["name"]: ph.get("follow") for ph in phases if ph.get("ticks")},
            "events": events, "visible": visible, "costs": costs, "driver_events": ck.get("driver_events"),
-           "probe_errors": probe.get("errors"), "headful": probe.get("headful"), "program": ck.get("program")}
+           "probe_errors": probe.get("errors"), "headful": probe.get("headful"), "program": ck.get("program"),
+           # the display the page ran on and the pre-check (frames/s, WebGL), and its frames after each real hidden spell
+           "display": probe.get("display"), "raf_check": probe.get("raf_check"),
+           "raf_after_hidden": [r.get("raf") for r in probe.get("records", []) if r.get("kind") == "vis_after_exit"]}
     (run / "checks-report.json").write_text(json.dumps(out, indent=1))
     ok = all(v["ok"] for v in out["verdicts"]) and not skipped and len({n.split("#")[0] for n in names}) == 6
     print(json.dumps({"phases_ok": ok, "verdicts": [(v["phase"], v["ok"], v["why"][:2]) for v in out["verdicts"]],

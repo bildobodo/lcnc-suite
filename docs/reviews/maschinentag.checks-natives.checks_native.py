@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,6 +43,23 @@ def big_program(n: int) -> str:
         y = 20 + ((i // 2) % 12000) * 0.05
         lines.append(f"G1 X{20 if i % 2 else 600} Y{y:.2f} F6000")
     return "\n".join(lines + ["G0 Z-5", "M2"]) + "\n"
+
+
+def near_program(z: float, rows: int, length: float, pitch: float) -> str:
+    """A SHORT contact-near path (plan A, 2026-11-29): a serpentine at one
+    machine height where the closest pair stays just outside the 2 mm margin
+    — every move costs the sweep its finest steps, not its line count (the
+    200 k-line raster cost the page 3-5 s per bake on the VM and checked in
+    9-15 s). The height comes from fixture_estimate.ts (offline, same model)."""
+    lines = ["(checks-through VM measurement: contact-near serpentine)", "G21 G90 G17 G94", "G53 G0 Z-5",
+             "G53 G0 X100 Y100", f"G53 G1 Z{z:.3f} F3000"]
+    for r in range(rows):
+        y = 100 + r * pitch
+        a, b = (100 + length, 100) if r % 2 else (100, 100 + length)
+        if r:
+            lines.append(f"G53 G1 X{a:.3f} Y{y:.3f} F6000")
+        lines.append(f"G53 G1 X{b:.3f} Y{y:.3f} F6000")
+    return "\n".join(lines + ["G53 G0 Z-5", "M2"]) + "\n"
 
 
 def make_step(nr, args):
@@ -81,9 +100,16 @@ def make_step(nr, args):
             nr._short(c, line)
         nr._routine(c, "G53 G0 Z-5", require_busy=False, deadline=60.0)
         t0 = time.time()
-        nr._load_program(ctx, c, "checks_big.ngc", big_program(args.lines), timeout=600)
+        if args.fixture == "near":
+            text = near_program(args.z, args.rows, args.length, args.pitch)
+            prog = {"fixture": "near", "z": args.z, "rows": args.rows, "length": args.length, "pitch": args.pitch,
+                    "lines": text.count("\n")}
+        else:
+            text = big_program(args.lines)
+            prog = {"fixture": "raster", "lines": args.lines}
+        nr._load_program(ctx, c, "checks_big.ngc", text, timeout=600)
         settle(timeout=600)
-        rep["program"] = {"lines": args.lines, "load_s": round(time.time() - t0, 1)}
+        rep["program"] = {**prog, "load_s": round(time.time() - t0, 1)}
 
         steps = [{"do": "wait", "ms": 5000}]
         # the BASELINE: this new device's simulation is off — no check
@@ -113,11 +139,21 @@ def make_step(nr, args):
         json.dump(steps, f)
         f.close()
         out = run / "probe.json"
-        env = dict(**__import__("os").environ)
-        env.setdefault("DISPLAY", ":0")
+        env = dict(os.environ)
+        env["CHECKS_DISPLAY_MODE"] = args.display
+        cmd = ["node", str(PROBE), str(ctx["tree"]), URL, f.name, str(out)]
+        if args.display == "xvfb":
+            # a private Xvfb display per run (-a: the first free number)
+            env.pop("DISPLAY", None)
+            env.pop("XAUTHORITY", None)
+            cmd = [shutil.which("xvfb-run") or "xvfb-run", "-a", "-s", "-screen 0 1920x1200x24 -nolisten tcp", *cmd]
+        elif args.display == "screen":
+            env.setdefault("DISPLAY", ":0")
+        else:
+            env.pop("DISPLAY", None)
+        rep["display"] = args.display
         rep["clock"] = {"wall": time.time(), "mono": time.monotonic()}
-        p = subprocess.Popen(["node", str(PROBE), str(ctx["tree"]), URL, f.name, str(out)],
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
         z = 0.0
         events = []
         while p.poll() is None:
@@ -189,7 +225,20 @@ def main(argv=None) -> int:
     ap.add_argument("--run-dir", type=Path, required=True)
     ap.add_argument("--commit", required=True)
     ap.add_argument("--lines", type=int, default=200_000)
+    ap.add_argument("--fixture", choices=["raster", "near"], default="near")
+    ap.add_argument("--z", type=float, default=None, help="near: the machine height (fixture_estimate.ts)")
+    ap.add_argument("--rows", type=int, default=200)
+    ap.add_argument("--length", type=float, default=400.0)
+    ap.add_argument("--pitch", type=float, default=2.0)
+    ap.add_argument("--display", choices=["xvfb", "screen", "headless"], default="xvfb",
+                    help="xvfb: headful on xvfb-run -a; screen: the VM's :0; headless: no window")
     a = ap.parse_args(argv)
+    if a.fixture == "near" and a.z is None:
+        print("checks_native: --fixture near needs --z (from fixture_estimate.ts)")
+        return 2
+    if a.display == "xvfb" and not shutil.which("xvfb-run"):
+        print("checks_native: --display xvfb needs xvfb-run (not installed) — or --display screen / headless")
+        return 2
     sys.path.insert(0, str(a.scripts.resolve() / "scripts"))
     import native_run as nr
     from test_support.heavy_lock import heavy_lock
