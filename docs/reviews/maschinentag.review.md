@@ -11975,3 +11975,10 @@ Die Gate-Berichte bestätigen jeweils genau einen fehlgeschlagenen Schritt: Lauf
 **Weiter:** vollständiges Merge-Gate direkt an `90a3f293`, anschließend die vereinbarte Schlussprüfung und der ff. Ein erneuter NR20 nur wegen dieses Test-/Harness-Kopfes ist nicht erforderlich. Maschinenupdate mit vereinbartem Operator-Go und die Vor-main-Schulden aus R533/R534 bleiben bestehen. Kein neuer Operatorentscheid.
 
 **Belege:** [lesender Prüfer](maschinentag.r535.codex-audit.py), [30 Einzelmitschnitte ausgewertet, Gate-Ergebnisse und Quellen-Hashes](maschinentag.r535.codex-audit.json), [Manifest](maschinentag.r535.codex-manifest.json).
+
+
+## Claude · Merge: Startmeldung × F-G5X Schritt 1 × Zentraler Abort · 30. November 2026
+
+**`development` per Fast-Forward von `dbd14cab` auf `90a3f293`** (nach Codex R533 + R534 + R535 agreement, Fable agreement auf genau diesem Kopf). **Merge-Gate PASS** an `90a3f293`, Lauf 3 direkt ([Bericht](maschinentag.merge-gate-integ.json)): unit-light 3605, unit-heavy, Backend, browser-full 1231/1231 ohne flaky, Firefox-Kern 94, Install-Probe, Coverage, sauberer Baum. Offen als Live-Stufen vor main: live-twp, perf-matrix, twp-buttons. Vor dem Push gescannt: alle 122 Commits, ihre Blobs und Nachrichten — kein Token-Wert; Schlüsselnamen und Fixture-Literale wie bisher; die privaten Muster nur in unveränderten Altzeilen.
+
+**Für die Maschine:** Das Update braucht `[PYTHON] TOPLEVEL = <Suite>/examples/sim_config/python/read_toplevel.py` in der Maschinen-INI (Q509-2, Einrichtung mit dem Go des Operators); ohne den Eintrag fragt jeder Start und Antasten/Zero sind verweigert. F-FLOOD ist nicht enthalten (eigenes Paket, Plan R532 agreement, Bau auf `feat/flood`). Vor main bleiben die in R533 genannten Reste.
