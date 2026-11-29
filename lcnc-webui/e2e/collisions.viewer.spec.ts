@@ -2765,13 +2765,18 @@ test("a model change before the run's start: the run's own check on the new mode
   await ctl({ op: "quiet", on: true });
   const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
   try {
-    // the bed 0.01 mm higher: another model key (the rebuild drops the idle result)
+    // the bed 0.01 mm higher: another model key. The finished idle result is
+    // still there at the run's entry (the key's modelKey mutant took it over,
+    // R517 mutants) — the model key alone keeps it from the run
     const parts = machine.parts.map((p: any) => (p.id === "machine_bed" ? { ...p, translate: [0, 0, 0.01] } : p));
     await ctl({ op: "setViewerInit", data: { units: "mm", stl_base_url: "/xyzac-model/", axes: ["X", "Y", "Z", "A", "C"],
       parts, groups: machine.groups, kinematics: machine.kinematics, workGroup: machine.workGroup, toolGroup: machine.toolGroup } });
     await enterProvenRun(file, 5121, 23, startFrom(idle.basis));
-    await expect.poll(() => runLog(page), { timeout: 90_000 }).toContain("done");
+    // its own check finished OR the old result taken over — then never the take-over
+    await expect.poll(async () => { const l = await runLog(page); return l.includes("done") || l.includes("reuse"); },
+      { timeout: 90_000 }).toBe(true);
     expect(await runLog(page), "never taken over").not.toContain("reuse");
+    expect(await runLog(page)).toContain("done");
   } finally {
     clearInterval(answering);
   }
