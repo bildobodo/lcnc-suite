@@ -1,0 +1,152 @@
+[
+  {
+    "after": {
+      "a": 0.0,
+      "kins": 0.0,
+      "x": 7.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "before": {
+      "a": 30.0,
+      "kins": 0.0,
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "change": "none",
+    "cmd": "set_wcs",
+    "error": null,
+    "ok": true,
+    "own_link": true,
+    "stamp_waits": [
+      "#5232=0.000000 #5233=0.000000 #5234=7.000000 #5235=0.000000 #5236=0.000000 #5231=1.000000"
+    ],
+    "success_trace": true
+  },
+  {
+    "after": {
+      "a": 0.0,
+      "kins": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "before": {
+      "a": 30.0,
+      "kins": 0.0,
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "change": "none",
+    "cmd": "clear_wcs",
+    "error": null,
+    "ok": true,
+    "own_link": true,
+    "stamp_waits": [
+      "#5232=0.000000 #5233=0.000000 #5234=0.000000 #5235=0.000000 #5236=0.000000 #5231=1.000000"
+    ],
+    "success_trace": true
+  },
+  {
+    "after": {
+      "a": 0.0,
+      "kins": 0.0,
+      "x": 7.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "before": {
+      "a": 30.0,
+      "kins": 0.0,
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "change": "revoke",
+    "cmd": "set_wcs",
+    "error": "Work offset written \u2014 connection changed, not read back",
+    "ok": false,
+    "own_link": false,
+    "stamp_waits": [
+      "#5232=0.000000 #5233=0.000000 #5234=7.000000 #5235=0.000000 #5236=0.000000 #5231=1.000000"
+    ],
+    "success_trace": true
+  },
+  {
+    "after": {
+      "a": 0.0,
+      "kins": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "before": {
+      "a": 30.0,
+      "kins": 0.0,
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "change": "revoke",
+    "cmd": "clear_wcs",
+    "error": "Work offset written \u2014 connection changed, not read back",
+    "ok": false,
+    "own_link": false,
+    "stamp_waits": [
+      "#5232=0.000000 #5233=0.000000 #5234=0.000000 #5235=0.000000 #5236=0.000000 #5231=1.000000"
+    ],
+    "success_trace": true
+  },
+  {
+    "after": {
+      "a": 0.0,
+      "kins": 0.0,
+      "x": 7.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "before": {
+      "a": 30.0,
+      "kins": 0.0,
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "change": "replace",
+    "cmd": "set_wcs",
+    "error": "Work offset written \u2014 connection changed, not read back",
+    "ok": false,
+    "own_link": false,
+    "stamp_waits": [
+      "#5232=0.000000 #5233=0.000000 #5234=7.000000 #5235=0.000000 #5236=0.000000 #5231=1.000000"
+    ],
+    "success_trace": true
+  },
+  {
+    "after": {
+      "a": 0.0,
+      "kins": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "before": {
+      "a": 30.0,
+      "kins": 0.0,
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "change": "replace",
+    "cmd": "clear_wcs",
+    "error": "Work offset written \u2014 connection changed, not read back",
+    "ok": false,
+    "own_link": false,
+    "stamp_waits": [
+      "#5232=0.000000 #5233=0.000000 #5234=0.000000 #5235=0.000000 #5236=0.000000 #5231=1.000000"
+    ],
+    "success_trace": true
+  }
+]

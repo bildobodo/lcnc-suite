@@ -1,0 +1,417 @@
+
+## lcnc-gateway/gateway.py @ b3edcada
+
+646:     """Run `store` — one session-cache assignment of a value read through
+647:     `owner` — only while `owner` is the published Link, compared under
+648:     _link_lock (where every Link change clears the caches): a reader whose
+649:     Link was replaced keeps its value for itself and stores nothing (traced
+650:     after the lock). True when stored."""
+651:     with _link_lock:
+652:         stored = owner is not None and owner is _link
+653:         if stored:
+654:             store()
+655:     if not stored:
+656:         _trace.emit("lcnc.cache_store_refused", cache=what, seq=owner.seq if owner is not None else None)
+657:     return stored
+658: 
+6524: #: a named-row read-back whose Link was revoked or replaced before it was
+6525: #: adopted, or before the answer (R520 MT-I57 Rest A): the G10 may have taken
+6526: #: effect — only its read-back is not confirmed
+6527: WCS_TXT_LINK_CHANGED = "Work offset written — connection changed, not read back"
+6528: 
+6529: 
+6530: def _wcs_link_lost(owner: Link) -> Optional[Dict[str, Any]]:
+6531:     """The answer of a named-row write whose Link is no longer the published
+6532:     one (R520): no success, the table as the gateway holds it; None while
+6533:     `owner` is still current."""
+6534:     if _link_is_current(owner):
+6535:         return None
+6536:     _trace.emit("wcs.link_changed", level="warn", seq=owner.seq)
+6537:     return {"ok": False, "error": WCS_TXT_LINK_CHANGED, "table": [row.copy() for row in _wcs_cache]}
+6538: 
+6539: 
+6540: def _wcs_file_identity() -> Optional[Tuple[str, int]]:
+6541:     """The parameter file's path and inode now (None: no file)."""
+6606:         for k, (n, field) in want.items():
+6607:             got.setdefault(n, {})[field] = float(vals[k])
+6608:         source = "file"
+6609:     # The cells to write, built OUTSIDE _link_lock from the read alone (no
+6610:     # row content is read here, so nothing can go stale before the put);
+6611:     # under the lock only plain item assignments IN PLACE — the same cells
+6612:     # the former `row.update(fields)` wrote, each row object kept: a
+6613:     # concurrent writer of another field (the poller's var-file seed, a
+6614:     # touch-off's g5x read-back) keeps its value, and a holder of the row
+6615:     # object never writes into a dropped one (no whole-row replacement).
+6616:     cells = [(n - 1, field, value) for n, fields in got.items() if 1 <= n <= len(_wcs_cache)
+6617:              for field, value in fields.items()]
+6618: 
+6619:     def adopt() -> None:
+6620:         for i, field, value in cells:
+6621:             _wcs_cache[i][field] = value
+6622:     if not _owned_store("wcs_read_back", owner, adopt):
+6623:         _trace.emit("wcs.read_back_link_changed", level="warn", what=what, source=source, seq=owner.seq)
+6624:         return WCS_TXT_LINK_CHANGED
+6625:     _trace.emit("wcs.read_back", what=what, rows=sorted(got), source=source)
+6626:     return None
+6627: 
+6628: 
+10232:         # interpreter, no status snapshot is consulted any more.
+10233:         _metric = get_machine_units() != "in"
+10234:         clearance = 25.0 if _metric else 1.0
+10235:         # The active fixture's W1 stamp: Machine frame returns the table
+10236:         # to the touch-off angle before X/Y (goto_zero_plan).
+10237:         _stamp = None
+10238:         if pstate.g5x_index is not None:
+10239:             _stamp = _prov_cache.get(finite_int(pstate.g5x_index, lo=1))
+10240:         lines, why = goto_zero_plan(pstate, None, clearance, stamp=_stamp, metric=_metric)
+10241:         if why or lines is None:   # (a plan or its refusal: goto_zero_plan)
+10242:             _trace.emit("goto.zero_refused", level="warn", reason=why,
+10243:                         kins_type=pstate.kins_type, g5x_index=pstate.g5x_index)
+10244:             return {"ok": False, "error": why}
+11299:             # R518 MT-I57: a partial clear is no success; what LinuxCNC holds
+11300:             # now comes back from its own file, never from the request
+11301:             why = await _wcs_read_back("clear_wcs", written, owner)
+11302:             done = ", ".join(_WCS_NAMES[q - 1] for q in written)
+11303:             lost = why == WCS_TXT_LINK_CHANGED or not _link_is_current(owner)
+11304:             return {"ok": False, "error": (_wcs_outcome_text(f"{_WCS_NAMES[failed_at - 1]} clear", failed_rc)
+11305:                                            + (f" ({done} cleared)" if done else "")
+11306:                                            + ("; connection changed" if lost else "")),
+11307:                     "table": [row.copy() for row in _wcs_cache]}
+11308:         why = await _wcs_read_back("clear_wcs", indices, owner)
+11309:         if why:
+11310:             return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
+11311:         lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
+11312:         if lost:
+11313:             return lost
+11314:         # A cleared offset is still an ESTABLISHED one — zeros touched
+11315:         # off at whatever pose the table is at now. Stamping it keeps
+11316:         # the record true; leaving the previous stamp behind would make
+11317:         # it describe an offset that no longer exists. (Full-triple
+11318:         # write, so the mixed-angle decision always stamps.)
+11319:         await _stamp_wcs_provenance(
+11320:             indices, {p: [finite_float(_wcs_cache[p - 1].get(k, 0.0)) for k in ("x", "y", "z")] for p in indices},
+11321:             wrote_all_xyz=True)
+11322:         # the stamp catches its own errors: the Link is judged once more
+11323:         # before the answer, as _g30_synch_read does (R520)
+11324:         return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in _wcs_cache]}
+11325: 
+11656:         owner = link()                     # the Link the write and its read-back belong to (R520)
+11657:         rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5)
+11658:         if _cmd_rc_failed(rc):
+11659:             # F-G5X (v2 §7, R518 MT-I57, R519 Rest B): an ERROR or an unknown
+11660:             # completion writes nothing into the cache and stamps nothing — and
+11661:             # claims no more than it knows: a timeout is no "not written"
+11662:             _trace.emit("wcs.set_failed", level="warn", rc=rc, line=line)
+11663:             return {"ok": False, "error": _wcs_outcome_text("Work offset write", rc)}
+11664:         why = await _wcs_read_back("set_wcs", [p], owner)
+11665:         if why:
+11666:             return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
+11667:         lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
+11668:         if lost:
+11669:             return lost
+11670:         # Stamp AFTER the cache update, and from the cache: a touch-off
+11671:         # may name only some axes (Z alone is the common one), so the
+11672:         # values just written are not the offset's X/Y/Z. The stamp has
+11673:         # to carry the RESULTING triple or the staleness check compares
+11674:         # against something that was never the offset.
+11675:         wrote_all = all(msg.get(k) is not None for k in ("x", "y", "z"))
+11676:         prov = await _stamp_wcs_provenance(
+11677:             [p], {p: [finite_float(_wcs_cache[ci].get(k, 0.0))
+11678:                       for k in ("x", "y", "z")]},
+11679:             wrote_all_xyz=wrote_all, prewrite_by_index={p: prewrite},
+11680:             # Typed values are fixture-frame statements, not measurements
+11681:             # at the live pose — stamp table frame (kins 0 / A 0). A
+11682:             # partial typed edit onto a fixture stamped at a real pose
+11683:             # falsifies the stamp exactly as a pose change would (the
+11684:             # override feeds the mixed-angle decision too).
+11685:             pose_override=(0.0, 0.0))
+11686:         lost = _wcs_link_lost(owner)       # the stamp catches its own errors (R520, as _g30_synch_read)
+11687:         if lost:
+11688:             return lost
+11689:         resp = {"ok": True, "table": [row.copy() for row in _wcs_cache]}
+11690:         if prov.get(p) == "cleared_mixed_angle":
+11691:             # Surface it: the operator mixed table poses in one fixture,
+11692:             # so the any-angle touch-off guarantee no longer holds for it
+11693:             # (the documented A=0 rule applies until a full re-touch).
+12314:     out = {}
+12315:     try:
+12316:         link().stat.poll()
+12317:         mask = int(getattr(_stat_now(), "axis_mask", 0))
+12318:         if not (mask & (1 << 3)):
+12319:             return out  # no A axis: nothing to record
+12320:         if pose_override is not None:
+12321:             kins_val, a_val = float(pose_override[0]), float(pose_override[1])
+12322:             return await _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
+12323:                                          prewrite_by_index, a_val, kins_val, out)
+12324:         # Joint index of A = configured axes below it (trivkins compaction,
+12325:         # the same layout canonical_to_joint_order documents). NEVER a
+12326:         # hardcoded 3: on XYZBC-style masks the slot moves. Gantry
+12327:         # duplicate-joint configs are outside this mapping (and outside the
+12355: 
+12356: 
+12357: async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
+12358:                           prewrite_by_index, a_val, kins_val, out):
+12359:     """The shared stamp/clear row loop for _stamp_wcs_provenance — one
+12360:     implementation for both pose sources (live sample vs pose_override),
+12361:     so the mixed-angle decision can never diverge between them."""
+12362:     try:
+12363:         if _prov_rows_ok is False:
+12364:             # The rows could not be seeded into the var file, so whatever is
+12365:             # stamped now evaporates at the next LinuxCNC save/restart.
+12366:             # Announce that AT STAMP TIME — a stamp that will silently
+12367:             # degrade to "assumed A=0" later is the one non-fail-safe hole.
+12368:             _trace.emit("wcs.provenance_not_persistent", level="warn",
+12369:                         indices=list(indices))
+12370:         stamped_ok = []
+12371:         for p in indices:
+12372:             xyz = values_by_index.get(p)
+12373:             if xyz is None:
+12374:                 continue
+12375:             prior = _prov_cache.get(p)
+12376:             prior_valid = False
+12377:             if prior is not None:
+12378:                 pre = (prewrite_by_index or {}).get(p)
+12379:                 # The prior stamp is believed only while its recorded triple
+12380:                 # still matched the row this write replaced — a foreign G10
+12381:                 # in between falsifies it.
+12382:                 prior_valid = pre is not None and all(
+12383:                     abs(float(prior[k]) - float(pre[i])) <= 1e-6
+12384:                     for i, k in enumerate(("x", "y", "z")))
+12385:             action = wcs_stamp_decision(
+12386:                 prior_valid,
+12387:                 prior["a"] if prior else 0.0,
+12388:                 prior["kins"] if prior else 0.0,
+12389:                 a_val, kins_val, wrote_all_xyz)
+12390:             n = wcs_prov_params(p)
+12391:             if action == "clear":
+12392:                 rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"#{n['stamped']}=0.000000"), wait=5)
+12393:                 if _cmd_rc_failed(rc):
+12394:                     out[p] = "failed"
+12395:                     _trace.emit("wcs.provenance_stamp_failed", level="warn",
+12396:                                 index=p, rc=rc, action="clear")
+12397:                     continue
+12398:                 _prov_cache.pop(p, None)
+12399:                 out[p] = "cleared_mixed_angle"
+12400:                 _trace.emit("wcs.provenance_cleared_mixed_angle", level="warn",
+12401:                             index=p, current_a=a_val, current_kins=kins_val,
+12402:                             prior_a=prior["a"] if prior else None,
+12403:                             prior_valid=prior_valid)
+12404:                 continue
+12405:             # The flag goes LAST: if this line is interrupted part-way the
+12406:             # record stays unflagged, and an incomplete record must read as
+12407:             # absent rather than as a half-truth.
+12408:             rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
+12409:                 f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
+12410:                 f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}"), wait=5)
+12411:             if _cmd_rc_failed(rc):
+12412:                 # wait_complete said no (1) or timed out (-1): the record may
+12413:                 # not exist. No success trace, no cache update — the next
+12414:                 # decision must not believe a stamp that may not be there.
+12415:                 out[p] = "failed"
+12416:                 _trace.emit("wcs.provenance_stamp_failed", level="warn",
+12417:                             index=p, rc=rc, action="stamp")
+12418:                 continue
+12419:             _prov_cache[p] = {"kins": kins_val, "a": a_val,
+12420:                               "x": float(xyz[0]), "y": float(xyz[1]),
+12421:                               "z": float(xyz[2])}
+12422:             out[p] = "stamped"
+12423:             stamped_ok.append(p)
+12424:         if stamped_ok:
+12425:             _trace.emit("wcs.provenance_stamped", level="info",
+12426:                         indices=stamped_ok, kins=kins_val, a=a_val)
+12427:     except Exception as exc:  # noqa: BLE001 - never break a touch-off
+12428:         _trace.emit("wcs.provenance_stamp_failed", level="warn", error=repr(exc))
+12429:     return out
+12430: 
+12431: 
+
+## lcnc-gateway/test_coord_gateway.py @ b3edcada
+
+919:         self.assertEqual(gateway._wcs_cache[0]["x"], 7.0)
+920:         self.assertEqual(self.stamps[0][1][1][0], 7.0)
+921: 
+922:     def test_a_new_but_incomplete_file_is_no_table(self):
+923:         """R520 (test note): a FRESH inode that lacks a row reaches the
+924:         completeness check — not the freshness one."""
+925:         import unittest.mock as um
+926:         gateway._wcs_cache[0]["x"] = 3.0
+927:         self._detector_file("fresh_partial")
+928:         with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
+929:             r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+930:         seen = [c.args[0] for c in emit.call_args_list]
+931:         self.assertFalse(r["ok"], r)
+932:         self.assertEqual(r["error"], "Work offset written — table not read back")
+933:         self.assertIn("wcs.read_back_file_incomplete", seen)
+934:         self.assertNotIn("wcs.read_back_file_not_fresh", seen)
+935:         self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+936:         self.assertEqual(self.stamps, [])
+937: 
+938:     # R520 MT-I57 Rest A: the read-back belongs to the Link its write went
+1055:         self.assertEqual(len(reads), 1, "the read-back ran")
+1056:         self.assertFalse(r["ok"], r)
+1057:         self.assertIn("G55 clear failed", r["error"])
+1058:         self.assertIn("connection changed", r["error"])
+1059:         self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+1060:         self.assertEqual(self.stamps, [])
+1061: 
+1062:     def test_a_link_lost_during_the_stamp_is_no_success(self):
+1063:         """The stamp catches its own errors: the answer judges the Link once
+1064:         more (as _g30_synch_read)."""
+1065:         async def stamp(*a, **k):
+1066:             self.stamps.append(a)
+1067:             swap_connection(FakeConnection())
+1068:             return {}
+1069:         gateway._stamp_wcs_provenance = stamp
+1070:         for msg in ({"cmd": "set_wcs", "target": "G54", "x": 7}, {"cmd": "clear_wcs", "target": "G54"}):
+1071:             with self.subTest(cmd=msg["cmd"]):
+1072:                 saved = gateway._link
+1073:                 try:
+1074:                     r = self._send_any(msg)
+1075:                 finally:
+1076:                     with gateway._link_lock:
+1077:                         gateway._link = saved
+1078:                 self.assertFalse(r["ok"], r)
+1079:                 self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+1080: 
+1081:     def test_a_timeout_after_the_effect_claims_no_more_than_it_knows(self):
+1082:         """R519 Rest B: a timeout is an UNKNOWN completion, never "not written"."""
+1083:         orig = self.ctl._answer
+1084: 
+1085:         def answer(line):
+1086:             if line.startswith("G10 L2 P1 X7"):
+1087:                 self.ctl.interp["params[5221]"] = 7.0
+
+## lcnc-gateway/command_policy.py @ b3edcada
+
+241: _R_TASK_MODE_KNOWN: Requirement = (lambda s: s.task_mode is not None, STATE_UNKNOWN)
+242: G30_NOT_IN_AUTO = "G30 not confirmed in AUTO — switch to MDI first"
+243: _R_SYNCH_POSSIBLE: Requirement = (lambda s: not (s.is_enabled and s.task_mode == TASK_MODE_AUTO), G30_NOT_IN_AUTO)
+244: # parameterRead serves TWO reads — the G30 Refresh and the coordinate Read
+245: # (F-G5X `coord_read`): its reason names no G30 operation at the Offsets'
+246: # Read (Codex R518/R520); the control names what it reads.
+247: READ_NOT_IN_AUTO = "Not readable in AUTO — switch to MDI first"
+248: _R_READ_POSSIBLE: Requirement = (_R_SYNCH_POSSIBLE[0], READ_NOT_IN_AUTO)
+249: # The recovery order (BG-11): acknowledge a trip → Arm → E-Stop Reset → On.
+250: TRIP_UNACKED = "Acknowledge the safety trip first"
+251: _R_TRIP_ACKED: Requirement = (lambda s: not s.trip_unacked, TRIP_UNACKED)
+252: # The manual spindle (Q1): homed, or the declared exception in MANUAL.
+660:     # current position is what gets taken over.
+661:     "g30Capture": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_MOTION_KNOWN, _R_STILL)
+662:                   + _G30_SYNCH,
+663:     # G30 Save (BG-13): machineFrame and a confirming synch is possible.
+664:     "g30Write": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME) + _G30_SYNCH,
+665:     # The confirmed G30 READ (BG-13): it synchs the interpreter (no motion) —
+666:     # no power or homing term, closed only where the synch is refused (ON +
+667:     # AUTO) and named so.
+668:     "parameterRead": (_R_ARMED,) + _IDLE + (_R_TASK_MODE_KNOWN, _R_READ_POSSIBLE),
+669:     # The → Zero button: Machine frame (subroutine) or Plane frame (retract
+670:     # along the tool axis, then X0 Y0 in the plane); TCP refuses.
+671:     "goZero":   _BASE + _IDLE + (_R_HOMED, _R_GOZERO),
+
+## lcnc-webui/e2e/sim-panel.viewer.spec.ts @ b3edcada
+
+867: });
+868: 
+869: // F-G5X (Codex R519/R520 MT-I62): the coordinate verdict holds only for the
+870: // publication it judged — the one the page SHOWS. B's preview is held at its
+871: // HTTP fetch over many status frames that confirm B: A, still shown, never
+872: // reads Clear; once the page adopted B, Clear; an old confirming verdict about
+873: // A while B is shown, none; a new C does not inherit B's verdict.
+874: const COORD_VERDICT = { state: "confirmed", reason: null, path: "python", capability: "ok", delivery: "active",
+875:                         findings: {}, open_rows: [], index_open: false, read: null, last: null, point: null };
+876: test("the coordinate verdict holds for the SHOWN publication only: a held B, many B frames, then B adopted, then a new C", async ({ page, context }) => {
+877:   let release: () => void = () => {};
+878:   const held = new Promise<void>(res => { release = res; });
+879:   const asked: string[] = [];
+880:   await context.route(/\/preview(\?|$)/, async r => {
+881:     const v = new URL(r.request().url()).searchParams.get("v") ?? "";
+882:     asked.push(v);
+883:     if (v === "5202") await held;
+884:     await fulfillPreview(r, { contentType: "application/octet-stream", body: PREVIEW });
+885:   });
+886:   await routeText(context, TEXT);
+887:   await openLayout(page, PROFILES[1]!, VIEWPORTS.find(v => v.name === "desktop")!);
+888:   await ctl({ op: "status_delta", data: { active_file: "/sim.ngc", is_enabled: false, enabled: false } });
+889:   const pid = loadOf("/sim.ngc", TEXT).id;
+890:   const verdict = (version: number, publication: string | null) =>
+891:     ({ ...COORD_VERDICT, publication, publication_id: { version, program_id: pid } });
+892:   const item = page.locator(".simPanel .simSummary .sumItem").first();
+893:   const shown = () => page.evaluate(() => window.__viewerDiag?.getShownVersion?.() ?? null);
+894:   // the check of the publication the page SHOWS (setCollisionHits answers false until its result exists)
+895:   const checkOf = async (version: number) => {
+896:     await expect.poll(shown, { timeout: 30_000 }).toBe(version);
+897:     await expect.poll(() => page.evaluate(() => window.__viewerDiag?.setCollisionHits?.([]) ?? false), { timeout: 30_000 }).toBe(true);
+898:   };
+899:   const WITHHELD = "checked in full";             // a done check, no verdict word (the basis is not confirmed for it)
+900:   const CLEAR = "Clear · checked in full";
+901:   // A shown, its own verdict refused: no Clear
+902:   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5201, "publication built from another G54 X") } });
+903:   await publishFile("/sim.ngc", 5201, TEXT);
+904:   await expect.poll(() => page.locator(".simPanel .checkVerdict").count(), { timeout: 30_000 }).toBe(1);
+905:   await openSimTab(page);
+906:   await checkOf(5201);
+907:   await expect(item).toHaveAttribute("aria-label", WITHHELD, { timeout: 30_000 });
+908:   // B announced, its preview HELD at the fetch; many frames confirming B: A is still shown, never Clear
+909:   await publishFile("/sim.ngc", 5202, TEXT);
+910:   await expect.poll(() => asked.includes("5202")).toBe(true);
+911:   for (let i = 0; i < 8; i++) {
+912:     await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5202, null) } });
+913:     expect(await shown(), `B frame ${i}: B is held`).toBe(5201);
+914:     await expect(item, `B frame ${i}: A shown, the verdict names B`).toHaveAttribute("aria-label", WITHHELD);
+915:   }
+916:   // B adopted (the fetch released): its own confirming verdict allows Clear
+917:   release();
+918:   await checkOf(5202);
+919:   await expect(item).toHaveAttribute("aria-label", CLEAR, { timeout: 30_000 });
+920:   // the other direction: an old confirming verdict about A while B is shown
+921:   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5201, null) } });
+922:   await expect(item).toHaveAttribute("aria-label", WITHHELD);
+923:   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5202, null) } });
+924:   await expect(item).toHaveAttribute("aria-label", CLEAR);
+925:   // C: a new publication does not inherit B's confirming verdict
+926:   await publishFile("/sim.ngc", 5203, TEXT);
+927:   await checkOf(5203);
+928:   await expect(item, "C shown, the verdict names B").toHaveAttribute("aria-label", WITHHELD, { timeout: 30_000 });
+929:   await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: "default" } });   // names C (its announcement)
+930:   await expect(item).toHaveAttribute("aria-label", CLEAR, { timeout: 30_000 });
+931: });
+932: 
+933: // Operator 2026-10-31: the bar's coverage stays once the check is done — 100 %
+934: // (the empty slot read as missing), like the Sim tab's bar. It names only what
+935: // was checked: no moving pair, or a track whose every move depends on the
+936: // machine's position, has no coverage to show — the bar's number has no
+
+## lcnc-webui/e2e/ctl.ts @ b3edcada
+
+18:   return new Promise((resolve, reject) => {
+19:     const c = new WebSocket(CTL);
+20:     c.once("open", () => c.send(JSON.stringify(op)));
+21:     c.once("message", (d) => { c.close(); resolve(JSON.parse(String(d))); });
+22:     c.once("error", reject);
+23:   });
+24: }
+25: 
+26: /** What a FRESH app client receives on connect, read off the wire (per-worker
+27:  *  mock, Codex R263 PM263-01): the status and the viewer_init frame — the
+28:  *  latter without its `_rev`, a revision every re-ship bumps. Resolves once
+29:  *  this socket is closed on the client side; the mock may still count it a
+30:  *  moment longer (`snapshot().clients`). */
+
+## lcnc-webui/e2e/mock-gateway.mjs @ b3edcada
+
+578:     replay({ kind: "ctl", op: typeof m?.op === "string" ? m.op : null });   // the control channel, never product traffic
+579:     if (m.op === "status_delta") {
+580:       Object.assign(state.data, m.data ?? {});
+581:       if (typeof m.armed === "boolean") state.armed = m.armed;
+582:       // Geometry is an envelope field in the real gateway, not a data member.
+583:       if ("tool_meta" in m) state.tool_meta = m.tool_meta;
+584:       // {envelope: {key: value | null}} — persistent top-level keys (above)
+585:       for (const [k, v] of Object.entries(m.envelope ?? {})) {
+586:         if (v === null) delete envelope[k];
+587:         else if (k === "coord_basis" && v === "default") envelope[k] = COORD_CONFIRMED;   // the pristine verdict again
+588:         else envelope[k] = v;
+589:       }
+590:       broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: m.data ?? {},
+591:         ...("tool_meta" in m ? { tool_meta: m.tool_meta } : {}) }));
+592:     } else if (m.op === "quiet") {
+593:       quiet = m.on === true;

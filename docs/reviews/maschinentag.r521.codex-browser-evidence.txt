@@ -1,0 +1,58 @@
+Read evidence only; no browser run by Codex in R521.
+
+/home/cnc/claude-work/fg5x/runs/pw-r520.log
+[43/85] [e2e] › e2e/sim-panel.viewer.spec.ts:876:1 › the coordinate verdict holds for the SHOWN publication only: a held B, many B frames, then B adopted, then a new C
+  85 passed (4.8m)
+
+/home/cnc/claude-work/fg5x/runs/mutant-r520c.log
+fg5x mutant r520 (rerun 2): waiting for the heavy lock — round_gate round b3edcada (pid 2263081, since 2026-11-28T23:08:10)
+
+Running 1 test using 1 worker
+
+[1/1] [e2e] › e2e/sim-panel.viewer.spec.ts:876:1 › the coordinate verdict holds for the SHOWN publication only: a held B, many B frames, then B adopted, then a new C
+  1) [e2e] › e2e/sim-panel.viewer.spec.ts:876:1 › the coordinate verdict holds for the SHOWN publication only: a held B, many B frames, then B adopted, then a new C 
+
+    Error: B frame 0: A shown, the verdict names B
+
+    expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  locator('.simPanel .simSummary .sumItem').first()
+    Expected: "checked in full"
+    Received: "Clear · checked in full"
+    Timeout:  10000ms
+
+    Call log:
+      - B frame 0: A shown, the verdict names B with timeout 10000ms
+      - waiting for locator('.simPanel .simSummary .sumItem').first()
+        24 × locator resolved to <span role="img" data-v-eab48b66="" title="Clear · checked in full" class="sumItem sumClash row-tight" aria-label="Clear · checked in full">…</span>
+           - unexpected value "Clear · checked in full"
+
+
+      912 |     await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: verdict(5202, null) } });
+      913 |     expect(await shown(), `B frame ${i}: B is held`).toBe(5201);
+    > 914 |     await expect(item, `B frame ${i}: A shown, the verdict names B`).toHaveAttribute("aria-label", WITHHELD);
+          |                                                                      ^
+      915 |   }
+      916 |   // B adopted (the fetch released): its own confirming verdict allows Clear
+      917 |   release();
+        at /home/cnc/lcnc-suite-fg5x/lcnc-webui/e2e/sim-panel.viewer.spec.ts:914:70
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/sim-panel.viewer-the-coord-5e77d-then-B-adopted-then-a-new-C-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/sim-panel.viewer-the-coord-5e77d-then-B-adopted-then-a-new-C-e2e/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/sim-panel.viewer-the-coord-5e77d-then-B-adopted-then-a-new-C-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/sim-panel.viewer-the-coord-5e77d-then-B-adopted-then-a-new-C-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    [e2e] › e2e/sim-panel.viewer.spec.ts:876:1 › the coordinate verdict holds for the SHOWN publication only: a held B, many B frames, then B adopted, then a new C 
+mutant playwright rc=1
+restored rc=0

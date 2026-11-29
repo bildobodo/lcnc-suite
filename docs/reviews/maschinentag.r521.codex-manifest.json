@@ -1,0 +1,503 @@
+{
+  "round": "R521",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "head": "b3edcada276d644e22557278559d2852173a0b11",
+  "diff": "07fd7032..b3edcada",
+  "archive": "/tmp/codex-r521-review",
+  "scope": "Review only. Fake-controller tests in separate archive. No live connection, no product edits, no own browser or native run.",
+  "commands": [
+    "git archive b3edcada lcnc-gateway lcnc-webui/src lcnc-webui/e2e scripts/test_support scripts/test_fixtures scripts/install_examples.py examples lcnc-suite | tar -x -C /tmp/codex-r521-review",
+    "timeout 60 /home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 -m pytest --override-ini addopts= -q -p conftest test_coord_basis.py test_ini_start_record.py test_coord_gateway.py test_button_gates_d.py test_console_guard.py test_codex_r518.py test_codex_r519.py test_codex_r520.py",
+    "timeout 35 /home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 -m pytest --override-ini addopts= -q -s -p conftest test_codex_r521.py"
+  ],
+  "probes": {
+    "previous": "R518/R519/R520 20 cases copied unchanged from docs/reviews into the archive",
+    "regression": "262 passed, 100 subtests passed",
+    "real_stamp": "4 failed, 2 passed",
+    "counterguard": "Real stamper on axis mask XYZ A, connection switched in the wait_complete callback of the stamp MDI; safe invalidation of the old entry is allowed."
+  },
+  "read_gates": [
+    {
+      "path": "/home/cnc/gate-tmp/fg5x-15.json",
+      "sha256": "db15f97a4127d8ba7dc3abcb465234ad02806435aaa67955eb57540db679ad49",
+      "head": "5c6b06c7b5255515cfa8cdbd97f7b0730c11d4f6",
+      "verdict": "FAIL",
+      "uncommitted": 0,
+      "checks": [
+        {
+          "name": "selection-guards",
+          "command": "/home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider /home/cnc/lcnc-suite-fg5x/scripts/test_select/test_selector.py",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 8
+        },
+        {
+          "name": "lint",
+          "command": "npm run lint",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 12
+        },
+        {
+          "name": "build",
+          "command": "npm run build",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 21
+        },
+        {
+          "name": "unit-light",
+          "command": "npx vitest run --exclude src/viewer/collisionContacts.test.ts --exclude src/viewer/collisionRangeOracle.test.ts --exclude src/viewer/sweepShards.test.ts --exclude src/viewer/contactViewCross.test.ts --exclude src/viewer/collisionLineSample.test.ts --exclude src/viewer/collisionOracle.test.ts --exclude src/viewer/collisionBounds.test.ts --exclude src/viewer/contactViewIndexed.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/fg5x-15.logs/unit-light.json --reporter=/home/cnc/lcnc-suite-fg5x/scripts/test_select/vitest_options_reporter.mjs",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 102,
+          "files": 197,
+          "tests": 3483,
+          "passed": 3483,
+          "failed": 0,
+          "skipped": 0,
+          "listed": 3483
+        },
+        {
+          "name": "backend",
+          "command": "/home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 /home/cnc/lcnc-suite-fg5x/scripts/test_suite.py offline --component backend --out-dir /home/cnc/gate-tmp/fg5x-15.logs/backend --run-id backend-e12a0bd8-77ba-4556-822c-23b4726ca62b",
+          "status": "FAIL",
+          "exit": 1,
+          "seconds": 269,
+          "run": "backend-e12a0bd8-77ba-4556-822c-23b4726ca62b"
+        },
+        {
+          "name": "ports-free",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-full",
+          "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 2586,
+          "tests": 1183,
+          "passed": 1183,
+          "failed": 0,
+          "flaky": 0,
+          "skipped": 0
+        },
+        {
+          "name": "browser-executed",
+          "status": "PASS",
+          "tests": 1183
+        },
+        {
+          "name": "browser-workers",
+          "status": "PASS",
+          "run": "gate-4612e4e4-42fd-42c2-b8c2-f05d617d0b64",
+          "mocks": 3
+        },
+        {
+          "name": "browser-replay",
+          "status": "PASS",
+          "report": "replay.json",
+          "frames": 11793,
+          "attempts": 1183,
+          "http": {
+            "aborted": 2,
+            "rewritten": 3,
+            "replaced": 4706,
+            "fetched": 5,
+            "fetch-fallback": 1,
+            "fetch-unknown": 1,
+            "other-server": 35,
+            "redirect-chain": 1,
+            "served": 19540,
+            "fallback": 4308,
+            "redirect-hop": 2,
+            "closing": 648,
+            "held": 6,
+            "aborted-early": 29
+          },
+          "outside": [
+            "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+            "the gates and the handlers (admission, effect)",
+            "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+            "coverage against the inventory (step 5c)"
+          ]
+        },
+        {
+          "name": "firefox-fetch",
+          "status": "PASS",
+          "seconds": 0.0,
+          "cache": "hit"
+        },
+        {
+          "name": "firefox-static",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-set",
+          "status": "PASS",
+          "tests": 94
+        },
+        {
+          "name": "firefox-core",
+          "command": "npx playwright test -c playwright.firefox.config.ts --forbid-only --trace off --reporter=line,json --output /home/cnc/gate-tmp/fg5x-15.logs/test-results",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 131,
+          "tests": 94,
+          "passed": 94,
+          "failed": 0,
+          "flaky": 0,
+          "skipped": 0
+        },
+        {
+          "name": "firefox-executed",
+          "status": "PASS",
+          "tests": 94
+        },
+        {
+          "name": "firefox-workers",
+          "status": "PASS",
+          "run": "firefox-e95cbbe5-0b51-4fd8-a98c-bb66868d7dab"
+        },
+        {
+          "name": "firefox-unload",
+          "status": "PASS",
+          "loaded": 90,
+          "unloads": 90,
+          "skipped": 3
+        },
+        {
+          "name": "firefox-unload-guard",
+          "status": "PASS",
+          "seconds": 10,
+          "run": "firefox-guard-50d38d96-54a6-45a7-a051-6a59634a4777"
+        },
+        {
+          "name": "firefox-browser",
+          "status": "PASS",
+          "version": "160.0"
+        },
+        {
+          "name": "firefox-graphics",
+          "status": "PASS",
+          "webgl": "none"
+        },
+        {
+          "name": "firefox-replay",
+          "status": "PASS",
+          "report": "firefox-replay.json",
+          "frames": 471,
+          "attempts": 94,
+          "http": {
+            "replaced": 23,
+            "ws-handshake": 93,
+            "other-server": 39,
+            "served": 1343,
+            "fallback": 316
+          },
+          "outside": [
+            "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+            "the gates and the handlers (admission, effect)",
+            "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+            "coverage against the inventory (step 5c)"
+          ],
+          "seconds": 0.0
+        }
+      ],
+      "omitted": [
+        {
+          "check": "unit-heavy",
+          "reason": "no heavy file changed, reached or read for"
+        },
+        {
+          "check": "coverage",
+          "reason": "the coverage needs every set of the run — the merge gate runs it (replay step 5c)"
+        }
+      ],
+      "pending": [
+        {
+          "check": "live-twp",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/bulk_pipeline.py",
+            "lcnc-gateway/gcode_canon.py",
+            "lcnc-gateway/gcode_parse_worker.py"
+          ]
+        },
+        {
+          "check": "perf-matrix",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/gateway.py",
+            "lcnc-suite"
+          ]
+        },
+        {
+          "check": "twp-buttons",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/command_policy.py",
+            "lcnc-gateway/gateway.py",
+            "lcnc-webui/src/OffsetPanel.vue",
+            "lcnc-webui/src/SetupStrip.vue"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "/home/cnc/gate-tmp/fg5x-16.json",
+      "sha256": "825de89d45f76d3e359ed29a06d77b39cfeab82c5b72d4197a53c0f759afb57b",
+      "head": "b3edcada276d644e22557278559d2852173a0b11",
+      "verdict": "PASS",
+      "uncommitted": 0,
+      "checks": [
+        {
+          "name": "selection-guards",
+          "command": "/home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider /home/cnc/lcnc-suite-fg5x/scripts/test_select/test_selector.py",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 12
+        },
+        {
+          "name": "lint",
+          "command": "npm run lint",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 11
+        },
+        {
+          "name": "build",
+          "command": "npm run build",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 18
+        },
+        {
+          "name": "unit-light",
+          "command": "npx vitest run --exclude src/viewer/collisionContacts.test.ts --exclude src/viewer/collisionRangeOracle.test.ts --exclude src/viewer/sweepShards.test.ts --exclude src/viewer/contactViewCross.test.ts --exclude src/viewer/collisionLineSample.test.ts --exclude src/viewer/collisionOracle.test.ts --exclude src/viewer/collisionBounds.test.ts --exclude src/viewer/contactViewIndexed.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/fg5x-16.logs/unit-light.json --reporter=/home/cnc/lcnc-suite-fg5x/scripts/test_select/vitest_options_reporter.mjs",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 83,
+          "files": 197,
+          "tests": 3483,
+          "passed": 3483,
+          "failed": 0,
+          "skipped": 0,
+          "listed": 3483
+        },
+        {
+          "name": "backend",
+          "command": "/home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 /home/cnc/lcnc-suite-fg5x/scripts/test_suite.py offline --component backend --out-dir /home/cnc/gate-tmp/fg5x-16.logs/backend --run-id backend-1a920766-7ab9-49e1-a0f5-43cda1ab9210",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 381,
+          "run": "backend-1a920766-7ab9-49e1-a0f5-43cda1ab9210"
+        },
+        {
+          "name": "ports-free",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-full",
+          "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 2078,
+          "tests": 1183,
+          "passed": 1183,
+          "failed": 0,
+          "flaky": 0,
+          "skipped": 0
+        },
+        {
+          "name": "browser-executed",
+          "status": "PASS",
+          "tests": 1183
+        },
+        {
+          "name": "browser-workers",
+          "status": "PASS",
+          "run": "gate-6e3bb837-83a8-4f0b-b24c-4c70bc50987e",
+          "mocks": 3
+        },
+        {
+          "name": "browser-replay",
+          "status": "PASS",
+          "report": "replay.json",
+          "frames": 10375,
+          "attempts": 1183,
+          "http": {
+            "aborted": 2,
+            "rewritten": 3,
+            "replaced": 4704,
+            "fetched": 5,
+            "fetch-fallback": 1,
+            "fetch-unknown": 1,
+            "other-server": 34,
+            "redirect-chain": 1,
+            "served": 19522,
+            "fallback": 4001,
+            "redirect-hop": 2,
+            "closing": 607,
+            "held": 6,
+            "aborted-early": 29
+          },
+          "outside": [
+            "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+            "the gates and the handlers (admission, effect)",
+            "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+            "coverage against the inventory (step 5c)"
+          ]
+        },
+        {
+          "name": "firefox-fetch",
+          "status": "PASS",
+          "seconds": 0.0,
+          "cache": "hit"
+        },
+        {
+          "name": "firefox-static",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-set",
+          "status": "PASS",
+          "tests": 94
+        },
+        {
+          "name": "firefox-core",
+          "command": "npx playwright test -c playwright.firefox.config.ts --forbid-only --trace off --reporter=line,json --output /home/cnc/gate-tmp/fg5x-16.logs/test-results",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 115,
+          "tests": 94,
+          "passed": 94,
+          "failed": 0,
+          "flaky": 0,
+          "skipped": 0
+        },
+        {
+          "name": "firefox-executed",
+          "status": "PASS",
+          "tests": 94
+        },
+        {
+          "name": "firefox-workers",
+          "status": "PASS",
+          "run": "firefox-4427e12a-72be-44f3-be2c-b0e058e5996d"
+        },
+        {
+          "name": "firefox-unload",
+          "status": "PASS",
+          "loaded": 90,
+          "unloads": 90,
+          "skipped": 3
+        },
+        {
+          "name": "firefox-unload-guard",
+          "status": "PASS",
+          "seconds": 10,
+          "run": "firefox-guard-aed7b301-fc8e-4649-8853-7cc192782675"
+        },
+        {
+          "name": "firefox-browser",
+          "status": "PASS",
+          "version": "160.0"
+        },
+        {
+          "name": "firefox-graphics",
+          "status": "PASS",
+          "webgl": "none"
+        },
+        {
+          "name": "firefox-replay",
+          "status": "PASS",
+          "report": "firefox-replay.json",
+          "frames": 449,
+          "attempts": 94,
+          "http": {
+            "replaced": 23,
+            "ws-handshake": 93,
+            "other-server": 40,
+            "served": 1343,
+            "fallback": 310
+          },
+          "outside": [
+            "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+            "the gates and the handlers (admission, effect)",
+            "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+            "coverage against the inventory (step 5c)"
+          ],
+          "seconds": 0.0
+        }
+      ],
+      "omitted": [
+        {
+          "check": "unit-heavy",
+          "reason": "no heavy file changed, reached or read for"
+        },
+        {
+          "check": "coverage",
+          "reason": "the coverage needs every set of the run — the merge gate runs it (replay step 5c)"
+        }
+      ],
+      "pending": [
+        {
+          "check": "live-twp",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/bulk_pipeline.py",
+            "lcnc-gateway/gcode_canon.py",
+            "lcnc-gateway/gcode_parse_worker.py"
+          ]
+        },
+        {
+          "check": "perf-matrix",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/gateway.py",
+            "lcnc-suite"
+          ]
+        },
+        {
+          "check": "twp-buttons",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/command_policy.py",
+            "lcnc-gateway/gateway.py",
+            "lcnc-webui/src/OffsetPanel.vue",
+            "lcnc-webui/src/SetupStrip.vue"
+          ]
+        }
+      ]
+    }
+  ],
+  "read_logs": [
+    {
+      "path": "/home/cnc/claude-work/fg5x/runs/pw-r520.log",
+      "sha256": "6e5cd71d95dd94195b9d5039c7f183eb65e1923766bac25a0258388883c3923e"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/runs/mutant-r520.log",
+      "sha256": "048c6243e4cea5cc93ed9275836ed1d886bbe9630b97974f77893fc8703084d5"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/runs/mutant-r520c.log",
+      "sha256": "f3519f35660f600898db786336161fbee99679830203e11b3f1bc347c46558dc"
+    }
+  ],
+  "native": "No new native run: prior Python run 20261128T152137-3axis_xyz-python belongs to 07fd7032, not this head; it does not cover set_wcs/clear_wcs.",
+  "prior_evidence_integrity": {
+    "R520_recorded_artifacts": 9,
+    "all_match": true,
+    "note": "No result from the overwritten /tmp R520 publication-observation file was used."
+  },
+  "artifacts": {
+    "maschinentag.r521.codex-gateway-probe.py": "9c522cf72100eef2de4e2f80856128b545c62af34e338a3096e743f12400c7ee",
+    "maschinentag.r521.codex-gateway-probe.txt": "d3e7ed1e4f42e1af20493ab51aa4cd3828ca47c6960d7d2781304f563e20e730",
+    "maschinentag.r521.codex-browser-evidence.txt": "88d3c9321becff9829a8bf1c43031de98e347ee8c941f4afe039902fb6bf2b03",
+    "maschinentag.r521.codex-observations.json": "37f5b42e8da40b987f0325e928befe1400b2932a30c7f3ab790b012aae880f81",
+    "maschinentag.r521.codex-tests.txt": "3238aafd247ef1dd886dac770fb2f215c5ee95de896a1efbf6b65709dac5bb98",
+    "maschinentag.r521.codex-source.txt": "155f79d4df2394e8002ea18daedcc18125ce9b041eccc25f58351db4de09c8d4"
+  }
+}
