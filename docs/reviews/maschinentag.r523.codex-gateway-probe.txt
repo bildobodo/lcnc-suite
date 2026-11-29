@@ -1,0 +1,15 @@
+[VINIT] Loaded machine config: 3-Axis Mill
+R523 {"case": "set-equal-newer", "preserved_identity": true, "value": {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}}
+.R523 {"case": "clear-equal-newer", "preserved_identity": true, "value": {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}}
+.R523 {"case": "mixed-equal-newer", "preserved_identity": true, "value": {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}}
+.R523 {"case": "multirow-revoke", "out": {"1": "unconfirmed"}, "mdi": ["#5232=0.000000 #5233=0.000000 #5234=7.000000 #5235=0.000000 #5236=0.000000 #5231=1.000000"], "old_entry": {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}}
+.R523 {"case": "multirow-replace", "out": {"1": "unconfirmed"}, "mdi": ["#5232=0.000000 #5233=0.000000 #5234=7.000000 #5235=0.000000 #5236=0.000000 #5231=1.000000"], "old_entry": {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}}
+.R523 {"case": "already-lost", "out": {}, "old_writes": []}
+.
+6 passed in 0.20s
+[GC] +115ms gen=2 duration=20.0ms collected=2006 uncollectable=0
+[GC] +132ms gen=2 duration=17.8ms collected=0 uncollectable=0
+[GC] +141ms gen=2 duration=8.6ms collected=0 uncollectable=0
+[GC] +151ms gen=2 duration=9.7ms collected=0 uncollectable=0
+[GC] +159ms gen=2 duration=8.6ms collected=0 uncollectable=0
+[GC] +168ms gen=2 duration=8.4ms collected=0 uncollectable=0

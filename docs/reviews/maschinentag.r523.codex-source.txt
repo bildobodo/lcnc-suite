@@ -1,0 +1,313 @@
+
+lcnc-gateway/gateway.py
+645: def _owned_store(what: str, owner: Optional[Link], store: Callable[[], None]) -> bool:
+646:     """Run `store` — one session-cache assignment of a value read through
+647:     `owner` — only while `owner` is the published Link, compared under
+648:     _link_lock (where every Link change clears the caches): a reader whose
+649:     Link was replaced keeps its value for itself and stores nothing (traced
+650:     after the lock). True when stored."""
+651:     with _link_lock:
+652:         stored = owner is not None and owner is _link
+653:         if stored:
+654:             store()
+655:     if not stored:
+656:         _trace.emit("lcnc.cache_store_refused", cache=what, seq=owner.seq if owner is not None else None)
+657:     return stored
+11315:         # off at whatever pose the table is at now. Stamping it keeps
+11316:         # the record true; leaving the previous stamp behind would make
+11317:         # it describe an offset that no longer exists. (Full-triple
+11318:         # write, so the mixed-angle decision always stamps.)
+11319:         await _stamp_wcs_provenance(
+11320:             indices, {p: [finite_float(_wcs_cache[p - 1].get(k, 0.0)) for k in ("x", "y", "z")] for p in indices},
+11321:             wrote_all_xyz=True, owner=owner)
+11322:         # the stamp catches its own errors: the Link is judged once more
+11323:         # before the answer, as _g30_synch_read does (R520)
+11324:         return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in _wcs_cache]}
+11325: 
+11326:     if cmd == "touchoff":
+11673:         # to carry the RESULTING triple or the staleness check compares
+11674:         # against something that was never the offset.
+11675:         wrote_all = all(msg.get(k) is not None for k in ("x", "y", "z"))
+11676:         prov = await _stamp_wcs_provenance(
+11677:             [p], {p: [finite_float(_wcs_cache[ci].get(k, 0.0))
+11678:                       for k in ("x", "y", "z")]},
+11679:             wrote_all_xyz=wrote_all, prewrite_by_index={p: prewrite},
+11680:             # Typed values are fixture-frame statements, not measurements
+11681:             # at the live pose — stamp table frame (kins 0 / A 0). A
+11682:             # partial typed edit onto a fixture stamped at a real pose
+11683:             # falsifies the stamp exactly as a pose change would (the
+11684:             # override feeds the mixed-angle decision too).
+11685:             pose_override=(0.0, 0.0), owner=owner)
+11686:         lost = _wcs_link_lost(owner)       # the stamp catches its own errors (R520, as _g30_synch_read)
+11687:         if lost:
+11688:             return lost
+11689:         resp = {"ok": True, "table": [row.copy() for row in _wcs_cache]}
+11690:         if prov.get(p) == "cleared_mixed_angle":
+11691:             # Surface it: the operator mixed table poses in one fixture,
+11692:             # so the any-angle touch-off guarantee no longer holds for it
+12326:     """
+12327:     out = {}
+12328:     try:
+12329:         own = owner if owner is not None else link()
+12330:         if not _link_is_current(own):
+12331:             _trace.emit("wcs.provenance_skipped", level="warn", reason="connection changed")
+12332:             return out
+12333:         own.stat.poll()
+12334:         mask = int(getattr(_stat_now(), "axis_mask", 0))
+12335:         if not (mask & (1 << 3)):
+12336:             return out  # no A axis: nothing to record
+12337:         if pose_override is not None:
+12338:             kins_val, a_val = float(pose_override[0]), float(pose_override[1])
+12339:             return await _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
+12340:                                          prewrite_by_index, a_val, kins_val, out, own)
+12341:         # Joint index of A = configured axes below it (trivkins compaction,
+12342:         # the same layout canonical_to_joint_order documents). NEVER a
+12343:         # hardcoded 3: on XYZBC-style masks the slot moves. Gantry
+12344:         # duplicate-joint configs are outside this mapping (and outside the
+12345:         # proven envelope) — there joint_actual_position has more entries
+12374: def _prov_drop_stale(p: int, prior: Optional[Dict[str, float]]) -> bool:
+12375:     """A stamp MDI completed on a Link that is gone (R521 MT-I63): the entry
+12376:     it replaced may no longer describe the controller — the MDI may have
+12377:     taken effect there — so it is dropped (the documented unstamped state),
+12378:     but ONLY while it is still that very entry: a newer one (a stamp on the
+12379:     new Link, a reseed from the file) is neither overwritten nor removed.
+12380:     Nothing new is asserted. True when dropped."""
+12381:     if prior is not None and _prov_cache.get(p) is prior:
+12382:         del _prov_cache[p]
+12383:         return True
+12384:     return False
+12385: 
+12386: 
+12387: async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
+12388:                           prewrite_by_index, a_val, kins_val, out, owner: Link):
+12389:     """The shared stamp/clear row loop for _stamp_wcs_provenance — one
+12390:     implementation for both pose sources (live sample vs pose_override),
+12391:     so the mixed-angle decision can never diverge between them. Each MDI
+12392:     goes to `owner`; its _prov_cache publish is admitted against it AFTER
+12393:     the MDI's wait (_owned_store — the lock is never held across the NML
+12394:     wait; the entry is built before, the put only assigns or deletes)."""
+12395:     try:
+12396:         if _prov_rows_ok is False:
+12397:             # The rows could not be seeded into the var file, so whatever is
+12398:             # stamped now evaporates at the next LinuxCNC save/restart.
+12399:             # Announce that AT STAMP TIME — a stamp that will silently
+12400:             # degrade to "assumed A=0" later is the one non-fail-safe hole.
+12401:             _trace.emit("wcs.provenance_not_persistent", level="warn",
+12402:                         indices=list(indices))
+12403:         stamped_ok = []
+12404:         for p in indices:
+12405:             xyz = values_by_index.get(p)
+12406:             if xyz is None:
+12407:                 continue
+12408:             prior = _prov_cache.get(p)
+12409:             prior_valid = False
+12410:             if prior is not None:
+12411:                 pre = (prewrite_by_index or {}).get(p)
+12412:                 # The prior stamp is believed only while its recorded triple
+12413:                 # still matched the row this write replaced — a foreign G10
+12414:                 # in between falsifies it.
+12415:                 prior_valid = pre is not None and all(
+12416:                     abs(float(prior[k]) - float(pre[i])) <= 1e-6
+12417:                     for i, k in enumerate(("x", "y", "z")))
+12418:             action = wcs_stamp_decision(
+12419:                 prior_valid,
+12420:                 prior["a"] if prior else 0.0,
+12421:                 prior["kins"] if prior else 0.0,
+12422:                 a_val, kins_val, wrote_all_xyz)
+12423:             n = wcs_prov_params(p)
+12424:             if action == "clear":
+12425:                 rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"#{n['stamped']}=0.000000"), wait=5)
+12426:                 if _cmd_rc_failed(rc):
+12427:                     out[p] = "failed"
+12428:                     _trace.emit("wcs.provenance_stamp_failed", level="warn",
+12429:                                 index=p, rc=rc, action="clear")
+12430:                     continue
+12431: 
+12432:                 def drop_stamp(i: int = p) -> None:
+12433:                     if i in _prov_cache:
+12434:                         del _prov_cache[i]
+12435:                 if not _owned_store("wcs_provenance", owner, drop_stamp):
+12436:                     out[p] = "unconfirmed"
+12437:                     _trace.emit("wcs.provenance_link_changed", level="warn", index=p, action="clear",
+12438:                                 seq=owner.seq, dropped=_prov_drop_stale(p, prior))
+12439:                     continue
+12440:                 out[p] = "cleared_mixed_angle"
+12441:                 _trace.emit("wcs.provenance_cleared_mixed_angle", level="warn",
+12442:                             index=p, current_a=a_val, current_kins=kins_val,
+12443:                             prior_a=prior["a"] if prior else None,
+12444:                             prior_valid=prior_valid)
+12445:                 continue
+12446:             # The flag goes LAST: if this line is interrupted part-way the
+12447:             # record stays unflagged, and an incomplete record must read as
+12448:             # absent rather than as a half-truth.
+12449:             rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
+12450:                 f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
+12451:                 f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}"), wait=5)
+12452:             if _cmd_rc_failed(rc):
+12453:                 # wait_complete said no (1) or timed out (-1): the record may
+12454:                 # not exist. No success trace, no cache update — the next
+12455:                 # decision must not believe a stamp that may not be there.
+12456:                 out[p] = "failed"
+12457:                 _trace.emit("wcs.provenance_stamp_failed", level="warn",
+12458:                             index=p, rc=rc, action="stamp")
+12459:                 continue
+12460:             entry = {"kins": kins_val, "a": a_val,
+12461:                      "x": float(xyz[0]), "y": float(xyz[1]),
+12462:                      "z": float(xyz[2])}
+12463: 
+12464:             def put_stamp(i: int = p, e: Dict[str, float] = entry) -> None:
+12465:                 _prov_cache[i] = e
+12466:             if not _owned_store("wcs_provenance", owner, put_stamp):
+12467:                 # written on a Link that is gone: not the current provenance
+12468:                 out[p] = "unconfirmed"
+12469:                 _trace.emit("wcs.provenance_link_changed", level="warn", index=p, action="stamp",
+12470:                             seq=owner.seq, dropped=_prov_drop_stale(p, prior))
+12471:                 continue
+12472:             out[p] = "stamped"
+12473:             stamped_ok.append(p)
+12474:         if stamped_ok:
+12475:             _trace.emit("wcs.provenance_stamped", level="info",
+12476:                         indices=stamped_ok, kins=kins_val, a=a_val)
+12477:     except Exception as exc:  # noqa: BLE001 - never break a touch-off
+12478:         _trace.emit("wcs.provenance_stamp_failed", level="warn", error=repr(exc))
+12479:     return out
+
+lcnc-gateway/test_coord_gateway.py
+1098: class TestR521RealStamp(_Base):
+1099:     """R521 MT-I63: on a machine WITH an A axis the REAL stamp runs (no
+1100:     stub): what its completed MDI publishes into _prov_cache — a stamp, or
+1101:     the mixed-angle clear's removal — needs the Link that MDI went through
+1102:     to be still the published one; a lost Link neither overwrites nor
+1103:     removes a newer entry and emits no success trace; the entry its write
+1104:     replaced is dropped while it is still that very entry (the MDI may have
+1105:     taken effect on the old Link)."""
+1106: 
+1107:     BEFORE = {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}
+1108:     NEWER = {"kins": 0.0, "a": 45.0, "x": 9.0, "y": 0.0, "z": 0.0}
+1109: 
+1110:     def setUp(self):
+1111:         super().setUp()
+1112:         _touchoff_setup(self)
+1113:         import copy
+1114:         wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gateway._prov_cache)
+1115: 
+1116:         def restore():
+1117:             for i, r in enumerate(wcs):
+1118:                 gateway._wcs_cache[i] = r
+1119:             gateway._prov_cache.clear()
+1120:             gateway._prov_cache.update(prov)
+1121:         self.addCleanup(restore)
+1122:         gateway._wcs_cache[0]["x"] = 3.0
+1123:         gateway._prov_cache.clear()
+1124:         gateway._prov_cache[1] = dict(self.BEFORE)
+1125:         self.newer = None
+1126:         st = self.ctl.conn.stat
+1127:         st.axis_mask = 0b1111                    # X Y Z A: the stamp branch is active
+1128:         st.joint_actual_position = (0.0,) * 9
+1129: 
+1130:     def _case(self, msg, value, prefix, change):
+1131:         """Run `msg` for real; the Link changes inside the wait of the stamp
+1132:         MDI that starts with `prefix`."""
+1133:         import unittest.mock as um
+1134:         TestR518NamedRows._detector_file(self, "fresh", value)
+1135:         orig = self.ctl.conn.cmd.wait_complete
+1136:         waits = []
+1137: 
+1138:         def wait(t=5.0):
+1139:             rc = orig(t)
+1140:             last = self.ctl.calls[-1] if self.ctl.calls else None
+1141:             if last and last[0] == "mdi" and last[1][0].startswith(prefix):
+1142:                 waits.append(last[1][0])
+1143:                 if change == "revoke":
+1144:                     swap_connection(None)
+1145:                 elif change in ("replace", "newer"):
+1146:                     swap_connection(FakeConnection())
+1147:                 if change == "newer":            # the new Link's session stamped meanwhile
+1148:                     self.newer = dict(self.NEWER)
+1149:                     gateway._prov_cache[1] = self.newer
+1150:             return rc
+1151:         self.ctl.conn.cmd.wait_complete = wait
+1152:         with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
+1153:             try:
+1154:                 r = TestR518NamedRows._send(self, msg)
+1155:             except gateway.NotConnected as exc:
+1156:                 r = {"ok": False, "error": str(exc)}
+1157:         self.assertEqual(len(waits), 1, "the real stamp wrote and waited")
+1158:         return r, [c.args[0] for c in emit.call_args_list]
+1159: 
+1160:     def _stamp_case(self, cmd, change):
+1161:         value = 7.0 if cmd == "set_wcs" else 0.0
+1162:         msg = {"cmd": cmd, "target": "G54", **({"x": 7, "y": 0, "z": 0} if cmd == "set_wcs" else {})}
+1163:         r, seen = self._case(msg, value, f"#{gateway.wcs_prov_params(1)['kins']}=", change)
+1164:         if change == "none":
+1165:             self.assertTrue(r["ok"], r)
+1166:             self.assertIn("wcs.provenance_stamped", seen)
+1167:             self.assertEqual(gateway._prov_cache[1]["x"], value)
+1168:             self.assertEqual(gateway._prov_cache[1]["a"], 0.0)
+1169:         else:
+1170:             self.assertFalse(r["ok"], r)
+1171:             self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+1172:             self.assertNotIn("wcs.provenance_stamped", seen)
+1173:             self.assertIn("wcs.provenance_link_changed", seen)
+1174:             self._lost_link_entry()
+1175: 
+1176:     def _lost_link_entry(self):
+1177:         if self.newer is not None:
+1178:             self.assertIs(gateway._prov_cache.get(1), self.newer, "a newer entry is neither overwritten nor removed")
+1179:             self.assertEqual(self.newer, self.NEWER)
+1180:         else:
+1181:             self.assertNotIn(1, gateway._prov_cache, "a gone Link publishes no provenance; the replaced entry is "
+1182:                                                      "dropped (the MDI may have taken effect)")
+1183: 
+1184:     def test_set_stamp_control(self):
+1185:         self._stamp_case("set_wcs", "none")
+1186: 
+1187:     def test_set_stamp_revoked(self):
+1188:         self._stamp_case("set_wcs", "revoke")
+1189: 
+1190:     def test_set_stamp_replaced(self):
+1191:         self._stamp_case("set_wcs", "replace")
+1192: 
+1193:     def test_clear_stamp_control(self):
+1194:         self._stamp_case("clear_wcs", "none")
+1195: 
+1196:     def test_clear_stamp_revoked(self):
+1197:         self._stamp_case("clear_wcs", "revoke")
+1198: 
+1199:     def test_clear_stamp_replaced(self):
+1200:         self._stamp_case("clear_wcs", "replace")
+1201: 
+1202:     def test_set_stamp_keeps_a_newer_entry(self):
+1203:         self._stamp_case("set_wcs", "newer")
+1204: 
+1205:     def test_clear_stamp_keeps_a_newer_entry(self):
+1206:         self._stamp_case("clear_wcs", "newer")
+1207: 
+1208:     def _mixed_case(self, change):
+1209:         """A partial typed write (X only) onto a stamp made at A30: the
+1210:         mixed-angle branch CLEARS the stamp (its MDI `#<stamped>=0`)."""
+1211:         msg = {"cmd": "set_wcs", "target": "G54", "x": 7}
+1212:         r, seen = self._case(msg, 7.0, f"#{gateway.wcs_prov_params(1)['stamped']}=0", change)
+1213:         if change == "none":
+1214:             self.assertTrue(r["ok"], r)
+1215:             self.assertEqual(r.get("provenance"), {"index": 1, "action": "cleared_mixed_angle"})
+1216:             self.assertNotIn(1, gateway._prov_cache)
+1217:             self.assertIn("wcs.provenance_cleared_mixed_angle", seen)
+1218:         else:
+1219:             self.assertFalse(r["ok"], r)
+1220:             self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+1221:             self.assertNotIn("wcs.provenance_cleared_mixed_angle", seen)
+1222:             self.assertIn("wcs.provenance_link_changed", seen)
+1223:             self._lost_link_entry()
+1224: 
+1225:     def test_mixed_clear_control(self):
+1226:         self._mixed_case("none")
+1227: 
+1228:     def test_mixed_clear_revoked(self):
+1229:         self._mixed_case("revoke")
+1230: 
+1231:     def test_mixed_clear_replaced(self):
+1232:         self._mixed_case("replace")
+1233: 
+1234:     def test_mixed_clear_keeps_a_newer_entry(self):
+1235:         self._mixed_case("newer")

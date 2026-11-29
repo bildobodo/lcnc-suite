@@ -1,0 +1,163 @@
+{
+  "path": "/home/cnc/gate-tmp/fg5x-17.json",
+  "sha256": "9bd486b11718e6eabc9f2e6284312088f85cd98e85d4e60c435bcdba62ec119a",
+  "head": "2dda1e8a7adf3a91ad8e2624abdb097d1a840b1a",
+  "verdict": "PASS",
+  "uncommitted": 0,
+  "checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 6
+    },
+    {
+      "name": "lint",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 13
+    },
+    {
+      "name": "build",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 23
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 90,
+      "tests": 3483,
+      "passed": 3483,
+      "failed": 0
+    },
+    {
+      "name": "backend",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 388
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 2064,
+      "tests": 1183,
+      "passed": 1183,
+      "failed": 0,
+      "flaky": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS",
+      "tests": 1183
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS",
+      "seconds": 0.0
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS",
+      "tests": 94
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 113,
+      "tests": 94,
+      "passed": 94,
+      "failed": 0,
+      "flaky": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS",
+      "tests": 94
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS",
+      "seconds": 9
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS",
+      "seconds": 0.0
+    }
+  ],
+  "pending": [
+    {
+      "check": "live-twp",
+      "status": "pending: a live check, run before main",
+      "paths": [
+        "lcnc-gateway/bulk_pipeline.py",
+        "lcnc-gateway/gcode_canon.py",
+        "lcnc-gateway/gcode_parse_worker.py"
+      ]
+    },
+    {
+      "check": "perf-matrix",
+      "status": "pending: a live check, run before main",
+      "paths": [
+        "lcnc-gateway/gateway.py",
+        "lcnc-suite"
+      ]
+    },
+    {
+      "check": "twp-buttons",
+      "status": "pending: a live check, run before main",
+      "paths": [
+        "lcnc-gateway/command_policy.py",
+        "lcnc-gateway/gateway.py",
+        "lcnc-webui/src/OffsetPanel.vue",
+        "lcnc-webui/src/SetupStrip.vue"
+      ]
+    }
+  ],
+  "omitted": [
+    {
+      "check": "unit-heavy",
+      "reason": "no heavy file changed, reached or read for"
+    },
+    {
+      "check": "coverage",
+      "reason": "the coverage needs every set of the run \u2014 the merge gate runs it (replay step 5c)"
+    }
+  ]
+}

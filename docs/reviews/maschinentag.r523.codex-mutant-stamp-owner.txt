@@ -1,0 +1,88 @@
+.FFF.....FFF                                                             [100%]
+=================================== FAILURES ===================================
+____________ TestR521RealStamp.test_clear_stamp_keeps_a_newer_entry ____________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_clear_stamp_keeps_a_newer_entry>
+
+    def test_clear_stamp_keeps_a_newer_entry(self):
+>       self._stamp_case("clear_wcs", "newer")
+
+test_coord_gateway.py:1206: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1172: in _stamp_case
+    self.assertNotIn("wcs.provenance_stamped", seen)
+E   AssertionError: 'wcs.provenance_stamped' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_stamped', 'wcs.link_changed']
+_________________ TestR521RealStamp.test_clear_stamp_replaced __________________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_clear_stamp_replaced>
+
+    def test_clear_stamp_replaced(self):
+>       self._stamp_case("clear_wcs", "replace")
+
+test_coord_gateway.py:1200: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1172: in _stamp_case
+    self.assertNotIn("wcs.provenance_stamped", seen)
+E   AssertionError: 'wcs.provenance_stamped' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_stamped', 'wcs.link_changed']
+__________________ TestR521RealStamp.test_clear_stamp_revoked __________________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_clear_stamp_revoked>
+
+    def test_clear_stamp_revoked(self):
+>       self._stamp_case("clear_wcs", "revoke")
+
+test_coord_gateway.py:1197: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1172: in _stamp_case
+    self.assertNotIn("wcs.provenance_stamped", seen)
+E   AssertionError: 'wcs.provenance_stamped' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_stamped', 'wcs.link_changed']
+_____________ TestR521RealStamp.test_set_stamp_keeps_a_newer_entry _____________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_set_stamp_keeps_a_newer_entry>
+
+    def test_set_stamp_keeps_a_newer_entry(self):
+>       self._stamp_case("set_wcs", "newer")
+
+test_coord_gateway.py:1203: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1172: in _stamp_case
+    self.assertNotIn("wcs.provenance_stamped", seen)
+E   AssertionError: 'wcs.provenance_stamped' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_stamped', 'wcs.link_changed']
+__________________ TestR521RealStamp.test_set_stamp_replaced ___________________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_set_stamp_replaced>
+
+    def test_set_stamp_replaced(self):
+>       self._stamp_case("set_wcs", "replace")
+
+test_coord_gateway.py:1191: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1172: in _stamp_case
+    self.assertNotIn("wcs.provenance_stamped", seen)
+E   AssertionError: 'wcs.provenance_stamped' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_stamped', 'wcs.link_changed']
+___________________ TestR521RealStamp.test_set_stamp_revoked ___________________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_set_stamp_revoked>
+
+    def test_set_stamp_revoked(self):
+>       self._stamp_case("set_wcs", "revoke")
+
+test_coord_gateway.py:1188: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1172: in _stamp_case
+    self.assertNotIn("wcs.provenance_stamped", seen)
+E   AssertionError: 'wcs.provenance_stamped' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_stamped', 'wcs.link_changed']
+=========================== short test summary info ============================
+FAILED test_coord_gateway.py::TestR521RealStamp::test_clear_stamp_keeps_a_newer_entry
+FAILED test_coord_gateway.py::TestR521RealStamp::test_clear_stamp_replaced - ...
+FAILED test_coord_gateway.py::TestR521RealStamp::test_clear_stamp_revoked - A...
+FAILED test_coord_gateway.py::TestR521RealStamp::test_set_stamp_keeps_a_newer_entry
+FAILED test_coord_gateway.py::TestR521RealStamp::test_set_stamp_replaced - As...
+FAILED test_coord_gateway.py::TestR521RealStamp::test_set_stamp_revoked - Ass...
+6 failed, 6 passed in 0.44s
+[GC] +245ms gen=2 duration=12.2ms collected=1734 uncollectable=0
+[GC] +254ms gen=2 duration=9.1ms collected=0 uncollectable=0
+[GC] +262ms gen=2 duration=8.5ms collected=0 uncollectable=0
+[GC] +271ms gen=2 duration=9.1ms collected=0 uncollectable=0
+[GC] +281ms gen=2 duration=9.3ms collected=0 uncollectable=0
+[GC] +290ms gen=2 duration=9.1ms collected=0 uncollectable=0

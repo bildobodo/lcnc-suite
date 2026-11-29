@@ -1,0 +1,48 @@
+{
+  "round": "R523",
+  "base": "dbd14cab",
+  "previous": "b3edcada",
+  "head": "2dda1e8a7adf3a91ad8e2624abdb097d1a840b1a",
+  "archive": "/tmp/codex-r523-review",
+  "scope": "Review only. Fake NML. No live-tree tests, builds or imports; no live machine connection; no product edits. Own mutations confined to archive and restored byte-for-byte.",
+  "results": {
+    "regression": "280 passed, 100 subtests passed (including unchanged R518-R521 26 cases)",
+    "additional": "6 passed",
+    "mutations": "3/3 red: stamp owner 6 failed; clear owner 3 failed; identity as equality 3 failed"
+  },
+  "commands": [
+    "timeout 90 /home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 -m pytest --override-ini addopts= -q -p conftest -p no:cacheprovider test_coord_basis.py test_ini_start_record.py test_coord_gateway.py test_button_gates_d.py test_console_guard.py test_codex_r518.py test_codex_r519.py test_codex_r520.py test_codex_r521.py",
+    "timeout 45 /home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 -B -m pytest --override-ini addopts= -q -s -p conftest -p no:cacheprovider test_codex_r523.py",
+    "python3 /tmp/codex-r523-review/mutations.py /tmp/codex-r523-review"
+  ],
+  "source_sha256": {
+    "lcnc-gateway/gateway.py": "6d93c7c4cba64a7a42023a221cd38e1b173e2a9fe1c3b27c0c0ec47d3c954233",
+    "lcnc-gateway/test_coord_gateway.py": "d56cfc9145e1e9fa29b97caa34dae68df4ecc4ce398e9c2f53383c967768446f"
+  },
+  "previous_probes": {
+    "518": "869e5f02dcc185ff5581c3155a6ff50067213b80d5de8fea0920440ed77e9c80",
+    "519": "344fc599efcafc67b2d0cb590e84bef1424f7e8322997c0d26037d6fddd8eb43",
+    "520": "5588c41ac6c37d07340fd6b7ea933b2a614d075fd247a3165de824073b606a63",
+    "521": "9c522cf72100eef2de4e2f80856128b545c62af34e338a3096e743f12400c7ee"
+  },
+  "limits": [
+    "No own browser or native run. No native set/clear proof at this head.",
+    "First supplemental run had 2 failures in the probe itself: the fake records 2-tuples, the probe unpacked 3. Corrected only own output reader; rerun all 6 passed.",
+    "The original builder mutation logs were not located; their numeric claims are not used as independent proof. Own mutation results replace them for this review.",
+    "Browser 8 status frame claim remains explicitly limited, as in R521. Timeout behavior of existing stamper is unchanged and not claimed fixed.",
+    "Mutation script archive parameter made explicit after the run; test logic unchanged, so repetitions use their own archive."
+  ],
+  "artifacts": {
+    "maschinentag.r523.codex-gate.json": "c8d17e0c7d0979b309ae9a58202fb08e7014954e3a5f8dab38e98fd3e7200151",
+    "maschinentag.r523.codex-gateway-probe.py": "d7160612558d3fc626cae04fc9797396fee131d89199dddbe79b5c8748776b27",
+    "maschinentag.r523.codex-gateway-probe.txt": "985fc90596d15994465a15169187f27e7ce05a642ffd9d9f6eee13412522be2a",
+    "maschinentag.r523.codex-mutant-clear-owner.txt": "319d71cd19e47435dd227357708c9be407d086c5add8c748f53118567c575ec8",
+    "maschinentag.r523.codex-mutant-identity-as-equality.txt": "36ab24295ce63e2dc626ca53c4afebb7680b34306d3343c7904623ddfe8338ad",
+    "maschinentag.r523.codex-mutant-stamp-owner.txt": "2fa1a1f6c9a2b4323a6d447d8e4cef6c4d0c23d82855efd8d444ef81eecc6448",
+    "maschinentag.r523.codex-mutations.json": "be8d253b573da49a9d3691cb3719a980628a6e1b11a981948cb9d85352d100eb",
+    "maschinentag.r523.codex-mutations.py": "6f6f3f6d13d046ca97e86f8d18204d0d5fbf5f6627d8b5470433351ec14da05a",
+    "maschinentag.r523.codex-probe-harness-error.txt": "4733b3c560010b5ab4965ac281a3bcee20e21a83a6bc527a10424865b8d331c3",
+    "maschinentag.r523.codex-source.txt": "8bd9f46a646b071f6830ef5cdb519c3148b0a48bebe0b78d8ae8e78c2e14f410",
+    "maschinentag.r523.codex-tests.txt": "6683515ddab43225a678219dffb5945aad723b6d270b8713f7809c224d439129"
+  }
+}

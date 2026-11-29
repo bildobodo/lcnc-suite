@@ -1,0 +1,85 @@
+[VINIT] Loaded machine config: 3-Axis Mill
+R523 {"case": "set-equal-newer", "preserved_identity": true, "value": {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}}
+.R523 {"case": "clear-equal-newer", "preserved_identity": true, "value": {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}}
+.R523 {"case": "mixed-equal-newer", "preserved_identity": true, "value": {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}}
+.FFR523 {"case": "already-lost", "out": {}, "old_writes": []}
+.
+=================================== FAILURES ===================================
+_______________ test_lost_owner_never_writes_the_next_row[False] _______________
+
+replacement = False
+
+    @pytest.mark.parametrize('replacement', [False, True])
+    def test_lost_owner_never_writes_the_next_row(replacement):
+        with setup(fixtures.TestR521RealStamp) as fx:
+            owner = fx.link
+            newer = FakeConnection()
+            waits = []
+            original_wait = fx.ctl.conn.cmd.wait_complete
+            prefix = f"#{gateway.wcs_prov_params(1)['kins']}="
+            old_entry = gateway._prov_cache[1]
+    
+            def wait(t=5.0):
+                rc = original_wait(t)
+                if fx.ctl.calls and fx.ctl.calls[-1][0] == 'mdi' and fx.ctl.calls[-1][1][0].startswith(prefix):
+                    waits.append(fx.ctl.calls[-1][1][0])
+                    swap_connection(newer if replacement else None)
+                return rc
+    
+            fx.ctl.conn.cmd.wait_complete = wait
+            with patch.object(gateway._trace, 'emit', wraps=gateway._trace.emit) as emit:
+                out = fixtures._run(gateway._stamp_wcs_provenance(
+                    [1, 2], {1: [7, 0, 0], 2: [8, 0, 0]},
+                    pose_override=(0.0, 0.0), owner=owner))
+            assert len(waits) == 1
+            assert out == {1: 'unconfirmed'}, out
+            assert 1 not in gateway._prov_cache
+>           mdi = [args[0] for name, args, _ in fx.ctl.calls if name == 'mdi']
+                               ^^^^^^^^^^^^^
+E           ValueError: not enough values to unpack (expected 3, got 2)
+
+test_codex_r523.py:54: ValueError
+_______________ test_lost_owner_never_writes_the_next_row[True] ________________
+
+replacement = True
+
+    @pytest.mark.parametrize('replacement', [False, True])
+    def test_lost_owner_never_writes_the_next_row(replacement):
+        with setup(fixtures.TestR521RealStamp) as fx:
+            owner = fx.link
+            newer = FakeConnection()
+            waits = []
+            original_wait = fx.ctl.conn.cmd.wait_complete
+            prefix = f"#{gateway.wcs_prov_params(1)['kins']}="
+            old_entry = gateway._prov_cache[1]
+    
+            def wait(t=5.0):
+                rc = original_wait(t)
+                if fx.ctl.calls and fx.ctl.calls[-1][0] == 'mdi' and fx.ctl.calls[-1][1][0].startswith(prefix):
+                    waits.append(fx.ctl.calls[-1][1][0])
+                    swap_connection(newer if replacement else None)
+                return rc
+    
+            fx.ctl.conn.cmd.wait_complete = wait
+            with patch.object(gateway._trace, 'emit', wraps=gateway._trace.emit) as emit:
+                out = fixtures._run(gateway._stamp_wcs_provenance(
+                    [1, 2], {1: [7, 0, 0], 2: [8, 0, 0]},
+                    pose_override=(0.0, 0.0), owner=owner))
+            assert len(waits) == 1
+            assert out == {1: 'unconfirmed'}, out
+            assert 1 not in gateway._prov_cache
+>           mdi = [args[0] for name, args, _ in fx.ctl.calls if name == 'mdi']
+                               ^^^^^^^^^^^^^
+E           ValueError: not enough values to unpack (expected 3, got 2)
+
+test_codex_r523.py:54: ValueError
+=========================== short test summary info ============================
+FAILED test_codex_r523.py::test_lost_owner_never_writes_the_next_row[False]
+FAILED test_codex_r523.py::test_lost_owner_never_writes_the_next_row[True] - ...
+2 failed, 4 passed in 0.28s
+[GC] +166ms gen=2 duration=13.0ms collected=1402 uncollectable=0
+[GC] +175ms gen=2 duration=9.8ms collected=0 uncollectable=0
+[GC] +185ms gen=2 duration=9.9ms collected=0 uncollectable=0
+[GC] +196ms gen=2 duration=10.2ms collected=0 uncollectable=0
+[GC] +205ms gen=2 duration=9.4ms collected=0 uncollectable=0
+[GC] +215ms gen=2 duration=9.9ms collected=0 uncollectable=0

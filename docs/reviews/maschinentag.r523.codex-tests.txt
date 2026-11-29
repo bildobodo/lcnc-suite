@@ -1,0 +1,12 @@
+................................................. [ 17%]
+........................................................................ [ 43%]
+.............................................. [ 59%]
+............................................................................................. [ 92%]
+....................                                                     [100%]
+280 passed, 100 subtests passed in 33.85s
+[GC] +33163ms gen=2 duration=28.0ms collected=4859 uncollectable=0
+[GC] +33193ms gen=2 duration=29.6ms collected=0 uncollectable=0
+[GC] +33213ms gen=2 duration=20.7ms collected=0 uncollectable=0
+[GC] +33232ms gen=2 duration=18.7ms collected=0 uncollectable=0
+[GC] +33256ms gen=2 duration=23.7ms collected=0 uncollectable=0
+[GC] +33278ms gen=2 duration=21.8ms collected=0 uncollectable=0

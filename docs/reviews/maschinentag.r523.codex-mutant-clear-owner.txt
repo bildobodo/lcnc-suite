@@ -1,0 +1,49 @@
+.....FFF....                                                             [100%]
+=================================== FAILURES ===================================
+____________ TestR521RealStamp.test_mixed_clear_keeps_a_newer_entry ____________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_mixed_clear_keeps_a_newer_entry>
+
+    def test_mixed_clear_keeps_a_newer_entry(self):
+>       self._mixed_case("newer")
+
+test_coord_gateway.py:1235: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1221: in _mixed_case
+    self.assertNotIn("wcs.provenance_cleared_mixed_angle", seen)
+E   AssertionError: 'wcs.provenance_cleared_mixed_angle' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_cleared_mixed_angle', 'wcs.link_changed']
+_________________ TestR521RealStamp.test_mixed_clear_replaced __________________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_mixed_clear_replaced>
+
+    def test_mixed_clear_replaced(self):
+>       self._mixed_case("replace")
+
+test_coord_gateway.py:1232: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1221: in _mixed_case
+    self.assertNotIn("wcs.provenance_cleared_mixed_angle", seen)
+E   AssertionError: 'wcs.provenance_cleared_mixed_angle' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_cleared_mixed_angle', 'wcs.link_changed']
+__________________ TestR521RealStamp.test_mixed_clear_revoked __________________
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=test_mixed_clear_revoked>
+
+    def test_mixed_clear_revoked(self):
+>       self._mixed_case("revoke")
+
+test_coord_gateway.py:1229: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1221: in _mixed_case
+    self.assertNotIn("wcs.provenance_cleared_mixed_angle", seen)
+E   AssertionError: 'wcs.provenance_cleared_mixed_angle' unexpectedly found in ['limits.ini_fallback', 'toolsetter.remaps_unread', 'coord.booked', 'coord.booked', 'wcs.read_back', 'toolsetter.remaps_unread', 'coord.booked', 'wcs.provenance_cleared_mixed_angle', 'wcs.link_changed']
+=========================== short test summary info ============================
+FAILED test_coord_gateway.py::TestR521RealStamp::test_mixed_clear_keeps_a_newer_entry
+FAILED test_coord_gateway.py::TestR521RealStamp::test_mixed_clear_replaced - ...
+FAILED test_coord_gateway.py::TestR521RealStamp::test_mixed_clear_revoked - A...
+3 failed, 9 passed in 0.40s
+[GC] +215ms gen=2 duration=11.2ms collected=2017 uncollectable=0
+[GC] +225ms gen=2 duration=10.0ms collected=0 uncollectable=0
+[GC] +236ms gen=2 duration=11.4ms collected=0 uncollectable=0
+[GC] +245ms gen=2 duration=9.0ms collected=0 uncollectable=0
+[GC] +254ms gen=2 duration=8.6ms collected=0 uncollectable=0
+[GC] +263ms gen=2 duration=9.0ms collected=0 uncollectable=0

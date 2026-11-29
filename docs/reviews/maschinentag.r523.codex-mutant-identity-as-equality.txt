@@ -1,0 +1,110 @@
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+_____________ test_a_newer_stamp_with_equal_numbers_survives[set] ______________
+
+operation = 'set'
+
+    @pytest.mark.parametrize('operation', ['set', 'clear', 'mixed'])
+    def test_a_newer_stamp_with_equal_numbers_survives(operation):
+        with setup(fixtures.TestR521RealStamp) as fx:
+            # Equality is not ownership: a reseed may read identical numbers.
+            fx.NEWER = dict(fx.BEFORE)
+            if operation == 'mixed':
+                fx._mixed_case('newer')
+            else:
+>               fx._stamp_case(operation + '_wcs', 'newer')
+
+test_codex_r523.py:23: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1174: in _stamp_case
+    self._lost_link_entry()
+test_coord_gateway.py:1178: in _lost_link_entry
+    self.assertIs(gateway._prov_cache.get(1), self.newer, "a newer entry is neither overwritten nor removed")
+/usr/lib/python3.13/unittest/case.py:1188: in assertIs
+    self.fail(self._formatMessage(msg, standardMsg))
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=runTest>
+msg = "None is not {'kins': 0.0, 'a': 30.0, 'x': 3.0, 'y': 0.0, 'z': 0.0} : a newer entry is neither overwritten nor removed"
+
+    def fail(self, msg=None):
+        """Fail immediately, with the given message."""
+>       raise self.failureException(msg)
+E       AssertionError: None is not {'kins': 0.0, 'a': 30.0, 'x': 3.0, 'y': 0.0, 'z': 0.0} : a newer entry is neither overwritten nor removed
+
+/usr/lib/python3.13/unittest/case.py:732: AssertionError
+____________ test_a_newer_stamp_with_equal_numbers_survives[clear] _____________
+
+operation = 'clear'
+
+    @pytest.mark.parametrize('operation', ['set', 'clear', 'mixed'])
+    def test_a_newer_stamp_with_equal_numbers_survives(operation):
+        with setup(fixtures.TestR521RealStamp) as fx:
+            # Equality is not ownership: a reseed may read identical numbers.
+            fx.NEWER = dict(fx.BEFORE)
+            if operation == 'mixed':
+                fx._mixed_case('newer')
+            else:
+>               fx._stamp_case(operation + '_wcs', 'newer')
+
+test_codex_r523.py:23: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1174: in _stamp_case
+    self._lost_link_entry()
+test_coord_gateway.py:1178: in _lost_link_entry
+    self.assertIs(gateway._prov_cache.get(1), self.newer, "a newer entry is neither overwritten nor removed")
+/usr/lib/python3.13/unittest/case.py:1188: in assertIs
+    self.fail(self._formatMessage(msg, standardMsg))
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=runTest>
+msg = "None is not {'kins': 0.0, 'a': 30.0, 'x': 3.0, 'y': 0.0, 'z': 0.0} : a newer entry is neither overwritten nor removed"
+
+    def fail(self, msg=None):
+        """Fail immediately, with the given message."""
+>       raise self.failureException(msg)
+E       AssertionError: None is not {'kins': 0.0, 'a': 30.0, 'x': 3.0, 'y': 0.0, 'z': 0.0} : a newer entry is neither overwritten nor removed
+
+/usr/lib/python3.13/unittest/case.py:732: AssertionError
+____________ test_a_newer_stamp_with_equal_numbers_survives[mixed] _____________
+
+operation = 'mixed'
+
+    @pytest.mark.parametrize('operation', ['set', 'clear', 'mixed'])
+    def test_a_newer_stamp_with_equal_numbers_survives(operation):
+        with setup(fixtures.TestR521RealStamp) as fx:
+            # Equality is not ownership: a reseed may read identical numbers.
+            fx.NEWER = dict(fx.BEFORE)
+            if operation == 'mixed':
+>               fx._mixed_case('newer')
+
+test_codex_r523.py:21: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_coord_gateway.py:1223: in _mixed_case
+    self._lost_link_entry()
+test_coord_gateway.py:1178: in _lost_link_entry
+    self.assertIs(gateway._prov_cache.get(1), self.newer, "a newer entry is neither overwritten nor removed")
+/usr/lib/python3.13/unittest/case.py:1188: in assertIs
+    self.fail(self._formatMessage(msg, standardMsg))
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_coord_gateway.TestR521RealStamp testMethod=runTest>
+msg = "None is not {'kins': 0.0, 'a': 30.0, 'x': 3.0, 'y': 0.0, 'z': 0.0} : a newer entry is neither overwritten nor removed"
+
+    def fail(self, msg=None):
+        """Fail immediately, with the given message."""
+>       raise self.failureException(msg)
+E       AssertionError: None is not {'kins': 0.0, 'a': 30.0, 'x': 3.0, 'y': 0.0, 'z': 0.0} : a newer entry is neither overwritten nor removed
+
+/usr/lib/python3.13/unittest/case.py:732: AssertionError
+=========================== short test summary info ============================
+FAILED test_codex_r523.py::test_a_newer_stamp_with_equal_numbers_survives[set]
+FAILED test_codex_r523.py::test_a_newer_stamp_with_equal_numbers_survives[clear]
+FAILED test_codex_r523.py::test_a_newer_stamp_with_equal_numbers_survives[mixed]
+3 failed, 3 deselected in 0.37s
+[GC] +184ms gen=2 duration=12.5ms collected=1060 uncollectable=0
+[GC] +193ms gen=2 duration=9.2ms collected=0 uncollectable=0
+[GC] +202ms gen=2 duration=9.3ms collected=0 uncollectable=0
+[GC] +211ms gen=2 duration=9.1ms collected=0 uncollectable=0
+[GC] +220ms gen=2 duration=9.0ms collected=0 uncollectable=0
+[GC] +229ms gen=2 duration=8.9ms collected=0 uncollectable=0

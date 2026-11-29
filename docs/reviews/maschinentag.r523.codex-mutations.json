@@ -1,0 +1,26 @@
+[
+  {
+    "name": "stamp-owner",
+    "exit": 1,
+    "source_sha256": "eac35afc915e53d8686b5b3dd9b72573bcfb4f7c33a07f65ab3ec513181f1fbc",
+    "summary": [
+      "6 failed, 6 passed in 0.44s"
+    ]
+  },
+  {
+    "name": "clear-owner",
+    "exit": 1,
+    "source_sha256": "9f188374f4f010e8080c110f6351920e4423d19e26f786a45a279049b64431d1",
+    "summary": [
+      "3 failed, 9 passed in 0.40s"
+    ]
+  },
+  {
+    "name": "identity-as-equality",
+    "exit": 1,
+    "source_sha256": "f82173d1222ffb2a4bb842a69e85b61a64d963b48cd0e96e27fcd8130225efd2",
+    "summary": [
+      "3 failed, 3 deselected in 0.37s"
+    ]
+  }
+]
