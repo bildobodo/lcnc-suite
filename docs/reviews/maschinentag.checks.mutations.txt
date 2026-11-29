@@ -42,11 +42,12 @@ RED          M15 the admission on document.hidden alone — S4a "the adoption's 
 RED          M19 a repair blocked by the admission — S7 "the repair re-posted"
 RED          the run check's full phase refused while closed — collisions:708 "the full phase followed and ended while hidden"
 RED          no catch-up at the opening — S4c, S4d (the opening's re-check)
-# M1: G1 ("the check computes through a camera drag") PASSED with the camera pause restored, while G2 / G3 went red under M2 / M6
-#   (the evaluator does see a pause) — so G1-specific. The CAUSE IS NOT PROVEN. Hypothesis: G1 pressed at a fixed fraction of the
-#   canvas box (800 x 600 viewport) where an overlay may take the press — no camera moved, nothing paused. G1 now presses where the
-#   canvas itself takes the press (elementFromPoint) and asserts the drag moved the camera (2b65924d) — NOT YET RUN. The discriminating
-#   run is G1 clean + M1 at the head: if G1 still passes under M1 WITH the camera moved, the phase proof itself is suspect (stop there).
+# M1: G1 ("the check computes through a camera drag") PASSED with the camera pause restored at 3d5891b8, while G2 / G3 went red under
+#   M2 / M6 (the evaluator does see a pause) — G1-specific. G1 now presses where the canvas itself takes the press (elementFromPoint)
+#   and asserts the drag moved the camera (2b65924d). Run at a7fefc1d (2026-11-29, under the heavy lock): G1 clean PASSED (the camera
+#   moved); M1 RED by G1 "the check computed through the drag" AND G6 "a drag, a dialog, a hidden tab: no pause". So most likely the old press
+#   moved no camera (an inference: the press point and the camera assertion are all that changed) — the phase proof holds.
+RED          M1 the camera pause restored (a7fefc1d) — G1 "the check computed through the drag"; G6 "a drag, a dialog, a hidden tab: no pause"
 # Earlier: M3 was GREEN at d4a45088 (a guard gap: G6 had no step with a check computing through a decode; 1d61b118 pinned it, 6e560dd6 named
 #   the parse by its base name); M10 was GREEN at d4a45088 and 6e560dd6 (an INERT mutant: it read _hold.state before `_hold = r.hold`; it now
 #   reads r.hold.state). The runner's earlier table (d4a45088, the pre-rebase head) is superseded by this one.
