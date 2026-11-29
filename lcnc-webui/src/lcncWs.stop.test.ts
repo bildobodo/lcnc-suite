@@ -24,6 +24,7 @@ vi.mock("./ws/wsTransport", async (orig) => ({
 }));
 
 import { connectWs, messages, sendStop, unreadCount, clearAllMessages, type StopOutcome } from "./lcncWs";
+import { statusFresh, status, resetOnClose } from "./ws/statusStore";
 
 const reply = (o: Record<string, any>) => onEvent!({ type: "message", data: JSON.stringify({ type: "reply", ...o }) });
 const last = () => sent[sent.length - 1]!;
@@ -43,6 +44,7 @@ beforeEach(() => {
   onEvent!({ type: "spawned" });
   onEvent!({ type: "open", attempt: 0, dtMs: 1 });
   clearAllMessages();
+  resetOnClose();
 });
 
 afterEach(() => {
@@ -148,5 +150,140 @@ describe("sendStop", () => {
     reply({ cmd: "abort", ok: false, error: "x", req_id: r1 });
     await expect(p2).resolves.toEqual({ kind: "ok" });
     await expect(p1).resolves.toMatchObject({ kind: "refused" });
+  });
+});
+
+// Codex R525 MT-I66: the promise's end is not the end of the button's
+// ownership. A late transport outcome or a late refusal of a request THIS
+// page sent as a stop stays out of the generic channel (a protocol entry:
+// quiet, uncounted) — and an untracked command's error is still notified.
+// The ownership is bounded and ends with what it waits for.
+describe("a late outcome of an owned stop (Codex R525 MT-I66)", () => {
+  const lastMsg = () => messages.value[messages.value.length - 1];
+
+  it.each(["dropped_command", "send_failed"])("late %s after the timeout stays in the button's channel", async kind => {
+    const p = press(); const id = last().reqId;
+    await vi.advanceTimersByTimeAsync(3001);
+    await expect(p).resolves.toEqual({ kind: "no_reply" });
+    onEvent!({ type: "error", kind, msg: "abort", req_id: id });
+    expect(unreadCount.value).toBe(0);
+    expect(lastMsg()).toMatchObject({ quiet: true, uncounted: true });
+  });
+
+  it("an old stop's late refusal after a newer successful press stays out of the generic channel", async () => {
+    const first = press(); const oldId = last().reqId;
+    onEvent!({ type: "sent", req_id: oldId });
+    await vi.advanceTimersByTimeAsync(3001);
+    await expect(first).resolves.toEqual({ kind: "no_reply" });
+    const second = press(); const newId = last().reqId;
+    reply({ req_id: newId, ok: true });
+    await expect(second).resolves.toEqual({ kind: "ok" });
+    reply({ req_id: oldId, ok: false, error: "STOP_NOT_TAKEN: controller read failed" });
+    expect(unreadCount.value).toBe(0);
+    expect(lastMsg()).toMatchObject({ quiet: true, uncounted: true });
+  });
+
+  it("control: a current refusal belongs to its button — no message at all", async () => {
+    const p = press(); const id = last().reqId;
+    reply({ req_id: id, ok: false, error: "STOP_NOT_TAKEN: controller read failed" });
+    await expect(p).resolves.toEqual({ kind: "refused", error: "STOP_NOT_TAKEN: controller read failed" });
+    expect(unreadCount.value).toBe(0);
+    expect(messages.value).toHaveLength(0);
+  });
+
+  it("control: an untracked command's error remains a generic notification", () => {
+    onEvent!({ type: "error", kind: "dropped_command", msg: "mdi", req_id: "not-a-stop-owned-by-this-page" });
+    expect(unreadCount.value).toBe(1);
+  });
+
+  it("control: an untracked refusal remains a generic notification", () => {
+    reply({ req_id: "r-not-owned", ok: false, error: "Not armed — press Arm" });
+    expect(unreadCount.value).toBe(1);
+  });
+
+  it("timeout, then the connection closes, then the worker's late drop: quiet", async () => {
+    const p = press(); const id = last().reqId;
+    await vi.advanceTimersByTimeAsync(3001);
+    await expect(p).resolves.toEqual({ kind: "no_reply" });
+    onEvent!({ type: "close", code: 1006, reason: "", wasClean: false });
+    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: id });
+    expect(unreadCount.value).toBe(0);
+    expect(lastMsg()).toMatchObject({ quiet: true, uncounted: true });
+  });
+
+  it("a stop SENT on a connection that closed: its reply cannot come — the ownership ends with it", async () => {
+    const p = press(); const id = last().reqId;
+    onEvent!({ type: "sent", req_id: id });
+    await vi.advanceTimersByTimeAsync(3001);
+    await expect(p).resolves.toEqual({ kind: "no_reply" });
+    onEvent!({ type: "close", code: 1006, reason: "", wasClean: false });
+    onEvent!({ type: "open", attempt: 1, dtMs: 1 });
+    // a reply naming that req_id on the NEXT connection is not this request's
+    reply({ req_id: id, ok: false, error: "stray" });
+    expect(unreadCount.value).toBe(1);
+  });
+
+  it("a replaced worker's outcomes never come: its requests are owned no more", async () => {
+    const p = press(); const id = last().reqId;
+    await vi.advanceTimersByTimeAsync(3001);
+    await expect(p).resolves.toEqual({ kind: "no_reply" });
+    connectWs();
+    onEvent!({ type: "spawned" });
+    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: id });
+    expect(unreadCount.value).toBe(1);
+  });
+
+  it("the ownership is bounded: the oldest of more than the bound is owned no more", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 65; i++) { void press(); ids.push(last().reqId!); }
+    await vi.advanceTimersByTimeAsync(3001);
+    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: ids[0] });
+    expect(unreadCount.value, "the oldest past the bound").toBe(1);
+    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: ids[64] });
+    expect(unreadCount.value, "the newest is still owned").toBe(1);
+  });
+
+  it("the reply ends the ownership: a second reply naming the same req_id is no longer owned", async () => {
+    const p = press(); const id = last().reqId;
+    onEvent!({ type: "sent", req_id: id });
+    reply({ req_id: id, ok: true });
+    await expect(p).resolves.toEqual({ kind: "ok" });
+    reply({ req_id: id, ok: false, error: "stray" });
+    expect(unreadCount.value).toBe(1);
+  });
+
+  it("an outcome ends the ownership: a second word on the same req_id is no longer owned", async () => {
+    const p = press(); const id = last().reqId;
+    await vi.advanceTimersByTimeAsync(3001);
+    await expect(p).resolves.toEqual({ kind: "no_reply" });
+    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: id });
+    expect(unreadCount.value).toBe(0);
+    reply({ req_id: id, ok: false, error: "stray" });
+    expect(unreadCount.value).toBe(1);
+  });
+});
+
+// Codex R525-H1: replacing the worker (connectWs — the start, HMR) ends the
+// old connection's status before the new open, like a close does; the kept
+// bulk data is not wiped (statusStore.test holds the carry).
+describe("status freshness across a worker replacement (Codex R525-H1)", () => {
+  it("replacing the worker ends its old status before the new open", async () => {
+    onEvent!({ type: "message", data: JSON.stringify({ type: "status", data: { permissions: { pause: true }, marker: "old" } }) });
+    await vi.advanceTimersByTimeAsync(16);
+    expect(statusFresh.value).toBe(true);
+    connectWs();
+    onEvent!({ type: "spawned" });
+    onEvent!({ type: "open", attempt: 0, dtMs: 1 });
+    expect(status.value?.data?.marker).toBe("old");
+    expect(statusFresh.value).toBe(false);
+  });
+
+  it("control: a normal close invalidates the old status", async () => {
+    onEvent!({ type: "message", data: JSON.stringify({ type: "status", data: { marker: "old" } }) });
+    await vi.advanceTimersByTimeAsync(16);
+    expect(statusFresh.value).toBe(true);
+    onEvent!({ type: "close", code: 1006, reason: "", wasClean: false });
+    onEvent!({ type: "open", attempt: 1, dtMs: 1 });
+    expect(statusFresh.value).toBe(false);
   });
 });
