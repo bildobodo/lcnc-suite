@@ -202,7 +202,11 @@ contact state, `SnapshotHandle.take` hands out the sweep-so-far's metadata
 without ending it; parked reads "no clash in N % swept" / "in N % swept". The
 iterator's sample backstop is the only hard limit: past 4 M samples it
 steps coarser (`coarsened`), past 16 M it stops (`truncated`, reason
-"samples"). The findings, the verdict and the line readout are
+"samples") — about a minute of one core on the VM at the 3-axis model's
+densest path. ONE diag seam may lift it, for the VM measurement's check past
+5 min only (`__viewerDiag.setCollisionMaxSamples`, decisions checks-through
+deviation 15): never the UI or a setting, off by default, memory only, every
+main request built while it is set carries and names it (`max_samples`). The findings, the verdict and the line readout are
 the Simulation tab's (since 2026-10-05); the bar's time readout is a
 FIXED slot sized PER PROGRAM (flex basis, ellipsis; "mm:ss/mm:ss" + "~";
 the timer shows always — "00:00/45:00" at idle, never "live") — a

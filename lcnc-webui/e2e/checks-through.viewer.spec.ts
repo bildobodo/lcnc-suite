@@ -79,12 +79,11 @@ async function computing(page: Page) {
                     { timeout: 90_000, message: "the long check computes" }).toBe(true);
 }
 
-/** The page's visibility, synthetic (`document.hidden` AND `visibilityState`
- *  — the page reads both; plan checks v1 G2's fix of the old seam). */
 /** A point where the viewer's CANVAS itself takes the press — never an
  *  overlay above it (the HUD, the findings card, the scrub bar): a drag that
  *  starts on an overlay moves no camera, and a phase "through a drag" would
- *  prove nothing (M1 at 3d5891b8: G1 green with the camera pause restored). */
+ *  prove nothing (G1 passed under M1 at 3d5891b8 — why is not proven; this
+ *  rules the press out, the camera assertion proves the drag). */
 async function canvasPoint(page: Page): Promise<{ x: number; y: number }> {
   const p = await page.evaluate(() => {
     const c = document.querySelector(".viewerHost canvas") as HTMLCanvasElement | null;
@@ -101,6 +100,8 @@ async function canvasPoint(page: Page): Promise<{ x: number; y: number }> {
   return p!;
 }
 
+/** The page's visibility, synthetic (`document.hidden` AND `visibilityState`
+ *  — the page reads both; plan checks v1 G2's fix of the old seam). */
 async function setHidden(page: Page, hidden: boolean) {
   await page.evaluate(h => {
     if (h) {
@@ -426,4 +427,44 @@ test("S8: a late needBodies after a cancel or with the simulation off re-posts n
   await page.evaluate(id => (window as any).__dtap.deliver({ id, needBodies: true }), cur);
   await page.waitForTimeout(800);
   expect(await work(page)).toEqual({ worker: false, busy: false, result: false, run: false, scheduled: false });
+});
+
+// ── S9: the measurement's lifted backstop (decisions deviation 15) ─────────
+
+test("S9: the measurement's maxSamples seam is off by default, rides only the main requests built while it is set, and a reload clears it", async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    const log: Array<{ side: boolean; maxSamples: number | null }> = [];
+    (window as any).__reqTap = log;
+    const real = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, m: any, t?: any) {
+      if (m && typeof m === "object" && "track" in m) log.push({ side: !!m.side, maxSamples: m.options?.maxSamples ?? null });
+      return t === undefined ? real.call(this, m) : real.call(this, m, t);
+    } as typeof Worker.prototype.postMessage;
+  });
+  const reqs = () => page.evaluate(() => (window as any).__reqTap as Array<{ side: boolean; maxSamples: number | null }>);
+  const seam = () => page.evaluate(() => window.__viewerDiag?.getCollisionMaxSamples?.() ?? "absent");
+  await prepare(page, context, { file: "/s9.ngc", version: 9901 });
+  await computing(page);
+  // off by default: unset, and the first check went out with the sweep's own limit
+  expect(await seam(), "unset at load").toBe(null);
+  expect((await reqs()).filter(r => r.maxSamples !== null), "no request carried a limit").toEqual([]);
+  // a bad value is refused, nothing set
+  await expect(page.evaluate(() => window.__viewerDiag!.setCollisionMaxSamples!(0))).rejects.toThrow(/positive integer/);
+  expect(await seam()).toBe(null);
+  // set: the next MAIN request carries it (a side request never)
+  await page.evaluate(() => window.__viewerDiag!.setCollisionMaxSamples!(32_000_000));
+  expect(await seam()).toBe(32_000_000);
+  const n0 = (await reqs()).length;
+  await publishFile("/s9.ngc", 9902);
+  await expect.poll(async () => (await reqs()).slice(n0).filter(r => !r.side).map(r => r.maxSamples).at(-1) ?? "none",
+                    { timeout: 60_000, message: "the next main request" }).toBe(32_000_000);
+  expect((await reqs()).slice(n0).filter(r => r.side && r.maxSamples !== null), "no side request carries it").toEqual([]);
+  // cleared by null...
+  await page.evaluate(() => window.__viewerDiag!.setCollisionMaxSamples!(null));
+  expect(await seam()).toBe(null);
+  // ...and by a reload: it lives in memory only
+  await page.evaluate(() => window.__viewerDiag!.setCollisionMaxSamples!(32_000_000));
+  await page.reload();
+  await expect.poll(seam, { timeout: 60_000, message: "the viewer after the reload, the seam unset" }).toBe(null);
 });

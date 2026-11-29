@@ -40,6 +40,9 @@ interface ViewerDiag {
   setCollisionNote?: (note: string | null) => boolean;
   setCollisionStartDependent?: (sd: { fromLine: number; toLine: number; whole: boolean; untracked?: boolean; unbound?: boolean } | null) => boolean;
   setCollisionShards?: (n: number | null) => void;
+  /** The measurement's lifted runaway backstop (checks-through, decisions deviation 15): diag only, memory only. */
+  setCollisionMaxSamples?: (n: number | null) => void;
+  getCollisionMaxSamples?: () => number | null;
   /** Every main check carries the witness, idle ones too (plan checks v3 §3). */
   setCollisionWitness?: (on: boolean) => void;
   /** Issue a witness tick now on the ONE counter (driver ticks, plan checks v3 §3.1). */

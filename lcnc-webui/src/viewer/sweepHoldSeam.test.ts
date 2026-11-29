@@ -103,3 +103,58 @@ describe("no product path pauses a collision sweep (plan checks G7(c))", () => {
     expect(worker).toMatch(/export type PauseWhy = "diag";/);
   });
 });
+
+// The measurement's lifted runaway backstop (checks-through, docs/decisions.md
+// deviation 15, the coordinator's way (a), 2026-11-29): the VM measurement
+// needs a check computing past 5 min, which the product's sample limit stops
+// after about a minute there. ONE diag seam may lift it — never the UI, a
+// setting or a product path; off by default; memory only (a reload clears it:
+// S9 in e2e/checks-through.viewer.spec.ts proves that in the browser).
+describe("the measurement's maxSamples seam is diag only and off by default (deviation 15)", () => {
+  const viewer = readFileSync(join(SRC, "ThreeViewer.vue"), "utf8");
+  const SEAM = "setCollisionMaxSamples: (n: number | null) => {";
+  function maxSeam(): { start: number; end: number } {
+    const at = viewer.indexOf(SEAM);
+    expect(at, "the seam setCollisionMaxSamples exists").toBeGreaterThanOrEqual(0);
+    let i = viewer.indexOf("{", at + SEAM.length - 1), depth = 0;
+    const start = i;
+    for (; i < viewer.length; i++) {
+      if (viewer[i] === "{") depth++;
+      else if (viewer[i] === "}" && --depth === 0) return { start, end: i + 1 };
+    }
+    throw new Error("unbalanced seam");
+  }
+
+  it("its value is declared WITHOUT an initializer and written only inside the seam", () => {
+    expect(viewer, "declared once, no initializer: off by default")
+      .toMatch(/\nlet _colMaxSamplesDiag: number \| undefined;/);
+    expect(positions(viewer, /\blet _colMaxSamplesDiag\b/g).length, "one declaration").toBe(1);
+    const seam = maxSeam();
+    const writes = positions(viewer, /\b_colMaxSamplesDiag\s*(=(?!=)|\+\+|--|\+=|-=|\?\?=|\|\|=)/g);
+    expect(writes.length, "one write").toBe(1);
+    for (const p of writes) expect(inside(p, seam), `a write at line ${viewer.slice(0, p).split("\n").length}`).toBe(true);
+  });
+
+  it("only ThreeViewer.vue names it — no setting, store, UI or other module", () => {
+    const offenders = productFiles().filter(f => f !== "ThreeViewer.vue")
+      .filter(f => /\b(_colMaxSamplesDiag|setCollisionMaxSamples|getCollisionMaxSamples)\b/.test(readFileSync(join(SRC, f), "utf8")));
+    expect(offenders).toEqual([]);
+    // inside the viewer: the seam, its getter, the request's one option and the request's name for it
+    const reads = positions(viewer, /\b_colMaxSamplesDiag\b/g).length;
+    expect(reads, "declaration, seam write, getter, the option's test and value").toBe(5);
+  });
+
+  it("the page passes `maxSamples` to a sweep ONLY from the seam's value, and only for a main request", () => {
+    const keys = positions(viewer, /\bmaxSamples\s*:/g).map(p => viewer.slice(p - 80, p + 60).replace(/\s+/g, " "));
+    expect(keys.length, "one `maxSamples:` key in the viewer").toBe(1);
+    expect(keys[0]).toContain("!side && _colMaxSamplesDiag !== undefined ? { maxSamples: _colMaxSamplesDiag } : {}");
+    // and no other product file sends one (the sweep and the worker only read it)
+    const senders = productFiles().filter(f => f !== "ThreeViewer.vue" && f !== "viewer/collision.ts")
+      .filter(f => /\bmaxSamples\s*:/.test(readFileSync(join(SRC, f), "utf8")));
+    expect(senders).toEqual([]);
+  });
+
+  it("the request names it (sweep_start max_samples) so a run report shows it", () => {
+    expect(viewer.replace(/\s+/g, " ")).toContain("max_samples: req.msg.options.maxSamples ?? null");
+  });
+});

@@ -2316,6 +2316,14 @@ async function buildFromInit(init: ViewerInit) {
         // findings row with them (review round 7, UI-DI15). Needs a finished
         // sweep; a program change drops them with the result.
         setCollisionShards: (n: number | null) => { _colMaxShards = n ?? undefined; },
+        // The measurement's lifted runaway backstop (checks-through, decisions
+        // deviation 15): a positive integer for every main request from now
+        // on, null = the sweep's own limit again. Nothing else sets it.
+        setCollisionMaxSamples: (n: number | null) => {
+          if (n !== null && !(Number.isInteger(n) && n > 0)) throw new Error("setCollisionMaxSamples: a positive integer or null");
+          _colMaxSamplesDiag = n ?? undefined;
+        },
+        getCollisionMaxSamples: () => _colMaxSamplesDiag ?? null,
         // The phase proof's seams (plan checks v3 §3, e2e/phaseProof.ts): every
         // main check carries the witness (idle ones too), the driver issues a
         // witness tick on the ONE counter the heartbeat's ticks use, and the
@@ -4210,6 +4218,15 @@ function _colWcs(basis: CheckBasis): PartFrameWcs {
  *  (`__viewerDiag.setCollisionShards`): undefined = as many as the worker
  *  chooses. */
 let _colMaxShards: number | undefined;
+/** The sweep's runaway backstop lifted for a MEASUREMENT (checks-through, the
+ *  VM measurement's check past 5 min — the coordinator's way (a), 2026-11-29;
+ *  docs/decisions.md deviation 15): set ONLY by `__viewerDiag.setCollisionMaxSamples`
+ *  — never the UI, a setting or a product path, and off by default (no
+ *  initializer; sweepHoldSeam.test.ts holds both). While it is set, every MAIN
+ *  request carries it as its `maxSamples` (a side run never) and names it
+ *  (`collision.sweep_start` `max_samples`). Undefined = the sweep's own limit
+ *  (4 M samples, the hard stop at 4 x that). */
+let _colMaxSamplesDiag: number | undefined;   // memory only: a reload starts without it (S9)
 function _colBuildRequest(track: ScrubTrack, id: number, side: boolean, basis: CheckBasis, range?: { from: number },
                           witness = false) {
   const init = viewerInit.value;
@@ -4339,6 +4356,9 @@ function _colMsgContent(track: ScrubTrack, basis: CheckBasis, side: boolean, ran
       unknownTools: _unknownProgramTools(),
       // the provisional check during a run (plan 3b): from the run's point on
       ...(range ? { range } : {}),
+      // the runaway backstop lifted for a MEASUREMENT — main requests only,
+      // only while the diag seam holds it (deviation 15, at the declaration)
+      ...(!side && _colMaxSamplesDiag !== undefined ? { maxSamples: _colMaxSamplesDiag } : {}),
     },
   };
 }
@@ -4402,7 +4422,9 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep, own?: Own
   emitTelemetry("collision.sweep_start", { id, run_gen: run?.gen ?? null, range_from: run?.range?.from ?? null,
                                           points: track.count, bodies: req.bodies,
                                           // P2b-1, the join: the model generation and the shards allowed
-                                          model_gen: req.modelGen, max_shards: req.msg.maxShards ?? null });
+                                          model_gen: req.modelGen, max_shards: req.msg.maxShards ?? null,
+                                          // the measurement's lifted backstop, when the diag seam set it (deviation 15)
+                                          max_samples: req.msg.options.maxSamples ?? null });
   try {
     timeSpan("col_post", () => _colGetWorker().postMessage(req.msg, req.transfer));
     _colReqMeta = { ..._colReqMeta!, copies: req.copies, transferred: req.transfer.length,
