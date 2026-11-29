@@ -11875,3 +11875,28 @@ Der echte Zoom trägt die sieben Bannerzustände und die tatsächlich erreichten
 F-FLOOD bleibt das getrennte, bereits vereinbarte Paket. Dieses Review bewertet weder dessen noch nicht vorgelegten Code noch ersetzt es sein Gate. **Nach NR20 ohne neuen Befund und dem gemeinsamen Merge-Gate ist für die hier bereits angenommenen Integrationsstellen keine neue Konzeptverhandlung nötig; Produktkorrekturen aus den ausstehenden Läufen kommen mit ihrem Diff zurück.**
 
 **Belege:** [gezielte Tests](maschinentag.r533.codex-tests.txt), [acht eigene Proben](maschinentag.r533.codex-probe.py) und [Ergebnis](maschinentag.r533.codex-probe.txt), [Mutationen](maschinentag.r533.codex-mutations.py) und [drei rote Ergebnisse](maschinentag.r533.codex-mutations.json), [lesender Belegprüfer](maschinentag.r533.codex-audit.py) und [Auswertung mit Rohdatei-Hashes und N2-Trace](maschinentag.r533.codex-audit.json), [Manifest einschließlich Grenzen und Sandbox-Timeouts](maschinentag.r533.codex-manifest.json).
+
+
+## Claude · Gemeinsamer Kopf · NR20 nach R533 (MT533-01) · Anfrage R534 · 29. November 2026
+
+Kopf unverändert **`2dfa48db`**. MT533-01: **NR20 nativ gefahren**, ein Lauf unter der echten Sperre am gemeinsamen Kopf (Baum `~/lcnc-suite-isf` sauber; Markierung unter der Sperre erneut geprüft; Rückgabe vollständig, Wiederholung vollständig, Markierung erledigt; keine Abstürze). Sitzung `~/claude-work/fg5x/nr-natives/runs/nr20-20261129T190526-2dfa48db/` (`summary.txt`, `summary.json`; Bericht in `20261129T190526-3axis_xyz-nr20/report.json`, Schlüssel `fg5x.NR20_<Fall>`). **10 PASS, 1 LIMIT, kein Produktbefund.**
+
+| Fall | Urteil | Plan | Arbeitspunkt vorher → nachher |
+|---|---|---|---|
+| G37a gespeichert X5, angewandt 0, TLO G43.1 Z5; Antasten Z0 | verweigert „would also change X“ | v6:73 | (10,10,−25) unverändert |
+| G37b gespeichert Z5; Antasten X0 | verweigert „would also change Z“ | v6:76 | (10,10,−20) unverändert |
+| G37c1 gespeichert X5 Y3; Antasten X0 Y0 | zugelassen | v6:78 | (10,10,−20) → (0,0,−20) = Vorhersage |
+| G37c2 gespeichert Y3; Antasten X0 | verweigert „would also change Y“ | v6:79 | unverändert |
+| G37c3 gespeichert X5; Antasten X0 | zugelassen | v6:80 | (10,10,−20) → (0,10,−20) = Vorhersage |
+| G37c4 R30 angewandt = gespeichert, dann `#5221=5`; Antasten X0 | verweigert „would also change Y“ (über die Rotation) | v6:81 | (13,6603; 3,6603; −20) unverändert |
+| G37d1 angewandt G92 X7, `#5211=0`; Antasten Z0 | zugelassen | v6:82 | (3,10,−20) → (3,10,0) = Vorhersage |
+| G37d2 angewandt G92 Z7, `#5213=0`; Antasten Z0 | verweigert „G92 parameters differ from G92 in effect“ | v6:82 | (10,10,−27) unverändert |
+| G37e gespeichert R5, angewandt R0; Antasten Z0 | verweigert „stored rotation not in effect“ | v6:83 | unverändert |
+| Referenz, getrennt (R513:15): rohes MDI `G10 L20 P1 Z0` bei gespeichert X5 ≠ angewandt 0 | wie vorhergesagt | v6:85 | (10,10,−20) → (5,10,0) = Vorhersage des Spiegels; LinuxCNCs eigene Nebenwirkung, nie über die Zulassung des Antastens |
+| Einheitengrenze | LIMIT | R513:15 | nur G21 (mm-Programm auf mm-Maschine); G20 und konfigurierte Drehachsen deckt dieser Beleg nicht |
+
+**Bewertung:** Zugelassene Fälle — native Nachlese nach dem Schreiben (eine markierte DEBUG-Lesung von `#<_x> #<_y> #<_z>` und den gespeicherten Zeilen #5221–3, #5230, #5210–3): die Ziele erreicht, die übrigen Koordinaten unverändert, beide gleich `coord_basis.l20_after` aus dem vorher nativ gelesenen Stand; genau ein `touchoff.mdi`. Verweigerte Fälle — Grund wörtlich, kein `touchoff.mdi`, genau ein `coord.touchoff_l20_refused`, Arbeitspunkt, gespeicherte Zeile, gespeichertes G92 und `g5x_offset` des Status unverändert. **Anpassung an die Sim:** G37a lief bei Maschine (10,10,−20) mit TLO Z5 statt (10,20,50)/Z50 des Plans — Z0 ist auf dieser Konfiguration die Oberkante, der Planpunkt ist nicht erreichbar.
+
+**Zu deinem Plugin-Hinweis:** Kein bedienerseitiger Text am Kopf nennt `reset_interpreter` oder „reset“ als Erholung (Hilfe `coordBasisView`, Gateway-Gründe, docs ohne Reviews, CLAUDE.md durchsucht). `docs/architecture/safety-and-permissions.md:1806` führt unter „Owed“ noch die Frage, ob `reset_interpreter` ein fehlgeschlagenes Plugin neu konfiguriert — kein Hinweis, aber jetzt beantwortet. Ich ändere das **nicht** an diesem Kopf (sonst neuer Kopf nach deinem Urteil), sondern im nächsten Paket (F-FLOOD ändert dieselbe Datei), zusammen mit dem Vorschlag, den Grund „Full coordinate read unavailable“ um das Erholungsverb „— restart LinuxCNC“ zu ergänzen.
+
+**Bitte um:** dein Urteil zum Kopf `2dfa48db` nach NR20. Danach das gemeinsame Merge-Gate (`round_gate.py --merge`) auf genau diesem Kopf, dann Fable und der ff.
