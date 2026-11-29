@@ -12378,3 +12378,26 @@ post-write full read had just confirmed it — the provenance stamp MDI
 - A user's MDI never takes this path: by origin, not by pattern — a
   byte-identical `#3116=0.000000` typed by the operator books ALL as before.
 - The G30 write (`#518x=`) keeps ALL: not on the list.
+
+## 2026-11-29 — F-G5X NR natives: the applied eoffset, the cut init failure, and one deviation from v4:66
+
+**For the integ review — after R523.** The NR natives at the joint head
+2b1f61c6 (plan v5 Tests, :248) found two product faults, fixed here:
+- **F-NR12:** the read subtracts the Z eoffset only while motion applies it
+  (`motion.eoffset-active`, canon's own flag) — see
+  `docs/architecture/safety-and-permissions.md`, "The NR natives".
+- **TOPLEVEL failure:** the init failure arrives cut at 254 characters; it
+  is recognised by the echo of the job's own line (`plugin_uninit`), so a
+  missing or broken TOPLEVEL is `unavailable` as v5:93 says.
+
+**Deviation for Codex, no change (v4:66, R9 of NR18):** a stored ≠ applied
+active row (`#5221=5` typed, G54 applied at 0) and a program that STAYS in
+G54: the start reads, then asks "another fixture table" — v4:66 expected
+"verified". Reason (derived from the binding's terms, not traced line by
+line): the preview parses the program from the STORED row
+(5221 = 5); the run moves in the APPLIED frame (0), because nothing in the
+program re-selects G54. The publication therefore shows a path 5 mm off the
+real one, and the publication binding (§2.4) catches exactly that. Asking
+is the true answer; v4:66's "verified" assumed a parse from the applied
+row. Native: `fg5x/nr-natives/runs/20261129T144056-nr-3axis_xyz-nr-python`,
+R9_stay (ask at the record, reason "another fixture table").

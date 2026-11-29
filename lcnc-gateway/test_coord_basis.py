@@ -679,3 +679,40 @@ class TestOwnParamWrites(unittest.TestCase):
     def test_a_user_mdi_with_the_same_text_stays_all(self):
         self.assertEqual(cb.mdi_effect("#3116=0.000000"), ALL)
         self.assertEqual(cb.mdi_effect("#5231=1.000000"), ALL)
+
+
+class TestPluginUninitCut(unittest.TestCase):
+    """The NR runs 20261129T150413 (broken TOPLEVEL) / T150605 (missing):
+    LinuxCNC cuts the init failure at 254 characters behind the job's own
+    long line — still a known init failure (`unavailable`, v5:93)."""
+
+    LINE = ";py,import emccanon;emccanon.MESSAGE('F5X29f6bc5e2d51818f 1/4 %d %d %r %r %r %r %r END'%(" \
+           "this.origin_index,this.length_units,this.rotation_xy,this.origin_offset_x,this.origin_offset_y," \
+           "this.origin_offset_z,this.axis_offset_x))"
+
+    def cut(self, rest):
+        return (f"py_execute({self.LINE[4:]})" + rest)[:cb.TEXT_CAP]
+
+    def test_the_native_cut_text_is_an_init_failure(self):
+        t = self.cut(": Python plugin not initialized")
+        self.assertEqual(len(t), cb.TEXT_CAP)
+        self.assertNotIn(cb.PLUGIN_UNINIT_TEXT, t, "the reason is cut")
+        self.assertTrue(cb.plugin_uninit(t, [self.LINE]))
+        self.assertEqual(cb.job_outcome(True, False, [t], [self.LINE]), cb.OUT_PLUGIN_UNINIT)
+        self.assertEqual(cb.next_capability(cb.CAP_UNTRIED, cb.OUT_PLUGIN_UNINIT), cb.CAP_UNAVAILABLE)
+
+    def test_a_traceback_or_another_cut_stays_an_error(self):
+        for t in (self.cut(":\nTraceback (most recent call last):"),     # the job raised
+                  self.cut(""),                                          # cut before the reason
+                  ("py_execute(" + self.LINE[4:] + ")")[:cb.TEXT_CAP - 1] + ": P",   # not at the cap
+                  ("py_execute(import other)" + ": Python plugin not initialized")[:30]):
+            with self.subTest(t=t[-30:]):
+                self.assertFalse(cb.plugin_uninit(t, [self.LINE]))
+                self.assertEqual(cb.job_outcome(True, False, [t], [self.LINE]), cb.OUT_JOB_ERROR)
+
+    def test_another_lines_echo_is_no_evidence(self):
+        other = self.LINE.replace("F5X29f6bc5e2d51818f", "F5Xffffffffffffffff")
+        self.assertFalse(cb.plugin_uninit(self.cut(": Python plugin not initialized"), [other]))
+
+    def test_the_full_text_stays_known(self):
+        self.assertTrue(cb.plugin_uninit("py_execute(x): Python plugin not initialized", []))

@@ -30,7 +30,7 @@ class _Base(unittest.TestCase):
         coord_fixture.delivery(self, cb.DELIVERY_ACTIVE)
         self.ctl = FakeController(self, current())
         saved = (gateway._reader_get, gateway._reader_is_stale)
-        gateway._reader_get = {"z_eoffset": 0.0, "z_eoffset_enable": False}.get
+        gateway._reader_get = {"z_eoffset": 0.0, "z_eoffset_enable": False, "eoffset_applied": False}.get
         gateway._reader_is_stale = lambda: False
         self.addCleanup(lambda: (setattr(gateway, "_reader_get", saved[0]),
                                  setattr(gateway, "_reader_is_stale", saved[1])))
@@ -259,6 +259,17 @@ class TestRead(_Base):
         n = len(self.ctl.calls)
         self.read(deliberate=True)
         self.assertEqual(len(self.ctl.calls), n)
+
+    def test_a_cut_traceback_stays_an_error(self):
+        """The job's own exception (`py_execute(<line>):\nTraceback…`, cut at
+        254 like the init failure) is `error`, not `unavailable`: a
+        deliberate read may try again (v5:92)."""
+        self.ctl.fail_py = "traceback"
+        self.read()
+        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_ERROR)
+        n = len(self.ctl.calls)
+        self.read(deliberate=True)
+        self.assertGreater(len(self.ctl.calls), n, "a deliberate read attempts again")
 
     def test_a_booking_during_the_read_adopts_nothing(self):
         """MF23 / MF38: rev bound from after the switch to the adoption."""
@@ -1332,3 +1343,50 @@ class TestF1OwnParamWrites(_Base):
         _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "#3116=0.000000"), wait=1,
                                    coord_own=gateway._OwnParamWrite("#3117=0.000000")))
         self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
+
+
+class TestEoffsetApplied(_Base):
+    """F-NR12 (the NR run 20261129T144056): the read mirrors canon — the Z
+    eoffset is subtracted only while motion APPLIES it (`motion.eoffset-
+    active`, canon's GET_EXTERNAL_OFFSET_APPLIED); unknown refuses."""
+
+    def reader(self, z, applied):
+        saved = gateway._reader_get
+        gateway._reader_get = {"z_eoffset": z, "z_eoffset_enable": applied is True,
+                               "eoffset_applied": applied}.get
+        self.addCleanup(setattr, gateway, "_reader_get", saved)
+
+    def at(self, position_z, interp_z):
+        st = self.ctl.conn.stat
+        st.position = (10.0, 20.0, position_z) + (0.0,) * 6
+        self.ctl.interp[cb._PY_CURRENT[2]] = interp_z
+
+    def test_compensation_on_then_off_the_read_confirms(self):
+        # ON: motion applies −2 (the status includes it, canon subtracted it)
+        self.reader(-2.0, True)
+        self.at(48.0, 0.0)
+        ok, why = self.read()
+        self.assertTrue(ok, why)
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+        # OFF: the drain stops at a residual below TINY_DP — not applied, so
+        # canon left it in the interpreter's position
+        r = -3.444489041872201e-08
+        self.reader(r, False)
+        self.at(50.0 + r, r)
+        ok, why = self.read()
+        self.assertTrue(ok, why)
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+
+    def test_the_applied_state_decides_both_ways(self):
+        self.reader(-2.0, False)                 # the same numbers, NOT applied: −2 is no offset of canon's
+        self.at(48.0, 0.0)
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(why, gateway.COORD_TXT_FULL_UNREADABLE)
+
+    def test_an_unknown_applied_state_refuses(self):
+        self.reader(-2.0, None)
+        self.at(48.0, 0.0)
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(why, gateway.COORD_TXT_EOFFSET)

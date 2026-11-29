@@ -1576,6 +1576,29 @@ documented unstamped state — only while it is still that very entry
 Link, a reseed) is neither overwritten nor removed. The
 answer keeps "Work offset written — connection changed, not read back".
 
+**The NR natives at the joint head (2026-11-29), two product fixes:**
+- *F-NR12, the eoffset mirrors canon.* Canon subtracts the external
+  offset from the interpreter's position only while motion APPLIES it
+  (`GET_EXTERNAL_POSITION`, `emccanon.cc:2667`; applied = any axis's
+  |eoffset| > `TINY_DP` = max_acc·period²·0.001, `axis.c:493–496`). The
+  compensation's drain stops under 1e-4 and leaves a residual below that
+  (−3.4e−08 natively): the read subtracted it, the `#<_abs_…>` self-check
+  missed by it, and every later full read failed "reply unreadable" until
+  Machine Off. The read now takes LinuxCNC's own truth — the reader's new
+  pin `motion.eoffset-active` (`eoffset_applied`), the same flag canon reads
+  (`control.c:2133`) — and subtracts the Z eoffset only while it is set;
+  an unknown or stale applied state reads nothing (`COORD_TXT_EOFFSET`).
+  Not chosen: recomputing `TINY_DP` from the ext-offset acceleration and the
+  servo period (a second copy of motion's rule, its inputs read from the
+  INI). Named, not changed: the touch-off still adds the reader's Z eoffset
+  to its value (closed while compensation is on; the residual is < 1e-4).
+- *A cut init failure is `unavailable` (v5:93).* LinuxCNC keeps 254
+  characters of an operator text; `py_execute(<the job's line>): Python
+  plugin not initialized` arrives cut behind the job's long line ("Python
+  plugin not i"). `coord_basis.plugin_uninit` knows it by the echo of one
+  of the job's OWN lines followed by a prefix of the reason (at least
+  ": P", the text at the cap); a traceback (":\n…") stays `error`.
+
 **After R523 (F1 of the joint natives):** the gateway's OWN parameter
 writes whose targets all lie outside the coordinate state book NONE: the
 provenance stamp rows and the var-file numbers (#3000–#3999), by the

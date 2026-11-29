@@ -59,6 +59,10 @@ SNAPSHOT_PINS = [
     ("spindle.0.speed-in",           "spindle_speed_in",  float),
     ("axis.z.eoffset",               "z_eoffset",         float),
     ("axis.z.eoffset-enable",        "z_eoffset_enable",  bool),
+    # canon's "external offset APPLIED" (control.c:2133 ← axis.c:493–496: any
+    # axis's |eoffset| > TINY_DP): GET_EXTERNAL_POSITION subtracts the offset
+    # only then (emccanon.cc:2667) — the coordinate read mirrors it (F-G5X F-NR12)
+    ("motion.eoffset-active",        "eoffset_applied",   bool),
     ("motion.probe-input",           "probe_input",       bool),
     ("compensation.method",          "comp_method",       int),
     ("compensation.grid-version",    "comp_grid_version", int),

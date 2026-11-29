@@ -524,11 +524,43 @@ def next_capability(cap: str, outcome: str) -> str:
             OUT_PLUGIN_UNINIT: CAP_UNAVAILABLE}.get(outcome, cap)
 
 
-def job_outcome(completion_error: bool, transport_ok: bool, texts: Iterable[str]) -> str:
+#: LinuxCNC keeps 254 characters of an operator text (a 255-byte buffer;
+#: measured natively, the NR runs 20261129T150413 / T150605: every plugin
+#: error of the job's first line arrived cut at 254)
+TEXT_CAP = 254
+
+
+def plugin_uninit(text: str, lines: Sequence[str] = ()) -> bool:
+    """The plugin did not start (`py_execute(<code>): Python plugin not
+    initialized`, interp_python.cc:282): the full reason anywhere, or — the
+    text cut at LinuxCNC's cap behind the job's own long line — the echo of
+    ONE OF THE JOB'S LINES followed by a prefix of ": Python plugin not
+    initialized" of at least ": P". A traceback (the echo, then ":\n") or a
+    text cut before the reason is no init failure (stays `error`)."""
+    t = str(text)
+    if PLUGIN_UNINIT_TEXT in t:
+        return True
+    if len(t) < TEXT_CAP:
+        return False
+    reason = ": " + PLUGIN_UNINIT_TEXT
+    for ln in lines:
+        if not ln.startswith(";py,"):
+            continue
+        head = "py_execute(" + ln[len(";py,"):] + ")"
+        if t.startswith(head):
+            rest = t[len(head):]
+            if len(rest) >= 3 and reason.startswith(rest):
+                return True
+    return False
+
+
+def job_outcome(completion_error: bool, transport_ok: bool, texts: Iterable[str],
+                lines: Sequence[str] = ()) -> str:
     """Classify a full read's end by the job's OWN completion, not by a
-    message text alone (a second reader can take the text)."""
+    message text alone (a second reader can take the text); `lines`: the
+    job's own lines, whose echo identifies a cut init-failure text."""
     if completion_error:
-        if any(PLUGIN_UNINIT_TEXT in t for t in texts):
+        if any(plugin_uninit(t, lines) for t in texts):
             return OUT_PLUGIN_UNINIT
         return OUT_JOB_ERROR
     return OUT_OK if transport_ok else OUT_TRANSPORT

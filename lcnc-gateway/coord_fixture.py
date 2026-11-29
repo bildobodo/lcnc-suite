@@ -94,7 +94,7 @@ class FakeController:
         self.errors: List[Tuple[int, str]] = []
         self.interp: Dict[str, float] = {}
         self.calls: List[Tuple[str, tuple]] = []
-        self.fail_py: Optional[str] = None       # "error" | "uninit": the job's own completion is ERROR
+        self.fail_py: Optional[str] = None       # "error" | "uninit" | "traceback": the job's completion is ERROR
         self.drop_reply = False
         self.forwarded: List[Tuple[int, str]] = []   # what the poller passed on (not consumed)
         self._rc: Optional[int] = None           # the last read job line's completion
@@ -163,7 +163,12 @@ class FakeController:
             if self.fail_py:
                 self._rc = linuxcnc.RCS_ERROR
                 if self.fail_py == "uninit":
-                    self.errors.append((11, "py_execute(…): Python plugin not initialized"))
+                    # as LinuxCNC delivers it: the echo of the code, the reason, cut at 254
+                    self.errors.append((11, (f"py_execute({line[len(';py,'):]}): Python plugin not initialized")
+                                        [:cb.TEXT_CAP]))
+                elif self.fail_py == "traceback":
+                    self.errors.append((11, (f"py_execute({line[len(';py,'):]}):\nTraceback (most recent call last):")
+                                        [:cb.TEXT_CAP]))
                 return
             self._rc = None
             if self.drop_reply:
