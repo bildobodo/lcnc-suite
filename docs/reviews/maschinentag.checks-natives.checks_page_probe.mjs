@@ -60,7 +60,9 @@ try {
   const pre = await rafRate(3000);
   const gl = await page.evaluate(() => {
     const g = document.createElement("canvas").getContext("webgl2");
-    return g ? String(g.getParameter(g.RENDERER)) : null;
+    if (!g) return null;
+    const e = g.getExtension("WEBGL_debug_renderer_info");   // the real renderer (SwiftShader, llvmpipe), not "WebKit WebGL"
+    return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
   });
   const vis0 = await page.evaluate(() => document.visibilityState);
   rec("raf_check", { at: "start", ...pre, gl, vis: vis0 });
