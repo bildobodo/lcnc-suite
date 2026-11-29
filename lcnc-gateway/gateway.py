@@ -6446,7 +6446,14 @@ async def _coord_drain(conn: Link) -> Optional[str]:
 def _coord_stat_side(conn: Link, cfg: Dict[str, Any], axes: Sequence[int]) -> Tuple[Optional[_cb.StatSide], Optional[str]]:
     """The STATUS side of the read's moment, from the poll just taken on
     `conn` (machine units). The Z eoffset is the reader's: unknown or stale
-    while Z is configured — nothing read (v3 §3.4: Z UNCONFIRMED)."""
+    while Z is configured — nothing read (v3 §3.4: Z UNCONFIRMED). It is
+    subtracted only while motion APPLIES it — canon's own rule
+    (GET_EXTERNAL_POSITION, emccanon.cc:2667: only when
+    GET_EXTERNAL_OFFSET_APPLIED; applied = |eoffset| > TINY_DP, axis.c:493–496),
+    read as LinuxCNC's pin `motion.eoffset-active`: a residual below it (the
+    compensation's drain stops under 1e-4) is in the interpreter's position
+    (the NR run 20261129T144056: every later read failed). The applied state
+    unknown or stale — nothing read (F-G5X F-NR12)."""
     st = conn.stat
     try:
         pos = tuple(float(v) for v in (getattr(st, "position", None) or ())[:9])
@@ -6463,10 +6470,10 @@ def _coord_stat_side(conn: Link, cfg: Dict[str, Any], axes: Sequence[int]) -> Tu
         return None, "status not read"
     eoff = [0.0] * 9
     if 2 in axes:
-        z = _reader_get("z_eoffset")
-        if z is None or _reader_is_stale():
+        z, applied = _reader_get("z_eoffset"), _reader_get("eoffset_applied")
+        if z is None or applied is None or _reader_is_stale():
             return None, COORD_TXT_EOFFSET
-        eoff[2] = float(z)
+        eoff[2] = float(z) if applied else 0.0
     unit = cfg["unit_mm"]
     if unit is None:
         lu = getattr(st, "linear_units", None)
@@ -6572,7 +6579,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
                 if full:   # the plugin-init text may follow its ERROR: wait for it, bounded
                     deadline = time.monotonic() + COORD_READ_REPLY_S
                     while (time.monotonic() < deadline
-                           and not any(_cb.PLUGIN_UNINIT_TEXT in t for _k, t in req.texts)):
+                           and not any(_cb.plugin_uninit(t, job.lines) for _k, t in req.texts)):
                         await asyncio.sleep(0.01)
                 break
             if _cmd_rc_failed(rc):
@@ -6604,7 +6611,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
     texts = [t for _k, t in req.texts]
     transport_ok = req.collector.complete() and not req.link_changed
     if full:
-        outcome = _cb.job_outcome(completion_error, transport_ok or outcome_reason == "changed", texts)
+        outcome = _cb.job_outcome(completion_error, transport_ok or outcome_reason == "changed", texts, job.lines)
     else:
         outcome = _cb.OUT_OK
     result: Optional[_cb.ReadResult] = None

@@ -1092,6 +1092,7 @@ The HAL pins the gateway reads at runtime:
 | `iocontrol.0.tool-prepare` | A tool preparation is under way |
 | `axis.z.eoffset` | Current Z external offset (surface compensation) |
 | `axis.z.eoffset-enable` | Whether compensation is active |
+| `motion.eoffset-active` | Whether motion APPLIES an external offset (\|offset\| > its epsilon) — canon subtracts it from the interpreter's position only then; the coordinate read mirrors it |
 | `compensation.method` | Active interpolation method (0=nearest, 1=linear, 2=cubic) |
 | `compensation.grid-version` | Increments each time compensation grid is recomputed — triggers UI refresh |
 | `motion.probe-input` | Current probe input state (TRUE = tripped) |
