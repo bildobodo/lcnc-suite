@@ -1,0 +1,69 @@
+{
+  "review": "R532",
+  "at": "2026-11-29T18:03:09.895897+01:00",
+  "document_head": "960b91cb73232e7c38505e3c12293c41aa4c2abb",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "plans": [
+    {
+      "path": "docs/reviews/maschinentag.r528.plan-flood-v1.md",
+      "sha256": "0bf89c2fe722a0713aae7a5201880016a92343beec6fe5b8923db57431e4217f"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r529.plan-flood-v2.md",
+      "sha256": "64181ab3624a2c4b1526dbfbcc70956163047283e70d280bebb39d7d4cc3e960"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r530.plan-flood-v3.md",
+      "sha256": "9debbf412d8f33c28a0a1a79e8e055316bec2960153338d9600e8cfff83e54aa"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r531.plan-flood-v4.md",
+      "sha256": "39437421d305b75ad7b8fe8d48751921b6f20e4e41377761d3982b169b4d3442"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r532.plan-flood-v5.md",
+      "sha256": "d397a567130f9872647713e72dd07e68bcb152a2ce4aaa38281dbc8f14d17608"
+    }
+  ],
+  "scope": "Plan delta review and pure predicate models; no implementation review",
+  "no_product_changes": true,
+  "no_simulator_connection": true,
+  "no_heavy_lock_needed": true,
+  "probe": {
+    "command": "python3 -B /tmp/codex-r532-review/plan_probe.py",
+    "cwd": "/tmp/codex-r532-review",
+    "exit": 0,
+    "prefix_cases": 4,
+    "witness_cases": 8,
+    "expectations": "all satisfied"
+  },
+  "limits": [
+    "The model assumes protocol ordering inputs; it does not establish those in an implementation.",
+    "No native timing, GIL, memory, transport backpressure or controller behavior measured.",
+    "Positive witness is restricted to the known finite test fixture and its identity-bound event history."
+  ],
+  "append_only_review": {
+    "file": "docs/reviews/maschinentag.review.md",
+    "prefix_bytes": 1787607,
+    "prefix_sha256": "d0ac2d50447f598ed4f651e0029aa1d4c485fa8bc456dd2b3f6d654ab819d3ad",
+    "addition_sha256": "8e7b9fcea88ed3ca31909c8e8c6fb9ede6eb60c06f0e9e631b01cb71d838337a",
+    "heading_line": 11774
+  },
+  "artifacts": [
+    {
+      "path": "maschinentag.r532.codex-assessment.json",
+      "bytes": 1493,
+      "sha256": "3d7f0cd4002fb4a0b16013f5f329aa274a86afca31ebdf374c73dba27df47b32"
+    },
+    {
+      "path": "maschinentag.r532.codex-plan-probe.json",
+      "bytes": 2233,
+      "sha256": "acb2280a19d4ff0e1a3f5c80d8340498ed3b32fb504e14a973ba3905fd55df3c"
+    },
+    {
+      "path": "maschinentag.r532.codex-plan-probe.py",
+      "bytes": 2967,
+      "sha256": "284cd68990de284fe5b336a155958ec8a0cebbdf890a43f13509934abfaa7cca"
+    }
+  ]
+}

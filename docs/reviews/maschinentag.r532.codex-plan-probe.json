@@ -1,0 +1,80 @@
+{
+  "kind": "Pure models of plan-v5 predicates; no product modules or simulator used",
+  "prefix_cases": [
+    {
+      "case": "loss_summary_before_retained_18",
+      "release": false,
+      "expected": false
+    },
+    {
+      "case": "cut_arrived_but_18_consumer_held",
+      "release": false,
+      "expected": false
+    },
+    {
+      "case": "cut_and_all_delivered_consumers_done",
+      "release": true,
+      "expected": true
+    },
+    {
+      "case": "old_consumer_5_still_held",
+      "release": false,
+      "expected": false
+    }
+  ],
+  "witness_cases": [
+    {
+      "case": "all_N_even_with_M68_pending",
+      "abort_interruption": false,
+      "override_overlap": false,
+      "expected_override_overlap": false
+    },
+    {
+      "case": "positive_same_run_with_outstanding_production",
+      "abort_interruption": true,
+      "override_overlap": true,
+      "expected_override_overlap": true
+    },
+    {
+      "case": "nine_of_ten_after_old_loss",
+      "abort_interruption": false,
+      "override_overlap": false,
+      "expected_override_overlap": false
+    },
+    {
+      "case": "missing_middle_number",
+      "abort_interruption": false,
+      "override_overlap": false,
+      "expected_override_overlap": false
+    },
+    {
+      "case": "new_epoch",
+      "abort_interruption": false,
+      "override_overlap": false,
+      "expected_override_overlap": false
+    },
+    {
+      "case": "no_closing_empty",
+      "abort_interruption": false,
+      "override_overlap": false,
+      "expected_override_overlap": false
+    },
+    {
+      "case": "different_early_end",
+      "abort_interruption": false,
+      "override_overlap": false,
+      "expected_override_overlap": false
+    },
+    {
+      "case": "override_before_first_debug",
+      "abort_interruption": true,
+      "override_overlap": false,
+      "expected_override_overlap": false
+    }
+  ],
+  "limits": [
+    "CUT ordering and event inputs are assumed in this model and must be established by implementation guards.",
+    "No native timing, GIL, memory, socket backpressure or controller behavior measured.",
+    "A positive witness assumes the known finite fixture and its source/run identities; this is not a general program analyzer."
+  ]
+}

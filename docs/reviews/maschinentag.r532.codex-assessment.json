@@ -1,0 +1,41 @@
+{
+  "review": "R532",
+  "verdict": "agreement",
+  "document_head": "960b91cb73232e7c38505e3c12293c41aa4c2abb",
+  "scope": "Build plan v1-v5, with newer deltas overriding earlier text; not implementation acceptance",
+  "closed": [
+    {
+      "id": "MT528-02",
+      "plan_lines": [
+        7,
+        16
+      ],
+      "reason": "Ordered CUT proves delivery-prefix completion separately from all delivered consumers and documented gaps.",
+      "counterexample": "Retained 18 inside loss envelope 17..19 cannot be skipped by the envelope alone."
+    },
+    {
+      "id": "MT529-01 A",
+      "plan_lines": [
+        22,
+        34
+      ],
+      "reason": "Same-run first-message/override/abort causal ordering uses the subsequent proven interrupted production, not a trailing analog marker."
+    },
+    {
+      "id": "MT529-01 B",
+      "plan_lines": [
+        38,
+        46
+      ],
+      "reason": "The entire counting window is loss-free and identity-bound; a clean suffix cannot repair missing earlier messages."
+    }
+  ],
+  "continuing_contracts": [
+    "T_live 300 ms; only a proven recovery of the same live reader can end a stall.",
+    "No automatic replacement reader; no implicit gateway NML-reader fallback.",
+    "CUT is bound to the current recovery/loss transition, not an older one.",
+    "Existing HAL trip must not be cleared by reader recovery.",
+    "Implementation guards, native evidence and delivery approval remain outstanding."
+  ],
+  "no_operator_question": true
+}
