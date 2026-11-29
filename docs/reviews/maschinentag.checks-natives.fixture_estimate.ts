@@ -23,15 +23,18 @@ const defs: CollisionBody[] = mj.parts.filter(partCollides).map((p: any) => ({
   id: p.id, group: p.group ?? "root", positions: parseBinSTL(new Uint8Array(readFileSync(dir + partCollisionFile(p)))),
   translate: p.translate, rotate: p.rotate, stock: !!p.stock,
 }));
-defs.push({ id: "tool", group: mj.toolGroup, positions: toolCylinderPositions(6, 80), tool: true });
+// the sweep's tool body: the viewer's _toolVisual of the spindle tool — no tool data 6 x 80, a table row
+// (diameter, |Z| + 20, at least 40); args 7 and 8 name the body (e.g. T8 of the 3-axis table: 8 88)
+const toolDiam = Number(args[7] ?? 6), toolLen = Number(args[8] ?? 80);
+defs.push({ id: "tool", group: mj.toolGroup, positions: toolCylinderPositions(toolDiam, toolLen), tool: true });
 let t = performance.now();
 const model = buildCollisionModel(machine, defs);
-console.log(`model: ${model.bodies.length} bodies, ${model.pairs.length} pairs, built in ${Math.round(performance.now() - t)} ms`);
+console.log(`tool body ${toolDiam} x ${toolLen}; model: ${model.bodies.length} bodies, ${model.pairs.length} pairs, built in ${Math.round(performance.now() - t)} ms`);
 const name = (i: number) => model.bodies[i]!.id;
 
 // the pairs' clearances over Z at a few XY points (machine = program: G54 0, G49)
-const XY: Array<[number, number]> = [[100, 100], [300, 300], [500, 200], [600, 500]];
-const Zs = [-5, -50, -100, -150, -170, -180, -190, -200, -210, -220, -240, -260, -280];
+const XY: Array<[number, number]> = [[100, 100], [600, 100], [350, 350], [100, 600], [600, 600]];
+const Zs = [-5, -100, -170, -178, -180, -182, -183.8, -185, -186, -188, -190];
 for (const [x, y] of XY) {
   console.log(`\nXY ${x},${y}: pair clearances (mm) over machine Z`);
   for (const z of Zs) {

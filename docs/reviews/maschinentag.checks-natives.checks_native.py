@@ -46,19 +46,19 @@ def big_program(n: int) -> str:
 
 
 def near_program(z: float, rows: int, length: float, pitch: float) -> str:
-    """A SHORT contact-near path (plan A, 2026-11-29): a serpentine at one
-    machine height where the closest pair stays just outside the 2 mm margin
-    — every move costs the sweep its finest steps, not its line count (the
-    200 k-line raster cost the page 3-5 s per bake on the VM and checked in
-    9-15 s). The height comes from fixture_estimate.ts (offline, same model)."""
-    lines = ["(checks-through VM measurement: contact-near serpentine)", "G21 G90 G17 G94", "G53 G0 Z-5",
+    """A contact-near path (plan A, 2026-11-29): a zigzag of DIAGONAL lines at
+    one machine height where the closest pair stays just outside the 2 mm
+    margin — every move costs the sweep its finest steps (MIN_ADV), not its
+    line count (the 200 k-line raster cost the page 3-5 s per bake on the VM).
+    One line per row, across X by `length`, up Y by `pitch`, wrapping on ONE
+    500 mm band of the table. The height comes from fixture_estimate.ts."""
+    lines = ["(checks-through VM measurement: contact-near zigzag)", "G21 G90 G17 G94", "G53 G0 Z-5",
              "G53 G0 X100 Y100", f"G53 G1 Z{z:.3f} F3000"]
+    band = max(1, int(500 // pitch))
     for r in range(rows):
-        y = 100 + (r % max(1, int(500 // pitch))) * pitch   # passes over ONE 500 mm band of the table
-        a, b = (100 + length, 100) if r % 2 else (100, 100 + length)
-        if r:
-            lines.append(f"G53 G1 X{a:.3f} Y{y:.3f} F6000")
-        lines.append(f"G53 G1 X{b:.3f} Y{y:.3f} F6000")
+        x = 100 + length if r % 2 == 0 else 100
+        y = 100 + ((r + 1) % band) * pitch
+        lines.append(f"G53 G1 X{x:.3f} Y{y:.3f} F6000")
     return "\n".join(lines + ["G53 G0 Z-5", "M2"]) + "\n"
 
 
@@ -98,6 +98,13 @@ def make_step(nr, args):
         nr._home_joints(c, 3)
         for line in ("G54", "G92.1", "G49", "G90", "G10 L2 P1 X0 Y0 Z0 R0"):
             nr._short(c, line)
+        if args.tool is not None:
+            # the near fixture's tool: in the spindle without a change, its
+            # length offset applied — the sweep places the tip that much lower
+            # (the 3-axis model's Z limit is -190: without a tool the closest
+            # approach to the table inside the limits is 4 mm, steps of 2 mm)
+            nr._short(c, f"M61 Q{args.tool}")
+            nr._short(c, f"G43 H{args.tool}")
         nr._routine(c, "G53 G0 Z-5", require_busy=False, deadline=60.0)
         t0 = time.time()
         if args.fixture == "near":
@@ -236,6 +243,8 @@ def main(argv=None) -> int:
     ap.add_argument("--rows", type=int, default=200)
     ap.add_argument("--length", type=float, default=400.0)
     ap.add_argument("--pitch", type=float, default=2.0)
+    ap.add_argument("--tool", type=int, default=None,
+                    help="near: the spindle tool (M61 Q + G43 H) whose offset lowers the tip — T8 (Z 68) with --z -123.8")
     ap.add_argument("--max-samples", type=int, default=None,
                     help="the measurement's lifted runaway backstop (diag seam, deviation 15); absent = the product's")
     ap.add_argument("--shards", type=int, default=None, help="the check's shard count (diag seam); absent = the worker's")

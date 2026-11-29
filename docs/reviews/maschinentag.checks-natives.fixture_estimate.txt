@@ -17,3 +17,15 @@ serpentine Z -191.8, 11000 rows on one 500 mm band:          16000001 samples,  
 # competing, not minutes). A check computing past 5 min (plan v2 §201: "one past 5 min for Chromium's intensive
 # throttling of chained timers"; v3: real compute open past the exit) is NOT reachable on this model at the product's
 # sample limits, whatever the fixture. Not measured offline: the live worker's contact store and its "budget" stop.
+#
+# Within the machine's limits (later the same day): the 3-axis sim's Z MIN_LIMIT is -190, so Z -191.8 cannot be run
+# (the measurement's run phase starts the program). Without a tool the closest approach inside the limits is 4 mm
+# (Z -190): steps of 2 mm, 0.5 samples/mm — 8 x thinner. The sweep's tool body has its tip at the tool node and
+# grows UP (a T8 body 8 x 88 leaves tool-x_axis equal to z_axis-x_axis at every Z), so a longer tool does not lower
+# the tip; the applied length OFFSET does (the node subtracts it). Hence the driver's --tool 8 (M61 Q8, G43 H8;
+# T8's Z offset 68 in the sim's table): the tip at machine Z - 68, so the same 2.2 mm clearance at machine Z -123.8
+# — the G49 profile at Z -191.8 shifted by the offset, measured above (4 samples/mm, ~3-4 us/sample warm). Not
+# verified offline: that the live sweep seeds the start's applied offset this way — the calibration run shows it
+# (its rate, and zero findings).
+# Sizing with the lifted backstop (deviation 15): ~420 s of one shard ~ 120 M samples ~ 30 km ~ 60 k zigzag lines of
+# 500 mm; two shards twice that. The calibration run measures the browser's rate first.
