@@ -1560,6 +1560,22 @@ the G30 text). The browser guard holds B's preview at its HTTP fetch over
 many confirming B frames (`sim-panel.viewer.spec`): A shows no Clear, B
 adopted does, an old A verdict under B does not, a new C inherits nothing.
 
+**R521 (MT-I63), closed:** the provenance stamp (machines with an A axis)
+carries the same owner: every stamp MDI goes to the write's Link, and what
+its completion publishes into `_prov_cache` — the stamp, or the
+mixed-angle clear's removal — is admitted under `_link_lock` after the
+MDI's wait (`_owned_store("wcs_provenance")`; the entry is built before,
+the put only assigns or deletes, the lock is never held across the NML
+wait). A completion whose Link went away publishes nothing and emits no
+success trace (`wcs.provenance_link_changed`; the helper's result
+"unconfirmed": the MDI may have taken effect on the old Link, nothing
+claims it undone). The entry its write replaced is dropped — the
+documented unstamped state — only while it is still that very entry
+(`_prov_drop_stale`): it may no longer describe the controller, and
+`go_to_zero` plans the rotary from it; a newer entry (a stamp on the new
+Link, a reseed) is neither overwritten nor removed. The
+answer keeps "Work offset written — connection changed, not read back".
+
 **The three moments** (v3 §5.4): the read the start's verdict rests on; the
 run record's `coord` (rev, the read's id and time, the term's reason) —
 immutable with the record, kept in the gateway and the trace

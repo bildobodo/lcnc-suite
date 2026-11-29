@@ -1093,3 +1093,143 @@ class TestR518NamedRows(_Base):
         self.assertFalse(r["ok"])
         self.assertNotIn("not written", r["error"])
         self.assertIn("not confirmed", r["error"])
+
+
+class TestR521RealStamp(_Base):
+    """R521 MT-I63: on a machine WITH an A axis the REAL stamp runs (no
+    stub): what its completed MDI publishes into _prov_cache — a stamp, or
+    the mixed-angle clear's removal — needs the Link that MDI went through
+    to be still the published one; a lost Link neither overwrites nor
+    removes a newer entry and emits no success trace; the entry its write
+    replaced is dropped while it is still that very entry (the MDI may have
+    taken effect on the old Link)."""
+
+    BEFORE = {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}
+    NEWER = {"kins": 0.0, "a": 45.0, "x": 9.0, "y": 0.0, "z": 0.0}
+
+    def setUp(self):
+        super().setUp()
+        _touchoff_setup(self)
+        import copy
+        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gateway._prov_cache)
+
+        def restore():
+            for i, r in enumerate(wcs):
+                gateway._wcs_cache[i] = r
+            gateway._prov_cache.clear()
+            gateway._prov_cache.update(prov)
+        self.addCleanup(restore)
+        gateway._wcs_cache[0]["x"] = 3.0
+        gateway._prov_cache.clear()
+        gateway._prov_cache[1] = dict(self.BEFORE)
+        self.newer = None
+        st = self.ctl.conn.stat
+        st.axis_mask = 0b1111                    # X Y Z A: the stamp branch is active
+        st.joint_actual_position = (0.0,) * 9
+
+    def _case(self, msg, value, prefix, change):
+        """Run `msg` for real; the Link changes inside the wait of the stamp
+        MDI that starts with `prefix`."""
+        import unittest.mock as um
+        TestR518NamedRows._detector_file(self, "fresh", value)
+        orig = self.ctl.conn.cmd.wait_complete
+        waits = []
+
+        def wait(t=5.0):
+            rc = orig(t)
+            last = self.ctl.calls[-1] if self.ctl.calls else None
+            if last and last[0] == "mdi" and last[1][0].startswith(prefix):
+                waits.append(last[1][0])
+                if change == "revoke":
+                    swap_connection(None)
+                elif change in ("replace", "newer"):
+                    swap_connection(FakeConnection())
+                if change == "newer":            # the new Link's session stamped meanwhile
+                    self.newer = dict(self.NEWER)
+                    gateway._prov_cache[1] = self.newer
+            return rc
+        self.ctl.conn.cmd.wait_complete = wait
+        with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
+            try:
+                r = TestR518NamedRows._send(self, msg)
+            except gateway.NotConnected as exc:
+                r = {"ok": False, "error": str(exc)}
+        self.assertEqual(len(waits), 1, "the real stamp wrote and waited")
+        return r, [c.args[0] for c in emit.call_args_list]
+
+    def _stamp_case(self, cmd, change):
+        value = 7.0 if cmd == "set_wcs" else 0.0
+        msg = {"cmd": cmd, "target": "G54", **({"x": 7, "y": 0, "z": 0} if cmd == "set_wcs" else {})}
+        r, seen = self._case(msg, value, f"#{gateway.wcs_prov_params(1)['kins']}=", change)
+        if change == "none":
+            self.assertTrue(r["ok"], r)
+            self.assertIn("wcs.provenance_stamped", seen)
+            self.assertEqual(gateway._prov_cache[1]["x"], value)
+            self.assertEqual(gateway._prov_cache[1]["a"], 0.0)
+        else:
+            self.assertFalse(r["ok"], r)
+            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+            self.assertNotIn("wcs.provenance_stamped", seen)
+            self.assertIn("wcs.provenance_link_changed", seen)
+            self._lost_link_entry()
+
+    def _lost_link_entry(self):
+        if self.newer is not None:
+            self.assertIs(gateway._prov_cache.get(1), self.newer, "a newer entry is neither overwritten nor removed")
+            self.assertEqual(self.newer, self.NEWER)
+        else:
+            self.assertNotIn(1, gateway._prov_cache, "a gone Link publishes no provenance; the replaced entry is "
+                                                     "dropped (the MDI may have taken effect)")
+
+    def test_set_stamp_control(self):
+        self._stamp_case("set_wcs", "none")
+
+    def test_set_stamp_revoked(self):
+        self._stamp_case("set_wcs", "revoke")
+
+    def test_set_stamp_replaced(self):
+        self._stamp_case("set_wcs", "replace")
+
+    def test_clear_stamp_control(self):
+        self._stamp_case("clear_wcs", "none")
+
+    def test_clear_stamp_revoked(self):
+        self._stamp_case("clear_wcs", "revoke")
+
+    def test_clear_stamp_replaced(self):
+        self._stamp_case("clear_wcs", "replace")
+
+    def test_set_stamp_keeps_a_newer_entry(self):
+        self._stamp_case("set_wcs", "newer")
+
+    def test_clear_stamp_keeps_a_newer_entry(self):
+        self._stamp_case("clear_wcs", "newer")
+
+    def _mixed_case(self, change):
+        """A partial typed write (X only) onto a stamp made at A30: the
+        mixed-angle branch CLEARS the stamp (its MDI `#<stamped>=0`)."""
+        msg = {"cmd": "set_wcs", "target": "G54", "x": 7}
+        r, seen = self._case(msg, 7.0, f"#{gateway.wcs_prov_params(1)['stamped']}=0", change)
+        if change == "none":
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r.get("provenance"), {"index": 1, "action": "cleared_mixed_angle"})
+            self.assertNotIn(1, gateway._prov_cache)
+            self.assertIn("wcs.provenance_cleared_mixed_angle", seen)
+        else:
+            self.assertFalse(r["ok"], r)
+            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+            self.assertNotIn("wcs.provenance_cleared_mixed_angle", seen)
+            self.assertIn("wcs.provenance_link_changed", seen)
+            self._lost_link_entry()
+
+    def test_mixed_clear_control(self):
+        self._mixed_case("none")
+
+    def test_mixed_clear_revoked(self):
+        self._mixed_case("revoke")
+
+    def test_mixed_clear_replaced(self):
+        self._mixed_case("replace")
+
+    def test_mixed_clear_keeps_a_newer_entry(self):
+        self._mixed_case("newer")

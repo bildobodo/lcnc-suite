@@ -11318,7 +11318,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # write, so the mixed-angle decision always stamps.)
         await _stamp_wcs_provenance(
             indices, {p: [finite_float(_wcs_cache[p - 1].get(k, 0.0)) for k in ("x", "y", "z")] for p in indices},
-            wrote_all_xyz=True)
+            wrote_all_xyz=True, owner=owner)
         # the stamp catches its own errors: the Link is judged once more
         # before the answer, as _g30_synch_read does (R520)
         return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in _wcs_cache]}
@@ -11682,7 +11682,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # partial typed edit onto a fixture stamped at a real pose
             # falsifies the stamp exactly as a pose change would (the
             # override feeds the mixed-angle decision too).
-            pose_override=(0.0, 0.0))
+            pose_override=(0.0, 0.0), owner=owner)
         lost = _wcs_link_lost(owner)       # the stamp catches its own errors (R520, as _g30_synch_read)
         if lost:
             return lost
@@ -12258,7 +12258,8 @@ def _axes_from_mask(mask: int) -> List[str]:
 #: Fixture index -> the stamp THIS GATEWAY believes it last wrote
 #: ({"kins","a","x","y","z"}). Seeded from the var file at connect
 #: (_ensure_prov_var_rows), updated only by successful stamps, dropped by
-#: clears — the gateway is the only stamper by design, so this cannot go
+#: clears — each admitted only while the Link its MDI went through is still
+#: the published one (R521 MT-I63) — the gateway is the only stamper by design, so this cannot go
 #: stale w.r.t. its own writes; foreign writes are caught by comparing the
 #: cached xyz against the live row (the falsifiability rule).
 _prov_cache: Dict[int, Dict[str, float]] = {}
@@ -12271,7 +12272,7 @@ _prov_rows_ok: Optional[bool] = None
 
 async def _stamp_wcs_provenance(indices, values_by_index,
                                 wrote_all_xyz=True, prewrite_by_index=None,
-                                pose_override=None):
+                                pose_override=None, owner: Optional[Link] = None):
     """Record the machine state each offset was established in (W1).
 
     LinuxCNC records nothing about this, and on a rotary machine the same
@@ -12308,19 +12309,35 @@ async def _stamp_wcs_provenance(indices, values_by_index,
     touch-off the operator actually asked for. It is traced instead, and a
     missing stamp reads as "absent" downstream, which is honest.
 
-    Returns {index: "stamped" | "cleared_mixed_angle" | "failed"} plus the
-    pose recorded, for the caller to surface in its response.
+    `owner` — the Link the offset's write went through (default: the
+    command's Link now): every stamp MDI goes to it, and what a completed
+    MDI publishes into _prov_cache (a stamp, or the mixed-angle clear's
+    removal) is re-admitted under _link_lock against it (_owned_store,
+    Codex R521 MT-I63). A completion whose Link was revoked or replaced
+    publishes nothing and is "unconfirmed" — the MDI may have taken effect
+    on the old Link; nothing claims it undone. The entry it replaced is
+    dropped only while it is still that very entry (_prov_drop_stale: it
+    may no longer describe the controller); a newer one is neither
+    overwritten nor removed.
+
+    Returns {index: "stamped" | "cleared_mixed_angle" | "failed" |
+    "unconfirmed"} plus the pose recorded, for the caller to surface in its
+    response.
     """
     out = {}
     try:
-        link().stat.poll()
+        own = owner if owner is not None else link()
+        if not _link_is_current(own):
+            _trace.emit("wcs.provenance_skipped", level="warn", reason="connection changed")
+            return out
+        own.stat.poll()
         mask = int(getattr(_stat_now(), "axis_mask", 0))
         if not (mask & (1 << 3)):
             return out  # no A axis: nothing to record
         if pose_override is not None:
             kins_val, a_val = float(pose_override[0]), float(pose_override[1])
             return await _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
-                                         prewrite_by_index, a_val, kins_val, out)
+                                         prewrite_by_index, a_val, kins_val, out, own)
         # Joint index of A = configured axes below it (trivkins compaction,
         # the same layout canonical_to_joint_order documents). NEVER a
         # hardcoded 3: on XYZBC-style masks the slot moves. Gantry
@@ -12348,17 +12365,33 @@ async def _stamp_wcs_provenance(indices, values_by_index,
         else:
             kins_val = float(kins)
         return await _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
-                                     prewrite_by_index, a_val, kins_val, out)
+                                     prewrite_by_index, a_val, kins_val, out, own)
     except Exception as exc:  # noqa: BLE001 - never break a touch-off
         _trace.emit("wcs.provenance_stamp_failed", level="warn", error=repr(exc))
     return out
 
 
+def _prov_drop_stale(p: int, prior: Optional[Dict[str, float]]) -> bool:
+    """A stamp MDI completed on a Link that is gone (R521 MT-I63): the entry
+    it replaced may no longer describe the controller — the MDI may have
+    taken effect there — so it is dropped (the documented unstamped state),
+    but ONLY while it is still that very entry: a newer one (a stamp on the
+    new Link, a reseed from the file) is neither overwritten nor removed.
+    Nothing new is asserted. True when dropped."""
+    if prior is not None and _prov_cache.get(p) is prior:
+        del _prov_cache[p]
+        return True
+    return False
+
+
 async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
-                          prewrite_by_index, a_val, kins_val, out):
+                          prewrite_by_index, a_val, kins_val, out, owner: Link):
     """The shared stamp/clear row loop for _stamp_wcs_provenance — one
     implementation for both pose sources (live sample vs pose_override),
-    so the mixed-angle decision can never diverge between them."""
+    so the mixed-angle decision can never diverge between them. Each MDI
+    goes to `owner`; its _prov_cache publish is admitted against it AFTER
+    the MDI's wait (_owned_store — the lock is never held across the NML
+    wait; the entry is built before, the put only assigns or deletes)."""
     try:
         if _prov_rows_ok is False:
             # The rows could not be seeded into the var file, so whatever is
@@ -12389,13 +12422,21 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
                 a_val, kins_val, wrote_all_xyz)
             n = wcs_prov_params(p)
             if action == "clear":
-                rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"#{n['stamped']}=0.000000"), wait=5)
+                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"#{n['stamped']}=0.000000"), wait=5)
                 if _cmd_rc_failed(rc):
                     out[p] = "failed"
                     _trace.emit("wcs.provenance_stamp_failed", level="warn",
                                 index=p, rc=rc, action="clear")
                     continue
-                _prov_cache.pop(p, None)
+
+                def drop_stamp(i: int = p) -> None:
+                    if i in _prov_cache:
+                        del _prov_cache[i]
+                if not _owned_store("wcs_provenance", owner, drop_stamp):
+                    out[p] = "unconfirmed"
+                    _trace.emit("wcs.provenance_link_changed", level="warn", index=p, action="clear",
+                                seq=owner.seq, dropped=_prov_drop_stale(p, prior))
+                    continue
                 out[p] = "cleared_mixed_angle"
                 _trace.emit("wcs.provenance_cleared_mixed_angle", level="warn",
                             index=p, current_a=a_val, current_kins=kins_val,
@@ -12405,7 +12446,7 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
             # The flag goes LAST: if this line is interrupted part-way the
             # record stays unflagged, and an incomplete record must read as
             # absent rather than as a half-truth.
-            rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
+            rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
                 f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
                 f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}"), wait=5)
             if _cmd_rc_failed(rc):
@@ -12416,9 +12457,18 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
                 _trace.emit("wcs.provenance_stamp_failed", level="warn",
                             index=p, rc=rc, action="stamp")
                 continue
-            _prov_cache[p] = {"kins": kins_val, "a": a_val,
-                              "x": float(xyz[0]), "y": float(xyz[1]),
-                              "z": float(xyz[2])}
+            entry = {"kins": kins_val, "a": a_val,
+                     "x": float(xyz[0]), "y": float(xyz[1]),
+                     "z": float(xyz[2])}
+
+            def put_stamp(i: int = p, e: Dict[str, float] = entry) -> None:
+                _prov_cache[i] = e
+            if not _owned_store("wcs_provenance", owner, put_stamp):
+                # written on a Link that is gone: not the current provenance
+                out[p] = "unconfirmed"
+                _trace.emit("wcs.provenance_link_changed", level="warn", index=p, action="stamp",
+                            seq=owner.seq, dropped=_prov_drop_stale(p, prior))
+                continue
             out[p] = "stamped"
             stamped_ok.append(p)
         if stamped_ok:
