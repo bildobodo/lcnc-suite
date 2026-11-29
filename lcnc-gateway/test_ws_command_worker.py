@@ -984,6 +984,140 @@ class TestNoSocketWaitInAStopsPath(unittest.TestCase):
                       lambda f: f.get("type") == "pong")
 
 
+def _by_session(session):
+    (c,) = [c for c in gateway._clients.values() if c.session_id == session]
+    return c
+
+
+class TestTheArrivalIsTheReadersStep(unittest.TestCase):
+    """R1 / M10 / M11 (plan v1 §9; Codex R525): the Abort's arrival runs in
+    the reader's step that RECEIVED the frame — no yield before the drain or
+    between the drain and the preemption, no socket wait for another
+    connection. Each case acts IN that step (A's receive hook) on what a
+    yield would let run: B's worker woken by an item, B's handler woken in
+    its wait; a stalled socket of B's for the wait."""
+
+    def _run(self, in_the_step, b_setup=None, blocked=frozenset(), ev_set=True):
+        """A's Abort frame `r1-abort`; `in_the_step(state)` runs inside the
+        reader's receive, after the frame was taken and before the reader
+        goes on. Returns (log, B's frames, the writes)."""
+        from starlette.websockets import WebSocket
+        with _Harness() as h:
+            spy = _spy_link()
+            log = []
+            state = {}
+            with TestClient(gateway.app) as client:
+                ev = client.portal.call(asyncio.Event)
+                if ev_set:
+                    client.portal.call(ev.set)
+                state["ev"] = ev
+                gateway.handle_command = _stand_in(h._orig[2], set(blocked), ev, log)
+                real_receive = WebSocket.receive
+
+                async def receive(ws_self):
+                    m = await real_receive(ws_self)
+                    if '"r1-abort"' in (m.get("text") or ""):
+                        in_the_step(state)
+                    return m
+                with unittest.mock.patch.object(WebSocket, "receive", receive):
+                    with client.websocket_connect("/ws") as a, client.websocket_connect("/ws") as b:
+                        _arm(a, "r1-a")
+                        _arm(b, "r1-b")
+                        state["b"] = _by_session("r1-b")
+                        if b_setup is not None:
+                            b_setup(b)
+                        a.send_json({"cmd": "abort", "req_id": "r1-abort"})
+                        _drain(a, 4.0, 0.5, stop=lambda f: _is_reply(f, "abort"))
+                        fb = _drain(b, 3.0, 0.5, stop=lambda f: f.get("req_id") == "r1-b")
+            return log, [f for _t, f in fb], spy.stops()
+
+    @staticmethod
+    def _put(cmd, **extra):
+        def step(state):
+            # B's worker waits in cmd_queue.get(): this put WAKES it; it
+            # resumes only when the loop gets back to it
+            state["b"].cmd_queue.put_nowait(({"cmd": cmd, "req_id": "r1-b", **extra}, time.monotonic(), None))
+        return step
+
+    def test_r1_a_woken_worker_never_runs_the_dropped_item(self):
+        log, fb, stops = self._run(self._put("mdi", text="G1 X9"))
+        self.assertEqual([e for e in log if e[1] == "r1-b"], [], "B's woken worker ran an item the Abort dropped")
+        self.assertEqual([f.get("error") for f in fb if f.get("req_id") == "r1-b"],
+                         ["Superseded by abort from another client"])
+        self.assertEqual(stops, [("abort",)])
+
+    def test_r1_control_a_kept_stop_woken_the_same_way_runs(self):
+        log, fb, stops = self._run(self._put("jog_stop", axis=0))
+        self.assertIn(("jog_stop", "r1-b", "end"), log, "the hook woke a live worker: a kept stop runs")
+        self.assertTrue(any(f.get("req_id") == "r1-b" and f.get("ok") for f in fb), fb)
+        self.assertEqual(stops, [("abort",)])
+
+    def test_m10_a_handler_woken_in_its_wait_is_preempted_before_it_resumes(self):
+        """B's handler waits inside the write lock; the step that takes A's
+        Abort wakes it — the preemption lands before it resumes: it never
+        reaches its end (a yield between the drain and the preemption would
+        let it finish)."""
+        def b_setup(b):
+            b.send_json({"cmd": "mdi", "text": "G1 X9", "req_id": "r1-b"})
+            _drain(b, 0.4, 0.5)    # in flight, waiting for ev inside the lock
+
+        def step(state):
+            state["ev"].set()
+        log, fb, stops = self._run(step, b_setup=b_setup, blocked={"mdi"}, ev_set=False)
+        self.assertIn(("mdi", "r1-b", "start"), log)
+        self.assertNotIn(("mdi", "r1-b", "end"), log, "the woken handler resumed before the preemption")
+        self.assertEqual([f.get("error") for f in fb if f.get("req_id") == "r1-b"], ["Preempted by abort"])
+        self.assertEqual(stops, [("abort",)])
+
+    def test_m11_no_wait_for_another_connections_socket(self):
+        """B's SOCKET stalls (not the outbox: its send itself): A's Abort is
+        written, B's queue drained, and A's reader reads on — A's next
+        heartbeat is answered while B's socket still stalls."""
+        from starlette.websockets import WebSocket
+        with _Harness() as h:
+            spy = _spy_link()
+            log = []
+            with TestClient(gateway.app) as client:
+                ev = client.portal.call(asyncio.Event)
+                gate = client.portal.call(asyncio.Event)
+                gateway.handle_command = _stand_in(h._orig[2], {"mdi"}, ev, log)
+                stall = {"ws": None}
+                real_send = WebSocket.send
+
+                async def send(ws_self, message):
+                    if ws_self is stall["ws"]:
+                        await gate.wait()
+                    return await real_send(ws_self, message)
+                with unittest.mock.patch.object(WebSocket, "send", send):
+                    with client.websocket_connect("/ws") as a, client.websocket_connect("/ws") as b:
+                        _arm(a, "m11-a")
+                        _arm(b, "m11-b")
+                        b.send_json({"cmd": "mdi", "text": "G1 X9", "req_id": "b0"})
+                        _drain(b, 0.4, 0.5)
+                        b.send_json({"cmd": "mdi", "text": "G1 X8", "req_id": "b1"})
+                        _drain(b, 0.2, 0)
+                        _drain(a, 0.3, 0.5)     # A's heartbeat fresh: the stall below is B's alone
+                        stall["ws"] = _by_session("m11-b").ws
+                        released = {}
+
+                        def release():
+                            released["t"] = time.monotonic()
+                            client.portal.call(gate.set)
+                        timer = threading.Timer(2.5, release)
+                        timer.start()
+                        try:
+                            a.send_json({"cmd": "abort", "req_id": "m11-abort"})
+                            a.send_json({"cmd": "heartbeat"})
+                            fa = _drain(a, 5.0, 0, stop=lambda f: f.get("type") == "pong")
+                        finally:
+                            timer.join()
+                        client.portal.call(ev.set)   # (B may have been closed as a slow consumer meanwhile)
+            pong_t = next(t for t, f in fa if f.get("type") == "pong")
+            self.assertLess(pong_t, released["t"], "A's reader waited for B's stalled socket")
+            self.assertEqual(spy.stops(), [("abort",)])
+            self.assertNotIn(("mdi", "b1", "start"), log, "B's queued item ran")
+
+
 class TestTheWorkerNeverWaitsForAReply(unittest.TestCase):
     def test_the_next_command_runs_while_the_preempted_reply_blocks(self):
         """v2 §3.2: the worker takes its next item as soon as a handler ENDS —
