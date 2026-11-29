@@ -201,6 +201,10 @@ def main(argv=None) -> int:
     steps = [nr.make_tree(a.commit, "3axis_xyz"), nr.make_copy("3axis_xyz"), nr.start_copy(), nr.connect_client(),
              make_step(nr, a)]
     with heavy_lock("checks-through VM measurement", wait=14400):
+        # the review flag re-checked once the lock is held: set → released, nothing run
+        if Path("/home/cnc/claude-work/live-tier/codex-review.flag").exists():
+            print("checks_native: the codex-review flag is set at lock time — released, not run")
+            return 5
         try:
             report = nr.run(SystemHost(), steps, a.run_dir)
         except rl.TakeOverRefused as e:
