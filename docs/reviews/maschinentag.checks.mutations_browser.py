@@ -20,7 +20,7 @@ MUTS = [
   ["e2e/checks-through.viewer.spec.ts"], "G3"),
  ("M9 the rotary park removed", TV, "    stopCollisionCheck();\n  }\n  clearTimeout(_colSettleTimer);", "    void stopCollisionCheck;\n  }\n  clearTimeout(_colSettleTimer);",
   ["e2e/collisions.viewer.spec.ts", "e2e/bake-hold.viewer.spec.ts"], "rotary"),
- ("M10 the re-parse pause restored", TV, "  const before = _hold.n;\n  const r = holdStep(_hold, e);", "  const before = _hold.n, wasOn = _hold.state !== \"free\";\n  const r = holdStep(_hold, e);\n  if ((_hold.state !== \"free\") !== wasOn) _colSetPaused(!wasOn);",
+ ("M10 the re-parse pause restored", TV, "  const before = _hold.n;\n  const r = holdStep(_hold, e);", "  const before = _hold.n, wasOn = _hold.state !== \"free\";\n  const r = holdStep(_hold, e);\n  if ((r.hold.state !== \"free\") !== wasOn) _colSetPaused(!wasOn);",
   ["e2e/checks-through.viewer.spec.ts", "e2e/bake-hold.viewer.spec.ts"], "G6|E1"),
  ("M13 a start allowed while hidden", TV, "  if (!simulationOn.value) return false;\n  if (startAdmitted()) return true;", "  if (!simulationOn.value) return false;\n  return true;\n  if (startAdmitted()) return true;",
   ["e2e/checks-through.viewer.spec.ts"], "S4"),

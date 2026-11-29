@@ -28,4 +28,19 @@ RED          R516 B: the epoch read at envelope time
 RED          R516 B: the show boundary ignored
 RED          R516 B: a bool taken as an epoch
 # M18 (a repair admitted for any run): EQUIVALENT — a reply for another request is dropped by m.id !== _colReqId before the repair; the repair names the job of ITS request (_colJobOfReq)
-# browser mutations (maschinentag.checks.mutations_browser.py): every mutant BUILDS (vue-tsc -b) at 559f8a83 — NOT YET RUN (Playwright, under the heavy lock)
+# browser mutations (runner: maschinentag.checks.mutations_browser.py), each built (vue-tsc -b) and its guard specs run under the heavy lock in the run worktree
+# at d4a45088 (2026-11-29, chain-3):
+RED          M1 the camera pause restored
+RED          M2 the hidden pause restored
+RED          M4 the run's 2-shard cap restored
+RED          M6 a pause while a dialog is open
+RED          M9 the rotary park removed
+RED          M13 a start allowed while hidden
+RED          M15 the admission on document.hidden alone
+RED          M19 a repair blocked by the admission
+RED          the run check's full phase refused while closed
+RED          no catch-up at the opening
+# M3 the decode pause restored: GREEN at d4a45088 — a guard gap: G6 had no step with a check COMPUTING through a decode; 1d61b118 pinned the re-parse and the decode edges (a busy check asserted at each), 6e560dd6 named the parse by the program's base name (a full path held nothing), then:
+RED          M3 the decode pause restored (6e560dd6)
+# M10 the re-parse pause restored: GREEN at d4a45088 and 6e560dd6 — an INERT mutant, not a guard gap: its edge test read _hold.state before `_hold = r.hold`, so it compared the old state with itself and never posted a pause; the mutant now reads r.hold.state, then:
+RED          M10 the re-parse pause restored (6e560dd6, 2026-11-29: G6 "the re-parse paused nothing" got {pause, why: "diag"}; E1 "no hold through the gaps" got "diag on")
