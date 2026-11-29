@@ -1,0 +1,5 @@
+ok  plain_30                 first=30 any=30 expected>=30 
+ok  comment_mentions_M6      first=30 any=30 expected>=30 
+ok  zero_iteration_while     first=30 any=30 expected>=30 a while with a buster may run zero times
+ok  nonexhaustive_elseif     first=30 any=30 expected>=30 
+ok  actual_M66_control       first=1 any=31 expected>=1 

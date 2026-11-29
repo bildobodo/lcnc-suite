@@ -1,0 +1,106 @@
+
+dbd14cab:lcnc-suite:151-155
+151: # Session binding (2026-09-13): the gateway arms PR_SET_PDEATHSIG against this
+152: # pid so it dies with the launcher on the paths bash cannot trap (SIGKILL,
+153: # desktop-session teardown) — the way a gateway became an orphan that later
+154: # attached itself to a fresh LinuxCNC session.
+155: export LCNC_LAUNCHER_PID=$$
+
+dbd14cab:lcnc-suite:631-650
+631:                 # in the trace's coordinated section (_trace_append, P3).
+632:                 local now_ns
+633:                 now_ns=$(date +%s%N)
+634:                 _trace_append "$(printf '{"t_wall_ns":%s,"t_mono_ms":0,"proc":"launcher","pid":%s,"tag":"proc.status","level":"info","gw_pid":%s,"vm_rss_kb":%s,"threads":%s,"voluntary_ctxt":%s,"nonvoluntary_ctxt":%s,"rq_wait_ns":%s}' \
+635:                     "$now_ns" "$$" "$gw_pid" "$rss" "$thr" "$vol" "$nvol" "$rq_wait_ns")"
+636:             fi
+637:             sleep 1
+638:         done
+639:     ) &
+640:     PROC_STATUS_PID=$!
+641:     _log "$mode proc.status loop started pid=$PROC_STATUS_PID (watching gw_pid=$gw_pid)"
+642: }
+643: 
+644: _stop_proc_status_loop() {
+645:     if [[ -n "$PROC_STATUS_PID" ]]; then
+646:         kill -TERM "$PROC_STATUS_PID" 2>/dev/null || true
+647:         PROC_STATUS_PID=""
+648:     fi
+649: }
+650: 
+
+dbd14cab:lcnc-suite:711-727
+711:   # we kill Vite, wait for reaping, and exit with the gateway's status.
+712:   # No respawn — crash is operator-diagnosable, not silently retried.
+713:   setsid python3 -m uvicorn gateway:app --host "$HOST" --port "$PORT" --app-dir "$GATEWAY_DIR" "${UVICORN_LOOP[@]}" "${UVICORN_COLOR[@]}" "${UVICORN_GRACEFUL[@]}" "${UVICORN_WS[@]}" &
+714:   GATEWAY_PID=$!
+715:   _log "DEV gateway started pid=$GATEWAY_PID"
+716:   _start_hal_sampler "DEV"
+717:   _start_proc_status_loop "$GATEWAY_PID" "DEV"
+718:   # `|| status=$?` keeps set -e from killing us when the gateway exits
+719:   # non-zero (e.g. status=143 after SIGTERM). We need to propagate the
+720:   # status to LinuxCNC's Cleanup via `exit "$status"` below.
+721:   status=0
+722:   wait "$GATEWAY_PID" || status=$?
+723:   _log "DEV main wait returned status=$status"
+724: 
+725:   if [[ -n "$VITE_PGID" ]]; then
+726:     _log "DEV main: SIGTERM → vite pgid=$VITE_PGID"
+727:     kill -TERM -- -"$VITE_PGID" 2>/dev/null
+
+dbd14cab:examples/sim_config/hallib/lcnc_webui.hal:1-20
+1: # lcnc-suite HAL configuration
+2: # The four scripts launched below (hal_watchdog.py, hal_reader.py,
+3: # compensation.py, plus the lcnc-suite launcher) are symlinked into
+4: # ~/.local/bin by install.sh, so halcmd / haltcl resolve them via PATH
+5: # regardless of clone location or TWOPASS mode.
+6: 
+7: loadrt time
+8: loadrt not
+9: 
+10: # Surface compensation
+11: loadusr -Wn compensation compensation.py probe-results.txt cubic
+12: 
+13: # Web UI safety watchdog
+14: loadusr -Wn webui-safety hal_watchdog.py
+15: 
+16: # Web UI HAL reader: observes pins for the gateway via Unix socket.
+17: # Independent of webui-safety so the safety supervisor stays single-purpose.
+18: # Gateway has no `import hal` of its own — all HAL access goes through this process.
+19: loadusr -Wn webui-reader hal_reader.py
+20: 
+
+dbd14cab:scripts/native_run.py:60-64
+60: UNIT = "native-sim"
+61: #: The suite's programs the copy's HAL starts by name — linked in <run>/bin to the RUN tree's.
+62: HELPERS = {"hal_reader.py": "lcnc-gateway/hal_reader.py", "hal_watchdog.py": "lcnc-gateway/hal_watchdog.py",
+63:            "compensation.py": "subroutines/surfacemap/compensation.py", "lcnc-suite": "lcnc-suite"}
+64: NC_FILES, MACROS = "nc_files", "macros"
+
+dbd14cab:scripts/native_run.py:326-352
+326: TRACE_LEVELS = frozenset({"debug", "info", "warn", "error"})
+327: #: what lcnc_trace._CrashFilter admits to crash.log
+328: CRASH_TAG_PREFIXES = ("crash.", "browser.error.")
+329: 
+330: 
+331: def _crash_record_problem(rec: object) -> str | None:
+332:     """Why a crash.log line is no classifiable record, or None: the fields
+333:     the verdict rests on — a known level and a tag the crash filter admits
+334:     (Codex R370 VM-I15: `{}`, a null level and "erorr" each read as clean)."""
+335:     if not isinstance(rec, dict):
+336:         return "not a JSON object"
+337:     tag, level = rec.get("tag"), rec.get("level")
+338:     if not (isinstance(tag, str) and any(tag.startswith(p) and len(tag) > len(p) for p in CRASH_TAG_PREFIXES)):
+339:         return f"no crash tag ({str(tag)[:60]!r})"
+340:     # the type BEFORE the set lookup: a list or an object is unhashable and
+341:     # raised out of the run's completion — no report.json (Codex R371 VM-I15)
+342:     if not (isinstance(level, str) and level in TRACE_LEVELS):
+343:         return f"no known level ({str(level)[:20]!r})"
+344:     return None
+345: 
+346: 
+347: def run_crashes(log_dir: Path) -> list[dict]:
+348:     """Every error-level record in the run's crash.log (and its rotations):
+349:     an unhandled exception in any of the run's processes is a finding,
+350:     whatever the rows say. A line that is no classifiable record — no JSON,
+351:     no object, no crash tag, no known level — is one too, as damaged
+352:     evidence with its file and reason: an unknown level is no proof of a

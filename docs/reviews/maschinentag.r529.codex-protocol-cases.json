@@ -1,0 +1,75 @@
+{
+  "kind": "Ordered hypothetical executions of plan v2, NOT err_reader implementation tests",
+  "cases": [
+    {
+      "id": "recovery_after_gap",
+      "plan_lines": [
+        81,
+        106,
+        149
+      ],
+      "events": [
+        "Process seq 1..16.",
+        "Drop seq 17; book the loss and ALL.",
+        "Process seq 18..100.",
+        "New request and fresh EMPTY poll yield k=100."
+      ],
+      "problem": "The literal processed-every-message-through-k predicate can never pass: seq 17 no longer exists. A silent jump over it would mislabel loss as processing.",
+      "proposed_guard": "Old proof stays invalid; explicit resynchronization establishes b; only a new clean proof window (b,k] can succeed."
+    },
+    {
+      "id": "loss_summary_and_repetition",
+      "events": [
+        "Drop 17.",
+        "Accept and process 18.",
+        "Drop 19.",
+        "Repeat the same loss tuple (first=17,last=19,count=2) in several pings."
+      ],
+      "problem": "The tuple is an enclosing interval and count, not an exact list of missing seqs. Repeated delivery must not repeatedly create a new error event and invalidate later verified state.",
+      "proposed_guard": "Conservative interval semantics plus stable identity/version; no reuse of an old proof across loss; repeated identical records have no new semantic effect."
+    },
+    {
+      "id": "buffered_pings_after_stop",
+      "plan_lines": [
+        20,
+        125,
+        132
+      ],
+      "events": [
+        "Generate pings with increasing counters at source t=0,100,200 ms.",
+        "Leave them buffered in transport or gateway input.",
+        "Reader stops at source t=210 ms.",
+        "Gateway consumes those pings at t=1000,1100,1200 ms."
+      ],
+      "problem": "Fresh receive times plus increasing counters would satisfy a receive-based T_live check while the reader is stopped. The plan does not yet bind T_live to evidence generation or a fresh challenge.",
+      "proposed_guard": "Source-age or correlated challenge deadline rejects buffered old progress at queue admission and actual write admission."
+    },
+    {
+      "id": "finished_producer_pending_barrier",
+      "plan_lines": [
+        232
+      ],
+      "events": [
+        "The producer finishes emitting its finite DEBUG block.",
+        "Old payload and progress remain buffered; the consumer is delayed.",
+        "Override/Abort arrive later.",
+        "Observed high seq is still increasing as queued records are read; the new barrier is still pending."
+      ],
+      "problem": "Those observations also occur after the producer finished. Pending can mean request/transport/consumer delay. The plan explicitly excludes a quickly finished block but the proposed predicate does not.",
+      "proposed_guard": "Correlate actual command arrival with source production or measured NML pressure; a finished producer with an artificially delayed consumer is the negative control."
+    },
+    {
+      "id": "lock_release_is_not_process_death",
+      "plan_lines": [
+        140,
+        144
+      ],
+      "events": [
+        "A live owner closes its last lock fd or explicitly unlocks.",
+        "Another process successfully locks the same file while the first process remains alive."
+      ],
+      "problem": "flock itself guarantees exclusion on the open file description, not process lifetime. A correct lifetime invariant can make it useful for ownership; the kernel does not supply that invariant.",
+      "proposed_guard": "Lock lifetime encloses all NML access, one stable lock inode, no inherited fd leaks; if actual exit is the contract, reap/check the identified owner as well."
+    }
+  ]
+}

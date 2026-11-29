@@ -1,0 +1,67 @@
+{
+  "checked_at": "2026-11-29T17:26:50.521498+01:00",
+  "sources": [
+    {
+      "path": "lcnc-suite",
+      "commit": "dbd14cab",
+      "sha256": "4910cf9c122667e6158c0837aea3e359a0ece1fdcaab8dd04197dac7374499e5",
+      "ranges": [
+        [
+          151,
+          155
+        ],
+        [
+          631,
+          650
+        ],
+        [
+          711,
+          727
+        ]
+      ]
+    },
+    {
+      "path": "examples/sim_config/hallib/lcnc_webui.hal",
+      "commit": "dbd14cab",
+      "sha256": "ae989d84fbd7cd7183dc167f6cd36b6d9ad93fb93df3df4f9dcb76ae0a4ae1d5",
+      "ranges": [
+        [
+          1,
+          20
+        ]
+      ]
+    },
+    {
+      "path": "scripts/native_run.py",
+      "commit": "dbd14cab",
+      "sha256": "95dbccbe64be6e900395f7e39b89084ce301eb2b9a062207927b49df15760e9b",
+      "ranges": [
+        [
+          60,
+          64
+        ],
+        [
+          326,
+          352
+        ]
+      ]
+    }
+  ],
+  "external": [
+    {
+      "url": "https://man7.org/linux/man-pages/man2/open.2.html",
+      "sections": [
+        "O_NONBLOCK",
+        "O_APPEND"
+      ],
+      "supports": "O_NONBLOCK does not make regular-file I/O nonblocking; O_APPEND concerns append positioning and atomicity, not a latency bound."
+    },
+    {
+      "url": "https://man7.org/linux/man-pages/man2/flock.2.html",
+      "sections": [
+        "DESCRIPTION"
+      ],
+      "supports": "Locks attach to open file descriptions and can be explicitly unlocked or released by closing all corresponding descriptors; this does not imply that the process exited."
+    }
+  ]
+}

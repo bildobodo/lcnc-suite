@@ -1,0 +1,67 @@
+{
+  "review": "R529",
+  "at": "2026-11-29T17:26:50.521676+01:00",
+  "document_head": "26868310c1d60b0ace0bf37cf5d6ce7ce8922d0a",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "plan": {
+    "path": "docs/reviews/maschinentag.r529.plan-flood-v2.md",
+    "sha256": "64181ab3624a2c4b1526dbfbcc70956163047283e70d280bebb39d7d4cc3e960"
+  },
+  "scope": "Plan delta review, read-only source inspection, five offline scanner regressions, protocol counterexamples by reasoning",
+  "no_product_changes": true,
+  "no_simulator_connection": true,
+  "no_heavy_lock_needed": true,
+  "scanner_run": {
+    "command": [
+      "python3",
+      "-B",
+      "/tmp/codex-r529-review/scanner.py",
+      "--cases",
+      "/home/cnc/lcnc-suite/docs/reviews/maschinentag.r528.codex-scanner-results.json"
+    ],
+    "cwd": "/tmp/codex-r529-review",
+    "exit": 0,
+    "cases": 5,
+    "input_sha256": "9c101e4cd7d88d5df75b241031783386047d59887bfe16bb342fca628d032289"
+  },
+  "limits": [
+    "No err_reader implementation exists; no new native measurement or timing result.",
+    "Five scanner cases pass; this is not a proof of all routine counts or a general G-code bound.",
+    "Protocol cases are reasoned examples, not executed product tests.",
+    "The logging finding uses documented I/O semantics; no filesystem stall was induced."
+  ],
+  "artifacts": [
+    {
+      "path": "maschinentag.r529.codex-protocol-cases.json",
+      "bytes": 3664,
+      "sha256": "9b1d417b3bb3e526c4067d862d263c842b5e7b524f4cc2506b8781ca4527fbb7"
+    },
+    {
+      "path": "maschinentag.r529.codex-references.json",
+      "bytes": 1582,
+      "sha256": "4334a2a11916d1764bdfc48b883a4b6ba47c29839db67e5f05203d35f83301a8"
+    },
+    {
+      "path": "maschinentag.r529.codex-scanner-input.py",
+      "bytes": 10417,
+      "sha256": "e6853eedfdd02bbd40e8c0b9c8678ba5b1bbcaef30f7114725e725804153b558"
+    },
+    {
+      "path": "maschinentag.r529.codex-scanner.txt",
+      "bytes": 333,
+      "sha256": "6480c73eb1ec5a3d73ad5dd917f2897acd041e08ed1a47321fab8c0b2436fb93"
+    },
+    {
+      "path": "maschinentag.r529.codex-source.txt",
+      "bytes": 5201,
+      "sha256": "6fff3443da01991bc2608c23f7a93d4493b45d9d6b15f4d9b5f8e2a02294a7bb"
+    }
+  ],
+  "append_only_review": {
+    "file": "docs/reviews/maschinentag.review.md",
+    "prefix_bytes": 1748498,
+    "prefix_sha256": "d94d2438a3a0db60d82680f8c1b5e7d8e3057d4358a3b4c74eae2c37951391ad",
+    "addition_sha256": "0d8a19c8d2dcdb3cc031512eb8c0b12ef421eacd26fb6297966b37c9985be66a",
+    "heading_line": 11597
+  }
+}
