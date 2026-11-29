@@ -3821,12 +3821,20 @@ def _rfl_job(ctx, c, name) -> dict:
     The job is read once the publication is QUIET: no parse in flight, no
     drift decision pending, 1.5 s unchanged (an M600 before it may have
     changed the table — the drift re-parse publishes anew)."""
-    import hashlib
     ts = {**_vars(c, TOOLSETTER_VARS), 3005: M600_SLOW}
     _save_toolsetter(ctx, c, ts)
     for line in ("G54", "G92.1", "G10 L2 P1 X0 Y0 Z0"):
         _short(c, line)
     path = _load_program(ctx, c, name, RFL_PROGRAM, timeout=120.0)
+    return _rfl_job_now(c, path, ts)
+
+
+def _rfl_job_now(c, path, ts) -> dict:
+    """The RFL job of the file at `path` as the dialog would send it NOW: read
+    once its publication is quiet (no parse in flight, no drift decision
+    pending, the publication's load = the status's, 1.5 s unchanged) — the
+    version and load a re-parse gave it included."""
+    import hashlib
     digest = hashlib.sha256(RFL_PROGRAM.encode()).hexdigest()
     end, since, last = time.monotonic() + 120, None, None
     while True:
@@ -3897,9 +3905,11 @@ def _abort_n9_confirmed(ctx, c, token, j0, rows) -> None:
       rfl-running: the same job with its ONE declared change (T1) confirmed
         (tool_change.ToolChanges, as rfl_cases) past its AUTO write
         (rfl_status running, the run record sent with the consent) → the
-        Abort ends the run; the record stays that run's; the SAME consent
-        sent again starts nothing (the proof was redeemed once — the gateway
-        asks anew).
+        Abort ends the run; the record stays that run's; the redeemed
+        consent sent again starts nothing: the identical job is refused (any
+        reason — the run's T1 re-published the preview, so the version guard
+        answers first), the next job read from the current publication is
+        asked anew.
       m6-confirmed: a Cycle Start of an M6 program confirmed through its ask
         (`unchecked`, the run record's `accepted`), the M6 request pending; a
         SECOND client holds an open ask → A's Abort
@@ -4008,20 +4018,36 @@ def _abort_n9_confirmed(ctx, c, token, j0, rows) -> None:
             problems.append(f"the record changed at the Abort: {after}")
         if not used:
             problems.append("the run-from-line start was not asked")
-        # the consent was redeemed once (StartProof): the SAME consent again
-        # starts nothing — the gateway asks anew
-        again = {} if not used else c._raw_reply("auto_run", {**job, "attempt": used.get("attempt"),
-                                          "check": {"calc": "ended", "result": "full-clear",
-                                                    "version": job["version"]},
-                                          "consent": {"ask_id": used.get("ask_id"), "kind": "unchecked"}})
+        # the consent was redeemed once (StartProof): sent again it starts
+        # nothing. The identical job meets the version guard first — the
+        # run's measured T1 changed the table and the preview re-published
+        # (joint run 2026-11-29: "Program changed — confirm Run from line
+        # again", before the question). The NEXT job, read from the current
+        # publication, reaches the question: the redeemed consent covers it
+        # no more — the gateway asks anew, nothing starts.
+        consent = {"ask_id": used.get("ask_id"), "kind": "unchecked"}
+        same = {} if not used else c._raw_reply("auto_run", {**job, "attempt": used.get("attempt"), "consent": consent,
+                                                             "check": {"calc": "ended", "result": "full-clear",
+                                                                       "version": job["version"]}})
+        if same.get("ok"):
+            problems.append(f"the identical job started again on the used consent: {same}")
+            c.request("abort")
+            _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after an unexpected start")
+        nxt = _rfl_job_now(c, Path(job["file"]), {int(k): v for k, v in job["probe_vars"].items()})
+        again = {} if not used else c._raw_reply("auto_run", {**nxt, "attempt": used.get("attempt"), "consent": consent,
+                                                              "check": {"calc": "ended", "result": "full-clear",
+                                                                        "version": nxt["version"]}})
         if again.get("ok"):
-            problems.append(f"the used consent started again: {again}")
+            problems.append(f"the next job started on the used consent: {again}")
             c.request("abort")
         elif used and (again.get("ask") or {}).get("ask_id") in (None, used.get("ask_id")):
-            problems.append(f"the used consent was not asked anew: {again}")
+            problems.append(f"the next job on the used consent was not asked anew: {again}")
         rows.append({"case": "abort-n9-rfl-running", "status": "PASS" if not problems else "FAIL",
                      "problems": problems, "seq_id": seq, "attempt": attempt, "run_id": rb.get("run_id"),
-                     "served": changes.served})
+                     "served": changes.served,
+                     "identical_job": {k: same.get(k) for k in ("ok", "error")},
+                     "next_job": {"version": nxt.get("version"), "was": job.get("version"), "ok": again.get("ok"),
+                                  "error": again.get("error"), "ask_id": (again.get("ask") or {}).get("ask_id")}})
         _servo_failed(box, rows, "abort-n9-rfl-running")
     except _CaseEnded:
         c.request("abort")
