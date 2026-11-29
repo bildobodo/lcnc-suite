@@ -81,6 +81,7 @@ def test_the_copy_passes_the_target_check_with_its_own_options_and_fails_with_a_
     run, config = _install_copy(tmp_path, monkeypatch)
     ini = config / "lcnc_suite_sim_3axis_xyz.ini"
     suite = {"hal_reader.py": REPO / "lcnc-gateway/hal_reader.py", "hal_watchdog.py": REPO / "lcnc-gateway/hal_watchdog.py",
+             "err_reader.py": REPO / "lcnc-gateway/err_reader.py",
              "compensation.py": REPO / "subroutines/surfacemap/compensation.py"}
     which = lambda n: str(suite[n]) if n in suite else f"/usr/bin/{n}"  # noqa: E731
     lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
@@ -99,6 +100,7 @@ def test_the_copys_python_section_is_the_shipped_simulators_only_as_recorded(tmp
     run, config = _install_copy(tmp_path, monkeypatch)
     ini = config / "lcnc_suite_sim_3axis_xyz.ini"
     suite = {"hal_reader.py": REPO / "lcnc-gateway/hal_reader.py", "hal_watchdog.py": REPO / "lcnc-gateway/hal_watchdog.py",
+             "err_reader.py": REPO / "lcnc-gateway/err_reader.py",
              "compensation.py": REPO / "subroutines/surfacemap/compensation.py"}
     which = lambda n: str(suite[n]) if n in suite else f"/usr/bin/{n}"  # noqa: E731
     assert "[PYTHON]" in ini.read_text()
@@ -163,6 +165,7 @@ def test_the_process_proof_names_a_helper_outside_the_run_tree(tmp_path):
         {"cmdline": ["python3", "-m", "uvicorn", "gateway:app", "--app-dir", str(tree / "lcnc-gateway")], "exe": "/usr/bin/python3"},
         {"cmdline": ["python3", str(tree / "lcnc-gateway/hal_reader.py")], "exe": "/usr/bin/python3"},
         {"cmdline": ["python3", str(tree / "lcnc-gateway/hal_watchdog.py")], "exe": "/usr/bin/python3"},
+        {"cmdline": ["python3", str(tree / "lcnc-gateway/err_reader.py")], "exe": "/usr/bin/python3"},
         {"cmdline": ["python3", str(tree / "subroutines/surfacemap/compensation.py"), "probe-results.txt", "cubic"],
          "exe": "/usr/bin/python3"},
         {"cmdline": ["python3", "sim_toolsetter/sim_toolsetter_feed.py"], "cwd": str(tree), "exe": "/usr/bin/python3"},
@@ -172,6 +175,11 @@ def test_the_process_proof_names_a_helper_outside_the_run_tree(tmp_path):
     bad[2] = {"cmdline": ["python3", "/home/cnc/lcnc-suite/lcnc-gateway/hal_reader.py"], "exe": "/usr/bin/python3"}
     assert any("hal_reader.py" in p for p in lt.process_problems(bad, tree, ini))
     assert any("hal_watchdog.py" in p and "not running" in p for p in lt.process_problems(good[:3] + good[4:], tree, ini))
+    # F-FLOOD: the message reader is one of the run's helpers, by its provenance too
+    assert any("err_reader.py" in p and "not running" in p for p in lt.process_problems(good[:4] + good[5:], tree, ini))
+    bad = [dict(p) for p in good]
+    bad[4] = {"cmdline": ["python3", "/home/cnc/lcnc-suite/lcnc-gateway/err_reader.py"], "exe": "/usr/bin/python3"}
+    assert any("err_reader.py runs" in p for p in lt.process_problems(bad, tree, ini))
 
 
 # ── The restore to the LAN instance (R268/R269, R283/R284: three outcomes) ──
@@ -712,12 +720,13 @@ def test_the_process_proof_checks_the_feed_the_interpreters_and_the_gateways_log
         {"cmdline": ["python3", "-m", "uvicorn", "gateway:app", "--app-dir", str(tree / "lcnc-gateway")], "exe": py, "cwd": str(tree)},
         {"cmdline": ["python3", str(tree / "lcnc-gateway/hal_reader.py")], "exe": py, "cwd": str(config)},
         {"cmdline": ["python3", str(tree / "lcnc-gateway/hal_watchdog.py")], "exe": py, "cwd": str(config)},
+        {"cmdline": ["python3", str(tree / "lcnc-gateway/err_reader.py")], "exe": py, "cwd": str(config)},
         {"cmdline": ["python3", str(tree / "subroutines/surfacemap/compensation.py"), "x", "cubic"], "exe": py, "cwd": str(config)},
         {"cmdline": ["python3", "sim_toolsetter/sim_toolsetter_feed.py"], "exe": py, "cwd": str(config)},
     ]
     assert lt.process_problems(procs, tree, ini) == []
     odd = [dict(p) for p in procs]
-    odd[5] = {**odd[5], "cwd": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_gates"}
+    odd[6] = {**odd[6], "cwd": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_gates"}
     assert any("sim_toolsetter_feed.py" in p for p in lt.process_problems(odd, tree, ini))
     odd = [dict(p) for p in procs]
     odd[2] = {**odd[2], "exe": "/home/x/other-venv/bin/python3"}
@@ -7093,6 +7102,7 @@ def _group_copy(tmp_path, name="lcnc_suite_sim_3axis_xyz.ini"):
 
 def _suite_which(n):
     suite = {"hal_reader.py": REPO / "lcnc-gateway/hal_reader.py", "hal_watchdog.py": REPO / "lcnc-gateway/hal_watchdog.py",
+             "err_reader.py": REPO / "lcnc-gateway/err_reader.py",
              "compensation.py": REPO / "subroutines/surfacemap/compensation.py"}
     return str(suite[n]) if n in suite else f"/usr/bin/{n}"
 

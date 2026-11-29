@@ -1,5 +1,5 @@
 # lcnc-suite HAL configuration
-# The four scripts launched below (hal_watchdog.py, hal_reader.py,
+# The scripts launched below (hal_watchdog.py, hal_reader.py, err_reader.py,
 # compensation.py, plus the lcnc-suite launcher) are symlinked into
 # ~/.local/bin by install.sh, so halcmd / haltcl resolve them via PATH
 # regardless of clone location or TWOPASS mode.
@@ -17,6 +17,13 @@ loadusr -Wn webui-safety hal_watchdog.py
 # Independent of webui-safety so the safety supervisor stays single-purpose.
 # Gateway has no `import hal` of its own — all HAL access goes through this process.
 loadusr -Wn webui-reader hal_reader.py
+
+# Web UI message reader: the ONLY reader of LinuxCNC's error channel (F-FLOOD).
+# A GUI that reads the channel in its own process can freeze when task floods
+# it (the binding waits for task's echo holding the GIL; task waits for room
+# in the channel): this process keeps draining whatever the gateway does.
+# No automatic restart — without it the web UI stays visibly locked for writes.
+loadusr -Wn webui-errreader err_reader.py
 
 # Heartbeat watchdog: trips if gateway stops toggling heartbeat (freeze detection).
 # Uses retriggerable oneshot — each heartbeat edge restarts the 0.5s pulse.

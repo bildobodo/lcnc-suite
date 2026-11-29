@@ -27,6 +27,8 @@ import sys
 import time
 
 import linuxcnc
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # scripts/: test_support
+from test_support import err_observer as _err_observer  # noqa: E402
 from test_support.live_session import SimulatorClient
 
 # Table axis line + nutation: read from the RUNNING INI (below), never a
@@ -41,7 +43,9 @@ _ws_client = None
 
 c = linuxcnc.command()
 s = linuxcnc.stat()
-_errch = linuxcnc.error_channel()   # not `err`: section C reuses that name for the angle
+# LinuxCNC's messages from err_reader.py's observer socket — never a second
+# error-channel reader (F-FLOOD MT528-05: it would take the gateway's messages)
+_errch = _err_observer.connect()   # not `err`: section C reuses that name for the angle
 FAILS = []
 
 

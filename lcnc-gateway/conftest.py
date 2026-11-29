@@ -41,11 +41,18 @@ def _no_host_nml_and_the_connection_as_found():
     test that connects goes through link_fixture (restored) or restores
     itself."""
     gw = sys.modules.get("gateway")
-    saved_probe = before = None
+    saved_probe = before = source_before = None
     if gw is not None:
         saved_probe = gw._nml_connectable
         gw._nml_connectable = _host_nml_unreachable
         before = gw._link
+        # the gateway's own message source (F-FLOOD) is the reader's stream —
+        # in a test there is no reader: a connection the test makes through
+        # the gateway's own path (try_connect_lcnc) carries a READY test
+        # source over a fake channel; the product's stays as it was
+        import link_fixture
+        source_before = gw._message_source
+        gw._message_source = link_fixture.source()
     yield
     if gw is not None:
         gw._nml_connectable = saved_probe
@@ -55,3 +62,5 @@ def _no_host_nml_and_the_connection_as_found():
         with gw._link_lock:
             gw._link = before
         raise AssertionError(f"the test left the gateway's connection changed: {before!r} -> {leaked!r}")
+    if gw is not None and source_before is not None:
+        gw._message_source = source_before

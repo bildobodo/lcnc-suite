@@ -778,7 +778,7 @@ def rs274_effective_xy_offset(g5x_x, g5x_y, g92_x, g92_y, rotation_deg):
 
 
 def evaluate_safety_chain(grace_expired, watchdog_connected, reader_fresh,
-                          trip_latched_present, extra_reason=None):
+                          trip_latched_present, extra_reason=None, message_reader=None):
     """Suite safety-chain completeness -> None (healthy/indeterminate) or a
     reason string for the operator banner.
 
@@ -797,6 +797,10 @@ def evaluate_safety_chain(grace_expired, watchdog_connected, reader_fresh,
       banner (reader_stale), not evidence about the latch.
     - extra_reason: caller-supplied (e.g. the one-shot estop-loop
       writer check) — appended verbatim.
+    - message_reader: the message source's banner reason (F-FLOOD v4 §3:
+      "Message reader missing — writes locked") — the BANNER only; the write
+      lock is the source's own admission, from the first moment, never
+      delayed by this grace.
 
     grace_expired must be False during startup (processes come up
     concurrently); the helper returns None then. Pure; unit-tested.
@@ -810,6 +814,8 @@ def evaluate_safety_chain(grace_expired, watchdog_connected, reader_fresh,
     if reader_fresh and not trip_latched_present:
         reasons.append("trip latch (webui-hb-latch) not in HAL — stall "
                        "would not trip ESTOP")
+    if message_reader:
+        reasons.append(message_reader)
     if extra_reason:
         reasons.append(extra_reason)
     return "; ".join(reasons) if reasons else None

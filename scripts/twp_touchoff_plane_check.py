@@ -33,6 +33,8 @@ import sys
 import time
 
 import linuxcnc
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # scripts/: test_support
+from test_support import err_observer as _err_observer  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "lcnc-gateway"))
@@ -40,7 +42,9 @@ from gateway_util import parse_kins_config, wcs_prov_params  # noqa: E402
 
 c = linuxcnc.command()
 s = linuxcnc.stat()
-err = linuxcnc.error_channel()
+# LinuxCNC's messages from err_reader.py's observer socket — never a second
+# error-channel reader (F-FLOOD MT528-05: it would take the gateway's messages)
+err = _err_observer.connect()
 FAILS = []
 
 

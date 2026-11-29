@@ -12,8 +12,13 @@ observers (the TWP native drivers, MT528-05) get their own copies with their
 own bounds and losses — they never slow the gateway's stream or the drain.
 
 Per stream, in order:
-- `S` STREAM_START first: the cut c = the highest seq assigned so far; nothing
-  ≤ c is ever delivered on this stream (R530 MT528-02, reconnect).
+- `S` STREAM_START first. On a RECONNECT the cut c = the highest seq assigned
+  so far; nothing ≤ c is ever delivered on this stream (R530 MT528-02). The
+  epoch's FIRST connection gets c = 0 and everything buffered since the
+  reader started (bounded like any stream; an overflow a named loss) — a
+  deliberate deviation from v4's wording, decided on milestone 1: startup
+  messages reach the message center instead of an unknown loss at every
+  regular start.
 - payload `P` and the in-band control frames `B` (barrier answer) and `C`
   (cut) in seq order: an answer travels BEHIND every payload it covers.
 - between frames (never inside one), the priority slot: a new loss state
@@ -180,6 +185,12 @@ class ReaderCore:
         self.poll_errors = 0
         self.log_dropped = 0
         self.gw: Optional[Stream] = None
+        # the epoch's FIRST connection receives everything since the reader
+        # started, from seq 1 (coordinator's decision on milestone 1, a
+        # deliberate deviation from v4's STREAM_START wording: startup
+        # messages reach the message center; the stream stays complete, the
+        # same ring caps, an overflow a named loss). Reconnects: the literal cut.
+        self.first: Optional[Stream] = Stream(max_entries, max_bytes)
         self.observers: List[Stream] = []
         self._version = 0
         self._barriers: List[Tuple[int, bool]] = []      # (request id, armed by a poll begun after it)
@@ -196,11 +207,16 @@ class ReaderCore:
     # -- streams --
 
     def connect(self) -> Stream:
-        """A newly admitted gateway: a new stream whose first frame is
-        STREAM_START naming the cut — nothing ≤ cut is ever delivered on it."""
-        s = Stream(self.max_entries, self.max_bytes)
-        s.start = encode("S", {"i": list(self.instance), "e": self.epoch, "c": self.seq,
-                               "L": None, "d": self.discarded_no_client})
+        """A newly admitted gateway: its stream's first frame is STREAM_START
+        naming the cut — nothing ≤ cut is ever delivered on it. The epoch's
+        first connection takes the stream buffered since the start (c = 0)."""
+        if self.first is not None:
+            s, self.first = self.first, None
+            s.start = encode("S", {"i": list(self.instance), "e": self.epoch, "c": 0, "L": None, "d": 0})
+        else:
+            s = Stream(self.max_entries, self.max_bytes)
+            s.start = encode("S", {"i": list(self.instance), "e": self.epoch, "c": self.seq,
+                                   "L": None, "d": self.discarded_no_client})
         self.discarded_no_client = 0
         self._barriers.clear()
         self.gw = s
@@ -234,8 +250,9 @@ class ReaderCore:
                 # the entry may have been consumed: its own seq, recorded as lost
                 self.poll_errors += 1
                 self.seq += 1
-                if self.gw is not None:
-                    self.gw.lose(self.seq, self._next_version)
+                target = self.gw or self.first
+                if target is not None:
+                    target.lose(self.seq, self._next_version)
                 else:
                     self.discarded_no_client += 1
                 for o in self.observers:
@@ -252,8 +269,9 @@ class ReaderCore:
             kind, text = m
             self.seq += 1
             frame = encode("P", {"s": self.seq, "k": int(kind), "t": str(text)})
-            if self.gw is not None:
-                self.gw.offer(self.seq, frame, self._next_version)
+            target = self.gw or self.first
+            if target is not None:
+                target.offer(self.seq, frame, self._next_version)
             else:
                 self.discarded_no_client += 1
             for o in self.observers:

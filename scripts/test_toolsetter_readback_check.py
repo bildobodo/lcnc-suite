@@ -24,6 +24,7 @@ REPO = os.path.realpath(os.path.join(HERE, ".."))
 #: into the checkout; resolved here into THIS checkout, so the tests depend
 #: on no ~/.local/bin of the machine they run on
 SUITE = {"hal_watchdog.py": "lcnc-gateway/hal_watchdog.py", "hal_reader.py": "lcnc-gateway/hal_reader.py",
+         "err_reader.py": "lcnc-gateway/err_reader.py",
          "compensation.py": "subroutines/surfacemap/compensation.py"}
 
 

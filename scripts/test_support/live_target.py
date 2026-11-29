@@ -358,7 +358,7 @@ def shared_inodes(copy: Path, original: Path, limit: int = 3) -> list[str]:
 
 
 #: The suite's processes the copy starts, by the script each runs.
-SUITE_HELPERS = ("lcnc-gateway/hal_reader.py", "lcnc-gateway/hal_watchdog.py",
+SUITE_HELPERS = ("lcnc-gateway/hal_reader.py", "lcnc-gateway/hal_watchdog.py", "lcnc-gateway/err_reader.py",
                  "subroutines/surfacemap/compensation.py")
 
 

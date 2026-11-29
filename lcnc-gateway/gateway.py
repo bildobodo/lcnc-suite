@@ -44,6 +44,7 @@ _trace.init("gateway")
 _trace.install_crash_hooks("gateway")
 
 import session_bind as _session_bind
+import err_client as _errc            # F-FLOOD: the message reader's stream (the gateway reads no NML errors)
 import coord_basis as _cb             # F-G5X step 1: the coordinate basis (pure)
 import ini_start_record as _isr       # F-G5X step 1: the instance's INI start record
 from lcnc_iface import COMMAND_METHODS   # op() admits only these names
@@ -534,7 +535,9 @@ class Link:
     (None when it could not be identified). Identity is the Link object."""
     stat: linuxcnc.stat
     cmd: linuxcnc.command
-    err: linuxcnc.error_channel
+    #: the MESSAGE SOURCE (F-FLOOD): production's err_client.ReaderSource —
+    #: never an NML error channel; the gateway reads none (Q-F1, no fallback)
+    err: Any
     pid: Optional[int]
     seq: int
 
@@ -622,7 +625,7 @@ def _cmd_now() -> Optional[linuxcnc.command]:
     return None if current is None else current.cmd
 
 
-def _err_now() -> Optional[linuxcnc.error_channel]:
+def _err_now() -> Any:
     current = current_link()
     return None if current is None else current.err
 
@@ -632,7 +635,7 @@ def _link_is_current(candidate: Link) -> bool:
         return _link is candidate
 
 
-def _publish_link(stat: linuxcnc.stat, cmd: linuxcnc.command, err: linuxcnc.error_channel,
+def _publish_link(stat: linuxcnc.stat, cmd: linuxcnc.command, err: Any,
                   pid: Optional[int]) -> Optional[Link]:
     """Publish a prepared, checked channel set as THE connection — one step.
     None, nothing published, once the bound instance ENDED: the end and the
@@ -1294,6 +1297,17 @@ _hal_bridge = _hal_bridge_mod.HalBridge(
     hello=lambda: _session_bind.make_hello(_bound_instance),
     on_rejected=_on_helper_rejected,
 )
+# F-FLOOD (plans v1–v5, Codex R528–R532): THE message source. err_reader.py
+# is LinuxCNC's only error-channel reader; this is the gateway's one
+# connection to it. Every Link carries it; a write is admitted only while
+# it is ready (_err_admission), the status cycle reads its messages and
+# settles a drain after all consumers (_err_read / _err_settle).
+_message_source: Any = _errc.ReaderSource(
+    hello=lambda: _session_bind.make_hello(_bound_instance),
+    on_loss=lambda why: _err_on_loss(why),
+    emit=_trace.emit,
+)
+_message_task: Optional[asyncio.Task] = None
 _hal_connect = _hal_bridge.watchdog_connect
 _hal_disconnect = _hal_bridge.watchdog_disconnect
 _hal_send = _hal_bridge.watchdog_send
@@ -1356,7 +1370,21 @@ def _safety_chain_reason() -> Optional[str]:
         reader_fresh=not _hal_bridge.reader_is_stale(),
         trip_latched_present=_hal_bridge.reader_get("trip_latched") is not None,
         extra_reason="; ".join(extra) if extra else None,
+        message_reader=_message_banner(),
     )
+
+
+def _message_banner() -> Optional[str]:
+    """The message reader's banner reason (F-FLOOD v4 §3), or None. A source
+    that cannot say is missing."""
+    banner = getattr(_message_source, "banner", None)
+    if banner is None:
+        return _errc.BANNER
+    try:
+        return banner()
+    except Exception as e:  # noqa: BLE001 - unknown is missing
+        _trace.emit_exc("errsrc.banner_failed", e)
+        return _errc.BANNER
 
 
 async def _estop_loop_check_once() -> None:
@@ -1857,6 +1885,9 @@ async def _status_poller():
     # clients are connected. Helps tell "all tabs reconnected fast" from
     # "tabs are stuck somewhere and never reaching us" in the log alone.
     _idle_last_log = 0.0
+    # a batch taken from the message source and not yet settled (F-FLOOD):
+    # a cycle that fails between the two abandons it — named, never proven
+    _open_batch: Optional[Tuple[Any, Any]] = None
     while True:
         try:
             _cycle_start = time.monotonic()
@@ -1936,22 +1967,22 @@ async def _status_poller():
             _check_macro_folder()
             t1 = time.monotonic()
             _set_phase("status_poller.read_errors")
-            # ERR.poll() is a C-extension call that holds the GIL for its
-            # NML read; running it inline on the main thread blocks the
-            # event loop in the same way STAT.poll does. Move it to the
-            # default executor so heartbeat / WS sends can interleave.
-            # The calibration's proofs (P5, plan v6): the controller's fields
-            # of THIS poll, then the channel of the SAME Link — read until it
-            # is empty when a calibration start asks for it or an open run may
-            # be through (status_runtime.read_errors; the poller is the one
-            # reader).
+            # The messages (F-FLOOD): from the Link's message source — the
+            # reader's stream; the gateway reads no NML error channel. The
+            # calibration's proofs (P5, plan v6): the controller's fields of
+            # THIS poll, then — when a calibration start asks or an open run
+            # may be through, or a coordinate read/drain waits — a BARRIER
+            # sent after that poll (v2 §2 step 3). Its proof is settled only
+            # AFTER every consumer of this cycle took the messages (the
+            # processed watermark, v2 §2.5): the drains are served at the end.
             cal_fields = _cal_fields(polled_link)
-            err_chan = polled_link.err if polled_link is not None else _err_now()
-            raw_errs, not_drained = await loop.run_in_executor(None, functools.partial(
-                _status_runtime.read_errors, err_chan,
-                drain=_cal_wants_drain(cal_fields, polled_link) or _coord_wants_drain()))
+            msg_src = polled_link.err if polled_link is not None else _err_now()
+            batch = await _err_read(msg_src, _cal_wants_drain(cal_fields, polled_link) or _coord_wants_drain())
+            _open_batch = (msg_src, batch)
+            raw_errs = batch.messages
             await _cal_migrate_once()
-            raw_errs = _cal_status_cycle(t0, polled_link, cal_fields, st.estop, st.enabled, raw_errs, not_drained)
+            cal_step = _cal_consume(t0, polled_link, cal_fields, st.estop, st.enabled, raw_errs)
+            raw_errs = cal_step.out
             # F-G5X step 1: the coordinate basis's step of the cycle — the ONE
             # reader's replies to a read, the effects without an own write,
             # the touch-off's drain (v3 §2.4, §3.3; v4 §6.3)
@@ -1961,7 +1992,7 @@ async def _status_poller():
                     await asyncio.to_thread(_coord_instance)   # the record: once per instance, off the loop
             except Exception as e:  # noqa: BLE001 - a record read never stops the status loop
                 _trace.emit_exc("coord.instance_failed", e)
-            raw_errs = _coord_status_cycle(polled_link, raw_errs, not_drained)
+            raw_errs = _coord_consume(polled_link, raw_errs)
             try:
                 _coord_wire_now["v"] = _coord_basis_status()
             except Exception as e:  # noqa: BLE001 - never stops the status loop: the entry says unknown
@@ -2003,6 +2034,18 @@ async def _status_poller():
                 # everything else (NML/operator errors) is a warn.
                 _trace.emit("nml.error", level="info" if kind in (12, 13) else "warn",
                             kind=kind, text=str(text)[:240])
+            # the message source's own notices (a loss, a dead reader):
+            # the message center only, never a consumer's input
+            while _err_notices:
+                errs.append(_err_notices.popleft())
+            # F-FLOOD: every consumer of this cycle took its messages — the
+            # processed watermark moves, and only NOW is a drain's proof
+            # decided: the calibration's run step and the waiting drains
+            # (v2 §2.5, v4 §1)
+            not_drained = _err_settle(msg_src, batch)
+            _open_batch = None
+            _cal_decide(cal_step, polled_link, not_drained)
+            _coord_serve_drains(polled_link, not_drained)
 
             # INI-change invalidation (issue #29): if the active INI changed
             # under a persistent gateway, the surface/comp caches hold the
@@ -2616,6 +2659,9 @@ async def _status_poller():
                 old_evt.set()
 
         except Exception as e:
+            if _open_batch is not None:
+                _err_abandon(*_open_batch, f"status cycle failed: {type(e).__name__}")
+                _open_batch = None
             _poll_fails += 1
             if _poll_fails >= 5:
                 _revoke_link(f"5 status cycles failed: {type(e).__name__}")
@@ -2680,6 +2726,99 @@ def _start_reader_recv_loop():
     global _reader_task
     if _reader_task is None or _reader_task.done():
         _reader_task = register_bg_task(asyncio.get_event_loop().create_task(_reader_recv_loop()))
+
+
+def _start_message_reader() -> None:
+    """The ONE connection to err_reader.py (F-FLOOD), started once. It is
+    never restarted: a stream that ended is a dead reader, degraded until
+    LinuxCNC restarts (v4 §4). A source without a link (a test's) has none."""
+    global _message_task
+    link = getattr(_message_source, "link", None)
+    if link is None or _message_task is not None:
+        return
+    _message_task = register_bg_task(asyncio.get_event_loop().create_task(link.run()))
+
+
+#: a STOP's writes pass the message reader's admission (F-FLOOD v2 §3) — set
+#: by the caller's class: handle_command for the stop commands
+#: (_WS_STOP_CMDS, ONE source), _send_jog_stop for every jog stop
+_stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write", default=False)
+#: the message source's own notices for the message center (a loss, a dead
+#: reader) — the next status cycle forwards them, never as a consumer's input
+_err_notices: "collections.deque[Tuple[int, str]]" = collections.deque(maxlen=50)
+_ERR_NOTICE_KIND = 11        # EMC_OPERATOR_ERROR: the error tier
+
+
+def _err_admission(conn: Optional[Link]) -> Optional[str]:
+    """Why an ordinary NML write may NOT start on `conn` now (None: it may):
+    its message source must be ready (F-FLOOD v2 §3). A Link without a
+    source that answers is refused — never a fallback."""
+    adm = getattr(getattr(conn, "err", None), "admission", None)
+    if adm is None:
+        return _errc.WRITES_PAUSED
+    try:
+        return adm()
+    except Exception as e:  # noqa: BLE001 - an admission that failed admitted nothing
+        _trace.emit_exc("errsrc.admission_failed", e)
+        return _errc.WRITES_PAUSED
+
+
+async def _err_read(src: Any, drain: bool) -> Any:
+    """This cycle's messages from the Link's message source (a drain: its
+    barrier sent now, after the cycle's poll, and awaited — bounded)."""
+    read = getattr(src, "read", None)
+    if read is None:
+        return _errc.Batch([], why="no message source")
+    try:
+        return await read(drain)
+    except Exception as e:  # noqa: BLE001 - a failed read proves nothing; the status loop runs on
+        _trace.emit_exc("errsrc.read_failed", e)
+        return _errc.Batch([], why=f"message source failed ({type(e).__name__})")
+
+
+def _err_settle(src: Any, batch: Any) -> Optional[str]:
+    """After EVERY consumer of the cycle: the processed watermark moves and
+    the drain's verdict is decided (None: proven EMPTY)."""
+    settle = getattr(src, "settle", None)
+    if settle is None:
+        return getattr(batch, "why", None) or "no message source"
+    try:
+        return settle(batch)
+    except Exception as e:  # noqa: BLE001 - a failed settle proves nothing
+        _trace.emit_exc("errsrc.settle_failed", e)
+        return "message source failed"
+
+
+def _err_abandon(src: Any, batch: Any, why: str) -> None:
+    """A cycle failed between taking its messages and settling them: they
+    are named unsecured — a loss act, never a proof (v4 §1)."""
+    abandon = getattr(src, "abandon", None)
+    if abandon is None:
+        return
+    try:
+        abandon(batch, why)
+    except Exception as e:  # noqa: BLE001
+        _trace.emit_exc("errsrc.abandon_failed", e)
+
+
+def _err_on_loss(why: str) -> None:
+    """A loss, an unknown loss or a dead reader — its consequences AT ONCE
+    (F-FLOOD v2 §2, v3 §2, v4 §1): the coordinate ledger books ALL, the
+    message center names it, every operation in flight fails and never
+    succeeds later (drains, coordinate reads, the calibration's open run)."""
+    rev = _coord_ledger.book(_cb.ALL, "messages_lost")
+    _trace.emit("coord.booked", op="messages_lost", rev=rev, effect="ALL")
+    _err_notices.append((_ERR_NOTICE_KIND, f"Message reader: {why}"))
+    for creq in list(_cal_drains):
+        if not creq.answered:
+            creq.answered = True
+            creq.done(_errc.LOST)
+    for dreq in list(_coord_drains):
+        if not dreq.fut.done():
+            dreq.fut.set_result(_errc.LOST)
+    for rreq in list(_coord_reads):
+        rreq.lost = True
+    _cal.note_messages_lost(why)
 
 
 def _get_lcnc_pid() -> Optional[int]:
@@ -2919,7 +3058,7 @@ def _try_connect_lcnc() -> bool:
     try:
         stat = linuxcnc.stat()
         cmd = linuxcnc.command()
-        err = linuxcnc.error_channel()
+        err = _message_source    # never error_channel(): err_reader.py is its only reader (F-FLOOD)
         stat.poll()  # verify it actually works
         pid = _get_lcnc_pid()
         inst = _session_bind.instance_for_pid(pid)
@@ -5745,6 +5884,15 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         if _why:
             _trace.emit("program.path_refused", level="warn", reason=_why)
             raise _WriteRefused(_why)
+    # F-FLOOD (v2 §3, Q528-1): an ordinary write only while the message
+    # reader is ready — here at the write's entry and again at its start in
+    # the write thread (below); a stop passes under the stop contract
+    is_stop = _stop_write.get()
+    if not is_stop:
+        _why = _err_admission(conn)
+        if _why:
+            _trace.emit("errsrc.write_refused", level="warn", op=command.name, at="entry", reason=_why)
+            raise _WriteRefused(_why)
     cancel = threading.Event()
     args = command.args
     in_class = input_write_class(command.name, args, _TASK_MODES)
@@ -5836,6 +5984,13 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 if not _link_is_current(conn):
                     _refused_before()
                     raise _WriteRefused(LINK_CHANGED)
+            if not is_stop:
+                # the reader's progress read again at the write's start (v3 §3)
+                why_err = _err_admission(conn)
+                if why_err:
+                    _refused_before()
+                    _trace.emit("errsrc.write_refused", level="warn", op=command.name, at="start", reason=why_err)
+                    raise _WriteRefused(why_err)
             # the BEGIN: the last check passed, the effect is next (P2b-3)
             if obs is not None:
                 _calc_gen.began(command.name)
@@ -6026,6 +6181,7 @@ COORD_TXT_INCONSISTENT = "Touch-off refused — controller coordinates inconsist
 COORD_TXT_EOFFSET = "Z eoffset unknown — coordinates not read"
 COORD_TXT_NOT_DRAINED = "Touch-off refused — error channel not read to its end"
 COORD_TXT_DRAIN = "Coordinate read incomplete — messages still waiting"
+COORD_TXT_LOST = "Coordinate read incomplete — messages lost"
 
 _coord_own_lock = threading.Lock()
 #: link seq → {"last": the last own serial | None, "seen": own serials,
@@ -6069,6 +6225,7 @@ class _CoordReadReq:
     cycle0: int
     texts: List[Tuple[int, str]]
     link_changed: bool = False
+    lost: bool = False             # messages lost while it read (F-FLOOD): never confirmed
 
 
 @dataclass
@@ -6369,15 +6526,48 @@ def _coord_cache_check(polled: Link) -> None:
 
 
 def _coord_status_cycle(polled: Optional[Link], messages: list, not_drained: Optional[str]) -> list:
-    """The coordinate step of one status cycle, right after the
-    calibration's and BEFORE the consumers and the forwarding: the
-    observation, (e) an error-kind message books ALL, the registered reads'
-    replies consumed (another nonce's passes on, traced), then the drains —
-    after the bookings, so a drain answers only when its cycle's effects are
-    booked (v4 §6.3). A Link replaced while it was read proves nothing."""
+    """The coordinate step of one status cycle with NO other consumer
+    between its halves (the tests' cycle): _coord_consume, then
+    _coord_serve_drains. The poller runs them apart: the drains only after
+    every consumer took the cycle's messages (F-FLOOD v2 §2.5)."""
+    out = _coord_consume(polled, messages)
+    _coord_serve_drains(polled, not_drained)
+    return out
+
+
+def _coord_serve_drains(polled: Optional[Link], not_drained: Optional[str]) -> None:
+    """The touch-off drains this cycle answers (v4 §6.3): a cycle that BEGAN
+    after the question, on its Link, the proof settled after every consumer
+    of the cycle — its error effects booked. A Link replaced while it was
+    read proves nothing."""
     try:
         if polled is None or current_link() is not polled:
             not_drained = "the connection changed"
+            polled_seq = None
+        else:
+            polled_seq = polled.seq
+        now = time.monotonic()
+        for req in _coord_drains:
+            if req.fut.done() or _poll_cycle <= req.cycle0:
+                continue
+            if polled_seq is None or polled_seq != req.link_seq:
+                req.fut.set_result("the connection changed")
+            elif not_drained is None:
+                req.fut.set_result(None)
+            elif now > req.deadline:
+                req.fut.set_result(not_drained)
+    except Exception as e:  # noqa: BLE001 - never stops the status loop; the drains run to their deadline
+        _trace.emit_exc("coord.cycle_failed", e)
+
+
+def _coord_consume(polled: Optional[Link], messages: list) -> list:
+    """The coordinate basis as a CONSUMER of one status cycle, right after
+    the calibration's and BEFORE the message center: the observation, (e) an
+    error-kind message books ALL, the registered reads' replies consumed
+    (another nonce's passes on, traced). A Link replaced while it was read
+    proves nothing."""
+    try:
+        if polled is None or current_link() is not polled:
             polled_seq = None
         else:
             polled_seq = polled.seq
@@ -6407,16 +6597,6 @@ def _coord_status_cycle(polled: Optional[Link], messages: list, not_drained: Opt
         for req in _coord_reads:
             if polled_seq is None or req.link_seq != polled_seq:
                 req.link_changed = True
-        now = time.monotonic()
-        for req in _coord_drains:
-            if req.fut.done() or _poll_cycle <= req.cycle0:
-                continue
-            if polled_seq is None or polled_seq != req.link_seq:
-                req.fut.set_result("the connection changed")
-            elif not_drained is None:
-                req.fut.set_result(None)
-            elif now > req.deadline:
-                req.fut.set_result(not_drained)
         return out
     except Exception as e:  # noqa: BLE001 - never stops the status loop; the messages pass on
         _trace.emit_exc("coord.cycle_failed", e)
@@ -6609,7 +6789,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
         _coord_reads.remove(req)
         _coord_jobs.remove(job)
     texts = [t for _k, t in req.texts]
-    transport_ok = req.collector.complete() and not req.link_changed
+    transport_ok = req.collector.complete() and not req.link_changed and not req.lost
     if full:
         outcome = _cb.job_outcome(completion_error, transport_ok or outcome_reason == "changed", texts, job.lines)
     else:
@@ -6618,6 +6798,8 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
     reason: Optional[str] = None
     if completion_error:
         reason = COORD_TXT_UNAVAILABLE if full else COORD_TXT_DET_UNREADABLE
+    elif req.lost:
+        reason = COORD_TXT_LOST
     elif outcome_reason == "changed" or req.link_changed:
         reason = COORD_TXT_CHANGED
     elif outcome_reason is not None or not req.collector.complete():
@@ -7191,8 +7373,12 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None) -> None:
         if _jog_row_link(now) is not lk:
             return JOG_STOP_LINK_CHANGED
         return None
-    await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, arg), wait=None,
-                        admit=still_owned if owner is not None else None)
+    stop_tok = _stop_write.set(True)     # a jog stop, whoever asks (disarm, lease, the stop commands)
+    try:
+        await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, arg), wait=None,
+                            admit=still_owned if owner is not None else None)
+    finally:
+        _stop_write.reset(stop_tok)
     _active_jogs.pop(axis, None)
     _jog_stop_failed.pop(axis, None)
 
@@ -9975,22 +10161,56 @@ def _cal_wants_drain(fields: Dict[str, Any], polled: Optional[Link]) -> bool:
     return bool(_cal_drains) or _cal.wants_drain(fields, polled.seq if polled is not None else None)
 
 
-def _cal_status_cycle(polled_at: float, polled: Optional[Link], fields: Dict[str, Any], estop: Optional[bool],
-                      enabled: Optional[bool], messages: list, not_drained: Optional[str]) -> list:
-    """The calibration's step of one status cycle: its messages (the result
-    lines consumed; the rest comes back), the open run, the candidate, the
-    waiting drain proofs. A Link replaced while it was read proves nothing."""
+@dataclass
+class _CalStep:
+    """The calibration's half of a status cycle between its two steps: the
+    cycle's facts (None: the consumer failed — nothing to decide) and the
+    messages it passes on."""
+    cycle: Optional[Cycle]
+    out: list
+
+
+def _cal_consume(polled_at: float, polled: Optional[Link], fields: Dict[str, Any], estop: Optional[bool],
+                 enabled: Optional[bool], messages: list) -> _CalStep:
+    """The calibration as a CONSUMER (F-FLOOD v2 §2.5): its result lines
+    taken, a run's error noted; the rest comes back. Its decisions wait for
+    the cycle's settled proof (_cal_decide)."""
+    try:
+        c = Cycle(polled_at=polled_at, link_seq=polled.seq if polled is not None else None, fields=fields, estop=estop,
+                  enabled=enabled, messages=tuple((k, str(x)) for k, x in messages), drained=None)
+        return _CalStep(c, _cal.consume(c))
+    except Exception as e:  # noqa: BLE001 - a calibration's fault never stops the status loop: said, nothing offered
+        _trace.emit_exc("cal.cycle_failed", e)
+        return _CalStep(None, messages)
+
+
+def _cal_decide(step: _CalStep, polled: Optional[Link], not_drained: Optional[str]) -> None:
+    """The calibration's decisions of the cycle — the open run, the
+    candidate, the waiting drain proofs — on the proof settled after EVERY
+    consumer (F-FLOOD v2 §2.5). A Link replaced while it was read proves
+    nothing."""
+    if step.cycle is None:
+        return
     if polled is None or current_link() is not polled:
         not_drained = "the connection changed"
     try:
-        c = Cycle(polled_at=polled_at, link_seq=polled.seq if polled is not None else None, fields=fields, estop=estop,
-                  enabled=enabled, messages=tuple((k, str(x)) for k, x in messages), drained=not_drained)
-        out = _cal.cycle(c, _cal_base_rev(polled))      # the record of the machine just polled
+        c = _dc_replace(step.cycle, drained=not_drained)
+        _cal.decide(c, _cal_base_rev(polled))           # the record of the machine just polled
         _serve_cal_drains(c)
-        return out
     except Exception as e:  # noqa: BLE001 - a calibration's fault never stops the status loop: said, nothing offered
         _trace.emit_exc("cal.cycle_failed", e)
-        return messages
+
+
+def _cal_status_cycle(polled_at: float, polled: Optional[Link], fields: Dict[str, Any], estop: Optional[bool],
+                      enabled: Optional[bool], messages: list, not_drained: Optional[str]) -> list:
+    """The calibration's step of one status cycle with NO other consumer
+    between its two halves (the tests' cycle): its messages (the result
+    lines consumed; the rest comes back), the open run, the candidate, the
+    waiting drain proofs. The poller runs the halves apart (_cal_consume …
+    every consumer … _cal_decide)."""
+    step = _cal_consume(polled_at, polled, fields, estop, enabled, messages)
+    _cal_decide(step, polled, not_drained)
+    return step.out
 
 
 def _serve_cal_drains(c: Cycle) -> None:
@@ -10367,7 +10587,14 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
             with _pinned_link():
-                reply = await _handle_command_impl(msg, armed, conn_key)
+                # a STOP's writes pass the message reader's admission (F-FLOOD
+                # v2 §3: stops stay reachable under the existing stop
+                # contract) — by the COMMAND's class, never by the binding op
+                stop_tok = _stop_write.set(msg.get("cmd") in _WS_STOP_CMDS)
+                try:
+                    reply = await _handle_command_impl(msg, armed, conn_key)
+                finally:
+                    _stop_write.reset(stop_tok)
     finally:
         _tool_jobs_of_command.reset(token)
     # a tool-table write's reply follows LinuxCNC's load of it — AFTER the
@@ -16731,6 +16958,7 @@ async def ws_endpoint(ws: WebSocket):
         _start_heartbeat()
         _start_status_poller()
         _start_reader_recv_loop()
+        _start_message_reader()
         _trace.emit(
             "ws.connect.accept",
             client_id=client_id, peer=client_ip,

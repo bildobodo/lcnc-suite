@@ -114,8 +114,29 @@ class TestStream(unittest.TestCase):
         self.clock = Clock()
         self.c = core.ReaderCore(INST, 7, clock=self.clock)
 
-    def test_stream_start_first_and_cut_at_connect(self):
-        self.c.drain(msgs(3))                          # before any gateway: discarded, counted
+    def test_first_connection_gets_the_startup_messages(self):
+        """Milestone-1 decision: the epoch's first connection from seq 1."""
+        self.c.drain(msgs(3))                          # before any gateway: buffered
+        s = self.c.connect()
+        self.c.drain(msgs(2, start=4))
+        frames = read_all(s, 7)
+        self.assertEqual(frames[0], ("S", {"i": list(INST), "e": 7, "c": 0, "L": None, "d": 0}))
+        self.assertEqual([b["s"] for t, b in frames if t == "P"], [1, 2, 3, 4, 5])
+        self.assertIsNone(s.loss())
+
+    def test_startup_overflow_is_a_named_loss(self):
+        c = core.ReaderCore(INST, 7, clock=self.clock, max_entries=4)
+        c.drain(msgs(6))                               # before any gateway: 5, 6 past the cap
+        s = c.connect()
+        frames = read_all(s, 7)
+        self.assertEqual(frames[0][0], "S")
+        self.assertEqual(frames[1], ("X", {"e": 7, "L": {"v": 1, "f": 5, "l": 6, "n": 2}}))
+        self.assertEqual([b["s"] for t, b in frames if t == "P"], [1, 2, 3, 4])
+
+    def test_stream_start_cut_at_a_reconnect(self):
+        self.c.connect()
+        self.c.disconnect()
+        self.c.drain(msgs(3))                          # between connections: discarded, counted
         s = self.c.connect()
         self.c.drain(msgs(2, start=4))
         frames = read_all(s, 7)

@@ -60,6 +60,7 @@ PROFILES = {"3axis_xyz": ("lcnc_suite_sim_3axis_xyz.ini", 3)}
 UNIT = "native-sim"
 #: The suite's programs the copy's HAL starts by name — linked in <run>/bin to the RUN tree's.
 HELPERS = {"hal_reader.py": "lcnc-gateway/hal_reader.py", "hal_watchdog.py": "lcnc-gateway/hal_watchdog.py",
+           "err_reader.py": "lcnc-gateway/err_reader.py",
            "compensation.py": "subroutines/surfacemap/compensation.py", "lcnc-suite": "lcnc-suite"}
 NC_FILES, MACROS = "nc_files", "macros"
 JOG_START = (300.0, 300.0, -50.0)   # G53, inner: away from every limit (R283 FI282-05)
@@ -406,6 +407,20 @@ def in_restore_unit(unit: str = "native-run") -> bool:
     return "restore_lan.py" in out and f"MainPID={os.getpid()}" in out
 
 
+def one_reader_preflight(tree: Path) -> list[str]:
+    """F-FLOOD MT528-05: err_reader.py is the ONLY reader of the instance's
+    error channel. Before a run: the run tree's product code and this
+    harness (native_run.py and its test_support) open none — a second
+    reader would take messages from the gateway and the run would prove
+    nothing about them."""
+    from test_support import one_reader
+    product = [p for p in sorted((tree / "lcnc-gateway").glob("*.py"))
+               if p.name not in ("err_reader.py", "fake_linuxcnc.py", "link_fixture.py", "conftest.py")
+               and not p.name.startswith("test_")]
+    harness = [HERE / "native_run.py", *sorted((HERE / "test_support").glob("*.py"))]
+    return one_reader.problems(product + harness)
+
+
 def make_tree(commit: str, profile: str):
     def step(ctx):
         run = ctx["run"]
@@ -427,6 +442,9 @@ def make_tree(commit: str, profile: str):
         if b.returncode:
             raise Refused(f"the run tree's build failed: {b.stdout[-400:]}{b.stderr[-400:]}")
         ctx["tree"] = tree
+        problems = one_reader_preflight(tree)
+        if problems:
+            raise Refused("a second error-channel reader: " + "; ".join(problems[:5]))
         ctx["commit"] = ctx["report"]["commit"] = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"],
                                                                  capture_output=True, text=True, check=True).stdout.strip()
         ctx["report"]["profile"] = profile

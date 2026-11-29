@@ -367,7 +367,7 @@ ok "Frontend built (lcnc-webui/dist)"
 cd "$TARGET_DIR"
 
 # --- Symlinks ---
-# Put the launcher and the three HAL helpers on PATH so halcmd / haltcl /
+# Put the launcher and the four HAL helpers on PATH so halcmd / haltcl /
 # LinuxCNC's DISPLAY launcher all resolve them via execvp, independent of
 # clone location and TWOPASS mode. Removes the need for $(HOME)/$::env(HOME)
 # substitution gymnastics in HAL files.
@@ -376,8 +376,9 @@ mkdir -p "$HOME/.local/bin"
 ln -sf "$TARGET_DIR/lcnc-suite"                                   "$HOME/.local/bin/lcnc-suite"
 ln -sf "$TARGET_DIR/lcnc-gateway/hal_watchdog.py"                 "$HOME/.local/bin/hal_watchdog.py"
 ln -sf "$TARGET_DIR/lcnc-gateway/hal_reader.py"                   "$HOME/.local/bin/hal_reader.py"
+ln -sf "$TARGET_DIR/lcnc-gateway/err_reader.py"                   "$HOME/.local/bin/err_reader.py"
 ln -sf "$TARGET_DIR/subroutines/surfacemap/compensation.py"       "$HOME/.local/bin/compensation.py"
-ok "Symlinks installed (lcnc-suite, hal_watchdog.py, hal_reader.py, compensation.py)"
+ok "Symlinks installed (lcnc-suite, hal_watchdog.py, hal_reader.py, err_reader.py, compensation.py)"
 
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;

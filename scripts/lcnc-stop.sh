@@ -62,14 +62,14 @@ is_suite_proc() {
   local a1="${argv[1]:-}"
   [ "${a1##*/}" = "lcnc-suite" ] && return 0
   # HAL userspace components started by `loadusr` (hal_reader.py,
-  # hal_watchdog.py, compensation.py): children of a halcmd that has long
+  # hal_watchdog.py, err_reader.py, compensation.py): children of a halcmd that has long
   # exited, so they sit OUTSIDE every launcher subtree and only halrun -U
   # reaches them. A wedged one survives that, keeps its HAL component name,
   # and the next session's `loadusr -Wn webui-reader` fails — precisely the
   # stale state this script exists to clear, and one the verify below used
   # to certify "clean" over. Positional (argv[1] basename), like the rest.
   case "${a1##*/}" in
-    hal_reader.py|hal_watchdog.py|compensation.py) return 0 ;;
+    hal_reader.py|hal_watchdog.py|err_reader.py|compensation.py) return 0 ;;
   esac
   # gateway: python3 -m uvicorn gateway:app …  (argv[1] is "-m")
   if [ "${argv[1]:-}" = "-m" ] && [ "${argv[2]:-}" = "uvicorn" ]; then
