@@ -23,6 +23,8 @@ from coord_fixture import with_poller  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 from test_coord_gateway import _Base, _publish, _run  # noqa: E402
 
+#: the REAL start guard (the base patches it out): its #3116 clear is the start's own write
+REAL_START_GUARD = gateway._start_guard
 SRC = "G0 X10 Y10\nG1 X20 F100\nM2\n"
 DONE = {"calc": "ended", "result": "full-clear", "version": 10}
 # STAT.gcodes in step with the fake controller: G54 (540), G43 (430) for its TLO Z50
@@ -141,8 +143,10 @@ class _PointsMixin:
 
     def test_record_unconfirmed_between_the_entry_and_the_record_asks_at_the_record(self):
         self.confirm()
-        # the start's own preparation (after the entry) books ALL, and its read
-        # slot cannot confirm again (the read fails)
+        # an ALL booking between the entry and the record (another client's
+        # MDI meanwhile — the start's OWN parameter writes book NONE since F1,
+        # TestTheStartsOwnSkipFlagClear), and the read slot cannot confirm
+        # again (the read fails)
         self.sync_effect = lambda: (gateway._coord_ledger.book(cb.ALL, "prep"), (None, None))[1]
 
         async def failed_read(*a, **k):
@@ -507,6 +511,31 @@ class TestRunFromLinePoints(_StartCoord):
         self.assertTrue(verified)
         self.assertEqual((r["ok"], r.get("auto")), (True, "written"), r)
         self.assertFalse(gateway._run_basis["verified"], "the write's last term downgraded the record")
+
+
+class TestTheStartsOwnSkipFlagClear(_StartCoord):
+    """F1 (22092dda) × the start: the start guard's #3116 clear — the flag
+    unknown, cleared as part of every program start (BG-32) — is an OWN
+    parameter write (`_apply_probe_vars_detail` → `_OwnParamWrite`): it books
+    NONE. A basis CONFIRMED at the entry (no read slot predicted) stays
+    confirmed through the preparation: the start is verified with no question
+    and no read. Before F1 the clear booked ALL and the record met an
+    UNCONFIRMED basis — a read in a slot the entry never predicted, or a
+    question at the record when that read could not confirm."""
+
+    def test_the_clear_books_none_and_the_start_stays_verified_without_a_read(self):
+        self.confirm()
+        gateway._skip_flag_unknown = True
+        reads = self.order.count("read")
+        with um.patch.object(gateway, "_start_guard", REAL_START_GUARD):
+            r = self.send(self.start("start"))
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(gateway._skip_flag_unknown, "the start's clear ran")
+        self.assertTrue(any(n == "mdi" and a[0] == "#3116=0.000000" for n, a in self.ctl.calls), self.ctl.calls)
+        self.assertEqual(self.order.count("read"), reads, "no read in a slot the entry did not predict")
+        self.assertEqual(self.order.count("auto"), 1)
+        self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
+        self.assertIsNone(gateway._run_basis["coord"]["reason"])
 
 
 if __name__ == "__main__":
