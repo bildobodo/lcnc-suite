@@ -5474,31 +5474,18 @@ def _start_situation(sctx: _StartCtx, verified: bool, why: Optional[str],
 
 def _void_start_asks(by: str) -> list:
     """Every connection's open start ask ends (start message, Codex R505 S1:
-    an Abort or an E-Stop arrived). Synchronous — the reader calls it before
-    it queues the stop. Returns the voided asks (their owners are told,
-    _tell_start_asks_voided). A redeemed proof is not an ask: it lives and
-    dies with its start job — a job already dispatched to its write thread
-    may still write, no later phase of it runs (R505 S2)."""
+    an Abort or an E-Stop arrived). Synchronous — `_stop_arrival`'s step 3
+    (`_void_start_asks_at_stop`), in the arrival's one loop step, at every
+    arrival (a join too). Returns the voided asks (their owners are told
+    through their outboxes, `_tell_start_asks_voided_at_stop`). A redeemed
+    proof is not an ask: it lives and dies with its start job — a job
+    already dispatched to its write thread may still write, no later phase
+    of it runs (R505 S2)."""
     voided = list(_asks.open.values())
     _asks.open.clear()
     if voided:
         _trace.emit("start.asks_voided", by=by, asks=[[oa.ask_id, oa.attempt] for oa in voided])
     return voided
-
-
-async def _tell_start_asks_voided(voided: list, by: str) -> None:
-    """S3: each owning connection gets `start_ask_voided` naming its ask and
-    attempt — the page closes exactly that question (a late frame closes no
-    fresh one). Best effort: a lost frame changes nothing at the gateway."""
-    for oa in voided:
-        for c in list(_clients.values()):
-            if c.conn_key != oa.conn:
-                continue
-            try:
-                await ws_send_json(c.ws, {"type": "start_ask_voided", "ask_id": oa.ask_id, "attempt": oa.attempt,
-                                          "by": by})
-            except Exception as e:  # noqa: BLE001 - the void stands; only the word is lost
-                _trace.emit("start.ask_void_unsent", level="warn", ask_id=oa.ask_id, exc=type(e).__name__)
 
 
 def _start_ask_reply(sctx: _StartCtx, at: str, decision: "_sa.Ask", sit: "_sa.Situation") -> Dict[str, Any]:
@@ -16440,24 +16427,31 @@ async def _stop_lane_run() -> None:
 
 
 def _void_start_asks_at_stop(by: str) -> list:
-    """INTEGRATION SEAM — the start message's S1 (Codex R505 Q-C11, plan v2
-    §8.3): an Abort or E-Stop arrival voids EVERY connection's open start
-    ask, in the same loop step as the drains, at EVERY arrival (a join and
-    one past the origin bound too). The start package (`feat/start-ask`)
-    lands S1 at the old abort entry as `_void_start_asks(by)`; at its
-    integration this body becomes `return _void_start_asks(by)` — kept as
-    _stop_arrival's own step 3. This branch has no start asks: nothing to
-    void."""
-    return []
+    """S1 (Codex R505 Q-C11, plan v2 §8.3; the integration of the start
+    message): an Abort or E-Stop arrival voids EVERY connection's open start
+    ask — `_stop_arrival`'s step 3, in the same loop step as the drains and
+    before the preemption and the lane, at EVERY arrival (a join and one past
+    the origin bound too). A consent sent after it redeems nothing."""
+    return _void_start_asks(by)
 
 
 def _tell_start_asks_voided_at_stop(voided: list, by: str) -> None:
-    """INTEGRATION SEAM — S3: each voided ask's owning connection is told
-    (`start_ask_voided {ask_id, attempt, by}`) THROUGH ITS OUTBOX
-    (_client_reply), never an awaited send (R506 MT505-03 — the start
-    package's _tell_start_asks_voided awaits ws_send_json in a task and
-    moves here at integration). Nothing to tell on this branch."""
-    return None
+    """S3: each voided ask's owning connection is told `start_ask_voided
+    {ask_id, attempt, by}` THROUGH ITS OUTBOX (`_client_reply`) —
+    synchronous, never an awaited send (R506 MT505-03); the page closes
+    exactly that question (a late frame closes no fresh one). An undelivered
+    frame (no owning connection, its outbox closed or overflowed) is traced;
+    the void stands either way — only the word is lost."""
+    for oa in voided:
+        frame = {"type": "start_ask_voided", "ask_id": oa.ask_id, "attempt": oa.attempt, "by": by}
+        owners = [c for c in list(_clients.values()) if c.conn_key == oa.conn]
+        if not owners:
+            _trace.emit("start.ask_void_undelivered", level="info", ask_id=oa.ask_id, attempt=oa.attempt,
+                        by=by, why="no connection")
+        for c in owners:
+            if not _client_reply(c, frame):
+                _trace.emit("start.ask_void_undelivered", level="warn", ask_id=oa.ask_id, attempt=oa.attempt,
+                            by=by, why="outbox closed")
 
 
 def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -> Optional[_StopJob]:

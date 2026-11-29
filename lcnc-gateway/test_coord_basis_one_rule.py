@@ -46,5 +46,33 @@ class TestOneCoordinateRule(unittest.TestCase):
                          "never a bare `return None`")
 
 
+class TestOneStartAskSeam(unittest.TestCase):
+    """The start message × the central Abort (integration): S1 / S3 at the
+    stop's ARRIVAL. The Abort branch shipped the seam as stubs (`return []`,
+    nothing told); the start branch shipped its own reader hook with an S3
+    task that AWAITED a socket. A merge keeps both without a conflict — a
+    stub left would void no ask, a second definition silently wins."""
+
+    def defs(self, name):
+        return [n for n in _module_defs(HERE / "gateway.py") if n.name == name]
+
+    def test_s1_voids_through_the_start_package_s_function_defined_once(self):
+        for name in ("_void_start_asks", "_void_start_asks_at_stop", "_tell_start_asks_voided_at_stop"):
+            self.assertEqual(len(self.defs(name)), 1, f"exactly one {name}")
+        (seam,) = self.defs("_void_start_asks_at_stop")
+        rets = [n for n in ast.walk(seam) if isinstance(n, ast.Return)]
+        self.assertTrue(rets and all(isinstance(r.value, ast.Call) and getattr(r.value.func, "id", None) == "_void_start_asks"
+                                     for r in rets), "S1 returns _void_start_asks(by), never a stub's []")
+
+    def test_s3_goes_through_the_outbox_and_never_awaits_a_socket(self):
+        (seam,) = self.defs("_tell_start_asks_voided_at_stop")
+        self.assertIsInstance(seam, ast.FunctionDef, "synchronous, not async")
+        calls = {getattr(n.func, "id", None) for n in ast.walk(seam) if isinstance(n, ast.Call)}
+        self.assertIn("_client_reply", calls, "the owner's outbox")
+        self.assertNotIn("ws_send_json", calls)
+        self.assertFalse([n for n in ast.walk(seam) if isinstance(n, ast.Await)], "nothing awaited")
+        self.assertEqual(self.defs("_tell_start_asks_voided"), [], "the start package's async S3 is gone")
+
+
 if __name__ == "__main__":
     unittest.main()

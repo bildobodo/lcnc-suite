@@ -400,33 +400,84 @@ class TestTheFence(StartAskBase):
 
 
 class TestTheVoid(StartAskBase):
-    def test_abort_voids_every_connection_s_ask_and_a_later_consent_starts_nothing(self):
-        """Codex R505 S1: in the same synchronous step; the guarantee is the
-        gateway's, not the frame's."""
+    """Codex R505 S1/S3 at the central Abort's ARRIVAL (the integration with
+    feat/abort-banner): `_stop_arrival` voids every connection's open start
+    ask in its one synchronous step (its step 3, before the preemption and
+    the lane), at EVERY arrival — a join too; each owner is told through its
+    OUTBOX — nothing awaits a socket. The guarantee is the gateway's, not the
+    frame's. The lane's admission is the stop lane's (test_stop_lane): here a
+    taken job, so no write task runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.events = []
+        real = gateway._trace.emit
+
+        def rec(tag, level="info", msg="", **fields):
+            self.events.append((tag, dict(fields)))
+            return real(tag, level, msg, **fields)
+        for target, name, value in ((gateway, "_stop_lane_admit", lambda by, fc, sender, msg: (object(), False)),
+                                    (gateway._trace, "emit", rec)):
+            p = unittest.mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def arrive(self, by, sender, from_client):
+        def socket(*_a, **_k):
+            raise AssertionError("the arrival awaited a socket")
+        with unittest.mock.patch.object(gateway, "ws_send_json", socket):
+            out = gateway._stop_arrival(by, from_client, sender, {"cmd": by, "req_id": "stop"})
+        self.assertFalse(asyncio.iscoroutine(out), "synchronous: one loop step")
+        return out
+
+    def two_asks(self):
         a1 = self.send(self.start())["ask"]["ask_id"]
-        other = gateway.ClientState(ip="u", ws=None, armed=True)
-        gateway._clients[914] = other
+        self.other = gateway.ClientState(ip="u", ws=None, armed=True)
+        gateway._clients[914] = self.other
         gateway._shared_status = _payload()
-        _run(gateway.handle_command(self.start(attempt=7), True, other.conn_key))
+        a7 = _run(gateway.handle_command(self.start(attempt=7), True, self.other.conn_key))["ask"]["ask_id"]
         self.assertEqual(len(gateway._asks.open), 2)
-        voided = gateway._void_start_asks("abort")
-        self.assertEqual(sorted(oa.attempt for oa in voided), [1, 7])
-        self.assertEqual(gateway._asks.open, {})
+        return a1, a7
+
+    @staticmethod
+    def voided_frames(client):
+        return [f for f in gateway._drain_queue(client.outbox) if f.get("type") == "start_ask_voided"]
+
+    def test_abort_voids_every_connection_s_ask_in_the_arrival_and_a_later_consent_starts_nothing(self):
+        a1, _a7 = self.two_asks()
+        self.arrive("abort", self.writer, 912)
+        self.assertEqual(gateway._asks.open, {}, "S1: every open ask voided in the arrival's step")
+        voided = [f for t, f in self.events if t == "start.asks_voided"]
+        self.assertEqual([sorted(a for _i, a in f["asks"]) for f in voided], [[1, 7]])
         r = self.send(self.start(consent={"ask_id": a1, "kind": "continue"}))
-        self.assertIn("ask", r)
+        self.assertIn("ask", r, "a consent after the void redeems nothing")
         self.assertEqual(self.autos(), [])
 
-    def test_the_owner_hears_of_it_by_attempt_and_ask(self):
-        sent = []
+    def test_every_owner_hears_of_it_through_its_outbox_by_attempt_and_ask(self):
+        a1, a7 = self.two_asks()
+        self.arrive("estop", self.other, 914)
+        self.assertEqual(self.voided_frames(self.writer),
+                         [{"type": "start_ask_voided", "ask_id": a1, "attempt": 1, "by": "estop"}])
+        self.assertEqual(self.voided_frames(self.other),
+                         [{"type": "start_ask_voided", "ask_id": a7, "attempt": 7, "by": "estop"}])
 
-        async def capture(ws, obj):
-            sent.append((ws, obj))
-        self.writer.ws = "WS-A"
-        a1 = self.send(self.start())["ask"]["ask_id"]
-        voided = gateway._void_start_asks("estop")
-        with unittest.mock.patch.object(gateway, "ws_send_json", capture):
-            _run(gateway._tell_start_asks_voided(voided, "estop"))
-        self.assertEqual(sent, [("WS-A", {"type": "start_ask_voided", "ask_id": a1, "attempt": 1, "by": "estop"})])
+    def test_a_joining_arrival_voids_the_asks_opened_since(self):
+        self.two_asks()
+        self.arrive("abort", self.writer, 912)
+        self.voided_frames(self.writer), self.voided_frames(self.other)
+        a2 = self.send(self.start(attempt=2))["ask"]["ask_id"]
+        self.arrive("abort", self.other, 914)                 # a second arrival: a join of the same stop
+        self.assertEqual(gateway._asks.open, {})
+        self.assertEqual([f["ask_id"] for f in self.voided_frames(self.writer)], [a2])
+
+    def test_an_undelivered_word_is_traced_and_the_void_stands(self):
+        self.two_asks()
+        self.writer.outbox_closed = True                       # this connection is closing
+        del gateway._clients[914]                              # the other one is gone
+        self.arrive("abort", self.writer, 912)
+        self.assertEqual(gateway._asks.open, {})
+        und = sorted((f["attempt"], f["why"]) for t, f in self.events if t == "start.ask_void_undelivered")
+        self.assertEqual(und, [(1, "outbox closed"), (7, "no connection")])
 
 
 class TestTheDispositionBoundary(StartAskBase):

@@ -1452,12 +1452,19 @@ attempt ends on ITS sequence's status — also one that arrived before the
 reply. The direct path (no pre-measurement) answers `auto: "written"`: a bare
 ok never hangs in the sequence wait.
 
-**Abort voids the question** (R505 S1/S3). An `abort` or `estop` arrival
-voids EVERY connection's open ask in the reader's synchronous entry step,
-before the stop is queued (`_void_start_asks`; the hook the central Abort
-package's stop arrival will take over), and tells each owner
-`start_ask_voided {ask_id, attempt, by}`; the page closes only the MATCHING
-attempt and ask. **The disposition boundary (R505 S2):** a start job not yet
+**Abort voids the question** (R505 S1/S3, at the central Abort's arrival).
+An `abort` or `estop` arrival voids EVERY connection's open ask in
+`_stop_arrival`'s one synchronous step — its step 3
+(`_void_start_asks_at_stop` → `_void_start_asks`), after the drains and
+before the preemption and the stop lane, at EVERY arrival (a join too) —
+and tells each owner `start_ask_voided {ask_id, attempt, by}` THROUGH ITS
+OUTBOX (`_tell_start_asks_voided_at_stop` → `_client_reply`: synchronous,
+nothing awaits a socket; an undelivered word is traced, the void stands);
+the page closes only the MATCHING attempt and ask. Guards:
+`test_start_ask_gateway` `TestTheVoid` (through the real arrival; red with
+the seam's stubs), `test_coord_basis_one_rule` `TestOneStartAskSeam` (one
+definition each; S1 returns the start package's void, S3 the outbox, no
+await; the start package's old async S3 gone). **The disposition boundary (R505 S2):** a start job not yet
 dispatched to its write thread writes no AUTO; a job already dispatched may
 perform at most its one write, and the abort then ends it — the fence stays
 owned until that write's job ends. Nothing here promises that a start
