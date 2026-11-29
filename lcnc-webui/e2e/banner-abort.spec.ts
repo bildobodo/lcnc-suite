@@ -196,10 +196,16 @@ async function watchInits(page: Page) {
       constructor(url: string | URL, opts?: WorkerOptions) {
         if (String(url).includes("wsWorker") && sessionStorage.getItem("e2eHoldInit") === "1") {
           const abs = new URL(String(url), location.href).href;
-          const src = `const send=self.postMessage.bind(self);let held=[];let holding=true;`
+          // The page's first messages (its "connect") may arrive before the
+          // imported worker has set its onmessage: they wait here and are
+          // dispatched again once it has (else the worker never connects —
+          // the gate's run lost that race under load). The import starts
+          // 200 ms late: every run takes that path, never by luck.
+          const src = `const send=self.postMessage.bind(self);let held=[];let holding=true;let ready=false;const early=[];`
             + `self.postMessage=(m,...r)=>{if(holding&&m&&m.type==='message'&&typeof m.data==='string'&&m.data.includes('"viewer_init"')){held.push([m,r]);return;}send(m,...r)};`
-            + `self.addEventListener('message',e=>{if(e.data&&e.data.e2eRelease){holding=false;for(const [m,r] of held)send(m,...r);held=[];}});`
-            + `import(${JSON.stringify(abs)});`;
+            + `self.addEventListener('message',e=>{if(e.data&&e.data.e2eRelease){e.stopImmediatePropagation();holding=false;for(const [m,r] of held)send(m,...r);held=[];return;}`
+            + `if(!ready){e.stopImmediatePropagation();early.push(e.data);}});`
+            + `setTimeout(()=>import(${JSON.stringify(abs)}).then(()=>{ready=true;for(const d of early)self.dispatchEvent(new MessageEvent('message',{data:d}));early.length=0;}),200);`;
           super(URL.createObjectURL(new Blob([src], { type: "text/javascript" })), { ...opts, type: "module" });
           W.__releaseInit = () => this.postMessage({ e2eRelease: true });
         } else {
