@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1222 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1227 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -194,7 +194,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Antippen (Touch-off) und Nullen je Achse** `F-TOUCHOFF` | Leiste › Setup | 9 | 4 | 4 | 0 |
-| **Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen** `F-WCS` | Leiste › Setup, Tab „Offsets“ | 12 | 3 | 3 | 0 |
+| **Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen** `F-WCS` | Leiste › Setup, Tab „Offsets“ | 13 | 3 | 3 | 0 |
+| **Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige** `F-COORD` | — | 2 | 6 | 6 | 0 |
 | **Kinematik-Modus umschalten: Machine, TCP, Plane** `F-KINS` | Leiste › Jog | 3 | 1 | 1 | 0 |
 | **Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten** `F-TWP` | Leiste › Setup | 31 | 3 | 3 | 0 |
 
@@ -217,6 +218,21 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_command_policy.py` — test_touchoff_blocked_with_eoffset
 - **S3 (Bedienbarkeit):** Die aktive Zeile ist benannt, nicht nur gefärbt; ein Klick auf eine Zeile wählt sie für Löschen und wechselt nie das System. — gilt für: alle
   - Beleg: browser: `offsets.spec.ts` — the active fixture is named, not only tinted; a row click selects for Clear and never switches the WCS
+
+### Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige
+
+- **S1 (Daten):** Jede eigene Schreibung bucht ihre mögliche Wirkung vor der Wirkung, im Schreib-Thread, nach NML-Operation; die Zeilen des eigenen Lese-Auftrags buchen nichts — am Objekt, nie am Text. — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_mdi_books_its_scan_before_the_effect; gateway: `test_coord_gateway.py` — test_the_jobs_lines_book_nothing_but_a_twin_mdi_does
+- **S2 (Ablehnung):** Ohne [PYTHON] (kein vollständiger Read) wird Antasten/Nullen unter active in jedem Zustand verweigert; interim antastet wie bisher. — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_detector_path_refuses_in_every_state; gateway: `test_coord_gateway.py` — test_interim_on_the_detector_path_writes_as_before
+- **S3 (Ablehnung):** Antasten auf PYTHON: Read zuerst; L20-ROW, L20-G92 (angetastete Achsen), L20-R; Widerspruch verweigert; Prüfung im Schreib-Thread; Read nach dem Schreiben. — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_reads_then_writes_then_reads_again; gateway: `test_coord_gateway.py` — test_g37a_z_only_with_stored_x_differing_is_refused; gateway: `test_coord_gateway.py` — test_g37d_g92_z_refuses_a_z_touchoff; gateway: `test_coord_gateway.py` — test_g37e_rotation_not_in_effect; gateway: `test_coord_gateway.py` — test_inconsistent_is_refused
+- **S4 (Daten):** Ein Start ist nur verifiziert, wenn die gezeigte Veröffentlichung aus den gelesenen Werten gebaut ist — auch die später gewählten gespeicherten Zeilen. — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_read_then_auto_then_the_term_is_none; gateway: `test_coord_gateway.py` — test_stored_row_selected_later_differs
+- **S5 (Unbekannt):** Unbestätigt ist nie Clear: eine Prüfung auf unbestätigter Basis zeigt kein Urteilswort; eine Marke nur bei einem echten Widerspruch, laut und kurz — keine ständige Meldung (Operator 2026-11-26). — gilt für: alle
+  - Beleg: unit: `coordBasisView.test.ts` — a check on an unconfirmed basis never reads Clear — and says nothing in its place; unit: `coordBasisView.test.ts` — no mark for a basis merely not confirmed, on any path or capability (Q509-1); unit: `coordBasisView.test.ts` — a finding is loud and short; none while running
+- **S6 (Daten):** Ein Start aus ON + AUTO im Leerlauf liest über MDI und kehrt nach AUTO zurück; „Lauf bis M2, dann Start“ fragt nicht (Operator Q508-1b). — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_the_detour_from_on_auto
 
 ### Kinematik-Modus umschalten: Machine, TCP, Plane
 
@@ -625,10 +641,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 201 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 202 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 19 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 20 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung
 
@@ -714,5 +730,5 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | jedes Bedienelement | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 | „?“-Hilfe | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 
-**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
+**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
 

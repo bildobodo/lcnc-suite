@@ -16,6 +16,7 @@ import { computed, ref, shallowRef } from "vue";
 import { OPERATOR_DISPLAY, OPERATOR_ERROR, OPERATOR_TEXT } from "../lcnc";
 import { parsePreviewOrigin, parseRunBasis, type PreviewOrigin, type RunBasis } from "../runBasis";
 import { parseDriftDecision, type DriftDecision } from "../viewer/driftWait";
+import { parseCoordBasis, type CoordBasis } from "../coordBasisView";
 import { emitTelemetry } from "./telemetry";
 import type { CalCandidate, ProbeCalibration } from "../calibrationView";
 import type { ProbeBooking } from "../probeMachine";
@@ -169,6 +170,11 @@ export const rflStatus = shallowRef<{ phase: string; ok: boolean; error: string;
 // frame carried none (a gateway without decisions).
 export const driftDecision = ref<DriftDecision | null>(null);
 let _driftDecisionKey = "";
+// The coordinate basis (F-G5X step 1): what the gateway knows of the frame
+// LinuxCNC's interpreter applies against its status — on every frame,
+// reassigned only when it changes. Null: the frame carried none.
+export const coordBasis = ref<CoordBasis | null>(null);
+let _coordBasisKey = "";
 // The wait for the active program's own preview (P2b-F1-3, Codex R449
 // MT449-03): every reason that holds its parse, while it holds — the gateway
 // rides it on every frame. Null: no such wait (a publication of it exists,
@@ -672,6 +678,11 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   if (pwKey !== _previewWaitKey) {
     _previewWaitKey = pwKey;
     previewWait.value = parsePreviewWait(msg.preview_wait);
+  }
+  const cbKey = msg.coord_basis ? JSON.stringify(msg.coord_basis) : "";
+  if (cbKey !== _coordBasisKey) {
+    _coordBasisKey = cbKey;
+    coordBasis.value = parseCoordBasis(msg.coord_basis);
   }
   const rbKey = msg.run_basis ? JSON.stringify(msg.run_basis) : "";
   if (rbKey !== _runBasisKey) {

@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402  (import after the fake is installed)
+import coord_fixture  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 import fusion_import  # noqa: E402
 import bulk_pipeline  # noqa: E402
@@ -2175,6 +2176,10 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # A fresh, empty reader by default (the eoffset pin read off): a stale
         # one refuses every eoffset-guarded handler (button gates BG-12).
         self._reader()
+        # F-G5X step 1: these are the dbd14cab touch-off's own guards — the
+        # explicit `interim` delivery keeps exactly that admission (Q511-1);
+        # the coordinate admission has its guards in test_coord_gateway
+        coord_fixture.interim(self)
 
     def tearDown(self):
         gateway._skip_flag_unknown = self._skip_flag

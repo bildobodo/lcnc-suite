@@ -1166,6 +1166,31 @@ AND in the collision request — and is turned over by bell 2. The mock answers
 `have_library` like the gateway for a scripted reply that names a `library.rev`
 (`withLibrary`). Red proofs: `docs/reviews/p6c1.mutations.py`.
 
+## The coordinate basis (F-G5X step 1)
+
+- Pure: `lcnc-gateway/test_coord_basis.py` (the scan, the op table, the
+  ledger and its covers, PATH/CAPABILITY/DELIVERY, the tolerance, the
+  mirrors, L20's after-effect, the publication binding, the jobs, the
+  collector, the read's evaluation), `test_ini_start_record.py` (the
+  launcher's start record, the persisted latch).
+- Gateway: `test_coord_gateway.py` with `coord_fixture.py` — a fake
+  controller that answers a read job like the interpreter (serials, echo,
+  the `;py,` / DEBUG reply on the error channel) and a fake status poller
+  that serves `_coord_status_cycle`, the ONE reader. The booking, the
+  poller's observations, the read (capability, latch, re-check), the
+  DETECTOR, the start slot (the REAL Cycle Start), the touch-off (G37a–f,
+  interim, the write-thread admit), Offsets → Read. The dbd14cab touch-off
+  guards elsewhere run under `coord_fixture.interim` (DETECTOR + interim).
+- Installer: `test_example_install.py` `PythonReadMigrationTest` (G39–G43d)
+  and the sync check.
+- Page: `coordBasisView.test.ts`.
+- Mutations (local): `~/claude-work/fg5x/mutate.py <worktree>` — each
+  mutation applied, its guard run, reverted (16/16 red at 2ccf09c8).
+- Native smoke (local driver, through `native_run`'s steps in the
+  `native-run` unit): `~/claude-work/fg5x/drive.sh <commit>` — the
+  deliberate read, a Z touch-off, NR11′ under the protection, a start from
+  MDI after a run. NR12–NR20 and the plugin question are owed.
+
 ## Live TWP setup
 
 Use **6 Axis TWP XYZABC**, the 45-degree gantry installed by the suite.

@@ -86,6 +86,10 @@ const DOM_GATED_ONLY = new Set([
   // (parameterRead / g30Capture / g30Write) and the gateway refuses the same
   // classes — found once the guard read request() too (package 3c).
   "read_g30", "capture_g30", "set_g30",
+  // F-G5X step 1: Offsets → Read from LinuxCNC — request() with ITS reply
+  // shown inline where it began; the button self-gates (parameterRead) and
+  // the gateway refuses the same class.
+  "coord_read",
   // The probe calibration's decisions (P5, ProbePanel): request() with ITS
   // reply shown in the row it began in; Apply / Discard self-gate (armed),
   // Reset (probe, its confirm too), the gateway admits each at its commit.

@@ -662,8 +662,12 @@ class BulkPipeline:
         # snapshot that contradicts itself — after an abort that dropped the
         # queued offset messages the status names a fixture / tool offset the
         # interpreter no longer has, and a publication made from it would
-        # verify a path the machine does not run — or a basis the gateway
-        # knows to be unconfirmed (the caller's source, F-G5X step 1)
+        # verify a path the machine does not run. Then the coordinate basis
+        # (F-G5X step 1, Codex R507–R513): the START need of this publication
+        # confirmed by a full read, and the publication built from the values
+        # the interpreter has (its applied start state, the stored rows it
+        # selects later) — an equal status, equal codes or an equal parse hash
+        # confirm nothing
         coord = (coordinate_state_contradiction(getattr(stat, "gcodes", None), getattr(stat, "g5x_index", None),
                                                 getattr(stat, "tool_offset", None))
                  or self._get_coord_basis_unconfirmed())

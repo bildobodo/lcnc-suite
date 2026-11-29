@@ -386,8 +386,20 @@ let replies = {};
 // beside `data`): run_basis, preview_origin (plan „Prüfung im Lauf“ 1a/1b).
 // A key set once rides every frame after — full and delta — until a spec
 // sets it null or resets; the client drops a key a frame lacks.
-let envelope = {};
-const withEnvelope = (frame) => ({ ...frame, ...envelope });
+// F-G5X step 1: the real gateway sends `coord_basis` with every frame; the
+// mock's pristine one confirms the shown publication's basis (its field
+// present and null) — a spec sets another or null (R518 MT-I62: a missing
+// entry is unknown and withholds Clear).
+const COORD_CONFIRMED = { state: "confirmed", reason: null, path: "python", capability: "ok", delivery: "active",
+                          findings: {}, open_rows: [], index_open: false, read: null, last: null, point: null,
+                          publication: null };
+let envelope = { coord_basis: COORD_CONFIRMED };
+// the identity of the latest announced publication (viewer_gcode_ready): the
+// pristine verdict names it, as the gateway's does (R519 MT-I62) — a spec's
+// own coord_basis names its own
+let lastPub = null;
+const withEnvelope = (frame) => ({ ...frame, ...envelope,
+  ...(envelope.coord_basis === COORD_CONFIRMED ? { coord_basis: { ...COORD_CONFIRMED, publication_id: lastPub } } : {}) });
 // The start question (start message, plans v2 + v3, Codex R502–R505): how the
 // mock answers a start from idle — cycle_start, auto_step, auto_run. Unscripted
 // it is the gateway's ordinary verified start: ok, its `attempt` echoed
@@ -640,7 +652,9 @@ ctlWss.on("connection", (ws) => {
       if ("tool_meta" in m) state.tool_meta = m.tool_meta;
       // {envelope: {key: value | null}} — persistent top-level keys (above)
       for (const [k, v] of Object.entries(m.envelope ?? {})) {
-        if (v === null) delete envelope[k]; else envelope[k] = v;
+        if (v === null) delete envelope[k];
+        else if (k === "coord_basis" && v === "default") envelope[k] = COORD_CONFIRMED;   // the pristine verdict again
+        else envelope[k] = v;
       }
       broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: m.data ?? {},
         ...("tool_meta" in m ? { tool_meta: m.tool_meta } : {}) }));
@@ -672,7 +686,8 @@ ctlWss.on("connection", (ws) => {
       quiet = false;
       refuseWs = false;
       replies = {};
-      envelope = {};
+      envelope = { coord_basis: COORD_CONFIRMED };
+      lastPub = null;
       startPolicy = null;
       openAsks.clear();
       settingsStore = {};
@@ -749,10 +764,14 @@ ctlWss.on("connection", (ws) => {
       Object.assign(state.data, { active_file: "/leak.ngc", program_id: programId });
       broadcast(withEnvelope({ type: "status_delta", armed: state.armed,
                                data: { active_file: "/leak.ngc", program_id: programId } }));
+      lastPub = { version: _gcodeVer, program_id: programId };
       broadcast({ type: "viewer_gcode_ready", version: _gcodeVer, file: "/leak.ngc", program_id: programId,
                   origin: { source: typeof m.source === "string" ? m.source : null } });
     } else if (m.op === "raw") {
       let frame = m.frame;
+      if (frame?.type === "viewer_gcode_ready" && Number.isFinite(frame.version)) {
+        lastPub = { version: frame.version, program_id: frame.program_id ?? null };
+      }
       if (frame?.type === "settings_init" || frame?.type === "settings_changed") {
         frame = withDevice(frame);
         settingsStore = structuredClone(frame.settings);

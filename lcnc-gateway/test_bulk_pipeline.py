@@ -903,18 +903,22 @@ class TestRunBinding(unittest.TestCase):
         self.assertEqual(self._check(), (True, None), "back in step")
 
     def test_b_to_e_the_unconfirmed_basis_plugs_into_the_same_verdict(self):
-        """Codex R507 MT507-01, prepared against the plug-in (F-G5X step 1
-        supplies the real source): the codes agree, the basis is KNOWN
-        unconfirmed — (b) a stale inactive row, (c) an equal G43 mode with an
-        unconfirmed offset value — never verified; (d) a re-parse while it
-        stands stays unverified; (e) once the source reports a proven
-        reconciliation and a publication matches, verified again."""
+        """Codex R507 MT507-01 / F-G5X step 1: the codes agree, the basis the
+        gateway KNOWS unconfirmed (its reason) is never verified — (b) a stale
+        inactive row, (c) an equal G43 mode with an unconfirmed offset value,
+        F-G5X's own reasons; (d) a re-parse while it stands stays unverified;
+        (e) once the source answers None (a full read, the publication's
+        values equal), verified again. An equal status, equal codes or an
+        equal parse hash confirm nothing (MF4–MF6)."""
         reason = {"now": None}
         self.b._get_coord_basis_unconfirmed = lambda: reason["now"]
         self._load()
         self.assertEqual(self._check(), (True, None))
         for why in ("G55 row unconfirmed (an inactive G10 not reconciled)",           # (b)
-                    "tool offset value unconfirmed (an H change not reconciled)"):   # (c)
+                    "tool offset value unconfirmed (an H change not reconciled)",    # (c)
+                    "Coordinates not confirmed — no full read here",                 # F-G5X
+                    "publication built from another G54 table",
+                    "Interpreter: G54 · Status: G55"):
             with self.subTest(why=why):
                 reason["now"] = why
                 self.assertIsNone(__import__("gateway_util").coordinate_state_contradiction(

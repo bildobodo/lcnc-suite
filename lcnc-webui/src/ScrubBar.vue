@@ -10,7 +10,8 @@
 // (program run start, program change, machine powered on elsewhere, real
 // joint motion as a backstop). ThreeViewer shows the .simBanner while active.
 import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from "vue";
-import { status, viewerGcode, viewerInit, gcodeContent } from "./lcncWs";
+import { status, viewerGcode, viewerInit, gcodeContent, coordBasis } from "./lcncWs";
+import { clearWithheld } from "./coordBasisView";
 import { INTERP_IDLE } from "./lcnc";
 import { simMode } from "./simMode";
 import { simulationOn } from "./defaults";
@@ -1273,6 +1274,17 @@ const sweepView = computed<SimSweepView | null>(() => {
   }
   return view("done", 1, n ? findTone : "ok", caveat, detail, result("Clear"), caveat ? "checked to the end" : "checked in full");
 });
+/** The view shown — a finished check without findings on a publication
+ *  whose coordinate basis is not confirmed says NO verdict word: never
+ *  Clear, and no notice in its place (F-G5X step 1; operator 2026-11-26 —
+ *  the start reads anyway). Its coverage stays; findings stand as they are. */
+const sweepShown = computed<SimSweepView | null>(() => {
+  const v = sweepView.value;
+  const g = viewerGcode.value;
+  const shown = g ? { version: g.publishedVersion, programId: g.programId } : null;
+  if (!v || v.state !== "done" || v.result !== "Clear" || !clearWithheld(coordBasis.value, shown)) return v;
+  return { ...v, tone: "muted", result: "", short: "", verdict: v.coverage };
+});
 /** The check's coverage beside the timeline: how far it has come while it
  *  checks, is paused by a rotary jog or stopped short — the SHOWN result's
  *  own coverage, the swept band's `sweptFrac` it replaces: a full check
@@ -1283,7 +1295,7 @@ const sweepView = computed<SimSweepView | null>(() => {
  *  a track that depends on the machine's position to its end, checked
  *  nothing — the number has no words beside it here, the tab's bar has. */
 const checkPct = computed(() => {
-  const w = sweepView.value;
+  const w = sweepShown.value;
   if (w?.state === "done") return w.coverage ? pctOf(1) : "";
   return w && (w.state === "checking" || w.state === "paused" || w.state === "partial") ? pctOf(sweptFrac.value) : "";
 });
@@ -1295,7 +1307,7 @@ const checkPct = computed(() => {
  *  Codex R229). */
 const checkHalt = computed<"paused" | "stopped" | null>(() => {
   if (!checkPct.value) return null;
-  const s = sweepView.value?.state;
+  const s = sweepShown.value?.state;
   if (s === "paused") return "paused";
   if (s === "partial") return "stopped";
   return provisionalOnScreen.value && shownResult.value?.truncated ? "stopped" : null;
@@ -1316,7 +1328,7 @@ const notChecked = computed<string | null>(() => {
   return u.startLine != null ? `run from line ${u.startLine}` : "start line not proven";
 });
 const checkPctTitle = computed(() => (notChecked.value ? `Collision check: not checked · ${notChecked.value}`
-  : checkPct.value ? `Collision check: ${sweepView.value?.coverage || checkPct.value}` : undefined));
+  : checkPct.value ? `Collision check: ${sweepShown.value?.coverage || checkPct.value}` : undefined));
 /** A provisional check's boundary contacts (plan 3b): the pairs in contact
  *  where it started — their onset and kind are the full check's. */
 const boundaryDetail = computed(() => {
@@ -1344,7 +1356,7 @@ const boundaryDetail = computed(() => {
  *  out. The entry move is included when the shown result is the entry
  *  track's merge. No check on screen, no card. */
 const checkCardView = computed(() => {
-  if (!sweepView.value) return null;
+  if (!sweepShown.value) return null;
   const e = props.collisionEntryResult;
   return checkCard(props.collisionContext ?? null, shownResult.value, {
     stale: !!props.collisionContextStale, unit: linearUnit.value, lineAt: displayLineAtShown.value,
@@ -1375,11 +1387,11 @@ watchEffect(() => {
   simView.lineOffPath = lineOffPath.value;
   simView.lineTitle = lineTitle.value;
   simView.time = posText.value;
-  simView.sweep = sweepView.value;
+  simView.sweep = sweepShown.value;
   simView.notChecked = notChecked.value;
   simView.card = checkCardView.value;
   const prev = props.collisionPrevious;
-  simView.previous = prev && !sweepView.value && !notChecked.value
+  simView.previous = prev && !sweepShown.value && !notChecked.value
     ? (prev.text ? `${prev.text}${prev.complete ? "" : " so far"}` : prev.complete ? "Clear" : "No contact so far")
     : null;
   const v = violations.value;

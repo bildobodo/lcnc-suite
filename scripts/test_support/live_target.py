@@ -103,7 +103,8 @@ def check_copy(ini, sim_config=SIM_CONFIG, which=shutil.which, nc_files=None, ma
     program the HAL starts by name — under the run's own PATH there."""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # scripts/
     from config_sync_check import drifted_lines   # noqa: E402 (the installer's rule)
-    from install_examples import render_ini        # noqa: E402
+    from install_examples import (render_ini, python_read_migration, PYTHON_MIGRATION_FILE,  # noqa: E402
+                                  PYTHON_TOPLEVEL_ASSET)
     req = os.path.realpath(os.path.expanduser(ini))
     with open(os.path.join(sim_config, "profiles.json")) as f:
         names = [p["ini"] for p in json.load(f)["profiles"]]
@@ -115,8 +116,19 @@ def check_copy(ini, sim_config=SIM_CONFIG, which=shutil.which, nc_files=None, ma
     with open(os.path.join(sim_config, name)) as f:
         template = f.read()
     repo = Path(sim_config).resolve().parents[1]
-    missing, local = drifted_lines(render_ini(template, template, repo, nc_files=nc_files, macro_dir=macro_dir),
-                                   text, ini=True)
+    expected = render_ini(template, template, repo, nc_files=nc_files, macro_dir=macro_dir)
+    # the installer's own [PYTHON] lines (F-G5X step 1, its ownership record
+    # beside the INI) are the shipped simulator's: rendered the same way —
+    # the asset of THIS tree, no other key exempted
+    try:
+        with open(os.path.join(os.path.dirname(req), PYTHON_MIGRATION_FILE)) as f:
+            owned = json.load(f)
+    except (OSError, ValueError):
+        owned = {}
+    if isinstance(owned, dict) and isinstance(owned.get(name), dict):
+        expected, _own = python_read_migration(expected, name, owned[name].get("profile"),
+                                               str(repo / PYTHON_TOPLEVEL_ASSET), None, False, [])
+    missing, local = drifted_lines(expected, text, ini=True)
     if missing or local:
         ln = (local or missing)[0][1].strip()
         raise ValueError(f"not the shipped simulator: the INI differs ({ln})")

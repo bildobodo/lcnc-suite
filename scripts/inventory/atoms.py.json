@@ -235,6 +235,9 @@
      "id": "ini:DISPLAY/TOOL_LIBRARY_DIR"
     },
     {
+     "id": "ini:DISPLAY/WEBUI_COORD_PROTECTION"
+    },
+    {
      "id": "ini:DISPLAY/WEBUI_JOINT_AXES"
     },
     {
@@ -324,6 +327,9 @@
     },
     {
      "id": "ini:KINS/KINEMATICS"
+    },
+    {
+     "id": "ini:RS274NGC/ON_ABORT_COMMAND"
     },
     {
      "id": "ini:RS274NGC/PARAMETER_FILE"

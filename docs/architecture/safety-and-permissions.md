@@ -627,7 +627,9 @@ joint jog before homing in E.
   Both stay open in viewer simulation (the Reset had no sim term before).
 - *G30* (BG-13): `parameterRead` = armed + idle + not (machine ON in AUTO) —
   the confirming synch is refused there (`_synch_interp_params`, R118
-  unchanged); off, E-Stop and unhomed read. `g30Capture` and the new
+  unchanged); off, E-Stop and unhomed read. Its reason there is "Not
+  readable in AUTO — switch to MDI first" (it serves the coordinate Read
+  too, F-G5X R520). `g30Capture` and the new
   `g30Write` (Save) carry the same condition; the capture's take-over re-check
   reads the task mode from its current poll.
 - *The spindle before homing* (operator Q1): `[DISPLAY]
@@ -1524,3 +1526,205 @@ their own preparation × an ask at the record / the write opens; RFL `accepted`
 before / after its status), `start-ask.spec` (a late ask after another client's
 program run, and the ask at the record after the start's own MDI preparation,
 through the App watchers), Codex's `maschinentag.r522.codex-preparation-page-probe.cjs`.
+
+### The coordinate basis (F-G5X step 1; plans v1–v6, Codex R508–R513)
+
+LinuxCNC 2.9.4 queues the four coordinate messages (SET_G5X, the XY
+rotation, G92/G52, the tool length offset) on `interp_list` and copies them
+into the STATUS only when it executes them (emccanon.cc:436–503,
+2018–2040; emctaskmain.cc:1887–1907). An abort, E-Stop, machine off, an
+error or a mode switch clears that list (emctask.cc:225–262): the status
+then shows other offsets than the interpreter applies. Measured at
+dbd14cab (run `20261126T143949-fgx-eq`): a start recorded VERIFIED while
+the machine went to X14.0904 Y10.8335 against a preview at X10 Y10.
+
+**Three quantities, kept apart (MT511-01).**
+- The **PATH** of the read this LinuxCNC INSTANCE offers — PYTHON (the
+  INI the instance runs had `[PYTHON] TOPLEVEL`), DETECTOR (none), UNKNOWN
+  (no start record, another instance's, or the INI changed since). It comes
+  from the launcher's **start record** (`ini_start_record.py`,
+  `$LOG_DIR/ini_start.json`): the EFFECTIVE INI (its `#INCLUDE`s expanded,
+  /usr/bin/linuxcnc), its SHA-256, TOPLEVEL and metadata from ONE read,
+  the instance and its start; valid only with the INI's mtime ≤ the
+  instance's start (the named limit: a replacement with an OLD mtime during
+  LinuxCNC's own start is not detected). A record of the same instance is
+  never rewritten. The gateway checks the INI's hash again in the SAME step
+  as every read; a difference LATCHES UNKNOWN until a new instance, across
+  a gateway restart too (persisted beside the capability, R513).
+- The **CAPABILITY** of the instance's full read: `untried` → `ok`;
+  `failed` (a transport failure — no reply, a part missing, unreadable, a
+  Link change; the next read tries again); `error` (the job's own
+  completion ERROR — it ran the MDI error path and the abort hook: only a
+  deliberate Offsets → Read tries again); `unavailable` (ERROR + "Python
+  plugin not initialized": no attempt at all until a new session). Kept in
+  `coord_capability.json` per instance.
+- The **BASIS** per need — CONFIRMED / UNCONFIRMED / INCONSISTENT — and,
+  apart from all three, the static **DELIVERY** mode `[DISPLAY]
+  WEBUI_COORD_PROTECTION` = `active` (default) | `interim` (Q511-1; any
+  other value is `active`, the invalid one traced). No read failure ever
+  switches behaviour.
+
+**The ledger** (`coord_basis.Ledger`, ONE per gateway). Every own write
+books its possible effect at its BEGIN in `_cmd_blocking`'s write thread
+(after the admission and the second Link check, right before the NML call),
+classified by NML operation (`coord_basis.op_effect`, never by the web
+command): MDI by its scan (active comments first — PY/PYRUN/ABORT and
+DEBUG/PRINT/LOG with a named parameter are ALL; a parameter assignment, an
+expression, an O-word, a remapped or unknown code: ALL); AUTO RUN / a Step
+from idle: ALL; abort and every state change but ON: ALL (the hook, the
+state restore); a switch to MDI/AUTO books nothing ONLY with the queue
+proven empty in that thread's own poll (echo == the last own serial, DONE,
+IDLE, nothing booked since the last read — NR7, native); MANUAL from
+MDI/AUTO: ALL until NR17; `tool_offset` / `load_tool_table`: the table,
+never the applied TLO. Without an own write: leaving ON, an own ERROR
+completion, an error-kind message on the channel and a foreign echo or
+serial gap book ALL. The read job's own lines book nothing — by the job
+OBJECT (`coord_basis.ReadJob`, identity), never by its text.
+
+**Only a FULL read confirms.** On a PYTHON path the job is generated
+`;py,import emccanon;emccanon.MESSAGE('F5X<nonce> p/n %r … END'%(this.<field>,…))`
+lines (fixed fields of the interpreter object, no client text, no named
+built-in — a `namedparams` module can shadow any `#<_…>`, native 999):
+the applied index, origin, rotation, G92, TLO and program point, the length
+units, the stored index, G92 and the rows the need names. Its replies come
+through the ONE error-channel reader, the status poller
+(`_coord_status_cycle`, registered before the first write, reception after
+the DONE poll up to `COORD_READ_REPLY_S`). A completed read is re-checked
+(the echo the last line's, idle, DONE, the same Link, standing, the position
+unchanged since its forced switch to MDI) and adopted in ONE step under the
+ledger lock only if no booking came since `rev0` (taken after the switch).
+Each applied component is compared with its STAT field; the machine point
+rebuilt from the applied components must equal STAT's position minus the
+eoffset (the self-check, a CONDITION). Outside |R| ≤ 360° the XY part is
+UNPROVEN: no XY confirmation, no finding ("Rotation outside the checked
+range"). On a DETECTOR path only Offsets → Read runs the DEBUG job: the
+applied index, the point compare (canon's unoffset mirrored on STAT, X/Y
+jointly) and the `tlo_on` flag — FINDINGS only; an agreement is a point
+statement bound to that position, rev and Link (a jog ends it), never a
+confirmation. Tolerance: q (print quantum; 0 for `%r`) + operand-scaled
+float terms (component 4·u·(|a|+|b|), point 32·u·Σ|operands|, the angle
+term where canon's and the interpreter's degree→radian paths meet).
+
+**Who needs what.**
+- **Touch-off / Zero** (a hard write condition): DETECTOR or UNKNOWN under
+  `active` refused ("Touch-off needs a full coordinate read" / "Full
+  coordinate read unavailable"); `interim` = the dbd14cab admission, refused
+  only on a KNOWN finding. On PYTHON: INCONSISTENT refused; UNCONFIRMED read
+  first; everything re-judged on the read (the keypad's target against the
+  applied fixture); the L20 terms — L20-R (the stored rotation in effect),
+  L20-G92 (applied = effective stored G92 on the REQUESTED axes), L20-ROW
+  (no unrequested coordinate moves: `coord_basis.l20_after`, the closed form
+  of v6 §1.1, never a healing); the drain (a status cycle that began after
+  it read the channel to EMPTY, its error effects booked); the write
+  thread's admit (rev, Link, the whole need CONFIRMED, a fresh poll equal to
+  what the read compared); the post-write full read as the effect proof.
+  The Plane route: its own need (G59, G54, G59–G59.3), no L20 terms.
+- **A start** (a VERIFICATION term, never a refusal): the read slot after
+  the preparation (start guard, toolsetter sync), before the switch to AUTO
+  — PYTHON only, only when the START need is open, never from ON+AUTO
+  (from ON+AUTO idle it detours AUTO → MDI → read → AUTO: operator Q508-1b
+  yes, 2026-11-26 — "run to M2, then start" never asks). `run_start_check` asks `_coord_basis_unconfirmed()` (the
+  start branch's seam, same name and place): the shown publication's
+  fixture, every row its program selects LATER (the parse records every
+  switch, `g5x_selects`) and G92/TLO confirmed, and the publication built
+  from those values (`coord_basis.publication_refusal`: its applied start
+  against the read's applied values, the later rows against the read's
+  STORED rows). Run from line stays unverified (P6-d0).
+- **Offsets → Read** (`coord_read`, gate `parameterRead`): the deliberate
+  read — shown only in capability `error`; closed with the machine ON in
+  AUTO (no automatic switch, Q508-1a).
+
+**On screen** (`coordBasisView.ts`, the frame's `coord_basis`) — the
+operator's principle (2026-11-26): "Reduce messages … only when truly
+necessary; otherwise take the safe decision ourselves." A mark ONLY for a
+real FINDING (the interpreter and the status disagree), loud and short: the
+viewer card's warning line, the Setup strip's frame title `G54?`, the
+Offsets panel's line; none while a program or MDI runs. Nothing for a
+basis merely not confirmed (the start and the touch-off read by
+themselves) — no calm line, no row mutes, no tool-length notice. A
+finished check without findings on a publication whose basis is not
+confirmed shows NO verdict word (never Clear, no notice in its place).
+Offsets → Read is offered only where no read runs by itself: the last full
+read ended in an error (capability `error`). A refused touch-off says why
+at the control.
+
+**The cache writers only invalidate** (v3 §2.5): each status cycle
+compares the STATUS's applied side (index, active row, rotation, G92, TLO)
+with the values a full read confirmed; a confirmed input that moved without
+an own booking is booked open (`coord.changed_outside_read`) — the next
+start or touch-off reads again, silently. The stored rows against the
+var-file seed are NOT compared: the read's own switch rewrites the file and
+the seed follows a poll later, so the compare would un-verify the start
+that read. **So v3 §2.5 is only half built (R518):** the owed half is
+the stored rows, compared against a copy of the parameter file the READ
+itself binds (the file its own synch wrote — inode and mtime taken in the
+read's step), never a poll's seed; no general file reader in the poller.
+
+**R518 (the code review of 43ba83b2), closed:** set_wcs / clear_wcs check
+their completion (ERROR or unknown: no cache, no stamp, never ok; a partial
+clear names what was cleared) and take the table back from the
+controller's own synch, never the request; a read confirms only after a
+drain of the same Link that began after it reached EMPTY; configured F/S
+remaps book ALL like T; an UNKNOWN latch and a failed current read book ALL
+(PATH, capability, page, start term and touch-off see one state); a new
+Link starts UNCONFIRMED (an old finding stays history); the page shows
+Clear only for an entry that explicitly confirms the shown publication
+(the field present and null) — missing or malformed is unknown.
+
+**R519, the rests closed:** the named-row write's table and its stamp come
+from ONE bound, complete result — the full read's stored rows on a PYTHON
+path, else the parameter file the synch wrote, proven fresh (a new inode)
+and complete (every configured axis + R), read under the var-file lock;
+never the request, never older cache fields. A timeout or other unknown
+completion is said as "not confirmed", an ERROR as "failed" — never "not
+written". The read attempt's lifetime covers every exit (an exception, a
+cancel before the drain or the adoption): a begun attempt without adoption
+books ALL on its own Link. The page holds the publication verdict to the
+identity it judged (`publication_id`: version + program, captured with the
+verdict) against the SHOWN result's — a verdict about another publication
+is no Clear.
+
+**R520, closed:** the named-row read-back belongs to the Link its write
+went through (`owner`): the adoption into the table is re-admitted under
+`_link_lock` after every await of the read (`_owned_store("wcs_read_back")`,
+both result sources), and the answer judges the Link again before and
+after the stamp (`_wcs_link_lost` — the stamp catches its own errors, as
+`_g30_synch_read` does). A revoked or replaced Link: nothing adopted, no
+stamp, no success — "Work offset written — connection changed, not read
+back" (the G10 may have taken effect; a partial clear appends "connection
+changed" to its own text). The `parameterRead` class serves the G30 Refresh
+AND the coordinate Read, so its AUTO reason names no G30 operation: "Not
+readable in AUTO — switch to MDI first" (`g30Capture` / `g30Write` keep
+the G30 text). The browser guard holds B's preview at its HTTP fetch over
+many confirming B frames (`sim-panel.viewer.spec`): A shows no Clear, B
+adopted does, an old A verdict under B does not, a new C inherits nothing.
+
+**R521 (MT-I63), closed:** the provenance stamp (machines with an A axis)
+carries the same owner: every stamp MDI goes to the write's Link, and what
+its completion publishes into `_prov_cache` — the stamp, or the
+mixed-angle clear's removal — is admitted under `_link_lock` after the
+MDI's wait (`_owned_store("wcs_provenance")`; the entry is built before,
+the put only assigns or deletes, the lock is never held across the NML
+wait). A completion whose Link went away publishes nothing and emits no
+success trace (`wcs.provenance_link_changed`; the helper's result
+"unconfirmed": the MDI may have taken effect on the old Link, nothing
+claims it undone). The entry its write replaced is dropped — the
+documented unstamped state — only while it is still that very entry
+(`_prov_drop_stale`): it may no longer describe the controller, and
+`go_to_zero` plans the rotary from it; a newer entry (a stamp on the new
+Link, a reseed) is neither overwritten nor removed. The
+answer keeps "Work offset written — connection changed, not read back".
+
+**The three moments** (v3 §5.4): the read the start's verdict rests on; the
+run record's `coord` (rev, the read's id and time, the term's reason) —
+immutable with the record, kept in the gateway and the trace
+(`run_basis.start`), off the wire (no notice, operator 2026-11-26); from the
+AUTO write's own booking (ALL) the ledger is open for the FUTURE start. The
+C6 calm notes (stored ≠ applied) are not built: by the operator's principle
+they are standing notices without a finding.
+
+**Owed** (natively, stage 10): NR12 (the eoffset), NR13 (multi-line
+budgets), NR14 (G20/G21 of rows and G92), NR15 (a healthy R ≠ 0), NR17 (the
+MANUAL switch), NR18 (the full read in every routine row), NR19 (L20's G92
+premise), NR20 (L20's after-effect against the post-write read), and
+whether `reset_interpreter` re-configures a failed plugin.

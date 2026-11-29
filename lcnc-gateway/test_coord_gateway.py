@@ -1,0 +1,1235 @@
+"""F-G5X step 1 in the gateway (plans v1–v6, Codex R508–R513): the booking
+at the write's BEGIN, the effects without an own write, the read through
+the ONE error-channel reader, the start's read slot and binding, the
+touch-off's coordinate admission. The fake controller answers a read job
+like the interpreter (coord_fixture)."""
+import asyncio
+import unittest
+
+import fake_linuxcnc
+linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import gateway  # noqa: E402
+import coord_basis as cb  # noqa: E402
+import coord_fixture  # noqa: E402
+from coord_fixture import FakeController, with_poller  # noqa: E402
+from link_fixture import FakeConnection, connect_fake, current, swap_connection  # noqa: E402
+from test_command_dispatch import _payload  # noqa: E402
+
+
+def _run(coro):
+    gateway._cmd_lock = None
+    return asyncio.run(coro)
+
+
+class _Base(unittest.TestCase):
+    PATH = cb.PATH_PYTHON
+
+    def setUp(self):
+        self.conn = connect_fake(self)
+        self.inst = coord_fixture.path(self, self.PATH)
+        coord_fixture.delivery(self, cb.DELIVERY_ACTIVE)
+        self.ctl = FakeController(self, current())
+        saved = (gateway._reader_get, gateway._reader_is_stale)
+        gateway._reader_get = {"z_eoffset": 0.0, "z_eoffset_enable": False}.get
+        gateway._reader_is_stale = lambda: False
+        self.addCleanup(lambda: (setattr(gateway, "_reader_get", saved[0]),
+                                 setattr(gateway, "_reader_is_stale", saved[1])))
+        self.link = gateway.link()
+
+    def read(self, rows=(1,), deliberate=False):
+        async def go():
+            return await gateway._coord_read(self.link, rows, deliberate, "test")
+        return _run(with_poller(self.ctl, go()))
+
+    def snap(self):
+        return gateway._coord_ledger.snapshot()
+
+    def cls(self, need):
+        return cb.classify(self.snap(), need, self.link.seq)
+
+
+class TestBooking(_Base):
+    """v2 §2.2 / v3 §2.2: booked at the BEGIN, by NML operation."""
+
+    def test_mdi_books_its_scan_before_the_effect(self):
+        seen = []
+        orig = self.ctl.conn.cmd.mdi
+
+        def spy(line):
+            seen.append(self.snap().open)     # what the ledger held when the effect began
+            orig(line)
+        self.ctl.conn.cmd.mdi = spy
+        self.read()
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G10 L2 P3 X5"), wait=1))
+        self.assertIn(cb.row(3), seen[-1], "booked before the NML call (MF19)")
+        self.assertEqual(self.cls({cb.INDEX}), cb.CONFIRMED)
+        self.assertEqual(self.cls(cb.need_start([3])), cb.UNCONFIRMED)
+
+    def test_a_refused_write_books_nothing(self):
+        self.read()
+        rev = self.snap().rev
+        with self.assertRaises(gateway._WriteRefused):
+            _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G55"), wait=1,
+                                       admit=lambda: "no"))
+        self.assertEqual(self.snap().rev, rev)
+
+    def test_a_jog_books_nothing(self):
+        self.read()
+        rev = self.snap().rev
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.jog, linuxcnc.JOG_STOP, 0, 0), wait=None))
+        self.assertEqual(self.snap().rev, rev)
+
+    def test_switch_to_auto_after_a_read_books_nothing(self):
+        """§2.3 (NR7): the queue proven empty in the write thread."""
+        self.read()
+        rev = self.snap().rev
+        _run(gateway.set_mode(linuxcnc.MODE_AUTO, conn=self.link))
+        self.assertEqual(self.snap().rev, rev)
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+
+    def test_switch_to_mdi_with_a_booking_since_books_all(self):
+        """G2 / MF33: the exception only with nothing booked since the read."""
+        self.read()
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G43 H1"), wait=1))
+        self.ctl.conn.stat.task_mode = linuxcnc.MODE_MANUAL
+        _run(gateway.set_mode(linuxcnc.MODE_MDI, conn=self.link))
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_abort_books_all_even_when_confirmed(self):
+        """G1 / MF32: the hook runs whatever the queue held."""
+        self.read()
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.abort), wait=1))
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_own_error_books_all(self):
+        """§2.4 (d): an own write ending in ERROR ran the error path."""
+        self.read()
+        self.ctl.force_rc = linuxcnc.RCS_ERROR
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_a_foreign_serial_gap_books_all(self):
+        """§2.4 (a): a write between two own serials not ours."""
+        self.read()
+        self.ctl.foreign()
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_a_program_open_is_two_own_serials_not_a_foreign_gap(self):
+        """The binding sends PLAN_CLOSE before PLAN_OPEN (native smoke 20261126T171112)."""
+        import unittest.mock as um
+        self.read()
+        cmd = self.ctl.conn.cmd
+        orig = cmd.program_open
+
+        def program_open(path):
+            cmd.serial += 1          # PLAN_CLOSE
+            orig(path)               # PLAN_OPEN
+        cmd.program_open = program_open
+        with um.patch.object(gateway._trace, "emit") as emit:
+            _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.program_open, "/x.ngc"), wait=1))
+            self.assertNotIn("coord.foreign_gap", [c.args[0] for c in emit.call_args_list])
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
+        self.assertEqual(gateway._coord_own[self.link.seq]["last"], cmd.serial)
+
+    def test_a_tool_table_write_never_books_tlo(self):
+        """G14: `load_tool_table` books the table, never the applied TLO."""
+        self.read()
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.load_tool_table), wait=1))
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+        self.assertEqual(self.cls({cb.TOOLTABLE}), cb.UNCONFIRMED)
+
+
+class TestPollerObservations(_Base):
+    """v3 §2.4 (b), (c), (e): effects without an own write."""
+
+    def _cycle(self, msgs=()):
+        gateway._poll_cycle += 1
+        return gateway._coord_status_cycle(self.link, list(msgs), None)
+
+    def test_a_foreign_echo_books_all(self):
+        self.read()
+        self._cycle()
+        self.ctl.foreign()
+        self._cycle()
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_leaving_on_books_all(self):
+        self.read()
+        self._cycle()
+        self.ctl.conn.stat.task_state = linuxcnc.STATE_ESTOP
+        self._cycle()
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_an_error_message_books_all_and_passes_on(self):
+        self.read()
+        out = self._cycle([(11, "Probe tripped during non-probe move")])
+        self.assertEqual(out, [(11, "Probe tripped during non-probe move")])
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_a_no_wait_writes_error_outcome_books_all(self):
+        """§2.4 (d) for a write sent without a wait: its observer's error."""
+        import unittest.mock as um
+        self.read()
+        with um.patch.object(gateway._actions, "decide", lambda *a, **k: [(object(), "error", (None, None))]), \
+                um.patch.object(gateway._actions, "apply", lambda d: None):
+            gateway._observe_actions(0.0, self.link)
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_a_status_change_without_a_booking_reopens_silently(self):
+        """v3 §2.5: the STATUS moving a confirmed value (a foreign writer the
+        serial did not show) books it open — the next start reads again."""
+        self.read()
+        self._cycle()
+        self.assertEqual(self.cls(cb.need_display()), cb.CONFIRMED)
+        self.ctl.conn.stat.g92_offset = (2.0,) + (0.0,) * 8
+        self._cycle()
+        self.assertEqual(self.cls({cb.G92}), cb.UNCONFIRMED)
+        self.assertEqual(self.cls({cb.INDEX}), cb.CONFIRMED)
+
+    def test_operator_texts_book_nothing(self):
+        self.read()
+        rev = self.snap().rev
+        self._cycle([(12, "hello"), (13, "a display text")])
+        self.assertEqual(self.snap().rev, rev)
+
+    def test_another_reads_reply_passes_on(self):
+        out = self._cycle([(13, "F5Xffffffffffffffff 1/1 1.0 END")])
+        self.assertEqual(len(out), 1)
+
+
+class TestRead(_Base):
+    """v3 §3.3, v5 §2: the collector, the re-check, the capability."""
+
+    def test_full_read_confirms_and_consumes_its_replies(self):
+        ok, why = self.read()
+        self.assertTrue(ok, why)
+        self.assertIsNone(why)
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+        self.assertEqual(self.ctl.forwarded, [], "the read's own replies never reach the message center")
+        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_OK)
+
+    def test_the_jobs_lines_book_nothing_but_a_twin_mdi_does(self):
+        """G5 / MF35: the exemption belongs to the job object."""
+        self.read()
+        line = [c[1][0] for c in self.ctl.calls if c[0] == "mdi"][0]
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, line), wait=1))
+        self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
+
+    def test_finds_the_native_stale_row(self):
+        """NR-src / NR11′: interpreter G54 X5 R5, STAT G54 X0 R0 — equal codes."""
+        cx, cy = cb.canon_rotate(10.0 - 5.0, 20.0, -5.0)
+        self.ctl.interp.update(origin_offset_x=5.0, rotation_xy=5.0, current_x=cx, current_y=cy)
+        ok, why = self.read()
+        self.assertTrue(ok)
+        self.assertEqual(self.cls(cb.need_display()), cb.INCONSISTENT)
+        self.assertIn("G54 X", why)
+
+    def test_no_reply_fails_closed_and_retries(self):
+        """G31: a transport failure → failed, UNCONFIRMED; the next read can confirm."""
+        self.ctl.drop_reply = True
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(why, gateway.COORD_TXT_FULL_NO_REPLY)
+        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_FAILED)
+        self.ctl.drop_reply = False
+        ok, why = self.read()
+        self.assertTrue(ok, why)
+
+    def test_a_job_error_stops_automatic_reads(self):
+        """G33: `error` — no automatic attempt; a deliberate read sends exactly one."""
+        self.ctl.fail_py = "error"
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_ERROR)
+        n = len(self.ctl.calls)
+        for _ in range(3):
+            ok, why = self.read()
+            self.assertEqual(why, gateway.COORD_TXT_UNAVAILABLE)
+        self.assertEqual(len(self.ctl.calls), n, "no ;py, line written after an error")
+        self.read(deliberate=True)
+        self.assertEqual(sum(1 for c in self.ctl.calls[n:] if c[0] == "mdi"), 1)
+
+    def test_plugin_uninitialized_is_unavailable(self):
+        """G33: the plugin did not start — no attempt at all, deliberate or not."""
+        self.ctl.fail_py = "uninit"
+        self.read()
+        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_UNAVAILABLE)
+        n = len(self.ctl.calls)
+        self.read(deliberate=True)
+        self.assertEqual(len(self.ctl.calls), n)
+
+    def test_a_booking_during_the_read_adopts_nothing(self):
+        """MF23 / MF38: rev bound from after the switch to the adoption."""
+        orig = self.ctl._answer
+
+        def answer(line):
+            orig(line)
+            gateway._coord_ledger.book(frozenset({cb.G92}), "test")
+        self.ctl._answer = answer
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(why, gateway.COORD_TXT_CHANGED)
+
+    def test_a_moving_machine_is_not_read(self):
+        self.ctl.conn.stat.current_vel = 5.0
+        self.ctl.conn.stat.inpos = False
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(self.ctl.calls, [])
+
+    def test_the_ini_changed_latches_unknown(self):
+        """G34f: the hash checked in the read's own step; no `;py,` written."""
+        with open(self.inst["record"]["ini"], "ab") as f:
+            f.write(b"# edited\n")
+        ok, why = self.read()
+        self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
+        self.assertEqual(self.ctl.calls, [])
+        with open(self.inst["record"]["ini"], "wb") as f:
+            f.write(b"[PYTHON]\nTOPLEVEL = t.py\n")        # the same bytes again: still UNKNOWN (R513)
+        ok, why = self.read()
+        self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
+
+
+class TestDetectorPath(_Base):
+    PATH = cb.PATH_DETECTOR
+
+    def test_detector_only_on_deliberate_read_and_never_confirms(self):
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(self.ctl.calls, [])
+        self.ctl.interp.update({"#<_coord_system>": 540.0, "#<_metric>": 1.0, "#<_metric_machine>": 1.0,
+                                "#<_tool_offset>": 1.0, "#<_x>": 10.0, "#<_y>": 20.0, "#<_z>": 0.0,
+                                "#<_abs_x>": 10.0, "#<_abs_y>": 20.0, "#<_abs_z>": 50.0, "#5220": 1.0})
+        ok, why = self.read(deliberate=True)
+        self.assertTrue(ok, why)
+        self.assertEqual(self.cls(cb.need_display()), cb.UNCONFIRMED)
+        self.assertTrue(all(not c[1][0].startswith(";py,") for c in self.ctl.calls if c[0] == "mdi"))
+        st = gateway._coord_basis_status()
+        self.assertIsNotNone(st["point"])
+        self.ctl.conn.stat.position = (11.0, 20.0, 50.0) + (0.0,) * 6     # a jog ends it (G22, MF59)
+        self.assertIsNone(gateway._coord_basis_status()["point"])
+
+
+def _publish(self):
+    """A shown publication of G54 at 0 with TLO Z50 (the TestStart fixture)."""
+    b = gateway._bulk
+    if True:
+        saved = (b.published_ctx, b.published_params, b.tool_basis)
+        self.addCleanup(lambda: (setattr(b, "published_ctx", saved[0]), setattr(b, "published_params", saved[1]),
+                                 setattr(b, "tool_basis", saved[2])))
+        patches = {}
+        for n in range(1, 10):
+            base = cb.row_base(n)
+            for j in range(9):
+                patches[str(base + 1 + j)] = "0.000000"
+            patches[str(base + 10)] = "0.000000"
+        b.published_ctx = {"g5x_index": 1, "var_patches": patches, "file": "/x.ngc"}
+        b.published_params = {"text": "", "g92": [0.0] * 9, "g5x_selects": []}
+        b.tool_basis = {"xyz": [0.0, 0.0, 50.0], "mode": "g43"}
+
+
+class TestStart(_Base):
+    """The start's read slot and the publication binding (v4 §2.4, v5 §1.1)."""
+
+    def setUp(self):
+        super().setUp()
+        _publish(self)
+
+    def test_read_then_auto_then_the_term_is_none(self):
+        """The load-bearing path: run → start → full read → AUTO books nothing → verified."""
+        gateway._coord_ledger.link(self.link.seq)
+        gateway._coord_ledger.book(cb.ALL, "run")          # a program ran: the AUTO write booked ALL
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+
+        async def start():
+            why = await gateway._coord_start_read("test")
+            await gateway.set_mode(linuxcnc.MODE_AUTO, conn=self.link)
+            return why
+        why = _run(with_poller(self.ctl, start()))
+        self.assertIsNone(why)
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+    def test_the_real_cycle_start_records_verified_after_its_read(self):
+        """The load-bearing path through the REAL handler: after a run (ALL
+        booked) Cycle Start reads in its slot, switches to AUTO booking
+        nothing, and the run record — the seam inside run_start_check — is
+        VERIFIED. The rest of run_start_check (its drift and parse terms) is
+        NR8's, native."""
+        import unittest.mock as um
+        gateway._coord_ledger.link(self.link.seq)
+        gateway._coord_ledger.book(cb.ALL, "run")
+        st = self.ctl.conn.stat
+        st.estop, st.enabled, st.joints, st.homed, st.paused = False, True, 3, (1, 1, 1) + (0,) * 6, False
+        st.joint = tuple({"homing": 0} for _ in range(9))
+        saved = (gateway._run_basis, gateway._run_seq, gateway._status_runtime.program)
+        self.addCleanup(lambda: (setattr(gateway, "_run_basis", saved[0]), setattr(gateway, "_run_seq", saved[1]),
+                                 setattr(gateway._status_runtime, "program", saved[2])))
+        import time as _time
+        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        program.update(None, True, _time.monotonic())
+        program.request_load("/x.ngc", _time.monotonic())
+        program.update("/x.ngc", True, _time.monotonic())
+
+        async def no_guard(*a, **k):
+            return None
+
+        async def no_sync(*a, **k):
+            return None, None
+
+        def check(f, stat, src, open_drift=None):
+            why = gateway._coord_basis_unconfirmed()
+            return why is None, why
+        order = []
+        orig_mdi, orig_auto = self.ctl.conn.cmd.mdi, self.ctl.conn.cmd.auto
+        self.ctl.conn.cmd.mdi = lambda line: (order.append("read" if line.startswith(";py,") else "mdi"),
+                                              orig_mdi(line))[1]
+        self.ctl.conn.cmd.auto = lambda *a: (order.append("auto"), orig_auto(*a))[1]
+        with um.patch.object(gateway, "_start_guard", no_guard), \
+                um.patch.object(gateway, "_toolsetter_sync", no_sync), \
+                um.patch.object(gateway, "_toolsetter_basis", lambda: None), \
+                um.patch.object(gateway, "_basis_admit", lambda basis, admit: admit), \
+                um.patch.object(gateway, "_start_admit", lambda kind, armed: (lambda: None)), \
+                um.patch.object(gateway, "_ts_open_drift", lambda: None), \
+                um.patch.object(gateway, "program_source", lambda f: "G0 X10 Y10\nM2\n"), \
+                um.patch.object(gateway._bulk, "start_ctx", lambda f: {"file": f, "g5x_index": 1}), \
+                um.patch.object(gateway._bulk, "run_start_check", check):
+            gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
+
+            async def go():
+                return await gateway.handle_command({"cmd": "cycle_start"}, True)
+            r = _run(with_poller(self.ctl, go()))
+        self.assertTrue(r["ok"], r)
+        self.assertIsNone(r["coord"])
+        self.assertIn("read", order)
+        self.assertLess(order.index("read"), order.index("auto"), "the read before the AUTO write")
+        self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
+        moment = gateway._run_basis["coord"]                 # v3 §5.4: the record keeps its read
+        self.assertIsNone(moment["reason"])
+        self.assertIsNotNone(moment["read"])
+        # from the AUTO_RUN BEGIN the ledger is open again for a FUTURE start (v3 §5.4)
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+
+    def test_stored_row_selected_later_differs(self):
+        """G25 (R510): stored G54 X5, applied and patch X0; G55 then G54 → not verified."""
+        self.ctl.interp["params[5221]"] = 5.0
+        gateway._bulk.published_params["g5x_selects"] = [2, 1]
+        _run(with_poller(self.ctl, gateway._coord_start_read("test")))
+        self.assertEqual(gateway._coord_basis_unconfirmed(), "publication built from another G54 table")
+        gateway._bulk.published_params["g5x_selects"] = []          # staying in G54: verified
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+    def test_a_read_that_raises_never_refuses_the_start(self):
+        """The basis is a verification term: a read that raises is a reason."""
+        import unittest.mock as um
+
+        async def boom(*a, **k):
+            raise ValueError("LinuxCNC refused the mode switch to MDI (rc=3)")
+        with um.patch.object(gateway, "_coord_read", boom):
+            why = _run(with_poller(self.ctl, gateway._coord_start_read("test")))
+        self.assertEqual(why, gateway.COORD_TXT_CHANGED)
+
+    def test_the_detour_from_on_auto(self):
+        """Q508-1b yes (operator 2026-11-26): a start from ON + AUTO idle
+        reads through MDI; the start's own switch back to AUTO books nothing,
+        and the term is None — "run to M2, then start" never asks."""
+        gateway._coord_ledger.link(self.link.seq)
+        gateway._coord_ledger.book(cb.ALL, "run")
+        self.ctl.conn.stat.task_mode = linuxcnc.MODE_AUTO
+
+        async def start():
+            why = await gateway._coord_start_read("test")
+            rev = gateway._coord_ledger.snapshot().rev
+            await gateway.set_mode(linuxcnc.MODE_AUTO, conn=self.link)
+            return why, rev
+        why, rev = _run(with_poller(self.ctl, start()))
+        self.assertIsNone(why)
+        modes = [c[1][0] for c in self.ctl.calls if c[0] == "mode"]
+        self.assertEqual(modes, [linuxcnc.MODE_MDI, linuxcnc.MODE_AUTO], "AUTO → MDI → read → AUTO")
+        self.assertEqual(gateway._coord_ledger.snapshot().rev, rev, "the switch back booked nothing")
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+    def test_detector_path_never_verified(self):
+        self.inst["start_path"] = cb.PATH_DETECTOR
+        self.assertEqual(gateway._coord_basis_unconfirmed(), "Coordinates not confirmed — no full read here")
+        why = _run(with_poller(self.ctl, gateway._coord_start_read("test")))
+        self.assertIsNone(why)
+        self.assertEqual(self.ctl.calls, [])
+
+
+def _touchoff_setup(self):
+    if True:
+        saved = (gateway._kins_is_switchable, gateway._shared_status)
+        gateway._kins_is_switchable = lambda: False
+        self.addCleanup(lambda: (setattr(gateway, "_kins_is_switchable", saved[0]),
+                                 setattr(gateway, "_shared_status", saved[1])))
+        st = self.ctl.conn.stat
+        st.estop, st.enabled, st.joints, st.homed = False, True, 3, (1, 1, 1) + (0,) * 6
+        st.joint = tuple({"homing": 0} for _ in range(9))
+
+
+class TestTouchoff(_Base):
+    """v5 §1, v6 §1: the touch-off's own admission."""
+
+    def setUp(self):
+        super().setUp()
+        _touchoff_setup(self)
+
+    def send(self, axes):
+        gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+
+        async def go():
+            return await gateway.handle_command({"cmd": "touchoff", "axes": axes}, True)
+        return _run(with_poller(self.ctl, go()))
+
+    def mdis(self):
+        return [c[1][0] for c in self.ctl.calls if c[0] == "mdi"]
+
+    def test_reads_then_writes_then_reads_again(self):
+        r = self.send({"Z": 0.0})
+        self.assertTrue(r["ok"], r)
+        lines = self.mdis()
+        g10 = [i for i, l in enumerate(lines) if l.startswith("G10 L20 P1")]
+        self.assertEqual(len(g10), 1)
+        self.assertTrue(any(l.startswith(";py,") for l in lines[:g10[0]]), "the read before the write")
+        self.assertTrue(any(l.startswith(";py,") for l in lines[g10[0] + 1:]), "the post-write read (MF53)")
+
+    def test_g37a_z_only_with_stored_x_differing_is_refused(self):
+        self.ctl.interp["params[5221]"] = 5.0
+        r = self.send({"Z": 0.0})
+        self.assertEqual(r["error"], "Touch-off refused — would also change X")
+        self.assertFalse(any(l.startswith("G10") for l in self.mdis()))
+
+    def test_g37c_x_only_with_its_own_stored_x_differing_is_admitted(self):
+        self.ctl.interp["params[5221]"] = 5.0
+        r = self.send({"X": 0.0})
+        self.assertTrue(r["ok"], r)
+
+    def test_g37d_g92_x_does_not_refuse_a_z_touchoff(self):
+        self.ctl.interp.update({"axis_offset_x": 7.0, "current_x": 3.0})
+        self.ctl.conn.stat.g92_offset = (7.0,) + (0.0,) * 8
+        self.assertTrue(self.send({"Z": 0.0})["ok"])
+
+    def test_g37d_g92_z_refuses_a_z_touchoff(self):
+        self.ctl.interp.update({"axis_offset_z": 7.0, "current_z": -7.0})
+        self.ctl.conn.stat.g92_offset = (0.0, 0.0, 7.0) + (0.0,) * 6
+        r = self.send({"Z": 0.0})
+        self.assertEqual(r["error"], "Touch-off refused — G92 parameters differ from G92 in effect")
+
+    def test_g37e_rotation_not_in_effect(self):
+        self.ctl.interp["params[5230]"] = 5.0
+        r = self.send({"Z": 0.0})
+        self.assertEqual(r["error"], "Touch-off refused — stored rotation not in effect")
+
+    def test_inconsistent_is_refused(self):
+        cx, cy = cb.canon_rotate(10.0 - 5.0, 20.0, -5.0)
+        self.ctl.interp.update(origin_offset_x=5.0, rotation_xy=5.0, current_x=cx, current_y=cy)
+        r = self.send({"Z": 0.0})
+        self.assertEqual(r["error"], gateway.COORD_TXT_INCONSISTENT)
+
+    def test_detector_path_refuses_in_every_state(self):
+        """G21: no full read — refused, nothing read or written."""
+        self.inst["start_path"] = cb.PATH_DETECTOR
+        r = self.send({"Z": 0.0})
+        self.assertEqual(r["error"], gateway.COORD_TXT_NEEDS_FULL)
+        self.assertEqual(self.mdis(), [])
+
+    def test_interim_on_the_detector_path_writes_as_before(self):
+        self.inst["start_path"] = cb.PATH_DETECTOR
+        coord_fixture.interim(self)
+        r = self.send({"Z": 0.0})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.mdis(), ["G10 L20 P1 Z0.000000"])
+
+    def test_interim_never_opens_an_unknown_path(self):
+        """v5 §1.4: interim changes the DETECTOR cell only."""
+        self.inst["start_path"] = cb.PATH_UNKNOWN
+        coord_fixture.delivery(self, cb.DELIVERY_INTERIM)
+        r = self.send({"Z": 0.0})
+        self.assertEqual(r["error"], gateway.COORD_TXT_UNAVAILABLE)
+        self.assertEqual(self.mdis(), [])
+
+    def test_a_basis_changed_between_admission_and_write_is_refused(self):
+        """MF2 / MF28: the write-thread admit."""
+        orig = gateway._coord_drain
+
+        calls = {"n": 0}
+
+        async def drain_then_book(conn):
+            why = await orig(conn)
+            calls["n"] += 1
+            if calls["n"] == 2:   # the touch-off's own drain (the read's came first)
+                self.ctl.conn.stat.g92_offset = (1.0,) + (0.0,) * 8   # the status moved, nothing booked
+            return why
+        gateway._coord_drain = drain_then_book
+        self.addCleanup(setattr, gateway, "_coord_drain", orig)
+        r = self.send({"Z": 0.0})
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["error"], gateway.COORD_TXT_CHANGED)
+        self.assertFalse(any(l.startswith("G10") for l in self.mdis()))
+
+
+
+class TestOffsetsRead(_Base):
+    """Offsets → Read from LinuxCNC: the deliberate read (gate parameterRead)."""
+
+    def send(self):
+        async def go():
+            return await gateway.handle_command({"cmd": "coord_read"}, True)
+        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
+        return _run(with_poller(self.ctl, go()))
+
+    def test_confirms_on_a_python_path(self):
+        r = self.send()
+        self.assertEqual((r["ok"], r["confirmed"]), (True, True), r)
+        self.assertEqual(self.cls(cb.need_start(range(1, 10))), cb.CONFIRMED)
+
+    def test_is_closed_on_in_auto(self):
+        """Q508-1a: no automatic switch out of ON + AUTO — the gate refuses."""
+        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_AUTO, enabled=True)
+
+        async def go():
+            return await gateway.handle_command({"cmd": "coord_read"}, True)
+        r = _run(go())
+        self.assertFalse(r["ok"])
+        self.assertEqual(self.ctl.calls, [])
+
+
+try:  # the canon imports LinuxCNC's rs274 — absent off the machine (CI)
+    import gcode_canon
+    _HAVE_RS274 = True
+except ImportError:
+    gcode_canon = None
+    _HAVE_RS274 = False
+
+
+@unittest.skipUnless(_HAVE_RS274, "rs274 (LinuxCNC python) not importable")
+class TestTheParseRecordsItsSelections(unittest.TestCase):
+    """v4 §2.4: every fixture the PROGRAM switches to, returns included —
+    the publication binding's "rows selected later" (G25)."""
+
+    def test_switches_in_order_with_returns(self):
+        c = object.__new__(gcode_canon.PreviewCanon)
+        c.g5x_selects, c._reg_unknown, c._switch_g92_line = [], {}, None
+        c._in_init, c._program_started, c.lineno = False, True, 3
+        c._wcs_dirty = False
+        c._enter = lambda: None
+        c._register_write = lambda: None
+        c.g5x_index = 1
+        for k in c._WCS_SUFFIXES:
+            setattr(c, "g5x_offset_" + k, 0.0)
+        c.rotation_cos, c.rotation_sin = 1.0, 0.0
+        for idx in (2, 1, 1, 3):
+            with unittest.mock.patch.object(gcode_canon.Translated if hasattr(gcode_canon, "Translated")
+                                            else type(c).__mro__[1], "set_g5x_offset",
+                                            lambda self, i, *a, **k: setattr(self, "g5x_index", i)):
+                c.set_g5x_offset(idx, *(0.0,) * 9)
+        self.assertEqual(c.g5x_selects, [2, 1, 3])    # the second G54 was no switch
+
+
+import unittest.mock  # noqa: E402
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestR518(_Base):
+    """Codex R518 (the code review of 43ba83b2): his counter-guards, red at
+    that head, and their positive controls."""
+
+    def _start_fixture(self):
+        _publish(self)
+
+    def test_mt_i59_configured_f_and_s_remaps_open_the_basis(self):
+        self.assertEqual(cb.mdi_effect("F100"), cb.NOTHING)
+        self.assertEqual(cb.mdi_effect("S100"), cb.NOTHING)
+        for w in ("F", "S", "T"):
+            self.assertEqual(cb.mdi_effect(w + "100", frozenset({w})), cb.ALL, w)
+        # through the writer's booking: a confirmed basis, a remapped F written → ALL before the write
+        self.read()
+        saved = gateway._coord_config
+        gateway._coord_config = lambda conn: {**saved(conn), "remapped": frozenset({"F"})}
+        self.addCleanup(setattr, gateway, "_coord_config", saved)
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "S100"), wait=1))
+        self.assertEqual(self.cls(cb.need_display()), cb.CONFIRMED, "S is not remapped here: no invalidation")
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "F100"), wait=1))
+        self.assertEqual(self.cls(cb.need_display()), cb.UNCONFIRMED)
+
+    def test_mt_i58_a_complete_reply_is_no_empty_drain(self):
+        self._start_fixture()
+        import re as _re
+
+        async def go():
+            stop = asyncio.Event()
+            last = asyncio.Event()
+
+            async def bounded_poller():
+                while not stop.is_set():
+                    gateway._poll_cycle += 1
+                    msgs = list(self.ctl.errors)
+                    self.ctl.errors.clear()
+                    final = any((m := _re.search(r" (\d+)/(\d+) ", t)) and m[1] == m[2] for _k, t in msgs)
+                    gateway._coord_status_cycle(self.link, msgs, "packet bound" if final else None)
+                    if final:
+                        last.set()
+                        await stop.wait()
+                    await asyncio.sleep(.003)
+            task = asyncio.create_task(bounded_poller())
+            try:
+                reason = await gateway._coord_start_read("R518")
+                before = gateway._coord_basis_unconfirmed()
+            finally:
+                stop.set()
+                await task
+            return reason, before, last.is_set()
+        reason, before, complete = _run(go())
+        self.assertTrue(complete)
+        self.assertIsNotNone(before, "a complete reply is not an EMPTY error-channel drain")
+        self.assertIsNotNone(reason)
+        # the positive control: a poller that drains to EMPTY confirms
+        reason = _run(with_poller(self.ctl, gateway._coord_start_read("R518")))
+        self.assertIsNone(reason)
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+    def test_mt_i58_an_error_after_the_last_part_in_the_same_drain_confirms_nothing(self):
+        orig = self.ctl._answer
+
+        def answer(line):
+            orig(line)
+            self.ctl.errors.append((11, "controller error behind the reply"))
+        self.ctl._answer = answer
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(self.cls(cb.need_display()), cb.UNCONFIRMED)
+
+    def test_mt_i60_unknown_after_a_confirmation_keeps_nothing(self):
+        self._start_fixture()
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        with open(self.inst["record"]["ini"], "ab") as f:
+            f.write(b"# edited after the read\n")
+        ok, why = self.read(deliberate=True)
+        self.assertFalse(ok)
+        self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertEqual(gateway._coord_basis_status()["state"], "unconfirmed")
+
+    def test_mt_i60_a_failed_reread_keeps_nothing_and_a_good_one_confirms_again(self):
+        """v5 G31 'after ok'."""
+        self._start_fixture()
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.ctl.drop_reply = True
+        ok, why = self.read(deliberate=True)
+        self.assertFalse(ok)
+        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_FAILED)
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertEqual(gateway._coord_basis_status()["state"], "unconfirmed")
+        self.ctl.drop_reply = False
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+    def test_mt_i60_a_throwing_poll_and_a_cancel_revoke_the_old_confirmation(self):
+        """R519: every exit of a begun attempt without adoption; then a good read confirms again."""
+        import inspect
+        import unittest.mock as um
+        self._start_fixture()
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        orig = self.ctl.conn.stat.poll
+
+        def poll():
+            if inspect.currentframe().f_back.f_code.co_name == "_own_done":
+                raise RuntimeError("completion poll failed")
+            return orig()
+        self.ctl.conn.stat.poll = poll
+        r = _run(with_poller(self.ctl, gateway._coord_read_safe(self.link, (1,), True, "R519")))
+        self.ctl.conn.stat.poll = orig
+        self.assertFalse(r[0])
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+        async def cancel_before_empty():
+            entered = asyncio.Event()
+
+            async def pause(conn):
+                entered.set()
+                await asyncio.Event().wait()
+            with um.patch.object(gateway, "_coord_drain", pause):
+                task = asyncio.create_task(gateway._coord_read_safe(self.link, (1,), True, "R519"))
+                await entered.wait()
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    return True
+            return False
+        self.assertTrue(_run(with_poller(self.ctl, cancel_before_empty())), "the cancel propagates")
+        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertEqual((len(gateway._coord_reads), len(gateway._coord_jobs)), (0, 0), "cleaned up")
+        self.assertTrue(self.read()[0])
+        self.assertIsNone(gateway._coord_basis_unconfirmed())
+
+    def test_mt_i61_a_new_link_does_not_claim_the_old_finding(self):
+        self.ctl.interp.update(origin_offset_x=5.0, current_x=5.0)
+        self.assertTrue(self.read()[0])
+        self.assertEqual(self.cls(cb.need_display()), cb.INCONSISTENT)
+        gateway._coord_ledger.link(self.link.seq + 1)
+        new = self.snap()
+        self.assertEqual(cb.classify(new, cb.need_display(), self.link.seq + 1), cb.UNCONFIRMED)
+        self.assertEqual(dict(new.inconsistent), {})
+        self.assertEqual(new.values.link_seq, self.link.seq, "the history stays bound to its Link")
+
+
+class TestR518NamedRows(_Base):
+    """R518 MT-I57: set_wcs / clear_wcs on an ERROR or an unknown completion
+    write nothing into the cache, stamp nothing, never answer ok; a partial
+    clear is no success; a DONE takes the table from the controller."""
+
+    def _send(self, msg):
+        gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+
+        async def go():
+            return await gateway.handle_command(msg, True)
+        return _run(with_poller(self.ctl, go()))
+
+    def setUp(self):
+        super().setUp()
+        _touchoff_setup(self)
+        import copy
+        old = copy.deepcopy(gateway._wcs_cache)
+
+        def restore():
+            for i, r in enumerate(old):
+                gateway._wcs_cache[i] = r
+        self.addCleanup(restore)
+        self.stamps = []
+
+        async def stamp(*a, **k):
+            self.stamps.append(a)
+            return {}
+        saved = gateway._stamp_wcs_provenance
+        gateway._stamp_wcs_provenance = stamp
+        self.addCleanup(setattr, gateway, "_stamp_wcs_provenance", saved)
+
+    def test_an_error_never_updates_the_cache(self):
+        for msg, wanted in (({"cmd": "set_wcs", "target": "G54", "x": 7}, 7.0),
+                            ({"cmd": "clear_wcs", "target": "G54"}, 0.0)):
+            with self.subTest(cmd=msg["cmd"]):
+                gateway._wcs_cache[0]["x"] = 3.0
+                self.ctl.force_rc = linuxcnc.RCS_ERROR
+                r = self._send(msg)
+                self.ctl.force_rc = None
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+                self.assertEqual(self.stamps, [])
+
+    def test_an_unknown_completion_is_no_success(self):
+        gateway._wcs_cache[0]["x"] = 3.0
+        self.ctl.force_rc = -1
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.ctl.force_rc = None
+        self.assertFalse(r["ok"])
+        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+
+    def test_a_partial_clear_is_no_success(self):
+        orig = self.ctl.conn.cmd.wait_complete
+
+        def wait(t=5.0):
+            if self.ctl.calls and self.ctl.calls[-1][0] == "mdi" and self.ctl.calls[-1][1][0].startswith("G10 L2 P2"):
+                return linuxcnc.RCS_ERROR
+            return orig(t)
+        self.ctl.conn.cmd.wait_complete = wait
+        r = self._send({"cmd": "clear_wcs", "target": "all"})
+        self.assertFalse(r["ok"])
+        self.assertIn("G55 clear failed", r["error"])
+        self.assertIn("G54 cleared", r["error"])
+        self.assertEqual(self.stamps, [])
+
+    def _applies_g10(self, x):
+        orig = self.ctl._answer
+
+        def answer(line):
+            if line.startswith("G10 L2 P1 X"):
+                self.ctl.interp["params[5221]"] = x        # the interpreter's stored row (machine mm)
+            orig(line)
+        self.ctl._answer = answer
+
+    def test_a_done_takes_the_row_from_the_full_read(self):
+        """R519 Rest A: the table and its stamp from ONE bound result — on a
+        PYTHON path the read's stored row, never the request nor old cache."""
+        gateway._wcs_cache[0]["x"] = 3.0
+        self._applies_g10(6.5)                           # the controller holds 6.5, the request said 7
+        synchs = []
+        orig = self.ctl.conn.cmd.task_plan_synch
+        self.ctl.conn.cmd.task_plan_synch = lambda: (synchs.append(1), orig())[1]
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(synchs, [1])
+        self.assertEqual(gateway._wcs_cache[0]["x"], 6.5, "the controller's value, not the request's 7")
+        self.assertEqual(self.stamps[0][1][1][0], 6.5)
+
+    def _detector_file(self, kind, value=7.0):
+        """The DETECTOR path: the table only from a FRESH, COMPLETE file
+        (`fresh_partial`: a NEW inode without 5221 — R520's detector case)."""
+        import tempfile
+        from pathlib import Path
+        self.inst["start_path"] = cb.PATH_DETECTOR
+        coord_fixture.interim(self)          # interim keeps the DETECTOR touch-off path; set_wcs has no basis gate
+        d = tempfile.mkdtemp(prefix="wcsrb-")
+        p = Path(d) / "sim.var"
+        rows = "".join(f"{5221 + i} {3.0 if i == 0 else 0.0}\n" for i in range(10))
+        if kind in ("unchanged", "fresh"):
+            p.write_text(rows)
+        elif kind == "partial":
+            p.write_text("5222 0.0\n")
+        if kind == "fresh_partial":
+            p.write_text(rows)
+        if kind in ("fresh", "fresh_partial"):
+            orig = self.ctl.conn.cmd.task_plan_synch
+            first = 1 if kind == "fresh_partial" else 0
+
+            def synch():
+                orig()
+                new = p.with_suffix(".new")
+                new.write_text("".join(f"{5221 + i} {value if i == 0 else 0.0}\n" for i in range(first, 10)))
+                new.replace(p)
+            self.ctl.conn.cmd.task_plan_synch = synch
+        saved = gateway._status_runtime.resolve_var_file_path
+        gateway._status_runtime.resolve_var_file_path = lambda: str(p)
+        self.addCleanup(setattr, gateway._status_runtime, "resolve_var_file_path", saved)
+
+    def test_detector_needs_a_fresh_complete_file(self):
+        for kind in ("absent", "unchanged", "partial"):
+            with self.subTest(kind=kind):
+                gateway._wcs_cache[0]["x"] = 3.0
+                self.stamps.clear()
+                self._detector_file(kind)
+                r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(r["error"], "Work offset written — table not read back")
+                self.assertEqual(self.stamps, [])
+        gateway._wcs_cache[0]["x"] = 3.0
+        self.stamps.clear()
+        self._detector_file("fresh")
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(gateway._wcs_cache[0]["x"], 7.0)
+        self.assertEqual(self.stamps[0][1][1][0], 7.0)
+
+    def test_a_new_but_incomplete_file_is_no_table(self):
+        """R520 (test note): a FRESH inode that lacks a row reaches the
+        completeness check — not the freshness one."""
+        import unittest.mock as um
+        gateway._wcs_cache[0]["x"] = 3.0
+        self._detector_file("fresh_partial")
+        with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
+            r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        seen = [c.args[0] for c in emit.call_args_list]
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(r["error"], "Work offset written — table not read back")
+        self.assertIn("wcs.read_back_file_incomplete", seen)
+        self.assertNotIn("wcs.read_back_file_not_fresh", seen)
+        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+        self.assertEqual(self.stamps, [])
+
+    # R520 MT-I57 Rest A: the read-back belongs to the Link its write went
+    # through — re-admitted at the adoption, after every await of the read
+
+    def _lose_link_after(self, name, change):
+        """gateway.<name> runs for real, then the Link is revoked / replaced
+        before it returns (the read finished; its Link did not)."""
+        real = getattr(gateway, name)
+        calls = []
+
+        def lose():
+            if change == "revoke":
+                swap_connection(None)
+            elif change == "replace":
+                swap_connection(FakeConnection())
+        if asyncio.iscoroutinefunction(real):
+            async def wrapped(*a, **k):
+                out = await real(*a, **k)
+                calls.append(out)
+                lose()
+                return out
+        else:
+            def wrapped(*a, **k):
+                out = real(*a, **k)
+                calls.append(out)
+                lose()
+                return out
+        setattr(gateway, name, wrapped)
+        self.addCleanup(setattr, gateway, name, real)
+        return calls
+
+    def _send_any(self, msg):
+        try:
+            return self._send(msg)
+        except gateway.NotConnected as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def _file_case(self, cmd, change):
+        gateway._wcs_cache[0]["x"] = 3.0
+        value = 7.0 if cmd == "set_wcs" else 0.0
+        self._detector_file("fresh", value)
+        reads = self._lose_link_after("read_var_snapshot", change)
+        row = gateway._wcs_cache[0]
+        row["a"] = 1.25                       # a field the read-back does not carry (3 axes)
+        msg = {"cmd": cmd, "target": "G54", **({"x": 7} if cmd == "set_wcs" else {})}
+        r = self._send_any(msg)
+        self.assertEqual(len(reads), 1)
+        if change == "none":
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(gateway._wcs_cache[0]["x"], value)
+            self.assertEqual(len(self.stamps), 1)
+            # the adoption writes its cells IN PLACE (fg5x-15: assignments only
+            # under _link_lock) — the row object and its other fields stay
+            self.assertIs(gateway._wcs_cache[0], row)
+            self.assertEqual(row["a"], 1.25)
+        else:
+            self.assertFalse(r["ok"], r)
+            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+            self.assertNotIn("not written", r["error"])         # the G10 may have taken effect
+            self.assertEqual(gateway._wcs_cache[0]["x"], 3.0, "a read of a gone Link adopts nothing")
+            self.assertEqual(self.stamps, [])
+
+    def test_set_file_read_back_control(self):
+        self._file_case("set_wcs", "none")
+
+    def test_set_file_read_back_revoked(self):
+        self._file_case("set_wcs", "revoke")
+
+    def test_set_file_read_back_replaced(self):
+        self._file_case("set_wcs", "replace")
+
+    def test_clear_file_read_back_control(self):
+        self._file_case("clear_wcs", "none")
+
+    def test_clear_file_read_back_revoked(self):
+        self._file_case("clear_wcs", "revoke")
+
+    def test_clear_file_read_back_replaced(self):
+        self._file_case("clear_wcs", "replace")
+
+    def test_the_full_read_source_obeys_the_same_owner(self):
+        """PYTHON path: the full read adopted on its Link, the Link replaced
+        before the table takes it — no table, no stamp, no success."""
+        reads = self._lose_link_after("_coord_read_safe", "replace")
+        for cmd, x in (("set_wcs", 6.5), ("clear_wcs", 0.0)):
+            with self.subTest(cmd=cmd):
+                gateway._wcs_cache[0]["x"] = 3.0
+                self.stamps.clear()
+                reads.clear()
+                self._applies_g10(x)
+                saved = gateway._link
+                try:
+                    r = self._send_any({"cmd": cmd, "target": "G54", **({"x": 7} if cmd == "set_wcs" else {})})
+                finally:
+                    with gateway._link_lock:
+                        gateway._link = saved
+                self.assertEqual(len(reads), 1)
+                self.assertTrue(reads[0][0], "the read itself adopted")
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+                self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+                self.assertEqual(self.stamps, [])
+
+    def test_a_partial_clear_names_the_changed_connection(self):
+        orig = self.ctl.conn.cmd.wait_complete
+        failed = []
+
+        def wait(t=5.0):
+            if not failed and self.ctl.calls and self.ctl.calls[-1][0] == "mdi" \
+                    and self.ctl.calls[-1][1][0].startswith("G10 L2 P2"):
+                failed.append(1)
+                return linuxcnc.RCS_ERROR
+            return orig(t)
+        self.ctl.conn.cmd.wait_complete = wait
+        gateway._wcs_cache[0]["x"] = 3.0
+        self._applies_g10(0.0)
+        reads = self._lose_link_after("_coord_read_safe", "replace")
+        r = self._send_any({"cmd": "clear_wcs", "target": "all"})
+        self.assertEqual(len(reads), 1, "the read-back ran")
+        self.assertFalse(r["ok"], r)
+        self.assertIn("G55 clear failed", r["error"])
+        self.assertIn("connection changed", r["error"])
+        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+        self.assertEqual(self.stamps, [])
+
+    def test_a_link_lost_during_the_stamp_is_no_success(self):
+        """The stamp catches its own errors: the answer judges the Link once
+        more (as _g30_synch_read)."""
+        async def stamp(*a, **k):
+            self.stamps.append(a)
+            swap_connection(FakeConnection())
+            return {}
+        gateway._stamp_wcs_provenance = stamp
+        for msg in ({"cmd": "set_wcs", "target": "G54", "x": 7}, {"cmd": "clear_wcs", "target": "G54"}):
+            with self.subTest(cmd=msg["cmd"]):
+                saved = gateway._link
+                try:
+                    r = self._send_any(msg)
+                finally:
+                    with gateway._link_lock:
+                        gateway._link = saved
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+
+    def test_a_timeout_after_the_effect_claims_no_more_than_it_knows(self):
+        """R519 Rest B: a timeout is an UNKNOWN completion, never "not written"."""
+        orig = self.ctl._answer
+
+        def answer(line):
+            if line.startswith("G10 L2 P1 X7"):
+                self.ctl.interp["params[5221]"] = 7.0
+                self.ctl.force_rc = -1
+            orig(line)
+        self.ctl._answer = answer
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.ctl.force_rc = None
+        self.assertFalse(r["ok"])
+        self.assertNotIn("not written", r["error"])
+        self.assertIn("not confirmed", r["error"])
+
+
+class TestR521RealStamp(_Base):
+    """R521 MT-I63: on a machine WITH an A axis the REAL stamp runs (no
+    stub): what its completed MDI publishes into _prov_cache — a stamp, or
+    the mixed-angle clear's removal — needs the Link that MDI went through
+    to be still the published one; a lost Link neither overwrites nor
+    removes a newer entry and emits no success trace; the entry its write
+    replaced is dropped while it is still that very entry (the MDI may have
+    taken effect on the old Link)."""
+
+    BEFORE = {"kins": 0.0, "a": 30.0, "x": 3.0, "y": 0.0, "z": 0.0}
+    NEWER = {"kins": 0.0, "a": 45.0, "x": 9.0, "y": 0.0, "z": 0.0}
+
+    def setUp(self):
+        super().setUp()
+        _touchoff_setup(self)
+        import copy
+        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gateway._prov_cache)
+
+        def restore():
+            for i, r in enumerate(wcs):
+                gateway._wcs_cache[i] = r
+            gateway._prov_cache.clear()
+            gateway._prov_cache.update(prov)
+        self.addCleanup(restore)
+        gateway._wcs_cache[0]["x"] = 3.0
+        gateway._prov_cache.clear()
+        gateway._prov_cache[1] = dict(self.BEFORE)
+        self.newer = None
+        st = self.ctl.conn.stat
+        st.axis_mask = 0b1111                    # X Y Z A: the stamp branch is active
+        st.joint_actual_position = (0.0,) * 9
+
+    def _case(self, msg, value, prefix, change):
+        """Run `msg` for real; the Link changes inside the wait of the stamp
+        MDI that starts with `prefix`."""
+        import unittest.mock as um
+        TestR518NamedRows._detector_file(self, "fresh", value)
+        orig = self.ctl.conn.cmd.wait_complete
+        waits = []
+
+        def wait(t=5.0):
+            rc = orig(t)
+            last = self.ctl.calls[-1] if self.ctl.calls else None
+            if last and last[0] == "mdi" and last[1][0].startswith(prefix):
+                waits.append(last[1][0])
+                if change == "revoke":
+                    swap_connection(None)
+                elif change in ("replace", "newer"):
+                    swap_connection(FakeConnection())
+                if change == "newer":            # the new Link's session stamped meanwhile
+                    self.newer = dict(self.NEWER)
+                    gateway._prov_cache[1] = self.newer
+            return rc
+        self.ctl.conn.cmd.wait_complete = wait
+        with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
+            try:
+                r = TestR518NamedRows._send(self, msg)
+            except gateway.NotConnected as exc:
+                r = {"ok": False, "error": str(exc)}
+        self.assertEqual(len(waits), 1, "the real stamp wrote and waited")
+        return r, [c.args[0] for c in emit.call_args_list]
+
+    def _stamp_case(self, cmd, change):
+        value = 7.0 if cmd == "set_wcs" else 0.0
+        msg = {"cmd": cmd, "target": "G54", **({"x": 7, "y": 0, "z": 0} if cmd == "set_wcs" else {})}
+        r, seen = self._case(msg, value, f"#{gateway.wcs_prov_params(1)['kins']}=", change)
+        if change == "none":
+            self.assertTrue(r["ok"], r)
+            self.assertIn("wcs.provenance_stamped", seen)
+            self.assertEqual(gateway._prov_cache[1]["x"], value)
+            self.assertEqual(gateway._prov_cache[1]["a"], 0.0)
+        else:
+            self.assertFalse(r["ok"], r)
+            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+            self.assertNotIn("wcs.provenance_stamped", seen)
+            self.assertIn("wcs.provenance_link_changed", seen)
+            self._lost_link_entry()
+
+    def _lost_link_entry(self):
+        if self.newer is not None:
+            self.assertIs(gateway._prov_cache.get(1), self.newer, "a newer entry is neither overwritten nor removed")
+            self.assertEqual(self.newer, self.NEWER)
+        else:
+            self.assertNotIn(1, gateway._prov_cache, "a gone Link publishes no provenance; the replaced entry is "
+                                                     "dropped (the MDI may have taken effect)")
+
+    def test_set_stamp_control(self):
+        self._stamp_case("set_wcs", "none")
+
+    def test_set_stamp_revoked(self):
+        self._stamp_case("set_wcs", "revoke")
+
+    def test_set_stamp_replaced(self):
+        self._stamp_case("set_wcs", "replace")
+
+    def test_clear_stamp_control(self):
+        self._stamp_case("clear_wcs", "none")
+
+    def test_clear_stamp_revoked(self):
+        self._stamp_case("clear_wcs", "revoke")
+
+    def test_clear_stamp_replaced(self):
+        self._stamp_case("clear_wcs", "replace")
+
+    def test_set_stamp_keeps_a_newer_entry(self):
+        self._stamp_case("set_wcs", "newer")
+
+    def test_clear_stamp_keeps_a_newer_entry(self):
+        self._stamp_case("clear_wcs", "newer")
+
+    def _mixed_case(self, change):
+        """A partial typed write (X only) onto a stamp made at A30: the
+        mixed-angle branch CLEARS the stamp (its MDI `#<stamped>=0`)."""
+        msg = {"cmd": "set_wcs", "target": "G54", "x": 7}
+        r, seen = self._case(msg, 7.0, f"#{gateway.wcs_prov_params(1)['stamped']}=0", change)
+        if change == "none":
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r.get("provenance"), {"index": 1, "action": "cleared_mixed_angle"})
+            self.assertNotIn(1, gateway._prov_cache)
+            self.assertIn("wcs.provenance_cleared_mixed_angle", seen)
+        else:
+            self.assertFalse(r["ok"], r)
+            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+            self.assertNotIn("wcs.provenance_cleared_mixed_angle", seen)
+            self.assertIn("wcs.provenance_link_changed", seen)
+            self._lost_link_entry()
+
+    def test_mixed_clear_control(self):
+        self._mixed_case("none")
+
+    def test_mixed_clear_revoked(self):
+        self._mixed_case("revoke")
+
+    def test_mixed_clear_replaced(self):
+        self._mixed_case("replace")
+
+    def test_mixed_clear_keeps_a_newer_entry(self):
+        self._mixed_case("newer")

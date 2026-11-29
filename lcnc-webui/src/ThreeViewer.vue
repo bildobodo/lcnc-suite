@@ -16,7 +16,8 @@ import {
   failedParts, loadMachineAssets, getCachedGeometry, getCollisionGeometry, getToolMeta, setToolMeta, machineReady,
 } from "./viewer/machineAssetCache";
 
-import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, type ViewerInit, type ViewerGcode } from "./lcncWs";
+import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
+import { droLine } from "./coordBasisView";
 import { driftVerdict, type DriftWait } from "./viewer/driftWait";
 import { loadViewerDefaults, loadCameraDefaults, saveCameraDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, type OnTopLayer, type Vec3, type Layer } from "./defaults";
 import { useProgramMarks, useRunDisplay } from "./viewer/runDisplay";
@@ -5888,8 +5889,11 @@ const hudFit = reactive({ scale: viewerDefaults.hud.scale as (typeof HUD_SCALES)
 /** The operator opened the folded findings (a deliberate tap: the card may
  *  then cover the DRO until it is folded again). */
 const notesOpen = ref(false);
+/** The coordinate basis's line (F-G5X step 1): ONLY a real finding, loud —
+ *  none while a program or MDI runs (coordBasisView.droLine). */
+const coordLine = computed(() => droLine(coordBasis.value, (vst.value?.interp_state ?? INTERP_IDLE) !== INTERP_IDLE));
 /** The warning lines the findings card holds (the mode chip aside). */
-const hudWarnCount = computed(() => [vst.value?.eoffset_enabled, vst.value?.rotation_xy, foreignWcs.value.length,
+const hudWarnCount = computed(() => [coordLine.value, vst.value?.eoffset_enabled, vst.value?.rotation_xy, foreignWcs.value.length,
   rewrittenWcs.value.length, kinsEndWarn.value, previewSchemaStale.value, previewRefresh.value,
   showWcsStaleLine.value, !previewRefresh.value && previewTloStale.value,
   previewTableStale.value, toolpathOverflow.value, previewWaitView.value.hud,
@@ -6366,6 +6370,10 @@ defineExpose({
           {{ hudModeLine(true) }}<HelpIcon v-if="hudMode.help" label="Kinematics state">{{ hudMode.help }}</HelpIcon>
         </div>
 
+        <!-- The coordinate basis (F-G5X step 1): ONLY a real finding — the
+             interpreter and the status disagree — loud and short; nothing for a
+             basis merely not confirmed (operator 2026-11-26). -->
+        <div v-if="coordLine" class="hudWarn" data-coord-basis="finding">{{ coordLine.text }}<HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon></div>
         <div v-if="vst?.eoffset_enabled" class="hudWarn">Comp Z {{ fmtNum(vst.eoffset_z, 3) }}</div>
         <div v-if="vst?.rotation_xy" class="hudWarn">Rotation {{ fmtNum(vst.rotation_xy, 1) }}°</div>
         <div v-if="foreignWcs.length" class="hudWarn">Program cuts in {{ foreignWcs.join(', ') }} — {{ props.g5xLabel }} active</div>

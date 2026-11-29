@@ -235,7 +235,7 @@ RULES: tuple[Rule, ...] = (
          "central: every surface, every dialog or every connection depends on it",
          browser=FULL, firefox=True),
     Rule(src("macroFiles.ts", "runBasis.ts", "previewWait.ts", "viewerPerf.ts", "stallWindow.ts", "viewer/eventIndex.ts",
-             "viewer/driftWait.ts",
+             "viewer/driftWait.ts", "coordBasisView.ts",
              "viewer/kinematics.ts", "viewer/kins.ts", "viewer/partFrame.ts",
              "viewer/tloEvents.ts", "viewer/wcsEpochs.ts"),
          "the connection's status and bulk path (lcncWs, ws/statusStore, ws/bulkData) "

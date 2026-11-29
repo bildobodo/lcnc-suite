@@ -695,6 +695,8 @@ class TestTheMdiLine(_Dispatch):
         """Codex R367 VM-I11 rest B: z_eoffset −1 makes the 254-byte line of
         Z0 a 255-byte line — refused before the mode switch; with 0 the
         254-byte line goes out."""
+        import coord_fixture   # the dbd14cab write admission (F-G5X `interim`): the line's own guard
+        coord_fixture.interim(self)
         x = next(10.0 ** n for n in range(1, 300)
                  if len(f"G10 L20 P9 X{10.0 ** n:.6f} Z0.000000".encode()) == 254)
         r, _b = self._with_reader({"cmd": "touchoff", "axes": {"X": x, "Z": 0}}, z_eoffset=-1)
@@ -744,7 +746,9 @@ class TestTheMdiLine(_Dispatch):
 
     def test_a_generated_line_within_the_limit_still_goes_out(self):
         r = self.send({"cmd": "set_wcs", "target": "G54", "x": 1.5})
-        self.assertTrue(r["ok"], r)
+        # the line goes out; without a parameter file or a full read in this
+        # harness the table is honestly "not read back" (F-G5X, R519 Rest A)
+        self.assertTrue(r["ok"] or r.get("error") == "Work offset written — table not read back", r)
         self.assertEqual(self.last_mdi(), ("G10 L2 P1 X1.500000",))
 
     def test_a_large_parameter_value_its_line_holds_goes_out(self):

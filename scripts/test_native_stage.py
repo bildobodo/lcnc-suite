@@ -92,6 +92,28 @@ def test_the_copy_passes_the_target_check_with_its_own_options_and_fails_with_a_
         lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
 
 
+def test_the_copys_python_section_is_the_shipped_simulators_only_as_recorded(tmp_path, monkeypatch):
+    """F-G5X step 1: the installer's recorded [PYTHON] lines pass the target
+    check (the run copy has them); an edited TOPLEVEL or a removed record
+    does not."""
+    run, config = _install_copy(tmp_path, monkeypatch)
+    ini = config / "lcnc_suite_sim_3axis_xyz.ini"
+    suite = {"hal_reader.py": REPO / "lcnc-gateway/hal_reader.py", "hal_watchdog.py": REPO / "lcnc-gateway/hal_watchdog.py",
+             "compensation.py": REPO / "subroutines/surfacemap/compensation.py"}
+    which = lambda n: str(suite[n]) if n in suite else f"/usr/bin/{n}"  # noqa: E731
+    assert "[PYTHON]" in ini.read_text()
+    lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
+    rec = config / ".lcnc-suite-python-migration.json"
+    saved = rec.read_text()
+    rec.unlink()
+    with pytest.raises(ValueError, match="differs"):
+        lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
+    rec.write_text(saved)
+    ini.write_text(ini.read_text().replace("read_toplevel.py", "other.py"))
+    with pytest.raises(ValueError, match="differs"):
+        lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
+
+
 def test_a_helper_the_hal_starts_by_name_must_resolve_into_the_run_tree(tmp_path, monkeypatch):
     run, config = _install_copy(tmp_path, monkeypatch)
     ini = config / "lcnc_suite_sim_3axis_xyz.ini"

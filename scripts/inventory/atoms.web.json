@@ -832,6 +832,9 @@
      "id": "control:NumberKeypadStrip.vue|MachineBtn:numOp|@click=negate @contextmenu.prevent= @pointerdown.prevent="
     },
     {
+     "id": "control:OffsetPanel.vue|MachineBtn:coordRead|@click=readCoordinates"
+    },
+    {
      "id": "control:OffsetPanel.vue|MachineBtn:offsetCell|",
      "family": [
       "row in props.wcsTable",
@@ -2008,6 +2011,9 @@
      "id": "buttonType:close"
     },
     {
+     "id": "buttonType:coordRead"
+    },
+    {
      "id": "buttonType:detailsIcon"
     },
     {
@@ -2731,6 +2737,10 @@
      "members": [
       "request"
      ]
+    },
+    {
+     "id": "cmd:coord_read",
+     "members": []
     },
     {
      "id": "cmd:cycle_pause",

@@ -12302,3 +12302,72 @@ The metadata are now CHANGED before the table is replaced too (an entry that is 
 **Code review R517 (2026-11-28; findings MT-I54–I56):** MT-I54 — a failed entry poll is never a verdict on the status object's old values: one bounded re-read, else `verified: false` "controller status not read", the question at the entry with nothing written (Start, Step from idle, run from line; `unchecked` still starts). MT-I55 — a program change or a run begun during a SENT start is recorded on the attempt: its own ok / accepted still decides (R504's sequence untouched), an ask it brings back opens nothing and the run from line's automatic consent is not sent. MT-I56 — the take-over of a finished idle main result sets its own context bound to the run record (the run's start, its start joints, the same publication) and the card names the take-over; the agreed browser proofs with a real worker, the final notes and the card are in `collisions.viewer.spec` (unchanged; eoffset enabled at 0 / another / unread; a tool dimension; a model change; the run's own beginning; the release at end, abort and a connection change).
 
 **Follow-up review R522 (2026-11-29; MT-I54 and MT-I56 closed, MT-I55's cases fixed; new MT-I64):** the late-question check counted every busy interpreter as "a run began" — the start's OWN preparation (the skip flag `#3116=0`, the toolsetter values) writes MDI before its record and AUTO write, so the valid ask at the record (publication changed) ended "superseded" with no question and no reason. Now only a PROGRAM run — its run record sent, AUTO, the interpreter busy, by its run id (App `programRunId`) — or a program change marks a sent attempt; a busy interpreter alone closes an OPEN question only (`machineBusy`). Codex's preparation probe: red at bfabf7d9, green now.
+
+## 2026-11-26 — F-G5X step 1: the coordinate basis is protected, not repaired (plans v1–v6, Codex R508–R513)
+
+**Decision.** The gateway owns ONE ledger of what it knows about the frame
+LinuxCNC's interpreter applies; every own write books its possible effect
+before it, by NML operation; only a FULL component read through the
+interpreter's Python binding confirms. A config without `[PYTHON]` (DETECTOR
+path) never reaches CONFIRMED: under the default `active` delivery its
+Touch-off and Zero are refused in every state and every start is unverified;
+`interim` (explicit, Q511-1) keeps the dbd14cab touch-off there. The shipped
+3- and 5-axis examples get a `[PYTHON]` section pointing at the shared asset
+`examples/sim_config/python/read_toplevel.py` (install_examples, ownership
+per INI, opt-out `--no-python-read`).
+
+**Why.** An abort drops queued coordinate messages: the status then shows
+other offsets than the interpreter applies — a start was recorded VERIFIED
+while the machine went to X14.0904 Y10.8335 against a preview at X10 Y10
+(native, dbd14cab). Three rounds offered a confirmation without a full read
+(a poll sequence, the parameter file's inode, a point compare); each was
+refuted (R508–R510). A point agreement proves nothing about the path that
+follows (R510 A: R90 vs R0 agree at the origin).
+
+**Not in this step.** The automatic recovery of the STATUS (step 2). The
+start's ask and consent belong to the start package (feat/start-ask); this
+branch supplies the seam `get_coord_basis_unconfirmed` at the same place.
+
+**Merge consequence (plan v5 §8).** `active` on the operator's machine
+(no `[PYTHON]` as of now) refuses Touch-off and Zero; development reaches
+the machine before every start — the merge waits for Q509-2 or Q511-1.
+
+Details: docs/architecture/safety-and-permissions.md "The coordinate basis".
+
+## 2026-11-26 (evening) — F-G5X: the operator's decisions — fewer messages, the read at every start
+
+**The principle (operator):** "Reduce messages. They confuse a plain
+operator. Only when truly necessary. Otherwise design the software so the
+need never arises, or take the safe decision ourselves."
+
+- **Q509-2 yes:** `[PYTHON]` goes into the machine INI (with the operator's
+  go, at the update) — the machine becomes the PYTHON path.
+- **Q508-1b yes:** a start from ON+AUTO idle detours AUTO → MDI → read →
+  AUTO (NR7: both switches on an empty queue have no coordinate effect).
+  "Run to M2, then start" never asks.
+- **Q509-1 / Q508-2:** no calm "not confirmed" line, no row mutes, no
+  tool-length notice. A mark only on a real finding, loud and short; the
+  strip title `G54?` only then.
+- **The check's verdict:** on an unconfirmed basis no Clear and no notice —
+  no verdict word (replaces plan v3 §10's "Check basis not confirmed"; the
+  "no Clear" contract stands).
+- **Offsets → Read:** only in capability `error` — the one state where no
+  read runs by itself and the touch-off stays refused (v5 §2.2: a
+  deliberate read is the agreed retry).
+- **Q508-4:** the foreign-command handling stays (other machines may run
+  halui); it causes a re-read, never a message.
+
+## 2026-11-28 — F-G5X R520: a read-back belongs to its Link; one neutral AUTO reason for the reads
+
+- **The named-row read-back** (set_wcs / clear_wcs) adopts into the table
+  only while the Link its write went through is still the published one —
+  re-admitted under `_link_lock` after the read's last await; the answer
+  judges the Link again after the stamp. A changed connection is said as
+  such ("Work offset written — connection changed, not read back"), never
+  as "not written" (Codex R520 MT-I57 Rest A).
+- **`parameterRead`'s AUTO reason** is "Not readable in AUTO — switch to MDI
+  first": the class serves the G30 Refresh and the coordinate Read, and a
+  G30 text at the Offsets' Read suggested a G30 operation (Codex R518/R520).
+  One class, one text — no per-command reason map beside
+  `GATE_REQUIREMENTS` (its decision and its message stay one table); the
+  control names what it reads. Capture and Save keep the G30 text.
