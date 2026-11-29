@@ -1,0 +1,24 @@
+{
+  "review": "R535",
+  "verdict": "agreement",
+  "head": "90a3f293eb7296e9c9045ad7e180bbf519d4b535",
+  "accepted_product_base": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+  "documentation_head": "b0c44ed71198e90f1465830168229faa8b156cd9",
+  "review_append": {
+    "previous_bytes": 1834519,
+    "previous_sha256": "c95ed472a3d1074abdc56fe912c161ea20c97b26f6b9e75db686c466e2b005e2",
+    "added_sha256": "3bf9685d03e5b9316117ef82d990309a90419fda8958373a9bcf45019d9f5acf"
+  },
+  "method": "Source review and offline saved-evidence audit only; no heavy lock, live connection, build or browser rerun.",
+  "evidence": [
+    {
+      "path": "docs/reviews/maschinentag.r535.codex-audit.py",
+      "sha256": "c98f85d39a89359653bb6e3c0680b5d3a0555a186702b19b24406a73d19e9b58"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r535.codex-audit.json",
+      "sha256": "a18c4218086c32a01043773627c5c3d2ef99999bf283d9a789470bcba76f3a56"
+    }
+  ],
+  "remaining": "Complete merge gate at 90a3f293 before ff; prior scope limits and delivery conditions remain."
+}

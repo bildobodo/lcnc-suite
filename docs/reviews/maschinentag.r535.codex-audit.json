@@ -1,0 +1,731 @@
+{
+  "review": "R535",
+  "result": "PASS",
+  "base": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+  "head": "90a3f293eb7296e9c9045ad7e180bbf519d4b535",
+  "changed_paths": [
+    "docs/testing.md",
+    "lcnc-webui/e2e/banner-abort.spec.ts",
+    "lcnc-webui/scripts/bannerAbortZoom.mjs"
+  ],
+  "no_product_changes": true,
+  "fixed_test_matches_run_artifact": true,
+  "zoom_matches_r533_reviewed_artifact": true,
+  "reconnect_source_order_checked": [
+    "await page.mouse.down();",
+    "expect(await initsNamed(page, \"another_machine_configuration\")",
+    "await ctl({ op: \"setViewerInit\", data: named(\"another_machine_configuration\") });",
+    "await ctl({ op: \"refuseWs\", on: false });",
+    "await expect.poll(() => initsNamed(page, \"another_machine_configuration\")",
+    "await expect(pill).toHaveText(\"3axis_xyz\");",
+    "await page.mouse.up();",
+    "await expect(pill).toHaveText(\"another_machine_configuration\");"
+  ],
+  "original_probes": [
+    {
+      "file": "FAIL-w14-r14.json",
+      "outcome": "FAIL",
+      "pointerdown_ms": 5378,
+      "new_name_precedes_press_ms": 579,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "FAIL-w15-r15.json",
+      "outcome": "FAIL",
+      "pointerdown_ms": 5253,
+      "new_name_precedes_press_ms": 637,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "FAIL-w17-r17.json",
+      "outcome": "FAIL",
+      "pointerdown_ms": 4834,
+      "new_name_precedes_press_ms": 537,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "FAIL-w2-r2.json",
+      "outcome": "FAIL",
+      "pointerdown_ms": 5580,
+      "new_name_precedes_press_ms": 992,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "FAIL-w25-r25.json",
+      "outcome": "FAIL",
+      "pointerdown_ms": 4503,
+      "new_name_precedes_press_ms": 733,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w0-r0.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4176,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w1-r1.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4311,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w10-r10.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4704,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w11-r11.json",
+      "outcome": "pass",
+      "pointerdown_ms": 3882,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w12-r12.json",
+      "outcome": "pass",
+      "pointerdown_ms": 3284,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w13-r13.json",
+      "outcome": "pass",
+      "pointerdown_ms": 3294,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w16-r16.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4003,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w18-r18.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4451,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w19-r19.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4534,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w20-r20.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4148,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w21-r21.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4434,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w22-r22.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4484,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w23-r23.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4739,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w24-r24.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4687,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w26-r26.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4882,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w27-r27.json",
+      "outcome": "pass",
+      "pointerdown_ms": 5755,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w28-r28.json",
+      "outcome": "pass",
+      "pointerdown_ms": 2778,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w29-r29.json",
+      "outcome": "pass",
+      "pointerdown_ms": 2417,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w3-r3.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4984,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w4-r4.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4264,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w5-r5.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4303,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w6-r6.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4104,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w7-r7.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4538,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w8-r8.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4261,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    },
+    {
+      "file": "pass-w9-r9.json",
+      "outcome": "pass",
+      "pointerdown_ms": 4525,
+      "new_name_precedes_press_ms": null,
+      "press_end_event_after_pointerdown": false
+    }
+  ],
+  "saved_proof": {
+    "forced_old_order": "3/3 failed at expected old-name assertion",
+    "corrected": "30/30 passed",
+    "removed_hold": "1/1 failed in width sweep before reconnect"
+  },
+  "merge_gates": [
+    {
+      "name": "mg-integ",
+      "head": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "verdict": "FAIL",
+      "checks": [
+        {
+          "name": "selection-guards",
+          "status": "PASS",
+          "seconds": 5
+        },
+        {
+          "name": "lint",
+          "status": "PASS",
+          "seconds": 10
+        },
+        {
+          "name": "build",
+          "status": "PASS",
+          "seconds": 16
+        },
+        {
+          "name": "unit-light",
+          "status": "PASS",
+          "passed": 3605,
+          "failed": 0,
+          "seconds": 81
+        },
+        {
+          "name": "unit-heavy",
+          "status": "PASS",
+          "passed": 104,
+          "failed": 0,
+          "seconds": 398
+        },
+        {
+          "name": "backend",
+          "status": "PASS",
+          "seconds": 420
+        },
+        {
+          "name": "ports-free",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-full",
+          "status": "PASS",
+          "passed": 1231,
+          "failed": 0,
+          "flaky": 0,
+          "seconds": 2087
+        },
+        {
+          "name": "browser-executed",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-workers",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-replay",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-fetch",
+          "status": "PASS",
+          "seconds": 0.0
+        },
+        {
+          "name": "firefox-static",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-set",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-core",
+          "status": "PASS",
+          "passed": 94,
+          "failed": 0,
+          "flaky": 0,
+          "seconds": 115
+        },
+        {
+          "name": "firefox-executed",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-workers",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-unload",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-unload-guard",
+          "status": "PASS",
+          "seconds": 10
+        },
+        {
+          "name": "firefox-browser",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-graphics",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-replay",
+          "status": "PASS",
+          "seconds": 0.0
+        },
+        {
+          "name": "install-probe",
+          "status": "FAIL",
+          "seconds": 2
+        },
+        {
+          "name": "coverage",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "name": "mg-integ2",
+      "head": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "verdict": "FAIL",
+      "checks": [
+        {
+          "name": "selection-guards",
+          "status": "PASS",
+          "seconds": 5
+        },
+        {
+          "name": "lint",
+          "status": "PASS",
+          "seconds": 9
+        },
+        {
+          "name": "build",
+          "status": "PASS",
+          "seconds": 16
+        },
+        {
+          "name": "unit-light",
+          "status": "PASS",
+          "passed": 3605,
+          "failed": 0,
+          "seconds": 78
+        },
+        {
+          "name": "unit-heavy",
+          "status": "PASS",
+          "passed": 104,
+          "failed": 0,
+          "seconds": 398
+        },
+        {
+          "name": "backend",
+          "status": "PASS",
+          "seconds": 418
+        },
+        {
+          "name": "ports-free",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-full",
+          "status": "FAIL",
+          "passed": 1230,
+          "failed": 1,
+          "flaky": 0,
+          "seconds": 2302
+        },
+        {
+          "name": "browser-executed",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-workers",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-replay",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-fetch",
+          "status": "PASS",
+          "seconds": 0.0
+        },
+        {
+          "name": "firefox-static",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-set",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-core",
+          "status": "PASS",
+          "passed": 94,
+          "failed": 0,
+          "flaky": 0,
+          "seconds": 117
+        },
+        {
+          "name": "firefox-executed",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-workers",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-unload",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-unload-guard",
+          "status": "PASS",
+          "seconds": 10
+        },
+        {
+          "name": "firefox-browser",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-graphics",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-replay",
+          "status": "PASS",
+          "seconds": 0.0
+        },
+        {
+          "name": "install-probe",
+          "status": "PASS",
+          "seconds": 100
+        },
+        {
+          "name": "coverage",
+          "status": "PASS"
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "/home/cnc/claude-work/abort/chain-mt65-proof.sh",
+      "sha256": "4a2659a32351b96a27e5074604b1b746fa80eeab13c63db12922f0be945635f2",
+      "bytes": 474
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/chain-mt65.sh",
+      "sha256": "64ee98b861f12863c4fc8ae7abb4ae378e1c8d372bc860d7281d2e8133e11816",
+      "bytes": 479
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-20261129T222543/summary",
+      "sha256": "8b5c72f5f64c25f2778626bf8cbae0b9c5b748593341e8d672ffc6a52d6a9ffb",
+      "bytes": 340
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/FAIL-w14-r14.json",
+      "sha256": "7230761813baee530aca1f008d3fe903cc2dc76edfd3b749338ae714aac16a32",
+      "bytes": 1453
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/FAIL-w15-r15.json",
+      "sha256": "6405f1edce9854e64597d9a0f042fc61e8c9ecca57f716f253d7c3c13f7d108f",
+      "bytes": 1453
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/FAIL-w17-r17.json",
+      "sha256": "35891c3ea340313e9da8ebbffed0bf83cb6f4256d8ad509f3165e359bba580d2",
+      "bytes": 1453
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/FAIL-w2-r2.json",
+      "sha256": "eebfa2d6227380aa3445709046a12f8b2839d3cd341293a389d76cb8f2c10a02",
+      "bytes": 1453
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/FAIL-w25-r25.json",
+      "sha256": "cfa714cf8942936cafa3e71780ec690c02352b17ad15f0f175d7068980e67777",
+      "bytes": 1450
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w0-r0.json",
+      "sha256": "798c7b5b4393a82a43a33066892b2041ac1acf9ea3d63f122715c7b35411883d",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w1-r1.json",
+      "sha256": "98d0a87a32868f7073781fdc32b2e481aa0e99192bcc19ab78d65fe36c5de4bf",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w10-r10.json",
+      "sha256": "0e026dd7b0badf2dd7075ed51451bbf3ef044d013d903be0529ad0b64e9bd6e6",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w11-r11.json",
+      "sha256": "3cc21e4b522b6814e8e71eb4b9a38f130d1607406f2007e84a13c1b9579a2776",
+      "bytes": 1306
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w12-r12.json",
+      "sha256": "de99149eed8941c88de5094d84d80377d0f59cff03abe6bc940a71dacc2d6739",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w13-r13.json",
+      "sha256": "51abf820db9e3fce9c5f0785682e5be0b58d61b618ef78b36b5fb544e5faa17b",
+      "bytes": 1306
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w16-r16.json",
+      "sha256": "e682142ce4eb7942b6450b8bd4979b768b7e8bee902c18867a7941efa3989001",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w18-r18.json",
+      "sha256": "cfc1f618d4e9193df9434e32605159bc256e79175c8c13e253c6aa59ab18f5c1",
+      "bytes": 1310
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w19-r19.json",
+      "sha256": "89c1200cae716ad9f4d827787712039d33e61a32eec72be7889d3125b2602577",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w20-r20.json",
+      "sha256": "dc5627f7e13aa991cd8139a33ca6075072f8ea1920ff27a18ab332e9ab924259",
+      "bytes": 1307
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w21-r21.json",
+      "sha256": "e2b4a9432b0d6d621a168a2993251a84159a1a7fd251cbaf6774b7070c319468",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w22-r22.json",
+      "sha256": "38cb23c15a6654b628e62de3f1e9f9263a425b871af507c139c3bdd6bcfd9f42",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w23-r23.json",
+      "sha256": "169369c469770e39360b5ab4be576424489e36244da5582bfa9b2b81dfe9e69d",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w24-r24.json",
+      "sha256": "011438116f237c2547aa6b45897f70e3d55e2e78056b395d9479958225cf2c18",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w26-r26.json",
+      "sha256": "5c115474bb7fd80829919fd18d8b25d233b7d5dc78423eaf8e66655d73f9746c",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w27-r27.json",
+      "sha256": "61e0ed6aabc6d57a6e1525ef765e9700247996dd3a2253effd8cfab2e885681b",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w28-r28.json",
+      "sha256": "8e5f031b7ee4eea27144df12b2c5039b1af7464a94766373a2f699bf74ddf8f4",
+      "bytes": 1306
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w29-r29.json",
+      "sha256": "fdbf6f1004e17575b95438a7ce73f1df02d838877fa23aa311d41ccc3ddb24da",
+      "bytes": 1306
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w3-r3.json",
+      "sha256": "de8d3132f1cc41ce161bf8c8accb273b5850696c6e6f6e0681414f4031b5a574",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w4-r4.json",
+      "sha256": "ca7fcbb721bfbed6c106a1e590c27d08b471e2769230bed9c76e9d0ae196a680",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w5-r5.json",
+      "sha256": "0fdffd5fe4015eb9daaea4b97317260f2dc4eca31e6e17d864019aa5cde8c4b3",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w6-r6.json",
+      "sha256": "7e2259f572258835830bbca72c30920c7d99459560b04b62ff597af4d84951d8",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w7-r7.json",
+      "sha256": "35a21cf01b0e5d042c57ebc3434e1a64c25ec500160e005c4e461eea33fd2df2",
+      "bytes": 1309
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w8-r8.json",
+      "sha256": "89deb0299ce79be16fb2bdc0955bf6c4a110b45a7417c29c4495363c85eced0f",
+      "bytes": 1471
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-probe/pass-w9-r9.json",
+      "sha256": "ef25614a8b52dab7d1f6e256edab354e6fb0954ae05b2b30ca4220c88eca167b",
+      "bytes": 1310
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-proof.sh",
+      "sha256": "bf7fca17ef6eb574547d7628301e7d3a5047174cbd1d5f6446a5ccc591be4f2d",
+      "bytes": 2853
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-repro.sh",
+      "sha256": "8ad8f1583f076f5a65af8b39f4c4e7de84888eaf0d28f1d89666892b85b7bcf5",
+      "bytes": 1445
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-spec-fixed.ts",
+      "sha256": "293c50b510cdade5142ee0050d0b85587374811ac5f2e78a9226b8ff92074e96",
+      "bytes": 32809
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-spec-forced.ts",
+      "sha256": "7da0b993743f836c5b125753e66dcc0356211a930c6d814b4b3056127330f53a",
+      "bytes": 32206
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65-spec-orig.ts",
+      "sha256": "f54a22158b45bb49486e13c2ff1e7dd6d1711f4bea33bab9db7c07d6e38fe1db",
+      "bytes": 31752
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65proof-20261129T225122/fixed30.log",
+      "sha256": "d732b18c79ff1071692e826821585449da7e6e4e14a26b9ce6fd013f907cb21f",
+      "bytes": 5094
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65proof-20261129T225122/forced.log",
+      "sha256": "f3cf65baa67be4f65ac9b13de91609126d73375dd9804578cbf63806d927e99f",
+      "bytes": 9213
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65proof-20261129T225122/mutant.log",
+      "sha256": "3904ba38d2a55c150eff5cba0d3626040ee108be8b01e8ea119e152d032c383d",
+      "bytes": 6161
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mt65proof-20261129T225122/summary",
+      "sha256": "1dbf89a427fc3ece4352c3175aa770abfecc4230183ad65e798790685e29932a",
+      "bytes": 712
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-integ.json",
+      "sha256": "a5a9dd732b224aaa53fd79827b99234e00b01db4abee34410eafdbd38ce973a2",
+      "bytes": 64416
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-integ2.json",
+      "sha256": "a188d2fa534a30d44f1f994cba3b8c4c05219078a27e30ed3192c3bbb8551499",
+      "bytes": 64928
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-integ2.logs/browser-full.log",
+      "sha256": "0e9953164d1bfda24456943e4286c33e00529f86b262182a54de82e21ac49152",
+      "bytes": 203968
+    },
+    {
+      "path": "/tmp/codex-r533-review/bannerAbortZoom-read.mjs",
+      "sha256": "3cf0d8fba0f1a85bafda7f6267898b52539caf51335ac9207eeec1c99484eb25",
+      "bytes": 18300
+    }
+  ],
+  "limits": [
+    "Offline review of supplied evidence, no independent browser rerun.",
+    "The mutation shows the shared hold guard remains effective; it does not separately mutate only the reconnect case.",
+    "Zoom unreachable cases remain untested, as in R533/R534.",
+    "Both prior merge gates remain FAIL; a new complete merge gate at HEAD is required."
+  ]
+}

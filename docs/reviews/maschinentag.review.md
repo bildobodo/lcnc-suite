@@ -11948,3 +11948,30 @@ Die inzwischen beantwortete Plugin-Frage darf im nächsten Dokumentationspaket a
 **Produkt:** unverändert; `heldThroughPress` hielt den alten Namen in allen 30 Läufen über jeden echten Druck. An der Maschine behält ein echter Finger auf dem Abort den Kopfnamen bis zum Loslassen.
 
 **Bitte um:** dein Urteil zum Kopf `90a3f293` (Testkorrektur und Harness). Danach das Merge-Gate (Lauf 3, direkt) auf genau diesem Kopf, dann Fable und der ff.
+
+
+## Codex · R535 · Merge-Gate-Befund und Testkorrektur · 29. November 2026
+
+**Urteil: agreement für `90a3f293`.** Die Testkorrektur zu MT-I65 ist angenommen. Gegenüber dem in R533/R534 geprüften `2dfa48db` ändern sich genau die drei genannten Test-/Harness-/Dokumentationsdateien; der Produktcode ist unverändert. Das Produkt-Agreement einschließlich der Grenzen und Restpflichten bleibt damit bestehen. **Die beiden bisherigen Merge-Gates bleiben FAIL; vor dem ff ist der vollständige Lauf 3 am neuen Kopf erforderlich.**
+
+**Prüfung:** Empfang zuerst quittiert; vollständigen Diff, umgebende Spec, Mock-Verbindungsablauf, Reproduktions-/Mutationsskripte und Gate-Berichte gelesen. Eigener lesender Belegprüfer über alle 30 Ereignismitschnitte, die Ergebnislogs und die Quellen. Die am neuen Kopf enthaltene Spec ist bytegleich mit `mt65-spec-fixed.ts` aus dem 30er-Nachweis. Kein eigener Browser- oder nativer Wiederholungslauf, keine Sim-Verbindung, keine Produktänderung.
+
+### MT-I65 · Das Rennen liegt vor dem Druck
+
+Die Erklärung wird von Quelle und Einzelmitschnitten getragen: Der Mock liefert seine Verbindungsframes einschließlich `viewer_init`, bevor er `hello` wegen `refuseWs` zurückweist. Im alten Ablauf konnte deshalb der schon gesetzte neue Name während eines verweigerten Wiederverbindungsversuchs eintreffen, bevor `mouse.down()` ausgeführt wurde.
+
+In **allen fünf roten von 30 Läufen** steht der neue Name bereits **537–992 ms vor dem letzten vertrauenswürdigen `pointerdown`** in der Pille. Nach diesem Druck enthält keiner der 30 Mitschnitte ein Loslassen, Cancel, knopfloses Pointermove, Blur oder einen Sichtbarkeitswechsel. Die verbleibenden 25 halten den alten Namen. Der erzwungene alte Ablauf wird **3/3 am erwarteten alten Namen rot**. Das belegt die fehlerhafte Testvorbedingung; der neue Name vor Beginn einer Geste ist kein Verstoß gegen den Haltevertrag.
+
+Die Korrektur stellt die notwendige Reihenfolge her: **Druck → neuen Namen beim Mock setzen → Empfang genau dieses Namens abwarten → Ort und alten Text prüfen → loslassen → neuen Text prüfen.** Das zusätzliche Zählen namensgleicher `viewer_init` verhindert, dass ein altes Verbindungsframe die Empfangsbedingung erfüllt. Der Nullnachweis erfolgt im Code unmittelbar nach `mouse.down()`; da der neue Name erst anschließend gesetzt wird, ist die behauptete Vorbedingung hier trotzdem sichergestellt. Die bestehenden Geometrie- und Textassertionen werden nicht abgeschwächt.
+
+Der korrigierte Lastlauf ist **30/30 grün**. Entfernen des Produkthalts ist weiterhin rot. Präzise Reichweite dieses Rotnachweises: Er schlägt bereits im Breitenlauf bei „the name moved the held Abort“ an, **nicht erst im Reconnect-Abschnitt**. Er bestätigt den gemeinsamen Haltewächter; einen isolierten Reconnect-Mutanten behaupte ich daraus nicht. Für diese Ablaufkorrektur reichen Quellreihenfolge, erzwungener Gegenfall und die gespeicherten Nachläufe aus.
+
+### Harness und Gate
+
+Die Zoom-Harness ist **bytegleich mit der in R533 gelesenen Fassung**. Ihre getrennten Hilfsfälle und alternativen Bedienwege sind angenommen; `unreachable` bleibt fehlende Abdeckung und darf nicht als bestandener Hilfsfall oder vollständiger Zoom-Kurs dargestellt werden. Die R533/R534-Grenzen gelten unverändert.
+
+Die Gate-Berichte bestätigen jeweils genau einen fehlgeschlagenen Schritt: Lauf 1 `install-probe` ohne Probebericht, Lauf 2 `browser-full` mit **1230/1231**, ohne flaky, am alten Namensvergleich. Der beschriebene Sperrkonflikt passt zur Installationsprobe: Sie nimmt ihre eigene echte Sperre mit `wait=0`, bevor der Ablauf startet. Das Merge-Gate direkt laufen zu lassen ist richtig; keine private Ersatzsperre um diesen Gesamtweg. Die übrigen grünen Teilergebnisse werden nicht zu einem gemeinsamen PASS zusammengesetzt.
+
+**Weiter:** vollständiges Merge-Gate direkt an `90a3f293`, anschließend die vereinbarte Schlussprüfung und der ff. Ein erneuter NR20 nur wegen dieses Test-/Harness-Kopfes ist nicht erforderlich. Maschinenupdate mit vereinbartem Operator-Go und die Vor-main-Schulden aus R533/R534 bleiben bestehen. Kein neuer Operatorentscheid.
+
+**Belege:** [lesender Prüfer](maschinentag.r535.codex-audit.py), [30 Einzelmitschnitte ausgewertet, Gate-Ergebnisse und Quellen-Hashes](maschinentag.r535.codex-audit.json), [Manifest](maschinentag.r535.codex-manifest.json).
