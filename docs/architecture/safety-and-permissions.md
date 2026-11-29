@@ -1576,6 +1576,15 @@ documented unstamped state — only while it is still that very entry
 Link, a reseed) is neither overwritten nor removed. The
 answer keeps "Work offset written — connection changed, not read back".
 
+**After R523 (F1 of the joint natives):** the gateway's OWN parameter
+writes whose targets all lie outside the coordinate state book NONE: the
+provenance stamp rows and the var-file numbers (#3000–#3999), by the
+write's origin (`_OwnParamWrite`) and its parsed targets
+(`coord_basis.own_param_write_effect`, an exact list; one target outside —
+ALL). A user's MDI with any `#` stays ALL (v2 §7). So a set/clear on an A
+machine ends CONFIRMED: the post-write read is no longer withdrawn by the
+stamp that follows it.
+
 **The three moments** (v3 §5.4): the read the start's verdict rests on; the
 run record's `coord` (rev, the read's id and time, the term's reason) —
 immutable with the record, kept in the gateway and the trace

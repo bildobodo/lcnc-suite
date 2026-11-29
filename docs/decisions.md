@@ -12351,3 +12351,30 @@ need never arises, or take the safe decision ourselves."
   One class, one text — no per-command reason map beside
   `GATE_REQUIREMENTS` (its decision and its message stay one table); the
   control names what it reads. Capture and Save keep the G30 text.
+
+## 2026-11-29 — F-G5X after R523: the gateway's own non-coordinate parameter writes book NONE (F1 of the joint natives)
+
+**For the integ review — a change after Codex R523's agreement at 2dda1e8a.**
+The joint-head native `20261129T121332-fg5x-5axis_xyzac-python-wcs` (F1):
+after `set_wcs` on an A machine the basis was UNCONFIRMED although the
+post-write full read had just confirmed it — the provenance stamp MDI
+(`#5231…=`, rev 9) and the #3116 skip-flag clear (rev 10) booked ALL by
+`mdi_effect`'s "any `#` is ALL" (v2 §7).
+
+- A parameter write the GATEWAY constructs carries its origin to the
+  booking (`_OwnParamWrite`, `_cmd_blocking(coord_own=…)`): the stamp rows
+  (`_stamp_wcs_rows`, both MDIs) and every chunk of the var-file writer
+  (`_apply_probe_vars_detail`: probe.set_vars, the toolsetter sync, the
+  #3116 clear).
+- Its line books NONE only when it is exactly `#n=%.6f` items and EVERY
+  target is on the exact list (`coord_basis.own_param_write_effect`):
+  `PROV_STAMP_PARAMS` (#5231+20(n−1) … +5, n = 1..9) and `WEBUI_VAR_PARAMS`
+  (#3000–#3999). Anything else — another word, an expression, a comment, one
+  target outside (a coordinate row) — ALL (fail closed).
+- The stamp rows lie in the gap #5211+20n … #5220+20n of each row, which
+  LinuxCNC 2.9.4 never uses: rows are #5201+20n … #5210+20n
+  (interp_convert.cc / interp_find.cc), the interpreter's literal 52xx/53xx
+  numbers name none of them (#5399 is M66's).
+- A user's MDI never takes this path: by origin, not by pattern — a
+  byte-identical `#3116=0.000000` typed by the operator books ALL as before.
+- The G30 write (`#518x=`) keeps ALL: not on the list.

@@ -1233,3 +1233,102 @@ class TestR521RealStamp(_Base):
 
     def test_mixed_clear_keeps_a_newer_entry(self):
         self._mixed_case("newer")
+
+
+class TestF1OwnParamWrites(_Base):
+    """F1 of the joint natives (20261129T121332, after R523): the gateway's
+    OWN parameter writes whose targets all lie outside the coordinate state
+    (its provenance stamp rows, the var-file numbers #3000–#3999) book NONE —
+    by the write's ORIGIN (an _OwnParamWrite object) and the parsed targets;
+    a user's MDI with any # stays ALL; one target outside the list is ALL."""
+
+    def setUp(self):
+        super().setUp()
+        _touchoff_setup(self)
+        import copy
+        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gateway._prov_cache)
+
+        def restore():
+            for i, r in enumerate(wcs):
+                gateway._wcs_cache[i] = r
+            gateway._prov_cache.clear()
+            gateway._prov_cache.update(prov)
+        self.addCleanup(restore)
+
+    def _a_machine(self):
+        st = self.ctl.conn.stat
+        st.axis_mask = 0b1111                    # X Y Z A: the real stamp runs
+        st.joint_actual_position = (0.0,) * 9
+
+    def _booked(self, fn):
+        import unittest.mock as um
+        with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
+            out = fn()
+        return out, [c.kwargs for c in emit.call_args_list if c.args and c.args[0] == "coord.booked"]
+
+    def test_set_wcs_on_an_a_machine_ends_confirmed(self):
+        """W1 of the native, as a unit: the post-write full read confirms,
+        the real stamp MDI that follows books nothing."""
+        self._a_machine()
+        orig = self.ctl._answer
+
+        def answer(line):
+            if line.startswith("G10 L2 P1 X"):
+                self.ctl.interp["params[5221]"] = 7.0
+                self.ctl.interp["params[5222]"] = 3.0
+            orig(line)
+        self.ctl._answer = answer
+
+        def go():
+            gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+
+            async def send():
+                return await gateway.handle_command({"cmd": "set_wcs", "target": "G54", "x": 7, "y": 3, "z": 0}, True)
+            return _run(with_poller(self.ctl, send()))
+        r, booked = self._booked(go)
+        self.assertTrue(r["ok"], r)
+        stamp = f"#{gateway.wcs_prov_params(1)['kins']}="
+        self.assertTrue(any(c[0] == "mdi" and c[1][0].startswith(stamp) for c in self.ctl.calls), "the real stamp ran")
+        self.assertEqual(gateway._prov_cache[1]["x"], 7.0)
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+        self.assertIsNone(gateway.coordinate_basis_reason(cb.need_display()))
+        self.assertEqual(booked[-1].get("op"), "mode", "the last booking is the read's own switch, not the stamp")
+
+    def test_the_skip_flag_clear_books_none(self):
+        self.read()
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+        rev = self.snap().rev
+        (_file_ok, mdi_ok), booked = self._booked(lambda: _run(gateway._apply_probe_vars({"3116": 0}, True)))
+        self.assertTrue(mdi_ok)
+        self.assertTrue(any(c[0] == "mdi" and c[1][0] == "#3116=0.000000" for c in self.ctl.calls))
+        self.assertNotIn("mdi", [b.get("op") for b in booked], booked)
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+        self.assertLessEqual(self.snap().rev - rev, 1, "at most the mode switch's own booking")
+
+    def test_a_user_mdi_of_the_same_text_books_all(self):
+        self.read()
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "#3116=0.000000"), wait=1))
+        self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
+
+    def test_a_user_mdi_through_the_command_books_all(self):
+        self.read()
+        gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+
+        async def send():
+            return await gateway.handle_command({"cmd": "mdi", "text": "#3116=0.000000"}, True)   # byte-identical with an own write
+        r = _run(with_poller(self.ctl, send()))
+        self.assertTrue(r.get("ok"), r)
+        self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
+
+    def test_a_mixed_own_write_books_all(self):
+        self.read()
+        line = "#5231=1.000000 #5221=7.000000"            # a stamp row + a coordinate row
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, line), wait=1,
+                                   coord_own=gateway._OwnParamWrite(line)))
+        self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
+
+    def test_an_own_write_object_owns_only_its_text(self):
+        self.read()
+        _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "#3116=0.000000"), wait=1,
+                                   coord_own=gateway._OwnParamWrite("#3117=0.000000")))
+        self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
