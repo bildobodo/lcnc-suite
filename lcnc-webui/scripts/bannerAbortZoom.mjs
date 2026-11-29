@@ -12,8 +12,11 @@
 //   the zoomed CSS width and devicePixelRatio 1.5 because the browser zoomed.
 // - Firefox (the PINNED Mozilla Firefox, BiDi — LCNC_FIREFOX): the browser's
 //   own scaling, `layout.css.devPixelsPerPx` = 1.5 (its default-zoom content
-//   preference had no drivable path, 2026-11-28); kiosk, so its window is the
-//   display's screen — run it on a screen of exactly the window's size.
+//   preference had no drivable path, 2026-11-28). Without a window manager
+//   its kiosk does nothing and a new window takes 90 % of the screen, so it
+//   runs one window per screen of window ÷ 0.9 (measured on Xvfb 2026-11-29:
+//   1000×1334 → 900 × 1200, 1423×889 → 1281 × 799.5, 1112×889 → 999 × 799.5);
+//   the zoom check below proves the CSS width it got.
 //
 // Every layout read is trusted only after the page PROVED it renders: two
 // animation frames within 2 s and a visible document, checked before each
@@ -31,7 +34,7 @@
 //
 //   xvfb-run -a -s "-screen 0 1920x1400x24" node scripts/bannerAbortZoom.mjs [--window 900x1200]… <out.json>
 //   LCNC_FIREFOX=$(python3 ../scripts/fetch_firefox.py path) \
-//     xvfb-run -a -s "-screen 0 900x1200x24" node scripts/bannerAbortZoom.mjs --browser firefox --window 900x1200 <out.json>
+//     xvfb-run -a -s "-screen 0 1000x1334x24" node scripts/bannerAbortZoom.mjs --browser firefox --window 900x1200 <out.json>
 //
 // Not part of the suite (a display is required): run under the heavy lock
 // once per package, its report filed with the build.
@@ -65,7 +68,7 @@ const WINDOWS = (wanted.length ? wanted : ALL_WINDOWS).map(s => {
   return { name: s, w, h };
 });
 if (BROWSER === "firefox" && WINDOWS.length !== 1)
-  throw new Error("Firefox runs kiosk: one --window per run, on a screen of exactly that size");
+  throw new Error("Firefox: one --window per run, on a screen of window ÷ 0.9 (its new window takes 90 %)");
 const FIREFOX = process.env.LCNC_FIREFOX;
 if (BROWSER === "firefox" && !FIREFOX) throw new Error("LCNC_FIREFOX names no Firefox binary (scripts/fetch_firefox.py path)");
 const PICS = OUT.replace(/\.json$/, "") + "-pics";
@@ -242,7 +245,7 @@ async function measure(page, win, report) {
 
 const report = { browser: BROWSER, zoom: ZOOM, windows: [], fail: [],
   method: BROWSER === "chromium" ? "Chromium headed, profile default_zoom_level = 150 %"
-    : "the pinned Firefox headed (BiDi), layout.css.devPixelsPerPx = 1.5, kiosk on a screen of the window's size",
+    : "the pinned Firefox headed (BiDi), layout.css.devPixelsPerPx = 1.5, its window 90 % of a screen of window ÷ 0.9",
   display: process.env.DISPLAY };
 const udd = mkdtempSync(path.join(tmpdir(), "abort-zoom-"));
 try {
