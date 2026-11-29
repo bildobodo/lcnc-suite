@@ -1,0 +1,379 @@
+{
+  "source": "/tmp/codex-r524-review",
+  "counterControl": true,
+  "scope": "actual App watches with Vue scheduling; status input sequences",
+  "results": [
+    {
+      "action": "start",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 2
+        },
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-busy-seen",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "start",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-first-seen-idle",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "start",
+      "events": [
+        {
+          "id": 31,
+          "state": "sending",
+          "mode": 2,
+          "interp": 1
+        },
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-sending-then-sent-idle",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "start",
+      "events": [
+        {
+          "mode": 3,
+          "interp": 2
+        },
+        {
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "asking",
+      "overtaken": null,
+      "sends": 1,
+      "reports": [],
+      "case": "own-mdi-control",
+      "expected": "asking",
+      "passes": true
+    },
+    {
+      "action": "start",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ok",
+      "state": "started",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "started",
+          "error": null
+        }
+      ],
+      "case": "own-ok-control",
+      "expected": "started",
+      "passes": true
+    },
+    {
+      "action": "step",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 2
+        },
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-busy-seen",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "step",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-first-seen-idle",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "step",
+      "events": [
+        {
+          "id": 31,
+          "state": "sending",
+          "mode": 2,
+          "interp": 1
+        },
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-sending-then-sent-idle",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "step",
+      "events": [
+        {
+          "mode": 3,
+          "interp": 2
+        },
+        {
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "asking",
+      "overtaken": null,
+      "sends": 1,
+      "reports": [],
+      "case": "own-mdi-control",
+      "expected": "asking",
+      "passes": true
+    },
+    {
+      "action": "step",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ok",
+      "state": "started",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "started",
+          "error": null
+        }
+      ],
+      "case": "own-ok-control",
+      "expected": "started",
+      "passes": true
+    },
+    {
+      "action": "rfl",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 2
+        },
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-busy-seen",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "rfl",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-first-seen-idle",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "rfl",
+      "events": [
+        {
+          "id": 31,
+          "state": "sending",
+          "mode": 2,
+          "interp": 1
+        },
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "superseded",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "superseded",
+          "error": "a run began"
+        }
+      ],
+      "case": "foreign-sending-then-sent-idle",
+      "expected": "superseded",
+      "passes": true
+    },
+    {
+      "action": "rfl",
+      "events": [
+        {
+          "mode": 3,
+          "interp": 2
+        },
+        {
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ask",
+      "state": "submitting",
+      "overtaken": null,
+      "sends": 2,
+      "reports": [],
+      "case": "own-mdi-control",
+      "expected": "submitting",
+      "passes": true
+    },
+    {
+      "action": "rfl",
+      "events": [
+        {
+          "id": 31,
+          "mode": 2,
+          "interp": 1
+        }
+      ],
+      "outcome": "ok",
+      "state": "started",
+      "overtaken": "a run began",
+      "sends": 1,
+      "reports": [
+        {
+          "state": "started",
+          "error": null
+        }
+      ],
+      "case": "own-ok-control",
+      "expected": "started",
+      "passes": true
+    }
+  ]
+}

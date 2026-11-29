@@ -1,0 +1,78 @@
+{
+  "round": "R524",
+  "base": "dbd14cab",
+  "head": "a7222796ab5da70af3b756fe3c346ad00ab5578e",
+  "delta": "bfabf7d9..a7222796",
+  "scope": "review only, isolated archive; no own browser/native/live run, no product edit",
+  "own_results": {
+    "unit": "4 files / 65 tests passed",
+    "R522_preparation_page_probe": "unchanged source and saved gateway input, 6/6 passed",
+    "short_run_probe": "actual Vue and verbatim App watches, 6 failed + 9 passed",
+    "counter_control": "only locally extracted predicate changed, 15/15 passed; not a full implementation",
+    "gateway_record": "actual fake-controller handler and status projection: one AUTO, record remains sent at Idle"
+  },
+  "commands": [
+    "cd lcnc-webui && node node_modules/vitest/vitest.mjs run src/startAttempt.test.ts src/startCheck.test.ts src/runBasis.test.ts src/viewer/checkContext.test.ts src/viewer/colJobKey.test.ts --allowOnly=false --retry=0",
+    "node preparation-page-probe.cjs /tmp/codex-r524-review /tmp/codex-r524-review/preparation-gateway.json",
+    "node short-run-probe.cjs /tmp/codex-r524-review",
+    "node short-run-probe.cjs /tmp/codex-r524-review --sent-only-control",
+    "cd lcnc-gateway && timeout 30 /home/cnc/lcnc-suite-start/lcnc-gateway/.venv/bin/python3 codex_short_run_wire.py"
+  ],
+  "reproduction": "Archive the pinned head into an isolated copy; probes take that tree as argv[2]. JS dependencies are read from the start worktree. Place short-run-wire.py in the archive lcnc-gateway; it imports conftest before gateway. The preparation input is the unchanged saved R522 fake-controller sequence, not a fresh native run.",
+  "unit_note": "src/runBasis.test.ts does not exist; four files selected. runBasis.ts is separately loaded by short-run-probe.cjs.",
+  "limitations": [
+    "Status/late-answer order is a controlled Vue sequence, not a new browser timing reproduction.",
+    "No unsafe AUTO execution demonstrated by the page probe; gateway consent admission remains separate.",
+    "Counter-control identifies the busy-state filter; no claim of complete run/connection identity implementation."
+  ],
+  "artifacts": [
+    {
+      "path": "maschinentag.r524.codex-preparation-input.json",
+      "sha256": "0d1ebb1dff1693b194a996e949202bb32142b8382c406cbb20e1c974457ec0bf"
+    },
+    {
+      "path": "maschinentag.r524.codex-preparation-page-probe.cjs",
+      "sha256": "f1bab4911e0455624cd69ac1d091a83f00a7c15eb8f408bfc8afe67797826449"
+    },
+    {
+      "path": "maschinentag.r524.codex-preparation-results.json",
+      "sha256": "cfe11470d5aba78b34b41ba36db64f46c17e79d9e28f1738c0f7d1c759238ab2"
+    },
+    {
+      "path": "maschinentag.r524.codex-read-evidence.json",
+      "sha256": "80078a2c002bff2907e96620f9ff701eaed0f3afe32b8963c0b3b2376915e839"
+    },
+    {
+      "path": "maschinentag.r524.codex-short-run-counter-control.json",
+      "sha256": "0faa072aa4739019be41c93ba15f35a825148304c4491aff9e0a754eceb34894"
+    },
+    {
+      "path": "maschinentag.r524.codex-short-run-exits.json",
+      "sha256": "216120e6b10cfe9f78159077a370374b7dd980451cfa20a4ea426922e8a03148"
+    },
+    {
+      "path": "maschinentag.r524.codex-short-run-head.json",
+      "sha256": "846ceaf13b63a3ff523afeaacf86e3307deec2379cf26ba55adf03795eab4268"
+    },
+    {
+      "path": "maschinentag.r524.codex-short-run-probe.cjs",
+      "sha256": "ba1f4f466fc57df3ef3e655b80cafd8b303b77d1209b99675a3107c1e0d14322"
+    },
+    {
+      "path": "maschinentag.r524.codex-short-run-wire.py",
+      "sha256": "7d3e121b4188f666f7d66a23b4b9b1c4912ea2de1be5439a1c0752982814814b"
+    },
+    {
+      "path": "maschinentag.r524.codex-short-run-wire.txt",
+      "sha256": "a4b8f289e6e6c6fabc993932e1f55a4c187cdb023e323edcea16203ecaf55116"
+    },
+    {
+      "path": "maschinentag.r524.codex-source.txt",
+      "sha256": "3009f4994b99a52cb96efb2fa61f44d896abd858f4367c0841783fa4fc6fc9bb"
+    },
+    {
+      "path": "maschinentag.r524.codex-tests.txt",
+      "sha256": "344cc166c5a44aaa022b944a08c4451051aefb8e145d091d8dc3b8d84758ea99"
+    }
+  ]
+}

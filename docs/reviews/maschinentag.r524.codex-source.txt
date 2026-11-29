@@ -1,0 +1,191 @@
+a7222796ab5da70af3b756fe3c346ad00ab5578e lcnc-webui/src/App.vue:1923-1943
+1923: // the ground of an open question changed: it closes (a sent start's own
+1924: // reply decides — startAttempt.ts)
+1925: watch(activeProgramId, () => startAttempts.supersede("program changed"));
+1926: watch(connected, (c) => { if (!c) startAttempts.connectionLost(); });
+1927: // a busy interpreter — MDI included — closes an OPEN question only: a sent
+1928: // start's own preparation writes MDI before its record and AUTO write, and
+1929: // their question stays its own (Codex R522 MT-I64)
+1930: watch(() => status.value?.data?.interp_state, (st) => {
+1931:   if (st != null && st !== INTERP_IDLE) startAttempts.machineBusy("a run began");
+1932: });
+1933: // a PROGRAM run began — its record sent, AUTO, the interpreter busy
+1934: // (runInProgress), by its run id: the ground of a sent start's later question
+1935: // moved (R517 MT-I55; its own ok / accepted still decides)
+1936: const programRunId = computed(() => {
+1937:   const d = status.value?.data, rb = runBasis.value;
+1938:   return rb && runInProgress(rb, d?.task_mode, d?.interp_state, TASK_MODE_AUTO, INTERP_IDLE) ? rb.runId : null;
+1939: });
+1940: watch(programRunId, (id) => { if (id != null) startAttempts.supersede("a run began"); });
+1941: watch(rflStatus, (st) => { if (st) startAttempts.onRflStatus(st); });
+1942: // an Abort or E-Stop voided the gateway's open ask (Codex R505 S3)
+1943: watch(startAskVoided, (v) => { if (v) startAttempts.onVoided(v.askId, v.attempt); });
+
+a7222796ab5da70af3b756fe3c346ad00ab5578e lcnc-webui/src/startAttempt.ts:118-190
+118: 
+119:   /** The program changed or a PROGRAM run began (App: the run record sent,
+120:    *  AUTO, the interpreter busy). An open question is about another ground —
+121:    *  it closes. A SENT start's own reply decides its outcome (never a watcher:
+122:    *  ok / accepted — the run that began may be its own, R504 point 6), but
+123:    *  the change is RECORDED: a question that reply brings back is about the
+124:    *  old ground and opens nothing (Codex R517 MT-I55). */
+125:   function supersede(why: string): void {
+126:     const a = current.value;
+127:     if (!a) return;
+128:     if (a.state === "asking") set(a, { state: "superseded", error: why });
+129:     else if (SENT.has(a.state) && !a.overtaken) set(a, { overtaken: why });
+130:   }
+131: 
+132:   /** The interpreter left idle — ANY reason, MDI included. An open question
+133:    *  closes, as ever. A SENT start records nothing (Codex R522 MT-I64): its
+134:    *  own preparation writes MDI (the skip flag, the toolsetter values) before
+135:    *  the record and the AUTO write, and their question stays this start's; a
+136:    *  busy interpreter alone is no proof of a foreign run — a program run is
+137:    *  (`supersede`). */
+138:   function machineBusy(why: string): void {
+139:     const a = current.value;
+140:     if (a && a.state === "asking") set(a, { state: "superseded", error: why });
+141:   }
+142: 
+143:   /** The connection ended: an open question closes; a SENT start's outcome
+144:    *  is unknown — said, never retried (MT502-04). */
+145:   function connectionLost(): void {
+146:     const a = current.value;
+147:     if (!a || !live()) return;
+148:     if (a.state === "asking") set(a, { state: "superseded", error: "connection lost" });
+149:     else set(a, { state: "no_reply", error: "connection lost" });
+150:   }
+151: 
+152:   function onReply(id: number, reqId: string, r: Record<string, unknown> | null): void {
+153:     const a = current.value;
+154:     if (!a || a.id !== id || a.reqId !== reqId || !SENT.has(a.state)) return;   // a late or foreign reply
+155:     if (deps.connKey() !== a.conn) { set(a, { state: "superseded", error: "connection changed" }); return; }
+156:     if (r === null) { set(a, { state: "no_reply", error: "no reply" }); return; }
+157:     if (r.attempt !== undefined && r.attempt !== a.id) return;
+158:     if (r.ok === true) {
+159:       if (r.rfl === "accepted" && typeof r.seq_id === "number") {
+160:         set(a, { state: "sequence", seqId: r.seq_id });
+161:         if (lastRfl) onRflStatus(lastRfl);   // a status that came before the reply
+162:         return;
+163:       }
+164:       set(a, { state: "started" });
+165:       return;
+166:     }
+167:     const ask = r.ask as StartAsk | undefined;
+168:     if (ask && typeof ask === "object" && typeof ask.ask_id === "number") {
+169:       if (ask.attempt !== a.id || ask.program_id !== a.programId || ask.action !== a.action) {
+170:         set(a, { state: "refused", error: "the question names another start" });
+171:         return;
+172:       }
+173:       // the ground moved while this send was on its way (Codex R517 MT-I55):
+174:       // a question — and above all the run from line's automatic consent —
+175:       // only on the ground it was sent on. An ask means this start's AUTO was
+176:       // not written (its own preparation may have run MDI — no run, R522
+177:       // MT-I64), so a PROGRAM run that began meanwhile is not its own
+178:       const moved = a.overtaken ?? (deps.activeProgramId() !== a.programId ? "program changed" : null);
+179:       if (moved) { set(a, { state: "superseded", error: moved }); return; }
+180:       // Run from line (v3 §D.1, Codex R503 Q-C7): the dialog's hold already
+181:       // authorised the unchecked run of exactly this job — an ask AT THE
+182:       // ENTRY that names it is answered once, with the identical job
+183:       if (a.action === "rfl" && a.state === "awaiting" && ask.at === "entry" && ask.offers.includes("unchecked")
+184:           && ask.version === a.base.version && ask.start_line === a.base.line) {
+185:         set(a, { state: "submitting", ask });
+186:         emit(current.value!, { consent: { ask_id: ask.ask_id, kind: "unchecked" } });
+187:         return;
+188:       }
+189:       set(a, { state: "asking", ask });
+190:       return;
+
+a7222796ab5da70af3b756fe3c346ad00ab5578e lcnc-webui/src/runBasis.ts:197-200
+197: export function runInProgress(rb: RunBasis | null, taskMode: unknown, interpState: unknown,
+198:                               modeAuto: number, interpIdle: number): boolean {
+199:   return !!rb && rb.state === "sent" && taskMode === modeAuto && interpState != null && interpState !== interpIdle;
+200: }
+
+a7222796ab5da70af3b756fe3c346ad00ab5578e lcnc-gateway/gateway.py:5191-5197
+5191: def _run_basis_status() -> Optional[Dict[str, Any]]:
+5192:     """The status wire's `run_basis`: the run's basis without its parse
+5193:     context (that stays here)."""
+5194:     rb = _run_basis
+5195:     if rb is None:
+5196:         return None
+5197:     return {k: v for k, v in rb.items() if k not in ("ctx", "_against")}
+
+a7222796ab5da70af3b756fe3c346ad00ab5578e lcnc-gateway/gateway.py:15164-15173
+15164:                         reader_stale=_reader_is_stale(),
+15165:                         safety_chain=_safety_chain_reason(),
+15166:                         preview_refresh=_bulk.preview_refresh_status(),
+15167:                         preview_table_stale=_bulk.table_stale,
+15168:                         preview_tool_basis=_bulk.tool_basis_status(),
+15169:                         preview_origin=_bulk.preview_origin_status(),
+15170:                         drift_decision=_drift_decision_status(),
+15171:                         preview_wait=_preview_wait_status(),
+15172:                         run_basis=_run_basis_status(),
+15173:                         config_warning=(
+
+a7222796ab5da70af3b756fe3c346ad00ab5578e lcnc-webui/e2e/start-ask.spec.ts:132-166
+132: test("a question that comes back after another client's run began opens nothing (Codex R517 MT-I55)", async ({ page }) => {
+133:   await ready(page);
+134:   // the ask 3 s late (real time): another client's run begins and ends while
+135:   // this start is on its way — the question is about the old ground
+136:   await ctl({ op: "startPolicy", policy: { ask: ASK, delayMs: 3000 } });
+137:   await hold(page, startBtn(page));
+138:   await expect.poll(async () => (await starts()).length).toBe(1);
+139:   // a PROGRAM run — its own run record, sent (a busy interpreter alone is no
+140:   // run: Codex R522 MT-I64)
+141:   await ctl({ op: "status_delta", envelope: { run_basis: FOREIGN_RUN }, data: { task_mode: 2, interp_state: 2 } });
+142:   await expect(page.locator(".statusBanner"), "the foreign run is on screen").toContainText(/RUNNING/i);
+143:   await ctl({ op: "status_delta", data: { task_mode: 1, interp_state: 1 } });
+144:   await expect(page.locator(".statusBanner")).not.toContainText(/RUNNING/i);
+145:   // an open question would hold every press ("asking"): a NEW attempt goes
+146:   // out only once the late ask came back and opened nothing
+147:   await expect.poll(async () => {
+148:     await hold(page, startBtn(page));
+149:     return (await starts()).map(c => c.attempt);
+150:   }, { timeout: 20_000, intervals: [1000] }).toEqual([1, 2]);
+151: });
+152: 
+153: test("after the start's own MDI preparation the question at its record opens (Codex R522 MT-I64)", async ({ page }) => {
+154:   await ready(page);
+155:   // the ask at the RECORD 3 s late: before it the gateway's own preparation of
+156:   // this start wrote MDI (the skip flag) — MODE_MDI, the interpreter busy, idle again
+157:   await ctl({ op: "startPolicy", policy: { ask: { ...ASK, at: "record", reason: "publication_changed", version: 11,
+158:     offers: ["unchecked"] }, delayMs: 3000 } });
+159:   await hold(page, startBtn(page));
+160:   await expect.poll(async () => (await starts()).length).toBe(1);
+161:   await ctl({ op: "status_delta", data: { task_mode: 3, interp_state: 2 } });
+162:   await expect(page.locator(".statusBanner"), "its own MDI is on screen").toContainText(/RUNNING/i);
+163:   await ctl({ op: "status_delta", data: { task_mode: 2, interp_state: 1 } });
+164:   await expect(page.locator(".statusBanner")).not.toContainText(/RUNNING/i);
+165:   await expect(dialog(page), "the question this start owes is asked").toBeVisible({ timeout: 10_000 });
+166: });
+
+a7222796ab5da70af3b756fe3c346ad00ab5578e lcnc-webui/e2e/collisions.viewer.spec.ts:2759-2786
+2759: }
+2760: 
+2761: test("a model change before the run's start: the run's own check on the new model, never the old result (R504 B, R517 MT-I56)", async ({ page, context }) => {
+2762:   test.setTimeout(150_000);
+2763:   const file = "/rerun-model.ngc";
+2764:   const idle = await reuseReady(page, context, file, 5121);
+2765:   await ctl({ op: "quiet", on: true });
+2766:   const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
+2767:   try {
+2768:     // the bed 0.01 mm higher: another model key. The finished idle result is
+2769:     // still there at the run's entry (the key's modelKey mutant took it over,
+2770:     // R517 mutants) — the model key alone keeps it from the run
+2771:     const parts = machine.parts.map((p: any) => (p.id === "machine_bed" ? { ...p, translate: [0, 0, 0.01] } : p));
+2772:     await ctl({ op: "setViewerInit", data: { units: "mm", stl_base_url: "/xyzac-model/", axes: ["X", "Y", "Z", "A", "C"],
+2773:       parts, groups: machine.groups, kinematics: machine.kinematics, workGroup: machine.workGroup, toolGroup: machine.toolGroup } });
+2774:     await enterProvenRun(file, 5121, 23, startFrom(idle.basis));
+2775:     // its own check finished OR the old result taken over — then never the take-over
+2776:     await expect.poll(async () => { const l = await runLog(page); return l.includes("done") || l.includes("reuse"); },
+2777:       { timeout: 90_000 }).toBe(true);
+2778:     expect(await runLog(page), "never taken over").not.toContain("reuse");
+2779:     expect(await runLog(page)).toContain("done");
+2780:   } finally {
+2781:     clearInterval(answering);
+2782:   }
+2783:   expect((await activity(page)).starts).toBeGreaterThan(idle.starts);
+2784:   expect((await basisOf(page))?.kind).toBe("run");
+2785:   const card = await basisCard(page);
+2786:   expect(card).toContain("The run's start (run 23)");

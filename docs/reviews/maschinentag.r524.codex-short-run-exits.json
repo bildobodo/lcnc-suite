@@ -1,0 +1,14 @@
+[
+  {
+    "case": "head",
+    "exit": 1,
+    "stderr": "",
+    "failed": 6
+  },
+  {
+    "case": "counter-control",
+    "exit": 0,
+    "stderr": "",
+    "failed": 0
+  }
+]

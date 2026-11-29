@@ -1,0 +1,9 @@
+
+ RUN  v4.1.8 /tmp/codex-r524-review/lcnc-webui
+
+
+ Test Files  4 passed (4)
+      Tests  65 passed (65)
+   Start at  04:06:20
+   Duration  258ms (transform 290ms, setup 0ms, import 423ms, tests 34ms, environment 0ms)
+

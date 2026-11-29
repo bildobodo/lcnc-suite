@@ -1,0 +1,311 @@
+{
+  "cases": [
+    {
+      "action": "start",
+      "prepare": false,
+      "change": true,
+      "program_id": "7b7c03b3.0",
+      "observations": [],
+      "reply": {
+        "ok": false,
+        "error": "Check not finished \u2014 confirm the start",
+        "ask": {
+          "ask_id": 1,
+          "attempt": 1,
+          "program_id": "7b7c03b3.0",
+          "version": 11,
+          "verified": true,
+          "why": null,
+          "reason": "publication_changed",
+          "action": "start",
+          "start_line": 0,
+          "offers": [
+            "unchecked"
+          ],
+          "at": "record",
+          "ask_restricted": false
+        }
+      },
+      "writes": [
+        [
+          "mode",
+          [
+            2
+          ],
+          {}
+        ]
+      ]
+    },
+    {
+      "action": "start",
+      "prepare": true,
+      "change": true,
+      "program_id": "7b7c03b3.0",
+      "observations": [
+        {
+          "task_mode": 3,
+          "interp_state": 2,
+          "by": "this request's skip-flag preparation"
+        },
+        {
+          "task_mode": 3,
+          "interp_state": 1,
+          "by": "this request's preparation finished"
+        }
+      ],
+      "reply": {
+        "ok": false,
+        "error": "Check not finished \u2014 confirm the start",
+        "ask": {
+          "ask_id": 2,
+          "attempt": 1,
+          "program_id": "7b7c03b3.0",
+          "version": 11,
+          "verified": true,
+          "why": null,
+          "reason": "publication_changed",
+          "action": "start",
+          "start_line": 0,
+          "offers": [
+            "unchecked"
+          ],
+          "at": "record",
+          "ask_restricted": false
+        }
+      },
+      "writes": [
+        [
+          "mode",
+          [
+            3
+          ],
+          {}
+        ],
+        [
+          "mdi",
+          [
+            "#3116=0.000000"
+          ],
+          {}
+        ],
+        [
+          "mode",
+          [
+            2
+          ],
+          {}
+        ]
+      ]
+    },
+    {
+      "action": "start",
+      "prepare": true,
+      "change": false,
+      "program_id": "7b7c03b3.0",
+      "observations": [
+        {
+          "task_mode": 3,
+          "interp_state": 2,
+          "by": "this request's skip-flag preparation"
+        },
+        {
+          "task_mode": 3,
+          "interp_state": 1,
+          "by": "this request's preparation finished"
+        }
+      ],
+      "reply": {
+        "ok": true,
+        "toolsetter": {
+          "digest": "b4ee908f5634361c",
+          "set_up": false,
+          "synced": false
+        }
+      },
+      "writes": [
+        [
+          "mode",
+          [
+            3
+          ],
+          {}
+        ],
+        [
+          "mdi",
+          [
+            "#3116=0.000000"
+          ],
+          {}
+        ],
+        [
+          "mode",
+          [
+            2
+          ],
+          {}
+        ],
+        [
+          "auto",
+          [
+            0,
+            0
+          ],
+          {}
+        ]
+      ]
+    },
+    {
+      "action": "step",
+      "prepare": false,
+      "change": true,
+      "program_id": "7b7c03b3.0",
+      "observations": [],
+      "reply": {
+        "ok": false,
+        "error": "Check not finished \u2014 confirm the start",
+        "ask": {
+          "ask_id": 3,
+          "attempt": 1,
+          "program_id": "7b7c03b3.0",
+          "version": 11,
+          "verified": true,
+          "why": null,
+          "reason": "publication_changed",
+          "action": "step",
+          "start_line": 0,
+          "offers": [
+            "unchecked"
+          ],
+          "at": "record",
+          "ask_restricted": false
+        }
+      },
+      "writes": [
+        [
+          "mode",
+          [
+            2
+          ],
+          {}
+        ]
+      ]
+    },
+    {
+      "action": "step",
+      "prepare": true,
+      "change": true,
+      "program_id": "7b7c03b3.0",
+      "observations": [
+        {
+          "task_mode": 3,
+          "interp_state": 2,
+          "by": "this request's skip-flag preparation"
+        },
+        {
+          "task_mode": 3,
+          "interp_state": 1,
+          "by": "this request's preparation finished"
+        }
+      ],
+      "reply": {
+        "ok": false,
+        "error": "Check not finished \u2014 confirm the start",
+        "ask": {
+          "ask_id": 4,
+          "attempt": 1,
+          "program_id": "7b7c03b3.0",
+          "version": 11,
+          "verified": true,
+          "why": null,
+          "reason": "publication_changed",
+          "action": "step",
+          "start_line": 0,
+          "offers": [
+            "unchecked"
+          ],
+          "at": "record",
+          "ask_restricted": false
+        }
+      },
+      "writes": [
+        [
+          "mode",
+          [
+            3
+          ],
+          {}
+        ],
+        [
+          "mdi",
+          [
+            "#3116=0.000000"
+          ],
+          {}
+        ],
+        [
+          "mode",
+          [
+            2
+          ],
+          {}
+        ]
+      ]
+    },
+    {
+      "action": "step",
+      "prepare": true,
+      "change": false,
+      "program_id": "7b7c03b3.0",
+      "observations": [
+        {
+          "task_mode": 3,
+          "interp_state": 2,
+          "by": "this request's skip-flag preparation"
+        },
+        {
+          "task_mode": 3,
+          "interp_state": 1,
+          "by": "this request's preparation finished"
+        }
+      ],
+      "reply": {
+        "ok": true,
+        "toolsetter": {
+          "digest": "b4ee908f5634361c",
+          "set_up": false,
+          "synced": false
+        }
+      },
+      "writes": [
+        [
+          "mode",
+          [
+            3
+          ],
+          {}
+        ],
+        [
+          "mdi",
+          [
+            "#3116=0.000000"
+          ],
+          {}
+        ],
+        [
+          "mode",
+          [
+            2
+          ],
+          {}
+        ],
+        [
+          "auto",
+          [
+            3
+          ],
+          {}
+        ]
+      ]
+    }
+  ]
+}
