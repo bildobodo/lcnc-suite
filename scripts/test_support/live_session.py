@@ -62,6 +62,8 @@ class SimulatorClient:
         self.run_basis = None             # the status's run record (start message)
         self.run_basis_history: list = []  # (monotonic s, run_basis) on each change
         self.voided_asks: list = []       # (monotonic s, start_ask_voided) — S3
+        self.start_attempt = 0            # the start protocol's attempt counter (start_program)
+        self.start_asks: list = []        # every ask a start_program answered
         self.preview_origin = None
         # the envelope's parse in flight and the drift decision (P2b): the
         # LAST frame's — absent in a frame is none (the gateway sends them
@@ -302,7 +304,7 @@ class SimulatorClient:
         Refused like `request`."""
         if cmd not in self.START_CMDS:
             raise ValueError(f"{cmd} is no start")
-        self.start_attempt = getattr(self, "start_attempt", 0) + 1
+        self.start_attempt += 1
         origin = self.preview_origin or {}
         base = {**kwargs, "attempt": self.start_attempt}
         if "program_id" not in base and self.status.get("program_id") is not None:
@@ -313,8 +315,6 @@ class SimulatorClient:
         reply = self._raw_reply(cmd, base)
         ask = reply.get("ask")
         if not reply.get("ok") and isinstance(ask, dict):
-            if not hasattr(self, "start_asks"):
-                self.start_asks = []
             self.start_asks.append(ask)
             offers = ask.get("offers") or []
             if consent_kind not in offers:

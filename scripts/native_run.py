@@ -3853,7 +3853,7 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
     # ── rfl-measuring ──
     try:
         job = _rfl_job(ctx, c)
-        hist_from, asks_from = len(c.rfl_history), len(getattr(c, "start_asks", []))
+        hist_from, asks_from = len(c.rfl_history), len(c.start_asks)
         reply = c.start_program("auto_run", **job)
         seq, attempt = reply.get("seq_id"), c.start_attempt
         _wait(c, lambda s: any(p.get("seq_id") == seq and p.get("phase") == "measuring"
@@ -3903,7 +3903,7 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
             time.sleep(ABORT_AFTER_S)
         _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after the Abort")
         after = c.run_basis or {}
-        used = c.start_asks[-1]
+        used = c.start_asks[-1] if c.start_asks else {}
         problems = []
         if (rb.get("accepted") or {}).get("kind") != "unchecked" or rb.get("start_line") != RFL_LINE:
             problems.append(f"the run record: {rb}")
@@ -3911,16 +3911,18 @@ def _abort_n9_confirmed(ctx, c, token, j0) -> list:
             problems.append(f"the run record's consent is not the ask answered: {rb} / {used}")
         if after.get("run_id") != rb.get("run_id"):
             problems.append(f"the record changed at the Abort: {after}")
+        if not used:
+            problems.append("the run-from-line start was not asked")
         # the consent was redeemed once (StartProof): the SAME consent again
         # starts nothing — the gateway asks anew
-        again = c._raw_reply("auto_run", {**job, "attempt": used.get("attempt"),
+        again = {} if not used else c._raw_reply("auto_run", {**job, "attempt": used.get("attempt"),
                                           "check": {"calc": "ended", "result": "full-clear",
                                                     "version": job["version"]},
                                           "consent": {"ask_id": used.get("ask_id"), "kind": "unchecked"}})
         if again.get("ok"):
             problems.append(f"the used consent started again: {again}")
             c.request("abort")
-        elif (again.get("ask") or {}).get("ask_id") in (None, used.get("ask_id")):
+        elif used and (again.get("ask") or {}).get("ask_id") in (None, used.get("ask_id")):
             problems.append(f"the used consent was not asked anew: {again}")
         rows.append({"case": "abort-n9-rfl-running", "status": "PASS" if not problems else "FAIL",
                      "problems": problems, "seq_id": seq, "attempt": attempt, "run_id": rb.get("run_id")})
