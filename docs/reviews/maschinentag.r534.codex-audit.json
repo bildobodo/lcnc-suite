@@ -1,0 +1,460 @@
+{
+  "head": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+  "mode": "offline saved-evidence audit",
+  "result": "PASS",
+  "cases": [
+    {
+      "case": "G37a",
+      "result": "PASS",
+      "outcome": "refused",
+      "before": [
+        10.0,
+        10.0,
+        -25.0
+      ],
+      "after": [
+        10.0,
+        10.0,
+        -25.0
+      ],
+      "read_ids": [
+        "e95b058c"
+      ],
+      "refusal_or_completion_wall_ns": 1795975623245121704,
+      "witnesses": [
+        "NRQ11259226",
+        "NRQ11261538"
+      ]
+    },
+    {
+      "case": "G37b",
+      "result": "PASS",
+      "outcome": "refused",
+      "before": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "after": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "read_ids": [
+        "f3fc7633"
+      ],
+      "refusal_or_completion_wall_ns": 1795975673491867159,
+      "witnesses": [
+        "NRQ11309504",
+        "NRQ11311785"
+      ]
+    },
+    {
+      "case": "G37c1",
+      "result": "PASS",
+      "outcome": "admitted",
+      "before": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "after": [
+        0.0,
+        0.0,
+        -20.0
+      ],
+      "read_ids": [
+        "cbf80ceb",
+        "d24c736e"
+      ],
+      "refusal_or_completion_wall_ns": 1795975728048735880,
+      "witnesses": [
+        "NRQ11363759",
+        "NRQ11368358"
+      ]
+    },
+    {
+      "case": "G37c2",
+      "result": "PASS",
+      "outcome": "refused",
+      "before": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "after": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "read_ids": [
+        "9d985f89"
+      ],
+      "refusal_or_completion_wall_ns": 1795975780265291464,
+      "witnesses": [
+        "NRQ11416306",
+        "NRQ11418558"
+      ]
+    },
+    {
+      "case": "G37c3",
+      "result": "PASS",
+      "outcome": "admitted",
+      "before": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "after": [
+        0.0,
+        10.0,
+        -20.0
+      ],
+      "read_ids": [
+        "798fccba",
+        "0eb0b65a"
+      ],
+      "refusal_or_completion_wall_ns": 1795975830725796154,
+      "witnesses": [
+        "NRQ11466453",
+        "NRQ11471044"
+      ]
+    },
+    {
+      "case": "G37c4",
+      "result": "PASS",
+      "outcome": "refused",
+      "before": [
+        13.660254,
+        3.660254,
+        -20.0
+      ],
+      "after": [
+        13.660254,
+        3.660254,
+        -20.0
+      ],
+      "read_ids": [
+        "93646f1b"
+      ],
+      "refusal_or_completion_wall_ns": 1795975887063211689,
+      "witnesses": [
+        "NRQ11523061",
+        "NRQ11525356"
+      ]
+    },
+    {
+      "case": "G37d1",
+      "result": "PASS",
+      "outcome": "admitted",
+      "before": [
+        3.0,
+        10.0,
+        -20.0
+      ],
+      "after": [
+        3.0,
+        10.0,
+        0.0
+      ],
+      "read_ids": [
+        "985cbde5",
+        "faa6c5d0"
+      ],
+      "refusal_or_completion_wall_ns": 1795975941595992550,
+      "witnesses": [
+        "NRQ11577338",
+        "NRQ11581910"
+      ]
+    },
+    {
+      "case": "G37d2",
+      "result": "PASS",
+      "outcome": "refused",
+      "before": [
+        10.0,
+        10.0,
+        -27.0
+      ],
+      "after": [
+        10.0,
+        10.0,
+        -27.0
+      ],
+      "read_ids": [
+        "30968959"
+      ],
+      "refusal_or_completion_wall_ns": 1795975997848408299,
+      "witnesses": [
+        "NRQ11633850",
+        "NRQ11636141"
+      ]
+    },
+    {
+      "case": "G37e",
+      "result": "PASS",
+      "outcome": "refused",
+      "before": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "after": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "read_ids": [
+        "df600dad"
+      ],
+      "refusal_or_completion_wall_ns": 1795976047948763950,
+      "witnesses": [
+        "NRQ11683959",
+        "NRQ11686242"
+      ]
+    },
+    {
+      "case": "reference",
+      "result": "PASS",
+      "before": [
+        10.0,
+        10.0,
+        -20.0
+      ],
+      "after": [
+        5.0,
+        10.0,
+        0.0
+      ],
+      "separate_from_touch_admission": true
+    }
+  ],
+  "trace_rows": 4723,
+  "gateway_pid": 890840,
+  "full_reads": {
+    "admission": 9,
+    "after_write": 3
+  },
+  "unique_named_readouts": 21,
+  "scope_limit": "G21 on XYZ only; no G20 or configured rotary-axis claim",
+  "warnings_retained": [
+    {
+      "t_wall_ns": 1795975551162080957,
+      "t_mono_ms": 704.651,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "safety.latch_faulted_on_connect",
+      "level": "warn"
+    },
+    {
+      "t_wall_ns": 1795975551332836116,
+      "t_mono_ms": 875.406,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "lag.window",
+      "level": "warn",
+      "drift_ms": 73.4,
+      "window_ms": 78.4,
+      "dominant_phase": "reader_recv.readline",
+      "last_phase": "reader_recv.readline",
+      "last_phase_age_ms": 91.0,
+      "phases": [
+        {
+          "start_ms": 0.0,
+          "dur_ms": 78.44,
+          "name": "reader_recv.readline"
+        }
+      ]
+    },
+    {
+      "t_wall_ns": 1795975623245141913,
+      "t_mono_ms": 72787.712,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "touchoff.refused",
+      "level": "warn",
+      "letters": [
+        "Z"
+      ],
+      "reason": "Touch-off refused — would also change X",
+      "g5x_index": 1,
+      "stage": "coordinates"
+    },
+    {
+      "t_wall_ns": 1795975673491887617,
+      "t_mono_ms": 123034.458,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "touchoff.refused",
+      "level": "warn",
+      "letters": [
+        "X"
+      ],
+      "reason": "Touch-off refused — would also change Z",
+      "g5x_index": 1,
+      "stage": "coordinates"
+    },
+    {
+      "t_wall_ns": 1795975780265317589,
+      "t_mono_ms": 229807.888,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "touchoff.refused",
+      "level": "warn",
+      "letters": [
+        "X"
+      ],
+      "reason": "Touch-off refused — would also change Y",
+      "g5x_index": 1,
+      "stage": "coordinates"
+    },
+    {
+      "t_wall_ns": 1795975887063240022,
+      "t_mono_ms": 336605.81,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "touchoff.refused",
+      "level": "warn",
+      "letters": [
+        "X"
+      ],
+      "reason": "Touch-off refused — would also change Y",
+      "g5x_index": 1,
+      "stage": "coordinates"
+    },
+    {
+      "t_wall_ns": 1795975997848429216,
+      "t_mono_ms": 447390.999,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "touchoff.refused",
+      "level": "warn",
+      "letters": [
+        "Z"
+      ],
+      "reason": "Touch-off refused — G92 parameters differ from G92 in effect",
+      "g5x_index": 1,
+      "stage": "coordinates"
+    },
+    {
+      "t_wall_ns": 1795976047948783658,
+      "t_mono_ms": 497491.354,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "touchoff.refused",
+      "level": "warn",
+      "letters": [
+        "Z"
+      ],
+      "reason": "Touch-off refused — stored rotation not in effect",
+      "g5x_index": 1,
+      "stage": "coordinates"
+    },
+    {
+      "t_wall_ns": 1795976145424092740,
+      "t_mono_ms": 594966.663,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "console.lost",
+      "level": "warn",
+      "stream": "stdout",
+      "op": "flush",
+      "exc_type": "BrokenPipeError",
+      "errno": 32,
+      "exc_msg": "[Errno 32] Broken pipe"
+    },
+    {
+      "t_wall_ns": 1795976145458714463,
+      "t_mono_ms": 595001.284,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "hal.send_disconnect",
+      "level": "warn",
+      "msg_keys": [
+        "heartbeat",
+        "connected"
+      ]
+    },
+    {
+      "t_wall_ns": 1795976145492397271,
+      "t_mono_ms": 595034.967,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "console.lost",
+      "level": "warn",
+      "stream": "stderr",
+      "op": "write",
+      "exc_type": "BrokenPipeError",
+      "errno": 32,
+      "exc_msg": "[Errno 32] Broken pipe"
+    },
+    {
+      "t_wall_ns": 1795976145493775435,
+      "t_mono_ms": 595036.346,
+      "proc": "gateway",
+      "pid": 890840,
+      "tag": "hal.socket_connect_failed",
+      "level": "error",
+      "msg": "[Errno 2] No such file or directory",
+      "exc": "FileNotFoundError",
+      "fails": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/nr20-20261129T190526-2dfa48db/20261129T190526-3axis_xyz-nr20/report.json",
+      "bytes": 68417,
+      "sha256": "ff0a3ab8c843d5e01419aeaf1a01afe15d1b0a6bf79c04f0c1c824f91210147b"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/nr20-20261129T190526-2dfa48db/20261129T190526-3axis_xyz-nr20/state.json",
+      "bytes": 747,
+      "sha256": "7ddef822fc447c3b19d542f59fb2017e7afd4dc3acce0246aa7322a27595a983"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/nr20-20261129T190526-2dfa48db/20261129T190526-3axis_xyz-nr20/restore.json",
+      "bytes": 130,
+      "sha256": "b513a3588e6023bae26466a7c2fadd2446040940e28e23f83d4810d2d10c65fa"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/nr20-20261129T190526-2dfa48db/20261129T190526-3axis_xyz-nr20/restore-post.json",
+      "bytes": 178,
+      "sha256": "d91bdf29eac3c5d16bf35edc2f51ce12ed9afa985d90be2130d953a1aaee3654"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/nr20-20261129T190526-2dfa48db/20261129T190526-3axis_xyz-nr20/logs/trace.ndjson",
+      "bytes": 1146038,
+      "sha256": "7e3cf252dbc60dee438e738ab5a2234e4b7a953bb34d04e029df4b67bfe45940"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/nr20-20261129T190526-2dfa48db/summary.json",
+      "bytes": 10075,
+      "sha256": "ed2e59f72150298891dd11d83034aab999352d5606955f62ec98c9b8c8b8aef3"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr-natives/runs/nr20-20261129T190526-2dfa48db/summary.txt",
+      "bytes": 1199,
+      "sha256": "3f8576da01aa2698ea92c807db1009e67240ea2bdfb0055b7b8e7d21c3726ac2"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr_native.py",
+      "bytes": 57785,
+      "sha256": "5f7c58869c2c4411e964717f5dcf88ff013e6b412a39ca9905d863c6cd80daac"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr_summary.py",
+      "bytes": 15337,
+      "sha256": "3cf86056c4d6e2fe12a4322ee88906ed0195c5b9245f0ecaa0b408d791adaeca"
+    },
+    {
+      "path": "/home/cnc/claude-work/fg5x/nr_locked.py",
+      "bytes": 11547,
+      "sha256": "81d3ea0846aa25588491f6f1eb4f1e95f256938e1b224587f1d4f18eece6aea5"
+    }
+  ],
+  "limitations": [
+    "No native rerun by Codex.",
+    "The builder's l20_after prediction is compared only as corroboration, not used as the expected-result oracle.",
+    "Refusal means the instrumented gateway wrote no touchoff.mdi and native coordinates/parameters/frame were unchanged; not a claim to observe arbitrary uninstrumented controller writes."
+  ]
+}

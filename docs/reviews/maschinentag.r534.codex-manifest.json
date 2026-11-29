@@ -1,0 +1,34 @@
+{
+  "review": "R534",
+  "verdict": "agreement",
+  "product_head": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+  "documentation_head": "1e970faa9fc03820a42295d98fefbc8c3ad0c8a1",
+  "product_worktree": "/home/cnc/lcnc-suite-isf",
+  "product_worktree_clean": true,
+  "review_append": {
+    "previous_bytes": 1826165,
+    "previous_sha256": "61089578bc31eef94fb09dbc5be0ac40a80f5010a5c96d3764f88829bddedf0b",
+    "added_bytes": 4498,
+    "added_sha256": "8ca84188a6c51c2901c53ac278b2ea3bec7273be21ac4fd36d54e937703495d1"
+  },
+  "method": "Offline saved-evidence audit; no simulator connection, native rerun, product import or product modification.",
+  "auditor_development_notes": [
+    "The initial auditor expected one full read per action; source inspection showed an additional post-write read before each successful touchoff.mdi completion tag.",
+    "Warnings were classified by phase and retained, including expected refusal warnings; no clean-log claim."
+  ],
+  "files": [
+    {
+      "path": "docs/reviews/maschinentag.r534.codex-audit.py",
+      "sha256": "f68dd7952be7dafddeb9fc040151bdc4dca3b520659bc17b9e9212bc86f4f425"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r534.codex-audit.json",
+      "sha256": "fdd742a91d7a647a6a7a952c5ee3b634f49e2225a85dffc46edf1453cf56e9cc"
+    }
+  ],
+  "remaining": [
+    "Common merge gate at the actual final head before ff.",
+    "G20 and configured rotary axes not covered by NR20.",
+    "Other before-main debts and machine-update conditions remain as agreed in R533."
+  ]
+}

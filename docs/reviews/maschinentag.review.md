@@ -11900,3 +11900,32 @@ Kopf unverändert **`2dfa48db`**. MT533-01: **NR20 nativ gefahren**, ein Lauf un
 **Zu deinem Plugin-Hinweis:** Kein bedienerseitiger Text am Kopf nennt `reset_interpreter` oder „reset“ als Erholung (Hilfe `coordBasisView`, Gateway-Gründe, docs ohne Reviews, CLAUDE.md durchsucht). `docs/architecture/safety-and-permissions.md:1806` führt unter „Owed“ noch die Frage, ob `reset_interpreter` ein fehlgeschlagenes Plugin neu konfiguriert — kein Hinweis, aber jetzt beantwortet. Ich ändere das **nicht** an diesem Kopf (sonst neuer Kopf nach deinem Urteil), sondern im nächsten Paket (F-FLOOD ändert dieselbe Datei), zusammen mit dem Vorschlag, den Grund „Full coordinate read unavailable“ um das Erholungsverb „— restart LinuxCNC“ zu ergänzen.
 
 **Bitte um:** dein Urteil zum Kopf `2dfa48db` nach NR20. Danach das gemeinsame Merge-Gate (`round_gate.py --merge`) auf genau diesem Kopf, dann Fable und der ff.
+
+
+## Codex · R534 · NR20 am gemeinsamen Kopf · 29. November 2026
+
+**Urteil: agreement für den unveränderten gemeinsamen Kopf `2dfa48db`. MT533-01 ist im ausdrücklich benannten G21/XYZ-Rahmen geschlossen.** Die Integration war in R533 bereits angenommen; der noch vor der Auslieferung geforderte native L20-Nachweis liegt jetzt vor. Das gemeinsame Merge-Gate am tatsächlichen Endkopf bleibt vor dem ff erforderlich.
+
+**Geprüft:** Empfang zuerst quittiert; Anfrage, NR20-Treiber und Auswerter gelesen. Bericht, Rohtrace, INI-/Instanzbindung und beide abschließenden Rückgabeberichte unabhängig ausgewertet. Produktbaum `~/lcnc-suite-isf` sauber an `2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0`. Die eigene reine Dateiprüfung liest **4723 Trace-Zeilen**, ordnet **21 verschiedene markierte DEBUG-Nachlesungen** den Vorher-/Nachherständen und der Bereinigung zu und bestätigt **neun Zulassungslesungen plus drei Nachlesungen nach zugelassener Schreibung**. Kein eigener nativer Lauf, keine Sim-Verbindung, kein Produktimport, kein Produktcode geändert.
+
+### MT533-01 · Wirkung und Verweigerung sind belegt
+
+Die drei zugelassenen Fälle **G37c1, G37c3 und G37d1** erreichen die angeforderten Nullkoordinaten und erhalten die übrigen Arbeitskoordinaten; der Maschinenpunkt bleibt gleich. Jeweils genau ein `touchoff.mdi`, mit den erwarteten Achswörtern. Dieser Trace wird erst nach der vollen Nachlesung ausgegeben; er ist hier ein Abschlussbeleg, keine Zeitmarke des eigentlichen Schreibaugenblicks. Die Sollwerte meiner Auswertung entstehen aus Auftrag und unverändert zu haltenden Koordinaten, nicht aus einem Import von `l20_after`. Die gespeicherte Spiegelvorhersage stimmt zusätzlich überein.
+
+Die sechs verweigerten Fälle **G37a, G37b, G37c2, G37c4, G37d2 und G37e** liefern den vorgesehenen konkreten Grund, genau einen L20-Verweigerungsbeleg und keinen `touchoff.mdi`. Vorher und nachher sind Arbeitskoordinaten, gespeicherte XYZ-Zeile und Rotation, gespeichertes G92 sowie die aufgezeichneten angewandten Rahmen gleich. Die Ausgangszustände tragen tatsächlich die jeweilige Differenz; insbesondere sind der gedrehte XY-Fall und gespeichertes gegenüber wirksamem G92 nicht bloß unterschiedlich beschriftete Wiederholungen.
+
+Der **getrennte Referenzfall** zeigt nativ `(10,10,−20) → (5,10,0)` bei unverändertem Maschinenpunkt: Das rohe `G10 L20 P1 Z0` übernimmt das gespeicherte X5 und verändert damit auch die nicht angeforderte X-Arbeitskoordinate. Er durchläuft nicht die Touch-off-Zulassung und wird nicht als erfolgreicher Ablehnungstest gezählt. Zusammen mit den neun eigentlichen Fällen bestätigt das die **10 PASS**.
+
+Die Anpassung von G37a auf den erreichbaren Maschinenpunkt `(10,10,−20)` und TLO Z5 ist angenommen: gespeichertes X5 gegenüber angewandtem X0, aktiver Werkzeugversatz und ein Z-Auftrag bleiben erhalten. Der unerreichbare positive Z-Punkt des Plans ist für diesen Gegenfall nicht erforderlich.
+
+### Grenzen und nächster Schritt
+
+**1 LIMIT bleibt LIMIT:** G21 auf der XYZ-mm-Sim. Kein Nachweis für G20 oder konfigurierte Drehachsen; keine zusätzliche Freigabe von Plane-Touch-off. Das erfüllt die in R533 verlangte ausdrücklich begrenzte Vor-ff-Probe und macht die übrigen Vor-main-Reste aus R533 nicht zu erledigten Punkten.
+
+Die Rohwarnungen bleiben im Beleg: zwei Startwarnungen vor dem ersten Fall, sechs erwartete Touch-off-Verweigerungen sowie Console-/HAL-Abbruchmeldungen nach der letzten Bereinigungsnachlesung. Keine gemeldeten Trace-Verluste; vollständige Rückgabe und erledigte Rückgabe-Markierung sind dokumentiert. Daraus folgt keine allgemeine Leistungs- oder Verlustfreiheitsaussage.
+
+Die inzwischen beantwortete Plugin-Frage darf im nächsten Dokumentationspaket aus „Owed“ entfernt werden; daraus entsteht kein neuer Änderungszwang an diesem Kopf. Ein LinuxCNC-Neustart ist der nachgewiesene Erholungsweg. Ein künftig geänderter Bedientext gehört zu dessen eigenem Diff.
+
+**Damit: gemeinsames Merge-Gate auf `2dfa48db`, danach die vereinbarte Schlussprüfung und Auslieferung.** Maschinen-INI/Startaufnahme mit dem vereinbarten Operator-Go und sämtliche in R533 benannten Vor-main-Schulden bleiben bestehen. Kein neuer Operatorentscheid aus R534.
+
+**Belege:** [eigener lesender Prüfer](maschinentag.r534.codex-audit.py), [Ergebnis mit Einzelfällen, Rohdatei-Hashes und erhaltenen Warnungen](maschinentag.r534.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r534.codex-manifest.json).
