@@ -1509,9 +1509,18 @@ attempt (`overtaken`); that send's own `ok` / `accepted` still decides (the
 run that began may be its own sequence — R504 point 6 — so no watcher breaks
 the result), but an `ask` it brings back — and above all the run from line's
 automatic `unchecked` — is checked first against the recorded change and the
-program active NOW: superseded, no dialog, no second send. An ask means
-nothing of that start was written, so a run that began meanwhile is not its
-own. Guards: `startAttempt.test.ts` (a late ask after a program change —
+program active NOW: superseded, no dialog, no second send. An ask means that
+start's AUTO was not written, so a PROGRAM run that began meanwhile is not its
+own. What counts as a run (Codex R522 MT-I64): a PROGRAM run — its run record
+sent, AUTO, the interpreter busy (`runInProgress`), keyed by its run id
+(`supersede`). A busy interpreter alone — MDI included — closes an OPEN
+question only (`machineBusy`) and is never recorded on a sent start: the
+start's own preparation writes MDI before its record and AUTO write (the skip
+flag `#3116=0`, the toolsetter values), and the question at its record or
+write stays its own. Guards: `startAttempt.test.ts` (a late ask after a program change —
 reported or not yet — and after a foreign run, for Start and run from line;
-its own sequence's run before `accepted` stays its outcome), `start-ask.spec`
-(a late ask after another client's run, through the App watchers).
+its own sequence's run before `accepted` stays its outcome; Start / Step ×
+their own preparation × an ask at the record / the write opens; RFL `accepted`
+before / after its status), `start-ask.spec` (a late ask after another client's
+program run, and the ask at the record after the start's own MDI preparation,
+through the App watchers), Codex's `maschinentag.r522.codex-preparation-page-probe.cjs`.
