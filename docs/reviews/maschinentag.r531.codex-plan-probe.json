@@ -1,0 +1,74 @@
+{
+  "kind": "Executable illustrations of plan predicates, NOT product or native tests",
+  "cases": [
+    {
+      "name": "retained_18_inside_enclosing_loss_interval",
+      "processed": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "lost": [
+        17,
+        19
+      ],
+      "pending_consumer": [
+        18
+      ],
+      "loss_summary": {
+        "first": 17,
+        "last": 19,
+        "count": 2
+      },
+      "covered_if_every_interval_position_counts_done": true,
+      "valid_complete_prefix": false,
+      "required": "Retained message 18 must finish all consumers before an ordered-processing release; the enclosing interval alone cannot certify that."
+    },
+    {
+      "name": "control_18_processed",
+      "valid_complete_prefix": true
+    },
+    {
+      "name": "last_debug_before_last_m68",
+      "N": 10,
+      "emitted_at_override": 10,
+      "fresh_marker_after_echo": 9,
+      "v4_override_pass": true,
+      "production_outstanding": false,
+      "sequence": [
+        "DEBUG 10/10 issued",
+        "M68 Q10 still pending",
+        "override handled and echoed",
+        "fresh HAL read still sees 9",
+        "M68 Q10 executes later"
+      ]
+    },
+    {
+      "name": "old_loss_then_clean_rest_drain",
+      "N": 10,
+      "emitted": 10,
+      "received": 9,
+      "marker_after_abort": 9,
+      "new_boundary_rest_drain_loss_free": true,
+      "whole_run_loss_free": false,
+      "required": "No overlap verdict based on M<N after any lost prefix, reconnect cut or epoch change in the counted production window."
+    }
+  ],
+  "limits": [
+    "No real timestamps, scheduling, HAL, LinuxCNC or err_reader execution.",
+    "Ordered scenarios are counterexamples to the written conditions, not measured faults in an implementation."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "review": "R531",
+  "at": "2026-11-29T17:57:07.593174+01:00",
+  "document_head": "d44282bfc291f66039e5a421795329fa82686dcb",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "plan": {
+    "path": "docs/reviews/maschinentag.r531.plan-flood-v4.md",
+    "sha256": "39437421d305b75ad7b8fe8d48751921b6f20e4e41377761d3982b169b4d3442"
+  },
+  "scope": "Plan delta review; read-only primary source inspection; executable illustrations of written predicates",
+  "no_product_changes": true,
+  "no_simulator_connection": true,
+  "no_heavy_lock_needed": true,
+  "probe": {
+    "command": "python3 -B /tmp/codex-r531-review/plan_probe.py",
+    "cwd": "/tmp/codex-r531-review",
+    "exit": 0,
+    "result": "Four scenarios serialized; all model assertions passed; no product test executed."
+  },
+  "limits": [
+    "No implementation or timing measurement assessed.",
+    "Probe input is hypothetical event/state data, not a recorded native run.",
+    "No live configuration, branch checkout, build or heavy test changed or run."
+  ],
+  "append_only_review": {
+    "file": "docs/reviews/maschinentag.review.md",
+    "prefix_bytes": 1777335,
+    "prefix_sha256": "77bfc00b8fb3187518686596fbcb12d5225ebdf23f6f3830071bc020aaa5565d",
+    "addition_sha256": "49ae9b3c8fc07c61684d5608da1d288cf927bc9c50eceb46ee73f5d3ae8e402a",
+    "heading_line": 11722
+  },
+  "artifacts": [
+    {
+      "path": "maschinentag.r531.codex-plan-probe.json",
+      "bytes": 1918,
+      "sha256": "c2c287aad811be3a78dc9105bea0a1a85c3b585eb937cf4e2ef3aa2863041ae5"
+    },
+    {
+      "path": "maschinentag.r531.codex-plan-probe.py",
+      "bytes": 2898,
+      "sha256": "797bc7bf2d53b557367a8385c79dac2b53ab3e310a8dba3d624e23e1d1ca77cb"
+    },
+    {
+      "path": "maschinentag.r531.codex-references.json",
+      "bytes": 1941,
+      "sha256": "d0943926c8298c090de36537b142ced2900e57b208c497dc0ac94ef7d70ab7ff"
+    }
+  ]
+}

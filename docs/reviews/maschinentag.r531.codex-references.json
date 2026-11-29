@@ -1,0 +1,47 @@
+{
+  "checked_at": "2026-11-29T17:57:07.591444+01:00",
+  "plan": "docs/reviews/maschinentag.r531.plan-flood-v4.md",
+  "document_head": "d44282bfc291f66039e5a421795329fa82686dcb",
+  "findings": [
+    {
+      "id": "MT528-02 rest",
+      "plan_lines": [
+        18,
+        34
+      ],
+      "basis": "The envelope includes retained positions while the chosen path processes retained data in order. Receipt of the envelope does not establish consumer completion for those positions.",
+      "case": "17 lost, 18 retained with a pending consumer, 19 lost."
+    },
+    {
+      "id": "MT529-01 A",
+      "plan_lines": [
+        62,
+        77
+      ],
+      "basis": "The analog update follows DEBUG as a separate task item, so its value can lag production.",
+      "case": "All N=10 DEBUG messages produced, final M68 pending, fresh pin still 9."
+    },
+    {
+      "id": "MT529-01 B",
+      "plan_lines": [
+        80,
+        86
+      ],
+      "basis": "A clean suffix cannot reconstruct messages lost from the earlier part of the same production count.",
+      "case": "All N=10 produced, one lost earlier, clean final drain yields nine received numbers."
+    }
+  ],
+  "external_primary_sources": [
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emccanon.cc#L3041",
+      "symbol": "SET_AUX_OUTPUT_VALUE",
+      "supports": "The immediate analog output appends its own EMC_MOTION_SET_AOUT command to interp_list."
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L2442",
+      "symbol": "emcTaskExecute, EMC_TASK_EXEC_DONE",
+      "supports": "Fetching a queued command and setting preconditions are separate from issuing an already outstanding command; controls/status can be processed between these stages."
+    }
+  ],
+  "limits": "The ordered examples are plan counterexamples, not native measurements; no installed LinuxCNC binary was inspected."
+}
