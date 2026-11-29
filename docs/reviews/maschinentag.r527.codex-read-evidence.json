@@ -1,0 +1,692 @@
+{
+  "gates": [
+    {
+      "path": "/home/cnc/gate-tmp/abort-7.json",
+      "sha256": "c9812e34b9f98d06ef445b4dc544d68e82b1ec5a4948648b98ffd7c68d383c5e",
+      "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+      "head": "723566903e104d4526aab8847c85801810c94322",
+      "uncommitted": 0,
+      "verdict": "FAIL",
+      "env": {
+        "nproc": 6,
+        "arch": "aarch64",
+        "node": "v22.23.2",
+        "playwright": "Version 1.60.0"
+      },
+      "pending": [
+        {
+          "check": "perf-matrix",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/gateway.py",
+            "lcnc-gateway/ws_fanout.py"
+          ]
+        },
+        {
+          "check": "twp-buttons",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/gateway.py",
+            "lcnc-webui/src/SafetyStrip.vue"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "name": "selection-guards",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 7
+        },
+        {
+          "name": "lint",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 10
+        },
+        {
+          "name": "build",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 18
+        },
+        {
+          "name": "unit-light",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 81,
+          "tests": 3512,
+          "passed": 3512,
+          "failed": 0,
+          "skipped": 0
+        },
+        {
+          "name": "backend",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 378
+        },
+        {
+          "name": "ports-free",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-full",
+          "status": "FAIL",
+          "exit": 1,
+          "seconds": 2083,
+          "tests": 1203,
+          "passed": 1202,
+          "failed": 1,
+          "flaky": 0,
+          "skipped": 0
+        },
+        {
+          "name": "browser-executed",
+          "status": "PASS",
+          "tests": 1203
+        },
+        {
+          "name": "browser-workers",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-replay",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-fetch",
+          "status": "PASS",
+          "seconds": 0.0
+        },
+        {
+          "name": "firefox-static",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-set",
+          "status": "PASS",
+          "tests": 94
+        },
+        {
+          "name": "firefox-core",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 112,
+          "tests": 94,
+          "passed": 94,
+          "failed": 0,
+          "flaky": 0,
+          "skipped": 0
+        },
+        {
+          "name": "firefox-executed",
+          "status": "PASS",
+          "tests": 94
+        },
+        {
+          "name": "firefox-workers",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-unload",
+          "status": "PASS",
+          "skipped": 3
+        },
+        {
+          "name": "firefox-unload-guard",
+          "status": "PASS",
+          "seconds": 9
+        },
+        {
+          "name": "firefox-browser",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-graphics",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-replay",
+          "status": "PASS",
+          "seconds": 0.0
+        }
+      ]
+    },
+    {
+      "path": "/home/cnc/gate-tmp/abort-8.json",
+      "sha256": "b49b9e6b2139f9e988f6469bcbfe45f80d7d0ebcb1814c82c56e312de1efe452",
+      "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+      "head": "8c482ab7b9de38b3ad27a138c557e663e53d42b5",
+      "uncommitted": 0,
+      "verdict": "PASS",
+      "env": {
+        "nproc": 6,
+        "arch": "aarch64",
+        "node": "v22.23.2",
+        "playwright": "Version 1.60.0"
+      },
+      "pending": [
+        {
+          "check": "perf-matrix",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/gateway.py",
+            "lcnc-gateway/ws_fanout.py"
+          ]
+        },
+        {
+          "check": "twp-buttons",
+          "status": "pending: a live check, run before main",
+          "paths": [
+            "lcnc-gateway/gateway.py",
+            "lcnc-webui/src/SafetyStrip.vue"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "name": "selection-guards",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 5
+        },
+        {
+          "name": "lint",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 10
+        },
+        {
+          "name": "build",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 17
+        },
+        {
+          "name": "unit-light",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 83,
+          "tests": 3512,
+          "passed": 3512,
+          "failed": 0,
+          "skipped": 0
+        },
+        {
+          "name": "backend",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 380
+        },
+        {
+          "name": "ports-free",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-full",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 2073,
+          "tests": 1203,
+          "passed": 1203,
+          "failed": 0,
+          "flaky": 0,
+          "skipped": 0
+        },
+        {
+          "name": "browser-executed",
+          "status": "PASS",
+          "tests": 1203
+        },
+        {
+          "name": "browser-workers",
+          "status": "PASS"
+        },
+        {
+          "name": "browser-replay",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-fetch",
+          "status": "PASS",
+          "seconds": 0.0
+        },
+        {
+          "name": "firefox-static",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-set",
+          "status": "PASS",
+          "tests": 94
+        },
+        {
+          "name": "firefox-core",
+          "status": "PASS",
+          "exit": 0,
+          "seconds": 107,
+          "tests": 94,
+          "passed": 94,
+          "failed": 0,
+          "flaky": 0,
+          "skipped": 0
+        },
+        {
+          "name": "firefox-executed",
+          "status": "PASS",
+          "tests": 94
+        },
+        {
+          "name": "firefox-workers",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-unload",
+          "status": "PASS",
+          "skipped": 3
+        },
+        {
+          "name": "firefox-unload-guard",
+          "status": "PASS",
+          "seconds": 9
+        },
+        {
+          "name": "firefox-browser",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-graphics",
+          "status": "PASS"
+        },
+        {
+          "name": "firefox-replay",
+          "status": "PASS",
+          "seconds": 0.0
+        }
+      ]
+    }
+  ],
+  "read_only": true,
+  "mutants_independently_repeated": false,
+  "gate_browser": {
+    "path": "/home/cnc/gate-tmp/abort-8.logs/playwright.json",
+    "sha256": "ee9efda52fa5de54a3733bfb5239ccc03f860ac262bd7d2a2f35530a44729f34",
+    "stats": {
+      "startTime": "2026-11-29T07:44:19.614Z",
+      "duration": 2072706.14,
+      "expected": 1203,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "relevant_specs": [
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "always there, live, whole, the other buttons' size, one place in every state — fullhd-touch",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "always there, live, whole, the other buttons' size, one place in every state — 1280-touch",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "always there, live, whole, the other buttons' size, one place in every state — 1000-desktop",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "always there, live, whole, the other buttons' size, one place in every state — portrait-touch",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "always there, live, whole, the other buttons' size, one place in every state — portrait-150-css",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "no LinuxCNC state changes the header's height — a width sweep where the narrow header wraps",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "the configuration's name lands between presses — first receipt, a width sweep, a reconnect (R525 MT-I65)",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "the slot holds its place when the actions need more than their box",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "no status of this connection: WAITING FOR MACHINE STATUS, no machine words, the Abort pressable",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "a reconnect never shows the old connection's words before its own first status",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "fires on release, once: a tap, a 2 s hold, a long touch the browser clicks, Enter, Space",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "a press that slides off acts nowhere",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "nothing moves under a held press: the banner changes state, one abort at the release",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "whole and in Tab reach with a dialog open; whole with the number keypad and the text keyboard",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "in Tab reach at rest",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "the answer at the button: not taken, queued, nothing for a written abort",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "no reply in 3 s: said at the button — and an older press's late outcome never replaces the newest",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "banner-abort.spec.ts",
+        "title": "disconnected: the press answers Not sent at the button and nothing reaches the gateway",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "contrast.spec.ts",
+        "title": "light: the banner's Abort keeps a 3 : 1 edge on every banner background",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "contrast.spec.ts",
+        "title": "dark: the banner's Abort keeps a 3 : 1 edge on every banner background",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "contrast.spec.ts",
+        "title": "hc-light: the banner's Abort keeps a 3 : 1 edge on every banner background",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "contrast.spec.ts",
+        "title": "hc-dark: the banner's Abort keeps a 3 : 1 edge on every banner background",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "contrast.spec.ts",
+        "title": "auto-dark: the banner's Abort keeps a 3 : 1 edge on every banner background",
+        "ok": true,
+        "tests": [
+          {
+            "project": "e2e",
+            "status": "expected",
+            "results": [
+              "passed"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "prior_native": {
+    "path": "/home/cnc/claude-work/live-tier/abort-native-20261129T011052/report.json",
+    "sha256": "d9d4baeb493b17ba16865fc338e7b786476868ac08c1c719ee086caacde057e1",
+    "commit": "e4f4e38680cf1b59f9137da7b290484aaa42d660",
+    "verdict": "PASS",
+    "restore": {
+      "outcome": "complete",
+      "instance": [
+        "linuxcncsvr",
+        2725627,
+        284675992
+      ],
+      "isolation": [],
+      "cleanup": []
+    },
+    "crashes": [],
+    "unchanged_paths": [
+      "lcnc-gateway/gateway.py",
+      "lcnc-gateway/ws_fanout.py",
+      "scripts/native_run.py"
+    ],
+    "diff": ""
+  },
+  "builder_mutant_summaries": [
+    {
+      "path": "/home/cnc/claude-work/abort/mut-r525-unit.txt",
+      "sha256": "b2d1dd1544f7e0befa51af87e940866fba81ff364e32710a36afe637e550ce47",
+      "text": "R525 MT-I66 the ownership ends with the promise [unit]: red (as required): ❯ src/lcncWs.stop.test.ts (27 tests | 6 failed) 42ms\nR525 MT-I66 a stop sent on a closed connection stays owned [unit]: red (as required): ❯ src/lcncWs.stop.test.ts (27 tests | 1 failed) 50ms\nR525 MT-I66 a replaced worker's requests stay owned [unit]: red (as required): ❯ src/lcncWs.stop.test.ts (27 tests | 1 failed) 60ms\nR525 MT-I66 the ownership unbounded [unit]: red (as required): ❯ src/lcncWs.stop.test.ts (27 tests | 1 failed) 41ms\nR525 MT-I66 a drop does not end the ownership [unit]: red (as required): ❯ src/lcncWs.stop.test.ts (27 tests | 1 failed) 42ms\nR525 MT-I66 a reply does not end the ownership [unit]: red (as required): ❯ src/lcncWs.stop.test.ts (27 tests | 1 failed) 46ms\nR525 H1 a new worker keeps the old status fresh [unit]: red (as required): ❯ src/lcncWs.stop.test.ts (27 tests | 1 failed) 68ms\n"
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mut-r525-py.txt",
+      "sha256": "8d4398ebf155bdc2f2cd5cecde08eee1cbd2051d6dcddc7bf5dd93410d37db93",
+      "text": "R525 M10 a yield in the reader before the arrival [py]: red (as required): E       AssertionError: ('mdi', 'r1-b', 'end') unexpectedly found in [('mdi', 'r1-b', 'start'), ('mdi', 'r1-b', 'end')] : the woken handler resumed before the p\nR525 M10 the preemption after a yield [py]: red (as required): E       AssertionError: ('mdi', 'r1-b', 'end') unexpectedly found in [('mdi', 'r1-b', 'start'), ('mdi', 'r1-b', 'end')] : the woken handler resumed before the p\nR525 M11 the reader awaits another connection's socket [py]: red (as required): E           AssertionError: 2865357.9427946 not less than 2865357.942463892 : A's reader waited for B's stalled socket\n"
+    },
+    {
+      "path": "/home/cnc/claude-work/abort/mut-r525-e2e.txt",
+      "sha256": "403c3566b48c8a42d4f40eb3c380c824efcec36eb0b77e370509133f67ff1580",
+      "text": "R525 MT-I65 the configuration's name lands under a held press [e2e]: red (as required): Error: the name moved the held Abort\nR525 the Abort's ring removed [e2e]: red (as required): Error: a ring with a spread (none)\nR525 the Abort's ring inset (declared, not painted) [e2e]: red (as required): Error: an outset ring (rgb(33, 53, 71) 0px 0px 0px 1px inset)\n"
+    }
+  ],
+  "operator_decision_after_requested_head": {
+    "commit": "b693e1df90044c33cd7d34333af9e17d6f1b168c",
+    "decision_diff": "commit b693e1df90044c33cd7d34333af9e17d6f1b168c\nAuthor: bildobodo <160418175+bildobodo@users.noreply.github.com>\nDate:   Sun Nov 29 09:26:43 2026 +0100\n\n    docs: the Abort's --fg ring is the operator's choice (2026-11-29); xvfb agreed for the real zoom\n    \n    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\ndiff --git a/docs/decisions.md b/docs/decisions.md\nindex 4282b8c8..97ebf171 100644\n--- a/docs/decisions.md\n+++ b/docs/decisions.md\n@@ -12307,5 +12307,5 @@ The metadata are now CHANGED before the table is replaced too (an entry that is\n - **MT-I66 — the button owns its request past the promise.** The 3 s timeout ends the wait, not the ownership: a late transport word (`dropped`, `send_failed`) or a late refusal of an owned stop is a protocol entry (`log`), never an ordinary unowned error; the button keeps \"No reply\"; no retry. The registry is bounded (64) and connection-scoped: it ends with the word it waits for, with the close of the connection the stop was SENT on, with its worker. Chosen over acting at the control: the latest press already answered, a late word changes no instruction (\"press E-Stop if it moves\").\n - **H1 — a new worker ends the old status.** `spawned` (every worker spawn, before any open) runs `resetOnClose`; the kept bulk data stays. Not widened: `connected` / `armed` / the connection key on this dev-only replacement path stay as they were (the new connection's hello and close events settle them).\n - **R1 / M10 / M11 — executable guards for the arrival as the reader's step** (`test_ws_command_worker.py` `TestTheArrivalIsTheReadersStep`): A's receive hook acts IN the step that takes the Abort frame — B's worker woken by an item never runs it (a kept `jog_stop` woken the same way does), B's handler woken in its wait is preempted before it resumes, B's stalled SOCKET (its send itself, not the outbox) never holds A's reader. Mutants red: a yield in the reader before the arrival, the preemption after a yield, the reader awaiting another connection's socket.\n-- **The Abort's edge on every banner background — a deviation from plan v1 §3.1's token (open for Codex and the operator).** `contrast.spec` measures the edge over every banner background (four state colours: static tint, pulse ¼-steps, both flash phases; five themes). The danger button's own edge: 1.2–2.6. The plan's remedy, a `--control-edge` ring: minimum 2.10 (light), 1.47 (dark / auto-dark), 2.78 (hc-light), 2.38 (hc-dark) — it passes in no theme. Built: a `--fg` ring on the slot (1 px outset box-shadow, the button's radius), minimum 6.16 / 6.71 / 8.33 / 8.01 — the role the slider thumbs already use to identify a control. Measured alternatives: `--danger-text` 4.25 / 3.25 / 3.90 / 3.46 (passes, keeps the button red, but is a TEXT role on an edge), `--danger` 2.51 / — / 2.67 / 2.20 (fails). Changing the token is one declaration in `.bannerAbortSlot`.\n-- **Owed before the merge (not placed here):** the real Chromium zoom at the final head incl. the dialog and the number / text helpers, and the real Firefox zoom — the VM's display renders no animation frames for a headed window (2026-11-28) and has no Xvfb; it needs either `xvfb` installed on the VM (the operator's yes) or a display that renders (the operator's Mac). S1/S3 wiring and N9-RFL with the start package (integ/start-fg5x).\n+- **The Abort's edge on every banner background — `--fg`, the operator's choice (2026-11-29 ~09:40), a deviation from plan v1 §3.1's token.** `contrast.spec` measures the edge over every banner background (four state colours: static tint, pulse ¼-steps, both flash phases; five themes). The danger button's own edge: 1.2–2.6. The plan's remedy, a `--control-edge` ring: minimum 2.10 (light), 1.47 (dark / auto-dark), 2.78 (hc-light), 2.38 (hc-dark) — it passes in no theme. Built: a `--fg` ring on the slot (1 px outset box-shadow, the button's radius), minimum 6.16 / 6.71 / 8.33 / 8.01 — the role the slider thumbs already use to identify a control. Measured alternatives: `--danger-text` 4.25 / 3.25 / 3.90 / 3.46 (passes, keeps the button red, but is a TEXT role on an edge), `--danger` 2.51 / — / 2.67 / 2.20 (fails). Changing the token is one declaration in `.bannerAbortSlot`. **Decided by the operator (2026-11-29 ~09:40): the ring stays in the text colour `--fg`.**\n+- **Owed before the merge (not placed here):** the real Chromium zoom (the operator agreed to `xvfb` on the VM, 2026-11-29 — he installs it) at the final head incl. the dialog and the number / text helpers, and the real Firefox zoom — the VM's display renders no animation frames for a headed window (2026-11-28) and has no Xvfb; it needs either `xvfb` installed on the VM (the operator's yes) or a display that renders (the operator's Mac). S1/S3 wiring and N9-RFL with the start package (integ/start-fg5x).\n"
+  }
+}

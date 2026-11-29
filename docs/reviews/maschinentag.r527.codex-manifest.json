@@ -1,0 +1,170 @@
+{
+  "review": "R527",
+  "created": "2026-11-29T10:14:55.015110+01:00",
+  "verdict": "agreement to code; pending zoom/integration proofs remain",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "head": "8c482ab7b9de38b3ad27a138c557e663e53d42b5",
+  "delta_base": "e8487396",
+  "archive": "/tmp/codex-r527-review",
+  "product_worktree": "/home/cnc/lcnc-suite-abort",
+  "product_observed_head": "bb0d3f94b0421a20dd80a3f3e7f83190fbc71fe3",
+  "post_head_changed_paths": [
+    "docs/architecture/safety-and-permissions.md",
+    "docs/decisions.md",
+    "docs/testing.md",
+    "lcnc-webui/scripts/bannerAbortZoom.mjs"
+  ],
+  "product_status": "",
+  "archive_matches_requested_head": [
+    {
+      "path": "CLAUDE.md",
+      "sha256": "79ab05b5c018dc5e09a3adceccde142bb2aa4e8ff2d09a9eaf7777bcf5efed78"
+    },
+    {
+      "path": "docs/architecture/frontend-modules.md",
+      "sha256": "56fd1e716610c477faf5fccfff6203820f5851941391e02e7f4d4411f9ad379d"
+    },
+    {
+      "path": "docs/architecture/safety-and-permissions.md",
+      "sha256": "3c30e812a36189dffeb209dabd7e02c6ad90fda50ad2697af2661dbe59fde5d5"
+    },
+    {
+      "path": "docs/decisions.md",
+      "sha256": "4262abf667b41832a636accabbd5bd50e112594d27481782b47747783136c405"
+    },
+    {
+      "path": "docs/testing.md",
+      "sha256": "5aee5c065aea11ff7e1da0b5c07b9196f7683887b24a0f063f0e211d1ba1a076"
+    },
+    {
+      "path": "lcnc-gateway/test_ws_command_worker.py",
+      "sha256": "6f99981baf9c60d09eeb621181aa5fda6feaeb9e1b3fea6a08e2d79a7d46ebf4"
+    },
+    {
+      "path": "lcnc-webui/e2e/banner-abort.spec.ts",
+      "sha256": "f54a22158b45bb49486e13c2ff1e7dd6d1711f4bea33bab9db7c07d6e38fe1db"
+    },
+    {
+      "path": "lcnc-webui/e2e/contrast.spec.ts",
+      "sha256": "4d9a67ff14ff36fd3050116d6a08d339f6e6b2619a1427a642d8f80c6f62fceb"
+    },
+    {
+      "path": "lcnc-webui/src/App.vue",
+      "sha256": "b0982fd367072953715226a2994fb2c0e66efc552c62ce8dee8e2d5439dce2c6"
+    },
+    {
+      "path": "lcnc-webui/src/lcncWs.stop.test.ts",
+      "sha256": "709a3d3b9c9cf79729c04e367599cfa6d3964d5e7b5daaf91c0e5a93d0a25ed4"
+    },
+    {
+      "path": "lcnc-webui/src/lcncWs.ts",
+      "sha256": "1766361ea857ad045839abe732ec950a510809e4d0f73d9a4b7a840b12a0e3db"
+    }
+  ],
+  "copied_build": {
+    "origin": "/home/cnc/lcnc-suite-abort/lcnc-webui/dist",
+    "archive_equals_origin_now": true,
+    "files": 26,
+    "sha256": "6622293061a48d56dd573137267664d1fe99ee9b4fca69998155b8d9c1fcf4cf",
+    "source_changes_after_requested_head": ""
+  },
+  "results": {
+    "unit": {
+      "files": 7,
+      "passed": 135,
+      "exit": 0,
+      "original_r525_probe_unchanged": true
+    },
+    "gateway": {
+      "passed": 4,
+      "exit": 0,
+      "controller": "fake, -p conftest"
+    },
+    "browser": {
+      "passed": 6,
+      "exit": 0,
+      "stats": {
+        "startTime": "2026-11-29T09:09:19.536Z",
+        "duration": 63230.781,
+        "expected": 6,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "heavy_lock": "scripts/test_support/heavy_lock.py; acquired and released",
+      "viewport": "CSS viewport, no real browser zoom"
+    }
+  },
+  "commands": [
+    {
+      "cwd": "/tmp/codex-r527-review/lcnc-webui",
+      "command": "node node_modules/vitest/vitest.mjs run src/lcncWs.stop.test.ts src/stopOutcome.test.ts src/ws/statusStore.test.ts src/ws/wsTransport.test.ts src/wsWorker.test.ts src/permissions.test.ts src/codex-r525.test.ts --allowOnly=false --retry=0"
+    },
+    {
+      "cwd": "/tmp/codex-r527-review/lcnc-gateway",
+      "command": "timeout 90 /home/cnc/lcnc-suite-abort/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p conftest -p no:cacheprovider test_ws_command_worker.py::TestTheArrivalIsTheReadersStep"
+    },
+    {
+      "cwd": "/tmp/codex-r527-review/lcnc-webui",
+      "command": "timeout 180 python3 -I ../scripts/test_support/heavy_lock.py --who codex-r527-browser --wait 15 -- node node_modules/@playwright/test/cli.js test -c playwright.codex.config.ts --forbid-only --workers=1"
+    }
+  ],
+  "limits": [
+    "No product edits, builds, tests or imports in the live tree; no simulator contacted.",
+    "Tests use an exact source archive, existing read-only dependency links and a copied build; own mock only.",
+    "Requested head reviewed. Later documentation and zoom-tool commits were not taken as new product code or completed zoom proof.",
+    "Builder mutant summaries read; no independent R527 mutation run.",
+    "Prior native report read; no new native run.",
+    "Real Chromium/Firefox zoom with helpers, start S1/S3 integration, N9 RFL and shared merge gate remain owed.",
+    "perf-matrix and twp-buttons remain pending before main."
+  ],
+  "artifacts": [
+    {
+      "path": "maschinentag.r527.codex-browser-config.ts",
+      "sha256": "be99a9d0828257a8b9ab279a998d1012883699e3103b687ce461cd10336b8bcd",
+      "bytes": 398
+    },
+    {
+      "path": "maschinentag.r527.codex-browser.json",
+      "sha256": "350bc28906931cd65dd29df8a8f4d20047e52ac89252fb143a019c39c8e409a4",
+      "bytes": 8352
+    },
+    {
+      "path": "maschinentag.r527.codex-browser.txt",
+      "sha256": "2a4c8076d419bdc7f81bf6dc02087570a425841ea25f76ae91bd524ce70e5289",
+      "bytes": 1206
+    },
+    {
+      "path": "maschinentag.r527.codex-gateway-tests.txt",
+      "sha256": "9fb8c057a62c7aad9f740f4c7a91540c37d3869037eca7bfc1b43ca4132db7f1",
+      "bytes": 455
+    },
+    {
+      "path": "maschinentag.r527.codex-page-probe.test.ts",
+      "sha256": "75b5adb7e3b2aca7acd3c6041397a502dc35de4f292181ba8cf4cad84b923818",
+      "bytes": 4562
+    },
+    {
+      "path": "maschinentag.r527.codex-read-evidence.json",
+      "sha256": "2cff042fa076b72acde66ab4c9d288aa4244fb0c86b5056fbda89c80e25cc17e",
+      "bytes": 23865
+    },
+    {
+      "path": "maschinentag.r527.codex-source.txt",
+      "sha256": "ead888abe8e256e700247c2e23e46e30b936dda1014875f8d82fdf87272a39b7",
+      "bytes": 49360
+    },
+    {
+      "path": "maschinentag.r527.codex-unit-tests.txt",
+      "sha256": "8283bff9cae9307e5a70d8bd8ceb86d9a7a5a0b513ba555f0952832177eebdd0",
+      "bytes": 221
+    }
+  ],
+  "append_only_review": {
+    "file": "docs/reviews/maschinentag.review.md",
+    "prefix_bytes": 1718297,
+    "prefix_sha256": "278381f134939a03d3d89800a3b0aff92ea54d00f05a66900007522383dbb81f",
+    "addition_sha256": "9e344648046e014d25a774744bd29107bacfa94bffc1611a4b39838c3338fb4c",
+    "first_line": 11475
+  }
+}

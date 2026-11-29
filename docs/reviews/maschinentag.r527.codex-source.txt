@@ -1,0 +1,878 @@
+diff --git a/lcnc-gateway/test_ws_command_worker.py b/lcnc-gateway/test_ws_command_worker.py
+index c1b7200b..64751bc2 100644
+--- a/lcnc-gateway/test_ws_command_worker.py
++++ b/lcnc-gateway/test_ws_command_worker.py
+@@ -984,6 +984,141 @@ class TestNoSocketWaitInAStopsPath(unittest.TestCase):
+                       lambda f: f.get("type") == "pong")
+ 
+ 
++def _by_session(session):
++    (c,) = [c for c in gateway._clients.values() if c.session_id == session]
++    return c
++
++
++class TestTheArrivalIsTheReadersStep(unittest.TestCase):
++    """R1 / M10 / M11 (plan v1 §9; Codex R525): the Abort's arrival runs in
++    the reader's step that RECEIVED the frame — no yield before the drain or
++    between the drain and the preemption, no socket wait for another
++    connection. Each case acts IN that step (A's receive hook) on what a
++    yield would let run: B's worker woken by an item, B's handler woken in
++    its wait; a stalled socket of B's for the wait."""
++
++    def _run(self, in_the_step, b_setup=None, blocked=frozenset(), ev_set=True):
++        """A's Abort frame `r1-abort`; `in_the_step(state)` runs inside the
++        reader's receive, after the frame was taken and before the reader
++        goes on. Returns (log, B's frames, the writes)."""
++        from starlette.websockets import WebSocket
++        with _Harness() as h:
++            spy = _spy_link()
++            log = []
++            state = {}
++            with TestClient(gateway.app) as client:
++                ev = client.portal.call(asyncio.Event)
++                if ev_set:
++                    client.portal.call(ev.set)
++                state["ev"] = ev
++                gateway.handle_command = _stand_in(h._orig[2], set(blocked), ev, log)
++                real_receive = WebSocket.receive
++
++                async def receive(ws_self):
++                    m = await real_receive(ws_self)
++                    if '"r1-abort"' in (m.get("text") or ""):
++                        in_the_step(state)
++                    return m
++                with unittest.mock.patch.object(WebSocket, "receive", receive):
++                    with client.websocket_connect("/ws") as a, client.websocket_connect("/ws") as b:
++                        _arm(a, "r1-a")
++                        _arm(b, "r1-b")
++                        state["b"] = _by_session("r1-b")
++                        if b_setup is not None:
++                            b_setup(b, log)
++                        a.send_json({"cmd": "abort", "req_id": "r1-abort"})
++                        _drain(a, 4.0, 0.5, stop=lambda f: _is_reply(f, "abort"))
++                        fb = _drain(b, 3.0, 0.5, stop=lambda f: f.get("req_id") == "r1-b")
++            return log, [f for _t, f in fb], spy.stops()
++
++    @staticmethod
++    def _put(cmd, **extra):
++        def step(state):
++            # B's worker waits in cmd_queue.get(): this put WAKES it; it
++            # resumes only when the loop gets back to it
++            state["b"].cmd_queue.put_nowait(({"cmd": cmd, "req_id": "r1-b", **extra}, time.monotonic(), None))
++        return step
++
++    def test_r1_a_woken_worker_never_runs_the_dropped_item(self):
++        log, fb, stops = self._run(self._put("mdi", text="G1 X9"))
++        self.assertEqual([e for e in log if e[1] == "r1-b"], [], "B's woken worker ran an item the Abort dropped")
++        self.assertEqual([f.get("error") for f in fb if f.get("req_id") == "r1-b"],
++                         ["Superseded by abort from another client"])
++        self.assertEqual(stops, [("abort",)])
++
++    def test_r1_control_a_kept_stop_woken_the_same_way_runs(self):
++        log, fb, stops = self._run(self._put("jog_stop", axis=0))
++        self.assertIn(("jog_stop", "r1-b", "end"), log, "the hook woke a live worker: a kept stop runs")
++        self.assertTrue(any(f.get("req_id") == "r1-b" and f.get("ok") for f in fb), fb)
++        self.assertEqual(stops, [("abort",)])
++
++    def test_m10_a_handler_woken_in_its_wait_is_preempted_before_it_resumes(self):
++        """B's handler waits inside the write lock; the step that takes A's
++        Abort wakes it — the preemption lands before it resumes: it never
++        reaches its end (a yield between the drain and the preemption would
++        let it finish)."""
++        def b_setup(b, log):
++            b.send_json({"cmd": "mdi", "text": "G1 X9", "req_id": "r1-b"})
++            # in flight: the handler began and waits for ev inside the lock
++            self.assertTrue(_until(lambda: ("mdi", "r1-b", "start") in log), "B's handler never began")
++
++        def step(state):
++            state["ev"].set()
++        log, fb, stops = self._run(step, b_setup=b_setup, blocked={"mdi"}, ev_set=False)
++        self.assertIn(("mdi", "r1-b", "start"), log)
++        self.assertNotIn(("mdi", "r1-b", "end"), log, "the woken handler resumed before the preemption")
++        self.assertEqual([f.get("error") for f in fb if f.get("req_id") == "r1-b"], ["Preempted by abort"])
++        self.assertEqual(stops, [("abort",)])
++
++    def test_m11_no_wait_for_another_connections_socket(self):
++        """B's SOCKET stalls (not the outbox: its send itself): A's Abort is
++        written, B's queue drained, and A's reader reads on — A's next
++        heartbeat is answered while B's socket still stalls."""
++        from starlette.websockets import WebSocket
++        with _Harness() as h:
++            spy = _spy_link()
++            log = []
++            with TestClient(gateway.app) as client:
++                ev = client.portal.call(asyncio.Event)
++                gate = client.portal.call(asyncio.Event)
++                gateway.handle_command = _stand_in(h._orig[2], {"mdi"}, ev, log)
++                stall = {"ws": None}
++                real_send = WebSocket.send
++
++                async def send(ws_self, message):
++                    if ws_self is stall["ws"]:
++                        await gate.wait()
++                    return await real_send(ws_self, message)
++                with unittest.mock.patch.object(WebSocket, "send", send):
++                    with client.websocket_connect("/ws") as a, client.websocket_connect("/ws") as b:
++                        _arm(a, "m11-a")
++                        _arm(b, "m11-b")
++                        b.send_json({"cmd": "mdi", "text": "G1 X9", "req_id": "b0"})
++                        self.assertTrue(_until(lambda: ("mdi", "b0", "start") in log), "B's handler never began")
++                        b.send_json({"cmd": "mdi", "text": "G1 X8", "req_id": "b1"})
++                        _drain(b, 0.2, 0)
++                        _drain(a, 0.3, 0.5)     # A's heartbeat fresh: the stall below is B's alone
++                        stall["ws"] = _by_session("m11-b").ws
++                        released = {}
++
++                        def release():
++                            released["t"] = time.monotonic()
++                            client.portal.call(gate.set)
++                        timer = threading.Timer(2.5, release)
++                        timer.start()
++                        try:
++                            a.send_json({"cmd": "abort", "req_id": "m11-abort"})
++                            a.send_json({"cmd": "heartbeat"})
++                            fa = _drain(a, 5.0, 0, stop=lambda f: f.get("type") == "pong")
++                        finally:
++                            timer.join()
++                        client.portal.call(ev.set)   # (B may have been closed as a slow consumer meanwhile)
++            pong_t = next(t for t, f in fa if f.get("type") == "pong")
++            self.assertLess(pong_t, released["t"], "A's reader waited for B's stalled socket")
++            self.assertEqual(spy.stops(), [("abort",)])
++            self.assertNotIn(("mdi", "b1", "start"), log, "B's queued item ran")
++
++
+ class TestTheWorkerNeverWaitsForAReply(unittest.TestCase):
+     def test_the_next_command_runs_while_the_preempted_reply_blocks(self):
+         """v2 §3.2: the worker takes its next item as soon as a handler ENDS —
+diff --git a/lcnc-webui/e2e/banner-abort.spec.ts b/lcnc-webui/e2e/banner-abort.spec.ts
+index a5dd2719..f553a6a2 100644
+--- a/lcnc-webui/e2e/banner-abort.spec.ts
++++ b/lcnc-webui/e2e/banner-abort.spec.ts
+@@ -173,6 +173,155 @@ test("no LinuxCNC state changes the header's height — a width sweep where the
+   expect(moved, "a LinuxCNC state changed the header's height").toEqual([]);
+ });
+ 
++// Codex R525 MT-I65: the configuration's name arrives at ANY time — the
++// first viewer_init, a reconnect to another configuration — and the narrow
++// header wraps by its content, so the name may add a row while the Abort,
++// operable before the first status, is held (16 px at 556 px). Its words
++// wait until every press has had its click. Each check names the receipt
++// (the page handled the viewer_init: a counter on the worker's relay), the
++// Abort's place under the held press, the old words, then the new words
++// after the click and exactly one Abort.
++const INIT_BASE = { units: "mm", stl_base_url: "/machine/", parts: [], kinematics: [], axes: ["X", "Y", "Z"],
++  machine_bounds: { origin: [0, 0, 0], size: [100, 100, 100] } };
++const named = (n: string) => ({ ...INIT_BASE, ini_config: { ini_filename: `/home/cnc/linuxcnc/configs/${n}/sim.ini` } });
++
++/** The worker's relay counted on the page; with `e2eHoldInit` in the
++ *  session the worker holds every viewer_init until `__releaseInit()`. */
++async function watchInits(page: Page) {
++  await page.addInitScript(() => {
++    const W = window as unknown as { Worker: typeof Worker; __initSeen: number; __releaseInit?: () => void };
++    const Original = W.Worker;
++    W.__initSeen = 0;
++    W.Worker = class extends Original {
++      constructor(url: string | URL, opts?: WorkerOptions) {
++        if (String(url).includes("wsWorker") && sessionStorage.getItem("e2eHoldInit") === "1") {
++          const abs = new URL(String(url), location.href).href;
++          // The page's first messages (its "connect") may arrive before the
++          // imported worker has set its onmessage: they wait here and are
++          // dispatched again once it has (else the worker never connects —
++          // the gate's run lost that race under load). The import starts
++          // 200 ms late: every run takes that path, never by luck.
++          const src = `const send=self.postMessage.bind(self);let held=[];let holding=true;let ready=false;const early=[];`
++            + `self.postMessage=(m,...r)=>{if(holding&&m&&m.type==='message'&&typeof m.data==='string'&&m.data.includes('"viewer_init"')){held.push([m,r]);return;}send(m,...r)};`
++            + `self.addEventListener('message',e=>{if(e.data&&e.data.e2eRelease){e.stopImmediatePropagation();holding=false;for(const [m,r] of held)send(m,...r);held=[];return;}`
++            + `if(!ready){e.stopImmediatePropagation();early.push(e.data);}});`
++            + `setTimeout(()=>import(${JSON.stringify(abs)}).then(()=>{ready=true;for(const d of early)self.dispatchEvent(new MessageEvent('message',{data:d}));early.length=0;}),200);`;
++          super(URL.createObjectURL(new Blob([src], { type: "text/javascript" })), { ...opts, type: "module" });
++          W.__releaseInit = () => this.postMessage({ e2eRelease: true });
++        } else {
++          super(url, opts);
++        }
++        // counted AFTER the page's own handler: a task after the dispatch
++        // (and its microtasks — Vue's render) has run
++        this.addEventListener("message", (ev: MessageEvent) => {
++          const d = ev.data;
++          if (d && d.type === "message" && typeof d.data === "string" && d.data.includes('"viewer_init"'))
++            setTimeout(() => { W.__initSeen++; }, 0);
++        });
++      }
++    } as typeof Worker;
++  });
++}
++const initsSeen = (page: Page) => page.evaluate(() => (window as unknown as { __initSeen: number }).__initSeen);
++const frames2 = (page: Page) => page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
++const abortRect = async (page: Page) => (await whole(page)).rect!;
++
++test("the configuration's name lands between presses — first receipt, a width sweep, a reconnect (R525 MT-I65)", async ({ page }) => {
++  test.setTimeout(240_000);
++  await watchInits(page);
++  await ctl({ op: "reset" });
++  await ctl({ op: "withholdStatus", on: true });
++  await ctl({ op: "setViewerInit", data: INIT_BASE });
++  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
++  await page.setViewportSize({ width: 640, height: 795 });
++  await page.goto(MOCK);
++  const pill = page.locator("header.hdr .hdrRight > .pill").nth(2);
++  await expect(page.locator(".statusBanner .bannerContent")).toHaveText("WAITING FOR MACHINE STATUS");
++  await expect(pill).toHaveText("LCNC: -");
++  await page.evaluate(() => document.fonts.ready);
++
++  // The sweep: at each width the name arrives once without a press (where
++  // it moves the Abort: the precondition that this guard can fail) and once
++  // under a held press (the Abort stays, the words wait for the click).
++  const moves: number[] = [];
++  const held: string[] = [];
++  for (let w = 548; w <= 700; w += 4) {
++    await page.setViewportSize({ width: w, height: 795 });
++    await ctl({ op: "setViewerInit", data: INIT_BASE });
++    await expect(pill).toHaveText("LCNC: -");
++    await frames2(page);
++    const r0 = await abortRect(page);
++    await ctl({ op: "setViewerInit", data: named("3axis_xyz") });
++    await expect(pill).toHaveText("3axis_xyz");
++    await frames2(page);
++    const r1 = await abortRect(page);
++    if (Math.abs(r1[1]! - r0[1]!) > 0.5) moves.push(w);
++    await ctl({ op: "setViewerInit", data: INIT_BASE });
++    await expect(pill).toHaveText("LCNC: -");
++    await frames2(page);
++    const before = await abortRect(page);
++    await page.mouse.move(before[0]! + before[2]! / 2, before[1]! + before[3]! / 2);
++    await page.mouse.down();
++    const n = await initsSeen(page);
++    await ctl({ op: "setViewerInit", data: named("3axis_xyz") });
++    await expect.poll(() => initsSeen(page)).toBeGreaterThan(n);
++    await frames2(page);
++    const after = await abortRect(page);
++    const words = await pill.textContent();
++    if (JSON.stringify(after) !== JSON.stringify(before) || words !== "LCNC: -")
++      held.push(`${w}px: ${JSON.stringify(before)} -> ${JSON.stringify(after)}, pill "${words}"`);
++    await page.mouse.up();
++    await expect(pill).toHaveText("3axis_xyz");
++  }
++  expect(moves.length, "the sweep crosses a width where the name moves the Abort").toBeGreaterThan(0);
++  expect(held, "the name moved the held Abort").toEqual([]);
++
++  // The REAL first receipt: the reloaded page's first viewer_init is held
++  // in the worker and let go while the mouse is down on the Abort.
++  const at = moves[0]!;
++  await page.setViewportSize({ width: at, height: 795 });
++  await ctl({ op: "setViewerInit", data: named("3axis_xyz") });
++  await page.evaluate(() => sessionStorage.setItem("e2eHoldInit", "1"));
++  await page.reload();
++  await expect(page.locator(".statusBanner .bannerContent")).toHaveText("WAITING FOR MACHINE STATUS");
++  await expect(pill).toHaveText("LCNC: -");
++  await page.evaluate(() => document.fonts.ready);
++  await frames2(page);
++  expect(await initsSeen(page), "the first viewer_init is held").toBe(0);
++  await ctl({ op: "clearCmds" });
++  const b0 = await abortRect(page);
++  await page.mouse.move(b0[0]! + b0[2]! / 2, b0[1]! + b0[3]! / 2);
++  await page.mouse.down();
++  await page.evaluate(() => (window as unknown as { __releaseInit: () => void }).__releaseInit());
++  await expect.poll(() => initsSeen(page)).toBeGreaterThan(0);
++  await frames2(page);
++  expect(await abortRect(page), "the first configuration moved the held Abort").toEqual(b0);
++  await expect(pill).toHaveText("LCNC: -");
++  await page.mouse.up();
++  await expect(pill).toHaveText("3axis_xyz");
++  await expect.poll(async () => (await aborts()).length).toBe(1);
++  await page.evaluate(() => sessionStorage.removeItem("e2eHoldInit"));
++
++  // A reconnect to ANOTHER configuration under a held press.
++  await ctl({ op: "refuseWs", on: true });
++  await ctl({ op: "shutdownClose" });
++  await expect(page.locator(".statusBanner")).toContainText(/DISCONNECTED|shutting down/i);
++  await ctl({ op: "setViewerInit", data: named("another_machine_configuration") });
++  await frames2(page);
++  const c0 = await abortRect(page);
++  const n0 = await initsSeen(page);
++  await page.mouse.move(c0[0]! + c0[2]! / 2, c0[1]! + c0[3]! / 2);
++  await page.mouse.down();
++  await ctl({ op: "refuseWs", on: false });
++  await expect.poll(() => initsSeen(page), { timeout: 30_000 }).toBeGreaterThan(n0);
++  await expect(page.locator(".statusBanner .bannerContent")).toHaveText("WAITING FOR MACHINE STATUS");
++  await frames2(page);
++  expect(await abortRect(page), "the reconnect's configuration moved the held Abort").toEqual(c0);
++  await expect(pill).toHaveText("3axis_xyz");
++  await page.mouse.up();
++  await expect(pill).toHaveText("another_machine_configuration");
++});
++
+ test("the slot holds its place when the actions need more than their box", async ({ page }) => {
+   // a constructed overflow: the actions are forced wider than the banner
+   // minus the slot (no measured state did that) — the Abort stays whole
+diff --git a/lcnc-webui/e2e/contrast.spec.ts b/lcnc-webui/e2e/contrast.spec.ts
+index 16541940..120ffb63 100644
+--- a/lcnc-webui/e2e/contrast.spec.ts
++++ b/lcnc-webui/e2e/contrast.spec.ts
+@@ -548,6 +548,133 @@ for (const pass of PASSES) {
+   });
+ }
+ 
++// The central Abort's place (plan v1 §3.1; Codex R505, R525): the banner's
++// Abort keeps a 3 : 1 EDGE against every background the banner can show
++// behind it — each state colour as the static tint, both phases of the
++// pulse and of the flash — in every theme. The inputs are forced on the
++// REAL banner (its --state-color, its pulse/flash class, the animation
++// paused at a phase), never the mix formula copied here; the edge is the
++// border composited over the button's own body (the border box paints its
++// background under the border), or the ring the slot draws around it.
++const BANNER_STATE_COLOURS = ["--state-ok", "--state-warn", "--state-danger", "--state-neutral"];   // App.vue STATE_COLORS' values
++for (const pass of PASSES) {
++  test(`${pass}: the banner's Abort keeps a 3 : 1 edge on every banner background`, async ({ page }) => {
++    await ready(page, pass);
++    // The ring is PAINTED (not a declaration a parse accepts): the slot is
++    // the button's box, its shadow outset with a spread, and a rendered
++    // pixel just outside the button's edge holds 3 : 1 on the banner beside
++    // it (reduced motion here: the static tint).
++    await expect(page.locator(".statusBanner [data-banner-abort]")).toBeVisible();
++    const decl = await page.evaluate(() => {
++      const btn = document.querySelector(".statusBanner [data-banner-abort]")!;
++      const slot = btn.closest(".bannerAbortSlot")!;
++      const a = btn.getBoundingClientRect(), b = slot.getBoundingClientRect();
++      const sh = getComputedStyle(slot).boxShadow;
++      const px = (sh.replace(/rgba?\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
++      return { same: [a.left - b.left, a.top - b.top, a.width - b.width, a.height - b.height].every(d => Math.abs(d) < 0.5),
++        inset: /inset/.test(sh), spread: px[3] ?? 0, shadow: sh };
++    });
++    expect(decl.same, "the slot is the button's box").toBe(true);
++    expect(decl.inset, `an outset ring (${decl.shadow})`).toBe(false);
++    expect(decl.spread, `a ring with a spread (${decl.shadow})`).toBeGreaterThanOrEqual(1);
++    const shot = await page.screenshot();
++    const painted = await page.evaluate(async ({ png }) => {
++      const img = new Image();
++      img.src = `data:image/png;base64,${png}`;
++      await img.decode();
++      const cv = document.createElement("canvas");
++      cv.width = img.width; cv.height = img.height;
++      const cx = cv.getContext("2d", { willReadFrequently: true })!;
++      cx.drawImage(img, 0, 0);
++      const at = (x: number, y: number) => Array.from(cx.getImageData(x, y, 1, 1).data.slice(0, 3));
++      const lum = (c: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
++        return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!); };
++      const ratio = (a: number[], b: number[]) => { const l = [lum(a), lum(b)].sort((x, y) => y - x); return (l[0]! + 0.05) / (l[1]! + 0.05); };
++      const r = document.querySelector(".statusBanner [data-banner-abort]")!.getBoundingClientRect();
++      const k = img.width / innerWidth;
++      const y = Math.round((r.top + r.height / 2) * k);
++      const ring = at(Math.floor(r.left * k) - 1, y);       // the device pixel just outside the left edge
++      const beside = at(Math.floor((r.left - 6) * k), y);   // the banner in the gap before the slot
++      return { q: ratio(ring, beside), ring, beside };
++    }, { png: shot.toString("base64") });
++    expect(painted.q, `the painted edge rgb(${painted.ring}) on the banner rgb(${painted.beside})`).toBeGreaterThanOrEqual(3);
++    // the pulse and the flash run (ready() asks for reduced motion)
++    await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: pass === "auto-dark" ? "dark" : "light" });
++    await ctl({ op: "quiet", on: true });   // no status re-renders the banner under the forced inputs
++    await expect(page.locator(".statusBanner [data-banner-abort]")).toBeVisible();
++    const r = await page.evaluate(({ colours }) => {
++      type RGB = [number, number, number];
++      type RGBA = [number, number, number, number];
++      const cv = document.createElement("canvas");
++      cv.width = cv.height = 1;
++      const cx = cv.getContext("2d", { willReadFrequently: true })!;
++      const rgba = (css: string): RGBA => {
++        cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = css; cx.fillRect(0, 0, 1, 1);
++        const d = cx.getImageData(0, 0, 1, 1).data;
++        return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
++      };
++      const over = (top: RGBA, under: RGB): RGB => [0, 1, 2].map(i => top[i]! * top[3] + under[i]! * (1 - top[3])) as RGB;
++      const lum = (c: RGB) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
++        return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
++      const ratio = (a: RGB, b: RGB) => { const l = [lum(a), lum(b)].sort((x, y) => y - x); return (l[0]! + 0.05) / (l[1]! + 0.05); };
++      const rgb = (c: RGBA): RGB => [c[0], c[1], c[2]];
++      const banner = document.querySelector(".statusBanner") as HTMLElement;
++      const btn = document.querySelector(".statusBanner [data-banner-abort]") as HTMLElement;
++      const slot = btn.closest(".bannerAbortSlot") as HTMLElement;
++      const live = banner.style.getPropertyValue("--state-color").trim();
++      const pageBg = rgb(rgba(getComputedStyle(document.body).backgroundColor));
++      const hits: string[] = [];
++      const flashBgs = new Set<string>();
++      const pulseBgs = new Set<string>();
++      let checked = 0;
++      const clip = getComputedStyle(btn).backgroundClip;
++      banner.style.transition = "none";
++      for (const c of colours) {
++        banner.style.setProperty("--state-color", `var(${c})`);
++        for (const mode of ["static", "banner-pulse", "banner-flash"]) {
++          banner.classList.remove("banner-pulse", "banner-flash");
++          if (mode !== "static") banner.classList.add(mode);
++          for (const ph of mode === "static" ? [null] : [0, 0.25, 0.5, 0.75]) {
++            const anims = banner.getAnimations();
++            if (ph !== null) {
++              if (!anims.length) { hits.push(`${c} ${mode}: no animation runs`); continue; }
++              for (const a of anims) {
++                a.pause();
++                a.currentTime = Number(a.effect!.getComputedTiming().duration) * ph;
++              }
++            }
++            const bannerBg = rgba(getComputedStyle(banner).backgroundColor);
++            const bg = bannerBg[3] >= 1 ? rgb(bannerBg) : over(bannerBg, pageBg);
++            if (mode === "banner-flash") flashBgs.add(`${c}:${bg.map(Math.round).join()}`);
++            if (mode === "banner-pulse") pulseBgs.add(`${c}:${bg.map(Math.round).join()}`);
++            const cs = getComputedStyle(btn);
++            const body = over(rgba(cs.backgroundColor), bg);
++            const edge = over(rgba(cs.borderTopColor), body);
++            // a ring the slot or the button draws (box-shadow, no geometry)
++            const rings = [getComputedStyle(slot).boxShadow, cs.boxShadow]
++              .map(b => /rgba?\([^)]*\)/.exec(b)?.[0]).filter((x): x is string => !!x)
++              .map(css => over(rgba(css), bg));
++            const q = Math.max(ratio(edge, bg), ...rings.map(x => ratio(x, bg)));
++            checked++;
++            if (q < 3) hits.push(`${c} ${mode}${ph === null ? "" : ` @${ph}`}: edge ${q.toFixed(2)} on rgb(${bg.map(Math.round).join(",")})`);
++          }
++        }
++      }
++      banner.classList.remove("banner-pulse", "banner-flash");
++      banner.style.setProperty("--state-color", live);
++      banner.style.transition = "";
++      return { hits, checked, live, clip, flashPhases: flashBgs.size, pulsePhases: pulseBgs.size };
++    }, { colours: BANNER_STATE_COLOURS });
++    await ctl({ op: "quiet", on: false });
++    expect(BANNER_STATE_COLOURS.map(c => `var(${c})`), "the banner's live colour is one this pass forces").toContain(r.live);
++    expect(r.clip, "the border paints over the button's own body").toBe("border-box");
++    expect(r.flashPhases, "the flash showed both of its phases per colour").toBe(2 * BANNER_STATE_COLOURS.length);
++    expect(r.pulsePhases, "the pulse moved its background").toBeGreaterThan(BANNER_STATE_COLOURS.length);
++    expect(r.checked).toBe(BANNER_STATE_COLOURS.length * 9);
++    expect(r.hits, `${pass}: ${r.checked} backgrounds checked`).toEqual([]);
++  });
++}
++
+ // The position's look (operator 2026-11-01: "sollen wir bei der sim nicht
+ // das gleiche gelbe highlight nehmen wie beim programmlauf? dann ist es
+ // einheitlich"): the Sim tab's marked row looks like the code panel's line
+diff --git a/lcnc-webui/src/App.vue b/lcnc-webui/src/App.vue
+index 75a19102..84edbae4 100644
+--- a/lcnc-webui/src/App.vue
++++ b/lcnc-webui/src/App.vue
+@@ -906,6 +906,12 @@ const configName = computed(() => {
+ // the header pill's words never change with an error (its colour does): a
+ // wider label re-wrapped the narrow header and moved the banner (central Abort)
+ const lcncLabel = computed(() => configName.value ?? "LCNC: -");
++// ...and its words change only between presses (Codex R525 MT-I65): the
++// first configuration (and a reconnect to another one) arrives at any time,
++// the always-operable Abort may be held then, and a longer name wraps the
++// narrow header — 16 px under a held mouse at 556 px. The name waits until
++// every press has had its click (heldThroughPress), then lands.
++const lcncLabelShown = heldThroughPress(() => lcncLabel.value, () => false);
+ 
+ // HAL safety chain (iocontrol.0.emc-enable-in) is the *truth* about whether the
+ // machine can move; STAT.estop / STAT.enabled go through iocontrol's edge-
+@@ -2320,7 +2326,7 @@ watch(viewerGcode, (newGcode) => {
+              stays at one place in every state). Reserving the error label's
+              width instead made the header a row taller in every state there. -->
+         <div class="pill" :class="lcncError ? 'bad' : (configName ? 'ok' : '')"
+-             :title="lcncError ? 'LinuxCNC error — the banner says what' : undefined">{{ lcncLabel }}</div>
++             :title="lcncError ? 'LinuxCNC error — the banner says what' : undefined">{{ lcncLabelShown }}</div>
+         <div class="pill" :class="armed ? 'armed' : 'disarmed'"><span class="stable-width"><span :class="{ alt: !armed }">ARMED</span><span :class="{ alt: armed }">DISARMED</span></span></div>
+         <div v-if="gamepad.gamepadConnected.value" class="pill ok iconPill" :title="gamepad.gamepadName.value"><Gamepad2 :size="14" /></div>
+         <div v-if="keyboardConfig.jogEnabled || keyboardConfig.buttonsEnabled" class="pill ok iconPill" title="Keyboard shortcuts active"><Keyboard :size="14" /></div>
+@@ -3351,6 +3357,13 @@ watch(viewerGcode, (newGcode) => {
+   display: flex;
+   position: relative;
+   z-index: var(--z-raised);
++  /* ONE edge that holds 3 : 1 on every banner background — each state
++     tint, both phases of the pulse and the flash, every theme (Codex
++     R525; contrast.spec): the danger button's own edge reaches 1.2–2.6
++     there and --control-edge 1.5–2.8; --fg (the slider thumbs' identifier
++     role) ≥ 6.2. A ring outside the button's border: no geometry. */
++  border-radius: var(--radius-xl);
++  box-shadow: 0 0 0 1px var(--fg);
+ }
+ 
+ .banner-fade-enter-active,
+diff --git a/lcnc-webui/src/lcncWs.stop.test.ts b/lcnc-webui/src/lcncWs.stop.test.ts
+index f27c8df3..4db017e1 100644
+--- a/lcnc-webui/src/lcncWs.stop.test.ts
++++ b/lcnc-webui/src/lcncWs.stop.test.ts
+@@ -24,6 +24,7 @@ vi.mock("./ws/wsTransport", async (orig) => ({
+ }));
+ 
+ import { connectWs, messages, sendStop, unreadCount, clearAllMessages, type StopOutcome } from "./lcncWs";
++import { statusFresh, status, resetOnClose } from "./ws/statusStore";
+ 
+ const reply = (o: Record<string, any>) => onEvent!({ type: "message", data: JSON.stringify({ type: "reply", ...o }) });
+ const last = () => sent[sent.length - 1]!;
+@@ -43,6 +44,7 @@ beforeEach(() => {
+   onEvent!({ type: "spawned" });
+   onEvent!({ type: "open", attempt: 0, dtMs: 1 });
+   clearAllMessages();
++  resetOnClose();
+ });
+ 
+ afterEach(() => {
+@@ -150,3 +152,138 @@ describe("sendStop", () => {
+     await expect(p1).resolves.toMatchObject({ kind: "refused" });
+   });
+ });
++
++// Codex R525 MT-I66: the promise's end is not the end of the button's
++// ownership. A late transport outcome or a late refusal of a request THIS
++// page sent as a stop stays out of the generic channel (a protocol entry:
++// quiet, uncounted) — and an untracked command's error is still notified.
++// The ownership is bounded and ends with what it waits for.
++describe("a late outcome of an owned stop (Codex R525 MT-I66)", () => {
++  const lastMsg = () => messages.value[messages.value.length - 1];
++
++  it.each(["dropped_command", "send_failed"])("late %s after the timeout stays in the button's channel", async kind => {
++    const p = press(); const id = last().reqId;
++    await vi.advanceTimersByTimeAsync(3001);
++    await expect(p).resolves.toEqual({ kind: "no_reply" });
++    onEvent!({ type: "error", kind, msg: "abort", req_id: id });
++    expect(unreadCount.value).toBe(0);
++    expect(lastMsg()).toMatchObject({ quiet: true, uncounted: true });
++  });
++
++  it("an old stop's late refusal after a newer successful press stays out of the generic channel", async () => {
++    const first = press(); const oldId = last().reqId;
++    onEvent!({ type: "sent", req_id: oldId });
++    await vi.advanceTimersByTimeAsync(3001);
++    await expect(first).resolves.toEqual({ kind: "no_reply" });
++    const second = press(); const newId = last().reqId;
++    reply({ req_id: newId, ok: true });
++    await expect(second).resolves.toEqual({ kind: "ok" });
++    reply({ req_id: oldId, ok: false, error: "STOP_NOT_TAKEN: controller read failed" });
++    expect(unreadCount.value).toBe(0);
++    expect(lastMsg()).toMatchObject({ quiet: true, uncounted: true });
++  });
++
++  it("control: a current refusal belongs to its button — no message at all", async () => {
++    const p = press(); const id = last().reqId;
++    reply({ req_id: id, ok: false, error: "STOP_NOT_TAKEN: controller read failed" });
++    await expect(p).resolves.toEqual({ kind: "refused", error: "STOP_NOT_TAKEN: controller read failed" });
++    expect(unreadCount.value).toBe(0);
++    expect(messages.value).toHaveLength(0);
++  });
++
++  it("control: an untracked command's error remains a generic notification", () => {
++    onEvent!({ type: "error", kind: "dropped_command", msg: "mdi", req_id: "not-a-stop-owned-by-this-page" });
++    expect(unreadCount.value).toBe(1);
++  });
++
++  it("control: an untracked refusal remains a generic notification", () => {
++    reply({ req_id: "r-not-owned", ok: false, error: "Not armed — press Arm" });
++    expect(unreadCount.value).toBe(1);
++  });
++
++  it("timeout, then the connection closes, then the worker's late drop: quiet", async () => {
++    const p = press(); const id = last().reqId;
++    await vi.advanceTimersByTimeAsync(3001);
++    await expect(p).resolves.toEqual({ kind: "no_reply" });
++    onEvent!({ type: "close", code: 1006, reason: "", wasClean: false });
++    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: id });
++    expect(unreadCount.value).toBe(0);
++    expect(lastMsg()).toMatchObject({ quiet: true, uncounted: true });
++  });
++
++  it("a stop SENT on a connection that closed: its reply cannot come — the ownership ends with it", async () => {
++    const p = press(); const id = last().reqId;
++    onEvent!({ type: "sent", req_id: id });
++    await vi.advanceTimersByTimeAsync(3001);
++    await expect(p).resolves.toEqual({ kind: "no_reply" });
++    onEvent!({ type: "close", code: 1006, reason: "", wasClean: false });
++    onEvent!({ type: "open", attempt: 1, dtMs: 1 });
++    // a reply naming that req_id on the NEXT connection is not this request's
++    reply({ req_id: id, ok: false, error: "stray" });
++    expect(unreadCount.value).toBe(1);
++  });
++
++  it("a replaced worker's outcomes never come: its requests are owned no more", async () => {
++    const p = press(); const id = last().reqId;
++    await vi.advanceTimersByTimeAsync(3001);
++    await expect(p).resolves.toEqual({ kind: "no_reply" });
++    connectWs();
++    onEvent!({ type: "spawned" });
++    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: id });
++    expect(unreadCount.value).toBe(1);
++  });
++
++  it("the ownership is bounded: the oldest of more than the bound is owned no more", async () => {
++    const ids: string[] = [];
++    for (let i = 0; i < 65; i++) { void press(); ids.push(last().reqId!); }
++    await vi.advanceTimersByTimeAsync(3001);
++    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: ids[0] });
++    expect(unreadCount.value, "the oldest past the bound").toBe(1);
++    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: ids[64] });
++    expect(unreadCount.value, "the newest is still owned").toBe(1);
++  });
++
++  it("the reply ends the ownership: a second reply naming the same req_id is no longer owned", async () => {
++    const p = press(); const id = last().reqId;
++    onEvent!({ type: "sent", req_id: id });
++    reply({ req_id: id, ok: true });
++    await expect(p).resolves.toEqual({ kind: "ok" });
++    reply({ req_id: id, ok: false, error: "stray" });
++    expect(unreadCount.value).toBe(1);
++  });
++
++  it("an outcome ends the ownership: a second word on the same req_id is no longer owned", async () => {
++    const p = press(); const id = last().reqId;
++    await vi.advanceTimersByTimeAsync(3001);
++    await expect(p).resolves.toEqual({ kind: "no_reply" });
++    onEvent!({ type: "error", kind: "dropped_command", msg: "abort", req_id: id });
++    expect(unreadCount.value).toBe(0);
++    reply({ req_id: id, ok: false, error: "stray" });
++    expect(unreadCount.value).toBe(1);
++  });
++});
++
++// Codex R525-H1: replacing the worker (connectWs — the start, HMR) ends the
++// old connection's status before the new open, like a close does; the kept
++// bulk data is not wiped (statusStore.test holds the carry).
++describe("status freshness across a worker replacement (Codex R525-H1)", () => {
++  it("replacing the worker ends its old status before the new open", async () => {
++    onEvent!({ type: "message", data: JSON.stringify({ type: "status", data: { permissions: { pause: true }, marker: "old" } }) });
++    await vi.advanceTimersByTimeAsync(16);
++    expect(statusFresh.value).toBe(true);
++    connectWs();
++    onEvent!({ type: "spawned" });
++    onEvent!({ type: "open", attempt: 0, dtMs: 1 });
++    expect(status.value?.data?.marker).toBe("old");
++    expect(statusFresh.value).toBe(false);
++  });
++
++  it("control: a normal close invalidates the old status", async () => {
++    onEvent!({ type: "message", data: JSON.stringify({ type: "status", data: { marker: "old" } }) });
++    await vi.advanceTimersByTimeAsync(16);
++    expect(statusFresh.value).toBe(true);
++    onEvent!({ type: "close", code: 1006, reason: "", wasClean: false });
++    onEvent!({ type: "open", attempt: 1, dtMs: 1 });
++    expect(statusFresh.value).toBe(false);
++  });
++});
+diff --git a/lcnc-webui/src/lcncWs.ts b/lcnc-webui/src/lcncWs.ts
+index acb89d1b..ad4a47b9 100644
+--- a/lcnc-webui/src/lcncWs.ts
++++ b/lcnc-webui/src/lcncWs.ts
+@@ -180,6 +180,7 @@ function onWorkerMessage(m: any) {
+       // hold — connectionGone() disarms the page.
+       captureArmedForResume(armed.value);
+       connectionGone();
++      endStopsSentOn();   // a reply sent for on this connection cannot come (R525 MT-I66)
+       // The binding ends with its connection too (Codex R339 SS-I02): what
+       // was not saved does not go to the next connection, and nothing acts
+       // or saves on the device's settings until the next connection's
+@@ -228,6 +229,13 @@ function onWorkerMessage(m: any) {
+ 
+     case "spawned":
+       resetClockRelation();   // a new worker: a new clock relation
++      // A new worker is a new connection, with or without a close event
++      // (connectWs replaces the worker at the start and on HMR; a rebind
++      // and a respawn too): the old one's status ends HERE, before the new
++      // open (Codex R525-H1) — the kept bulk data stays (resetOnClose) —
++      // and the replaced worker's words never come (R525 MT-I66).
++      resetOnClose();
++      _stopOwned.clear();
+       break;
+ 
+     case "hbslip":
+@@ -373,6 +381,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
+       // itself, where the operation began — the generic line said it twice.
+       const awaited = typeof msg.req_id === "string" ? _awaited.get(msg.req_id) : undefined;
+       awaited?.(msg);
++      const ownedStop = noteStopReply(msg.req_id);   // a stop's button owns its reply (R525 MT-I66)
+       // A reply to one of this tab's OWN settings saves names the section's
+       // new revision — or, when another writer changed it since (stale), its
+       // current state (settings split, SS334-06). A save into another
+@@ -381,7 +390,10 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
+       // A settings save's reply moves the Settings header's status (UX-08).
+       if (typeof msg.req_id === "string") noteSaveReply(msg.req_id, msg.ok !== false, msg.error);
+       if (msg.ok === false && msg.error && !awaited) {
+-        pushMessage(OPERATOR_ERROR, `Command: ${msg.error}`);
++        // a stop's refusal past its button's wait: the button said "no
++        // reply" — the protocol keeps what came after (R525 MT-I66)
++        if (ownedStop) pushMessage(OPERATOR_ERROR, `Late reply to an earlier ${msg.cmd === "estop" ? "E-Stop" : "Abort"}: ${msg.error}`, "log");
++        else pushMessage(OPERATOR_ERROR, `Command: ${msg.error}`);
+       }
+     } else if (msg.type === "viewer_init") {
+       handleViewerInit(msg);
+@@ -514,13 +526,46 @@ const STOP_REPLY_MS = 3000;
+ type Transport = "sent" | "dropped" | "send_failed";
+ const _transport = new Map<string, (t: Transport) => void>();
+ 
++// The button OWNS its request's feedback beyond the promise's end (Codex
++// R525 MT-I66): a timeout leaves the outcome open, and a late transport word
++// or a late refusal is still that press's — never an ordinary unowned error.
++// Late, it is a protocol entry (quiet, uncounted); the button already said
++// "no reply". Bounded and connection-scoped: an entry ends with the word it
++// waits for — a drop or failed send (no reply can follow), the reply — with
++// the close of the connection it was SENT on (its reply died there), with
++// the worker it was posted to (a replaced worker's words never come), and
++// past the bound, the oldest first.
++const STOP_OWNED_MAX = 64;
++const _stopOwned = new Map<string, { sent: boolean }>();
++
++function ownStop(reqId: string): void {
++  _stopOwned.set(reqId, { sent: false });
++  while (_stopOwned.size > STOP_OWNED_MAX) _stopOwned.delete(_stopOwned.keys().next().value!);
++}
++
++/** The connection closed: what was SENT on it gets no reply any more; what
++ *  the worker has not sent yet may still be dropped (its word follows). */
++function endStopsSentOn(): void {
++  for (const [id, o] of _stopOwned) if (o.sent) _stopOwned.delete(id);
++}
++
+ /** The worker named a tracked request's transport outcome: true when the
+- *  request was one this page tracks (its control answers). */
++ *  request is one this page's control owns (its word is not a generic one). */
+ function noteTransport(reqId: unknown, t: Transport): boolean {
+   if (typeof reqId !== "string") return false;
++  const owned = _stopOwned.get(reqId);
++  if (owned !== undefined) {
++    if (t === "sent") owned.sent = true;
++    else _stopOwned.delete(reqId);   // dropped / failed: no reply can follow
++  }
+   const f = _transport.get(reqId);
+   f?.(t);
+-  return f !== undefined;
++  return f !== undefined || owned !== undefined;
++}
++
++/** A reply to an owned stop: the ownership ends. True when it was owned. */
++function noteStopReply(reqId: unknown): boolean {
++  return typeof reqId === "string" && _stopOwned.delete(reqId);
+ }
+ 
+ /**
+@@ -561,6 +606,7 @@ export function sendStop(obj: WsCommand, timeoutMs = STOP_REPLY_MS): Promise<Sto
+         finish({ kind: "ok" });
+       }
+     });
++    ownStop(reqId);
+     _transport.set(reqId, (t: Transport) => {
+       transport = t;
+       if (t === "dropped") finish({ kind: "not_sent" });
+
+heldThroughPress and press lifecycle (inputSession.ts)
+336: export const pressHolds: Readonly<Ref<boolean>> = readonly(pressing);
+337: export const PRESS_NO_CLICK_MS = 500;
+338: const pointersDown = new Map<number, string>();   // pointer → its pointerType
+339: // released, ending after its click (timer 0) or PRESS_NO_CLICK_MS without one
+340: const releasedPointers = new Map<number, { timer: ReturnType<typeof setTimeout>; clicked: boolean }>();
+341: let lastReleased: number | null = null;
+342: function settlePress(): void {
+343:   pressing.value = pointersDown.size > 0 || releasedPointers.size > 0;
+344:   pressPending.value = pointersDown.size > 0 || [...releasedPointers.values()].some((r) => !r.clicked);
+345: }
+346: function endPointer(id: number): void {
+347:   pointersDown.delete(id);
+348:   clearTimeout(releasedPointers.get(id)?.timer);
+349:   releasedPointers.delete(id);
+350: }
+351: function endPointerAfter(id: number, ms: number, clicked: boolean): void {
+352:   clearTimeout(releasedPointers.get(id)?.timer);
+353:   releasedPointers.set(id, { clicked, timer: setTimeout(() => { releasedPointers.delete(id); settlePress(); }, ms) });
+354:   settlePress();
+355: }
+356: /** The press as the document listeners below report it, by pointer
+357:  *  (exported for the unit test, which has no DOM). */
+358: export const press = {
+359:   down(id: number, type = "", primary = false): void {
+360:     if (primary) for (const [p, t] of pointersDown) if (t === type) pointersDown.delete(p);   // their release was lost
+361:     endPointer(id);
+362:     pointersDown.set(id, type);
+363:     settlePress();
+364:   },
+365:   up(id: number): void {
+366:     if (!pointersDown.delete(id)) return;
+367:     lastReleased = id;
+368:     endPointerAfter(id, PRESS_NO_CLICK_MS, false);
+369:   },
+370:   /** A click (after its own handlers: a timer queued while it is
+371:    *  dispatched). `id` = the pointer that made it; null = a click that names
+372:    *  no pointer (a browser whose click is a MouseEvent): the last release.
+373:    *  A click whose pointer has not just been released ends nothing. */
+374:   click(id: number | null): void {
+375:     const p = id ?? lastReleased;
+376:     if (p !== null && releasedPointers.has(p)) endPointerAfter(p, 0, true);
+377:   },
+378:   cancel(id: number): void { endPointer(id); settlePress(); },
+379:   /** A move with no button down: that pointer's release was lost. */
+380:   moved(id: number, buttons: number): void {
+381:     if (buttons === 0 && pointersDown.has(id)) { endPointer(id); settlePress(); }
+382:   },
+383:   /** The window lost focus or the page was hidden: no release will come. */
+384:   lost(): void {
+385:     for (const id of [...pointersDown.keys(), ...releasedPointers.keys()]) endPointer(id);
+386:     settlePress();
+387:   },
+388: };
+389: /** The pointer a click names: its pointerId (-1 for a keyboard click —
+390:  *  matches no press), null where the click is a plain MouseEvent from a
+391:  *  pointer (detail > 0), undefined for a keyboard or synthetic one. */
+392: function clickPointer(e: MouseEvent): number | null | undefined {
+393:   if (typeof PointerEvent !== "undefined" && e instanceof PointerEvent) return e.pointerId;
+394:   return e.detail > 0 ? null : undefined;
+395: }
+396: 
+397: /** A ref that follows `source`, except that a change waits while a press it
+398:  *  could move is in progress: a change to a value `closed` calls a close
+399:  *  until every press has ended, any other until every press has had its
+400:  *  click (the click that made it has; another pointer still down has not). */
+401: export function heldThroughPress<T>(source: () => T, closed: (v: T) => boolean): Readonly<Ref<T>> {
+402:   const held = shallowRef(source());
+403:   watch([source, pressing, pressPending], ([v, p, pending]) => {
+404:     if (closed(v) ? !p : !pending) held.value = v;
+405:   }, { flush: "sync" });
+406:   return held;
+407: }
+408: 
+409: function onDocPointerDown(e: PointerEvent): void {
+410:   if (e.isTrusted) press.down(e.pointerId, e.pointerType, e.isPrimary);   // before the close below: the layout holds through it
+411:   setPointerActive(true);
+412:   if (inAnyArea(e.target)) return;   // this owner's area (operating) or another's (the click switches)
+413:   if (keypadState.open && !keypadState.locked) hideKeypad("pointer down outside the input area");
+414:   if (inputSession.kind && !inputSession.locked) closeTextSession("pointer down outside the input area", true);
+415: }
+416: 
+417: function onDocFocusIn(e: FocusEvent): void {
+418:   const t = e.target;
+419:   if (pointerActive && inAnyArea(t)) return;   // pointer switch: the click decides
+420:   if (keypadState.open && !keypadState.locked && !inArea(t, keypadState.ownerId)) {
+421:     hideKeypad("focus left the input area");
+422:   }
+423:   if (inputSession.kind && !inputSession.locked && !inArea(t, inputSession.ownerId)) {
+424:     closeTextSession("focus left the input area", true);
+425:   }
+426: }
+427: 
+428: // ── Owner visibility (hidden-but-mounted → lock) ──
+429: // DOM visibility is not reactive, so it is polled while a session is open:
+430: // a number owner through its trigger element (removed from the document →
+431: // the owner is gone, the session ends), a text owner through
+432: // target.isVisible(). App's tab watcher locks the MDI/editor sessions at
+433: // once; this poll is the rule every other owner gets for free.
+434: const POLL_MS = 300;
+435: let pollTimer = 0;
+436: function pollOwners(): void {
+437:   if (keypadState.open) {
+438:     const t = keypadState.trigger;
+439:     if (t && !t.isConnected) {
+440:       closeKeypadIf(keypadState.ownerId, "owner removed from the document");
+441:     } else {
+442:       keypadState.locked = !!t && t.offsetParent === null;
+443:       keypadState.probeTick++;
+444:     }
+445:   }
+446:   if (inputSession.kind && inputSession.target?.isVisible) {
+447:     inputSession.locked = !inputSession.target.isVisible();
+448:   }
+449: }
+450: 
+451: if (typeof document !== "undefined") {
+452:   document.addEventListener("pointerdown", onDocPointerDown, { capture: true, passive: true });
+453:   document.addEventListener("pointerup", (e) => { setPointerActive(false); if (e.isTrusted) press.up(e.pointerId); }, { capture: true, passive: true });
+454:   document.addEventListener("pointercancel", (e) => { setPointerActive(false); if (e.isTrusted) press.cancel(e.pointerId); }, { capture: true, passive: true });
+455:   document.addEventListener("pointermove", (e) => { if (e.isTrusted) press.moved(e.pointerId, e.buttons); }, { capture: true, passive: true });
+456:   document.addEventListener("click", (e) => {
+457:     const id = e.isTrusted ? clickPointer(e) : undefined;
+458:     if (id !== undefined) press.click(id);
+459:   }, { capture: true, passive: true });
+460:   window.addEventListener("blur", () => { setPointerActive(false); press.lost(); });
+461:   document.addEventListener("visibilitychange", () => { if (document.hidden) press.lost(); });
+462:   document.addEventListener("focusin", onDocFocusIn, true);
+463:   watch(() => keypadState.open || inputSession.kind !== null, (on) => {
+464:     clearInterval(pollTimer);
+465:     if (on) pollTimer = window.setInterval(pollOwners, POLL_MS);

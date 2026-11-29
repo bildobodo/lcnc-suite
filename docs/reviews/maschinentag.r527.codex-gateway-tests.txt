@@ -1,0 +1,7 @@
+....                                                                     [100%]
+[GC] +3454ms gen=2 duration=10.6ms collected=865 uncollectable=0
+[GC] +3461ms gen=2 duration=7.7ms collected=0 uncollectable=0
+[GC] +3469ms gen=2 duration=7.3ms collected=0 uncollectable=0
+[GC] +3476ms gen=2 duration=7.4ms collected=0 uncollectable=0
+[GC] +3484ms gen=2 duration=7.8ms collected=0 uncollectable=0
+[GC] +3491ms gen=2 duration=7.3ms collected=0 uncollectable=0

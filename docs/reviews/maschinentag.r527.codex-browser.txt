@@ -1,0 +1,15 @@
+
+Running 6 tests using 1 worker
+
+(node:3991340) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3991340) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [e2e] › e2e/banner-abort.spec.ts:229:1 › the configuration's name lands between presses — first receipt, a width sweep, a reconnect (R525 MT-I65) (53.7s)
+  ✓  2 [e2e] › e2e/contrast.spec.ts:561:3 › light: the banner's Abort keeps a 3 : 1 edge on every banner background (1.9s)
+  ✓  3 [e2e] › e2e/contrast.spec.ts:561:3 › dark: the banner's Abort keeps a 3 : 1 edge on every banner background (1.8s)
+  ✓  4 [e2e] › e2e/contrast.spec.ts:561:3 › hc-light: the banner's Abort keeps a 3 : 1 edge on every banner background (1.6s)
+  ✓  5 [e2e] › e2e/contrast.spec.ts:561:3 › hc-dark: the banner's Abort keeps a 3 : 1 edge on every banner background (1.8s)
+  ✓  6 [e2e] › e2e/contrast.spec.ts:561:3 › auto-dark: the banner's Abort keeps a 3 : 1 edge on every banner background (1.7s)
+
+  6 passed (1.1m)
