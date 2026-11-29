@@ -81,6 +81,26 @@ async function computing(page: Page) {
 
 /** The page's visibility, synthetic (`document.hidden` AND `visibilityState`
  *  — the page reads both; plan checks v1 G2's fix of the old seam). */
+/** A point where the viewer's CANVAS itself takes the press — never an
+ *  overlay above it (the HUD, the findings card, the scrub bar): a drag that
+ *  starts on an overlay moves no camera, and a phase "through a drag" would
+ *  prove nothing (M1 at 3d5891b8: G1 green with the camera pause restored). */
+async function canvasPoint(page: Page): Promise<{ x: number; y: number }> {
+  const p = await page.evaluate(() => {
+    const c = document.querySelector(".viewerHost canvas") as HTMLCanvasElement | null;
+    if (!c) return null;
+    const r = c.getBoundingClientRect();
+    for (const fy of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65])
+      for (const fx of [0.35, 0.45, 0.25, 0.55, 0.65]) {
+        const x = r.left + r.width * fx, y = r.top + r.height * fy;
+        if (document.elementFromPoint(x, y) === c) return { x, y };
+      }
+    return null;
+  });
+  expect(p, "a point on the viewer canvas no overlay covers").not.toBeNull();
+  return p!;
+}
+
 async function setHidden(page: Page, hidden: boolean) {
   await page.evaluate(h => {
     if (h) {
@@ -153,14 +173,17 @@ test("G1: the check computes through a camera drag (phase proof)", async ({ page
   // issueGapMs 896) — what the phase proves is the WORKER computing through
   await page.setViewportSize({ width: 800, height: 600 });
   await computing(page);
-  const canvas = page.locator(".viewerHost canvas").first();
-  const box = (await canvas.boundingBox())!;
-  let x = box.x + box.width * 0.35;
-  const y = box.y + box.height * 0.6;
+  const start = await canvasPoint(page);
+  let x = start.x;
+  const y = start.y;
+  const cam = () => page.evaluate(() => window.__viewerDiag!.getCamera!()!.position);
+  const cam0 = await cam();
   const v = await phase(page, "camera",
     async () => { await page.mouse.move(x, y); await page.mouse.down(); },
     async () => { await page.mouse.up(); },
     async () => { x += 4; await page.mouse.move(x, y); });
+  // the drag was one: it reached the canvas and moved the camera
+  expect(await cam(), "the drag moved the camera").not.toEqual(cam0);
   expect(v.why, `the check computed through the drag (largest gap between issued ticks: ${v.issueGapMs} ms)`).toEqual([]);
   expect(await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!()), "no hold at all").toEqual([]);
 });
