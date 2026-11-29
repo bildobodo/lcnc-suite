@@ -165,6 +165,47 @@ test("after the start's own MDI preparation the question at its record opens (Co
   await expect(dialog(page), "the question this start owes is asked").toBeVisible({ timeout: 10_000 });
 });
 
+// Codex R524 (MT-I55 rest): a run record that turned SENT is a program run
+// that began — even when the page first sees it with the interpreter already
+// idle again (a short foreign run; `sending` → `sent` both at idle). The late
+// ask of a start on its way opens nothing; run from line sends no automatic
+// consent. An open question would hold every press and an attempt still
+// submitting holds it too: a NEW attempt (Start, attempt 2) goes out only once
+// the late ask came back and ended the first.
+const runRecord = (run_id: number, state: string) => ({ ...FOREIGN_RUN, run_id, state });
+for (const action of ["start", "step", "rfl"] as const) {
+  for (const [seq, frames] of [
+    ["first seen sent at idle", [runRecord(31, "sent")]],
+    ["seen sending, then sent, both at idle", [runRecord(31, "sending"), runRecord(31, "sent")]],
+  ] as const) {
+    test(`${action}: a foreign run ${seq} — the late ask opens nothing (Codex R524)`, async ({ page }) => {
+      await ready(page, action === "rfl" ? { machine: { runFromLine: true, rflSpindleDir: "off" } } : {});
+      // an earlier run, sent and idle: the run known when the start goes out
+      await ctl({ op: "status_delta", envelope: { run_basis: runRecord(30, "sent") }, data: { task_mode: 2, interp_state: 1 } });
+      const first = action === "rfl" ? "auto_run" : action === "step" ? "auto_step" : "cycle_start";
+      await ctl({ op: "startPolicy", policy: { delayMs: 3000, ask: action === "rfl"
+        ? { reason: "run_from_line", verified: true, why: null, offers: ["unchecked"] } : ASK } });
+      if (action === "rfl") {
+        await page.locator(".codeLine").nth(2).click();
+        await page.getByRole("button", { name: "Start L3", exact: true }).click();
+        const rfl = page.locator(".dialog").filter({ hasText: /Run from line/i }).first();
+        await expect(rfl).toBeVisible();
+        await hold(page, rfl.getByRole("button", { name: /^Run from Line/ }).first());
+      } else {
+        await hold(page, action === "step" ? page.getByRole("button", { name: "Step", exact: true }) : startBtn(page));
+      }
+      await expect.poll(async () => (await starts(first)).length).toBe(1);
+      // the foreign run: its record, the interpreter never seen busy
+      for (const rb of frames) await ctl({ op: "status_delta", envelope: { run_basis: rb }, data: { task_mode: 2, interp_state: 1 } });
+      await expect.poll(async () => {
+        await hold(page, startBtn(page));
+        return (await starts("cycle_start")).map(c => c.attempt);
+      }, { timeout: 20_000, intervals: [1000] }).toEqual(action === "start" ? [1, 2] : [2]);
+      expect((await starts(first)).length, "no automatic consent, no second send").toBe(action === "start" ? 2 : 1);
+    });
+  }
+}
+
 test("no reply: the outcome is unknown, said once, never retried", async ({ page }) => {
   await ready(page);
   await ctl({ op: "startPolicy", policy: { silent: true } });

@@ -1541,9 +1541,12 @@ the result), but an `ask` it brings back — and above all the run from line's
 automatic `unchecked` — is checked first against the recorded change and the
 program active NOW: superseded, no dialog, no second send. An ask means that
 start's AUTO was not written, so a PROGRAM run that began meanwhile is not its
-own. What counts as a run (Codex R522 MT-I64): a PROGRAM run — its run record
-sent, AUTO, the interpreter busy (`runInProgress`), keyed by its run id
-(`supersede`). A busy interpreter alone — MDI included — closes an OPEN
+own. What counts as a run (Codex R522 MT-I64, R524): a PROGRAM run — a run
+record that turned SENT, by its identity (App `programRunId`, `runSent`), even
+when the page first sees it with the interpreter idle again (a short foreign
+run; `sending` → `sent` both at idle). `sending` alone and `unsent` prove no
+run; the run record known when the attempt was sent (`knownRunId`) is no new
+event; another connection's view counts for nothing. A busy interpreter alone — MDI included — closes an OPEN
 question only (`machineBusy`) and is never recorded on a sent start: the
 start's own preparation writes MDI before its record and AUTO write (the skip
 flag `#3116=0`, the toolsetter values), and the question at its record or
@@ -1551,9 +1554,15 @@ write stays its own. Guards: `startAttempt.test.ts` (a late ask after a program 
 reported or not yet — and after a foreign run, for Start and run from line;
 its own sequence's run before `accepted` stays its outcome; Start / Step ×
 their own preparation × an ask at the record / the write opens; RFL `accepted`
-before / after its status), `start-ask.spec` (a late ask after another client's
-program run, and the ask at the record after the start's own MDI preparation,
-through the App watchers), Codex's `maschinentag.r522.codex-preparation-page-probe.cjs`.
+before / after its status; a run record seen only at idle, the run known at the
+send, another connection), `startRunWatch.test.ts` (App's watchers VERBATIM with
+Vue scheduling: busy then idle, first seen sent at idle, sending → sent at idle,
+sending alone, unsent, the known run, the own MDI, the own ok — Start, Step,
+run from line), `start-ask.spec` (a late ask after another client's program run,
+the ask at the record after the start's own MDI preparation, and the two idle
+sequences for Start, Step and run from line, through the App watchers), Codex's
+`maschinentag.r522.codex-preparation-page-probe.cjs` and
+`maschinentag.r524.codex-short-run-probe.cjs`.
 
 ### The coordinate basis (F-G5X step 1; plans v1–v6, Codex R508–R513)
 
