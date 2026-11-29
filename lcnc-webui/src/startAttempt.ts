@@ -123,8 +123,10 @@ export function createStartAttempts(deps: StartAttemptDeps) {
     if (a && a.state === "asking") set(a, { state: "cancelled" });
   }
 
-  /** The program changed or a PROGRAM run began (App: the run record sent,
-   *  AUTO, the interpreter busy). An open question is about another ground —
+  /** The program changed, or a PROGRAM run began — a run record that turned
+   *  SENT, by its identity, even when seen only at idle (App's programRunId →
+   *  `runSent`, which leaves out the run known at the send and another
+   *  connection's view; Codex R524). An open question is about another ground —
    *  it closes. A SENT start's own reply decides its outcome (never a watcher:
    *  ok / accepted — the run that began may be its own, R504 point 6), but
    *  the change is RECORDED: a question that reply brings back is about the
