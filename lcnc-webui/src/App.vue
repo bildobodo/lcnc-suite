@@ -9,7 +9,8 @@ import { runLineState, subExecState, resolveCurrentLine } from "./trackHighlight
 import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown } from "./lcncWs";
+import { latestPress, stopOutcomeText } from "./stopOutcome";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -189,10 +190,14 @@ watch(lcncError, (newVal, oldVal) => {
 function reloadPage() { location.reload(); }
 
 /** ---------- permanent status banner ---------- */
-type MachineStateKey = 'disconnected' | 'estop' | 'off' | 'unhomed' | 'toolchange' | 'running' | 'paused' | 'idle';
+type MachineStateKey = 'disconnected' | 'nostatus' | 'estop' | 'off' | 'unhomed' | 'toolchange' | 'running' | 'paused' | 'idle';
 
 const machineState = computed<MachineStateKey>(() => {
   if (!connected.value || lcncError.value) return 'disconnected';
+  // connected, but no status of THIS connection adopted yet (first connect,
+  // a reconnect): no machine words at all — "MACHINE OFF" from an empty or
+  // the old connection's status was a claim (central Abort, plan v2 §5)
+  if (!statusFresh.value) return 'nostatus';
   if (isEstop.value) return 'estop';
   if (!isEnabled.value) return 'off';
   if (!isHomed.value) return 'unhomed';
@@ -204,6 +209,7 @@ const machineState = computed<MachineStateKey>(() => {
 
 const STATE_COLORS: Record<MachineStateKey, string> = {
   disconnected: '--state-danger',
+  nostatus: '--state-neutral',
   estop: '--state-danger',
   off: '--state-warn',
   unhomed: '--state-warn',
@@ -295,6 +301,7 @@ const machineStateColor = computed(() => {
 
 const STATE_LABELS: Record<MachineStateKey, string> = {
   disconnected: 'DISCONNECTED',
+  nostatus: 'WAITING FOR MACHINE STATUS',
   estop: 'E-STOP',
   off: 'MACHINE OFF',
   unhomed: 'NOT HOMED',
@@ -340,7 +347,36 @@ const machineStateLabel = computed(() => {
   return label;
 });
 
-const bannerShowAbort = computed(() => isRunning.value || isPaused.value);
+// A running or paused program keeps its run line in the banner (the 5 s
+// message line waits) — the banner Abort no longer reads this: it is there
+// in every state (central Abort).
+const runLineOwnsBanner = computed(() => isRunning.value || isPaused.value);
+
+// ── The banner Abort (central Abort, plan v1 §3 + v2 §4; operator 2026-11-26) ──
+// Always rendered, always live, in its own slot at the banner's right end;
+// it fires on RELEASE (the click — releaseClick gives a long touch press its
+// click) and stops program/MDI, every jog, homing and the spindle (LinuxCNC's
+// task abort), also when those controls are scrolled out of view. ONE abort
+// per press, nothing else sent. Each press follows ITS request (sendStop):
+// the button says what is NOT proven — not sent, no reply, not taken, queued
+// without an outcome of its own — and says nothing on a written abort: the
+// banner then shows what the controller reports. Only the LATEST press owns
+// the answer; an older press's late outcome never replaces it.
+const bannerAbortBtn = ref<{ $el?: HTMLElement } | null>(null);
+const bannerAbortPresses = latestPress();
+async function pressBannerAbort() {
+  const press = bannerAbortPresses.begin();
+  // never through fire(): the gate is always open and a stop is never
+  // debounced (NEVER_DEBOUNCED) — the request is followed to its outcome
+  const outcome = await sendStop({ cmd: "abort" });
+  if (!bannerAbortPresses.isLatest(press)) return;
+  const text = stopOutcomeText(outcome);
+  if (text) showBtnHint(() => bannerAbortBtn.value?.$el, text);
+}
+/** A held Enter or Space repeats; a stop acts once per key press. */
+function onStopKeyRepeat(e: KeyboardEvent) {
+  if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+}
 
 const bannerFlashMode = computed<'none' | 'pulse' | 'flash'>(() => {
   if (safetyTrip.value) return 'flash';
@@ -872,11 +908,15 @@ const configName = computed(() => {
   return parts.length >= 2 ? parts[parts.length - 2] : parts[parts.length - 1];
 });
 
-const lcncLabel = computed(() => {
-  if (lcncError.value) return "LCNC error";
-  if (configName.value) return configName.value;
-  return "LCNC: -";
-});
+// the header pill's words never change with an error (its colour does): a
+// wider label re-wrapped the narrow header and moved the banner (central Abort)
+const lcncLabel = computed(() => configName.value ?? "LCNC: -");
+// ...and its words change only between presses (Codex R525 MT-I65): the
+// first configuration (and a reconnect to another one) arrives at any time,
+// the always-operable Abort may be held then, and a longer name wraps the
+// narrow header — 16 px under a held mouse at 556 px. The name waits until
+// every press has had its click (heldThroughPress), then lands.
+const lcncLabelShown = heldThroughPress(() => lcncLabel.value, () => false);
 
 // HAL safety chain (iocontrol.0.emc-enable-in) is the *truth* about whether the
 // machine can move; STAT.estop / STAT.enabled go through iocontrol's edge-
@@ -946,10 +986,16 @@ const canEstop = computed(() => !isEstop.value);
  *  Memoized: returns the same object reference when values haven't changed,
  *  so child components using usePermissions() don't re-render on every status update. */
 let _prevPerms: Permissions | null = null;
+// The machine's permission classes as THIS connection's adopted status has
+// them — none before it (central Abort, plan v2 §5 / Codex R506): every
+// machine gate closed, `always`, arming and the Abort open, never the old
+// connection's classes after a reconnect.
+const machinePermissions = computed(() => (statusFresh.value ? st.value.permissions : undefined));
+const machinePermissionReasons = computed(() => (statusFresh.value ? st.value.permission_reasons : undefined));
 const permissions = computed(() => {
   // Policy lives on the backend now (issue #19): consume the broadcast
   // permission classes and overlay only the client-local armed + busy terms.
-  const next = applyClientOverlay(st.value.permissions, armed.value, busy.value, simMode.value);
+  const next = applyClientOverlay(machinePermissions.value, armed.value, busy.value, simMode.value);
   const keys = Object.keys(next) as (keyof typeof next)[];
   if (_prevPerms && keys.every(k => _prevPerms![k] === next[k])) return _prevPerms;
   _prevPerms = next;
@@ -962,7 +1008,7 @@ provide(PERMISSIONS_KEY, permissions);
 // UI-I05). Memoized like `permissions`.
 let _prevOwnerPerms: Permissions | null = null;
 const ownerPermissions = computed(() => {
-  const next = applyClientOverlay(st.value.permissions, armed.value, false, simMode.value);
+  const next = applyClientOverlay(machinePermissions.value, armed.value, false, simMode.value);
   const keys = Object.keys(next) as (keyof typeof next)[];
   if (_prevOwnerPerms && keys.every(k => _prevOwnerPerms![k] === next[k])) return _prevOwnerPerms;
   _prevOwnerPerms = next;
@@ -976,7 +1022,7 @@ provide("busy", busy);
 // client-local overlay's own — what a dimmed control shows on hover and
 // says on tap (MachineBtn), and what fire() reports when it drops a send.
 const permissionReasons = computed<PermissionReasons>(() =>
-  applyClientOverlayReasons(st.value.permission_reasons, armed.value, busy.value, simMode.value, st.value.permissions));
+  applyClientOverlayReasons(machinePermissionReasons.value, armed.value, busy.value, simMode.value, machinePermissions.value));
 provide(PERMISSION_REASONS_KEY, permissionReasons);
 
 // Provide a probing flag so catalog-aware MachineBtn instances with
@@ -1107,6 +1153,14 @@ const elapsedDisplay = computed(() => programElapsed.value == null ? "--:--"
 
 /** ---------- system clock ---------- */
 const clockTime = ref('');
+/** The clock's widest forms: its text with each figure in every place (and
+ *  both day halves where the locale shows one) — hidden sizers, so the pill
+ *  keeps one width (central Abort: nothing above the banner moves). */
+const clockSizers = computed(() => {
+  const t = clockTime.value;
+  const halves = /\b(AM|PM)\b/.test(t) ? [t.replace(/\b(AM|PM)\b/, "AM"), t.replace(/\b(AM|PM)\b/, "PM")] : [t];
+  return [...new Set(halves.flatMap(h => "0123456789".split("").map(d => h.replace(/\d/g, d))))];
+});
 let _clockHandle: ReturnType<typeof setInterval> | null = null;
 function _updateClock() {
   const now = new Date();
@@ -2367,11 +2421,23 @@ watch(viewerGcode, (newGcode) => {
     <header class="hdr">
       <div class="title">LinuxCNC WebUI ({{ connLabel }})</div>
       <div class="hdrRight">
-        <div class="pill mono">{{ clockTime }}</div>
+        <!-- ONE width whatever the time: the narrow header wraps by its
+             items, and the clock's text moved by a pixel as its digits
+             changed (hinting rounds figures apart). The hidden forms put
+             every figure in every place (the scrub bar's rule). -->
+        <div class="pill mono"><span class="stable-width"><span>{{ clockTime }}</span><span v-for="f in clockSizers" :key="f" class="alt" aria-hidden="true">{{ f }}</span></span></div>
         <div class="pill" :class="connected ? 'ok' : 'bad'">
           <span class="stable-width"><span :class="{ alt: !connected }">WS connected</span><span :class="{ alt: connected }">WS disconnected</span></span>
         </div>
-        <div class="pill" :class="lcncError ? 'bad' : (configName ? 'ok' : '')">{{ lcncLabel }}</div>
+        <!-- The configuration's name in EVERY LinuxCNC state; an error turns
+             it red and the banner says it in words. Its text swapped to
+             "LCNC error" once: the narrow header wraps by its content, the
+             wider pill added a row and moved the banner and its Abort 14.7 px
+             under real 150 % zoom at 900 × 1200 (central Abort: the Abort
+             stays at one place in every state). Reserving the error label's
+             width instead made the header a row taller in every state there. -->
+        <div class="pill" :class="lcncError ? 'bad' : (configName ? 'ok' : '')"
+             :title="lcncError ? 'LinuxCNC error — the banner says what' : undefined">{{ lcncLabelShown }}</div>
         <div class="pill" :class="armed ? 'armed' : 'disarmed'"><span class="stable-width"><span :class="{ alt: !armed }">ARMED</span><span :class="{ alt: armed }">DISARMED</span></span></div>
         <div v-if="gamepad.gamepadConnected.value" class="pill ok iconPill" :title="gamepad.gamepadName.value"><Gamepad2 :size="14" /></div>
         <div v-if="keyboardConfig.jogEnabled || keyboardConfig.buttonsEnabled" class="pill ok iconPill" title="Keyboard shortcuts active"><Keyboard :size="14" /></div>
@@ -2433,7 +2499,7 @@ watch(viewerGcode, (newGcode) => {
             <span>Re-parsing · {{ previewRefreshLabel(previewRefresh.reason) }} · {{ previewRefreshFile }}{{ previewRefresh.queued ? ' · queued' : '' }}</span>
             <div class="progressTrack" :title="previewRefreshTimes"><div class="progressFill" :style="{ width: previewRefreshPct + '%' }"></div></div>
           </span>
-          <span v-else-if="bannerMessage && !bannerShowAbort" :key="'msg'" :class="{ 'bannerError text-danger': bannerMessageKind <= 2 }">
+          <span v-else-if="bannerMessage && !runLineOwnsBanner" :key="'msg'" :class="{ 'bannerError text-danger': bannerMessageKind <= 2 }">
             {{ bannerMessage }}
           </span>
           <span v-else :key="machineState">
@@ -2441,12 +2507,10 @@ watch(viewerGcode, (newGcode) => {
           </span>
         </Transition>
       </div>
-      <!-- Abort is ALWAYS the last action: a stop must not move when a
-           message count or a Refresh appears beside it (P2). -->
       <div class="bannerActions row-controls">
         <!-- data-dialog-reachable: in Tab reach from inside an open dialog
              (modalRegistry focus scope, UI-D01) — the trip acknowledgement
-             and the running program's Abort, nothing else of the banner. -->
+             and the banner Abort, nothing else of the banner. -->
         <MachineBtn v-if="safetyTrip" type="bannerAck" data-dialog-reachable @click="acknowledgeSafetyTrip">Acknowledge</MachineBtn>
         <MachineBtn v-if="bannerLine?.key === 'preview-error' && activeFile" type="bannerReload" @click="loadFile(activeFile)">Reload program</MachineBtn>
         <MachineBtn v-if="bannerLine?.key === 'program-unconfirmed' && programUnconfirmed" type="bannerReload" @click="loadFile(programUnconfirmed)">Load program</MachineBtn>
@@ -2455,7 +2519,14 @@ watch(viewerGcode, (newGcode) => {
           {{ unreadCount }} message{{ unreadCount === 1 ? '' : 's' }}
         </MachineBtn>
         <MachineBtn v-if="needsRefresh" type="bannerAction" @click="reloadPage">Refresh</MachineBtn>
-        <MachineBtn v-if="bannerShowAbort" type="bannerAbort" data-dialog-reachable @click="fire({ cmd: 'abort' }, 'abort')" />
+      </div>
+      <!-- The Abort's OWN slot (central Abort): rendered in every state, the
+           banner's last child, never shrinking — the transient actions
+           shrink and whatever they need past their box lies UNDER it. It
+           has the size of the other banner buttons (operator 2026-11-26). -->
+      <div class="bannerAbortSlot">
+        <MachineBtn ref="bannerAbortBtn" type="bannerAbort" data-banner-abort data-dialog-reachable
+                    @click="pressBannerAbort" @keydown="onStopKeyRepeat" />
       </div>
     </div>
 
@@ -2974,6 +3045,7 @@ watch(viewerGcode, (newGcode) => {
         :gcodes="activeGcodes"
         :mcodes="activeMcodes"
         :elapsed="elapsedDisplay"
+        :known="statusFresh"
         @arm="arm"
         @estop="sendEstop"
         @estop-reset="sendEstopReset"
@@ -3392,8 +3464,25 @@ watch(viewerGcode, (newGcode) => {
    .bannerWarn: program, preview, configuration); their colour is the text
    role beside them (.text-danger / .text-warn). */
 
+/* The transient actions may shrink (the text first, then they); the
+   Abort's slot never does and paints above whatever they need past their
+   box — the Abort cannot be pushed or covered by its own banner. */
 .bannerActions {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.bannerAbortSlot {
+  flex: 0 0 auto;
+  display: flex;
+  position: relative;
+  z-index: var(--z-raised);
+  /* ONE edge that holds 3 : 1 on every banner background — each state
+     tint, both phases of the pulse and the flash, every theme (Codex
+     R525; contrast.spec): the danger button's own edge reaches 1.2–2.6
+     there and --control-edge 1.5–2.8; --fg (the slider thumbs' identifier
+     role) ≥ 6.2. A ring outside the button's border: no geometry. */
+  border-radius: var(--radius-xl);
+  box-shadow: 0 0 0 1px var(--fg);
 }
 
 .banner-fade-enter-active,

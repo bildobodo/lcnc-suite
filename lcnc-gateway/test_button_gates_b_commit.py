@@ -157,8 +157,9 @@ class TestWsToolEditsReadTheCurrentWriter(_Admission):
             during_read()   # the status loop / a disconnect, while the file is read
             return _row(0.)
 
-        async def reply(ws, m):
+        def reply(_client, m):   # the handler's reply into its outbox (central Abort, R506)
             replies.append(m)
+            return True
 
         async def reload(_data, owner):
             return settled_job(owner)
@@ -170,7 +171,7 @@ class TestWsToolEditsReadTheCurrentWriter(_Admission):
                 patch.object(gateway, "load_tool_library", lambda **k: {}), \
                 patch.object(gateway, "save_tool_library", lambda *a, **k: None), \
                 patch.object(gateway, "_reload_tool_table", reload), \
-                patch.object(gateway, "ws_send_json", reply):
+                patch.object(gateway, "_client_reply", reply):
             asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
         return replies, writes
 
@@ -236,9 +237,10 @@ class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
             nonrandom(self)
             gateway._shared_status = _payload()
 
-            async def reply(ws, msg):
+            def reply(_client, msg):   # into the outbox (central Abort, R506)
                 order.append("reply")
                 replies.append(msg)
+                return True
 
             async def run():
                 first = (gateway._execute_client_command(901, self.writer, None,
@@ -280,7 +282,7 @@ class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
                 self.assertIn("99", table.read_text())
                 self.assertEqual(json.loads(meta.read_text()), {"writer": "B"})
             with patch.object(gateway, "get_tool_tbl_path", lambda: str(table)), \
-                    patch.object(gateway, "ws_send_json", reply), \
+                    patch.object(gateway, "_client_reply", reply), \
                     patch.object(gateway, "write_tool_table", write), \
                     patch.object(gateway, "load_tool_library", lambda **k: {"writer": "A"}), \
                     patch.object(gateway, "save_tool_library", save), \

@@ -30,6 +30,10 @@ const props = defineProps<{
   gcodes: string;
   mcodes: string;
   elapsed: string;
+  /** A status of THIS connection was adopted: before it (first connect, a
+   *  reconnect) every state word reads "—" — never OFF / CLEAR / UNHOMED
+   *  from an empty or the old connection's status (central Abort, v2 §5). */
+  known: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -49,6 +53,7 @@ const can = usePermissions();
 const reasons = usePermissionReasons();
 
 const modeLabel = computed(() => {
+  if (!props.known) return NO_VALUE;
   switch (props.taskMode) {
     case TASK_MODE_MANUAL: return "MANUAL";
     case TASK_MODE_AUTO: return "AUTO";
@@ -58,6 +63,7 @@ const modeLabel = computed(() => {
 });
 
 const interpLabel = computed(() => {
+  if (!props.known) return NO_VALUE;
   switch (props.interpState) {
     case INTERP_IDLE: return "IDLE";
     case INTERP_READING: return "RUNNING";
@@ -211,15 +217,15 @@ const codesLabel = computed(() =>
     <div v-if="!compact" class="statusDetail inset-panel scroll-thin">
       <div class="statusCols">
         <div class="statusCol stack-tight">
-          <div class="statusRow"><span class="label-muted md">E-Stop</span><span class="val-status md" :class="isEstop ? 'bad' : 'ok'"><span class="stable-width"><span :class="{ alt: !isEstop }">ACTIVE</span><span :class="{ alt: isEstop }">CLEAR</span></span></span></div>
-          <div class="statusRow"><span class="label-muted md">Power</span><span class="val-status md" :class="isEnabled ? 'ok' : 'muted'"><span class="stable-width"><span :class="{ alt: !isEnabled }">ON</span><span :class="{ alt: isEnabled }">OFF</span></span></span></div>
-          <div class="statusRow"><span class="label-muted md">Axes</span><span class="val-status md" :class="isHomed ? 'ok' : 'bad'"><span class="stable-width"><span :class="{ alt: !isHomed }">HOMED</span><span :class="{ alt: isHomed }">UNHOMED</span></span></span></div>
-          <div class="statusRow"><span class="label-muted md">Overrides</span><span class="val-status md" :class="overridesActive ? 'warn' : ''"><span class="stable-width"><span :class="{ alt: !overridesActive }">ACTIVE</span><span :class="{ alt: overridesActive }">NONE</span></span></span></div>
+          <div class="statusRow"><span class="label-muted md">E-Stop</span><span class="val-status md" :class="!known ? '' : isEstop ? 'bad' : 'ok'"><span class="stable-width"><span :class="{ alt: !known || !isEstop }">ACTIVE</span><span :class="{ alt: !known || isEstop }">CLEAR</span><span :class="{ alt: known }">{{ NO_VALUE }}</span></span></span></div>
+          <div class="statusRow"><span class="label-muted md">Power</span><span class="val-status md" :class="!known ? '' : isEnabled ? 'ok' : 'muted'"><span class="stable-width"><span :class="{ alt: !known || !isEnabled }">ON</span><span :class="{ alt: !known || isEnabled }">OFF</span><span :class="{ alt: known }">{{ NO_VALUE }}</span></span></span></div>
+          <div class="statusRow"><span class="label-muted md">Axes</span><span class="val-status md" :class="!known ? '' : isHomed ? 'ok' : 'bad'"><span class="stable-width"><span :class="{ alt: !known || !isHomed }">HOMED</span><span :class="{ alt: !known || isHomed }">UNHOMED</span><span :class="{ alt: known }">{{ NO_VALUE }}</span></span></span></div>
+          <div class="statusRow"><span class="label-muted md">Overrides</span><span class="val-status md" :class="known && overridesActive ? 'warn' : ''"><span class="stable-width"><span :class="{ alt: !known || !overridesActive }">ACTIVE</span><span :class="{ alt: !known || overridesActive }">NONE</span><span :class="{ alt: known }">{{ NO_VALUE }}</span></span></span></div>
         </div>
         <div class="statusCol stack-tight">
           <div class="statusRow"><span class="label-muted md">Mode</span><span class="val-status md"><span class="stable-width"><span :class="{ alt: modeLabel !== 'MANUAL' }">MANUAL</span><span :class="{ alt: modeLabel !== 'AUTO' }">AUTO</span><span :class="{ alt: modeLabel !== 'MDI' }">MDI</span><span :class="{ alt: modeLabel !== NO_VALUE }">{{ NO_VALUE }}</span></span></span></div>
           <div class="statusRow"><span class="label-muted md">Interp</span><span class="val-status md"><span class="stable-width"><span :class="{ alt: interpLabel !== 'IDLE' }">IDLE</span><span :class="{ alt: interpLabel !== 'RUNNING' }">RUNNING</span><span :class="{ alt: interpLabel !== 'PAUSED' }">PAUSED</span><span :class="{ alt: interpLabel !== 'WAITING' }">WAITING</span><span :class="{ alt: interpLabel !== NO_VALUE }">{{ NO_VALUE }}</span></span></span></div>
-          <div class="statusRow"><span class="label-muted md">Motion</span><span class="val-status md"><span class="stable-width"><span :class="{ alt: !isTeleop }">WORLD</span><span :class="{ alt: isTeleop }">JOINT</span></span></span></div>
+          <div class="statusRow"><span class="label-muted md">Motion</span><span class="val-status md"><span class="stable-width"><span :class="{ alt: !known || !isTeleop }">WORLD</span><span :class="{ alt: !known || isTeleop }">JOINT</span><span :class="{ alt: known }">{{ NO_VALUE }}</span></span></span></div>
           <div class="statusRow"><span class="label-muted md">Elapsed</span><span class="val-status md mono">{{ elapsed }}</span></div>
         </div>
       </div>

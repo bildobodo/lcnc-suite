@@ -350,6 +350,7 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 function broadcast(frame) {
+  if (withholdStatus && STATUS_FAMILY.has(frame?.type)) return;
   const s = JSON.stringify(frame);
   for (const client of wss.clients) if (client.readyState === 1) client.send(s);
 }
@@ -378,6 +379,12 @@ const cmds = [];
 const renewals = [];
 const beats = [];
 let refuseWs = false;
+// No machine status reaches an app connection (central Abort, plan v2 §5 —
+// the page's "WAITING FOR MACHINE STATUS"): every status / status_delta
+// frame is withheld — at connect, after a command, in a broadcast — until
+// the op turns it off. Cleared by `reset`, reported by `snapshot`.
+let withholdStatus = false;
+const STATUS_FAMILY = new Set(["status", "status_delta"]);
 // Correlated replies the UI WAITS for (request() in lcncWs): cmd -> reply
 // fields, answered with the command's own req_id (toolsetter-setup.spec:
 // tool_measure with mdi_set true / false / refused).
@@ -523,7 +530,10 @@ wss.on("connection", (ws, req) => {
   // the HTTP record's id where a browser routed the handshake (Firefox, replay 5b)
   replay({ kind: "open", conn, origin: originOf(req), req_id: req.headers["x-e2e-req"] ?? null });
   ws.on("close", () => { openAsks.delete(ws); replay({ kind: "close", conn }); });
-  for (const frame of connectFrames()) ws.send(JSON.stringify(frame));
+  for (const frame of connectFrames()) {
+    if (withholdStatus && STATUS_FAMILY.has(frame?.type)) continue;
+    ws.send(JSON.stringify(frame));
+  }
   ws.on("message", (buf) => {
     let msg = null;
     try { msg = JSON.parse(String(buf)); } catch { /* non-JSON — fall through */ }
@@ -617,13 +627,18 @@ wss.on("connection", (ws, req) => {
     }
     else if (cmd === "estop_reset" && msg.req_id)
       ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true, confirmed: true }));
+    // ... and an Abort: the gateway's stop lane answers every origin with its
+    // job's outcome (central Abort) — written unless scripted (replyFor:
+    // refused, `joined`, "silent")
+    else if (cmd === "abort" && msg.req_id)
+      ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true }));
     if (cmd === "halshow_live") ws.send(JSON.stringify(HALSHOW_SNAPSHOT));
     // answer everything -> stay connected & armed; the status answering a
     // heartbeat carries the gateway's hold and that heartbeat's number like
     // the gateway's first status after one (`timing.server_ms`, `hb_seq` —
     // the page's round-trip bound pairs them), with its monotonic stamp and
     // pid (`g_mono_ms`, `g_pid` — the browser-PC report's ordering, R185)
-    if (!quiet) ws.send(JSON.stringify(cmd === "heartbeat"
+    if (!quiet && !withholdStatus) ws.send(JSON.stringify(cmd === "heartbeat"
       ? { ...withEnvelope(state), timing: { server_ms: 0.2, ...(Number.isInteger(msg?.seq) ? { hb_seq: msg.seq } : {}),
                                             g_mono_ms: Math.round(performance.now() * 1000) / 1000, g_pid: process.pid } }
       : withEnvelope(state)));
@@ -685,6 +700,7 @@ ctlWss.on("connection", (ws) => {
       // stay monotonic — a revision that went back would read as unchanged.
       quiet = false;
       refuseWs = false;
+      withholdStatus = false;
       replies = {};
       envelope = { coord_basis: COORD_CONFIRMED };
       lastPub = null;
@@ -796,7 +812,7 @@ ctlWss.on("connection", (ws) => {
         connect: { status, viewerInit: { ...init, data: initData } },
         armed: state.armed, axes: _axes ?? VIEWER_INIT.data.axes, kins: VIEWER_INIT.data.kins ?? null,
         work_pos: state.data.work_pos, replies: Object.keys(replies).sort(), envelope: Object.keys(envelope).sort(),
-        quiet, refuseWs, settingsEcho, settings: Object.keys(settingsStore).sort(),
+        quiet, refuseWs, withholdStatus, settingsEcho, settings: Object.keys(settingsStore).sort(),
         settingsRevs: { ...settingsRevs }, devices: devicesList.length, deviceName: MOCK_DEVICE.name, settingsOnHello,
         cmds: cmds.length, hellos: hellos.length, clients: wss.clients.size,
         instance: process.env.MOCK_INSTANCE ?? null,
@@ -832,6 +848,11 @@ ctlWss.on("connection", (ws) => {
       if (!startPolicy?.ask) openAsks.clear();
     } else if (m.op === "refuseWs") {
       refuseWs = m.on === true;
+    } else if (m.op === "withholdStatus") {
+      // {op: "withholdStatus", on}: off again sends every app client the
+      // current full status at once (a gateway's first status)
+      withholdStatus = m.on === true;
+      if (!withholdStatus) broadcast(withEnvelope(state));
     } else if (m.op === "shutdownClose") {
       // Server-going-away: close every app client like the gateway's
       // lifespan path does (1001).

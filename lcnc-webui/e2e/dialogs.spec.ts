@@ -754,7 +754,7 @@ test("UI-D01: from inside a dialog Tab reaches the banner's Abort — Enter send
   await ready(page, { gamepad: { profiles: { [PAD_ID]: { id: PAD_ID, buttons: {}, sticks: {} } } } });
   const running = { interp_state: 2, task_mode: 2, permissions: { ...PERMS_ALL, pause: true, idle: false, ready: false, run: false, setup: false, sourceWrite: false, toolTableWrite: false } };
   await ctl({ op: "status_delta", data: running });
-  const abortBtn = page.locator(".bannerActions").getByRole("button", { name: /Abort/ });
+  const abortBtn = page.locator(".statusBanner [data-banner-abort]");
   await expect(abortBtn).toBeVisible();
 
   const tabToAbort = async (dialog: Locator) => {
@@ -796,10 +796,12 @@ test("UI-D01: from inside a dialog Tab reaches the banner's Abort — Enter send
   await page.keyboard.press("Enter");
   await expect.poll(cmds).toEqual(["abort"]);
 
-  // 4. The gate changes (the run ended): Abort leaves, Tab stays in scope,
-  //    Space and Enter start nothing.
+  // 4. The run ended: the banner Abort STAYS (central Abort: always there,
+  //    always live) and still in Tab reach; Tab stays in scope, and Space
+  //    and Enter on the dialog start nothing.
   await ctl({ op: "status_delta", data: { interp_state: 1, task_mode: 1, permissions: PERMS_ALL } });
-  await expect(abortBtn).toHaveCount(0);
+  await expect(abortBtn).toBeVisible();
+  await tabToAbort(settings);
   await ctl({ op: "clearCmds" });
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press("Tab");

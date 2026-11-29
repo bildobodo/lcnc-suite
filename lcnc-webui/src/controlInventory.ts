@@ -45,8 +45,8 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   // ── App.vue ──
   "App.vue|MachineBtn:abort|@click=fire({ cmd: 'abort' }, 'abort')":
     ["stop", "a stop: open without arm (BG-08 / BG-18); the backend's state decides"],
-  "App.vue|MachineBtn:bannerAbort|@click=fire({ cmd: 'abort' }, 'abort')":
-    ["stop", "a stop: open without arm (BG-08 / BG-18); the backend's state decides"],
+  "App.vue|MachineBtn:bannerAbort|@click=pressBannerAbort @keydown=onStopKeyRepeat":
+    ["stop", "the banner Abort: a stop, open in every client state (central Abort) — its own request answers at the button"],
   "App.vue|MachineBtn:bannerAck|@click=acknowledgeSafetyTrip":
     ["recovery", "acknowledges a safety trip: the first step of the recovery, before Arm (the gateway refuses Arm until it)"],
   "App.vue|MachineBtn:bannerAction|@click=openMessages":

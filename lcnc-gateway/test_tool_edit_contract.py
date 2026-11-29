@@ -113,12 +113,13 @@ class _ToolEdit(_Admission):
         load_into(current().stat, self.table)    # LinuxCNC holds the file as it is now
         replies, cmd = [], _Reloads(self.table)
 
-        async def reply(ws, m):
+        def reply(_client, m):   # the handler's reply into its outbox (central Abort, R506)
             replies.append(m)
+            return True
         with patch.object(gateway, "get_tool_tbl_path", lambda: str(self.table)), \
                 patch.object(gateway, "_tool_lib_store", self.store), \
                 using(cmd=cmd), \
-                patch.object(gateway, "ws_send_json", reply):
+                patch.object(gateway, "_client_reply", reply):
             asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
         return replies[-1], cmd.seen
 

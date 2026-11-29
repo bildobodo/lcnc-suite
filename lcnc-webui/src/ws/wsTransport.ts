@@ -196,11 +196,21 @@ function failWorker(w: Worker, kind: string, msg: string): void {
  * Post a structured command for the socket. Mutating/motion commands must not
  * be queued+replayed across a reconnect (issue #18); the caller classifies
  * (it sees the structured command) and the worker drops dropIfClosed sends
- * when the socket is closed. No-op when no worker exists.
+ * when the socket is closed. No-op when no worker exists. `reqId` names the
+ * request in the worker's drop / failure; `track` also asks for its `sent`
+ * (central Abort: the transport outcome per request). False: nothing was
+ * handed to a worker.
  */
-export function sendCommand(payload: string, cmd: string, dropIfClosed: boolean): boolean {
+export function sendCommand(payload: string, cmd: string, dropIfClosed: boolean,
+                            reqId?: string, track = false): boolean {
   if (wsWorker) {
-    wsWorker.postMessage({ type: "send", payload, cmd, dropIfClosed });
+    try {
+      wsWorker.postMessage({ type: "send", payload, cmd, dropIfClosed, req_id: reqId, track });
+    } catch {
+      // a worker mid-teardown takes nothing: nothing was handed over (a
+      // tracked stop answers "Not sent" at once — Codex R506)
+      return false;
+    }
     return true;
   }
   return false;

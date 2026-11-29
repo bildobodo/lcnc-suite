@@ -32,14 +32,14 @@ const REF_EXPORTS = [
   "lastReply", "latency", "lcncError", "messages", "networkLatency",
   "previewBasisPending", "previewDecodeFailure", "previewDecoding", "previewLoadError", "previewOrigin", "previewParseError", "previewRefresh", "previewRefreshElapsedMs", "previewRefreshPct", "previewRefusal", "previewTableStale", "previewWait", "previewWaitView", "readerStale", "rflStatus", "runBasis", "safetyChainIncomplete",
   "safetyTrip", "serverShuttingDown", "startAskVoided",
-  "status", "timingStats", "toolTableVersion", "unreadCount",
+  "status", "statusFresh", "timingStats", "toolTableVersion", "unreadCount",
   "viewerGcode", "viewerInit",
 ] as const;
 
 const FN_EXPORTS = [
   "acknowledgeSafetyTrip", "awaitReply", "clearAllMessages", "connectWs", "dismissMessage",
   "emitTelemetry", "getTimingCsv", "markMessagesRead", "nextReqId", "noteWitnessDone", "previewRefreshLabel", "pushMessage", "request", "resetTimingStats",
-  "saveSettings", "send", "setJogLeaseFrameHandler", "statusReceiptOf", "tripReasonLabel",
+  "saveSettings", "send", "sendStop", "setJogLeaseFrameHandler", "statusReceiptOf", "tripReasonLabel",
 ] as const;
 
 const VALUE_EXPORTS = [...REF_EXPORTS, ...FN_EXPORTS].sort();

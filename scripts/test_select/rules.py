@@ -156,6 +156,8 @@ FULL_ONLY = {
     "http-paths": "the replay's HTTP paths (e2e/httpRecord.ts, the mock, step 5b) — central",
     "telemetry-metrics": "the page's telemetry — stall rows, hold refusals, transport losses (ws/telemetry, "
                          "viewerPerf, stallWindow, MachineBtn's holds: P3) — central",
+    "banner-abort": "the banner Abort: App's banner slot, lcncWs' per-request stop outcome, statusStore's "
+                    "freshness (nostatus), the mock's withholdStatus — central",
 }
 
 # ── Spec groups ──────────────────────────────────────────────────────────
@@ -231,7 +233,7 @@ RULES: tuple[Rule, ...] = (
              "sidePaneNarrow.ts", "stickyHead.ts", "scrollFade.ts", "helpPlacement.ts",
              "HelpIcon.vue", "FormField.vue", "MoreMenu.vue", "DetailsPopover.vue",
              "useMediaMql.ts", "flashClock.ts", "useDialogState.ts",
-             "dragScroll.ts", "clientDiag.ts", "wakeLock.ts", "StatsDonut.vue"),
+             "dragScroll.ts", "clientDiag.ts", "wakeLock.ts", "StatsDonut.vue", "stopOutcome.ts"),
          "central: every surface, every dialog or every connection depends on it",
          browser=FULL, firefox=True),
     Rule(src("macroFiles.ts", "runBasis.ts", "previewWait.ts", "viewerPerf.ts", "stallWindow.ts", "viewer/eventIndex.ts",

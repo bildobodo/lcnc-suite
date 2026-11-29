@@ -89,7 +89,12 @@ describe("transport lifecycle", () => {
     connectTransport("ws://x/ws", () => {});
     sendCommand('{"cmd":"jog"}', "jog", true);
     expect(lastWorker().posted[1]).toEqual({
-      type: "send", payload: '{"cmd":"jog"}', cmd: "jog", dropIfClosed: true,
+      type: "send", payload: '{"cmd":"jog"}', cmd: "jog", dropIfClosed: true, req_id: undefined, track: false,
+    });
+    // a tracked stop names its request (central Abort): the worker answers sent / dropped / failed for it
+    expect(sendCommand('{"cmd":"abort"}', "abort", true, "r-9", true)).toBe(true);
+    expect(lastWorker().posted[2]).toEqual({
+      type: "send", payload: '{"cmd":"abort"}', cmd: "abort", dropIfClosed: true, req_id: "r-9", track: true,
     });
   });
 

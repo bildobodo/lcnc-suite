@@ -232,6 +232,12 @@ export function applyClientOverlay(
   const out = {} as Permissions;
   for (const g of GATE_NAMES) {
     if (g === "always") { out[g] = true; continue; }
+    // The Abort is open in EVERY client state (central Abort, plan v1 §3.2):
+    // before the first status of this connection, against a gateway without
+    // the class, disarmed, busy, in simulation — the gateway's rule has no
+    // requirement either (command_policy "abort": (), a stateless gate). A
+    // closed socket is answered at the button, never by a closed gate.
+    if (g === "abort") { out[g] = true; continue; }
     if (g === "armEnable") { out[g] = machine?.[g] !== false; continue; }
     if (BACKEND_ONLY_GATES.has(g)) { out[g] = !!machine?.[g]; continue; }
     out[g] = !!machine?.[g] && armed
@@ -276,7 +282,7 @@ export function applyClientOverlayReasons(
 ): PermissionReasons {
   const out: PermissionReasons = {};
   for (const g of GATE_NAMES) {
-    if (g === "always") continue;
+    if (g === "always" || g === "abort") continue;   // never closed, so never explained
     const unknown = perms != null && perms[g] === undefined;
     if (g === "armEnable") {   // open unless the backend closes it (above)
       const r = perms?.[g] === false ? machine?.[g] : undefined;

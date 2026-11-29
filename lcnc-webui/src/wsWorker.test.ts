@@ -179,3 +179,37 @@ describe("teardown", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+// Every transport outcome names its request (central Abort, plan v2 §4):
+// `sent` only for a TRACKED send and only after ws.send returned; a drop and
+// a failed send carry the req_id.
+describe("transport outcome per request", () => {
+  it("a tracked send on an open socket answers `sent` with its req_id after the send", () => {
+    connect();
+    lastSocket().open();
+    posted.length = 0;
+    send({ type: "send", payload: '{"cmd":"abort","req_id":"t-1"}', cmd: "abort", dropIfClosed: true, req_id: "t-1", track: true });
+    expect(lastSocket().sent[lastSocket().sent.length - 1]).toBe('{"cmd":"abort","req_id":"t-1"}');
+    expect(ofType("sent")).toEqual([{ type: "sent", req_id: "t-1" }]);
+    send({ type: "send", payload: '{"cmd":"jog_stop"}', cmd: "jog_stop", dropIfClosed: true, req_id: "t-2" });
+    expect(ofType("sent"), "an untracked send answers nothing").toHaveLength(1);
+  });
+
+  it("a closed socket drops it — named by req_id, never `sent`", () => {
+    connect();
+    posted.length = 0;
+    send({ type: "send", payload: "{}", cmd: "abort", dropIfClosed: true, req_id: "t-3", track: true });
+    expect(ofType("sent")).toEqual([]);
+    expect(ofType("error")).toEqual([{ type: "error", kind: "dropped_command", msg: "abort", req_id: "t-3" }]);
+  });
+
+  it("a send that throws is a failed send of that request", () => {
+    connect();
+    lastSocket().open();
+    lastSocket().send = () => { throw new Error("gone"); };
+    posted.length = 0;
+    send({ type: "send", payload: "{}", cmd: "abort", dropIfClosed: true, req_id: "t-4", track: true });
+    expect(ofType("sent")).toEqual([]);
+    expect(ofType("error")).toEqual([{ type: "error", kind: "send_failed", msg: "abort", req_id: "t-4" }]);
+  });
+});
