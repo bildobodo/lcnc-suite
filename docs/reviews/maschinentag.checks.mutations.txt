@@ -29,7 +29,7 @@ RED          R516 B: the show boundary ignored
 RED          R516 B: a bool taken as an epoch
 # M18 (a repair admitted for any run): EQUIVALENT — a reply for another request is dropped by m.id !== _colReqId before the repair; the repair names the job of ITS request (_colJobOfReq)
 # browser mutations (runner: maschinentag.checks.mutations_browser.py), each built (vue-tsc -b) and its guard specs run under the heavy lock in the run worktree
-# at d4a45088 (2026-11-29, chain-3):
+# at d4a45088 (2026-11-29, chain-3) — the PRE-REBASE head (now d81c7ce6 on the branch): these ten predate the rebase onto start and G6's rewrite (1d61b118, 6e560dd6); only M3 and M10 below are proven on the rebased tree; RED = a non-zero exit of the guard specs (the runner names no assertion):
 RED          M1 the camera pause restored
 RED          M2 the hidden pause restored
 RED          M4 the run's 2-shard cap restored
