@@ -1,0 +1,247 @@
+
+lcnc-webui/src/startAttempt.ts
+116:     if (a && a.state === "asking") set(a, { state: "cancelled" });
+117:   }
+118: 
+119:   /** The program changed or a run began. An open question is about another
+120:    *  ground — it closes. A SENT start's own reply decides its outcome (never a
+121:    *  watcher: ok / accepted — the run that began may be its own, R504 point
+122:    *  6), but the change is RECORDED: a question that reply brings back is
+123:    *  about the old ground and opens nothing (Codex R517 MT-I55). */
+124:   function supersede(why: string): void {
+125:     const a = current.value;
+126:     if (!a) return;
+127:     if (a.state === "asking") set(a, { state: "superseded", error: why });
+128:     else if (SENT.has(a.state) && !a.overtaken) set(a, { overtaken: why });
+129:   }
+130: 
+131:   /** The connection ended: an open question closes; a SENT start's outcome
+132:    *  is unknown — said, never retried (MT502-04). */
+133:   function connectionLost(): void {
+134:     const a = current.value;
+135:     if (!a || !live()) return;
+136:     if (a.state === "asking") set(a, { state: "superseded", error: "connection lost" });
+137:     else set(a, { state: "no_reply", error: "connection lost" });
+138:   }
+139: 
+140:   function onReply(id: number, reqId: string, r: Record<string, unknown> | null): void {
+141:     const a = current.value;
+142:     if (!a || a.id !== id || a.reqId !== reqId || !SENT.has(a.state)) return;   // a late or foreign reply
+143:     if (deps.connKey() !== a.conn) { set(a, { state: "superseded", error: "connection changed" }); return; }
+144:     if (r === null) { set(a, { state: "no_reply", error: "no reply" }); return; }
+145:     if (r.attempt !== undefined && r.attempt !== a.id) return;
+146:     if (r.ok === true) {
+147:       if (r.rfl === "accepted" && typeof r.seq_id === "number") {
+148:         set(a, { state: "sequence", seqId: r.seq_id });
+149:         if (lastRfl) onRflStatus(lastRfl);   // a status that came before the reply
+150:         return;
+151:       }
+152:       set(a, { state: "started" });
+153:       return;
+154:     }
+155:     const ask = r.ask as StartAsk | undefined;
+156:     if (ask && typeof ask === "object" && typeof ask.ask_id === "number") {
+157:       if (ask.attempt !== a.id || ask.program_id !== a.programId || ask.action !== a.action) {
+158:         set(a, { state: "refused", error: "the question names another start" });
+159:         return;
+160:       }
+161:       // the ground moved while this send was on its way (Codex R517 MT-I55):
+162:       // a question — and above all the run from line's automatic consent —
+163:       // only on the ground it was sent on. An ask means nothing of this
+164:       // start was written, so the run that began is not its own
+165:       const moved = a.overtaken ?? (deps.activeProgramId() !== a.programId ? "program changed" : null);
+166:       if (moved) { set(a, { state: "superseded", error: moved }); return; }
+167:       // Run from line (v3 §D.1, Codex R503 Q-C7): the dialog's hold already
+168:       // authorised the unchecked run of exactly this job — an ask AT THE
+169:       // ENTRY that names it is answered once, with the identical job
+170:       if (a.action === "rfl" && a.state === "awaiting" && ask.at === "entry" && ask.offers.includes("unchecked")
+171:           && ask.version === a.base.version && ask.start_line === a.base.line) {
+172:         set(a, { state: "submitting", ask });
+173:         emit(current.value!, { consent: { ask_id: ask.ask_id, kind: "unchecked" } });
+174:         return;
+175:       }
+176:       set(a, { state: "asking", ask });
+177:       return;
+
+lcnc-webui/src/App.vue
+1880:     shownProgramId: g?.programId ?? null, shownVersion: g?.publishedVersion ?? null,
+1881:     originProgramId: o?.programId ?? null, originVersion: o?.version ?? null,
+1882:     previewWords: previewWaitView.value.hud,
+1883:     refresh: pr && pr.programId === activeProgramId.value
+1884:       ? { first: !!pr.first, label: previewRefreshLabel(pr.reason), pct: previewRefreshPct.value } : null,
+1885:     decoding: previewDecoding.value, basisPending: previewBasisPending.value,
+1886:     sweep,
+1921: }
+1922: // the ground of an open question changed: it closes (a sent start's own
+1923: // reply decides — startAttempt.ts)
+1924: watch(activeProgramId, () => startAttempts.supersede("program changed"));
+1925: watch(connected, (c) => { if (!c) startAttempts.connectionLost(); });
+1926: watch(() => status.value?.data?.interp_state, (st) => {
+1927:   if (st != null && st !== INTERP_IDLE) startAttempts.supersede("a run began");
+1928: });
+1929: watch(rflStatus, (st) => { if (st) startAttempts.onRflStatus(st); });
+1930: // an Abort or E-Stop voided the gateway's open ask (Codex R505 S3)
+
+lcnc-gateway/gateway.py
+5407: async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+5408:     """The question at the handler's ENTRY, before anything is written (plan
+5409:     v2 §3.2): the consent redeemed once (v3 §A.2), the verdict on a fresh
+5410:     poll and the handler's own text hash, the two predictions (§3.5).
+5411:     Returns the ask reply, or None — go on (the proof, if any, is on
+5412:     `sctx`)."""
+5413:     if sctx.program_id is not None and sctx.program_id != _active_program_id():
+5414:         return {"ok": False, "error": "Program changed — start again"}
+5415:     consent = sctx.consent
+5416:     oa = _asks.take(sctx.conn, sctx.attempt, consent is not None) if sctx.conn else None
+5417:     if consent is not None:
+5418:         proof = _sa.redeem(oa, conn=sctx.conn or "", attempt=sctx.attempt, program_id=sctx.program_id,
+5419:                            active_program_id=_active_program_id(), action=sctx.action,
+5420:                            start_line=sctx.start_line, digest=sctx.digest, consent=consent, run_seq=_run_seq)
+5421:         if proof is not None:
+5422:             _asks.consume(proof.conn, proof.ask_id)
+5423:             sctx.proof = proof
+5424:             _trace.emit("start.redeemed", ask_id=proof.ask_id, kind=proof.kind, version=proof.version,
+5425:                         action=proof.action, start_line=proof.start_line)
+5426:         else:
+5427:             _trace.emit("start.consent_unredeemed", ask_id=consent.get("ask_id"), kind=consent.get("kind"))
+5428:     file = _status_runtime.program.loaded
+5429:     # a FRESH poll or no verdict on the status (Codex R517 MT-I54): a failed
+5430:     # poll leaves the last good values in the status object — compared as
+5431:     # fresh they verified a state that is no read of now, and the first
+5432:     # question came only at the record, after the mode switch. A bounded
+5433:     # re-read before any preparation; both failing: not verified, named —
+5434:     # the ONE rule asks at the entry (an `unchecked` consent still covers it)
+5435:     polled = False
+5436:     for n in range(_START_ENTRY_POLL_TRIES):
+5437:         try:
+5438:             link().stat.poll()
+5439:             polled = True
+5440:             break
+5441:         except Exception as e:  # noqa: BLE001 - traced; not verified below
+5442:             _trace.emit_exc("start.entry_poll_failed", e, attempt=n + 1)
+5443:     source = await asyncio.to_thread(program_source, file) if file else None
+5444:     if polled:
+5445:         verified, why, against = _start_verdict(file, source)
+5446:     else:
+5447:         verified, why, against = False, START_ENTRY_UNREAD, _start_against()
+5448:         _trace.emit("start.entry_unread", tries=_START_ENTRY_POLL_TRIES)
+5449:     if verified:
+5450:         predicted = _ts_predicted_open_drift(basis, _ts_program_may_write())
+5451:         if predicted:
+5452:             verified, why = False, predicted
+5453:     sit = _start_situation(sctx, verified, why, against)
+5454:     decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
+5455:     if isinstance(decision, _sa.Ask):
+5456:         return _start_ask_reply(sctx, "entry", decision, sit)
+5457:     return None
+5458: 
+5459: 
+5460: def _start_at_record(sctx: _StartCtx, rb: Dict[str, Any]) -> None:
+5461:     """The same rule at the run record (plan v2 §3.2, Codex R502 MT502-01):
+5462:     the record's own verdict and the publication it compared with. A start
+7255: async def _start_guard(armed: bool, clears_flag: bool = False,
+7256:                        program: bool = False) -> Optional[dict]:
+7257:     """Before a start from idle — a program, a first step, an MDI line, a
+7258:     tool change (an M6 remap may run the routine): None to go on, else the
+7259:     refusal (Codex R18 XZ-11 — a normal start took over an old skip flag).
+7260:     While run from line starts or ends, its flag is not settled: refused.
+7261:     A flag that may be set is cleared first, in this same command — only
+7262:     once the interpreter took the clear does anything start. `clears_flag`:
+7263:     the command's own values carry #3116=0 (_skip_flag_cleared).
+7264:     `program`: a PROGRAM start (Cycle Start, run from line, Step from idle)
+7265:     — the kinematics must be runnable on a CURRENT controller read, after
+7266:     every preliminary step of this guard (_program_start_refusal; button
+7267:     gates BG-09 / BG-12). An MDI line is no program start: it is how a
+7268:     stranded frame is fixed (M428, G69)."""
+7269:     why = _rfl_busy_reason()
+7270:     if why:
+7271:         return {"ok": False, "error": why}
+7272:     if _skip_flag_unknown and not clears_flag:
+7273:         # The clear is part of the start (button gates BG-32, Codex R217): a
+7274:         # program or MDI running by a current read — another client's, since
+7275:         # the snapshot — meets neither the switch to MDI nor the #3116 write;
+7276:         # the flag stays unknown for a later start. Checked here, at the
+7277:         # switch's write, and at each MDI write of the clear.
+7278:         why = _interp_idle_refusal()
+7279:         if why:
+7280:             return {"ok": False, "error": why}
+7281:         # A refused switch (a jog held) says so itself — the MDI below would
+7282:         # swallow it into "not cleared".
+7283:         await set_mode(linuxcnc.MODE_MDI, admit=_interp_idle_refusal)
+7284:         _file_ok, mdi_ok = await _apply_probe_vars({"3116": 0}, armed)
+7285:         if not mdi_ok:
+7286:             _trace.emit("rfl.flag_clear_failed", level="warn", by="start")
+7287:             return {"ok": False, "error": "Skip flag #3116 not cleared — nothing started"}
+7288:         _trace.emit("rfl.flag_cleared", by="start")
+7289:     if program:
+7290:         why = _program_start_refusal(armed)
+7291:         if why:
+7292:             return {"ok": False, "error": why}
+7293:     return None
+7294: 
+7295: 
+7296: def _program_start_refusal(armed: bool) -> Optional[str]:
+7297:     """May a PROGRAM start now? None = yes, else the refusal — the kinematics
+7298:     rule (kins_runnable) on a CURRENT read (button gates BG-09 / BG-12, Codex
+7299:     R205): the fixture from a STAT poll that succeeded now, the kins mode and
+7300:     the plane from ONE reader snapshot taken now (Codex R483 H1: this runs in
+7301:     the start's write thread, and a snapshot published between two reads made
+10051:                                      (op(linuxcnc.command.unhome, joint), None))
+10052: 
+10053:     if cmd == "cycle_start":
+10054:         require_armed(armed)
+10055:         basis = _toolsetter_basis()          # chosen once, bound to the write (P2)
+10056:         # the start question at the ENTRY, before anything is written
+10057:         # (start message plan v2 §3.2): ask, or go on with the proof
+10058:         sctx = _start_ctx_from(msg, "start", 0, conn_key)
+10059:         asked = await _start_entry(sctx, basis)
+10060:         if asked is not None:
+10061:             return asked
+10062:         refused = await _start_guard(armed, program=True)
+10063:         if refused:
+10064:             return refused
+10065:         refused, ts_note = await _toolsetter_sync(armed, basis)
+10066:         if refused:
+10067:             return refused
+10068:         # The switch to AUTO aborts an MDI started since the snapshot
+10069:         # (Codex R216's rule): the class on a current read first, then at
+10070:         # the switch's write and at the start's, each with the kinematics
+10071:         # (Codex R217) — and the chosen toolsetter basis unchanged.
+10072:         admit = _basis_admit(basis, _start_admit("run", armed))
+10073:         why = admit()
+10074:         if why:
+10075:             return {"ok": False, "error": why}
+10076:         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
+10077:         try:
+10078:             await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None, admit=admit,
+10079:                                 start_ctx=sctx)
+10080:         except _StartAsk as a:
+10081:             return _start_ask_reply(sctx, a.at, a.decision, a.sit)
+10082:         return {"ok": True, "toolsetter": ts_note}
+10083: 
+10084:     if cmd == "cycle_pause":
+10085:         # Interrupting a running sequence is a stop (BG-08); resuming it
+10086:         # is new motion and keeps require_armed below.
+
+lcnc-webui/src/ThreeViewer.vue
+4540:       : begin === "failed" ? "no start could be bound to it" : null,
+4541:     phase: "full", fromIndex: null, fromLine: null };
+4542:   // the result belongs to the run's generation from here: its end, an abort,
+4543:   // another publication, the connection and idle discard it like any run check
+4544:   _colReqRunGen = gen;
+4545:   _colBasis = basis;
+4546:   // the card names THIS run (Codex R517 MT-I56): its start, the rotary axes
+4547:   // at its start joints, the publication the result was swept on (the same
+4548:   // track and key) — never the idle check's basis; and that the program part
+4549:   // was taken over
+4550:   _colPendingCtx = _colContextFor(basis, track, { basis, gen }, true);
+4551:   collisionContext.value = _colPendingCtx;
+4552:   emitTelemetry("collision.run_check_reused", { version: g.publishedVersion ?? null, run: rb.runId, gen, key });
+4553:   _colRunLog.push("reuse");
+4554:   if (bound) _colPostSide(sliceTrack(bound, 0, Math.min(K + 1, bound.count - 1) + 1), bound, track,
+4555:                           bound.cum[Math.min(K + 1, bound.count - 1)]!, false, { gen, basis });
+4556:   return true;
+4557: }
+4558: 
+4559: /** A run from line 0 admitted by its start proof began (start message):
+4560:  *  its check is the reused finished main or a fresh run check from the

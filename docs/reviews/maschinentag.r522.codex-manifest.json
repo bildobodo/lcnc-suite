@@ -1,0 +1,57 @@
+{
+  "review": "R522",
+  "base": "dbd14cab",
+  "previous": "87bf2435",
+  "head": "bfabf7d9b6a712f2787be0d02566097281949df0",
+  "gated_code": "80bdc383e005ca6adc5f6f9f43a5320d6c177aee",
+  "scope": "code delta and R517 counterexamples; new MT-I64 own-preparation class probe",
+  "isolated_tree": "/tmp/codex-r522-review",
+  "live_tests": false,
+  "own_browser_or_native_run": false,
+  "source_sha256": {
+    "lcnc-webui/src/startAttempt.ts": "6920b65ead0ca8d52d2aa8c2f60db530a5bb487ea38cab873affc6239d40a563",
+    "lcnc-webui/src/App.vue": "7a013fdcae6a584b009bcb5470beb57c7cf89b102877f069d38b87741c4bdb92",
+    "lcnc-gateway/gateway.py": "f13d23efcdfcb6db80c7c29ebd119e5562df0373463b3f021946ea40ed755427",
+    "lcnc-webui/src/ThreeViewer.vue": "6795fb0c6ccbc2658021b025adac97947790522f2628ca0f0830fb1d7be2b9ce"
+  },
+  "commands": [
+    "cd lcnc-gateway; /home/cnc/lcnc-suite-start/lcnc-gateway/.venv/bin/python3 -m pytest -q -p conftest -p no:cacheprovider test_start_ask.py test_start_ask_gateway.py",
+    "cd lcnc-webui; node node_modules/vitest/vitest.mjs run src/startAttempt.test.ts src/startCheck.test.ts src/viewer/checkContext.test.ts src/viewer/colJobKey.test.ts --allowOnly=false --retry=0",
+    "cd lcnc-gateway; python3 codex_entry_probe.py",
+    "node codex_page_probe.cjs /tmp/codex-r522-review",
+    "cd lcnc-gateway; python3 codex_preparation_probe.py /tmp/codex-r522-review/preparation-results.json",
+    "node codex_preparation_page.cjs /tmp/codex-r522-review /tmp/codex-r522-review/preparation-results.json",
+    "node codex_preparation_page.cjs /tmp/codex-r522-before /tmp/codex-r522-review/preparation-results.json"
+  ],
+  "results": {
+    "backend_tests": 46,
+    "frontend_tests": 55,
+    "old_entry_probe": "PASS unchanged",
+    "old_page_probe": "PASS extended with real context helper (unused formatting imports stubbed)",
+    "own_gateway_controls": "6 PASS",
+    "own_page_head": "2 FAIL, 4 PASS",
+    "own_page_87bf2435": "6 PASS"
+  },
+  "limits": [
+    "Fake controller emits busy/idle observations; actual App interpreter watcher consumed explicitly. No claim of native occurrence rate or browser scheduling.",
+    "First Vitest invocation failed because a whole node_modules symlink resolved its temp writes into the read-only source. Replaced with local directory and read-only package links; rerun PASS.",
+    "No product edits; parameter-file path disabled in own preparation probe."
+  ],
+  "artifacts": {
+    "maschinentag.r522.codex-entry-probe.py": "8f297a87b1034bdd5db764e71c78dbbdaae005ecb4c3f96ff4dd839429085f88",
+    "maschinentag.r522.codex-entry-probe.txt": "d014ead5f5de7e93c5d18361b6ea63b96943c17a18f61069ef05c1b9900cae92",
+    "maschinentag.r522.codex-gateway-tests.txt": "e593ea282ea4a02798c2cc10540d39326a962db48e8b1100a8f5d32f14fca0b2",
+    "maschinentag.r522.codex-page-probe.cjs": "92d0ea34e65914c34a7be4be5c87cf211c6cc9df4c8d907d1f6d3e55575143b5",
+    "maschinentag.r522.codex-page-results.json": "326bc372a8aa6b3f38e8e46e21caab3d12c73aabd807defa666e6ff9ec9eba60",
+    "maschinentag.r522.codex-page-startup-error.txt": "876397bdaaa2798f5c4db7c074bff9f9a724827a0f084ba4ebf86a2e271bd352",
+    "maschinentag.r522.codex-page-tests.txt": "8e26c8f74617bd2739f208752925ba739eafcc56d8f6dd1076aa95ff130e56c5",
+    "maschinentag.r522.codex-preparation-before.json": "8d09b779eeca002214b96e737646b959dd96b4531c7bf034461fc645c7f20fdd",
+    "maschinentag.r522.codex-preparation-gateway-probe.py": "91b5e795baaee5954b662b938de5af949b08c4708043caf23283fc735f5062c5",
+    "maschinentag.r522.codex-preparation-gateway.json": "0d1ebb1dff1693b194a996e949202bb32142b8382c406cbb20e1c974457ec0bf",
+    "maschinentag.r522.codex-preparation-gateway.txt": "7366f7b9d2e626a9df32f5b9cd0dcb1a3193fa20f7c6064032207378b6506365",
+    "maschinentag.r522.codex-preparation-page-probe.cjs": "f1bab4911e0455624cd69ac1d091a83f00a7c15eb8f408bfc8afe67797826449",
+    "maschinentag.r522.codex-preparation-page.json": "c721ec5521d7ea9e6b02e6f7bafdc4b3c6e8ab9f9c6626239eb37148acc47b52",
+    "maschinentag.r522.codex-read-evidence.json": "00f7a17e6283968a9ede80ca214a107cd798b4b8c829aa76a68d1b9d37576d41",
+    "maschinentag.r522.codex-source.txt": "83954199aeddfe30562dd19bff9193b396450cca37a191c854f4c8dc841eb388"
+  }
+}

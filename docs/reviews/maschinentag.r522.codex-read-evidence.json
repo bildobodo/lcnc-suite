@@ -1,0 +1,593 @@
+{
+  "start-r5": {
+    "path": "/home/cnc/gate-tmp/start-r5.json",
+    "sha256": "691ffd2ee7ecd2b32354b4063c801ae5eb177132c41eb6b60dd34bd4a8c78ac5",
+    "head": "dc5fd2e87932f476d49a3e1be21868a17f5cf5f2",
+    "verdict": "FAIL",
+    "checks": [
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "seconds": 92,
+        "tests": 3513,
+        "passed": 3513,
+        "failed": 0
+      },
+      {
+        "name": "backend",
+        "status": "PASS",
+        "seconds": 365
+      },
+      {
+        "name": "browser-full",
+        "status": "FAIL",
+        "seconds": 2196,
+        "tests": 1198,
+        "passed": 1196,
+        "failed": 2,
+        "flaky": 0
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "seconds": 119,
+        "tests": 94,
+        "passed": 94,
+        "failed": 0,
+        "flaky": 0
+      }
+    ]
+  },
+  "start-r6": {
+    "path": "/home/cnc/gate-tmp/start-r6.json",
+    "sha256": "f484d89cee171b57afd705c6b7a97776ae2133562b15bfed6edaffc73ff6fdcd",
+    "head": "80bdc383e005ca6adc5f6f9f43a5320d6c177aee",
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "seconds": 105,
+        "tests": 3513,
+        "passed": 3513,
+        "failed": 0
+      },
+      {
+        "name": "backend",
+        "status": "PASS",
+        "seconds": 391
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "seconds": 2215,
+        "tests": 1198,
+        "passed": 1198,
+        "failed": 0,
+        "flaky": 0
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "seconds": 111,
+        "tests": 94,
+        "passed": 94,
+        "failed": 0,
+        "flaky": 0
+      }
+    ]
+  },
+  "native": {
+    "path": "/home/cnc/claude-work/start/natives/runs/20261128T225840-smoke80c/report.json",
+    "sha256": "54a9eb3caead80ac09b6700a2344ab922e6b3dbd8e6e976990dadad3a46c189b",
+    "commit": "80bdc383e005ca6adc5f6f9f43a5320d6c177aee",
+    "restore": {
+      "outcome": "complete",
+      "instance": [
+        "linuxcncsvr",
+        2461610,
+        283929190
+      ],
+      "isolation": [],
+      "cleanup": []
+    },
+    "crashes": [],
+    "start": {
+      "cases": {
+        "N1_unverified_early_start": {
+          "prep": [
+            "{'t0': 2839130.191047487, 't_done': 2839132.235248494, 'served': [], 'changes': ",
+            "{'t0': 2839132.255826679, 't_done': 2839134.281466972, 'served': [], 'changes': "
+          ],
+          "page": {
+            "records": [
+              {
+                "t": 1795903510145,
+                "kind": "armed"
+              },
+              {
+                "t": 1795903512011,
+                "kind": "sim_on",
+                "checked": true
+              },
+              {
+                "t": 1795903514490,
+                "kind": "hold_start"
+              },
+              {
+                "t": 1795903515360,
+                "kind": "dialog",
+                "visible": true,
+                "title": "Start before the check is finished?The collision check of the preview is not finished. Start now runs the program without waiting for it.",
+                "lines": [
+                  "Preview made for other work offsets",
+                  "Collision check running0 %"
+                ],
+                "consequence": "Started now, this run is not checked.",
+                "action": "Start nowStart"
+              },
+              {
+                "t": 1795903515416,
+                "kind": "cancel"
+              },
+              {
+                "t": 1795903518107,
+                "kind": "hold_refused",
+                "attempt": 1
+              },
+              {
+                "t": 1795903519786,
+                "kind": "hold_start"
+              },
+              {
+                "t": 1795903520612,
+                "kind": "dialog",
+                "visible": true,
+                "title": "Start before the check is finished?The collision check of the preview is not finished. Start now runs the program without waiting for it.",
+                "lines": [
+                  "Preview made for other work offsets",
+                  "Collision check running0 %"
+                ],
+                "consequence": "Started now, this run is not checked.",
+                "action": "Start nowStart"
+              },
+              {
+                "t": 1795903521777,
+                "kind": "confirm"
+              },
+              {
+                "t": 1795903524788,
+                "kind": "words",
+                "not_checked": "Collision check: not checked · started before the check",
+                "slot": "not checked"
+              }
+            ],
+            "errors": [],
+            "console": [
+              "[hold] start cancelled after 551 ms: the page was blocked during the hold — no longer provable (hold 500 ms to fire)"
+            ]
+          },
+          "status_after": {
+            "interp": 4
+          },
+          "trace": [
+            {
+              "tag": "start.ask",
+              "at": "entry",
+              "why": "another fixture",
+              "reason": "unverified",
+              "verified": false,
+              "offers": [
+                "unchecked"
+              ],
+              "start_line": 0,
+              "version": 1795903473,
+              "claim": [
+                "running",
+                null,
+                1795903473
+              ]
+            },
+            {
+              "tag": "start.ask",
+              "at": "entry",
+              "why": "another fixture",
+              "reason": "unverified",
+              "verified": false,
+              "offers": [
+                "unchecked"
+              ],
+              "start_line": 0,
+              "version": 1795903473,
+              "claim": [
+                "running",
+                null,
+                1795903473
+              ]
+            },
+            {
+              "tag": "start.redeemed",
+              "kind": "unchecked",
+              "start_line": 0,
+              "version": 1795903473
+            },
+            {
+              "tag": "run_basis.start",
+              "why": "another fixture",
+              "verified": false,
+              "run_id": 1,
+              "start_line": 0,
+              "file": "start_n1.ngc"
+            }
+          ]
+        },
+        "N3_check_running": {
+          "page": {
+            "records": [
+              {
+                "t": 1795903538463,
+                "kind": "armed"
+              },
+              {
+                "t": 1795903540285,
+                "kind": "sim_on",
+                "checked": true
+              },
+              {
+                "t": 1795903542697,
+                "kind": "hold_start"
+              },
+              {
+                "t": 1795903543557,
+                "kind": "dialog",
+                "visible": true,
+                "title": "Start before the check is finished?The collision check of the preview is not finished. Start now runs the program without waiting for it.",
+                "lines": [
+                  "Collision check running0 %"
+                ],
+                "consequence": "Started now, the collision check goes on during the run.",
+                "action": "Start nowStart"
+              },
+              {
+                "t": 1795903544733,
+                "kind": "confirm"
+              },
+              {
+                "t": 1795903577237,
+                "kind": "words",
+                "not_checked": null,
+                "slot": "100 %"
+              }
+            ],
+            "errors": [],
+            "console": []
+          },
+          "trace": [
+            {
+              "tag": "start.ask",
+              "at": "entry",
+              "reason": "check_running",
+              "verified": true,
+              "offers": [
+                "continue",
+                "unchecked"
+              ],
+              "start_line": 0,
+              "version": 1795903474,
+              "claim": [
+                "running",
+                null,
+                1795903474
+              ]
+            },
+            {
+              "tag": "start.redeemed",
+              "kind": "continue",
+              "start_line": 0,
+              "version": 1795903474
+            },
+            {
+              "tag": "run_basis.start",
+              "verified": true,
+              "run_id": 2,
+              "start_line": 0,
+              "file": "start_prog.ngc"
+            }
+          ]
+        },
+        "N3b_check_finished": {
+          "page": {
+            "records": [
+              {
+                "t": 1795903583916,
+                "kind": "armed"
+              },
+              {
+                "t": 1795903585672,
+                "kind": "sim_on",
+                "checked": true
+              },
+              {
+                "t": 1795903612113,
+                "kind": "check",
+                "slot": "100 %"
+              },
+              {
+                "t": 1795903613273,
+                "kind": "hold_start"
+              },
+              {
+                "t": 1795903614077,
+                "kind": "dialog",
+                "visible": false
+              },
+              {
+                "t": 1795903645579,
+                "kind": "words",
+                "not_checked": null,
+                "slot": "100 %"
+              }
+            ],
+            "errors": [],
+            "console": []
+          },
+          "trace": [
+            {
+              "tag": "run_basis.start",
+              "verified": true,
+              "run_id": 3,
+              "start_line": 0,
+              "file": "start_prog.ngc"
+            }
+          ]
+        }
+      },
+      "case_errors": {}
+    }
+  },
+  "restore_post": {
+    "path": "/home/cnc/claude-work/start/natives/runs/20261128T225840-smoke80c/restore-post.json",
+    "sha256": "c29dc2f73caa5237553646075fb6a4730758535584ab9901fe293b4495ed3a38",
+    "outcome": "complete"
+  },
+  "mutants": {
+    "path": "/home/cnc/claude-work/start/mut/mut.json",
+    "sha256": "821cc02cccc8de46855cd98648c1266c1ab28baa9ea2b9176a9b1e26f094e9d7",
+    "results": {
+      "M11e-eoffset: the key without externalOffsetZ": {
+        "tests": "external Z offset.*at the run's start",
+        "exit": 1,
+        "summary": [
+          "\u001b[1A\u001b[2K  3 failed"
+        ],
+        "verdict": "red",
+        "expected": "red"
+      },
+      "M11e-tool: the key without the tool body dims": {
+        "tests": "another tool dimension on the same model",
+        "exit": 1,
+        "summary": [
+          "\u001b[1A\u001b[2K  1 failed"
+        ],
+        "verdict": "red",
+        "expected": "red"
+      },
+      "M11e-model: the key without modelKey": {
+        "tests": "a model change before the run",
+        "exit": 1,
+        "summary": [
+          "\u001b[1A\u001b[2K  1 failed"
+        ],
+        "verdict": "red",
+        "expected": "green (the rebuild drops the idle result first)"
+      },
+      "MT-I56: the take-over keeps the idle context": {
+        "tests": "takes over the finished idle check|the run's own beginning",
+        "exit": 1,
+        "summary": [
+          "\u001b[1A\u001b[2K  4 failed"
+        ],
+        "verdict": "red",
+        "expected": "red"
+      },
+      "no take-over at all": {
+        "tests": "takes over the finished idle check|the run's own beginning",
+        "exit": 1,
+        "summary": [
+          "\u001b[1A\u001b[2K  4 failed"
+        ],
+        "verdict": "red",
+        "expected": "red"
+      },
+      "the take-over posts no own beginning": {
+        "tests": "the run's own beginning",
+        "exit": 1,
+        "summary": [
+          "\u001b[1A\u001b[2K  1 failed"
+        ],
+        "verdict": "red",
+        "expected": "red"
+      },
+      "MT-I55: a late question is not checked": {
+        "tests": "another client's run began",
+        "exit": 1,
+        "summary": [
+          "\u001b[1A\u001b[2K  1 failed"
+        ],
+        "verdict": "red",
+        "expected": "red"
+      }
+    }
+  },
+  "final_mutants": {
+    "path": "/home/cnc/claude-work/start/mut/locked-2.log",
+    "sha256": "4ab718ebff7b2ba6715f2b80e774aa96561a35a3a98182070993fe35b35b2e0b",
+    "text": "start-mutants: waiting for the heavy lock — native_run (pid 2723766, since 2026-11-29T01:10:52)\nno take-over at all → red (expected red)\nthe take-over posts no own beginning → red (expected red)\nfinal build ok\n"
+  },
+  "browser_cases": {
+    "path": "/home/cnc/gate-tmp/start-r6.logs/playwright.json",
+    "sha256": "198e943ce55927dc7839aa2d8d6244955bbcee3435576e7653e2a42c9df9a66f",
+    "selected": [
+      {
+        "title": "a run with the same job key takes over the finished idle check — the card names the run; its end releases it (R504, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 9970,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "a run with the same job key takes over the finished idle check — the card names the run; an abort releases it (R504, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 10298,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "a run with the same job key takes over the finished idle check — the card names the run; a connection change releases it (R504, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 6430,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "the external Z offset enabled at 0 at the run's start: the run's own check, never the idle result (R504 B, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 9265,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "another external Z offset at the run's start: the run's own check, never the idle result (R504 B, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 8941,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "an unread external Z offset at the run's start: the run's own check, never the idle result (R504 B, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 9142,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "another tool dimension on the same model at the run's start: the run's own check, never the idle result (R504 B, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 9198,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "a model change before the run's start: the run's own check on the new model, never the old result (R504 B, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 9988,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "a taken-over check gets the run's own beginning: swept from the run's start joints beside it (R504, R517 MT-I56)",
+        "file": "collisions.viewer.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 53150,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "a question that comes back after another client's run began opens nothing (Codex R517 MT-I55)",
+        "file": "start-ask.spec.ts",
+        "tests": [
+          {
+            "status": "expected",
+            "results": [
+              {
+                "status": "passed",
+                "duration": 7949,
+                "retry": 0
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

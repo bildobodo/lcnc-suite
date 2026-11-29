@@ -1,0 +1,76 @@
+{
+  "source": "/tmp/codex-r522-before",
+  "scope": "actual module and extracted App watcher; fake-controller inputs",
+  "results": [
+    {
+      "action": "start",
+      "ownPreparation": false,
+      "publicationChanged": true,
+      "state": "asking",
+      "reports": [],
+      "expected": "asking",
+      "passes": true,
+      "sends": 1
+    },
+    {
+      "action": "start",
+      "ownPreparation": true,
+      "publicationChanged": true,
+      "state": "asking",
+      "reports": [],
+      "expected": "asking",
+      "passes": true,
+      "sends": 1
+    },
+    {
+      "action": "start",
+      "ownPreparation": true,
+      "publicationChanged": false,
+      "state": "started",
+      "reports": [
+        {
+          "state": "started",
+          "error": null
+        }
+      ],
+      "expected": "started",
+      "passes": true,
+      "sends": 1
+    },
+    {
+      "action": "step",
+      "ownPreparation": false,
+      "publicationChanged": true,
+      "state": "asking",
+      "reports": [],
+      "expected": "asking",
+      "passes": true,
+      "sends": 1
+    },
+    {
+      "action": "step",
+      "ownPreparation": true,
+      "publicationChanged": true,
+      "state": "asking",
+      "reports": [],
+      "expected": "asking",
+      "passes": true,
+      "sends": 1
+    },
+    {
+      "action": "step",
+      "ownPreparation": true,
+      "publicationChanged": false,
+      "state": "started",
+      "reports": [
+        {
+          "state": "started",
+          "error": null
+        }
+      ],
+      "expected": "started",
+      "passes": true,
+      "sends": 1
+    }
+  ]
+}

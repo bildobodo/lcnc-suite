@@ -1,0 +1,22 @@
+failed to load config from /tmp/codex-r522-review/lcnc-webui/vitest.config.ts
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+Error: EROFS: read-only file system, open '/tmp/codex-r522-review/lcnc-webui/node_modules/.vite-temp/vitest.config.ts.timestamp-1795911633610-6b77b71baed6d.mjs'
+    at async open (node:internal/fs/promises:639:25)
+    at async Object.writeFile (node:internal/fs/promises:1222:14)
+    at async loadConfigFromBundledFile (file:///home/cnc/lcnc-suite-start/lcnc-webui/node_modules/vite/dist/node/chunks/config.js:35994:3)
+    at async bundleAndLoadConfigFile (file:///home/cnc/lcnc-suite-start/lcnc-webui/node_modules/vite/dist/node/chunks/config.js:35884:17)
+    at async loadConfigFromFile (file:///home/cnc/lcnc-suite-start/lcnc-webui/node_modules/vite/dist/node/chunks/config.js:35851:42)
+    at async resolveConfig (file:///home/cnc/lcnc-suite-start/lcnc-webui/node_modules/vite/dist/node/chunks/config.js:35500:22)
+    at async _createServer (file:///home/cnc/lcnc-suite-start/lcnc-webui/node_modules/vite/dist/node/chunks/config.js:25441:67)
+    at async createViteServer (file:///home/cnc/lcnc-suite-start/lcnc-webui/node_modules/vitest/dist/chunks/cli-api.BfdDOPPI.js:8819:17)
+    at async createVitest (file:///home/cnc/lcnc-suite-start/lcnc-webui/node_modules/vitest/dist/chunks/cli-api.BfdDOPPI.js:14205:18)
+    at async prepareVitest (file:///home/cnc/lcnc-suite-start/lcnc-webui/node_modules/vitest/dist/chunks/cli-api.BfdDOPPI.js:14572:14) {
+  errno: -30,
+  code: 'EROFS',
+  syscall: 'open',
+  path: '/tmp/codex-r522-review/lcnc-webui/node_modules/.vite-temp/vitest.config.ts.timestamp-1795911633610-6b77b71baed6d.mjs'
+}
+
+
+
