@@ -1,0 +1,162 @@
+
+dbd14cab:lcnc-gateway/gateway_util.py:716-755
+716: # panel as line-anchored violation markers.
+717: # ---------------------------------------------------------------------------
+718: 
+719: AXIS_LETTERS = "XYZABCUVW"
+720: _ROTARY_AXES = frozenset("ABC")
+721: 
+722: # Float-noise guard in machine units (mm/inch for linear, degrees for rotary).
+723: # Canon trig can land ~1e-9 past an exactly-at-limit move; 1e-6 is far below
+724: # any physical resolution while never masking a real overtravel.
+725: _LIMIT_EPS = 1e-6
+726: 
+727: 
+728: def canonical_to_joint_order(values, axis_mask):
+729:     """Re-index a CANONICAL per-axis array into trivkins JOINT order.
+730: 
+731:     STAT's offset vectors (g5x_offset, g92_offset, tool_offset) and
+732:     position/actual_position are canonical 9-wide: X Y Z A B C U V W at
+733:     fixed indices. joint_actual_position is JOINT-indexed: the machine's
+734:     configured axes in ascending canonical order (= [TRAJ]COORDINATES for
+735:     trivkins), compacted. On XYZAC the two layouts agree through A and
+736:     silently diverge at C (joint 4, canonical 5); on XYZBC both rotaries
+737:     land wrong (B: joint 3 vs canonical 4). Mixing them subtracted B's
+738:     work offset from C's angle — the "Zero B does nothing" bug.
+739: 
+740:     Returns a list with one element per set axis_mask bit (ascending),
+741:     values pulled from their canonical slots (0.0 when absent). None in →
+742:     None out.
+743:     """
+744:     if values is None:
+745:         return None
+746:     out = []
+747:     for ci in range(9):
+748:         if axis_mask & (1 << ci):
+749:             out.append(float(values[ci]) if ci < len(values) else 0.0)
+750:     return out
+751: 
+752: 
+753: def rs274_effective_xy_offset(g5x_x, g5x_y, g92_x, g92_y, rotation_deg):
+754:     """Single post-rotation XY offset equivalent to RS274's offset order.
+755: 
+
+dbd14cab:lcnc-gateway/gateway.py:978-1000
+978:             pins[_f] = f"twp-helper-comp.{_p}"
+979:         # Machine-frame A (deg) the HEAD was last oriented at. The plane
+980:         # itself rides the workpiece and cannot go stale; a live A away from
+981:         # this means the TOOL is no longer normal to the plane. Raw float on
+982:         # the wire — the remap's "no orient yet" sentinel is read client-side.
+983:         pins["twp_pose_a"] = "twp-helper-comp.twp-pose-a"
+984:         # TWP-04: the head solve depends on ALL three rotaries — B/C stamps
+985:         # ride the same way; the alignment rule compares all three.
+986:         pins["twp_pose_b"] = "twp-helper-comp.twp-pose-b"
+987:         pins["twp_pose_c"] = "twp-helper-comp.twp-pose-c"
+988:     try:
+989:         await _reader_request("set_extra_pins", pins=pins)
+990:     except Exception as e:
+991:         _trace.emit("reader.configure_extra_pins_failed", level="warn",
+992:                     exc=type(e).__name__, msg=str(e))
+993: 
+994: 
+995: async def _disconnect_grace():
+996:     """Keep heartbeat alive while waiting for reconnect, then drop pins."""
+997:     _set_phase("disconnect_grace.entry")
+998:     global _hal_last_hb
+999:     ticks = int(_DISCONNECT_GRACE_SEC * POLL_HZ)
+1000:     for _i in range(ticks):
+
+dbd14cab:install.sh:372-381
+372: # clone location and TWOPASS mode. Removes the need for $(HOME)/$::env(HOME)
+373: # substitution gymnastics in HAL files.
+374: info "Installing symlinks to ~/.local/bin..."
+375: mkdir -p "$HOME/.local/bin"
+376: ln -sf "$TARGET_DIR/lcnc-suite"                                   "$HOME/.local/bin/lcnc-suite"
+377: ln -sf "$TARGET_DIR/lcnc-gateway/hal_watchdog.py"                 "$HOME/.local/bin/hal_watchdog.py"
+378: ln -sf "$TARGET_DIR/lcnc-gateway/hal_reader.py"                   "$HOME/.local/bin/hal_reader.py"
+379: ln -sf "$TARGET_DIR/subroutines/surfacemap/compensation.py"       "$HOME/.local/bin/compensation.py"
+380: ok "Symlinks installed (lcnc-suite, hal_watchdog.py, hal_reader.py, compensation.py)"
+381: 
+
+dbd14cab:scripts/native_run.py:60-64
+60: UNIT = "native-sim"
+61: #: The suite's programs the copy's HAL starts by name — linked in <run>/bin to the RUN tree's.
+62: HELPERS = {"hal_reader.py": "lcnc-gateway/hal_reader.py", "hal_watchdog.py": "lcnc-gateway/hal_watchdog.py",
+63:            "compensation.py": "subroutines/surfacemap/compensation.py", "lcnc-suite": "lcnc-suite"}
+64: NC_FILES, MACROS = "nc_files", "macros"
+
+dbd14cab:scripts/native_run.py:337-350
+337:     tag, level = rec.get("tag"), rec.get("level")
+338:     if not (isinstance(tag, str) and any(tag.startswith(p) and len(tag) > len(p) for p in CRASH_TAG_PREFIXES)):
+339:         return f"no crash tag ({str(tag)[:60]!r})"
+340:     # the type BEFORE the set lookup: a list or an object is unhashable and
+341:     # raised out of the run's completion — no report.json (Codex R371 VM-I15)
+342:     if not (isinstance(level, str) and level in TRACE_LEVELS):
+343:         return f"no known level ({str(level)[:20]!r})"
+344:     return None
+345: 
+346: 
+347: def run_crashes(log_dir: Path) -> list[dict]:
+348:     """Every error-level record in the run's crash.log (and its rotations):
+349:     an unhandled exception in any of the run's processes is a finding,
+350:     whatever the rows say. A line that is no classifiable record — no JSON,
+
+dbd14cab:scripts/test_support/live_target.py:243-278
+243: def _proc_read(pid, name):
+244:     with open(f"/proc/{pid}/{name}", "rb") as f:
+245:         return f.read().split(b"\0")
+246: 
+247: 
+248: def gateway_target_problems(port, running_ini, listeners, read=_proc_read):
+249:     """The gateway on `port` is THIS instance's (Codex R367 VM-I13, R368):
+250:     at least one listener, EVERY listener row names its process, each such
+251:     process runs `gateway:app` and its environment names the running INI
+252:     (`INI_FILE_NAME`, which the `linuxcnc` script exports to its display).
+253:     `listeners`: listening_pids' rows. [] when it is; the problems otherwise
+254:     — an unidentified row refuses (another user's socket, a vanished
+255:     process), never a fallback to another port."""
+256:     if listeners is None:
+257:         return [f"who listens on port {port} cannot be told (ss)"]
+258:     if not listeners:
+259:         return [f"no process listens on port {port}"]
+260:     want = os.path.realpath(os.path.expanduser(running_ini or ""))
+261:     out = []
+262:     for local, pids in listeners:
+263:         if not pids:
+264:             out.append(f"the listener {local} on port {port} names no process — unidentified")
+265:         for pid in pids:
+266:             try:
+267:                 argv = [a.decode(errors="replace") for a in read(pid, "cmdline")]
+268:                 env = dict(e.decode(errors="replace").split("=", 1) for e in read(pid, "environ") if b"=" in e)
+269:             except OSError as e:
+270:                 out.append(f"pid {pid} on {local} unreadable: {e}")
+271:                 continue
+272:             if not any("gateway:app" in a for a in argv):
+273:                 out.append(f"pid {pid} on {local} is no gateway ({' '.join(argv)[:60]})")
+274:             elif os.path.realpath(env.get("INI_FILE_NAME", "")) != want or not running_ini:
+275:                 out.append(f"the gateway on {local} serves {env.get('INI_FILE_NAME') or 'no INI'}, "
+276:                            f"not the running {running_ini}")
+277:     return out
+278: 
+
+dbd14cab:examples/sim_config/hallib/lcnc_webui.hal:1-20
+1: # lcnc-suite HAL configuration
+2: # The four scripts launched below (hal_watchdog.py, hal_reader.py,
+3: # compensation.py, plus the lcnc-suite launcher) are symlinked into
+4: # ~/.local/bin by install.sh, so halcmd / haltcl resolve them via PATH
+5: # regardless of clone location or TWOPASS mode.
+6: 
+7: loadrt time
+8: loadrt not
+9: 
+10: # Surface compensation
+11: loadusr -Wn compensation compensation.py probe-results.txt cubic
+12: 
+13: # Web UI safety watchdog
+14: loadusr -Wn webui-safety hal_watchdog.py
+15: 
+16: # Web UI HAL reader: observes pins for the gateway via Unix socket.
+17: # Independent of webui-safety so the safety supervisor stays single-purpose.
+18: # Gateway has no `import hal` of its own — all HAL access goes through this process.
+19: loadusr -Wn webui-reader hal_reader.py
+20: 

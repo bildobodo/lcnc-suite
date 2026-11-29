@@ -1,0 +1,124 @@
+{
+  "checked_at": "2026-11-29T17:45:11.826159+01:00",
+  "local": [
+    {
+      "path": "lcnc-gateway/gateway_util.py",
+      "base": "dbd14cab",
+      "sha256": "db95e7f9ed92e9ff52b60a2b5d85a04d6d19d3e7b536da7ffab3d7bc7b8bb9c4",
+      "ranges": [
+        [
+          716,
+          755
+        ]
+      ]
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "base": "dbd14cab",
+      "sha256": "997668982a71cf8088e9e739a1ca99b852caa9be3dcaa484d190c876b0e16d30",
+      "ranges": [
+        [
+          978,
+          1000
+        ]
+      ]
+    },
+    {
+      "path": "install.sh",
+      "base": "dbd14cab",
+      "sha256": "e8502c16d5f78d31cc57dd8356b3f2a3ead5de11883aee804341ed1c0acb1173",
+      "ranges": [
+        [
+          372,
+          381
+        ]
+      ]
+    },
+    {
+      "path": "scripts/native_run.py",
+      "base": "dbd14cab",
+      "sha256": "95dbccbe64be6e900395f7e39b89084ce301eb2b9a062207927b49df15760e9b",
+      "ranges": [
+        [
+          60,
+          64
+        ],
+        [
+          337,
+          350
+        ]
+      ]
+    },
+    {
+      "path": "scripts/test_support/live_target.py",
+      "base": "dbd14cab",
+      "sha256": "6e5441549c8b1e2710705eddf39a25f0dec93164901ebef925ea68d3157ee0e0",
+      "ranges": [
+        [
+          243,
+          278
+        ]
+      ]
+    },
+    {
+      "path": "examples/sim_config/hallib/lcnc_webui.hal",
+      "base": "dbd14cab",
+      "sha256": "ae989d84fbd7cd7183dc167f6cd36b6d9ad93fb93df3df4f9dcb76ae0a4ae1d5",
+      "ranges": [
+        [
+          1,
+          20
+        ]
+      ]
+    }
+  ],
+  "external_primary_sources": [
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/rs274ngc/interp_convert.cc",
+      "symbols": [
+        "Interp::convert_comment"
+      ],
+      "support": "DEBUG uses MESSAGE after parameter expansion when enabled."
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emccanon.cc",
+      "symbols": [
+        "MESSAGE",
+        "SET_AUX_OUTPUT_BIT",
+        "CLEAR_AUX_OUTPUT_BIT"
+      ],
+      "support": "Operator-display and immediate auxiliary output commands append to interp_list."
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc",
+      "symbols": [
+        "emcTaskIssueCommand",
+        "main status update"
+      ],
+      "support": "Task issues operator display to the error channel and DOUT to motion. Top-level command echo is published during the subsequent status update."
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctask.cc#L209",
+      "symbols": [
+        "emcTaskAbort"
+      ],
+      "support": "Abort clears the pending task command and interp_list, sets idle and schedules interpreter resynchronization."
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/command.c",
+      "symbols": [
+        "EMCMOT_ABORT",
+        "EMCMOT_SET_DOUT"
+      ],
+      "support": "Immediate DOUT writes the pin; coordinate abort invokes tpAbort."
+    },
+    {
+      "url": "https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/tp/tp.c",
+      "symbols": [
+        "tpAbort"
+      ],
+      "support": "Trajectory abort flags stopping and clears cached synchronized DIO commands."
+    }
+  ],
+  "inference": "The abort tail counterexample follows from queued M65 being removable after the final DEBUG emission. It was not run on a simulator."
+}

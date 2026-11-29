@@ -1,0 +1,132 @@
+{
+  "kind": "Executable illustrations of written predicates, NOT product/native tests",
+  "prefix_cases": [
+    {
+      "name": "priority_loss_before_old_payload",
+      "processed": [],
+      "explicitly_lost": [
+        17
+      ],
+      "held_not_yet_processed": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "v3_maximum_boundary": 17,
+      "unaccounted_below_boundary": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "valid_accounted_prefix": false
+    },
+    {
+      "name": "delayed_consumer_5",
+      "processed": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "explicitly_lost": [
+        17
+      ],
+      "held_not_yet_processed": [
+        5
+      ],
+      "v3_maximum_boundary": 17,
+      "unaccounted_below_boundary": [
+        5
+      ],
+      "valid_accounted_prefix": false
+    },
+    {
+      "name": "control_complete_prefix",
+      "processed": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "explicitly_lost": [
+        17
+      ],
+      "held_not_yet_processed": [],
+      "v3_maximum_boundary": 17,
+      "unaccounted_below_boundary": [],
+      "valid_accounted_prefix": true
+    }
+  ],
+  "abort_tail": {
+    "name": "last_message_before_abort_pending_m65",
+    "events": [
+      "Task executes M64 P0; motion pin is high.",
+      "Task emits all N=10 numbered DEBUG messages; M65 has not executed yet.",
+      "The reader takes messages 1..5.",
+      "Abort is handled; pending program work, including M65, is cleared.",
+      "The echo is observed; pin is high, no regular M65 was executed.",
+      "The reader drains messages 6..10, then finds no further payload."
+    ],
+    "all_debug_emitted_before_abort": true,
+    "pin_high_at_echo": true,
+    "no_regular_m65": true,
+    "reader_seq_progress_before_and_after_echo": true,
+    "reader_progress_eventually_stops": true,
+    "abort_interrupted_debug_production": false,
+    "needed_negative_control": "Lossless final drain contains all N numbered messages: reject an interrupted-production claim even when M65 is absent."
+  },
+  "limitations": [
+    "No err_reader implementation exists.",
+    "Event times and ordering in the examples are hypothetical; LinuxCNC task/canon source supports the stated queue structure.",
+    "This does not measure scheduling, latency, GIL behavior or HAL timing."
+  ]
+}

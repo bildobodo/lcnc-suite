@@ -1,0 +1,55 @@
+{
+  "review": "R530",
+  "at": "2026-11-29T17:45:11.828154+01:00",
+  "document_head": "fc1674cd11aa429b961d44397f673cf672277c77",
+  "base": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+  "plan": {
+    "path": "docs/reviews/maschinentag.r530.plan-flood-v3.md",
+    "sha256": "9debbf412d8f33c28a0a1a79e8e055316bec2960153338d9600e8cfff83e54aa"
+  },
+  "scope": "Plan delta review, source inspection, executable illustrations of incomplete predicates",
+  "no_product_changes": true,
+  "no_simulator_connection": true,
+  "no_heavy_lock_needed": true,
+  "probe": {
+    "command": "python3 -B /tmp/codex-r530-review/plan_probe.py",
+    "cwd": "/tmp/codex-r530-review",
+    "exit": 0,
+    "result": "Two invalid prefix boundaries, one valid control, one abort-tail counterexample; assertions passed."
+  },
+  "limits": [
+    "No product implementation exists; the Python probe is a model of written conditions, not a product test.",
+    "No GIL, FIFO, HAL, performance or native behavior was measured this round.",
+    "LinuxCNC sources read at tag v2.9.4; installed binary not inspected.",
+    "No shipped routine count was re-evaluated this round."
+  ],
+  "append_only_review": {
+    "file": "docs/reviews/maschinentag.review.md",
+    "prefix_bytes": 1763891,
+    "prefix_sha256": "59e2bf13d27529bb740290bcc93034e28223c4db18c2ffacbda8cd9f3794e8dd",
+    "addition_sha256": "b1c225a2692fd647959fc738b6cb3a626c0157d92e7027477fe6c5b1df0ea0f4",
+    "heading_line": 11665
+  },
+  "artifacts": [
+    {
+      "path": "maschinentag.r530.codex-plan-probe.json",
+      "bytes": 2880,
+      "sha256": "55cebe716a7a679cbab77466337502846b7a5ee22bcd142b55a1f37a989f4fcf"
+    },
+    {
+      "path": "maschinentag.r530.codex-plan-probe.py",
+      "bytes": 2925,
+      "sha256": "2113deef2c0ca304c1666fa55e6abac55a63222c2c25ae191574fcb3d063c726"
+    },
+    {
+      "path": "maschinentag.r530.codex-references.json",
+      "bytes": 3466,
+      "sha256": "5f324894bddc9f31a619ffb6d39d18d382071f83cf8ef83e159e1ba41eeb0fb7"
+    },
+    {
+      "path": "maschinentag.r530.codex-source.txt",
+      "bytes": 8218,
+      "sha256": "c4245f33bfb01e8fc9cd0975bf2694cda256cb985f46fcf167410da973b6d914"
+    }
+  ]
+}
