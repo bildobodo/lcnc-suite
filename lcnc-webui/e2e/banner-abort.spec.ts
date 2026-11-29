@@ -103,7 +103,7 @@ for (const vp of VPS) {
   test(`always there, live, whole, the other buttons' size, one place in every state — ${vp.name}`, async ({ page }) => {
     test.setTimeout(90_000);
     await openLayout(page, P, vp);
-    const rows: Array<{ state: string } & Whole & { banner: number; top: number; peers: number[] }> = [];
+    const rows: Array<{ state: string } & Whole & { banner: number; top: number; peers: number[]; hdr: string[] }> = [];
     for (const state of STATES) {
       await bannerState(page, state);
       const w = await whole(page);
@@ -111,7 +111,11 @@ for (const vp of VPS) {
         const b = document.querySelector(".statusBanner")!.getBoundingClientRect();
         const peers = [...document.querySelectorAll(".statusBanner .bannerActions button")]
           .map(e => Math.round(e.getBoundingClientRect().height * 10) / 10);
-        return { banner: Math.round(b.height * 10) / 10, top: Math.round(b.top * 10) / 10, peers };
+        // every header item's width: the narrow header wraps by them, so
+        // none may change with a state (the LinuxCNC pill's error label did)
+        const hdr = [...document.querySelectorAll("header.hdr .title, header.hdr .hdrRight > *")]
+          .map((e, i) => `${i}:${String((e as HTMLElement).className).split(" ")[0]}=${Math.round(e.getBoundingClientRect().width * 10) / 10}`);
+        return { banner: Math.round(b.height * 10) / 10, top: Math.round(b.top * 10) / 10, peers, hdr };
       });
       rows.push({ state, ...w, ...geo });
     }
@@ -124,12 +128,47 @@ for (const vp of VPS) {
       if (JSON.stringify(r.rect) !== JSON.stringify(ref.rect)) fail.push(`${r.state}: Abort moved ${JSON.stringify(ref.rect)} -> ${JSON.stringify(r.rect)}`);
       if (r.banner !== ref.banner) fail.push(`${r.state}: the banner's height changed ${ref.banner} -> ${r.banner}`);
       if (r.top !== ref.top) fail.push(`${r.state}: the banner's top moved ${ref.top} -> ${r.top} (something above it grew)`);
+      const grew = r.hdr.filter((h, i) => h !== ref.hdr[i]);
+      if (grew.length || r.hdr.length !== ref.hdr.length) fail.push(`${r.state}: a header item changed width ${JSON.stringify(grew)} (was ${JSON.stringify(ref.hdr)})`);
       for (const h of r.peers) if (h !== r.rect[3]) fail.push(`${r.state}: a banner button ${h} px high beside the Abort's ${r.rect[3]}`);
     }
     expect(rows.some(r => r.peers.length > 0), "a state with banner buttons beside the Abort").toBe(true);
     expect(fail).toEqual([]);
   });
 }
+
+test("no LinuxCNC state changes the header's height — a width sweep where the narrow header wraps", async ({ page }) => {
+  // The real risk: the header's right group wraps by its content, so a label
+  // that grows with a state adds a row at SOME width and the banner and its
+  // Abort move (measured 14.7 px at 595 CSS px under real 150 % zoom). Where
+  // the row breaks depends on fonts and density, so the sweep crosses the
+  // narrow portrait in 4 px steps, each width at rest and with a LinuxCNC
+  // error (the pill showed "LCNC error" instead of "LCNC: -").
+  test.setTimeout(120_000);
+  await openLayout(page, P, { name: "sweep", width: 640, height: 800, touch: false });
+  const read = () => page.evaluate(() => {
+    const h = document.querySelector("header.hdr")!.getBoundingClientRect().height;
+    const tops = new Set([...document.querySelectorAll("header.hdr .hdrRight > *")]
+      .map(e => Math.round(e.getBoundingClientRect().top)));
+    return { h: Math.round(h * 10) / 10, rows: tops.size, top: Math.round(document.querySelector(".statusBanner")!.getBoundingClientRect().top * 10) / 10 };
+  });
+  const moved: string[] = [];
+  let wraps = 0;
+  for (let w = 548; w <= 700; w += 4) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await bannerState(page, "rest");
+    const at = await read();
+    if (at.rows > 1) wraps++;
+    await ctl({ op: "raw", frame: { type: "status_error", error: "probe: LinuxCNC gone" } });
+    await expect(page.locator("header.hdr .pill.bad")).toHaveCount(1);
+    await settleLayout(page);
+    const err = await read();
+    if (err.h !== at.h || err.top !== at.top || err.rows !== at.rows)
+      moved.push(`${w}px: header ${at.h} -> ${err.h} (rows ${at.rows} -> ${err.rows}), banner top ${at.top} -> ${err.top}`);
+  }
+  expect(wraps, "the sweep crosses widths where the header's right group wraps").toBeGreaterThan(0);
+  expect(moved, "a LinuxCNC state changed the header's height").toEqual([]);
+});
 
 test("the slot holds its place when the actions need more than their box", async ({ page }) => {
   // a constructed overflow: the actions are forced wider than the banner
