@@ -219,8 +219,10 @@ test("G6: the worker boundary sees no pause or resume through a drag, a dialog, 
   // parse signal (where the re-parse pause sat: a pause of a check not busy
   // posts nothing, and the guard would be green for the wrong reason)
   await computing(page);
-  await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: { reason: "file_changed", file: "/g6.ngc",
-    expected_ms: null, started_ms: Date.now(), queued: false, superseded: 0, phase: "running" } } });
+  // (the parse names the displayed program by its BASE name — the hold's own
+  // admission; a full path was "another program's parse": nothing held)
+  await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: { reason: "file_changed", file: "g6.ngc",
+    expected_ms: 9000, started_ms: 1, job: 1, queued: false, superseded: 0, phase: "running" } } });
   await expect.poll(() => page.evaluate(() => window.__viewerDiag!.getPathBasis!().hold)).toBe("parsing");
   expect((await activity(page)).busy, "a check computing in the re-parse").toBe(true);
   expect(await tap(), "the re-parse paused nothing").toEqual([]);
