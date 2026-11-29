@@ -134,6 +134,54 @@ class TestReaderSourceLive(unittest.TestCase):
             self.assertEqual(self.source.admission(), ec.WRITES_PAUSED)
         self.run_case(body)
 
+    def test_a_new_gateway_connection_while_the_reader_lives(self):
+        """v3 §2 / v4 §1, the named harness of v3 §4 ("gateway new, reader
+        lives, same epoch"): gateway A reaches ready and leaves; the reader
+        lives on (its messages meanwhile discarded); gateway B's STREAM_START
+        carries the LITERAL cut (c = the highest seq assigned, > A's last) in
+        the SAME epoch, the unknown loss ≤ c is booked once, B reaches ready
+        and a new drain proves EMPTY."""
+        a_src = self.source.src
+
+        async def body():
+            a_task = asyncio.ensure_future(self.source.link.run())
+            ok = await self.cycles(5, until=lambda: a_src.state() == "ready")
+            self.assertTrue(ok, a_src.wire())
+            epoch_a, last_a = a_src.epoch, a_src.last_seq
+            a_task.cancel()                               # gateway A ends: its socket closes
+            try:
+                await a_task
+            except asyncio.CancelledError:
+                pass
+            await asyncio.sleep(0.5)                      # the reader lives; messages go unread
+            b_losses = []
+            b = ec.ReaderSource(hello=lambda: sb.make_hello(self.instance), on_loss=b_losses.append,
+                                path=self.reader.sock)
+            self.source = b
+            b_task = asyncio.ensure_future(b.link.run())
+            try:
+                ok = await self.cycles(5, until=lambda: b.src.state() == "ready")
+                self.assertTrue(ok, b.src.wire())
+                self.assertEqual(b.src.epoch, epoch_a)            # the same reader, the same epoch
+                cut = b.src.boundary if b.src.loss is None else None
+                self.assertIsNotNone(cut)
+                self.assertGreater(b.src.floor, last_a)           # the literal cut: past A's last seq
+                self.assertEqual(len(b_losses), 1)
+                self.assertTrue(b_losses[0].startswith("Messages before the connection unknown (≤ "), b_losses)
+                rid = b.src.barrier()
+                await b.link.wait_answer(rid, 2.0)
+                await self.cycles(0.3)
+                batch = await b.read(drain=True)
+                self.assertIsNone(b.settle(batch))                # a new operation proves EMPTY
+                self.assertIsNone(b.admission())
+            finally:
+                b_task.cancel()
+                try:
+                    await b_task
+                except asyncio.CancelledError:
+                    pass
+        asyncio.run(body())
+
     def test_no_reader_is_starting_and_refuses(self):
         self.reader.kill()
         os.unlink(self.reader.sock) if os.path.exists(self.reader.sock) else None

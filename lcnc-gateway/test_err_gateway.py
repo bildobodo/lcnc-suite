@@ -193,6 +193,34 @@ class TestTheCycleOrder(unittest.TestCase):
             self.assertNotIn("_coord_drains", src)
 
 
+class TestTheLinkStartsWithTheGateway(unittest.TestCase):
+    """The reader's connection starts at the gateway's lifespan — never
+    first at a page connect, where the first writes would meet `starting`
+    (the native course found it, coordinator 2026-11-29)."""
+
+    def test_started_before_any_page_connects(self):
+        from fastapi.testclient import TestClient
+        started = []
+
+        class Link:
+            async def run(self):
+                started.append(gateway.time.monotonic())
+                await asyncio.sleep(3600)
+        src = mock.Mock(spec=["link", "admission", "banner"])
+        src.link = Link()
+        with mock.patch.object(gateway, "_message_source", src), mock.patch.object(gateway, "_message_task", None):
+            with TestClient(gateway.app):
+                deadline = gateway.time.monotonic() + 2
+                while not started and gateway.time.monotonic() < deadline:
+                    gateway.time.sleep(0.01)
+                self.assertTrue(started, "the link did not start with the gateway")
+                self.assertIsNotNone(gateway._message_task)
+                task = gateway._message_task
+                gateway._start_message_reader()            # the page connect's call: a no-op
+                self.assertIs(gateway._message_task, task)
+                self.assertEqual(len(started), 1)
+
+
 class TestBannerAndConnect(unittest.TestCase):
     def test_the_banner_names_a_missing_reader_after_the_grace(self):
         not_ready = ec.ReaderSource(hello=lambda: {}, on_loss=lambda w: None)

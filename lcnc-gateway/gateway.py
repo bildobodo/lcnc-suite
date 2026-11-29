@@ -2728,9 +2728,11 @@ def _start_reader_recv_loop():
 
 
 def _start_message_reader() -> None:
-    """The ONE connection to err_reader.py (F-FLOOD), started once. It is
-    never restarted: a stream that ended is a dead reader, degraded until
-    LinuxCNC restarts (v4 §4). A source without a link (a test's) has none."""
+    """The ONE connection to err_reader.py (F-FLOOD), started once — at the
+    lifespan's start (the page connect's call is a no-op then). It is never
+    restarted: a stream that ended is a dead reader, degraded until
+    LinuxCNC restarts (v4 §4). A source without a link (a test's) has none.
+    The link connects only once the instance is bound (its hello names it)."""
     global _message_task
     link = getattr(_message_source, "link", None)
     if link is None or _message_task is not None:
@@ -14232,6 +14234,13 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # The stop lane (central Abort): ONE gateway-owned task writes every
     # Abort / E-Stop from its arrival on, independent of any socket.
     _start_stop_lane()
+    # The message reader's ONE connection (F-FLOOD) from the gateway's start,
+    # never first at a page connect: the import-time connect (try_connect_lcnc
+    # at module load) has usually bound the instance, and the link says hello only once
+    # it is bound (no hello without the instance's identity) — so the
+    # hand-over is done before the first page writes. The page connect calls
+    # it again: a no-op.
+    _start_message_reader()
     # Bound-instance liveness, independent of connected clients (session binding).
     register_bg_task(asyncio.create_task(_instance_watch_loop()))
     # The tool table file: LinuxCNC's own writes reach the clients (P4-2)
