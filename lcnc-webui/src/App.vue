@@ -1142,6 +1142,14 @@ const elapsedDisplay = computed(() => programElapsed.value == null ? "--:--"
 
 /** ---------- system clock ---------- */
 const clockTime = ref('');
+/** The clock's widest forms: its text with each figure in every place (and
+ *  both day halves where the locale shows one) — hidden sizers, so the pill
+ *  keeps one width (central Abort: nothing above the banner moves). */
+const clockSizers = computed(() => {
+  const t = clockTime.value;
+  const halves = /\b(AM|PM)\b/.test(t) ? [t.replace(/\b(AM|PM)\b/, "AM"), t.replace(/\b(AM|PM)\b/, "PM")] : [t];
+  return [...new Set(halves.flatMap(h => "0123456789".split("").map(d => h.replace(/\d/g, d))))];
+});
 let _clockHandle: ReturnType<typeof setInterval> | null = null;
 function _updateClock() {
   const now = new Date();
@@ -2296,7 +2304,11 @@ watch(viewerGcode, (newGcode) => {
     <header class="hdr">
       <div class="title">LinuxCNC WebUI ({{ connLabel }})</div>
       <div class="hdrRight">
-        <div class="pill mono">{{ clockTime }}</div>
+        <!-- ONE width whatever the time: the narrow header wraps by its
+             items, and the clock's text moved by a pixel as its digits
+             changed (hinting rounds figures apart). The hidden forms put
+             every figure in every place (the scrub bar's rule). -->
+        <div class="pill mono"><span class="stable-width"><span>{{ clockTime }}</span><span v-for="f in clockSizers" :key="f" class="alt" aria-hidden="true">{{ f }}</span></span></div>
         <div class="pill" :class="connected ? 'ok' : 'bad'">
           <span class="stable-width"><span :class="{ alt: !connected }">WS connected</span><span :class="{ alt: connected }">WS disconnected</span></span>
         </div>

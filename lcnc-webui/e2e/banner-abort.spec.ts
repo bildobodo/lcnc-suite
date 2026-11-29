@@ -146,6 +146,9 @@ test("no LinuxCNC state changes the header's height — a width sweep where the 
   // error (the pill showed "LCNC error" instead of "LCNC: -").
   test.setTimeout(120_000);
   await openLayout(page, P, { name: "sweep", width: 640, height: 800, touch: false });
+  // quiet: no status answers the page's heartbeats, so a LinuxCNC error
+  // stays until the next scripted status (every status frame clears it)
+  await ctl({ op: "quiet", on: true });
   const read = () => page.evaluate(() => {
     const h = document.querySelector("header.hdr")!.getBoundingClientRect().height;
     const tops = new Set([...document.querySelectorAll("header.hdr .hdrRight > *")]
