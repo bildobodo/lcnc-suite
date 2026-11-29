@@ -999,7 +999,9 @@ class StatusRuntime:
 
     def read_errors(self, err, *, drain: bool = False) -> Tuple[list, Optional[str]]:
         """(the messages, why the channel is NOT proven empty — None: an
-        `err.poll()` came back empty). ONE packet per cycle; `drain` (P5, plan
+        `err.poll()` came back empty). Since F-FLOOD the gateway reads no NML
+        error channel (err_reader.py is its only reader): this reads a TEST
+        double's channel for the tests' ready source (link_fixture.PollSource). ONE packet per cycle; `drain` (P5, plan
         v6: a calibration start's proof, a run's end) reads packet after
         packet to that empty poll, bounded. The messages stand beside the
         proof: no channel and a failed read give an empty list too, which

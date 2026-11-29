@@ -56,6 +56,9 @@ MAX_OBSERVERS = 8
 CLIENT_BUF_MAX = 16 * 1024     # requests held unread: past it the socket is not read (backpressure)
 CHECK_EVERY = 0.5              # the instance's end and the lock path are looked at this often
 INSTANCE_WAIT = 10.0           # at start: how long linuxcncsvr may take to appear
+#: a TEST knob for the natives' small-cap case (plan v2 §1 case 3, E = 16):
+#: the gateway stream's entry bound; unset = err_core.MAX_ENTRIES
+MAX_ENTRIES_ENV = "WEBUI_ERRREADER_MAX_ENTRIES"
 
 
 # ── logging off the drain path ──────────────────────────────────────────────
@@ -305,8 +308,8 @@ class _Loop:
             return
         if self.client is not None:
             self.drop_client("replaced by a new admission")
+        admitted.sock.setblocking(False)
         self.client = admitted.sock
-        self.client.setblocking(False)
         self.client_buf = admitted.leftover.encode()
         self.core.connect()
 
@@ -454,8 +457,11 @@ def main() -> int:
                               name="errreader-writer", daemon=True)
     writer.start()
     epoch = secrets.randbits(48)
-    core = ReaderCore(instance, epoch, clock=time.monotonic)
-    handoff.put("errreader.started", instance=list(instance), epoch=epoch, lock=own.path)
+    cap = os.environ.get(MAX_ENTRIES_ENV)
+    kw = {"max_entries": max(1, int(cap))} if cap else {}     # a bad value raises: loud, never a silent default
+    core = ReaderCore(instance, epoch, clock=time.monotonic, **kw)
+    handoff.put("errreader.started", instance=list(instance), epoch=epoch, lock=own.path,
+                max_entries=core.max_entries)
     loop = _Loop(core, err, own, resolver, handoff, _sb, REQUESTS_PER_STEP, FLUSH_BYTES)
 
     def _stop(*_a: Any) -> None:
@@ -473,7 +479,8 @@ def main() -> int:
                     break
     finally:
         loop.close()
-        del loop, err                        # the NML channel closed BEFORE the lock goes
+        loop.err = None
+        del err                              # the NML channel closed BEFORE the lock goes
         own.release()
         stop.set()
         writer.join(timeout=1.0)

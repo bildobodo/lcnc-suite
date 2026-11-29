@@ -17,7 +17,6 @@ import contextlib
 import copy
 import itertools
 import contextvars
-import functools
 import threading
 from pathlib import Path
 import linuxcnc
@@ -1634,7 +1633,7 @@ def _start_heartbeat():
 
 
 # ---- Shared status poller ----
-# Single global task that calls poll_status() + read_errors_nonblocking() once
+# Single global task that calls poll_status() + the message source's read once
 # per cycle for all clients, eliminating redundant STAT.poll() / GIL contention
 # when multiple clients are connected.
 
@@ -3177,7 +3176,6 @@ poll_status = _status_runtime.poll_status
 _poll_and_serialize = _status_runtime.poll_and_serialize
 _poll_is_active = _status_runtime.poll_is_active
 _stat_poll_timed = _status_runtime.stat_poll_timed
-read_errors_nonblocking = _status_runtime.read_errors_nonblocking
 _update_program_timer = _status_runtime.update_program_timer
 _seed_wcs_cache = _status_runtime.seed_wcs_cache
 _resolve_var_file_path = _status_runtime.resolve_var_file_path
