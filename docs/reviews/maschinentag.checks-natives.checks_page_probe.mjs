@@ -23,12 +23,27 @@ const browser = await chromium.launch({ headless: !process.env.DISPLAY,
 try {
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   const page = await context.newPage();
+  // as the browser specs run (openLayout): no motion — a pulsing banner or a
+  // dialog's transition kept the Close button "not stable" for Playwright
+  // (VM run 2026-11-29: the Settings dialog never closed, the simulation was
+  // never switched on)
+  await page.emulateMedia({ reducedMotion: "reduce" });
   page.on("console", (m) => { if (m.type() === "error") out.console.push(m.text().slice(0, 300)); });
   await page.goto(url);
   await page.locator("input.setupInput").first().waitFor({ timeout: 60_000 });
   const diag = (fn, arg) => page.evaluate(fn, arg);
   const pageNow = () => page.evaluate(() => performance.now());
   const tick = () => page.evaluate(() => window.__viewerDiag?.collisionTick?.() ?? null);
+  // a click that waits for actionability, then once more without it (never
+  // Escape: it is the E-Stop key)
+  const click = async (loc) => {
+    try { await loc.click({ timeout: 10_000 }); }
+    catch (e) { rec("click_forced", { why: String(e?.message ?? e).slice(0, 160) }); await loc.click({ force: true, timeout: 10_000 }); }
+  };
+  const closeSettings = async () => {
+    await click(page.getByRole("button", { name: "Close settings" }));
+    await page.getByRole("dialog", { name: "Settings" }).waitFor({ state: "detached", timeout: 10_000 });
+  };
   const activity = () => page.evaluate(() => window.__viewerDiag?.getCollisionActivity?.() ?? null);
   let other = null;   // the tab in front during a REAL hidden phase
   // The witness log is bounded (4000 per list): drained — read AND cleared in
@@ -61,9 +76,9 @@ try {
       async exit() { await page.mouse.up(); },
     },
     dialog: {
-      async enter() { await page.getByTitle("Settings", { exact: true }).click();
+      async enter() { await click(page.getByTitle("Settings", { exact: true }));
                       await page.getByRole("dialog", { name: "Settings" }).waitFor({ timeout: 10_000 }); },
-      async exit() { await page.getByRole("button", { name: "Close settings" }).click(); },
+      async exit() { await closeSettings(); },
     },
     hidden_synthetic: {
       async enter() { await page.evaluate(() => {
@@ -93,16 +108,17 @@ try {
       if (s.do === "witness_on") {
         await diag(() => window.__viewerDiag?.setCollisionWitness?.(true)); rec("witness_on");
       } else if (s.do === "sim") {
-        await page.getByTitle("Settings", { exact: true }).click();
+        await click(page.getByTitle("Settings", { exact: true }));
         const settings = page.getByRole("dialog", { name: "Settings", exact: true });
         await settings.waitFor({ timeout: 10_000 });
-        await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+        await click(settings.getByRole("tab", { name: "Devices", exact: true }));
         const sim = settings.locator("[data-devices=this]").getByRole("checkbox");
         await sim.waitFor({ timeout: 10_000 });
         if ((await sim.isChecked()) !== s.on) await (s.on ? sim.check({ force: true }) : sim.uncheck({ force: true }));
         await page.waitForTimeout(1000);
         rec("sim", { on: await sim.isChecked() });
-        await page.getByRole("button", { name: "Close settings" }).click();
+        if ((await sim.isChecked()) !== s.on) throw new Error(`the simulation switch stays ${!s.on ? "on" : "off"}`);
+        await closeSettings();
       } else if (s.do === "ensure") {
         // a check computing before a ticked phase: a finished one is renewed by
         // the driver (an offset change — a new check), named in the record
@@ -124,6 +140,7 @@ try {
         while (Date.now() < end) { a = await activity(); if (a?.busy && a.progress > 0) break; await page.waitForTimeout(500); }
         const pr = a?.busy ? await progressRate(15_000) : { remaining_s: 0 };
         rec("computing", { activity: a, remaining_s: pr.remaining_s });
+        if (!a?.busy) throw new Error("no check computing — the check phases would prove nothing");
       } else if (s.do === "phase") {
         // ticks every 200 ms before (the shards known), during and after it
         const k = kinds[s.kind], st = {}, ticking = !!s.ticks;
@@ -192,6 +209,8 @@ try {
       }
     } catch (e) {
       out.errors.push(`${s.do}${s.name ? ":" + s.name : ""}: ${String(e?.message ?? e).slice(0, 400)}`);
+      // without the simulation on or a check computing, every later phase proves nothing: stop
+      if (s.do === "sim" || s.do === "computing") { out.errors.push("stopped: the measurement cannot go on"); save(); break; }
     }
     save();
   }
