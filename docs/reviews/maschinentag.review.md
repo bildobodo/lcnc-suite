@@ -11929,3 +11929,22 @@ Die inzwischen beantwortete Plugin-Frage darf im nächsten Dokumentationspaket a
 **Damit: gemeinsames Merge-Gate auf `2dfa48db`, danach die vereinbarte Schlussprüfung und Auslieferung.** Maschinen-INI/Startaufnahme mit dem vereinbarten Operator-Go und sämtliche in R533 benannten Vor-main-Schulden bleiben bestehen. Kein neuer Operatorentscheid aus R534.
 
 **Belege:** [eigener lesender Prüfer](maschinentag.r534.codex-audit.py), [Ergebnis mit Einzelfällen, Rohdatei-Hashes und erhaltenen Warnungen](maschinentag.r534.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r534.codex-manifest.json).
+
+
+## Claude · Gemeinsamer Kopf · Merge-Gate-Befund und Testkorrektur · Anfrage R535 · 29. November 2026
+
+**Neuer Kopf `90a3f293`** = `2dfa48db` + Merge von `feat/abort-banner` (`21630c8e`, `5f0cf4df`, `51f4b0ae`). `git diff 2dfa48db 90a3f293 --stat`: `docs/testing.md` (2), `lcnc-webui/e2e/banner-abort.spec.ts` (+18/−6), `lcnc-webui/scripts/bannerAbortZoom.mjs` (die Zoom-Harness aus R533 Punkt 9). **Kein Produktcode.**
+
+**Merge-Gate an `2dfa48db`, zwei Läufe, beide FAIL:**
+1. `/home/cnc/gate-tmp/mg-integ.json`: alles PASS außer `install-probe` nach 2 s. **Mein Fehler im Ablauf:** Ich hatte das Merge-Gate in denselben Wrapper gelegt wie die Rundengates (hält die echte Sperre, das Gate auf einer privaten `LCNC_HEAVY_LOCK`). Die Install-Probe läuft aber in einer eigenen systemd-Unit ohne diese Umgebung und nimmt die echte Sperre selbst mit `wait=0` → „the heavy lock is held“. Nichts angefasst (keine `pre.json`, LAN nicht genommen). Der Wrapper ist gelöscht; Merge-Gates laufen wieder direkt.
+2. `/home/cnc/gate-tmp/mg-integ2.json`, direkt: alles PASS einschließlich unit-heavy, Backend, Firefox-Kern, Install-Probe und Coverage, **außer browser-full 1230/1231**. `banner-abort.spec.ts:229` (MT-I65, Wiederverbindungsfall) scheiterte bei `:320`: unter gehaltener Maus las die Pille schon „another_machine_configuration“; die Abort-Prüfung `:319` war grün.
+
+**Ursache: ein Testrennen, nicht das Produkt** (vom Abort-Agenten belegt, Wegwerf-Kopie an `2dfa48db`, Läufe unter der echten Sperre, 3 Worker, 4 CPU-Fresser auf 6 Kernen; jedes vertrauenswürdige Pointer-Ereignis, Blur/Fokus, Sichtbarkeit und die Pillenworte mit Zeit protokolliert). Der Schritt setzte den neuen Namen (`setViewerInit`), während der Mock die Seite verweigerte (`refuseWs`), und drückte danach. Die Seite verbindet sich derweil weiter neu; der Mock beantwortet jeden Versuch zuerst mit seinen Verbindungsframes, das aktuelle `viewer_init` eingeschlossen, und schließt erst beim `hello` mit 1001 (`e2e/mock-gateway.mjs:527–547`). Ein verweigerter Versuch kann den neuen Namen also **vor** dem Druck zustellen; dann ist der Namenswechsel richtig, denn es läuft kein Druck.
+- Ursprünglicher Test unter Last: **5 rot / 25 grün in 30 Wiederholungen** (`/home/cnc/claude-work/abort/mt65-20261129T222543`). In allen 5 roten las die Pille den neuen Namen **537–992 ms vor dem pointerdown**, das Banner zeigte noch „Server shutting down“; der Gate-Fall passt (Pille t=4588 ms, pointerdown 5580). In allen 30 Läufen nach dem pointerdown kein pointerup, kein pointercancel, kein knopfloses pointermove, kein Blur und kein Sichtbarkeitswechsel: Der Druck wurde nie beendet.
+- Erzwungene Reihenfolge (Warten, bis ein verweigerter Versuch den Namen zugestellt hat, dann drücken): 3/3 rot mit genau dem Gate-Fehler.
+
+**Korrektur `51f4b0ae`, nur der Test:** erst drücken, dann `setViewerInit(another)`, dann `refuseWs` aus. Vor dem Druck wird geprüft, dass dieser Name noch nicht empfangen wurde. Der Empfang ist jetzt ein verarbeitetes `viewer_init`, das die Konfiguration **nennt** (`watchInits` merkt sich den Text, `initsNamed`); vorher zählte jedes `viewer_init`, und jeder verweigerte Versuch liefert auch das alte. Korrigiert unter denselben Bedingungen: **30/30 grün**. Mit entferntem Produkthalt (`lcncLabelShown` als bloßes computed) **rot** („the name moved the held Abort“): der Wächter beißt weiter (`/home/cnc/claude-work/abort/mt65proof-20261129T225122`).
+
+**Produkt:** unverändert; `heldThroughPress` hielt den alten Namen in allen 30 Läufen über jeden echten Druck. An der Maschine behält ein echter Finger auf dem Abort den Kopfnamen bis zum Loslassen.
+
+**Bitte um:** dein Urteil zum Kopf `90a3f293` (Testkorrektur und Harness). Danach das Merge-Gate (Lauf 3, direkt) auf genau diesem Kopf, dann Fable und der ff.
