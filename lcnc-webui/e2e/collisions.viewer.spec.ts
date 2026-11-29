@@ -762,15 +762,15 @@ test("a parse made for the run is checked during it: provisional from the machin
   await ctl({ op: "quiet", on: true });
   await runOnL7(page, file, 4201);
   // quiet mode answers no heartbeat: answer them here while the check runs —
-  // the browser-PC witness ticks follow answers (Codex R186) — and the
-  // driver's ticks on the same counter (plan checks v3 §3.1): three shards
-  // finish the run check between two answers (e2e-1 2026-11-28)
+  // the browser-PC witness ticks follow answers (Codex R186). ONLY heartbeat
+  // ticks here: the R186 chain below starts at the answer a word's tick
+  // followed, and a driver tick (__viewerDiag.collisionTick, the same
+  // counter) follows none — gate 3 found a word naming one (2026-11-29)
   const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
-  const ticking = setInterval(() => { void page.evaluate(() => window.__viewerDiag?.collisionTick?.()).catch(() => {}); }, 40);
   try {
-    // the run check is held from its post (the test seam): a witness tick
-    // reaches it before its first slice — with the seam's three shards it
-    // otherwise ended within one slice, before any tick (gate 1, 2026-11-28)
+    // the run check is held from its post (the test seam) until a heartbeat
+    // answer's tick has reached it — with the seam's three shards it
+    // otherwise ended within one slice, between two answers (gate 1, 2026-11-28)
     await page.evaluate(() => window.__viewerDiag!.setSweepHold!(true));
     // the table edge's pinned parse, published for run 9 — and the run's table
     // turns its rotaries meanwhile: a run's own motion parks nothing (plan 4)
@@ -780,7 +780,11 @@ test("a parse made for the run is checked during it: provisional from the machin
     expect((await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!())).filter(l => !l.startsWith("diag ")),
            "no product hold").toEqual([]);
     await expect.poll(() => runLog(page), { timeout: 10_000 }).toContain("start provisional 1");
-    await page.evaluate(() => window.__viewerDiag!.collisionTick!());
+    // a tick issued after the run check's post — by a heartbeat answer (no
+    // driver tick in this test): its slices begin after it once let go
+    const ticksAtPost = await page.evaluate(() => window.__viewerDiag!.getWitnessLog!().ticks.length);
+    await expect.poll(() => page.evaluate(() => window.__viewerDiag!.getWitnessLog!().ticks.length), { timeout: 10_000 })
+      .toBeGreaterThan(ticksAtPost);
     await page.evaluate(() => window.__viewerDiag!.setSweepHold!(false));
     // during a run: the general shard rule (the seam's 3), shorter slices
     const meta = (await page.evaluate(() => window.__viewerDiag!.getCollisionRequestMeta!()))!;
@@ -795,7 +799,6 @@ test("a parse made for the run is checked during it: provisional from the machin
     await expect.poll(() => runLog(page), { timeout: 60_000 }).toEqual(["start provisional 1", "full", "done"]);
   } finally {
     clearInterval(answering);
-    clearInterval(ticking);
   }
   const label = page.locator(".simPanel .checkRow .sub");
   await expect(label).toHaveText("Run check · tool table updated");
