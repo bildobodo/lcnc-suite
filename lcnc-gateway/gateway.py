@@ -5311,13 +5311,55 @@ def _start_against():
             if _bulk.preview_available() and _bulk.published_is_active() else None)
 
 
-def _start_verdict(file: Optional[str], source: Optional[str]):
+def _start_verdict(file: Optional[str], source: Optional[str], coord_pending: bool = False):
     """The ONE start check (P6-d v4 G1): `run_start_check` on a fresh status
     and the publication it compared with, read in the SAME synchronous step
     — (verified, why, against). `against` = (published program, version,
-    source), None without an active publication."""
-    ok, why = _bulk.run_start_check(file, _stat_now(), source, open_drift=_ts_open_drift())
+    source), None without an active publication. `coord_pending`: the
+    entry's prediction of the start's own read slot (_coord_start_pending)."""
+    ok, why = _bulk.run_start_check(file, _stat_now(), source, open_drift=_ts_open_drift(),
+                                    coord_pending=coord_pending)
     return bool(ok), why, _start_against()
+
+
+def _start_unchecked(sctx: Optional["_StartCtx"]) -> bool:
+    """A redeemed `unchecked` consent: the run is unverified and NO coordinate
+    read is made for it (F-G5X v5 §1.1 last row, §3: no read is a condition
+    of that consent)."""
+    return sctx is not None and sctx.proof is not None and sctx.proof.kind == "unchecked"
+
+
+def _coord_start_pending(sctx: "_StartCtx") -> bool:
+    """The ENTRY's prediction of the start's own read slot (F-G5X v5 §1.1 row
+    3, as the toolsetter prediction): on a PYTHON path whose capability allows
+    the automatic read (untried / ok / failed — `may_attempt_full`), the
+    START need of the shown publication UNCONFIRMED (not INCONSISTENT), no
+    redeemed `unchecked` consent, and a start WITH a read slot (Cycle Start,
+    Step from idle — run from line has none, §1.3): the entry does not ask
+    for the basis. The slot's full read after the preparation and before
+    set_mode(AUTO) decides at the record — CONFIRMED verified, INCONSISTENT
+    the record asks with the finding, a read failure (capability `failed`)
+    the record asks. Everything else (PATH UNKNOWN, DETECTOR, `error` /
+    `unavailable`, a known INCONSISTENT) is not pending: the entry asks,
+    nothing written. Never raises: an error is not pending (the entry asks)."""
+    if sctx.action == "rfl" or _start_unchecked(sctx):
+        return False
+    try:
+        inst = _coord_inst
+        if inst is None or inst["instance"] != (tuple(_bound_instance) if _bound_instance else None):
+            return False
+        path = _cb.PATH_UNKNOWN if inst["latched"] else inst["start_path"]
+        if not _cb.may_attempt_full(path, inst["cap"], False):
+            return False
+        pn = _coord_pub_need()
+        if pn is None:
+            return False
+        lk = current_link()
+        need = _cb.need_start(pn[1] | {pn[0]})
+        return _cb.classify(_coord_ledger.snapshot(), need, lk.seq if lk is not None else None) == _cb.UNCONFIRMED
+    except Exception as e:  # noqa: BLE001 - not pending: the entry asks
+        _trace.emit_exc("coord.start_pending_failed", e)
+        return False
 
 
 #: The entry's controller read failed (Codex R517 MT-I54): the start is NOT
@@ -5472,7 +5514,10 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
             _trace.emit_exc("start.entry_poll_failed", e, attempt=n + 1)
     source = await asyncio.to_thread(program_source, file) if file else None
     if polled:
-        verified, why, against = _start_verdict(file, source)
+        pending = _coord_start_pending(sctx)
+        if pending:
+            _trace.emit("start.coord_pending", action=sctx.action)
+        verified, why, against = _start_verdict(file, source, coord_pending=pending)
     else:
         verified, why, against = False, START_ENTRY_UNREAD, _start_against()
         _trace.emit("start.entry_unread", tries=_START_ENTRY_POLL_TRIES)
@@ -6643,7 +6688,7 @@ def _coord_pub_need() -> Optional[Tuple[int, set]]:
     return pub_index, later
 
 
-async def _coord_start_read(why: str) -> Optional[str]:
+async def _coord_start_read(why: str, unchecked: bool = False) -> Optional[str]:
     """The read slot of a program start (v3 §5.2 B, v5 §1.1 (a)): after the
     preparation (the start guard, the toolsetter sync), before the switch
     to AUTO. Only on a PYTHON path, only when the START need of the shown
@@ -6654,7 +6699,12 @@ async def _coord_start_read(why: str) -> Optional[str]:
     on an empty queue as no coordinate effect) — the start's own switch to
     AUTO follows the read. It never refuses the start: the basis is a
     VERIFICATION term (MT509-04 A), run_start_check names it. Caller holds
-    _cmd_lock. The reason or None."""
+    _cmd_lock. `unchecked`: the start runs under a redeemed `unchecked`
+    consent — NO read (v5 §1.1 last row, §3), the run stays unverified. The
+    reason or None."""
+    if unchecked:
+        _trace.emit("coord.start_read_skipped", why=why, by="unchecked consent")
+        return None
     if _coord_path(check_hash=False) != _cb.PATH_PYTHON:
         return None
     pn = _coord_pub_need()
@@ -10862,7 +10912,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             refused, ts_note = await _toolsetter_sync(armed, basis)
             if refused:
                 return refused
-            coord_note = await _coord_start_read("auto_step")          # as Cycle Start (F-G5X)
+            coord_note = await _coord_start_read("auto_step", _start_unchecked(sctx))   # as Cycle Start (F-G5X)
             admit = _basis_admit(basis, _start_admit("step", armed))   # as Cycle Start
             why = admit()
             if why:
@@ -11231,7 +11281,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         if refused:
             return refused
         # F-G5X: the read slot — after the preparation, before AUTO (v3 §5.2 B)
-        coord_note = await _coord_start_read("cycle_start")
+        coord_note = await _coord_start_read("cycle_start", _start_unchecked(sctx))
         # The switch to AUTO aborts an MDI started since the snapshot
         # (Codex R216's rule): the class on a current read first, then at
         # the switch's write and at the start's, each with the kinematics

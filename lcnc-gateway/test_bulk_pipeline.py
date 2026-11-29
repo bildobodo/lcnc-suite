@@ -930,6 +930,19 @@ class TestRunBinding(unittest.TestCase):
         self._load(reason="reparse")
         self.assertEqual(self._check(), (True, None))
 
+    def test_the_entry_s_pending_basis_skips_the_basis_term_never_the_contradiction(self):
+        """F-G5X v5 §1.1 row 3 (the integration with the start question): the
+        ENTRY predicts the start's own read slot — `coord_pending` skips the
+        unconfirmed-basis term only; R507's contradiction still stands, and
+        without it the record (no pending) judges the basis."""
+        from gateway_util import COORD_INCONSISTENT
+        self.b._get_coord_basis_unconfirmed = lambda: "Coordinate basis not confirmed"
+        self._load()
+        self.assertEqual(self._check(), (False, "Coordinate basis not confirmed"), "the record")
+        self.assertEqual(self._check(coord_pending=True), (True, None), "the entry: pending")
+        self.live.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 550, 430, 980, 640, -1, 970, 911, 80, -1)
+        self.assertEqual(self._check(coord_pending=True), (False, COORD_INCONSISTENT), "a contradiction stands")
+
     def test_every_difference_from_the_published_start_is_not_verified(self):
         self._load()
 

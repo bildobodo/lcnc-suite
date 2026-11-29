@@ -332,19 +332,13 @@ def _publish(self):
 
 class TestStart(_Base):
     """The start's read slot and the publication binding (v4 §2.4, v5 §1.1).
-    Its subject is the coordinate read, not the start question: an old
-    client's raw start would get the reload words (start message), so the
-    question's hooks are out here (start_ask_fixture.neutral(), as in the
-    start branch's four modules); the real rule WITH the question at all
-    three points: test_start_ask_gateway.TestTheRealCoordinateRule."""
+    The real Cycle Start goes through the start question's REAL hooks (the
+    entry's prediction of the slot, v5 §1.1 row 3); the three points with
+    both bases: test_start_coord.py."""
 
     def setUp(self):
         super().setUp()
         _publish(self)
-        import start_ask_fixture
-        p = start_ask_fixture.neutral()
-        p.start()
-        self.addCleanup(p.stop)
 
     def test_read_then_auto_then_the_term_is_none(self):
         """The load-bearing path: run → start → full read → AUTO books nothing → verified."""
@@ -361,25 +355,43 @@ class TestStart(_Base):
         self.assertIsNone(gateway._coord_basis_unconfirmed())
 
     def test_the_real_cycle_start_records_verified_after_its_read(self):
-        """The load-bearing path through the REAL handler: after a run (ALL
-        booked) Cycle Start reads in its slot, switches to AUTO booking
-        nothing, and the run record — the seam inside run_start_check — is
-        VERIFIED. The rest of run_start_check (its drift and parse terms) is
-        NR8's, native."""
+        """The load-bearing path through the REAL handler, the start question's
+        hooks IN (Q508-1b with the real entry: "run to M2, then start" never
+        asks): after a run (ALL booked) a page's Cycle Start — its check of
+        this publication finished — is not asked at the entry (the slot's
+        read is pending, v5 §1.1 row 3), reads in its slot, switches to AUTO
+        booking nothing, and the run record — the seam inside run_start_check
+        — is VERIFIED. The rest of run_start_check (its drift and parse
+        terms) is NR8's, native."""
         import unittest.mock as um
         gateway._coord_ledger.link(self.link.seq)
         gateway._coord_ledger.book(cb.ALL, "run")
         st = self.ctl.conn.stat
         st.estop, st.enabled, st.joints, st.homed, st.paused = False, True, 3, (1, 1, 1) + (0,) * 6, False
         st.joint = tuple({"homing": 0} for _ in range(9))
-        saved = (gateway._run_basis, gateway._run_seq, gateway._status_runtime.program)
+        st.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 430, 980, 640, -1, 970, 911, 80, -1)   # G54, G43
+        b = gateway._bulk
+        saved = (gateway._run_basis, gateway._run_seq, gateway._status_runtime.program, b.last_file,
+                 b.published_program, b.preview_version, b.published_source, b.published_toolsetter,
+                 dict(gateway._asks.open))
         self.addCleanup(lambda: (setattr(gateway, "_run_basis", saved[0]), setattr(gateway, "_run_seq", saved[1]),
-                                 setattr(gateway._status_runtime, "program", saved[2])))
+                                 setattr(gateway._status_runtime, "program", saved[2]),
+                                 setattr(b, "last_file", saved[3]), setattr(b, "published_program", saved[4]),
+                                 setattr(b, "preview_version", saved[5]), setattr(b, "published_source", saved[6]),
+                                 setattr(b, "published_toolsetter", saved[7]),
+                                 gateway._asks.open.clear(), gateway._asks.open.update(saved[8])))
         import time as _time
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         program.request_load("/x.ngc", _time.monotonic())
         program.update("/x.ngc", True, _time.monotonic())
+        pid = gateway._active_program_id()
+        b.last_file, b.published_program, b.preview_version = "/x.ngc", pid, 10
+        b.published_source, b.published_toolsetter = "G0 X10 Y10\nM2\n", None
+        clients = dict(gateway._clients)
+        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
+        writer = gateway.ClientState(ip="t", ws=None, armed=True)
+        gateway._clients[914] = writer
 
         async def no_guard(*a, **k):
             return None
@@ -387,8 +399,9 @@ class TestStart(_Base):
         async def no_sync(*a, **k):
             return None, None
 
-        def check(f, stat, src, open_drift=None):
-            why = gateway._coord_basis_unconfirmed()
+        def check(f, stat, src, open_drift=None, coord_pending=False):
+            # run_start_check's coordinate term: pending at the entry only
+            why = None if coord_pending else gateway._coord_basis_unconfirmed()
             return why is None, why
         order = []
         orig_mdi, orig_auto = self.ctl.conn.cmd.mdi, self.ctl.conn.cmd.auto
@@ -403,11 +416,15 @@ class TestStart(_Base):
                 um.patch.object(gateway, "_ts_open_drift", lambda: None), \
                 um.patch.object(gateway, "program_source", lambda f: "G0 X10 Y10\nM2\n"), \
                 um.patch.object(gateway._bulk, "start_ctx", lambda f: {"file": f, "g5x_index": 1}), \
+                um.patch.object(gateway._bulk, "preview_available", lambda: True), \
+                um.patch.object(gateway._bulk, "published_is_active", lambda: True), \
                 um.patch.object(gateway._bulk, "run_start_check", check):
             gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
 
             async def go():
-                return await gateway.handle_command({"cmd": "cycle_start"}, True)
+                return await gateway.handle_command(
+                    {"cmd": "cycle_start", "attempt": 1, "program_id": pid,
+                     "check": {"calc": "ended", "result": "full-clear", "version": 10}}, True, writer.conn_key)
             r = _run(with_poller(self.ctl, go()))
         self.assertTrue(r["ok"], r)
         self.assertIsNone(r["coord"])

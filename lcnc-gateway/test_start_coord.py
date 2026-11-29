@@ -79,9 +79,11 @@ class _StartCoord(_Base):
             return self.sync_effect()
         self.sync_effect = lambda: (None, None)
 
-        def check(f, stat, src, open_drift=None):
-            # run_start_check's seam, through its REAL wiring to F-G5X's rule
-            why = gateway._bulk._get_coord_basis_unconfirmed()
+        def check(f, stat, src, open_drift=None, coord_pending=False):
+            # run_start_check's coordinate term, through its REAL wiring to
+            # F-G5X's rule — skipped only when the entry predicts its own read
+            # slot (`coord_pending`, as run_start_check does)
+            why = None if coord_pending else gateway._bulk._get_coord_basis_unconfirmed()
             return why is None, why
         p = um.patch.multiple(
             gateway, _start_guard=no_guard, _toolsetter_sync=no_sync, _toolsetter_basis=lambda: None,
@@ -166,21 +168,39 @@ class _PointsMixin:
         self.assertNotIn("auto", self.order, "the last term refused the AUTO write")
         self.assertFalse(gateway._calc_gen.fenced(), "the fence released")
 
-    def test_an_unchecked_consent_covers_an_unconfirmed_basis_and_the_record_says_so(self):
+    def test_no_automatic_read_possible_the_entry_asks_and_unchecked_runs_unverified(self):
+        """v5 §1.1 row 4: capability `error` — no automatic read; the entry
+        asks with the reason, nothing written; the consent runs unverified."""
         self.unconfirm()
-        with um.patch.object(gateway, "_coord_start_read", self._no_slot):
-            r = self.send(self.start(self.ACTION))
-            self.assertEqual((r["ask"]["at"], r["ask"]["offers"]), ("entry", ["unchecked"]))
-            self.order.clear()
-            r = self.send(self.start(self.ACTION, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}))
+        self.inst["cap"] = cb.CAP_ERROR
+        r = self.send(self.start(self.ACTION))
+        self.assertEqual((r["ask"]["at"], r["ask"]["offers"], r["ask"]["why"]),
+                         ("entry", ["unchecked"], "Full coordinate read unavailable"))
+        self.assertEqual(self.order, [], "nothing written")
+        r = self.send(self.start(self.ACTION, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}))
         self.assertTrue(r["ok"], r)
+        self.assertNotIn("read", self.order)
         self.assertEqual(self.order.count("auto"), 1)
         rb = gateway._run_basis
         self.assertEqual((rb["verified"], rb["accepted"]["kind"]), (False, "unchecked"))
         self.assertIsNotNone(rb["coord"]["reason"])
 
-    async def _no_slot(self, why):
-        return None   # the read slot does not read (a DETECTOR path, an error capability)
+    def test_a_redeemed_unchecked_consent_makes_no_read(self):
+        """v5 §1.1 last row, §3: the basis pending at the entry, the page's
+        check still running — the operator takes `unchecked`: NO read, the
+        run unverified (never "consented unchecked, then checked anyway")."""
+        self.unconfirm()
+        running = {"calc": "running", "version": 10}
+        r = self.send(self.start(self.ACTION, check=running))
+        self.assertEqual((r["ask"]["at"], r["ask"]["reason"]), ("entry", "check_running"))
+        r = self.send(self.start(self.ACTION, check=running,
+                                 consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}))
+        self.assertTrue(r["ok"], r)
+        self.assertNotIn("read", self.order, "no coordinate read under an unchecked consent")
+        self.assertEqual(self.order.count("auto"), 1)
+        rb = gateway._run_basis
+        self.assertEqual((rb["verified"], rb["accepted"]["kind"]), (False, "unchecked"))
+        self.assertEqual(rb["coord"]["reason"], "Coordinate basis not confirmed")
 
 
 class TestStartPoints(_PointsMixin, _StartCoord):
@@ -192,39 +212,94 @@ class TestStepPoints(_PointsMixin, _StartCoord):
 
 
 class TestTheEntryAfterARun(_StartCoord):
-    """OPEN POINT of the integration (operator Q508-1b: "run to M2, then
-    start" must not ask). The ENTRY decides before the start's read slot
-    (start message plan v2 §3.2: before any write; F-G5X v3 §5.2 B: the read
-    after the preparation). After a program ran (ALL booked) on a PYTHON path
-    the entry finds the basis unconfirmed and asks — the slot that would
-    confirm it never runs. The agreed behaviour is asserted; it fails today
-    (the question at the entry, "Coordinate basis not confirmed")."""
+    """Operator Q508-1b ("run to M2, then start" does not ask) with the REAL
+    entry hook: after a program ran (ALL booked) on a PYTHON path the entry
+    predicts its own read slot (v5 §1.1 row 3) — no question; the slot reads
+    after the preparation, before AUTO; the record is verified."""
 
     def test_after_a_run_on_a_python_path_the_start_goes_on_to_its_read_slot(self):
-        self.unconfirm()
-        self.conn.stat.task_mode = linuxcnc.MODE_AUTO        # a program ran to M2: ON + AUTO idle
-        r = self.send(self.start("start"))
-        self.assertTrue(r.get("ok"), r)
-        self.assertLess(self.order.index("read"), self.order.index("auto"), "the slot's read, then AUTO")
-        self.assertTrue(gateway._run_basis["verified"])
-
-    test_after_a_run_on_a_python_path_the_start_goes_on_to_its_read_slot = unittest.expectedFailure(
-        test_after_a_run_on_a_python_path_the_start_goes_on_to_its_read_slot)
+        for action in ("start", "step"):
+            with self.subTest(action=action):
+                self.unconfirm()
+                self.order.clear()
+                self.conn.stat.task_mode = linuxcnc.MODE_AUTO    # a program ran to M2: ON + AUTO idle
+                r = self.send(self.start(action))
+                self.assertTrue(r.get("ok"), r)
+                self.assertLess(self.order.index("read"), self.order.index("auto"), "the slot's read, then AUTO")
+                self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
+                self.assertIsNone(gateway._run_basis["coord"]["reason"])
 
 
 class TestTheFirstStartAfterAnUpdate(_StartCoord):
     """A fresh LinuxCNC instance on a PYTHON path (the operator updates the
-    machine before every start): nothing read yet. TODAY the entry asks —
-    the same open point as TestTheEntryAfterARun (the read slot after the
-    preparation never got its turn); recorded, not agreed."""
+    machine before every start): nothing read yet — the entry does not ask,
+    the slot reads, the record is verified."""
 
-    def test_the_fresh_ledger_asks_at_the_entry_before_any_read(self):
+    def test_the_fresh_ledger_starts_through_its_read_slot_without_a_question(self):
         self.assertIsNotNone(gateway._coord_basis_unconfirmed(), "a fresh ledger: nothing confirmed")
         r = self.send(self.start("start"))
-        self.assertFalse(r["ok"], r)
-        self.assertEqual((r["ask"]["at"], r["ask"]["verified"], r["ask"]["why"]),
-                         ("entry", False, "Coordinate basis not confirmed"))
-        self.assertEqual(self.order, [], "nothing written, no read")
+        self.assertTrue(r.get("ok"), r)
+        self.assertLess(self.order.index("read"), self.order.index("auto"))
+        self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
+
+
+class TestTheSlotDecidesAtTheRecord(_StartCoord):
+    """v5 §1.1 row 3: the basis pending at the entry — the slot's full read
+    decides at the RECORD: a finding asks there WITH the finding, a read
+    failure (capability `failed`) asks "Full coordinate read failed — …".
+    MT-I64 keeps that ask reachable on the page (the slot's MDI is no run)."""
+
+    def test_a_finding_of_the_read_asks_at_the_record_with_the_finding(self):
+        for action in ("start", "step"):
+            with self.subTest(action=action):
+                gateway._asks.open.clear()
+                self.unconfirm()
+                self.order.clear()
+                # NR-src: interpreter G54 X5 R5, STAT G54 X0 R0 — equal codes
+                cx, cy = cb.canon_rotate(10.0 - 5.0, 20.0, -5.0)
+                self.ctl.interp.update(origin_offset_x=5.0, rotation_xy=5.0, current_x=cx, current_y=cy)
+                r = self.send(self.start(action))
+                self.assertFalse(r["ok"], r)
+                self.assertEqual((r["ask"]["at"], r["ask"]["verified"]), ("record", False))
+                self.assertIn("G54 X", r["ask"]["why"], "the finding in the question")
+                self.assertIn("read", self.order)
+                self.assertNotIn("auto", self.order, "no AUTO written")
+                self.ctl.healthy()
+
+    def test_a_failed_read_asks_at_the_record_and_marks_the_capability_failed(self):
+        for action in ("start", "step"):
+            with self.subTest(action=action):
+                gateway._asks.open.clear()
+                self.unconfirm()
+                self.order.clear()
+                self.ctl.drop_reply = True
+                r = self.send(self.start(action))
+                self.ctl.drop_reply = False
+                self.assertFalse(r["ok"], r)
+                self.assertEqual((r["ask"]["at"], r["ask"]["why"]), ("record", "Full coordinate read failed — no reply"))
+                self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_FAILED)
+                self.assertNotIn("auto", self.order)
+
+
+class TestAKnownFindingAsksAtTheEntry(_StartCoord):
+    """v5 §1.1 row 5 / §3: a finding ALREADY known (an earlier full read found
+    the stale row) is no pending basis — the entry asks with the finding in
+    the question, nothing written; the consent runs unverified."""
+
+    def test_a_known_inconsistent_basis_asks_at_the_entry_with_the_finding(self):
+        cx, cy = cb.canon_rotate(10.0 - 5.0, 20.0, -5.0)
+        self.ctl.interp.update(origin_offset_x=5.0, rotation_xy=5.0, current_x=cx, current_y=cy)
+        ok, why = self.read(rows=(1,))
+        self.assertTrue(ok)
+        for action in ("start", "step"):
+            with self.subTest(action=action):
+                gateway._asks.open.clear()
+                self.order.clear()
+                r = self.send(self.start(action))
+                self.assertFalse(r["ok"], r)
+                self.assertEqual((r["ask"]["at"], r["ask"]["verified"]), ("entry", False))
+                self.assertIn("G54 X", r["ask"]["why"], "the finding in the question")
+                self.assertEqual(self.order, [], "nothing written, no read")
 
 
 class TestTheDetourAndTheRecord(_StartCoord):
@@ -248,12 +323,8 @@ class TestTheDetourAndTheRecord(_StartCoord):
         mdi = cmd.mdi
         cmd.mdi = lambda line: (seen.append(self.conn.stat.task_mode) if line.startswith(";py,") else None,
                                 mdi(line))[1]
-        r = self.send(self.start("start"))
-        self.assertEqual((r["ask"]["at"], r["ask"]["why"]), ("entry", "Coordinate basis not confirmed"),
-                         "TestTheEntryAfterARun's open point")
-        self.order.clear()
         with um.patch.object(gateway, "_begin_run_basis", begin):
-            r = self.send(self.start("start", consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}))
+            r = self.send(self.start("start"))
         self.assertTrue(r["ok"], r)
         modes = [m for n, (m,) in self.ctl.calls if n == "mode"]
         self.assertIn(linuxcnc.MODE_MDI, modes, "the detour switched to MDI")
