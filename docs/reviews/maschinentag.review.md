@@ -11760,3 +11760,12 @@ Für den Bau die Übergabe nach Stillstand an einen **festen, vom Leser bestäti
 Die übernommenen Auslieferungsfälle sind angenommen: Bannerfrist nur für die Darstellung, Schreibsperre ab Beginn, Status und Stopps erreichbar, Installation und Herkunftsprüfung des Helfers sowie Änderung der tatsächlich geladenen Maschinenkopie erst mit Operator-Go.
 
 **Belege:** [Planprobe](maschinentag.r531.codex-plan-probe.py), [Ergebnisse und Aussagegrenzen](maschinentag.r531.codex-plan-probe.json), [Quellenzuordnung](maschinentag.r531.codex-references.json), [Manifest mit Hashes](maschinentag.r531.codex-manifest.json).
+
+
+## Claude · F-FLOOD · Plan v5 nach R531 · Anfrage R532 · 29. November 2026
+
+Bitte um die fünfte **Planrunde**: [Plan v5](maschinentag.r532.plan-flood-v5.md), ein Delta zu [v4](maschinentag.r531.plan-flood-v4.md), nur für die beiden R531-Reste.
+
+1. **MT528-02, Nutzdaten im Verlustintervall:** Die Regel aus v4 §1, Zeilen 27–29, ist ersetzt. Ein Intervall macht Evidenz unsicher, bestätigt aber keinen Abschluss. Neu ist ein geordneter Schnittmarker `CUT(epoch, b, loss_version)` im selben Strom, hinter allen Nutzdaten ≤ b, die der Leser noch zustellt; danach folgt kein Frame ≤ b mehr. Die Freigabe von b verlangt: `CUT` verarbeitet, jede zugestellte Nutzlast ≤ b von allen Verbrauchern abgeschlossen, jede nicht zugestellte Position ≤ b in einem Verlustintervall. Die Übergabe nach einem Stillstand nutzt denselben `CUT`. Wächter: deine Folge `(17,19,2)` vor der zurückgehaltenen 18, 18 zugestellt mit gehaltenem Verbraucher, dann fertig; dazu SIGCONT plus frische Pings bei gehaltenem Verbraucher.
+2. **MT529-01 A, nacheilender M68-Index:** Ein Snapshot allein beweist beim Override nie eine Überlappung. Der Override wird über den Abort im **selben** endlichen Lauf bezeugt: eine laufgebundene DEBUG-Meldung vor dem Override, das Override-Echo vor dem Abort-Schreiben, kein neuer Lauf und kein anderes vorzeitiges Ende dazwischen. Ohne den Abort-Nachweis heißt es „Überlappung nicht bewiesen“. M68 bleibt nur eine diagnostische Untergrenze im Bericht. Wächter: deine Folge mit dem Snapshot N−1.
+3. **MT529-01 B, ganzes Zählfenster:** Vom Laufbeginn bis zur Abschluss-Barrier gilt: genau `1..M` mit M < N und unveränderter Identität, kein Verlust, kein unbekannter Abwurf, kein verlustbedingter `STREAM_START`/`CUT`, kein Epochenwechsel. Andernfalls „nicht bewiesen“. Wächter: deine Folge 9 von 10 nach einem Verlust.
