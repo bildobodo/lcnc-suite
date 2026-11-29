@@ -59,6 +59,9 @@ class SimulatorClient:
         self.errors: list = []            # (monotonic s, kind, text)
         self.rfl_status = None
         self.rfl_history: list = []       # (monotonic s, rfl_status) on each change
+        self.run_basis = None             # the status's run record (start message)
+        self.run_basis_history: list = []  # (monotonic s, run_basis) on each change
+        self.voided_asks: list = []       # (monotonic s, start_ask_voided) — S3
         self.preview_origin = None
         # the envelope's parse in flight and the drift decision (P2b): the
         # LAST frame's — absent in a frame is none (the gateway sends them
@@ -163,12 +166,17 @@ class SimulatorClient:
             if isinstance(msg.get("settings"), dict):
                 self.settings = dict(msg["settings"])
         lease_notice = msg.get("type") == "jog_lease_expired"
+        # the start question's void at an Abort / E-Stop arrival (S3: the
+        # owner's outbox) — kept for the cases, with its arrival time
+        ask_voided = msg.get("type") == "start_ask_voided"
         status_frame = msg.get("type") in ("status", "status_delta") and isinstance(msg.get("data"), dict)
-        if status_frame or lease_notice:
+        if status_frame or lease_notice or ask_voided:
             with self.record_lock:
                 now = time.monotonic()
                 if lease_notice:
                     self.lease_events.append((now, dict(msg)))
+                elif ask_voided:
+                    self.voided_asks.append((now, dict(msg)))
                 else:
                     self.status.update(msg["data"])
                     for kind, text in msg.get("errors") or []:
@@ -178,6 +186,9 @@ class SimulatorClient:
                         self.rfl_history.append((now, msg["rfl_status"]))
                     if "preview_origin" in msg:
                         self.preview_origin = msg["preview_origin"]
+                    if "run_basis" in msg and msg["run_basis"] != self.run_basis:
+                        self.run_basis = msg["run_basis"]
+                        self.run_basis_history.append((now, msg["run_basis"]))
                     self.preview_refresh = msg.get("preview_refresh")
                     self.drift_decision = msg.get("drift_decision")
                     self.safety_trip = msg.get("safety_trip")
@@ -257,6 +268,63 @@ class SimulatorClient:
                     raise Refused(f"{cmd} refused: {reply.get('error')}")
                 return reply
         raise NoReply(f"No gateway reply to {cmd}")
+
+    # ── A start from idle in the start-question protocol (start message, the
+    # joint head with the central Abort and F-G5X). An old client's raw start
+    # gets "Reload the page to confirm this start". This client runs no
+    # collision check of its own: it CLAIMS a finished check of the shown
+    # publication (`check` ended / full-clear at the origin's version — none
+    # without one), so a verified start stays verified and F-G5X's read slot
+    # still reads; when the gateway ASKS, it answers that ask's consent
+    # (`unchecked` where offered: the run unverified, no coordinate read) with
+    # the identical job, once. Every ask is kept (`start_asks`) for the cases.
+    START_CMDS = ("cycle_start", "auto_step", "auto_run")
+
+    def _raw_reply(self, cmd, payload):
+        """ONE command and its reply, ok or not (a start's ask is a not-ok reply)."""
+        if self.error:
+            raise TransportLost(self.error)
+        self.send({"cmd": cmd, **payload})
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if self.error:
+                raise TransportLost(self.error)
+            try:
+                reply = self.replies.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if reply.get("cmd") == cmd:
+                return reply
+        raise NoReply(f"No gateway reply to {cmd}")
+
+    def start_program(self, cmd, *, consent_kind="unchecked", **kwargs):
+        """`cmd` from idle with its question answered; the final reply, or
+        Refused like `request`."""
+        if cmd not in self.START_CMDS:
+            raise ValueError(f"{cmd} is no start")
+        self.start_attempt = getattr(self, "start_attempt", 0) + 1
+        origin = self.preview_origin or {}
+        base = {**kwargs, "attempt": self.start_attempt}
+        if "program_id" not in base and self.status.get("program_id") is not None:
+            base["program_id"] = self.status["program_id"]
+        if "check" not in base:
+            base["check"] = ({"calc": "ended", "result": "full-clear", "version": origin["version"]}
+                             if isinstance(origin.get("version"), int) else {"calc": "none"})
+        reply = self._raw_reply(cmd, base)
+        ask = reply.get("ask")
+        if not reply.get("ok") and isinstance(ask, dict):
+            if not hasattr(self, "start_asks"):
+                self.start_asks = []
+            self.start_asks.append(ask)
+            offers = ask.get("offers") or []
+            if consent_kind not in offers:
+                # `unchecked` is offered by every ask (start_ask.offers_for):
+                # an ask without the kind asked for is a finding, never a pick
+                raise Refused(f"{cmd} asked without offering {consent_kind}: {offers}")
+            reply = self._raw_reply(cmd, {**base, "consent": {"ask_id": ask["ask_id"], "kind": consent_kind}})
+        if not reply.get("ok"):
+            raise Refused(f"{cmd} refused: {reply.get('error')}")
+        return reply
 
     def prepare(self, joint_count=6):
         import linuxcnc

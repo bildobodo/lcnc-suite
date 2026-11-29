@@ -1516,6 +1516,11 @@ class FrameClient:
         self.frames += self.on.pop(cmd, [])
         return {"ok": True}
 
+    def start_program(self, cmd, **kw):
+        """The start protocol's surface (`SimulatorClient.start_program`):
+        a fake gateway admits the start at once, recorded like any request."""
+        return self.request(cmd, **kw)
+
 
 class _GatewaySettings:
     """The fakes' `save_settings` judged by the gateway's REAL settings store
@@ -2314,6 +2319,91 @@ def test_the_real_client_types_its_ends_at_the_boundary():
     with pytest.raises(ls.TransportLost):
         c.request("auto_run", line=7)
     assert not issubclass(ls.TransportLost, ls.Refused) and not issubclass(ls.NoReply, ls.Refused)
+
+
+class _Scripted:
+    """A WebSocket whose every send is recorded and answered by the next
+    scripted reply (into the client's reply queue, as the reader would)."""
+
+    def __init__(self, client, replies):
+        self.client, self.replies, self.sent = client, list(replies), []
+
+    def send(self, data):
+        self.sent.append(json.loads(data))
+        if self.replies:
+            self.client.replies.put(self.replies.pop(0))
+
+
+def test_the_client_starts_in_the_start_protocol_and_answers_the_ask_unchecked():
+    """The joint head (start message × central Abort): a native start from
+    idle is the start question's — an attempt, the claim of a finished check
+    of the shown publication (none without one) and the load; an ask is
+    answered ONCE with `unchecked` for the identical job; every ask is kept.
+    An ask without `unchecked` is a finding (Refused), never a pick; a
+    refusal after the consent is Refused; a non-start is no start."""
+    c = ls.SimulatorClient("t", auto_confirm=False)
+    c.preview_origin, c.status = {"version": 7, "file": "/p/a.ngc"}, {"program_id": "L3"}
+    ask = {"ask_id": 41, "attempt": 1, "offers": ["continue", "unchecked"], "reason": "run_from_line"}
+    c.ws = _Scripted(c, [{"cmd": "auto_run", "ok": False, "error": "asked", "ask": ask},
+                         {"cmd": "auto_run", "ok": True, "seq_id": 5}])
+    reply = c.start_program("auto_run", line=7, file="/p/a.ngc")
+    first, second = c.ws.sent
+    assert reply == {"cmd": "auto_run", "ok": True, "seq_id": 5}
+    assert first == {"cmd": "auto_run", "line": 7, "file": "/p/a.ngc", "attempt": 1, "program_id": "L3",
+                     "check": {"calc": "ended", "result": "full-clear", "version": 7}}
+    assert second == {**first, "consent": {"ask_id": 41, "kind": "unchecked"}}
+    assert c.start_asks == [ask] and c.start_attempt == 1
+    # a start the gateway admits at once: one send, the next attempt; no
+    # publication shown → no check claimed
+    c.preview_origin = None
+    c.ws = _Scripted(c, [{"cmd": "cycle_start", "ok": True}])
+    c.start_program("cycle_start")
+    assert c.ws.sent == [{"cmd": "cycle_start", "attempt": 2, "program_id": "L3", "check": {"calc": "none"}}]
+    c.ws = _Scripted(c, [{"cmd": "cycle_start", "ok": False, "error": "asked",
+                          "ask": {"ask_id": 42, "attempt": 3, "offers": ["continue"]}}])
+    with pytest.raises(ls.Refused, match="without offering unchecked"):
+        c.start_program("cycle_start")
+    assert len(c.ws.sent) == 1
+    c.ws = _Scripted(c, [{"cmd": "cycle_start", "ok": False, "error": "asked",
+                          "ask": {"ask_id": 43, "attempt": 4, "offers": ["unchecked"]}},
+                         {"cmd": "cycle_start", "ok": False, "error": "Program changed"}])
+    with pytest.raises(ls.Refused, match="cycle_start refused: Program changed"):
+        c.start_program("cycle_start")
+    with pytest.raises(ValueError):
+        c.start_program("mdi", text="G0 X0")
+
+
+def test_the_client_keeps_a_void_word_with_its_arrival_in_the_record_region():
+    """S3 at the client: a `start_ask_voided` frame (the owner's outbox at an
+    Abort / E-Stop arrival) is kept with its arrival time; it is no reply and
+    no status."""
+    c = ls.SimulatorClient("t", auto_confirm=False)
+    word = {"type": "start_ask_voided", "ask_id": 9, "attempt": 2, "by": "abort"}
+    c.take(word)
+    assert [m for _t, m in c.voided_asks] == [word] and c.replies.empty() and c.status == {}
+
+
+def test_a_start_after_a_routine_goes_through_the_start_protocol_and_takes_no_send_mark():
+    """`_when_free` sends a start through the client's start protocol (never a
+    raw start: the gateway answers an old client "Reload the page"), a write
+    as a request; a start with a send mark is a harness error."""
+    calls = []
+
+    class C:
+        def start_program(self, cmd, **kw):
+            calls.append(("start", cmd, kw))
+            return {"ok": True}
+
+        def request(self, cmd, mark=None, **kw):
+            calls.append(("request", cmd, kw))
+            return {"ok": True}
+    for cmd in ("cycle_start", "auto_step", "auto_run"):
+        nr._when_free(C(), cmd, line=3)
+    nr._when_free(C(), "mdi", text="G0 X0")
+    assert calls == [("start", "cycle_start", {"line": 3}), ("start", "auto_step", {"line": 3}),
+                     ("start", "auto_run", {"line": 3}), ("request", "mdi", {"text": "G0 X0"})]
+    with pytest.raises(ValueError, match="a start takes no send mark"):
+        nr._when_free(C(), "cycle_start", at_send=lambda m: None)
 
 
 def test_a_real_close_at_the_auto_run_keeps_the_rows_and_the_history(tmp_path, monkeypatch):

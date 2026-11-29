@@ -9,6 +9,8 @@ with a fresh session traces session.resume_denied_no_match carrying this
 connection's client_id; it does not arm by itself. Then it reads JSON lines
 on stdin and answers each on stdout:
   {"op": "request", "cmd": …, "kw": {…}}  → {"op": "reply", "cmd", "reply" | "error"}
+  {"op": "start", "cmd": …, "kw": {…}}    → the same, a start from idle in the
+                                   start-question protocol (SimulatorClient.start_program)
   {"op": "drop"}                        → the connection ends WITHOUT abort or
                                           disarm; {"op": "dropped"}; exit
 The first line out is {"op": "hello", "reply" | "error"} (conn_key removed)."""
@@ -43,7 +45,8 @@ def main(argv=None) -> int:
             out({"op": "dropped"})
             return 0
         try:
-            out({"op": "reply", "cmd": msg["cmd"], "reply": c.request(msg["cmd"], **msg.get("kw", {}))})
+            send = c.start_program if msg.get("op") == "start" else c.request
+            out({"op": "reply", "cmd": msg["cmd"], "reply": send(msg["cmd"], **msg.get("kw", {}))})
         except Exception as e:  # noqa: BLE001
             out({"op": "reply", "cmd": msg["cmd"], "error": f"{type(e).__name__}: {e}"})
     c.drop()

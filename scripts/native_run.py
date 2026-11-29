@@ -1439,6 +1439,12 @@ def _claim_refused(e) -> bool:
     return isinstance(e, SessionRefused) and "starting or running" in str(e)
 
 
+#: A start from idle goes through the start question's protocol at the joint
+#: head (start message × central Abort × F-G5X): an old client's raw start is
+#: refused ("Reload the page to confirm this start").
+START_CMDS = ("cycle_start", "auto_step", "auto_run")
+
+
 def _when_free(c, cmd, before=None, at_send=None, **kw):
     """A write or a start right after a routine: the gateway refuses it while
     the routine's start claim is held ("A program or macro is starting or
@@ -1451,10 +1457,16 @@ def _when_free(c, cmd, before=None, at_send=None, **kw):
     with the send (a probe start binds its baseline and cursor there —
     Codex R382 VM-I24); raising in it sends nothing."""
     end = time.monotonic() + CLAIM_WAIT_S
+    starting = cmd in START_CMDS
+    if starting and at_send is not None:
+        raise ValueError(f"{cmd}: a start takes no send mark")
     while True:
         mark = before() if before else None
         try:
-            reply = c.request(cmd, **kw) if at_send is None else c.request(cmd, mark=at_send, **kw)
+            if starting:        # the start question's protocol (SimulatorClient.start_program)
+                reply = c.start_program(cmd, **kw)
+            else:
+                reply = c.request(cmd, **kw) if at_send is None else c.request(cmd, mark=at_send, **kw)
             return (reply, mark) if before else reply
         except RuntimeError as e:
             if not _claim_refused(e) or time.monotonic() >= end:
@@ -3280,7 +3292,7 @@ def rfl_cases():
             # observation — carried into the line's row on every path
             outcome = None
             try:
-                c.request("auto_run", line=RFL_LINE, file=origin["file"], version=origin["version"],
+                c.start_program("auto_run", line=RFL_LINE, file=origin["file"], version=origin["version"],
                           source=origin["source"], program_id=origin.get("program_id"), spindle_dir="forward", spindle_speed=int(RFL_SPEED), pre_tool=tool,
                           probe_vars={str(k): v for k, v in ts.items()}, safe_z=True, entry_x=RFL_ENTRY[0],
                           entry_y=RFL_ENTRY[1], entry_wcs="G54", entry_units="G21")
@@ -3389,15 +3401,25 @@ class Helper:
             raise Refused(f"helper {cmd}: {out['error']}")
         return out["reply"]
 
+    def start_program(self, cmd, timeout=40, **kw):
+        """A start from idle in the start question's protocol (proto_client
+        op `start` → SimulatorClient.start_program)."""
+        self.proc.stdin.write(json.dumps({"op": "start", "cmd": cmd, "kw": kw}) + "\n")
+        self.proc.stdin.flush()
+        out = self._read(timeout)
+        if "error" in out:
+            raise Refused(f"helper {cmd}: {out['error']}")
+        return out["reply"]
+
     def when_free(self, cmd, **kw):
         """A write right after the previous program's abort: the gateway holds
         the start claim until its next status proof ("starting or running —
         wait") — asked again for CLAIM_WAIT_S, like _when_free; any other
-        refusal ends it at once."""
+        refusal ends it at once. A start goes through the start protocol."""
         end = time.monotonic() + CLAIM_WAIT_S
         while True:
             try:
-                return self.request(cmd, **kw)
+                return self.start_program(cmd, **kw) if cmd in START_CMDS else self.request(cmd, **kw)
             except Refused as e:
                 if "starting or running" not in str(e) or time.monotonic() >= end:
                     raise
@@ -3615,7 +3637,9 @@ def clients_cases():
 
 # ── The central Abort's natives (plan v1 §10 N8/N9 + v2 §9; Codex R505/R506,
 #    R514 Part 2). Case ids LITERAL (the binder finds them in this file). ──
-ABORT_CASES = ("abort-n8-other-queue", "abort-n8-after-is-new", "abort-n9-m6-pending", "abort-n9-probe")
+ABORT_CASES = ("abort-n8-other-queue", "abort-n8-after-is-new", "abort-n9-m6-pending", "abort-n9-probe",
+               # the joint head (start message × central Abort, Codex R526): an Abort after a CONFIRMED start
+               "abort-n9-rfl-measuring", "abort-n9-rfl-running", "abort-n9-m6-confirmed")
 ABORT_START = (300.0, 300.0, -50.0)      # G53, inner: X has 300 mm to its target
 ABORT_TARGET_X = 600.0                   # B's victim MDI: a long G1 toward it
 # read_g30s queued ahead of the victim (each a task_plan_synch): with the one in
@@ -3782,8 +3806,174 @@ def abort_cases():
                      "still_after_0_3s": still_after, "interp": st.get("interp_state"), "samples": len(pre)})
         _servo_failed(box, rows, "abort-n9-probe")
         _short(c, "G90")
+        rows += _abort_n9_confirmed(ctx, c, token, j0)
         return rows
     return ("abort", step)
+
+
+def _rfl_job(ctx, c) -> dict:
+    """Run from line 7 of RFL_PROGRAM with the pre-measurement of T1 (the
+    server's toolsetter section saved first, P2) — the job as the dialog
+    sends it; the client's start protocol answers its ask `unchecked`."""
+    import hashlib
+    ts = {**_vars(c, TOOLSETTER_VARS), 3005: M600_SLOW}
+    _save_toolsetter(ctx, c, ts)
+    for line in ("G54", "G92.1", "G10 L2 P1 X0 Y0 Z0"):
+        _short(c, line)
+    _load_program(ctx, c, RFL_FILE, RFL_PROGRAM)
+    digest = hashlib.sha256(RFL_PROGRAM.encode()).hexdigest()
+    o = dict(c.preview_origin or {})
+    if o.get("source") != digest:
+        raise Refused(f"the published origin is not RFL_PROGRAM: {o}")
+    return dict(line=RFL_LINE, file=o["file"], version=o["version"], source=o["source"],
+                program_id=o.get("program_id"), pre_tool=MEASURED_TOOL,
+                probe_vars={str(k): v for k, v in ts.items()}, safe_z=True, entry_x=RFL_ENTRY[0],
+                entry_y=RFL_ENTRY[1], entry_wcs="G54", entry_units="G21")
+
+
+def _abort_n9_confirmed(ctx, c, token, j0) -> list:
+    """N9 on the joint head (start message × central Abort, Codex R526): an
+    Abort after a CONFIRMED start, judged by the run's identity.
+      rfl-measuring: run from line with its pre-measurement, consented
+        `unchecked`; the Abort while the sequence measures → its rfl_status
+        ends `aborted` (ok false) under ITS seq_id and attempt; no AUTO and
+        no run record after it; the skip flag cleared; interp idle.
+      rfl-running: the same job past its AUTO write (rfl_status running, the
+        run record sent with the consent) → the Abort ends the run; the
+        record stays that run's; the SAME consent sent again starts nothing
+        (the proof was redeemed once — the gateway asks anew).
+      m6-confirmed: a Cycle Start of an M6 program through the question,
+        the M6 request pending; a SECOND client holds an open ask → A's Abort
+        ends the request (no continuation: X stands) and voids B's ask — B
+        hears `start_ask_voided {ask_id, attempt, by: "abort"}` through its
+        outbox; B's later consent of it starts nothing."""
+    from test_support import servo_cases as sc
+    from test_support.live_session import SimulatorClient
+    rows: list = []
+    # ── rfl-measuring ──
+    try:
+        job = _rfl_job(ctx, c)
+        hist_from, asks_from = len(c.rfl_history), len(getattr(c, "start_asks", []))
+        reply = c.start_program("auto_run", **job)
+        seq, attempt = reply.get("seq_id"), c.start_attempt
+        _wait(c, lambda s: any(p.get("seq_id") == seq and p.get("phase") == "measuring"
+                               for _, p in c.rfl_history[hist_from:]), 60, "the sequence measures")
+        rb_before = c.run_basis
+        with _section(ctx, "abort-n9-rfl-measuring") as box:
+            ctx["servo"].phase(box["attempt"], 1)
+            t_abort = time.monotonic()
+            c.request("abort")
+            time.sleep(ABORT_AFTER_S)
+        _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after the Abort")
+        mine = [p for _, p in c.rfl_history[hist_from:] if p.get("seq_id") == seq]
+        last = mine[-1] if mine else {}
+        later_runs = [rb for t, rb in c.run_basis_history if t >= t_abort and rb != rb_before
+                      and (rb or {}).get("state") == "sent"]
+        cleared = _trace_events(ctx, lambda e: e.get("tag") in ("rfl.flag_cleared", "rfl.flag_clear_failed"))
+        asks = c.start_asks[asks_from:]
+        problems = []
+        if [a.get("reason") for a in asks] != ["run_from_line"]:
+            problems.append(f"the entry's ask: {asks}")
+        if (last.get("phase"), last.get("ok"), last.get("attempt")) != ("aborted", False, attempt):
+            problems.append(f"the sequence's end under seq {seq} / attempt {attempt}: {last}")
+        if later_runs:
+            problems.append(f"a run was sent after the Abort: {later_runs}")
+        if not cleared:
+            problems.append("no skip-flag clear traced")
+        rows.append({"case": "abort-n9-rfl-measuring", "status": "PASS" if not problems else "FAIL",
+                     "problems": problems, "seq_id": seq, "attempt": attempt, "phases": [p.get("phase") for p in mine]})
+        _servo_failed(box, rows, "abort-n9-rfl-measuring")
+    except (RuntimeError, KeyError) as e:
+        rows.append({"case": "abort-n9-rfl-measuring", "status": "incomplete", "detail": str(e)})
+        c.request("abort")
+    _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after rfl-measuring")
+    # ── rfl-running ──
+    try:
+        job = _rfl_job(ctx, c)
+        hist_from = len(c.rfl_history)
+        reply = c.start_program("auto_run", **job)
+        seq, attempt = reply.get("seq_id"), c.start_attempt
+        _wait(c, lambda s: any(p.get("seq_id") == seq and p.get("phase") == "running"
+                               for _, p in c.rfl_history[hist_from:]), 240, "the sequence's AUTO write")
+        _wait(c, lambda s: (c.run_basis or {}).get("state") == "sent", 10, "the run record sent")
+        rb = dict(c.run_basis)
+        with _section(ctx, "abort-n9-rfl-running") as box:
+            ctx["servo"].phase(box["attempt"], 1)
+            c.request("abort")
+            time.sleep(ABORT_AFTER_S)
+        _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after the Abort")
+        after = c.run_basis or {}
+        used = c.start_asks[-1]
+        problems = []
+        if (rb.get("accepted") or {}).get("kind") != "unchecked" or rb.get("start_line") != RFL_LINE:
+            problems.append(f"the run record: {rb}")
+        if (rb.get("accepted") or {}).get("ask_id") != used.get("ask_id"):
+            problems.append(f"the run record's consent is not the ask answered: {rb} / {used}")
+        if after.get("run_id") != rb.get("run_id"):
+            problems.append(f"the record changed at the Abort: {after}")
+        # the consent was redeemed once (StartProof): the SAME consent again
+        # starts nothing — the gateway asks anew
+        again = c._raw_reply("auto_run", {**job, "attempt": used.get("attempt"),
+                                          "check": {"calc": "ended", "result": "full-clear",
+                                                    "version": job["version"]},
+                                          "consent": {"ask_id": used.get("ask_id"), "kind": "unchecked"}})
+        if again.get("ok"):
+            problems.append(f"the used consent started again: {again}")
+            c.request("abort")
+        elif (again.get("ask") or {}).get("ask_id") in (None, used.get("ask_id")):
+            problems.append(f"the used consent was not asked anew: {again}")
+        rows.append({"case": "abort-n9-rfl-running", "status": "PASS" if not problems else "FAIL",
+                     "problems": problems, "seq_id": seq, "attempt": attempt, "run_id": rb.get("run_id")})
+        _servo_failed(box, rows, "abort-n9-rfl-running")
+    except (RuntimeError, KeyError) as e:
+        rows.append({"case": "abort-n9-rfl-running", "status": "incomplete", "detail": str(e)})
+        c.request("abort")
+    _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after rfl-running")
+    # ── m6-confirmed ──
+    _to(c, *ABORT_START)
+    prog = "\n".join(["G21 G90 G94", f"T{PROBE_TOOL} M6", "G53 G0 X400", "M2", ""])
+    _load_program(ctx, c, "native_abort_m6c.ngc", prog)
+    b = SimulatorClient(token, session=f"native-abort-n9c-{ctx['run'].name}", auto_confirm=False)
+    try:
+        b.start(arm=True)
+        b_ask = b._raw_reply("cycle_start", {"attempt": 1, "check": {"calc": "none"},
+                                             **({"program_id": c.status["program_id"]} if c.status.get("program_id") else {})})
+        if not isinstance(b_ask.get("ask"), dict):
+            raise Refused(f"B's start was not asked: {b_ask}")
+        _when_free(c, "cycle_start")
+        _wait(c, lambda s: s.get("tool_change_requested") is True, 20, "the M6 request")
+        with _section(ctx, "abort-n9-m6-confirmed") as box:
+            m1 = ctx["servo"].phase(box["attempt"], 1)
+            c.request("abort")
+            time.sleep(ABORT_AFTER_S)
+        sec = box.get("section") or {"samples": []}
+        xs = [vals[j0] for vals in _samples_between(sec, m1)]
+        st = dict(c.status)
+        heard = [m for _t, m in b.voided_asks]
+        late = b._raw_reply("cycle_start", {"attempt": 1, "check": {"calc": "none"},
+                                            "consent": {"ask_id": b_ask["ask"]["ask_id"], "kind": "unchecked"},
+                                            **({"program_id": c.status["program_id"]} if c.status.get("program_id") else {})})
+        problems = []
+        if st.get("tool_change_requested"):
+            problems.append("the M6 request still open")
+        if xs and max(abs(x - ABORT_START[0]) for x in xs) > 0.01:
+            problems.append("X moved after the Abort (the program went on)")
+        want = {"type": "start_ask_voided", "ask_id": b_ask["ask"]["ask_id"], "attempt": 1, "by": "abort"}
+        if heard != [want]:
+            problems.append(f"B's void word: {heard}")
+        if late.get("ok") or not isinstance(late.get("ask"), dict):
+            problems.append(f"B's late consent: {late}")
+        rows.append({"case": "abort-n9-m6-confirmed", "status": "PASS" if not problems else "FAIL",
+                     "problems": problems, "samples": len(xs), "b_heard": heard})
+        _servo_failed(box, rows, "abort-n9-m6-confirmed")
+        c.request("abort")
+    except (RuntimeError, KeyError) as e:
+        rows.append({"case": "abort-n9-m6-confirmed", "status": "incomplete", "detail": str(e)})
+        c.request("abort")
+    finally:
+        b.drop()
+    _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after m6-confirmed")
+    return rows
 
 
 def _gateway_pid(ctx) -> int:
