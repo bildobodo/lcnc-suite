@@ -443,7 +443,11 @@ test("S9: the measurement's maxSamples seam is off by default, rides only the ma
     } as typeof Worker.prototype.postMessage;
   });
   const reqs = () => page.evaluate(() => (window as any).__reqTap as Array<{ side: boolean; maxSamples: number | null }>);
-  const seam = () => page.evaluate(() => window.__viewerDiag?.getCollisionMaxSamples?.() ?? "absent");
+  // "absent" only while the viewer has no seam yet — the seam's own null stays null
+  const seam = () => page.evaluate(() => {
+    const d = window.__viewerDiag;
+    return d?.getCollisionMaxSamples ? d.getCollisionMaxSamples() : "absent";
+  });
   await prepare(page, context, { file: "/s9.ngc", version: 9901 });
   await computing(page);
   // off by default: unset, and the first check went out with the sweep's own limit
