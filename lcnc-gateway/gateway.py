@@ -5653,7 +5653,8 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         probe_effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT,
                         probe_job: Optional[str] = None,
                         start_ctx: Optional[_StartCtx] = None,
-                        coord_job: Optional[_cb.ReadJob] = None) -> int:
+                        coord_job: Optional[_cb.ReadJob] = None,
+                        coord_own: Optional["_OwnParamWrite"] = None) -> int:
     """Run one command on the Link `conn` + optional wait_complete() on a
     worker thread (package 2b: the admission, the write, the serial the claim
     books and every wait slice belong to `conn`; a write whose Link is no
@@ -5720,6 +5721,10 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     ALL. `coord_job`: the gateway's own read job — its lines book nothing,
     by the OBJECT (v3 §3.1), and touch neither the probe nor the toolsetter
     book (their keys are not in a read's text: the empty set by provenance).
+    `coord_own`: a parameter write the gateway constructed (_OwnParamWrite)
+    — its line books NONE only when every target is on the exact list
+    (coord_basis.own_param_write_effect), else ALL; probe and toolsetter
+    books as by the text.
 
     Caller must hold `_cmd_lock` — NML command channel is not thread-safe.
 
@@ -5836,7 +5841,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 _calc_gen.began(command.name)
             if touches_probe:
                 _probe_book.invalidate(probe_keys, probe_job or kind or command.name)
-            _coord_book_begin(conn, command, coord_job)   # before the effect (F-G5X v2 §2.2)
+            _coord_book_begin(conn, command, coord_job, coord_own)   # before the effect (F-G5X v2 §2.2)
             if began is not None:
                 began()
             try:
@@ -6028,6 +6033,23 @@ _coord_own_lock = threading.Lock()
 #: flight whose serial cannot be predicted (the Link's first)}
 _coord_own: Dict[int, Dict[str, Any]] = {}
 _coord_jobs: List[_cb.ReadJob] = []            # the read jobs being written (the booking's exemption)
+
+
+@dataclass(eq=False)
+class _OwnParamWrite:
+    """A parameter write the GATEWAY constructed — its provenance stamp
+    rows, the var file's numbers (#3000–#3999). Passed by the constructing
+    call site to _cmd_blocking (`coord_own`): its line books by
+    coord_basis.own_param_write_effect (NONE only when every parsed target
+    is on the exact list, else ALL) — the ORIGIN is this object owning
+    exactly this text, never a pattern on the text: a byte-identical user
+    MDI books by mdi_effect (any `#`: ALL). F1 of the joint natives
+    (20261129T121332): the stamp and the #3116 clear booked ALL and
+    withdrew the post-write read's confirmation."""
+    text: str
+
+    def owns(self, name: str, args: Tuple[object, ...]) -> bool:
+        return name == "mdi" and tuple(args) == (self.text,)
 _coord_reads: List["_CoordReadReq"] = []      # registered collectors (served by the poller)
 _coord_drains: List["_CoordDrainReq"] = []    # touch-off drains (served by the poller)
 _coord_obs: Dict[str, Any] = {"seq": None, "task_state": None, "echo": None}
@@ -6195,7 +6217,8 @@ def _coord_op_context(conn: Link, command: "CmdOp", cfg: Dict[str, Any]) -> _cb.
                          remapped=cfg["remapped"] or frozenset())
 
 
-def _coord_book_begin(conn: Link, command: "CmdOp", job: Optional[_cb.ReadJob]) -> None:
+def _coord_book_begin(conn: Link, command: "CmdOp", job: Optional[_cb.ReadJob],
+                      own: Optional[_OwnParamWrite] = None) -> None:
     """The BOOKING at the write's BEGIN (v2 §2.2) — in the write thread,
     after the admission and the second Link check, right before the NML
     call: the effect the operation may have, classified by NML operation
@@ -6206,6 +6229,8 @@ def _coord_book_begin(conn: Link, command: "CmdOp", job: Optional[_cb.ReadJob]) 
         _coord_ledger.link(conn.seq)
     if job is not None and any(j is job for j in _coord_jobs) and job.owns(command.name, command.args):
         eff: _cb.Effect = _cb.NOTHING
+    elif own is not None and own.owns(command.name, command.args):
+        eff = _cb.own_param_write_effect(own.text)    # NONE only on the exact list (F1)
     else:
         cfg = _coord_config(conn)
         if command.name == "mdi" and cfg["remapped"] is None:
@@ -9409,7 +9434,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                 def begun(st: Dict[str, Any] = state) -> None:
                     st["state"] = "written_unknown"     # from here: an effect, until its end is proven
                 ret = await _cmd_blocking(conn, op(linuxcnc.command.mdi, chunk), wait=5, admit=admit,
-                                          began=begun, probe_job=job)
+                                          began=begun, probe_job=job, coord_own=_OwnParamWrite(chunk))
                 inflight = None
                 if _cmd_rc_failed(ret):   # success is RCS_DONE (1), not 0
                     mdi_ok = False
@@ -12914,7 +12939,9 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
                 a_val, kins_val, wrote_all_xyz)
             n = wcs_prov_params(p)
             if action == "clear":
-                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"#{n['stamped']}=0.000000"), wait=5)
+                line = f"#{n['stamped']}=0.000000"
+                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5,
+                                         coord_own=_OwnParamWrite(line))
                 if _cmd_rc_failed(rc):
                     out[p] = "failed"
                     _trace.emit("wcs.provenance_stamp_failed", level="warn",
@@ -12938,9 +12965,11 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
             # The flag goes LAST: if this line is interrupted part-way the
             # record stays unflagged, and an incomplete record must read as
             # absent rather than as a half-truth.
-            rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
-                f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
-                f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}"), wait=5)
+            line = (f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
+                    f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
+                    f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}")
+            rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5,
+                                     coord_own=_OwnParamWrite(line))
             if _cmd_rc_failed(rc):
                 # wait_complete said no (1) or timed out (-1): the record may
                 # not exist. No success trace, no cache update — the next

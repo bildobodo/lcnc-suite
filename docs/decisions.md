@@ -12408,3 +12408,30 @@ need never arises, or take the safe decision ourselves."
 - **R1 / M10 / M11 — executable guards for the arrival as the reader's step** (`test_ws_command_worker.py` `TestTheArrivalIsTheReadersStep`): A's receive hook acts IN the step that takes the Abort frame — B's worker woken by an item never runs it (a kept `jog_stop` woken the same way does), B's handler woken in its wait is preempted before it resumes, B's stalled SOCKET (its send itself, not the outbox) never holds A's reader. Mutants red: a yield in the reader before the arrival, the preemption after a yield, the reader awaiting another connection's socket.
 - **The Abort's edge on every banner background — `--fg`, the operator's choice (2026-11-29 ~09:40), a deviation from plan v1 §3.1's token.** `contrast.spec` measures the edge over every banner background (four state colours: static tint, pulse ¼-steps, both flash phases; five themes). The danger button's own edge: 1.2–2.6. The plan's remedy, a `--control-edge` ring: minimum 2.10 (light), 1.47 (dark / auto-dark), 2.78 (hc-light), 2.38 (hc-dark) — it passes in no theme. Built: a `--fg` ring on the slot (1 px outset box-shadow, the button's radius), minimum 6.16 / 6.71 / 8.33 / 8.01 — the role the slider thumbs already use to identify a control. Measured alternatives: `--danger-text` 4.25 / 3.25 / 3.90 / 3.46 (passes, keeps the button red, but is a TEXT role on an edge), `--danger` 2.51 / — / 2.67 / 2.20 (fails). Changing the token is one declaration in `.bannerAbortSlot`. **Decided by the operator (2026-11-29 ~09:40): the ring stays in the text colour `--fg`.**
 - **Owed before the merge (not placed here):** the real Chromium zoom (the operator agreed to `xvfb` on the VM, 2026-11-29 — he installs it) at the final head incl. the dialog and the number / text helpers, and the real Firefox zoom — the VM's display renders no animation frames for a headed window (2026-11-28) and has no Xvfb; it needs either `xvfb` installed on the VM (the operator's yes) or a display that renders (the operator's Mac). S1/S3 wiring and N9-RFL with the start package (integ/start-fg5x).
+
+## 2026-11-29 — F-G5X after R523: the gateway's own non-coordinate parameter writes book NONE (F1 of the joint natives)
+
+**For the integ review — a change after Codex R523's agreement at 2dda1e8a.**
+The joint-head native `20261129T121332-fg5x-5axis_xyzac-python-wcs` (F1):
+after `set_wcs` on an A machine the basis was UNCONFIRMED although the
+post-write full read had just confirmed it — the provenance stamp MDI
+(`#5231…=`, rev 9) and the #3116 skip-flag clear (rev 10) booked ALL by
+`mdi_effect`'s "any `#` is ALL" (v2 §7).
+
+- A parameter write the GATEWAY constructs carries its origin to the
+  booking (`_OwnParamWrite`, `_cmd_blocking(coord_own=…)`): the stamp rows
+  (`_stamp_wcs_rows`, both MDIs) and every chunk of the var-file writer
+  (`_apply_probe_vars_detail`: probe.set_vars, the toolsetter sync, the
+  #3116 clear).
+- Its line books NONE only when it is exactly `#n=%.6f` items and EVERY
+  target is on the exact list (`coord_basis.own_param_write_effect`):
+  `PROV_STAMP_PARAMS` (#5231+20(n−1) … +5, n = 1..9) and `WEBUI_VAR_PARAMS`
+  (#3000–#3999). Anything else — another word, an expression, a comment, one
+  target outside (a coordinate row) — ALL (fail closed).
+- The stamp rows lie in the gap #5211+20n … #5220+20n of each row, which
+  LinuxCNC 2.9.4 never uses: rows are #5201+20n … #5210+20n
+  (interp_convert.cc / interp_find.cc), the interpreter's literal 52xx/53xx
+  numbers name none of them (#5399 is M66's).
+- A user's MDI never takes this path: by origin, not by pattern — a
+  byte-identical `#3116=0.000000` typed by the operator books ALL as before.
+- The G30 write (`#518x=`) keeps ALL: not on the list.

@@ -636,3 +636,46 @@ class TestReadJobs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOwnParamWrites(unittest.TestCase):
+    """F1 of the joint natives (after R523): a parameter write the GATEWAY
+    constructed books NONE only when every parsed target is on the exact
+    list (its provenance stamp rows, the WebUI var numbers #3000–#3999);
+    anything else is ALL. A user's MDI never comes here (mdi_effect: any #
+    is ALL)."""
+
+    def test_the_stamp_rows_and_the_var_numbers_book_none(self):
+        for text in ("#5231=1.000000",
+                     "#5232=0.000000 #5233=-30.000000 #5234=7.000000 #5235=3.000000 #5236=0.000000 #5231=1.000000",
+                     "#5391=0.000000 #5396=1.000000",              # G59.3's stamp
+                     "#3116=0.000000",
+                     "#3004=12.500000 #3999=-1.000000 #3000=0.000000"):
+            with self.subTest(text=text):
+                self.assertEqual(cb.own_param_write_effect(text), NOTHING)
+
+    def test_one_target_outside_the_list_is_all(self):
+        for text in ("#5231=1.000000 #5221=7.000000",               # a stamp row + a coordinate row
+                     "#3116=0.000000 #5220=2.000000",               # + the selected system
+                     "#5237=1.000000",                              # the gap's slot past the stamp
+                     "#5230=0.000000", "#5399=1.000000", "#5211=1.000000",
+                     "#2999=1.000000", "#4000=1.000000", "#5181=1.000000"):
+            with self.subTest(text=text):
+                self.assertEqual(cb.own_param_write_effect(text), ALL)
+
+    def test_anything_but_the_own_spelling_is_all(self):
+        for text in ("", " ", "#3116=0.000000  #3117=1.000000", "#3116=0", "#3116=[1]", "#3116=#5221",
+                     "#3116 = 0.000000", "#3116=0.000000 G55", "G10 L2 P1 X0", "(DEBUG,#3116) #3116=0.000000",
+                     "#<x>=1.000000", "#3116=1e3", "#3116=nan", " #3116=0.000000"):
+            with self.subTest(text=text):
+                self.assertEqual(cb.own_param_write_effect(text), ALL)
+
+    def test_the_list_holds_no_parameter_the_interpreter_uses(self):
+        # rows: #5201+20n … #5210+20n (n = 1..9); G92 #5210–#5219; #5220; M66 #5399
+        used = {5201 + 20 * n + k for n in range(1, 10) for k in range(10)} | set(range(5210, 5221)) | {5399}
+        self.assertFalse(cb.PROV_STAMP_PARAMS & used)
+        self.assertEqual(len(cb.PROV_STAMP_PARAMS), 54)
+
+    def test_a_user_mdi_with_the_same_text_stays_all(self):
+        self.assertEqual(cb.mdi_effect("#3116=0.000000"), ALL)
+        self.assertEqual(cb.mdi_effect("#5231=1.000000"), ALL)

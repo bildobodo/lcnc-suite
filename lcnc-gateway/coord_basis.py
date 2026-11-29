@@ -119,6 +119,42 @@ def _num(s: str) -> float:
     return float(s.replace(" ", ""))
 
 
+#: The provenance stamp rows the GATEWAY writes: #5231+20(n-1) … +5 for
+#: fixture n = 1..9. They lie in the gap #5211+20n … #5220+20n of every
+#: row, which LinuxCNC 2.9.4 never reads or writes: a row is #5201+20n …
+#: #5210+20n (interp_convert.cc / interp_find.cc, n = 1..9); the literal
+#: 52xx/53xx numbers of the interpreter (interp_array.cc, rs274ngc_pre.cc,
+#: interp_convert.cc) name none of them — #5399 is M66's, outside every row.
+PROV_STAMP_PARAMS: FrozenSet[int] = frozenset(5231 + 20 * (n - 1) + k for n in range(1, 10) for k in range(6))
+#: The WebUI's var-file numbers (#3000–#3999 — probe.set_vars, the
+#: toolsetter sync, the #3116 skip-flag clear): user parameters, read by a
+#: routine only when it runs (and that run books by its own operation),
+#: never a coordinate input.
+WEBUI_VAR_PARAMS: FrozenSet[int] = frozenset(range(3000, 4000))
+#: every target a gateway-constructed parameter write may name and book NONE
+OWN_PARAM_TARGETS: FrozenSet[int] = PROV_STAMP_PARAMS | WEBUI_VAR_PARAMS
+#: the gateway's ONE spelling of an assignment: `#n=%.6f` (a finite number)
+_OWN_ASSIGN = re.compile(r"#(\d+)=(-?\d+\.\d+)")
+
+
+def own_param_write_effect(text: str, allowed: FrozenSet[int] = OWN_PARAM_TARGETS) -> Effect:
+    """The coordinate effect of a parameter write the GATEWAY constructed —
+    decided by the caller's ORIGIN (an own-write object) and this parse,
+    never by a pattern on a user's MDI (that stays mdi_effect: any `#` is
+    ALL, v2 §7). NOTHING only when the line is exactly space-separated
+    `#n=<literal>` items in the gateway's own spelling and EVERY target n is
+    in `allowed`; anything else — another word, an expression, a comment, a
+    reference on the right, one target outside — ALL (fail closed)."""
+    items = text.split(" ")
+    if not text or any(not it for it in items):
+        return ALL
+    for it in items:
+        m = _OWN_ASSIGN.fullmatch(it)
+        if m is None or int(m.group(1)) not in allowed:
+            return ALL
+    return NOTHING
+
+
 def mdi_effect(text: str, remapped: FrozenSet[str] = frozenset()) -> Effect:
     """The coordinate inputs ONE MDI line may change (v2 §7 + v3 §7). The
     default is ALL: a parameter write, an expression, an O-word, a user or
