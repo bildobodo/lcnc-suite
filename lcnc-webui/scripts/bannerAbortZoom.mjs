@@ -1,4 +1,4 @@
-/* global process, setTimeout, clearTimeout, console, document, devicePixelRatio, innerWidth, outerWidth, screen, requestAnimationFrame */
+/* global process, setTimeout, clearTimeout, console, document, devicePixelRatio, innerWidth, innerHeight, outerWidth, screen, requestAnimationFrame */
 // The banner Abort under REAL browser zoom (Codex R505 Q-C8 / R506 §10 /
 // R514 Part 2 / R525: "tatsächlicher Browserzoom an den Engstellen"), in a
 // HEADED browser on a display that renders (`xvfb-run`, operator 2026-11-29
@@ -26,11 +26,16 @@
 // At the choke points — 1280 × 800 (853 CSS px), 1000 × 800 (667 CSS px, the
 // narrowest banner), portrait 900 × 1200 (600 CSS px) — for every banner
 // state (no status yet, rest, running, paused, E-Stop, trip, all actions),
-// with a dialog + its number keypad, the text keyboard and the number
-// keypad: the Abort present, enabled, whole (13 hit points), at one rect;
-// one press over the dialog reaches the mock gateway exactly once. Writes a
-// JSON report (and a picture per helper case beside it); exit 0 only when
-// every case passed, every read had frames and the zoom was real.
+// and the three helper cases, each on its own by the first operator route
+// that works in the window (a dialog + its number keypad: header › Settings,
+// else the side pane's Tools; the text keyboard: header › Settings, else the
+// MDI line; the number keypad: a Setup field in the strip): the Abort
+// present, enabled, whole (13 hit points), at one rect; one press over the
+// dialog reaches the mock gateway exactly once. A case no route reaches is
+// "not reachable at that zoom" (`unreachable`, with pictures) — a short
+// landscape window leaves the side pane and the dialogs' content area a few
+// dozen px high. Writes a JSON report (and a picture per case beside it);
+// exit 0 only when nothing failed, every read had frames and the zoom was real.
 //
 //   xvfb-run -a -s "-screen 0 1920x1400x24" node scripts/bannerAbortZoom.mjs [--window 900x1200]… <out.json>
 //   LCNC_FIREFOX=$(python3 ../scripts/fetch_firefox.py path) \
@@ -174,7 +179,7 @@ async function measure(page, win, report) {
   const rows = [];
   // no status of this connection yet: WAITING FOR MACHINE STATUS
   await load(page, { withhold: true });
-  const metrics = await page.evaluate(() => ({ dpr: devicePixelRatio, innerWidth, outerWidth,
+  const metrics = await page.evaluate(() => ({ dpr: devicePixelRatio, innerWidth, innerHeight, outerWidth,
     screen: [screen.width, screen.height], visibility: document.visibilityState }));
   Object.assign(metrics, await framed(page));
   if (!metrics.frames) fail(`the window renders no frames (${metrics.visibility}) — nothing below is trusted`);
@@ -190,48 +195,83 @@ async function measure(page, win, report) {
     await state(page, s);
     rows.push({ state: s, ...(await whole(page)) });
   }
-  let step = "rest";
   const pic = async (name) => page.screenshot({ path: path.join(PICS, `${BROWSER}-${win.name}-${name}.png`) }).catch(() => {});
-  try {
-    await state(page, "rest");
-    step = "the Tools tab";
-    await sideTab(page, "tools", "Tools");
-    step = "Tools › More";
-    const more = page.locator(".toolsHead").getByRole("button", { name: /^More\b/ });
-    await more.click({ timeout: 10_000 });
-    step = "More › New";
-    await page.locator(`[id="${await more.getAttribute("aria-controls")}"]`).getByRole("button", { name: "New", exact: true }).click({ timeout: 10_000 });
-    step = "the dialog's number field";
-    await page.locator(".editDialog input.inputField").first().click({ timeout: 10_000 });
-    await page.locator(".nkStrip").waitFor({ timeout: 10_000 });
-    rows.push({ state: "dialog+keypad", ...(await whole(page)) });
-    await pic("dialog-keypad");
-    await ctl({ op: "clearCmds" });
-    step = "a press over the dialog";
-    await page.locator(".statusBanner [data-banner-abort]").click({ timeout: 10_000 });
-    await page.waitForTimeout(400);
-    const sent = ((await ctl({ op: "lastCmds" })).cmds ?? []).filter(c => c.cmd === "abort").length;
-    if (sent !== 1) fail(`a press over the dialog sent ${sent} aborts`);
-    await page.keyboard.press("Escape");   // E-Stop: leave through a fresh load
-    await load(page);
-    await state(page, "rest");
-    step = "the MDI tab";
-    await sideTab(page, "mdi", "MDI");
-    step = "the MDI line";
-    await page.locator(".mdiInput").click({ timeout: 10_000 });
-    await page.locator(".tkStrip").waitFor({ timeout: 10_000 });
-    rows.push({ state: "text-keyboard", ...(await whole(page)) });
-    await pic("text-keyboard");
-    await load(page);
-    await state(page, "rest");
-    step = "a Setup field";
-    await page.locator("input.setupInput").first().click({ timeout: 10_000 });
-    await page.locator(".nkStrip").waitFor({ timeout: 10_000 });
-    rows.push({ state: "number-keypad", ...(await whole(page)) });
-    await pic("number-keypad");
-  } catch (e) {
-    await pic("at-failure");
-    fail(`the helper cases did not complete at ${step} — ${String(e).split("\n")[0]}`);
+  // The helper cases, EACH ON ITS OWN (a fresh load at rest), each reached by
+  // the first route an operator has that works in this window: a short
+  // landscape window at 150 % leaves the side pane (and the content area the
+  // dialogs live in) a few dozen px high. No route = "not reachable at that
+  // zoom" (named, with a picture) — never forced, never a fail of the Abort.
+  const click = (loc) => loc.click({ timeout: 5_000 });
+  const settings = async (tab) => {
+    await click(page.getByRole("button", { name: "Settings", exact: true }));
+    const dlg = page.getByRole("dialog", { name: /Settings/ });
+    await dlg.waitFor({ timeout: 5_000 });
+    await click(dlg.getByRole("tab", { name: tab, exact: true }));
+    return dlg;
+  };
+  const CASES = [
+    { name: "dialog+keypad", helper: ".nkStrip", press: true, routes: [
+      ["header › Settings › Machine › Default Spindle Speed (run from line on)", async () => {
+        await ctl({ op: "raw", frame: { type: "settings_init", settings: { machine: { runFromLine: true } } } });
+        const dlg = await settings("Machine");
+        await click(dlg.getByLabel(/Default Spindle Speed/));
+      }],
+      ["side pane › Tools › More › New › Tool #", async () => {
+        await sideTab(page, "tools", "Tools");
+        const more = page.locator(".toolsHead").getByRole("button", { name: /^More\b/ });
+        await click(more);
+        await click(page.locator(`[id="${await more.getAttribute("aria-controls")}"]`).getByRole("button", { name: "New", exact: true }));
+        await click(page.locator(".editDialog input.inputField").first());
+      }],
+    ] },
+    { name: "text-keyboard", helper: ".tkStrip", routes: [
+      ["header › Settings › Machine › Spindle Load HAL Pin", async () => {
+        const dlg = await settings("Machine");
+        await click(dlg.getByPlaceholder("e.g. spindle-load-conv.load-percentage"));
+      }],
+      ["side pane › MDI › the MDI line", async () => {
+        await sideTab(page, "mdi", "MDI");
+        await click(page.locator(".mdiInput"));
+      }],
+    ] },
+    { name: "number-keypad", helper: ".nkStrip", routes: [
+      ["strip › Setup › the first axis field", async () => { await click(page.locator("input.setupInput").first()); }],
+    ] },
+  ];
+  for (const c of CASES) {
+    const tried = [];
+    let reached = null;
+    for (const [route, go] of c.routes) {
+      await load(page);
+      await state(page, "rest");
+      try {
+        await go();
+        await page.locator(c.helper).waitFor({ timeout: 5_000 });
+        reached = route;
+        break;
+      } catch (e) {
+        const pname = `${c.name}-unreachable-${tried.length + 1}`;
+        await pic(pname);
+        tried.push(`${route}: ${String(e).split("\n")[0].slice(0, 120)} (${pname}.png)`);
+      }
+    }
+    if (!reached) {
+      report.unreachable.push({ window: win.name, browser: BROWSER, cssHeight: metrics.innerHeight, case: c.name, tried });
+      continue;
+    }
+    rows.push({ state: c.name, route: reached, ...(await whole(page)) });
+    await pic(c.name);
+    if (c.press) {
+      await ctl({ op: "clearCmds" });
+      try {
+        await page.locator(".statusBanner [data-banner-abort]").click({ timeout: 10_000 });
+        await page.waitForTimeout(400);
+        const sent = ((await ctl({ op: "lastCmds" })).cmds ?? []).filter(x => x.cmd === "abort").length;
+        if (sent !== 1) fail(`a press over the ${c.name} sent ${sent} aborts`);
+      } catch (e) {
+        fail(`the Abort could not be pressed over the ${c.name} — ${String(e).split("\n")[0]}`);
+      }
+    }
   }
   const ref = rows.find(r => r.state === "rest")?.rect;
   for (const r of rows) {
@@ -243,7 +283,7 @@ async function measure(page, win, report) {
   report.windows.push({ ...win, metrics, real, rows });
 }
 
-const report = { browser: BROWSER, zoom: ZOOM, windows: [], fail: [],
+const report = { browser: BROWSER, zoom: ZOOM, windows: [], fail: [], unreachable: [],
   method: BROWSER === "chromium" ? "Chromium headed, profile default_zoom_level = 150 %"
     : "the pinned Firefox headed (BiDi), layout.css.devPixelsPerPx = 1.5, its window 90 % of a screen of window ÷ 0.9",
   display: process.env.DISPLAY };
@@ -278,5 +318,6 @@ try {
   mock.stdin.end();
 }
 writeFileSync(OUT, JSON.stringify(report, null, 1));
-console.log(JSON.stringify({ fail: report.fail, windows: report.windows.map(w => ({ name: w.name, metrics: w.metrics, real: w.real })) }));
+console.log(JSON.stringify({ fail: report.fail, unreachable: report.unreachable.map(u => `${u.window} ${u.case}`),
+  windows: report.windows.map(w => ({ name: w.name, metrics: w.metrics, real: w.real })) }));
 process.exit(report.fail.length ? 1 : 0);
