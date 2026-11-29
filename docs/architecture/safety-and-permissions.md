@@ -1488,11 +1488,14 @@ write's last term on the admission's own poll (`_coord_start_reason`): a
 contradiction arising between two points is caught at the later one; an
 `unchecked` consent starts the run with the record NOT verified. No
 contradiction is no confirmation — an equal code confirms no row's values,
-rotation, G92 or tool length. ONE more source plugs into the same verdict:
-`_coord_basis_unconfirmed()` (a reason or None) — the unconfirmed coordinate
-basis rule (F-G5X step 1, planned apart: which write or queue drop makes which
-value unconfirmed, and which named reconciliation alone confirms it again).
-**The start package's merge waits for that rule** (Codex R507 MT507-01).
+rotation, G92 or tool length. ONE more source joins the same verdict:
+F-G5X's START term `_coord_basis_unconfirmed()` (a reason or None; "The
+coordinate basis" below) — the ONE definition: the start branch's stub that
+returned None was deleted at the integration (git kept both without a conflict
+and Python took the later one), and `test_coord_basis_one_rule.py` fails on a
+second definition of any module-level name in a gateway module. It is read at
+the entry and the record (`run_start_check`) and at the AUTO write's last term
+(`_coord_start_reason`).
 
 **Guards.** `test_start_ask.py` (the pure rule), `test_start_ask_gateway.py`
 (the chain once, the record and the write, the fence, the void, the

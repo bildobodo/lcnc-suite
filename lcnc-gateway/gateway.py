@@ -5507,21 +5507,12 @@ def _start_at_record(sctx: _StartCtx, rb: Dict[str, Any]) -> None:
                           "needed": False}
 
 
-def _coord_basis_unconfirmed() -> Optional[str]:
-    """The coordinate basis the gateway KNOWS to be unconfirmed — a reason,
-    or None (start message, Codex R507 MT507-01). The plug-in of the
-    unconfirmed-basis rule (F-G5X step 1, planned apart: which coordinate-
-    relevant write or queue drop makes which value unconfirmed, and which
-    named reconciliation alone confirms it again — no new status, equal code,
-    equal parse hash or finished check does). Until it lands: no source, None.
-    Read by run_start_check (entry, record) and the AUTO write's last term."""
-    return None
-
-
 def _coord_start_reason(stat) -> Optional[str]:
     """The coordinate term on ONE controller snapshot (`stat`, the write
     admission's own poll): its contradiction (gateway_util), else the
-    unconfirmed basis — the same reason run_start_check gives."""
+    unconfirmed basis — F-G5X's START term `_coord_basis_unconfirmed()`,
+    the ONE definition (test_coord_basis_one_rule.py) — the same reason
+    run_start_check gives."""
     return (coordinate_state_contradiction(getattr(stat, "gcodes", None), getattr(stat, "g5x_index", None),
                                            getattr(stat, "tool_offset", None))
             or _coord_basis_unconfirmed())
