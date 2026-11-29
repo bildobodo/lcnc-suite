@@ -173,6 +173,149 @@ test("no LinuxCNC state changes the header's height — a width sweep where the 
   expect(moved, "a LinuxCNC state changed the header's height").toEqual([]);
 });
 
+// Codex R525 MT-I65: the configuration's name arrives at ANY time — the
+// first viewer_init, a reconnect to another configuration — and the narrow
+// header wraps by its content, so the name may add a row while the Abort,
+// operable before the first status, is held (16 px at 556 px). Its words
+// wait until every press has had its click. Each check names the receipt
+// (the page handled the viewer_init: a counter on the worker's relay), the
+// Abort's place under the held press, the old words, then the new words
+// after the click and exactly one Abort.
+const INIT_BASE = { units: "mm", stl_base_url: "/machine/", parts: [], kinematics: [], axes: ["X", "Y", "Z"],
+  machine_bounds: { origin: [0, 0, 0], size: [100, 100, 100] } };
+const named = (n: string) => ({ ...INIT_BASE, ini_config: { ini_filename: `/home/cnc/linuxcnc/configs/${n}/sim.ini` } });
+
+/** The worker's relay counted on the page; with `e2eHoldInit` in the
+ *  session the worker holds every viewer_init until `__releaseInit()`. */
+async function watchInits(page: Page) {
+  await page.addInitScript(() => {
+    const W = window as unknown as { Worker: typeof Worker; __initSeen: number; __releaseInit?: () => void };
+    const Original = W.Worker;
+    W.__initSeen = 0;
+    W.Worker = class extends Original {
+      constructor(url: string | URL, opts?: WorkerOptions) {
+        if (String(url).includes("wsWorker") && sessionStorage.getItem("e2eHoldInit") === "1") {
+          const abs = new URL(String(url), location.href).href;
+          const src = `const send=self.postMessage.bind(self);let held=[];let holding=true;`
+            + `self.postMessage=(m,...r)=>{if(holding&&m&&m.type==='message'&&typeof m.data==='string'&&m.data.includes('"viewer_init"')){held.push([m,r]);return;}send(m,...r)};`
+            + `self.addEventListener('message',e=>{if(e.data&&e.data.e2eRelease){holding=false;for(const [m,r] of held)send(m,...r);held=[];}});`
+            + `import(${JSON.stringify(abs)});`;
+          super(URL.createObjectURL(new Blob([src], { type: "text/javascript" })), { ...opts, type: "module" });
+          W.__releaseInit = () => this.postMessage({ e2eRelease: true });
+        } else {
+          super(url, opts);
+        }
+        // counted AFTER the page's own handler: a task after the dispatch
+        // (and its microtasks — Vue's render) has run
+        this.addEventListener("message", (ev: MessageEvent) => {
+          const d = ev.data;
+          if (d && d.type === "message" && typeof d.data === "string" && d.data.includes('"viewer_init"'))
+            setTimeout(() => { W.__initSeen++; }, 0);
+        });
+      }
+    } as typeof Worker;
+  });
+}
+const initsSeen = (page: Page) => page.evaluate(() => (window as unknown as { __initSeen: number }).__initSeen);
+const frames2 = (page: Page) => page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+const abortRect = async (page: Page) => (await whole(page)).rect!;
+
+test("the configuration's name lands between presses — first receipt, a width sweep, a reconnect (R525 MT-I65)", async ({ page }) => {
+  test.setTimeout(240_000);
+  await watchInits(page);
+  await ctl({ op: "reset" });
+  await ctl({ op: "withholdStatus", on: true });
+  await ctl({ op: "setViewerInit", data: INIT_BASE });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 640, height: 795 });
+  await page.goto(MOCK);
+  const pill = page.locator("header.hdr .hdrRight > .pill").nth(2);
+  await expect(page.locator(".statusBanner .bannerContent")).toHaveText("WAITING FOR MACHINE STATUS");
+  await expect(pill).toHaveText("LCNC: -");
+  await page.evaluate(() => document.fonts.ready);
+
+  // The sweep: at each width the name arrives once without a press (where
+  // it moves the Abort: the precondition that this guard can fail) and once
+  // under a held press (the Abort stays, the words wait for the click).
+  const moves: number[] = [];
+  const held: string[] = [];
+  for (let w = 548; w <= 700; w += 4) {
+    await page.setViewportSize({ width: w, height: 795 });
+    await ctl({ op: "setViewerInit", data: INIT_BASE });
+    await expect(pill).toHaveText("LCNC: -");
+    await frames2(page);
+    const r0 = await abortRect(page);
+    await ctl({ op: "setViewerInit", data: named("3axis_xyz") });
+    await expect(pill).toHaveText("3axis_xyz");
+    await frames2(page);
+    const r1 = await abortRect(page);
+    if (Math.abs(r1[1]! - r0[1]!) > 0.5) moves.push(w);
+    await ctl({ op: "setViewerInit", data: INIT_BASE });
+    await expect(pill).toHaveText("LCNC: -");
+    await frames2(page);
+    const before = await abortRect(page);
+    await page.mouse.move(before[0]! + before[2]! / 2, before[1]! + before[3]! / 2);
+    await page.mouse.down();
+    const n = await initsSeen(page);
+    await ctl({ op: "setViewerInit", data: named("3axis_xyz") });
+    await expect.poll(() => initsSeen(page)).toBeGreaterThan(n);
+    await frames2(page);
+    const after = await abortRect(page);
+    const words = await pill.textContent();
+    if (JSON.stringify(after) !== JSON.stringify(before) || words !== "LCNC: -")
+      held.push(`${w}px: ${JSON.stringify(before)} -> ${JSON.stringify(after)}, pill "${words}"`);
+    await page.mouse.up();
+    await expect(pill).toHaveText("3axis_xyz");
+  }
+  expect(moves.length, "the sweep crosses a width where the name moves the Abort").toBeGreaterThan(0);
+  expect(held, "the name moved the held Abort").toEqual([]);
+
+  // The REAL first receipt: the reloaded page's first viewer_init is held
+  // in the worker and let go while the mouse is down on the Abort.
+  const at = moves[0]!;
+  await page.setViewportSize({ width: at, height: 795 });
+  await ctl({ op: "setViewerInit", data: named("3axis_xyz") });
+  await page.evaluate(() => sessionStorage.setItem("e2eHoldInit", "1"));
+  await page.reload();
+  await expect(page.locator(".statusBanner .bannerContent")).toHaveText("WAITING FOR MACHINE STATUS");
+  await expect(pill).toHaveText("LCNC: -");
+  await page.evaluate(() => document.fonts.ready);
+  await frames2(page);
+  expect(await initsSeen(page), "the first viewer_init is held").toBe(0);
+  await ctl({ op: "clearCmds" });
+  const b0 = await abortRect(page);
+  await page.mouse.move(b0[0]! + b0[2]! / 2, b0[1]! + b0[3]! / 2);
+  await page.mouse.down();
+  await page.evaluate(() => (window as unknown as { __releaseInit: () => void }).__releaseInit());
+  await expect.poll(() => initsSeen(page)).toBeGreaterThan(0);
+  await frames2(page);
+  expect(await abortRect(page), "the first configuration moved the held Abort").toEqual(b0);
+  await expect(pill).toHaveText("LCNC: -");
+  await page.mouse.up();
+  await expect(pill).toHaveText("3axis_xyz");
+  await expect.poll(async () => (await aborts()).length).toBe(1);
+  await page.evaluate(() => sessionStorage.removeItem("e2eHoldInit"));
+
+  // A reconnect to ANOTHER configuration under a held press.
+  await ctl({ op: "refuseWs", on: true });
+  await ctl({ op: "shutdownClose" });
+  await expect(page.locator(".statusBanner")).toContainText(/DISCONNECTED|shutting down/i);
+  await ctl({ op: "setViewerInit", data: named("another_machine_configuration") });
+  await frames2(page);
+  const c0 = await abortRect(page);
+  const n0 = await initsSeen(page);
+  await page.mouse.move(c0[0]! + c0[2]! / 2, c0[1]! + c0[3]! / 2);
+  await page.mouse.down();
+  await ctl({ op: "refuseWs", on: false });
+  await expect.poll(() => initsSeen(page), { timeout: 30_000 }).toBeGreaterThan(n0);
+  await expect(page.locator(".statusBanner .bannerContent")).toHaveText("WAITING FOR MACHINE STATUS");
+  await frames2(page);
+  expect(await abortRect(page), "the reconnect's configuration moved the held Abort").toEqual(c0);
+  await expect(pill).toHaveText("3axis_xyz");
+  await page.mouse.up();
+  await expect(pill).toHaveText("another_machine_configuration");
+});
+
 test("the slot holds its place when the actions need more than their box", async ({ page }) => {
   // a constructed overflow: the actions are forced wider than the banner
   // minus the slot (no measured state did that) — the Abort stays whole

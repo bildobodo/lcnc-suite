@@ -906,6 +906,12 @@ const configName = computed(() => {
 // the header pill's words never change with an error (its colour does): a
 // wider label re-wrapped the narrow header and moved the banner (central Abort)
 const lcncLabel = computed(() => configName.value ?? "LCNC: -");
+// ...and its words change only between presses (Codex R525 MT-I65): the
+// first configuration (and a reconnect to another one) arrives at any time,
+// the always-operable Abort may be held then, and a longer name wraps the
+// narrow header — 16 px under a held mouse at 556 px. The name waits until
+// every press has had its click (heldThroughPress), then lands.
+const lcncLabelShown = heldThroughPress(() => lcncLabel.value, () => false);
 
 // HAL safety chain (iocontrol.0.emc-enable-in) is the *truth* about whether the
 // machine can move; STAT.estop / STAT.enabled go through iocontrol's edge-
@@ -2320,7 +2326,7 @@ watch(viewerGcode, (newGcode) => {
              stays at one place in every state). Reserving the error label's
              width instead made the header a row taller in every state there. -->
         <div class="pill" :class="lcncError ? 'bad' : (configName ? 'ok' : '')"
-             :title="lcncError ? 'LinuxCNC error — the banner says what' : undefined">{{ lcncLabel }}</div>
+             :title="lcncError ? 'LinuxCNC error — the banner says what' : undefined">{{ lcncLabelShown }}</div>
         <div class="pill" :class="armed ? 'armed' : 'disarmed'"><span class="stable-width"><span :class="{ alt: !armed }">ARMED</span><span :class="{ alt: armed }">DISARMED</span></span></div>
         <div v-if="gamepad.gamepadConnected.value" class="pill ok iconPill" :title="gamepad.gamepadName.value"><Gamepad2 :size="14" /></div>
         <div v-if="keyboardConfig.jogEnabled || keyboardConfig.buttonsEnabled" class="pill ok iconPill" title="Keyboard shortcuts active"><Keyboard :size="14" /></div>
