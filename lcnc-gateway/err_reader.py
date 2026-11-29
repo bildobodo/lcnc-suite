@@ -249,9 +249,10 @@ class _Loop:
         self.client, self.client_buf = None, b""
         self.core.disconnect()
 
-    def drop_observer(self, sock: socket.socket) -> None:
+    def drop_observer(self, sock: socket.socket, why: str = "") -> None:
         for o, s in list(self.observers):
             if o is sock:
+                self.h.put("errreader.observer_dropped", reason=why)
                 self.observers.remove((o, s))
                 self.core.drop_observer(s)
                 _close_quietly(o)
@@ -267,7 +268,7 @@ class _Loop:
         for osock, ostream in list(self.observers):
             n = _send_some(osock, ostream.pending_bytes(core.epoch, self.flush))
             if n < 0:
-                self.drop_observer(osock)
+                self.drop_observer(osock, "send failed")
             else:
                 ostream.sent(n)
 
@@ -317,7 +318,7 @@ class _Loop:
         except OSError:
             gone = True
         if gone:
-            self.drop_observer(sock)
+            self.drop_observer(sock, "closed")
 
     def read_requests(self) -> None:
         for _ in range(self.c_req):
@@ -368,7 +369,7 @@ class _Loop:
                 if sock is self.client:
                     self.drop_client("control fault")
                 elif any(sock is o for o, _s in self.observers):
-                    self.drop_observer(sock)
+                    self.drop_observer(sock, "control fault")
                 else:
                     _close_quietly(sock)
         try:

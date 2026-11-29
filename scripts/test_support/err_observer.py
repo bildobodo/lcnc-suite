@@ -7,10 +7,12 @@ would take messages from the gateway).
     while (e := err.poll()) is not None:   # (kind, text), like error_channel().poll()
         ...
 
-`poll()` returns the messages received so far; when none is left it first
-SYNCS: it waits for a reader ping whose last EMPTY poll began after the call
-(`z`), then for every message up to that ping's highest seq (`h`) — so the
-loop ends only when everything LinuxCNC had issued before the call is here.
+`poll()` works in DRAINS, like the NML queue: the first call of a drain
+SYNCS — it waits for a reader ping whose last EMPTY poll began after the
+call (`z`), then for every message up to that ping's highest seq (`h`) —
+and the drain returns the messages up to h, then None. Everything LinuxCNC
+had issued before the drain began is in it; what comes later waits for the
+next drain (a producer that never stops can never keep a drain open).
 A lost message (the observer's own bounds) raises ObserverLost: the driver's
 check is not judged on an incomplete record."""
 from __future__ import annotations
@@ -39,7 +41,8 @@ class ErrObserver:
     def __init__(self, sock: socket.socket) -> None:
         self.sock = sock
         self.dec = Decoder()
-        self.queue: Deque[Tuple[int, str]] = deque()
+        self.queue: Deque[Tuple[int, int, str]] = deque()      # (seq, kind, text)
+        self.limit: Optional[int] = None                       # the open drain's end
         self.started = False
         self.epoch: Optional[int] = None
         self.last_seq = 0
@@ -56,7 +59,7 @@ class ErrObserver:
             if s != self.last_seq + 1:
                 raise ObserverLost(f"message {self.last_seq + 1}..{s - 1} missing")
             self.last_seq = s
-            self.queue.append((int(b["k"]), str(b["t"])))
+            self.queue.append((s, int(b["k"]), str(b["t"])))
         elif t == "G":
             if int(b["e"]) != self.epoch:
                 raise ObserverLost("the reader changed")
@@ -78,8 +81,9 @@ class ErrObserver:
         for t, b in self.dec.feed(data):
             self._frame(t, b)
 
-    def sync(self, timeout: float = SYNC_S) -> None:
-        """Everything LinuxCNC issued before this call is in the queue."""
+    def sync(self, timeout: float = SYNC_S) -> int:
+        """Everything LinuxCNC issued before this call is in the queue: the
+        seq it reaches."""
         t0 = time.monotonic()
         deadline = t0 + timeout
         while self.ping is None or self.ping.get("z") is None or float(self.ping["z"]) < t0:
@@ -91,11 +95,18 @@ class ErrObserver:
             if time.monotonic() > deadline:
                 raise ObserverLost(f"messages up to {h} did not arrive")
             self._read(deadline - time.monotonic())
+        return h
 
     def poll(self) -> Optional[Tuple[int, str]]:
-        if not self.queue:
-            self.sync()
-        return self.queue.popleft() if self.queue else None
+        """The next message of the open drain (a drain opens at the first
+        call after the last one ended); None ends the drain."""
+        if self.limit is None:
+            self.limit = self.sync()
+        if self.queue and self.queue[0][0] <= self.limit:
+            _s, k, t = self.queue.popleft()
+            return (k, t)
+        self.limit = None
+        return None
 
     def close(self) -> None:
         self.sock.close()

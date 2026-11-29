@@ -182,3 +182,53 @@ class TestSocketBackpressure(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestObserver(unittest.TestCase):
+    """The native drivers' copy (MT528-05): scripts/test_support/err_observer
+    against the real reader — its poll() ends only once everything issued
+    before the call is there; a loss of its own is never a clean record."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "scripts"))
+        from test_support import err_observer
+        self.obs_mod = err_observer
+        self.tmp = tempfile.TemporaryDirectory(prefix="errob")
+        comm = f"errsvr{os.getpid() % 100000}"
+        svr = os.path.join(self.tmp.name, comm)
+        os.symlink("/bin/sleep", svr)
+        self.svr = subprocess.Popen([svr, "60"])
+        self.addCleanup(lambda: (self.svr.kill(), self.svr.wait(5)))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def start(self, rate):
+        self.reader = _Reader(self.tmp.name, os.getpid(), rate=rate)
+        self.addCleanup(self.reader.kill)
+        return self.obs_mod.connect(os.path.join(self.tmp.name, "obs.sock"))
+
+    def test_poll_reads_to_a_sync_point(self):
+        obs = self.start("100")
+        time.sleep(0.3)
+        got, t_end = [], time.monotonic()
+        while (e := obs.poll()) is not None:
+            got.append(e)
+        nums = [int(t.split()[-1]) for _k, t in got]
+        self.assertTrue(nums)
+        self.assertEqual(nums, list(range(nums[0], nums[0] + len(nums))))   # in order, none missing
+        self.assertGreaterEqual(float(obs.ping["z"]), t_end)                 # an empty poll begun after the call
+        obs.close()
+
+    def test_a_loss_of_its_own_is_never_a_clean_record(self):
+        obs = self.start("4000")
+        time.sleep(2.0)                                 # never read: past its bounds
+        with self.assertRaises(self.obs_mod.ObserverLost):
+            while obs.poll() is not None:
+                pass
+        obs.close()
+
+    def test_no_reader_says_what_is_missing(self):
+        with self.assertRaises(self.obs_mod.ObserverLost) as e:
+            self.obs_mod.connect(os.path.join(self.tmp.name, "nothing.sock"), timeout=0.5)
+        self.assertIn("webui-errreader", str(e.exception))

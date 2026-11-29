@@ -14,7 +14,8 @@ Frame types, reader → gateway:
   P  a message         {s: seq, k: kind, t: text[, x: 1 cut]}
   G  ping              {e: epoch, m: reader CLOCK_MONOTONIC, p: its last successful poll,
                         ok: successful polls, er: failed polls, h: highest seq, L: loss,
-                        ld: log entries dropped, mg: largest gap between successful polls}
+                        ld: log entries dropped, mg: largest gap between successful polls,
+                        z: the begin of the last EMPTY poll — an observer's sync point}
   X  loss state        {e: epoch, L: loss}
   S  stream start      {i: [pid, start], e: epoch, c: cut, L: loss, d: discarded}
   B  barrier answer    {r: req id, e: epoch, i: [pid, start], k: seq, L: loss}

@@ -198,6 +198,7 @@ class ReaderCore:
         self.discarded_no_client = 0
         self.barriers_dropped = 0
         self.last_ok: Optional[float] = None     # reader-monotonic time of the last successful poll
+        self.last_empty: Optional[float] = None  # the begin of the last poll that came back EMPTY
         self.max_gap = 0.0                       # the largest gap between successful polls (s)
 
     def _next_version(self) -> int:
@@ -244,6 +245,7 @@ class ReaderCore:
         self._barriers = [(rid, True) for rid, _armed in self._barriers]   # this poll begins after them
         empty = False
         for _ in range(self.poll_batch):
+            began = self.clock()
             try:
                 m = poll()
             except Exception:  # noqa: BLE001 - counted, the step ends without a proof
@@ -259,11 +261,12 @@ class ReaderCore:
                     o.lose(self.seq, self._next_version_observer(o))
                 return False
             self.polls_ok += 1
-            t = self.clock()
+            t = began                    # a good poll counts from its BEGIN (conservative for freshness)
             if self.last_ok is not None and t - self.last_ok > self.max_gap:
                 self.max_gap = t - self.last_ok
             self.last_ok = t
             if not m:
+                self.last_empty = began  # an empty poll begun now: everything issued before is assigned
                 empty = True
                 break
             kind, text = m
@@ -322,4 +325,4 @@ class ReaderCore:
             loss = s.loss()
             s.ping = encode("G", {"e": self.epoch, "m": now, "p": self.last_ok, "ok": self.polls_ok,
                                   "er": self.poll_errors, "h": self.seq, "L": loss.wire() if loss else None,
-                                  "ld": self.log_dropped, "mg": round(self.max_gap, 4)})
+                                  "ld": self.log_dropped, "mg": round(self.max_gap, 4), "z": self.last_empty})

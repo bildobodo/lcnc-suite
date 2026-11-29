@@ -4,6 +4,7 @@ ownership and logging pieces (err_reader) — no HAL, no NML.
 
 Each guard names the contract point it holds; the mutants that turn each one
 red are listed in docs/testing.md ("The message reader")."""
+import ast
 import json
 import os
 import socket
@@ -526,6 +527,40 @@ class TestShellNeverWaits(unittest.TestCase):
         os.close(w)
         os.close(r)
         self.assertEqual(got, list(range(50)))
+
+
+class TestTheDrainPathWritesNoFile(unittest.TestCase):
+    """MT528-01 (R529/R530): the loop and the core never print, emit a
+    trace or open a file — they log through the hand-off only."""
+
+    FORBIDDEN_NAMES = {"print", "open"}
+    FORBIDDEN_ATTRS = {"emit", "emit_exc", "emit_exc_tb", "write", "flush", "console"}
+
+    def calls(self, tree, cls_names):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and node.name in cls_names:
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Call):
+                        yield node.name, sub
+
+    def check(self, path, cls_names):
+        tree = ast.parse(open(os.path.join(HERE, path)).read())
+        bad, seen = [], set()
+        for cls, call in self.calls(tree, cls_names):
+            seen.add(cls)
+            f = call.func
+            if isinstance(f, ast.Name) and f.id in self.FORBIDDEN_NAMES:
+                bad.append((cls, call.lineno, f.id))
+            if isinstance(f, ast.Attribute) and f.attr in self.FORBIDDEN_ATTRS:
+                bad.append((cls, call.lineno, f.attr))
+        self.assertEqual(seen, set(cls_names))
+        self.assertEqual(bad, [])
+
+    def test_the_loop(self):
+        self.check("err_reader.py", {"_Loop"})
+
+    def test_the_core(self):
+        self.check("err_core.py", {"ReaderCore", "Stream"})
 
 
 class TestLogHandoff(unittest.TestCase):
