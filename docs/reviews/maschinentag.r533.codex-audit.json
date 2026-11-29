@@ -1,0 +1,552 @@
+{
+  "head": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+  "runs": {
+    "20261129T171939-start": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T173651-abort": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T174943-fg5x-5axis_xyzac-python-wcs": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T175946-fg5x-3axis_xyz-detector": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T180528-fg5x-3axis_xyz-detector-interim": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T180745-3axis_xyz-nr-python": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T182138-3axis_xyz-nr-detector": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T182510-5axis_xyzac-nr-5axis": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T182612-3axis_xyz-plugin": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T182804-3axis_xyz-toplevel-missing": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    },
+    "20261129T182956-3axis_xyz-flood-15": {
+      "commit": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+      "restore": "complete",
+      "owed": "settled"
+    }
+  },
+  "wcs": "W0-W4 assertions passed",
+  "abort": [
+    {
+      "case": "abort-n8-other-queue",
+      "status": "PASS"
+    },
+    {
+      "case": "abort-n8-after-is-new",
+      "status": "PASS"
+    },
+    {
+      "case": "abort-n9-m6-pending",
+      "status": "PASS"
+    },
+    {
+      "case": "abort-n9-probe",
+      "status": "PASS"
+    },
+    {
+      "case": "abort-n9-rfl-measuring",
+      "status": "PASS"
+    },
+    {
+      "case": "abort-n9-rfl-running",
+      "status": "PASS"
+    },
+    {
+      "case": "abort-n9-m6-confirmed",
+      "status": "PASS"
+    }
+  ],
+  "start_cases": [
+    "N1_unverified_early_start",
+    "N3_check_running",
+    "N3b_check_finished",
+    "N2_after_m600",
+    "N4_run_from_line",
+    "N5_program_writes_toolsetter",
+    "N6_space_held",
+    "N7_other_client_starts"
+  ],
+  "n2_after_m600_trace": [
+    {
+      "t_wall_ns": 1795970082319717633,
+      "tag": "start.coord_pending",
+      "level": "info",
+      "action": "start"
+    },
+    {
+      "t_wall_ns": 1795970082320238136,
+      "tag": "coord.read_begin",
+      "level": "info",
+      "id": "93dee12a",
+      "full": true,
+      "why": "cycle_start",
+      "rows": [
+        1
+      ],
+      "lines": 4
+    },
+    {
+      "t_wall_ns": 1795970082320351637,
+      "tag": "coord.booked",
+      "level": "info",
+      "op": "mode",
+      "rev": 25,
+      "effect": "ALL"
+    },
+    {
+      "t_wall_ns": 1795970082508297845,
+      "tag": "coord.read_end",
+      "level": "info",
+      "id": "93dee12a",
+      "full": true,
+      "adopted": true,
+      "reason": null,
+      "findings": {},
+      "unproven": null,
+      "outcome": "ok"
+    },
+    {
+      "t_wall_ns": 1795970082562517133,
+      "tag": "run_basis.start",
+      "level": "info",
+      "run_id": 4,
+      "verified": true,
+      "why": null,
+      "coord": {
+        "rev": 26,
+        "reason": null,
+        "read": {
+          "id": "93dee12a",
+          "at": 1795970082.5082262
+        }
+      },
+      "start_line": 0,
+      "file": "start_prog.ngc"
+    },
+    {
+      "t_wall_ns": 1795970082562885927,
+      "tag": "coord.booked",
+      "level": "info",
+      "op": "auto",
+      "rev": 27,
+      "effect": "ALL"
+    }
+  ],
+  "nr": "report fields checked for NR14/15 and NR12 applied/off residual; summary remains the builder evaluation",
+  "zoom": {
+    "zoom-integ-20261129T171621/chromium.json": {
+      "windows": [
+        {
+          "window": "1280x800",
+          "rows": 7,
+          "rect": [
+            755.9,
+            91.7,
+            75.4,
+            31.3
+          ],
+          "dpr": 1.5,
+          "css_height": null
+        },
+        {
+          "window": "1000x800",
+          "rows": 7,
+          "rect": [
+            569.2,
+            91.7,
+            75.4,
+            31.3
+          ],
+          "dpr": 1.5,
+          "css_height": null
+        },
+        {
+          "window": "900x1200",
+          "rows": 10,
+          "rect": [
+            502.6,
+            112.3,
+            75.4,
+            31.3
+          ],
+          "dpr": 1.5,
+          "css_height": null
+        }
+      ],
+      "fail": [
+        "chromium 1280x800: the helper cases did not complete at the Tools tab — TimeoutError: locator.click: Timeout 10000ms exceeded.",
+        "chromium 1000x800: the helper cases did not complete at the Tools tab — TimeoutError: locator.click: Timeout 10000ms exceeded."
+      ],
+      "unreachable": []
+    },
+    "zoom-integ-20261129T171621/firefox-1000x800.json": {
+      "windows": [
+        {
+          "window": "1000x800",
+          "rows": 7,
+          "rect": [
+            568.6,
+            91.3,
+            75.4,
+            32
+          ],
+          "dpr": 1.5,
+          "css_height": null
+        }
+      ],
+      "fail": [
+        "firefox 1000x800: the helper cases did not complete at Tools › More — TimeoutError: locator.click: Timeout 10000ms exceeded."
+      ],
+      "unreachable": []
+    },
+    "zoom-integ-20261129T171621/firefox-1280x800.json": {
+      "windows": [
+        {
+          "window": "1280x800",
+          "rows": 7,
+          "rect": [
+            756.6,
+            91.3,
+            75.4,
+            32
+          ],
+          "dpr": 1.5,
+          "css_height": null
+        }
+      ],
+      "fail": [
+        "firefox 1280x800: the helper cases did not complete at Tools › More — TimeoutError: locator.click: Timeout 10000ms exceeded."
+      ],
+      "unreachable": []
+    },
+    "zoom-integ-20261129T171621/firefox-900x1200.json": {
+      "windows": [
+        {
+          "window": "900x1200",
+          "rows": 10,
+          "rect": [
+            502.6,
+            112,
+            75.4,
+            32
+          ],
+          "dpr": 1.5,
+          "css_height": null
+        }
+      ],
+      "fail": [],
+      "unreachable": []
+    },
+    "zoom2-20261129T183911/chromium.json": {
+      "windows": [
+        {
+          "window": "1280x800",
+          "rows": 8,
+          "rect": [
+            755.9,
+            91.7,
+            75.4,
+            31.3
+          ],
+          "dpr": 1.5,
+          "css_height": 441
+        },
+        {
+          "window": "1000x800",
+          "rows": 8,
+          "rect": [
+            569.2,
+            91.7,
+            75.4,
+            31.3
+          ],
+          "dpr": 1.5,
+          "css_height": 441
+        },
+        {
+          "window": "900x1200",
+          "rows": 10,
+          "rect": [
+            502.6,
+            112.3,
+            75.4,
+            31.3
+          ],
+          "dpr": 1.5,
+          "css_height": 707
+        }
+      ],
+      "fail": [],
+      "unreachable": [
+        {
+          "window": "1280x800",
+          "browser": "chromium",
+          "cssHeight": 441,
+          "case": "dialog+keypad",
+          "tried": [
+            "header › Settings › Machine › Default Spindle Speed (run from line on): TimeoutError: locator.click: Timeout 5000ms exceeded. (dialog+keypad-unreachable-1.png)",
+            "side pane › Tools › More › New › Tool #: TimeoutError: locator.click: Timeout 10000ms exceeded. (dialog+keypad-unreachable-2.png)"
+          ]
+        },
+        {
+          "window": "1280x800",
+          "browser": "chromium",
+          "cssHeight": 441,
+          "case": "text-keyboard",
+          "tried": [
+            "header › Settings › Machine › Spindle Load HAL Pin: TimeoutError: locator.click: Timeout 5000ms exceeded. (text-keyboard-unreachable-1.png)",
+            "side pane › MDI › the MDI line: TimeoutError: locator.click: Timeout 10000ms exceeded. (text-keyboard-unreachable-2.png)"
+          ]
+        },
+        {
+          "window": "1000x800",
+          "browser": "chromium",
+          "cssHeight": 441,
+          "case": "dialog+keypad",
+          "tried": [
+            "header › Settings › Machine › Default Spindle Speed (run from line on): TimeoutError: locator.click: Timeout 5000ms exceeded. (dialog+keypad-unreachable-1.png)",
+            "side pane › Tools › More › New › Tool #: TimeoutError: locator.click: Timeout 10000ms exceeded. (dialog+keypad-unreachable-2.png)"
+          ]
+        },
+        {
+          "window": "1000x800",
+          "browser": "chromium",
+          "cssHeight": 441,
+          "case": "text-keyboard",
+          "tried": [
+            "header › Settings › Machine › Spindle Load HAL Pin: TimeoutError: locator.click: Timeout 5000ms exceeded. (text-keyboard-unreachable-1.png)",
+            "side pane › MDI › the MDI line: TimeoutError: locator.click: Timeout 10000ms exceeded. (text-keyboard-unreachable-2.png)"
+          ]
+        }
+      ]
+    },
+    "zoom2-20261129T183911/firefox-1000x800.json": {
+      "windows": [
+        {
+          "window": "1000x800",
+          "rows": 8,
+          "rect": [
+            568.6,
+            91.3,
+            75.4,
+            32
+          ],
+          "dpr": 1.5,
+          "css_height": 461
+        }
+      ],
+      "fail": [],
+      "unreachable": [
+        {
+          "window": "1000x800",
+          "browser": "firefox",
+          "cssHeight": 461,
+          "case": "dialog+keypad",
+          "tried": [
+            "header › Settings › Machine › Default Spindle Speed (run from line on): TimeoutError: locator.click: Timeout 5000ms exceeded. (dialog+keypad-unreachable-1.png)",
+            "side pane › Tools › More › New › Tool #: TimeoutError: locator.click: Timeout 5000ms exceeded. (dialog+keypad-unreachable-2.png)"
+          ]
+        },
+        {
+          "window": "1000x800",
+          "browser": "firefox",
+          "cssHeight": 461,
+          "case": "text-keyboard",
+          "tried": [
+            "header › Settings › Machine › Spindle Load HAL Pin: TimeoutError: locator.click: Timeout 5000ms exceeded. (text-keyboard-unreachable-1.png)",
+            "side pane › MDI › the MDI line: TimeoutError: locator.click: Timeout 5000ms exceeded. (text-keyboard-unreachable-2.png)"
+          ]
+        }
+      ]
+    },
+    "zoom2-20261129T183911/firefox-1280x800.json": {
+      "windows": [
+        {
+          "window": "1280x800",
+          "rows": 8,
+          "rect": [
+            756.6,
+            91.3,
+            75.4,
+            32
+          ],
+          "dpr": 1.5,
+          "css_height": 461
+        }
+      ],
+      "fail": [],
+      "unreachable": [
+        {
+          "window": "1280x800",
+          "browser": "firefox",
+          "cssHeight": 461,
+          "case": "dialog+keypad",
+          "tried": [
+            "header › Settings › Machine › Default Spindle Speed (run from line on): TimeoutError: locator.click: Timeout 5000ms exceeded. (dialog+keypad-unreachable-1.png)",
+            "side pane › Tools › More › New › Tool #: TimeoutError: locator.click: Timeout 5000ms exceeded. (dialog+keypad-unreachable-2.png)"
+          ]
+        },
+        {
+          "window": "1280x800",
+          "browser": "firefox",
+          "cssHeight": 461,
+          "case": "text-keyboard",
+          "tried": [
+            "header › Settings › Machine › Spindle Load HAL Pin: TimeoutError: locator.click: Timeout 5000ms exceeded. (text-keyboard-unreachable-1.png)",
+            "side pane › MDI › the MDI line: TimeoutError: locator.click: Timeout 5000ms exceeded. (text-keyboard-unreachable-2.png)"
+          ]
+        }
+      ]
+    },
+    "zoom2-20261129T183911/firefox-900x1200.json": {
+      "windows": [
+        {
+          "window": "900x1200",
+          "rows": 10,
+          "rect": [
+            502.6,
+            112,
+            75.4,
+            32
+          ],
+          "dpr": 1.5,
+          "css_height": 715
+        }
+      ],
+      "fail": [],
+      "unreachable": []
+    }
+  },
+  "gate": {
+    "kind": "round",
+    "head": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "plan": [
+      "selection-guards",
+      "lint",
+      "build",
+      "unit-light",
+      "backend",
+      "ports-free",
+      "browser",
+      "firefox-core"
+    ],
+    "omitted": [
+      {
+        "check": "unit-heavy",
+        "reason": "no heavy file changed, reached or read for"
+      },
+      {
+        "check": "coverage",
+        "reason": "the coverage needs every set of the run — the merge gate runs it (replay step 5c)"
+      }
+    ],
+    "pending": [
+      {
+        "check": "live-twp",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/bulk_pipeline.py",
+          "lcnc-gateway/calc_lifetime.py",
+          "lcnc-gateway/gcode_canon.py",
+          "lcnc-gateway/gcode_parse_worker.py"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/hal_reader.py",
+          "lcnc-gateway/ws_fanout.py",
+          "lcnc-suite"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/command_policy.py",
+          "lcnc-gateway/gateway.py",
+          "lcnc-webui/src/OffsetPanel.vue",
+          "lcnc-webui/src/SafetyStrip.vue",
+          "lcnc-webui/src/SetupStrip.vue"
+        ]
+      }
+    ]
+  },
+  "source_sha256": {
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T171939-start/report.json": "8f2f21a7042786f117b943adb95e322e7da4cad038ced20f13c949fa0c58c602",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T171939-start/restore-post.json": "193d41aea46328f4ef7c68ac6375d2ee42366e69daca38e1a4b8d9042376d74c",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T173651-abort/report.json": "9f410d252b5ede81d6ff10a97e258eaf230f9736a006d224af36237fe28107c6",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T173651-abort/restore-post.json": "e57a30e70d4b502a15fa37cc61be3e41658edc656ac1204ad66ec7b7e78aa6d7",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T174943-fg5x-5axis_xyzac-python-wcs/report.json": "170b370cd3cd07675068e8a1abfe8a92dad4587c2e1b85b7978ce3f49bbd0ac6",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T174943-fg5x-5axis_xyzac-python-wcs/restore-post.json": "4c5a3b39caf06e36f93d5b53ff7dc60a94b2aa8e91f6d976440d20a623474abb",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T175946-fg5x-3axis_xyz-detector/report.json": "6c2c700f18a8926456c68471ef8582f7d4e67bf8078682f9bcefc5b4719bc91b",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T175946-fg5x-3axis_xyz-detector/restore-post.json": "05adfbe68b07465371e35cfaa7b895233fa1b2ca8745b04d5cf6c67a6add2a03",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T180528-fg5x-3axis_xyz-detector-interim/report.json": "9bd22f53f85780b055268588a4796e1093733aa927e986f2b5dc9d3eb2a6ecd7",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T180528-fg5x-3axis_xyz-detector-interim/restore-post.json": "7a0c0c1fcf0c93cec41a2198290a1fc35f0fcc2928d980831884b1370f75eee1",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T180745-3axis_xyz-nr-python/report.json": "55f4ae28ea616fdef98ca63e14821bb2a1c89296c66b251cc1a9f0e9036b1082",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T180745-3axis_xyz-nr-python/restore-post.json": "3b71c2518d566fbb565866322508e25deaac43ac4a972795c15621a3807606d0",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182138-3axis_xyz-nr-detector/report.json": "17f36e34bbf3af9682ab128c91b6af9f609e23c613c1269d34b627ef76b633cb",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182138-3axis_xyz-nr-detector/restore-post.json": "c1e37e6d7a1a2e1ed9c12ee340e87ebd594e9565f29934545ce64529e695b7f2",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182510-5axis_xyzac-nr-5axis/report.json": "d64ec8bbd1deb89825851939fc23d41cc1954cd0caff085acc0a86c9d8a4fde8",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182510-5axis_xyzac-nr-5axis/restore-post.json": "eb5552ac912c6d3dff81ca74183ea2d92ef28da61fbe7b721e5086c58b96fbd5",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182612-3axis_xyz-plugin/report.json": "cdafd35dbb66644439625ed5c8f37a78a48e6537d417253f12f3424f3486dd67",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182612-3axis_xyz-plugin/restore-post.json": "70fbc71f34560b71e3864c4f649842c0ba4053653884ecabce18a30758b5c73f",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182804-3axis_xyz-toplevel-missing/report.json": "3ffd97f58c3bf31802384fd08148220e3667a0c94ab8a86f3e34d61ac1787c36",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182804-3axis_xyz-toplevel-missing/restore-post.json": "1c79b621d26f146b4f4d188772f47701fb0a863bb8ebd7be7032b87043cf34ea",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182956-3axis_xyz-flood-15/report.json": "78cdef1e6a70e0dc040af728941439c061c83f5966360f3a99e9e25c52bd4583",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/20261129T182956-3axis_xyz-flood-15/restore-post.json": "b4361864a32d31e45b761b76733e18553d692f705d949afd3864c6b52a8396f2",
+    "/home/cnc/claude-work/start/integ-natives/runs/20261129T171939-start/logs/trace.ndjson": "84638e4ffdb52de0525628e0739b325f2c72d4767d0d0d470cb8cb1cf8bec26a",
+    "/home/cnc/claude-work/fg5x/nr-natives/runs/integ-20261129T180745-2dfa48db/summary.json": "46fa14ad818ed630c9855ec15c7874562e384f3d315770962c9930aa11bca3ae",
+    "/home/cnc/claude-work/abort/zoom-integ-20261129T171621/chromium.json": "749de1294cd058015ef0969851adc48715e971edfd57ab295720fd17a1d8db86",
+    "/home/cnc/claude-work/abort/zoom-integ-20261129T171621/firefox-1000x800.json": "2e9e26ce72fcefe9c351e4d50c6afd6475f16ec8ba906b7bf1cdc99dcc3e7b89",
+    "/home/cnc/claude-work/abort/zoom-integ-20261129T171621/firefox-1280x800.json": "ce1b672eacffbc474985f01d3ba8d0635620078a500fa7cf5fe1b2e2e7e629d0",
+    "/home/cnc/claude-work/abort/zoom-integ-20261129T171621/firefox-900x1200.json": "1ff9de92766c8e5ef1d6061d005f51eb0e7e752bebd5dba4ce9ce71660d86403",
+    "/home/cnc/claude-work/abort/zoom2-20261129T183911/chromium.json": "09a163e3b0c2e7273ad89db2f9a69d79353afaa4b0a808b3f708b20aba45719d",
+    "/home/cnc/claude-work/abort/zoom2-20261129T183911/firefox-1000x800.json": "73d19e4dfccca78f17a200487cb4b07a6d9526fdf641bd18fe9c2a176421019d",
+    "/home/cnc/claude-work/abort/zoom2-20261129T183911/firefox-1280x800.json": "57d05a8033b81b685438fc9ba7eb5ccac2c7f1565d6667f8570f376a8846a48b",
+    "/home/cnc/claude-work/abort/zoom2-20261129T183911/firefox-900x1200.json": "0be2c32dc87bd4e9ad059f64b21ccc508f37982a11a995f1ac4a80f4c3213370",
+    "/home/cnc/gate-tmp/integ-3.json": "606bd47ba0b4b4a1dc07beaf03fc075eef9a6fa9f19889c22c7f6f826dc3ee16"
+  },
+  "limits": [
+    "No own live or browser run.",
+    "Zoom unreachable cases are NOT passes.",
+    "No claim that NR20 or stored-row cache invalidation is implemented/proven by these checks.",
+    "N2 covers the post-M600 start sequence; not every M600 machine configuration."
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "round": "R533",
+  "base": "dbd14cab",
+  "head": "2dfa48dbb04b2b57e48b33ce7a508a9c37d7f1e0",
+  "scope": "Integration code review; no product edits; no own live/browser run; only Fake LinuxCNC tests in /tmp/codex-r533-review with -p conftest.",
+  "results": {
+    "targeted": "316 passed, 112 subtests passed",
+    "extra": "8 passed",
+    "mutations": "3/3 red, each two failed assertions; sources restored byte-for-byte",
+    "saved_evidence": "11 exact-head reports with completed restores; own W0-W4 assertions, N2/read/run join, 7 Abort rows, NR12/14/15 fields and zoom scope audit"
+  },
+  "commands": [
+    "git archive 2dfa48db | tar -x -C /tmp/codex-r533-review",
+    "timeout -k 2 120 /home/cnc/lcnc-suite-fg5x/lcnc-gateway/.venv/bin/python3 -B -m pytest --override-ini addopts= -q -p conftest -p no:cacheprovider test_coord_basis.py test_coord_gateway.py test_start_coord.py test_coord_basis_one_rule.py test_start_ask_gateway.py test_stop_lane.py test_bulk_pipeline.py",
+    "same interpreter and pytest flags: test_codex_r533.py",
+    "python3 -B /tmp/codex-r533-review/mutations.py /tmp/codex-r533-review",
+    "python3 /tmp/codex-r533-review/audit.py"
+  ],
+  "limits": [
+    "Two sandbox pytest attempts timed out; an independent asyncio.run(asyncio.to_thread(lambda:1)) also timed out (exit 124). Unsandboxed Fake-Controller tests passed; this is not counted as a product failure.",
+    "Audit initially assumed empty fail arrays in the first zoom run; corrected to retain its four incomplete helper-case failures and the second run's eight unreachable window/browser/case combinations. Old zoom metadata did not record innerHeight; absence is kept null.",
+    "No new full/merge gate run. Builder gate integ-3 is a round gate.",
+    "NR20 remains absent; stored-row invalidation is explicitly not implemented."
+  ],
+  "source_sha256": {
+    "lcnc-gateway/gateway.py": "bcc5063a9a87e28f0b007ff270f326f813761b6bee8116071ea4d4b03c297f84",
+    "lcnc-gateway/coord_basis.py": "32c17007ec27d413c6cd65380b30f93d9795c19d9f2a277790655ce0f5570904",
+    "lcnc-gateway/hal_reader.py": "3a94a0a2d148d4b8f391ccfb6a3805c7fa507dad8078e1a8ed133369e69d3489",
+    "lcnc-gateway/bulk_pipeline.py": "aaa8dd4da0d7725ab647b56fa072082e23b897bed845220ad3af5a1bdce7aa45",
+    "lcnc-gateway/test_start_coord.py": "adab564173efb77b46e8a0b63a5880d6f050c97cfdc89c1e2c4cc4c88ae33159",
+    "lcnc-gateway/test_coord_basis_one_rule.py": "d86f26c8cd7c2295072234e8944d5a2c102fa8db7c287a1d34f3f8084920490a",
+    "lcnc-gateway/test_start_ask_gateway.py": "85fa50144b2e54e807684b1c3c5b4b3bf315bb847ac1f231046b6610bc8ee787"
+  },
+  "review_prefix": {
+    "bytes": 1811534,
+    "sha256": "47db88c8b015656a670a58fe4dd1adc0be6da3b07c4f9d406d3cfd5c2ac4d43d"
+  },
+  "artifacts": {
+    "maschinentag.r533.codex-tests.txt": "c914e996a1dbe3cef17674ce68240ede7aa275b543b8e197002275c79503d624",
+    "maschinentag.r533.codex-tests-sandbox-timeout.txt": "5945bf825232de7f5dc31b31f5a86228aa9e0f8f1e9248c7385c9fb5fe19a648",
+    "maschinentag.r533.codex-tests-sandbox-diagnostic.txt": "b0ec48335a6c01f083c719db6bb40e5962ee26b70a8b384d1185a5d242403b04",
+    "maschinentag.r533.codex-probe.py": "413be006efa9403e85725ca407cbf6c9f256e8ab63f804332adb449f81907391",
+    "maschinentag.r533.codex-probe.txt": "005ebf9ab256fc03af46ac7bf4606476bd4ff73d6acfc745a5cecbdd730e6ab7",
+    "maschinentag.r533.codex-mutations.py": "aa585cdb3e431ee501c91dacdf28e586b931635c62a6d4d6c8fc196b85c8e6ea",
+    "maschinentag.r533.codex-mutations.json": "9ee5c656eaea2eb42e5194fc744276c9d47583b0e231b6e56a10554c61084881",
+    "maschinentag.r533.codex-audit.py": "4aca9bfb991b9009747e997b1f0a57238a5ccb7c93f6721e47fae1cb91bb5989",
+    "maschinentag.r533.codex-audit.json": "84b283b529a10797cbc77835a1b19ff335c0537562536ea1cfbbabc9be36ecb8",
+    "maschinentag.r533.codex-mutant-skip-coordinate-booking.txt": "72627671fd79d662bb903104c40a9fef8b3cf92f7cd8bc99ad39b4086b74dd6a",
+    "maschinentag.r533.codex-mutant-lose-fence-release.txt": "b0f6d9933d79db669225abdc1fed545a5df7ceeb27b0e87a8044fe631744c542",
+    "maschinentag.r533.codex-mutant-read-after-unchecked.txt": "7a7fb81bedc8029f752a6de18b2c1aa438d5fabebd2eb06967ce96d8b466d3dc"
+  }
+}

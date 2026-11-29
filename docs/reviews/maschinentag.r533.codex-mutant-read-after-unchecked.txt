@@ -1,0 +1,36 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_ TestIntegrationR533.test_start_failed_slot_then_consent_is_unverified_without_another_read _
+
+self = <test_codex_r533.TestIntegrationR533 testMethod=test_start_failed_slot_then_consent_is_unverified_without_another_read>
+
+    def test_start_failed_slot_then_consent_is_unverified_without_another_read(self):
+>       self.check_failed_slot_consent("start")
+
+test_codex_r533.py:83: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_codex_r533.py:77: in check_failed_slot_consent
+    self.assertEqual(len(reads), 1, "a late unchecked consent must not repeat the failed read")
+E   AssertionError: 2 != 1 : a late unchecked consent must not repeat the failed read
+_ TestIntegrationR533.test_step_failed_slot_then_consent_is_unverified_without_another_read _
+
+self = <test_codex_r533.TestIntegrationR533 testMethod=test_step_failed_slot_then_consent_is_unverified_without_another_read>
+
+    def test_step_failed_slot_then_consent_is_unverified_without_another_read(self):
+>       self.check_failed_slot_consent("step")
+
+test_codex_r533.py:86: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_codex_r533.py:77: in check_failed_slot_consent
+    self.assertEqual(len(reads), 1, "a late unchecked consent must not repeat the failed read")
+E   AssertionError: 2 != 1 : a late unchecked consent must not repeat the failed read
+=========================== short test summary info ============================
+FAILED test_codex_r533.py::TestIntegrationR533::test_start_failed_slot_then_consent_is_unverified_without_another_read
+FAILED test_codex_r533.py::TestIntegrationR533::test_step_failed_slot_then_consent_is_unverified_without_another_read
+2 failed, 4 deselected in 0.35s
+[GC] +139ms gen=2 duration=10.1ms collected=1025 uncollectable=0
+[GC] +146ms gen=2 duration=7.6ms collected=0 uncollectable=0
+[GC] +154ms gen=2 duration=7.6ms collected=0 uncollectable=0
+[GC] +161ms gen=2 duration=6.9ms collected=0 uncollectable=0
+[GC] +168ms gen=2 duration=7.0ms collected=0 uncollectable=0
+[GC] +175ms gen=2 duration=6.8ms collected=0 uncollectable=0

@@ -1,0 +1,36 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_ TestIntegrationR533.test_start_releases_its_fence_when_the_integrated_booker_raises _
+
+self = <test_codex_r533.TestIntegrationR533 testMethod=test_start_releases_its_fence_when_the_integrated_booker_raises>
+
+    def test_start_releases_its_fence_when_the_integrated_booker_raises(self):
+>       self.check_fence_on_coordinate_exception("start")
+
+test_codex_r533.py:55: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_codex_r533.py:51: in check_fence_on_coordinate_exception
+    self.assertFalse(gateway._calc_gen.fenced())
+E   AssertionError: True is not false
+_ TestIntegrationR533.test_step_releases_its_fence_when_the_integrated_booker_raises _
+
+self = <test_codex_r533.TestIntegrationR533 testMethod=test_step_releases_its_fence_when_the_integrated_booker_raises>
+
+    def test_step_releases_its_fence_when_the_integrated_booker_raises(self):
+>       self.check_fence_on_coordinate_exception("step")
+
+test_codex_r533.py:58: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_codex_r533.py:51: in check_fence_on_coordinate_exception
+    self.assertFalse(gateway._calc_gen.fenced())
+E   AssertionError: True is not false
+=========================== short test summary info ============================
+FAILED test_codex_r533.py::TestIntegrationR533::test_start_releases_its_fence_when_the_integrated_booker_raises
+FAILED test_codex_r533.py::TestIntegrationR533::test_step_releases_its_fence_when_the_integrated_booker_raises
+2 failed, 4 deselected in 0.37s
+[GC] +169ms gen=2 duration=10.0ms collected=1194 uncollectable=0
+[GC] +177ms gen=2 duration=7.6ms collected=0 uncollectable=0
+[GC] +184ms gen=2 duration=7.2ms collected=0 uncollectable=0
+[GC] +192ms gen=2 duration=7.4ms collected=0 uncollectable=0
+[GC] +199ms gen=2 duration=7.5ms collected=0 uncollectable=0
+[GC] +206ms gen=2 duration=6.9ms collected=0 uncollectable=0

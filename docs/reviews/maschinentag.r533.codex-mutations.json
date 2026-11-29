@@ -1,0 +1,20 @@
+[
+  {
+    "name": "skip-coordinate-booking",
+    "selection": "coordinate_booking_inside_fence",
+    "returncode": 1,
+    "red": true
+  },
+  {
+    "name": "lose-fence-release",
+    "selection": "releases_its_fence",
+    "returncode": 1,
+    "red": true
+  },
+  {
+    "name": "read-after-unchecked",
+    "selection": "failed_slot_then_consent",
+    "returncode": 1,
+    "red": true
+  }
+]

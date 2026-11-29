@@ -1,0 +1,8 @@
+........                                                                 [100%]
+8 passed in 0.47s
+[GC] +263ms gen=2 duration=10.2ms collected=1146 uncollectable=0
+[GC] +271ms gen=2 duration=7.5ms collected=0 uncollectable=0
+[GC] +278ms gen=2 duration=6.9ms collected=0 uncollectable=0
+[GC] +284ms gen=2 duration=6.5ms collected=0 uncollectable=0
+[GC] +291ms gen=2 duration=6.9ms collected=0 uncollectable=0
+[GC] +298ms gen=2 duration=7.0ms collected=0 uncollectable=0
