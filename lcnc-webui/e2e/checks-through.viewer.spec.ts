@@ -214,14 +214,25 @@ test("G6: the worker boundary sees no pause or resume through a drag, a dialog, 
   // a hidden tab
   await setHidden(page, true);
   await setHidden(page, false);
-  // the gateway re-parses the displayed program, then a publication (a decode)
+  expect(await tap(), "a drag, a dialog, a hidden tab: no pause").toEqual([]);
+  // the gateway re-parses the displayed program — a check COMPUTING at the
+  // parse signal (where the re-parse pause sat: a pause of a check not busy
+  // posts nothing, and the guard would be green for the wrong reason)
+  await computing(page);
   await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: { reason: "file_changed", file: "/g6.ngc",
     expected_ms: null, started_ms: Date.now(), queued: false, superseded: 0, phase: "running" } } });
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag!.getPathBasis!().hold)).toBe("parsing");
+  expect((await activity(page)).busy, "a check computing in the re-parse").toBe(true);
+  expect(await tap(), "the re-parse paused nothing").toEqual([]);
   await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: null } });
+  // a publication: its payload decodes while the earlier check still
+  // computes (where the decode pause sat)
+  expect((await activity(page)).busy, "a check computing through the decode").toBe(true);
   const s6 = (await activity(page)).starts;
   await publishFile("/g6.ngc", 9602);
   // the publication's OWN check (the earlier one is cancelled by it): parked below
   await expect.poll(async () => (await activity(page)).starts, { timeout: 30_000 }).toBeGreaterThan(s6);
+  expect(await tap(), "the decode paused nothing").toEqual([]);
   await computing(page);
   // a rotary jog parks the check, a settled pose continues it (the park: a stop, never a pause)
   await ctl({ op: "status_delta", data: { rotary_abc: [5, 0, 0] } });
