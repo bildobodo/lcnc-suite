@@ -191,6 +191,23 @@ try {
     try {
       if (s.do === "witness_on") {
         await diag(() => window.__viewerDiag?.setCollisionWitness?.(true)); rec("witness_on");
+      } else if (s.do === "limits") {
+        // the measurement's diag seams (decisions checks-through deviation 15):
+        // the lifted runaway backstop and the shard count, read back and
+        // recorded — the run report names them; absent = the product's own
+        const back = await page.evaluate((s) => {
+          const d = window.__viewerDiag;
+          if (s.maxSamples != null) d?.setCollisionMaxSamples?.(s.maxSamples);
+          if (s.shards != null) d?.setCollisionShards?.(s.shards);
+          return { maxSamples: d?.getCollisionMaxSamples?.() ?? null, seam: !!d?.setCollisionMaxSamples };
+        }, s);
+        rec("limits", { asked: { maxSamples: s.maxSamples ?? null, shards: s.shards ?? null }, ...back });
+        out.limits = { asked: { maxSamples: s.maxSamples ?? null, shards: s.shards ?? null }, ...back };
+        if (s.maxSamples != null && back.maxSamples !== s.maxSamples) {
+          out.errors.push(`limits: maxSamples ${s.maxSamples} asked, the page holds ${back.maxSamples} — nothing run`);
+          save();
+          throw new Error(out.errors.at(-1));
+        }
       } else if (s.do === "sim") {
         await click(page.getByTitle("Settings", { exact: true }));
         const settings = page.getByRole("dialog", { name: "Settings", exact: true });

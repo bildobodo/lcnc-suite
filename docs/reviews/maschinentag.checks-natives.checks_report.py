@@ -131,7 +131,13 @@ def main(run: Path) -> int:
            "raf_after_hidden": [r.get("raf") for r in probe.get("records", []) if r.get("kind") == "vis_after_exit"],
            # each camera phase's drag: did it move the camera (else it proves nothing)
            "camera_moved": [r.get("moved") for r in probe.get("records", []) if r.get("kind") == "camera_moved"],
-           "spindle_tool": ck.get("spindle_tool")}
+           "spindle_tool": ck.get("spindle_tool"),
+           # the measurement's diag seams as asked and as the page held them (deviation 15)
+           "limits": {"asked": ck.get("limits"), "page": probe.get("limits")},
+           # every check the page started, with the limit and shards its request named
+           "requests": [{"id": e.get("id"), "max_samples": e.get("max_samples"), "max_shards": e.get("max_shards"),
+                         "run_gen": e.get("run_gen")}
+                        for e in inst.get("trace", []) if e.get("tag") == "browser.collision.sweep_start"]}
     (run / "checks-report.json").write_text(json.dumps(out, indent=1))
     ok = all(v["ok"] for v in out["verdicts"]) and not skipped and len({n.split("#")[0] for n in names}) == 6
     print(json.dumps({"phases_ok": ok, "verdicts": [(v["phase"], v["ok"], v["why"][:2]) for v in out["verdicts"]],

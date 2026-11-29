@@ -120,6 +120,10 @@ def make_step(nr, args):
         # the baseline's run: the program started and aborted, no check
         steps.append({"do": "phase", "name": "base_run", "kind": "run", "ms": 60_000, "ticks": False,
                       "ready": str(run / "base_run.ready"), "go": str(run / "base_run.go"), "done": str(run / "base_run.done")})
+        if args.max_samples is not None or args.shards is not None:
+            # the measurement's diag seams, before the first check (deviation 15)
+            steps.append({"do": "limits", "maxSamples": args.max_samples, "shards": args.shards})
+        rep["limits"] = {"max_samples": args.max_samples, "shards": args.shards}
         steps += [{"do": "witness_on"}, {"do": "sim", "on": True}, {"do": "computing", "timeout": 600_000},
                   {"do": "log", "name": "first", "clear": True}]
         n = 0
@@ -232,6 +236,9 @@ def main(argv=None) -> int:
     ap.add_argument("--rows", type=int, default=200)
     ap.add_argument("--length", type=float, default=400.0)
     ap.add_argument("--pitch", type=float, default=2.0)
+    ap.add_argument("--max-samples", type=int, default=None,
+                    help="the measurement's lifted runaway backstop (diag seam, deviation 15); absent = the product's")
+    ap.add_argument("--shards", type=int, default=None, help="the check's shard count (diag seam); absent = the worker's")
     ap.add_argument("--display", choices=["xvfb", "screen", "headless"], default="xvfb",
                     help="xvfb: headful on xvfb-run -a; screen: the VM's :0; headless: no window")
     a = ap.parse_args(argv)
