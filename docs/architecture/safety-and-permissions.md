@@ -1497,6 +1497,31 @@ second definition of any module-level name in a gateway module. It is read at
 the entry and the record (`run_start_check`) and at the AUTO write's last term
 (`_coord_start_reason`).
 
+**The entry predicts the start's own read slot** (F-G5X v5 §1.1, the
+integration). The entry decides before any write; F-G5X's read slot runs after
+the preparation, before `set_mode(AUTO)`. On a PYTHON path whose capability
+allows the automatic read (`untried` / `ok` / `failed`, `may_attempt_full`),
+with the START need UNCONFIRMED (not INCONSISTENT), no redeemed `unchecked`
+consent, for Cycle Start and Step from idle (`_coord_start_pending`), the entry
+does not ask for the basis — like the toolsetter prediction —
+(`run_start_check(coord_pending=True)` skips the basis term, never R507's
+contradiction). The slot's full read decides at the RECORD: CONFIRMED →
+verified, no question ("run to M2, then start" never asks, operator Q508-1b —
+and the first start after an update); INCONSISTENT → the record asks with the
+finding; a read failure → capability `failed`, the record asks "Full coordinate
+read failed — …" (MT-I64 keeps that ask reachable: the slot's MDI is no run).
+PATH UNKNOWN, DETECTOR (no `[PYTHON]`), `error` / `unavailable` or a known
+INCONSISTENT: the entry asks, nothing written, the reason in the question; a
+consent runs unverified. A redeemed `unchecked` consent makes NO read
+(`_coord_start_read(unchecked=True)`): the run stays unverified (v5 §1.1 last
+row, §3). Run from line: unchanged — asks at the entry, no read (§1.3). The
+page shows F-G5X's coordinate reasons VERBATIM (`startCheck.isCoordReason`;
+`startCheck.test.ts` reads `coord_basis.py`'s and the START term's literals).
+Guards: `test_start_coord.py` (the three points × both bases, after a run,
+the first start, the record's finding and failed read, a known finding at the
+entry, no read under `unchecked`), F-G5X's `TestStart` with the REAL hooks,
+`test_bulk_pipeline` (`coord_pending` never skips the contradiction).
+
 **Guards.** `test_start_ask.py` (the pure rule), `test_start_ask_gateway.py`
 (the chain once, the record and the write, the fence, the void, the
 disposition boundary, run from line, the reply echo, the toolsetter

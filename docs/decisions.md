@@ -12303,6 +12303,14 @@ The metadata are now CHANGED before the table is replaced too (an entry that is 
 
 **Follow-up review R522 (2026-11-29; MT-I54 and MT-I56 closed, MT-I55's cases fixed; new MT-I64):** the late-question check counted every busy interpreter as "a run began" — the start's OWN preparation (the skip flag `#3116=0`, the toolsetter values) writes MDI before its record and AUTO write, so the valid ask at the record (publication changed) ended "superseded" with no question and no reason. Now only a PROGRAM run — its run record sent, AUTO, the interpreter busy, by its run id (App `programRunId`) — or a program change marks a sent attempt; a busy interpreter alone closes an OPEN question only (`machineBusy`). Codex's preparation probe: red at bfabf7d9, green now.
 
+## 2026-11-29 — The start question × F-G5X step 1: the entry predicts the read slot (integration)
+
+**Problem (found at the integration):** the start question's ENTRY decides before any write; F-G5X's read slot runs after the preparation, before AUTO. After any program run (ALL booked) and on the first start of a fresh instance, the entry found the basis unconfirmed and asked — the slot that would confirm it never got its turn (against operator Q508-1b), and an `unchecked` consent was followed by a read that verified the run anyway.
+
+**Decision (coordinator, from the agreed F-G5X v5 §1.1–§1.3 table — no operator question):** the entry predicts the slot (as the toolsetter prediction): PYTHON path, capability `untried`/`ok`/`failed`, START need UNCONFIRMED, no redeemed `unchecked` consent, Cycle Start / Step from idle → no question at the entry; the slot's read decides at the record (CONFIRMED verified; INCONSISTENT the record asks with the finding; a failed read → `failed`, the record asks). PATH UNKNOWN, DETECTOR, `error`/`unavailable`, a known INCONSISTENT → the entry asks, nothing written. A redeemed `unchecked` → no read, unverified. Run from line unchanged. The page shows the coordinate reasons verbatim (they were all "Preview is not the start state"). The start branch's None stub is deleted; one definition, guarded.
+
+**Evidence:** `test_start_coord.py`, F-G5X's `TestStart` with the real hooks, `test_bulk_pipeline` (`coord_pending`), `startCheck.test.ts` (the reasons verbatim, ≤ 60); mutants: pending never, without the capability check, for run from line, for a known INCONSISTENT; the slot reading under `unchecked`; `run_start_check` ignoring `coord_pending`; the page without the verbatim pass-through — each red.
+
 ## 2026-11-26 — F-G5X step 1: the coordinate basis is protected, not repaired (plans v1–v6, Codex R508–R513)
 
 **Decision.** The gateway owns ONE ledger of what it knows about the frame
