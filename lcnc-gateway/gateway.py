@@ -7540,6 +7540,10 @@ _servo_period_cache: Optional[Tuple[Any, Optional[float]]] = None
 #: WITHOUT a bracket makes the current witness unknown, whatever the history
 #: holds (Codex R545 MT-I71)
 _servo_latest: Optional[Tuple[Any, bool, float, Any]] = None
+#: the history and `_servo_latest` are taken by the status loop (_sl_tick)
+#: AND by a move-off write's thread (its final admission, MT-I71): one lock,
+#: re-entrant (the witness takes, judges and reads under it)
+_servo_lock = threading.RLock()
 _sl_step_ids = itertools.count(1)
 #: a reader read at most this old (monotonic) counts as "now" for an admission
 SL_WITNESS_FRESH_S = 0.25
@@ -7605,25 +7609,36 @@ def _sl_take_servo_reads(state: Any) -> None:
     sr = snap.get("servo_read") if isinstance(snap, dict) else None
     seq = snap.get("seq") if isinstance(snap, dict) else None
     lk = current_link()
-    if _servo_latest is not None and _servo_latest[3] is not lk:
-        _servo_hist.clear()
     try:
         arrival = float(state[1])
     except (IndexError, TypeError, ValueError):
         arrival = float("nan")
-    _servo_latest = (seq, isinstance(sr, dict), arrival, lk)
-    if not isinstance(sr, dict) or (_servo_hist and _servo_hist[-1][0] == seq):
-        return
-    try:
-        rows = [(float(r[0]), float(r[1]), bool(r[2])) for r in sr["joints"]]
-        _servo_hist.append((seq, float(sr["r0"]), float(sr["r1"]), float(sr["clock_a"]), float(sr["clock_b"]), rows))
-    except (KeyError, TypeError, ValueError, IndexError):
-        return
+    with _servo_lock:
+        latest = _servo_latest
+        if latest is not None and latest[3] is not lk:
+            _servo_hist.clear()
+        elif latest is not None and arrival < latest[2]:
+            # an OLDER snapshot than one already taken (the other thread got
+            # a newer one first): it neither regresses "now" nor the history
+            return
+        _servo_latest = (seq, isinstance(sr, dict), arrival, lk)
+        if not isinstance(sr, dict):
+            return
+        try:
+            rows = [(float(r[0]), float(r[1]), bool(r[2])) for r in sr["joints"]]
+            read = (seq, float(sr["r0"]), float(sr["r1"]), float(sr["clock_a"]), float(sr["clock_b"]), rows)
+        except (KeyError, TypeError, ValueError, IndexError):
+            return
+        if _servo_hist and (_servo_hist[-1][0] == seq or not read[1] > _servo_hist[-1][1]):
+            return                      # the same read, or not newer: newest stays last
+        _servo_hist.append(read)
 
 
 def _sl_reads_for(joint: int, since: Optional[float] = None) -> List[_sl.ServoRead]:
     out: List[_sl.ServoRead] = []
-    for _seq, r0, r1, ca, cb, rows in list(_servo_hist):
+    with _servo_lock:
+        hist = list(_servo_hist)
+    for _seq, r0, r1, ca, cb, rows in hist:
         if since is not None and r0 <= since:
             continue
         if 0 <= joint < len(rows):
@@ -7642,6 +7657,11 @@ def _sl_witness(joint: int) -> Tuple[Optional[_sl.ServoRead], Optional[str]]:
     state = _reader_state_now()
     if state is None:
         return None, _sl.WITNESS_STALE                 # the reader lost: unknown NOW
+    with _servo_lock:                                  # take, judge and read as ONE view
+        return _sl_witness_locked(joint, state)
+
+
+def _sl_witness_locked(joint: int, state: Any) -> Tuple[Optional[_sl.ServoRead], Optional[str]]:
     _sl_take_servo_reads(state)
     latest = _servo_latest
     if latest is None or not latest[1]:

@@ -364,8 +364,15 @@ class MoveOff:
             return STOP_FAILED
         return RUNNING
 
+    def _spend_step(self) -> None:
+        # a step is a one-shot: whatever its write did, no release packet
+        # comes for it (idempotent beside __post_init__, Codex R545 MT-I74)
+        if self.kind == "step":
+            self.end_gesture("one-shot")
+
     def written(self, new_serial: Any, now: float) -> None:
         """The motion write returned; book it only with a NEW int serial."""
+        self._spend_step()
         if isinstance(new_serial, int) and not isinstance(new_serial, bool) and new_serial != self.prev_serial:
             self.jog_serial = new_serial
             self.booked_t = now
@@ -375,6 +382,7 @@ class MoveOff:
             self.note("unchanged serial", new_serial)
 
     def write_raised(self) -> None:
+        self._spend_step()
         self.phase = "unclear"
         self.note("write raised")
 

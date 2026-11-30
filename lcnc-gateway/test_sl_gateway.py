@@ -110,7 +110,8 @@ class _SL(_Lease):
         os.write(fd, INI.encode())
         os.close(fd)
         self.addCleanup(os.unlink, self.ini)
-        for name in ("_axis_joint_cache", "_servo_period_cache", "_joint_acc_cache", "_move_off", "_sl_latch"):
+        for name in ("_axis_joint_cache", "_servo_period_cache", "_joint_acc_cache", "_move_off", "_sl_latch",
+                     "_servo_latest"):
             p = mock.patch.object(gateway, name, None)
             p.start()
             self.addCleanup(p.stop)
@@ -445,6 +446,21 @@ class TheWriteBoundary(_SL):
         self.assertTrue(r["ok"], r)
         self.assertEqual([w[:3] for w in self.jog_writes()], [(JC, 0, 0)], "a teleop jog, never a FREE one")
         self.assertEqual(current().stat.motion_mode, linuxcnc.TRAJ_MODE_TELEOP)
+
+    def test_an_older_snapshot_taken_late_regresses_nothing(self):
+        # the status loop and a write's thread both take the reader's reads
+        # (MT-I71 put the witness on the write thread): one that read an
+        # OLDER snapshot and takes it second changes neither "now" nor the
+        # history's order — the newest read stays last
+        t = time.monotonic()
+        old, new = self._snap(), self._snap()
+        gateway._sl_take_servo_reads((new, t))
+        gateway._sl_take_servo_reads((old, t - 0.03))
+        self.assertEqual(gateway._servo_latest[0], new["seq"])
+        self.assertEqual(gateway._servo_hist[-1][0], new["seq"])
+        self.assertNotIn(old["seq"], [h[0] for h in gateway._servo_hist])
+        r0s = [h[1] for h in gateway._servo_hist]
+        self.assertEqual(r0s, sorted(r0s))
 
     def test_a_step_whose_write_gave_no_serial_is_ended_by_off(self):
         self.cmd.broken.add("jog")
