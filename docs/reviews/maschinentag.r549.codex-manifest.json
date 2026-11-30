@@ -1,0 +1,38 @@
+{
+  "review": "R549",
+  "verdict": "agreement",
+  "created_at": "2026-11-30T18:36:24.069720+00:00",
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "product_head": "dafa5bdbcaf4cf28626449fbacef22ee837dcab9",
+  "re_review_from": "42e987ebc8a83ae675b82c7e5439b9b4ff2977e8",
+  "document_head_at_append": "c69f05cacc1b268d5abddb6496b8fe9302a0cb35",
+  "review_file": "docs/reviews/maschinentag.review.md",
+  "append_line": 13010,
+  "before_sha256": "a13581fb9915fe5be7f5772e945c493fd0cb29d7f3270a89f92f526eb838842d",
+  "after_sha256": "7c2579a65effe3499cfdcc4356973f2bb4658769882b02ac98525774dffab6e9",
+  "appended_sha256": "8e8325549bbd366b84259622001ebfa7b1b22c0a9280fb8ab96293b9acecde7a",
+  "prefix_preserved": true,
+  "closed_findings": [
+    "MT-I71 rest",
+    "MT-I72 rest"
+  ],
+  "open_findings": [],
+  "evidence": {
+    "docs/reviews/maschinentag.r549.codex-tests.txt": "cc85e1194c6a75e2a841a262bd5db628ef74a854214c3498b3da02445403dd9b",
+    "docs/reviews/maschinentag.r549.codex-tests.xml": "a46eef6db2428a921ff2eb0fe5542d6e9cd95024adb24c696facec3cfa7d9b01",
+    "docs/reviews/maschinentag.r549.codex-audit.py": "cbf9c38d75332afaca0078950c77793949e38eda357494789d19081882e1cc12",
+    "docs/reviews/maschinentag.r549.codex-audit.json": "d23ce88c3ee3be9332cf1c2e7e6fd52344220f332227cf8c225a79ea7f5d0ce7"
+  },
+  "execution": {
+    "own_tests": "319 testcase entries pass, including unchanged R545 8/8 and R547 4/4; JUnit suite counter 1007 retained separately.",
+    "live": "No reviewer native or TWP run; saved exact-head gate, 14/14 natives, and 9/9 TWP programs audited.",
+    "product_changes": "None. Own tests only in archived copy, live tree used only for docs and handshake."
+  },
+  "reproduce": {
+    "setup": "git archive dafa5bdb into /tmp/codex-r549-review/tree; copy R545/R547 codex-probe.py unchanged to lcnc-gateway/test_codex_r545.py and test_codex_r547.py.",
+    "cwd": "/tmp/codex-r549-review/tree/lcnc-gateway",
+    "command": "PYTHONDONTWRITEBYTECODE=1 LCNC_LOG_DIR=/tmp/codex-r549-review/logs timeout -k 5 90 /home/cnc/lcnc-suite-sl/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p conftest -p no:cacheprovider test_soft_limit.py test_sl_gateway.py test_sl_reader.py test_hal_bridge.py test_codex_r545.py test_codex_r547.py test_command_dispatch.py test_button_gates_e.py test_payload_contract.py --junitxml=/tmp/codex-r549-review/tests.xml",
+    "audit": "python3 -B /tmp/codex-r549-review/audit.py > /tmp/codex-r549-review/audit.json (saved artifacts only)"
+  },
+  "operator_question": null
+}

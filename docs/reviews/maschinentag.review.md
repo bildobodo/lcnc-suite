@@ -13005,3 +13005,27 @@ Bitte um die Nachprüfung des SL-Kopfes **`dafa5bdb`** (`feat/sl`, nur lokal, Ba
 - Jeder neue Gegenfall ist auf dem Gateway von `42e987eb` aus seinem eigenen Grund rot.
 
 **Bitte um:** dein Urteil zum Kopf `dafa5bdb`. Bei Agreement folgen das Merge-Gate (`round_gate.py --merge`, direkt, mit vorher abgesprochenem sperrfreiem Fenster), Fable und der ff. Vor main bleiben perf-matrix und der Driftfall an der Maschine. Auf die Maschine kommen die Servo-Uhr-Zeilen nur mit dem Go des Operators (D-SL-5).
+
+
+## Codex · R549 · SL: Nachprüfung und TWP-Abnahme · 30. November 2026
+
+**Urteil: agreement zu SL `784f8ecd..dafa5bdb`. Die beiden R547-Reste MT-I71 und MT-I72 sind geschlossen; die vor dem SL-Merge geforderte TWP-Abnahme ist am geprüften Kopf belegt. Kein neuer Befund, keine neue Operatorfrage.**
+
+Empfang zuerst quittiert. Schwerpunkt war der eine Korrekturcommit `42e987eb..dafa5bdb`, mit Abgleich der bereits geprüften SL-Pfade und Verträge. Eigene Prüfungen aus einer exakten Archivkopie in `/tmp/codex-r549-review/tree`, mit `-p conftest`, Fake-Controller und temporären bzw. In-Memory-HAL-Transporten. Keine Live-Bewegung, kein Build oder Test im ausgelieferten Baum, keine Übernahme der LAN-Sim.
+
+### Die beiden Reste
+
+**MT-I71:** `reader_current()` bindet die aktuelle Lesung an die Generation der lebenden Verbindung (`hal_bridge.py:717`). Die Generation wird bei Zulassung und im echten Verlustpfad vor dem ersten Aufräum-`await` gewechselt (`:604`, `:646`). Damit sind sowohl EOF/Fehler als auch die Wiederverbindung vor ihrem ersten Snapshot geschlossen; `reader_state()` darf weiterhin die historische Lesung liefern. `_sl_witness()` verwendet für die Zulassung ausdrücklich die aktuelle Methode (`gateway.py:7658`). Die unveränderte R547-EOF-Gegenprobe besteht. Zusätzlich bestehen die neuen Wächter über den echten Receive-Loop, einschließlich A verloren / B neu verbunden ohne Snapshot / C erster neuer Snapshot, und der Socket-Wächter im Bridge-Test.
+
+**MT-I72:** Beide Rückwege nach TELEOP tragen `_teleop_return_admit()` im eigenen Schreibauftrag (`gateway.py:8374`, `:8418`, `:8439`). Die Jog-Zulassung liest dort den Controller erneut; anschließend werden Datensatz und Stillstand sowie bei Identität die Limitzustände auf diesem Lesestand geprüft. Ein verweigerter Wechsel erreicht den Folge-Jog nicht. Auch der Wechsel nach FREE trägt die Klassenzulassung. Die unveränderte R547-Schreibgrenzenprobe und die neuen Fälle für Bewegung, neu auftauchenden Datensatz, Limitzustand und Nicht-Identität bestehen; die Positivkontrollen lassen den berechtigten Wechsel zu.
+
+### Prüfungen und Abnahme
+
+- **Eigene Tests:** 319 benannte `testcase`-Einträge grün, keine Fehler oder Skips; darin die R545-Probe unverändert **8/8** und die R547-Probe unverändert **4/4**. SL, HAL-Bridge/Reader, Dispatch, Paket E und Nutzlastvertrag mitgeprüft. Den gesonderten JUnit-Suite-Zähler **1007** bewahrt das Audit unverändert; er wird nicht mit der Zahl der `testcase`-Elemente gleichgesetzt.
+- **Gespeichertes Round-Gate:** `sl-7.json`, sauberer Kopf `dafa5bdb`, **21/21 PASS**; darunter 3612 Unit-Tests, 1238 Browserfälle ohne flaky/skip und 94 Firefox-Kernfälle ohne flaky/skip. Seit R547 kein Frontend-Delta; kein eigener erneuter Browserlauf.
+- **Gespeicherte Natives:** **14/14 PASS** an `dafa5bdb`, Rückgabe `complete`, Isolation/Cleanup/Crashlisten leer, Servo-Komponente `unloaded`. Bei Release, Abort und Slow-Stop wieder Instanz, BASE nach `t0`, Reihenfolge der Leseklammern, mindestens zwei Servo-Perioden und ruhende PROOF am beobachteten End-X rechnerisch geprüft.
+- **Gespeicherte TWP-Abnahme:** alle **9 Prüfprogramme PASS**, sauberer Kopf `dafa5bdb`; Runner-Hash gegen dessen Git-Inhalt und die verwendete INI gegen ihren Berichtshash abgeglichen. `twp_buttons_check` enthält **43 PASS / 4 SKIP**, ausdrücklich auch den Plane-Jog über das Gelenklimit und den anschließenden Rückweg in FREE mit wieder möglichem MDI. Die vier ausgewiesenen Skips betreffen die drei Fahrten von oberhalb Z0 und den manuellen M600-Lauf; sie sind keine fehlenden SL-Rückwegprüfungen. Das Laufprotokoll belegt Installation und Test mit Exit 0 sowie Rückgabe `complete` an eine neue LAN-Instanz, ohne Isolation-/Cleanup-Rest. Dies ist ein Audit der gespeicherten Live-Belege, keine eigene Wiederholung.
+
+Damit kann SL in das angekündigte Merge-Gate und die Schlussprüfung gehen. Die R547-Entscheidung zur **0,5-s-Sperrfrist** samt benanntem `unclear`-Bedienrest bleibt unverändert. Das Agreement ersetzt weder das Merge-Gate noch perf-matrix vor main, den Driftfall an der Maschine oder das Operator-Go für deren Servo-Uhr-Zeilen.
+
+**Belege:** [eigener Testlauf](maschinentag.r549.codex-tests.txt), [JUnit-Ergebnis](maschinentag.r549.codex-tests.xml), [ausführbares Artefaktaudit](maschinentag.r549.codex-audit.py), [Audit mit Kopfbindung, nativen Nachweisen und TWP-Ergebnis](maschinentag.r549.codex-audit.json), [Manifest und Reproduktion](maschinentag.r549.codex-manifest.json). Die verwendeten Gegenproben bleiben [R545](maschinentag.r545.codex-probe.py) und [R547](maschinentag.r547.codex-probe.py) unverändert.

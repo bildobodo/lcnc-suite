@@ -1,0 +1,587 @@
+{
+  "review": "R549",
+  "head": "dafa5bdbcaf4cf28626449fbacef22ee837dcab9",
+  "verdict": "agreement",
+  "closed": [
+    "MT-I71 rest",
+    "MT-I72 rest"
+  ],
+  "own_tests": {
+    "testcase_nodes_passed": 319,
+    "suite_attributes": {
+      "name": "pytest",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "1007",
+      "time": "10.033",
+      "timestamp": "2026-11-30T19:31:45.224431+01:00",
+      "hostname": "debian"
+    },
+    "by_file": {
+      "test_soft_limit": 27,
+      "test_sl_gateway": 33,
+      "test_sl_reader": 4,
+      "test_hal_bridge": 25,
+      "test_codex_r545": 8,
+      "test_codex_r547": 4,
+      "test_command_dispatch": 130,
+      "test_button_gates_e": 41,
+      "test_payload_contract": 47
+    },
+    "r545_r547_probes_unchanged": true
+  },
+  "gate": {
+    "path": "/home/cnc/gate-tmp/sl-7.json",
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS"
+      },
+      {
+        "name": "lint",
+        "status": "PASS"
+      },
+      {
+        "name": "build",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "tests": 3612,
+        "passed": 3612,
+        "failed": 0
+      },
+      {
+        "name": "backend",
+        "status": "PASS"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "tests": 1238,
+        "passed": 1238,
+        "failed": 0,
+        "flaky": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1238
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "tests": 94,
+        "passed": 94,
+        "failed": 0,
+        "flaky": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      }
+    ],
+    "pending_as_recorded": [
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "examples/sim_config/hallib/lcnc_webui.hal",
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/hal_bridge.py",
+          "lcnc-gateway/hal_reader.py",
+          "lcnc-gateway/status_runtime.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/soft_limit.py",
+          "lcnc-webui/src/JogStrip.vue",
+          "lcnc-webui/src/jointJog.ts"
+        ]
+      }
+    ]
+  },
+  "native": {
+    "path": "/home/cnc/claude-work/softlimit/natives/runs/20261130T180127-sl/report.json",
+    "verdict": "PASS",
+    "rows": [
+      {
+        "case": "home-all",
+        "status": "PASS",
+        "detail": "as expected"
+      },
+      {
+        "case": "home-joint-0",
+        "status": "PASS",
+        "detail": "as expected"
+      },
+      {
+        "case": "home-joint-1",
+        "status": "PASS",
+        "detail": "as expected"
+      },
+      {
+        "case": "home-joint-2",
+        "status": "PASS",
+        "detail": "as expected"
+      },
+      {
+        "case": "sl-held-updates",
+        "status": "PASS",
+        "detail": "X 11.399999323065053 (target 11.4); motion writes 1; absorbed 5; ends ['done']"
+      },
+      {
+        "case": "sl-narrow-joint",
+        "status": "PASS",
+        "detail": "X 10.349999323065052 (target 10.35, inside the joint window)"
+      },
+      {
+        "case": "sl-release-midway",
+        "status": "PASS",
+        "detail": "X 10.214000000000262; ends ['stopped']"
+      },
+      {
+        "case": "sl-new-try",
+        "status": "PASS",
+        "detail": "X 11.399999323065057 (target 11.4)"
+      },
+      {
+        "case": "sl-abort",
+        "status": "PASS",
+        "detail": "ends ['aborted']; X 10.217000000000265"
+      },
+      {
+        "case": "sl-refusals",
+        "status": "PASS",
+        "detail": "toward 'jog_cont refused: X past its min limit — jog X+ to move off'; other 'jog_cont refused: Move X off its limit first'; lease-less 'jog_cont refused: Move-off needs a held jog from the page'"
+      },
+      {
+        "case": "sl-frozen-clock",
+        "status": "PASS",
+        "detail": "refusal 'jog_cont refused: Servo clock not read — wait for the HAL reader'"
+      },
+      {
+        "case": "sl-step-max",
+        "status": "PASS",
+        "detail": "ends ['done']; X 9.000000676934945 (target 9.0)"
+      },
+      {
+        "case": "sl-slow-stop",
+        "status": "PASS",
+        "detail": "ends ['stopped']; braking under the record True; first frame without it in position True; latch timeouts 1; PROOF pos 10.5202 vel 0.0 inpos True; X 10.520199999999999"
+      },
+      {
+        "case": "sl-eoffset",
+        "status": "PASS",
+        "detail": "ends ['done']; Z after the move-off -8.399999323066458 (target -8.4); teleop return: -8.399999323066458 → -8.499964495258714 (teleop True)"
+      }
+    ],
+    "proofs_checked": {
+      "sl-release-midway": {
+        "evidence": {
+          "kind": "stop",
+          "serial": 58,
+          "t0": 2990920.177202895,
+          "period": 0.001,
+          "base": {
+            "r0": 2990920.355384476,
+            "clock_a": 29.55700000001314,
+            "clock_b": 29.55700000001314,
+            "r1": 2990920.355401142,
+            "pos": 10.214000000000262,
+            "vel": 0.0,
+            "inpos": true
+          },
+          "proof": {
+            "r0": 2990920.561071444,
+            "clock_a": 29.763000000013392,
+            "clock_b": 29.763000000013392,
+            "r1": 2990920.561089611,
+            "pos": 10.214000000000262,
+            "vel": 0.0,
+            "inpos": true
+          }
+        },
+        "instance": [
+          3584892,
+          299088979
+        ],
+        "base_already_at_rest": true
+      },
+      "sl-abort": {
+        "evidence": {
+          "kind": "abort",
+          "serial": 66,
+          "t0": 2990924.927614352,
+          "period": 0.001,
+          "base": {
+            "r0": 2990925.09762121,
+            "clock_a": 34.299000000010764,
+            "clock_b": 34.299000000010764,
+            "r1": 2990925.097638044,
+            "pos": 10.217000000000265,
+            "vel": 0.0,
+            "inpos": true
+          },
+          "proof": {
+            "r0": 2990925.309515133,
+            "clock_a": 34.51100000001027,
+            "clock_b": 34.51100000001027,
+            "r1": 2990925.309531592,
+            "pos": 10.217000000000265,
+            "vel": 0.0,
+            "inpos": true
+          }
+        },
+        "instance": [
+          3584892,
+          299088979
+        ],
+        "base_already_at_rest": true
+      },
+      "sl-slow-stop": {
+        "evidence": {
+          "kind": "stop",
+          "serial": 77,
+          "t0": 2990930.425782159,
+          "period": 0.001,
+          "base": {
+            "r0": 2990930.617458989,
+            "clock_a": 39.5169999999986,
+            "clock_b": 39.5169999999986,
+            "r1": 2990930.617477656,
+            "pos": 10.5202,
+            "vel": 0.0,
+            "inpos": true
+          },
+          "proof": {
+            "r0": 2990930.823694122,
+            "clock_a": 39.72299999999812,
+            "clock_b": 39.72299999999812,
+            "r1": 2990930.823711456,
+            "pos": 10.5202,
+            "vel": 0.0,
+            "inpos": true
+          }
+        },
+        "instance": [
+          3584892,
+          299088979
+        ],
+        "base_already_at_rest": true
+      }
+    },
+    "restore": {
+      "outcome": "complete",
+      "instance": [
+        "linuxcncsvr",
+        3586343,
+        299093924
+      ],
+      "isolation": [],
+      "cleanup": []
+    },
+    "servo_unload": "unloaded",
+    "crashes": []
+  },
+  "twp": {
+    "path": "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/report.json",
+    "status": "pass",
+    "head": "dafa5bdbcaf4cf28626449fbacef22ee837dcab9",
+    "clean": true,
+    "runner_matches_commit": true,
+    "ini_matches_saved_hash": true,
+    "ini": "/home/cnc/claude-work/live-checks/configs-sl/lcnc_suite_sim/lcnc_suite_sim_6axis_twp_xyzabc.ini",
+    "gates": [
+      {
+        "name": "preview-goldens",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/preview_gate.py",
+          "check",
+          "--ini",
+          "/home/cnc/claude-work/live-checks/configs-sl/lcnc_suite_sim/lcnc_suite_sim_6axis_twp_xyzabc.ini",
+          "--config-name",
+          "twp_gantry",
+          "/home/cnc/claude-work/live-checks/home-sl/linuxcnc/nc_files/.lcnc-live-gate/twp_simple_example.ngc"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "preview-goldens.log",
+        "started": "2026-11-30T17:53:51.711119+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 0.17,
+        "finished": "2026-11-30T17:53:51.877243+00:00",
+        "notes": []
+      },
+      {
+        "name": "live-parity",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/sim_parity.py",
+          "gate",
+          "--corpus",
+          "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/corpus.json",
+          "--out-dir",
+          "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/parity"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "live-parity.log",
+        "started": "2026-11-30T17:53:51.877473+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 183.09,
+        "finished": "2026-11-30T17:56:54.966360+00:00",
+        "notes": []
+      },
+      {
+        "name": "twp_buttons_check",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/twp_buttons_check.py"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "twp_buttons_check.log",
+        "started": "2026-11-30T17:56:54.966709+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 85.0,
+        "finished": "2026-11-30T17:58:19.968642+00:00",
+        "notes": [
+          "SKIP  [Machine] → Zero from ABOVE Z0  — Z MAX_LIMIT 0.01 <= 50: above machine zero is unreachable — the guard's skip branch is dead by construction on this config",
+          "SKIP  [Machine] → Home from ABOVE Z0  — Z MAX_LIMIT 0.01 <= 50: above machine zero is unreachable — the guard's skip branch is dead by construction on this config",
+          "SKIP  [Machine] → G30 from ABOVE Z0  — Z MAX_LIMIT 0.01 <= 50: above machine zero is unreachable — the guard's skip branch is dead by construction on this config",
+          "SKIP  [Machine] Tool measure (M600) run  — toolsetter configured — run manually, not by this script",
+          "SKIP | Machine | → Zero from ABOVE Z0",
+          "SKIP | Machine | → Home from ABOVE Z0",
+          "SKIP | Machine | → G30 from ABOVE Z0",
+          "SKIP | Machine | Tool measure (M600) run",
+          "ALL PASS (43 pass, 4 skip)"
+        ]
+      },
+      {
+        "name": "twp_reorient_check",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/twp_reorient_check.py"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "twp_reorient_check.log",
+        "started": "2026-11-30T17:58:19.969008+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 13.0,
+        "finished": "2026-11-30T17:58:32.968726+00:00",
+        "notes": []
+      },
+      {
+        "name": "twp_capture_check",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/twp_capture_check.py"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "twp_capture_check.log",
+        "started": "2026-11-30T17:58:32.968937+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 57.11,
+        "finished": "2026-11-30T18:27:27.670952+00:00",
+        "notes": []
+      },
+      {
+        "name": "twp_touchoff_check",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/twp_touchoff_check.py"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "twp_touchoff_check.log",
+        "started": "2026-11-30T18:27:27.672775+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 15.42,
+        "finished": "2026-11-30T18:27:43.091357+00:00",
+        "notes": []
+      },
+      {
+        "name": "twp_touchoff_plane_check",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/twp_touchoff_plane_check.py"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "twp_touchoff_plane_check.log",
+        "started": "2026-11-30T18:27:43.091910+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 35.0,
+        "finished": "2026-11-30T18:28:18.088912+00:00",
+        "notes": []
+      },
+      {
+        "name": "twp_g683_check",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/twp_g683_check.py"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "twp_g683_check.log",
+        "started": "2026-11-30T18:28:18.089279+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 10.23,
+        "finished": "2026-11-30T18:28:28.314415+00:00",
+        "notes": []
+      },
+      {
+        "name": "twp_adverse_check",
+        "command": [
+          "/home/cnc/lcnc-suite-slv/lcnc-gateway/.venv/bin/python3",
+          "/home/cnc/lcnc-suite-slv/scripts/twp_adverse_check.py"
+        ],
+        "cwd": "/home/cnc/lcnc-suite-slv",
+        "log": "twp_adverse_check.log",
+        "started": "2026-11-30T18:28:28.314638+00:00",
+        "status": "pass",
+        "exit_code": 0,
+        "seconds": 45.35,
+        "finished": "2026-11-30T18:29:13.668561+00:00",
+        "notes": []
+      }
+    ],
+    "buttons": {
+      "passed": 43,
+      "skipped": 4,
+      "joint_limit_recovery_pass": true,
+      "skips": [
+        "Machine: goZero from above Z0",
+        "Machine: goHome from above Z0",
+        "Machine: goG30 from above Z0",
+        "Machine: M600 run"
+      ]
+    },
+    "return_record": {
+      "steps": [
+        "LAN stopped",
+        "install-sl rc=0",
+        "sl-live-twp rc=0",
+        "restore: complete "
+      ],
+      "head": "dafa5bdbcaf4cf28626449fbacef22ee837dcab9",
+      "lan_before": {
+        "head": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+        "instance": [
+          "linuxcncsvr",
+          3586343,
+          299093924
+        ]
+      },
+      "install_rc": 0,
+      "live_twp_rc": 0,
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          3720310,
+          299445835
+        ],
+        "isolation": [],
+        "cleanup": []
+      }
+    }
+  },
+  "source_sha256": {
+    "lcnc-gateway/gateway.py": "70566907662332692571da820203f7c54e1cdcfe5dfe98f7e7c42e04f6b074c0",
+    "lcnc-gateway/hal_bridge.py": "af0b3e78b7b5f2138c1e4de4f4b532b3c00d0db26d9d24f91820e050d56ce16d",
+    "lcnc-gateway/soft_limit.py": "0fb3267a09e1c568e9d7d6762928ea853d85a993aad050b514137411d4eabd9a",
+    "lcnc-gateway/test_sl_gateway.py": "8a62ac0b2174b6f5ed0c000746986a0292b11babf90729d35ff6e95b8135f089",
+    "lcnc-gateway/test_hal_bridge.py": "e9b527971a3eac21b5c9fb18d39ab0798bfec94ba410d2e15516ee2e5495be95",
+    "lcnc-gateway/test_payload_contract.py": "68cf42316d5bd69e4a4cf628ec57686db3a33b298c0830c4b95f8dd4cde13dd9"
+  },
+  "evidence_sha256": {
+    "/home/cnc/gate-tmp/sl-7.json": "9899dffd14227f6bb6885b3ea2120ef2ec0df2d08d79739d2d3574597c0fb676",
+    "/home/cnc/claude-work/softlimit/natives/runs/20261130T180127-sl/report.json": "e9ae7a4f6b84699134e403ec04e9f09aa721ed6115aece369cc029f64aa0626b",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/report.json": "9065737057be60aa64ffa812f5d949c0bc881b659df16df2deb3a9fadf421c44",
+    "/home/cnc/claude-work/live-checks/twp-live-sl1.json": "e6016cfbea481d40dc473e17aeef09cde793df4024cd415b22418ba04c84bd16",
+    "/home/cnc/claude-work/live-checks/configs-sl/lcnc_suite_sim/lcnc_suite_sim_6axis_twp_xyzabc.ini": "eeb67e5ea6b094a5fb9d8f762b4df6619b5cf415eff2575131a222b52a932445",
+    "/tmp/codex-r549-review/tests.txt": "cc85e1194c6a75e2a841a262bd5db628ef74a854214c3498b3da02445403dd9b",
+    "/tmp/codex-r549-review/tests.xml": "a46eef6db2428a921ff2eb0fe5542d6e9cd95024adb24c696facec3cfa7d9b01",
+    "/tmp/codex-r549-review/tree/lcnc-gateway/test_codex_r545.py": "c21f630ba61a96045d0589834fc73112dff642d4c318e476574f4e71fe92df90",
+    "/tmp/codex-r549-review/tree/lcnc-gateway/test_codex_r547.py": "17630d23793e7e3ee49bdcf474011bdfc4dadd2ce2c7d01b459779f9cadb4b76",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/preview-goldens.log": "264d789a1c3d49ad242447c709dc096b08c2d5cb02537082207e31544e8a5a73",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/live-parity.log": "09d518f4ca2a7d9d0ce7f7d7c6edf6a15d18b1517837a0ec45fe9b459d4e185b",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/twp_buttons_check.log": "1a36958f7c715d790b110aff8ce3b957c7894bc55ddf35eea14118a8b1ee4ceb",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/twp_reorient_check.log": "61cb0f1ba891e603f549b28b68c4ce4f4c636ddca96de115324f0090f38d00c0",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/twp_capture_check.log": "80ee3b898fc1c61583e7b1a0deb336e81a3594900c0d6fa34417351e0b2a49c6",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/twp_touchoff_check.log": "eaaddf222e017f40a20e8f5e36ed2a1c5b1361b34768929622abd0520627920f",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/twp_touchoff_plane_check.log": "e71bb97b971b00107c5f0dc92dc54bc52bd48ed4c19459a52d173cbcf0284fdd",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/twp_g683_check.log": "c284650d98491e53f3f63cc562c2cede7836770f8caa396b5fba1f0eb22468cc",
+    "/home/cnc/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/twp_adverse_check.log": "6fa8700549023cf2c878f301c383da98f7b784bb0ab49f01654a2de5febdceef"
+  },
+  "limits": [
+    "Own tests use fake controllers and temporary/in-memory HAL transports, no native motion.",
+    "Native, TWP and round gate were audited as saved evidence, not rerun by reviewer.",
+    "JUnit: 319 testcase elements; independent suite counter 1007 retained without equating them.",
+    "No frontend changes since R547; no new reviewer browser run.",
+    "Merge gate, Fable, perf-matrix before main and operator-machine drift remain as requested.",
+    "The 0.5 s latch and fail-closed unclear case remain the accepted R547 limitation."
+  ]
+}
