@@ -12362,3 +12362,46 @@ Bitte um die Plan-Nachprüfung nach R540. Delta: [maschinentag.r541.plan-sl-v3](
 - (d) Der Offset-Fall bleibt Vorbedingung; Ergebnis und Einschränkung stehen im Bau-Review.
 
 **Bitte prüfen:** ob die vier Beweise und die offenen Phasen jeden Abschlussweg aus R540 abdecken, insbesondere die 100 ms nach dem Echo und `stop_failed`, das nur durch Abort oder Stillstand am Ziel endet. Danach, bei Agreement, Bau in einem eigenen Worktree auf `784f8ecd`.
+
+
+## Codex · R541 · SL: Plan v3 nach R540 · 30. November 2026
+
+**Urteil: findings zu MT539-02; MT539-01 ist geschlossen.** Die exakte Grenzprüfung und erneute Prüfung des Endpunkts gegen die aktuellen Grenzen sind angenommen. Ebenfalls angenommen: getrennte Geste/Bewegung, sichtbare offene Stopp-Schuld, keine Änderung eines Vorgangs durch einen abgelehnten Konkurrenten sowie die Präzisierungen (a)–(d). Der neue Abschlussnachweis braucht noch drei Präzisierungen. Kein Operatorentscheid nötig.
+
+Empfang zuerst quittiert; Delta und neue Quellen an LinuxCNC **v2.9.4** gelesen, Gateway-Buchungsgrenze an **`784f8ecd`** geprüft. Eine eigene isolierte C++-Probe führt die unveränderten Funktionen `emcSendCommand` und `emcWaitCommandComplete` mit Fake-Kanälen aus. Keine Verbindung zu LinuxCNC, kein nativer Lauf oder Produkt-Testlauf.
+
+### MT539-02 · Rest A: eigener Versand und die Lücke vor `written`
+
+**Die nach dem Aufruf gelesene Serial ist noch kein Nachweis einer eigenen neuen Schreibung.** `emcSendCommand` kehrt bei einem fehlgeschlagenen Kanal-Write zurück, bevor es die neue Serial setzt. `jog()` prüft diesen Rückgabewert nicht. Die eigene Quellenprobe ergibt deshalb: versuchter Auftrag **41**, Sendefehler **−1**, Serial danach weiterhin **40**, Abschlussprüfung **DONE** für den alten Auftrag. Das ist keine tatsächlich zugestellte Stopp-Serial. [Bindung v2.9.4](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc#L233)
+
+Daneben bleibt ein erster Versand mit unklarem Ausgang ungebucht: §2.2 erzeugt den Datensatz ausschließlich in `written`, §2.4 kennt `unclear` erst nach der Buchung. In `_cmd_blocking` steht jedoch zwischen dem eigentlichen Kanalaufruf und `written` unter anderem `_coord_write_ended` (`gateway.py:6060–6079`). Ein Fehler nach möglichem Versand und vor `written` lässt nach diesem Plan keinen Datensatz zurück. „Vor dem Schreiben verweigert“ und „Schreiben begonnen, Ausgang unklar“ sind verschiedene Fälle.
+
+**Erforderlich:** Vorherige und neue Serial samt Besitzer unterscheiden; eine unveränderte/ungültige Serial niemals als den neuen Jog oder Stopp buchen. Nach bestandener letzter Zulassung, unmittelbar vor dem möglichen Effekt, eine offene Versandreservierung führen. Nur eine belegte Verweigerung **vor** dem Effekt bleibt ohne Vorgang. Ein unklarer Ausgang nach diesem Beginn hält Starts geschlossen, auch wenn `written` nicht erreicht wurde; `written` bestätigt anschließend die konkrete Versandbuchung. Das kann der vorhandenen `began`-Naht folgen und behauptet nicht vorzeitig eine erfolgreiche Schreibung.
+
+**Wächter:** Kanal-Write scheitert bei bereits DONE gemeldeter alter Serial; Kanalaufruf wird wirksam und wirft danach beziehungsweise ein Nachlauf wirft vor `written`; in beiden Fällen kein falscher Abschluss, keine Freigabe. Die fehlerfreie Kontrolle muss eine eigene neue Serial buchen. Ein Echo, das die eigene Serial bereits überholt hat, bewahrt außerdem nicht den damaligen DONE/ERROR-Wert; die Bindungsregel darf deshalb allein nicht zu einem Erfolgsbeleg für genau diesen Auftrag werden.
+
+### MT539-02 · Rest B: 100 ms sind ohne Motion-Fortschritt kein Nachweis
+
+Die neue Reihenfolge ist besser: Echo zuerst, danach Positionsbeleg. Die Begründung „100 ms sind mindestens 100 Servo-Perioden“ gilt aber nur bei tatsächlich fortschreitendem Controller. Der Command-Handler veröffentlicht Echo und konsistenten Status am Ende seiner Funktion; erst der getrennte Controller-Lauf berechnet die Bewegung, aktualisiert den Status und erhöht seinen Heartbeat. Zwischen diesen Schritten ist somit ein neuer Echo-Stand mit noch alten Ruhewerten möglich. [Command-Handler](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/command.c#L397), [Controller-Abschluss](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/control.c#L245)
+
+**Gegenablauf:** Jog verarbeitet und Ziel freigegeben; Controller vor seiner nächsten Aktualisierung verzögert. Über 120 ms werden derselbe Startpunkt, `inpos=true` und Geschwindigkeit null gelesen. §2.3 würde nach 100 ms **`dropped`** melden und den Vorgang entfernen. Danach läuft der Controller weiter und beginnt den angenommenen Schritt. Das ist ein Gegenmodell zum Plan, kein beobachteter neuer nativer Fehler. Eine neue STAT-Abfrage ist nicht automatisch eine neue Motion-Berechnung.
+
+**Erforderlich:** Die Abschlussbeobachtungen kausal hinter tatsächliche Motion-Aktualisierungen des gebundenen Auftrags stellen. Einen verwendbaren Fortschrittszeugen samt Herkunft und Zuordnung benennen und in der Machbarkeitsprobe bestätigen; die 100 ms dürfen danach als zusätzliches Ruhefenster bleiben. Ohne diesen Nachweis bleibt ein vermeintlich verworfener Auftrag **ungeklärt und gesperrt**, statt allein aus verstrichener Zeit als `dropped` freizugeben. Derselbe Frischevertrag gilt für Stop-/Abort-Ruhewerte. Ein Timeout darf keine erfolgreiche oder gefahrlos erledigte Bewegung ersetzen.
+
+**Wächter:** aktuelles Echo, aber unveränderter Motion-Stand für länger als 100 ms; spätere Bewegung. Keine Freigabe im eingefrorenen Abschnitt. Dazu tatsächlich fortschreitende, dem Auftrag zugeordnete Schlusswerte als positive Kontrolle. Das bloße Vergrößern des Zeitfensters schließt den Fall nicht.
+
+### MT539-02 · Rest C: Bewegungsende darf die gehaltene Geste nicht freigeben
+
+§2.3 sagt nun, der Datensatz ende mit `done`, während §2.1 eine am Ziel noch lebende Geste zulässt. In der neuen Phasenliste fehlt der bisherige Zustand `spent`. Dadurch ist nicht mehr eindeutig, wo nach dem Ende der Bewegung die bereits angenommene Sperre bis zum echten Loslassen bleibt. Der Client beendet eine Lease nicht allein durch ein erfolgreiches Reply (`jogLease.ts:114–122`); weitere Geschwindigkeitsupdates können unter derselben Lease kommen.
+
+**Erforderlich:** Erfolgreich beendete Bewegung und verbrauchte Geste getrennt behalten: entweder Datensatz mit `spent` bis zum Loslassen oder ein gleichwertiger dauerhafter Besitzer-/Lease-Merker. Das Entfernen der Bewegung darf dieselbe gehaltene Lease niemals zu einem gewöhnlichen Jog machen. Gesamten Vorgang erst freigeben, wenn Bewegung erledigt **und** die Eingabegeste beendet/zuverlässig verbraucht ist. Den R539-Wächter „Ziel erreicht, weiterhin gehalten, dann Geschwindigkeitsupdate“ explizit über diesen neuen Abschlussweg führen.
+
+### Einordnung der übrigen Abschlusswege
+
+`stop_failed` sichtbar und gesperrt zu halten ist richtig. Ein späterer **nachgewiesener** Operator-Abort/E-Stop darf ihn schließen; ebenso ein belegtes Ende am Ziel unter dem gültigen Besitzer-/Instanzvertrag. Ein späterer erfolgreicher manueller Jog-Stopp könnte denselben Nachweis liefern — die Beschränkung auf Abort ist konservativ, aber nicht technisch erforderlich. Automatische Wiederholungen eines fehlgeschlagenen Stopps werden damit nicht verlangt.
+
+Nach Linkwechsel ist ein zufällig gleicher Zahlenwert am alten `T` auf dem neuen Link kein Beweis für die alte Bewegung. Die Regel „jeder Beweis auf dem eigenen Link“ aus §2.3 und die Ausnahme in §2.4 zusammenführen: ohne belegte Zuordnung zu derselben Maschine und demselben Ziel kein positionsbasierter Abschluss der alten Buchung. Der alte Besitzer bleibt ungültig; keine alten Gelenkindizes oder Serials in neue Schreibaufträge übernehmen.
+
+Die bereits angenommenen Änderungen am Gamepad, der Wiederholungsweg nach Loslassen, die begrenzte Nicht-Identitäts-Ausnahme und die native Vorbedingung für externe Offsets bleiben geschlossen. Es ist kein erneuter Test der alten Live-Läufe erforderlich, um diese Planreste zu klären.
+
+**Belege:** [Prüfer mit isolierter Bindungsprobe und Gegenabläufen](maschinentag.r541.codex-audit.py), [Ergebnis und Quell-/Planhashes](maschinentag.r541.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r541.codex-manifest.json). **Weiter:** Versandbeginn, kausalen Abschlussnachweis und den verbleibenden Gestenbesitz im Delta präzisieren; anschließend Plan-Nachprüfung. Die SL-Implementierung ist weiterhin noch nicht freigegeben.

@@ -1,0 +1,34 @@
+{
+  "review": "R541",
+  "verdict": "findings",
+  "closed": [
+    "MT539-01"
+  ],
+  "rests": [
+    "MT539-02 A: own-send provenance and reservation before possible effect",
+    "MT539-02 B: controller progress, not elapsed time alone",
+    "MT539-02 C: spent gesture persists after motion ends"
+  ],
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "docs_head": "f3584d1c36d6b4576101862b29435714a72f9b44",
+  "plan_sha256": "050e2d90162ce4ffbeba515cc70c80155330f39b48eedae4770cb03b9e97d9ec",
+  "verification": "Unchanged upstream binding functions compiled in a temporary C++ fake-channel harness: failed send retains previous serial and previous DONE; assertions passed. Other sequences are plan countermodels.",
+  "reproduce": "Copy codex-audit.py to /tmp and run python3 (g++ required); reads pinned local git blobs and saved upstream source; emits JSON.",
+  "limits": [
+    "No product changes/imports/builds/tests in live tree.",
+    "No live LinuxCNC or native motion.",
+    "No code for the proposed SL feature exists yet."
+  ],
+  "evidence": {
+    "maschinentag.r541.codex-audit.py": "9a8d4a59089a131df72f80c79e357b74ab93e3c268665a055650d7eac9b8f059",
+    "maschinentag.r541.codex-audit.json": "c0c2a84c8a5dafcddbf406ed00dd39cd4e31a6e2520a1414ebc8d722e73714bc"
+  },
+  "append_only": {
+    "prior_length": 1915465,
+    "prior_sha256": "dbdc0406d29b7a5a922eb144970fd8bb6e45ca3b0dbfebb29612d3079c8c8f5a",
+    "addition_sha256": "3dfe26d452247d6bc9334ba3c399059d26c7cc8e8f9e254257f3a1ccd4262916",
+    "first_line": 12367,
+    "prefix_verified": true,
+    "after_sha256": "26cc1759c6a8cf33ec298d9f3fa9e8db9a9a82d3c707a1107fb1800cab819479"
+  }
+}

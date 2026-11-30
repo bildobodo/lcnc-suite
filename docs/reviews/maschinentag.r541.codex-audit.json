@@ -1,0 +1,187 @@
+{
+  "review": "R541",
+  "base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "plan_sha256": {
+    "maschinentag.r539.plan-sl-v1.md": "8ff9521d4f767c27fafe266409c48e21152ce67c7a2b23ce6107e2b7387219f7",
+    "maschinentag.r540.plan-sl-v2.md": "eef6c497e6ab34b2572b429bebb740d04b7885058915910dda086a0edb0c576d",
+    "maschinentag.r541.plan-sl-v3.md": "050e2d90162ce4ffbeba515cc70c80155330f39b48eedae4770cb03b9e97d9ec"
+  },
+  "source_sha256": {
+    "gateway.py": "80e815ba7928dbe1b83d91cfc9efafd9b308f4f69912d50aa32f25747fe4ac6d",
+    "emcmodule.cc": "ca6b677f75ec2cd999bec81e422220d2a2430c24d1d96e290b56c91cc5b3a413",
+    "usrmotintf.cc": "44e3413daef771bf6104eb48ae7279ff60625b87c19063bf3097639fb8e1d818",
+    "command.c": "5169c0fd2e7ea59cda233cf42e83facd56b578e95ec0771be49711f42ff6c15a",
+    "control.c": "4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e",
+    "simple_tp.h": "a6b72ddaf4a14801f95b625d824c2ea1625db5dce765db2d3b1f96a4730afca7"
+  },
+  "anchors": {
+    "gateway.py": [
+      {
+        "needle": "if began is not None:",
+        "lines": [
+          6060
+        ]
+      },
+      {
+        "needle": "getattr(conn.cmd, command.name)(*args)",
+        "lines": [
+          6063
+        ]
+      },
+      {
+        "needle": "_coord_write_ended(conn, getattr(conn.cmd, \"serial\", None), command.name)",
+        "lines": [
+          6073
+        ]
+      },
+      {
+        "needle": "if written is not None:",
+        "lines": [
+          6079
+        ]
+      }
+    ],
+    "command.c": [
+      {
+        "needle": "emcmotStatus->commandNumEcho = emcmotCommand->commandNum;",
+        "lines": [
+          404
+        ]
+      },
+      {
+        "needle": "emcmotStatus->tail = emcmotStatus->head;",
+        "lines": [
+          1913
+        ]
+      }
+    ],
+    "control.c": [
+      {
+        "needle": "get_pos_cmds(period);",
+        "lines": [
+          266
+        ]
+      },
+      {
+        "needle": "update_status();",
+        "lines": [
+          271
+        ]
+      },
+      {
+        "needle": "emcmotStatus->heartbeat++;",
+        "lines": [
+          273
+        ]
+      }
+    ]
+  },
+  "binding_probe": {
+    "result": {
+      "send_rc": -1,
+      "serial_after": 40,
+      "wait_complete_rc": 1
+    },
+    "functions_sha256": "ad8b2873497f8253c9fa5140924d06b24cc78da903fa3739677b25522d5ee415",
+    "scope": "Actual emcSendCommand and emcWaitCommandComplete from v2.9.4, fake NML write failure and prior DONE status; no actual NML/controller.",
+    "conclusion": "Capturing serial only after send can capture the previous command; jog ignores the send return code."
+  },
+  "persistence_countermodel": {
+    "samples": [
+      {
+        "elapsed_ms": 0,
+        "echo": 41,
+        "status": "DONE",
+        "p": -0.4,
+        "inpos": true,
+        "current_vel": 0,
+        "controller_advances_since_echo": 0
+      },
+      {
+        "elapsed_ms": 20,
+        "echo": 41,
+        "status": "DONE",
+        "p": -0.4,
+        "inpos": true,
+        "current_vel": 0,
+        "controller_advances_since_echo": 0
+      },
+      {
+        "elapsed_ms": 40,
+        "echo": 41,
+        "status": "DONE",
+        "p": -0.4,
+        "inpos": true,
+        "current_vel": 0,
+        "controller_advances_since_echo": 0
+      },
+      {
+        "elapsed_ms": 60,
+        "echo": 41,
+        "status": "DONE",
+        "p": -0.4,
+        "inpos": true,
+        "current_vel": 0,
+        "controller_advances_since_echo": 0
+      },
+      {
+        "elapsed_ms": 80,
+        "echo": 41,
+        "status": "DONE",
+        "p": -0.4,
+        "inpos": true,
+        "current_vel": 0,
+        "controller_advances_since_echo": 0
+      },
+      {
+        "elapsed_ms": 100,
+        "echo": 41,
+        "status": "DONE",
+        "p": -0.4,
+        "inpos": true,
+        "current_vel": 0,
+        "controller_advances_since_echo": 0
+      },
+      {
+        "elapsed_ms": 120,
+        "echo": 41,
+        "status": "DONE",
+        "p": -0.4,
+        "inpos": true,
+        "current_vel": 0,
+        "controller_advances_since_echo": 0
+      }
+    ],
+    "v3_dropped_at_ms": 100,
+    "next_event": {
+      "elapsed_ms": 150,
+      "controller_advances_since_echo": 1,
+      "motion": "first movement begins"
+    },
+    "scope": "Permitted ordering between command-handler publication and controller progress, not a measured native stall."
+  },
+  "creation_countermodel": {
+    "events": [
+      "final admission succeeds",
+      "motion command reaches channel",
+      "post-send observer raises before written callback",
+      "written callback not reached"
+    ],
+    "v3_record_exists": false,
+    "required": "unknown-outcome reservation must survive and close starts"
+  },
+  "gesture_countermodel": {
+    "events": [
+      "held gesture alive",
+      "motion reaches T",
+      "motion record removed",
+      "same-lease speed update"
+    ],
+    "required": "spent gesture/lease latch must still absorb/refuse update"
+  },
+  "limits": [
+    "No product test or import in live tree.",
+    "No live/native run.",
+    "No SL implementation exists; all other sequences are plan countermodels."
+  ]
+}
