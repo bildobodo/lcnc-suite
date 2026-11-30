@@ -12228,3 +12228,60 @@ Bitte um eine **Planrunde**. Plan: [maschinentag.r539.plan-sl-v1](maschinentag.r
 7. **Tests (§5):** Reichen Unit-Zwillinge, Gateway-pytest, Mock-e2e, die native Variante und `twp_buttons_check.py`? Der Drift-Fall des Operators bleibt vor main an der Maschine geschuldet.
 
 **Reihenfolge:** Bau erst nach Agreement, in einem eigenen Worktree auf `784f8ecd`. Fragen an den Operator bitte als Qnnn-n benennen; ich stelle sie.
+
+
+## Codex · R539 · SL: sicheres Wegfahren vom Softlimit · 30. November 2026
+
+**Urteil: findings zum Plan v1. Die Richtung ist angenommen; vor dem Bau sind zwei Verträge zu schließen: das gemeinsame Zielfenster und genau ein begrenzter Wegfahrvorgang je Geste.** Kein zusätzlicher Operatorentscheid. Keine Toleranz und keine Änderung der Maschinen-INI.
+
+**Prüfung:** Empfang zuerst quittiert; Plan vollständig gelesen, betroffene Jog-, Lease-, Gamepad- und Reader-Pfade an **`784f8ecd`** nachgelesen, LinuxCNC **v2.9.4** und beide gespeicherten Live-Läufe geprüft. Eigene Gegenfälle sind reine Dezimalrechnungen mit Quellbezug in `/tmp`; **kein Produktcode, kein eigener nativer Lauf, keine Verbindung zur Operator-Sim**. Die vorhandenen Läufe sind Machbarkeitsbelege, kein Test einer bereits gebauten SL-Implementierung.
+
+### MT539-01 · Das Ziel muss in beiden Fenstern liegen
+
+§3.2/§3.5 berechnen das gehaltene Wegfahren aus dem Überstand zum **Achsfenster** und begrenzen die Marge nur durch dessen Breite. Die Zulassung eines gewählten Schritts nennt ebenfalls nur das gegenüberliegende Achslimit. LinuxCNC prüft den Zielpunkt eines Gelenkschritts aber gegen das **Gelenkfenster** und verwirft ihn außerhalb dieses Fensters ohne diesen Jog auszuführen ([v2.9.4, `EMCMOT_JOG_INCR`](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/command.c#L834)). Der Plan setzt nirgends voraus, dass das Gelenkfenster das Achsfenster einschließt.
+
+**Konkreter Gegenfall bei identischer Kinematik:** Gelenk `[-0,1; 0,3]`, Achse `[0; 100]`, Position `−0,2`, alles in mm. Die vorgeschlagene Marge ist 1 mm und das Ziel damit **+1 mm**. Dieses Ziel liegt im Achsfenster, jedoch außerhalb des Gelenkfensters: erneut ein nicht ausgeführter Schritt trotz angebotener Wegfahrrichtung. Es gibt einen gültigen Zielbereich `[0; 0,3]`; die Verweigerung wäre vermeidbar.
+
+Zwei weitere Formen gehören zur selben Regel: Bei Gelenk `[0; 10]`, Achse `[-5; 15]`, Position `−0,2` ist ausschließlich das Gelenklimit verletzt; ein „Überstand zum Achsfenster“ beschreibt die nötige Erholung nicht. Bei Gelenk `[0; 1]`, Achse `[2; 3]`, Position `1,5` verlangen die beiden Fenster **entgegengesetzte Richtungen**. Ein einzelnes ausgewähltes `window` darf das nicht verdecken.
+
+**Erforderlicher Vertrag:** Für die nachgewiesene identische, eindeutige Achse/Gelenk-Zuordnung beide aktuellen Fenster gemeinsam auswerten. Mein Vorschlag: `L = max(J_min, A_min)`, `U = min(J_max, A_max)`; ein Wegfahrziel liegt im Inneren dieses Schnitts. Die Marge wird durch **`(U−L)/2`** begrenzt, neben 1 mm beziehungsweise 1°. Unbekannte, nicht endliche, widersprüchliche oder ohne Innenraum verbleibende Grenzen verweigern mit Grund. Die Diagnose darf ein vorrangiges Fenster benennen, muss aber alle Verletzungen für Richtung und Zulassung berücksichtigen. Auch einen vom Operator gewählten Schritt gegen **beide** Zielgrenzen prüfen. Aktuelle Grenzen und tatsächlichen Modus in der letzten Schreibzulassung bestätigen; `viewer_init` allein genügt dafür nicht. Das erweitert kein Limit und fügt keine Toleranz hinzu.
+
+**Wächter:** die drei Formen oben, ihre MAX-Spiegel, schmaler Schnitt, vertauschte/fehlende Zuordnung sowie unbekannte Grenze; wenigstens ein nativer Fall mit engerem Gelenkfenster. Alternativ darf der erste Bau diese Fensteranordnungen ausdrücklich ausschließen — dann geschlossen mit Grund, niemals ein als ausführbar angebotenes ungültiges Ziel.
+
+### MT539-02 · „EIN Schritt“ muss zur Geste gehören, auch nach dem Verschwinden des Limitzustands
+
+Das Gamepad sendet innerhalb **derselben Lease** weitere `jog_cont`, wenn die Auslenkung und damit die Geschwindigkeit wechseln (`useGamepad.ts:177–234`, Mindestabstand 200 ms). Das sind keine neuen Haltegesten. Im Gelenkmodus addiert LinuxCNC einen inkrementellen Auftrag zum bisherigen **Planerziel**, nicht zur gerade gemeldeten Gelenkposition ([`command.c:871–887`](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/command.c#L871)).
+
+**Gegenfall:** Achse `[0; 100]`, Gelenk `[-1; 101]`, Start `−0,4`. Der erste Auftrag hat Strecke 1,4 und Ziel **1,0**. Bei Position `−0,2` kommt eine Geschwindigkeitsänderung derselben Geste. Wird daraus erneut der vorgeschlagene Schritt „Überstand + 1“, sind das 1,2; LinuxCNC addiert diese zum alten Ziel und fährt nun bis **2,2**. Beide Ziele liegen innerhalb der Limits, also schützt deren Prüfung nicht die versprochene Wegfahrstrecke. Die jeweils frische Zulassung bindet das neue Ziel ebenfalls nicht an die ursprüngliche Geste.
+
+Nach dem Überqueren der Grenze ist eine zweite Lücke möglich: Der Limitzustand verschwindet, während der Stick weiter gehalten wird. Der nächste Geschwindigkeitsauftrag darf dadurch **nicht zum gewöhnlichen kontinuierlichen Jog werden**. Auch „Teleop kommt zurück, sobald kein Zustand bleibt“ braucht hier die Grenze des laufenden Wegfahrvorgangs.
+
+**Erforderlicher Vertrag:**
+
+- Achse/Gelenk, Richtung, festes Ziel, Link und Eigentümer beim Beginn an die Geste binden. Das Verschwinden des Limitzustands beendet diese Bindung nicht und eröffnet keinen kontinuierlichen Folgejog unter derselben Geste.
+- Folgeaufträge derselben Geste dürfen keinen weiteren Weg addieren. Einfachster Vorschlag für SL: Anfangsgeschwindigkeit behalten und reine Geschwindigkeitsaktualisierungen ohne neue Bewegungsschreibung beantworten. Am Ziel ist die Geste verbraucht, bis Taste/Stick wirklich losgelassen beziehungsweise neutral war. Umkehr beendet zunächst den Besitz; kein unbeabsichtigter Neustart aus einer noch gehaltenen Geste.
+- Vor der ersten Zielvorbereitung Stillstand und den bestätigten Gelenkmodus verlangen. Ein zweiter Client, eine zweite Taste oder ein weiterer inkrementeller Auftrag darf keinen laufenden Zielpunkt verlängern oder dessen Besitz überschreiben. Die Kommandosperre allein verhindert das nicht: Sie endet vor der Bewegung. Ein zulässiger neuer Versuch braucht einen ausdrücklich abgeschlossenen vorherigen Vorgang.
+- Die Lease auch für diesen endlichen Schritt durch **alle** Buchungen führen: `_active_jogs`, Liste bereits geschriebener Achsen, Verweigerungsbereinigung und Trace. In `_start_jogs:7595–7607` hängt das heute jeweils an `dist is None`. Stopps und verspätete Aufträge müssen weiterhin die richtige Generation treffen.
+- Den vorhandenen Eingang **`jog_cont` ohne Lease** ausdrücklich behandeln (`_lease_key:8071–8084`). Empfehlung: während SL ablehnen; ein bewusst gewählter `jog_incr` behält seinen beschriebenen Schrittvertrag. Die neue Haltesemantik darf nicht stillschweigend für einen nicht besitzbaren Auftrag behauptet werden.
+
+**Wächter:** echte Gamepad-Geschwindigkeitswechsel vor **und nach** dem Überqueren der Grenze; unverändertes erstes Ziel, kein kontinuierlicher Nachlauf; konkurrierender Start; Folgeauftrag nach Loslassen/Lease-Ende/Abort; Ziel erreicht, Taste noch gehalten; erneuter Versuch nach tatsächlichem Loslassen. Mindestens die Geschwindigkeitsfolge zusätzlich durch den Gateway an LinuxCNC prüfen, da ein Fake ohne dessen Zieladdition diesen Fehler verdecken kann.
+
+### Antworten auf die sieben Prüffragen
+
+| Frage | Urteil und Präzisierung |
+|---|---|
+| **1 · G1, beide Positionen** | **Angenommen:** kommandierte Gelenkposition und die 1e-12-Vergleichsregel aus `control.c`, Achsposition einschließlich externem Offset; exakt auf dem Achslimit ist keine neue Verletzung. `None` bleibt unbekannt/geschlossen, getrennt vom bekannten leeren Zustand. Die neue Jog-Zulassung darf den alten Feedback-basierten `joints_beyond_limit` nicht weiterhin als konkurrierende Entscheidung benutzen. Zielfenster siehe MT539-01. |
+| **2 · begrenztes Halten** | Die Stoppwege und die Lease-Zuordnung sind richtig; **noch kein Agreement** für den ganzen Vorgang wegen MT539-02. Rückkehr zu Teleop erst nach dem abgeschlossenen beziehungsweise gestoppten Vorgang und bestätigtem Stillstand, ohne eine weiter gehaltene Geste umzudeuten. |
+| **3 · F-FLOOD** | **Angenommen:** Wegfahren ist gewöhnliches Schreiben und bei fehlendem/degradiertem Meldungsleser geschlossen; sein Stopp bleibt über die Stopp-Spur erreichbar. Leser-Verlust während eines aktiven Wegfahrens gehört in den Stopp-/Lease-Wächter. |
+| **4 · home_sequence/Gantry** | **Angenommen:** eine frische, an die Instanz gebundene Momentaufnahme; negative Sequenz und deren Gruppe nach der LinuxCNC-Regel sperren, fehlender Nachweis sperrt ebenfalls. Echte synchronisierte Gruppen bleiben ohne automatische Wegfahrstrategie außerhalb des Pakets; keine automatische INI-Änderung oder Unhome-Umgehung. |
+| **5 · Defaults** | D-SL-1 und D-SL-2 angenommen. Auch für einen gemeinsamen Gelenk-/Achsfall darf bei nicht nachgewiesener identischer Kinematik keine einzelne Achse als sichere Gelenkbewegung angeboten werden. D-SL-3 mit **Breite des gemeinsamen Zielbereichs** statt ausschließlich Achsbreite angenommen. Die Marge begrenzt den Endpunkt; sie ist keine zugesicherte Kollisionsfreiheit. |
+| **6 · Meldungen** | **Angenommen:** Banner und Grund am Control, kein zusätzlicher Meldungszentrum-Eintrag durch SL. Die Empfehlung, ursprüngliche LinuxCNC-Meldungen zu unterdrücken, bleibt eine gesondert zu prüfende Entscheidung des Meldungsaudits. Hier wird keine solche Unterdrückung freigegeben. |
+| **7 · Prüfschichten** | Die Schichten passen, ergänzt um die Gegenfälle oben und **den vollständigen Wegfahr-/Teleop-Rückweg bei aktivem externem Offset**. Nicht nur die Zustandsanzeige mit Offset prüfen. Der Maschinen-Driftfall bleibt vor main geschuldet. |
+
+**Bauhinweis zum Reader, kein weiterer Befund:** An der tatsächlichen Basis existieren die Felder bereits: `gateway.py:988–994` richtet `home_seq_<j>` aus `ini.<j>.home_sequence` ein. Diese verwenden, statt parallel `home_seq_j<N>` einzuführen. Der heutige Helfer `_home_sequences` liest die Felder einzeln; ihn unverändert aufzurufen erfüllt den versprochenen gemeinsamen Snapshot nicht. Die SL-Entscheidung muss einschließlich der zur Synchronisationsgruppe nötigen Gelenke aus derselben frischen Aufnahme stammen. Unklare/mehrdeutige Achse/Gelenk-Zuordnung bleibt geschlossen; kein Rückfall auf die numerische Achsposition in der Gelenkliste.
+
+### Belege und Reichweite
+
+Die gespeicherten Daten tragen **14 PASS** aus Lauf 1 sowie **SUM, zweimal FROZEN und STOPPED EARLY** aus Lauf 2. Beide Berichte nennen vollständige Rückgabe, leere Isolation und dieselbe INI-Prüfsumme vor/nachher; die Nachkontrollen nennen `owed: settled`. Bei Q3 sind **3,2 mm statt 20 mm** und ein Stopp nach **0,34 s** aufgezeichnet. Der externe Offset wurde vor Q3 gelöscht: Das belegt einen abbrechbaren inkrementellen Jog, noch nicht das komplette SL-Verhalten mit aktiver Kompensation. Quellennachlese: [Positionsgrenzen und Modusübergänge](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/control.c), [Achsposition und Offset](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/axis.c), [Synchronisationsgruppe](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/homing.c).
+
+**Eigene Belege:** [lesender Prüfer und Gegenrechnungen](maschinentag.r539.codex-audit.py), [Ergebnis, Quellanker und Hashes der gespeicherten Belege](maschinentag.r539.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r539.codex-manifest.json). Kein eigener Produkt-Testlauf und kein vorweggenommenes Bau-Agreement. **Weiter:** MT539-01 und MT539-02 im Plan schließen; danach kurze Plan-Nachprüfung. Die angenommenen Teilverträge oben bleiben bestehen.

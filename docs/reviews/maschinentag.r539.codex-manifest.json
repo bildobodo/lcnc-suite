@@ -1,0 +1,34 @@
+{
+  "review": "R539",
+  "verdict": "findings",
+  "findings": [
+    "MT539-01: common joint/axis target interval",
+    "MT539-02: one bounded move per gesture, including speed updates and cleared limit state"
+  ],
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "docs_head_at_append": "df186fb00dc4068784b8e331a42e37d3f05df4ec",
+  "plan": {
+    "path": "docs/reviews/maschinentag.r539.plan-sl-v1.md",
+    "sha256": "8ff9521d4f767c27fafe266409c48e21152ce67c7a2b23ce6107e2b7387219f7"
+  },
+  "append_only": {
+    "prior_length": 1890979,
+    "prior_sha256": "92050bf6fa2beee4bb701b8a97035252bce0009b49f07043ac4b4921874cc48b",
+    "addition_sha256": "162a4bebda20478f87dae37906163067441a8b7c04432fa5192861b99e44ef48",
+    "first_line": 12233,
+    "prefix_verified": true,
+    "after_sha256": "f71a90a45cc672ae18bfb6b0c4a378386005cb1801b1aa4fc0c9410a8c60b8cb"
+  },
+  "evidence": {
+    "maschinentag.r539.codex-audit.py": "400359e156b009ba72ad8dcef527572786bf33269e7ce162ac585092980b3e08",
+    "maschinentag.r539.codex-audit.json": "418ecdc2f775ffb674a3c995395a8b33054f2d3aaae28dd9d79a9da3d42b4d0c"
+  },
+  "reproduce": "Run a copy of codex-audit.py from /tmp with python3; reads pinned git blobs and the two saved softlimit runs; JSON to stdout.",
+  "verification": "Read-only audit assertions passed; independent decimal counterexamples. No SL implementation exists to test.",
+  "limits": [
+    "No gateway imports, builds, or product tests in the live tree.",
+    "No live endpoint accessed or native motion run.",
+    "LinuxCNC references pinned to v2.9.4; saved source copies and reports hashed.",
+    "Operator questions: none added."
+  ]
+}

@@ -1,0 +1,826 @@
+{
+  "review": "R539",
+  "base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "plan_sha256": "8ff9521d4f767c27fafe266409c48e21152ce67c7a2b23ce6107e2b7387219f7",
+  "sources": {
+    "lcnc-gateway/gateway.py": {
+      "sha256": "80e815ba7928dbe1b83d91cfc9efafd9b308f4f69912d50aa32f25747fe4ac6d",
+      "anchors": [
+        {
+          "needle": "async def _start_jogs(",
+          "lines": [
+            7491
+          ]
+        },
+        {
+          "needle": "_active_jogs[axis] = (jf, arg, lease_key if dist is None else None",
+          "lines": [
+            7592
+          ]
+        },
+        {
+          "needle": "def _lease_key(",
+          "lines": [
+            8071
+          ]
+        },
+        {
+          "needle": "pins[f\"home_seq_{_j}\"] = f\"ini.{_j}.home_sequence\"",
+          "lines": [
+            994
+          ]
+        },
+        {
+          "needle": "def _home_sequences(",
+          "lines": [
+            13947
+          ]
+        },
+        {
+          "needle": "v = _reader_get(f\"home_seq_{j}\")",
+          "lines": [
+            13959
+          ]
+        }
+      ]
+    },
+    "lcnc-gateway/gateway_util.py": {
+      "sha256": "140969cc8b98fc8c76827ba7d8e6a7d84077893738faeada0e869cb0aabf730c"
+    },
+    "lcnc-webui/src/useGamepad.ts": {
+      "sha256": "a72f68c95b3c8f377e1aa8ddca7331f7fce2f73d8d33720c4386d277e3e08682",
+      "anchors": [
+        {
+          "needle": "const VEL_UPDATE_INTERVAL",
+          "lines": [
+            39
+          ]
+        },
+        {
+          "needle": "function driveStick(",
+          "lines": [
+            187
+          ]
+        },
+        {
+          "needle": "const dt = now - (lastSendTime[axis] ?? 0);",
+          "lines": [
+            214
+          ]
+        },
+        {
+          "needle": "deps.send({ cmd: \"jog_cont\", axis: j.axis, vel: j.vel, lease })",
+          "lines": [
+            230
+          ]
+        }
+      ]
+    },
+    "lcnc-gateway/status_runtime.py": {
+      "sha256": "4dbbc56b9af7e6aa67ccdeb2439a0dec83b883358e51b30cd6a0b703c2758e94"
+    },
+    "command.c": {
+      "sha256": "5169c0fd2e7ea59cda233cf42e83facd56b578e95ec0771be49711f42ff6c15a",
+      "local_path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/command.c",
+      "primary_url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.4/src/emc/motion/command.c",
+      "anchors": [
+        {
+          "needle": "tmp1 = joint->free_tp.pos_cmd + emcmotCommand->offset;",
+          "lines": [
+            875
+          ]
+        },
+        {
+          "needle": "if (tmp1 > joint->max_jog_limit)",
+          "lines": [
+            881
+          ]
+        },
+        {
+          "needle": "if (tmp1 < joint->min_jog_limit)",
+          "lines": [
+            884
+          ]
+        }
+      ]
+    },
+    "control.c": {
+      "sha256": "4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e",
+      "local_path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/control.c",
+      "primary_url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.4/src/emc/motion/control.c"
+    },
+    "axis.c": {
+      "sha256": "5c3fe99e672a72cc81c2ce74e36e225ff9e10a115c51f46729b135fd134922d8",
+      "local_path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/axis.c",
+      "primary_url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.4/src/emc/motion/axis.c"
+    },
+    "homing.c": {
+      "sha256": "f6e97c711046261f4893e75835a7850e12b4534f02af5bae52170a8efa10bd79",
+      "local_path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/homing.c",
+      "primary_url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.4/src/emc/motion/homing.c"
+    },
+    "simple_tp.c": {
+      "sha256": "5a0026f4d5bdd9d1bc55290c6ea9c399abd664633b69413c307f7353953d2603",
+      "local_path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/simple_tp.c",
+      "primary_url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.4/src/emc/motion/simple_tp.c"
+    }
+  },
+  "saved_runs": [
+    {
+      "path": "/home/cnc/claude-work/softlimit/r20261129T123048",
+      "sha256": {
+        "cases.json": "eae9ed7ea77f9cc38b1fffa8a894ebd7ad22d96361442b2d7548e10af1525098",
+        "report.json": "7c8ce3af2bc378c727540ad98b807d86eda5cd2e7a7768631c6c6c3151a53091",
+        "restore.json": "7d5c9194e6e819af2fb3371cc9486b16607e43156d0b4287f31b4362ca9efbfa",
+        "restore-post.json": "f48a03a2ea1a95ba1467911d59985b06c44bd8524882089bd324fff29c5f71fb"
+      },
+      "verdict_counts": {
+        "PASS": 14
+      },
+      "rows": [
+        {
+          "case": "X world cont + (away)",
+          "motion_mode_before": 3,
+          "before": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [],
+          "on_soft_limit_after": "TRUE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "X world cont - (further out)",
+          "motion_mode_before": 3,
+          "before": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [],
+          "on_soft_limit_after": "TRUE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "X joint incr -1 (further out)",
+          "motion_mode_before": 1,
+          "before": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [
+            "Can't jog joint 0 further past min soft limit."
+          ],
+          "on_soft_limit_after": "TRUE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "X joint cont - (further out)",
+          "motion_mode_before": 1,
+          "before": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [
+            "Can't jog joint 0 further past min soft limit."
+          ],
+          "on_soft_limit_after": "TRUE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "X joint incr +0.2 (away, step < overshoot 0.4)",
+          "motion_mode_before": 1,
+          "before": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [],
+          "on_soft_limit_after": "TRUE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "X joint incr +1 (away)",
+          "motion_mode_before": 1,
+          "before": [
+            -0.5,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            0.499999,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.999999,
+            0.0,
+            0.0
+          ],
+          "expect": "joint 0 -> 0.5",
+          "errors": [],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "X world incr +1 after recovery",
+          "motion_mode_before": 3,
+          "before": [
+            0.499999,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            1.499999,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "expect": "joint 0 -> 1.5",
+          "errors": [],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "Y world cont + (away from axis limit)",
+          "motion_mode_before": 3,
+          "before": [
+            1.499999,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            1.499999,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "Y world cont - (toward)",
+          "motion_mode_before": 3,
+          "before": [
+            1.499999,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            1.499999,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "Y world incr +1 (away)",
+          "motion_mode_before": 3,
+          "before": [
+            1.499999,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            1.499999,
+            -0.3,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "Y joint incr -0.1 (toward the limit, inside joint window)",
+          "motion_mode_before": 1,
+          "before": [
+            1.499999,
+            -0.3,
+            0.0
+          ],
+          "after": [
+            1.499999,
+            -0.399999,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            -0.099999,
+            0.0
+          ],
+          "expect": "joint 1 -> -0.4",
+          "errors": [],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "Y joint incr +1 (away)",
+          "motion_mode_before": 1,
+          "before": [
+            1.499999,
+            -0.399999,
+            0.0
+          ],
+          "after": [
+            1.499999,
+            0.599999,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.999998,
+            0.0
+          ],
+          "expect": "joint 1 -> 0.6",
+          "errors": [],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "X joint cont - to the end (stops at joint MIN -0.1)",
+          "motion_mode_before": 1,
+          "before": [
+            1.499999,
+            0.599999,
+            0.0
+          ],
+          "after": [
+            -0.1,
+            0.599999,
+            0.0
+          ],
+          "moved": [
+            -1.599999,
+            0.0,
+            0.0
+          ],
+          "expect": "joint 0 -> -0.1",
+          "errors": [],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        },
+        {
+          "case": "X joint incr +0.5 with HOME_SEQUENCE -1 (control)",
+          "motion_mode_before": 1,
+          "before": [
+            -0.1,
+            0.599999,
+            0.0
+          ],
+          "after": [
+            -0.1,
+            0.599999,
+            0.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "expect": "none",
+          "errors": [
+            "Cannot jog joint 0 because home_sequence is synchronized (-1)"
+          ],
+          "on_soft_limit_after": "FALSE",
+          "verdict": "PASS"
+        }
+      ],
+      "report": {
+        "started": 1795952028.2214713,
+        "who": "lcnc-suite-24 softlimit probe",
+        "lan_before": {
+          "ini": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_look/lcnc_suite_sim_3axis_xyz_test.ini",
+          "ini_sha256": "8a1fa4c46e212690b55a02d3332a6c58141e1b2f6cc82fd178c954ab9046106a",
+          "units_active": {
+            "lcnc-sim-gates": true,
+            "bg-keepalive": true
+          },
+          "head": "dbd14cab4a54e3113ca23e07e0558284ac821400"
+        },
+        "cases_rc": 0,
+        "cases_stdout": "cases done\n",
+        "cases_stderr": "",
+        "restore": {
+          "outcome": "complete",
+          "instance": [
+            "linuxcncsvr",
+            91330,
+            288768865
+          ],
+          "isolation": [],
+          "cleanup": []
+        },
+        "lan_after": {
+          "ini": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_look/lcnc_suite_sim_3axis_xyz_test.ini",
+          "ini_sha256": "8a1fa4c46e212690b55a02d3332a6c58141e1b2f6cc82fd178c954ab9046106a",
+          "units_active": {
+            "lcnc-sim-gates": true,
+            "bg-keepalive": true
+          },
+          "head": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+          "ready": true
+        },
+        "held_s": 26.0,
+        "ended": 1795952054.202303
+      },
+      "restore_post": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          91330,
+          288768865
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      }
+    },
+    {
+      "path": "/home/cnc/claude-work/softlimit/r20261129T130408",
+      "sha256": {
+        "cases.json": "9cdd9c3bbc26791420ef7a451b58c7d631e558a04945653cd995368765b82efa",
+        "report.json": "824b0ba922df54d7f5af17f08ab40bc7aa57f5b865ceec8d192b66aa22247356",
+        "restore.json": "85d5962b012d13023426445750eea81e585aeda19239d73b55c117af79426c3e",
+        "restore-post.json": "666069b09005874a53a15151decc4c465157e111ef8bea010f48e7f8dcc3be69"
+      },
+      "verdict_counts": {
+        "SUM": 1,
+        "FROZEN": 2,
+        "STOPPED EARLY": 1
+      },
+      "rows": [
+        {
+          "case": "Q1 STAT.position[2] with eoffset +3 (teleop -5)",
+          "verdict": "SUM",
+          "before": {
+            "position": [
+              5.0,
+              5.0,
+              -5.0
+            ],
+            "joint_position": [
+              5.0,
+              5.0,
+              -5.0
+            ],
+            "actual_position": [
+              5.0,
+              5.0,
+              -5.0
+            ],
+            "axis_z_limits": [
+              -190.0,
+              0.1
+            ],
+            "eoffset_pin": "0",
+            "eoffset_active": "FALSE",
+            "eoffset_limited": "FALSE",
+            "motion_mode": 3
+          },
+          "with_offset": {
+            "position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "joint_position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "actual_position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "axis_z_limits": [
+              -190.0,
+              0.1
+            ],
+            "eoffset_pin": "3",
+            "eoffset_active": "TRUE",
+            "eoffset_limited": "FALSE",
+            "motion_mode": 3
+          },
+          "errors": []
+        },
+        {
+          "case": "Q2 world Z- (away from MAX) with sum past MAX",
+          "verdict": "FROZEN",
+          "before": [
+            5.0,
+            5.0,
+            -2.0
+          ],
+          "after": [
+            5.0,
+            5.0,
+            -2.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "state": {
+            "position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "joint_position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "actual_position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "axis_z_limits": [
+              -190.0,
+              -3.0
+            ],
+            "eoffset_pin": "3",
+            "eoffset_active": "TRUE",
+            "eoffset_limited": "TRUE",
+            "motion_mode": 3
+          },
+          "errors": [],
+          "on_soft_limit": "FALSE"
+        },
+        {
+          "case": "Q2 world Z+ (toward) with sum past MAX",
+          "verdict": "FROZEN",
+          "before": [
+            5.0,
+            5.0,
+            -2.0
+          ],
+          "after": [
+            5.0,
+            5.0,
+            -2.0
+          ],
+          "moved": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "state": {
+            "position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "joint_position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "actual_position": [
+              5.0,
+              5.0,
+              -2.0
+            ],
+            "axis_z_limits": [
+              -190.0,
+              -3.0
+            ],
+            "eoffset_pin": "3",
+            "eoffset_active": "TRUE",
+            "eoffset_limited": "TRUE",
+            "motion_mode": 3
+          },
+          "errors": [],
+          "on_soft_limit": "FALSE"
+        },
+        {
+          "case": "Q3 joint incr X +20 @10 mm/s, JOG_STOP after 0.3 s",
+          "verdict": "STOPPED EARLY",
+          "before": [
+            5.0,
+            5.0,
+            -5.0
+          ],
+          "after": [
+            8.2,
+            5.0,
+            -5.0
+          ],
+          "moved_x": 3.2,
+          "stop_sent_after_s": 0.34,
+          "errors": []
+        }
+      ],
+      "report": {
+        "started": 1795955149.063901,
+        "who": "lcnc-suite-24 softlimit probe",
+        "variant": "eoffset",
+        "lan_before": {
+          "ini": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_look/lcnc_suite_sim_3axis_xyz_test.ini",
+          "ini_sha256": "8a1fa4c46e212690b55a02d3332a6c58141e1b2f6cc82fd178c954ab9046106a",
+          "units_active": {
+            "lcnc-sim-gates": true,
+            "bg-keepalive": true
+          },
+          "head": "dbd14cab4a54e3113ca23e07e0558284ac821400"
+        },
+        "cases_rc": 0,
+        "cases_stdout": "eoffset cases done\n",
+        "cases_stderr": "",
+        "restore": {
+          "outcome": "complete",
+          "instance": [
+            "linuxcncsvr",
+            215792,
+            289080076
+          ],
+          "isolation": [],
+          "cleanup": []
+        },
+        "lan_after": {
+          "ini": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_look/lcnc_suite_sim_3axis_xyz_test.ini",
+          "ini_sha256": "8a1fa4c46e212690b55a02d3332a6c58141e1b2f6cc82fd178c954ab9046106a",
+          "units_active": {
+            "lcnc-sim-gates": true,
+            "bg-keepalive": true
+          },
+          "head": "dbd14cab4a54e3113ca23e07e0558284ac821400",
+          "ready": true
+        },
+        "held_s": 18.3,
+        "ended": 1795955167.3191082
+      },
+      "restore_post": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          215792,
+          289080076
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      }
+    }
+  ],
+  "MT539-01": {
+    "overlapping_windows": {
+      "joint": [
+        "-0.1",
+        "0.3"
+      ],
+      "axis": [
+        "0",
+        "100"
+      ],
+      "current": "-0.2",
+      "axis_only_margin": "1",
+      "axis_only_target": "1",
+      "axis_only_target_inside_joint": false,
+      "intersection": [
+        "0",
+        "0.3"
+      ],
+      "proposed_intersection_target": "0.15"
+    },
+    "joint_only_violation": {
+      "joint": [
+        0,
+        10
+      ],
+      "axis": [
+        -5,
+        15
+      ],
+      "current": "-0.2",
+      "joint_min_violated": true,
+      "axis_violated": false,
+      "note": "Overshoot to the axis window does not describe this violated boundary."
+    },
+    "opposed_violations": {
+      "joint": [
+        0,
+        1
+      ],
+      "axis": [
+        2,
+        3
+      ],
+      "current": "1.5",
+      "joint_away": -1,
+      "axis_away": 1,
+      "intersection_has_interior": false
+    }
+  },
+  "MT539-02": {
+    "joint": [
+      -1,
+      101
+    ],
+    "axis": [
+      0,
+      100
+    ],
+    "first_position": "-0.4",
+    "first_distance": "1.4",
+    "first_target": "1.0",
+    "position_at_same_lease_speed_update": "-0.2",
+    "distance_recomputed_from_current_position": "1.2",
+    "target_if_every_jog_cont_becomes_an_increment": "2.2",
+    "fixed_endpoint_contract_violated": true,
+    "scope": "Source-backed arithmetic counterexample, not execution of SL code."
+  },
+  "limits": [
+    "No product imports or tests.",
+    "No live connection or machine action.",
+    "No new native execution; saved reports read only.",
+    "Counterexamples test the proposed formulas, not unbuilt implementation."
+  ]
+}
