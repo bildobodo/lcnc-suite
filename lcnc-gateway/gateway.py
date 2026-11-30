@@ -7535,6 +7535,11 @@ _sl_latch: Optional[Tuple[Any, float]] = None
 #: the reader's servo reads, newest last: (seq, r0, r1, clock_a, clock_b, rows)
 _servo_hist: "collections.deque[Tuple[Any, ...]]" = collections.deque(maxlen=64)
 _servo_period_cache: Optional[Tuple[Any, Optional[float]]] = None
+#: the reader's NEWEST snapshot as the witness saw it: (seq, carries a
+#: bracket, arrival monotonic, the Link it arrived under) — a newer snapshot
+#: WITHOUT a bracket makes the current witness unknown, whatever the history
+#: holds (Codex R545 MT-I71)
+_servo_latest: Optional[Tuple[Any, bool, float, Any]] = None
 _sl_step_ids = itertools.count(1)
 #: a reader read at most this old (monotonic) counts as "now" for an admission
 SL_WITNESS_FRESH_S = 0.25
@@ -7590,12 +7595,23 @@ def _sl_target_tol(joint: int, period: Optional[float]) -> float:
 
 
 def _sl_take_servo_reads(state: Any) -> None:
-    """Keep the reader's newest servo read (one per snapshot, by seq)."""
+    """Keep the reader's newest servo read (one per snapshot, by seq) and
+    note what the newest snapshot carried. A new Link starts a new history
+    (the old Link's reads prove nothing for the new one)."""
+    global _servo_latest
     if not state:
         return
     snap = state[0]
     sr = snap.get("servo_read") if isinstance(snap, dict) else None
     seq = snap.get("seq") if isinstance(snap, dict) else None
+    lk = current_link()
+    if _servo_latest is not None and _servo_latest[3] is not lk:
+        _servo_hist.clear()
+    try:
+        arrival = float(state[1])
+    except (IndexError, TypeError, ValueError):
+        arrival = float("nan")
+    _servo_latest = (seq, isinstance(sr, dict), arrival, lk)
     if not isinstance(sr, dict) or (_servo_hist and _servo_hist[-1][0] == seq):
         return
     try:
@@ -7623,7 +7639,19 @@ def _sl_witness(joint: int) -> Tuple[Optional[_sl.ServoRead], Optional[str]]:
     alive). (read, None) or (None, reason) — D-SL-5 closes without it."""
     if _servo_period() is None:
         return None, _sl.NO_CLOCK
-    _sl_take_servo_reads(_reader_state_now())
+    state = _reader_state_now()
+    if state is None:
+        return None, _sl.WITNESS_STALE                 # the reader lost: unknown NOW
+    _sl_take_servo_reads(state)
+    latest = _servo_latest
+    if latest is None or not latest[1]:
+        # the newest snapshot carries no bracket: the CURRENT witness is
+        # unknown — the history never stands in for it (Codex R545 MT-I71)
+        return None, _sl.NO_CLOCK if not _servo_hist else _sl.WITNESS_STALE
+    if not (time.monotonic() - latest[2] <= SL_WITNESS_FRESH_S):
+        return None, _sl.WITNESS_STALE
+    if not _servo_hist or _servo_hist[-1][0] != latest[0]:
+        return None, _sl.WITNESS_STALE
     reads = _sl_reads_for(joint)
     if len(reads) < 2:
         return None, _sl.NO_CLOCK if not _servo_hist else _sl.WITNESS_STALE
@@ -7860,11 +7888,19 @@ def _sl_end_gesture_of(lease_key: Any, cause: str) -> None:
         rec.end_gesture(cause)
 
 
+#: _sl_start's answer for the proven identity machine with no state: the
+#: ordinary jog, in TELEOP only (MT-I72)
+SL_ORDINARY_TELEOP = "teleop-only"
+
+
 async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float]]],
                     lease_key: Optional[Tuple[str, int]], admit: Callable[[], Optional[str]]
-                    ) -> Optional[Dict[str, Any]]:
-    """The homed jog's SL decision. None: no SL situation — the ordinary
-    path. Otherwise the reply: a refusal, an absorbed follow-up, or the
+                    ) -> Any:
+    """The homed jog's SL decision. None: no SL situation on a machine
+    outside the proven identity class — the ordinary path as before (the
+    known non-identity fallback). SL_ORDINARY_TELEOP: the proven identity
+    machine with no state on this read — the ordinary jog in teleop only.
+    Otherwise the reply dict: a refusal, an absorbed follow-up, or the
     move-off written. Caller holds `_cmd_lock`."""
     global _move_off
     rec = _move_off
@@ -7878,7 +7914,13 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
         beyond = getattr(_shared_status, "joints_beyond_limit", None) or []
         if beyond and kins is None:
             return {"ok": False, "error": _sl.KINS_UNREAD}
-        if beyond and kins == 0 and _sl_mapping() is None:
+        if kins == 0 and _sl_mapping() is not None:
+            # the proven identity machine with no state on THIS read: the
+            # ordinary jog runs in TELEOP only — a published (older)
+            # joints_beyond_limit never opens a FREE fallback (Codex R545
+            # MT-I72); the caller returns to teleop at a confirmed standstill
+            return SL_ORDINARY_TELEOP
+        if beyond and kins == 0:
             # an identity machine without a proven mapping: no move-off and
             # no guessed joint-mode fallback (plan v2 §1.1)
             return {"ok": False, "error": _sl.NO_MAPPING.format(L=beyond[0])}
@@ -8018,7 +8060,22 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         p_now, cur, _ang = _sl_pair_now(axis)
         if cur is None or p_now != p:
             return _sl.LIMITS_CHANGED
-        return _sl.final_admission(prepared, cur, end, c["side"], held)
+        why = _sl.final_admission(prepared, cur, end, c["side"], held)
+        if why:
+            return why
+        # the FULL preconditions again, on THIS thread's reads (Codex R545
+        # MT-I71): standstill on the controller read admit() took, a
+        # current, fresh, advancing HAL witness at rest, its position equal
+        # to the controller's exactly — else nothing is reserved or written
+        cv_now = safe_get("current_vel", None)
+        if not (safe_get("inpos", None) is True and isinstance(cv_now, (int, float)) and abs(cv_now) <= 0.001):
+            return _sl.WAIT_STANDSTILL
+        wit_now, why = _sl_witness(joint)
+        if wit_now is None:
+            return why
+        if not (wit_now.at_rest() and wit_now.pos == p_now):
+            return _sl.WAIT_STANDSTILL
+        return None
 
     def began() -> None:
         global _move_off
@@ -8105,6 +8162,7 @@ async def _start_jogs(cmd: str, armed: bool, entries,
     # admission inside each jog's write thread. An unknown target or travel
     # closes the step jog; continuous jogs and the stops are not bounded.
     step = any(dist is not None for _axis, _vel, dist in entries)
+    teleop_only = False        # the proven identity machine's ordinary jog (SL, MT-I72)
     if before_homing:
         facts = _joint_jog_facts()
         if not facts["enabled"]:
@@ -8129,9 +8187,10 @@ async def _start_jogs(cmd: str, armed: bool, entries,
         # SL (plan SL v1–v5): a soft-limit state or a living move-off record
         # decides here, before any preparatory write
         sl_reply = await _sl_start(cmd, list(entries), lease_key, admit)
-        if sl_reply is not None:
+        if isinstance(sl_reply, dict):
             return sl_reply
-        expected_jf = 1 if (getattr(_shared_status, "joints_beyond_limit", None) or []) else 0
+        teleop_only = sl_reply == SL_ORDINARY_TELEOP
+        expected_jf = 0 if teleop_only else (1 if (getattr(_shared_status, "joints_beyond_limit", None) or []) else 0)
         span_rows = _axis_joint_map()["axes"]
     if step:
         why = step_span_refusal(entries, expected_jf == 1, span_rows)
@@ -8143,15 +8202,20 @@ async def _start_jogs(cmd: str, armed: bool, entries,
         # (admit), then — for a step — the mode its travel was judged under,
         # on the controller read admit() just took in this thread
         why = admit()
-        if why or not step:
+        if why:
             return why
+        # the mode the jog was chosen under, re-admitted at its write: a
+        # step's (its travel), the proven identity machine's teleop and the
+        # non-identity fallback's FREE (Codex R545 MT-I72)
+        if not (step or teleop_only or (not before_homing and expected_jf == 1)):
+            return None
         want = linuxcnc.TRAJ_MODE_FREE if expected_jf else linuxcnc.TRAJ_MODE_TELEOP
         return None if safe_get("motion_mode", None) == want else JOG_MODE_CHANGED
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
         if targets is None:
-            jf = await _jog_mode_flag()
-            if step and jf != expected_jf:
+            jf = await _jog_mode_flag(teleop_only=teleop_only)
+            if (step or teleop_only) and jf != expected_jf:
                 return {"ok": False, "error": JOG_MODE_CHANGED}
             targets = [(axis, jf, _jog_axis_arg(axis, jf), vel, dist) for axis, vel, dist in entries]
         for axis, jf, arg, vel, dist in targets:
@@ -8255,7 +8319,7 @@ def _trace_jog(cmd: str, axis: int, jf: int, arg: int, **extra) -> None:
                 interp=safe_get("interp_state", None), **extra)
 
 
-async def _jog_mode_flag() -> int:
+async def _jog_mode_flag(teleop_only: bool = False) -> int:
     """joint_flag for a NEW jog, after putting motion in the right mode.
 
     While any joint sits outside its own soft-limit window (status
@@ -8268,6 +8332,24 @@ async def _jog_mode_flag() -> int:
     link().stat.poll()
     beyond = getattr(_shared_status, "joints_beyond_limit", None) or []
     teleop = safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP
+    if teleop_only:
+        # the proven identity machine with no soft-limit state on the
+        # caller's read (SL, Codex R545 MT-I72): TELEOP or nothing — a
+        # published joints_beyond_limit never opens FREE here; back to teleop
+        # only with no record and a confirmed standstill
+        if teleop:
+            return 0
+        if _move_off is not None:
+            raise _WriteRefused(_move_off.reason())
+        cv = safe_get("current_vel", None)
+        if not (safe_get("inpos", None) is True and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
+            raise _WriteRefused(_sl.WAIT_STANDSTILL)
+        rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2)
+        _trace.emit("jog.teleop_restored", level="info", rc=rc, sl=True)
+        link().stat.poll()
+        if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
+            return 0
+        raise _WriteRefused(JOG_MODE_CHANGED)
     if beyond:
         if teleop:
             rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 0), wait=2)

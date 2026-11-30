@@ -225,8 +225,13 @@ class ServoRead:
         return self.vel == 0.0 and self.inpos
 
 
-def witness_pair(t0: float, reads: Sequence[ServoRead], period: float) -> Optional[Tuple[ServoRead, ServoRead]]:
-    """(BASE, PROOF) of witnessed_after — the evidence a proof is kept with."""
+def witness_pair(t0: float, reads: Sequence[ServoRead], period: float,
+                 want: Optional[Any] = None) -> Optional[Tuple[ServoRead, ServoRead]]:
+    """(BASE, PROOF) of witnessed_after — the evidence a proof is kept with.
+    `want` (a predicate on a read): the PROOF is the first time-valid read
+    after the BASE that also satisfies it — a first time-valid read that is
+    still MOVING does not end the search (Codex R545 MT-I73); later reads
+    are evaluated as they come. No timeout ever stands in for it."""
     if not _finite(period) or period <= 0:
         return None
     base: Optional[ServoRead] = None
@@ -241,7 +246,7 @@ def witness_pair(t0: float, reads: Sequence[ServoRead], period: float) -> Option
             if r.r0 > t0:
                 base = r
             continue
-        if r.clock_a >= base.clock_a + PROOF_PERIODS * period:
+        if r.clock_a >= base.clock_a + PROOF_PERIODS * period and (want is None or want(r)):
             return base, r
     return None
 
@@ -325,6 +330,13 @@ class MoveOff:
     reads: List[ServoRead] = field(default_factory=list)
     trail: List[Tuple[str, Any]] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        # a step is a one-shot: its gesture is spent at ACCEPTANCE, whatever
+        # its write's outcome — no release packet will ever come for it
+        # (Codex R545 MT-I74: an unclear step kept a gesture nobody ends)
+        if self.kind == "step":
+            self.end_gesture("one-shot")
+
     # ── lifecycle ───────────────────────────────────────────────────────────
     def note(self, what: str, info: Any = None) -> None:
         self.trail.append((what, info))
@@ -358,8 +370,6 @@ class MoveOff:
             self.jog_serial = new_serial
             self.booked_t = now
             self.phase = "running"
-            if self.kind == "step":
-                self.end_gesture("one-shot")
         else:
             self.phase = "unclear"
             self.note("unchanged serial", new_serial)
@@ -466,7 +476,7 @@ class MoveOff:
         #    An UNCLEAR record takes only an Abort (plan v3 §2.4 / v4 §4).
         st = self.stop
         if st is not None and st.done_t is not None and (self.phase != "unclear" or st.kind == "abort"):
-            pair = witness_pair(st.done_t, self.reads, period)
+            pair = witness_pair(st.done_t, self.reads, period, want=lambda r: r.at_rest())
             proof = pair[1] if pair is not None else None
             if pair is not None and proof is not None and proof.at_rest():
                 self.evidence = {"kind": st.kind, "serial": st.serial, "t0": st.done_t, "period": period,

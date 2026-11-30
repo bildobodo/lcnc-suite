@@ -1021,6 +1021,32 @@ def sl_cases():
             row("sl-new-try", abs(x() - target) <= SL_TOL, f"X {x()} (target {target})", x=x())
             restore()
 
+            # 3c. braking (Codex R545 MT-I73): joint 0's acceleration lowered
+            #     so the stop's BASE and the first read past it still MOVE —
+            #     the proof waits for the witnessed rest (the search used to
+            #     end at the first eligible read and the record stayed open).
+            #     1 mm/s released at 0.4 s, 2 mm/s²: ~0.4 s of braking, still
+            #     past the limit (~0.32 mm of travel) → stopped
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            setp("ini.0.max_acceleration", 2.0)
+            state()
+
+            def run3c():
+                held(20, 0, 1.0, 3.0, release_after=0.4)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-braking", run3c)
+            e3c = ends(win.get("events", []))
+            ev3c = (e3c[0].get("evidence") or {}) if e3c else {}
+            base, proof = ev3c.get("base") or {}, ev3c.get("proof") or {}
+            row("sl-braking", [e.get("result") for e in e3c] == ["stopped"] and bool(base)
+                and base.get("vel") not in (None, 0.0) and proof.get("vel") == 0.0 and proof.get("inpos") is True,
+                f"ends {[e.get('result') for e in e3c]}; BASE vel {base.get('vel')}; "
+                f"PROOF vel {proof.get('vel')} inpos {proof.get('inpos')}; X {x()}", x=x(), evidence=ev3c,
+                instance=e3c[0].get("instance") if e3c else None)
+            restore()
+
             # 4. an Abort during a move-off: aborted (its own DONE + a witnessed rest)
             to_place()
             setp("ini.0.min_limit", SL_X + 0.4)

@@ -352,6 +352,7 @@ const jointOn = computed(() => jointJogActive(props.jointJog, !!props.homed));
 // every direction button jogs in amber then (the warn variant — red stays
 // the stops').
 function padRefusal(btn: JogDef): string | undefined {
+  if (btn.axis >= 0 && activeJogKeys.has(btn.label)) return undefined;   // held: see heldAxisRefusal
   return axisRefusal(btn.axis, btn.dir)
     ?? (btn.axis2 != null && btn.dir2 != null ? axisRefusal(btn.axis2, btn.dir2) : undefined)
     ?? (btn.axis2 != null
@@ -379,6 +380,17 @@ function jogName(btn: JogDef): string {
 function axisRefusal(index: number | undefined, dir: number): string | undefined {
   if (index == null || index < 0) return undefined;
   return jogDirectionRefusal(props.jointJog, !!props.homed, props.limitState, props.moveOff, index, dir) ?? undefined;
+}
+// A HELD button stays live for its whole press (Codex R545 MT-I75): a
+// refusal published during the press (the move-off record the press itself
+// started) would disable it — a disabled <button> swallows pointer events and
+// MachineBtn moves it into its .btnTip wrapper — so the press's captured
+// pointermove (the slide-off stop) never arrived. The press starts nothing
+// new (the start returns while its key is held); the refusal shows from its
+// release on.
+function heldAxisRefusal(index: number | undefined, dir: number): string | undefined {
+  if (index != null && index >= 0 && activeJogKeys.has(`${props.axes[index]}${dir > 0 ? "+" : "-"}`)) return undefined;
+  return axisRefusal(index, dir);
 }
 function stopAllJog() {
   forceStopAllJogs();
@@ -569,8 +581,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
         <div v-if="zAxis" class="axisCol zCol" :class="{ zTall: abcAxes.length > 0 && uvwAxes.length > 0, zOnly: abcAxes.length === 0 && uvwAxes.length === 0 }">
           <MachineBtn
             type="jog"
-            :disabled="!!axisRefusal(zAxis.index, 1)"
-            :reason="axisRefusal(zAxis.index, 1)"
+            :disabled="!!heldAxisRefusal(zAxis.index, 1)"
+            :reason="heldAxisRefusal(zAxis.index, 1)"
             :aria-description="jointDescription(zAxis.index)"
             :variant="jogVariant"
             class="jogBtn"
@@ -585,8 +597,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           ><span v-if="jointMark(zAxis.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(zAxis.index) }}</span><div class="jogInner jogZUp"><ArrowUp class="jogIcon" /><span class="jogLabel">Z+</span></div></MachineBtn>
           <MachineBtn
             type="jog"
-            :disabled="!!axisRefusal(zAxis.index, -1)"
-            :reason="axisRefusal(zAxis.index, -1)"
+            :disabled="!!heldAxisRefusal(zAxis.index, -1)"
+            :reason="heldAxisRefusal(zAxis.index, -1)"
             :aria-description="jointDescription(zAxis.index)"
             :variant="jogVariant"
             class="jogBtn"
@@ -606,8 +618,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           <div v-for="(ra, i) in abcAxes" :key="ra.letter" class="axisCol" :class="{ solo: soloAxis(abcAxes.length, i) }">
             <MachineBtn
               type="jog"
-              :disabled="!!axisRefusal(ra.index, 1)"
-              :reason="axisRefusal(ra.index, 1)"
+              :disabled="!!heldAxisRefusal(ra.index, 1)"
+              :reason="heldAxisRefusal(ra.index, 1)"
               :aria-description="jointDescription(ra.index)"
               :variant="jogVariant"
               class="jogBtn"
@@ -622,8 +634,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
             ><span v-if="jointMark(ra.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(ra.index) }}</span><div class="jogInner jogZUp"><ArrowUp class="jogIcon" /><span class="jogLabel">{{ ra.letter }}+</span></div></MachineBtn>
             <MachineBtn
               type="jog"
-              :disabled="!!axisRefusal(ra.index, -1)"
-              :reason="axisRefusal(ra.index, -1)"
+              :disabled="!!heldAxisRefusal(ra.index, -1)"
+              :reason="heldAxisRefusal(ra.index, -1)"
               :aria-description="jointDescription(ra.index)"
               :variant="jogVariant"
               class="jogBtn"
@@ -644,8 +656,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           <div v-for="(ra, i) in uvwAxes" :key="ra.letter" class="axisCol" :class="{ solo: soloAxis(uvwAxes.length, i) }">
             <MachineBtn
               type="jog"
-              :disabled="!!axisRefusal(ra.index, 1)"
-              :reason="axisRefusal(ra.index, 1)"
+              :disabled="!!heldAxisRefusal(ra.index, 1)"
+              :reason="heldAxisRefusal(ra.index, 1)"
               :aria-description="jointDescription(ra.index)"
               :variant="jogVariant"
               class="jogBtn"
@@ -660,8 +672,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
             ><span v-if="jointMark(ra.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(ra.index) }}</span><div class="jogInner jogZUp"><ArrowUp class="jogIcon" /><span class="jogLabel">{{ ra.letter }}+</span></div></MachineBtn>
             <MachineBtn
               type="jog"
-              :disabled="!!axisRefusal(ra.index, -1)"
-              :reason="axisRefusal(ra.index, -1)"
+              :disabled="!!heldAxisRefusal(ra.index, -1)"
+              :reason="heldAxisRefusal(ra.index, -1)"
               :aria-description="jointDescription(ra.index)"
               :variant="jogVariant"
               class="jogBtn"

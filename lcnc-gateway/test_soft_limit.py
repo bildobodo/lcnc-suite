@@ -273,6 +273,37 @@ class Record(unittest.TestCase):
         self.obs(r, 1.0, off=True)
         self.assertEqual(r.result, "machine_off")
 
+    def test_a_stop_proof_waits_past_a_moving_first_read(self):
+        """Codex R545 MT-I73: the first read past BASE + 1.5 periods may still
+        be braking — the proof waits for a later read at rest, never ends
+        the search there."""
+        r = rec()
+        r.written(41, 1.0)
+        r.end_gesture("release")
+        st = r.stop_began("stop", 41)
+        r.stop_written(st, 42)
+        self.obs(r, 2.00, echo=42, done=True)
+        self.obs(r, 2.02, echo=42, done=True, reads=[R(2.01, 2.01, pos=-0.3, vel=5.0, inpos=False),
+                                                    R(2.02, 2.02, pos=-0.3, vel=3.0, inpos=False)])
+        self.assertFalse(r.finished)
+        self.obs(r, 2.04, echo=42, done=True, reads=[R(2.03, 2.03, pos=-0.3), R(2.04, 2.04, pos=-0.3)])
+        self.assertEqual(r.result, "stopped")
+        self.assertTrue(r.ended)
+        self.assertTrue(r.evidence["proof"]["inpos"])
+        self.assertEqual(r.evidence["proof"]["vel"], 0.0)
+
+    def test_a_step_is_spent_at_acceptance_whatever_its_write(self):
+        """Codex R545 MT-I74: a step's gesture is spent when the record is
+        made — an unclear step (the channel write gave no new serial) is
+        ended by the machine going off, with no release packet ever."""
+        r = rec(kind="step")
+        self.assertFalse(r.gesture_alive)
+        r.written(40, 1.0)                               # no new serial: unclear
+        self.assertEqual(r.phase, "unclear")
+        self.obs(r, 2.0, off=True)
+        self.assertEqual(r.result, "machine_off")
+        self.assertTrue(r.ended)
+
 
 if __name__ == "__main__":
     unittest.main()

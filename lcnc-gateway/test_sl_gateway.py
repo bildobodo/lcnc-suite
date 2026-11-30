@@ -390,6 +390,72 @@ class TheHeldMoveOff(_SL):
         self.assertEqual(self.incr_writes(), [])
 
 
+class TheWriteBoundary(_SL):
+    """Codex R545 MT-I71 / MT-I72: the move-off's write admits on the reads
+    of ITS thread — standstill on the controller, a current HAL witness at
+    rest equal to the controller's position; a newer snapshot without the
+    bracket or a lost reader is unknown NOW, whatever the history holds; an
+    older published beyond never opens FREE on the proven identity machine."""
+
+    def setUp(self):
+        super().setUp()
+        self.at(-0.5, 0.0, -1.0)
+        self.motion = "free"
+        self.controller()
+        self.warm()
+
+    def held(self):
+        return self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1})
+
+    def moving_hal(self):
+        self.hal = [[-0.5, 5.0, False], [0.0, 0.0, True], [-1.0, 0.0, True]]
+
+    def test_standstill_lost_in_the_executor_refuses(self):
+        def starts_moving():
+            current().stat.inpos = False
+            current().stat.current_vel = 5.0
+            self.moving_hal()
+        r = self.at_the_write(self.held(), starts_moving)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self.incr_writes(), [])
+        self.assertIsNone(gateway._move_off, "nothing reserved")
+
+    def test_hal_moving_under_a_stale_stat_refuses(self):
+        r = self.at_the_write(self.held(), self.moving_hal)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self.incr_writes(), [])
+
+    def test_the_reader_lost_in_the_executor_refuses(self):
+        def lost():
+            self.reader_on = False
+        r = self.at_the_write(self.held(), lost)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self.incr_writes(), [])
+
+    def test_a_new_snapshot_without_the_bracket_never_reuses_the_history(self):
+        self.servo_on = False
+        r = self.jog(1)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self.incr_writes(), [])
+
+    def test_an_older_published_beyond_never_opens_free_on_identity(self):
+        self.at(1.0, 0.0, -1.0)                          # the controller: inside now
+        self.warm()
+        r = self.send_as(self.held(), joints_beyond_limit=["X"])
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([w[:3] for w in self.jog_writes()], [(JC, 0, 0)], "a teleop jog, never a FREE one")
+        self.assertEqual(current().stat.motion_mode, linuxcnc.TRAJ_MODE_TELEOP)
+
+    def test_a_step_whose_write_gave_no_serial_is_ended_by_off(self):
+        self.cmd.broken.add("jog")
+        self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0})
+        rec = gateway._move_off
+        self.assertEqual((rec.phase, rec.gesture_alive), ("unclear", False))
+        self.tick(task_state=linuxcnc.STATE_OFF)
+        self.assertIsNone(gateway._move_off)
+        self.assertEqual(rec.result, "machine_off")
+
+
 class TheStepMoveOff(_SL):
     def setUp(self):
         super().setUp()

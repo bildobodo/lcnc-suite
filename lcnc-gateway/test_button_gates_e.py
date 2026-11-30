@@ -160,6 +160,9 @@ class TestNoSwitchOntoARunningInterpreter(_Writer):
         super().setUp()
         self.takes_the_mode()
         self.cmd.wait_complete = lambda *a: linuxcnc.RCS_DONE
+        # a homed identity machine stands in teleop (SL re-admits that mode at
+        # the jog's write, Codex R545 MT-I72)
+        current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
         # the step's target and travel known (package 3a, Q363-1): the refusal
         # here must be the interpreter's, not "travel unknown"
         rows = [{"letter": L, "joint": j, "reason": None, "max_vel": 20.0, "joint_span": 1000.0,
@@ -518,7 +521,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         # mode (here a switchable machine in TCP); identity takes the move-off
         self.controller(joints=joints)
         current().stat.homed = (1,) * joints + (0,) * (16 - joints)
-        current().stat.motion_mode = None          # joint (free) mode
+        current().stat.motion_mode = linuxcnc.TRAJ_MODE_FREE   # joint (free) mode
         gateway._kins_is_switchable = lambda: True
         gateway._shared_status = _payload(homed=True, inpos=True, current_vel=0.0,
                                           joints_beyond_limit=[axis_letter], kins_type=0.0, reader_fresh=True)

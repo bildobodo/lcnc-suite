@@ -345,6 +345,13 @@ class TestHandlerExecution(unittest.TestCase):
         # KNOWN non-identity mode only — here a switchable machine in TCP.
         current().stat.axis_mask = 0b111111
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
+
+        def teleop_enable(enable):
+            # motion takes the switch: the jog's write re-admits the mode it
+            # was chosen under (FREE here, Codex R545 MT-I72)
+            self.cmd.calls.append(("teleop_enable", (enable,), {}))
+            current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP if enable else linuxcnc.TRAJ_MODE_FREE
+        self.cmd.teleop_enable = teleop_enable
         sw = gateway._kins_is_switchable
         gateway._kins_is_switchable = lambda: True
         self.addCleanup(lambda: setattr(gateway, "_kins_is_switchable", sw))
