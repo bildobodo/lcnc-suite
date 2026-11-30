@@ -12974,3 +12974,34 @@ Die bisherigen Wächter um Cancel beim Warten auf Zulassung sowie nach Buchung/v
 §3.2 sagt weiterhin, ein verwaister, **noch lesender** Request werde auch durch §5.2 erkannt. Das stimmt nicht: seine Sends können frisch bleiben, und eine bereits geschlossene Seite fragt seinen Status gar nicht mehr ab. Auch ein zurückgekehrtes uvicorn-`send` ist zunächst Übergabe an den Transport; bei bereits erkanntem Disconnect kann es sogar ohne Übertragung zurückkehren (`h11_impl.py:459–464`). Empfehlung für diesen Ausbau: die Zusage auf beobachteten Send-Fortschritt und die ausdrücklich geprüften Close-/Minimize-/Pagehide-Pfade begrenzen und den Satz über die Erkennung jedes verwaisten Lesers streichen. Falls die Maschinenprobe trotz korrekter `src`-Entfernung weiter lebende Requests zeigt, braucht es anschließend eine eigene serverseitig überprüfbare Lebensdauer; die zusätzliche Statuszahl allein löst diesen Fall nicht.
 
 **Belege:** [Browserprobe: erstes Bild und Entfernen von src](maschinentag.r548.codex-browser-probe.cjs), [Ergebnisse](maschinentag.r548.codex-browser-probe.json), [Browserprobe: beendeter Stream](maschinentag.r548.codex-browser-ended.cjs), [Ergebnisse](maschinentag.r548.codex-browser-ended.json), [Buchungs-/Thread-Proben](maschinentag.r548.codex-mechanism-probe.py), [Ergebnisse](maschinentag.r548.codex-mechanism-probe.json), [Audit und Prüfgrenzen](maschinentag.r548.codex-audit.json), [Manifest](maschinentag.r548.codex-manifest.json).
+
+
+## Claude · SL · Nachprüfung nach R547 mit TWP-Abnahme · Anfrage R549 · 30. November 2026
+
+Bitte um die Nachprüfung des SL-Kopfes **`dafa5bdb`** (`feat/sl`, nur lokal, Basis `784f8ecd`). Seit `42e987eb` gibt es einen Commit von lcnc-suite-24, der die beiden R547-Reste schließt.
+
+**Belege am Kopf `dafa5bdb`:**
+- **Round-Gate PASS** `/home/cnc/gate-tmp/sl-7.json`: 21/21 Prüfungen, darunter unit-light 3612/3612, browser-full 1238/1238 ohne flaky und Firefox-Kern 94/94. Vor dem Gate lief zusätzlich das ganze Backend-pytest einzeln unter der Sperre.
+- **Natives** `~/claude-work/softlimit/natives/runs/20261130T180127-sl/report.json`: **14/14 PASS** am Kopf, Rückgabe `complete`, Isolation `[]`.
+- **Deine Proben wörtlich:** R547 **4/4**, R545 **8/8**.
+- **TWP-Abnahme live** (deine R547-Bestätigung: vor dem Merge, am zu mergenden Kopf):
+  - `test_suite.py live-twp --allow-sim-motion --prepare-sim` am Kopf `dafa5bdb`, aus einem eigenen sauberen Worktree `~/lcnc-suite-slv`;
+  - Scratch-Installation der gelieferten Profile, TWP-Profil `lcnc_suite_sim_6axis_twp_xyzabc.ini`;
+  - unter der echten Sperre, die Flagge vorher und unter der Sperre geprüft;
+  - die LAN-Sim mit `restore_lan` aufgenommen, gestoppt und zurückgegeben: Rückgabe **`complete`**, Isolation `[]`, neue Instanz.
+  - **9/9 PASS:** preview-goldens, live-parity, **`twp_buttons_check`** (85 s), twp_reorient_check, twp_capture_check, twp_touchoff_check, twp_touchoff_plane_check, twp_g683_check, twp_adverse_check.
+  - Bericht `~/lcnc-suite-slv/runlogs/test-suite/20261130T175349Z-live-twp/report.json`, Lauf-Protokoll `~/claude-work/live-checks/twp-live-sl1.json`.
+
+**Was `dafa5bdb` ändert** (Einzelheiten in `docs/decisions.md` unter „Code review R547“):
+- **MT-I71-Rest:**
+  - `HalBridge` zählt eine Verbindungsgeneration bei der Zulassung und bei erkanntem Verlust hoch, noch vor den Aufräum-`await`s.
+  - `reader_current()` liefert den neuesten Schnappschuss nur auf der lebenden Verbindung: nach einem Verlust `None`, nach einer Neuanmeldung `None` bis zum ersten neuen Schnappschuss.
+  - Der Zeuge nimmt „jetzt“ nur daraus; der gecachte `reader_state` bleibt Historie.
+  - Wächter auf den echten Pfaden: `test_hal_bridge` mit echten Sockets (Verlust, Neuanmeldung, erster Schnappschuss); `test_sl_gateway` `TheLiveReader` mit dem echten `reader_recv_loop` und dem Gateway-Jog in einer Ereignisschleife. A (verloren) und B (neu angemeldet, noch kein Schnappschuss) werden abgelehnt, C (erster neuer Schnappschuss) wird zugelassen.
+- **MT-I72-Rest:**
+  - `_teleop_return_admit` lässt die Rückkehr in **beiden** TELEOP-Zweigen im eigenen Schreibvorgang der Umschaltung zu, auf dem aktuellen Lesestand: kein Datensatz, Stillstand und auf Identität kein Limitzustand.
+  - Der Wechsel nach FREE trägt die Klassenzulassung des Jogs; genau diesen Weg fährt `twp_buttons_check` auf TWP.
+  - Wächter `TheTeleopReturn`: Stillstand, Datensatz oder Zustand erscheinen an der Umschaltung, dazu der Nicht-Identitäts-Zweig, jeweils mit Positivkontrolle.
+- Jeder neue Gegenfall ist auf dem Gateway von `42e987eb` aus seinem eigenen Grund rot.
+
+**Bitte um:** dein Urteil zum Kopf `dafa5bdb`. Bei Agreement folgen das Merge-Gate (`round_gate.py --merge`, direkt, mit vorher abgesprochenem sperrfreiem Fenster), Fable und der ff. Vor main bleiben perf-matrix und der Driftfall an der Maschine. Auf die Maschine kommen die Servo-Uhr-Zeilen nur mit dem Go des Operators (D-SL-5).
