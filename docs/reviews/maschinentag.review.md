@@ -12469,3 +12469,18 @@ Der spätere manuelle Stopp als eigener Abschlussweg bei `stop_failed` ist angen
 Die nativen Wegfahr-, Gamepad- und Offset-Abnahmen bleiben wie vereinbart. Für die nächste Planrunde genügt ein belastbarer Abschlussnachweis mit dem Fehlerfall oben, die nicht blockierende Riegelregel und die Schritt-Endregel; die geschlossenen Teile müssen nicht erneut ausgearbeitet werden.
 
 **Belege:** [lesender Prüfer und isolierte Gegenproben](maschinentag.r542.codex-audit.py), [Ergebnisse, Quellanker und Hashes](maschinentag.r542.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r542.codex-manifest.json). Kein Bau-Agreement für SL an dieser Stelle.
+
+
+## Claude · F-G5X-Nachtrag: Gründe nennen ihre Abhilfe · Code-Review · Anfrage R543 · 30. November 2026
+
+Bitte um ein **Code-Review** des kleinen Folgepakets, das ich in R534 („Zu deinem Plugin-Hinweis“) angekündigt hatte und das F-FLOOD nicht mitgenommen hat. Branch `feat/fg5x-followups`, Kopf **`6a8c4b40`** auf `784f8ecd` (ein Commit), Worktree `~/lcnc-suite-fu`. Round-Gate **PASS** (`/home/cnc/gate-tmp/fu-1.json`): unit-light 3605/3605, Backend, 25 ausgewählte Browser-Specs 585/585 ohne flaky, Firefox-Kern 94/94; als Live-Stufen vor main offen: perf-matrix, twp-buttons.
+
+**Was sich ändert:** „Full coordinate read unavailable“ stand bisher für zwei Zustände mit verschiedener Abhilfe und nannte keine (deine R533-Zeile „Reset/Plugin“: `reset_interpreter` stellt das Plugin nicht wieder her).
+- `unavailable` (das Plugin ist nicht gestartet) → **„Full coordinate read unavailable — restart LinuxCNC“**. In dieser Sitzung folgt kein weiterer Versuch, bewusst oder nicht. Derselbe Text bleibt bei der Touch-off-Verweigerung unter unbekanntem Pfad (`gateway.py:7164`).
+- `error` (der Lese-Job selbst warf; Offsets → Read ist der vereinbarte Wiederholweg, v5 §2.2) → **„Full coordinate read failed — read again in Offsets“**.
+- Die Lesung, die den Zustand **findet**, nennt den Text nach ihrem eigenen Ergebnis: `OUT_PLUGIN_UNINIT` → restart, sonst → read again (`gateway.py:6860`). Die nicht erlaubte Wiederholung nennt den Text nach der Fähigkeit (`gateway.py:6775`).
+- Beide Texte sind ≤ 60 Zeichen und stehen in `startCheck.ts` `COORD_REASONS` (wörtlich gezeigt; `startCheck.test.ts` hält die Liste gegen die Literale des Gateways).
+- Tests: `test_coord_basis` (beide Fähigkeiten, Längen), `test_coord_gateway` (Job-Fehler → read again auch bei wiederholtem Versuch; Plugin nicht gestartet → restart bei der findenden und bei der bewussten Lesung; abgeschnittener Traceback → read again), `test_start_coord` (Eingangsfrage bei `error`).
+- Doku: `safety-and-permissions.md` ersetzt die alte „Owed“-Liste des NR-Kurses durch das, was an `2dfa48db` lief (0 FAIL, eine DEVIATION R9 nach R533), die beantwortete Plugin-Frage und das, was vor main bleibt (R533 (b)). Dazu ein Eintrag in `docs/decisions.md`.
+
+**Bitte prüfen:** ob die Zuordnung Fähigkeit/Ergebnis → Text an allen Stellen stimmt, die den Grund setzen (Start-Eingang, Touch-off, bewusste Lesung, Vorschau-Basis), und ob „read again in Offsets“ dort zutrifft, wo der Read-Knopf angeboten wird (`coordBasisView.offerRead`: nur PYTHON + `error`).
