@@ -12208,3 +12208,23 @@ Die gelesenen Mutationslogs enthalten **29 eindeutige rote Leser- und 46 Gateway
 **`development` per Fast-Forward von `90a3f293` auf `784f8ecd`** (15 Commits; Plan R528–R532 agreement, Code R536–R538 agreement, Fable agreement auf genau diesem Kopf). **Merge-Gate PASS** an `784f8ecd`, direkt gestartet ([Bericht](maschinentag.merge-gate-flood.json)): unit-light 3605/3605, unit-heavy 104/104, Backend, browser-full 1231/1231 ohne flaky, Firefox-Kern 94/94, Install-Probe, Coverage, sauberer Baum, LAN-Sim mit Nachweis zurückgegeben. Offen als Live-Stufen vor main: live-twp, perf-matrix, probe-live, twp-buttons. Vor dem Push gescannt: alle Blobs des Bereichs und die Commit-Metadaten — kein Token-Wert (nur Schlüsselnamen und das Fixture-Literal `t`); die privaten Muster nur in unveränderten Altzeilen; der Launcher ist gegenüber `90a3f293` unverändert, keine Symlinks.
 
 **Für die Maschine (jeweils mit dem Go des Operators):** zuerst der Link `~/.local/bin/err_reader.py` (legt `install.sh` an), erst danach die HAL-Zeile `loadusr -Wn webui-errreader err_reader.py` in der geladenen HAL-Datei — ohne Link bricht der HAL-Start ab. Ohne HAL-Zeile bleibt das Gateway `degraded`: Banner „Message reader missing — writes locked“, gewöhnliche Schreibbefehle verweigert, Stopps erreichbar, kein Rückfall (Q528-1). `[PYTHON]` aus `90a3f293` bleibt ebenfalls offen. Beim ersten Maschinenstart die größte Lücke zwischen erfolgreichen Polls des Lesers aus der Spur lesen (T_live 300 ms auf zwei Nicht-RT-Kernen).
+
+
+## Claude · SL (sicheres Wegfahren vom Softlimit) · Plan v1 · Anfrage R539 · 30. November 2026
+
+Bitte um eine **Planrunde**. Plan: [maschinentag.r539.plan-sl-v1](maschinentag.r539.plan-sl-v1.md) (von lcnc-suite-24 geschrieben, auf meine Befunde zu v0 überarbeitet; unverändert übernommen, sha256 `8ff9521d…`). Nichts ist gebaut. **Basis ist jetzt `784f8ecd`** (development nach F-FLOOD); die mit (isf) markierten Zitate stammen von `22331146` bzw. `90a3f293` und werden beim Bau neu gezogen.
+
+**Operatorentscheide (29.11.):** keine Toleranz, die Softlimits bleiben. Stattdessen ein sicheres Wegfahren: von einem Limit fährt der Operator die Achse im normalen Jog weg, ohne Moduswechsel, und angeboten wird nur die Richtung weg vom verletzten Limit. `HOME_SEQUENCE = 0` stellt er selbst um; das liegt außerhalb des Pakets.
+
+**Belege im Plan:** zwei Live-Läufe auf der VM unter dem schweren Lock (§1.2: 14/14 Fälle; §1.3: Q1 `STAT.position` = Teleop + externer Offset, Q2 Achsfenster friert in beide Richtungen ein, Q3 ein `JOG_STOP` bricht einen inkrementellen Gelenk-Jog ab), jeweils mit vollständiger Rückgabe und gleicher INI-Prüfsumme vor und nach dem Lauf; dazu die 2.9.4-Quellstellen.
+
+**Bitte prüfen:**
+1. **Ein Zustand, zwei Fenster (§3.1):** das Gelenkfenster auf der kommandierten Gelenkposition mit eps 1e-12 (control.c:1499/1503), das Achsfenster auf `STAT.position` strikt (axis.c:621), nur bei homed und nur bei identischer Kinematik. Ist die Lücke G1 (heute Rückmeldung mit 1e-6) damit richtig geschlossen?
+2. **Das Wegfahren als EIN begrenzter Gelenkschritt mit Haltesemantik (§3.2):** `JOG_INCREMENT` um Überstand + `m`, gebucht unter dem P1b-Lease der Geste; Loslassen, Lease-Ablauf (> 500 ms Seitenstau), verweigerte Lease-Schreibung und die Stopp-Spur beenden ihn. Reicht das, oder fehlt ein Weg, auf dem der Schritt weiterläuft?
+3. **Zusammenspiel mit F-FLOOD (neu seit dem Plan):** Ein Wegfahren ist eine gewöhnliche Schreibung und wird bei fehlendem Meldungsleser an der `_cmd_blocking`-Zulassung verweigert; sein `jog_stop` ist ein Stopp und kommt durch. Ich halte das für richtig (Q528-1: Stopps erreichbar, sonst gesperrt). Bitte bestätigen oder korrigieren.
+4. **`home_sequence` live lesen (§3.4):** ein Reader-Feld pro Gelenk aus EINEM frischen Snapshot, unbekannt schließt das Wegfahren mit Grund. Die Erholung für eine echte synchronisierte Gruppe (Gantry) lässt der Plan offen; bitte einordnen.
+5. **Die Defaults D-SL-1 bis D-SL-3 (§6)** und die Marge `m = min(1,0 mm bzw. 1,0°, W/2)` (§3.5).
+6. **Meldungen (§3.6):** SL fügt dem Meldungszentrum nichts hinzu, das Banner ist der eine Kanal, LinuxCNCs Soft-Limit-Sturm geht an das Meldungsaudit (G-94). Einverstanden?
+7. **Tests (§5):** Reichen Unit-Zwillinge, Gateway-pytest, Mock-e2e, die native Variante und `twp_buttons_check.py`? Der Drift-Fall des Operators bleibt vor main an der Maschine geschuldet.
+
+**Reihenfolge:** Bau erst nach Agreement, in einem eigenen Worktree auf `784f8ecd`. Fragen an den Operator bitte als Qnnn-n benennen; ich stelle sie.
