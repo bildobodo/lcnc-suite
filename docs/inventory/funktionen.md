@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1231 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1233 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -569,7 +569,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab** `F-SIM` | 3D-Ansicht › Zeitleiste, Tab „Sim“ | 12 | 1 | 1 | 0 |
 | **3D-Ansicht bedienen: Ansichten, Würfel, Spur löschen, Hinweise** `F-VIEW` | 3D-Ansicht, 3D-Ansicht › Würfel | 6 | 0 | 0 | Aussagen noch nicht formuliert |
 | **3D-Ansicht einstellen: Ebenen, Farben, Projektion, Verfolgung, HUD** `F-VIEWSET` | Einstellungen | 31 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Kamerabild (Bild im Bild) und Überlagerung** `F-CAMERA` | 3D-Ansicht, 3D-Ansicht › Kamerabild, Einstellungen | 29 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Kamerabild (Bild im Bild) und Überlagerung** `F-CAMERA` | 3D-Ansicht, 3D-Ansicht › Kamerabild, Einstellungen | 31 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab
 
@@ -667,7 +667,7 @@ Je Schalter (Einstellungen › Features) die Funktionen und was mit ihren Atomen
 
 | Schalter | Funktion | Rollen | Hinweis |
 |---|---|---|---|
-| camera | Kamerabild (Bild im Bild) und Überlagerung `F-CAMERA` | geschaltet 14, bleibt lesbar 15 | — |
+| camera | Kamerabild (Bild im Bild) und Überlagerung `F-CAMERA` | geschaltet 16, bleibt lesbar 15 | — |
 | gamepad | Gamepad-Bedienung, Belegung und Einrichtungs-Assistent `F-GAMEPAD` | geschaltet 40, bleibt lesbar 8 | — |
 | macros | Makro-Leiste einrichten `F-MACROBAR` | geschaltet 5, bleibt lesbar 2 | — |
 | macros | Makros verwalten: anlegen, bearbeiten, umbenennen, löschen, importieren, herunterladen `F-MACROFILES` | geschaltet 30, bleibt lesbar 3 | — |

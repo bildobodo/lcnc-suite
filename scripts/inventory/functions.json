@@ -664,9 +664,10 @@
   {"id": "F-CAMERA", "area": "ansicht", "name": "Kamerabild (Bild im Bild) und Überlagerung",
    "atoms": ["control:CameraPip.vue|*=4", "control:ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=togglePip",
              "control:SettingsPanel.vue|*:cameraSetting|*=7", "setting:camera.*=12", "http:GET /camera/*=2",
-             "ini:DISPLAY/CAMERA_*=3"],
+             "ini:DISPLAY/CAMERA_*=3", "listener:CameraPip.vue:*=2"],
    "feature": {"switch": "camera", "roles": {
     "control:CameraPip.vue|*=4": "switched",
+    "listener:CameraPip.vue:*=2": "switched",
     "control:ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=togglePip": "switched",
     "control:SettingsPanel.vue|*:cameraSetting|*=7": "switched",
     "setting:camera.*=12": "readable",

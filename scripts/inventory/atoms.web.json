@@ -3634,6 +3634,12 @@
      "id": "listener:App.vue:window.blur"
     },
     {
+     "id": "listener:CameraPip.vue:window.pagehide"
+    },
+    {
+     "id": "listener:CameraPip.vue:window.pageshow"
+    },
+    {
      "id": "listener:defaults.ts:document.visibilitychange"
     },
     {

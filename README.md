@@ -133,7 +133,7 @@ BY USING THIS SOFTWARE, YOU EXPRESSLY ACKNOWLEDGE AND ASSUME ALL RISKS ASSOCIATE
 - **G-code Parser**: Preview generator for feed and rapid moves (G0/G1/G2/G3)
 - **G-code File Management**: Upload, browse, and load G-code files via REST API
 - **Probe Support**: Real-time probe results parsed from DEBUG EVAL messages on the error channel; a probe calibration reports a candidate that takes effect only with Apply
-- **Camera Streaming**: MJPEG stream from USB or network cameras (OpenCV) via `GET /camera/stream`
+- **Camera Streaming**: MJPEG stream from USB or network cameras via `GET /camera/stream` — an HTTP MJPEG source passed through byte-identical by the gateway's own reader (it reconnects on its own), anything else through OpenCV
 - **Server Settings**: JSON-backed settings store (`settings.json`) with per-INI sections, shared across all clients with real-time sync via WebSocket
 - **Error Channel**: Real-time LinuxCNC error/message forwarding
 - **STL Model Serving**: Static file server for 3D machine models
@@ -441,7 +441,7 @@ WEBUI_WS_INIT_CONCURRENCY = 20
 | `WEBUI_MACHINE_DIR` | *(gateway default)* | Directory holding the 3D machine model (`machine.json` + STLs) for the viewer. **Set this per config** — unset means the shipped `lcnc-gateway/machine/` (a 3-axis PM-25MV), and editing that inside the clone gets clobbered by `git pull`. `~` is expanded. See [Machine Model](#machine-model-machinejson) |
 | `CAMERA_SOURCE` | *(disabled)* | USB device index (`0`, `1`) or URL (`rtsp://host/live`, `http://host/mjpeg`) |
 | `CAMERA_RESOLUTION` | `1280x720` | Capture resolution `WxH` (USB cameras only) |
-| `CAMERA_FPS` | `15` | MJPEG stream frame rate |
+| `CAMERA_FPS` | `15` | The cap on the published frame rate (the newest frame, at most this often) |
 
 **Performance flags** — measured on localhost SIM (300 samples each, idle and running).
 
@@ -967,7 +967,7 @@ All velocity values are in **machine units per second** (mm/s or in/s). The gate
 | `LOG_DIR` | optional | Suite log directory for all four processes. Default `<install-dir>/runlogs` (next to the launcher) — leave unset unless relocating. Unwritable dir → launcher aborts; no `/tmp` fallback. Env override: `LCNC_LOG_DIR` |
 | `CAMERA_SOURCE` | optional | USB device index (`0`, `1`) or URL (`rtsp://host/live`) — empty = disabled |
 | `CAMERA_RESOLUTION` | optional | Capture resolution `WxH` (default: `1280x720`, USB only) |
-| `CAMERA_FPS` | optional | MJPEG stream frame rate (default: `15`) |
+| `CAMERA_FPS` | optional | The cap on the published frame rate (default: `15`) |
 
 #### `[SPINDLE_0]`
 

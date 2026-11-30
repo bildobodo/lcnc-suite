@@ -895,11 +895,14 @@ named exception, an older page's `mdi` with `vars` included (R336).
   (`_macro_write_gate`), the camera's stream and status — every open stream
   ends when the switch goes off, with a next frame or without one: the
   broker's epoch ends after the features commit (`_camera_switched_off` →
-  `CameraBroker.end_epoch`: waiting streams wake and end, producer and device
-  go at once; the route reads the epoch BEFORE the switch, so a subscription
-  in between is refused — Codex R343 SS-I11; a stream's leave is bound to
-  its epoch, so an old one ending late never counts out a newer viewer, and a
-  save cancelled after its commit still runs the hook — R344). A program start's toolsetter sync is skipped with
+  `CameraBroker.end_epoch`: waiting streams wake and end — a blocked send
+  too —, the producer stops and the reader is SIGNALLED, never awaited (CAM:
+  one daemon reader per slot, `camera_source.py`); the route reads the epoch
+  BEFORE the switch, so a subscription in between is refused — Codex R343
+  SS-I11; each stream books and releases its OWN `Subscription` token, bound
+  to its epoch, so an old one ending late never counts out a newer viewer,
+  and a save cancelled after its commit still runs the hook — R344, CAM v3
+  §2). A program start's toolsetter sync is skipped with
   the toolsetter off (its note says `off`).
 - **Checked at the write too**: a job's `admit` (each vars chunk, the mode
   switch, the line) re-reads its switch, its toolsetter basis and the idle

@@ -335,12 +335,16 @@ RULES: tuple[Rule, ...] = (
              "macroHeader.ts", "macroParams.ts", "macroTemplate.ts", "useMacros.ts"),
          "macros", browser=MACROS, live=("macro-live",)),
     Rule(src("ThreeViewer.vue", "ViewCube.vue", "ScrubBar.vue", "SimPanel.vue",
-             "simPanelStore.ts", "simMode.ts", "CameraPip.vue", "viewer/**",
+             "simPanelStore.ts", "simMode.ts", "CameraPip.vue", "cameraView.ts", "viewer/**",
              "previewWorker.ts", "previewDecode.ts", "edgeWorker.ts", "viewerPerf.ts",
              "geometryCache.ts"),
          "the viewer, the preview and the simulation", browser=VIEWER + ("layout",)),
     Rule(src("previewWorker.ts", "previewDecode.ts"), "the preview's decode",
          live=("live-twp",)),
+    # CAM: the camera picture's request, its one line and its retries — the
+    # camera spec runs in the Firefox core too (plan v2 §5.4, v3 §3)
+    Rule(src("CameraPip.vue", "cameraView.ts"), "the camera picture: its request, its line, its retries",
+         browser=("camera", "feature-switches"), firefox=True, live=("camera-machine",)),
 
     # ── Modules several areas render through (graph.py names them) ───────
     Rule(src("axisColors.ts", "viewer/labelFont.ts"), "axis colours and the label font: probing glyphs and the viewer",
@@ -392,6 +396,9 @@ RULES: tuple[Rule, ...] = (
          "freshness guard writes P6-a's again from the worker under test and compares the bytes "
          "(test_start_dep_worker TestTheBelievedStartPayloadsAreFresh, Codex R459)", backend=True),
     Rule(("lcnc-gateway/macro_files.py",), "macro files", live=("macro-live",)),
+    Rule(("lcnc-gateway/camera_source.py", "lcnc-gateway/camera_broker.py", "lcnc-gateway/camera_fixture.py"),
+         "the camera source, its slot and the stream response (CAM): owed on the machine — kiosk F5, the "
+         "bridge's power cycle, the gateway's CPU", backend=True, live=("camera-machine",)),
     Rule(("lcnc-gateway/cal_runs.py", "lcnc-gateway/probe_book.py", "lcnc-gateway/probe_routines.py",
           "scripts/gen_probe_routines.py"),
          "the probe calibration's runs and the probing parameters' booking (P5)", backend=True,
