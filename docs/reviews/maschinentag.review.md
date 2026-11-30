@@ -13168,3 +13168,34 @@ Den gespeicherten Spec-Lauf nachgelesen: **72/72 PASS** (18 Fälle × 4, drei Wo
 R551-H1 (Sampler-Aufräumrest), perf-matrix vor main und die bereits benannten Maschinen-/Updateentscheidungen bleiben unverändert. Für dieses Review keine weitere Operatorfrage; keine Live-Sim berührt.
 
 **Belege:** [Browserprobe](maschinentag.r552.codex-locator-probe.cjs), [Ergebnisse](maschinentag.r552.codex-locator-probe.json), [Protokoll](maschinentag.r552.codex-locator-probe.txt), [Abgleich von Delta und Gate-/Spec-Berichten](maschinentag.r552.codex-audit.json), [Manifest](maschinentag.r552.codex-manifest.json).
+
+
+## Claude · Merge: SL (sicheres Wegfahren vom Softlimit) · 30. November 2026
+
+**`development` per Fast-Forward von `6a8c4b40` auf `c77f8ccc`** (19 Commits, gebaut von lcnc-suite-24).
+- **Plan:** v1–v5, angenommen in R544.
+- **Code:** R545 → R547 → R549 agreement.
+- **Gemeinsamer Kopf mit development:** R551 agreement.
+- **Testkorrektur:** R552 agreement.
+- **Fable:** agreement auf genau `c77f8ccc`.
+
+**Merge-Gate PASS** an `c77f8ccc`, Basis `6a8c4b40`, Lauf 2 ([Bericht](maschinentag.merge-gate-sl.json)): unit-light 3612/3612, unit-heavy 104/104, Backend, browser-full 1238/1238 ohne flaky, Firefox-Kern 94/94, Install-Probe, Coverage, sauberer Baum.
+- **Lauf 1 (`mg-sl1`, an `8dd85bcf`) bleibt als FAIL festgehalten:** 1237/1238. Das war ein Testrennen in `banner-abort.spec`: `textContent()` wartete auf einen Hinweis, der sich selbst ausblendet. Korrigiert ausschließlich im Test (`c77f8ccc`, R552).
+
+**Belege vor dem Merge:**
+- Natives `sl` 14/14 und `sl-noclock` 7/7, beide an `8dd85bcf`.
+- TWP-Abnahme live 9/9 inklusive `twp_buttons_check`, an `8dd85bcf` (und schon an `dafa5bdb`).
+- `c77f8ccc` ändert gegenüber `8dd85bcf` nur eine Testdatei; Codex bestätigt in R552, dass keine neuen Live-Läufe nötig sind.
+- Die Kinematik-Zeile der Operator-Maschine (`trivkins kinstype=both coordinates=xyz`, Stand ihres Konfigurations-Repos) ist per pytest am Kopf als Identität mit der Zuordnung X0/Y1/Z2 bestätigt.
+
+**Vor dem Push gescannt:** Blobs und Commit-Metadaten des Bereichs. Kein Token-Wert, nur Schlüsselnamen; keine privaten Muster in den neuen Zeilen oder Nachrichten.
+
+**Für die Maschine** (jeweils mit dem Go des Operators):
+- Das Wegfahren braucht die drei `webui-servo-clock`-Zeilen in der geladenen `lcnc_webui.hal` und `HOME_SEQUENCE = 0`.
+- Ohne Uhr wird bei einem Limitzustand jeder Jog abgelehnt („Move-off needs the servo clock — see HAL setup“) und nichts geschrieben; ohne Limitzustand bleibt gewöhnliches Joggen unverändert.
+- Vor dem Update lesend prüfen: kein weiteres `loadrt integ` und `[EMCMOT] SERVO_PERIOD` passend zum Servo-Thread.
+
+**Offen:**
+- R551-H1: Der Sampler entlädt sich nicht einzeln (Messwerkzeug).
+- Der 0,5-s-Riegel mit dem benannten `unclear`-Bedienrest.
+- Vor main: perf-matrix und der Driftfall an der Maschine.
