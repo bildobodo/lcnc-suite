@@ -172,7 +172,7 @@ TS_DEADLINE = 240.0
 LATCH_STOP_S, LATCH_POST_S, RECOVERY_POST_S = 0.9, 1.5, 1.0
 #: how long the latch step waits for the first frame after the continue
 LATCH_RESUME_WAIT_S = 10.0
-VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort")
+VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl")
 #: P5: the rect-boss calibration over the 3-axis sim's workpiece — a solid
 #: 80 × 80 mm body (nc.SURFACE: the component's window is ± 40 mm of the
 #: CONTROL POINT, so a side is touched at 510 / 590 whatever the tip's
@@ -886,6 +886,214 @@ def jog_lease_cases():
             raise RuntimeError(f"the session ended after the lease cases — {c.error}")
         return rows
     return ("jog-lease", step)
+
+
+# ── SL: the safe move-off from a soft limit (plans v1–v5, Codex R539–R544) ──
+#: X's place for the SL cases; the soft-limit states are made by the inihal
+#: pins (ini.0.* = joint 0, ini.x.* = axis X) around it — the confined
+#: instance's own HAL, restored after each case
+SL_X = 10.0
+SL_TOL = 1e-5               # TINY_DP at 1000 mm/s² and 1 ms is 1e-6; the sum's noise
+
+
+def sl_cases():
+    """SL through the gateway to the real LinuxCNC (plan v2 §4, v3 §4, v4 §5,
+    v5 §5): the held move-off ends at the FIRST target despite the gesture's
+    speed updates (LinuxCNC adds an increment to its planner target,
+    command.c:875 — a fake without that addition hides it); a narrower joint
+    window; a release mid-way and a new try; an Abort; the refusals; a frozen
+    servo clock closes; the move-off and the teleop return with an ACTIVE
+    external offset (plan v5 §1.6 / R544 (d))."""
+    def step(ctx):
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        gate = ctx["servo"].gate
+        kept: dict = {}
+
+        def setp(pin, value):
+            if pin not in kept:
+                kept[pin] = gate("getp", pin).strip()
+            gate("setp", pin, f"{value}")
+
+        def restore():
+            for pin, v in list(kept.items()):
+                gate("setp", pin, v)
+            kept.clear()
+
+        def x():
+            return _pos(c.status or {}, 0)
+
+        def to_place():
+            c.request("mdi", text=f"G53 G0 X{SL_X:g} Y10 Z-10")
+            _wait(c, lambda s: s.get("inpos") and s.get("interp_state") == 1 and _near(s, [SL_X, 10.0, -10.0]),
+                  30, "the SL place")
+            c.request("set_mode", mode=1)
+
+        def state(letter="X"):
+            return _wait(c, lambda s: any(e.get("letter") == letter for e in (s.get("limit_state") or [])),
+                         10, f"{letter}'s soft-limit state")
+
+        def no_record():
+            _wait(c, lambda s: s.get("move_off") is None, 15, "the move-off record's end")
+
+        def ends(events):
+            return [e for e in events if e.get("tag") == "sl.move_off_end"]
+
+        def held(lease, axis, vel, hold, updates=(), release_after=None):
+            """jog_cont under `lease`, renewed every LEASE_RENEW_S; `updates`:
+            the same gesture's speed updates, one per 0.2 s (the gamepad's)."""
+            c.request("jog_cont", axis=axis, vel=vel, lease=lease)
+            t0 = time.monotonic()
+            nxt, ups = t0 + 0.2, list(updates)
+            stop_at = t0 + (release_after if release_after is not None else hold)
+            while time.monotonic() < stop_at:
+                c.send({"cmd": "jog_renew", "ids": [lease]})
+                if ups and time.monotonic() >= nxt:
+                    c.request("jog_cont", axis=axis, vel=ups.pop(0), lease=lease)
+                    nxt += 0.2
+                time.sleep(LEASE_RENEW_S)
+            c.request("jog_lease_end", lease=lease)
+
+        def row(case, ok, detail, **m):
+            rows.append(nc._row(case, "PASS" if ok else "FAIL", detail, **m))
+
+        try:
+            # 1. joint + axis MIN past by 0.4: the held move-off, the gamepad's
+            #    speed updates absorbed — the FIRST target, one motion write
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            state()
+            target = SL_X + 0.4 + 1.0
+
+            def run1():
+                held(11, 0, 2.0, 2.5, updates=(3.0, 1.0, 4.0, 2.0, 5.0))
+                no_record()
+            _v, win = _framed(ctx, c, "sl-held-updates", run1)
+            ev = win.get("events", [])
+            writes = [e for e in ev if e.get("tag") == "jog.cmd" and e.get("cmd") == "move_off"]
+            absorbed = [e for e in ev if e.get("tag") == "jog.move_off_absorbed"]
+            row("sl-held-updates", abs(x() - target) <= SL_TOL and len(writes) == 1
+                and [e.get("result") for e in ends(ev)] == ["done"],
+                f"X {x()} (target {target}); motion writes {len(writes)}; absorbed {len(absorbed)}; "
+                f"ends {[e.get('result') for e in ends(ev)]}", x=x(), target=target, writes=len(writes),
+                absorbed=len(absorbed))
+            restore()
+
+            # 2. the narrower joint window (R539 form 1): joint [x+0.1; x+0.5],
+            #    axis [x+0.2; x+100] → T = x+0.2 + min(1, 0.15) = x+0.35
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.1)
+            setp("ini.0.max_limit", SL_X + 0.5)
+            setp("ini.x.min_limit", SL_X + 0.2)
+            setp("ini.x.max_limit", SL_X + 100.0)
+            state()
+
+            def run2():
+                held(12, 0, 2.0, 1.5)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-narrow-joint", run2)
+            row("sl-narrow-joint", abs(x() - (SL_X + 0.35)) <= SL_TOL,
+                f"X {x()} (target {SL_X + 0.35}, inside the joint window)", x=x())
+            restore()
+
+            # 3. a release mid-way: stopped (the stop's exact DONE + a witnessed
+            #    rest), still past — a new try after the real release finishes
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            state()
+
+            def run3():
+                held(13, 0, 0.5, 3.0, release_after=0.4)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-release-midway", run3)
+            mid = x()
+            row("sl-release-midway", [e.get("result") for e in ends(win.get("events", []))] == ["stopped"]
+                and SL_X < mid < SL_X + 0.4, f"X {mid}; ends {[e.get('result') for e in ends(win.get('events', []))]}",
+                x=mid)
+
+            def run3b():
+                held(14, 0, 2.0, 2.0)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-new-try", run3b)
+            row("sl-new-try", abs(x() - target) <= SL_TOL, f"X {x()} (target {target})", x=x())
+            restore()
+
+            # 4. an Abort during a move-off: aborted (its own DONE + a witnessed rest)
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            state()
+
+            def run4():
+                c.request("jog_cont", axis=0, vel=0.5, lease=15)
+                for _ in range(4):
+                    c.send({"cmd": "jog_renew", "ids": [15]})
+                    time.sleep(LEASE_RENEW_S)
+                c.request("abort")
+                no_record()
+            _v, win = _framed(ctx, c, "sl-abort", run4)
+            res = [e.get("result") for e in ends(win.get("events", []))]
+            row("sl-abort", res == ["aborted"], f"ends {res}; X {x()}", x=x())
+
+            # 5. the refusals (state still standing): toward, another axis,
+            #    a script's lease-less jog_cont — nothing written
+            state()
+            toward = _refused(c, "jog_cont", axis=0, vel=-2.0, lease=16)
+            other = _refused(c, "jog_cont", axis=1, vel=2.0, lease=17)
+            leaseless = _refused(c, "jog_cont", axis=0, vel=2.0)
+            row("sl-refusals", bool(toward and "jog X+" in toward) and bool(other and "Move X off" in other)
+                and bool(leaseless and "held jog" in leaseless),
+                f"toward {toward!r}; other {other!r}; lease-less {leaseless!r}")
+
+            # 6. the servo clock FROZEN (its function out of the thread): closed
+            gate("delf", "webui-servo-clock", "servo-thread")
+            try:
+                time.sleep(0.3)
+                frozen = _refused(c, "jog_cont", axis=0, vel=2.0, lease=18)
+            finally:
+                gate("addf", "webui-servo-clock", "servo-thread")
+            row("sl-frozen-clock", bool(frozen and ("Servo clock" in frozen or "servo clock" in frozen)),
+                f"refusal {frozen!r}")
+            restore()
+
+            # 7. an ACTIVE external offset on Z: the move-off in FREE keeps the
+            #    offset frozen; the teleop return does not jump (v5 §1.6, R544 (d))
+            to_place()
+            for pin in ("axis.z.eoffset-counts", "axis.z.eoffset-enable", "axis.z.eoffset-scale"):
+                gate("unlinkp", pin)
+            gate("setp", "axis.z.eoffset-scale", "0.001")
+            gate("setp", "axis.z.eoffset-enable", "1")
+            gate("setp", "axis.z.eoffset-counts", "3000")
+            _wait(c, lambda s: abs((_pos(s, 2) or 0) - (-7.0)) < 1e-3, 15, "the offset applied (Z -10 + 3)")
+            setp("ini.2.max_limit", -7.4)
+            setp("ini.z.max_limit", -7.4)
+            state("Z")
+
+            def run7():
+                held(19, 2, -2.0, 2.0)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-eoffset", run7)
+            z_after = _pos(c.status or {}, 2)
+            restore()
+            before = _pos(c.status or {}, 2)
+            # the next ordinary jog returns to teleop (a 0.1 step down)
+            c.request("jog_incr", axis=2, vel=-1.0, distance=0.1)
+            _wait(c, lambda s: s.get("inpos"), 10, "the step's end")
+            after = _pos(c.status or {}, 2)
+            res = [e.get("result") for e in ends(win.get("events", []))]
+            row("sl-eoffset", res == ["done"] and z_after is not None and abs(z_after - (-8.4)) <= SL_TOL
+                and before is not None and after is not None and abs((after - before) - (-0.1)) <= 1e-3,
+                f"ends {res}; Z after the move-off {z_after} (target -8.4); teleop return: {before} → {after}",
+                z=z_after, before=before, after=after)
+            gate("setp", "axis.z.eoffset-counts", "0")
+        finally:
+            try:
+                restore()
+            except Exception:  # noqa: BLE001 — the instance ends after the run
+                pass
+        return rows
+    return ("sl", step)
 
 
 def estop_reset_cases():
@@ -4360,6 +4568,8 @@ def main(argv=None) -> int:
         steps = base + [estop_reset_cases(), error_line_cases()]
     elif a.variant == "p5":
         steps = base + [home_cases(joints), calibration_cases()]
+    elif a.variant == "sl":
+        steps = base + [home_cases(joints), sl_cases()]
     elif a.variant == "abort":
         steps = base + [home_cases(joints), abort_cases()]
     else:
