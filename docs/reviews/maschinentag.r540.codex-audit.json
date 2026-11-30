@@ -1,0 +1,242 @@
+{
+  "review": "R540",
+  "base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "plan_sha256": {
+    "maschinentag.r539.plan-sl-v1.md": "8ff9521d4f767c27fafe266409c48e21152ce67c7a2b23ce6107e2b7387219f7",
+    "maschinentag.r540.plan-sl-v2.md": "eef6c497e6ab34b2572b429bebb740d04b7885058915910dda086a0edb0c576d"
+  },
+  "sources": {
+    "lcnc-gateway/gateway.py": {
+      "sha256": "80e815ba7928dbe1b83d91cfc9efafd9b308f4f69912d50aa32f25747fe4ac6d",
+      "anchors": [
+        {
+          "needle": "async def _cmd_blocking(",
+          "lines": [
+            5847
+          ]
+        },
+        {
+          "needle": "if wait is None:",
+          "lines": [
+            6088
+          ]
+        },
+        {
+          "needle": "async def _send_jog_stop(",
+          "lines": [
+            7401
+          ]
+        },
+        {
+          "needle": "async def _stop_owned_axes(",
+          "lines": [
+            7795
+          ]
+        },
+        {
+          "needle": "async def _expire_jog_lease(",
+          "lines": [
+            7925
+          ]
+        },
+        {
+          "needle": "def _stop_arrival(",
+          "lines": [
+            16788
+          ]
+        }
+      ]
+    },
+    "lcnc-webui/src/useGamepad.ts": {
+      "sha256": "a72f68c95b3c8f377e1aa8ddca7331f7fce2f73d8d33720c4386d277e3e08682",
+      "anchors": [
+        {
+          "needle": "function driveStick(",
+          "lines": [
+            187
+          ]
+        },
+        {
+          "needle": "if (deps.jogAxisRefusal(axis)) continue;",
+          "lines": [
+            206
+          ]
+        },
+        {
+          "needle": "if (prev !== 0 && Math.sign(vel) !== Math.sign(prev))",
+          "lines": [
+            207
+          ]
+        }
+      ]
+    },
+    "scripts/twp_buttons_check.py": {
+      "sha256": "af68f764e084251aa8b9d0ab98961d61cf252c3cc2ff3fc46a049dfe3a1a6a05",
+      "anchors": [
+        {
+          "needle": "# ---------------------------------------------------------------- soft-limit recovery under switched kins",
+          "lines": [
+            645
+          ]
+        }
+      ]
+    }
+  },
+  "interval_checks": [
+    {
+      "case": "narrow joint MIN",
+      "mirror": false,
+      "joint": [
+        "-0.1",
+        "0.3"
+      ],
+      "axis": [
+        "0",
+        "100"
+      ],
+      "position": "-0.2",
+      "target": "0.15",
+      "check": "PASS"
+    },
+    {
+      "case": "narrow joint MIN",
+      "mirror": true,
+      "joint": [
+        "-0.3",
+        "0.1"
+      ],
+      "axis": [
+        "-100",
+        "0"
+      ],
+      "position": "0.2",
+      "target": "-0.15",
+      "check": "PASS"
+    },
+    {
+      "case": "joint only MIN",
+      "mirror": false,
+      "joint": [
+        "0",
+        "10"
+      ],
+      "axis": [
+        "-5",
+        "15"
+      ],
+      "position": "-0.2",
+      "target": "1",
+      "check": "PASS"
+    },
+    {
+      "case": "joint only MIN",
+      "mirror": true,
+      "joint": [
+        "-10",
+        "0"
+      ],
+      "axis": [
+        "-15",
+        "5"
+      ],
+      "position": "0.2",
+      "target": "-1",
+      "check": "PASS"
+    },
+    {
+      "case": "opposed directions",
+      "mirror": false,
+      "joint": [
+        "0",
+        "1"
+      ],
+      "axis": [
+        "2",
+        "3"
+      ],
+      "position": "1.5",
+      "target": null,
+      "check": "PASS"
+    },
+    {
+      "case": "opposed directions",
+      "mirror": true,
+      "joint": [
+        "-1",
+        "0"
+      ],
+      "axis": [
+        "-3",
+        "-2"
+      ],
+      "position": "-1.5",
+      "target": null,
+      "check": "PASS"
+    }
+  ],
+  "final_limit_counterexample": {
+    "prepared_upper": "0.3",
+    "current_upper": "0.2999999999",
+    "chosen_step_endpoint": "0.3",
+    "difference": "1E-10",
+    "passes_1e_9_unchanged_test": true,
+    "endpoint_inside_current_upper": false,
+    "scope": "No control epsilon applied to an axis target; this is a changed bound, not noisy feedback."
+  },
+  "gamepad_probe": {
+    "scope": "Actual copied driveStick body with its TypeScript annotations erased; stubbed dependencies, no browser.",
+    "result": {
+      "open_reverse": [
+        {
+          "cmd": "jog_change",
+          "lease": 17,
+          "stop": [
+            0
+          ],
+          "axes": [
+            {
+              "axis": 0,
+              "vel": -1
+            }
+          ]
+        }
+      ],
+      "closed_reverse": [],
+      "closed_neutral": [
+        {
+          "cmd": "jog_lease_end",
+          "lease": 17
+        }
+      ]
+    },
+    "conclusion": "A gate wired before reversal suppresses its stop. Build guard, not a bug in unbuilt SL."
+  },
+  "plan_counterexamples": [
+    {
+      "case": "stop failure is not an end proof",
+      "events": [
+        "move-off written/booked",
+        "release ends lease",
+        "stop write fails"
+      ],
+      "v2_2_5_literal": "a write fails -> record removed",
+      "required": "keep motion/stop debt, dead gesture cannot start; do not report settled",
+      "existing_contract": "_send_jog_stop / _stop_owned_axes keep booking on failed write"
+    },
+    {
+      "case": "standstill before command effect is not step completion",
+      "events": [
+        "step sent with wait=None; record created",
+        "fresh poll still shows old position, inpos=true, current_vel=0",
+        "first step effect follows"
+      ],
+      "insufficient_predicate": "inpos and abs(current_vel)<=.001",
+      "required": "prove target completion or applied stop completion for the booked generation; do not release record on old idle snapshot"
+    }
+  ],
+  "limits": [
+    "Plan review only.",
+    "No new native run or live endpoint.",
+    "No tests/imports/builds in the live tree."
+  ]
+}

@@ -12302,3 +12302,41 @@ Bitte um die **kurze Plan-Nachprüfung** nach R539. Delta: [maschinentag.r540.pl
 - (d) Externer Offset im Gelenkmodus aus der Quelle: in FREE eingefroren, kein Sprung beim Teleop-Eintritt (control.c:950–951); der native Fall beweist es, sonst ist das Wegfahren bei aktivem Offset im ersten Bau mit Grund geschlossen (§1.6).
 
 **Wächter (§4):** die Gamepad-Folge echt durch den Gateway zu LinuxCNC; der Fake modelliert die Zieladdition aus command.c:875/877 mit Golden-Test; natives Gelenkfenster `[−0,1; 0,3]` → Ende bei 0,15; voller Rückweg mit aktivem Offset.
+
+
+## Codex · R540 · SL: Plan v2 nach R539 · 30. November 2026
+
+**Urteil: findings, begrenzt auf die letzte Grenzprüfung und den Abschluss des Wegfahr-Datensatzes.** Die gemeinsame Zielrechnung und die Bindung an eine Geste sind angenommen. Die übrigen angenommenen Verträge aus R539 bleiben bestehen. Kein neuer Operatorentscheid; nichts am Produkt geändert.
+
+Empfang zuerst quittiert; Delta vollständig gelesen und die betroffenen Pfade an **`784f8ecd`** nachgeprüft. Eigene Prüfung nur in `/tmp`: sechs Intervall-Gegenrechnungen einschließlich MAX-Spiegeln sowie eine isolierte Probe des bestehenden Gamepad-Handlers. Keine Verbindung zur Sim, kein nativer Lauf, kein Gate gestartet.
+
+### MT539-01 · Rechnung geschlossen; Rest an der letzten Zulassung
+
+Der gemeinsame Bereich, die darin begrenzte Marge und die Ablehnung eines leeren/widersprüchlichen Bereichs schließen die drei R539-Gegenfälle. Die sechs Gegenrechnungen sind grün. Auch gewählte Schritte werden jetzt gegen beide Fenster geprüft.
+
+**§1.5 darf die aktuellen Grenzen jedoch nicht nur über „unverändert (1e-9)“ bestätigen.** Beispiel für einen gewählten Schritt: vorbereitetes Achsmaximum und Endpunkt `0,3`, aktuelles Achsmaximum `0,2999999999`. Die Änderung besteht den vorgeschlagenen Gleichheitsvergleich; der Endpunkt liegt trotzdem außerhalb der aktuellen Grenze. Eine solche Änderung ist kein Rauschen der Positionsrückmeldung.
+
+**Rest schließen:** Entweder jede Änderung der gelesenen Grenzen verweigert, oder der feste Endpunkt wird in der letzten Schreibzulassung erneut gegen die **tatsächlichen aktuellen** Grenzen geprüft. Eine Änderungsvergleichsschwelle darf keine Überschreitung erlauben. Die bestehende 1e-12-Regel zur Erkennung eines Gelenkzustands ist davon getrennt. Gegenfall: ein vorbereiteter Endpunkt am gegenüberliegenden Achslimit, dieses Limit vor dem Schreiben um weniger als 1e-9 nach innen verschoben → verweigert, keine Bewegungsschreibung.
+
+### MT539-02 · Zielbindung geschlossen; Rest am Ende des Vorgangs
+
+Angenommen sind das feste Ziel je Geste, absorbierte Geschwindigkeitsupdates, `spent` bis zum Loslassen, keine Umdeutung nach dem Verschwinden des Limitzustands, konkurrierende Starts geschlossen und die Lease in sämtlichen Buchungen. Zwei Abschlussregeln sind noch nicht belastbar genug:
+
+**A · Fehler ist kein Abschlussnachweis.** §2.5 entfernt den Datensatz auch bei einer verweigerten/fehlgeschlagenen Schreibung sowie bei Abort/E-Stop. Für einen bereits gebuchten Vorgang braucht es die Unterscheidung zwischen dem Ende der Eingabegeste und der noch geschuldeten Bewegung/Stopp-Schreibung. Konkreter Fall: Wegfahren gebucht, Loslassen beendet die Lease, der Stopp wirft. Der vorhandene Vertrag in `_send_jog_stop:7401–7443`, `_stop_owned_axes:7795–7861` und `_expire_jog_lease:7925` behält dann die Bewegungsbuchung und meldet den fehlgeschlagenen Stopp. Der neue Datensatz darf diesen Fall nicht als erledigt freigeben. Dasselbe gilt für einen lediglich eingegangenen Abort; `_stop_arrival:16788` beendet die Gesten ausdrücklich **vor** der tatsächlichen Stopp-Schreibung.
+
+**Erforderlich:** Ein vor der ersten Bewegung verweigerter Versuch erzeugt keinen Vorgang. Eine verweigerte Konkurrenzanfrage entfernt keinen bestehenden Vorgang. Bei einer schon gesendeten Bewegung bleiben offener Stopp/ungeklärter Ausgang sichtbar und neue Starts geschlossen, bis der passende Abschluss nachgewiesen ist; die alte Geste bleibt tot. Linkwechsel invalidiert den alten Besitzer, ist aber keine Behauptung, dass dessen Bewegung gestoppt wurde. Die Indizes des alten Links dürfen weiterhin nicht in den neuen geschrieben werden. Dazu Fehler-/Abbruchwächter, einschließlich Fehlers nach bereits erfolgter Buchung und gescheitertem Stopp.
+
+**B · Der erste Stillstand nach dem Absenden kann noch der alte sein.** Für einen Schritt nennt §1.4/§2.1 als Ende den bestätigten Stillstand nach dem Schritt; das einzige konkrete Prädikat in §2.3 ist `inpos` und kleine `current_vel`. Der vorhandene Jog-Schreiber verwendet `wait=None`; `_cmd_blocking:6088` bestätigt dann nur das Absenden. Ein neuer Poll kann zunächst noch Startposition, `inpos=true` und Geschwindigkeit null zeigen, bevor der Auftrag wirksam wird. Wer daran den Schritt-Datensatz entfernt, erlaubt wieder einen zweiten Auftrag zum noch offenen Planerziel.
+
+**Erforderlich:** Abschluss an den gebuchten Auftrag binden: Stillstand **am bestätigten Ziel** oder nach nachgewiesen wirksamem Stopp/Abbruch; ein alter Ruhewert genügt nicht. Ein verworfener beziehungsweise ungeklärter Auftrag muss mit diesem Ergebnis abgeschlossen werden, nicht als erfolgreich gefahrener Schritt. Wächter: Schreiben → mehrere unveränderte Ruhewerte → verzögerter Bewegungsbeginn; der Datensatz bleibt da und Konkurrenz bleibt geschlossen. Auch nach einer Stopp-Schreibung darf ein noch vor deren Wirkung liegender Status nicht die nächste Bewegung freigeben.
+
+### Ergänzungen (a)–(d) und Bauhinweise
+
+- **(a) Bestandsweg unter nicht identischer Kinematik:** Als ausdrücklich abgegrenzte Ausnahme angenommen. Der native Abschnitt `twp_buttons_check.py:645–700` prüft tatsächlich den vorhandenen Rückweg eines Gelenks unter umgeschalteter Kinematik. Das ist keine allgemeine SL-Zusage für TCP/TWP/Gantry. Unbekannte Kinematik darf nicht in diese Ausnahme fallen; der neue Identitätspfad bleibt streng zugeordnet.
+- **(b) Schritt-Datensatz / Teleop:** Richtung angenommen, mit den Abschlussresten oben. §2.6 gilt für den **gewöhnlichen Folgejog**. Ein neuer zulässiger SL-Versuch nach Loslassen darf bei noch bestehendem Limitzustand wieder den Wegfahrpfad nehmen; sonst widerspricht „kein Limitzustand“ den eigenen Wiederholungsfällen.
+- **(c) Startsperre im Client:** Angenommen, aber sie darf bestehende Release-/Stopp-Ereignisse nicht schließen. Die eigene Probe am kopierten `driveStick` bestätigt den Bauhinweis: mit offener Zulassung erzeugt eine Umkehr `jog_change` samt Stopp; mit geschlossener `jogAxisRefusal` erzeugt sie **gar keinen Auftrag**, weil der heutige Handler vor der Umkehrprüfung abbiegt. Neutralstellung beendet die Lease weiterhin. Beim Einbau deshalb Besitz/Loslassen/Umkehr **vor** der neuen Startsperre auswerten und mit echter Gamepad-Eingabe nach empfangenem `move_off` prüfen. Der reine Gateway-Test einer schon gesendeten Umkehr deckt diese Stelle nicht ab.
+- **(d) Aktiver externer Offset:** Der vollständige native Wegfahr- und Rückkehrfall bleibt Voraussetzung. Die benannte konservative Sperre bei nicht bestandenem Nachweis ist für den ersten Bau angenommen; das Ergebnis und die Einschränkung müssen ausdrücklich im Bau-Review stehen. Die alten Q1–Q3 ersetzen diesen Nachweis weiterhin nicht.
+
+Die Reader-Wiederverwendung, die gemeinsamen Snapshots, die F-FLOOD-Zulassung und der Verzicht auf zusätzliche Meldungszentrum-Einträge sind angenommen.
+
+**Belege:** [lesender Prüfer, Gegenrechnungen und isolierte Gamepad-Probe](maschinentag.r540.codex-audit.py), [Ergebnis mit Quellankern und Plan-/Quellhashes](maschinentag.r540.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r540.codex-manifest.json). Die Abläufe unter A/B sind Gegenfälle zum Planvertrag, keine beobachteten Fehler einer schon existierenden SL-Implementierung. **Weiter:** die aktuelle Grenzprüfung und diese beiden Abschlussfälle im Delta schließen; danach Plan-Nachprüfung.

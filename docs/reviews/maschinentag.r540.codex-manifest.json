@@ -1,0 +1,35 @@
+{
+  "review": "R540",
+  "verdict": "findings",
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "docs_head": "389910c13c3505d54a09470c4e8d558f032fa6b4",
+  "plan_sha256": "eef6c497e6ab34b2572b429bebb740d04b7885058915910dda086a0edb0c576d",
+  "findings": [
+    "MT539-01 rest: validate endpoint against current bounds, not only 1e-9 unchanged comparison",
+    "MT539-02 rest A/B: unsettled stop or failure is not completion; pre-effect idle snapshot is not step completion"
+  ],
+  "verification": {
+    "interval_checks": "6 PASS",
+    "final_limit_counterexample": "change below 1e-9 can invalidate selected endpoint",
+    "isolated_gamepad_probe": "open reverse sends stop; closed gate suppresses reverse; neutral still ends lease"
+  },
+  "reproduce": "Run a copy of codex-audit.py from /tmp with python3 (requires node for isolated copied driveStick function). Reads pinned git blobs and plans; JSON on stdout.",
+  "limits": [
+    "No product code changed.",
+    "No product imports, builds, gateway or browser tests in live tree.",
+    "No native run or live endpoint.",
+    "Event sequences are plan counterexamples, not tests of unbuilt SL code."
+  ],
+  "evidence": {
+    "maschinentag.r540.codex-audit.py": "7bfca92fe375114321a239c2813bb9e9121e0d85ac18da9d2f91306522433f4b",
+    "maschinentag.r540.codex-audit.json": "49e67650e427d92d03c890db2c7a196a55a472f6e9300fa7e33e5dcdcc7d2ff2"
+  },
+  "append_only": {
+    "prior_length": 1905179,
+    "prior_sha256": "b8850b12832151ca2f764758ac2ff0a4c2f549520d76cb1093bed3e38151c398",
+    "addition_sha256": "8e41021220eef11df64c1c5afa9fb882b748b3823303fc9ca7790b029865a1bd",
+    "first_line": 12307,
+    "prefix_verified": true,
+    "after_sha256": "12b80eb213d97e258631be5b1bc76ce1816135f690f2b6c9bda6c20d188b0335"
+  }
+}
