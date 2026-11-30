@@ -1,0 +1,173 @@
+{
+  "review": "R542",
+  "base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "plan_sha256": "012b47905c9d8b1a02c82f9dc6f122df71e80cd02af743d07ad4788c118b104c",
+  "source_sha256": {
+    "emctaskmain.cc": "1c0fad637343e7a86c8f0c1b6b8b38c61b12d10c67da365883d09a8f19dc468e",
+    "taskintf.cc": "ad9f53fccb52d42419e3688a16f1edc7b0bfbd86a37767d5f1015b0a17e82327",
+    "usrmotintf.cc": "44e3413daef771bf6104eb48ae7279ff60625b87c19063bf3097639fb8e1d818",
+    "gateway.py": "80e815ba7928dbe1b83d91cfc9efafd9b308f4f69912d50aa32f25747fe4ac6d",
+    "jogGesture.ts": "0cb541aea0670e9db7ab897480c91422099c45fea34d03aecdcb5def7ec2b051"
+  },
+  "anchors": {
+    "taskintf.cc": [
+      {
+        "needle": "int emcMotionUpdate(",
+        "lines": [
+          1998
+        ]
+      },
+      {
+        "needle": "if (0 != usrmotReadEmcmotStatus(&emcmotStatus))",
+        "lines": [
+          2007
+        ]
+      }
+    ],
+    "emctaskmain.cc": [
+      {
+        "needle": "emcMotionUpdate(&emcStatus->motion);",
+        "lines": [
+          3411
+        ]
+      },
+      {
+        "needle": "emcStatus->echo_serial_number = emcCommand->serial_number;",
+        "lines": [
+          3544
+        ]
+      },
+      {
+        "needle": "emcStatus->motion.status == RCS_DONE",
+        "lines": [
+          2663,
+          2688,
+          3554
+        ]
+      }
+    ],
+    "gateway.py": [
+      {
+        "needle": "async def handle_command(",
+        "lines": [
+          10639
+        ]
+      },
+      {
+        "needle": "async with _get_cmd_lock():",
+        "lines": [
+          4460,
+          7939,
+          8973,
+          9137,
+          9144,
+          9370,
+          10647,
+          12904,
+          15580,
+          15619,
+          16933,
+          17560,
+          18233
+        ]
+      },
+      {
+        "needle": "async def _run_stop_job(",
+        "lines": [
+          16691
+        ]
+      },
+      {
+        "needle": "return await handle_command(job.msg, job.armed, job.conn_key)",
+        "lines": [
+          16695
+        ]
+      }
+    ],
+    "jogGesture.ts": [
+      {
+        "needle": "export function stopFor(",
+        "lines": [
+          29
+        ]
+      },
+      {
+        "needle": "if (!g.cont || g.axes.length === 0 || g.end !== undefined) return null;",
+        "lines": [
+          30
+        ]
+      }
+    ]
+  },
+  "motion_update_probe": {
+    "result": {
+      "read_failed": {
+        "echo": 42,
+        "rcs_state": 1,
+        "published_position": -0.4,
+        "published_velocity": 0,
+        "published_inpos": true,
+        "actual_velocity": 2
+      },
+      "read_succeeded_moving": {
+        "echo": 42,
+        "rcs_state": 2,
+        "published_position": 0.2,
+        "published_velocity": 2,
+        "published_inpos": false,
+        "actual_velocity": 2
+      },
+      "read_succeeded_stopped": {
+        "echo": 42,
+        "rcs_state": 1,
+        "published_position": 0.25,
+        "published_velocity": 0,
+        "published_inpos": true,
+        "actual_velocity": 0
+      }
+    },
+    "read_prefix_sha256": "1dad047018775bceb841ea446ae271e03d0634e582dd97d453fc34702a3fb988",
+    "status_block_sha256": "fd38f62c9b78b74faa15c4c2ce0897bc644e906823d59ab8750fb8e15a670f02",
+    "scope": "Unchanged emcMotionUpdate early-return fragment, caller statement, and final task status expression; fake structs, failed read, and simplified successful-copy control. Not a complete native task executable.",
+    "conclusion": "Exact new echo and DONE can coexist with retained old motion values after a failed subordinate read."
+  },
+  "step_release_probe": {
+    "result": {
+      "step": null,
+      "held": {
+        "cmd": "jog_stop",
+        "axis": 0
+      }
+    },
+    "scope": "Copied stopFor body with TypeScript annotations erased; no browser.",
+    "conclusion": "An ordinary step release has no stop/lease-end frame."
+  },
+  "record_truth_table": [
+    {
+      "motion_finished": false,
+      "gesture_alive": false,
+      "may_remove": false
+    },
+    {
+      "motion_finished": false,
+      "gesture_alive": true,
+      "may_remove": false
+    },
+    {
+      "motion_finished": true,
+      "gesture_alive": false,
+      "may_remove": true
+    },
+    {
+      "motion_finished": true,
+      "gesture_alive": true,
+      "may_remove": false
+    }
+  ],
+  "lock_audit": "_run_stop_job goes through handle_command, which acquires the same _cmd_lock. Do not retain that lock across the new observation wait.",
+  "limits": [
+    "No native run or live endpoint.",
+    "No product changes/imports/tests in live tree.",
+    "No SL implementation exists yet."
+  ]
+}

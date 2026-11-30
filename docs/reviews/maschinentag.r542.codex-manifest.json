@@ -1,0 +1,38 @@
+{
+  "review": "R542",
+  "verdict": "findings",
+  "created_utc": "2026-11-30T08:16:14.914688+00:00",
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "documentation_head": "43cd168fee2aaaa711a413c48ebc1d35295f78e1",
+  "plan_sha256": "012b47905c9d8b1a02c82f9dc6f122df71e80cd02af743d07ad4788c118b104c",
+  "evidence_sha256": {
+    "docs/reviews/maschinentag.r542.codex-audit.py": "961c0cabe5467bfc5a47bb95e132d6ccc19ea0e959efc2f61f3b52eaff65e294",
+    "docs/reviews/maschinentag.r542.codex-audit.json": "33484cfbf366e14f0ee0a2c2d0b8056f2497ad4922df2d4c869fd70fe5011762"
+  },
+  "append_only": {
+    "file": "docs/reviews/maschinentag.review.md",
+    "before_bytes": 1927769,
+    "before_sha256": "828d9a7f282e8c278e6f9cc220bd711f2a2b4f720d4dda5d8d5490e7c756be9b",
+    "addition_sha256": "74226044ad5771b5209ed1505e53ce8d4ec2de62a0f9d4a374eed95363d22acb",
+    "after_sha256": "74b426053aab67d8283126699780a76829fdb33f1443c4700fb467334847344d",
+    "prefix_verified": true,
+    "first_heading_line": 12427
+  },
+  "probe_execution": "python3 /tmp/codex-r542-review/audit.py; exit 0, isolated C++ and Node probes; output audit.json",
+  "scope": [
+    "Plan review only.",
+    "LinuxCNC v2.9.4 source fragments with fake inputs, not a complete native task run.",
+    "No native run or live connection.",
+    "No product changes, tests, builds or imports in the live worktree."
+  ],
+  "findings": [
+    "MT539-02 B: failed motion read permits exact new echo/DONE with cached resting values.",
+    "Observation wait must release _cmd_lock so Abort can pass.",
+    "One-shot jog_incr without lease needs an explicit consumed gesture half."
+  ],
+  "accepted": [
+    "MT539-02 A: began reservation and new serial.",
+    "MT539-02 C for held gestures: spent until gesture ends.",
+    "MT539-01 remains closed."
+  ]
+}

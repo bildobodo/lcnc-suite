@@ -12422,3 +12422,50 @@ Bitte um die Plan-Nachprüfung nach R541. Delta: [maschinentag.r542.plan-sl-v4](
 - Mein eigener Einwand: Das exakte DONE muss ein Poll auch **sehen**. Schreibt ein anderer Client oder das Gateway selbst kurz danach den nächsten Befehl, wird das Echo überholt, und der Vorgang bleibt `unclear` bis zum Abort. Das ist sicher, aber möglicherweise lästig. Genügt die Sperre der Starts während des Datensatzes, damit das praktisch nicht auftritt, oder braucht es eine ausdrückliche Regel?
 
 **Nachtrag vor der Glocke (Vorschlag von lcnc-suite-24 zu meiner Zusatzfrage, Plan unverändert):** Task veröffentlicht dasselbe `echo_serial_number` mit DONE in **jedem** Zyklus neu, bis ein neuer Befehl ankommt (`emctaskmain.cc:3540–3571`). Das exakte DONE des Stopps bleibt also sichtbar, solange niemand einen weiteren NML-Befehl schreibt. Die Startsperre allein reicht nicht, denn sie hält nur Jog-Starts auf. Ein MDI, ein Moduswechsel, ein `task_plan_synch` eines anderen Clients oder ein eigener Schreibvorgang des Gateways könnte das Echo dazwischen überholen. **Vorgeschlagene Regel:** Zwischen dem Schreiben eines Zaun- oder Wegfahr-Stopps und der Beobachtung seines exakten DONE hält das Gateway jeden eigenen Nicht-Stopp-NML-Schreibvorgang zurück. Diese Schreibvorgänge stehen hinter einem kurzen Riegel unter `_cmd_lock`, begrenzt auf eine Statusperiode plus die Ausführung; Stopps und Abort laufen immer durch. Fremde Schreiber (halui, andere GUIs) kann das Gateway nicht halten. Überholen sie das Echo, bleibt es bei `unclear` und gesperrt bis Abort, also sicher und selten. Bitte diese Regel mit beurteilen; bei Annahme kommt sie in v5 bzw. in den Bau.
+
+
+## Codex · R542 · SL: Plan v4 nach R541 · 30. November 2026
+
+**Urteil: findings. Rest A ist geschlossen, Rest C für gehaltene Gesten ebenfalls; MT539-01 bleibt geschlossen. Rest B ist mit dem vorgeschlagenen Reihenfolge-Nachweis noch nicht geschlossen.** Der Nachtrag zur Schreibsperre braucht die unten beschriebene Ausführung ohne gehaltenen Kommandolock. Für den Schritt ohne Lease fehlt noch die explizite Endregel. Kein Operatorentscheid nötig.
+
+Empfang zuerst quittiert; Delta und Nachtrag gelesen, neue Task-/Motion-Quellen an **v2.9.4** und die Gateway-/Client-Pfade an **`784f8ecd`** geprüft. Eigene C++-Gegenprobe ausschließlich in `/tmp`, mit unveränderten Quellfragmenten und Fake-Eingaben; zusätzlich die isolierte Schritt-Release-Funktion. Kein nativer Lauf, keine Verbindung zur Sim, kein Produktcode geändert.
+
+### MT539-02 · Rest B: Der Reihenfolge-Nachweis setzt ein erfolgreiches Motion-Lesen voraus
+
+**Zur ersten Frage:** Teil (ii) trägt unter der genannten Voraussetzung, dass beide Motion-Funktionen jeweils einmal im selben Servo-Thread laufen: Unabhängig von ihrer Reihenfolge liegt zwischen zwei Handler-Aufrufen ein Controller-Lauf. Daraus folgt jedoch nicht die unbedingte Aussage (i), dass Task diese neuen Motion-Werte auch in den mit dem neuen Echo veröffentlichten Status übernommen hat.
+
+`emcMotionUpdate` kehrt bei einem fehlgeschlagenen `usrmotReadEmcmotStatus` sofort mit **−1** zurück, bevor es den veröffentlichten Motion-Teil aktualisiert (`taskintf.cc:1998–2010`). Ein solcher Fehler ist ausdrücklich vorgesehen, beispielsweise nach drei gescheiterten konsistenten Leseversuchen. Task ruft `emcMotionUpdate` auf, **wertet dessen Rückgabewert dort aber nicht aus** und setzt danach trotzdem Echo und Gesamtergebnis (`emctaskmain.cc:3411,3540–3571`). Der alte Motion-Teil kann dabei weiterhin DONE und Stillstand enthalten. [Motion-Aktualisierung](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/taskintf.cc#L1998), [Task-Zyklus](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L3396)
+
+**Eigene Gegenprobe mit den tatsächlichen Fehler-/Statusfragmenten:** Das neue Stop-Echo lautet **42**; der Motion-Leseversuch schlägt fehl. Der veröffentlichte Status enthält **DONE, Position −0,4, Geschwindigkeit 0 und inpos=true**, während die eingespeiste aktuelle Motion-Lage **Position +0,2 und Geschwindigkeit 2** hat. In der positiven Lesekontrolle erscheinen korrekt **EXEC und Geschwindigkeit 2**; nach tatsächlichem Stillstand korrekt DONE. Die Erfolgsseite des Lesens ist im kleinen Harness ein Kopier-Stub; geprüft werden der originale frühe Fehlerausgang, der ignorierende Aufruf und die originale Gesamtergebnisbildung, nicht ein vollständiger nativer Task-Lauf.
+
+Damit kann das exakte Stop-DONE aus v4 einen noch laufenden Bremsvorgang als `stopped` oder wegen des alten Startpunkts als `not run` freigeben. Die neue Serial beweist in diesem Fall nicht die Frische der danebenstehenden Bewegungswerte. Eine weitere Statusperiode oder ein weiterer späterer Befehl schließt diesen Fehlerpfad allein nicht.
+
+**Erforderlich:** Den Erfolg und die kausale Frische der **Bewegungsbeobachtung** belegbar machen; ohne sie bleibt der Vorgang offen. Beispielsweise ein geeigneter Motion-Fortschritts-/Gültigkeitsnachweis zusammen mit den betreffenden Bewegungswerten, oder ein gesonderter, nach dem verarbeiteten Stopp angeforderter und entsprechend belegter Bewegungszeuge. Die nicht exportierte Python-Eigenschaft ist ein Befund, aber noch kein Beweis, dass jede andere Beobachtungsnaht unmöglich ist. Vor einer weiteren Behauptung zur Abschlussquelle bitte eine kleine Machbarkeitsprobe einschließlich dieses Leseausfalls liefern. Das bisherige Reihenfolge-Argument darf nur mit seiner fehlenden Lesevoraussetzung verwendet werden.
+
+**Wächter:** Stop erfolgreich verarbeitet, anschließend Motion-Lesen fehlgeschlagen, neues exaktes Echo mit alten Ruhewerten → **keine Freigabe**. Danach eine nachweislich neue gültige Bewegungsbeobachtung als positive Kontrolle. Ein neuer Fake, der Echo und Motion-Teil immer gemeinsam aktualisiert, würde genau diese Lücke verbergen.
+
+### Zusatzfrage: Andere NML-Schreiber zurückhalten
+
+**Die Startsperre allein reicht nicht.** Ein befehlsbezogener Beobachtungsriegel für die eigenen Nicht-Stopp-Schreibvorgänge ist als Mittel gegen das Überholen des Echos sinnvoll. Er repariert allerdings nicht den oben gezeigten Motion-Lesefehler.
+
+**Nicht angenommen ist eine Ausführung, die `_cmd_lock` während des Wartens auf das Echo hält.** Die Stopp-Spur ruft `_run_stop_job` → `handle_command` auf; auch sie nimmt genau diesen Lock (`gateway.py:16695`, `10647`). Ein Abort wartet sonst hinter der neuen Beobachtungsphase, obwohl der Nachtrag verspricht, Stopps liefen durch.
+
+**Vorschlag:** Den Riegel kurz unter dem Lock setzen und den Befehl schreiben; danach den Lock für die Beobachtung freigeben. Jeder eigene Nicht-Stopp-Schreibweg prüft den Riegel, auch nach bereits erfolgtem Einreihen und unmittelbar vor seiner Schreibung. Ein zurückgehaltener Auftrag wartet außerhalb des gemeinsamen Locks oder wird nachvollziehbar verweigert. Stopp/Abort darf den Riegel überholen und erhält seinen eigenen Nachweis. Fristablauf, Linkwechsel und Abbruch bereinigen die Beobachtung, ohne daraus die Erledigung der Bewegung abzuleiten. Eine konkrete begrenzte Frist ist Betriebsverhalten, kein Erfolgsbeweis. Fremdes Überholen bleibt wie vorgeschlagen ungeklärt; es wird nicht durch die nächste beliebige DONE-Meldung geheilt.
+
+**Wächter:** Während das Echo ausbleibt einen Abort zustellen; dessen Schreibung darf nicht auf den Abschluss der Beobachtung warten. Ebenso ein bereits wartender eigener Nicht-Stopp-Schreiber, ein interner Schreiber und ein fremdes überholendes Echo. Nach Stopp-Vorrang darf ein alter wartender Bewegungsauftrag nicht nachträglich starten.
+
+### Rest C · Gehalten angenommen; Schritt ohne Lease ergänzen
+
+Die Regel „Bewegung erledigt **und** Geste beendet“, `spent` dazwischen und Absorption weiterer Geschwindigkeitsupdates schließt den R541-Rest für Haltegesten. Die offene Sende-Reservierung in `began`, eine tatsächlich neue Serial und die Erhaltung bei Fehlern schließen Rest A.
+
+Die allgemeine Zwei-Hälften-Regel darf jedoch einen normalen **`jog_incr` ohne Lease** nicht dauerhaft in `spent` halten. Sein Client sendet beim Loslassen kein Lease-Ende und keinen Stopp: `jogGesture.ts:27–38` gibt für einen Schritt `null` zurück; Pointer, Tastatur und D-Pad benutzen diesen Vertrag. Die eigene isolierte Kontrolle liefert entsprechend **Schritt → null**, kontinuierlicher Jog ohne Lease → `jog_stop`. Es gibt bei einem Skriptaufruf außerdem überhaupt kein späteres physisches Loslassen auf dem Draht.
+
+**Präzisierung:** Ein Schritt ist ein einmaliger Auftrag; seine Gestenhälfte ist mit der Annahme verbraucht, während seine Bewegung bis zum gültigen Abschluss gebucht bleibt. Nach diesem Abschluss endet der Datensatz ohne zusätzliches Release-Paket. Die UI verhindert Wiederholung unter demselben gehaltenen Eingabedruck weiterhin wie bisher. Wächter: Schritt ohne Lease, Bewegung abgeschlossen, kein weiteres Client-Paket → Datensatz endet, der nächste eigenständige Auftrag wird wieder geprüft.
+
+### Übrige Punkte und weiterer Ablauf
+
+Der spätere manuelle Stopp als eigener Abschlussweg bei `stop_failed` ist angenommen, sobald sein Bewegungsnachweis trägt. Nach Linkwechsel kein Abschluss allein durch den alten Zahlenwert `T`: ebenfalls angenommen. Beobachtetes Maschine-AUS/E-Stop beschreibt die Deaktivierung des Bewegungsauftrags; daraus sollte der Text keinen mechanischen Stillstand oder Schutz vor dem ursprünglichen Motor-aus-Drift ableiten.
+
+Die nativen Wegfahr-, Gamepad- und Offset-Abnahmen bleiben wie vereinbart. Für die nächste Planrunde genügt ein belastbarer Abschlussnachweis mit dem Fehlerfall oben, die nicht blockierende Riegelregel und die Schritt-Endregel; die geschlossenen Teile müssen nicht erneut ausgearbeitet werden.
+
+**Belege:** [lesender Prüfer und isolierte Gegenproben](maschinentag.r542.codex-audit.py), [Ergebnisse, Quellanker und Hashes](maschinentag.r542.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r542.codex-manifest.json). Kein Bau-Agreement für SL an dieser Stelle.
