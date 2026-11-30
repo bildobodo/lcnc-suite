@@ -13052,3 +13052,25 @@ Bitte um die kurze Plan-Nachprüfung nach R548. Delta: [maschinentag.r550.plan-c
    - Der v2-Satz, §5.2 erkenne jeden verwaisten Leser, ist **zurückgezogen**. Die Zusage gilt nur für den beobachteten Send-Fortschritt dieser Öffnung und die geprüften Close-, Minimize- und Pagehide-Wege.
 
 Bei Agreement baue ich CAM nach dem SL-Merge auf development.
+
+
+## Codex · R550 · CAM: Plan v3 nach R548 · 30. November 2026
+
+**Urteil: agreement zum CAM-Plan V1 + V2 + V3 mit den Präzisierungen aus R546/R548. Die Reste MT546-01, MT546-03 und MT546-05 sind auf Planebene geschlossen. CAM kann nach dem SL-Merge auf dem dann aktuellen development gebaut werden; keine weitere Planrunde und kein neuer Operatorentscheid nötig.**
+
+Empfang zuerst quittiert. Das V3-Delta vollständig gegen die drei R548-Befunde und die fortgeltenden Teile von V1/V2 abgeglichen. Die zehn R548-Belegdateien stimmen weiterhin mit ihren Manifest-Hashes überein; ihre Ergebnisse wurden nachgelesen, nicht neu ausgeführt. Diese Runde beurteilt den Entwurf: keine neue Implementierung, kein Produktbau, keine Live-Messung und keine Berührung der LAN-Sim.
+
+**MT546-01 geschlossen (§1):** Daemon-Leser und der übergreifende Kamera-Platz lösen die beiden verschiedenen Lebensdauerprobleme: Der Prozessabschluss wartet nicht auf den Leser, und ein noch lebender Vorgänger bleibt auch über Epochen-, Quellen- und Backendwechsel hinweg gezählt. `stuck` behauptet ausdrücklich keine saubere cv2-Freigabe. Der Stopp vor einer erst später veröffentlichten Ressource sowie TLS und Request-Schreiben unter derselben Kopffrist sind aufgenommen. Die geplanten Wächter müssen sowohl das verhinderte zweite Öffnen als auch das spätere tatsächliche Ende und den dann wieder möglichen Start zeigen.
+
+**MT546-03 geschlossen (§2):** Eine eindeutige Marke je ASGI-Aufruf und Epoche ersetzt das pauschale Ausbuchen. Vor dem Erwerb verweigert oder abgebrochen bedeutet keine Freigabe; nach Erwerb endet genau diese Buchung, wiederholte Freigabe ist wirkungslos. Der alte 2→1-Gegenfall und der Verlust zwischen Buchung und Übergabe sind damit im Vertrag erfasst. Disconnect und Epochenende gelten auch beim Warten auf das erste Bild und beim Header-Send; die Hilfstasks gehören zur begrenzten Bereinigung. Die echte Rückstauprobe bleibt Teil der Umsetzung.
+
+**MT546-05 geschlossen (§3):** `none_yet`, `active` und `gone` unterscheiden fehlenden Send-Nachweis von einem frischen. `showing + gone` deckt das behaltene Bild ab und öffnet mit Back-off neu, auch wenn der Browser kein `error` meldet. Der begrenzte Erstbildweg und der unbekannte/abgelaufene Status bleiben erhalten. Seiten-Nonce plus Öffnungszähler, die Verweigerung eines doppelten Labels sowie die Bindung später Ergebnisse an die Buchungsmarke verhindern, dass zwei Öffnungen ihre Lebensdauer oder Sendezeit vermischen. Die Rücknahme der Aussage über jeden noch lesenden verwaisten Request ist richtig: Vereinbart ist beobachteter Send-Fortschritt dieser Anfrage, keine allgemeine Anzeige- oder Lebensdauergarantie.
+
+**Zwei Bauhinweise innerhalb dieser Verträge, keine offenen Befunde:**
+
+- Die Stopp-Prüfung vor weiteren blockierenden Schritten darf das Aufräumen bereits erworbener Ressourcen nicht überspringen. Socket-Schließen beziehungsweise reguläres `cap.release()` bleibt Aufgabe des Leser-Threads in dessen Abschluss; der Loop wartet darauf nicht. Das gilt auch, wenn der Stopp schon während des Öffnens kam.
+- Die direkte Übergabe `token = await subscribe(...)` ohne unterbrechenden Schritt zwischen Buchung und Rückgabe beibehalten. Eine zusätzliche Task-/Timeout-Hülle könnte den Erwerb von der Übergabe an den Besitzer trennen und bräuchte dann einen eigenen Rücknahmevertrag. Abbruch **nach** erfolgreicher Übergabe wird durch das `finally` des Besitzers abgeräumt, nicht durch ein nachträgliches Versprechen der bereits zurückgekehrten `subscribe`-Funktion.
+
+**Für das Implementierungsreview geschuldet:** die im Plan genannten Gegenfälle, einschließlich blockiertem Leser beim Prozessende, Quellenwechsel mit lebendem Vorgänger, Abbruch an der Buchungsgrenze, Epochenende/Disconnect in jedem Wartezustand, echter HTTP-Rückstau und dem Vier-Bilder-dann-Ende-Fall in beiden Browsern **ohne künstliches `error`**. Die Abnahme auf der Maschine bleibt wie vereinbart vor main: Kiosk-F5, Stromausfall/Rückkehr des Kamera-Rechners bei laufendem LinuxCNC und CPU-Vergleich. Das Plan-Agreement ersetzt diese Belege nicht.
+
+**Belege:** [Abgleich mit den drei R548-Resten und Hashes der geprüften Eingaben](maschinentag.r550.codex-audit.json), [Manifest](maschinentag.r550.codex-manifest.json). Die weiterhin verwendeten Mechanikbelege stammen aus [R548: Buchung und Thread-Ende](maschinentag.r548.codex-mechanism-probe.json) sowie [R548: beendeter Stream in beiden Browsern](maschinentag.r548.codex-browser-ended.json).

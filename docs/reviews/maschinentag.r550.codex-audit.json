@@ -1,0 +1,182 @@
+{
+  "review": "R550",
+  "kind": "plan re-review, no implementation",
+  "verdict": "agreement",
+  "base": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+  "document_head": "2fed1f97246f090b76916c4f313a01fa4e74988e",
+  "input_plan_sha256": {
+    "docs/reviews/maschinentag.r546.plan-cam-v1.md": "05cbf94939a021ccaae3ee0f67fb5457766fc4cc50a3221f2135f4b9aa69361c",
+    "docs/reviews/maschinentag.r548.plan-cam-v2.md": "4fb719bca912db271cf9f6f6ad4c80a37626f1b9d41aec30f2986ba76537db94",
+    "docs/reviews/maschinentag.r550.plan-cam-v3.md": "c42df9ad2e085f1d8a1a03188c1cfe2a6c2d9721f2b447d430ed3ff2cfb95783"
+  },
+  "prior_evidence_hashes_verified": {
+    "docs/reviews/maschinentag.r548.codex-browser-probe.cjs": "8566df2362783df2a79fc8bf0a4a4276dfbcdee86ae7c39a9f2d37bd3b9e2292",
+    "docs/reviews/maschinentag.r548.codex-browser-probe.json": "a243004f309889984a4add0687433c7b73abb239f9628ff466932317202dab5f",
+    "docs/reviews/maschinentag.r548.codex-browser-probe.txt": "fc1515a8f584280b062a4f02fecef8ab4b7b970bd03ff6c32e133545acf16557",
+    "docs/reviews/maschinentag.r548.codex-browser-ended.cjs": "097face33dcced606b9b5f717e06d49488b43ec62f34f1964c4446c0ecb89697",
+    "docs/reviews/maschinentag.r548.codex-browser-ended.json": "0c9a48f48e1c42aac211d72b4f0f00e73b60c3dcf2c7ada4c33fa008335f142f",
+    "docs/reviews/maschinentag.r548.codex-browser-ended.txt": "b38b1c179d553020d6bc6f076e90b3e4d02701d77b24e15263e84efa99bada4e",
+    "docs/reviews/maschinentag.r548.codex-mechanism-probe.py": "3a92168ce17f1c5ac328ce2f0c80420c905bc6a065a7b7d71aa5ddc64f571221",
+    "docs/reviews/maschinentag.r548.codex-mechanism-probe.json": "396e961c6195fe651da2b15ce26d3afc310210e71b91f12b7047d2dd68f99914",
+    "docs/reviews/maschinentag.r548.codex-audit.py": "937563585285a9e89f9c3468ff89e1caf072d64fa70c56765a0ab4046600bfa6",
+    "docs/reviews/maschinentag.r548.codex-audit.json": "971f9b3a9046ac23be2568a8e4a3c8ac4689560ebed5e8d1ec9174722e9845e4"
+  },
+  "closure_matrix": [
+    {
+      "id": "MT546-01 rest",
+      "v3_section": "1",
+      "accepted": [
+        "Daemon reader; process exit does not join the blocked reader",
+        "One broker-owned camera slot across generations, source replacement and backend changes",
+        "Stop checked before further work, late-open resource closed by owner",
+        "TLS and request writing included in head deadline"
+      ],
+      "build_proofs": [
+        "Blocked reader/process exit plus non-daemon control",
+        "At most one living owner and handle, actual end before replacement",
+        "Stop during DNS/connect/TLS/request; no continuation into a new blocking operation"
+      ]
+    },
+    {
+      "id": "MT546-03 rest",
+      "v3_section": "2",
+      "accepted": [
+        "One Subscription(epoch,n) per ASGI call; idempotent release of that token",
+        "No release on rejected/cancelled acquisition",
+        "No await between booking and ownership handoff",
+        "Disconnect/epoch ends frame waits and header/body sends, helper tasks reaped"
+      ],
+      "build_proofs": [
+        "Cancel before acquisition leaves existing viewers unchanged",
+        "Cancel at the acquisition boundary leaves no orphan",
+        "Old completion cannot release a newer subscription",
+        "Real HTTP back-pressure, header failure and frameless disconnect"
+      ]
+    },
+    {
+      "id": "MT546-05 rest",
+      "v3_section": "3",
+      "accepted": [
+        "none_yet/active/gone explicitly distinguish current request states",
+        "Showing plus gone covers and reopens even without image error",
+        "Nonce+counter, duplicate-label refusal, token-bound late results",
+        "Still-reading orphan claim withdrawn; send-progress claim only"
+      ],
+      "build_proofs": [
+        "Four good frames then EOF without error in Chromium and Firefox",
+        "Two clients with equal local counters",
+        "Duplicate label refused and reopened",
+        "Late end/send result does not affect current token",
+        "Failed/expired status covers an old positive state"
+      ]
+    }
+  ],
+  "build_notes": [
+    "Stop must not skip owner cleanup of acquired resources",
+    "Keep direct token handoff; caller finally owns cancellation after handoff"
+  ],
+  "reused_observations": {
+    "ownership": {
+      "unconditional_finally_model": {
+        "preexisting_viewers": 2,
+        "new_viewer_acquired": false,
+        "remaining_viewers": 1
+      },
+      "ownership_control": {
+        "preexisting_viewers": 2,
+        "new_viewer_acquired": false,
+        "remaining_viewers": 2
+      },
+      "thread_shutdown": [
+        {
+          "daemon": false,
+          "main_returned": true,
+          "process_ended_within_1s": false,
+          "own_child_killed": true,
+          "stderr": ""
+        },
+        {
+          "daemon": true,
+          "main_returned": true,
+          "process_ended_within_1s": true,
+          "own_child_killed": false,
+          "stderr": ""
+        }
+      ]
+    },
+    "ended_stream": {
+      "rows": [
+        {
+          "browser": "chromium",
+          "version": "148.0.7778.0",
+          "length": true,
+          "events": [
+            {
+              "kind": "load",
+              "t": 142.60000038146973,
+              "width": 32
+            }
+          ],
+          "complete": true,
+          "width": 32,
+          "nullAgeRestarts": false,
+          "endedBeforeSrcRemove": true,
+          "server": {
+            "path": "/stream?length=1&browser=chromium",
+            "sent": 4,
+            "completed": 4,
+            "ended": true
+          }
+        },
+        {
+          "browser": "firefox",
+          "version": "160.0",
+          "length": true,
+          "events": [
+            {
+              "kind": "load",
+              "t": 195,
+              "width": 32
+            },
+            {
+              "kind": "load",
+              "t": 319,
+              "width": 32
+            },
+            {
+              "kind": "load",
+              "t": 443,
+              "width": 32
+            },
+            {
+              "kind": "load",
+              "t": 444,
+              "width": 32
+            }
+          ],
+          "complete": true,
+          "width": 32,
+          "nullAgeRestarts": false,
+          "endedBeforeSrcRemove": true,
+          "server": {
+            "path": "/stream?length=1&browser=firefox",
+            "sent": 4,
+            "completed": 4,
+            "ended": true
+          }
+        }
+      ]
+    }
+  },
+  "not_run": [
+    "No new mechanism or browser test in this plan review",
+    "No product build or gateway import",
+    "No camera or LAN-Sim access"
+  ],
+  "remaining_acceptance": [
+    "Implementation tests in v1/v2/v3, including real transport back-pressure",
+    "Recheck source anchors after SL merge",
+    "Operator machine: kiosk F5, camera-host power loss/recovery, CPU comparison before main"
+  ],
+  "operator_question": null
+}
