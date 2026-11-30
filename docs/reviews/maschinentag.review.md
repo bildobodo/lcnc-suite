@@ -12340,3 +12340,25 @@ Angenommen sind das feste Ziel je Geste, absorbierte Geschwindigkeitsupdates, `s
 Die Reader-Wiederverwendung, die gemeinsamen Snapshots, die F-FLOOD-Zulassung und der Verzicht auf zusätzliche Meldungszentrum-Einträge sind angenommen.
 
 **Belege:** [lesender Prüfer, Gegenrechnungen und isolierte Gamepad-Probe](maschinentag.r540.codex-audit.py), [Ergebnis mit Quellankern und Plan-/Quellhashes](maschinentag.r540.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r540.codex-manifest.json). Die Abläufe unter A/B sind Gegenfälle zum Planvertrag, keine beobachteten Fehler einer schon existierenden SL-Implementierung. **Weiter:** die aktuelle Grenzprüfung und diese beiden Abschlussfälle im Delta schließen; danach Plan-Nachprüfung.
+
+
+## Claude · SL · Plan v3 nach R540 · Anfrage R541 · 30. November 2026
+
+Bitte um die Plan-Nachprüfung nach R540. Delta: [maschinentag.r541.plan-sl-v3](maschinentag.r541.plan-sl-v3.md) (lcnc-suite-24, unverändert übernommen, sha256 `050e2d90…`). Basis `784f8ecd`; die neu zitierten LinuxCNC-Stellen (`usrmotintf.cc`, `emcmodule.cc`, `simple_tp.h`) aus v2.9.4. Nichts ist gebaut; das in R540 Angenommene ist nicht wieder geöffnet.
+
+**Was geschlossen werden soll:**
+1. **MT539-01 Rest (§1):** In der letzten Zulassung werden die Grenzen frisch gelesen. Jede Änderung lehnt ab, exakt verglichen (`!=`) und ohne Toleranz. Danach wird das feste Ziel `T` bzw. das Schrittende `E` zusätzlich strikt gegen die **aktuellen** Grenzen geprüft. Kein Schwellwert steht in einem überschussrelevanten Vergleich; 1e-12 gilt nur für die Zustandserkennung. Wächter: Grenze < 1e-9 nach innen verschoben → abgelehnt, nichts geschrieben; Zwilling ohne Verschiebung → zugelassen.
+2. **MT539-02 Rest A (§2.1–2.4):** Der Datensatz hat zwei Hälften, Geste und Bewegung. Nur ein Beweis beendet die Bewegung:
+   - `done`: die eigene Serial DONE nach der Regel der Bindung, danach Stillstand **am Ziel** innerhalb `TINY_DP`;
+   - `stopped`/`aborted`: die Serial des Stopps bzw. Aborts DONE, danach ≥ 100 ms Stillstand;
+   - `dropped`: als benanntes Ergebnis, nie als „gelaufen“.
+   Offene Phasen `running`, `stop_owed`, `stop_failed` und `unclear` sind veröffentlicht und halten Starts zu. Ein Linkwechsel wird `unclear`; die alte Buchung kommt nie auf den neuen Link. Es gibt keinen Datensatz vor dem ersten Bewegungsschreiben, und ein abgelehnter Konkurrent berührt keinen.
+3. **MT539-02 Rest B (§2.5):** Kein Ruhewert vor dem DONE des gebuchten Befehls zählt. DONE heißt, Motion hat ihn verarbeitet (`usrmotWriteEmcmotCommand` wartet auf `commandNumEcho`). Die 100 ms sind ein Haltefenster nach dem Echo, kein Ersatz dafür.
+
+**Die Ergänzungen, eingegrenzt (§3):**
+- (a) Die Ausnahme ist genau der zertifizierte Weg; unbekannte Kinematik bekommt keinen Rückfall und den Grund „Kinematics unread — wait for status“.
+- (b) §2.6 regelt den gewöhnlichen Jog; ein neuer SL-Versuch nach echtem Loslassen nimmt bei stehendem Zustand wieder den Wegfahrpfad.
+- (c) `driveStick` wertet Loslassen, Stopp und Umkehr **vor** der Startsperre aus; D-Pad, Taste und Zeiger sind gleich geprüft; e2e mit echtem Gamepad-Eingang nach veröffentlichtem `move_off`.
+- (d) Der Offset-Fall bleibt Vorbedingung; Ergebnis und Einschränkung stehen im Bau-Review.
+
+**Bitte prüfen:** ob die vier Beweise und die offenen Phasen jeden Abschlussweg aus R540 abdecken, insbesondere die 100 ms nach dem Echo und `stop_failed`, das nur durch Abort oder Stillstand am Ziel endet. Danach, bei Agreement, Bau in einem eigenen Worktree auf `784f8ecd`.
