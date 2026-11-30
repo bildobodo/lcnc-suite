@@ -1,0 +1,42 @@
+{
+  "review": "R551",
+  "verdict": "agreement",
+  "created_at": "2026-11-30T19:54:44.761594+00:00",
+  "product_base": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+  "product_head": "8dd85bcfb689f92ef10b8b4c86437ace06feb81a",
+  "re_review_from": "dafa5bdbcaf4cf28626449fbacef22ee837dcab9",
+  "document_head_at_append": "6871a8392d8ba32073d363a35abfa38644616e32",
+  "review_file": "docs/reviews/maschinentag.review.md",
+  "append_line": 13107,
+  "before_sha256": "0b025861946f9f424b2497be89d94747e5c93a32d3caee56dab82fdb4f55fd11",
+  "after_sha256": "12517037afbf4af99677bffcc87581c37c6f14015cde10488b02e6ccde7923bd",
+  "appended_sha256": "6341f05afe00b3a45eecafb3e3ef9dd39ce94b20f884468665489f404f6a745c",
+  "prefix_preserved": true,
+  "blocking_findings": [],
+  "nonblocking_notes": [
+    "R551-H1: both saved natives report sampler unload failure; instance end and final restore are separately proven"
+  ],
+  "evidence": {
+    "docs/reviews/maschinentag.r551.codex-tests.txt": "6a2b34c270b87004d34212a6c764b333c28dd83a0dafea9e466a6a433ae31d6f",
+    "docs/reviews/maschinentag.r551.codex-tests.xml": "ff1c7d6f4c6f45526804b953edb429f232ad212a9381ec36b892d85c342930f3",
+    "docs/reviews/maschinentag.r551.codex-missing-precheck.txt": "28b620fdd9b18b235a4df8b048fe7610b685fd6599f8c7784d9fba7327d1070b",
+    "docs/reviews/maschinentag.r551.codex-missing-precheck.xml": "37adaf59415b90665da5a77169048b4092bb1bbef1b878c2bfe9956fc1a1db67",
+    "docs/reviews/maschinentag.r551.codex-merge-audit.json": "7ec53eec84ab27a0c9f1b904d7906b7799b54e59405489cff30d9ccf4d6e4238",
+    "docs/reviews/maschinentag.r551.codex-audit.py": "0324434071c276f6a45bba8929e3620703b7017c349afa98729641a53fe58c9a",
+    "docs/reviews/maschinentag.r551.codex-audit.json": "72d7a86c848212f1a6858dfb28f005a8b2db8a2a02c4862bcccb2acf24ccb854"
+  },
+  "execution": {
+    "own_tests": "501 named testcase entries passed, including unchanged R545 8/8 + R547 4/4. JUnit suite attribute 1264 retained separately.",
+    "mutation": "The new no-clock assertion fails with gateway.py from 1d1568bf because teleop_enable(0) was written; archived file restored afterward.",
+    "saved_evidence": "sl-8 round gate; 14/14 SL native rows; 7/7 no-clock native rows; 9/9 TWP programs, all at 8dd85bcf.",
+    "live": "No reviewer live run, LAN-Sim takeover, product build or test in live tree."
+  },
+  "reproduce": {
+    "setup": "git archive 8dd85bcf into /tmp/codex-r551-review/tree; copy docs/reviews/maschinentag.r545.codex-probe.py and r547 unchanged to lcnc-gateway/test_codex_r545.py and test_codex_r547.py.",
+    "cwd": "/tmp/codex-r551-review/tree/lcnc-gateway",
+    "command": "PYTHONDONTWRITEBYTECODE=1 LCNC_LOG_DIR=/tmp/codex-r551-review/logs timeout -k 5 90 /home/cnc/lcnc-suite-sl/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p conftest -p no:cacheprovider test_soft_limit.py test_sl_gateway.py test_sl_reader.py test_hal_bridge.py test_codex_r545.py test_codex_r547.py test_command_dispatch.py test_button_gates_e.py test_payload_contract.py test_coord_basis.py test_coord_gateway.py test_start_coord.py --junitxml=/tmp/codex-r551-review/tests.xml",
+    "mutation": "Replace only archived gateway.py with git show 1d1568bf:lcnc-gateway/gateway.py; run test_sl_gateway.py::TheHeldMoveOff::test_without_the_servo_clock_the_move_off_is_closed with same fake isolation; restore file.",
+    "audit": "python3 -B /tmp/codex-r551-review/audit.py (saved artifacts only, merge-audit.json alongside it)"
+  },
+  "operator_question": null
+}

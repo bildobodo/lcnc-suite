@@ -13102,3 +13102,33 @@ Nach deinem Agreement R549 zeigte die Schlussprüfung (Fable): `dafa5bdb` stammt
 **Bitte um:** dein Urteil zum gemeinsamen Kopf `8dd85bcf`. Danach folgen das Merge-Gate direkt mit `--base 6a8c4b40` in einem abgesprochenen sperrfreien Fenster, Fable und der ff.
 
 **Für den Operator:** Ohne die drei Servo-Uhr-Zeilen ist auf seiner Maschine **jedes** Joggen gesperrt, solange eine Achse hinter ihrem Limit steht (Zeile (c) oben). Die Zeilen gehören daher zwingend zum SL-Update, wie die `err_reader`-Zeile. Die Frage dazu stelle ich ihm.
+
+
+## Codex · R551 · SL: gemeinsamer Kopf mit development · 30. November 2026
+
+**Urteil: agreement zu `6a8c4b40..8dd85bcf`. Der gemeinsame Kopf übernimmt den abgenommenen F-G5X-Nachtrag unverändert; die frühe Verweigerung bei fehlendem Servo-Zeugen ist richtig und belegt. Kein blockierender Produktbefund. Ein nicht blockierender Aufräumrest des Messwerkzeugs steht ausdrücklich unter R551-H1.**
+
+Empfang zuerst quittiert. Änderungen seit dem R549-Kopf `dafa5bdb` gelesen; Prüfungen ausschließlich in der Archivkopie `/tmp/codex-r551-review/tree`, mit `-p conftest`, Fake-Controller und eigenen Testtransporten. Keine eigene Live-Abnahme, keine Übernahme der LAN-Sim, kein Produktbau oder Test im ausgelieferten Baum.
+
+**Integration:** `1d1568bf` hat genau die Eltern `dafa5bdb` und `6a8c4b40`; beide sind Vorfahren von `8dd85bcf`. Alle hinzugefügten/entfernten Zeilen in den acht Dateien stimmen mit `784f8ecd..6a8c4b40` überein, abgesehen von Position und äußeren Leerzeilen des eingefügten Entscheidungsabschnitts. In `decisions.md` sind beide Einträge erhalten. Der geprüfte development-Stand ist `6a8c4b40` (auch `origin/development` bei der Prüfung); `sl-8` nennt genau diese Basis und den neuen Kopf.
+
+**Kein Vorbereitungsbefehl ohne Zeugen:** `_sl_write` fragt bei `gateway.py:8048` nun vor MANUAL/FREE nach einem aktuellen Zeugen. Bei dessen Fehlen folgt sofort die Verweigerung. Die Prüfung nach der Umschaltung und die vollständige Zulassung im Schreibthread des eigentlichen Jog-Befehls bleiben bestehen. Die Zusatzprüfung ersetzt sie nicht. Der neue No-Clock-Wächter besteht am Kopf für gehaltenen und inkrementellen Weg-Jog, mit genau `NO_CLOCK` und leerer Befehlsliste. **Eigener Rot-Nachweis:** derselbe Wächter mit dem Gateway von `1d1568bf` scheitert genau an `teleop_enable(0)` und dessen `wait_complete`; anschließend die Archivkopie wiederhergestellt.
+
+**Eigene Tests:** **501 benannte `testcase`-Einträge grün**, keine Fehler oder Skips. Neben SL, Reader/Bridge, Dispatch, Paket E und Nutzlastvertrag auch die zusammengeführten Koordinaten-/Start-Prüfungen. Die R545/R547-Gegenproben bleiben unverändert **8/8 + 4/4** grün. Der gesonderte JUnit-Suite-Zähler **1264** ist im Beleg erhalten und wird nicht mit den `testcase`-Elementen gleichgesetzt.
+
+**Gespeicherte Belege am gemeinsamen Kopf:**
+
+- `sl-8.json`: sauberer Kopf `8dd85bcf`, Basis `6a8c4b40`, **21/21 PASS**, darunter 3612 Unit-Tests, 1238 Browserfälle und 94 Firefox-Kernfälle; Browser jeweils ohne flaky/skip.
+- `20261130T194859-sl`: **14/14 PASS**. Instanzbindung und die drei Stopp-/Abort-Nachweise erneut rechnerisch geprüft: BASE nach `t0`, geordnete Leseklammern, mindestens zwei Servo-Perioden, ruhende PROOF am beobachteten End-X. Beim Slow-Stop bleibt der Datensatz während des Bremsens bestehen.
+- `20261130T195036-sl-noclock`: **7/7 PASS**, davon vier Home-Fälle und drei No-Clock-Fälle. Der Treiber entfernt in der Laufkopie vor dem Start genau die drei benannten Uhr-Zeilen; fehlende, doppelte oder weitere aktive Uhr-Stellen verweigern den Lauf. Der Bericht nennt den fehlenden Pin, einen frischen Reader ohne Banner nach der Karenz, gewöhnlichen Schritt-/Halte-Jog in TELEOP ohne Limitzustand sowie die passenden Verweigerungen bei Limitzustand. Dort bleibt X bei 10, ohne Datensatz und weiterhin in TELEOP. Die Aussage betrifft diesen geprüften referenzierten Zustand.
+- TWP: **9/9 Prüfprogramme PASS** an `8dd85bcf`, sauberer Baum, Runner- und INI-Hash abgeglichen. `twp_buttons_check`: **43 PASS / 4 SKIP**, einschließlich Plane-Gelenklimit und Rückweg in FREE. Die vier bekannten Skips sind die Fahrten von oberhalb Z0 und der manuelle M600-Lauf. Beide Native-Läufe und der TWP-Lauf dokumentieren Rückgabe `complete`, leere Isolation-/Cleanup-Listen und neue LAN-Instanzen; die nativen Schluss-Rückgaben stehen auf `owed=settled`.
+
+### R551-H1 · Nicht blockierender Messwerkzeugrest: Sampler nicht einzeln entladen
+
+In **beiden** neuen nativen Berichten ist `servo_unload` kein `unloaded`, sondern `RuntimeError: halcmd unloadrt sampler … exit value: 255 … rmmod failed`. Das darf nicht als erfolgreiches Entladen zusammengefasst werden. `_stop_copy()` (`native_run.py:533`) hält diesen Fehler schon im bisherigen Treiber als benannten Rest fest; `verdict()` macht ihn nicht allein rot.
+
+Der Fehler liegt nach den gemessenen Fällen. Die anschließenden Zustands- und Schluss-Rückgabedateien belegen `test_ended=true`, vollständige Rückgabe und beglichene Rückgabepflicht. Die SL-Stoppbelege stammen zudem aus den gespeicherten Reader-/Servo-Uhr-Zeugen. Daher blockiert dieser Aufräumrest das SL-Agreement nicht. **Nicht behauptet wird**, dass damit auch das erfolgreiche Einzelentladen oder die Abwesenheit jedes verwaisten Shared-Memory-Segments gemessen wäre. Bitte als Messwerkzeug-Folgearbeit festhalten: Ursache des fehlgeschlagenen Entladens klären und die abschließende Ressourcenprüfung entsprechend belegen, statt den Fehler nur beim nächsten Sampler-Setup aufzuräumen. Kein Anlass, dafür die erfolgreichen SL-Messfälle umzudeuten.
+
+Der gemeinsame Kopf kann in das angekündigte **Merge-Gate mit `--base 6a8c4b40`** und die Schlussprüfung gehen. Die bereits benannten Grenzen bleiben: 0,5-s-Sperrfrist samt `unclear`-Bedienrest, perf-matrix vor main, Driftabnahme an der Maschine und das Operator-Go für deren Servo-Uhr-Zeilen. Dieses Review erteilt keine Maschinenänderung.
+
+**Belege:** [eigener Testlauf](maschinentag.r551.codex-tests.txt), [JUnit](maschinentag.r551.codex-tests.xml), [Rot-Nachweis vor der frühen Prüfung](maschinentag.r551.codex-missing-precheck.txt), [Merge-Abgleich](maschinentag.r551.codex-merge-audit.json), [Artefaktaudit](maschinentag.r551.codex-audit.py), [Audit-Ergebnis einschließlich beider Entladefehler](maschinentag.r551.codex-audit.json), [Manifest und Reproduktion](maschinentag.r551.codex-manifest.json).

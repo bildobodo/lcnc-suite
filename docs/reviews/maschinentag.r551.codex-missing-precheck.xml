@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="0.344" timestamp="2026-11-30T20:52:16.226964+01:00" hostname="debian"><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_without_the_servo_clock_the_move_off_is_closed" time="0.008"><failure message="AssertionError: Lists differ: [('teleop_enable', (0,), {}), ('wait_complete', (0.05,), {})] != []&#10;&#10;First list contains 2 additional elements.&#10;First extra element 0:&#10;('teleop_enable', (0,), {})&#10;&#10;- [('teleop_enable', (0,), {}), ('wait_complete', (0.05,), {})]&#10;+ []">self = &lt;test_sl_gateway.TheHeldMoveOff testMethod=test_without_the_servo_clock_the_move_off_is_closed&gt;
+
+    def test_without_the_servo_clock_the_move_off_is_closed(self):
+        """D-SL-5, the delivery case: a machine whose HAL has no
+        webui-servo-clock — the reader is fine, its snapshots carry no bracket."""
+        self.servo_on = False
+        gateway._servo_hist.clear()
+        self.cmd.calls.clear()
+        r = self.jog(1, axis=0, vel=5.0)
+        # NO_CLOCK ("see HAL setup") — never WITNESS_STALE ("wait for the HAL
+        # reader"): on such a machine the clock never comes (R549); and
+        # NOTHING written — no switch to MANUAL or FREE before the refusal
+        self.assertEqual(r, {"ok": False, "error": sl.NO_CLOCK})
+&gt;       self.assertEqual(self.cmd.calls, [])
+E       AssertionError: Lists differ: [('teleop_enable', (0,), {}), ('wait_complete', (0.05,), {})] != []
+E       
+E       First list contains 2 additional elements.
+E       First extra element 0:
+E       ('teleop_enable', (0,), {})
+E       
+E       - [('teleop_enable', (0,), {}), ('wait_complete', (0.05,), {})]
+E       + []
+
+test_sl_gateway.py:374: AssertionError</failure></testcase></testsuite></testsuites>

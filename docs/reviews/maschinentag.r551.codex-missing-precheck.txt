@@ -1,0 +1,36 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+______ TheHeldMoveOff.test_without_the_servo_clock_the_move_off_is_closed ______
+
+self = <test_sl_gateway.TheHeldMoveOff testMethod=test_without_the_servo_clock_the_move_off_is_closed>
+
+    def test_without_the_servo_clock_the_move_off_is_closed(self):
+        """D-SL-5, the delivery case: a machine whose HAL has no
+        webui-servo-clock — the reader is fine, its snapshots carry no bracket."""
+        self.servo_on = False
+        gateway._servo_hist.clear()
+        self.cmd.calls.clear()
+        r = self.jog(1, axis=0, vel=5.0)
+        # NO_CLOCK ("see HAL setup") — never WITNESS_STALE ("wait for the HAL
+        # reader"): on such a machine the clock never comes (R549); and
+        # NOTHING written — no switch to MANUAL or FREE before the refusal
+        self.assertEqual(r, {"ok": False, "error": sl.NO_CLOCK})
+>       self.assertEqual(self.cmd.calls, [])
+E       AssertionError: Lists differ: [('teleop_enable', (0,), {}), ('wait_complete', (0.05,), {})] != []
+E       
+E       First list contains 2 additional elements.
+E       First extra element 0:
+E       ('teleop_enable', (0,), {})
+E       
+E       - [('teleop_enable', (0,), {}), ('wait_complete', (0.05,), {})]
+E       + []
+
+test_sl_gateway.py:374: AssertionError
+=========================== short test summary info ============================
+FAILED test_sl_gateway.py::TheHeldMoveOff::test_without_the_servo_clock_the_move_off_is_closed
+[GC] +125ms gen=2 duration=12.2ms collected=1032 uncollectable=0
+[GC] +135ms gen=2 duration=10.7ms collected=0 uncollectable=0
+[GC] +143ms gen=2 duration=7.4ms collected=0 uncollectable=0
+[GC] +150ms gen=2 duration=6.9ms collected=0 uncollectable=0
+[GC] +157ms gen=2 duration=7.3ms collected=0 uncollectable=0
+[GC] +164ms gen=2 duration=7.1ms collected=0 uncollectable=0

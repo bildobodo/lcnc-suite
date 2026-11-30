@@ -1,0 +1,54 @@
+{
+  "merge": "1d1568bf",
+  "parents": [
+    "dafa5bdbcaf4cf28626449fbacef22ee837dcab9",
+    "6a8c4b40a325a3770f180d8016e6785840c5a6fa"
+  ],
+  "ancestors_verified": [
+    "6a8c4b40",
+    "dafa5bdb"
+  ],
+  "comparison": "Per-file exact added/removed lines, excluding hunk offsets and leading/trailing blank lines",
+  "files": [
+    {
+      "path": "docs/architecture/safety-and-permissions.md",
+      "added_removed_lines_identical": true,
+      "changed_lines_sha256": "5bb2769054e03ae75e52613f92c4b265a98d6fb053804b1d558476aaec3f080b"
+    },
+    {
+      "path": "docs/decisions.md",
+      "added_removed_lines_identical": true,
+      "changed_lines_sha256": "b0d5c860b2573c9f9e730f6751c1fa1f7403c094340d3b44a274ad93f673e1e2"
+    },
+    {
+      "path": "lcnc-gateway/coord_basis.py",
+      "added_removed_lines_identical": true,
+      "changed_lines_sha256": "bc49d7dba6524f9c3b4888f48ec1008b770e175d49c9deb11da0e7d09b256509"
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "added_removed_lines_identical": true,
+      "changed_lines_sha256": "3605d34f23fc815a1a95874993293c2bb460d885ea9d6958bad8f7907b2c2940"
+    },
+    {
+      "path": "lcnc-gateway/test_coord_basis.py",
+      "added_removed_lines_identical": true,
+      "changed_lines_sha256": "b9a6bee73387a52c319968b6187d493ebde0dcc2edb761e03a04fc71bfc805f2"
+    },
+    {
+      "path": "lcnc-gateway/test_coord_gateway.py",
+      "added_removed_lines_identical": true,
+      "changed_lines_sha256": "8e1780e5097bb14c36877a33d6a3d936fc991c08ccfba8b3fa1b7816693a0d0e"
+    },
+    {
+      "path": "lcnc-gateway/test_start_coord.py",
+      "added_removed_lines_identical": true,
+      "changed_lines_sha256": "6aa08a7d4c534b496c9da5ffd37cdd01b1f5ff97b4ee3ab40980e1aa842efaf3"
+    },
+    {
+      "path": "lcnc-webui/src/startCheck.ts",
+      "added_removed_lines_identical": true,
+      "changed_lines_sha256": "935a944ae4356b68ed918f61fb4998d0689f42a99c6902b7af5532384100e353"
+    }
+  ]
+}
