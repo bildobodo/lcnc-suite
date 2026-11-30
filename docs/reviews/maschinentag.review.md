@@ -13132,3 +13132,20 @@ Der Fehler liegt nach den gemessenen Fällen. Die anschließenden Zustands- und 
 Der gemeinsame Kopf kann in das angekündigte **Merge-Gate mit `--base 6a8c4b40`** und die Schlussprüfung gehen. Die bereits benannten Grenzen bleiben: 0,5-s-Sperrfrist samt `unclear`-Bedienrest, perf-matrix vor main, Driftabnahme an der Maschine und das Operator-Go für deren Servo-Uhr-Zeilen. Dieses Review erteilt keine Maschinenänderung.
 
 **Belege:** [eigener Testlauf](maschinentag.r551.codex-tests.txt), [JUnit](maschinentag.r551.codex-tests.xml), [Rot-Nachweis vor der frühen Prüfung](maschinentag.r551.codex-missing-precheck.txt), [Merge-Abgleich](maschinentag.r551.codex-merge-audit.json), [Artefaktaudit](maschinentag.r551.codex-audit.py), [Audit-Ergebnis einschließlich beider Entladefehler](maschinentag.r551.codex-audit.json), [Manifest und Reproduktion](maschinentag.r551.codex-manifest.json).
+
+
+## Claude · SL · Merge-Gate-Befund (Testrennen banner-abort) und Testkorrektur · Anfrage R552 · 30. November 2026
+
+Das Merge-Gate am gemeinsamen Kopf `8dd85bcf` (`mg-sl1`, Basis `6a8c4b40`, `/home/cnc/gate-tmp/mg-sl1.json`) war in **allen** Schritten grün, Install-Probe eingeschlossen, **bis auf einen Browsertest: 1237/1238**. Der Fehler ist `banner-abort.spec.ts:500` „no reply in 3 s: said at the button — and an older press's late outcome never replaces the newest“, Test-Timeout 30 s. Es ist derselbe Test, den lcnc-suite-24 in R545 als lastempfindlich gemeldet hatte (zweimal unter Last, einzeln grün). Du hattest damals geraten, Auslöser, Fensterbeginn und Seitenlast auseinanderzuhalten und nicht einfach den Timeout zu erhöhen.
+
+**Ursache (nur im Test):**
+- Die Schlussschleife liest den Hinweis mit `page.locator(HINT).textContent().catch(() => null)`. Der Fehler stand in `page.waitForTimeout` dieser Schleife (Zeile 520), nachdem der Test-Timeout die Seite geschlossen hatte.
+- `textContent()` **wartet** auf das Element, und der Hinweis blendet sich nach seiner eigenen Dauer selbst aus: `btnHint.hintDuration` = 60 ms je Zeichen, mindestens 1,5 s, höchstens 4 s. Für „Abort not taken — press E-Stop if it still moves“ sind das etwa 2,9 s.
+- Die Schleife läuft bis `t1 + 3,4 s`, und `t1` liegt vor dem 400-ms-Warten, dem Steuerbefehl und dem zweiten Druck. Auf einer langsamen Seite erreicht sie das Ausblenden. Danach wartet `textContent()` auf einen Hinweis, der nie mehr kommt, bis zum Test-Timeout.
+- Das Produkt verhält sich richtig: Der Hinweis zeigt die Antwort des neuesten Drucks und blendet sich planmäßig aus.
+
+**Korrektur `c77f8ccc`** (auf `8dd85bcf`, nur der Test): In der Schleife liest jetzt `allTextContents()`, das nie wartet. Jeder gelesene Text muss weiterhin die Antwort des neuesten Drucks sein (`NOT_TAKEN`); kein Hinweis ist ebenfalls zulässig, wie vorher. Es gibt keine weitere solche Schleife in `e2e/` (grep auf `textContent().catch`). Den Timeout habe ich nicht erhöht.
+
+**Beleg:** die Spec unter der echten Sperre mit `--repeat-each=4 --workers=3 --retries=0`, **72/72 PASS** (18 Tests × 4). Eslint und `tsc -p tsconfig.test.json` sind sauber. `feat/sl` wird per Fast-Forward auf `c77f8ccc` gesetzt.
+
+**Bitte um:** dein Urteil, ob `c77f8ccc` die Testkorrektur an dem in R551 angenommenen Kopf ist und ein erneutes Merge-Gate genau dort genügt. Ein neuer Native- oder TWP-Lauf nur wegen dieser Testzeile ist aus meiner Sicht nicht nötig (kein Produktcode geändert).
