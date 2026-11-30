@@ -10,7 +10,9 @@ parameter writes by purpose, a set outside it refused whole (R335 rest A).
 """
 import ast
 import asyncio
+import json
 import tempfile
+import threading
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -446,24 +448,44 @@ class TestTheCamera(_Store, unittest.TestCase):
     """Camera off: no new stream, and every OPEN stream ends — with its next
     frame or without one (Codex R343 SS-I11: a camera that stopped giving
     frames kept its stream, the producer and the device) — and the shared
-    producer and the device are released. The REAL broker and route."""
+    producer is stopped and the reader signalled. The REAL broker, route and
+    response (CameraStream, driven like a server); a fake reader publishing
+    `frames`."""
 
     def setUp(self):
         self.make_store()
-        self.releases, self.tasks = [], []
+        self.tasks = []
 
     def broker(self, frames):
         from camera_broker import CameraBroker
+        from camera_fixture import ReaderFactory, config
+        self.factory = ReaderFactory()
+
+        def feed(r):
+            def run():
+                while not r.stop_event.is_set():
+                    f = next(frames, None)
+                    if f is None:
+                        return
+                    r.publish(f)
+                    r.stop_event.wait(0.005)
+            threading.Thread(target=run, daemon=True).start()
+        self.factory.on_start = feed
 
         def register(t):
             self.tasks.append(t)
             return t
-        b = CameraBroker(lambda: next(frames, None), lambda: True, lambda: self.releases.append(True), register)
+        b = CameraBroker(config(), register, start_reader=self.factory)
         b._GRACE_S = 0.01
         p = unittest.mock.patch.object(gateway, "_camera_broker", b)
         p.start()
         self.addCleanup(p.stop)
         return b
+
+    @property
+    def releases(self):
+        """The reader stop signals — the device's release, now in its thread."""
+        return [True] * self.factory.stops
 
     def switch_off(self):
         self.put("features", off("camera"))
@@ -477,35 +499,37 @@ class TestTheCamera(_Store, unittest.TestCase):
         self.assertEqual(b._subscribers, 0)
         r = asyncio.run(gateway.camera_status())
         self.assertEqual(r.status_code, 403)
+        self.assertEqual(json.loads(r.body)["state"], "off")
 
     def _ends(self, frames):
+        from camera_fixture import AsgiCall
         b = self.broker(frames)
 
         async def watch():
-            resp = await gateway.camera_stream()
-            it = resp.body_iterator
-            first = await asyncio.wait_for(it.__anext__(), 1)
-            waiter = asyncio.ensure_future(it.__anext__())
+            call = AsgiCall()
+            call.start(await gateway.camera_stream())
+            self.assertTrue(await call.wait_frames(1))
+            first = call.frames()[0]
             await asyncio.sleep(0.05)
             await self.switch_off()
-            done, _ = await asyncio.wait({waiter}, timeout=1)
-            ended = bool(done) and isinstance(waiter.exception(), StopAsyncIteration)
+            done, _ = await asyncio.wait({call.task}, timeout=1)
+            ended = bool(done) and call.completed()
             if not done:
-                waiter.cancel()
-            await asyncio.gather(waiter, return_exceptions=True)
+                call.task.cancel()
+            await asyncio.gather(call.task, return_exceptions=True)
             return first, ended
         first, ended = asyncio.run(watch())
         self.assertIn(b"jpeg", first)
         self.assertTrue(ended, "the open stream did not end")
         self.assertEqual(b._subscribers, 0)
-        self.assertIsNone(b._task, "the producer still runs")
-        self.assertEqual(self.releases, [True], "the device is not released")
+        self.assertIsNone(b._producer, "the producer still runs")
+        self.assertEqual(self.releases, [True], "the reader is not stopped")
 
     def test_an_open_stream_ends_when_the_camera_goes_off(self):
-        self._ends(iter(lambda: b"jpeg", None))          # frames keep coming
+        self._ends(iter(lambda: b"\xff\xd8jpeg\xff\xd9", None))     # frames keep coming
 
     def test_a_stream_without_frames_ends_too(self):
-        self._ends(iter([b"jpeg"]))                      # one frame, then none (a camera pulled)
+        self._ends(iter([b"\xff\xd8jpeg\xff\xd9"]))                  # one frame, then none (a camera pulled)
 
     def test_a_subscription_that_read_the_switch_before_it_went_off_is_refused(self):
         b = self.broker(iter(lambda: b"jpeg", None))
@@ -518,16 +542,19 @@ class TestTheCamera(_Store, unittest.TestCase):
         self.assertEqual(b._subscribers, 0)
 
     def test_on_again_it_streams_again(self):
-        b = self.broker(iter(lambda: b"jpeg", None))
+        from camera_fixture import AsgiCall
+        b = self.broker(iter(lambda: b"\xff\xd8jpeg\xff\xd9", None))
 
         async def again():
             await self.switch_off()
             self.put("features", ALL_ON)
-            resp = await gateway.camera_stream()
-            chunk = await asyncio.wait_for(resp.body_iterator.__anext__(), 1)
-            await resp.body_iterator.aclose()
+            call = AsgiCall()
+            call.start(await gateway.camera_stream())
+            self.assertTrue(await call.wait_frames(1))
+            call.disc.set()
+            await asyncio.wait_for(call.task, 2)
             await b.aclose()
-            return chunk
+            return call.frames()[0]
         self.assertIn(b"jpeg", asyncio.run(again()))
 
 
@@ -538,9 +565,10 @@ class TestTheCameraEpochs(_Store, unittest.TestCase):
 
     def setUp(self):
         TestTheChangeIsAdmitted.setUp(self)
-        self.releases, self.tasks = [], []
+        self.tasks = []
 
     broker = TestTheCamera.broker
+    releases = TestTheCamera.releases
 
     async def save_features(self, data):
         rev = self.store.view_for(None)["revs"].get("features", 0)
@@ -548,35 +576,57 @@ class TestTheCameraEpochs(_Store, unittest.TestCase):
                                             base_rev=rev, writer=self.key)
 
     def test_an_old_streams_late_end_leaves_the_new_epoch_alone(self):
+        from camera_fixture import AsgiCall
+
+        class SlowTransport(AsgiCall):
+            """A transport whose blocked send outlives its cancel: the old
+            response ends only after the new one has booked."""
+            async def send(self, message):
+                if message["type"] == "http.response.body" and self.sent:
+                    self.in_send.set()
+                    try:
+                        await self.gate.wait()
+                    except asyncio.CancelledError:
+                        await asyncio.sleep(0.3)
+                        raise
+                await super().send(message)
+
         async def run():
-            b = self.broker(iter(lambda: b"jpeg", None))
-            old = (await gateway.camera_stream()).body_iterator
-            new = None
+            b = self.broker(iter(lambda: b"\xff\xd8jpeg\xff\xd9", None))
+            old, new = SlowTransport(), AsgiCall()
             try:
-                await asyncio.wait_for(old.__anext__(), 1)          # held at its yield (a slow consumer)
+                old.gate.clear()
+                old.start(await gateway.camera_stream())
+                await asyncio.wait_for(old.in_send.wait(), 2)          # held in a send (a slow consumer)
                 await self.save_features(off("camera"))
                 await self.save_features(ALL_ON)
-                new = (await gateway.camera_stream()).body_iterator
-                await asyncio.wait_for(new.__anext__(), 1)
-                await old.aclose()                                  # the old one ends late
+                self.assertFalse(old.task.done(), "the old response ended before the new booking")
+                new.start(await gateway.camera_stream())
+                self.factory.readers[0].hold.set()
+                self.assertTrue(await new.wait_frames(1))
+                await asyncio.wait_for(old.task, 2)                     # the old one ends late
                 self.assertEqual(b._subscribers, 1, "the old epoch took the new viewer")
-                if b._stop_handle is not None:                      # a grace stop would run now
+                if b._stop_handle is not None:                          # a grace stop would run now
                     b._stop_handle.cancel()
                     b._stop_handle = None
                 await b._grace_stop()
-                self.assertIsNotNone(b._task, "the new stream lost its producer")
+                self.assertIsNotNone(b._producer, "the new stream lost its producer")
             finally:
-                await old.aclose()
-                if new is not None:
-                    await new.aclose()
+                for c in (old, new):
+                    c.disc.set()
+                    c.gate.set()
+                await asyncio.gather(*(c.task for c in (old, new) if c.task), return_exceptions=True)
                 await b.aclose()
         asyncio.run(run())
 
     def test_a_save_cancelled_after_its_commit_still_ends_the_streams(self):
         import threading
+        from camera_fixture import AsgiCall
+
         async def run():
-            b = self.broker(iter([b"jpeg"]))
-            old = (await gateway.camera_stream()).body_iterator
+            b = self.broker(iter([b"\xff\xd8jpeg\xff\xd9"]))
+            old = AsgiCall()
+            old.start(await gateway.camera_stream())
             entered, release = threading.Event(), threading.Event()
             original = self.store.save_section
             task = None
@@ -587,7 +637,7 @@ class TestTheCameraEpochs(_Store, unittest.TestCase):
                 release.wait(2)
                 return out
             try:
-                await asyncio.wait_for(old.__anext__(), 1)
+                self.assertTrue(await old.wait_frames(1))
                 with unittest.mock.patch.object(self.store, "save_section", committed):
                     task = asyncio.ensure_future(self.save_features(off("camera")))
                     self.assertTrue(await asyncio.to_thread(entered.wait, 1))
@@ -597,13 +647,14 @@ class TestTheCameraEpochs(_Store, unittest.TestCase):
                         await task
                 self.assertFalse(self.store.features()["camera"])
                 self.assertGreater(b.epoch, 0, "the committed OFF did not end the epoch")
-                self.assertIsNone(b._task)
+                self.assertIsNone(b._producer)
                 self.assertEqual(self.releases, [True])
             finally:
                 release.set()
                 if task is not None:
                     await asyncio.gather(task, return_exceptions=True)
-                await old.aclose()
+                old.disc.set()
+                await asyncio.gather(old.task, return_exceptions=True)
                 await b.aclose()
         asyncio.run(run())
 

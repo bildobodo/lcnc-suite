@@ -31,7 +31,7 @@ import re
 from urllib.parse import urlsplit
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, Form, HTTPException, Query, Request, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.responses import StreamingResponse, JSONResponse, FileResponse, Response
+from starlette.responses import JSONResponse, FileResponse, Response
 
 import logging
 import click
@@ -175,7 +175,8 @@ from tool_proof import (scan_table as _tool_scan, compare as _tool_compare, chan
 from tool_import import initial_z_offset
 from tool_files import list_entries as list_tool_files, resolve_entry as resolve_tool_file, EXTENSIONS as TOOL_LIBRARY_EXTENSIONS
 import macro_files
-from camera_broker import CameraBroker
+import camera_source as _camera_source
+from camera_broker import CameraBroker, CameraStream
 from tool_refresh import metadata_refresh_revision, plan_metadata_refresh
 
 
@@ -15205,11 +15206,12 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
         except Exception as e:
             print(f"[SHUTDOWN] {_elapsed()} gcode proc terminate failed: {e}", flush=True)
 
-    # 7. Camera — awaitable broker shutdown stops the producer + releases the
-    # device deterministically (review #4), instead of a fire-and-forget release.
+    # 7. Camera — the broker ends its viewers and the producer and SIGNALS
+    # its reader; it never waits for the reader thread (CAM plan v3 §1: a
+    # daemon — a reader blocked in a dead source never holds the exit).
     try:
         await _camera_broker.aclose()
-        print(f"[SHUTDOWN] {_elapsed()} camera released", flush=True)
+        print(f"[SHUTDOWN] {_elapsed()} camera stopped", flush=True)
     except Exception as e:
         print(f"[SHUTDOWN] {_elapsed()} camera release failed: {e}", flush=True)
 
@@ -19032,69 +19034,58 @@ async def ws_endpoint(ws: WebSocket):
 
 
 # ── Camera streaming (optional — requires LCNC_CAMERA_SOURCE env var) ────
+# The source layer (camera_source.py) reads the camera in ONE daemon reader
+# thread per slot — an MJPEG source over HTTP passed through byte-identical,
+# anything else through cv2 — and reconnects on its own while the viewers
+# stay subscribed (CAM, plan v1–v3). Nothing camera-related runs on the
+# default executor or under a lock the machine path takes. cv2 is imported
+# HERE, once, at the gateway's start: an import in the reader thread would
+# hold the GIL away from the event loop for its whole module init.
 try:
     import cv2
 except ImportError:
     cv2 = None
 
-_camera: Any = None  # cv2.VideoCapture or None
-_camera_lock = threading.Lock()
 
-def _camera_init() -> bool:
-    """Lazy-init camera from env var. Returns True if available."""
-    global _camera
-    if cv2 is None:
-        return False
-    source = os.environ.get("LCNC_CAMERA_SOURCE", "")
-    if not source:
-        return False
-    # Hold _camera_lock across the whole init: two concurrent /camera requests
-    # are each dispatched to the threadpool, so without the lock both could
-    # construct a VideoCapture and leak one device handle. Double-check inside.
-    with _camera_lock:
-        if _camera is not None:
-            return _camera.isOpened()
-        try:
-            src: Any = int(source)
-        except ValueError:
-            src = source
-        _camera = cv2.VideoCapture(src)
-        res = os.environ.get("LCNC_CAMERA_RESOLUTION", "1280x720")
-        try:
-            w, h = (int(x) for x in res.split("x"))
-            _camera.set(cv2.CAP_PROP_FRAME_WIDTH, w)
-            _camera.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
-        except ValueError:
-            pass  # safe-silent: malformed resolution string, camera keeps default
-        return _camera.isOpened()
-
-def _camera_grab_jpeg(quality: int = 80) -> Optional[bytes]:
-    """Grab one frame, return JPEG bytes or None."""
-    with _camera_lock:
-        if cv2 is None or not _camera or not _camera.isOpened():   # (no camera without cv2)
-            return None
-        ok, frame = _camera.read()
-        if not ok:
-            return None
-        _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
-        return buf.tobytes()
-
-def _camera_release():
-    global _camera
-    with _camera_lock:
-        if _camera is not None:
-            _camera.release()
-            _camera = None
+def _camera_config() -> "_camera_source.SourceConfig":
+    """The camera's configuration from the launcher's environment. A bad
+    CAMERA_FPS is traced and the default cap used — never a silent one."""
+    fps_raw = os.environ.get("LCNC_CAMERA_FPS", "15")
+    try:
+        fps = float(fps_raw)
+        if not fps > 0:
+            raise ValueError(fps_raw)
+    except ValueError:
+        fps = 15.0
+        _camera_fps_invalid(fps_raw)
+    res: Optional[tuple[int, int]] = None
+    try:
+        w, h = (int(x) for x in os.environ.get("LCNC_CAMERA_RESOLUTION", "1280x720").split("x"))
+        res = (w, h)
+    except ValueError:
+        res = None   # a malformed resolution: the device keeps its default (as before)
+    return _camera_source.SourceConfig(source=os.environ.get("LCNC_CAMERA_SOURCE", "").strip(),
+                                       fps_cap=fps, resolution=res, cv2=cv2)
 
 
-# Single-producer camera fan-out (P3 / M5) — the async lifecycle lives in
-# camera_broker.py; the device-touching cv2 I/O + bg-task registry are injected.
+_camera_fps_traced: set = set()
+
+
+def _camera_fps_invalid(raw: str) -> None:
+    if raw not in _camera_fps_traced:
+        _camera_fps_traced.add(raw)
+        _trace.emit("camera.fps_invalid", level="warn", value=raw[:32], used=15)
+
+
+# One camera slot, one producer, every viewer a booking (camera_broker.py).
 _camera_broker = CameraBroker(
-    grab_jpeg=_camera_grab_jpeg,
-    device_init=_camera_init,
-    device_release=_camera_release,
+    config=_camera_config,
     register_bg_task=register_bg_task,
+    trace=_trace.emit,
 )
+
+#: a viewer label (the page's open id): letters, digits, `.`, `_`, `-`
+_CAMERA_VIEWER = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 
 # ---- Server-Side Settings Endpoints ----
 
@@ -19176,50 +19167,48 @@ async def put_settings_section(section: str, request: Request,
 
 
 @app.get("/camera/stream")
-async def camera_stream():
-    # One shared producer feeds all viewers (P3): subscribing starts it on the
-    # first viewer; the `finally` releases this viewer's slot so the device is
-    # freed a short grace after the last one leaves.
-    # The camera switched off (package 3): no new stream, and an open one
-    # ends at its next frame — the device goes after the broker's grace.
-    # The broker's epoch is taken BEFORE the switch is read: a camera switched
-    # off after this read ends the broker's epoch (_camera_switched_off), and a
-    # subscription or a stream of the older epoch ends at once — with frames
-    # or without (Codex R343 SS-I11: a stream waiting for a frame that never
-    # came never saw the switch).
+async def camera_stream(viewer: str = ""):
+    """The camera picture as multipart JPEG (CAM, plan v2 §3). Only the
+    checks that book nothing run here: the switch, a camera that can serve
+    at all, the viewer label. The response (CameraStream) books its viewer
+    INSIDE its own call and releases exactly that booking — on a stall, a
+    disconnect, the epoch's end or a cancel.
+
+    The broker's epoch is taken BEFORE the switch is read: a camera switched
+    off after this read ends the broker's epoch (_camera_switched_off), and
+    a subscription or a stream of the older epoch ends at once — with
+    frames or without (Codex R343 SS-I11)."""
     epoch = _camera_broker.epoch
     off = await asyncio.to_thread(_feature_refusal, "camera")
     if off:
         return JSONResponse({"error": off}, status_code=403)
-    ok = await _camera_broker.subscribe(epoch)
-    if ok is None:
-        return JSONResponse({"error": _features.off_reason("camera")}, status_code=403)
-    if not ok:
-        return JSONResponse({"error": "No camera configured"}, status_code=503)
+    why = _camera_broker.unavailable()
+    if why:
+        return JSONResponse({"error": why}, status_code=503)
+    if viewer and not _CAMERA_VIEWER.match(viewer):
+        return JSONResponse({"error": "Invalid viewer"}, status_code=400)
+    return CameraStream(_camera_broker, epoch, viewer or None,
+                        off_error=_features.off_reason("camera"), trace=_trace.emit)
 
-    async def generate():
-        try:
-            async for jpeg in _camera_broker.frames(epoch):
-                yield (b"--frame\r\n"
-                       b"Content-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n")
-        finally:
-            # its OWN epoch's booking: an old stream ending late never takes a
-            # newer epoch's viewer with it (Codex R344 SS-I11)
-            _camera_broker.unsubscribe(epoch)
-
-    return StreamingResponse(
-        generate(),
-        media_type="multipart/x-mixed-replace; boundary=frame",
-    )
 
 @app.get("/camera/status")
-async def camera_status():
+async def camera_status(viewer: str = ""):
+    """The camera's state, read only — it never opens the source (D5) and
+    names no source. With `viewer`, that open's own state: none_yet (booked,
+    nothing sent yet), active (with the age of its last completed send),
+    gone (unknown, never booked or ended) — plan v3 §3."""
+    label = viewer if viewer and _CAMERA_VIEWER.match(viewer) else None
     off = await asyncio.to_thread(_feature_refusal, "camera")
     if off:
-        return JSONResponse({"available": False, "error": off}, status_code=403)
-    loop = asyncio.get_event_loop()
-    ok = await loop.run_in_executor(None, _camera_init)
-    return {"available": ok, "source": os.environ.get("LCNC_CAMERA_SOURCE", "")}
+        body: Dict[str, Any] = {"configured": bool(_camera_config().source), "state": "off", "error": off,
+                                "viewers": 0, "frame_age_s": None, "reader": None, "fps_cap": None}
+        if viewer:
+            body["viewer"] = {"state": "gone", "send_age_s": None}
+        return JSONResponse(body, status_code=403)
+    st = _camera_broker.status(label)
+    if viewer and label is None:
+        st["viewer"] = {"state": "gone", "send_age_s": None}
+    return st
 
 
 # ── Production SPA mount (only when LCNC_WEBUI_DIST_DIR is set) ──────────
