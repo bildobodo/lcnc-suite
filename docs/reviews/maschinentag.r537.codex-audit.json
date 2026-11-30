@@ -1,0 +1,668 @@
+{
+  "head": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+  "runs": [
+    {
+      "run": "20261130T042229-3axis_xyz-flood",
+      "commit": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1897420,
+          294180503
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "trace_rows": 22737,
+      "crash_records": [
+        {
+          "t_wall_ns": 1796009024144362745,
+          "t_mono_ms": 48687.712,
+          "proc": "gateway",
+          "pid": 1896156,
+          "tag": "crash.signal",
+          "level": "info",
+          "signo": 15,
+          "signame": "SIGTERM"
+        }
+      ],
+      "groups": {
+        "FFLOOD F1": {
+          "n": 150,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            148,
+            149,
+            150
+          ],
+          "exact_1_to_M": true
+        },
+        "FFLOOD F2": {
+          "n": 2000,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            1998,
+            1999,
+            2000
+          ],
+          "exact_1_to_M": true
+        },
+        "FFLOOD F3": {
+          "n": 20000,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            19998,
+            19999,
+            20000
+          ],
+          "exact_1_to_M": true
+        },
+        "FFLOOD F4": {
+          "n": 150,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            148,
+            149,
+            150
+          ],
+          "exact_1_to_M": true
+        }
+      },
+      "hashes": {
+        "report.json": "ea70439739a7e6cd43c1d01ec20186f2711683e42506e14b75b151740e917237",
+        "restore-post.json": "31fd39b0ceb8c79c02f19ff1a1e15ada762a5b7acfe3ec8f13eb254ec66c12e6",
+        "logs/trace.ndjson": "1bb09a26a2f6811119f9af26638acda20ebca6f192186f75530e1a4ae5c4ecc3"
+      },
+      "F2_overlap": {
+        "samples_inside": 24,
+        "rises": 23,
+        "first": [
+          2941765.1389,
+          712704,
+          250
+        ],
+        "last": [
+          2941767.6812,
+          8347648,
+          2125
+        ],
+        "interpretation": "Source cd rises while reader h progresses inside F2 payload seq 151..2150."
+      }
+    },
+    {
+      "run": "20261130T042411-3axis_xyz-small-cap",
+      "commit": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1899165,
+          294186906
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "trace_rows": 306,
+      "crash_records": [
+        {
+          "t_wall_ns": 1796009089166661813,
+          "t_mono_ms": 13206.058,
+          "proc": "gateway",
+          "pid": 1898649,
+          "tag": "crash.signal",
+          "level": "info",
+          "signo": 15,
+          "signame": "SIGTERM"
+        }
+      ],
+      "groups": {
+        "FFLOOD SC150": {
+          "n": 96,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            139,
+            140,
+            141
+          ],
+          "exact_1_to_M": false
+        }
+      },
+      "hashes": {
+        "report.json": "7db025a919ebb3d846f082127ab158527e5a3e063efc15b30c22edb734afff4f",
+        "restore-post.json": "a05a27db8370b67bbc051171ad63c2c772efcd69e895179f35c5f40179466e64",
+        "logs/trace.ndjson": "eae891fb22ea0f3ab880113f12c41e44a34f6230ce52b0eb4b449474f7758455"
+      }
+    },
+    {
+      "run": "20261130T042514-3axis_xyz-no-line",
+      "commit": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1900882,
+          294193409
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "trace_rows": 161,
+      "crash_records": [
+        {
+          "t_wall_ns": 1796009153488976842,
+          "t_mono_ms": 15655.942,
+          "proc": "gateway",
+          "pid": 1900330,
+          "tag": "crash.signal",
+          "level": "info",
+          "signo": 15,
+          "signame": "SIGTERM"
+        }
+      ],
+      "groups": {},
+      "hashes": {
+        "report.json": "38f824005a67a03ca5ceae3a8225f302234e54406d21cf2026b258d5a3bf54df",
+        "restore-post.json": "77bcc1e4fba034354e88e31338fcc78f466040ad8152560ba6db65fbfc6e8634",
+        "logs/trace.ndjson": "f9994a48201bd114616ad980c5ff4708197f2f8ec56cf4218ed7a68cf09bbda3"
+      }
+    },
+    {
+      "run": "20261130T042616-3axis_xyz-witness",
+      "commit": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1902442,
+          294199002
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "trace_rows": 465,
+      "crash_records": [
+        {
+          "t_wall_ns": 1796009209770367010,
+          "t_mono_ms": 9348.461,
+          "proc": "gateway",
+          "pid": 1901987,
+          "tag": "crash.signal",
+          "level": "info",
+          "signo": 15,
+          "signame": "SIGTERM"
+        }
+      ],
+      "groups": {
+        "NRW W9204p": {
+          "n": 50,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            48,
+            49,
+            50
+          ],
+          "exact_1_to_M": true
+        },
+        "NRW W9207n": {
+          "n": 200,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            198,
+            199,
+            200
+          ],
+          "exact_1_to_M": true
+        }
+      },
+      "hashes": {
+        "report.json": "4ad78662d082207cc8e709dbcdebff736d53b054a113a4c07d33dd393f217668",
+        "restore-post.json": "fc277d28e274fbf65f5c711af234b04c76591901754a132b48dfe4431d2bca49",
+        "logs/trace.ndjson": "3b01bec5efa8a3eb35788ead19b4f0f1031c1e46aa27355b42abe6f66dfb20d3"
+      }
+    },
+    {
+      "run": "20261130T042708-3axis_xyz-p5-mixed",
+      "commit": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1905728,
+          294212501
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "trace_rows": 2430,
+      "crash_records": [
+        {
+          "t_wall_ns": 1796009345110615746,
+          "t_mono_ms": 93634.066,
+          "proc": "gateway",
+          "pid": 1903472,
+          "tag": "crash.signal",
+          "level": "info",
+          "signo": 15,
+          "signame": "SIGTERM"
+        }
+      ],
+      "groups": {
+        "FFLOOD P5S": {
+          "n": 1000,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            998,
+            999,
+            1000
+          ],
+          "exact_1_to_M": true
+        },
+        "FFLOOD P5A": {
+          "n": 300,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            298,
+            299,
+            300
+          ],
+          "exact_1_to_M": true
+        },
+        "FFLOOD P5B": {
+          "n": 300,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            298,
+            299,
+            300
+          ],
+          "exact_1_to_M": true
+        }
+      },
+      "hashes": {
+        "report.json": "1738988973c53d6de4c00ab600269118fd1d711b6babcfb8a9a71da832c28a82",
+        "restore-post.json": "5cc414035e1557e0b2ed0b20ea9577e55977e86cebf4c995e2a73ef51054c8b9",
+        "logs/trace.ndjson": "f2cc1695d34d05848da4cbe1ad7c18ac6197646adadf83d423a9340dedb06d3e"
+      },
+      "P5": {
+        "run": 1,
+        "value": 1.501812,
+        "opened_ms": 38721.27,
+        "result_ms": 73418.121,
+        "error_ms": 73856.275,
+        "ended_ms": 74190.269,
+        "all_booking_ms": 73856.318,
+        "candidate": "stale",
+        "parameter_3032": 0.123,
+        "pre_after_send_limit": "The helper compares trace-relative t_mono_ms with absolute monotonic seconds * 1000; this diagnostic is not used as proof."
+      }
+    },
+    {
+      "run": "20261130T044535-3axis_xyz-restart",
+      "commit": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1928654,
+          294314806
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "trace_rows": 351,
+      "crash_records": [
+        {
+          "t_wall_ns": 1796010363774516647,
+          "t_mono_ms": 5011.578,
+          "proc": "gateway",
+          "pid": 1928142,
+          "tag": "crash.signal",
+          "level": "info",
+          "signo": 15,
+          "signame": "SIGTERM"
+        },
+        {
+          "t_wall_ns": 1796010367442606678,
+          "t_mono_ms": 2464.549,
+          "proc": "gateway",
+          "pid": 1928384,
+          "tag": "crash.signal",
+          "level": "info",
+          "signo": 15,
+          "signame": "SIGTERM"
+        }
+      ],
+      "groups": {
+        "FFLOOD R1": {
+          "n": 20,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            18,
+            19,
+            20
+          ],
+          "exact_1_to_M": true
+        },
+        "FFLOOD R150": {
+          "n": 150,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            148,
+            149,
+            150
+          ],
+          "exact_1_to_M": true
+        }
+      },
+      "hashes": {
+        "report.json": "fa78047b1bad954551127a95fe8d6133cb76bfee4325e8e97d53ed9d647069fe",
+        "restore-post.json": "f9941e0c0d3d5cd77dd43d74b8cd2507952666131d7b58d6a909d3923d461b72",
+        "logs/trace.ndjson": "3ac19f72e01a22bf42c4d6b84fbf56d3d2f93ae40e994e3e88950816926146df"
+      },
+      "restart": {
+        "reader_pid": 1928061,
+        "gateway_pids": [
+          1928142,
+          1928384
+        ],
+        "epoch": 137755423719956,
+        "cut": 20,
+        "unknown_losses": 1,
+        "first_write": {
+          "admitted_after_s": 0.688,
+          "tries": 1,
+          "refusals": []
+        },
+        "launcher_1_rc": 143,
+        "losses": [
+          {
+            "t_wall_ns": 1796010365072188742,
+            "t_mono_ms": 94.131,
+            "proc": "gateway",
+            "pid": 1928384,
+            "tag": "errsrc.loss",
+            "level": "warn",
+            "why": "Messages before the connection unknown (≤ 20)",
+            "gen": 1
+          },
+          {
+            "t_wall_ns": 1796010367442193385,
+            "t_mono_ms": 2464.135,
+            "proc": "gateway",
+            "pid": 1928384,
+            "tag": "errsrc.loss",
+            "level": "warn",
+            "why": "Message reader gone — stream closed",
+            "gen": 2
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "new_exit": 0,
+    "new_counts": {
+      "PASS": 59,
+      "MEASURED": 1,
+      "REFERENCE": 1
+    },
+    "old_exit": 1,
+    "old_failures": [
+      "F2 the overlap: C output dropped WHILE the burst was delivered (cd rising inside it)",
+      "run 20261130T025858-3axis_xyz-small-cap: no error, no crash record, restore complete, isolation proven",
+      "run 20261130T030102-3axis_xyz-witness: no error, no crash record, restore complete, isolation proven"
+    ]
+  },
+  "preserved_failed_restart": {
+    "error": "RuntimeError: `DISPLAY = lcnc-suite` not found exactly once in /home/cnc/claude-work/flood/natives/runs/flood-20261130T042229-3336f7f9/20261130T042930-3axis_xyz-restart/configs/sim/lcnc_suite_sim_3axis_xyz.ini",
+    "report_sha256": "051dfda9468c3620ae952961d1dc5ff39f286a04c30d1efc49567cd855d832e2"
+  },
+  "gate": {
+    "head": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "pending": [
+      {
+        "check": "live-twp",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "scripts/test_support/err_observer.py",
+          "scripts/twp_adverse_check.py",
+          "scripts/twp_buttons_check.py",
+          "scripts/twp_capture_check.py",
+          "scripts/twp_g683_check.py",
+          "scripts/twp_reorient_check.py",
+          "scripts/twp_touchoff_check.py",
+          "scripts/twp_touchoff_plane_check.py"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "examples/sim_config/hallib/lcnc_webui.hal",
+          "install.sh",
+          "lcnc-gateway/err_client.py",
+          "lcnc-gateway/err_core.py",
+          "lcnc-gateway/err_proto.py",
+          "lcnc-gateway/err_reader.py",
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/status_runtime.py"
+        ]
+      },
+      {
+        "check": "probe-live",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/cal_runs.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "scripts/test_support/err_observer.py",
+          "scripts/twp_adverse_check.py",
+          "scripts/twp_buttons_check.py",
+          "scripts/twp_capture_check.py",
+          "scripts/twp_g683_check.py",
+          "scripts/twp_reorient_check.py",
+          "scripts/twp_touchoff_check.py",
+          "scripts/twp_touchoff_plane_check.py"
+        ]
+      }
+    ]
+  },
+  "mutants": {
+    "reader": {
+      "unique_red": 29,
+      "ids": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "M09",
+        "M10",
+        "M11",
+        "M12",
+        "M13",
+        "M14",
+        "M15",
+        "M16",
+        "M17",
+        "M18",
+        "M19",
+        "M20",
+        "M21",
+        "M22",
+        "M23",
+        "M24",
+        "M25",
+        "M26",
+        "M27",
+        "M28",
+        "M29"
+      ],
+      "logs": [
+        {
+          "path": "/home/cnc/claude-work/flood/mutants_reader.3336f7f9.log",
+          "sha256": "04f78933db66c5f79aa8edd95febc2689dbf41e65bae0955487de8f78d0239f6",
+          "tail": [
+            "RED   M29 re-armed before HAL's import: !!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!",
+            "ORIGINAL: ......................................................                   [100%]",
+            "ALL RED",
+            "reader rc=0"
+          ]
+        }
+      ]
+    },
+    "gateway": {
+      "unique_red": 43,
+      "ids": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15",
+        "C16",
+        "C17",
+        "C18",
+        "C19",
+        "C20",
+        "C21",
+        "C22",
+        "C23",
+        "G01",
+        "G02",
+        "G03",
+        "G04",
+        "G05",
+        "G06",
+        "G07",
+        "G08",
+        "G09",
+        "G10",
+        "G11",
+        "G12",
+        "G13",
+        "G14",
+        "G15",
+        "G16",
+        "G17",
+        "G18",
+        "G19",
+        "G20"
+      ],
+      "logs": [
+        {
+          "path": "/home/cnc/claude-work/flood/mutants_gateway.3336f7f9.log",
+          "sha256": "d342983abe14404fed0a28b24aeaa16dd3a44c4c55ef53c796cc6880003845e2",
+          "tail": [
+            "RED   G19 MT-I68 the first failing step stops the others: !!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!",
+            "RED   G20 MT-I68 a failed step swallowed: !!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!",
+            "ABORT C14 MT-I68 a failed consequence not owed: anchor not found exactly once (0): '            self.owed, self._owed_at = why, self._clock()\\n'",
+            "gateway rc=2"
+          ]
+        },
+        {
+          "path": "/home/cnc/claude-work/flood/mutants_gateway.3336f7f9.rest.log",
+          "sha256": "4b4af0d989e94304ba894f3680b0d5a56ce3c25ed8e4249e0549904f1874d5d6",
+          "tail": [
+            "RED   C23 MT-I68 a failed retry's words grow: !!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!",
+            "RED   G08 no banner for a missing reader: !!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!",
+            "ORIGINAL rc 0",
+            "ALL RED"
+          ]
+        }
+      ]
+    }
+  },
+  "source_sha256": {
+    "flood_native.py": "c3958900813c484c84df9d56f054889d8729c1711a3856f8ddb9006e37ad286f",
+    "flood_summary.py": "d7dc6d08e40f0db75b6df8520d47b26d007ee12b270246ac847ede8a94fa9308",
+    "flood_locked.py": "81b379a2d260c84c4ab79bc854f72bb36034b509cc27505acd1cfe19b77c1d07",
+    "witness.py": "067b260e8dc434117768e05d8d3fc5dd82b5c991df026fe699d7d0ab5ffacf26"
+  },
+  "limits": [
+    "No native repetition or simulator connection.",
+    "Focused audit: all six report heads, restore and crashes; F2, P5 and restart raw evidence; other native cases are not fully re-evaluated independently.",
+    "The first failed restart is preserved and excluded by name from the six successful final runs.",
+    "Mutation logs read, mutations not independently repeated."
+  ]
+}

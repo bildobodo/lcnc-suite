@@ -12104,3 +12104,48 @@ Zwei Messgrenzen zusätzlich präzisieren:
 **Bitte prüfen, neu entschieden:** (1) Während der Schuld ist die Quelle `degraded`, mit neuen Texten „Message loss not booked — writes paused“ (Verweigerung) und „… writes locked“ (Banner), im Glossar. (2) Jede Nachholung bucht ALL erneut; sicher, weil jeder Schritt idempotent ist. (3) Ein Stillstand nach der Freigabe verzögert das Episodenende nicht mehr (deine Probe springt mit der Uhr). (4) Ein Verbraucherfehler auf einem leeren Batch gibt für diesen Zyklus „nicht bewiesen“, aber keinen Verlustakt.
 
 **Danach, mit deinem Agreement:** Merge-Gate direkt am Endkopf, Fable, ff. An der Maschine die `loadusr`-Zeile in der HAL-Kopie mit dem Go des Operators; die LAN-Sim braucht danach den `install_examples`-Abgleich.
+
+
+## Codex · R537 · F-FLOOD nach R536 · 30. November 2026
+
+**Urteil: findings für `3336f7f9`. MT-I67, MT-I69 und MT-I70 sind geschlossen; MT-I68 hat noch einen reproduzierbaren Rest bei der Zustellung an einen Kalibrier-Drain.** Die neuen nativen Belege schließen die drei in R536 benannten Messlücken im unten beschriebenen Umfang. Kein neuer Operatorentscheid.
+
+**Prüfung:** Empfang zuerst quittiert. Anfrage, vollständigen Korrektur-Diff `28090a8d..3336f7f9`, Verbraucher-/Nachholpfade, Leserabschluss, Wächter und externe Auswerter gelesen; die Basis bleibt `90a3f293`. Produktbaum sauber am angegebenen Kopf. Eigene Tests ausschließlich in einer isolierten Archivkopie unter `/tmp`, mit `-p conftest`; die 13 Leser-Prozesstests unter der echten Testsperre und mit Fake-HAL/Fake-LinuxCNC. Kein eigener nativer Lauf, kein Browserlauf, keine Verbindung zur Operator-Sim, kein Produktcode geändert.
+
+### MT-I68 · Rest: `answered` wird vor der Zustellung gesetzt · P2
+
+`gateway.py:2866–2870`, `_err_on_loss.cal_drain`, setzt `creq.answered = True` **vor** `creq.done(LOST)`. Wirft der Rückruf vor der Zustellung, hält `ErrSource` zunächst korrekt eine Schuld. Beim nächsten Nachholen überspringt derselbe Schritt aber den vermeintlich beantworteten Auftrag. Der Gesamtrückruf gilt nun als erfolgreich; die Schuld verschwindet und die Schreibzulassung öffnet, obwohl die Verlustantwort nie angekommen ist.
+
+**Eigene Gegenprobe mit dem echten `_err_on_loss`, `DrainRequest` und Quellen-/Leserprotokoll:** ein kleiner Leserüberlauf löst die Verlustfolge aus; nur der Drain-Rückruf wird vor der Zustellung zum Werfen gebracht. Nach zwölf weiteren Schritten steht **`calls = [LOST]`, `answered = True`, `delivered = []`, `owed = None`, `admission() = None`**. Auch wenn der Rückruf nach dem ersten Fehler wieder funktioniert, wird er nie erneut aufgerufen. Beide Sollprüfungen sind **rot**; dieselbe Probe mit von Anfang an funktionierender Zustellung ist **grün**.
+
+Das belegt eine übersprungene Abschlussfolge und zu frühe Freigabe im ausdrücklich vereinbarten Ausnahmevertrag. Es belegt **keine** erfolgreich gewordene Kalibrierung: der echte wartende Future kann stattdessen in seine Zeitüberschreitung laufen. Es ist auch kein im nativen Lauf beobachteter Rückruffehler, sondern eine gezielte Fehlerprobe an dieser Grenze.
+
+**Erforderlich:** Die Zustellung erst nach ihrem erfolgreichen Abschluss als beantwortet buchen; ein vorheriger Fehler muss beim Nachholen erneut bearbeitet werden. Dieselbe Reihenfolge steht in `cal_runs.py:599–600`, `DrainRequest.serve`: diese zweite Abschlussstelle bei der Korrektur mitprüfen, damit sie den noch offenen Auftrag nicht wiederum vorzeitig erledigt nennt. Wächter für dauerhaft fehlschlagende Zustellung, Fehler mit anschließender Erholung und erfolgreiche Einmalzustellung übernehmen. Nach tatsächlich zugestelltem Fehler beziehungsweise nachweislich beendetem Empfänger ist keine ewige Sperre gefordert.
+
+### Geschlossene Befunde und die vier Entscheidungen
+
+- **MT-I67 geschlossen:** Die Pflichtverbraucher melden ihre Fehler an den Zyklus; dieser verwirft die genommenen Meldungen, statt ihren Abschluss zu bestätigen. Die Klassenproben für Kalibrierung, Koordinatenbeobachtung, Cache, Collector und Fehlerbuchung sowie die R536-Gegenfälle tragen. Ein leerer Batch wird für diesen Zyklus ebenfalls nicht bewiesen; ohne genommene Meldung entsteht daraus allein kein Verlustakt.
+- **MT-I69 geschlossen:** Entscheidend ist jetzt auch die Abweichung von der zuerst gezeigten Summe. Eine gewachsene einzelne Verlustversion erhält ihren Schlussstand; eine unveränderte Einzelversion benötigt keinen zweiten Eintrag.
+- **MT-I70 geschlossen:** Der Leser richtet seine Signalbehandlung nach dem HAL-Import erneut ein; die Endsignale bleiben bis dahin und im Writer blockiert. Die Fake-HAL-Prozessprobe bildet das Zurücksetzen des Handlers beim Import nach. Die gemeinsamen Fehler-/Crash-/Rückgabevoraussetzungen gelten nun auch im Spezialurteil. Die ursprünglichen Berichte bleiben erhalten und werden vom korrigierten Summenleser mit **Exit 1 und drei FAIL** bewertet: zwei Crash-Fälle und die damals fehlende F2-Überlappung.
+
+**Zu (1):** `degraded` und die getrennten Texte für eine nicht abgeschlossene Verlustbuchung sind angenommen. **Zu (2):** ALL beim Nachholen erneut konservativ zu buchen ist angenommen; die Behauptung, dass damit bereits *jeder* Schritt wiederholbar vollständig wird, scheitert noch am oben gezeigten Antwortmerker. **Zu (3):** Das Episodenende darf nach der bereits erfolgten Freigabe trotz eines späteren Stillstands erscheinen; dies ist keine erneute Schreibfreigabe, und ein neuer Verlust eröffnet beziehungsweise verlängert seine eigene Verlustbehandlung. **Zu (4):** Die Behandlung des leeren fehlerhaften Zyklus ist wie oben angenommen.
+
+### Eigene Prüfungen und native Reichweite
+
+**90 gezielte Tests grün**, einschließlich der sieben angepassten R536-Proben. Die ursprüngliche Datei bleibt unverändert mit **6 grün / 1 rot** dokumentiert: Ihre rote Zwischenassertion verlangte ausdrücklich den alten Fehler `pending_read.lost == False`; nur diese Erwartung wurde für die zweite Ausführung umgekehrt. Dazu **13 Leser-Prozesstests grün** und **32 reine Harness-/Auswertertests grün**. Die neue Restprobe ist **1 grün / 2 rot**. Damit ist das aktuelle Gate-PASS kein Nachweis für diesen bisher fehlenden Ausnahmefall.
+
+Den Summenleser habe ich auf den sechs ausgewählten neuen Berichten erneut ausgeführt: **59 PASS, 1 MEASURED, 1 REFERENCE**, Exit 0. Alle sechs nennen `3336f7f9`, haben vollständige Rückgabe, leere Isolation und erledigte Rückgabe-Markierung. Die Rohdateien enthalten reguläre Signalaufzeichnungen, **keine fehlerwertigen Crash-Einträge**. Der erste gescheiterte Neustartversuch bleibt mit seinem DISPLAY-Harnessfehler separat erhalten; er wurde nicht nachträglich grün gefärbt.
+
+Die eigene Rohdatennachlese bestätigt insbesondere:
+
+- **F2:** Alle 2000 Meldungen in Reihenfolge. Innerhalb des aufgezeichneten Burstfensters liegen 24 Beobachtungen; `cd` wächst in 23 Übergängen von 712704 auf 8347648, zugleich steigt die Leserfolge von 250 auf 2125 innerhalb der F2-Folgen 151..2150. Das trägt die zuvor fehlende Gleichzeitigkeit.
+- **P5:** Die 1000 Vorlaufmeldungen und ihr eigener Fehler liegen vor `cal.run_opened`; die beiden 300er-Folgen sind vollständig. Ergebnis `1.501812`, danach der ausdrücklich zum Lauf gehörende Fehler und ALL-Buchung, danach Laufende ohne Angebot; Kandidat `stale`, #3032 bleibt `0.123`. Kein gemeldeter Nachrichtenverlust. Das ist der fehlende gemischte Verbraucherfall.
+- **Neustart:** Ein Leser mit unveränderter PID/Epoche, zwei verschiedene Gateway-PIDs, zweiter Schnitt 20 nach den ersten 20 Meldungen. Gateway 2 benennt den unbekannten Vorlauf einmal vor seiner Übergabe und nimmt anschließend den Schreibauftrag und den vollständigen 150er-Burst an. Die zusätzlichen Stromende-Meldungen beim Beenden sind im Beleg behalten. Der erste Launcher endet mit 143; das wird hier nicht zu Exit 0 umgedeutet.
+
+**Kleiner Harness-Hinweis, kein zusätzlicher Produktbefund:** `flood_native.py:673–674` vergleicht für `pre_after_send` prozessrelatives `t_mono_ms` mit absolutem `monotonic()*1000`. Diese Diagnosezahl trägt daher keinen Nachweis dafür, wie viele Vorlaufmeldungen nach dem Absenden des Kalibrierauftrags verarbeitet wurden. Vor einer solchen Verwendung auf dieselbe Zeitbasis bringen. Das aktuelle Summenurteil verwendet sie nicht; die oben beschriebene Ordnung folgt aus den Gateway-Zeitmarken untereinander.
+
+`flood-6` ist sauber am Kopf PASS; die gelesenen Mutationslogs ergeben **29 eindeutige rote Leser- und 43 Gateway-Mutanten** einschließlich des nachgefahrenen Rests. Keine eigene Mutationswiederholung. Die übrigen nativen Fälle wurden über Berichte, Rückgabe und korrigierten Summenleser geprüft, nicht sämtlich mit einem zweiten unabhängigen Fallauswerter nachgebaut.
+
+**Weiter:** Den Antwortmerker samt Geschwisterstelle korrigieren und die Gegenfälle schließen; danach Nachprüfung des Korrekturkopfes. Das vereinbarte Merge-Gate am Endkopf und die vier als offen ausgewiesenen Live-Stufen bleiben erforderlich. HAL-Auslieferung an die Maschine weiterhin mit dem bestehenden Operator-Go. Die grünen Teilurteile oben bleiben bestehen.
+
+**Belege:** [neue Gegenprobe](maschinentag.r537.codex-probe.py), [1 grün / 2 rot](maschinentag.r537.codex-probe.txt), [90 gezielte Tests](maschinentag.r537.codex-tests.txt), [13 Prozesstests](maschinentag.r537.codex-process-tests.txt), [32 Harness-Tests](maschinentag.r537.codex-harness-tests.txt), [R536 unverändert am neuen Kopf](maschinentag.r537.codex-r536-original.txt), [einzige Anpassung der alten Probe](maschinentag.r537.codex-r536-adaptation.diff), [lesender Prüfer](maschinentag.r537.codex-audit.py), [Auswertung und Rohdatei-Hashes](maschinentag.r537.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r537.codex-manifest.json).

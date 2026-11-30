@@ -1,0 +1,33 @@
+....F..                                                                  [100%]
+=================================== FAILURES ===================================
+__ TestReviewCounterexamples.test_failed_loss_booking_must_not_reopen_writes ___
+
+self = <test_codex_r536_original.TestReviewCounterexamples testMethod=test_failed_loss_booking_must_not_reopen_writes>
+
+    def test_failed_loss_booking_must_not_reopen_writes(self):
+        r = Rig(self, max_entries=1)
+        r.ready()
+        r.src._on_loss = gw._err_on_loss
+        ledger = mock.Mock()
+        ledger.book.side_effect = RuntimeError('ALL booking failed')
+        pending_read = mock.Mock(lost=False)
+        with mock.patch.object(gw, '_coord_ledger', ledger), mock.patch.object(gw, '_coord_reads', [pending_read]):
+            r.step(msgs(3))
+            r.consume()
+            for _ in range(3):
+                r.step()
+                r.consume()
+        self.assertTrue(ledger.book.called)
+>       self.assertFalse(pending_read.lost, 'the failed callback never reached the pending read')
+E       AssertionError: True is not false : the failed callback never reached the pending read
+
+test_codex_r536_original.py:65: AssertionError
+=========================== short test summary info ============================
+FAILED test_codex_r536_original.py::TestReviewCounterexamples::test_failed_loss_booking_must_not_reopen_writes
+1 failed, 6 passed in 0.29s
+[GC] +86ms gen=2 duration=12.3ms collected=935 uncollectable=0
+[GC] +96ms gen=2 duration=10.4ms collected=0 uncollectable=0
+[GC] +107ms gen=2 duration=11.0ms collected=0 uncollectable=0
+[GC] +115ms gen=2 duration=7.5ms collected=0 uncollectable=0
+[GC] +125ms gen=2 duration=10.2ms collected=0 uncollectable=0
+[GC] +133ms gen=2 duration=7.8ms collected=0 uncollectable=0

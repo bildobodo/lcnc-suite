@@ -1,0 +1,146 @@
+{
+  "review": "R537",
+  "head": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+  "base": "90a3f293eb7296e9c9045ad7e180bbf519d4b535",
+  "delta_from": "28090a8d5ebcac80380d80d717b9c35eca29ad18",
+  "reviewed_at": "2026-11-30T04:14:30.766548+00:00",
+  "receipt": {
+    "type": "received",
+    "by": "codex",
+    "request": "R537",
+    "at": "2026-11-30T05:03:47+01:00"
+  },
+  "product_worktree": "/home/cnc/lcnc-suite-flood",
+  "isolated_archive": "/tmp/codex-r537-review",
+  "source_sha256": {
+    "lcnc-gateway/err_client.py": "6ffbf864a74783a3e75ba5027f8496ddab9fe452beed16b9499d327ad5f7afb2",
+    "lcnc-gateway/err_reader.py": "d520414c7d20bda2c8666e467d15f3d3025a49ab6f68641bcbbdd1716178e3da",
+    "lcnc-gateway/err_core.py": "4fbfa753bc90f64e3e336fd25a8ca697fa3790a3fa96dab2cf6f9272eb12a5f9",
+    "lcnc-gateway/err_proto.py": "4aae1bd77cf3fa01dccc1b1f56751ec15d89e22bc65feb8fa673afe085878a06",
+    "lcnc-gateway/gateway.py": "9bfae2610076234f3e5152e0661295b5a0a61a12c623e63256903bf396c5b394",
+    "lcnc-gateway/cal_runs.py": "c5c7b01ed13f691903c27160732469cdb1ea2220f2488f431eb951520b6e67aa",
+    "lcnc-gateway/test_err_client.py": "5d03de0774284fdc454037188779de58e4265f7b89d51337f6df23317cf1364d",
+    "lcnc-gateway/test_err_gateway.py": "25bb841de17903367a36aaf79f1e07637ccb86c0089c21ef9420e3f65dc04123",
+    "lcnc-gateway/test_err_reader.py": "752757d6bc530d34f01fde260a18b86b010c4fc75a3051c3fbf6ab069a513515",
+    "lcnc-gateway/test_err_link.py": "a62c6e70cd04ff69cc42c0c492af19417936486df8ed389faac036101e00fe02",
+    "lcnc-gateway/conftest.py": "cb354d249408b5d499f6901ddbe597b044e5afdf54a4775661cc86177b1e8126"
+  },
+  "tests": {
+    "environment": {
+      "cwd": "/tmp/codex-r537-review/lcnc-gateway",
+      "python": "/home/cnc/lcnc-suite-flood/lcnc-gateway/.venv/bin/python3",
+      "common_args": [
+        "-B",
+        "-m",
+        "pytest",
+        "-o",
+        "addopts=",
+        "-q",
+        "-p",
+        "conftest",
+        "-p",
+        "no:cacheprovider"
+      ]
+    },
+    "new_probes": {
+      "files": [
+        "test_codex_r537.py"
+      ],
+      "passed": 1,
+      "failed": 2,
+      "exit": 1,
+      "instructions": "Copy codex-probe.py as lcnc-gateway/test_codex_r537.py in an isolated archive of the head. Fault injection uses the real callback, DrainRequest and protocol; the controller is fake."
+    },
+    "r536_original": {
+      "passed": 6,
+      "failed": 1,
+      "exit": 1,
+      "source": "docs/reviews/maschinentag.r536.codex-probe.py",
+      "reason": "The original intermediate assertion explicitly expected the old pending_read.lost=False failure."
+    },
+    "targeted": {
+      "passed": 90,
+      "exit": 0,
+      "files": [
+        "test_codex_r536_adapted.py",
+        "test_err_client.py",
+        "test_err_reader.py::TestFraming",
+        "test_err_reader.py::TestStream",
+        "test_err_reader.py::TestBoundedDrain",
+        "test_err_reader.py::TestLoss",
+        "test_err_reader.py::TestBarrierAndCut",
+        "test_err_gateway.py::TestLossConsequences",
+        "test_err_gateway.py::TestEveryConsumerMustComplete",
+        "test_err_gateway.py::TestTheCycleOrder",
+        "test_err_gateway.py::TestBannerAndConnect"
+      ]
+    },
+    "process": {
+      "passed": 13,
+      "exit": 0,
+      "files": [
+        "test_err_reader.py::TestReaderProcess",
+        "test_err_link.py"
+      ],
+      "lock_wrapper": [
+        "python3",
+        "-I",
+        "/tmp/codex-r537-review/scripts/test_support/heavy_lock.py",
+        "--who",
+        "codex-r537-reader-process-review",
+        "--wait",
+        "0",
+        "--"
+      ],
+      "scope": "Real reader subprocesses and Unix sockets, fake HAL/LinuxCNC only; no native instance."
+    },
+    "harness": {
+      "passed": 32,
+      "exit": 0,
+      "cwd": "/tmp/codex-r537-review/harness",
+      "files": [
+        "test_flood_summary.py",
+        "test_witness.py"
+      ],
+      "environment": {
+        "FLOOD_SCRIPTS": "/tmp/codex-r537-review/scripts"
+      },
+      "copy_change": "test_flood_summary.py SESSION was set to the original saved-report directory; harness implementation files unchanged."
+    }
+  },
+  "audit": {
+    "command": "python3 -B maschinentag.r537.codex-audit.py /tmp/codex-r537-review",
+    "exit": 0,
+    "required_setup": "Copy flood_summary.py from /home/cnc/claude-work/flood into archive/harness before running; its reviewed hash is recorded below. All native inputs are existing local artifacts, read-only; --out writes only temporary summaries."
+  },
+  "harness_source_sha256": {
+    "flood_native.py": "c3958900813c484c84df9d56f054889d8729c1711a3856f8ddb9006e37ad286f",
+    "flood_summary.py": "d7dc6d08e40f0db75b6df8520d47b26d007ee12b270246ac847ede8a94fa9308",
+    "flood_locked.py": "81b379a2d260c84c4ab79bc854f72bb36034b509cc27505acd1cfe19b77c1d07",
+    "witness.py": "067b260e8dc434117768e05d8d3fc5dd82b5c991df026fe699d7d0ab5ffacf26"
+  },
+  "limits": [
+    "No simulator connection or own native/browser run.",
+    "Focused exception probes, not a full status-poller execution.",
+    "No product edits. Archive source hashes compared to both the clean product tree and the reviewed commit.",
+    "All six final native reports checked for head, restore and errors; raw F2/P5/restart independently checked. Other case verdicts replay the supplied summary.",
+    "Mutation logs read, not independently repeated.",
+    "pre_after_send diagnostic mixes time bases and is not used as proof."
+  ],
+  "append_only": {
+    "original_bytes": 1867207,
+    "original_sha256": "a2032195683514d49e4fdfdb8d025b03ad9984c731238083dade8a06310c9c21",
+    "added_bytes": 9045
+  },
+  "evidence_sha256": {
+    "maschinentag.r537.codex-audit.json": "9834c87147b61907929c20d8ee150c6a149f388ac1e2e1db23aa03bf761e129b",
+    "maschinentag.r537.codex-audit.py": "66fbd45f9cd3a9fa78f1f25cb680805b78b7d636433449b0225259c342de2574",
+    "maschinentag.r537.codex-harness-tests.txt": "5209c8d7a493dc1c18bde84532c40c578a7238f1055931a8a6fbb043b563bff3",
+    "maschinentag.r537.codex-probe.py": "5feb32ec4ff6647c96608829bb0694f948d2859306d2a44272ba7507c7e9af55",
+    "maschinentag.r537.codex-probe.txt": "9803c5301207ad3ab8954e03bd0115f9782c00a689e33cde3228aa1ef66165b7",
+    "maschinentag.r537.codex-process-tests.txt": "96d9c2ed430fd910eb5bd1d4a61b01b77fb786cf56a025537ab2d746caee3ea3",
+    "maschinentag.r537.codex-r536-adaptation.diff": "1b13513755e5aec2f0f93cfa9d976e09f9ab5e671dc8c63a00eb4938cf382810",
+    "maschinentag.r537.codex-r536-original.txt": "949fb8cd675991d1897a2569c526cc6b438f46134d6ef45b42538b9c8cece40f",
+    "maschinentag.r537.codex-tests.txt": "66a2dabbfe7a8bd0d997ccd67fe889943693fd47950596b3de4ff1856e4fe328"
+  }
+}

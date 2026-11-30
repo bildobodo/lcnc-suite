@@ -1,0 +1,59 @@
+F.F                                                                      [100%]
+=================================== FAILURES ===================================
+________ TestLossRetry.test_callback_failure_cannot_disappear_on_retry _________
+
+self = <test_codex_r537.TestLossRetry testMethod=test_callback_failure_cannot_disappear_on_retry>
+
+    def test_callback_failure_cannot_disappear_on_retry(self):
+        r, request, calls, delivered = self.prepare([True])
+        with mock.patch.object(gw, '_coord_ledger', mock.Mock()), \
+             mock.patch.object(gw, '_cal_drains', [request]), \
+             mock.patch.object(gw, '_coord_drains', []), \
+             mock.patch.object(gw, '_coord_reads', []), \
+             mock.patch.object(gw, '_cal', mock.Mock()):
+            r.step(msgs(3)); r.consume()
+            self.assertIsNotNone(r.src.owed)
+            self.ticks(r)
+        self.assertEqual(delivered, [])
+>       self.assertIsNotNone(r.src.owed,
+            f'owed cleared without completion: calls={calls}, answered={request.answered}, admission={r.src.admission()}')
+E       AssertionError: unexpectedly None : owed cleared without completion: calls=['Messages lost — not proven'], answered=True, admission=None
+
+test_codex_r537.py:53: AssertionError
+___ TestLossRetry.test_recovered_callback_must_actually_receive_the_failure ____
+
+self = <test_codex_r537.TestLossRetry testMethod=test_recovered_callback_must_actually_receive_the_failure>
+
+    def test_recovered_callback_must_actually_receive_the_failure(self):
+        broken = [True]
+        r, request, calls, delivered = self.prepare(broken)
+        with mock.patch.object(gw, '_coord_ledger', mock.Mock()), \
+             mock.patch.object(gw, '_cal_drains', [request]), \
+             mock.patch.object(gw, '_coord_drains', []), \
+             mock.patch.object(gw, '_coord_reads', []), \
+             mock.patch.object(gw, '_cal', mock.Mock()):
+            r.step(msgs(3)); r.consume()
+            self.assertIsNotNone(r.src.owed)
+            broken[0] = False
+            self.ticks(r)
+>       self.assertEqual(delivered, [ec.LOST], f'no retry delivery, calls={calls}, answered={request.answered}')
+E       AssertionError: Lists differ: [] != ['Messages lost — not proven']
+E       
+E       Second list contains 1 additional elements.
+E       First extra element 0:
+E       'Messages lost — not proven'
+E       
+E       - []
+E       + ['Messages lost — not proven'] : no retry delivery, calls=['Messages lost — not proven'], answered=True
+
+test_codex_r537.py:68: AssertionError
+=========================== short test summary info ============================
+FAILED test_codex_r537.py::TestLossRetry::test_callback_failure_cannot_disappear_on_retry
+FAILED test_codex_r537.py::TestLossRetry::test_recovered_callback_must_actually_receive_the_failure
+2 failed, 1 passed in 0.28s
+[GC] +76ms gen=2 duration=10.3ms collected=890 uncollectable=0
+[GC] +90ms gen=2 duration=14.0ms collected=0 uncollectable=0
+[GC] +99ms gen=2 duration=8.9ms collected=0 uncollectable=0
+[GC] +112ms gen=2 duration=13.2ms collected=0 uncollectable=0
+[GC] +120ms gen=2 duration=8.3ms collected=0 uncollectable=0
+[GC] +128ms gen=2 duration=7.5ms collected=0 uncollectable=0

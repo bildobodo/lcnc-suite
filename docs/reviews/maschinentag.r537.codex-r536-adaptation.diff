@@ -1,0 +1,11 @@
+--- R536 original
++++ R537 adapted
+@@ -62,7 +62,7 @@
+                 r.step()
+                 r.consume()
+         self.assertTrue(ledger.book.called)
+-        self.assertFalse(pending_read.lost, 'the failed callback never reached the pending read')
++        self.assertTrue(pending_read.lost, 'loss must reach the pending read despite the failed booking')
+         self.assertIsNotNone(r.src.admission(), 'failed loss consequences followed by ready')
+ 
+     def test_single_version_extension_must_report_final_count(self):
