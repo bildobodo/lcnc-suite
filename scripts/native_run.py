@@ -1057,6 +1057,23 @@ def sl_cases():
                 f"refusal {frozen!r}")
             restore()
 
+            # 6b. a STEP move-off off a MAX limit: a one-shot — the distance
+            #     carries the direction (negative here), the record ends by its
+            #     proof alone, without a release packet
+            to_place()
+            setp("ini.0.max_limit", SL_X - 0.4)
+            setp("ini.x.max_limit", SL_X - 0.4)
+            state()
+
+            def run6b():
+                c.request("jog_incr", axis=0, vel=2.0, distance=-1.0)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-step-max", run6b)
+            res = [e.get("result") for e in ends(win.get("events", []))]
+            row("sl-step-max", res == ["done"] and abs(x() - (SL_X - 1.0)) <= SL_TOL,
+                f"ends {res}; X {x()} (target {SL_X - 1.0})", x=x())
+            restore()
+
             # 7. an ACTIVE external offset on Z: the move-off in FREE keeps the
             #    offset frozen; the teleop return does not jump (v5 §1.6, R544 (d))
             to_place()
@@ -1080,7 +1097,7 @@ def sl_cases():
             # the next ordinary jog returns to teleop (a 0.1 step down): its
             # END is the moved position at rest — never the rest before it
             # started (the first native run read that old rest)
-            c.request("jog_incr", axis=2, vel=-1.0, distance=0.1)
+            c.request("jog_incr", axis=2, vel=1.0, distance=-0.1)   # the distance carries the direction
             try:
                 _wait(c, lambda s: _pos(s, 2) is not None and abs(_pos(s, 2) - before) > 0.05 and s.get("inpos")
                       and (_vel(s) is not None and _vel(s) <= nc.STANDSTILL), 10, "the step's end")

@@ -7916,7 +7916,14 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
         return {"ok": False, "error": _sl.OTHER_FIRST.format(L=states[0]["letter"])}
     if flagged["kind"] != "past":
         return {"ok": False, "error": flagged.get("reason") or _sl.LIMITS_UNREAD.format(L=flagged["letter"])}
-    sign = 1 if vel > 0 else -1
+    # a continuous jog's direction is its velocity's sign; a STEP's is its
+    # distance's (the jog_incr handler passes |vel| — "the distance carries
+    # the direction"), its size the distance's magnitude
+    if dist is None:
+        sign = 1 if vel > 0 else -1
+    else:
+        sign = 1 if dist > 0 else -1
+        dist = abs(dist)
     if sign != flagged["away"]:
         return {"ok": False, "error": flagged["reason"]}
     if dist is None and lease_key is None:

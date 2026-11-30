@@ -407,6 +407,19 @@ class TheStepMoveOff(_SL):
         self.tick()
         self.assertIsNone(gateway._move_off, "done, no release packet needed")
 
+    def test_a_step_off_a_max_limit_goes_by_its_distances_sign(self):
+        """jog_incr carries its direction in the distance's sign (|vel|): a
+        step away from a MAX limit is a NEGATIVE distance (the first native
+        run's teleop step showed the convention)."""
+        self.jw[0], self.aw[0] = (-0.1, 685.1), (-0.1, 685.0)
+        self.at(685.4, 0.0, -1.0)                         # X 0.3 past joint MAX, 0.4 past axis MAX
+        self.warm()
+        self.assertEqual(self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": -1.0}), {"ok": True})
+        [w] = self.incr_writes()
+        self.assertEqual(w, (JI, 1, 0, -5.0, 1.0))
+        r = self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0})
+        self.assertFalse(r["ok"])
+
     def test_a_short_step_is_refused(self):
         r = self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 0.2})
         self.assertIn("within the 0.40 overshoot", r["error"])
