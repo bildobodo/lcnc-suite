@@ -551,12 +551,14 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
             patch.start()
             self.addCleanup(patch.stop)
 
-    async def _flag(self):
+    async def _flag(self, teleop_only=False):
+        self.teleop_only = teleop_only       # SL (R545 MT-I72): the proven identity machine's teleop-only jog
         return self.flag
 
-    def step(self, distance, beyond=(), mode=None):
+    def step(self, distance, beyond=(), mode=None, **over):
         current().stat.motion_mode = mode
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0, g5x_index=1, joints_beyond_limit=list(beyond))
+        gateway._shared_status = _payload(inpos=True, current_vel=0.0, g5x_index=1, joints_beyond_limit=list(beyond),
+                                          **over)
         self.cmd.calls.clear()
         return _run(gateway.handle_command({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": distance}, True))
 
@@ -564,12 +566,20 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
         return [a for n, a, _k in self.cmd.calls if n == "jog"]
 
     def test_backing_off_a_soft_limit_takes_the_joint_span(self):
+        # the joint-mode recovery is the KNOWN non-identity mode's since SL
+        # (plan v2 §1.1; a proven identity machine takes the move-off, and a
+        # published beyond alone opens no FREE there, Codex R545 MT-I72):
+        # here a switchable machine in TCP
+        p = unittest.mock.patch.object(gateway, "_kins_is_switchable", lambda: True)
+        p.start()
+        self.addCleanup(p.stop)
+        tcp = {"kins_type": 0.0, "reader_fresh": True}
         self.flag = 1
-        r = self.step(200.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE)
+        r = self.step(200.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE, **tcp)
         self.assertFalse(r["ok"], r)
         self.assertIn("joint 0", r["error"])
         self.assertEqual(self.cmd.calls, [], "refused before any write")
-        r = self.step(50.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE)
+        r = self.step(50.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE, **tcp)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.jogs(), [(linuxcnc.JOG_INCREMENT, 1, 0, 5.0, 50.0)], "the joint, under its span")
 
