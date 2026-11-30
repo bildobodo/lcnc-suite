@@ -239,7 +239,7 @@ class ErrSource:
         self._consequences(why)
         self._notice(why, prev, counted)
 
-    def _consequences(self, why: str) -> None:
+    def _consequences(self, why: str, *, retry: bool = False) -> None:
         """The loss's consequences through on_loss — the gateway's ONE
         callback, every step idempotent (ALL booked, every operation in
         flight failed). A failure leaves them OWED (Codex R536 MT-I68): no
@@ -250,8 +250,9 @@ class ErrSource:
         try:
             self._on_loss(why)
         except Exception as e:  # noqa: BLE001 - owed: the state below refuses until a run completes
-            self.owed, self._owed_at = why, self._clock()
-            self._emit("errsrc.on_loss_failed", level="error", why=why, error=repr(e)[:200])
+            # a failed retry keeps the act's own words — never a growing "retry: retry: …"
+            self.owed, self._owed_at = (self.owed if (retry and self.owed is not None) else why), self._clock()
+            self._emit("errsrc.on_loss_failed", level="error", why=why[:200], retry=retry, error=repr(e)[:200])
             return
         if self.owed is not None:
             self._emit("errsrc.loss_caught_up", owed=self.owed, by=why)
@@ -263,7 +264,7 @@ class ErrSource:
         waited for them — the release, the hand-over — goes on."""
         if self.owed is None or self._clock() - self._owed_at < OWED_RETRY_S:
             return
-        self._consequences(f"retry: {self.owed}")
+        self._consequences(self.owed, retry=True)
         if self.owed is None:
             self._try_release()
             self._handover()

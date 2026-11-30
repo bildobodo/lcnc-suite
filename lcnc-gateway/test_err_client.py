@@ -476,8 +476,11 @@ class TestOwedConsequences(unittest.TestCase):
         r.step(msgs(3))                             # the ring drops 2..3: a loss act, its booking fails
         r.consume()
         self.assertIsNotNone(r.src.owed)
+        owed = r.src.owed
         rid = r.src.barrier()                       # asked while owed: proves nothing, ever
         self.run_for(r, 2.0)                        # the CUT arrives and is processed; retries fail
+        self.assertEqual(r.src.owed, owed, "a failed retry keeps the act's own words (bounded)")
+        self.assertEqual(set(r.runs), {owed}, "every retry runs the act's own consequences")
         self.assertIsNotNone(r.src.cut_got, "the CUT is answered — and held")
         self.assertFalse(r.src.released)
         self.assertEqual(r.src.state(), "degraded")
