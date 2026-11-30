@@ -552,6 +552,43 @@ class TestReaderSocket(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.01)
         self.assertIs(self.bridge.reader_get("probe_input"), False)
 
+    async def test_the_current_snapshot_is_the_live_connections_only(self):
+        """Codex R547 (SL MT-I71 rest): an admission's "now" is bound to the
+        LIVE connection. The cached reader_state outlives a loss; the current
+        snapshot does not: None from the cleanup on (before any of its
+        awaits), None again after a re-registration until that connection's
+        first snapshot — then that snapshot. Real sockets, the real loop."""
+        at_cleanup = []
+        self.bridge._set_phase = lambda name: (at_cleanup.append(self.bridge.reader_current())
+                                               if name == "reader_recv.cleanup" else None)
+
+        async def until(cond):
+            for _ in range(300):
+                if cond():
+                    return
+                await asyncio.sleep(0.01)
+            self.fail("condition never met")
+        self._start()
+        await self._wait_connected()
+        await self.srv.push({"type": "snapshot", "seq": 1})
+        await until(lambda: self.bridge.reader_current() is not None)
+        self.assertEqual(self.bridge.reader_current()[0]["seq"], 1)
+        # the helper goes away: EOF → the cleanup
+        self.srv.connected.clear()
+        self.srv.writer.close()
+        await until(lambda: not self.bridge.reader_connected)
+        self.assertEqual(at_cleanup, [None], "unknown from the cleanup's first step")
+        self.assertIsNone(self.bridge.reader_current())
+        self.assertEqual(self.bridge.reader_state()[0]["seq"], 1, "the cache stays — history, not now")
+        # re-registered (the loop backs off 1 s): still no "now" ...
+        await asyncio.wait_for(self.srv.connected.wait(), timeout=3.0)
+        await until(lambda: self.bridge.reader_connected)
+        self.assertIsNone(self.bridge.reader_current(), "the old snapshot is not the new connection's")
+        # ... until the new connection's first snapshot
+        await self.srv.push({"type": "snapshot", "seq": 2})
+        await until(lambda: self.bridge.reader_current() is not None)
+        self.assertEqual(self.bridge.reader_current()[0]["seq"], 2)
+
     async def test_bad_json_line_is_skipped(self):
         self._start()
         await self._wait_connected()

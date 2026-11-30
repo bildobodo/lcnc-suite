@@ -1338,6 +1338,14 @@ _reader_is_stale = _hal_bridge.reader_is_stale
 _reader_state_now = _hal_bridge.reader_state
 
 
+def _reader_current_now() -> Optional[Tuple[Mapping[str, Any], float]]:
+    """The reader's newest snapshot only while the connection it arrived on
+    is the live one (HalBridge.reader_current, Codex R547) — for an
+    admission's "now"; a detected loss or a re-registration before its first
+    snapshot is None. Looked up at call time (a test stands a bridge in)."""
+    return _hal_bridge.reader_current()
+
+
 def _reader_fresh_get(field: str):
     """A reader value only while its snapshot is fresh, else None — for a
     POLICY decision (button gates BG-12): a stale snapshot's last value is
@@ -7654,9 +7662,12 @@ def _sl_witness(joint: int) -> Tuple[Optional[_sl.ServoRead], Optional[str]]:
     alive). (read, None) or (None, reason) — D-SL-5 closes without it."""
     if _servo_period() is None:
         return None, _sl.NO_CLOCK
-    state = _reader_state_now()
+    # "now" only from the LIVE reader connection (Codex R547): the cached
+    # snapshot outlives a detected loss — a reader that is gone, or one
+    # registered again without a snapshot yet, is unknown NOW
+    state = _reader_current_now()
     if state is None:
-        return None, _sl.WITNESS_STALE                 # the reader lost: unknown NOW
+        return None, _sl.WITNESS_STALE
     with _servo_lock:                                  # take, judge and read as ONE view
         return _sl_witness_locked(joint, state)
 
@@ -8234,7 +8245,7 @@ async def _start_jogs(cmd: str, armed: bool, entries,
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
         if targets is None:
-            jf = await _jog_mode_flag(teleop_only=teleop_only)
+            jf = await _jog_mode_flag(teleop_only=teleop_only, admit=admit)
             if (step or teleop_only) and jf != expected_jf:
                 return {"ok": False, "error": JOG_MODE_CHANGED}
             targets = [(axis, jf, _jog_axis_arg(axis, jf), vel, dist) for axis, vel, dist in entries]
@@ -8339,7 +8350,48 @@ def _trace_jog(cmd: str, axis: int, jf: int, arg: int, **extra) -> None:
                 interp=safe_get("interp_state", None), **extra)
 
 
-async def _jog_mode_flag(teleop_only: bool = False) -> int:
+def _teleop_return_refusal(identity: bool) -> Optional[str]:
+    """The return to teleop's own conditions on the controller read just
+    taken (plan v2 §2.6 / v3 §3.2): no move-off record and a confirmed
+    standstill — on the proven identity machine also no limit state (a state
+    that appeared since takes the move-off path, by its own reason)."""
+    rec = _move_off
+    if rec is not None:
+        return rec.reason()
+    cv = safe_get("current_vel", None)
+    if not (safe_get("inpos", None) is True and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
+        return _sl.WAIT_STANDSTILL
+    if identity:
+        homed = _status_runtime_mod.homed_of(safe_get("homed", None), safe_get("joints", 0))
+        states = _sl_states(lambda k: safe_get(k, None), 0, homed)
+        if states is None:
+            return _sl.LIMITS_UNREAD.format(L="Axis")
+        if states:
+            return states[0]["reason"]
+    return None
+
+
+def _teleop_return_admit(identity: bool, admit: Optional[Callable[[], Optional[str]]]) -> Callable[[], Optional[str]]:
+    """The teleop switch's LAST admission, inside its own write thread (Codex
+    R547 MT-I72 rest): the jog's class (`admit` polls STAT there), then the
+    return's own conditions on that same current read — lost standstill
+    between the preparation and the switch writes neither the switch nor
+    the jog after it."""
+    def check() -> Optional[str]:
+        why = admit() if admit is not None else None
+        if why:
+            return why
+        if admit is None:
+            try:
+                link().stat.poll()
+            except Exception as e:  # noqa: BLE001 - no poll, no switch
+                _trace.emit_exc("sl.teleop_return_poll_failed", e)
+                return _STATUS_NOT_READ
+        return _teleop_return_refusal(identity)
+    return check
+
+
+async def _jog_mode_flag(teleop_only: bool = False, admit: Optional[Callable[[], Optional[str]]] = None) -> int:
     """joint_flag for a NEW jog, after putting motion in the right mode.
 
     While any joint sits outside its own soft-limit window (status
@@ -8359,12 +8411,11 @@ async def _jog_mode_flag(teleop_only: bool = False) -> int:
         # only with no record and a confirmed standstill
         if teleop:
             return 0
-        if _move_off is not None:
-            raise _WriteRefused(_move_off.reason())
-        cv = safe_get("current_vel", None)
-        if not (safe_get("inpos", None) is True and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
-            raise _WriteRefused(_sl.WAIT_STANDSTILL)
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2)
+        why = _teleop_return_refusal(True)            # before the queue: the early reason
+        if why:
+            raise _WriteRefused(why)
+        rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2,
+                                 admit=_teleop_return_admit(True, admit))
         _trace.emit("jog.teleop_restored", level="info", rc=rc, sl=True)
         link().stat.poll()
         if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
@@ -8372,19 +8423,20 @@ async def _jog_mode_flag(teleop_only: bool = False) -> int:
         raise _WriteRefused(JOG_MODE_CHANGED)
     if beyond:
         if teleop:
-            rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 0), wait=2)
+            # the switch is a write of its own: the jog's class at it too
+            rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 0), wait=2, admit=admit)
             _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=list(beyond),
                         rc=rc, msg="joint(s) outside their soft-limit window — jogging in joint mode")
         return 1
     if not teleop and bool(getattr(_shared_status, "homed", False)):
         # SL (plan v2 §2.6): back to teleop only with no move-off record and a
-        # confirmed standstill — never a free joint-mode run instead
-        if _move_off is not None:
-            raise _WriteRefused(_move_off.reason())
-        cv = safe_get("current_vel", None)
-        if not (safe_get("inpos", None) is True and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
-            raise _WriteRefused(_sl.WAIT_STANDSTILL)
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2)
+        # confirmed standstill — before the queue AND in the switch's own
+        # write (Codex R547) — never a free joint-mode run instead
+        why = _teleop_return_refusal(False)
+        if why:
+            raise _WriteRefused(why)
+        rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2,
+                                 admit=_teleop_return_admit(False, admit))
         _trace.emit("jog.teleop_restored", level="info", rc=rc)
         link().stat.poll()
         if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:

@@ -132,6 +132,11 @@ class _SL(_Lease):
         p = mock.patch.object(gateway, "_reader_state_now", self._reader_state)
         p.start()
         self.addCleanup(p.stop)
+        # "now" for an admission comes from the LIVE connection (R547): the
+        # bridge's reader_current serves the same reader (None when it is off)
+        p = mock.patch.object(gateway._hal_bridge, "reader_current", self._reader_state)
+        p.start()
+        self.addCleanup(p.stop)
         p = mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: self._snap())
         p.start()
         self.addCleanup(p.stop)
@@ -470,6 +475,176 @@ class TheWriteBoundary(_SL):
         self.tick(task_state=linuxcnc.STATE_OFF)
         self.assertIsNone(gateway._move_off)
         self.assertEqual(rec.result, "machine_off")
+
+
+class TheLiveReader(_SL):
+    """Codex R547 (MT-I71 rest): the move-off's "now" is bound to the LIVE
+    reader connection — through the REAL HalBridge receive loop and its
+    cleanup (an in-memory transport), the gateway's jog in the same event
+    loop. A: after EOF the cached snapshot admits nothing; B: registered
+    again, nothing admits before that connection's first snapshot; C: its
+    first snapshot admits (the positive control)."""
+
+    def setUp(self):
+        super().setUp()
+        self.at(-0.5, 0.0, -1.0)
+        self.motion = "free"
+        self.controller()
+        self.warm()
+
+    def test_a_lost_or_re_registered_reader_admits_nothing_until_its_new_snapshot(self):
+        import asyncio
+        import json
+        from hal_bridge import HalBridge
+        line = lambda snap: (json.dumps(snap) + "\n").encode()   # noqa: E731
+        outcomes = {}
+
+        async def main():
+            at_backoff, may_reconnect = asyncio.Event(), asyncio.Event()
+            second, feed = asyncio.Event(), asyncio.Event()
+            connects = []
+            bridge = HalBridge(set_phase=lambda _n: None, hello=lambda: {"instance": [1, 2]},
+                               on_reader_connect=lambda: (connects.append(1),
+                                                          second.set() if len(connects) == 2 else None))
+            r1 = mock.Mock(readline=mock.AsyncMock(side_effect=[line(self._snap()), b""]))
+            w1 = mock.Mock(wait_closed=mock.AsyncMock())
+            parked = asyncio.Event()
+
+            async def readline2():
+                if not feed.is_set():
+                    await feed.wait()
+                    return line(self._snap())              # made NOW: its read is current
+                await parked.wait()                        # then nothing more arrives
+                return b""
+            r2, w2 = mock.Mock(readline=readline2), mock.Mock(wait_closed=mock.AsyncMock())
+            real_sleep = asyncio.sleep
+
+            async def sleep(d, *a, **k):
+                if d >= 1.0:                               # the loop's reconnect backoff
+                    at_backoff.set()
+                    await may_reconnect.wait()
+                    return None
+                return await real_sleep(d, *a, **k)
+
+            async def jog(lease):
+                msg = self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": lease})
+                gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                before = len(self.incr_writes())
+                r = await gateway.handle_command(msg, True, self.ck)
+                return r, len(self.incr_writes()) - before
+
+            gateway._cmd_lock = None
+            with mock.patch("hal_bridge.asyncio.open_unix_connection",
+                            mock.AsyncMock(side_effect=[(r1, w1), (r2, w2)])), \
+                 mock.patch.object(bridge, "_reader_handshake", mock.AsyncMock(return_value=("admitted", []))), \
+                 mock.patch("hal_bridge.asyncio.sleep", sleep), \
+                 mock.patch.object(gateway, "_hal_bridge", bridge), \
+                 mock.patch.object(gateway, "_reader_state_now", bridge.reader_state):
+                task = asyncio.create_task(bridge.reader_recv_loop())
+                try:
+                    await asyncio.wait_for(at_backoff.wait(), 2.0)       # A: EOF handled, cleanup done
+                    w1.close.assert_called_once()
+                    self.assertFalse(bridge.reader_connected)
+                    self.assertIsNotNone(bridge.reader_state(), "the cached snapshot is still there")
+                    outcomes["A"] = await jog(1)
+                    may_reconnect.set()
+                    await asyncio.wait_for(second.wait(), 2.0)           # B: admitted, no snapshot yet
+                    self.assertTrue(bridge.reader_connected)
+                    outcomes["B"] = await jog(2)
+                    feed.set()                                           # C: its first snapshot
+                    for _ in range(200):
+                        if bridge.reader_current() is not None:
+                            break
+                        await real_sleep(0.005)
+                    outcomes["C"] = await jog(3)
+                finally:
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+        asyncio.run(main())
+        self.assertEqual(outcomes["A"], ({"ok": False, "error": sl.WITNESS_STALE}, 0), "lost: the cache never admits")
+        self.assertEqual(outcomes["B"], ({"ok": False, "error": sl.WITNESS_STALE}, 0),
+                         "registered again: nothing before its first snapshot")
+        self.assertEqual(outcomes["C"], ({"ok": True}, 1), "the new connection's snapshot admits")
+
+
+class TheTeleopReturn(_SL):
+    """Codex R547 (MT-I72 rest): the return to teleop admits its own
+    conditions (plan v2 §2.6 / v3 §3.2 — no record, a confirmed standstill,
+    on the proven identity machine no limit state) INSIDE the switch's write,
+    on the current controller read: what changed after the preparation
+    writes neither the switch nor the jog after it. Both TELEOP-return
+    branches: the identity machine's and the known non-identity one's."""
+
+    def setUp(self):
+        super().setUp()
+        self.at(1.0, 0.0, -1.0)                  # inside both windows, left in FREE
+        self.motion = "free"
+        self.controller()
+        self.warm()
+
+    def held(self):
+        return self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1})
+
+    def switches(self):
+        return [a for n, a, _k in self.cmd.calls if n == "teleop_enable"]
+
+    def moving(self):
+        current().stat.inpos = False
+        current().stat.current_vel = 5.0
+        self.hal = [[1.0, 5.0, False], [0.0, 0.0, True], [-1.0, 0.0, True]]
+
+    def test_at_rest_the_switch_and_the_jog_go_out(self):
+        r = self.at_the_write(self.held(), lambda: None)
+        self.assertEqual(r, {"ok": True})
+        self.assertEqual(self.switches(), [(1,)])
+        self.assertEqual([w[:3] for w in self.jog_writes()], [(JC, 0, 0)])
+
+    def test_standstill_lost_at_the_switch_writes_nothing(self):
+        r = self.at_the_write(self.held(), self.moving)
+        self.assertEqual(r, {"ok": False, "error": sl.WAIT_STANDSTILL})
+        self.assertEqual((self.switches(), self.jog_writes()), ([], []))
+
+    def test_a_record_at_the_switch_writes_nothing(self):
+        other = sl.MoveOff(kind="held", owner=("x", 9), link=current(), link_seq=1, axis=1, letter="Y", joint=1,
+                           sign=1, p0=-0.7, target=0.9, lo=-0.1, hi=705.0, prev_serial=40)
+
+        def a_record():
+            gateway._move_off = other
+        r = self.at_the_write(self.held(), a_record)
+        self.assertEqual(r, {"ok": False, "error": other.reason()})
+        self.assertEqual((self.switches(), self.jog_writes()), ([], []))
+
+    def test_a_limit_state_at_the_switch_writes_nothing(self):
+        def drifted():
+            self.jpos = [-0.5, 0.0, -1.0]                  # X past its min since the preparation
+            st = current().stat
+            st.joint_position = tuple(self.jpos) + (0.0,) * 13
+            st.position = tuple(self.jpos) + (0.0,) * 6
+        r = self.at_the_write(self.held(), drifted)
+        self.assertFalse(r["ok"], r)
+        self.assertIn("X past its min limit", r["error"])
+        self.assertEqual((self.switches(), self.jog_writes()), ([], []))
+
+    def test_the_non_identity_branch_admits_its_return_at_the_switch(self):
+        # a switchable machine in TCP: _sl_start leaves the ordinary path, the
+        # second TELEOP-return branch of _jog_mode_flag runs (same class)
+        p = mock.patch.object(gateway, "_kins_is_switchable", lambda: True)
+        p.start()
+        self.addCleanup(p.stop)
+        tcp = _payload(inpos=True, current_vel=0.0, kins_type=0.0, reader_fresh=True)
+        r = self.at_the_write(self.held(), self.moving, snapshot=tcp)
+        self.assertEqual(gateway._sl_kins_class(), 1, "a KNOWN non-identity mode: the second branch")
+        self.assertEqual(r, {"ok": False, "error": sl.WAIT_STANDSTILL})
+        self.assertEqual((self.switches(), self.jog_writes()), ([], []))
+        self.cmd.calls.clear()
+        self.controller()                                  # standing again: the positive control
+        r = self.at_the_write(self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 2}),
+                              lambda: None, snapshot=tcp)
+        self.assertEqual(r, {"ok": True})
+        self.assertEqual(self.switches(), [(1,)])
 
 
 class TheStepMoveOff(_SL):

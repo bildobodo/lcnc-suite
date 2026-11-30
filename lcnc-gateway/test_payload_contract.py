@@ -551,7 +551,7 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
             patch.start()
             self.addCleanup(patch.stop)
 
-    async def _flag(self, teleop_only=False):
+    async def _flag(self, teleop_only=False, admit=None):
         self.teleop_only = teleop_only       # SL (R545 MT-I72): the proven identity machine's teleop-only jog
         return self.flag
 

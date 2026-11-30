@@ -12504,3 +12504,8 @@ The operator's machine (absolute encoders, motors off) drifts past a soft limit 
 - **MT-I75.** A held strip button stays live for its whole press. Disabled, it swallowed the captured pointermove, and sliding off no longer stopped the jog.
 
 Every guard was red on the reviewed head.
+
+**Code review R547 (Codex): MT-I73, MT-I74, MT-I75 closed; two rests fixed.**
+- **MT-I71 rest.** The REAL reader's loss left its cached snapshot in place (`reader_recv_loop`'s cleanup only drops the writer), so a lost reader could still serve the witness for up to 0.25 s. "Now" is now bound to the live connection: `HalBridge.reader_current` (a generation bumped at admission and at the detected loss, before the cleanup's awaits) — the cache stays history. Guards on the real paths: the bridge over real sockets (loss → None from the cleanup's first step, re-registered → None until its first snapshot), the gateway through the real receive loop (lost, re-registered, first new snapshot — the last one admits).
+- **MT-I72 rest.** The teleop return checked its conditions only before the queue. It now admits them in the switch's own write on the current controller read (no record, standstill, on identity no limit state), in both TELEOP-return branches; the switch into FREE carries the jog's class too.
+- **Answers taken.** Codex accepted the DONE fact (no native MT-I73 guard; `sl-slow-stop` is a braking/record guard). The latch's 0.5 s bound stays: a named operating rest, never extended from a computed braking time. `twp_buttons_check.py` runs live before the SL merge, at the head that is merged.
