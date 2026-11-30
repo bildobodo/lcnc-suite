@@ -47,6 +47,10 @@ from err_proto import Decoder, Loss, StreamError
 SOCK_PATH = "/tmp/webui-errreader.sock"
 T_LIVE = 0.3                 # the reader's progress must be this fresh (s, its source time)
 QUEUE_MAX = 5_000            # delivered messages waiting for a cycle: past it the socket is not read
+#: a loss EPISODE ends this long after its last release of b with no new
+#: loss in between (one burst = one episode: the native E = 16 burst released
+#: b three times within 80 ms) — or at once when the reader is gone
+EPISODE_QUIET_S = 2.0
 BARRIERS_KEPT = 64           # answered barrier records kept for their verdicts
 #: the write refusal (v2 §3, ≤ 60 characters)
 WRITES_PAUSED = "Message reader not running — writes paused"
@@ -226,17 +230,24 @@ class ErrSource:
     def _notice(self, why: str, prev: Optional[Loss], counted: bool) -> None:
         """The message center, per loss EPISODE (operator principle "fewer
         messages", coordinator 2026-11-30): the episode's first act is said at
-        once; its later acts are only counted; its end (_close_episode: the
-        release of b, the reader gone) says ONE summary when there was more
-        than one act. At most two entries per episode."""
+        once — in the episode's OWN count and range; its later acts are only
+        counted; its end says ONE summary when there was more than one act.
+        The end: EPISODE_QUIET_S after its last release of b with no new loss
+        (tick) — one burst is one episode, however often b is released inside
+        it — or at once when the reader is gone. At most two entries."""
         if self.episode is None:
-            self.episode = {"acts": 1, "unknown": not counted,
+            self.episode = {"acts": 1, "unknown": not counted, "released_at": None,
                             "count0": prev.count if (counted and prev is not None) else 0,
                             "first": ((prev.last + 1) if prev is not None else self.loss.first)
                             if (counted and self.loss is not None) else None}
-            self._say(why)
+            ep = self.episode
+            if counted and self.loss is not None and ep["first"] is not None:
+                self._say(f"Messages lost ({self.loss.count - ep['count0']} in {ep['first']}–{self.loss.last})")
+            else:
+                self._say(why)
             return
         ep = self.episode
+        ep["released_at"] = None                  # a new loss: the episode goes on
         ep["acts"] += 1
         if counted and ep["first"] is None and self.loss is not None:
             ep["first"] = (prev.last + 1) if prev is not None else self.loss.first
@@ -307,7 +318,8 @@ class ErrSource:
         if self.stalled:
             self.stalled = False
         self._emit("errsrc.released", b=b, v=v, gen=self.gen)
-        self._close_episode()                     # the boundary complete: the episode's end
+        if self.episode is not None:              # the boundary complete: the episode may end (tick, quiet)
+            self.episode["released_at"] = self._clock()
         self._handover()
 
     def _handover(self) -> None:
@@ -440,6 +452,10 @@ class ErrSource:
             if (self.dead is None and self.started and not self.stalled and self.progress is not None
                     and now - self.progress[0] > T_LIVE):
                 self._stall(f"no progress for {now - self.progress[0]:.3f} s")
+            ep = self.episode
+            if (ep is not None and self.released and ep.get("released_at") is not None
+                    and now - ep["released_at"] >= EPISODE_QUIET_S):
+                self._close_episode()             # quiet since its last release: the episode's end
 
     def state(self, now: Optional[float] = None) -> str:
         with self._lock:

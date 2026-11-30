@@ -291,10 +291,13 @@ class TestLossAndRelease(unittest.TestCase):
 
 class TestNoticesPerEpisode(unittest.TestCase):
     """The message center gets at most TWO entries per loss episode — the
-    first loss at once, one summary when the episode ends (the release of b,
-    the reader gone) — while the booking stays one act per loss version
-    (operator principle "fewer messages", coordinator 2026-11-30; the
-    E = 16 native burst made five)."""
+    first loss at once (in the episode's own count and range), one summary
+    when the episode ends: EPISODE_QUIET_S after its last release of b with
+    no new loss, or at once when the reader is gone — while the booking
+    stays one act per loss version (operator principle "fewer messages",
+    coordinator 2026-11-30). One burst is one episode, however often b is
+    released inside it (the native E = 16 burst at 4340369f released b three
+    times within 80 ms and said five things)."""
 
     def rig(self):
         r = Rig(self, max_entries=16)
@@ -302,36 +305,64 @@ class TestNoticesPerEpisode(unittest.TestCase):
         r.src._on_notice = r.notices.append
         return r
 
-    def burst(self, r, n=150):
-        p = msgs(n)
-        for _ in range(20):
-            r.step(p)
-            r.consume()
-        for _ in range(5):                            # the cut, its release
+    def settle(self, r, steps=5):
+        for _ in range(steps):
             r.step()
             r.consume()
 
-    def test_a_burst_of_several_versions_says_two_things(self):
+    def quiet(self, r):
+        """The quiet interval passes with the reader alive (fresh pings)."""
+        for _ in range(int(ec.EPISODE_QUIET_S / 0.1) + 2):
+            r.step()
+            r.consume()
+        r.src.tick()
+
+    def chunks(self, r, n_chunks, size=25, start=1):
+        """The native shape: each chunk overflows the ring (a new loss
+        version) and b is released before the next one."""
+        nxt = start
+        for _ in range(n_chunks):
+            r.step(msgs(size, start=nxt))
+            nxt += size
+            r.consume()
+            self.settle(r)
+            self.assertTrue(r.src.released, "b released between the chunks (the native sequence)")
+        return nxt
+
+    def test_the_native_sequence_is_one_episode(self):
         r = self.rig()
         r.ready()
-        self.burst(r)
-        self.assertGreaterEqual(len(r.losses), 3, "one act per loss version stays")
-        self.assertEqual(len(r.notices), 2, r.notices)
+        self.chunks(r, 3)
+        self.assertEqual(len(r.losses), 3, "one booking per loss version stays")
+        self.assertEqual(len(r.notices), 1, r.notices)            # the first, at once
+        self.assertEqual(r.notices[0], "Messages lost (9 in 17–25)")
+        self.quiet(r)
         loss = r.src.loss
-        self.assertTrue(r.notices[0].startswith("Messages lost ("))
-        self.assertEqual(r.notices[1], f"Messages lost ({loss.count} in {loss.first}–{loss.last}) in all")
-        self.assertTrue(r.src.released)
+        self.assertEqual(r.notices, ["Messages lost (9 in 17–25)",
+                                     f"Messages lost ({loss.count} in {loss.first}–{loss.last}) in all"])
+        self.assertEqual(loss.count, 27)
         self.assertIsNone(r.src.episode)
+
+    def test_no_summary_before_the_quiet_interval(self):
+        r = self.rig()
+        r.ready()
+        self.chunks(r, 2)
+        r.src.tick()
+        self.assertEqual(len(r.notices), 1)
+        self.assertIsNotNone(r.src.episode)
 
     def test_the_next_episode_says_its_own(self):
         r = self.rig()
         r.ready()
-        self.burst(r)
-        first_total = r.src.loss.count
-        self.burst(r)
+        nxt = self.chunks(r, 2)
+        self.quiet(r)
+        first_total, first_last = r.src.loss.count, r.src.loss.last
+        self.chunks(r, 2, start=nxt)
+        self.quiet(r)
         self.assertEqual(len(r.notices), 4, r.notices)
         loss = r.src.loss
-        self.assertIn(f"({loss.count - first_total} in ", r.notices[3])
+        self.assertTrue(r.notices[2].startswith(f"Messages lost (9 in {first_last + 1}–"), r.notices)
+        self.assertEqual(r.notices[3], f"Messages lost ({loss.count - first_total} in {first_last + 1}–{loss.last}) in all")
 
     def test_a_single_act_episode_is_one_entry(self):
         r = self.rig()
@@ -339,15 +370,13 @@ class TestNoticesPerEpisode(unittest.TestCase):
         r.core.drain(msgs(4))
         r.stream = r.core.connect()
         r.ready()
+        self.quiet(r)
         self.assertEqual(r.notices, ["Messages before the connection unknown (≤ 4)"])
 
     def test_the_reader_gone_ends_an_open_episode_in_its_summary(self):
         r = self.rig()
         r.ready()
-        p = msgs(150)
-        r.step(p)
-        r.consume()
-        r.step(p)                                     # a second version, the episode still open
+        self.chunks(r, 2)
         self.assertIsNotNone(r.src.episode)
         r.src.stream_ended("stream closed")
         self.assertEqual(len(r.notices), 2, r.notices)
