@@ -1,0 +1,433 @@
+{
+  "review": "R545",
+  "head": "1ce2142e3b6fe3dcad63a3053a781d85325fbf67",
+  "verdict": "findings",
+  "backend": {
+    "total": 57,
+    "candidate_tests_passed": 49,
+    "counterchecks_failed_as_expected": 8,
+    "failures": [
+      {
+        "classname": "test_codex_r545",
+        "name": "test_stop_proof_may_reach_rest_after_the_first_eligible_bracket",
+        "time": "0.000"
+      },
+      {
+        "classname": "test_codex_r545",
+        "name": "test_unsent_serial_step_can_end_on_machine_off_without_a_release_packet",
+        "time": "0.000"
+      },
+      {
+        "classname": "test_codex_r545.TestWriteBoundary",
+        "name": "test_hal_motion_changed_with_stale_stat_refuses_the_increment",
+        "time": "0.009"
+      },
+      {
+        "classname": "test_codex_r545.TestWriteBoundary",
+        "name": "test_motion_proof_missing_in_new_snapshot_cannot_reuse_history",
+        "time": "0.004"
+      },
+      {
+        "classname": "test_codex_r545.TestWriteBoundary",
+        "name": "test_old_beyond_status_cannot_select_unbounded_joint_jog_on_identity",
+        "time": "0.002"
+      },
+      {
+        "classname": "test_codex_r545.TestWriteBoundary",
+        "name": "test_reader_lost_in_executor_refuses_the_increment",
+        "time": "0.001"
+      },
+      {
+        "classname": "test_codex_r545.TestWriteBoundary",
+        "name": "test_standstill_changed_in_executor_refuses_the_increment",
+        "time": "0.001"
+      },
+      {
+        "classname": "test_codex_r545.TestWriteBoundary",
+        "name": "test_step_with_broken_serial_is_released_by_off",
+        "time": "0.001"
+      }
+    ]
+  },
+  "browser": {
+    "stats": {
+      "startTime": "2026-11-30T13:50:03.424Z",
+      "duration": 4882.454,
+      "expected": 1,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0
+    },
+    "pointer": {
+      "false": {
+        "before_pointerup": {
+          "recordAppears": false,
+          "heldElementConnected": true,
+          "commands": [
+            {
+              "cmd": "jog_cont",
+              "axis": 0,
+              "vel": 10,
+              "lease": 1,
+              "req_id": "zs7jyk-2"
+            },
+            {
+              "cmd": "jog_lease_end",
+              "lease": 1,
+              "req_id": "zs7jyk-3"
+            }
+          ]
+        },
+        "after_pointerup": {
+          "commands": [
+            {
+              "cmd": "jog_cont",
+              "axis": 0,
+              "vel": 10,
+              "lease": 1,
+              "req_id": "zs7jyk-2"
+            },
+            {
+              "cmd": "jog_lease_end",
+              "lease": 1,
+              "req_id": "zs7jyk-3"
+            }
+          ]
+        }
+      },
+      "true": {
+        "before_pointerup": {
+          "recordAppears": true,
+          "heldElementConnected": false,
+          "commands": [
+            {
+              "cmd": "jog_cont",
+              "axis": 0,
+              "vel": 10,
+              "lease": 1,
+              "req_id": "wml537-2"
+            }
+          ]
+        },
+        "after_pointerup": {
+          "commands": [
+            {
+              "cmd": "jog_cont",
+              "axis": 0,
+              "vel": 10,
+              "lease": 1,
+              "req_id": "wml537-2"
+            },
+            {
+              "cmd": "jog_lease_end",
+              "lease": 1,
+              "req_id": "wml537-13"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "gate": {
+    "path": "/home/cnc/gate-tmp/sl-3.json",
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS"
+      },
+      {
+        "name": "lint",
+        "status": "PASS"
+      },
+      {
+        "name": "build",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "tests": 3612,
+        "passed": 3612,
+        "failed": 0
+      },
+      {
+        "name": "backend",
+        "status": "PASS"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "tests": 1236,
+        "passed": 1236,
+        "failed": 0,
+        "flaky": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1236
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "tests": 94,
+        "passed": 94,
+        "failed": 0,
+        "flaky": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      }
+    ],
+    "pending": [
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "examples/sim_config/hallib/lcnc_webui.hal",
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/hal_reader.py",
+          "lcnc-gateway/status_runtime.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/soft_limit.py",
+          "lcnc-webui/src/JogStrip.vue",
+          "lcnc-webui/src/jointJog.ts"
+        ]
+      }
+    ]
+  },
+  "native": {
+    "path": "/home/cnc/claude-work/softlimit/natives/runs/20261130T134733-sl/report.json",
+    "verdict": "PASS",
+    "rows": [
+      {
+        "case": "home-all",
+        "status": "PASS",
+        "detail": "as expected"
+      },
+      {
+        "case": "home-joint-0",
+        "status": "PASS",
+        "detail": "as expected"
+      },
+      {
+        "case": "home-joint-1",
+        "status": "PASS",
+        "detail": "as expected"
+      },
+      {
+        "case": "home-joint-2",
+        "status": "PASS",
+        "detail": "as expected"
+      },
+      {
+        "case": "sl-held-updates",
+        "status": "PASS",
+        "detail": "X 11.399999323065053 (target 11.4); motion writes 1; absorbed 5; ends ['done']"
+      },
+      {
+        "case": "sl-narrow-joint",
+        "status": "PASS",
+        "detail": "X 10.349999323065052 (target 10.35, inside the joint window)"
+      },
+      {
+        "case": "sl-release-midway",
+        "status": "PASS",
+        "detail": "X 10.215500000000262; ends ['stopped']"
+      },
+      {
+        "case": "sl-new-try",
+        "status": "PASS",
+        "detail": "X 11.399999996897137 (target 11.4)"
+      },
+      {
+        "case": "sl-abort",
+        "status": "PASS",
+        "detail": "ends ['aborted']; X 10.21350000000026"
+      },
+      {
+        "case": "sl-refusals",
+        "status": "PASS",
+        "detail": "toward 'jog_cont refused: X past its min limit — jog X+ to move off'; other 'jog_cont refused: Move X off its limit first'; lease-less 'jog_cont refused: Move-off needs a held jog from the page'"
+      },
+      {
+        "case": "sl-frozen-clock",
+        "status": "PASS",
+        "detail": "refusal 'jog_cont refused: Servo clock not read — wait for the HAL reader'"
+      },
+      {
+        "case": "sl-step-max",
+        "status": "PASS",
+        "detail": "ends ['done']; X 9.000000676934945 (target 9.0)"
+      },
+      {
+        "case": "sl-eoffset",
+        "status": "PASS",
+        "detail": "ends ['done']; Z after the move-off -8.399999323066458 (target -8.4); teleop return: -8.399999323066458 → -8.499999141075726 (teleop True)"
+      }
+    ],
+    "proofs_checked": {
+      "sl-release-midway": {
+        "evidence": {
+          "kind": "stop",
+          "serial": 58,
+          "t0": 2975684.555176564,
+          "period": 0.001,
+          "base": {
+            "r0": 2975684.729209867,
+            "clock_a": 29.15600000001265,
+            "clock_b": 29.15600000001265,
+            "r1": 2975684.729227742,
+            "pos": 10.215500000000263,
+            "vel": 0.0,
+            "inpos": true
+          },
+          "proof": {
+            "r0": 2975684.930829149,
+            "clock_a": 29.358000000012897,
+            "clock_b": 29.358000000012897,
+            "r1": 2975684.930846482,
+            "pos": 10.215500000000263,
+            "vel": 0.0,
+            "inpos": true
+          }
+        },
+        "instance": [
+          3026423,
+          297565456
+        ],
+        "first_saved_base_already_at_rest": true
+      },
+      "sl-abort": {
+        "evidence": {
+          "kind": "abort",
+          "serial": 66,
+          "t0": 2975689.518608251,
+          "period": 0.001,
+          "base": {
+            "r0": 2975689.717621182,
+            "clock_a": 34.14500000001112,
+            "clock_b": 34.14500000001112,
+            "r1": 2975689.717640057,
+            "pos": 10.213500000000261,
+            "vel": 0.0,
+            "inpos": true
+          },
+          "proof": {
+            "r0": 2975689.889469429,
+            "clock_a": 34.31700000001072,
+            "clock_b": 34.31700000001072,
+            "r1": 2975689.889492137,
+            "pos": 10.213500000000261,
+            "vel": 0.0,
+            "inpos": true
+          }
+        },
+        "instance": [
+          3026423,
+          297565456
+        ],
+        "first_saved_base_already_at_rest": true
+      }
+    },
+    "restore": {
+      "outcome": "complete",
+      "instance": [
+        "linuxcncsvr",
+        3028009,
+        297571111
+      ],
+      "isolation": [],
+      "cleanup": []
+    },
+    "crashes": [],
+    "servo_unload_note": "RuntimeError: halcmd unloadrt sampler: <commandline>:0: exit value: 255\n<commandline>:0: rmmod failed, returned -1\n<commandline>:0: unloadrt failed"
+  },
+  "source_sha256": {
+    "lcnc-gateway/gateway.py": "f021243c414c779c52ff55b2290d20e4887c659716866c4ac14596919067fdbc",
+    "lcnc-gateway/soft_limit.py": "7c5593b60d1498a98532680ef2d8f47df29d93fa5bf1879bae4f1d611c7f7ea5",
+    "lcnc-gateway/hal_reader.py": "b9263dc7428c2ce2d0601ff4f658e902d4bcf45c3f69c5d39b846ffca961f27f",
+    "lcnc-gateway/test_sl_gateway.py": "2c349aab9f2e837a41eb4d5e3c6a71cae09085d1586e70f0e5c998874a733844",
+    "lcnc-webui/src/jointJog.ts": "7fded52ca76d88526eeaefe826f024c85469b8bad339880df695f753b8bfef82",
+    "lcnc-webui/src/JogStrip.vue": "01e869419557c9d64a97f80ce9f33aa91fc5b86050e9535fb4c76e804b3294c8",
+    "lcnc-webui/src/MachineBtn.vue": "9930a43ca1f741c5ed4701d00f8c77f0d7f197e5960cb59566ffa05b8e4ff652",
+    "lcnc-webui/src/useJogPointers.ts": "3a539d7456fd41180da88fee94c20a6499fcd6df9b84914ac472837046f16ee9"
+  },
+  "evidence_sha256": {
+    "/home/cnc/gate-tmp/sl-3.json": "f41a8c8ac92a412bd6128474ec1d2d63322aafa919dc2a439a86b80667bec7bf",
+    "/home/cnc/claude-work/softlimit/natives/runs/20261130T134733-sl/report.json": "a5a7094d620901ca078c87256ae4a63015283e3cbf4e78dbbafc6062832d65d8",
+    "/tmp/codex-r545-review/tests-final.txt": "49c44ff1e94bc7254528acb426ab00939da7360e24d80f840b38d95f7d980424",
+    "/tmp/codex-r545-review/tests-final.xml": "ffe167dfee245a7c24e1bf9804452aeb17127aad2a04c80e85fd32c173371f83",
+    "/tmp/codex-r545-review/browser-final.txt": "2155c640f09265f5b23f1b2d0346379db428d6c427e8b9c3fddb5d3c48ba122e",
+    "/tmp/codex-r545-review/browser.json": "59c59c059de338255c4795c81c756b46070fe28cc3104d44ed95e1332f8c45ec",
+    "/tmp/codex-r545-review/dist-hashes.json": "16f6bed7c3f88f055c3245c32372c889d70a8b5af367d19312d16fd3870cbdab",
+    "/tmp/codex-r545-review/tree/lcnc-gateway/test_codex_r545.py": "c21f630ba61a96045d0589834fc73112dff642d4c318e476574f4e71fe92df90",
+    "/tmp/codex-r545-review/tree/lcnc-webui/e2e/codex-r545.spec.ts": "03ce18c1ad9c6da7dbbcd7d339efdb374b3c5d8a852705300d5ee937adfccc84",
+    "/tmp/codex-r545-review/tree/lcnc-webui/playwright.r545.config.ts": "a0a5d14407870414946319ab89a317b8dca1307bbad9e83871efbf66f9257339"
+  },
+  "limits": [
+    "No native/live test rerun; native numbers are audited saved evidence.",
+    "Fake LinuxCNC and per-worker browser mock only; no product code edited.",
+    "Browser used copied candidate dist; no independent frontend rebuild.",
+    "Initial sandbox pytest timeout and initial browser configuration failure are not successful runs.",
+    "No complete round or merge gate rerun by reviewer."
+  ]
+}

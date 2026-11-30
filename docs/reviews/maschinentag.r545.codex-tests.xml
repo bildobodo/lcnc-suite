@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="57" time="2.315" timestamp="2026-11-30T14:49:44.283262+01:00" hostname="debian"><testcase classname="test_codex_r545" name="test_stop_proof_may_reach_rest_after_the_first_eligible_bracket" time="0.000"><failure message="AssertionError: (None, 'stop_owed', None)&#10;assert None == 'stopped'&#10; +  where None = MoveOff(kind='held', owner=('test', 1), link=&lt;object object at 0xffffa1d81aa0&gt;, link_seq=1, axis=0, letter='X', joint=...True), ServoRead(r0=2.04, clock_a=2.04, clock_b=2.04, r1=2.0401000000000002, pos=-0.3, vel=0.0, inpos=True)], trail=[]).result">def test_stop_proof_may_reach_rest_after_the_first_eligible_bracket():
+        rec=record()
+        rec.end_gesture("release")
+        stop=rec.stop_began("stop", 41)
+        rec.stop_written(stop, 42)
+        rec.observe(2.0, 42, True, False, [], .001, 1e-6)
+        rec.observe(2.02, 42, True, False,
+                    [sr(2.01, vel=5, inpos=False), sr(2.02, vel=3, inpos=False)], .001, 1e-6)
+        assert not rec.finished
+        rec.observe(2.04, 42, True, False, [sr(2.03), sr(2.04)], .001, 1e-6)
+&gt;       assert rec.result == "stopped", (rec.result, rec.public_phase(), rec.evidence)
+E       AssertionError: (None, 'stop_owed', None)
+E       assert None == 'stopped'
+E        +  where None = MoveOff(kind='held', owner=('test', 1), link=&lt;object object at 0xffffa1d81aa0&gt;, link_seq=1, axis=0, letter='X', joint=...True), ServoRead(r0=2.04, clock_a=2.04, clock_b=2.04, r1=2.0401000000000002, pos=-0.3, vel=0.0, inpos=True)], trail=[]).result
+
+test_codex_r545.py:30: AssertionError</failure></testcase><testcase classname="test_codex_r545" name="test_unsent_serial_step_can_end_on_machine_off_without_a_release_packet" time="0.000"><failure message="AssertionError: ('machine_off', 'spent', True)&#10;assert False&#10; +  where False = MoveOff(kind='step', owner=('test', 1), link=&lt;object object at 0xffffa1d81a70&gt;, link_seq=1, axis=0, letter='X', joint=...t='machine_off', booked_t=None, evidence=None, reads=[], trail=[('unchanged serial', 40), ('finished', 'machine_off')]).ended">def test_unsent_serial_step_can_end_on_machine_off_without_a_release_packet():
+        rec=record("step")
+        # Fresh reservation, its channel write returned without a new serial.
+        rec.gesture_alive=True
+        rec.jog_serial=rec.booked_t=None
+        rec.written(40, 1.0)
+        assert rec.phase == "unclear"
+        rec.observe(2.0, None, False, True, [], .001, 1e-6)
+&gt;       assert rec.ended, (rec.result, rec.public_phase(), rec.gesture_alive)
+E       AssertionError: ('machine_off', 'spent', True)
+E       assert False
+E        +  where False = MoveOff(kind='step', owner=('test', 1), link=&lt;object object at 0xffffa1d81a70&gt;, link_seq=1, axis=0, letter='X', joint=...t='machine_off', booked_t=None, evidence=None, reads=[], trail=[('unchanged serial', 40), ('finished', 'machine_off')]).ended
+
+test_codex_r545.py:41: AssertionError</failure></testcase><testcase classname="test_codex_r545.TestWriteBoundary" name="test_hal_motion_changed_with_stale_stat_refuses_the_increment" time="0.009"><failure message="AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])&#10;assert not [(2, 1, 0, 5.0, 1.4)]&#10; +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()&#10; +    where incr_writes = &lt;test_codex_r545.TestWriteBoundary testMethod=test_hal_motion_changed_with_stale_stat_refuses_the_increment&gt;.incr_writes">self = &lt;test_codex_r545.TestWriteBoundary testMethod=test_hal_motion_changed_with_stale_stat_refuses_the_increment&gt;
+
+    def test_hal_motion_changed_with_stale_stat_refuses_the_increment(self):
+        msg=self.receive({"cmd":"jog_cont", "axis":0, "vel":5.0, "lease":1})
+        def starts_moving():
+            self.hal=[[-0.5, 5.0, False], [0,0,True], [-1,0,True]]
+        reply=self.at_the_write(msg, starts_moving)
+&gt;       assert not self.incr_writes(), (reply, self.incr_writes())
+E       AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E       assert not [(2, 1, 0, 5.0, 1.4)]
+E        +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E        +    where incr_writes = &lt;test_codex_r545.TestWriteBoundary testMethod=test_hal_motion_changed_with_stale_stat_refuses_the_increment&gt;.incr_writes
+
+test_codex_r545.py:87: AssertionError</failure></testcase><testcase classname="test_codex_r545.TestWriteBoundary" name="test_motion_proof_missing_in_new_snapshot_cannot_reuse_history" time="0.004"><failure message="AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])&#10;assert not [(2, 1, 0, 5.0, 1.4)]&#10; +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()&#10; +    where incr_writes = &lt;test_codex_r545.TestWriteBoundary testMethod=test_motion_proof_missing_in_new_snapshot_cannot_reuse_history&gt;.incr_writes">self = &lt;test_codex_r545.TestWriteBoundary testMethod=test_motion_proof_missing_in_new_snapshot_cannot_reuse_history&gt;
+
+    def test_motion_proof_missing_in_new_snapshot_cannot_reuse_history(self):
+        self.servo_on=False
+        reply=self.jog(1)
+&gt;       assert not self.incr_writes(), (reply, self.incr_writes())
+E       AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E       assert not [(2, 1, 0, 5.0, 1.4)]
+E        +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E        +    where incr_writes = &lt;test_codex_r545.TestWriteBoundary testMethod=test_motion_proof_missing_in_new_snapshot_cannot_reuse_history&gt;.incr_writes
+
+test_codex_r545.py:72: AssertionError</failure></testcase><testcase classname="test_codex_r545.TestWriteBoundary" name="test_old_beyond_status_cannot_select_unbounded_joint_jog_on_identity" time="0.002"><failure message="AssertionError: ({'ok': True}, [(1, 1, 0, 5.0)])&#10;assert not [(1, 1, 0, 5.0)]">self = &lt;test_codex_r545.TestWriteBoundary testMethod=test_old_beyond_status_cannot_select_unbounded_joint_jog_on_identity&gt;
+
+    def test_old_beyond_status_cannot_select_unbounded_joint_jog_on_identity(self):
+        # Current controller now inside; published status still says beyond.
+        self.at(1.0,0.0,-1.0)
+        self.warm()
+        msg=self.receive({"cmd":"jog_cont", "axis":0, "vel":5.0, "lease":1})
+        reply=self.send_as(msg, joints_beyond_limit=["X"])
+&gt;       assert not [w for w in self.jog_writes() if w[0]==linuxcnc.JOG_CONTINUOUS and w[1]==1], (reply,self.jog_writes())
+E       AssertionError: ({'ok': True}, [(1, 1, 0, 5.0)])
+E       assert not [(1, 1, 0, 5.0)]
+
+test_codex_r545.py:80: AssertionError</failure></testcase><testcase classname="test_codex_r545.TestWriteBoundary" name="test_reader_lost_in_executor_refuses_the_increment" time="0.001"><failure message="AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])&#10;assert not [(2, 1, 0, 5.0, 1.4)]&#10; +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()&#10; +    where incr_writes = &lt;test_codex_r545.TestWriteBoundary testMethod=test_reader_lost_in_executor_refuses_the_increment&gt;.incr_writes">self = &lt;test_codex_r545.TestWriteBoundary testMethod=test_reader_lost_in_executor_refuses_the_increment&gt;
+
+    def test_reader_lost_in_executor_refuses_the_increment(self):
+        msg=self.receive({"cmd":"jog_cont", "axis":0, "vel":5.0, "lease":1})
+        def lost():
+            self.reader_on=False
+            gateway._servo_hist.clear()
+        reply=self.at_the_write(msg, lost)
+&gt;       assert not self.incr_writes(), (reply, self.incr_writes())
+E       AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E       assert not [(2, 1, 0, 5.0, 1.4)]
+E        +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E        +    where incr_writes = &lt;test_codex_r545.TestWriteBoundary testMethod=test_reader_lost_in_executor_refuses_the_increment&gt;.incr_writes
+
+test_codex_r545.py:67: AssertionError</failure></testcase><testcase classname="test_codex_r545.TestWriteBoundary" name="test_standstill_changed_in_executor_refuses_the_increment" time="0.001"><failure message="AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])&#10;assert not [(2, 1, 0, 5.0, 1.4)]&#10; +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()&#10; +    where incr_writes = &lt;test_codex_r545.TestWriteBoundary testMethod=test_standstill_changed_in_executor_refuses_the_increment&gt;.incr_writes">self = &lt;test_codex_r545.TestWriteBoundary testMethod=test_standstill_changed_in_executor_refuses_the_increment&gt;
+
+    def test_standstill_changed_in_executor_refuses_the_increment(self):
+        msg=self.receive({"cmd":"jog_cont", "axis":0, "vel":5.0, "lease":1})
+        def starts_moving():
+            current().stat.inpos=False
+            current().stat.current_vel=5.0
+            self.hal=[[-0.5, 5.0, False], [0,0,True], [-1,0,True]]
+        reply=self.at_the_write(msg, starts_moving)
+&gt;       assert not self.incr_writes(), (reply, self.incr_writes())
+E       AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E       assert not [(2, 1, 0, 5.0, 1.4)]
+E        +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E        +    where incr_writes = &lt;test_codex_r545.TestWriteBoundary testMethod=test_standstill_changed_in_executor_refuses_the_increment&gt;.incr_writes
+
+test_codex_r545.py:59: AssertionError</failure></testcase><testcase classname="test_codex_r545.TestWriteBoundary" name="test_step_with_broken_serial_is_released_by_off" time="0.001"><failure message="AssertionError: ('machine_off', 'spent', True)&#10;assert MoveOff(kind='step', owner=('step', 1), link=Link(stat=&lt;fake_linuxcnc._Stat object at 0xffff8ff3fbf0&gt;, cmd=&lt;test_sl_ga..., r1=2979361.088215624, pos=-0.5, vel=0.0, inpos=True)], trail=[('unchanged serial', 40), ('finished', 'machine_off')]) is None&#10; +  where MoveOff(kind='step', owner=('step', 1), link=Link(stat=&lt;fake_linuxcnc._Stat object at 0xffff8ff3fbf0&gt;, cmd=&lt;test_sl_ga..., r1=2979361.088215624, pos=-0.5, vel=0.0, inpos=True)], trail=[('unchanged serial', 40), ('finished', 'machine_off')]) = gateway._move_off">self = &lt;test_codex_r545.TestWriteBoundary testMethod=test_step_with_broken_serial_is_released_by_off&gt;
+
+    def test_step_with_broken_serial_is_released_by_off(self):
+        self.cmd.broken.add("jog")
+        self.send_as({"cmd":"jog_incr", "axis":0, "vel":5.0, "distance":1.0})
+        rec=gateway._move_off
+        assert rec.phase == "unclear"
+        self.tick(task_state=linuxcnc.STATE_OFF)
+&gt;       assert gateway._move_off is None, (rec.result, rec.public_phase(), rec.gesture_alive)
+E       AssertionError: ('machine_off', 'spent', True)
+E       assert MoveOff(kind='step', owner=('step', 1), link=Link(stat=&lt;fake_linuxcnc._Stat object at 0xffff8ff3fbf0&gt;, cmd=&lt;test_sl_ga..., r1=2979361.088215624, pos=-0.5, vel=0.0, inpos=True)], trail=[('unchanged serial', 40), ('finished', 'machine_off')]) is None
+E        +  where MoveOff(kind='step', owner=('step', 1), link=Link(stat=&lt;fake_linuxcnc._Stat object at 0xffff8ff3fbf0&gt;, cmd=&lt;test_sl_ga..., r1=2979361.088215624, pos=-0.5, vel=0.0, inpos=True)], trail=[('unchanged serial', 40), ('finished', 'machine_off')]) = gateway._move_off
+
+test_codex_r545.py:95: AssertionError</failure></testcase><testcase classname="test_soft_limit.Classify" name="test_exactly_on_the_axis_limit_is_inside" time="0.000" /><testcase classname="test_soft_limit.Classify" name="test_joint_window_uses_linuxcncs_eps" time="0.000" /><testcase classname="test_soft_limit.Classify" name="test_r539_form_1_narrow_joint_window" time="0.000" /><testcase classname="test_soft_limit.Classify" name="test_r539_form_2_only_the_joint_violated" time="0.000" /><testcase classname="test_soft_limit.Classify" name="test_r539_form_3_opposite_directions_refuse" time="0.000" /><testcase classname="test_soft_limit.Classify" name="test_unknown_inputs_close" time="0.000" /><testcase classname="test_soft_limit.Margin" name="test_mm_inch_degree_and_the_half_width_cap" time="0.000" /><testcase classname="test_soft_limit.Steps" name="test_the_max_mirror" time="0.000" /><testcase classname="test_soft_limit.Steps" name="test_toward_short_far_and_admitted" time="0.000" /><testcase classname="test_soft_limit.FinalAdmission" name="test_any_bound_change_refuses_exactly" time="0.000" /><testcase classname="test_soft_limit.FinalAdmission" name="test_the_end_against_the_actual_bounds" time="0.000" /><testcase classname="test_soft_limit.Synchronized" name="test_homing_c_rule" time="0.000" /><testcase classname="test_soft_limit.Witness" name="test_a_frozen_clock_never_proves" time="0.000" /><testcase classname="test_soft_limit.Witness" name="test_base_after_t0_then_two_periods" time="0.000" /><testcase classname="test_soft_limit.Witness" name="test_invalid_read_or_period_closes" time="0.000" /><testcase classname="test_soft_limit.Witness" name="test_reads_before_t0_never_are_the_base" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_a_passed_stop_echo_is_unclear" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_done_at_target_after_booking" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_fresh_echo_with_frozen_motion_never_releases" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_link_change_never_completes_by_position" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_machine_off_ends_the_motion_half" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_new_serial_books_and_a_step_is_one_shot" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_not_run_needs_the_exact_p0_after_the_fence" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_stop_failed_closes_by_a_later_manual_stop" time="0.000" /><testcase classname="test_soft_limit.Record" name="test_unchanged_serial_is_never_booked" time="0.000" /><testcase classname="test_sl_gateway.TheLimitState" name="test_inside_is_none" time="0.000" /><testcase classname="test_sl_gateway.TheLimitState" name="test_the_axis_gap_is_a_state_too" time="0.000" /><testcase classname="test_sl_gateway.TheLimitState" name="test_x_past_its_joint_min_is_a_state_with_its_away_direction" time="0.000" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_a_competing_start_is_refused" time="0.002" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_a_fresh_echo_with_frozen_motion_never_releases" time="0.002" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_a_reversal_stops_spends_and_refuses" time="0.002" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_a_synchronized_group_and_an_unread_sequence_close" time="0.001" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_an_abort_ends_it_only_once_proven" time="0.002" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_an_unchanged_serial_is_never_booked" time="0.002" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_bounds_moved_between_preparation_and_write_refuse" time="0.001" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_done_at_t_then_spent_until_the_release" time="0.002" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_follow_ups_of_the_gesture_add_no_travel" time="0.002" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_one_bounded_joint_step_into_the_common_interval" time="0.001" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_the_latch_holds_own_non_stop_writes_and_never_a_stop" time="0.002" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_toward_another_axis_a_diagonal_and_no_lease_are_refused" time="0.001" /><testcase classname="test_sl_gateway.TheHeldMoveOff" name="test_without_the_servo_clock_the_move_off_is_closed" time="0.001" /><testcase classname="test_sl_gateway.TheStepMoveOff" name="test_a_short_step_is_refused" time="0.001" /><testcase classname="test_sl_gateway.TheStepMoveOff" name="test_a_step_is_a_one_shot_and_ends_without_a_packet" time="0.001" /><testcase classname="test_sl_gateway.TheStepMoveOff" name="test_a_step_off_a_max_limit_goes_by_its_distances_sign" time="0.001" /><testcase classname="test_sl_gateway.TheExceptions" name="test_unknown_kins_never_falls_into_the_fallback" time="0.001" /><testcase classname="test_sl_reader.TheReaderBracketsTheServoWitness" name="test_a_missing_clock_drops_it_too" time="0.471" /><testcase classname="test_sl_reader.TheReaderBracketsTheServoWitness" name="test_a_missing_pin_drops_the_whole_bracket" time="0.483" /><testcase classname="test_sl_reader.TheReaderBracketsTheServoWitness" name="test_every_snapshot_carries_one_bracket_read_in_it" time="0.472" /><testcase classname="test_sl_reader.TheReaderBracketsTheServoWitness" name="test_no_bracket_without_the_gateway_asking" time="0.476" /></testsuite></testsuites>

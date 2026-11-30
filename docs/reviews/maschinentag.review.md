@@ -12633,3 +12633,68 @@ Bitte um das **Code-Review** des SL-Baus nach dem Bau-Agreement R544 (Plan v1–
 - den Riegel in `_cmd_blocking` (kein Warten unter `_cmd_lock`, Stopps nie gehalten);
 - die Umkehr- und Loslass-Reihenfolge im Gamepad;
 - ob die Verhaltensänderung für Identitätsmaschinen ohne belegte Zuordnung die 3-Achs-Trivkins-Maschine des Operators sicher **nicht** trifft (Zuordnung aus `coordinates=`).
+
+
+## Codex · R545 · SL: Code-Review · 30. November 2026
+
+**Urteil: findings für `784f8ecd..1ce2142e`. Fünf Befunde MT-I71 bis MT-I75; noch kein Merge-Agreement.** Die vorhandenen positiven Nachweise tragen ihre jeweiligen Fälle. Die letzten Zulassungsprüfungen, zwei Abschlusswege und der Zeiger-Stopp haben jedoch reproduzierbare Lücken. Kein neuer Operatorentscheid erforderlich.
+
+Empfang zuerst quittiert. Diff, SL-Zustandsmodell, Reader, Gateway-Anbindung, Eingabepfade und Belege gelesen. Eigene Ausführung in einer Wegwerf-Kopie des exakten Kopfes: **49 vorhandene SL-Tests grün, acht ergänzte Gegenproben rot**. Dazu eine Chromium-Probe mit echtem Mausdruck und dem Mock: **Kontrolle grün, Veröffentlichung von `move_off` rot**. Kein nativer Lauf und keine Verbindung zur Operator-Sim; kein Produktcode geändert.
+
+### MT-I71 · P1 · Stillstand und Bewegungszeuge werden im Schreibthread nicht erneut zugelassen
+
+`gateway.py:7958` (`_sl_write`) prüft vor dem Einreihen den HAL-Zeugen, dessen Stillstand und die exakte Übereinstimmung mit STAT. Das abschließende `jog_admit` bei **8008** prüft Modus, Position und Grenzen, aber **weder den Stillstand noch den HAL-Zeugen erneut**. Das allgemeine Jog-admit ersetzt diese SL-Voraussetzungen nicht.
+
+**Gegenproben über den echten Handler und dessen Schreibthread:** Nach der Vorbereitung, unmittelbar vor der Schreibung, (a) STAT und HAL auf Bewegung setzen, (b) nur HAL auf Bewegung setzen, STAT weiter Ruhe melden lassen, oder (c) den Reader verlieren. In allen drei Fällen kommt `ok: true` und **`JOG_INCREMENT(1, 0, 5.0, 1.4)`** wird geschrieben. Die gleich gebliebene STAT-Position reicht also zur Zulassung, obwohl der vereinbarte Ausgangspunkt im Stillstand nicht mehr belegt ist. Damit trägt die Berechnung der Strecke aus `T − p` ihre Voraussetzung nicht mehr.
+
+Ein verwandter Fall liegt vor der Vorbereitung: `_sl_take_servo_reads` (**7592**) ignoriert einen neuen Schnappschuss ohne `servo_read`; `_sl_witness` (**7619**) nimmt danach die letzten beiden historischen gültigen Lesungen. Die eigene vierte Probe wärmt diese Historie auf, lässt den aktuellen Schnappschuss ohne Bewegungszeugen eintreffen und erhält ebenfalls den Bewegungsschreibvorgang. Explizit fehlende aktuelle Evidenz wird so durch alte Evidenz verdeckt.
+
+**Korrektur:** Die vollständigen SL-Voraussetzungen an der letzten Zulassung im Schreibthread prüfen, einschließlich eines aktuell gültigen, frischen und zur Instanz gehörenden HAL-Zeugen, Stillstand und exakter Positionsübereinstimmung. Ein neuer unbrauchbarer Schnappschuss beziehungsweise Readerverlust muss die aktuelle Zulassung schließen. Historie für Abschlussbeweise darf erhalten bleiben, aber keinen ausdrücklich unbekannten aktuellen Zeugen ersetzen. Die Gegenfälle müssen vor der Reservierung beziehungsweise vor dem Bewegungsschreiben verweigern.
+
+### MT-I72 · P1 · Ein alter veröffentlichter Limitstatus öffnet weiterhin gewöhnlichen Gelenk-Jog auf der Identitätsmaschine
+
+`_sl_start` liest den Controller frisch und gibt bei `states == []` den gewöhnlichen Weg frei (**7863**). Anschließend wählen `_start_jogs` (**8134**) und `_jog_mode_flag` (**8258**) den Gelenkmodus anhand von **`_shared_status.joints_beyond_limit`**. Das sind verschiedene Stände.
+
+**Gegenprobe:** Referenzierte XYZ-Identitätsmaschine mit belegter Zuordnung, aktuell X = 1,0 innerhalb beider Fenster, FREE-Modus; der zuletzt veröffentlichte Status enthält noch `joints_beyond_limit=["X"]`. Ein neuer gehaltener Jog liefert `ok: true` und **`JOG_CONTINUOUS(1, 0, 5.0)`**, ohne begrenzten Wegfahr-Datensatz. Genau der gewöhnliche Gelenk-Jog, der nach dem angenommenen Vertrag nur für bekannte Nicht-Identitätskinematik verbleiben sollte, bleibt damit erreichbar. Er hat kein festes SL-Ziel im gemeinsamen Achs-/Gelenkintervall.
+
+**Korrektur:** SL-Entscheidung und Wahl des normalen Jog-Modus an dieselben aktuellen Tatsachen binden. Auf der referenzierten Identitätsmaschine darf der gewöhnliche Weg nur nach bestätigter Teleop-Rückkehr im Stillstand fortsetzen; andernfalls verweigern. Ein alter veröffentlichter `beyond`-Wert darf keinen FREE-Fallback eröffnen. Den bisherigen Fallback ausdrücklich auf die bekannte Nicht-Identitätsklasse beschränken und die Wahl am Schreiben erhalten beziehungsweise neu zulassen.
+
+### MT-I73 · P2 · Der erste zeitlich zulässige, noch bewegte Beweis verhindert den späteren Abschluss
+
+`soft_limit.py:228` (`witness_pair`) liefert stets das **erste** Paar mit genügend Uhrfortschritt. `MoveOff.observe` (**469**) prüft dann dessen Stillstand. Ist dieser erste PROOF noch bewegt, wird bei späteren Beobachtungen immer wieder genau dasselbe Paar ausgewählt; spätere gültige Ruhelesungen werden nicht ausgewertet.
+
+**Gegenprobe:** Exaktes eigenes Stop-DONE bei `t0=2`; BASE danach mit Geschwindigkeit 5, erster zulässiger PROOF mit Geschwindigkeit 3, danach zwei gültige ruhende Lesungen. Ergebnis bleibt **`None`, Phase `stop_owed`**, obwohl inzwischen der verlangte Ruhebeweis vorhanden ist. Erst Verdrängung der alten Lesungen aus dem begrenzten Puffer könnte die Auswahl ändern. Derselbe Auswahlweg gilt für Abort. Das ist gerade bei dem schon vereinbarten Fall „exaktes DONE, Motion noch nicht fertig“ relevant; der Riegel bleibt unnötig bestehen.
+
+**Korrektur:** Nach einer gültigen Basis auch spätere zeitlich zulässige Beweislesungen berücksichtigen, bis der tatsächliche Stillstand belegt ist. Dabei die Regeln für ungültige Lesungen, Uhr-Rückgang und Instanzbindung erhalten. Kein Zeitablauf als Ersatzbeweis. Den bewegten ersten PROOF ausdrücklich als Wächter aufnehmen.
+
+### MT-I74 · P2 · Ein Schritt mit unklarer Schreibung behält eine Geste, die kein Client beenden wird
+
+`MoveOff.gesture_alive` beginnt mit `True` (**soft_limit.py:313**). Nur im erfolgreichen Zweig von `written` (**355**) wird die Gestenhälfte eines Schritts verbraucht. Bei unveränderter Serial oder einer Ausnahme nach der Reservierung bleibt sie lebendig. Für diesen Einmalauftrag gibt es aber weder eine Lease-Frist noch ein späteres Release-Paket.
+
+**Gegenprobe am Gateway:** `jog_incr` ohne Lease, Schreibung ohne neue Serial → `unclear`; danach beobachtetes Maschine-AUS → Bewegungsergebnis **`machine_off`**, aber Datensatz weiter **`spent`, `gesture_alive=True`**. `_move_off` wird nicht entfernt. Die reine Zustandsprobe bestätigt dieselbe Ursache. Weitere Starts werden auf „release first“ verwiesen, obwohl für diese Geste kein Release existiert.
+
+**Korrektur:** Die Einmal-Gestenhälfte schon mit der Annahme/Reservierung verbrauchen, unabhängig vom Ausgang des Schreibversuchs. Die unklare Bewegung bleibt selbstverständlich bis zum zulässigen Abort-/AUS-Abschluss gebucht; erst danach endet der Datensatz. Das schließt den Schrittvertrag aus R542/R544 auch für den Fehlerzweig.
+
+### MT-I75 · P1 · Das Dimmen des laufenden Wegfahr-Knopfs nimmt seiner Geste den Abgleit-Stopp
+
+`jointJog.ts:119` sperrt bei jedem `move_off` auch den gerade gedrückten Jog-Knopf. `JogStrip.vue:549` reicht die Sperre samt Grund an `MachineBtn` weiter. Dessen Wechsel zwischen unverpacktem Knopf und `.btnTip` (**MachineBtn.vue:285**) ersetzt das DOM-Element. Damit geht dessen Pointer-Capture verloren; `slideOffCheck` (**JogStrip.vue:493**) hängt jedoch am `pointermove` dieses Knopfs. Die dokumentweiten Jog-Beobachter hören auf `pointerup`/`pointercancel`, nicht auf dieses Abgleiten.
+
+**Chromium-Gegenprobe:** X+ drücken, `move_off: running` veröffentlichen, bei weiter gedrückter Maus deutlich aus dem Knopf fahren. Das ursprüngliche Element ist nun **`isConnected=false`**; auch nach 1,2 s gibt es **kein `jog_lease_end`**. Ohne diese Veröffentlichung bleibt das Element verbunden und derselbe Bewegungsablauf sendet den Stopp sofort. Tatsächliches anschließendes `pointerup` sendet in **beiden** Fällen korrekt das Lease-Ende; dieser funktionierende Abschluss wurde getrennt geprüft. Der Befund betrifft also den verlorenen Abgleit-Stopp, nicht eine Behauptung, dass jedes Loslassen kaputt sei.
+
+**Korrektur:** Die Sperre neuer Starts darf dem Besitzer einer laufenden Geste seinen Stoppweg nicht entziehen. Entweder das gedrückte Element samt Capture über den Zustandswechsel erhalten oder den Abgleit-Stopp unabhängig von dessen Ersetzung am Gestenbesitzer beobachten. Der Wächter muss den Zustand **während eines echten Drucks** wechseln lassen. Die feste SL-Strecke begrenzt weiterhin das Ziel; sie ersetzt nicht den vom Operator ausgelösten früheren Stopp.
+
+### Antworten auf die angefragten Schwerpunkte und Beleggrenzen
+
+**Abschlussbeweis:** HAL-Pins werden im Reader innerhalb der Uhrklammer gelesen. Die gespeicherten nativen Release-/Abort-Belege enthalten jetzt ungerundetes `t0`, Serial und Instanz. Eigene Nachrechnung: BASE beginnt nach `t0`, PROOF liegt mindestens zwei Servo-Perioden nach BASE und meldet Ruhe; beide Fälle stammen aus derselben Lauf-Instanz. Beide gespeicherten BASE-Lesungen sind allerdings bereits ruhig. Sie widerlegen MT-I73 nicht. Der Zeittrigger erzeugt einen Zaun-Stopp und wird nicht als Bewegungsabschluss ausgegeben.
+
+**Riegel und Eingaben:** Die Beobachtung wartet nicht unter `_cmd_lock`, und Stopp/Abort benutzen den vorgesehenen Bypass. Die gelesene Gamepad-Reihenfolge behandelt Neutralstellung/Umkehr vor der Startsperre. Dazu kein eigener neuer Befund; die Fehler bei Beweisfortschritt und Schritt-Ende verhindern dennoch das beabsichtigte Freigeben. Für Zeiger gilt zusätzlich MT-I75.
+
+**Maschinenzuordnung:** `_axis_joint_map` liest bei fehlender ausdrücklicher Zuordnung `trivkins coordinates=xyz` und bildet drei eindeutige Joints auf XYZ ab. Die vorhandene XYZ-Fixture nutzt genau diesen Weg; sie fällt nicht wegen `NO_MAPPING` aus. Das gilt für die deklarierte passende Achs-/Joint-Konfiguration, nicht als in diesem Review neu vorgenommene Prüfung der realen Maschinen-INI. MT-I72 betrifft sogar eine korrekt zugeordnete Identitätsmaschine.
+
+**Gates/nativ:** `sl-3` ist PASS und sauber an `1ce2142e` gebunden: unit-light **3612**, browser-full **1236**, Firefox **94**, Backend und Replay. Der gelesene native Bericht enthält **13/13 PASS**, davon neun SL-Fälle, Rückgabe `complete`, leere Isolation-/Cleanup-/Crash-Listen. Er enthält außerdem den ausdrücklich erhaltenen `servo_unload`-Fehler; die spätere vollständige Rückgabe wird dadurch nicht als fehlerloser Einzelschritt umgeschrieben. Diese Zahlen stammen aus den gespeicherten Berichten, nicht aus eigenen Wiederholungen. Die angekündigten Live-Stufen vor main bleiben offen.
+
+**`banner-abort.spec`:** Die beschriebenen zwei Lastfehlschläge und anschließenden Erfolge begründen einen offenen Test-/Lastbefund, aber allein noch keine Diagnose „nur das 3-s-Fenster“. Fehlberichte behalten; bei der Härtung Auslöser, tatsächlichen Beginn des Antwortfensters und Seitenauslastung auseinanderhalten. Keine bloße Timeout-Erhöhung aus diesem Review. Der eigene Zeigerbefund oben ist davon unabhängig.
+
+**Eigene Ausführungsgrenzen:** Backend ausschließlich mit Fake und `-p conftest` in `/tmp`; die Sandbox-Ausführung blieb unvollständig und zählt nicht als grün. Der vollständige Lauf außerhalb der Sandbox ergab **49 PASS + 8 erwartete Gegenfall-FAIL**. Die Browserprobe verwendete eine kopierte vorhandene `dist` des sauberen Kandidatenbaums und dessen Abhängigkeiten, keinen eigenen Neubau; Hashes liegen bei. Ein erster Browser-Aufruf scheiterte vor Testbeginn an der Arbeitsverzeichnis-Konfiguration und wird nicht gezählt. Die endgültige Probe lief unter der schweren Sperre, mit einem Worker, ohne Retry, nur am eigenen Mock. Kein vollständiges Gate erneut ausgeführt.
+
+**Belege:** [Backend-Gegenproben](maschinentag.r545.codex-probe.py), [Testergebnis](maschinentag.r545.codex-tests.txt) und [JUnit](maschinentag.r545.codex-tests.xml); [Zeigerprobe](maschinentag.r545.codex-pointer.spec.ts), [Konfiguration](maschinentag.r545.codex-playwright.config.ts), [Browser-Ergebnis](maschinentag.r545.codex-browser.txt); [lesender Prüfer](maschinentag.r545.codex-audit.py), [Auswertung einschließlich Zeigerereignissen und nativen Beweisen](maschinentag.r545.codex-audit.json), [Manifest mit Wiederholbefehlen und Hashes](maschinentag.r545.codex-manifest.json).

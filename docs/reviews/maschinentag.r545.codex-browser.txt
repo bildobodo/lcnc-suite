@@ -1,0 +1,51 @@
+
+Running 2 tests using 1 worker
+
+(node:3164880) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3164880) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [e2e] › e2e/codex-r545.spec.ts:7:1 › slide-off stops its pointer with move_off publication=false (1.6s)
+  ✘  2 [e2e] › e2e/codex-r545.spec.ts:7:1 › slide-off stops its pointer with move_off publication=true (2.6s)
+
+
+  1) [e2e] › e2e/codex-r545.spec.ts:7:1 › slide-off stops its pointer with move_off publication=true 
+
+    Error: Slide-off must end the held pointer without waiting for pointerup
+
+    Slide-off must end the held pointer without waiting for pointerup
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m1[39m
+    Received: [31m0[39m
+
+    Call Log:
+    - Timeout 1200ms exceeded while waiting on the predicate
+
+      34 |     try {
+      35 |       await expect.poll(async()=> (await commands()).filter((c:any)=>c.cmd==='jog_lease_end').length,
+    > 36 |         {timeout:1200,message:'Slide-off must end the held pointer without waiting for pointerup'}).toBe(1);
+         |                                                                                                     ^
+      37 |     } finally {
+      38 |       writeFileSync(`/tmp/codex-r545-review/pointer-${recordAppears}.json`,JSON.stringify({recordAppears,
+      39 |         heldElementConnected:await page.evaluate(()=>(window as any).__heldR545.isConnected), commands:await commands()},null,2));
+        at /tmp/codex-r545-review/tree/lcnc-webui/e2e/codex-r545.spec.ts:36:101
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/codex-r545-slide-off-stops-880a9-h-move-off-publication-true-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/codex-r545-slide-off-stops-880a9-h-move-off-publication-true-e2e/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/codex-r545-slide-off-stops-880a9-h-move-off-publication-true-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/codex-r545-slide-off-stops-880a9-h-move-off-publication-true-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [e2e] › e2e/codex-r545.spec.ts:7:1 › slide-off stops its pointer with move_off publication=true 
+  1 passed (4.9s)

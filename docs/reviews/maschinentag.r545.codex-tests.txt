@@ -1,0 +1,147 @@
+FFFFFFFF.................................................                [100%]
+=================================== FAILURES ===================================
+_______ test_stop_proof_may_reach_rest_after_the_first_eligible_bracket ________
+
+    def test_stop_proof_may_reach_rest_after_the_first_eligible_bracket():
+        rec=record()
+        rec.end_gesture("release")
+        stop=rec.stop_began("stop", 41)
+        rec.stop_written(stop, 42)
+        rec.observe(2.0, 42, True, False, [], .001, 1e-6)
+        rec.observe(2.02, 42, True, False,
+                    [sr(2.01, vel=5, inpos=False), sr(2.02, vel=3, inpos=False)], .001, 1e-6)
+        assert not rec.finished
+        rec.observe(2.04, 42, True, False, [sr(2.03), sr(2.04)], .001, 1e-6)
+>       assert rec.result == "stopped", (rec.result, rec.public_phase(), rec.evidence)
+E       AssertionError: (None, 'stop_owed', None)
+E       assert None == 'stopped'
+E        +  where None = MoveOff(kind='held', owner=('test', 1), link=<object object at 0xffffa1d81aa0>, link_seq=1, axis=0, letter='X', joint=...True), ServoRead(r0=2.04, clock_a=2.04, clock_b=2.04, r1=2.0401000000000002, pos=-0.3, vel=0.0, inpos=True)], trail=[]).result
+
+test_codex_r545.py:30: AssertionError
+___ test_unsent_serial_step_can_end_on_machine_off_without_a_release_packet ____
+
+    def test_unsent_serial_step_can_end_on_machine_off_without_a_release_packet():
+        rec=record("step")
+        # Fresh reservation, its channel write returned without a new serial.
+        rec.gesture_alive=True
+        rec.jog_serial=rec.booked_t=None
+        rec.written(40, 1.0)
+        assert rec.phase == "unclear"
+        rec.observe(2.0, None, False, True, [], .001, 1e-6)
+>       assert rec.ended, (rec.result, rec.public_phase(), rec.gesture_alive)
+E       AssertionError: ('machine_off', 'spent', True)
+E       assert False
+E        +  where False = MoveOff(kind='step', owner=('test', 1), link=<object object at 0xffffa1d81a70>, link_seq=1, axis=0, letter='X', joint=...t='machine_off', booked_t=None, evidence=None, reads=[], trail=[('unchanged serial', 40), ('finished', 'machine_off')]).ended
+
+test_codex_r545.py:41: AssertionError
+_ TestWriteBoundary.test_hal_motion_changed_with_stale_stat_refuses_the_increment _
+
+self = <test_codex_r545.TestWriteBoundary testMethod=test_hal_motion_changed_with_stale_stat_refuses_the_increment>
+
+    def test_hal_motion_changed_with_stale_stat_refuses_the_increment(self):
+        msg=self.receive({"cmd":"jog_cont", "axis":0, "vel":5.0, "lease":1})
+        def starts_moving():
+            self.hal=[[-0.5, 5.0, False], [0,0,True], [-1,0,True]]
+        reply=self.at_the_write(msg, starts_moving)
+>       assert not self.incr_writes(), (reply, self.incr_writes())
+E       AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E       assert not [(2, 1, 0, 5.0, 1.4)]
+E        +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E        +    where incr_writes = <test_codex_r545.TestWriteBoundary testMethod=test_hal_motion_changed_with_stale_stat_refuses_the_increment>.incr_writes
+
+test_codex_r545.py:87: AssertionError
+_ TestWriteBoundary.test_motion_proof_missing_in_new_snapshot_cannot_reuse_history _
+
+self = <test_codex_r545.TestWriteBoundary testMethod=test_motion_proof_missing_in_new_snapshot_cannot_reuse_history>
+
+    def test_motion_proof_missing_in_new_snapshot_cannot_reuse_history(self):
+        self.servo_on=False
+        reply=self.jog(1)
+>       assert not self.incr_writes(), (reply, self.incr_writes())
+E       AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E       assert not [(2, 1, 0, 5.0, 1.4)]
+E        +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E        +    where incr_writes = <test_codex_r545.TestWriteBoundary testMethod=test_motion_proof_missing_in_new_snapshot_cannot_reuse_history>.incr_writes
+
+test_codex_r545.py:72: AssertionError
+_ TestWriteBoundary.test_old_beyond_status_cannot_select_unbounded_joint_jog_on_identity _
+
+self = <test_codex_r545.TestWriteBoundary testMethod=test_old_beyond_status_cannot_select_unbounded_joint_jog_on_identity>
+
+    def test_old_beyond_status_cannot_select_unbounded_joint_jog_on_identity(self):
+        # Current controller now inside; published status still says beyond.
+        self.at(1.0,0.0,-1.0)
+        self.warm()
+        msg=self.receive({"cmd":"jog_cont", "axis":0, "vel":5.0, "lease":1})
+        reply=self.send_as(msg, joints_beyond_limit=["X"])
+>       assert not [w for w in self.jog_writes() if w[0]==linuxcnc.JOG_CONTINUOUS and w[1]==1], (reply,self.jog_writes())
+E       AssertionError: ({'ok': True}, [(1, 1, 0, 5.0)])
+E       assert not [(1, 1, 0, 5.0)]
+
+test_codex_r545.py:80: AssertionError
+_____ TestWriteBoundary.test_reader_lost_in_executor_refuses_the_increment _____
+
+self = <test_codex_r545.TestWriteBoundary testMethod=test_reader_lost_in_executor_refuses_the_increment>
+
+    def test_reader_lost_in_executor_refuses_the_increment(self):
+        msg=self.receive({"cmd":"jog_cont", "axis":0, "vel":5.0, "lease":1})
+        def lost():
+            self.reader_on=False
+            gateway._servo_hist.clear()
+        reply=self.at_the_write(msg, lost)
+>       assert not self.incr_writes(), (reply, self.incr_writes())
+E       AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E       assert not [(2, 1, 0, 5.0, 1.4)]
+E        +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E        +    where incr_writes = <test_codex_r545.TestWriteBoundary testMethod=test_reader_lost_in_executor_refuses_the_increment>.incr_writes
+
+test_codex_r545.py:67: AssertionError
+_ TestWriteBoundary.test_standstill_changed_in_executor_refuses_the_increment __
+
+self = <test_codex_r545.TestWriteBoundary testMethod=test_standstill_changed_in_executor_refuses_the_increment>
+
+    def test_standstill_changed_in_executor_refuses_the_increment(self):
+        msg=self.receive({"cmd":"jog_cont", "axis":0, "vel":5.0, "lease":1})
+        def starts_moving():
+            current().stat.inpos=False
+            current().stat.current_vel=5.0
+            self.hal=[[-0.5, 5.0, False], [0,0,True], [-1,0,True]]
+        reply=self.at_the_write(msg, starts_moving)
+>       assert not self.incr_writes(), (reply, self.incr_writes())
+E       AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E       assert not [(2, 1, 0, 5.0, 1.4)]
+E        +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E        +    where incr_writes = <test_codex_r545.TestWriteBoundary testMethod=test_standstill_changed_in_executor_refuses_the_increment>.incr_writes
+
+test_codex_r545.py:59: AssertionError
+______ TestWriteBoundary.test_step_with_broken_serial_is_released_by_off _______
+
+self = <test_codex_r545.TestWriteBoundary testMethod=test_step_with_broken_serial_is_released_by_off>
+
+    def test_step_with_broken_serial_is_released_by_off(self):
+        self.cmd.broken.add("jog")
+        self.send_as({"cmd":"jog_incr", "axis":0, "vel":5.0, "distance":1.0})
+        rec=gateway._move_off
+        assert rec.phase == "unclear"
+        self.tick(task_state=linuxcnc.STATE_OFF)
+>       assert gateway._move_off is None, (rec.result, rec.public_phase(), rec.gesture_alive)
+E       AssertionError: ('machine_off', 'spent', True)
+E       assert MoveOff(kind='step', owner=('step', 1), link=Link(stat=<fake_linuxcnc._Stat object at 0xffff8ff3fbf0>, cmd=<test_sl_ga..., r1=2979361.088215624, pos=-0.5, vel=0.0, inpos=True)], trail=[('unchanged serial', 40), ('finished', 'machine_off')]) is None
+E        +  where MoveOff(kind='step', owner=('step', 1), link=Link(stat=<fake_linuxcnc._Stat object at 0xffff8ff3fbf0>, cmd=<test_sl_ga..., r1=2979361.088215624, pos=-0.5, vel=0.0, inpos=True)], trail=[('unchanged serial', 40), ('finished', 'machine_off')]) = gateway._move_off
+
+test_codex_r545.py:95: AssertionError
+=========================== short test summary info ============================
+FAILED test_codex_r545.py::test_stop_proof_may_reach_rest_after_the_first_eligible_bracket
+FAILED test_codex_r545.py::test_unsent_serial_step_can_end_on_machine_off_without_a_release_packet
+FAILED test_codex_r545.py::TestWriteBoundary::test_hal_motion_changed_with_stale_stat_refuses_the_increment
+FAILED test_codex_r545.py::TestWriteBoundary::test_motion_proof_missing_in_new_snapshot_cannot_reuse_history
+FAILED test_codex_r545.py::TestWriteBoundary::test_old_beyond_status_cannot_select_unbounded_joint_jog_on_identity
+FAILED test_codex_r545.py::TestWriteBoundary::test_reader_lost_in_executor_refuses_the_increment
+FAILED test_codex_r545.py::TestWriteBoundary::test_standstill_changed_in_executor_refuses_the_increment
+FAILED test_codex_r545.py::TestWriteBoundary::test_step_with_broken_serial_is_released_by_off
+[GC] +2088ms gen=2 duration=11.4ms collected=5596 uncollectable=0
+[GC] +2096ms gen=2 duration=8.0ms collected=0 uncollectable=0
+[GC] +2103ms gen=2 duration=7.5ms collected=0 uncollectable=0
+[GC] +2110ms gen=2 duration=7.1ms collected=0 uncollectable=0
+[GC] +2118ms gen=2 duration=7.3ms collected=0 uncollectable=0
+[GC] +2125ms gen=2 duration=7.4ms collected=0 uncollectable=0

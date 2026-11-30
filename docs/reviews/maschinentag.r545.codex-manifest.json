@@ -1,0 +1,72 @@
+{
+  "review": "R545",
+  "verdict": "findings",
+  "created_at": "2026-11-30T13:58:27.382261+00:00",
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "product_head": "1ce2142e3b6fe3dcad63a3053a781d85325fbf67",
+  "document_head_at_append": "7dd988d994a75c6ea1482e9ff804824961637491",
+  "review_file": "docs/reviews/maschinentag.review.md",
+  "append_line": 12638,
+  "before_sha256": "4d39b91fdb05f5834babe495ec8f2b6d677e3e0e4f471c0e347640756f5debeb",
+  "after_sha256": "525cab51e29aa8c6a6086b34a8a81869f0a75fe83875e71788b549b65c83751e",
+  "appended_sha256": "4a484cc489e8d70f3684e88ce51077047b43c600ca33a33b9ae6abfb4f128948",
+  "prefix_preserved": true,
+  "findings": [
+    "MT-I71",
+    "MT-I72",
+    "MT-I73",
+    "MT-I74",
+    "MT-I75"
+  ],
+  "evidence": {
+    "docs/reviews/maschinentag.r545.codex-probe.py": "c21f630ba61a96045d0589834fc73112dff642d4c318e476574f4e71fe92df90",
+    "docs/reviews/maschinentag.r545.codex-tests.txt": "49c44ff1e94bc7254528acb426ab00939da7360e24d80f840b38d95f7d980424",
+    "docs/reviews/maschinentag.r545.codex-tests.xml": "ffe167dfee245a7c24e1bf9804452aeb17127aad2a04c80e85fd32c173371f83",
+    "docs/reviews/maschinentag.r545.codex-pointer.spec.ts": "03ce18c1ad9c6da7dbbcd7d339efdb374b3c5d8a852705300d5ee937adfccc84",
+    "docs/reviews/maschinentag.r545.codex-playwright.config.ts": "a0a5d14407870414946319ab89a317b8dca1307bbad9e83871efbf66f9257339",
+    "docs/reviews/maschinentag.r545.codex-browser.txt": "2155c640f09265f5b23f1b2d0346379db428d6c427e8b9c3fddb5d3c48ba122e",
+    "docs/reviews/maschinentag.r545.codex-audit.py": "2babff7009f5dbad799282e039d8e91a481e15ca549b0b9fa8272f4785fe5ca2",
+    "docs/reviews/maschinentag.r545.codex-audit.json": "8245bdb8b7dd508322f8d9712780225a5f71bf183ea424dd3b312b379cc76fb1",
+    "docs/reviews/maschinentag.r545.codex-dist-hashes.json": "16f6bed7c3f88f055c3245c32372c889d70a8b5af367d19312d16fd3870cbdab",
+    "docs/reviews/maschinentag.r545.codex-sandbox.txt": "20e75777b0e2162dae0cbf93a1bcd48f21da7cc344978bd9f4c5895adbfc6bc5"
+  },
+  "saved_reports": {
+    "/home/cnc/gate-tmp/sl-3.json": "f41a8c8ac92a412bd6128474ec1d2d63322aafa919dc2a439a86b80667bec7bf",
+    "/home/cnc/claude-work/softlimit/natives/runs/20261130T134733-sl/report.json": "a5a7094d620901ca078c87256ae4a63015283e3cbf4e78dbbafc6062832d65d8",
+    "/tmp/codex-r545-review/tests-final.txt": "49c44ff1e94bc7254528acb426ab00939da7360e24d80f840b38d95f7d980424",
+    "/tmp/codex-r545-review/tests-final.xml": "ffe167dfee245a7c24e1bf9804452aeb17127aad2a04c80e85fd32c173371f83",
+    "/tmp/codex-r545-review/browser-final.txt": "2155c640f09265f5b23f1b2d0346379db428d6c427e8b9c3fddb5d3c48ba122e",
+    "/tmp/codex-r545-review/browser.json": "59c59c059de338255c4795c81c756b46070fe28cc3104d44ed95e1332f8c45ec",
+    "/tmp/codex-r545-review/dist-hashes.json": "16f6bed7c3f88f055c3245c32372c889d70a8b5af367d19312d16fd3870cbdab",
+    "/tmp/codex-r545-review/tree/lcnc-gateway/test_codex_r545.py": "c21f630ba61a96045d0589834fc73112dff642d4c318e476574f4e71fe92df90",
+    "/tmp/codex-r545-review/tree/lcnc-webui/e2e/codex-r545.spec.ts": "03ce18c1ad9c6da7dbbcd7d339efdb374b3c5d8a852705300d5ee937adfccc84",
+    "/tmp/codex-r545-review/tree/lcnc-webui/playwright.r545.config.ts": "a0a5d14407870414946319ab89a317b8dca1307bbad9e83871efbf66f9257339"
+  },
+  "execution": {
+    "backend": "49 existing SL tests passed, 8 new counterchecks failed; fake LinuxCNC, -p conftest, own archive in /tmp.",
+    "browser": "1 control passed, 1 countercheck failed; Chromium mouse, own per-worker mock, no retry; heavy lock released.",
+    "frontend_dist": "Copied existing dist from candidate worktree at the exact clean head; no independent rebuild. See codex-dist-hashes.json.",
+    "native": "No reviewer native/live run; saved 13/13 report and stop proof timings audited.",
+    "incomplete_attempts": [
+      "Sandbox pytest was terminated by timeout and is not a green result.",
+      "First browser invocation ran from the wrong working directory and failed before test start.",
+      "An exploratory backend probe outside the final eight was removed; only tests-final.xml is counted."
+    ]
+  },
+  "reproduce": {
+    "setup": "Archive 1ce2142e into /tmp/codex-r545-review/tree. Copy codex-probe.py to lcnc-gateway/test_codex_r545.py; copy pointer spec and config to lcnc-webui/e2e/codex-r545.spec.ts and lcnc-webui/playwright.r545.config.ts. Use isolated test dependencies and candidate dist.",
+    "backend_cwd": "/tmp/codex-r545-review/tree/lcnc-gateway",
+    "backend_command": "PYTHONDONTWRITEBYTECODE=1 LCNC_LOG_DIR=/tmp/codex-r545-review/logs /home/cnc/lcnc-suite-sl/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p conftest -p no:cacheprovider test_soft_limit.py test_sl_gateway.py test_sl_reader.py test_codex_r545.py --junitxml=/tmp/codex-r545-review/tests-final.xml",
+    "browser_cwd": "/tmp/codex-r545-review/tree/lcnc-webui",
+    "browser_command": "python3 -I /tmp/codex-r545-review/tree/scripts/test_support/heavy_lock.py --who codex-r545-pointer --wait 0 -- timeout -k 5 60 ./node_modules/.bin/playwright test -c playwright.r545.config.ts",
+    "audit": "python3 /tmp/codex-r545-review/audit.py (reads saved reports and final artifacts only)"
+  },
+  "limits": [
+    "No native/live test rerun; native numbers are audited saved evidence.",
+    "Fake LinuxCNC and per-worker browser mock only; no product code edited.",
+    "Browser used copied candidate dist; no independent frontend rebuild.",
+    "Initial sandbox pytest timeout and initial browser configuration failure are not successful runs.",
+    "No complete round or merge gate rerun by reviewer."
+  ],
+  "operator_question": null
+}
