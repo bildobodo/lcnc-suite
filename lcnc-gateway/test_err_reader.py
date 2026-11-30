@@ -7,6 +7,7 @@ red are listed in docs/testing.md ("The message reader")."""
 import ast
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -22,6 +23,21 @@ import err_reader as rd
 
 INST = (4242, 777)
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _die_with_parent() -> None:
+    """In the child, before exec: SIGKILL when the test process dies — no
+    reader (or fake instance) outlives a killed or timed-out test run
+    (coordinator 2026-11-30: a mutant's reader ran on for 6 h)."""
+    import ctypes
+    libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0:     # PR_SET_PDEATHSIG
+        os._exit(97)
+
+
+def spawn_reaped(argv, **kw):
+    """subprocess.Popen whose child dies with this process."""
+    return subprocess.Popen(argv, preexec_fn=_die_with_parent, **kw)
 
 
 class Clock:
@@ -563,6 +579,112 @@ class TestTheDrainPathWritesNoFile(unittest.TestCase):
         self.check("err_core.py", {"ReaderCore", "Stream"})
 
 
+class TestTheCSinkIsBounded(unittest.TestCase):
+    """The C output's sink holds at most its budget per process; the rest is
+    read (the C writers never block), dropped and counted — `cd` in the
+    pings (coordinator 2026-11-30: an unbounded sink filled the disk)."""
+
+    def test_budget_then_dropped_and_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "c.log")
+            r, w = os.pipe()
+            os.set_blocking(w, False)
+            stop = threading.Event()
+            writer = rd.Writer(rd.LogHandoff(), stop, emit=lambda *a, **k: None, sink_path=lambda: path,
+                               budget=1000)
+            writer.cpipe_r = r
+            t = threading.Thread(target=writer.run, daemon=True)
+            t.start()
+            for _ in range(5):
+                os.write(w, b"c" * 1000)
+            deadline = time.monotonic() + 5
+            while writer.c_written + writer.c_dropped < 5000 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            stop.set()
+            t.join(5)
+            os.close(w)
+            os.close(r)
+            self.assertEqual(os.path.getsize(path), 1000)
+            self.assertEqual((writer.c_written, writer.c_dropped), (1000, 4000))
+
+    def test_an_oversized_sink_from_before_is_moved_aside(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "c.log")
+            with open(path, "wb") as f:
+                f.write(b"o" * 3000)
+            writer = rd.Writer(rd.LogHandoff(), threading.Event(), emit=lambda *a, **k: None,
+                               sink_path=lambda: path, budget=1000)
+            sink = writer._open_sink()
+            sink.close()
+            self.assertEqual(os.path.getsize(path + ".1"), 3000)
+            self.assertEqual(os.path.getsize(path), 0)
+
+    def test_the_count_rides_the_pings(self):
+        c = core.ReaderCore(INST, 1, clock=lambda: 5.0)
+        s = c.connect()
+        c.c_dropped = 123
+        c.tick(10.0)
+        g = [b for t, b in read_all(s, 1) if t == "G"][0]
+        self.assertEqual(g["cd"], 123)
+
+
+class TestTheMainThreadWritesNothing(unittest.TestCase):
+    """The process's main thread — main, _serve, _serve_ready — prints,
+    opens, emits or initialises no trace (a lambda handed to the Writer runs
+    in ITS thread), and the end is os._exit after a bounded join."""
+
+    FORBIDDEN_ATTRS = {"emit", "emit_exc", "emit_exc_tb", "init", "install_crash_hooks", "write", "flush",
+                       "console"}
+
+    def test_no_blocking_write_on_the_main_path(self):
+        tree = ast.parse(open(os.path.join(HERE, "err_reader.py")).read())
+        funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        bad = []
+        for name in ("main", "_serve", "_serve_ready"):
+            lambdas = {id(x) for n in ast.walk(funcs[name]) if isinstance(n, ast.Lambda) for x in ast.walk(n)}
+            for n in ast.walk(funcs[name]):
+                if id(n) in lambdas or not isinstance(n, ast.Call):
+                    continue
+                f = n.func
+                if isinstance(f, ast.Name) and f.id in ("print", "open"):
+                    bad.append((name, n.lineno, f.id))
+                if isinstance(f, ast.Attribute) and f.attr in self.FORBIDDEN_ATTRS:
+                    bad.append((name, n.lineno, f.attr))
+        self.assertEqual(bad, [])
+
+    def test_the_end_is_os_exit_after_a_bounded_join(self):
+        src = open(os.path.join(HERE, "err_reader.py")).read()
+        main = ast.get_source_segment(src, next(n for n in ast.parse(src).body
+                                                if isinstance(n, ast.FunctionDef) and n.name == "main"))
+        self.assertIn("wthread.join(timeout=WRITER_JOIN_S)", main)
+        self.assertIn("os._exit(code)", main)
+        self.assertLess(main.index("signal.signal(signal.SIGTERM, _stop)"), main.index("import lcnc_trace"))
+
+
+class TestTheTestsReapTheirReaders(unittest.TestCase):
+    def test_a_child_dies_with_its_killed_parent(self):
+        code = ("import sys, time; sys.path.insert(0, %r); from test_err_reader import spawn_reaped; "
+                "p = spawn_reaped(['sleep', '30']); print(p.pid, flush=True); time.sleep(30)" % HERE)
+        parent = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        try:
+            child = int(parent.stdout.readline())
+            self.assertTrue(os.path.exists(f"/proc/{child}"))
+            parent.kill()
+            parent.wait(5)
+            deadline = time.monotonic() + 3
+            while os.path.exists(f"/proc/{child}") and time.monotonic() < deadline:
+                try:
+                    os.waitpid(child, os.WNOHANG)
+                except ChildProcessError:
+                    pass
+                time.sleep(0.02)
+            gone = not os.path.exists(f"/proc/{child}") or open(f"/proc/{child}/stat").read().split(")")[1].split()[0] == "Z"
+            self.assertTrue(gone, "the child outlived its killed parent")
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+
+
 class TestLogHandoff(unittest.TestCase):
     def test_full_drops_and_counts(self):
         h = rd.LogHandoff(maxlen=3)
@@ -639,7 +761,7 @@ class TestReaderProcess(unittest.TestCase):
         self.comm = f"errsvr{os.getpid() % 100000}"
         svr = os.path.join(d, self.comm)
         os.symlink("/bin/sleep", svr)
-        self.svr = subprocess.Popen([svr, "60"])
+        self.svr = spawn_reaped([svr, "60"])
         self.addCleanup(self._kill, self.svr)
         self.log = os.path.join(d, "log")
         os.mkdir(self.log)
@@ -656,8 +778,8 @@ class TestReaderProcess(unittest.TestCase):
         deadline = time.monotonic() + 5
         while self.instance is None and time.monotonic() < deadline:
             self.instance = sb.instance_for_pid(self.svr.pid)
-        self.proc = subprocess.Popen([sys.executable, boot], env=env,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proc = spawn_reaped([sys.executable, boot], env=env,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(self._kill, self.proc)
         deadline = time.monotonic() + 10
         while not os.path.exists(self.sock) and time.monotonic() < deadline:
@@ -726,7 +848,7 @@ class TestReaderProcess(unittest.TestCase):
         # drain the trace FIFO meanwhile so the second reader's boot line can be written
         r = os.open(self.fifo, os.O_RDONLY | os.O_NONBLOCK)
         try:
-            second = subprocess.run([sys.executable, boot], env=env, timeout=20,
+            second = subprocess.run([sys.executable, boot], env=env, timeout=20, preexec_fn=_die_with_parent,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         finally:
             os.close(r)
@@ -772,12 +894,21 @@ class TestReaderProcess(unittest.TestCase):
             self.assertIsNone(pings[-1]["L"])
             self.assertLess(pings[-1]["mg"], 0.3)
             self.assertLess(_rss_kb(self.proc.pid) - rss0, 30_000)
+            # HAL's unload with BOTH sinks still full: the reader ends within
+            # a bound — its main thread writes nothing that could block
+            # (coordinator 2026-11-30: a reader blocked in a pipe write outlived SIGTERM)
+            t0 = time.monotonic()
+            self.proc.terminate()
+            try:
+                rc = self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                rc = None
+            self.assertEqual(rc, 0, "SIGTERM with the trace sink and the C pipe full did not end the reader")
+            self.assertLess(time.monotonic() - t0, 3.0)
         finally:
             for fd in held:
                 os.close(fd)
             s.close()
-        self.proc.terminate()
-        self.assertEqual(self.proc.wait(10), 0)
 
 
 if __name__ == "__main__":

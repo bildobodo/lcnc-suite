@@ -142,7 +142,7 @@ All five processes (launcher, gateway, hal_reader, hal_watchdog, err_reader) wri
 | `gateway.log` | Launcher tee of uvicorn stdout/stderr | Color startup banner, pre-Python failures, libc abort messages (SIGSEGV/SIGABRT are uncatchable in Python — look here). |
 | `launcher.log` | bash `_log` helper | Launcher diagnostic (process starts, FIFO setup, sampler/proc.status loop). |
 | `hal_watchdog.log` | Watchdog `_HB_RECV_LOG_PATH` (TEMP) | Heartbeat-arrival probe. |
-| `err_reader.c.log` | err_reader.py's writer thread | The message reader's C-level output (fd 1/2 are an O_NONBLOCK pipe into this own sink, F-FLOOD); its trace goes to `trace.ndjson` |
+| `err_reader.c.log` | err_reader.py's writer thread | The message reader's C-level output (fd 1/2 are an O_NONBLOCK pipe into this own sink, F-FLOOD), at most 4 MiB per process — the rest dropped and counted (`cd`), an older oversized one moved to `.1`; its trace goes to `trace.ndjson` |
 | `hal_sample.csv` | Optional `halsampler -t` | HAL servo-cycle pin sampling. |
 | `trips/<trip_ts_ns>/` | `_snapshot_trip()` | Forensic bundle dumped on each safety trip via `scripts/trace-bundle.py` (beside the gateway's module, `--log-dir` the gateway's): ONE snapshot of every generation under the writers' lock (opened, (dev, ino, size) recorded, read later to those sizes), waited to trip + 1.2 s (bounded, monotonic); `trace-merged.*`, `crash-snapshot.log` (its own artifact, never merged), `bundle.json` (window, capture bound, sources, gaps, damaged lines, `truncated_before`, `tail_missing`). A bundler rc ≠ 0 is `safety.trip_snapshot_failed`. |
 | `timing/timing-<ts>.jsonl` | On-demand via `timing_log` WS cmd | Per-session timing histogram. |

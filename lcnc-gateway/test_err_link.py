@@ -21,7 +21,7 @@ import unittest
 
 import err_client as ec
 import session_bind as sb
-from test_err_reader import _BOOT, HERE
+from test_err_reader import _BOOT, HERE, spawn_reaped
 
 
 class _Reader:
@@ -35,8 +35,8 @@ class _Reader:
         env = dict(os.environ, PYTHONPATH=HERE, LCNC_LOG_DIR=log, WEBUI_ERRREADER_SOCK=self.sock,
                    WEBUI_ERRREADER_OBS_SOCK=os.path.join(tmp, "obs.sock"), WEBUI_ERRREADER_LOCK_DIR=tmp,
                    WEBUI_INSTANCE_COMM=f"errsvr{comm_pid % 100000}", FAKE_NML_PER_S=rate)
-        self.proc = subprocess.Popen([sys.executable, boot], env=env,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proc = spawn_reaped([sys.executable, boot], env=env,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 10
         while not os.path.exists(self.sock) and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -53,7 +53,7 @@ class TestReaderSourceLive(unittest.TestCase):
         comm = f"errsvr{os.getpid() % 100000}"
         svr = os.path.join(self.tmp.name, comm)
         os.symlink("/bin/sleep", svr)
-        self.svr = subprocess.Popen([svr, "60"])
+        self.svr = spawn_reaped([svr, "60"])
         self.addCleanup(lambda: (self.svr.kill(), self.svr.wait(5)))
         self.instance = None
         deadline = time.monotonic() + 5
@@ -245,7 +245,7 @@ class TestObserver(unittest.TestCase):
         comm = f"errsvr{os.getpid() % 100000}"
         svr = os.path.join(self.tmp.name, comm)
         os.symlink("/bin/sleep", svr)
-        self.svr = subprocess.Popen([svr, "60"])
+        self.svr = spawn_reaped([svr, "60"])
         self.addCleanup(lambda: (self.svr.kill(), self.svr.wait(5)))
 
     def tearDown(self):

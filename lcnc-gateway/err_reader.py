@@ -56,6 +56,10 @@ MAX_OBSERVERS = 8
 CLIENT_BUF_MAX = 16 * 1024     # requests held unread: past it the socket is not read (backpressure)
 CHECK_EVERY = 0.5              # the instance's end and the lock path are looked at this often
 INSTANCE_WAIT = 10.0           # at start: how long linuxcncsvr may take to appear
+#: the C output's sink: at most this much per process (then dropped and counted)
+SINK_BUDGET = 4 * 1024 * 1024
+#: how long the end waits for the writer thread before the process ends without it
+WRITER_JOIN_S = 1.0
 #: a TEST knob for the natives' small-cap case (plan v2 §1 case 3, E = 16):
 #: the gateway stream's entry bound; unset = err_core.MAX_ENTRIES
 MAX_ENTRIES_ENV = "WEBUI_ERRREADER_MAX_ENTRIES"
@@ -89,48 +93,107 @@ class LogHandoff:
             return None
 
 
-def _writer_thread(handoff: LogHandoff, cpipe_r: int, sink_path: str, emit, stop: threading.Event) -> None:
-    """All file I/O: the trace (emit) and the C pipe's sink. A blocked write
-    blocks only this thread (CPython releases the GIL in the write syscall)."""
-    sink = None
-    try:
-        sink = open(sink_path, "ab", buffering=0)
-    except OSError:
-        sink = None
-    reported = 0
+class Writer:
+    """ALL of the reader's file I/O, in its own thread: the trace (it even
+    opens it — `init` runs here, so the main thread never writes a trace
+    line) and the C pipe's sink. A blocked sink blocks only this thread
+    (CPython releases the GIL in the write); the drain never waits for it.
 
-    def write(tag: str, fields: dict) -> None:
+    The sink is BOUNDED (F-FLOOD, coordinator 2026-11-30: a C-level spammer
+    filled the disk): at most `budget` bytes per process — past it the pipe
+    is still read (C writers never block) and the bytes are dropped and
+    counted (`c_dropped`, the pings' `cd`); a sink left larger than the
+    budget by an earlier session is moved to `.1` at the start (so at most
+    two budgets on disk)."""
+
+    def __init__(self, handoff: LogHandoff, stop: threading.Event, *, emit,
+                 init=lambda: None, sink_path=lambda: None, budget: int = 0) -> None:
+        self.h, self.stop, self._emit, self._init, self._sink_path = handoff, stop, emit, init, sink_path
+        self.budget = budget or SINK_BUDGET
+        self.cpipe_r: Optional[int] = None         # set by the main thread once fd 1/2 are the pipe
+        self.c_written = 0
+        self.c_dropped = 0
+
+    def _write_trace(self, tag: str, fields: dict) -> None:
         try:
-            emit(tag, **fields)
+            self._emit(tag, **fields)
         except Exception:  # noqa: BLE001 - a diagnostic write never matters to the drain
             pass
 
-    while True:
-        if handoff.dropped != reported:
-            reported = handoff.dropped
-            write("errreader.log_dropped", {"level": "warn", "dropped": reported})
-        item = handoff.take()
-        if item is not None:
-            write(*item)
-            continue
-        if stop.is_set():          # the hand-off is empty: the last entries ("ending") are written
-            break
+    def _open_sink(self):
         try:
-            r, _, _ = select.select([cpipe_r], [], [], 0.05)
-        except OSError:
-            r = []
-        if r:
+            path = self._sink_path()
+            if not path:
+                return None
             try:
-                data = os.read(cpipe_r, 65536)
+                if os.path.getsize(path) > self.budget:
+                    os.replace(path, path + ".1")
+            except FileNotFoundError:
+                pass  # safe-silent: no earlier sink
+            return open(path, "ab", buffering=0)
+        except OSError as e:
+            self._write_trace("errreader.c_sink_failed", {"level": "warn", "error": repr(e)[:160]})
+            return None
+
+    def _sink(self, sink, data: bytes) -> None:
+        room = max(0, self.budget - self.c_written)
+        keep, drop = data[:room], data[room:]
+        if keep and sink is not None:
+            try:
+                sink.write(keep)
+                self.c_written += len(keep)
             except OSError:
-                data = b""
-            if data and sink is not None:
+                drop = data                     # the sink failed: everything counted as dropped
+        if drop:
+            if self.c_dropped == 0:
+                self._write_trace("errreader.c_output_dropped", {"level": "warn", "budget": self.budget})
+            self.c_dropped += len(drop)
+
+    def run(self) -> None:
+        try:
+            self._init()
+        except Exception:  # noqa: BLE001 - the trace may be unusable; the drain goes on
+            pass
+        sink = None
+        sink_opened = False
+        reported = 0
+        while True:
+            if self.h.dropped != reported:
+                reported = self.h.dropped
+                self._write_trace("errreader.log_dropped", {"level": "warn", "dropped": reported})
+            item = self.h.take()
+            if item is not None:
+                self._write_trace(*item)
+                continue
+            if self.stop.is_set():          # the hand-off is empty: the last entries ("ending") are written
+                break
+            fd = self.cpipe_r
+            if fd is None:
+                time.sleep(0.05)
+                continue
+            if not sink_opened:
+                sink, sink_opened = self._open_sink(), True
+            try:
+                r, _, _ = select.select([fd], [], [], 0.05)
+            except OSError:
+                r = []
+            if r:
                 try:
-                    sink.write(data)
+                    data = os.read(fd, 65536)
                 except OSError:
-                    pass  # safe-silent: the C output's own sink failed — diagnostics only
-    if sink is not None:
-        sink.close()
+                    data = b""
+                if data:
+                    self._sink(sink, data)
+        if sink is not None:
+            sink.close()
+
+
+def _writer_thread(handoff: LogHandoff, cpipe_r: int, sink_path: str, emit, stop: threading.Event,
+                   budget: int = 0) -> None:
+    """A Writer on a given pipe and sink path, run in the calling thread (the tests)."""
+    w = Writer(handoff, stop, emit=emit, sink_path=lambda: sink_path, budget=budget)
+    w.cpipe_r = cpipe_r
+    w.run()
 
 
 def _redirect_stdio_to_pipe() -> int:
@@ -234,8 +297,9 @@ class _Loop:
     the only one for the whole LinuxCNC session."""
 
     def __init__(self, core: Any, err: Any, own: Ownership, resolver: Any, handoff: LogHandoff,
-                 sb: Any, requests_per_step: int, flush_bytes: int) -> None:
+                 sb: Any, requests_per_step: int, flush_bytes: int, writer: Optional["Writer"] = None) -> None:
         self.core, self.err, self.own, self.resolver, self.h = core, err, own, resolver, handoff
+        self.writer = writer
         self.c_req, self.flush = requests_per_step, flush_bytes
         self.client: Optional[socket.socket] = None
         self.client_buf = b""
@@ -342,6 +406,7 @@ class _Loop:
         core = self.core
         empty = core.drain(self.err.poll)
         core.log_dropped = self.h.dropped
+        core.c_dropped = self.writer.c_dropped if self.writer is not None else 0
         core.tick(time.monotonic())
         self.flush_all()
         rlist: List[socket.socket] = [self.server, self.obs_server] + self.gate.socks()
@@ -411,89 +476,107 @@ class _Loop:
 
 
 def main() -> int:
-    import hal
-    import linuxcnc
-    import lcnc_trace as _trace
-    import session_bind as _sb
-    from err_core import REQUESTS_PER_STEP, FLUSH_BYTES, ReaderCore
-
-    _trace.init("err_reader")
-    _trace.install_crash_hooks("err_reader")
+    """The process. Its MAIN thread never writes a file, a pipe or the trace
+    (F-FLOOD MT528-01, coordinator 2026-11-30: a main thread blocked in a
+    pipe write froze a reader and outlived SIGTERM): every line goes through
+    the hand-off to the Writer thread, the signal handlers only set a flag,
+    and the end is `os._exit` after a bounded join of the writer — never the
+    interpreter's shutdown (logging.shutdown waits for a handler lock a
+    blocked writer holds)."""
     handoff = LogHandoff()
     stop = threading.Event()
-    sink_path = os.path.join(_trace.log_dir(), "err_reader.c.log")
+    running = [True]
+
+    def _stop(*_a: Any) -> None:
+        running[0] = False
+    # FIRST: a SIGTERM (HAL's unload) at any point only sets the flag — never
+    # the trace's crash hook (it writes the trace from the main thread)
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    import lcnc_trace as _trace
+    writer = Writer(handoff, stop, emit=_trace.emit, init=lambda: _trace.init("err_reader"),
+                    sink_path=lambda: os.path.join(_trace.log_dir(), "err_reader.c.log"))
+    wthread = threading.Thread(target=writer.run, name="errreader-writer", daemon=True)
+    wthread.start()
+    code = 1
+    try:
+        code = _serve(handoff, writer, running)
+    except BaseException as e:  # noqa: BLE001 - said through the hand-off; the end below is bounded
+        handoff.put("crash.err_reader", level="error", error=f"{type(e).__name__}: {e}"[:300])
+        code = 1
+    finally:
+        stop.set()
+        wthread.join(timeout=WRITER_JOIN_S)
+        os._exit(code)
+
+
+def _serve(handoff: LogHandoff, writer: "Writer", running: List[bool]) -> int:
+    import hal
+    import linuxcnc
+    import session_bind as _sb
+    from err_core import REQUESTS_PER_STEP, FLUSH_BYTES, ReaderCore
 
     # ready at once: a reader that cannot serve must never stop LinuxCNC from
     # starting (R530: no abort; the gateway shows it and locks the writes)
     comp = hal.component(COMP_NAME)
     comp.ready()
-    resolver = _sb.InstanceResolver("errreader", log=handoff.log, emit=handoff.put,
-                                    comm=os.environ.get("WEBUI_INSTANCE_COMM", "linuxcncsvr"))
-    instance = resolver.current()
-    deadline = time.monotonic() + INSTANCE_WAIT
-    while instance is None and time.monotonic() < deadline:   # before any NML: waiting costs nothing
-        time.sleep(0.2)
-        instance = resolver.current()
-    if instance is None:
-        _trace.emit("errreader.no_instance", level="error")
-        comp.exit()
-        return 1
-    own = Ownership(instance)
-    why = own.acquire()
-    if why is not None:
-        _trace.emit("errreader.not_owner", level="error", reason=why, lock=own.path)
-        comp.exit()
-        return 1
     try:
-        err = linuxcnc.error_channel()           # AFTER the lock: held over all NML access
-    except Exception as e:  # noqa: BLE001 - traced while stderr is still the console
-        _trace.emit("errreader.nml_failed", level="error", error=repr(e)[:200])
-        own.release()
-        comp.exit()
-        return 1
-
-    cpipe_r = _redirect_stdio_to_pipe()
-    writer = threading.Thread(target=_writer_thread, args=(handoff, cpipe_r, sink_path, _trace.emit, stop),
-                              name="errreader-writer", daemon=True)
-    writer.start()
-    epoch = secrets.randbits(48)
-    cap = os.environ.get(MAX_ENTRIES_ENV)
-    kw = {"max_entries": max(1, int(cap))} if cap else {}     # a bad value raises: loud, never a silent default
-    core = ReaderCore(instance, epoch, clock=time.monotonic, **kw)
-    handoff.put("errreader.started", instance=list(instance), epoch=epoch, lock=own.path,
-                max_entries=core.max_entries)
-    loop = _Loop(core, err, own, resolver, handoff, _sb, REQUESTS_PER_STEP, FLUSH_BYTES)
-
-    def _stop(*_a: Any) -> None:
-        loop.running = False
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
-
-    last_check = time.monotonic()
-    try:
-        while loop.step():
-            now = time.monotonic()
-            if now - last_check >= CHECK_EVERY:
-                last_check = now
-                if loop.check_end():
-                    break
+        return _serve_ready(handoff, writer, running, linuxcnc, _sb, REQUESTS_PER_STEP, FLUSH_BYTES, ReaderCore)
     finally:
-        loop.close()
-        loop.err = None
-        del err                              # the NML channel closed BEFORE the lock goes
-        own.release()
-        stop.set()
-        writer.join(timeout=1.0)
         try:
             comp.exit()
         except Exception:  # noqa: BLE001 - HAL may be gone at shutdown
             pass
-    if writer.is_alive():
-        # the trace sink is blocked: interpreter shutdown would wait for the
-        # logging lock the writer holds (logging.shutdown) — NML and the lock
-        # are already released, so end without it
-        os._exit(0)
-    return 0
+
+
+def _serve_ready(handoff, writer, running, linuxcnc, _sb, requests_per_step, flush_bytes, reader_core) -> int:
+    resolver = _sb.InstanceResolver("errreader", log=handoff.log, emit=handoff.put,
+                                    comm=os.environ.get("WEBUI_INSTANCE_COMM", "linuxcncsvr"))
+    instance = resolver.current()
+    deadline = time.monotonic() + INSTANCE_WAIT
+    while instance is None and time.monotonic() < deadline and running[0]:   # before any NML
+        time.sleep(0.2)
+        instance = resolver.current()
+    if instance is None:
+        handoff.put("errreader.no_instance", level="error")
+        return 1
+    own = Ownership(instance)
+    why = own.acquire()
+    if why is not None:
+        handoff.put("errreader.not_owner", level="error", reason=why, lock=own.path)
+        return 1
+    try:
+        try:
+            err = linuxcnc.error_channel()       # AFTER the lock: held over all NML access
+        except Exception as e:  # noqa: BLE001
+            handoff.put("errreader.nml_failed", level="error", error=repr(e)[:200])
+            return 1
+        writer.cpipe_r = _redirect_stdio_to_pipe()
+        epoch = secrets.randbits(48)
+        cap = os.environ.get(MAX_ENTRIES_ENV)
+        kw = {"max_entries": max(1, int(cap))} if cap else {}     # a bad value raises: loud, never a silent default
+        core = reader_core(instance, epoch, clock=time.monotonic, **kw)
+        handoff.put("errreader.started", instance=list(instance), epoch=epoch, lock=own.path,
+                    max_entries=core.max_entries, c_budget=writer.budget)
+        loop = _Loop(core, err, own, resolver, handoff, _sb, requests_per_step, flush_bytes, writer=writer)
+        last_check = time.monotonic()
+        try:
+            while running[0] and loop.step():
+                now = time.monotonic()
+                if now - last_check >= CHECK_EVERY:
+                    last_check = now
+                    if loop.check_end():
+                        break
+        finally:
+            loop.close()
+            loop.err = None
+            del err                          # the NML channel closed BEFORE the lock goes
+        if not running[0]:
+            handoff.put("errreader.ending", reason="signal")
+        return 0
+    finally:
+        own.release()
 
 
 if __name__ == "__main__":

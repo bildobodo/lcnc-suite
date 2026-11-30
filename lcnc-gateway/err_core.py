@@ -184,6 +184,7 @@ class ReaderCore:
         self.polls_ok = 0
         self.poll_errors = 0
         self.log_dropped = 0
+        self.c_dropped = 0                       # C output bytes past the sink's budget (the writer's count)
         self.gw: Optional[Stream] = None
         # the epoch's FIRST connection receives everything since the reader
         # started, from seq 1 (coordinator's decision on milestone 1, a
@@ -325,4 +326,5 @@ class ReaderCore:
             loss = s.loss()
             s.ping = encode("G", {"e": self.epoch, "m": now, "p": self.last_ok, "ok": self.polls_ok,
                                   "er": self.poll_errors, "h": self.seq, "L": loss.wire() if loss else None,
-                                  "ld": self.log_dropped, "mg": round(self.max_gap, 4), "z": self.last_empty})
+                                  "ld": self.log_dropped, "cd": self.c_dropped, "mg": round(self.max_gap, 4),
+                                  "z": self.last_empty})
