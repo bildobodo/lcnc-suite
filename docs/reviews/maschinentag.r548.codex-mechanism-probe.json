@@ -1,0 +1,28 @@
+{
+  "unconditional_finally_model": {
+    "preexisting_viewers": 2,
+    "new_viewer_acquired": false,
+    "remaining_viewers": 1
+  },
+  "ownership_control": {
+    "preexisting_viewers": 2,
+    "new_viewer_acquired": false,
+    "remaining_viewers": 2
+  },
+  "thread_shutdown": [
+    {
+      "daemon": false,
+      "main_returned": true,
+      "process_ended_within_1s": false,
+      "own_child_killed": true,
+      "stderr": ""
+    },
+    {
+      "daemon": true,
+      "main_returned": true,
+      "process_ended_within_1s": true,
+      "own_child_killed": false,
+      "stderr": ""
+    }
+  ]
+}

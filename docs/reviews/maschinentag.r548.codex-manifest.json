@@ -1,0 +1,54 @@
+{
+  "review": "R548",
+  "type": "plan re-review; no CAM implementation",
+  "verdict": "findings",
+  "created_at": "2026-11-30T16:51:36.001098+00:00",
+  "base": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+  "requested_document_commit": "b5ac6568",
+  "document_head_at_append": "b5ac6568784118e9315da0f634289e5e5a57596a",
+  "review_file": "docs/reviews/maschinentag.review.md",
+  "append_line": 12930,
+  "before_sha256": "ce2a172f2cb5e48c098335394219c5054b646705bffb7524e55150be4b0c207b",
+  "after_sha256": "3be5d55432f24b223eac5c3f38e7eba0ae27f462e537501e228c3f53402fd5e5",
+  "appended_sha256": "43ec228ad32db9c1706afce41691ba28285298054f74c7cc6e82657ed0b41f45",
+  "prefix_preserved": true,
+  "accepted": [
+    "MT546-02 (deadlines/parser contract)",
+    "MT546-04 (generation/buffers/state)",
+    "Bounded single-reader thread model with visible stuck; no additional subprocess required",
+    "ASGI response owns its subscription",
+    "First-load opening condition supported by browser mechanism probes",
+    "Per-viewer timestamp as server send-progress evidence, not displayed-frame freshness"
+  ],
+  "open_rests": [
+    "MT546-01: process shutdown despite blocked reader; owner remains counted across replacements",
+    "MT546-03: acquire/release ownership and cancellation before/after acquisition",
+    "MT546-05: null/ended viewer state, identity, still-reading orphan limitation"
+  ],
+  "evidence": {
+    "docs/reviews/maschinentag.r548.codex-browser-probe.cjs": "8566df2362783df2a79fc8bf0a4a4276dfbcdee86ae7c39a9f2d37bd3b9e2292",
+    "docs/reviews/maschinentag.r548.codex-browser-probe.json": "a243004f309889984a4add0687433c7b73abb239f9628ff466932317202dab5f",
+    "docs/reviews/maschinentag.r548.codex-browser-probe.txt": "fc1515a8f584280b062a4f02fecef8ab4b7b970bd03ff6c32e133545acf16557",
+    "docs/reviews/maschinentag.r548.codex-browser-ended.cjs": "097face33dcced606b9b5f717e06d49488b43ec62f34f1964c4446c0ecb89697",
+    "docs/reviews/maschinentag.r548.codex-browser-ended.json": "0c9a48f48e1c42aac211d72b4f0f00e73b60c3dcf2c7ada4c33fa008335f142f",
+    "docs/reviews/maschinentag.r548.codex-browser-ended.txt": "b38b1c179d553020d6bc6f076e90b3e4d02701d77b24e15263e84efa99bada4e",
+    "docs/reviews/maschinentag.r548.codex-mechanism-probe.py": "3a92168ce17f1c5ac328ce2f0c80420c905bc6a065a7b7d71aa5ddc64f571221",
+    "docs/reviews/maschinentag.r548.codex-mechanism-probe.json": "396e961c6195fe651da2b15ce26d3afc310210e71b91f12b7047d2dd68f99914",
+    "docs/reviews/maschinentag.r548.codex-audit.py": "937563585285a9e89f9c3468ff89e1caf072d64fa70c56765a0ab4046600bfa6",
+    "docs/reviews/maschinentag.r548.codex-audit.json": "971f9b3a9046ac23be2568a8e4a3c8ac4689560ebed5e8d1ec9174722e9845e4"
+  },
+  "execution": {
+    "browser": "4 continuous MJPEG cases (Chromium and Firefox, with/without Content-Length) plus 2 early-ended-stream cases, own loopback server and independent page; shared heavy lock released.",
+    "mechanisms": "Plan-finally model over copied base broker; positive ownership control; two isolated Python processes proving daemon/non-daemon exit behavior.",
+    "live": "No gateway import, no camera access, no LAN-Sim changes; no build or complete gate."
+  },
+  "reproduce": {
+    "copy_broker": "git -C /home/cnc/lcnc-suite show 6a8c4b40:lcnc-gateway/camera_broker.py > /tmp/codex-r548-review/camera_broker.py",
+    "mechanisms": "PYTHONDONTWRITEBYTECODE=1 python3 -B /tmp/codex-r548-review/mechanism-probe.py",
+    "browser": "python3 -I /tmp/codex-r547-review/tree/scripts/test_support/heavy_lock.py --who codex-r548-camera-plan --wait 0 -- timeout -k 5 50 node /tmp/codex-r548-review/browser-probe.cjs",
+    "ended_browser": "python3 -I /tmp/codex-r547-review/tree/scripts/test_support/heavy_lock.py --who codex-r548-camera-ended --wait 0 -- timeout -k 5 30 node /tmp/codex-r548-review/browser-ended.cjs",
+    "audit": "python3 /tmp/codex-r548-review/audit.py",
+    "paths": "Copy the matching codex-* artifacts back to /tmp/codex-r548-review using the suffix names. The browser scripts use installed Playwright and pinned Firefox paths stated in the scripts; no downloads."
+  },
+  "operator_question": null
+}

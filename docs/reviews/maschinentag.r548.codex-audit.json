@@ -1,0 +1,481 @@
+{
+  "review": "R548",
+  "verdict": "findings",
+  "type": "plan, nothing built",
+  "base": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+  "plan_sha256": {
+    "docs/reviews/maschinentag.r546.plan-cam-v1.md": "05cbf94939a021ccaae3ee0f67fb5457766fc4cc50a3221f2135f4b9aa69361c",
+    "docs/reviews/maschinentag.r548.plan-cam-v2.md": "4fb719bca912db271cf9f6f6ad4c80a37626f1b9d41aec30f2986ba76537db94"
+  },
+  "source_sha256": {
+    "lcnc-gateway/camera_broker.py": "98784df94c74c7aae800cdb1fb610e6c9ddea11dfbae600ad2e46833771dda41",
+    "lcnc-gateway/gateway.py": "155c9e110b45464d4aa4181f2eb1f8f63ef492bae9e81e3bdea2694186b4b6dc",
+    "lcnc-webui/src/CameraPip.vue": "aefe4ed791111ae0d378f01e201b4abc004b4dfad56eb1387b7bc5878e8e2d76"
+  },
+  "installed_sources_sha256": {
+    "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/starlette/responses.py": "57b06c2790748e01e397f1befceca17e14d2a55690d3c93431b01dc39e4d4349",
+    "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/uvicorn/protocols/http/h11_impl.py": "2bb4872d5b1839105d7ba71418dc03b7dadb4b6bcf7d46cb9336d53a71187839",
+    "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/uvicorn/protocols/http/httptools_impl.py": "1171ae1237061afab40e0c299cb9b86237cc1831e87c8f34e2a6dfc35e2768b3",
+    "/usr/lib/python3.13/ssl.py": "26c0cadbd55733432292135fb3e89d0928809030ce6991bfdc05070cba6b1957"
+  },
+  "mechanism_probes": {
+    "unconditional_finally_model": {
+      "preexisting_viewers": 2,
+      "new_viewer_acquired": false,
+      "remaining_viewers": 1
+    },
+    "ownership_control": {
+      "preexisting_viewers": 2,
+      "new_viewer_acquired": false,
+      "remaining_viewers": 2
+    },
+    "thread_shutdown": [
+      {
+        "daemon": false,
+        "main_returned": true,
+        "process_ended_within_1s": false,
+        "own_child_killed": true,
+        "stderr": ""
+      },
+      {
+        "daemon": true,
+        "main_returned": true,
+        "process_ended_within_1s": true,
+        "own_child_killed": false,
+        "stderr": ""
+      }
+    ]
+  },
+  "browser_probe": {
+    "live": [
+      {
+        "browser": "chromium",
+        "version": "148.0.7778.0",
+        "length": true,
+        "events": [
+          {
+            "kind": "load",
+            "t": 166.30000019073486,
+            "width": 32
+          }
+        ],
+        "complete": true,
+        "width": 32,
+        "server": {
+          "path": "/stream?length=1&browser=chromium",
+          "sent": 28,
+          "completed": 28,
+          "ended": true
+        }
+      },
+      {
+        "browser": "chromium",
+        "version": "148.0.7778.0",
+        "length": false,
+        "events": [
+          {
+            "kind": "load",
+            "t": 134.39999961853027,
+            "width": 32
+          }
+        ],
+        "complete": true,
+        "width": 32,
+        "server": {
+          "path": "/stream?length=0&browser=chromium",
+          "sent": 28,
+          "completed": 28,
+          "ended": true
+        }
+      },
+      {
+        "browser": "firefox",
+        "version": "160.0",
+        "length": true,
+        "events": [
+          {
+            "kind": "load",
+            "t": 202,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 326,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 451,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 580,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 709,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 872,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 952,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1077,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1211,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1327,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1454,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1577,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1703,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1828,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1953,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2078,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2206,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2335,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2460,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2586,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2713,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2838,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2962,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 3087,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 3214,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 3341,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 3466,
+            "width": 32
+          }
+        ],
+        "complete": true,
+        "width": 32,
+        "server": {
+          "path": "/stream?length=1&browser=firefox",
+          "sent": 28,
+          "completed": 28,
+          "ended": true
+        }
+      },
+      {
+        "browser": "firefox",
+        "version": "160.0",
+        "length": false,
+        "events": [
+          {
+            "kind": "load",
+            "t": 161,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 287,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 412,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 539,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 664,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 788,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 914,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1038,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1164,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1290,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1416,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1540,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1667,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1791,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 1917,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2042,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2169,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2296,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2421,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2546,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2672,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2804,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 2932,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 3057,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 3182,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 3309,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 3437,
+            "width": 32
+          }
+        ],
+        "complete": true,
+        "width": 32,
+        "server": {
+          "path": "/stream?length=0&browser=firefox",
+          "sent": 28,
+          "completed": 28,
+          "ended": true
+        }
+      }
+    ],
+    "ended": [
+      {
+        "browser": "chromium",
+        "version": "148.0.7778.0",
+        "length": true,
+        "events": [
+          {
+            "kind": "load",
+            "t": 142.60000038146973,
+            "width": 32
+          }
+        ],
+        "complete": true,
+        "width": 32,
+        "nullAgeRestarts": false,
+        "endedBeforeSrcRemove": true,
+        "server": {
+          "path": "/stream?length=1&browser=chromium",
+          "sent": 4,
+          "completed": 4,
+          "ended": true
+        }
+      },
+      {
+        "browser": "firefox",
+        "version": "160.0",
+        "length": true,
+        "events": [
+          {
+            "kind": "load",
+            "t": 195,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 319,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 443,
+            "width": 32
+          },
+          {
+            "kind": "load",
+            "t": 444,
+            "width": 32
+          }
+        ],
+        "complete": true,
+        "width": 32,
+        "nullAgeRestarts": false,
+        "endedBeforeSrcRemove": true,
+        "server": {
+          "path": "/stream?length=1&browser=firefox",
+          "sent": 4,
+          "completed": 4,
+          "ended": true
+        }
+      }
+    ],
+    "method": "Own loopback HTTP server on an OS-assigned port, independent HTML page; 32x32 JPEG encoded by browser canvas; one browser at a time; shared heavy lock.",
+    "load_events_are_not_used_as_repeated_frame_proof": true
+  },
+  "evidence_sha256": {
+    "/tmp/codex-r548-review/browser-probe.cjs": "8566df2362783df2a79fc8bf0a4a4276dfbcdee86ae7c39a9f2d37bd3b9e2292",
+    "/tmp/codex-r548-review/browser-probe.json": "a243004f309889984a4add0687433c7b73abb239f9628ff466932317202dab5f",
+    "/tmp/codex-r548-review/browser-probe.txt": "fc1515a8f584280b062a4f02fecef8ab4b7b970bd03ff6c32e133545acf16557",
+    "/tmp/codex-r548-review/browser-ended.cjs": "097face33dcced606b9b5f717e06d49488b43ec62f34f1964c4446c0ecb89697",
+    "/tmp/codex-r548-review/browser-ended.json": "0c9a48f48e1c42aac211d72b4f0f00e73b60c3dcf2c7ada4c33fa008335f142f",
+    "/tmp/codex-r548-review/browser-ended.txt": "b38b1c179d553020d6bc6f076e90b3e4d02701d77b24e15263e84efa99bada4e",
+    "/tmp/codex-r548-review/mechanism-probe.py": "3a92168ce17f1c5ac328ce2f0c80420c905bc6a065a7b7d71aa5ddc64f571221",
+    "/tmp/codex-r548-review/mechanism-probe.json": "396e961c6195fe651da2b15ce26d3afc310210e71b91f12b7047d2dd68f99914"
+  },
+  "external_primary_sources": [
+    "https://docs.python.org/3.13/library/threading.html#thread-objects",
+    "https://docs.python.org/3.13/library/ssl.html#ssl.SSLSocket",
+    "https://www.rfc-editor.org/rfc/rfc9112.html#section-6.1"
+  ],
+  "limits": [
+    "No CAM implementation exists; these are mechanism/contract checks, not product test results.",
+    "No gateway import, no actual camera, no LAN-Sim interaction, no build or full gate.",
+    "Browser probes test current local Chromium 148.0.7778.0 and Firefox 160.0; not the operator kiosk.",
+    "The completed-send ledger in browser probes belongs to the local Node server, not the proposed ASGI response.",
+    "Early-cancel proof models the plan finally using the archived pure broker with a held admission lock.",
+    "The ownership control covers cancellation before acquisition only, not every acquire/return race.",
+    "The non-daemon shutdown probe intentionally kills only its own isolated blocked child process.",
+    "Initial mechanism invocation used the wrong working directory for git show and failed before probing; corrected before the reported run."
+  ]
+}
