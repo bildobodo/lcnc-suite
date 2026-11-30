@@ -153,7 +153,14 @@ class TestLossConsequences(unittest.TestCase):
         self.assertTrue(read.lost)
         cal.note_messages_lost.assert_called_once()
         self.assertEqual(ledger.book.call_args.args[0], gateway._cb.ALL)
-        self.assertEqual(list(gateway._err_notices), [(11, "Message reader: Messages lost (2 in 17–19)")])
+        self.assertEqual(list(gateway._err_notices), [], "the words are the episode's (on_notice), not the act's")
+
+    def test_an_episode_notice_reaches_the_message_center(self):
+        notices = gateway._err_notices.copy()
+        self.addCleanup(lambda: (gateway._err_notices.clear(), gateway._err_notices.extend(notices)))
+        gateway._err_notices.clear()
+        gateway._err_on_notice("Messages lost (45 in 17–137) in all")
+        self.assertEqual(list(gateway._err_notices), [(11, "Message reader: Messages lost (45 in 17–137) in all")])
 
 
 class TestTheCycleOrder(unittest.TestCase):

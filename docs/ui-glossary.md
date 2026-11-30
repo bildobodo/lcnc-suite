@@ -48,7 +48,7 @@ label, title or message follows this page. The CSS audit
 | An act not carried out | **Not applied: … / Not discarded: … / Not reset: … / Not saved: …** | "failed" |
 | Spindle direction | **Rev · Stop · Fwd** in this order (a preset: Rev · Off · Fwd) | FWD / REV |
 | The HAL browser (Settings tab) | **HAL** | "Halshow" |
-| The program that reads LinuxCNC's messages for the WebUI (err_reader.py, F-FLOOD) | **Message reader** — a refused write: "Message reader not running — writes paused"; the banner: "Message reader missing — writes locked"; the message center: "Message reader: Messages lost (2 in 17–19)"; a coordinate read: "Coordinate read incomplete — messages lost" | "error channel", "NML" |
+| The program that reads LinuxCNC's messages for the WebUI (err_reader.py, F-FLOOD) | **Message reader** — a refused write: "Message reader not running — writes paused"; the banner: "Message reader missing — writes locked"; the message center, per loss episode (at most two): "Message reader: Messages lost (9 in 17–25)" at once, at its end "Message reader: Messages lost (45 in 17–137) in all"; a coordinate read: "Coordinate read incomplete — messages lost" | "error channel", "NML" |
 | The comments a CAM post writes at a program's start (its tool list, `(T13 D=1.875 …)`) | **program header** ("program header Ø 1.875" on the Check basis card) | "preamble", "program comment" |
 
 Abbreviations are written out in labels ("Retract Distance", "Spindle Zero

@@ -289,6 +289,78 @@ class TestLossAndRelease(unittest.TestCase):
         self.assertIsNone(r.src.verdict(rid))
 
 
+class TestNoticesPerEpisode(unittest.TestCase):
+    """The message center gets at most TWO entries per loss episode — the
+    first loss at once, one summary when the episode ends (the release of b,
+    the reader gone) — while the booking stays one act per loss version
+    (operator principle "fewer messages", coordinator 2026-11-30; the
+    E = 16 native burst made five)."""
+
+    def rig(self):
+        r = Rig(self, max_entries=16)
+        r.notices = []
+        r.src._on_notice = r.notices.append
+        return r
+
+    def burst(self, r, n=150):
+        p = msgs(n)
+        for _ in range(20):
+            r.step(p)
+            r.consume()
+        for _ in range(5):                            # the cut, its release
+            r.step()
+            r.consume()
+
+    def test_a_burst_of_several_versions_says_two_things(self):
+        r = self.rig()
+        r.ready()
+        self.burst(r)
+        self.assertGreaterEqual(len(r.losses), 3, "one act per loss version stays")
+        self.assertEqual(len(r.notices), 2, r.notices)
+        loss = r.src.loss
+        self.assertTrue(r.notices[0].startswith("Messages lost ("))
+        self.assertEqual(r.notices[1], f"Messages lost ({loss.count} in {loss.first}–{loss.last}) in all")
+        self.assertTrue(r.src.released)
+        self.assertIsNone(r.src.episode)
+
+    def test_the_next_episode_says_its_own(self):
+        r = self.rig()
+        r.ready()
+        self.burst(r)
+        first_total = r.src.loss.count
+        self.burst(r)
+        self.assertEqual(len(r.notices), 4, r.notices)
+        loss = r.src.loss
+        self.assertIn(f"({loss.count - first_total} in ", r.notices[3])
+
+    def test_a_single_act_episode_is_one_entry(self):
+        r = self.rig()
+        r.core.disconnect()
+        r.core.drain(msgs(4))
+        r.stream = r.core.connect()
+        r.ready()
+        self.assertEqual(r.notices, ["Messages before the connection unknown (≤ 4)"])
+
+    def test_the_reader_gone_ends_an_open_episode_in_its_summary(self):
+        r = self.rig()
+        r.ready()
+        p = msgs(150)
+        r.step(p)
+        r.consume()
+        r.step(p)                                     # a second version, the episode still open
+        self.assertIsNotNone(r.src.episode)
+        r.src.stream_ended("stream closed")
+        self.assertEqual(len(r.notices), 2, r.notices)
+        self.assertIn("the reader is gone (stream closed)", r.notices[1])
+        self.assertIn("and an unknown number", r.notices[1])
+
+    def test_a_lone_dead_reader_is_one_entry(self):
+        r = self.rig()
+        r.ready()
+        r.src.stream_ended("stream closed")
+        self.assertEqual(r.notices, ["Message reader gone — stream closed"])
+
+
 class TestProtocolErrorsAreDeath(unittest.TestCase):
     def setUp(self):
         self.losses = []

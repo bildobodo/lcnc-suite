@@ -82,9 +82,14 @@ class ErrSource:
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic,
                  on_loss: Callable[[str], None] = lambda why: None,
+                 on_notice: Callable[[str], None] = lambda text: None,
                  emit: Callable[..., None] = lambda *a, **k: None) -> None:
         self._clock = clock
         self._on_loss = on_loss
+        self._on_notice = on_notice
+        # the open loss EPISODE (operator principle "fewer messages",
+        # coordinator 2026-11-30): its notices, never its bookings
+        self.episode: Optional[Dict[str, Any]] = None
         self._emit = emit
         self._lock = threading.RLock()
         self.dead: Optional[str] = None
@@ -140,6 +145,7 @@ class ErrSource:
             if c > 0:
                 self._act(f"Messages before the connection unknown (≤ {c})")
                 self.released = True              # b = c needs no cut: nothing ≤ c follows
+                self._close_episode()
             self._loss_seen(Loss.parse(b.get("L")))
             self._handover()
             return
@@ -196,23 +202,68 @@ class ErrSource:
         if loss is None:
             return
         if loss.version > self.acted_version:
-            self.loss = loss
+            prev, self.loss = self.loss, loss
             self.acted_version = loss.version
-            self._act(f"Messages lost ({loss.count} in {loss.first}–{loss.last})")
+            self._act(f"Messages lost ({loss.count} in {loss.first}–{loss.last})", prev=prev, counted=True)
             self._need_cut("loss")
         elif loss.version == self.acted_version and self.loss is not None:
             self.loss = Loss(loss.version, min(loss.first, self.loss.first), max(loss.last, self.loss.last),
                              max(loss.count, self.loss.count))
 
-    def _act(self, why: str) -> None:
+    def _act(self, why: str, *, prev: Optional[Loss] = None, counted: bool = False) -> None:
         """A loss's consequences AT ONCE (v4 §1 step 1): a new generation —
-        every operation in flight fails, nothing heals backwards."""
+        every operation in flight fails, nothing heals backwards. ONE act per
+        loss version (v3 §2): the booking (on_loss) is never coalesced; the
+        operator's NOTICE is, per episode (_notice)."""
         self.gen += 1
         self._emit("errsrc.loss", level="warn", why=why, gen=self.gen)
         try:
             self._on_loss(why)
         except Exception as e:  # noqa: BLE001 - the consequences are the caller's; the state stands
             self._emit("errsrc.on_loss_failed", level="error", error=repr(e)[:200])
+        self._notice(why, prev, counted)
+
+    def _notice(self, why: str, prev: Optional[Loss], counted: bool) -> None:
+        """The message center, per loss EPISODE (operator principle "fewer
+        messages", coordinator 2026-11-30): the episode's first act is said at
+        once; its later acts are only counted; its end (_close_episode: the
+        release of b, the reader gone) says ONE summary when there was more
+        than one act. At most two entries per episode."""
+        if self.episode is None:
+            self.episode = {"acts": 1, "unknown": not counted,
+                            "count0": prev.count if (counted and prev is not None) else 0,
+                            "first": ((prev.last + 1) if prev is not None else self.loss.first)
+                            if (counted and self.loss is not None) else None}
+            self._say(why)
+            return
+        ep = self.episode
+        ep["acts"] += 1
+        if counted and ep["first"] is None and self.loss is not None:
+            ep["first"] = (prev.last + 1) if prev is not None else self.loss.first
+            ep["count0"] = prev.count if prev is not None else 0
+        if not counted:
+            ep["unknown"] = True
+
+    def _close_episode(self, gone: Optional[str] = None) -> None:
+        ep, self.episode = self.episode, None
+        if ep is None or ep["acts"] < 2:
+            return
+        parts = []
+        if ep["first"] is not None and self.loss is not None:
+            parts.append(f"Messages lost ({self.loss.count - ep['count0']} in {ep['first']}–{self.loss.last}) in all")
+        else:
+            parts.append(f"Messages lost in {ep['acts']} events")
+        if ep["unknown"]:
+            parts.append("and an unknown number")
+        if gone:
+            parts.append(f"the reader is gone ({gone})")
+        self._say(" — ".join(parts))
+
+    def _say(self, text: str) -> None:
+        try:
+            self._on_notice(text)
+        except Exception as e:  # noqa: BLE001 - a notice never changes the state
+            self._emit("errsrc.on_notice_failed", level="error", error=repr(e)[:200])
 
     def _need_cut(self, why: str) -> None:
         self.released = False
@@ -256,6 +307,7 @@ class ErrSource:
         if self.stalled:
             self.stalled = False
         self._emit("errsrc.released", b=b, v=v, gen=self.gen)
+        self._close_episode()                     # the boundary complete: the episode's end
         self._handover()
 
     def _handover(self) -> None:
@@ -289,6 +341,7 @@ class ErrSource:
         self.released = False
         self._emit("errsrc.dead", level="error", why=why)
         self._act(f"Message reader gone — {why}")
+        self._close_episode(gone=why)             # the reader gone (or another epoch): the episode's end
 
     # ── requests ─────────────────────────────────────────────────────────────
 
@@ -545,8 +598,9 @@ class ReaderSource:
     and every NML write asks its admission."""
 
     def __init__(self, *, hello: Callable[[], Dict[str, Any]], on_loss: Callable[[str], None],
+                 on_notice: Callable[[str], None] = lambda text: None,
                  emit: Callable[..., None] = lambda *a, **k: None, path: str = SOCK_PATH) -> None:
-        self.src = ErrSource(on_loss=on_loss, emit=emit)
+        self.src = ErrSource(on_loss=on_loss, on_notice=on_notice, emit=emit)
         self.link = ErrLink(self.src, hello=hello, path=path, emit=emit)
 
     async def read(self, drain: bool) -> Batch:

@@ -1304,6 +1304,7 @@ _hal_bridge = _hal_bridge_mod.HalBridge(
 _message_source: Any = _errc.ReaderSource(
     hello=lambda: _session_bind.make_hello(_bound_instance),
     on_loss=lambda why: _err_on_loss(why),
+    on_notice=lambda text: _err_on_notice(text),
     emit=_trace.emit,
 )
 _message_task: Optional[asyncio.Task] = None
@@ -2802,14 +2803,22 @@ def _err_abandon(src: Any, batch: Any, why: str) -> None:
         _trace.emit_exc("errsrc.abandon_failed", e)
 
 
+def _err_on_notice(text: str) -> None:
+    """The message center's entry for a loss EPISODE (the source coalesces:
+    the first act at once, one summary at the episode's end — operator
+    principle "fewer messages", coordinator 2026-11-30)."""
+    _err_notices.append((_ERR_NOTICE_KIND, f"Message reader: {text}"))
+
+
 def _err_on_loss(why: str) -> None:
-    """A loss, an unknown loss or a dead reader — its consequences AT ONCE
-    (F-FLOOD v2 §2, v3 §2, v4 §1): the coordinate ledger books ALL, the
-    message center names it, every operation in flight fails and never
-    succeeds later (drains, coordinate reads, the calibration's open run)."""
+    """A loss, an unknown loss or a dead reader — its consequences AT ONCE,
+    per loss version (F-FLOOD v2 §2, v3 §2, v4 §1): the coordinate ledger
+    books ALL, every operation in flight fails and never succeeds later
+    (drains, coordinate reads, the calibration's open run). The message
+    center's words are the source's, per episode (on_notice)."""
     rev = _coord_ledger.book(_cb.ALL, "messages_lost")
     _trace.emit("coord.booked", op="messages_lost", rev=rev, effect="ALL")
-    _err_notices.append((_ERR_NOTICE_KIND, f"Message reader: {why}"))
+    # the message center's words come per EPISODE (the source's on_notice), not per act
     for creq in list(_cal_drains):
         if not creq.answered:
             creq.answered = True
