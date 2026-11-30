@@ -1085,32 +1085,58 @@ def sl_cases():
                 f"ends {res}; X {x()} (target {SL_X - 1.0})", x=x())
             restore()
 
-            # 6c. braking (Codex R545 MT-I73): joint 0's acceleration lowered
-            #     so the stop's BASE (the first read after the tick SAW its
-            #     DONE — up to a poll later) still MOVES — the proof waits for
-            #     the witnessed rest (the search used to end at the first
-            #     eligible read and the record stayed open). 1 mm/s released
-            #     after 1 s at 0.5 mm/s²: ~0.9 s of braking → stopped.
-            #     Lease 20: the ids rise (one below an id already used is an
-            #     expired gesture)
+            # 6c. a slow stop: joint 0's acceleration lowered to 0.5 mm/s²,
+            #     released after 1 s → about 1 s of braking. STAT's DONE needs
+            #     motion DONE — every joint in position (emctaskmain.cc:3551–
+            #     3560; taskintf.cc:980–984, 1610–1613, 2073–2090) — so the
+            #     stop's exact DONE comes only at the rest: the latch's 0.5 s
+            #     bound passes mid-brake (sl.latch_timeout), the record stays
+            #     published while the joint brakes and ends "stopped" by a
+            #     proof at rest equal to the final position. NOT a native
+            #     MT-I73 guard (Codex R545): a MOVING BASE after an exact DONE
+            #     needs a stale STAT motion part or foreign motion — the unit
+            #     guard and Codex's probe cover it. Lease 20: the ids rise
+            #     (one below an id already used is an expired gesture)
             to_place()
             setp("ini.0.min_limit", SL_X + 0.4)
             setp("ini.x.min_limit", SL_X + 0.4)
             setp("ini.0.max_acceleration", 0.5)
             state()
+            seen: dict = {"braking_with_record": False, "first_free_inpos": None}
 
             def run6c():
                 held(20, 0, 1.0, 3.0, release_after=1.0)
+                # released: the frames until the record's end — the joint
+                # still moving (out of position, or its position changing)
+                # while the record is published
+                t_end, last = time.monotonic() + 15, None
+                while time.monotonic() < t_end:
+                    s = c.status or {}
+                    if s.get("move_off") is None:
+                        seen["first_free_inpos"] = s.get("inpos") is True
+                        break
+                    p = _pos(s, 0)
+                    if s.get("inpos") is False or (last is not None and p is not None and p != last):
+                        seen["braking_with_record"] = True
+                    last = p
+                    time.sleep(0.01)
                 no_record()
-            _v, win = _framed(ctx, c, "sl-braking", run6c)
-            e8 = ends(win.get("events", []))
-            ev8 = (e8[0].get("evidence") or {}) if e8 else {}
-            base, proof = ev8.get("base") or {}, ev8.get("proof") or {}
-            row("sl-braking", [e.get("result") for e in e8] == ["stopped"] and bool(base)
-                and base.get("vel") not in (None, 0.0) and proof.get("vel") == 0.0 and proof.get("inpos") is True,
-                f"ends {[e.get('result') for e in e8]}; BASE vel {base.get('vel')}; "
-                f"PROOF vel {proof.get('vel')} inpos {proof.get('inpos')}; X {x()}", x=x(), evidence=ev8,
-                instance=e8[0].get("instance") if e8 else None)
+            _v, win = _framed(ctx, c, "sl-slow-stop", run6c)
+            ev6c = win.get("events", [])
+            e6c = ends(ev6c)
+            latch = [e for e in ev6c if e.get("tag") == "sl.latch_timeout"]
+            evd = (e6c[0].get("evidence") or {}) if e6c else {}
+            base, proof = evd.get("base") or {}, evd.get("proof") or {}
+            x6c = x()
+            row("sl-slow-stop", [e.get("result") for e in e6c] == ["stopped"] and bool(base) and bool(proof)
+                and base.get("r0", 0) > evd.get("t0", float("inf")) and proof.get("vel") == 0.0
+                and proof.get("inpos") is True and x6c is not None and abs(proof.get("pos", 1e9) - x6c) <= 1e-6
+                and seen["braking_with_record"] and seen["first_free_inpos"] is True and len(latch) >= 1,
+                f"ends {[e.get('result') for e in e6c]}; braking under the record {seen['braking_with_record']}; "
+                f"first frame without it in position {seen['first_free_inpos']}; latch timeouts {len(latch)}; "
+                f"PROOF pos {proof.get('pos')} vel {proof.get('vel')} inpos {proof.get('inpos')}; X {x6c}",
+                x=x6c, evidence=evd, seen=seen, latch_timeouts=len(latch),
+                instance=e6c[0].get("instance") if e6c else None)
             restore()
 
             # 7. an ACTIVE external offset on Z: the move-off in FREE keeps the
