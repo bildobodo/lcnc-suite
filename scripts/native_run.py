@@ -1067,7 +1067,13 @@ def sl_cases():
 
             def run6b():
                 c.request("jog_incr", axis=0, vel=2.0, distance=-1.0)
+                # first the record (or the motion) — a status from before the
+                # write shows no record either (the third native run read it)
+                _wait(c, lambda s: s.get("move_off") is not None or abs((_pos(s, 0) or SL_X) - SL_X) > 0.05,
+                      5, "the step's record")
                 no_record()
+                _wait(c, lambda s: s.get("inpos") and _vel(s) is not None and _vel(s) <= nc.STANDSTILL,
+                      10, "the step's standstill")
             _v, win = _framed(ctx, c, "sl-step-max", run6b)
             res = [e.get("result") for e in ends(win.get("events", []))]
             row("sl-step-max", res == ["done"] and abs(x() - (SL_X - 1.0)) <= SL_TOL,
