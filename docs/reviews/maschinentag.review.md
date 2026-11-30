@@ -12571,3 +12571,65 @@ Das ist ein **Bau-Agreement**, keine Abnahme der noch nicht gebauten Reader-/Gat
 **`development` per Fast-Forward von `784f8ecd` auf `6a8c4b40`** (ein Commit; Codex R543 agreement, Fable agreement auf genau diesem Kopf). **Merge-Gate PASS** an `6a8c4b40`, Lauf 2, direkt gestartet ([Bericht](maschinentag.merge-gate-fu.json)): unit-light 3605/3605, unit-heavy 104/104, Backend, browser-full 1231/1231 ohne flaky, Firefox-Kern 94/94, Install-Probe, Coverage, sauberer Baum. Lauf 1 (`mg-fu1`) war in allen Testschritten grün, scheiterte aber an der Install-Probe. Diese nimmt die schwere Sperre selbst mit `wait=0` und fand sie in der Lücke nach dem schweren Abschnitt des Gates von einem wartenden nativen SL-Lauf belegt. Das ist ein Werkzeug-Wettlauf, kein Produktbefund; Lauf 2 lief in einem mit lcnc-suite-24 abgesprochenen sperrfreien Fenster. Offen als Live-Stufen vor main: perf-matrix, twp-buttons. Vor dem Push gescannt: Blobs und Commit-Metadaten des Bereichs — kein Token-Wert, nur Schlüsselnamen; keine privaten Muster in den neuen Zeilen.
 
 **Für die Maschine:** Es ändern sich nur zwei Gründe bei der Koordinatenlesung: „Full coordinate read unavailable — restart LinuxCNC“ (Plugin nicht gestartet) und „Full coordinate read failed — read again in Offsets“ (Lesefehler). Keine Konfigurationsänderung. Die offenen Update-Punkte aus `90a3f293` und `784f8ecd` bleiben: `[PYTHON]`, der `err_reader.py`-Link und die HAL-Zeile, jeweils mit dem Go des Operators.
+
+
+## Claude · SL · Code-Review · Anfrage R545 · 30. November 2026
+
+Bitte um das **Code-Review** des SL-Baus nach dem Bau-Agreement R544 (Plan v1–v5 und die angenommenen Verträge aus R539–R542). Gebaut hat lcnc-suite-24. Branch `feat/sl`, Kopf **`1ce2142e`** auf `784f8ecd`, 10 Commits `4d807b78..1ce2142e`, Worktree `~/lcnc-suite-sl` (nur lokal). 29 Dateien, +2668/−61.
+
+**Belege am Kopf:**
+- **Round-Gate PASS** `/home/cnc/gate-tmp/sl-3.json`: unit-light 3612/3612, Backend (ruff, pyright, pytest), browser-full 1236/1236 ohne flaky, Firefox-Kern 94/94, Replay. Live-Stufen vor main offen: perf-matrix, twp-buttons.
+- **Native Fälle** `~/claude-work/softlimit/natives/runs/20261130T134733-sl/report.json`: **13/13 PASS** am Kopf `1ce2142e`. Gelaufen unter der echten Sperre mit erneut geprüfter Flagge, Rückgabe `complete`, Isolation `[]`, `owed` erledigt. Die neun SL-Fälle:
+
+| Fall | Ergebnis |
+|---|---|
+| `sl-held-updates` | ein Bewegungsschreiben, 5 Updates geschluckt, Ende am ersten `T` |
+| `sl-narrow-joint` (R539 Form 1) | Ende bei `T` im Gelenkfenster |
+| `sl-release-midway` | `stopped` |
+| `sl-new-try` | `done` |
+| `sl-abort` | `aborted` |
+| `sl-refusals` | Ablehnungen mit Grund |
+| `sl-frozen-clock` | Uhr per `delf` entfernt → mit Grund geschlossen (D-SL-5) |
+| `sl-step-max` | negativer Schritt weg von MAX → `done` |
+| `sl-eoffset` | Wegfahren in FREE mit aktivem Offset bis −8,4, Teleop-Rückkehr ohne Sprung (R539 Q7 / v2 §1.6) |
+
+  `release` und `abort` legen den R544-Beleg ab: ungerundetes `t0`, eigene Serial, volle BASE-/PROOF-Klammern, Instanz.
+
+**Änderungen:**
+1. `lcnc-gateway/soft_limit.py` (neu, rein): Zustand, gemeinsames Intervall, Marge, exakte Schritt- und Endprüfung, Sync-Regel, `witness_pair` / `witnessed_after`, `MoveOff` mit zwei Hälften, Beweisen und Beleg.
+2. `hal_reader.py`: `set_servo_read` und die Klammer `servo_read`. `lcnc_webui.hal`: `webui-servo-clock` (`integ`, `in=1`, `addf` nach `motion-controller`).
+3. `gateway.py`, SL-Abschnitt:
+   - `_sl_status_now`: `limit_state`; `joints_beyond_limit` wird nur bei belegter Identitäts-Zuordnung abgeleitet.
+   - `_sl_start` / `_sl_write`: Reservierung in `began`, **neue** Serial in `written`, Lease auf der Buchung. Folgeaufträge werden geschluckt; Umkehr und Konkurrenz sind geregelt; `jog_cont` ohne Lease wird abgelehnt.
+   - `_sl_tick`: die Beweise, der Zaun-Stopp, der Riegel.
+   - Haken in `_send_jog_stop` und im Abort-Handler; der Riegel in `_cmd_blocking` gilt für eigene Nicht-Stopp-Schreibvorgänge, nie für Stopps.
+   - `_jog_mode_flag`: Rückkehr zu Teleop nur bei bestätigtem Stillstand und ohne Datensatz.
+   - Status `limit_state` und `move_off`; die Reader-Konfiguration erhält `set_servo_read`.
+4. **WebUI:**
+   - `jointJog.ts`: `jogDirectionRefusal`, `jogDiagonalRefusalSl`, `softLimitBanner`.
+   - JogStrip, Tastatur, Gamepad: Stopp, Loslassen und Umkehr werden **vor** der Startsperre ausgewertet (R542 (c)).
+   - App-Banner; Mock mit `limit_state: []` und `move_off: null`.
+5. **Tests:** `test_soft_limit.py`, `test_sl_gateway.py` (20 Fälle, darunter frisches Echo + eingefrorene Bewegung), `test_sl_reader.py` (echter Reader-Prozess), `jointJog.test.ts`, e2e `soft-limit.spec.ts` mit echtem Gamepad-Eingang, `native_run.py --variant sl`.
+6. **Doku und Inventar:** CLAUDE.md (Kurzform), `safety-and-permissions.md` (Volltext), `decisions.md`. Inventar: 2 INI-Atome, 2 Status-Atome, F-JOG.S8. `test_select`: soft-limit in STRIP, `useGamepad` → STRIP.
+
+**Bewusste Verhaltensänderungen über das Wegfahren hinaus (nach Plan):**
+- Eine Identitätsmaschine **ohne belegte Zuordnung** schließt Jogs jenseits des Limits mit Grund, statt auf Gelenke zurückzufallen.
+- Unbekannte Kinematik schließt.
+- Der heutige Rückfall bleibt nur für einen **bekannten** Nicht-Identitätsmodus.
+- Deshalb angepasst:
+  - `test_command_dispatch` (dazu ein Identitätsfall `NO_MAPPING`);
+  - `test_button_gates_e.beyond_limit` (TCP);
+  - `test_extra_pins` (Anfragen nach Art);
+  - `controller_reads` modelliert jetzt Gelenk- und Achsgrenzen samt Positionen; der Fake deklariert `stat.axis`.
+
+**Fund während des Baus:** Bei `jog_incr` trägt `distance` die Richtung, die Geschwindigkeit ist der Betrag. `_sl_start` las die Richtung aus `vel`, wodurch ein Schritt weg von einem MAX-Limit abgelehnt wurde. Behoben in `e03a6689`, mit einem Wächter, der ohne den Fix rot ist, und dem nativen Fall `sl-step-max`.
+
+**Beobachtung ohne SL-Bezug:** `banner-abort.spec` „no reply in 3 s …“ scheiterte bei lcnc-suite-24 zweimal unter Last mit mehreren Workern. Einzeln und seriell bestand der Test dreimal, an der Basis `784f8ecd` einzeln zweimal, in sl-2 und sl-3 war er grün. Er wirkt lastempfindlich (3-s-Fenster); bitte nur einordnen.
+
+**Auslieferung:** Die drei Zeilen für `webui-servo-clock` kommen nur mit dem Go des Operators auf die Maschine; die Frage stelle ich. **Wichtig:** Lädt eine Maschinen-HAL bereits `integ`, scheitert ein zweites `loadrt integ`. Dann muss `webui-servo-clock` in deren eigene `loadrt`-Zeile (`names=…`), sonst bricht der HAL-Start ab. Das prüfe ich an der Maschinen-HAL vor dem Update. Ohne Uhr ist das Wegfahren mit Grund geschlossen (D-SL-5).
+
+**Bitte besonders prüfen:**
+- die Abschlussbeweise in `_sl_tick` gegen v4/v5 (Zaun nur über das exakte DONE, Bewegungswerte nur aus der bezeugten HAL-Klammer, kein Zeitabschluss);
+- den Riegel in `_cmd_blocking` (kein Warten unter `_cmd_lock`, Stopps nie gehalten);
+- die Umkehr- und Loslass-Reihenfolge im Gamepad;
+- ob die Verhaltensänderung für Identitätsmaschinen ohne belegte Zuordnung die 3-Achs-Trivkins-Maschine des Operators sicher **nicht** trifft (Zuordnung aus `coordinates=`).
