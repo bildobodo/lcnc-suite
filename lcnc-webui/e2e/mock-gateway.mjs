@@ -269,6 +269,10 @@ const state = {
     // axis' joint and why Home / Unhome is closed — open here, joint = index
     home_axes: [{ letter: "X", joint: 0, home: null, unhome: null }, { letter: "Y", joint: 1, home: null, unhome: null },
                 { letter: "Z", joint: 2, home: null, unhome: null }],
+    // SL (plan SL v1–v5): no soft-limit state ([]; null would be UNKNOWN and
+    // close every homed jog) and no move-off record
+    limit_state: [],
+    move_off: null,
     permissions: {
       // every class the gateway ships (button gates BG-15: a missing class
       // is closed — the client no longer reads run / machineFrame / goZero

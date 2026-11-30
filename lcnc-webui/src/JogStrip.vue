@@ -16,7 +16,8 @@ import ChoiceGroup from "./ChoiceGroup.vue";
 import type { ChoiceOption } from "./choiceGroup";
 import HelpIcon from "./HelpIcon.vue";
 import { TASK_MODE_MANUAL, TASK_MODE_AUTO, TASK_MODE_MDI } from "./lcnc";
-import { jointJogActive, jogAxisJoint, jogAxisRefusal, jogDiagonalRefusal, jointJogHelp, jointJogNote, type JointJog } from "./jointJog";
+import { jointJogActive, jogAxisJoint, jogDirectionRefusal, jogDiagonalRefusalSl, jointJogHelp, jointJogNote,
+  type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
 import {
   ArrowUp, ArrowDown, ArrowLeft, ArrowRight,
   ArrowUpLeft, ArrowUpRight, ArrowDownLeft, ArrowDownRight,
@@ -49,6 +50,9 @@ const props = defineProps<{
    *  with its reason and the head states the joint jog and its cap. */
   jointJog?: JointJog | null;
   homed?: boolean;
+  /** SL: the soft-limit states ([] none, null unknown) and the move-off record */
+  limitState?: LimitStateEntry[] | null;
+  moveOff?: MoveOffState | null;
   // Jog-frame selector (switchable-kins machines only; industry convention
   // — Heidenhain 3D-ROT manual setting, Siemens WCS/MCS softkey — is an
   // EXPLICIT operator choice of jog frame, prominently indicated).
@@ -348,8 +352,11 @@ const jointOn = computed(() => jointJogActive(props.jointJog, !!props.homed));
 // every direction button jogs in amber then (the warn variant — red stays
 // the stops').
 function padRefusal(btn: JogDef): string | undefined {
-  return axisRefusal(btn.axis, btn.axis2)
-    ?? (btn.axis2 != null ? jogDiagonalRefusal(props.jointJog, !!props.homed) ?? undefined : undefined);
+  return axisRefusal(btn.axis, btn.dir)
+    ?? (btn.axis2 != null && btn.dir2 != null ? axisRefusal(btn.axis2, btn.dir2) : undefined)
+    ?? (btn.axis2 != null
+      ? jogDiagonalRefusalSl(props.jointJog, !!props.homed, props.limitState, props.moveOff) ?? undefined
+      : undefined);
 }
 const jogVariant = computed(() => (jointOn.value ? "warn" as const : undefined));
 function jointMark(index: number | undefined): number | null {
@@ -367,13 +374,11 @@ function jointDescription(index: number | undefined, index2?: number): string | 
 function jogName(btn: JogDef): string {
   return `Jog ${btn.label.replace(/([+-])(?=[A-Z])/, "$1 ")}`;
 }
-function axisRefusal(...indices: (number | undefined)[]): string | undefined {
-  for (const i of indices) {
-    if (i == null || i < 0) continue;
-    const why = jogAxisRefusal(props.jointJog, !!props.homed, i);
-    if (why) return why;
-  }
-  return undefined;
+// ONE rule per button, its direction included (before homing package E's
+// axis rule, homed the soft-limit rule — SL plan v1–v5)
+function axisRefusal(index: number | undefined, dir: number): string | undefined {
+  if (index == null || index < 0) return undefined;
+  return jogDirectionRefusal(props.jointJog, !!props.homed, props.limitState, props.moveOff, index, dir) ?? undefined;
 }
 function stopAllJog() {
   forceStopAllJogs();
@@ -564,8 +569,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
         <div v-if="zAxis" class="axisCol zCol" :class="{ zTall: abcAxes.length > 0 && uvwAxes.length > 0, zOnly: abcAxes.length === 0 && uvwAxes.length === 0 }">
           <MachineBtn
             type="jog"
-            :disabled="!!axisRefusal(zAxis.index)"
-            :reason="axisRefusal(zAxis.index)"
+            :disabled="!!axisRefusal(zAxis.index, 1)"
+            :reason="axisRefusal(zAxis.index, 1)"
             :aria-description="jointDescription(zAxis.index)"
             :variant="jogVariant"
             class="jogBtn"
@@ -580,8 +585,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           ><span v-if="jointMark(zAxis.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(zAxis.index) }}</span><div class="jogInner jogZUp"><ArrowUp class="jogIcon" /><span class="jogLabel">Z+</span></div></MachineBtn>
           <MachineBtn
             type="jog"
-            :disabled="!!axisRefusal(zAxis.index)"
-            :reason="axisRefusal(zAxis.index)"
+            :disabled="!!axisRefusal(zAxis.index, -1)"
+            :reason="axisRefusal(zAxis.index, -1)"
             :aria-description="jointDescription(zAxis.index)"
             :variant="jogVariant"
             class="jogBtn"
@@ -601,8 +606,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           <div v-for="(ra, i) in abcAxes" :key="ra.letter" class="axisCol" :class="{ solo: soloAxis(abcAxes.length, i) }">
             <MachineBtn
               type="jog"
-              :disabled="!!axisRefusal(ra.index)"
-              :reason="axisRefusal(ra.index)"
+              :disabled="!!axisRefusal(ra.index, 1)"
+              :reason="axisRefusal(ra.index, 1)"
               :aria-description="jointDescription(ra.index)"
               :variant="jogVariant"
               class="jogBtn"
@@ -617,8 +622,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
             ><span v-if="jointMark(ra.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(ra.index) }}</span><div class="jogInner jogZUp"><ArrowUp class="jogIcon" /><span class="jogLabel">{{ ra.letter }}+</span></div></MachineBtn>
             <MachineBtn
               type="jog"
-              :disabled="!!axisRefusal(ra.index)"
-              :reason="axisRefusal(ra.index)"
+              :disabled="!!axisRefusal(ra.index, -1)"
+              :reason="axisRefusal(ra.index, -1)"
               :aria-description="jointDescription(ra.index)"
               :variant="jogVariant"
               class="jogBtn"
@@ -639,8 +644,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           <div v-for="(ra, i) in uvwAxes" :key="ra.letter" class="axisCol" :class="{ solo: soloAxis(uvwAxes.length, i) }">
             <MachineBtn
               type="jog"
-              :disabled="!!axisRefusal(ra.index)"
-              :reason="axisRefusal(ra.index)"
+              :disabled="!!axisRefusal(ra.index, 1)"
+              :reason="axisRefusal(ra.index, 1)"
               :aria-description="jointDescription(ra.index)"
               :variant="jogVariant"
               class="jogBtn"
@@ -655,8 +660,8 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
             ><span v-if="jointMark(ra.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(ra.index) }}</span><div class="jogInner jogZUp"><ArrowUp class="jogIcon" /><span class="jogLabel">{{ ra.letter }}+</span></div></MachineBtn>
             <MachineBtn
               type="jog"
-              :disabled="!!axisRefusal(ra.index)"
-              :reason="axisRefusal(ra.index)"
+              :disabled="!!axisRefusal(ra.index, -1)"
+              :reason="axisRefusal(ra.index, -1)"
               :aria-description="jointDescription(ra.index)"
               :variant="jogVariant"
               class="jogBtn"

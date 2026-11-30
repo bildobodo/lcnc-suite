@@ -341,9 +341,14 @@ class TestHandlerExecution(unittest.TestCase):
         # A joint outside its own window (TWP sim after a +Z jog under TOOL
         # kins ran joint Z to +0.057 past a 0.01 ceiling): motion refuses
         # every world-mode move; the jog must go to FREE and jog the JOINT.
+        # SL (plan v2 §1.1, v3 §3.1): this joint-mode recovery is kept for a
+        # KNOWN non-identity mode only — here a switchable machine in TCP.
         current().stat.axis_mask = 0b111111
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
-        gateway._shared_status = _payload(joints_beyond_limit=["Z"])
+        sw = gateway._kins_is_switchable
+        gateway._kins_is_switchable = lambda: True
+        self.addCleanup(lambda: setattr(gateway, "_kins_is_switchable", sw))
+        gateway._shared_status = _payload(joints_beyond_limit=["Z"], kins_type=0.0, reader_fresh=True)
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
         self.assertTrue(r["ok"])
         self.assertEqual(self.cmd.args_of("teleop_enable"), (0,))
@@ -357,6 +362,17 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertIsNone(self.cmd.args_of("teleop_enable"))
         self.assertEqual(self.cmd.args_of("jog")[1], 1)
+
+    def test_identity_without_a_proven_mapping_closes_with_a_reason(self):
+        # SL (plan v2 §1.1): no move-off and no guessed joint-mode fallback on
+        # an identity machine whose axis→joint order is not proven
+        current().stat.axis_mask = 0b111111
+        current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
+        gateway._shared_status = _payload(joints_beyond_limit=["Z"])
+        r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
+        self.assertEqual(r, {"ok": False, "error": "Z has no single joint — move-off closed"})
+        self.assertIsNone(self.cmd.args_of("jog"))
+        self.assertIsNone(self.cmd.args_of("teleop_enable"))
 
     def test_jog_back_inside_restores_teleop(self):
         current().stat.axis_mask = 0b111111
@@ -2156,6 +2172,9 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         current().stat.estop, current().stat.enabled = False, True
         current().stat.joints, current().stat.homed = 5, (1,) * 5 + (0,) * 4
         current().stat.joint = tuple({"homing": 0} for _ in range(9))   # no homing runs (R219 BG-35)
+        # standing (the binding always reads it): SL returns to teleop only
+        # on a confirmed standstill (plan v2 §2.6)
+        current().stat.inpos, current().stat.current_vel = True, 0.0
         # the payload bounds are cached per session (get_machine_limits): a
         # previous test's XYZ counts would refuse axis 3/4 ("above maximum 2")
         self._limits = gateway._machine_limits

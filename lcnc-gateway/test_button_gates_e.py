@@ -513,12 +513,15 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         current().stat.homed = (0,) * 16
 
     def beyond_limit(self, axis_letter, joints=3):
-        # homed, one joint past its soft limit: the supported joint-mode jog
+        # homed, one joint past its soft limit: the supported joint-mode jog —
+        # since SL (plan v2 §1.1, v3 §3.1) the recovery of a KNOWN non-identity
+        # mode (here a switchable machine in TCP); identity takes the move-off
         self.controller(joints=joints)
         current().stat.homed = (1,) * joints + (0,) * (16 - joints)
         current().stat.motion_mode = None          # joint (free) mode
+        gateway._kins_is_switchable = lambda: True
         gateway._shared_status = _payload(homed=True, inpos=True, current_vel=0.0,
-                                          joints_beyond_limit=[axis_letter])
+                                          joints_beyond_limit=[axis_letter], kins_type=0.0, reader_fresh=True)
 
     def test_homing_lost_while_queued_keeps_no_uncapped_speed(self):
         self.beyond_limit("X")

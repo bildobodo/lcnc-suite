@@ -178,7 +178,7 @@ PROBING = ("probe-click", "probe-calibration", "probe-visual", "compensation", "
 SETUP = ("offsets", "touchoff", "setup-gates", "setup-layout", "choices", "nine-axis", "strip-actions")
 STRIP = ("joint-jog", "keyboard-guards", "touch-hold", "hold-stall", "hold-stall-mouse", "touch-surface", "armed", "disarmed",
          "choices", "setup-layout", "safety-during-edit", "setup-gates", "input-session", "strip-actions",
-         "jog-buttons", "strip-fit", "press-release", "jog-lease")
+         "jog-buttons", "strip-fit", "press-release", "jog-lease", "soft-limit")
 SETTINGS = ("forms", "devices", "appearance", "select-writes", "tabs", "disarmed", "feedback-channels",
             "keyboard-guards", "scenes.viewer", "feature-switches")
 MACROS = ("macros", "devices", "run-hold", "disarmed", "feature-switches")
@@ -324,6 +324,9 @@ RULES: tuple[Rule, ...] = (
     Rule(src("JogStrip.vue", "jointJog.ts", "jogGesture.ts", "useJogPointers.ts",
              "SafetyStrip.vue", "safetyFold.ts", "OverridesStrip.vue", "SpindleStrip.vue"),
          "the strip's machine controls", browser=STRIP, live=("twp-buttons",)),
+    # the gamepad's jog gestures: its leases, its stops and the one jog
+    # admission it asks (P1b, SL — Codex R542 (c))
+    Rule(src("useGamepad.ts"), "the gamepad's jog gestures", browser=STRIP),
     Rule(src("SettingsPanel.vue", "DevicesSettings.vue", "GamepadTab.vue", "GamepadLiveInput.vue",
              "GamepadMapWizard.vue", "gamepadProfile.ts", "useGamepad.ts", "KeyboardTab.vue",
              "HalshowTab.vue", "DebugTab.vue", "viewerLayerGroups.ts", "viewerSection.ts"),

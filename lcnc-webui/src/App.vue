@@ -80,7 +80,7 @@ import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 import { modalOpen, repointOpeners } from "./modalRegistry";
 import { g5xLabel as fixtureLabel } from "./wcs";
 import { ACTION_GATES, type StartContext } from "./actionAdmission";
-import { jogAxisRefusal, type JointJog } from "./jointJog";
+import { jogDirectionRefusal, softLimitBanner, type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
 import { forceStopAllJogs, initJogPointerSafety, destroyJogPointerSafety, activeJogKeys } from "./useJogPointers";
 import { endAllLeases } from "./jogLease";
 import {
@@ -242,6 +242,15 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",
     detail: "The HAL reader has not delivered a snapshot for 2 s — UI values may be out of date. If it persists the LinuxCNC session may have ended: restart the suite." };
+  // SL: an unclear move-off or a failed stop says so first; then the first
+  // soft-limit state with its amount and the one direction that is open
+  const mo = moveOff.value;
+  if (mo && (mo.phase === "unclear" || mo.phase === "stop_failed")) return { key: "move-off", tier: "error",
+    text: mo.reason,
+    detail: "The move-off's end is not proven. Every jog stays closed until Abort (or E-Stop) is confirmed." };
+  const slLine = softLimitBanner(limitState.value, linearUnit.value);
+  if (slLine) return { key: "soft-limit", tier: "error", text: slLine,
+    detail: "Every other jog is closed while an axis is past its soft limit. Hold the open direction: the axis moves just inside its limits and stops." };
   if (jointsBeyondLimit.value.length) return { key: "beyond-limit", tier: "error",
     text: `Joint ${jointsBeyondLimit.value.join(", ")} beyond its soft limit — jog it back inside`,
     detail: "Every other move is refused while a joint sits beyond its soft limit. Jog it back inside — the jog runs in joint mode until it is." };
@@ -893,10 +902,18 @@ watch(probeViews, list => {
 const ini = computed<Record<string, any>>(() => viewerInit.value?.ini_config ?? {});
 // Jogging before homing (package E): the machine's declaration (jointJog.ts).
 const jointJog = computed<JointJog | null>(() => ini.value.joint_jog ?? null);
-// One per-axis admission for the strip, the keyboard and the gamepad (BG-10).
-// isHomed is read at call time (declared below).
-function axisJogRefusal(axis: number): string | null {
-  return jogAxisRefusal(jointJog.value, isHomed.value, axis);
+// SL (plan SL v1–v5): the soft-limit states and the move-off record — an
+// older gateway sends neither (none); `null` limit_state is UNKNOWN (closes).
+const limitState = computed<LimitStateEntry[] | null>(() => {
+  const v = st.value.limit_state;
+  return v === undefined ? [] : (v as LimitStateEntry[] | null);
+});
+const moveOff = computed<MoveOffState | null>(() => (st.value.move_off as MoveOffState | null | undefined) ?? null);
+// ONE admission per jog start — its axis AND direction — for the strip, the
+// keyboard and the gamepad (BG-10; SL). isHomed is read at call time
+// (declared below).
+function axisJogRefusal(axis: number, sign: number): string | null {
+  return jogDirectionRefusal(jointJog.value, isHomed.value, limitState.value, moveOff.value, axis, sign);
 }
 
 // LinuxCNC config name from INI path (e.g. "/home/cnc/.../my-mill/my-mill.ini" → "my-mill")
@@ -3080,6 +3097,8 @@ watch(viewerGcode, (newGcode) => {
         :taskMode="taskMode"
         :jointJog="jointJog"
         :homed="isHomed"
+        :limitState="limitState"
+        :moveOff="moveOff"
         @update:jogVel="setJogVel"
         @update:angularJogVel="setAngularJogVel"
         @update:jogIncrement="jogIncrement = $event"

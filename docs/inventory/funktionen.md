@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1227 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1231 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -106,7 +106,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Referenzieren und Referenz aufheben** `F-HOME` | Banner, Leiste › Setup | 12 | 4 | 4 | 0 |
-| **Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren** `F-JOG` | Leiste › Jog | 42 | 8 | 8 | 0 |
+| **Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren** `F-JOG` | Leiste › Jog | 44 | 9 | 9 | 0 |
 | **Anfahren: G30, Maschinennull, Werkstücknull** `F-GOTO` | Leiste › Setup | 8 | 5 | 5 | 0 |
 
 ### Referenzieren und Referenz aufheben
@@ -138,6 +138,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_jog_lease_gateway.py` — test_renewals_keep_a_jog_and_their_absence_ends_it; gateway: `test_jog_lease_gateway.py` — test_a_start_that_waits_past_its_deadline_is_never_written; gateway: `test_jog_lease_gateway.py` — test_an_expired_lease_leaves_an_axis_another_gesture_took; unit: `jogLease.test.ts` — one jog_renew every RENEW_MS names every live lease, none once they ended; browser: `jog-lease.spec.ts` — a blocked main thread renews nothing while the worker's heartbeat goes on
 - **S7 (Abbruch):** Eine Änderung in einer Geste (Umkehr, eine Achse verlässt oder betritt die Stick-Geste) ist EIN Auftrag (jog_change: erst die eigenen Stopps, dann die neuen Jogs, zugelassen wie jog_cont); eine von außen beendete Freigabe (abgelaufen, abgelehnt, Verbindung, ausdrücklicher Stopp) lässt ihre Geste verbraucht, bis die Quelle selbst endet (Loslassen, Keyup, Ruhelage). — gilt für: alle
   - Beleg: gateway: `test_jog_lease_gateway.py` — test_a_reversal_under_a_live_lease; gateway: `test_jog_lease_gateway.py` — test_a_change_stops_only_what_its_lease_owns; unit: `useGamepad.test.ts` — A expired and still deflected, B valid: B's release ends B at once; A starts again only after its own rest; browser: `jog-lease.spec.ts` — an expiry ends that jog: the reason at the button, no restart while held, a new press is a new lease
+- **S8 (Wirkung):** Steht eine Achse jenseits ihres Softlimits (Joint- oder Achsfenster, referenziert, nachgewiesene Identitäts-Zuordnung), öffnet nur ihre Richtung weg vom Limit: EIN begrenzter Joint-Schritt bis knapp ins gemeinsame Fenster beider Limits, an die Geste gebunden; jede andere Leistentaste, Tastaturtaste und Stick-Auslenkung ist mit Grund gesperrt, bis die Bewegung nachgewiesen beendet und die Geste losgelassen ist. Nachgewiesen nur über das exakte DONE des eigenen Stopps plus HAL-Werte hinter der Servo-Uhr (webui-servo-clock); ohne Uhr bleibt das Wegfahren mit Grund geschlossen. — gilt für: Machine
+  - Beleg: gateway: `test_sl_gateway.py` — test_one_bounded_joint_step_into_the_common_interval; gateway: `test_sl_gateway.py` — test_follow_ups_of_the_gesture_add_no_travel; gateway: `test_sl_gateway.py` — test_a_fresh_echo_with_frozen_motion_never_releases; gateway: `test_sl_gateway.py` — test_without_the_servo_clock_the_move_off_is_closed; unit: `jointJog.test.ts` — opens only the flagged axis's away direction; browser: `soft-limit.spec.ts` — an axis past its soft limit: only its away direction is open, every other start says why; the banner names it
 
 ### Anfahren: G30, Maschinennull, Werkstücknull
 
@@ -644,7 +646,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 202 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 20 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 22 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung
 

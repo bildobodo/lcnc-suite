@@ -198,9 +198,14 @@ def controller_reads(stat, *, homed=True, homing=False, **over):
     prepared."""
     stat.joints = 3
     stat.homed = (int(homed),) * 3 + (0,) * 13
-    stat.joint = tuple({"homing": homing if homing is None else int(homing)} for _ in range(16))
+    # the joint and axis windows as the binding gives them (SL reads them):
+    # wide, every joint well inside — a test of the move-off sets its own
+    stat.joint = tuple({"homing": homing if homing is None else int(homing),
+                        "min_position_limit": -1e6, "max_position_limit": 1e6} for _ in range(16))
+    stat.axis = tuple({"min_position_limit": -1e6, "max_position_limit": 1e6} for _ in range(9))
     now = dict(estop=False, enabled=True, interp_state=linuxcnc.INTERP_IDLE, paused=False,
-               task_mode=linuxcnc.MODE_MANUAL, inpos=True, current_vel=0.0, pocket_prepped=-1)
+               task_mode=linuxcnc.MODE_MANUAL, inpos=True, current_vel=0.0, pocket_prepped=-1,
+               joint_position=(0.0,) * 16, position=(0.0,) * 9)
     for k, v in {**now, **over}.items():
         setattr(stat, k, v)
 

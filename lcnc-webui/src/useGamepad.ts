@@ -62,7 +62,9 @@ export function useGamepad(deps: {
   /** Why this axis may not jog now beyond the `jog` class — before homing, an
    *  axis the machine closes (package E, jointJog.ts); null when it may. A
    *  stop is never refused. */
-  jogAxisRefusal: (axis: number) => string | null;
+  /** ONE admission per jog START, its direction included (BG-10; SL). A
+   *  gesture's own stop, release and reversal stop are never asked. */
+  jogAxisRefusal: (axis: number, sign: number) => string | null;
   config: Ref<GamepadDefaults>;
   /** Machine axis letters (viewer_init.axes) — X/Y/Z resolved by letter. */
   axes: ComputedRef<string[]>;
@@ -202,14 +204,23 @@ export function useGamepad(deps: {
         if (prev !== 0) stop.push(axis);           // this axis leaves, the gesture goes on
         continue;
       }
-      // an axis closed before homing starts nothing (its stop is never refused)
-      if (deps.jogAxisRefusal(axis)) continue;
+      // a reversal's STOP is the gesture's own and never asked (SL, Codex
+      // R542 (c)): it goes out even while the new start is closed; only its
+      // new jog asks the one admission
       if (prev !== 0 && Math.sign(vel) !== Math.sign(prev)) {
         stop.push(axis);                            // a reversal: its stop and its new jog, one change
-        change.push({ axis, vel });
+        if (!deps.jogAxisRefusal(axis, Math.sign(vel))) change.push({ axis, vel });
+        else lastSentVel[axis] = 0;                 // closed: stopped, not restarted
         continue;
       }
-      if (prev === 0) { conts.push({ axis, vel }); continue; }
+      // a NEW start asks the one admission (an axis closed before homing, a
+      // soft-limit state, a living move-off); a running gesture's speed
+      // update is the gateway's to absorb
+      if (prev === 0) {
+        if (deps.jogAxisRefusal(axis, Math.sign(vel))) continue;
+        conts.push({ axis, vel });
+        continue;
+      }
       // speed update: heavily throttled to avoid command queue buildup
       const dt = now - (lastSendTime[axis] ?? 0);
       const dv = Math.abs(vel - prev);
@@ -447,7 +458,7 @@ export function useGamepad(deps: {
         const vertical = btn === "dpad_up" || btn === "dpad_down";
         const dir = btn === "dpad_up" || btn === "dpad_right" ? 1 : -1;
         const axis = vertical ? (zModHeld ? zi : yi) : xi;
-        if (axis < 0 || deps.jogAxisRefusal(axis)) continue;
+        if (axis < 0 || deps.jogAxisRefusal(axis, dir)) continue;
         const vel = deps.jogVel.value * dir;
         const step = deps.jogIncrement.value;
         if (step > 0) {

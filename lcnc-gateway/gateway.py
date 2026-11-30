@@ -155,6 +155,7 @@ from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CalState,
                       WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
 from probe_book import OFFSET_KEY, PROBE_KEYS, ProbeBook, machine_outcome, routine_effect, routine_reads_offset
 import jog_lease as _jog_lease_mod
+import soft_limit as _sl
 from jog_lease import LeaseTable as _LeaseTable, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
 import status_runtime as _status_runtime_mod
 from status_runtime import StatusPayload
@@ -1038,6 +1039,12 @@ async def _reader_configure_extra_pins() -> None:
         await _reader_request("set_extra_pins", pins=pins)
     except Exception as e:
         _trace.emit("reader.configure_extra_pins_failed", level="warn",
+                    exc=type(e).__name__, msg=str(e))
+    # SL (plan v5 §1.3): the servo witness bracket over every joint's pins
+    try:
+        await _reader_request("set_servo_read", joints=int(_njoints) if isinstance(_njoints, int) else 0)
+    except Exception as e:
+        _trace.emit("reader.configure_servo_read_failed", level="warn",
                     exc=type(e).__name__, msg=str(e))
 
 
@@ -1964,6 +1971,10 @@ async def _status_poller():
             st, status_dict = await loop.run_in_executor(None, _poll_and_serialize)
             _release_after_poll(t0, polled_link)
             _note_poll(t0, polled_link)
+            # SL: the move-off record's evidence of THIS poll (no await)
+            _mo = _sl_tick(polled_link)
+            st.move_off = _mo
+            status_dict["move_off"] = _mo
             _check_macro_folder()
             t1 = time.monotonic()
             _set_phase("status_poller.read_errors")
@@ -3220,6 +3231,8 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     get_reader_fresh=lambda: not _hal_bridge.reader_is_stale(),
     # Home / Unhome per axis (package 3a F-HOME.S2b; late-bound: defined below)
     get_home_axes=lambda: _home_axes(),
+    # SL: the soft-limit states (late-bound: defined below)
+    get_soft_limit=lambda: _sl_status_now(),
     # Raw W1 stamps (late-bound: _prov_cache is defined below). No
     # falsification pass — a hand-typed G10 under a reserved fixture is the
     # documented operator-caused escape.
@@ -5953,6 +5966,11 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         if _why:
             _trace.emit("errsrc.write_refused", level="warn", op=command.name, at="entry", reason=_why)
             raise _WriteRefused(_why)
+        # SL fence latch (plan v5 §2): a stop's exact DONE is being observed —
+        # no own non-stop write may overtake its echo; stops never wait
+        if _sl_latch_holds():
+            _trace.emit("fence.write_held", level="info", op=command.name)
+            raise _WriteRefused(_sl.FENCE_PENDING)
     cancel = threading.Event()
     args = command.args
     in_class = input_write_class(command.name, args, _TASK_MODES)
@@ -7434,9 +7452,15 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None) -> None:
             return JOG_STOP_LINK_CHANGED
         return None
     stop_tok = _stop_write.set(True)     # a jog stop, whoever asks (disarm, lease, the stop commands)
+    # the move-off record waits on this stop's own serial (SL, plan v4 §1.3)
+    sl_began, sl_written, sl_raised = _sl_record_stop_hooks(axis, "stop", lk)
     try:
         await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, arg), wait=None,
-                            admit=still_owned if owner is not None else None)
+                            admit=still_owned if owner is not None else None,
+                            began=sl_began, written=sl_written)
+    except BaseException:
+        sl_raised()
+        raise
     finally:
         _stop_write.reset(stop_tok)
     _active_jogs.pop(axis, None)
@@ -7486,6 +7510,537 @@ def _lease_write_refusal(lease_key: Tuple[str, int]) -> Optional[str]:
     if lease is None or lease.link is None or not _link_is_current(lease.link):
         return JOG_LEASE_FOREIGN_LINK
     return None
+
+
+# ── SL: the safe move-off from a soft limit (plan SL v1–v5, Codex R539–R544) ──
+#
+# The rules are soft_limit.py's (pure); this section reads, acts and books.
+# A soft-limit STATE stands for an axis of a PROVEN identity mapping whose
+# commanded position is past its joint window (eps 1e-12) or strictly past its
+# axis window. While one stands, the ONLY jog admitted is that axis's away
+# jog: ONE bounded joint step into the common interval (the move-off), bound
+# to its gesture by a record (_move_off) that ends only when its motion is
+# PROVEN finished — the gateway's own stop's EXACT DONE followed by HAL motion
+# values behind the servo clock (never STAT's motion part, never elapsed time)
+# — AND its gesture is dead. Non-identity machines keep today's joint-mode
+# recovery for a joint-window state (twp_buttons_check.py certifies it); an
+# axis-window state there is closed with a reason; unknown kins close.
+
+#: the one move-off the gateway runs (or None); mutated by the loop and, in
+#: began/written, by a write's thread (single attribute stores)
+_move_off: Optional[_sl.MoveOff] = None
+#: the fence latch (plan v5 §2): the stop it waits on and its deadline — the
+#: gateway's own non-stop writes are refused while it stands
+_sl_latch: Optional[Tuple[Any, float]] = None
+#: the reader's servo reads, newest last: (seq, r0, r1, clock_a, clock_b, rows)
+_servo_hist: "collections.deque[Tuple[Any, ...]]" = collections.deque(maxlen=64)
+_servo_period_cache: Optional[Tuple[Any, Optional[float]]] = None
+_sl_step_ids = itertools.count(1)
+#: a reader read at most this old (monotonic) counts as "now" for an admission
+SL_WITNESS_FRESH_S = 0.25
+
+
+def _servo_period() -> Optional[float]:
+    """The servo period in seconds from the running INI ([EMCMOT]
+    SERVO_PERIOD, ns), cached per Link; None unreadable (no proof then)."""
+    global _servo_period_cache
+    lk = current_link()
+    if lk is None:
+        return None
+    if _servo_period_cache is not None and _servo_period_cache[0] is lk:
+        return _servo_period_cache[1]
+    val: Optional[float] = None
+    try:
+        ini_path = getattr(lk.stat, "ini_filename", None)
+        raw = linuxcnc.ini(ini_path).find("EMCMOT", "SERVO_PERIOD") if ini_path else None
+        ns = float(raw) if raw is not None else float("nan")
+        val = ns * 1e-9 if math.isfinite(ns) and ns > 0 else None
+    except Exception as e:  # noqa: BLE001 — unreadable: no witness, said once per Link
+        _trace.emit("sl.servo_period_unreadable", level="warn", error=repr(e)[:120])
+    _servo_period_cache = (lk, val)
+    return val
+
+
+_joint_acc_cache: Optional[Tuple[Any, Dict[int, Optional[float]]]] = None
+
+
+def _sl_target_tol(joint: int, period: Optional[float]) -> float:
+    """How close "at T" is: simple_tp stops within TINY_DP(max_acc, period) =
+    max_acc·period²·0.001 of its target (simple_tp.h:23, simple_tp.c) — the
+    joint's [JOINT_n] MAX_ACCELERATION and the servo period, ×1.5 for the
+    double sums. Unknown: 0.0 — no "done" by position then (the record waits
+    for a proven stop: never an early release)."""
+    global _joint_acc_cache
+    lk = current_link()
+    if lk is None or period is None:
+        return 0.0
+    if _joint_acc_cache is None or _joint_acc_cache[0] is not lk:
+        _joint_acc_cache = (lk, {})
+    accs = _joint_acc_cache[1]
+    if joint not in accs:
+        try:
+            ini_path = getattr(lk.stat, "ini_filename", None)
+            raw = linuxcnc.ini(ini_path).find(f"JOINT_{joint}", "MAX_ACCELERATION") if ini_path else None
+            a = float(raw) if raw is not None else float("nan")
+            accs[joint] = a if math.isfinite(a) and a > 0 else None
+        except Exception:  # noqa: BLE001
+            accs[joint] = None
+    a = accs[joint]
+    return 0.0 if a is None else 1.5 * a * period * period * 0.001
+
+
+def _sl_take_servo_reads(state: Any) -> None:
+    """Keep the reader's newest servo read (one per snapshot, by seq)."""
+    if not state:
+        return
+    snap = state[0]
+    sr = snap.get("servo_read") if isinstance(snap, dict) else None
+    seq = snap.get("seq") if isinstance(snap, dict) else None
+    if not isinstance(sr, dict) or (_servo_hist and _servo_hist[-1][0] == seq):
+        return
+    try:
+        rows = [(float(r[0]), float(r[1]), bool(r[2])) for r in sr["joints"]]
+        _servo_hist.append((seq, float(sr["r0"]), float(sr["r1"]), float(sr["clock_a"]), float(sr["clock_b"]), rows))
+    except (KeyError, TypeError, ValueError, IndexError):
+        return
+
+
+def _sl_reads_for(joint: int, since: Optional[float] = None) -> List[_sl.ServoRead]:
+    out: List[_sl.ServoRead] = []
+    for _seq, r0, r1, ca, cb, rows in list(_servo_hist):
+        if since is not None and r0 <= since:
+            continue
+        if 0 <= joint < len(rows):
+            pos, vel, inpos = rows[joint]
+            out.append(_sl.ServoRead(r0=r0, clock_a=ca, clock_b=cb, r1=r1, pos=pos, vel=vel, inpos=inpos))
+    return out
+
+
+def _sl_witness(joint: int) -> Tuple[Optional[_sl.ServoRead], Optional[str]]:
+    """The newest servo read of `joint` usable as "now" for an admission
+    (plan v5 §1.6): read at most SL_WITNESS_FRESH_S ago, valid, and its clock
+    advanced against the read before it (the clock runs: in = 1, the thread
+    alive). (read, None) or (None, reason) — D-SL-5 closes without it."""
+    if _servo_period() is None:
+        return None, _sl.NO_CLOCK
+    _sl_take_servo_reads(_reader_state_now())
+    reads = _sl_reads_for(joint)
+    if len(reads) < 2:
+        return None, _sl.NO_CLOCK if not _servo_hist else _sl.WITNESS_STALE
+    prev, last = reads[-2], reads[-1]
+    if not (last.valid() and prev.valid()) or time.monotonic() - last.r0 > SL_WITNESS_FRESH_S:
+        return None, _sl.WITNESS_STALE
+    if not last.clock_a > prev.clock_b:
+        return None, _sl.WITNESS_STALE
+    return last, None
+
+
+def _sl_kins_class() -> Optional[int]:
+    """0 identity, 1 a known non-identity mode, None unknown (no status, a
+    switchable machine's type unread or stale) — command_policy's own
+    semantic_kins on the live policy state."""
+    from command_policy import semantic_kins
+    try:
+        k = semantic_kins(_live_policy_state(True))
+    except PermissionError:
+        return None
+    if k is None:
+        return None
+    return 0 if k == 0 else 1
+
+
+def _sl_mapping() -> Optional[List[Dict[str, Any]]]:
+    """The PROVEN axis→joint mapping (plan v2 §1.1): every wire axis exactly
+    one joint, no reason against it (WEBUI_JOINT_AXES or trivkins'
+    coordinates; a gantry letter or an undeclared order is no proof) — or
+    None: SL detects nothing per axis then."""
+    amap = _axis_joint_map()
+    rows = amap.get("axes") or []
+    if amap.get("reason") or not rows or any(r.get("joint") is None for r in rows):
+        return None
+    return rows
+
+
+def _sl_pairs(stat_read: Callable[[str], Any]) -> Optional[List[Dict[str, Any]]]:
+    """Per wire axis the mapped pair's facts from ONE controller read:
+    {axis, letter, joint, p, bounds, angular, canonical}. [] without a proven
+    mapping; None when the read lacks the joint/axis arrays (unknown: closes)."""
+    rows = _sl_mapping()
+    if rows is None:
+        return []
+    jpos, jinfo, ainfo = stat_read("joint_position"), stat_read("joint"), stat_read("axis")
+    if jpos is None or jinfo is None or ainfo is None:
+        return None
+    out = []
+    for i, row in enumerate(rows):
+        letter, j = row.get("letter"), row.get("joint")
+        c = _AXIS_LETTERS.find(letter) if isinstance(letter, str) else -1
+        b = p = None
+        try:
+            if j is not None and c >= 0:
+                jl, al = jinfo[j], ainfo[c]
+                b = _sl.Bounds(float(jl["min_position_limit"]), float(jl["max_position_limit"]),
+                               float(al["min_position_limit"]), float(al["max_position_limit"]))
+                p = float(jpos[j])
+        except (KeyError, IndexError, TypeError, ValueError):
+            b = p = None
+        out.append({"axis": i, "letter": letter, "joint": j, "p": p, "bounds": b,
+                    "angular": letter in _sl.ANGULAR_LETTERS, "canonical": c})
+    return out
+
+
+def _sl_states(stat_read: Callable[[str], Any], kins: Optional[int], homed: Optional[bool]) -> Optional[List[Dict[str, Any]]]:
+    """The published `limit_state`: per state {axis, letter, joint, kind,
+    side, away, windows, overshoot, reason, class}. [] = none. None =
+    unknown (no kins, no limits) — every jog closes then. Homed only (LinuxCNC
+    skips unhomed joints, control.c:1494–1496); before homing package E."""
+    if homed is not True:
+        return []
+    pairs = _sl_pairs(stat_read)
+    if pairs is None:
+        return None
+    out = []
+    if kins == 0:
+        for pr in pairs:
+            if pr["joint"] is None:
+                continue
+            c = _sl.classify(pr["letter"], pr["p"], pr["bounds"])
+            if c["kind"] == "inside":
+                continue
+            if c["kind"] == "unknown":
+                return None
+            ent = {"axis": pr["axis"], "letter": pr["letter"], "joint": pr["joint"], "kind": c["kind"],
+                   "class": "identity", "reason": c.get("reason")}
+            if c["kind"] == "past":
+                ent.update(side=c["side"], away=c["away"], windows=c["windows"], overshoot=c["overshoot"],
+                           reason=_sl.toward_reason(pr["letter"], c["side"], c["away"]))
+            out.append(ent)
+        return out
+    # non-identity (or unknown): the AXIS window from the commanded world
+    # position; joint-window states stay today's fallback (joints_beyond_limit)
+    pos, ainfo = stat_read("position"), stat_read("axis")
+    if pos is None or ainfo is None:
+        return None
+    for pr in pairs:
+        c_i = pr["canonical"]
+        try:
+            v = float(pos[c_i]); lo = float(ainfo[c_i]["min_position_limit"]); hi = float(ainfo[c_i]["max_position_limit"])
+        except (IndexError, KeyError, TypeError, ValueError):
+            continue
+        if not (v < lo or v > hi):
+            continue
+        reason = _sl.KINS_UNREAD if kins is None else _sl.NONIDENTITY_GAP.format(L=pr["letter"])
+        out.append({"axis": pr["axis"], "letter": pr["letter"], "joint": pr["joint"], "kind": "closed",
+                    "class": "unknown" if kins is None else "other", "reason": reason})
+    return out
+
+
+def _sl_status_now() -> Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]:
+    """(limit_state, joints_beyond_limit) for the status just polled (poll
+    thread). On an identity machine joints_beyond_limit is DERIVED from the
+    joint-window states (G1: no second, feedback-based decision); otherwise
+    None = keep status_runtime's own (the non-identity fallback's input)."""
+    kins = _sl_kins_class()
+    homed = _status_runtime_mod.homed_of(safe_get("homed", None), safe_get("joints", 0))
+    states = _sl_states(lambda k: safe_get(k, None), kins, homed)
+    if kins == 0 and states is not None and _sl_mapping() is not None:
+        return states, [s["letter"] for s in states if "joint" in (s.get("windows") or [])]
+    return states, None
+
+
+def _sl_move_off_public() -> Optional[Dict[str, Any]]:
+    rec = _move_off
+    if rec is None:
+        return None
+    return {"axis": rec.axis, "letter": rec.letter, "sign": rec.sign, "kind": rec.kind,
+            "phase": rec.public_phase(), "result": rec.result, "reason": rec.reason()}
+
+
+def _sl_latch_set(stop: Any) -> None:
+    global _sl_latch
+    _sl_latch = (stop, time.monotonic() + _sl.LATCH_BOUND_S)
+
+
+def _sl_latch_holds() -> bool:
+    """Is the fence latch standing (plan v5 §2)? It ends at its stop's exact
+    DONE, at its bound, at a link change, an Abort or the record's end —
+    cleared by the tick; a timeout derives nothing."""
+    latch = _sl_latch
+    if latch is None:
+        return False
+    stop, deadline = latch
+    return stop.done_t is None and time.monotonic() < deadline
+
+
+def _sl_tick(polled_link: Any) -> Optional[Dict[str, Any]]:
+    """One status cycle for the move-off record (the event loop, no await):
+    take the reader's servo read, observe the record's evidence, maintain the
+    latch, schedule the ONE fence stop, end the record when both halves are
+    finished. Returns the published `move_off`."""
+    global _move_off, _sl_latch
+    _sl_take_servo_reads(_reader_state_now())
+    rec = _move_off
+    if rec is None:
+        _sl_latch = None
+        return None
+    now = time.monotonic()
+    if rec.link is not current_link() and not rec.link_changed:
+        rec.link_change()
+        _trace.emit("sl.move_off_link_changed", level="warn", axis=rec.axis)
+    if rec.kind == "held" and rec.gesture_alive and not _jog_leases.is_live(rec.owner, now):
+        rec.end_gesture("lease ended")
+    echo = safe_get("echo_serial_number", None)
+    done = safe_get("state", None) == linuxcnc.RCS_DONE
+    ts = safe_get("task_state", None)
+    off = ts in (linuxcnc.STATE_ESTOP, linuxcnc.STATE_OFF)
+    period = _servo_period()
+    tol = _sl_target_tol(rec.joint, period)
+    rec.observe(now, echo if isinstance(echo, int) else None, done, off, _sl_reads_for(rec.joint),
+                period if period is not None else float("nan"), tol)
+    if rec.fence_due and not rec.fence_written:
+        rec.fence_written = True
+        _trace.emit("sl.fence_stop_due", level="info", axis=rec.axis, jog_serial=rec.jog_serial)
+        register_bg_task(asyncio.create_task(_sl_fence_stop(rec)))
+    latch = _sl_latch
+    if latch is not None and (rec.finished or latch[0].done_t is not None or now >= latch[1]
+                              or rec.link_changed):
+        if latch[0].done_t is None and now >= latch[1]:
+            _trace.emit("sl.latch_timeout", level="warn", axis=rec.axis)
+        _sl_latch = None
+    pub = _sl_move_off_public()
+    if rec.ended:
+        _trace.emit("sl.move_off_end", level="info", axis=rec.axis, result=rec.result,
+                    gesture_end=rec.gesture_end, kind=rec.kind, trail=[w for w, _ in rec.trail][-8:])
+        _move_off = None
+    return pub
+
+
+async def _sl_fence_stop(rec: _sl.MoveOff) -> None:
+    """The ONE fence stop (plan v4 §2.3): the step's DONE seen, the joint
+    still unmoved — a stop, always safe, whose own exact DONE decides
+    "not run" or "stopped". A failure leaves the record's stop debt."""
+    async with _cmd_lock:
+        if _move_off is not rec or rec.finished or rec.axis not in _active_jogs:
+            return
+        try:
+            await _send_jog_stop(rec.axis)
+        except Exception as e:  # noqa: BLE001 — the record says it (stop_failed)
+            _trace.emit("sl.fence_stop_failed", level="warn", axis=rec.axis, error=repr(e)[:120])
+
+
+def _sl_record_stop_hooks(axis: Optional[int], kind: str, lk: Any) -> Tuple[Callable[[], None], Callable[[], None], Callable[[], None]]:
+    """began / written / raised for a stop (`axis`, or every axis for an
+    Abort) the record waits on: its reservation, its NEW serial, its failure;
+    the latch stands from its begin to its exact DONE."""
+    box: Dict[str, Any] = {}
+
+    def began() -> None:
+        rec = _move_off
+        if rec is None or rec.finished or (axis is not None and rec.axis != axis):
+            return
+        box["rec"] = rec
+        box["st"] = rec.stop_began(kind, getattr(lk.cmd, "serial", None))
+        _sl_latch_set(box["st"])
+
+    def written() -> None:
+        if "st" in box:
+            box["rec"].stop_written(box["st"], getattr(lk.cmd, "serial", None))
+
+    def raised() -> None:
+        if "st" in box:
+            box["rec"].stop_raised(box["st"])
+    return began, written, raised
+
+
+def _sl_end_gesture_of(lease_key: Any, cause: str) -> None:
+    rec = _move_off
+    if rec is not None and rec.kind == "held" and rec.owner == lease_key:
+        rec.end_gesture(cause)
+
+
+async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float]]],
+                    lease_key: Optional[Tuple[str, int]], admit: Callable[[], Optional[str]]
+                    ) -> Optional[Dict[str, Any]]:
+    """The homed jog's SL decision. None: no SL situation — the ordinary
+    path. Otherwise the reply: a refusal, an absorbed follow-up, or the
+    move-off written. Caller holds `_cmd_lock`."""
+    global _move_off
+    rec = _move_off
+    if rec is not None and rec.ended:
+        _move_off = rec = None
+    lk = link()
+    lk.stat.poll()
+    kins = _sl_kins_class()
+    states = _sl_states(lambda k: safe_get(k, None), kins, True)
+    if rec is None and states == []:
+        beyond = getattr(_shared_status, "joints_beyond_limit", None) or []
+        if beyond and kins is None:
+            return {"ok": False, "error": _sl.KINS_UNREAD}
+        if beyond and kins == 0 and _sl_mapping() is None:
+            # an identity machine without a proven mapping: no move-off and
+            # no guessed joint-mode fallback (plan v2 §1.1)
+            return {"ok": False, "error": _sl.NO_MAPPING.format(L=beyond[0])}
+        return None
+    if states is None:
+        return {"ok": False, "error": _sl.LIMITS_UNREAD.format(L="Axis")}
+    # a living record: its own gesture's follow-ups write nothing; every
+    # other start is refused (plan v2 §2.2–§2.4, v4 §3)
+    if rec is not None:
+        same = (lease_key is not None and rec.kind == "held" and rec.owner == lease_key
+                and len(entries) == 1 and entries[0][0] == rec.axis and entries[0][2] is None)
+        if same and rec.gesture_alive:
+            if (1 if entries[0][1] > 0 else -1) == rec.sign:
+                _trace.emit("jog.move_off_absorbed", level="debug", axis=rec.axis, lease=lease_key[1])
+                return {"ok": True}
+            # a reversal under the same gesture: its move-off stops, the
+            # gesture is spent, the new jog is refused
+            rec.end_gesture("reversal")
+            if not rec.finished and rec.axis in _active_jogs:
+                try:
+                    await _send_jog_stop(rec.axis)
+                except Exception as e:  # noqa: BLE001 — the record keeps the stop debt
+                    _trace.emit("sl.reversal_stop_failed", level="warn", error=repr(e)[:120])
+            return {"ok": False, "error": "Release first, then jog again"}
+        return {"ok": False, "error": rec.reason()}
+    # no record, a state stands
+    if kins is None:
+        return {"ok": False, "error": _sl.KINS_UNREAD}
+    if kins != 0:
+        gap = [s for s in states if s.get("class") == "other"]
+        return {"ok": False, "error": gap[0]["reason"]} if gap else None   # today's joint-window fallback
+    if len(entries) != 1:
+        return {"ok": False, "error": _sl.OTHER_FIRST.format(L=states[0]["letter"])}
+    axis, vel, dist = entries[0]
+    flagged = next((s for s in states if s["axis"] == axis), None)
+    if flagged is None:
+        return {"ok": False, "error": _sl.OTHER_FIRST.format(L=states[0]["letter"])}
+    if flagged["kind"] != "past":
+        return {"ok": False, "error": flagged.get("reason") or _sl.LIMITS_UNREAD.format(L=flagged["letter"])}
+    sign = 1 if vel > 0 else -1
+    if sign != flagged["away"]:
+        return {"ok": False, "error": flagged["reason"]}
+    if dist is None and lease_key is None:
+        return {"ok": False, "error": _sl.NEEDS_LEASE}
+    joint, letter = flagged["joint"], flagged["letter"]
+    # the synchronized home group: from ONE fresh reader snapshot (v2 §3)
+    snap = _reader_fresh_snapshot()
+    njoints = safe_get("joints", 0) or 0
+    seqs = [None] * int(njoints)
+    if snap is not None:
+        for j in range(int(njoints)):
+            v = snap.get(f"home_seq_{j}")
+            seqs[j] = int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    sync = _sl.synchronized(joint, seqs)
+    if sync is None:
+        return {"ok": False, "error": _sl.SEQ_UNREAD}
+    if sync:
+        return {"ok": False, "error": _sl.SYNC.format(L=letter)}
+    return await _sl_write(axis, joint, letter, sign, abs(vel), dist, lease_key, admit)
+
+
+def _sl_pair_now(axis: int) -> Tuple[Optional[float], Optional[_sl.Bounds], bool]:
+    pairs = _sl_pairs(lambda k: safe_get(k, None)) or []
+    pr = next((x for x in pairs if x["axis"] == axis), None)
+    if pr is None:
+        return None, None, False
+    return pr["p"], pr["bounds"], pr["angular"]
+
+
+async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float, dist: Optional[float],
+                    lease_key: Optional[Tuple[str, int]], admit: Callable[[], Optional[str]]) -> Dict[str, Any]:
+    """ONE bounded joint step (plan v1–v5): MANUAL, joint mode confirmed, a
+    standstill confirmed on a witnessed HAL read that agrees EXACTLY with
+    STAT, the target or step end inside the common interval — then the final
+    admission inside the write's thread (bounds unchanged EXACTLY, the end
+    inside the ACTUAL interval), the reservation in `began`, the booking of a
+    NEW serial in `written`."""
+    global _move_off
+    held = dist is None
+    lk = link()
+    try:
+        await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
+        lk.stat.poll()
+        if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
+            rc = await _cmd_blocking(lk, op(linuxcnc.command.teleop_enable, 0), wait=2, admit=admit)
+            _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=[letter], rc=rc,
+                        msg="soft-limit move-off — joint mode")
+    except _WriteRefused as refused:
+        return {"ok": False, "error": str(refused)}
+    lk.stat.poll()
+    if safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
+        return {"ok": False, "error": _sl.WAIT_STANDSTILL}
+    wit, why = _sl_witness(joint)
+    if wit is None:
+        return {"ok": False, "error": why}
+    p, bounds, angular = _sl_pair_now(axis)
+    if p is None or bounds is None or not bounds.known():
+        return {"ok": False, "error": _sl.LIMITS_UNREAD.format(L=letter)}
+    cv = safe_get("current_vel", None)
+    if not (wit.at_rest() and wit.pos == p and safe_get("inpos", None) is True
+            and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
+        return {"ok": False, "error": _sl.WAIT_STANDSTILL}
+    c = _sl.classify(letter, p, bounds)
+    if c["kind"] != "past" or c["away"] != sign:
+        return {"ok": False, "error": _sl.LIMITS_CHANGED}
+    if held:
+        target, why = _sl.move_off_target(letter, p, bounds, angular, safe_get("linear_units", None))
+        if target is None:
+            return {"ok": False, "error": why or _sl.LIMITS_CHANGED}
+        end, distance = target, abs(target - p)
+    else:
+        why = _sl.step_refusal(letter, p, bounds, sign, float(dist))
+        if why:
+            return {"ok": False, "error": why}
+        end, distance, target = p + sign * float(dist), float(dist), p + sign * float(dist)
+    prepared = bounds
+    owner = lease_key if held else ("step", next(_sl_step_ids))
+    box: Dict[str, Any] = {}
+
+    def jog_admit() -> Optional[str]:
+        why = admit()
+        if why:
+            return why
+        if held:
+            why = _lease_write_refusal(lease_key)   # type: ignore[arg-type]
+            if why:
+                return why
+        if safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
+            return JOG_MODE_CHANGED
+        p_now, cur, _ang = _sl_pair_now(axis)
+        if cur is None or p_now != p:
+            return _sl.LIMITS_CHANGED
+        return _sl.final_admission(prepared, cur, end, c["side"], held)
+
+    def began() -> None:
+        global _move_off
+        rec = _sl.MoveOff(kind="held" if held else "step", owner=owner, link=lk, link_seq=getattr(lk, "seq", None),
+                          axis=axis, letter=letter, joint=joint, sign=sign, p0=p, target=target,
+                          lo=c["lo"], hi=c["hi"], prev_serial=getattr(lk.cmd, "serial", None))
+        box["rec"] = rec
+        _move_off = rec
+
+    def written() -> None:
+        rec = box.get("rec")
+        if rec is None:
+            return
+        rec.written(getattr(lk.cmd, "serial", None), time.monotonic())
+        if rec.phase == "running":
+            _active_jogs[axis] = (1, joint, lease_key if held else None, next(_jog_gen), lk)
+            _jog_stop_failed.pop(axis, None)
+    try:
+        rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, 1, joint, sign * speed, distance),
+                                 wait=None, admit=jog_admit, began=began, written=written)
+    except _WriteRefused as refused:
+        if "rec" in box:                 # refused after the reservation: never "not written"
+            box["rec"].write_raised()
+        return {"ok": False, "error": str(refused)}
+    except BaseException:
+        if "rec" in box:
+            box["rec"].write_raised()
+        raise
+    _trace_jog("move_off", axis, 1, joint, vel=sign * speed, dist=distance, rc=rc, target=target, p0=p,
+               kind="held" if held else "step", serial=getattr(box.get("rec"), "jog_serial", None))
+    return {"ok": True}
 
 
 async def _start_jogs(cmd: str, armed: bool, entries,
@@ -7562,6 +8117,11 @@ async def _start_jogs(cmd: str, armed: bool, entries,
         expected_jf = 1
         span_rows = facts["axes"]
     else:
+        # SL (plan SL v1–v5): a soft-limit state or a living move-off record
+        # decides here, before any preparatory write
+        sl_reply = await _sl_start(cmd, list(entries), lease_key, admit)
+        if sl_reply is not None:
+            return sl_reply
         expected_jf = 1 if (getattr(_shared_status, "joints_beyond_limit", None) or []) else 0
         span_rows = _axis_joint_map()["axes"]
     if step:
@@ -7706,6 +8266,13 @@ async def _jog_mode_flag() -> int:
                         rc=rc, msg="joint(s) outside their soft-limit window — jogging in joint mode")
         return 1
     if not teleop and bool(getattr(_shared_status, "homed", False)):
+        # SL (plan v2 §2.6): back to teleop only with no move-off record and a
+        # confirmed standstill — never a free joint-mode run instead
+        if _move_off is not None:
+            raise _WriteRefused(_move_off.reason())
+        cv = safe_get("current_vel", None)
+        if not (safe_get("inpos", None) is True and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
+            raise _WriteRefused(_sl.WAIT_STANDSTILL)
         rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2)
         _trace.emit("jog.teleop_restored", level="info", rc=rc)
         link().stat.poll()
@@ -10792,8 +11359,18 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "abort":
         # A stop needs no arm (button gates BG-08): arm authorizes NEW
         # machine effects — E-Stop was already open to every client.
-        await _cmd_blocking(link(), op(linuxcnc.command.abort), wait=None,
-                            began=lambda: _cal.note_end_of_machine(WHY_ABORT))
+        ab_lk = link()
+        sl_began, sl_written, sl_raised = _sl_record_stop_hooks(None, "abort", ab_lk)
+
+        def ab_began() -> None:
+            _cal.note_end_of_machine(WHY_ABORT)
+            sl_began()
+        try:
+            await _cmd_blocking(ab_lk, op(linuxcnc.command.abort), wait=None,
+                                began=ab_began, written=sl_written)
+        except BaseException:
+            sl_raised()
+            raise
         _settle_leases_ended_by(("abort",))   # written: the jogs stop with it (MT-I08)
         _actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
         _trace_ended_actions()

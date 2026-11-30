@@ -4,6 +4,8 @@
 import "./testGlobals";
 import { describe, it, expect } from "vitest";
 import { AXIS_NOT_DECLARED, DIAGONAL_BEFORE_HOMING, jogAxisJoint, jogAxisRefusal, jogDiagonalRefusal, jointJogActive, jointJogNote, type JointJog } from "./jointJog";
+import { jogDirectionRefusal, jogDiagonalRefusalSl, softLimitBanner, softLimitRefusal,
+  LIMITS_UNREAD_ALL, type LimitStateEntry, type MoveOffState } from "./jointJog";
 
 const GANTRY = "Gantry axis — jog it after Home All";
 const XYYZ: JointJog = {
@@ -48,5 +50,53 @@ describe("jogging before homing", () => {
     expect(jointJogNote(XYYZ)).toBe("Joint jog — no soft limits · max 10 %");
     expect(jointJogNote({ ...XYYZ, fraction: 0.25 })).toBe("Joint jog — no soft limits · max 25 %");
     expect(jointJogNote({ ...XYYZ, fraction: null })).toBe("Joint jog — no soft limits");
+  });
+});
+
+// ── SL: the safe move-off from a soft limit (plan SL v1–v5) ─────────────────
+
+const X_PAST_MIN: LimitStateEntry = { axis: 0, letter: "X", joint: 0, kind: "past", side: "min", away: 1,
+  windows: ["joint", "axis"], overshoot: 0.4, reason: "X past its min limit — jog X+ to move off" };
+const RUNNING: MoveOffState = { axis: 0, letter: "X", sign: 1, kind: "held", phase: "running", result: null,
+  reason: "Move-off running — release first" };
+
+describe("softLimitRefusal — ONE rule per button, its direction included", () => {
+  it("opens only the flagged axis's away direction", () => {
+    expect(softLimitRefusal([X_PAST_MIN], null, 0, 1)).toBeNull();
+    expect(softLimitRefusal([X_PAST_MIN], null, 0, -1)).toBe("X past its min limit — jog X+ to move off");
+    expect(softLimitRefusal([X_PAST_MIN], null, 1, 1)).toBe("Move X off its limit first");
+    expect(softLimitRefusal([X_PAST_MIN], null, 2, -1)).toBe("Move X off its limit first");
+  });
+  it("closes every start while a move-off record lives — even after the state cleared", () => {
+    expect(softLimitRefusal([X_PAST_MIN], RUNNING, 0, 1)).toBe(RUNNING.reason);
+    expect(softLimitRefusal([], RUNNING, 1, 1)).toBe(RUNNING.reason);
+  });
+  it("unknown (null) closes; none ([] or an older gateway's undefined) opens", () => {
+    expect(softLimitRefusal(null, null, 0, 1)).toBe(LIMITS_UNREAD_ALL);
+    expect(softLimitRefusal([], null, 0, 1)).toBeNull();
+    expect(softLimitRefusal(undefined, null, 0, 1)).toBeNull();
+  });
+  it("a closed state (no room, a non-identity gap) says its own reason", () => {
+    const gap: LimitStateEntry = { axis: 1, letter: "Y", joint: 1, kind: "closed", reason: "Y past its axis limit — Machine frame only" };
+    expect(softLimitRefusal([gap], null, 1, 1)).toBe(gap.reason);
+  });
+});
+
+describe("jogDirectionRefusal — before homing package E stands unchanged", () => {
+  it("unhomed: the axis rule, never the soft-limit state", () => {
+    expect(jogDirectionRefusal(null, false, [X_PAST_MIN], null, 0, -1)).toBeNull();
+    expect(jogDirectionRefusal(null, true, [X_PAST_MIN], null, 0, -1)).toContain("jog X+");
+  });
+  it("the diagonals close while a state or a record stands", () => {
+    expect(jogDiagonalRefusalSl(null, true, [X_PAST_MIN], null)).toBe("Move X off its limit first");
+    expect(jogDiagonalRefusalSl(null, true, [], RUNNING)).toBe(RUNNING.reason);
+    expect(jogDiagonalRefusalSl(null, true, [], null)).toBeNull();
+  });
+});
+
+describe("softLimitBanner", () => {
+  it("names the axis, the amount and the open direction", () => {
+    expect(softLimitBanner([X_PAST_MIN], "mm")).toBe("X 0.40 mm past its min limit — jog X+");
+    expect(softLimitBanner([], "mm")).toBeNull();
   });
 });

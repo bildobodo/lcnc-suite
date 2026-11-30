@@ -265,8 +265,30 @@
      "id": "ini:EMCIO/TOOL_TABLE"
     },
     {
+     "id": "ini:EMCMOT/SERVO_PERIOD"
+    },
+    {
      "id": "ini:HAL/HALCMD",
      "many": true
+    },
+    {
+     "id": "ini:JOINT_*/MAX_ACCELERATION",
+     "members": [
+      "lcnc_suite_sim_3axis_xyz.ini:JOINT_0",
+      "lcnc_suite_sim_3axis_xyz.ini:JOINT_1",
+      "lcnc_suite_sim_3axis_xyz.ini:JOINT_2",
+      "lcnc_suite_sim_5axis_xyzac.ini:JOINT_0",
+      "lcnc_suite_sim_5axis_xyzac.ini:JOINT_1",
+      "lcnc_suite_sim_5axis_xyzac.ini:JOINT_2",
+      "lcnc_suite_sim_5axis_xyzac.ini:JOINT_3",
+      "lcnc_suite_sim_5axis_xyzac.ini:JOINT_4",
+      "lcnc_suite_sim_6axis_twp_xyzabc.ini:JOINT_0",
+      "lcnc_suite_sim_6axis_twp_xyzabc.ini:JOINT_1",
+      "lcnc_suite_sim_6axis_twp_xyzabc.ini:JOINT_2",
+      "lcnc_suite_sim_6axis_twp_xyzabc.ini:JOINT_3",
+      "lcnc_suite_sim_6axis_twp_xyzabc.ini:JOINT_4",
+      "lcnc_suite_sim_6axis_twp_xyzabc.ini:JOINT_5"
+     ]
     },
     {
      "id": "ini:JOINT_*/MAX_LIMIT",
@@ -661,6 +683,9 @@
      "id": "status:data.kins_type"
     },
     {
+     "id": "status:data.limit_state"
+    },
+    {
      "id": "status:data.machine_pos"
     },
     {
@@ -674,6 +699,9 @@
     },
     {
      "id": "status:data.motion_mode"
+    },
+    {
+     "id": "status:data.move_off"
     },
     {
      "id": "status:data.optional_stop"
