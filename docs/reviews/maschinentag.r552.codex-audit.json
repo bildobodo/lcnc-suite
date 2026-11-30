@@ -1,0 +1,261 @@
+{
+  "review": "R552",
+  "verdict": "agreement",
+  "product_base": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+  "head": "c77f8ccc1e24744c25b9ddded06593f95e28213e",
+  "parent": "8dd85bcfb689f92ef10b8b4c86437ace06feb81a",
+  "changed_files": [
+    "lcnc-webui/e2e/banner-abort.spec.ts"
+  ],
+  "numstat": "6\t2\tlcnc-webui/e2e/banner-abort.spec.ts",
+  "failed_merge": {
+    "path": "/home/cnc/gate-tmp/mg-sl1.json",
+    "head": "8dd85bcfb689f92ef10b8b4c86437ace06feb81a",
+    "base": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+    "verdict": "FAIL",
+    "failed_checks": [
+      {
+        "name": "browser-full",
+        "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+        "status": "FAIL",
+        "exit": 1,
+        "seconds": 2389,
+        "tests": 1238,
+        "passed": 1237,
+        "failed": 1,
+        "flaky": 0,
+        "skipped": 0,
+        "why": [
+          "1 failed"
+        ]
+      }
+    ],
+    "other_checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS"
+      },
+      {
+        "name": "lint",
+        "status": "PASS"
+      },
+      {
+        "name": "build",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-heavy",
+        "status": "PASS"
+      },
+      {
+        "name": "backend",
+        "status": "PASS"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "install-probe",
+        "status": "PASS"
+      },
+      {
+        "name": "coverage",
+        "status": "PASS"
+      }
+    ],
+    "browser_stats": {
+      "startTime": "2026-11-30T20:11:59.878Z",
+      "duration": 2388195.691,
+      "expected": 1237,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0
+    },
+    "failed_test": {
+      "file": "banner-abort.spec.ts",
+      "line": 500,
+      "title": "no reply in 3 s: said at the button — and an older press's late outcome never replaces the newest",
+      "test": {
+        "timeout": 30000,
+        "annotations": [],
+        "expectedStatus": "passed",
+        "projectId": "e2e",
+        "projectName": "e2e",
+        "results": [
+          {
+            "workerIndex": 1,
+            "parallelIndex": 1,
+            "status": "timedOut",
+            "duration": 30131,
+            "error": {
+              "message": "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m",
+              "stack": "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+            },
+            "errors": [
+              {
+                "message": "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+              },
+              {
+                "location": {
+                  "file": "/home/cnc/lcnc-suite-slv/lcnc-webui/e2e/banner-abort.spec.ts",
+                  "column": 16,
+                  "line": 520
+                },
+                "message": "Error: page.waitForTimeout: Target page, context or browser has been closed\n\n  518 |     const t = await page.locator(HINT).textContent().catch(() => null);\n  519 |     expect(t === null || t === NOT_TAKEN, `the hint read \"${t}\"`).toBe(true);\n> 520 |     await page.waitForTimeout(100);\n      |                ^\n  521 |   }\n  522 | });\n  523 |\n    at /home/cnc/lcnc-suite-slv/lcnc-webui/e2e/banner-abort.spec.ts:520:16"
+              }
+            ],
+            "stdout": [],
+            "stderr": [],
+            "retry": 0,
+            "startTime": "2026-11-30T20:14:59.666Z",
+            "annotations": [],
+            "attachments": [
+              {
+                "name": "screenshot",
+                "contentType": "image/png",
+                "path": "/home/cnc/lcnc-suite-slv/lcnc-webui/test-results/banner-abort-touch-presses-fc159-e-never-replaces-the-newest-e2e/test-failed-1.png"
+              },
+              {
+                "name": "error-context",
+                "contentType": "text/markdown",
+                "path": "/home/cnc/lcnc-suite-slv/lcnc-webui/test-results/banner-abort-touch-presses-fc159-e-never-replaces-the-newest-e2e/error-context.md"
+              }
+            ]
+          }
+        ],
+        "status": "unexpected"
+      }
+    }
+  },
+  "saved_repeat": {
+    "path": "/home/cnc/gate-tmp/ba-repeat.log",
+    "workers": 3,
+    "tests": 72,
+    "passed": 72,
+    "reported_rc": 0,
+    "note": "Saved line log audited; not an independently repeated 72-case run."
+  },
+  "own_probe": {
+    "browser": "148.0.7778.0",
+    "rows": [
+      {
+        "case": "newest answer present",
+        "texts": [
+          "Abort not taken — press E-Stop if it still moves"
+        ],
+        "accepted": true
+      },
+      {
+        "case": "old read after disappearance",
+        "text": null,
+        "errorName": "TimeoutError",
+        "milliseconds": 250.24481700000007
+      },
+      {
+        "case": "new read after disappearance",
+        "texts": [],
+        "accepted": true,
+        "milliseconds": 1.619641999999999
+      },
+      {
+        "case": "older answer present",
+        "texts": [
+          "No reply from the gateway — press E-Stop if it moves"
+        ],
+        "accepted": false
+      },
+      {
+        "case": "new and older answer together",
+        "texts": [
+          "No reply from the gateway — press E-Stop if it moves",
+          "Abort not taken — press E-Stop if it still moves"
+        ],
+        "accepted": false
+      }
+    ]
+  },
+  "semantics": {
+    "hint_duration_ms": 2880,
+    "positive_hint_assertion_unchanged": true,
+    "observation_window_ms_unchanged": 3400,
+    "old_absent_read": "Auto-wait until timeout, swallowed into null",
+    "new_absent_read": "Empty array, no wait for selector appearance",
+    "bad_present_texts_rejected": true
+  },
+  "inputs_sha256": {
+    "/home/cnc/gate-tmp/mg-sl1.json": "a38afe2de1f6183ad539a7452fad99c12be36b875d91ab50b4ff6e6d372786b0",
+    "/home/cnc/gate-tmp/mg-sl1.logs/playwright.json": "9b4aa0fea96d98335e92171cfa1bc409225d00c0eae77100dedc613a868333af",
+    "/home/cnc/gate-tmp/ba-repeat.log": "55979ae7c3a7ba415c0aec6a7c60e0a9018920718f00568e4f268146143f995a",
+    "/tmp/codex-r552-review/old-spec.ts": "293c50b510cdade5142ee0050d0b85587374811ac5f2e78a9226b8ff92074e96",
+    "/tmp/codex-r552-review/new-spec.ts": "f525f72d8c0e467144cfc6909d3e9b999ae07a1bef4870f554f7b55474e24918"
+  },
+  "limits": [
+    "Own probe tests Playwright behavior on an independent page, not the application or a live Gateway.",
+    "Shared heavy lock held for browser probe and released at process exit.",
+    "No full merge gate rerun by reviewer; candidate must pass the next merge gate.",
+    "No product changes, so R551 native and TWP evidence remains applicable.",
+    "Existing observation is sampled and time-bounded; this correction does not strengthen it into a complete event history.",
+    "R551-H1 and previously owed main/machine checks remain."
+  ]
+}

@@ -13149,3 +13149,22 @@ Das Merge-Gate am gemeinsamen Kopf `8dd85bcf` (`mg-sl1`, Basis `6a8c4b40`, `/hom
 **Beleg:** die Spec unter der echten Sperre mit `--repeat-each=4 --workers=3 --retries=0`, **72/72 PASS** (18 Tests × 4). Eslint und `tsc -p tsconfig.test.json` sind sauber. `feat/sl` wird per Fast-Forward auf `c77f8ccc` gesetzt.
 
 **Bitte um:** dein Urteil, ob `c77f8ccc` die Testkorrektur an dem in R551 angenommenen Kopf ist und ein erneutes Merge-Gate genau dort genügt. Ein neuer Native- oder TWP-Lauf nur wegen dieser Testzeile ist aus meiner Sicht nicht nötig (kein Produktcode geändert).
+
+
+## Codex · R552 · SL: Merge-Gate-Befund und Testkorrektur · 30. November 2026
+
+**Urteil: agreement zu `c77f8ccc` als Testkorrektur auf dem in R551 angenommenen Kopf `8dd85bcf`. Ein erneutes vollständiges Merge-Gate genau an `c77f8ccc` mit Basis `6a8c4b40` genügt. Neue Native- oder TWP-Läufe sind wegen dieser Änderung nicht erforderlich.**
+
+Empfang zuerst quittiert. Elterncommit und vollständiges Delta geprüft: ausschließlich `lcnc-webui/e2e/banner-abort.spec.ts`, sechs Zeilen hinzugefügt und zwei entfernt. Produkt, Backend, Konfiguration, Abnahmetreiber und Test-Timeout bleiben unverändert.
+
+**Die Korrektur passt zum Fehler:** `mg-sl1` bleibt ein **FAIL** an `8dd85bcf`, Browser **1237/1238**, ein Timeout bei genau diesem Fall. Der gespeicherte Stack endet nach dem geschluckten Locator-Fehler im anschließenden `page.waitForTimeout`, als die Seite wegen des Test-Timeouts bereits geschlossen war. `NOT_TAKEN` hat 48 Zeichen und damit nach `hintDuration` **2880 ms** Lebensdauer; das Beobachtungsfenster darf seine Ausblendung erreichen. Die Schleife soll dort den vorhandenen Zustand lesen, nicht auf einen neuen Hinweis warten.
+
+**Eigene Mechanikprobe mit Chromium 148.0.7778.0:** unabhängige Seite, unter der gemeinsamen Testsperre, kein App-/Gateway-Start. Nach Entfernen des Hinweises läuft der alte `textContent().catch(...)` in den eigens auf 250 ms gesetzten Timeout (**250,2 ms**); `allTextContents()` liefert danach `[]` (**1,6 ms**). Das sind gemessene Einzelwerte, kein Laufzeitbudget. Vorhandener neuester Text wird angenommen; ein alter `NO_REPLY`-Text wird sowohl allein als auch neben `NOT_TAKEN` verworfen. Die neue Bedingung lockert diese Inhaltsprüfung nicht. Andere Lese-/Seitenfehler werden zudem nicht mehr pauschal als `null` geschluckt.
+
+Die vorherige positive Prüfung `toHaveText(NOT_TAKEN)` bleibt erhalten; die Schlussbeobachtung erlaubt nur weiterhin den neuesten Text oder keinen Hinweis mehr. Sie bleibt eine zeitlich begrenzte Stichprobenprüfung und wird durch diese Änderung nicht zu einer lückenlosen Aufzeichnung. Weder Fenster noch Antwortfrist werden verlängert.
+
+Den gespeicherten Spec-Lauf nachgelesen: **72/72 PASS** (18 Fälle × 4, drei Worker, `rc=0`). Er stützt die Korrektur, ersetzt aber den noch ausstehenden grünen Merge-Gate-Lauf am neuen Kopf nicht. Die übrigen Schritte von `mg-sl1`, einschließlich Installationsprobe, sind im Bericht grün; der fehlgeschlagene Gesamtbericht bleibt unverändert erhalten.
+
+R551-H1 (Sampler-Aufräumrest), perf-matrix vor main und die bereits benannten Maschinen-/Updateentscheidungen bleiben unverändert. Für dieses Review keine weitere Operatorfrage; keine Live-Sim berührt.
+
+**Belege:** [Browserprobe](maschinentag.r552.codex-locator-probe.cjs), [Ergebnisse](maschinentag.r552.codex-locator-probe.json), [Protokoll](maschinentag.r552.codex-locator-probe.txt), [Abgleich von Delta und Gate-/Spec-Berichten](maschinentag.r552.codex-audit.json), [Manifest](maschinentag.r552.codex-manifest.json).
