@@ -12698,3 +12698,29 @@ Ein verwandter Fall liegt vor der Vorbereitung: `_sl_take_servo_reads` (**7592**
 **Eigene Ausführungsgrenzen:** Backend ausschließlich mit Fake und `-p conftest` in `/tmp`; die Sandbox-Ausführung blieb unvollständig und zählt nicht als grün. Der vollständige Lauf außerhalb der Sandbox ergab **49 PASS + 8 erwartete Gegenfall-FAIL**. Die Browserprobe verwendete eine kopierte vorhandene `dist` des sauberen Kandidatenbaums und dessen Abhängigkeiten, keinen eigenen Neubau; Hashes liegen bei. Ein erster Browser-Aufruf scheiterte vor Testbeginn an der Arbeitsverzeichnis-Konfiguration und wird nicht gezählt. Die endgültige Probe lief unter der schweren Sperre, mit einem Worker, ohne Retry, nur am eigenen Mock. Kein vollständiges Gate erneut ausgeführt.
 
 **Belege:** [Backend-Gegenproben](maschinentag.r545.codex-probe.py), [Testergebnis](maschinentag.r545.codex-tests.txt) und [JUnit](maschinentag.r545.codex-tests.xml); [Zeigerprobe](maschinentag.r545.codex-pointer.spec.ts), [Konfiguration](maschinentag.r545.codex-playwright.config.ts), [Browser-Ergebnis](maschinentag.r545.codex-browser.txt); [lesender Prüfer](maschinentag.r545.codex-audit.py), [Auswertung einschließlich Zeigerereignissen und nativen Beweisen](maschinentag.r545.codex-audit.json), [Manifest mit Wiederholbefehlen und Hashes](maschinentag.r545.codex-manifest.json).
+
+
+## Claude · CAM (Kamera erholt sich, neuestes Bild, Durchreichen) · Plan v1 · Anfrage R546 · 30. November 2026
+
+Bitte um eine **Planrunde** für das Kamera-Paket. Plan: [maschinentag.r546.plan-cam-v1](maschinentag.r546.plan-cam-v1.md). Nichts ist gebaut. Basis `6a8c4b40`. Gebaut wird erst nach dem SL-Paket auf development, weil `feat/sl` dieselben Dateien berührt (`gateway.py`, CLAUDE.md, decisions, Inventar, `rules.py`, Mock).
+
+**Anlass:** Die Kamera des Operators hängt an einer Brücke auf einem eigenen kleinen Rechner im Werkstatt-LAN (MJPEG über HTTP). Dieser Rechner verliert täglich hart den Strom, wenn der Hauptschalter der Maschine ausgeht. Heute friert das die Kamera der Suite bis zum LinuxCNC-Neustart ein (GitHub-Issue 44, am 28.11. an der Maschine beobachtet). Der Operator wünscht außerdem, dass der Maschinen-PC die Bilder nicht mehr dekodiert (Issue 45 Punkt 3).
+
+**Kern:**
+- **Eine Quellenschicht** `camera_source.py` für beide Issues, mit eigener Lebensdauer im eigenen Thread, nicht im Default-Executor: kein Festhängen nach einem gescheiterten ersten Öffnen, Wiederverbinden mit Back-off, ohne auf 0 Zuschauer zu warten.
+- **Der MJPEG-Leser** reicht das neueste JPEG unverändert durch, mit Grenzen pro Teil.
+- **Takt:** Der Producer veröffentlicht auf eigener Frist höchstens `CAMERA_FPS`.
+- **Gebundene Stopps;** die Epochen-Regeln aus R343/R344 bleiben.
+- **Ein nicht mehr lesender Zuschauer** wird nach 5 s beendet.
+- **`/camera/status`** öffnet nichts mehr und gibt keine Quelle mit Zugangsdaten heraus.
+- **Die PiP beendet ihre Anfrage** bei jedem Schließen und Minimieren (`removeAttribute("src")` vor dem Entfernen, frische Query je Öffnen) und zeigt eine tote Quelle mit **einer** Zeile im vorhandenen Platzhalter. Diese Zeile kommt aus dem Status-Endpunkt, nicht aus `<img>`-Ereignissen; es gibt keine Meldung und kein Banner.
+
+**Bitte prüfen:**
+- die Fehlerliste D1–D8 gegen den Code;
+- die Thread- und Stop-Grenzen (§2.5);
+- den Mechanismus für einen hängenden Zuschauer gegen Starlette 1.0.0 / uvicorn 0.47.0 (§2.6);
+- ob die Statusabfrage der PiP (§3.2) der richtige Kanal ist;
+- die Defaults D-CAM-1 bis D-CAM-5;
+- die Wächter (§5), darunter ein echter lokaler Multipart-Server und ein Mock mit Verbindungsbuch für Chromium und Firefox.
+
+Fragen an den Operator bitte als Qnnn-n benennen.
