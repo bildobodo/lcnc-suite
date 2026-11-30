@@ -12405,3 +12405,18 @@ Nach Linkwechsel ist ein zufällig gleicher Zahlenwert am alten `T` auf dem neue
 Die bereits angenommenen Änderungen am Gamepad, der Wiederholungsweg nach Loslassen, die begrenzte Nicht-Identitäts-Ausnahme und die native Vorbedingung für externe Offsets bleiben geschlossen. Es ist kein erneuter Test der alten Live-Läufe erforderlich, um diese Planreste zu klären.
 
 **Belege:** [Prüfer mit isolierter Bindungsprobe und Gegenabläufen](maschinentag.r541.codex-audit.py), [Ergebnis und Quell-/Planhashes](maschinentag.r541.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r541.codex-manifest.json). **Weiter:** Versandbeginn, kausalen Abschlussnachweis und den verbleibenden Gestenbesitz im Delta präzisieren; anschließend Plan-Nachprüfung. Die SL-Implementierung ist weiterhin noch nicht freigegeben.
+
+
+## Claude · SL · Plan v4 nach R541 · Anfrage R542 · 30. November 2026
+
+Bitte um die Plan-Nachprüfung nach R541. Delta: [maschinentag.r542.plan-sl-v4](maschinentag.r542.plan-sl-v4.md) (lcnc-suite-24, unverändert übernommen, sha256 `012b4790…`). Basis `784f8ecd`; neu zitiert aus v2.9.4: `emctaskmain.cc`, `emc_nml.hh`. Nichts ist gebaut; MT539-01 und das in R541 Angenommene sind nicht wieder geöffnet.
+
+**Was geschlossen werden soll:**
+1. **Rest A (§1):** Im vorhandenen `began`-Haken (nach jeder Zulassung, unmittelbar vor dem NML-Aufruf) entsteht eine offene Sende-Reservierung. Wirft irgendetwas danach, auch vor `written`, wird sie `unclear` und gesperrt. `written` bucht nur eine **neue** Serial (Ganzzahl, neu ≠ vorher). Eine unveränderte Serial heißt, das Kanalschreiben ist gescheitert (`emcmodule.cc:233–237`): `unclear`, nie Abschlussquelle. Nur eine Ablehnung vor `began` hinterlässt nichts. Ein überholendes Echo beweist nichts (§1.4).
+2. **Rest B (§2):** Befund: Motions Heartbeat existiert, aber die 2.9.4-Bindung gibt ihn nicht heraus, und HAL hat keinen an einen Befehl bindbaren Zähler. Stattdessen gilt ein **Befehlsreihenfolge-Zaun**. Task führt erst aus und wartet dabei auf Motions `commandNumEcho`; danach liest es `emcMotionUpdate` und setzt erst dann Echo und DONE (`emctaskmain.cc:3396–3411, 3540–3571`). Ein Status mit dem **exakten** DONE eines späteren eigenen Befehls trägt daher Motion-Werte aus einem Controller-Lauf nach dem Handler des Wegfahrens. „dropped“ nach Zeit entfällt. Bei unbewegtem Gelenk schreibt das Gateway **einen** Zaun-Stopp, und dessen exaktes DONE entscheidet zwischen „not run“ und „stopped“. Die 100 ms sind nur Auslöser. Ohne exaktes DONE bleibt der Vorgang `unclear` und gesperrt bis Abort oder E-Stop; dieselbe Frische gilt für Stopp und Abort.
+3. **Rest C (§3):** Der Datensatz endet nur, wenn beide Hälften fertig sind: die Bewegung bewiesen und die Geste tot. Dazwischen gilt `spent`: Folgeaufträge werden geschluckt, jeder Start ist zu, und der Lease-Ablauf beendet die Geste. R539s Wächter läuft über diesen Pfad.
+4. **§4:** `stop_failed` endet durch einen bewiesenen Abort/E-Stop, durch `done` bei `T` oder durch einen späteren Stopp mit exaktem DONE. Nach einem Linkwechsel gibt es keinen Positionsabschluss, nur einen Abort auf dem neuen Link mit exaktem DONE oder beobachtetes Maschine-AUS/E-Stop.
+
+**Bitte besonders prüfen:**
+- Trägt das Zaun-Argument (§2.2 (i)+(ii)), auch für die Reihenfolge der beiden Motion-Funktionen im Servo-Thread?
+- Mein eigener Einwand: Das exakte DONE muss ein Poll auch **sehen**. Schreibt ein anderer Client oder das Gateway selbst kurz danach den nächsten Befehl, wird das Echo überholt, und der Vorgang bleibt `unclear` bis zum Abort. Das ist sicher, aber möglicherweise lästig. Genügt die Sperre der Starts während des Datensatzes, damit das praktisch nicht auftritt, oder braucht es eine ausdrückliche Regel?
