@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { loadCameraDefaults, saveCameraDefaults, settingsVersion } from "./defaults";
+import { cameraStreamUrl, fetchCameraStatus } from "./lcncApi";
+import {
+  decideCamera, nextRetry, pageNonce, parseCameraStatus, POLL_MS, POLL_TIMEOUT_MS, RETRY_START_MS,
+  type CameraStatus, type LocalState,
+} from "./cameraView";
 import MachineBtn from "./MachineBtn.vue";
 import { X, Minus, Maximize2 } from "lucide-vue-next";
 
@@ -60,20 +65,176 @@ function initPosition() {
   pipY.value = rect.height - pipH.value - 52; // above floatingBar
 }
 
-// ─── Stream control ──────────────────────────────────────────
-const streamActive = ref(false);
-const streamError = ref(false);
-const streamUrl = computed(() => streamActive.value ? "/camera/stream" : "");
+// ─── Stream control (CAM, plan v1–v3; cameraView.ts) ─────────
+// The feed is ONE <img> whose src is set and REMOVED imperatively: every
+// path that hides the feed — close, minimize, unmount, an error, pagehide —
+// runs removeAttribute("src") first, so the browser ends that request (a
+// kept multipart request held the gateway's camera open, D3). Every open
+// is a fresh request with its own id (the page's nonce + a counter): the
+// gateway books it under that id and reports it in /camera/status. The one
+// line over the feed comes from cameraView.decideCamera; polls, retries
+// and image events of an earlier open are dropped.
+const feedRef = ref<HTMLImageElement | null>(null);
+const line = ref<string | null>(null);
+const pageHidden = ref(false);
+const active = computed(() => props.visible && !minimized.value && !pageHidden.value);
+const nonce = pageNonce();
+let openCount = 0;
+interface Open { id: string; url: string; local: LocalState; openedAt: number; endedFinal: boolean }
+let cur: Open | null = null;
+let status: { body: CameraStatus; at: number; for: string } | null = null;
+let session = 0;             // bumps at every start and end: an older session's timers do nothing
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let poll: AbortController | null = null;
+let retryMs = RETRY_START_MS;
+
+function startSession() {
+  endSession();
+  retryMs = RETRY_START_MS;
+  openRequest();
+  schedulePoll(0);
+}
+
+function endSession() {
+  session++;
+  endRequest();
+  poll?.abort();
+  poll = null;
+  if (pollTimer !== null) clearTimeout(pollTimer);
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  pollTimer = retryTimer = null;
+  cur = null;
+  status = null;
+  line.value = null;
+}
+
+function openRequest() {
+  const img = feedRef.value;
+  if (!img) return;
+  openCount++;
+  const id = `${nonce}-${openCount}`;
+  cur = { id, url: cameraStreamUrl(id), local: "opening", openedAt: performance.now(), endedFinal: false };
+  img.src = cur.url;
+  evaluate();
+}
+
+/** End this request NOW: the browser drops a request whose src is gone. */
+function endRequest() {
+  const img = feedRef.value;
+  if (img && img.hasAttribute("src")) img.removeAttribute("src");
+}
+
+function ours(): boolean {
+  return cur !== null && feedRef.value?.getAttribute("src") === cur.url;
+}
+
+function onLoad() {
+  if (!ours() || !cur) return;
+  if (cur.local === "opening") cur.local = "showing";
+  evaluate();
+}
+
+function onError() {
+  if (!ours() || !cur) return;
+  endRequest();
+  cur.local = "error";
+  scheduleRetry("retrying");
+  evaluate();
+}
+
+/** A fresh open after the back-off (1 s doubling to 10 s), bound to this session. */
+function scheduleRetry(show: LocalState) {
+  if (retryTimer !== null || !cur) return;
+  const s = session;
+  const delay = retryMs;
+  retryMs = nextRetry(retryMs);
+  cur.local = show;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (s === session) openRequest();
+  }, delay);
+}
+
+function schedulePoll(ms: number) {
+  if (pollTimer !== null) clearTimeout(pollTimer);
+  const s = session;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    if (s === session) void runPoll(s);
+  }, ms);
+}
+
+/** At most ONE status poll in flight, aborted after POLL_TIMEOUT_MS; its
+ *  answer counts only for the open it asked about. */
+async function runPoll(s: number) {
+  if (poll || !cur) return;
+  const id = cur.id;
+  const ctl = new AbortController();
+  poll = ctl;
+  const timer = setTimeout(() => ctl.abort(), POLL_TIMEOUT_MS);
+  let body: CameraStatus | null;
+  try {
+    body = parseCameraStatus(await fetchCameraStatus(id, ctl.signal));
+  } catch {
+    body = null;       // safe-silent: a failed poll is an unknown status, shown as such
+  } finally {
+    clearTimeout(timer);
+    if (poll === ctl) poll = null;
+  }
+  if (s !== session) return;
+  if (!cur || cur.id !== id) {     // a late answer for an earlier open: dropped
+    schedulePoll(0);
+    return;
+  }
+  status = body ? { body, at: performance.now(), for: id } : null;
+  evaluate();
+  schedulePoll(POLL_MS);
+}
+
+function evaluate() {
+  if (!cur) {
+    line.value = null;
+    return;
+  }
+  let st: CameraStatus | null = status ? status.body : null;
+  if (status && st && status.for !== cur.id) st = { state: st.state, frame_age_s: st.frame_age_s };
+  const d = decideCamera({ local: cur.local, openedAt: cur.openedAt, now: performance.now(), status: st,
+                           statusAt: status ? status.at : null });
+  line.value = d.line;
+  if (d.action === "end") {
+    endRequest();
+    cur.local = "ended";
+    cur.endedFinal = true;
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+  } else if (d.action === "reopen") {
+    endRequest();
+    scheduleRetry(cur.local === "opening" ? "opening" : "retrying");
+  } else if (cur.local === "ended" && cur.endedFinal && d.line === null && st) {
+    scheduleRetry("retrying");     // the final state is gone: a fresh open
+  } else if (d.line === null && cur.local === "showing") {
+    retryMs = RETRY_START_MS;
+  }
+}
+
+function onPageHide() {
+  pageHidden.value = true;
+  endSession();
+}
+
+function onPageShow(e: PageTransitionEvent) {
+  if (e.persisted) pageHidden.value = false;   // back from the bfcache: the watch opens afresh
+}
+
+watch(active, (a) => {
+  if (a) startSession();
+  else endSession();
+});
 
 watch(() => props.visible, (vis) => {
-  if (vis) {
-    streamError.value = false;
-    streamActive.value = true;
-    initPosition();
-  } else {
-    streamActive.value = false;
-  }
-}, { immediate: true });
+  if (vis) initPosition();
+});
 
 // ─── SVG overlay computed ────────────────────────────────────
 const svgW = computed(() => pipW.value);
@@ -187,16 +348,26 @@ function savePipLayout() {
 }
 
 function close() {
-  streamActive.value = false;
+  endSession();
   emit("close");
 }
 
 function toggleMinimize() {
+  if (!minimized.value) endSession();   // minimized ends the stream (D-CAM-3); expanding opens a fresh one
   minimized.value = !minimized.value;
 }
 
 onMounted(() => {
+  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("pageshow", onPageShow);
   if (props.visible) initPosition();
+  if (active.value) startSession();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("pagehide", onPageHide);
+  window.removeEventListener("pageshow", onPageShow);
+  endSession();
 });
 </script>
 
@@ -224,8 +395,8 @@ onMounted(() => {
 
     <!-- Content area -->
     <div v-show="!minimized" class="pipContent" :style="{ height: pipH + 'px' }">
-      <img v-if="streamUrl && !streamError" :src="streamUrl" class="pipFeed" @error="streamError = true" @load="streamError = false" />
-      <div v-else class="pipPlaceholder emptyState">No stream</div>
+      <img ref="feedRef" class="pipFeed" :class="{ covered: line !== null }" alt="" @load="onLoad" @error="onError" />
+      <div v-if="line !== null" class="pipPlaceholder emptyState" data-camera-line>{{ line }}</div>
 
       <!-- SVG Overlay -->
       <svg class="pipOverlay" :viewBox="`0 0 ${svgW} ${svgH}`" xmlns="http://www.w3.org/2000/svg">
@@ -288,9 +459,14 @@ onMounted(() => {
   border: none;
 }
 
+/* the cover: a frozen last picture never shows as live */
+.pipFeed.covered {
+  visibility: hidden;
+}
+
 .pipPlaceholder {
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;

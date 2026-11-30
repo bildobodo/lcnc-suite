@@ -394,3 +394,19 @@ export async function fetchToolTableFile(): Promise<{ name: string; data: Blob }
   if (!resp.ok) await throwHttpError(resp);
   return { name: resp.headers.get("X-File-Name") || "tool.tbl", data: await resp.blob() };
 }
+
+/** The camera stream's URL for one open (CAM: the open's own id names its
+ *  booking at the gateway and in its status). */
+export function cameraStreamUrl(openId: string): string {
+  return `${getBaseUrl()}/camera/stream?viewer=${encodeURIComponent(openId)}`;
+}
+
+/** The camera's state and this open's own (`/camera/status?viewer=`): the
+ *  parsed body of a 200 or of the 403 a camera switched off answers — null
+ *  for anything else (a failed poll is no status). */
+export async function fetchCameraStatus(openId: string, signal: AbortSignal): Promise<unknown> {
+  const resp = await fetch(`${getBaseUrl()}/camera/status?viewer=${encodeURIComponent(openId)}`,
+                           { signal, cache: "no-store" });
+  if (!resp.ok && resp.status !== 403) return null;
+  return resp.json();
+}

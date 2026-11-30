@@ -152,6 +152,116 @@ const loggedPath = (raw, decoded) => {
   return section !== null && SECTIONS.has(section) ? decoded : "/settings/{section}";
 };
 
+
+// ── The camera (CAM, plan v1–v3): /camera/stream and /camera/status ──────
+// A tiny multipart generator with a decodable 16×16 JPEG (the browsers must
+// render it) and a connection LEDGER: one entry per stream request, keyed by
+// its own number — a late close of an earlier test's request lands in an
+// entry `reset` already dropped. Per-viewer control (hold one viewer's
+// frames, end its stream after N frames) and per-route hang switches keep
+// the faults apart (plan v2 §5.4). The status is the gateway's shape:
+// {configured, state, viewers, frame_age_s, reader, fps_cap, viewer:
+// {state: none_yet|active|gone, send_age_s}} — 403 with state "off".
+const CAMERA_JPEG = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwBaKKK8c9g//9k=", "base64");
+const CAMERA_PRISTINE = { state: "streaming", frame_age_s: 0.1, interval: 125 };
+let camera = { ...CAMERA_PRISTINE };
+let cameraHang = { status: false, stream: false };
+/** what the NEXT stream request(s) get: {endAfter, refuse}; one-shot each */
+let cameraNext = [];
+/** the next status answer(s): {delayMs, body} (a late answer), one-shot each */
+let cameraStatusNext = [];
+let camN = 0;
+let camLedger = [];
+let camStatusLog = [];
+const camHeld = new Set();
+const VIEWER_RE = /^[A-Za-z0-9._-]{1,80}$/;
+const camLive = (viewer) => camLedger.find(e => e.viewer === viewer && e.ended_at === null && e.status === 200);
+function cameraViewerState(viewer) {
+  const e = viewer ? [...camLedger].reverse().find(x => x.viewer === viewer) : null;
+  if (!e || e.ended_at !== null || e.status !== 200) return { state: "gone", send_age_s: null };
+  if (e.last_sent === null) return { state: "none_yet", send_age_s: null };
+  return { state: "active", send_age_s: Math.round(performance.now() - e.last_sent) / 1000 };
+}
+function cameraStatusBody(viewer) {
+  return { configured: camera.state !== "unconfigured", state: camera.state, viewers: camLedger.filter(e => e.ended_at === null && e.status === 200).length,
+           frame_age_s: camera.state === "streaming" ? camera.frame_age_s : null, reader: "mjpeg", fps_cap: 10,
+           ...(viewer !== null ? { viewer: cameraViewerState(viewer) } : {}) };
+}
+function cameraRoute(req, res, path) {
+  const q = new URL(req.url, "http://mock").searchParams;
+  const viewer = q.get("viewer");
+  if (path === "/camera/status") {
+    res.e2eServed = "handler";
+    camStatusLog.push({ viewer, at: performance.now() });
+    if (cameraHang.status) { camHeld.add(res); res.on("close", () => camHeld.delete(res)); return true; }
+    const next = cameraStatusNext.shift();
+    const answer = () => {
+      if (res.destroyed) return;
+      const body = next?.body ?? cameraStatusBody(viewer);
+      res.writeHead(body.state === "off" ? 403 : 200, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify(body));
+    };
+    if (next?.delayMs) { camHeld.add(res); res.on("close", () => camHeld.delete(res)); setTimeout(answer, next.delayMs); }
+    else answer();
+    return true;
+  }
+  // /camera/stream
+  res.e2eServed = "handler";
+  const next = cameraNext.shift() ?? {};
+  const entry = { n: ++camN, viewer, opened_at: performance.now(), ended_at: null, sent: 0, last_sent: null, hold: false,
+                  end_after: next.endAfter ?? null, status: 200 };
+  camLedger.push(entry);
+  const refuse = (code, error) => {
+    entry.status = code;
+    entry.ended_at = performance.now();
+    res.writeHead(code, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error }));
+    return true;
+  };
+  if (viewer !== null && !VIEWER_RE.test(viewer)) return refuse(400, "Invalid viewer");
+  if (next.refuse) return refuse(next.refuse, "refused by the spec");
+  if (camera.state === "off") return refuse(403, "Camera is off — Settings › Features");
+  if (camera.state === "unconfigured") return refuse(503, "No camera configured");
+  if (camera.state === "needs_opencv") return refuse(503, "Camera needs OpenCV");
+  if (viewer !== null && camLedger.some(e => e !== entry && e.viewer === viewer && e.ended_at === null && e.status === 200))
+    return refuse(409, "Viewer already open");
+  entry.res = res;
+  res.on("close", () => { if (entry.ended_at === null) entry.ended_at = performance.now(); clearInterval(entry.timer); });
+  if (cameraHang.stream) return true;
+  res.writeHead(200, { "content-type": "multipart/x-mixed-replace; boundary=frame", "cache-control": "no-store" });
+  const frame = () => {
+    if (res.destroyed || entry.ended_at !== null || entry.hold || camera.state !== "streaming") return;
+    res.write(Buffer.concat([Buffer.from(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${CAMERA_JPEG.length}\r\n\r\n`),
+                             CAMERA_JPEG, Buffer.from("\r\n")]));
+    entry.sent++;
+    entry.last_sent = performance.now();
+    if (entry.end_after !== null && entry.sent >= entry.end_after) {
+      entry.ended_at = performance.now();
+      clearInterval(entry.timer);
+      res.end();
+    }
+  };
+  frame();
+  entry.timer = setInterval(frame, camera.interval);
+  return true;
+}
+function cameraReset() {
+  for (const e of camLedger) {
+    clearInterval(e.timer);
+    if (e.ended_at === null) e.ended_at = performance.now();
+    e.res?.destroy();
+  }
+  for (const r of camHeld) r.destroy();
+  camHeld.clear();
+  camLedger = [];
+  camStatusLog = [];
+  camera = { ...CAMERA_PRISTINE };
+  cameraHang = { status: false, stream: false };
+  cameraNext = [];
+  cameraStatusNext = [];
+}
+const cameraLedgerView = () => camLedger.map(({ res: _r, timer: _t, ...e }) => e);
+
 const server = createServer(async (req, res) => {
   const rawPath = (req.url || "/").split("?")[0];
   const path = decodeURIComponent(rawPath);
@@ -216,6 +326,10 @@ const server = createServer(async (req, res) => {
     // Settings › Devices (settings split): this device and what a spec set
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ ok: true, devices: [{ ...MOCK_DEVICE_ROW, name: MOCK_DEVICE.name }, ...devicesList] }));
+    return;
+  }
+  if (path === "/camera/stream" || path === "/camera/status") {
+    cameraRoute(req, res, path);
     return;
   }
   if (path === "/preview") {
@@ -723,6 +837,7 @@ ctlWss.on("connection", (ws) => {
       _axes = null;
       hellos.length = 0;   // lifecycle.spec asserts on hello COUNTS
       cmds.length = 0;
+      cameraReset();
       broadcast(initFrame());
       broadcast(withEnvelope(state));
     } else if (m.op === "setAxes") {
@@ -819,6 +934,8 @@ ctlWss.on("connection", (ws) => {
         quiet, refuseWs, withholdStatus, settingsEcho, settings: Object.keys(settingsStore).sort(),
         settingsRevs: { ...settingsRevs }, devices: devicesList.length, deviceName: MOCK_DEVICE.name, settingsOnHello,
         cmds: cmds.length, hellos: hellos.length, clients: wss.clients.size,
+        camera: { ...camera, hang: { ...cameraHang }, next: cameraNext.length + cameraStatusNext.length,
+                  open: camLedger.filter(e => e.ended_at === null).length, ledger: camLedger.length },
         instance: process.env.MOCK_INSTANCE ?? null,
       } }));
       return;
@@ -850,6 +967,24 @@ ctlWss.on("connection", (ws) => {
     } else if (m.op === "startPolicy") {
       startPolicy = m.policy && typeof m.policy === "object" ? m.policy : null;
       if (!startPolicy?.ask) openAsks.clear();
+    } else if (m.op === "camera") {
+      // {op: "camera", source: {state, frame_age_s, interval}, hang: {status, stream},
+      //  next: [{endAfter, refuse}], statusNext: [{delayMs, body}],
+      //  viewer: {match, hold, end}} — the reply carries the ledger
+      if (m.source && typeof m.source === "object") camera = { ...camera, ...m.source };
+      if (m.hang && typeof m.hang === "object") cameraHang = { ...cameraHang, ...m.hang };
+      if (Array.isArray(m.next)) cameraNext.push(...m.next);
+      if (Array.isArray(m.statusNext)) cameraStatusNext.push(...m.statusNext);
+      if (m.hang && m.hang.status === false) { for (const r of camHeld) r.destroy(); camHeld.clear(); }
+      if (m.viewer && typeof m.viewer === "object") {
+        for (const e of camLedger) {
+          if (e.ended_at !== null || (m.viewer.match !== "*" && e.viewer !== m.viewer.match)) continue;
+          if (typeof m.viewer.hold === "boolean") e.hold = m.viewer.hold;
+          if (m.viewer.end === true) { e.ended_at = performance.now(); clearInterval(e.timer); e.res?.end(); }
+        }
+      }
+      ws.send(JSON.stringify({ ok: true, op: m.op, ledger: cameraLedgerView(), statusLog: camStatusLog }));
+      return;
     } else if (m.op === "refuseWs") {
       refuseWs = m.on === true;
     } else if (m.op === "withholdStatus") {
