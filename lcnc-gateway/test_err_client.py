@@ -504,7 +504,9 @@ class TestOwedConsequences(unittest.TestCase):
         r.stream = r.core.connect()
         r.pump()                                    # S with c = 4: the unknown loss, its booking fails
         self.assertIsNotNone(r.src.owed)
+        self.assertTrue(r.src.released, "b = c needs no cut — the owed consequences hold it anyway")
         self.assertIsNone(r.src.handover_rid, "no hand-over asked while owed")
+        rid = r.src.barrier()                       # asked while owed (inside b = c): proves nothing, ever
         self.run_for(r, 2.0)
         self.assertFalse(r.src.handover_done)
         self.assertEqual(r.src.admission(), ec.WRITES_OWED)
@@ -512,6 +514,7 @@ class TestOwedConsequences(unittest.TestCase):
         self.run_for(r, ec.OWED_RETRY_S + 0.5)
         self.assertEqual(r.src.state(), "ready")
         self.assertIsNone(r.src.admission())
+        self.assertEqual(r.src.verdict(rid), ec.LOST)
 
     def test_a_later_complete_run_covers_every_owed_act(self):
         r = self.rig(max_entries=1)

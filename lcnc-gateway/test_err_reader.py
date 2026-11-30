@@ -658,10 +658,14 @@ class TestTheMainThreadWritesNothing(unittest.TestCase):
                                                 if isinstance(n, ast.FunctionDef) and n.name == "main"))
         self.assertIn("wthread.join(timeout=WRITER_JOIN_S)", main)
         self.assertIn("os._exit(code)", main)
-        self.assertLess(main.index("signal.signal(sig, _stop)"), main.index("import lcnc_trace"))
-        # blocked before the writer thread starts (it inherits the mask) and
-        # until the re-arm after HAL's import (MT-I70)
-        self.assertLess(main.index("pthread_sigmask(signal.SIG_BLOCK"), main.index("wthread.start()"))
+        # the handler FIRST (main's own loop, not the re-arm's), then the
+        # block — before the trace exists and before the writer thread
+        # starts (it inherits the mask), until the re-arm after HAL's import (MT-I70)
+        first = main.index("    for sig in END_SIGNALS:\n        signal.signal(sig, _stop)")
+        block = main.index("pthread_sigmask(signal.SIG_BLOCK")
+        self.assertLess(first, block)
+        self.assertLess(block, main.index("import lcnc_trace"))
+        self.assertLess(block, main.index("wthread.start()"))
         serve = ast.get_source_segment(src, next(n for n in ast.parse(src).body
                                                  if isinstance(n, ast.FunctionDef) and n.name == "_serve"))
         self.assertLess(serve.index("import hal"), serve.index("rearm()"))
