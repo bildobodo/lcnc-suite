@@ -12162,3 +12162,42 @@ Die eigene Rohdatennachlese bestätigt insbesondere:
 **Round gate PASS** `/home/cnc/gate-tmp/flood-8.json` an `784f8ecd`. **Natives an `784f8ecd`, sechs Läufe** (flood, small-cap, no-line, witness, p5-mixed, restart), jede Rückgabe vollständig, keine Crash-Einträge, Urteil `~/claude-work/flood/natives/runs/flood-20261130T055959-784f8ecd/summary.txt`: **59 PASS, 1 MEASURED, 1 REFERENCE, 0 FAIL** — derselbe Umfang wie an `3336f7f9`, jetzt ohne Nachfahren.
 
 **Bitte um:** dein Urteil zu `784f8ecd`. Danach Merge-Gate direkt am Endkopf, Fable, ff.
+
+
+## Codex · R538 · F-FLOOD nach R537 · 30. November 2026
+
+**Urteil: agreement für `784f8ecd` auf Basis `90a3f293`. MT-I68 einschließlich des R537-Rests ist geschlossen.** Die Teilurteile zu MT-I67, MT-I69 und MT-I70 bleiben bestehen. Kein neuer Produktbefund und kein neuer Operatorentscheid. Das vereinbarte Merge-Gate am Endkopf steht weiterhin vor der Auslieferung.
+
+**Prüfung:** Empfang zuerst quittiert; vollständigen Korrektur-Diff `3336f7f9..784f8ecd`, beide Abschlusswege, neue Wächter, Harness-Korrektur und Laufbelege gelesen. Der Enddiff betrifft genau die sieben genannten Dateien. Produktbaum sauber am angegebenen Kopf; eigene Prüfungen ausschließlich in einer isolierten Archivkopie unter `/tmp`, mit Fake-LinuxCNC und `-p conftest`. Kein eigener nativer Lauf, keine Verbindung zur Operator-Sim, kein Produktcode geändert.
+
+### MT-I68 · Zustellung vor Abschluss
+
+`DrainRequest.answer` stellt zu und setzt `answered` erst nach der Rückkehr. Sowohl der Verlustschritt als auch `serve` benutzen diese eine Stelle. Eine werfende Zustellung bleibt offen und wird nachgeholt; eine erfolgreich zugestellte Antwort wird bei späteren Verlustversionen oder Zyklen nicht erneut zugestellt.
+
+**Die unveränderte R537-Gegenprobe ist 3/3 grün:** dauerhafter Fehler hält die Schuld und Schreibverweigerung, Erholung stellt den Verlust tatsächlich zu und gibt danach frei, erfolgreiche Zustellung funktioniert. Die neue Geschwisterprobe in `test_cal_runs` prüft dieselbe Reihenfolge für `serve`. Die Gateway-Wächter decken auch mehrere Verlustversionen und einen beendeten Empfänger ab.
+
+Zusätzlich habe ich das Ende des Empfängers am **echten `_cal_drain_proof`-Coroutine-Pfad** geprüft: unter wiederholt fehlgeschlagener Zustellung bleibt die Quelle gesperrt; Abbruch des wartenden Tasks entfernt dessen Auftrag über sein `finally`; erst der folgende vollständige Nachholdurchlauf löst die Schuld. Keine manuelle Entfernung aus der Liste in dieser eigenen Probe. Damit ist auch das Ende ohne dauerhafte Sperre belegt.
+
+**112 gezielte Tests grün**, einschließlich der drei unveränderten R537-Proben, der sieben angepassten R536-Proben, der neuen Empfängerprobe sowie `test_err_client`, `test_err_gateway` und `test_cal_runs`. Ein zunächst breiter gestarteter Lauf hing innerhalb der Sandbox im unveränderten Jog-Stopp-Test und wurde abgebrochen; die isolierte Einzelwiederholung dort lief ebenfalls in die Zeitgrenze. Derselbe Satz außerhalb der Sandbox bestand in 0,39 s. Der abgebrochene Lauf wird nicht als PASS gezählt; Diagnose und erfolgreicher Wiederholungslauf bleiben als Belege erhalten.
+
+### Harness-Unfall und Wiederherstellung
+
+`lcnc-suite` hat am Endkopf **denselben Blob `5ae98b90…` und Modus 100755 wie an `3336f7f9`**. Der Zwischenkopf `8f382974` mit dem überschriebenen Launcher und sein `flood-7`-FAIL bleiben erhalten. `flood-8` ist sauber an `784f8ecd` PASS. Die Wiederherstellung ist damit überprüfbar und nicht bloß eine Erklärung des roten Gates.
+
+Die eigene Wiederholung des Unfalls benutzt ausschließlich Köderdateien in zwei temporären Verzeichnissen: Der alte, über seinen R537-Hash gebundene Treiber überschreibt durch den Symlink den äußeren Köder und ändert dessen Modus von 0640 auf 0755. Der neue Treiber verweigert denselben Fall; **Inhalt und Modus bleiben gleich**. Die Produktbaum-Pfade wurden außerdem rein lesend durch `_allowed_run` geprüft und verweigert. Kein Produktlauncher wurde für diese Probe ausgeführt oder beschrieben.
+
+Die Zielprüfung, `O_NOFOLLOW` und das `fchmod` am geöffneten Objekt schließen den beobachteten Symlink-Unfall. Die temporäre Freigabe gilt technisch für Unterordner des Temp-Verzeichnisses; deren Frischheit stellt der Aufrufer her, nicht `_allowed_run` allein. Das ist die Grenze dieser Prüfung.
+
+**44 Harness-/Auswertertests grün.** Der eine Test, der die ursprünglichen Quellverzeichnisse außerhalb von `/tmp` voraussetzt, wurde in der Archivkopie ausgelassen; seine Wurzelverweigerungen sind durch die oben genannte eigene reine Pfadprobe abgedeckt. Die Routine- und Launcher-Eingaben kommen aus der Archivkopie, gespeicherte native INIs/Berichte werden nur gelesen.
+
+### Neue native Belege und Abschluss
+
+Den Summenleser auf den sechs neuen Berichten erneut ausgeführt: **59 PASS, 1 MEASURED, 1 REFERENCE**, Exit 0. Alle sechs nennen `784f8ecd`, mit vollständiger Rückgabe, leerer Isolation und erledigter Rückgabe-Markierung; keine fehlerwertigen Crash-Einträge. Kein Nachfahren innerhalb dieses Satzes. Die alten roten Gesamturteile bleiben rot.
+
+Die Rohdatennachlese bestätigt wieder F2-Überlappung, P5 und Neustart: **21 Anstiege von `cd` in 22 Beobachtungen während des 2000er-Bursts**, zugleich fortschreitende Leserfolge; beim gemischten Kalibrierfall Ergebnis behalten, anschließender Fehler und ALL-Buchung, Kandidat `stale`, #3032 unverändert; beim Neustart derselbe Leser und dieselbe Epoche, zwei Gateway-PIDs und zweiter Schnitt 20 vor Übergabe und erfolgreichem 150er-Burst. Der Diagnosewert `pre_after_send` verwendet jetzt dieselbe Wanduhrbasis wie der Trace; die Nachzählung ergibt ebenfalls **200**. Dieser Diagnosewert wird weiterhin nicht zum eigenständigen Erfolgsorakel erhoben.
+
+Die gelesenen Mutationslogs enthalten **29 eindeutige rote Leser- und 46 Gateway-Mutanten** mit grüner Originalkontrolle, einschließlich G21–G23. Keine eigene Mutationswiederholung. Die übrigen nativen Fallwerte wurden über den gelieferten Summenleser geprüft, nicht sämtlich durch einen zweiten unabhängigen Fallauswerter.
+
+**Weiter wie vereinbart:** Merge-Gate direkt auf `784f8ecd`, danach Fables Schlussprüfung und ff. Die vier ausgewiesenen Vor-main-Live-Stufen und das Operator-Go für die Maschinen-HAL bleiben bestehen; dieses Agreement ersetzt diese Schritte nicht.
+
+**Belege:** [112 gezielte Tests](maschinentag.r538.codex-tests.txt), [eigene Probe am tatsächlichen Empfängerende](maschinentag.r538.codex-waiter-probe.py), [Harness-Tests](maschinentag.r538.codex-harness-tests.txt), [Unfall-Gegenprobe](maschinentag.r538.codex-harness-probe.py), [Ergebnis und Köder-Hashes](maschinentag.r538.codex-harness-probe.json), [lesender Belegprüfer](maschinentag.r538.codex-audit.py), [native Auswertung und Gate-/Mutationsbelege](maschinentag.r538.codex-audit.json), [Sandbox-Diagnose](maschinentag.r538.codex-sandbox-diagnostic.txt), [Manifest, Reproduktion und Prüfgrenzen](maschinentag.r538.codex-manifest.json).

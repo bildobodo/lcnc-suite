@@ -1,0 +1,108 @@
+{
+  "review": "R538",
+  "head": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "base": "90a3f293eb7296e9c9045ad7e180bbf519d4b535",
+  "delta_from": "3336f7f9a2cab903057dbc8a993d6763ff9a2a7f",
+  "reviewed_at": "2026-11-30T05:30:12.189734+00:00",
+  "receipt": {
+    "type": "received",
+    "by": "codex",
+    "request": "R538",
+    "at": "2026-11-30T06:23:24+01:00"
+  },
+  "product_worktree": "/home/cnc/lcnc-suite-flood",
+  "isolated_archive": "/tmp/codex-r538-review",
+  "source_sha256": {
+    "lcnc-suite": "0470a8a59a3aa7b648e79ba20381a6b2a30a76a8b229d0b9f6054ac53e62f6de",
+    "lcnc-gateway/cal_runs.py": "8f6ce4deb15fd29c668801185a54147365eca11a85bbfec021c8a95ee3f95f87",
+    "lcnc-gateway/gateway.py": "80e815ba7928dbe1b83d91cfc9efafd9b308f4f69912d50aa32f25747fe4ac6d",
+    "lcnc-gateway/err_client.py": "6ffbf864a74783a3e75ba5027f8496ddab9fe452beed16b9499d327ad5f7afb2",
+    "lcnc-gateway/err_core.py": "4fbfa753bc90f64e3e336fd25a8ca697fa3790a3fa96dab2cf6f9272eb12a5f9",
+    "lcnc-gateway/err_reader.py": "d520414c7d20bda2c8666e467d15f3d3025a49ab6f68641bcbbdd1716178e3da",
+    "lcnc-gateway/err_proto.py": "4aae1bd77cf3fa01dccc1b1f56751ec15d89e22bc65feb8fa673afe085878a06",
+    "lcnc-gateway/test_cal_runs.py": "e913cba6fd05a98fbbe31e1d69df30bcf569ece48939e76ac453cc8e35f429f5",
+    "lcnc-gateway/test_err_gateway.py": "e2e45936fdf6df5a0db765dc581ac6ed7d231387fff704ab4625fea8a68249b9",
+    "lcnc-gateway/test_err_client.py": "5d03de0774284fdc454037188779de58e4265f7b89d51337f6df23317cf1364d",
+    "lcnc-gateway/conftest.py": "cb354d249408b5d499f6901ddbe597b044e5afdf54a4775661cc86177b1e8126"
+  },
+  "launcher_restored": {
+    "before": "100755 blob 5ae98b90ddf75f175bcb0d73dc94f2928c5da14b\tlcnc-suite",
+    "after": "100755 blob 5ae98b90ddf75f175bcb0d73dc94f2928c5da14b\tlcnc-suite"
+  },
+  "tests": {
+    "cwd": "/tmp/codex-r538-review/lcnc-gateway",
+    "python": "/home/cnc/lcnc-suite-flood/lcnc-gateway/.venv/bin/python3",
+    "command": "timeout 45s python3 -B -m pytest -o addopts= -q -p conftest -p no:cacheprovider test_codex_r537.py test_codex_r538.py test_codex_r536_adapted.py test_err_client.py test_err_gateway.py test_cal_runs.py",
+    "passed": 112,
+    "exit": 0,
+    "run_outside_sandbox": true,
+    "r537_probe": "Exact copy of docs/reviews/maschinentag.r537.codex-probe.py; all 3 pass.",
+    "r536_probe": "The R537 adaptation, only pending_read.lost assertion reversed, as recorded in maschinentag.r537.codex-r536-adaptation.diff.",
+    "initial_attempt": {
+      "exit": 130,
+      "reason": "Stopped after it hung inside the sandbox in the unchanged TestWriteAdmission.test_a_jog_stop_passes_whoever_asks; not counted PASS."
+    },
+    "diagnostic": {
+      "timeout_s": 10,
+      "trace_at_s": 6,
+      "file": "test_err_gateway.py::TestWriteAdmission::test_a_jog_stop_passes_whoever_asks",
+      "result": "Timed out inside sandbox. Same test passed as part of the identical-source 112-case set outside sandbox; no product cause claimed."
+    }
+  },
+  "harness_tests": {
+    "cwd": "/tmp/codex-r538-review/harness",
+    "environment": {
+      "FLOOD_TREE": "/tmp/codex-r538-review",
+      "FLOOD_SCRIPTS": "/tmp/codex-r538-review/scripts"
+    },
+    "command": "python3 -B -m pytest -o addopts= -q -p no:cacheprovider -k 'not test_a_run_outside_the_session_and_tmp_is_refused' test_flood_native.py test_flood_summary.py test_witness.py",
+    "passed": 44,
+    "deselected": 1,
+    "exit": 0,
+    "copy_changes": [
+      "test_flood_native.RUNS points to the saved original report root (read-only).",
+      "test_flood_summary.SESSION points to the preserved 28090a8d reports (read-only)."
+    ],
+    "deselection_reason": "TREE and HERE live under /tmp in this copy. Their original outside-/tmp premise does not hold. The separate probe checks _allowed_run on the real paths without opening a file there."
+  },
+  "harness_source_sha256": {
+    "flood_native.py": "6ff39b2895e403b0d5278b6f7e5ed3ea72a662624f67563e6b0bd3c346afa8a1",
+    "flood_summary.py": "d7dc6d08e40f0db75b6df8520d47b26d007ee12b270246ac847ede8a94fa9308",
+    "flood_locked.py": "81b379a2d260c84c4ab79bc854f72bb36034b509cc27505acd1cfe19b77c1d07",
+    "witness.py": "067b260e8dc434117768e05d8d3fc5dd82b5c991df026fe699d7d0ab5ffacf26"
+  },
+  "harness_probe": {
+    "command": "python3 -B maschinentag.r538.codex-harness-probe.py",
+    "exit": 0,
+    "scope": "Decoys only. Old source hash bound to R537 manifest, new snapshot bound here. No launcher executed; content and mode compared."
+  },
+  "audit": {
+    "command": "python3 -B maschinentag.r538.codex-audit.py /tmp/codex-r538-review",
+    "exit": 0,
+    "required_setup": "Place reviewed flood_summary.py in archive/harness. Original reports read-only; all summary outputs go to temporary files."
+  },
+  "limits": [
+    "No live simulation connection or own native/browser execution.",
+    "No product changes.",
+    "Source and tests in isolated git archive; selected source files byte-compared with clean product tree and reviewed commit.",
+    "Native head/restore/crashes checked for all six runs; F2/P5/restart raw evidence independently checked; other case values use supplied summary.",
+    "Mutation logs read; no independent mutation rerun.",
+    "Temporary-directory freshness is a caller prerequisite; confinement probe covers the observed symlink accident."
+  ],
+  "append_only": {
+    "original_bytes": 1879887,
+    "original_sha256": "564c944dc7aa362e06c970d11eb42066878df32bbeac739f7dd82d7ecde13383",
+    "added_bytes": 6488
+  },
+  "evidence_sha256": {
+    "maschinentag.r538.codex-audit.json": "72ff39649ea6f6b99183c2bca36046947dfcd8000a2964b6ca5a2b34b5aa3c82",
+    "maschinentag.r538.codex-audit.py": "7e2ac392576c7408345a2d6fed2713777e68fb27f253e64e4cf2db8762ef7f55",
+    "maschinentag.r538.codex-harness-probe.json": "fbd4de806bdd33adad25b734c5f2b8d3ea39c9e508c833199a097bcd709e0ff6",
+    "maschinentag.r538.codex-harness-probe.py": "25b338deb3fd16e2e55e248ffc90f8f8b85315e749e72ed7244aa2c4def4573a",
+    "maschinentag.r538.codex-harness-tests.txt": "892331aec8daaa278c35ceb4ef2e9c0958a0640f0031d7a0534b8970dd0f1fd2",
+    "maschinentag.r538.codex-sandbox-aborted.txt": "6d0ab613d0bf996dbdba20bd3abf90694a212b6f0df3c93fbab771ef0c98cd97",
+    "maschinentag.r538.codex-sandbox-diagnostic.txt": "ec80d6a071af644bbdac50971e23d5bf0c7ec16634a4d644945670cf9c0472b7",
+    "maschinentag.r538.codex-tests.txt": "115b6b2efaf9e4fecaae698155d6871c235333795b02edfad86b2b1a682ba7f4",
+    "maschinentag.r538.codex-waiter-probe.py": "6b91a192b4f86ae550a733c1b305da40c1483d8a1c43c4247b557eac1e69e461"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "old": {
+    "refused": false,
+    "before": [
+      "800ec2e77d603c7f234fc9c77b246e70701ef3834bc40f5364b8587bdc375378",
+      416
+    ],
+    "after": [
+      "8742a51ae01d1c42c1bcb95bc3dedd7b7ab928430f709bea36c9b323de56666f",
+      493
+    ],
+    "unchanged": false,
+    "error": null
+  },
+  "new": {
+    "refused": true,
+    "before": [
+      "800ec2e77d603c7f234fc9c77b246e70701ef3834bc40f5364b8587bdc375378",
+      416
+    ],
+    "after": [
+      "800ec2e77d603c7f234fc9c77b246e70701ef3834bc40f5364b8587bdc375378",
+      416
+    ],
+    "unchanged": true,
+    "error": "refused: /tmp/r538-run-l11xq4ry/.local/bin/webui-hold-display is a symlink (to /tmp/r538-decoy-v0opcg4y/lcnc-suite) \u2014 never written through"
+  },
+  "root_refusals": [
+    "/home/cnc/lcnc-suite",
+    "/home/cnc/lcnc-suite-flood",
+    "/home/cnc/claude-work/flood",
+    "/tmp"
+  ],
+  "hashes": {
+    "old": "c3958900813c484c84df9d56f054889d8729c1711a3856f8ddb9006e37ad286f",
+    "new": "6ff39b2895e403b0d5278b6f7e5ed3ea72a662624f67563e6b0bd3c346afa8a1"
+  }
+}
