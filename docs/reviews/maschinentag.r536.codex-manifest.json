@@ -1,0 +1,50 @@
+{
+  "review": "R536",
+  "head": "28090a8d5ebcac80380d80d717b9c35eca29ad18",
+  "base": "90a3f293eb7296e9c9045ad7e180bbf519d4b535",
+  "reviewed_at": "2026-11-30T02:16:04.370005+00:00",
+  "receipt": "received R536 before review work, at 2026-11-30T03:05:35+01:00",
+  "product_worktree": "/home/cnc/lcnc-suite-flood",
+  "isolated_archive": "/tmp/codex-r536-review",
+  "source_sha256": {
+    "lcnc-gateway/err_client.py": "40072535a790c52160fb8af03f80d266ac160fce45dd3a8e415d3dae06f118bb",
+    "lcnc-gateway/err_reader.py": "5dbdc305c6f6dbd2237c4dd8022edbb45df8a17d6bdc2bd17c1ca41763fcb99b",
+    "lcnc-gateway/err_core.py": "4fbfa753bc90f64e3e336fd25a8ca697fa3790a3fa96dab2cf6f9272eb12a5f9",
+    "lcnc-gateway/err_proto.py": "4aae1bd77cf3fa01dccc1b1f56751ec15d89e22bc65feb8fa673afe085878a06",
+    "lcnc-gateway/gateway.py": "66f9b4a4b0effdcb858934102931e5331249336380d0960aa77cf7c7d79b9b56",
+    "lcnc-gateway/cal_runs.py": "c5c7b01ed13f691903c27160732469cdb1ea2220f2488f431eb951520b6e67aa",
+    "lcnc-gateway/test_err_client.py": "0a09a816266ade5560722e204b39a3bbb9efac01fc0b400f449eaf43a0edaf63",
+    "lcnc-gateway/test_err_gateway.py": "7fa8dc866e02f961d894b595cec2414119c2c0b4d7be7508d91f0b5c959ab937",
+    "lcnc-gateway/conftest.py": "79592a18ffd866978d2429774ea14c8e447064eada89158bd9d5c71be789239e"
+  },
+  "probes": {
+    "command": "/home/cnc/lcnc-suite-flood/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p conftest -p no:cacheprovider test_codex_r536.py",
+    "cwd": "/tmp/codex-r536-review/lcnc-gateway",
+    "exit": 1,
+    "passed": 2,
+    "failed": 5,
+    "instructions": "Place codex-probe.py as lcnc-gateway/test_codex_r536.py in an isolated archive of the reviewed head; run with -p conftest. The five red assertions expose three product issues."
+  },
+  "targeted": {
+    "command": "python3 -B -m pytest -o addopts='' -q -p conftest -p no:cacheprovider test_err_client.py test_err_reader.py::TestFraming test_err_reader.py::TestStream test_err_reader.py::TestBoundedDrain test_err_reader.py::TestLoss test_err_reader.py::TestBarrierAndCut test_err_gateway.py::TestLossConsequences test_err_gateway.py::TestTheCycleOrder test_err_gateway.py::TestBannerAndConnect",
+    "passed": 67,
+    "exit": 0
+  },
+  "audit": {
+    "command": "python3 -B maschinentag.r536.codex-audit.py /tmp/codex-r536-review",
+    "exit": 0,
+    "scope": "Read reports and trace files; replay existing summary on temporary report copies; extract pure native_run.verdict via AST; no simulator invocation."
+  },
+  "limits": [
+    "No live simulation connection, native execution or browser execution.",
+    "No product edits; review and evidence only.",
+    "Fault injection at real consumer/source boundaries, not a full _status_poller execution.",
+    "Mutation logs read, mutations not independently repeated.",
+    "Native end-of-run KeyboardInterrupt cause remains unverified."
+  ],
+  "append_only": {
+    "original_bytes": 1847225,
+    "original_sha256": "5594e8bdaabc5f7d41bccd39bebc09c03e5e1513c64df3d516cd7cde8c2d626e",
+    "added_bytes": 13215
+  }
+}

@@ -1,0 +1,357 @@
+{
+  "head": "28090a8d5ebcac80380d80d717b9c35eca29ad18",
+  "runs": [
+    {
+      "run": "20261130T025726-3axis_xyz-flood",
+      "commit": "28090a8d5ebcac80380d80d717b9c35eca29ad18",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1755751,
+          293669213
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "crash_errors": [],
+      "native_verdict": "incomplete",
+      "trace_rows": 20817,
+      "sequences": {
+        "FFLOOD F1": {
+          "n": 150,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            148,
+            149,
+            150
+          ],
+          "exactly_1_to_M": true
+        },
+        "FFLOOD F2": {
+          "n": 150,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            148,
+            149,
+            150
+          ],
+          "exactly_1_to_M": true
+        },
+        "FFLOOD F3": {
+          "n": 20000,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            19998,
+            19999,
+            20000
+          ],
+          "exactly_1_to_M": true
+        },
+        "FFLOOD F4": {
+          "n": 150,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            148,
+            149,
+            150
+          ],
+          "exactly_1_to_M": true
+        }
+      },
+      "hashes": {
+        "report.json": "f1f89dbf36dd8db5878f898b419976c6f739930ea618d98cb15b6c323dab4de2",
+        "restore-post.json": "aaf7fdae2ca68b708d7d7131669cee1797c60ff2fa9b433c30f36b5d6cc56524",
+        "logs/trace.ndjson": "603ac98c8e498384f0fe5350c7c4bcd8571c4323d4f77d67e2edc4c9d59ec798",
+        "logs/crash.log": "58b22d4650842a66c6be6f50cf079699dcd1b6182b3fab9fd4c2a0d6623be768"
+      },
+      "F2_overlap_limit": {
+        "c_written": 6291456,
+        "c_sink": 4194304,
+        "cd_before_burst": 2097152,
+        "cd_after_burst": 2097152,
+        "statement": "All 2 MiB beyond the sink budget were already counted before the MDI burst; no simultaneous C flood proved."
+      }
+    },
+    {
+      "run": "20261130T025858-3axis_xyz-small-cap",
+      "commit": "28090a8d5ebcac80380d80d717b9c35eca29ad18",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1757468,
+          293675504
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "crash_errors": [
+        {
+          "t_wall_ns": 1796003974959600893,
+          "t_mono_ms": 13678.069,
+          "proc": "err_reader",
+          "pid": 1756876,
+          "tag": "crash.err_reader",
+          "level": "error",
+          "error": "KeyboardInterrupt: "
+        }
+      ],
+      "native_verdict": "FAIL",
+      "trace_rows": 307,
+      "sequences": {
+        "FFLOOD SC150": {
+          "n": 96,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            139,
+            140,
+            141
+          ],
+          "exactly_1_to_M": false
+        }
+      },
+      "hashes": {
+        "report.json": "54ffe984adbc484caa99cdb6662050537c388145de7f46eadcd2592cfdfec425",
+        "restore-post.json": "db26d32c563e1cfd691e74cbd0eaa0c4399eccb84b14f12f67f81a9ec52de794",
+        "logs/trace.ndjson": "f7f9dcc0bde7262bb0036e35e1084e5fc5853112dccfd4119e8d3b24b144e1e2",
+        "logs/crash.log": "e0abc18478e1b91e89a4d45fea1001ef58b3730d8fdc869e0c3f76d4daa8837f"
+      }
+    },
+    {
+      "run": "20261130T030000-3axis_xyz-no-line",
+      "commit": "28090a8d5ebcac80380d80d717b9c35eca29ad18",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1759204,
+          293682000
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "crash_errors": [],
+      "native_verdict": "incomplete",
+      "trace_rows": 161,
+      "sequences": {},
+      "hashes": {
+        "report.json": "35ab196342c7eefcff8a870131bed27fd7c50dbea8e76619b3731d124b58a3c9",
+        "restore-post.json": "e840ab941629ed62442d76fa9ba68917eaf06315448b6594c7d8366e3da89538",
+        "logs/trace.ndjson": "20066ad62d20665bab8b6b14166b2918e1a41fc70d354d857764195a04848c2d",
+        "logs/crash.log": "77e07bd450fad3c74e19b746593a99c3ac1409be2ec9352f51a3b0eff4c2ad80"
+      }
+    },
+    {
+      "run": "20261130T030102-3axis_xyz-witness",
+      "commit": "28090a8d5ebcac80380d80d717b9c35eca29ad18",
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1760778,
+          293687499
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      },
+      "crash_errors": [
+        {
+          "t_wall_ns": 1796004094888079743,
+          "t_mono_ms": 10053.951,
+          "proc": "err_reader",
+          "pid": 1760241,
+          "tag": "crash.err_reader",
+          "level": "error",
+          "error": "KeyboardInterrupt: "
+        }
+      ],
+      "native_verdict": "FAIL",
+      "trace_rows": 472,
+      "sequences": {
+        "NRW W4089p": {
+          "n": 47,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            45,
+            46,
+            47
+          ],
+          "exactly_1_to_M": true
+        },
+        "NRW W4092n": {
+          "n": 200,
+          "first": [
+            1,
+            2,
+            3
+          ],
+          "last": [
+            198,
+            199,
+            200
+          ],
+          "exactly_1_to_M": true
+        }
+      },
+      "hashes": {
+        "report.json": "051d3038ea9e77ca1eae18236869fbc123c6e73bf755278afa7d4fa28d326033",
+        "restore-post.json": "ce294dbeee43767defebe3fbb7a9e8cef1025f97575031504ff3022b21ee26a0",
+        "logs/trace.ndjson": "0b55e28bd6558dbb4867ce336aaeeca196f3f0d01fdb2594d682ad7c65399333",
+        "logs/crash.log": "685c710f2c5642c610a5a826013149e4270881739dc4a777dd8e6eaaac9e49cd"
+      },
+      "witness": {
+        "M": 47,
+        "N": 20000,
+        "raw_window_voids": [],
+        "closing_read_id": "2b2d81f5",
+        "closing_outcome": "ok",
+        "abort_job_id": 1,
+        "echo_before_abort_call": true,
+        "negative_pin": "FALSE",
+        "negative_count": 200,
+        "scope": "Raw messages and clean window independently counted; echo timestamps are driver observations, not a new live measurement."
+      }
+    }
+  ],
+  "summary_replay": {
+    "exit": 0,
+    "counts": {
+      "PASS": 44,
+      "MEASURED": 1,
+      "REFERENCE": 1,
+      "NOT BUILT": 1
+    },
+    "stdout": "\n-- run 20261130T025726-3axis_xyz-flood  commit=28090a8d restore=complete error=None\n  PASS       restore of 20261130T025726-3axis_xyz-flood  [native stage]\n  PASS       F0 a migrated copy: the first write admitted after the hand-over  [v4:123]\n  PASS       F1 150-burst: heartbeat gap ≤ 250 ms, trip latch unchanged  [v2:60; coordinator 2026-11-29]\n  PASS       F1 150-burst: the reader's largest gap between good polls (mg)  [v4:141]\n  PASS       F1 150-burst: the MDI's reply < 0.5 s  [v2:60]\n  PASS       F1 150-burst: every message, in order, no loss notice  [v2:60; v1]\n  PASS       F2 150-burst under 6 MiB of C output (logging guard live): heartbeat gap ≤ 250 ms, trip latch unchanged  [v2:60; coordinator 2026-11-29]\n  PASS       F2 150-burst under 6 MiB of C output (logging guard live): the reader's largest gap between good polls (mg)  [v4:141]\n  PASS       F2 150-burst under 6 MiB of C output (logging guard live): the MDI's reply < 0.5 s  [v2:60]\n  PASS       F2 150-burst under 6 MiB of C output (logging guard live): every message, in order, no loss notice  [v2:60; v1]\n  PASS       F2 the C sink within its budget while more was written  [coordinator 2026-11-30; v4:131–135]\n  PASS       F2 the dropped bytes counted (cd)  [coordinator 2026-11-30]\n  PASS       F3 20 000 paced, override mid-flood (backpressure): heartbeat gap ≤ 250 ms, trip latch unchanged  [v2:60; coordinator 2026-11-29]\n  PASS       F3 20 000 paced, override mid-flood (backpressure): the reader's largest gap between good polls (mg)  [v4:141]\n  PASS       F3 20 000 paced, override mid-flood (backpressure): an override mid-flood echoed < 0.5 s  [v2:60]\n  PASS       F3 20 000 paced, override mid-flood (backpressure): every message, in order, no loss notice  [v2:60; v1]\n  PASS       F3 20 000 paced, override mid-flood (backpressure): the reader's memory under its caps  [v2:61]\n  PASS       F3 the gateway saw the reader fresh throughout (no errsrc.stall / loss in the flood's window)  [v3:61; v4:137]\n  PASS       F4 SIGSTOP: a write refused, a stop accepted  [v4:140]\n  PASS       F4 SIGCONT: ready only through the hand-over (stall → cut 'stall over' → released)  [v4:137, :140]\n  PASS       F4 heartbeat and latch through the stall  [v4:140]\n  PASS       F4 a 150-burst after the recovery: heartbeat gap ≤ 250 ms, trip latch unchanged  [v2:60; coordinator 2026-11-29]\n  PASS       F4 a 150-burst after the recovery: the reader's largest gap between good polls (mg)  [v4:141]\n  PASS       F4 a 150-burst after the recovery: the MDI's reply < 0.5 s  [v2:60]\n  PASS       F4 a 150-burst after the recovery: every message, in order, no loss notice  [v2:60; v1]\n  PASS       F5 SIGKILL: dead — writes refused for good, the banner, a stop accepted  [v4:138, :140; v4:103–106]\n  PASS       F5 heartbeat and latch after the kill  [v4:140]\n\n-- run 20261130T025858-3axis_xyz-small-cap  commit=28090a8d restore=complete error=None\n  PASS       restore of 20261130T025858-3axis_xyz-small-cap  [native stage]\n  PASS       SC E = 16: a 150-burst: heartbeat gap ≤ 250 ms, trip latch unchanged  [v2:60; coordinator 2026-11-29]\n  PASS       SC E = 16: a 150-burst: the reader's largest gap between good polls (mg)  [v4:141]\n  PASS       SC E = 16: a 150-burst: the MDI's reply < 0.5 s  [v2:60]\n  PASS       SC E = 16: a 150-burst: the loss exact and named (54 of 150)  [v2:62, :65]\n  PASS       SC the message center: at most two loss entries for the episode, the last naming the total  [decisions 2026-11-30 (fewer messages)]\n  MEASURED   SC a read right after the loss  [v2:65]\n  PASS       SC a clean read after the release  [v4 §1 (a new clean operation succeeds)]\n\n-- run 20261130T030000-3axis_xyz-no-line  commit=28090a8d restore=complete error=None\n  PASS       restore of 20261130T030000-3axis_xyz-no-line  [native stage]\n  PASS       NL an old config: no reader, E-Stop Reset refused by the reader's admission  [v4:122]\n  PASS       NL the banner after the grace  [v4:103–106]\n  PASS       NL the stops reachable (Abort, E-Stop)  [v2 §3; v4:122]\n\n-- run 20261130T030102-3axis_xyz-witness  commit=28090a8d restore=complete error=None\n  PASS       restore of 20261130T030102-3axis_xyz-witness  [native stage]\n  PASS       W positive: the abort interrupted production (exactly 1..M, M < N, lossless window, closing EMPTY)  [v5:36–46]\n  PASS       W positive: the override overlapped, through the abort  [v5:20–32]\n  PASS       W negative control: the producer finished (M65 seen) → no overlap  [v3:103–106; v5:32]\n  PASS       W positive: heartbeat gap ≤ 250 ms, latch unchanged, reader mg  [coordinator 2026-11-29]\n  PASS       W negative: heartbeat gap ≤ 250 ms, latch unchanged, reader mg  [coordinator 2026-11-29]\n  REFERENCE  REFERENCE: 150 at dbd14cab trips  [F-FLOOD baseline]\n  NOT BUILT  a gateway restart with the reader alive  [v3:80]\n\nMEASURED: 1  NOT BUILT: 1  PASS: 44  REFERENCE: 1\n",
+    "defect": "Two report.crashes lists are nonempty and native_run.verdict is FAIL, but summary exits zero."
+  },
+  "gate": {
+    "base": "90a3f293eb7296e9c9045ad7e180bbf519d4b535",
+    "head": "28090a8d5ebcac80380d80d717b9c35eca29ad18",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "omitted": [
+      {
+        "check": "unit-heavy",
+        "reason": "no heavy file changed, reached or read for"
+      },
+      {
+        "check": "firefox-core",
+        "reason": "no path selects the Firefox core"
+      },
+      {
+        "check": "coverage",
+        "reason": "the coverage needs every set of the run — the merge gate runs it (replay step 5c)"
+      }
+    ],
+    "pending": [
+      {
+        "check": "live-twp",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "scripts/test_support/err_observer.py",
+          "scripts/twp_adverse_check.py",
+          "scripts/twp_buttons_check.py",
+          "scripts/twp_capture_check.py",
+          "scripts/twp_g683_check.py",
+          "scripts/twp_reorient_check.py",
+          "scripts/twp_touchoff_check.py",
+          "scripts/twp_touchoff_plane_check.py"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "examples/sim_config/hallib/lcnc_webui.hal",
+          "install.sh",
+          "lcnc-gateway/err_client.py",
+          "lcnc-gateway/err_core.py",
+          "lcnc-gateway/err_proto.py",
+          "lcnc-gateway/err_reader.py",
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/status_runtime.py"
+        ]
+      },
+      {
+        "check": "probe-live",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/cal_runs.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "scripts/test_support/err_observer.py",
+          "scripts/twp_adverse_check.py",
+          "scripts/twp_buttons_check.py",
+          "scripts/twp_capture_check.py",
+          "scripts/twp_g683_check.py",
+          "scripts/twp_reorient_check.py",
+          "scripts/twp_touchoff_check.py",
+          "scripts/twp_touchoff_plane_check.py"
+        ]
+      }
+    ]
+  },
+  "gate_sha256": "71deea8437604895a20eb0d10491eebee41d702d253fb8aab0b8e46f4b532ae8",
+  "mutations": {
+    "mutants_reader.28090a8d.log": {
+      "red": 26,
+      "all_red": true,
+      "sha256": "a41edac5e7f810c3b59fd5378c3082387cfc21c1076e5e03039b1bf89b8fa60b"
+    },
+    "mutants_gateway.28090a8d.log": {
+      "red": 28,
+      "all_red": true,
+      "sha256": "ca1885ae2bd25b9b27f58cfd27d880bb49057f73e74685d3f909f100cfa32d1e"
+    }
+  },
+  "source_hashes": {
+    "flood_native.py": "1b484cf7685ea32e795fd001a0d641d2ea5e2deb8f887481d401cb047b58f413",
+    "flood_summary.py": "1ab779b0142cc5e2927068c49ef2787d4eb95450ccfeb1668ad692e78e740fd3",
+    "witness.py": "067b260e8dc434117768e05d8d3fc5dd82b5c991df026fe699d7d0ab5ffacf26"
+  },
+  "limits": [
+    "No new native or browser run.",
+    "No claim to recheck every native case verdict.",
+    "The measured crash entries are retained; their KeyboardInterrupt cause is not independently diagnosed.",
+    "F3 is a paced long flood, not proof of a deliberately stopped receiver.",
+    "P5 mixed-result/error-under-flood and native gateway restart are not supplied in these four runs."
+  ]
+}

@@ -1,0 +1,124 @@
+F..FFFF                                                                  [100%]
+=================================== FAILURES ===================================
+_ TestReviewCounterexamples.test_calibration_consumer_failure_must_not_prove_empty _
+
+self = <test_codex_r536.TestReviewCounterexamples testMethod=test_calibration_consumer_failure_must_not_prove_empty>
+
+    def test_calibration_consumer_failure_must_not_prove_empty(self):
+        r, source, batch, link = self.prepared()
+        cal = mock.Mock()
+        cal.consume.side_effect = RuntimeError('calibration consume failed')
+        with mock.patch.object(gw, '_cal', cal):
+            step = gw._cal_consume(0, link, {}, False, True, batch.messages)
+            self.assertIsNone(step.cycle)
+            proof = gw._err_settle(source, batch)
+>       self.assertIsNotNone(proof, 'consumer failed but another drain can see EMPTY')
+E       AssertionError: unexpectedly None : consumer failed but another drain can see EMPTY
+
+test_codex_r536.py:49: AssertionError
+_ TestReviewCounterexamples.test_coordinate_consumer_failure_must_not_prove_empty _
+
+self = <test_codex_r536.TestReviewCounterexamples testMethod=test_coordinate_consumer_failure_must_not_prove_empty>
+
+    def test_coordinate_consumer_failure_must_not_prove_empty(self):
+        r, source, batch, link = self.prepared()
+        ledger = mock.Mock()
+        ledger.book.side_effect = RuntimeError('coordinate booking failed')
+        with mock.patch.object(gw, '_coord_observe'), mock.patch.object(gw, '_coord_cache_check'), \
+             mock.patch.object(gw, '_coord_ledger', ledger):
+            gw._coord_consume(link, batch.messages)
+            proof = gw._err_settle(source, batch)
+>       self.assertIsNotNone(proof, 'consumer failed but the real source returned EMPTY')
+E       AssertionError: unexpectedly None : consumer failed but the real source returned EMPTY
+
+test_codex_r536.py:39: AssertionError
+__ TestReviewCounterexamples.test_failed_loss_booking_must_not_reopen_writes ___
+
+self = <test_codex_r536.TestReviewCounterexamples testMethod=test_failed_loss_booking_must_not_reopen_writes>
+
+    def test_failed_loss_booking_must_not_reopen_writes(self):
+        r = Rig(self, max_entries=1)
+        r.ready()
+        r.src._on_loss = gw._err_on_loss
+        ledger = mock.Mock()
+        ledger.book.side_effect = RuntimeError('ALL booking failed')
+        pending_read = mock.Mock(lost=False)
+        with mock.patch.object(gw, '_coord_ledger', ledger), mock.patch.object(gw, '_coord_reads', [pending_read]):
+            r.step(msgs(3))
+            r.consume()
+            for _ in range(3):
+                r.step()
+                r.consume()
+        self.assertTrue(ledger.book.called)
+        self.assertFalse(pending_read.lost, 'the failed callback never reached the pending read')
+>       self.assertIsNotNone(r.src.admission(), 'failed loss consequences followed by ready')
+E       AssertionError: unexpectedly None : failed loss consequences followed by ready
+
+test_codex_r536.py:66: AssertionError
+_ TestReviewCounterexamples.test_reader_generated_extension_must_report_final_count _
+
+self = <test_codex_r536.TestReviewCounterexamples testMethod=test_reader_generated_extension_must_report_final_count>
+
+    def test_reader_generated_extension_must_report_final_count(self):
+        r = Rig(self, max_entries=1)
+        r.ready()
+        notices = []
+        r.src._on_notice = notices.append
+        # Reader ring holds seq 1, drops 2. Deliver only its priority loss frame;
+        # the gateway's requested CUT is delayed before reaching the reader.
+        r.core.drain(msgs(2))
+        first = r.stream._next_frame(77)
+        for typ, body in r.dec.feed(first):
+            self.assertEqual(typ, 'X')
+            r.src.frame(typ, body)
+        self.assertEqual(r.src.loss.count, 1)
+        # Ring still full: 3..9 extend the same real reader loss version.
+        r.core.drain(msgs(7, start=3))
+        second = r.stream._next_frame(77)
+        for typ, body in r.dec.feed(second):
+            self.assertEqual(typ, 'X')
+            r.src.frame(typ, body)
+        self.assertEqual(r.src.loss.version, 1)
+        self.assertEqual(r.src.loss.count, 8)
+        r.pump()  # payload 1, then deliver gateway CUT request to ReaderCore
+        r.pump()  # reader-generated CUT
+        r.consume()
+        self.assertTrue(r.src.released)
+        self.assertEqual(len(r.losses), 1, 'ALL consequences once per version')
+        r.src.tick(r.clock.t + ec.EPISODE_QUIET_S + 0.01)
+>       self.assertIn('8 in 2–9', notices[-1], notices)
+E       AssertionError: '8 in 2–9' not found in 'Messages lost (1 in 2–2)' : ['Messages lost (1 in 2–2)']
+
+test_codex_r536.py:110: AssertionError
+_ TestReviewCounterexamples.test_single_version_extension_must_report_final_count _
+
+self = <test_codex_r536.TestReviewCounterexamples testMethod=test_single_version_extension_must_report_final_count>
+
+    def test_single_version_extension_must_report_final_count(self):
+        r = Rig(self)
+        r.ready()
+        notices = []
+        r.src._on_notice = notices.append
+        r.src.frame('X', {'e':77, 'L':{'v':1,'f':1,'l':1,'n':1}})
+        cut = r.src.take_out()[0]['id']
+        # One continuing drop event, its count grows before the requested CUT.
+        r.src.frame('X', {'e':77, 'L':{'v':1,'f':1,'l':8,'n':8}})
+        r.src.frame('C', {'e':77,'r':cut,'b':8,'v':1,'L':{'v':1,'f':1,'l':8,'n':8}})
+        self.assertTrue(r.src.released)
+        r.src.tick(r.clock.t + ec.EPISODE_QUIET_S + 0.01)
+>       self.assertIn('8 in 1–8', notices[-1], notices)
+E       AssertionError: '8 in 1–8' not found in 'Messages lost (1 in 1–1)' : ['Messages lost (1 in 1–1)']
+
+test_codex_r536.py:80: AssertionError
+=========================== short test summary info ============================
+FAILED test_codex_r536.py::TestReviewCounterexamples::test_calibration_consumer_failure_must_not_prove_empty
+FAILED test_codex_r536.py::TestReviewCounterexamples::test_coordinate_consumer_failure_must_not_prove_empty
+FAILED test_codex_r536.py::TestReviewCounterexamples::test_failed_loss_booking_must_not_reopen_writes
+FAILED test_codex_r536.py::TestReviewCounterexamples::test_reader_generated_extension_must_report_final_count
+FAILED test_codex_r536.py::TestReviewCounterexamples::test_single_version_extension_must_report_final_count
+[GC] +87ms gen=2 duration=14.0ms collected=1402 uncollectable=0
+[GC] +97ms gen=2 duration=10.5ms collected=0 uncollectable=0
+[GC] +105ms gen=2 duration=7.9ms collected=0 uncollectable=0
+[GC] +113ms gen=2 duration=7.3ms collected=0 uncollectable=0
+[GC] +120ms gen=2 duration=7.2ms collected=0 uncollectable=0
+[GC] +129ms gen=2 duration=9.2ms collected=0 uncollectable=0

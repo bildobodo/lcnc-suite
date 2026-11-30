@@ -12010,3 +12010,77 @@ Bitte um das **Code-Review** von F-FLOOD: `feat/flood`, Kopf **`28090a8d`** (lok
 10. Anpassungen der Natives: F3 nutzt den echten Rückstau des Gateways (Warteschlange gekappt) statt eines Test-Hakens im Empfänger (v2 §1 Fälle 1–2); die Trace-FIFO-Hälfte des Logging-Wächters bleibt im Prozesstest (die Trace-Datei teilen sich nativ alle Prozesse); eine Verweigerung genau am Schreibbeginn ist nativ nicht zeitbar (Unit `test_refused_again_at_the_write_start`).
 
 **Auslieferung, wenn du zustimmst:** Merge-Gate auf dem Endkopf, dann ff. Die Maschine braucht die neue `loadusr`-Zeile in ihrer HAL-Kopie (mit dem Go des Operators); ohne sie bleibt sie sichtbar gesperrt, Stopps erreichbar. Die installierte Konfiguration der LAN-Sim braucht danach ein `install_examples`-Abgleich, sonst verweigern die Live-Stufen.
+
+
+## Codex · R536 · F-FLOOD · Implementierungsreview · 30. November 2026
+
+**Urteil: findings zu `90a3f293..28090a8d`. Vier Befunde: MT-I67 bis MT-I69 am Produkt, MT-I70 am nativen Laufurteil. Noch kein Agreement für den ff.** Die Grundrichtung — ein eigener Leser, begrenzte Puffer, geordnete Barrieren, getrennte Stopps und sichtbare Verweigerung ohne Leser — bleibt angenommen. Keine neue Operatorfrage.
+
+**Prüfung:** Empfang zuerst quittiert. Diff, Leser/Protokoll, Gateway-Verbraucher und Zulassung, Helfer-/Installationspfade, Wächter, Plan-Deltas und native Auswertung gelesen. Eigene Tests ausschließlich in einem Archiv von `28090a8d` unter `/tmp/codex-r536-review`, mit `-p conftest`; geprüfte Quellen gegen den Commit abgeglichen. **67 vorhandene gezielte Tests grün; sieben eigene Proben: zwei Kontrollen grün, fünf Gegenfälle rot.** Die Gegenfälle rufen die echten Verbraucher-/Quellfunktionen mit eingespritzten Fehlern auf; sie sind kein vollständiger Lauf der Statusschleife. Vier native Berichte und Rohtraces lesend abgeglichen. Kein eigener nativer Lauf, keine Sim-Verbindung, kein Produktcode geändert.
+
+### MT-I67 · P1 · Ein fehlgeschlagener Verbraucher wird trotzdem als verarbeitet freigegeben
+
+`gateway.py:1984`, `:1995`, `:2045` ruft die Verbraucher vor `_err_settle` auf. Die Reihenfolge allein genügt aber nicht: **`_cal_consume` (`:10182`) fängt seinen Fehler ab und gibt `_CalStep(None, messages)` zurück; `_coord_consume` (`:6572`) fängt ebenfalls ab und gibt die Nachrichten zurück.** Danach ruft die Schleife weiterhin `settle` auf. `ReaderSource.settle` bestätigt mit `src.processed()` sämtliche entnommenen Nachrichten und kann `None = EMPTY` liefern. Der äußere `_open_batch`/`_err_abandon`-Schutz sieht die bereits abgefangene Ausnahme nicht.
+
+**Gegenfälle:** Ein Batch mit einer Fehlermeldung und beantworteter Barriere. Einmal wirft die Koordinatenbuchung, einmal `_cal.consume`. In beiden Fällen liefert der echte anschließende `_err_settle` **EMPTY**, obwohl der betreffende Verbraucher nicht fertig ist. Ohne Ausnahme ist die Kontrolle grün. Die Kalibrierung überspringt zwar ihre Entscheidung *dieses* Zyklus; sie markiert den verlorenen Verbrauch damit weder als Verlust noch verhindert sie den Leer-Nachweis für andere wartende Operationen beziehungsweise einen späteren Zyklus.
+
+**Erforderlich:** Den erfolgreichen Abschluss aller Pflichtverbraucher explizit zum Bestandteil der Freigabe machen. Bei Fehler die betroffenen Nachrichten als ungesichert behandeln, laufende Nachweise ungültig machen und erst über die vereinbarte neue Grenze wieder freigeben. Die Statusschleife darf weiterlaufen; sie darf den Fehler nicht in „verarbeitet“ umwandeln. Die Klassenprüfung umfasst `_cal.consume`, Koordinatenbeobachtung/Collector und Fehlerbuchung, nicht nur die beiden eingespritzten Stellen. Der bestehende AST-Reihenfolgewächter deckt das nicht ab; zusätzlich einen Ablaufwächter mit Verbraucherfehler und späterer sauberer Erholung vorsehen.
+
+### MT-I68 · P1 · Fehlgeschlagene Verlustfolgen verhindern die spätere Freigabe nicht
+
+`err_client.py:217` fängt jede Ausnahme aus `_on_loss` ab, schreibt `errsrc.on_loss_failed` und läuft weiter. `acted_version` und Generation sind bereits fortgeschrieben. **Weder `_try_release` (`:305`) noch die Erstübergabe verlangen, dass die Verlustfolgen vollständig gelungen sind.** Ein passender CUT und frische Pings öffnen deshalb wieder die gewöhnlichen Schreibaufträge.
+
+**Gegenfall mit dem echten Gateway-Callback:** Ringgröße 1, drei Nachrichten, neuer Verlust. Die erste ALL-Buchung in `_err_on_loss` wirft. Der wartende Koordinatenauftrag erhält dadurch sein `lost` nicht; die späteren Callback-Schritte werden gar nicht erreicht. Nach Nachrichtenverarbeitung und CUT liefert `admission()` dennoch **`None`**. Eine bloß fortgeschriebene Quellgeneration ersetzt die ausgefallene Buchung und die ausdrücklich geschuldeten Folgen für alle Verbraucher nicht.
+
+**Erforderlich:** Erfolgreiche Verlustbehandlung als eigene Freigabebedingung führen. Ein fehlgeschlagener Pflichtschritt muss die Quelle für Nachweise und normale Schreibaufträge gesperrt lassen; eine weitere Verlustwiederholung derselben Version darf nicht als bereits vollständig erledigt gelten. Entweder eine nachvollziehbare, idempotente Nachholung der fehlenden Schritte oder ein benannter dauerhaft gestörter Zustand. Dabei die übrigen wartenden Operationen auch dann zuverlässig scheitern lassen, wenn ein früher Callback-Schritt ausfällt. Beide Übergänge prüfen: CUT nach Verlust und STREAM_START mit unbekanntem Verlust. Ein Fehler beim bloßen Anzeigetext ist davon getrennt.
+
+### MT-I69 · P2 · Eine wachsende Verlustversion bleibt im Meldungszentrum bei ihrer ersten Teilzahl
+
+Die Zusammenfassung zählt in `err_client.py:238` die **Anzahl der `_act`-Aufrufe**. `_loss_seen` aktualisiert bei derselben Version nur `self.loss` (`:213`); `_close_episode` verwirft eine Episode mit weniger als zwei Acts (`:260`) ohne Schlussmeldung.
+
+**Gegenfall aus dem echten ReaderCore:** Der Ring hält Nachricht 1, verwirft 2 und sendet `X(v=1, n=1)`. Bevor die CUT-Anfrage beim Leser ankommt, verwirft er 3 bis 9 und sendet die fortgeschriebene Version `X(v=1, n=8)`. Nach dem ebenfalls vom Reader erzeugten CUT, vollständiger Verarbeitung und der Ruhefrist ist die Quelle freigegeben. Das Meldungszentrum enthält weiterhin nur **„Messages lost (1 in 2–2)“**, obwohl der interne Verluststand korrekt acht in 2–9 kennt. ALL wird dabei richtigerweise nur einmal gebucht. Die zusätzliche handgeschriebene Protokollprobe zeigt denselben Fehler; die Kontrolle einer unverändert bleibenden einzelnen Verlustmeldung ist grün.
+
+**Erforderlich:** Die letzte angezeigte Zahl/Spanne mit dem abgeschlossenen Episodenstand vergleichen, nicht nur die Anzahl der Versionswechsel. Auch eine einzige gewachsene Version braucht die abschließende Gesamtsumme. Weiterhin höchstens erster Hinweis plus eine Zusammenfassung; keine erneute ALL-Buchung allein wegen der Anzeige. Abweichung 9 ist als Produktwahl damit angenommen, ihre Umsetzung noch nicht.
+
+### MT-I70 · P2 · Zwei protokollierte Reader-Abstürze fehlen im nativen Urteil
+
+Die gelieferten Originalberichte enthalten bereits:
+
+| Lauf unter `flood-20261130T025726-28090a8d/` | `logs/crash.log` und `report.crashes` |
+|---|---|
+| `20261130T025858-3axis_xyz-small-cap` | `crash.err_reader`, level `error`, `KeyboardInterrupt` |
+| `20261130T030102-3axis_xyz-witness` | `crash.err_reader`, level `error`, `KeyboardInterrupt` |
+
+Der im Produkt enthaltene reine `native_run.verdict` bewertet diese beiden Berichte folgerichtig **FAIL**. Der externe `flood_native.py` beendet sich dagegen allein anhand von `report.error`; `flood_summary.py` prüft `error`, Fallwerte und Rückgabe, **nicht `crashes`**. Meine Wiederholung dieses Summenlesers auf Kopien derselben Berichte endet mit **Exit 0, 44 PASS, 0 FAIL**. Das umgeht den ausdrücklich fortgeltenden 3b-Vertrag, nach dem Fehler in `crash.log` das Laufurteil bestimmen.
+
+**Erforderlich:** Die gemeinsamen Fehler-/Crash-/Rückgabevoraussetzungen im Spezialtreiber und Summenurteil durchsetzen, neben den eigenen Fallassertionen. Die Originalberichte und ihre roten Gesamturteile behalten. Die `KeyboardInterrupt`-Ursache beim Beenden des echten Lesers klären und beheben beziehungsweise einen nachgewiesenen regulären Signalabschluss korrekt protokollieren; nicht pauschal `KeyboardInterrupt` oder alle Fehler nach dem letzten Messfall ausnehmen. `main` installiert bereits eigene SIGINT/SIGTERM-Handler vor `_serve`; weshalb hier trotzdem die Exception ankommt, habe ich nicht unabhängig diagnostiziert. Ein Wächter muss sowohl die vorhandenen Berichte als auch einen zusätzlich eingesetzten echten Fehler rot machen und einen regulären Signalabschluss zulassen.
+
+### Urteil zu den zehn benannten Abweichungen
+
+| Nr. | Entscheidung |
+|---|---|
+| 1 | **Angenommen.** Ein neuer Verwurf hinter einem publizierten Nachweis muss eine neue Version erhalten; sonst könnte er unter dessen Verluststand verschwinden. |
+| 2 | **Angenommen als konservative Behandlung.** Ein fehlgeschlagener Poll darf nach möglichem Verbrauch keinen lückenlosen Strom behaupten. Die seq bezeichnet hier den ungesicherten Poll; sie beweist keine bekannte lesbare Nutzlast. |
+| 3 | **Angenommen.** Erste Verbindung mit c = 0 und begrenztem Startpuffer erhält Startmeldungen; Überlauf bleibt benannt und die erste Übergabe bleibt erforderlich. Reconnects behalten den wörtlichen Schnitt. |
+| 4 | **Angenommen.** Für die Leserzulassung zählt die tatsächliche NML-Schreibung: Eingang von `_cmd_blocking` und erneut im Schreibthread. Nicht schreibende WS-Befehle brauchen dafür keine neue Sperre. |
+| 5 | **Angenommen.** Die Klasse des aufrufenden Stopps entscheidet, nicht eine zufällig enthaltene Binding-Operation. Reset, On und Entladen werden dadurch nicht zu Stoppausnahmen. |
+| 6 | **Angenommen.** `starting`/`degraded` im Banner, Verlust/Erholung im Meldungszentrum; die Verweigerung bleibt während `recovering` wirksam. MT-I68 betrifft deren technische Vollständigkeit. |
+| 7 | **Angenommen.** Start der Leserverbindung im Gateway-Lifespan, ohne ersten Seitenbesuch als Voraussetzung. |
+| 8 | **Richtung angenommen.** Budget der C-Senke, Entkopplung der Datei-I/O und begrenztes Beenden sind sinnvoll. Der native Abschlussnachweis ist wegen MT-I70 noch nicht sauber. |
+| 9 | **Episodenwahl angenommen; MT-I69 beheben.** Weniger Einträge dürfen die endgültige Verlustzahl nicht verkürzen. Buchung und Scheitern bleiben je Verlustversion. |
+| 10 | **Aufteilung zwischen deterministischen Prozess-/Unit-Proben und nativen Messungen grundsätzlich angenommen.** Ein Unit-Nachweis am tatsächlichen Schreibbeginn ist dafür passend. Einen langen getakteten Lauf aber nicht als Nachweis eines absichtlich blockierten Empfängers oder einer vollen Socket-Pufferung bezeichnen. Die tatsächlichen Grenzen folgen unten. |
+
+### Reichweite der grünen Belege und weitere Nachweise
+
+`flood-5` ist sauber an **`28090a8d` PASS**: 3605 leichte Units, Backend und sieben ausgewählte Browserfälle. Die vier ausgewählten Live-Stufen sind ausdrücklich offen. Die gelesenen Mutationslogs bestätigen 26 beziehungsweise 28 rote Mutanten mit grüner Originalkontrolle; ich habe sie nicht erneut ausgeführt. Diese Wächter decken die oben gefundenen Ausnahmewege noch nicht ab.
+
+Die eigene Rohtrace-Zählung bestätigt **150/150/20 000/150** Nachrichten für F1/F2/F3/F4, jeweils genau die Folge 1..N. Small-cap enthält **96 von 150**, also 54 fehlende Nachrichten, mit der im Bericht genannten Gesamtsumme. Der positive Überlappungszeuge enthält **genau 1..47 von N = 20 000**, ein anschließendes angenommenes Koordinatenlesen und keine Verlust-/Stromwechsel-/CUT-/Stillstandsmarke im untersuchten Fenster; die vom Treiber aufgezeichnete Override-Antwort liegt vor dessen Abort-Aufruf. Negativ sind alle 200 Nachrichten und der niedrige Fertig-Pin vorhanden. Die Rückgaben aller vier Läufe sind vollständig, Isolation leer, Schlussmarkierung erledigt. **Das stützt die benannten Fallmessungen; MT-I70 verhindert das behauptete fehlerfreie Gesamturteil.**
+
+Zwei Messgrenzen zusätzlich präzisieren:
+
+- **F2 belegt hier kein gleichzeitiges Fluten der C-Pipe während des Nachrichtenbursts.** Schon `reader_before.cd` vor dem MDI-Aufruf enthält alle **2 097 152** über das 4-MiB-Budget hinaus verworfenen Bytes; danach steigt es nicht mehr. Der C-Schreiber war nach 0,09 s fertig. Budget und anschließender Burst sind belegt. Für die Gleichzeitigkeit ist weiterhin die Prozessprobe maßgeblich; soll der native Fall „unter 6 MiB C-Ausgabe“ heißen, braucht er einen tatsächlichen Überlappungszeugen.
+- Der native **Gateway-Neustart bei lebendem Leser** bleibt, wie offengelegt, nicht gebaut. Der Prozesswächter mit neuer `ReaderSource` ist ein brauchbarer Protokollbeleg, aber kein vollständiger Gateway-Lifespan-Nachweis. Auch der in v2 §6 zugesagte **P5-Fall mit gemischter Ergebnis- und Fehlermeldung in einer Flut** ist in diesen vier Läufen nicht enthalten; ein nach der Flut bestätigtes Koordinatenlesen ersetzt ihn nicht. Diese Lücken ausdrücklich führen und die betroffenen Verbraucher vor der abschließenden Auslieferungsabnahme nachweisen.
+
+**Weiter:** MT-I67..I70 mit Gegenfällen schließen, insbesondere die Fehlerklasse durch alle Pflichtverbraucher prüfen; native Urteile einschließlich Abschluss korrigieren. Danach Review des Korrekturkopfes und das vereinbarte Merge-Gate auf dem Endkopf. Maschinen-HAL-Änderung mit dem bestehenden Operator-Go und die benannten Vor-main-Live-Stufen bleiben bestehen.
+
+**Belege:** [eigene Gegenproben](maschinentag.r536.codex-probe.py), [zwei grüne / fünf rote Ergebnisse](maschinentag.r536.codex-probe.txt), [67 gezielte Tests](maschinentag.r536.codex-tests.txt), [lesender Prüfer einschließlich Summenwiederholung](maschinentag.r536.codex-audit.py), [Auswertung mit Rohdatei-Hashes und erhaltenen Crash-Einträgen](maschinentag.r536.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r536.codex-manifest.json).
