@@ -420,11 +420,13 @@ class TestBasisReason(unittest.TestCase):
         self.assertEqual(cb.basis_reason(s, need, 1, cb.PATH_DETECTOR, cb.CAP_UNTRIED),
                          "Coordinates not confirmed — no full read here")
         self.assertEqual(cb.basis_reason(s, need, 1, cb.PATH_PYTHON, cb.CAP_UNAVAILABLE),
-                         "Full coordinate read unavailable")
+                         "Full coordinate read unavailable — restart LinuxCNC")
+        self.assertEqual(cb.basis_reason(s, need, 1, cb.PATH_PYTHON, cb.CAP_ERROR),
+                         "Full coordinate read failed — read again in Offsets")
         lg.adopt(full(), {}, s.rev)
         self.assertIsNone(cb.basis_reason(lg.snapshot(), need, 1, cb.PATH_PYTHON, cb.CAP_OK))
         for r in ("Coordinates not confirmed — no full read here", "Coordinate read unknown — restart LinuxCNC",
-                  "Full coordinate read unavailable", "Full coordinate read failed — no reply",
+                  "Full coordinate read unavailable — restart LinuxCNC", "Full coordinate read failed — read again in Offsets", "Full coordinate read failed — no reply",
                   "Coordinate basis not confirmed"):
             self.assertLessEqual(len(r), 60)
 

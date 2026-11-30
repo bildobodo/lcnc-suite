@@ -246,7 +246,7 @@ class TestRead(_Base):
         n = len(self.ctl.calls)
         for _ in range(3):
             ok, why = self.read()
-            self.assertEqual(why, gateway.COORD_TXT_UNAVAILABLE)
+            self.assertEqual(why, gateway.COORD_TXT_ERROR)
         self.assertEqual(len(self.ctl.calls), n, "no ;py, line written after an error")
         self.read(deliberate=True)
         self.assertEqual(sum(1 for c in self.ctl.calls[n:] if c[0] == "mdi"), 1)
@@ -254,10 +254,13 @@ class TestRead(_Base):
     def test_plugin_uninitialized_is_unavailable(self):
         """G33: the plugin did not start — no attempt at all, deliberate or not."""
         self.ctl.fail_py = "uninit"
-        self.read()
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(why, gateway.COORD_TXT_UNAVAILABLE, "the read that found it says restart")
         self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_UNAVAILABLE)
         n = len(self.ctl.calls)
-        self.read(deliberate=True)
+        ok, why = self.read(deliberate=True)
+        self.assertEqual(why, gateway.COORD_TXT_UNAVAILABLE)
         self.assertEqual(len(self.ctl.calls), n)
 
     def test_a_cut_traceback_stays_an_error(self):
@@ -265,7 +268,9 @@ class TestRead(_Base):
         254 like the init failure) is `error`, not `unavailable`: a
         deliberate read may try again (v5:92)."""
         self.ctl.fail_py = "traceback"
-        self.read()
+        ok, why = self.read()
+        self.assertFalse(ok)
+        self.assertEqual(why, gateway.COORD_TXT_ERROR, "a job error says read again, never restart")
         self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_ERROR)
         n = len(self.ctl.calls)
         self.read(deliberate=True)

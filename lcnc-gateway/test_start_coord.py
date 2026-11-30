@@ -179,7 +179,7 @@ class _PointsMixin:
         self.inst["cap"] = cb.CAP_ERROR
         r = self.send(self.start(self.ACTION))
         self.assertEqual((r["ask"]["at"], r["ask"]["offers"], r["ask"]["why"]),
-                         ("entry", ["unchecked"], "Full coordinate read unavailable"))
+                         ("entry", ["unchecked"], "Full coordinate read failed — read again in Offsets"))
         self.assertEqual(self.order, [], "nothing written")
         r = self.send(self.start(self.ACTION, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}))
         self.assertTrue(r["ok"], r)

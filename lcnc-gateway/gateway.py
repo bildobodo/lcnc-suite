@@ -6234,7 +6234,8 @@ COORD_TXT_FULL_NO_REPLY = "Full coordinate read failed — no reply"
 COORD_TXT_FULL_UNREADABLE = "Full coordinate read failed — reply unreadable"
 COORD_TXT_DET_NO_REPLY = "Coordinate read incomplete — no reply"
 COORD_TXT_DET_UNREADABLE = "Coordinate read incomplete — reply unreadable"
-COORD_TXT_UNAVAILABLE = "Full coordinate read unavailable"
+COORD_TXT_UNAVAILABLE = "Full coordinate read unavailable — restart LinuxCNC"
+COORD_TXT_ERROR = "Full coordinate read failed — read again in Offsets"
 COORD_TXT_UNKNOWN = "Coordinate read unknown — restart LinuxCNC"
 COORD_TXT_NEEDS_FULL = "Touch-off needs a full coordinate read"
 COORD_TXT_INCONSISTENT = "Touch-off refused — controller coordinates inconsistent"
@@ -6772,7 +6773,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
     inst = _coord_instance()
     if path == _cb.PATH_PYTHON:
         if not _cb.may_attempt_full(path, inst["cap"], deliberate):
-            return False, COORD_TXT_UNAVAILABLE
+            return False, (COORD_TXT_ERROR if inst["cap"] == _cb.CAP_ERROR else COORD_TXT_UNAVAILABLE)
         full = True
     elif path == _cb.PATH_DETECTOR and deliberate:
         full = False
@@ -6857,7 +6858,8 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
     result: Optional[_cb.ReadResult] = None
     reason: Optional[str] = None
     if completion_error:
-        reason = COORD_TXT_UNAVAILABLE if full else COORD_TXT_DET_UNREADABLE
+        reason = ((COORD_TXT_UNAVAILABLE if outcome == _cb.OUT_PLUGIN_UNINIT else COORD_TXT_ERROR)
+                  if full else COORD_TXT_DET_UNREADABLE)
     elif req.lost:
         reason = COORD_TXT_LOST
     elif outcome_reason == "changed" or req.link_changed:

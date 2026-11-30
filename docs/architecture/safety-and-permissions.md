@@ -1652,7 +1652,7 @@ term where canon's and the interpreter's degree→radian paths meet).
 **Who needs what.**
 - **Touch-off / Zero** (a hard write condition): DETECTOR or UNKNOWN under
   `active` refused ("Touch-off needs a full coordinate read" / "Full
-  coordinate read unavailable"); `interim` = the dbd14cab admission, refused
+  coordinate read unavailable — restart LinuxCNC"); `interim` = the dbd14cab admission, refused
   only on a KNOWN finding. On PYTHON: INCONSISTENT refused; UNCONFIRMED read
   first; everything re-judged on the read (the keypad's target against the
   applied fixture); the L20 terms — L20-R (the stored rotation in effect),
@@ -1799,11 +1799,18 @@ AUTO write's own booking (ALL) the ledger is open for the FUTURE start. The
 C6 calm notes (stored ≠ applied) are not built: by the operator's principle
 they are standing notices without a finding.
 
-**Owed** (natively, stage 10): NR12 (the eoffset), NR13 (multi-line
-budgets), NR14 (G20/G21 of rows and G92), NR15 (a healthy R ≠ 0), NR17 (the
-MANUAL switch), NR18 (the full read in every routine row), NR19 (L20's G92
-premise), NR20 (L20's after-effect against the post-write read), and
-whether `reset_interpreter` re-configures a failed plugin.
+**Run natively** at the joint head `2dfa48db` before the merge (Codex
+R533/R534): NR11′, NR12 (the eoffset), NR13 (multi-line budgets), NR14/NR15,
+NR17, NR18 (the full read in the routine rows), NR19 and NR20 — 0 FAIL
+(one DEVIATION, NR18 R9, judged in R533).
+**Answered:** `reset_interpreter` does NOT re-configure a failed plugin (it
+does not restore its `this`, measured); the recovery from `unavailable` is a
+new LinuxCNC session. So the reasons name their recovery: `unavailable` (the
+plugin did not start) "Full coordinate read unavailable — restart
+LinuxCNC"; `error` (the job raised, Offsets → Read is the agreed retry)
+"Full coordinate read failed — read again in Offsets". **Owed before main**
+(R533 (b)): NR18 R10, NR16, the active Plane touch-off, the v3 §2.5 stored
+rows (an implementation rest), the live stages.
 
 ### The central Abort: the banner Abort, the stop lane, the reply outbox (plan R505 v1 + R506 v2, Codex R505/R506/R514 Part 2; operator 2026-11-25/26)
 

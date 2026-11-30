@@ -889,8 +889,10 @@ def basis_reason(s: Snapshot, need: Iterable[str], link_seq: Optional[int], path
         return "Coordinates not confirmed — no full read here"
     if path != PATH_PYTHON:
         return "Coordinate read unknown — restart LinuxCNC"
-    if cap in (CAP_UNAVAILABLE, CAP_ERROR):
-        return "Full coordinate read unavailable"
+    if cap == CAP_UNAVAILABLE:          # the plugin did not start: only a new LinuxCNC session helps
+        return "Full coordinate read unavailable — restart LinuxCNC"
+    if cap == CAP_ERROR:                # the job raised: Offsets → Read is the agreed retry (v5 §2.2)
+        return "Full coordinate read failed — read again in Offsets"
     if cap == CAP_FAILED:
         return "Full coordinate read failed — no reply"
     return "Coordinate basis not confirmed"
