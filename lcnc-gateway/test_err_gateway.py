@@ -22,6 +22,7 @@ import linuxcnc  # noqa: E402
 
 import err_client as ec  # noqa: E402
 import gateway  # noqa: E402
+from cal_runs import DrainRequest  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake  # noqa: E402
 
@@ -128,8 +129,7 @@ class TestLossConsequences(unittest.TestCase):
         """v4 §1 step 1: ALL booked, the message named, drains / reads /
         the calibration's open run failed — never succeeding later."""
         answers = []
-        drain_req = mock.Mock(answered=False)
-        drain_req.done = answers.append
+        drain_req = DrainRequest(cycle=0, link_seq=1, done=answers.append)
         loop = asyncio.new_event_loop()
         self.addCleanup(loop.close)
         fut = loop.create_future()
@@ -160,8 +160,7 @@ class TestLossConsequences(unittest.TestCase):
         and the calibration's run still fail; the callback raises at the end
         (the source keeps the loss owed)."""
         answers = []
-        drain_req = mock.Mock(answered=False)
-        drain_req.done = answers.append
+        drain_req = DrainRequest(cycle=0, link_seq=1, done=answers.append)
         loop = asyncio.new_event_loop()
         self.addCleanup(loop.close)
         fut = loop.create_future()
@@ -213,6 +212,98 @@ class TestLossConsequences(unittest.TestCase):
         self.assertGreater(ledger.book.call_count, calls, "the retry booked ALL")
         self.assertIsNone(r.src.owed)
         self.assertIsNone(r.src.admission())
+
+    # ── Codex R537: a calibration start's LOST is delivered, never only booked ──
+
+    def loss_rig(self, done):
+        from test_err_client import Rig
+        r = Rig(self, max_entries=1)
+        r.ready()
+        r.src._on_loss = gateway._err_on_loss
+        return r, DrainRequest(cycle=0, link_seq=1, done=done)
+
+    def patched(self, drains):
+        return mock.patch.multiple(gateway, _coord_ledger=mock.Mock(), _cal_drains=drains, _coord_drains=[],
+                                   _coord_reads=[], _cal=mock.Mock())
+
+    def ticks(self, r, n=12):
+        for _ in range(n):
+            r.step()
+            r.consume()
+
+    def failing_done(self, broken, delivered, calls):
+        def done(why):
+            calls.append(why)
+            if broken[0]:
+                raise RuntimeError("completion failed before delivery")
+            delivered.append(why)
+        return done
+
+    def test_a_delivery_that_fails_stays_owed(self):
+        from test_err_client import msgs
+        calls, delivered = [], []
+        r, req = self.loss_rig(self.failing_done([True], delivered, calls))
+        with self.patched([req]):
+            r.step(msgs(3))
+            r.consume()
+            self.ticks(r)
+        self.assertGreater(len(calls), 2, "retried")
+        self.assertEqual(delivered, [])
+        self.assertFalse(req.answered, "never booked answered without a delivery")
+        self.assertIsNotNone(r.src.owed)
+        self.assertEqual(r.src.admission(), ec.WRITES_OWED)
+
+    def test_a_failed_delivery_is_delivered_at_the_catch_up(self):
+        from test_err_client import msgs
+        broken, calls, delivered = [True], [], []
+        r, req = self.loss_rig(self.failing_done(broken, delivered, calls))
+        with self.patched([req]):
+            r.step(msgs(3))
+            r.consume()
+            self.assertIsNotNone(r.src.owed)
+            broken[0] = False
+            self.ticks(r)
+        self.assertEqual(delivered, [ec.LOST], "the LOST itself, once")
+        self.assertTrue(req.answered)
+        self.assertIsNone(r.src.owed)
+        self.assertIsNone(r.src.admission())
+
+    def test_a_receiver_that_ended_frees_the_owed_loss(self):
+        """Failing for good: owed until the waiter ended (its request leaves
+        _cal_drains with it — _cal_drain's finally) — never locked forever."""
+        from test_err_client import msgs
+        calls, delivered = [], []
+        r, req = self.loss_rig(self.failing_done([True], delivered, calls))
+        drains = [req]
+        with self.patched(drains):
+            r.step(msgs(3))
+            r.consume()
+            self.ticks(r, 6)
+            self.assertIsNotNone(r.src.owed)
+            drains.remove(req)                      # the waiter's own end (its timeout)
+            self.ticks(r)
+        self.assertEqual(delivered, [])
+        self.assertIsNone(r.src.owed)
+        self.assertIsNone(r.src.admission())
+
+    def test_one_delivery_exactly_once(self):
+        """A delivered answer is never delivered again: two loss versions,
+        then the cycle's own serve — one call."""
+        from test_err_client import msgs
+        calls, delivered = [], []
+        r, req = self.loss_rig(self.failing_done([False], delivered, calls))
+        with self.patched([req]):
+            r.step(msgs(3))
+            r.consume()
+            self.ticks(r, 4)
+            v1 = r.src.acted_version
+            r.step(msgs(3, start=50))               # a second loss version
+            r.consume()
+            self.ticks(r)
+            self.assertGreater(r.src.acted_version, v1, "a second loss version acted")
+            req.serve(99, mock.Mock(link_seq=1, fields={}, drained=None), 0.0)
+        self.assertEqual(calls, [ec.LOST])
+        self.assertIsNone(r.src.owed)
 
     def test_an_episode_notice_reaches_the_message_center(self):
         notices = gateway._err_notices.copy()

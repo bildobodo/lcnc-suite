@@ -2862,12 +2862,12 @@ def _err_on_loss(why: str) -> None:
         _trace.emit("coord.booked", op="messages_lost", rev=rev, effect="ALL")
     step("ALL booking", book)
     # the message center's words come per EPISODE (the source's on_notice), not per act
+    # a waiting calibration start gets LOST — booked delivered only once its
+    # delivery returned (DrainRequest.answer, R537); one that raised stays
+    # owed and is delivered again at the catch-up, until it went through or
+    # its waiter ended (the request leaves _cal_drains with its waiter)
     for creq in list(_cal_drains):
-        def cal_drain(creq: Any = creq) -> None:
-            if not creq.answered:
-                creq.answered = True
-                creq.done(_errc.LOST)
-        step("calibration drain", cal_drain)
+        step("calibration drain", lambda creq=creq: creq.answer(_errc.LOST))
     for dreq in list(_coord_drains):
         def coord_drain(dreq: Any = dreq) -> None:
             if not dreq.fut.done():

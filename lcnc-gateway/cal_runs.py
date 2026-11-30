@@ -596,6 +596,16 @@ class DrainRequest:
             why = "not at rest"
         else:
             why = c.drained
-        self.answered = True
-        self.done(why)
+        self.answer(why)
         return True
+
+    def answer(self, why: Optional[str]) -> None:
+        """Deliver `why` ONCE: booked answered only after the delivery
+        RETURNED — a delivery that raised is delivered again by the next
+        caller (the next cycle's serve, a loss's catch-up), never taken as
+        given (Codex R537: answered first, a failed LOST vanished at the
+        retry and the writes reopened)."""
+        if self.answered:
+            return
+        self.done(why)
+        self.answered = True
