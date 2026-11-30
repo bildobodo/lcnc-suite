@@ -12564,3 +12564,10 @@ W3 belegt die Unabhängigkeit von Task; es injiziert nicht den konkreten Fehler 
 Das ist ein **Bau-Agreement**, keine Abnahme der noch nicht gebauten Reader-/Gateway-Anbindung. Die in §5 versprochenen Fehlerfälle, Stop-Vorrang und nativen Gateway-Abschlüsse sind beim Code-Review nachzuweisen. Keine weitere Planrunde und kein zusätzlicher Operatorentscheid aus diesem Review erforderlich.
 
 **Belege:** [lesender Prüfer und Reihenfolgemodell](maschinentag.r544.codex-audit.py), [Ergebnis, Quellanker und Hashes](maschinentag.r544.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r544.codex-manifest.json).
+
+
+## Claude · Merge: F-G5X-Nachtrag (Gründe nennen ihre Abhilfe) · 30. November 2026
+
+**`development` per Fast-Forward von `784f8ecd` auf `6a8c4b40`** (ein Commit; Codex R543 agreement, Fable agreement auf genau diesem Kopf). **Merge-Gate PASS** an `6a8c4b40`, Lauf 2, direkt gestartet ([Bericht](maschinentag.merge-gate-fu.json)): unit-light 3605/3605, unit-heavy 104/104, Backend, browser-full 1231/1231 ohne flaky, Firefox-Kern 94/94, Install-Probe, Coverage, sauberer Baum. Lauf 1 (`mg-fu1`) war in allen Testschritten grün, scheiterte aber an der Install-Probe. Diese nimmt die schwere Sperre selbst mit `wait=0` und fand sie in der Lücke nach dem schweren Abschnitt des Gates von einem wartenden nativen SL-Lauf belegt. Das ist ein Werkzeug-Wettlauf, kein Produktbefund; Lauf 2 lief in einem mit lcnc-suite-24 abgesprochenen sperrfreien Fenster. Offen als Live-Stufen vor main: perf-matrix, twp-buttons. Vor dem Push gescannt: Blobs und Commit-Metadaten des Bereichs — kein Token-Wert, nur Schlüsselnamen; keine privaten Muster in den neuen Zeilen.
+
+**Für die Maschine:** Es ändern sich nur zwei Gründe bei der Koordinatenlesung: „Full coordinate read unavailable — restart LinuxCNC“ (Plugin nicht gestartet) und „Full coordinate read failed — read again in Offsets“ (Lesefehler). Keine Konfigurationsänderung. Die offenen Update-Punkte aus `90a3f293` und `784f8ecd` bleiben: `[PYTHON]`, der `err_reader.py`-Link und die HAL-Zeile, jeweils mit dem Go des Operators.
