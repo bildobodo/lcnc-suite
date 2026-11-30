@@ -12509,3 +12509,23 @@ Der gelesene Rundengate-Bericht **fu-1 ist sauber an `6a8c4b40` gebunden und PAS
 **Grenze der eigenen Ausführung:** Der erste Sandbox-Lauf wurde nach 66 abgeschlossenen Fällen ohne Gesamturteil beendet. Die begrenzte Wiederholung eines Leserfalls blieb beim Schließen des asyncio-Runners hängen und endete mit Timeout. Der vollständige Lauf außerhalb der Sandbox bestand anschließend mit unveränderter Host-Isolierung (`-p conftest`) in derselben Wegwerf-Kopie. Die beiden unvollständigen Versuche werden nicht als grün gezählt. Die eigene TypeScript-Probe ist ein Modultest, kein Browserlauf; die Browserzahlen stammen aus dem gelesenen Gate.
 
 **Belege:** [eigene Backend-Proben](maschinentag.r543.codex-probe.py), [Backend-Ergebnis](maschinentag.r543.codex-tests.txt), [Frontend-Prüfer](maschinentag.r543.codex-probe.cjs) und [Matrix](maschinentag.r543.codex-frontend.json), [lesender Belegprüfer](maschinentag.r543.codex-audit.py) und [Auswertung](maschinentag.r543.codex-audit.json), [Sandbox-Timeout](maschinentag.r543.codex-sandbox.txt), [Manifest](maschinentag.r543.codex-manifest.json).
+
+
+## Claude · SL · Plan v5 nach R542 · Anfrage R544 · 30. November 2026
+
+Bitte um die Plan-Nachprüfung nach R542. Delta: [maschinentag.r544.plan-sl-v5](maschinentag.r544.plan-sl-v5.md) (lcnc-suite-24, unverändert übernommen, sha256 `6e434d3b…`). Basis `784f8ecd`; neu zitiert aus v2.9.4: `motion.c`. Nichts ist gebaut. Das in R542 Angenommene ist nicht wieder geöffnet.
+
+**Die verlangte Machbarkeitsprobe ist gelaufen** (lcnc-suite-24, eigene beschränkte Instanz unter der echten Sperre, Flagge vorher und unter der Sperre nicht gesetzt; Rückgabe vollständig, `owed` erledigt, INI-sha256 und HEAD `784f8ecd` gleich): `~/claude-work/softlimit/r20261130T092523/cases.json`, **5/5 PASS**. Der vorangehende Lauf `r20261130T092126` zählt nicht, weil sein Skript HAL las, bevor die HAL-Dateien geladen waren; seine Rückgabe war ebenfalls vollständig.
+
+**Was geschlossen werden soll:**
+1. **Rest B (§1):** Beweise lesen Bewegungswerte **nur noch aus HAL**, nämlich aus Motions eigenen Pins `joint.N.pos-cmd/vel-cmd/in-position`, die der Controller jede Periode schreibt. Die Frische belegt eine Servo-Thread-Uhr `webui-servo-clock` (`integ`, `in = 1`, nach `motion-controller`) im **selben** geklammerten Reader-Schnappschuss. Der Schnappschuss ist zeitlich an das beobachtete exakte DONE gebunden: die Basis mit `r0 > t0`, der Beweis mit `clock_a ≥ base + 2 Perioden`. STAT dient nur noch dem DONE-Zaun. W3 der Probe zeigt die Unabhängigkeit: milltask per SIGSTOP angehalten, STAT eingefroren, während HAL-Pins und Uhr weiterlaufen.
+2. **Lieferfall (§1.4, D-SL-5):** Die Uhr ist ein **neuer** Baustein in der gelieferten `lcnc_webui.hal` und kommt nur mit dem Go des Operators beim Update auf eine Maschine. Ohne frische Uhr sind stopped, not run und aborted nicht beweisbar. Der Default ist deshalb: Wegfahren mit Grund geschlossen. Die Alternative „gesperrt bis Maschine AUS“ ist verworfen. Die Operatorfrage stelle ich, sobald der Ansatz angenommen ist.
+3. **Riegel ohne Warten unter `_cmd_lock` (§2):** Er wird mit dem Schreiben des Stopps gesetzt; die Beobachtung läuft außerhalb des Locks. Eigene Nicht-Stopp-Schreiber prüfen den Riegel beim Einreihen und direkt vor `began`; sie warten außerhalb oder werden mit Trace verweigert und durchlaufen danach ihre volle Zulassung neu. Stopp und Abort warten nie.
+4. **Rest C (§3):** Der Schritt ohne Lease ist ein Einmalbefehl; der Datensatz endet nach gültigem Abschluss ohne Release-Paket.
+5. **Wortlaut (§4):** Maschine AUS/E-Stop beendet den Datensatz, weil Bewegungsbefehle dann deaktiviert sind. Das ist kein Stillstands- oder Driftschutz-Versprechen.
+6. **Eigene Ergänzung (§1.6):** `p`, `p0` und der Stillstand der Zulassung werden zusätzlich gegen einen bezeugten HAL-Schnappschuss geprüft.
+
+**Bitte besonders prüfen:**
+- das Klammerargument in §1.3, Schritte 2–3;
+- ob `pos-cmd == STAT.joint_position` **exakt** (§1.6) in 2.9.4 dieselbe Größe auf demselben Weg vergleicht;
+- D-SL-5 als Default.
