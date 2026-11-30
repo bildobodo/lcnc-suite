@@ -172,7 +172,7 @@ TS_DEADLINE = 240.0
 LATCH_STOP_S, LATCH_POST_S, RECOVERY_POST_S = 0.9, 1.5, 1.0
 #: how long the latch step waits for the first frame after the continue
 LATCH_RESUME_WAIT_S = 10.0
-VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl")
+VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl", "sl-noclock")
 #: P5: the rect-boss calibration over the 3-axis sim's workpiece — a solid
 #: 80 × 80 mm body (nc.SURFACE: the component's window is ± 40 mm of the
 #: CONTROL POINT, so a side is touched at 510 / 590 whatever the tip's
@@ -1183,6 +1183,165 @@ def sl_cases():
                 pass
         return rows
     return ("sl", step)
+
+
+#: the three servo-clock lines of lcnc_webui.hal (plan SL v5 §1.3) — a
+#: machine updated WITHOUT them is the sl-noclock copy
+SERVO_CLOCK_LINES = ("loadrt integ names=webui-servo-clock", "setp webui-servo-clock.in 1",
+                     "addf webui-servo-clock servo-thread")
+
+
+def strip_servo_clock():
+    """The sl-noclock copy (lcnc-suite-e7 for Codex R549): the copy's
+    lcnc_webui.hal WITHOUT the three servo-clock lines — the component does
+    not exist (not a delf: sl-frozen-clock keeps the component). Exactly
+    those three lines go, each found once; anything else refuses the run."""
+    def step(ctx):
+        hal = ctx["config"] / "hallib/lcnc_webui.hal"
+        lines = hal.read_text().splitlines(keepends=True)
+        hits = [i for i, ln in enumerate(lines) if ln.strip() in SERVO_CLOCK_LINES]
+        found = sorted(lines[i].strip() for i in hits)
+        if found != sorted(SERVO_CLOCK_LINES):
+            raise Refused(f"the copy's lcnc_webui.hal does not carry the three servo-clock lines once each: {found}")
+        hal.write_text("".join(ln for i, ln in enumerate(lines) if i not in hits))
+        left = [ln.strip() for ln in hal.read_text().splitlines()
+                if "webui-servo-clock" in ln and not ln.lstrip().startswith("#")]
+        if left:
+            raise Refused(f"servo-clock lines left in the copy: {left}")
+        ctx["report"]["servo_clock_stripped"] = {"file": str(hal), "removed": found}
+        return []
+    return ("strip-clock", step)
+
+
+def sl_noclock_cases():
+    """sl-noclock (lcnc-suite-e7 for Codex R549): the operator's machine after
+    an update WITHOUT the three servo-clock lines.
+    (a) the gateway ready (start), the reader fresh, no safety-chain banner
+        past its 15 s grace, the missing clock logged ONCE by the reader (then
+        its 30 s reminder — never per tick; LinuxCNC sends the components'
+        output to its print file, read through the launcher's fd 1);
+    (b) no limit state: the ordinary jog runs — a step and a held jog — in teleop;
+    (c) a limit state: every start's refusal named — the away jog (held and
+        step) says NO_CLOCK ("see HAL setup"), never WITNESS_STALE ("wait for
+        the HAL reader": the clock never comes) — and nothing is written:
+        no motion, no record, motion stays in teleop."""
+    def step(ctx):
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        gate = ctx["servo"].gate
+        unit = ctx["state"].get("test_unit")
+        kept: dict = {}
+
+        def setp(pin, value):
+            if pin not in kept:
+                kept[pin] = gate("getp", pin).strip()
+            gate("setp", pin, f"{value}")
+
+        def restore():
+            for pin, v in list(kept.items()):
+                gate("setp", pin, v)
+            kept.clear()
+
+        def row(case, ok, detail, **m):
+            rows.append(nc._row(case, "PASS" if ok else "FAIL", detail, **m))
+
+        def unit_show(prop):
+            return subprocess.run(["systemctl", "--user", "show", unit, "-p", prop, "--value"],
+                                  capture_output=True, text=True).stdout.strip()
+
+        def x():
+            return _pos(c.status or {}, 0)
+
+        def to_place():
+            c.request("mdi", text=f"G53 G0 X{SL_X:g} Y10 Z-10")
+            _wait(c, lambda s: s.get("inpos") and s.get("interp_state") == 1 and _near(s, [SL_X, 10.0, -10.0]),
+                  30, "the SL place")
+            c.request("set_mode", mode=1)
+
+        def standing():
+            _wait(c, lambda s: s.get("inpos") and _vel(s) is not None and _vel(s) <= nc.STANDSTILL,
+                  10, "standstill")
+        try:
+            # (a) ready, fresh, no banner, logged once — observed past the
+            #     safety chain's 15 s grace from the unit's own start
+            start_us = unit_show("ActiveEnterTimestampMonotonic")
+            t_unit = int(start_us) / 1e6 if start_us.isdigit() and int(start_us) > 0 else None
+            i0 = len(c.envelope_history)
+            t_end = max(time.monotonic() + 3.0, (t_unit or 0.0) + 25.0)
+            while time.monotonic() < t_end:
+                time.sleep(0.2)
+            env = c.envelope_history[i0:]
+            stale = sum(1 for e in env if e[1])
+            banners = sorted({str(e[2]) for e in env if e[2]})
+            pid = unit_show("MainPID")
+            try:
+                printed = Path(f"/proc/{pid}/fd/1").read_text(errors="replace").splitlines()
+            except OSError as e:
+                printed, why = None, f"{type(e).__name__}: {e}"
+            first = [ln for ln in (printed or []) if ln.startswith("[READER] read servo read (webui-servo-clock.out")]
+            reminders = [ln for ln in (printed or []) if "still missing" in ln and "webui-servo-clock.out" in ln]
+            up = time.monotonic() - t_unit if t_unit else None
+            row("sl-noclock-ready", len(env) >= 10 and stale == 0 and not banners and printed is not None
+                and len(first) == 1 and up is not None and len(reminders) <= up / 30.0 + 1
+                and c.status.get("limit_state") == [],
+                f"frames {len(env)} (to {round(up or -1)} s after the start); stale {stale}; banners {banners}; "
+                f"the reader logged the clock {len(first)}× + {len(reminders)} reminder(s); "
+                f"limit_state {c.status.get('limit_state')!r}" + ("" if printed is not None else f"; print file: {why}"),
+                frames=len(env), stale=stale, banners=banners, first=first, reminders=len(reminders), uptime_s=up)
+
+            # (b) no limit state: the ordinary jog runs, in teleop
+            to_place()
+            before = x()
+            c.request("jog_incr", axis=0, vel=2.0, distance=1.0)
+            _wait(c, lambda s: _pos(s, 0) is not None and before is not None and abs(_pos(s, 0) - (before + 1.0)) <= 1e-3
+                  and s.get("inpos") and _vel(s) is not None and _vel(s) <= nc.STANDSTILL, 10, "the ordinary step")
+            after_step = x()
+            c.request("jog_cont", axis=0, vel=2.0, lease=31)
+            for _ in range(3):
+                c.send({"cmd": "jog_renew", "ids": [31]})
+                time.sleep(LEASE_RENEW_S)
+            c.request("jog_lease_end", lease=31)
+            standing()
+            after_hold = x()
+            teleop = (c.status or {}).get("motion_mode") == 3
+            row("sl-noclock-ordinary-jog", before is not None and after_step is not None and after_hold is not None
+                and abs(after_step - (before + 1.0)) <= 1e-3 and after_hold > after_step + 0.05 and teleop
+                and c.status.get("move_off") is None,
+                f"step {before} → {after_step}; held → {after_hold}; teleop {teleop}",
+                before=before, after_step=after_step, after_hold=after_hold, teleop=teleop)
+
+            # (c) a limit state: each start's refusal, nothing written
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            _wait(c, lambda s: any(e.get("letter") == "X" for e in (s.get("limit_state") or [])), 10, "X's state")
+            x0 = x()
+            replies = {
+                "held away": _refused(c, "jog_cont", axis=0, vel=2.0, lease=32),
+                "step away": _refused(c, "jog_incr", axis=0, vel=2.0, distance=1.0),
+                "toward": _refused(c, "jog_cont", axis=0, vel=-2.0, lease=33),
+                "other axis": _refused(c, "jog_cont", axis=1, vel=2.0, lease=34),
+                "lease-less": _refused(c, "jog_cont", axis=0, vel=2.0),
+            }
+            time.sleep(0.5)                    # anything written would move X by now
+            want = {"held away": "Move-off needs the servo clock — see HAL setup",
+                    "step away": "Move-off needs the servo clock — see HAL setup",
+                    "toward": "X past its min limit — jog X+ to move off",
+                    "other axis": "Move X off its limit first",
+                    "lease-less": "Move-off needs a held jog from the page"}
+            got_ok = all(replies[k] is not None and replies[k].endswith(want[k]) for k in want)
+            stale_advice = [k for k, v in replies.items() if v and "wait for the HAL reader" in v]
+            teleop = (c.status or {}).get("motion_mode") == 3
+            row("sl-noclock-refusals", got_ok and not stale_advice and x0 is not None and x() == x0
+                and c.status.get("move_off") is None and teleop,
+                f"{replies}; X {x0} → {x()}; move_off {c.status.get('move_off')!r}; teleop {teleop}",
+                replies=replies, x_before=x0, x_after=x(), teleop=teleop)
+        finally:
+            try:
+                restore()
+            except Exception:  # noqa: BLE001 — the instance ends after the run
+                pass
+        return rows
+    return ("sl-noclock", step)
 
 
 def estop_reset_cases():
@@ -4659,6 +4818,11 @@ def main(argv=None) -> int:
         steps = base + [home_cases(joints), calibration_cases()]
     elif a.variant == "sl":
         steps = base + [home_cases(joints), sl_cases()]
+    elif a.variant == "sl-noclock":
+        # the copy without the servo clock: stripped after the copy's checks,
+        # before LinuxCNC starts
+        steps = (base[:2] + [strip_servo_clock()] + base[2:]
+                 + [home_cases(joints), sl_noclock_cases()])
     elif a.variant == "abort":
         steps = base + [home_cases(joints), abort_cases()]
     else:

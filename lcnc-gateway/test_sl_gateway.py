@@ -365,10 +365,16 @@ class TheHeldMoveOff(_SL):
         webui-servo-clock — the reader is fine, its snapshots carry no bracket."""
         self.servo_on = False
         gateway._servo_hist.clear()
+        self.cmd.calls.clear()
         r = self.jog(1, axis=0, vel=5.0)
-        self.assertEqual(r["ok"], False)
-        self.assertIn(r["error"], (sl.NO_CLOCK, sl.WITNESS_STALE))
-        self.assertEqual(self.incr_writes(), [])
+        # NO_CLOCK ("see HAL setup") — never WITNESS_STALE ("wait for the HAL
+        # reader"): on such a machine the clock never comes (R549); and
+        # NOTHING written — no switch to MANUAL or FREE before the refusal
+        self.assertEqual(r, {"ok": False, "error": sl.NO_CLOCK})
+        self.assertEqual(self.cmd.calls, [])
+        r = self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0})
+        self.assertEqual(r, {"ok": False, "error": sl.NO_CLOCK})
+        self.assertEqual(self.cmd.calls, [])
 
     def test_a_synchronized_group_and_an_unread_sequence_close(self):
         self.seqs = {0: -1, 1: -1, 2: -1}

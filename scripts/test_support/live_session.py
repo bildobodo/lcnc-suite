@@ -106,6 +106,10 @@ class SimulatorClient:
         # re-reads of `status` (R292 FI-I24: a cache read is no observation)
         self.keep = tuple(keep) if keep else None
         self.frames: list = []
+        # the envelope's own safety keys, per status frame (SL sl-noclock):
+        # build_status_envelope sets `reader_stale` / `safety_chain_incomplete`
+        # only while they stand — absent is "not stale" / "no banner"
+        self.envelope_history: list = []
         # the gateway's jog lease notices (P1b): (monotonic s, the frame) as
         # received — an expiry or a late renewal's answer; stamped in take's
         # one locked region like a status frame
@@ -195,6 +199,8 @@ class SimulatorClient:
                     self.drift_decision = msg.get("drift_decision")
                     self.safety_trip = msg.get("safety_trip")
                     self.trip_history.append((now, self.safety_trip))
+                    self.envelope_history.append((now, msg.get("reader_stale") is True,
+                                                  msg.get("safety_chain_incomplete")))
                     self.basis_history.append((now, msg.get("trip_basis"), self.safety_trip))
                     # stamped AND appended in one region: a send's mark taken
                     # under this lock sees every frame stamped before it at an

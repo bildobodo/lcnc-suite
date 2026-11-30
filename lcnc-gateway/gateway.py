@@ -8041,6 +8041,13 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     global _move_off
     held = dist is None
     lk = link()
+    # the witness BEFORE any write (D-SL-5; R549 sl-noclock): a machine
+    # without the servo clock, or a reader not live now, is closed with its
+    # reason and NOTHING written — no switch to MANUAL or FREE first. The
+    # check after the switch below stays: the admission rests on that read.
+    wit0, why0 = _sl_witness(joint)
+    if wit0 is None:
+        return {"ok": False, "error": why0}
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
         lk.stat.poll()
