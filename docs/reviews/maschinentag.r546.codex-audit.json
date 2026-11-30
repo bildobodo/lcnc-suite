@@ -1,0 +1,314 @@
+{
+  "review": "R546",
+  "kind": "plan review, not implementation review",
+  "base": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+  "plan": "docs/reviews/maschinentag.r546.plan-cam-v1.md",
+  "plan_sha256": "05cbf94939a021ccaae3ee0f67fb5457766fc4cc50a3221f2135f4b9aa69361c",
+  "source": {
+    "lcnc-gateway/camera_broker.py": {
+      "sha256": "98784df94c74c7aae800cdb1fb610e6c9ddea11dfbae600ad2e46833771dda41",
+      "anchors": [
+        {
+          "line": 91,
+          "text": "async def end_epoch(self) -> int:"
+        },
+        {
+          "line": 127,
+          "text": "await asyncio.to_thread(self._release)"
+        },
+        {
+          "line": 129,
+          "text": "async def _produce(self) -> None:"
+        },
+        {
+          "line": 149,
+          "text": "self._latest = jpeg"
+        },
+        {
+          "line": 154,
+          "text": "async def frames(self, epoch: Optional[int] = None):"
+        }
+      ]
+    },
+    "lcnc-gateway/gateway.py": {
+      "sha256": "155c9e110b45464d4aa4181f2eb1f8f63ef492bae9e81e3bdea2694186b4b6dc",
+      "anchors": [
+        {
+          "line": 18296,
+          "text": "def _camera_init() -> bool:"
+        },
+        {
+          "line": 18324,
+          "text": "def _camera_grab_jpeg(quality: int = 80) -> Optional[bytes]:"
+        },
+        {
+          "line": 18335,
+          "text": "def _camera_release():"
+        },
+        {
+          "line": 18432,
+          "text": "async def camera_stream():"
+        },
+        {
+          "line": 18469,
+          "text": "async def camera_status():"
+        }
+      ]
+    },
+    "lcnc-webui/src/CameraPip.vue": {
+      "sha256": "aefe4ed791111ae0d378f01e201b4abc004b4dfad56eb1387b7bc5878e8e2d76",
+      "anchors": [
+        {
+          "line": 189,
+          "text": "function close() {"
+        },
+        {
+          "line": 194,
+          "text": "function toggleMinimize() {"
+        },
+        {
+          "line": 227,
+          "text": "<img v-if=\"streamUrl && !streamError\" :src=\"streamUrl\" class=\"pipFeed\" @error=\"streamError = true\" @load=\"streamError = false\" />"
+        }
+      ]
+    },
+    "lcnc-gateway/test_camera_broker.py": {
+      "sha256": "ae6ac7daddad37a94def77e212815298fc3e8b3fa2e6c058c61796208778f06f",
+      "anchors": []
+    },
+    "lcnc-gateway/test_feature_switches.py": {
+      "sha256": "9320dad41d6c8ef45891f58676f5fb9c3bf3f7999879c0f6d016b4c8f39317c5",
+      "anchors": [
+        {
+          "line": 177,
+          "text": "async def end_epoch(self):"
+        }
+      ]
+    }
+  },
+  "installed_dependencies": {
+    "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/starlette/responses.py": {
+      "sha256": "57b06c2790748e01e397f1befceca17e14d2a55690d3c93431b01dc39e4d4349",
+      "anchors": [
+        {
+          "line": 163,
+          "text": "async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:"
+        },
+        {
+          "line": 242,
+          "text": "async def listen_for_disconnect(self, receive: Receive) -> None:"
+        },
+        {
+          "line": 248,
+          "text": "async def stream_response(self, send: Send) -> None:"
+        },
+        {
+          "line": 257,
+          "text": "async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:"
+        },
+        {
+          "line": 265,
+          "text": "spec_version = tuple(map(int, scope.get(\"asgi\", {}).get(\"spec_version\", \"2.0\").split(\".\")))"
+        },
+        {
+          "line": 267,
+          "text": "if spec_version >= (2, 4):"
+        },
+        {
+          "line": 341,
+          "text": "async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:"
+        }
+      ]
+    },
+    "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/uvicorn/protocols/http/h11_impl.py": {
+      "sha256": "2bb4872d5b1839105d7ba71418dc03b7dadb4b6bcf7d46cb9336d53a71187839",
+      "anchors": [
+        {
+          "line": 206,
+          "text": "\"asgi\": {\"version\": self.config.asgi_version, \"spec_version\": \"2.3\"},"
+        },
+        {
+          "line": 311,
+          "text": "self.transport.write(output)"
+        },
+        {
+          "line": 314,
+          "text": "self.transport.write(output)"
+        },
+        {
+          "line": 317,
+          "text": "self.transport.write(output)"
+        },
+        {
+          "line": 413,
+          "text": "async def run_asgi(self, app: ASGI3Application) -> None:"
+        },
+        {
+          "line": 441,
+          "text": "async def send_500_response(self) -> None:"
+        },
+        {
+          "line": 459,
+          "text": "async def send(self, message: ASGISendEvent) -> None:"
+        },
+        {
+          "line": 461,
+          "text": "await self.flow.drain()  # pragma: full coverage"
+        },
+        {
+          "line": 494,
+          "text": "self.transport.write(output)"
+        },
+        {
+          "line": 507,
+          "text": "self.transport.write(output)"
+        },
+        {
+          "line": 514,
+          "text": "self.transport.write(output)"
+        },
+        {
+          "line": 526,
+          "text": "async def receive(self) -> ASGIReceiveEvent:"
+        },
+        {
+          "line": 531,
+          "text": "self.transport.write(output)"
+        }
+      ]
+    },
+    "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/uvicorn/protocols/http/httptools_impl.py": {
+      "sha256": "1171ae1237061afab40e0c299cb9b86237cc1831e87c8f34e2a6dfc35e2768b3",
+      "anchors": [
+        {
+          "line": 218,
+          "text": "self.transport.write(b\"\".join(content))"
+        },
+        {
+          "line": 227,
+          "text": "\"asgi\": {\"version\": self.config.asgi_version, \"spec_version\": \"2.3\"},"
+        },
+        {
+          "line": 419,
+          "text": "async def run_asgi(self, app: ASGI3Application) -> None:"
+        },
+        {
+          "line": 447,
+          "text": "async def send_500_response(self) -> None:"
+        },
+        {
+          "line": 462,
+          "text": "async def send(self, message: ASGISendEvent) -> None:"
+        },
+        {
+          "line": 464,
+          "text": "await self.flow.drain()  # pragma: full coverage"
+        },
+        {
+          "line": 519,
+          "text": "self.transport.write(b\"\".join(content))"
+        },
+        {
+          "line": 539,
+          "text": "self.transport.write(b\"\".join(content))"
+        },
+        {
+          "line": 546,
+          "text": "self.transport.write(body)"
+        },
+        {
+          "line": 562,
+          "text": "async def receive(self) -> ASGIReceiveEvent:"
+        },
+        {
+          "line": 564,
+          "text": "self.transport.write(b\"HTTP/1.1 100 Continue\\r\\n\\r\\n\")"
+        }
+      ]
+    },
+    "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/uvicorn/protocols/http/flow_control.py": {
+      "sha256": "d39d16560df512f3ce907c329c2a0c3f5cd7165fef3b753876eae5739bf2a785",
+      "anchors": [
+        {
+          "line": 19,
+          "text": "await self._is_writable_event.wait()  # pragma: full coverage"
+        }
+      ]
+    }
+  },
+  "mechanism_probes": {
+    "versions": {
+      "starlette": "1.0.0",
+      "uvicorn": "0.47.0"
+    },
+    "close": {
+      "socket_close_ended_reader": false,
+      "response_close_returned_within_50ms": false,
+      "read_exception": "AttributeError",
+      "both_finished_after_peer_shutdown": true
+    },
+    "shutdown_control": {
+      "data": "",
+      "shutdown_before_close_ended_reader": true
+    },
+    "trickle_read": {
+      "socket_timeout_s": 0.15,
+      "whole_read_s": 0.3349660700187087,
+      "bytes": 8,
+      "socket_timeout_raised": false
+    },
+    "send_timeout_generator": {
+      "after_timed_out_send": {
+        "released": false,
+        "chunks": 1
+      },
+      "after_explicit_aclose": {
+        "released": true,
+        "chunks": 1
+      }
+    },
+    "old_cached_frame": {
+      "new_epoch": 1,
+      "first_frame": "old_epoch_jpeg",
+      "new_source_frames": 0
+    },
+    "source_vs_client_model": [
+      {
+        "client_frame_age_s": 0.1,
+        "source_status": {
+          "state": "streaming",
+          "frame_age_s": 0.1
+        },
+        "placeholder": false
+      },
+      {
+        "client_frame_age_s": 30,
+        "source_status": {
+          "state": "streaming",
+          "frame_age_s": 0.1
+        },
+        "placeholder": false
+      }
+    ],
+    "source_sha256": {
+      "/usr/lib/python3.13/http/client.py": "1b18fda95813e7296c92bab3f3c5fec6d59ccd8cd2323a35cfa8a1bc22f8ff8b",
+      "/usr/lib/python3.13/socket.py": "6d5e10b5bcd75b7a6a883a1819e3b47dda3f00621e8e7db365b96782fcf59ac3",
+      "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/starlette/responses.py": "57b06c2790748e01e397f1befceca17e14d2a55690d3c93431b01dc39e4d4349",
+      "/tmp/codex-r546-review/base/lcnc-gateway/camera_broker.py": "98784df94c74c7aae800cdb1fb610e6c9ddea11dfbae600ad2e46833771dda41"
+    }
+  },
+  "external_primary_sources": [
+    "https://docs.python.org/3.13/library/socket.html#socket.socket.close",
+    "https://docs.python.org/3.13/library/socket.html#socket.socket.makefile",
+    "https://docs.python.org/3.13/library/threading.html#thread-objects"
+  ],
+  "external_fetch_note": "uvicorn server-behavior page fetch timed out; conclusions instead use installed uvicorn 0.47.0 source.",
+  "limits": [
+    "No gateway import, no product code edits, no camera or LinuxCNC connection, no native or browser test.",
+    "Socketpair and ASGI probes test the proposed mechanism assumptions, not the unbuilt CAM module.",
+    "Old cached-frame probe executes the archived pure broker on a constructed last-frame state; no real source starts.",
+    "Client freshness comparison is a logical model, not a measured client freeze.",
+    "The reported operator kiosk request and camera CPU baseline were not independently reproduced.",
+    "Implementation and machine acceptance remain owed."
+  ]
+}

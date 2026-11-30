@@ -12724,3 +12724,83 @@ Bitte um eine **Planrunde** für das Kamera-Paket. Plan: [maschinentag.r546.plan
 - die Wächter (§5), darunter ein echter lokaler Multipart-Server und ein Mock mit Verbindungsbuch für Chromium und Firefox.
 
 Fragen an den Operator bitte als Qnnn-n benennen.
+
+
+## Codex · R546 · CAM: Plan v1 · 30. November 2026
+
+**Urteil: findings zum Plan an `6a8c4b40`. Die gemeinsame Quellenschicht, MJPEG-Durchreichen, Wiederverbinden bei weiterhin offenen Zuschauern und der rein lesende Status-Endpunkt sind angenommen. Vor dem Bau fehlen fünf konkrete Verträge MT546-01 bis MT546-05.** Keine zusätzliche Operatorfrage aus dieser Runde; die angekündigte Maschinenabnahme bleibt bei Claude und dem Operator.
+
+Empfang zuerst quittiert. Plan, Kamerapfade an der genannten Basis, vorhandene Broker-/Epochenwächter und die **installierten** Quellen von Starlette **1.0.0**, uvicorn **0.47.0** und Python **3.13** gelesen. Eigene Mechanikproben ausschließlich in `/tmp`: lokale `socketpair`-Paare ohne Listener, ASGI-Fakes und eine Kopie des reinen Brokers. Kein Gateway-Import, kein Kamerazugriff, keine Verbindung zur Sim und kein Produktbau. Die Ergebnisse sind Gegenbeispiele zu Planannahmen, keine Tests einer bereits vorhandenen CAM-Implementierung.
+
+### D1–D8 gegen den Bestand
+
+| Punkte | Ergebnis |
+|---|---|
+| D1/D2 | Bestätigt: `camera_broker.py:129` wiederholt fehlgeschlagene Grabs ohne Neuöffnung; `gateway.py:18296` behält auch einen erfolglos geöffneten Capture. |
+| D3 | Fehlender expliziter Abbau bestätigt: `CameraPip.vue:189/194/227`; Minimieren lässt den Stream unter `v-show` laufen. Dass genau dieser Fehler die beobachtete Chromium-Netzwerkanfrage erklärt, bleibt der gemeldete Maschinenbefund, kein von mir erneut geführter Browsernachweis. |
+| D4/D6 | Bestätigt: Lesen und Encodieren plus voller zusätzlicher Pause; jeder veröffentlichte Frame wird neu codiert. Die Größe eines HTTP-/Backend-Rückstaus ist damit noch nicht gemessen. |
+| D5 | Bestätigt: `/camera/status` öffnet über `_camera_init` und liefert die vollständige Quelle (`gateway.py:18469`). |
+| D7 | Bestätigt: derselbe Thread-Lock um `read()` und `release()`; der Broker wartet beim Abbau unter seinem async Lock auf Release. |
+| D8 | Kein Send-Zeitlimit vorhanden. Der genaue Vertrag ist aber **Transport-Rückstau**, nicht „Browser betrachtet das Bild nicht mehr“; siehe MT546-03. |
+
+### MT546-01 · Der Stopppfad muss die Wartezeit und die Zahl lebender Leser begrenzen
+
+§2.5 setzt voraus, dass Socket-`close()` einen laufenden HTTP-Read beendet. Das trägt bei `http.client` mit seinem gepufferten `makefile()` nicht: **Die eigene Probe bleibt nach `socket.close()` im Read; ein paralleles `response.close()` wartet ebenfalls.** Erst das Abschalten der Gegenseite löst beide. Die positive Kontrolle mit **`shutdown` vor `close`** beendet den Reader. Das gleichzeitige Schließen des Response-Objekts erzeugt in der Gegenprobe zusätzlich einen `AttributeError` im Leser; dieses Ergebnis ist vollständig im Beleg erhalten. Python dokumentiert sowohl die Lebensdauer der `makefile`-Referenzen als auch `shutdown` vor zeitnahem Schließen. [Python-Socket-Vertrag](https://docs.python.org/3.13/library/socket.html#socket.socket.close)
+
+**Plan ergänzen:** Der Loop signalisiert nur. Der Reader besitzt Response/Capture und deren Aufräumen; ein kontrollierter Socket-Shutdown darf das Warten unterbrechen. **Weder `join(2)` noch potentiell blockierendes `response.close()`/`cap.release()` laufen auf dem Event-Loop oder unter einem gemeinsamen Lock.** Eine begrenzte asynchrone Beobachtung darf einen noch lebenden Leser melden, muss aber dessen reale Ressourcen weiter zählen. Das gilt auch beim Öffnen, DNS/TLS und beim Backend-Wechsel, nicht nur beim Body-Read.
+
+Ein Generationstoken entwertet Ergebnisse, beendet jedoch **keinen** Thread und gibt **kein** USB-Gerät frei. Gerade `Cv2Reader` hat keinen von dieser Schicht kontrollierten HTTP-Socket. Unbegrenzt alte Leser verlassen und bei jedem Wiederöffnen einen neuen starten erfüllt §4 nicht. Für den Bau deshalb entweder ein begrenzter, beendbarer Prozessbesitzer für die nicht abbrechbaren Operationen oder ein ausdrücklich begrenztes Thread-Modell: bei noch lebendem Vorgänger keine weitere Übernahme desselben Geräts, kein Anwachsen nach wiederholtem Ein/Aus, sichtbarer Fehlerzustand. Welche Variante gebaut wird, bitte vorab festlegen; kein versteckter Ressourcenrest.
+
+**Wächter:** blockiertes Öffnen/Lesen/Schließen, wiederholte Epochenwechsel und neue Zuschauer; maximale Zahl lebender Besitzer/Handles, kein Default-Executor-Auftrag für Kamera-I/O, Loop-Fortschritt während des gesamten Stopps. HTTP und cv2 getrennt nachweisen.
+
+### MT546-02 · Socket-Timeout ist noch keine Frist für ein vollständiges Bild
+
+Die Regel „kein vollständiger Teil innerhalb `FRAME_TIMEOUT_S`“ ist richtig. Ein Timeout auf jedem Socket-Read setzt sie allein nicht um. **Eigene Probe:** `HTTPResponse.read(8)` mit **150 ms** Socket-Timeout erhält alle 40 ms ein Byte und endet erst nach **335 ms**, ohne Timeout. Ein großer gepufferter Read beziehungsweise eine langsam vervollständigte Headerzeile kann so die Gesamtfrist immer weiter überschreiten. Ein schwarzes Loch ohne jedes Byte deckt diesen Fall nicht ab.
+
+**Plan ergänzen:** monotone Gesamtfristen für Verbindungsaufbau/Antwortkopf und für Fortschritt bis zum nächsten **gültigen vollständigen** JPEG; Teilbytes und verworfene Teile setzen diese Frist nicht zurück. Reads so wählen beziehungsweise überwachen, dass die Frist auch innerhalb eines gepufferten Reads greift. Nach einem Timeout die betreffende Verbindung verwerfen. Für `FRAME_TIMEOUT_S` den Anfangswert und die Ableitung aus tatsächlich guten Bildabständen benennen; eine Ausfall-/Reconnect-Lücke darf den nächsten Timeout nicht vergrößern. Ein verbindliches oberes Budget gehört dazu.
+
+Die Parsergrenzen müssen außerdem Preamble, Boundary und den **gesamten** Teilheader umfassen, auch ohne CRLF/Boundary. Negative, doppelte/widersprüchliche oder übergroße Längen ablehnen, bevor Speicher für den Body reserviert wird. Bei verlorenem Framing lieber neu verbinden; „Teil verwerfen“ braucht sonst eine ebenfalls begrenzte Resynchronisation. Ein Boundary-Token irgendwo im JPEG ist noch kein vollständiger MIME-Delimiter. Der bereits geplante Gegenfall soll das einschließlich über Chunk-Grenzen prüfen.
+
+**Wächter ergänzen:** Status-/Header-/Body-Tröpfeln knapp innerhalb jedes Socket-Timeouts, endlose ungültige Teile, grenzenlose Preamble, Timeout während `read(n)`, danach echte Wiederkehr. D-CAM-1 mit **2 s Anfangswert und 0,5→5 s Back-off** ist für die benannte 8-fps-Quelle plausibel; die Frist muss die gesamte Arbeit begrenzen.
+
+### MT546-03 · Der ASGI-Response muss die Zuschauerbuchung selbst besitzen
+
+Der Send-Timeout ist als Ansatz angenommen. Der installierte uvicorn meldet in **beiden** HTTP-Protokollen ASGI **2.3**; Starlette nutzt deshalb seine Receive-/Disconnect-Task. Ab ASGI 2.4 nimmt dieselbe Starlette-Version einen anderen Pfad. Die Listener-Eigenschaft bitte nicht bloß aus der Versionsnummer ableiten.
+
+**Eigene Probe auf genau Starlette 1.0.0:** Timeout während `send` des ersten Body-Chunks → Response endet mit Timeout, aber das `finally` des angehaltenen Bildgenerators läuft **noch nicht**. Erst dessen ausdrückliches `aclose()` führt es aus. Heute liegt die Abmeldung allein in diesem Generator (`gateway.py:18454`). Vor dem allerersten Generatorlauf hilft selbst dessen `aclose()` nicht als Ersatz für eine bereits gebuchte Anmeldung.
+
+**Plan ergänzen:** Ein Response-/Subscription-Besitzer gibt die Buchung in seinem eigenen `finally` **genau einmal** frei, auch bei Headerfehler, Cancel vor erstem Frame, Send-Timeout, Disconnect und Epochenschluss. Er schließt den Iterator ausdrücklich und beendet/erntet seine übrigen Tasks. Epochenschluss muss sowohl das Warten auf Bilder als auch einen bereits blockierten Send unterbrechen; nur die Condition des Brokers zu wecken reicht beim Send nicht. Der Timeout-Exit darf nicht anschließend unbegrenzt auf das Senden eines abschließenden Chunks warten. Den HTTP-Abschluss auf dem tatsächlich verwendeten uvicorn-Pfad nachweisen.
+
+**D-CAM-2 präzisieren:** Die 5 s beginnen bei einem tatsächlich blockierten Transport-Send. Erfolgreiches `send` bedeutet bei uvicorn zunächst Übergabe an den Transport, nicht Anzeige oder auch nur Lesen durch den Browser. Ein nicht lesender Client fällt erst auf, wenn der Puffer voll wird; eine noch lesende verwaiste Chromium-Anfrage fällt so überhaupt nicht auf. Das ist ein brauchbarer Rückstauschutz, aber kein allgemeiner 5-s-Zuschauer-Timeout und kein Ersatz für D3.
+
+**Wächter:** der eigene Timeout-/Finalizer-Gegenfall, Cancel vor erster Iteration, Quelle ohne Bilder, Epochenschluss während blockiertem Send, alter Abschluss nach neuer Anmeldung. Zusätzlich echte kleine HTTP-Probe mit nicht lesendem Client und tatsächlich erreichtem Rückstau; Fake-`send` allein belegt die Transportwirkung nicht. Diesen Teil nicht erst im Bau still als Rest streichen: er trägt eine ausdrückliche Eigenschaft des Plans.
+
+### MT546-04 · Generation gilt auch für bereits gepufferte Bilder und Zustand
+
+Die Ablehnung spät eintreffender Frames ist angenommen, aber nicht ausreichend. **Eigene Probe am kopierten Basis-Broker:** ein vorhandenes `_latest`, dann `end_epoch()`, danach `frames(neue_epoch)` → sofort das **alte JPEG**, obwohl die neue Quelle noch kein Bild geliefert hat. `_latest` und `_seq` werden beim Epochenschluss nicht geleert.
+
+**Plan ergänzen:** Quelle, neuestes Bild, Sequenz, Alter und Zustandsmeldung gehören zu derselben Reader-/Broker-Generation. Bei Epochenschluss beziehungsweise Quellenersatz werden beide Puffer ungültig: der des Readers **und** der des Brokers. Ein neuer Zuschauer erhält kein Bild der beendeten Quelle. Bei Reconnect ist ausdrücklich festzulegen, ob ein altes Bild noch verdeckt gehalten wird; es darf weder als neu veröffentlicht werden noch den Zustand auf `streaming` setzen. Wieder bei 1 beginnende Sequenzen vergleichen sich nur zusammen mit ihrer Generation. Alte Fehler-/Stop-Meldungen dürfen ebenso wenig den Zustand des neuen Readers überschreiben wie alte Frames.
+
+**Wächter:** Ende nach mindestens einem Bild, Neustart zunächst ohne Bild; spät eintreffendes altes Bild/Fehler; gleiche Sequenznummer in zwei Generationen; langsamer Zuschauer noch im Send während des Wechsels. Die bisherigen Epochentests bleiben bestehen und werden um diese bereits gepufferten Zustände ergänzt.
+
+### MT546-05 · Quellenstatus und Bildzustand dieser PiP auseinanderhalten
+
+Der Status-Endpunkt ist für Quellenzustand geeignet; er ist kein Nachweis für die Anzeige einer einzelnen Anfrage. Bei derselben Antwort `streaming, frame_age_s=0.1` kann eine PiP gerade das neue Bild sehen und eine andere seit 30 s auf ihrem ersten Bild stehen. Das Zustandsmodell im Beleg zeigt: Der geplante Ausdruck nimmt in **beiden** Fällen den Platzhalter weg. Noch direkter: Fällt die Statusabfrage selbst aus oder hängt sie, darf die letzte erfolgreiche Antwort nicht unbegrenzt „frisch“ bleiben.
+
+**Plan ergänzen:** lokale Zustände `connecting/error/retrying` und ein abgelaufener/fehlgeschlagener Statusnachweis haben Vorrang vor globalem `streaming`. Pro sichtbarer PiP höchstens eine laufende, zeitlich begrenzte Statusabfrage; Antworten und Retry-Timer an die aktuelle Öffnung binden und beim Schließen/Minimieren/Unmount beenden. Ein altes Ergebnis darf nach erneutem Öffnen keine Abdeckung entfernen. `pagehide` braucht für den bfcache-Fall den passenden `pageshow`-Wiederanlauf, wenn die PiP weiter sichtbar ist. `off`, nicht konfiguriert und fehlendes cv2 sind keine Endlosmeldung „reconnecting“.
+
+Die Behauptung **„cleared on the first fresh frame“** ist mit zweisekündigem Quellen-Polling allein nicht erfüllt. Für den Bau entweder eine pro Bildanfrage belegte Anzeige-/Empfangsbeobachtung vorsehen oder die Garantie ausdrücklich auf **Quellenausfall** begrenzen. Ich empfehle für den kleinen Ausbau: Quellenstatus plus lokale Request-/Error-Zustände, erstes erfolgreiches Bild der neuen Anfrage als Öffnungsbedingung und ein nachgewiesener Wiederanlauf für eine festgefahrene einzelne Anfrage. Wiederholte Multipart-`load`-Ereignisse dürfen erst nach einem echten Nachweis in beiden Browsern Teil dieser Zusage werden. Der bisherige Entwurf darf keine Ende-zu-Ende-Frische versprechen, die er nicht beobachtet.
+
+**Wächter:** A erhält weiter Bilder, nur Bs Stream wird festgehalten; nur Status hängt; verspätete Antwort nach close/reopen; Quelle erholt, lokales `<img>` noch im Fehler; pagehide/pageshow. Die vorgeschlagene gemeinsame Mock-Umschaltung von Status und Frames deckt diese getrennten Fehler noch nicht ab.
+
+### Defaults, Messvertrag und Bauhinweise
+
+**D-CAM-3 (Minimieren beendet) und D-CAM-5 (Quelle ganz aus Status entfernen): angenommen. D-CAM-4:** zwei Sekunden als Quellen-Pollintervall und eine lokale Zeile sind angemessen, mit MT546-05. Keine WS-Statusfelder, keine Meldungsflut. D-CAM-1/-2 gelten mit den oben präzisierten Fristen.
+
+**Pacing:** An eigenen monotonen Publikationsfristen festhalten, nach Verzögerung keine Aufholsalve. „Ein Source-Frame Latenz“ bitte als **Alter des neuesten empfangenen Frames zum Publikationszeitpunkt** messen, nicht als garantierte sichtbare Ende-zu-Ende-Latenz. Zwischen Publikationen bleibt das Bild bis zu einer weiteren Cap-Periode stehen; Kamerabelichtung, Bridge und Browser kommen hinzu. Für 3× Quelle: IDs/Erzeugungszeiten des lokalen Servers, Empfang, ausgewählte ID und Publikationszeit aufzeichnen; Cap, ausgelassene alte IDs und begrenztes Pufferwachstum beweisen. Für cv2 benennen, wer bei laufendem Lesen die ausgewählte BGR-Kopie besitzt und außerhalb des Loops encodiert; das allgemeine JPEG-Tupel beschreibt diesen Weg noch nicht vollständig.
+
+**Auswahl des Readers:** §2.1 „Nicht-Multipart → cv2“ und §2.2 „falscher Content-Type → Reconnect“ brauchen eine eindeutige Tabelle. Empfehlung: Status-/Transport-/Authfehler nicht als Backendwechsel behandeln; ein unterstützter Nicht-Multipart-Typ kann nach geschlossenem Erkennungs-Request an cv2 übergeben werden. Fehlendes cv2 auf diesem erst später erkannten Weg braucht einen sichtbaren dauerhaften Zustand, denn die Antwort kann schon 200 sein. Die bisher unterstützten Zugangsdaten in HTTP-Quellen beim Wechsel auf `http.client` nicht versehentlich verlieren. In Logs auch Exceptions und Query-Parameter berücksichtigen; als Diagnose genügen Reader-Art und bereinigter Host, die volle Quelle ist unnötig.
+
+SOI/EOI und MIME-Prüfung sind begrenzte Strukturprüfungen, keine vollständige JPEG-Dekodierung. Das passt zum Wunsch des Operators; entsprechend den Nachweis als **bytegleiches Durchreichen** formulieren. Die Browser müssen mit einem tatsächlich dekodierbaren kleinen JPEG getestet werden. Vor main bleiben Kiosk-F5, Bridge-Stromausfall und die CPU-Messung auf der Maschine nötig; die Proben hier ersetzen nichts davon. Bau nach SL ist sinnvoll, danach die genannten Quellanker und Epochenpfade am tatsächlichen gemeinsamen Kopf neu abgleichen.
+
+**Belege:** [Mechanikproben](maschinentag.r546.codex-probe.py), [Ergebnisse](maschinentag.r546.codex-probe.json), [Quellanker, Versionen und Hashes](maschinentag.r546.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r546.codex-manifest.json). Der erste Sandbox-Aufruf wurde bereits bei `socketpair.sendall` verweigert; die abgeschlossenen Proben liefen außerhalb dieser Einschränkung. Keine schweren Tests oder Live-Sperre beansprucht.

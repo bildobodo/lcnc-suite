@@ -1,0 +1,61 @@
+{
+  "versions": {
+    "starlette": "1.0.0",
+    "uvicorn": "0.47.0"
+  },
+  "close": {
+    "socket_close_ended_reader": false,
+    "response_close_returned_within_50ms": false,
+    "read_exception": "AttributeError",
+    "both_finished_after_peer_shutdown": true
+  },
+  "shutdown_control": {
+    "data": "",
+    "shutdown_before_close_ended_reader": true
+  },
+  "trickle_read": {
+    "socket_timeout_s": 0.15,
+    "whole_read_s": 0.3349660700187087,
+    "bytes": 8,
+    "socket_timeout_raised": false
+  },
+  "send_timeout_generator": {
+    "after_timed_out_send": {
+      "released": false,
+      "chunks": 1
+    },
+    "after_explicit_aclose": {
+      "released": true,
+      "chunks": 1
+    }
+  },
+  "old_cached_frame": {
+    "new_epoch": 1,
+    "first_frame": "old_epoch_jpeg",
+    "new_source_frames": 0
+  },
+  "source_vs_client_model": [
+    {
+      "client_frame_age_s": 0.1,
+      "source_status": {
+        "state": "streaming",
+        "frame_age_s": 0.1
+      },
+      "placeholder": false
+    },
+    {
+      "client_frame_age_s": 30,
+      "source_status": {
+        "state": "streaming",
+        "frame_age_s": 0.1
+      },
+      "placeholder": false
+    }
+  ],
+  "source_sha256": {
+    "/usr/lib/python3.13/http/client.py": "1b18fda95813e7296c92bab3f3c5fec6d59ccd8cd2323a35cfa8a1bc22f8ff8b",
+    "/usr/lib/python3.13/socket.py": "6d5e10b5bcd75b7a6a883a1819e3b47dda3f00621e8e7db365b96782fcf59ac3",
+    "/home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/starlette/responses.py": "57b06c2790748e01e397f1befceca17e14d2a55690d3c93431b01dc39e4d4349",
+    "/tmp/codex-r546-review/base/lcnc-gateway/camera_broker.py": "98784df94c74c7aae800cdb1fb610e6c9ddea11dfbae600ad2e46833771dda41"
+  }
+}
