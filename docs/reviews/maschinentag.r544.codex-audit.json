@@ -1,0 +1,92 @@
+{
+  "review": "R544",
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "saved_native_cases": {
+    "passed": 5,
+    "failed": 0,
+    "hal_distance_during_frozen_task": 1.505000000000031,
+    "servo_time_during_frozen_task": 0.30099999999996685,
+    "stop_proof_clock_delta": 0.004999999999999449,
+    "restore": "complete",
+    "owed": "settled"
+  },
+  "ordering_model": [
+    {
+      "order": [
+        "H",
+        "C",
+        "K"
+      ],
+      "accepted_proof_positions": 1737,
+      "all_have_controller_after_t0": true
+    },
+    {
+      "order": [
+        "C",
+        "H",
+        "K"
+      ],
+      "accepted_proof_positions": 1507,
+      "all_have_controller_after_t0": true
+    }
+  ],
+  "assignment_anchors_in_supplied_sources": {
+    "control.c": {
+      "*(joint_data->joint_pos_cmd) = joint->pos_cmd;": [
+        2017
+      ],
+      "joint_status->pos_cmd = joint->pos_cmd;": [
+        2096
+      ],
+      "*(joint_data->joint_vel_cmd) = joint->vel_cmd;": [
+        2022
+      ],
+      "*(joint_data->in_position) = GET_JOINT_INPOS_FLAG(joint);": [
+        2037
+      ]
+    },
+    "taskintf.cc": {
+      "stat[joint_num].output = joint->pos_cmd;": [
+        942
+      ]
+    },
+    "emcmodule.cc": {
+      "PyFloat_FromDouble(s->status.motion.joint[i].output)": [
+        490
+      ]
+    },
+    "motion.c": {
+      "\"joint.%d.pos-cmd\"": [
+        755
+      ],
+      "\"joint.%d.vel-cmd\"": [
+        768
+      ],
+      "\"joint.%d.in-position\"": [
+        780
+      ]
+    }
+  },
+  "sha256": {
+    "/home/cnc/claude-work/softlimit/r20261130T092523/cases.json": "678a50fda7cacaf6722722100d0c56ba5a85e96ec1fff27b44928b9edefad8fd",
+    "/home/cnc/claude-work/softlimit/r20261130T092523/report.json": "8e4c6f7ffaa00660d4d6935f550cd65a825bfb92dad7ce11a3977fe97af11a9f",
+    "/home/cnc/claude-work/softlimit/r20261130T092523/restore-post.json": "a78b6741b58e549f80a0e4be0735f366fc89ca1debd0562e52f288666446eaee",
+    "/home/cnc/claude-work/softlimit/r20261130T092523/state.json": "a7a23441ad4b714ab104cef4df594842df5f3ae6f5e2996ee1a4dcaf62290769",
+    "/home/cnc/claude-work/softlimit/r20261130T092523/config/softlimit.ini": "36c9a00afc2bd4c6eb4be72d45560baa29e3c543cbac359bf8e9067f748914f6",
+    "/home/cnc/claude-work/softlimit/r20261130T092523/config/witness.hal": "94f9c6760af956c48d6a9079e8098f2d4be50e7d01ce6b4f8d2893b2bf41b614",
+    "/home/cnc/claude-work/softlimit/cases_witness.py": "a180172cb793e6e4897ba8e49c8558f72aab848211e35fa2a38abc5460c815ff",
+    "/home/cnc/claude-work/softlimit/orchestrate.py": "239b5ace8c5b6e192f63464cc482020915fcb6453aa23ed623a90f71befd50fd",
+    "/home/cnc/lcnc-suite/docs/reviews/maschinentag.r544.plan-sl-v5.md": "6e434d3beaac53f05aa6fbc90ab346bb012b6e772392ce5c80dce5a48dffa1e8",
+    "/home/cnc/claude-work/softlimit/upstream-2.9.4/control.c": "4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e",
+    "/home/cnc/claude-work/softlimit/upstream-2.9.4/taskintf.cc": "ad9f53fccb52d42419e3688a16f1edc7b0bfbd86a37767d5f1015b0a17e82327",
+    "/home/cnc/claude-work/softlimit/upstream-2.9.4/emcmodule.cc": "ca6b677f75ec2cd999bec81e422220d2a2430c24d1d96e290b56c91cc5b3a413",
+    "/home/cnc/claude-work/softlimit/upstream-2.9.4/motion.c": "84cc39904195e1975aff4268eb0513f8f0f4be0f6560385d06214236931af0bd"
+  },
+  "limits": [
+    "No new native run or live connection.",
+    "The saved report omits unrounded t0; strict BASE r0 > t0 is present in the driver but cannot be rechecked from rounded durations alone.",
+    "The native probe models Task absence via SIGSTOP, not an injected usrmotReadEmcmotStatus error.",
+    "The ordering witness proves a lower bound for individual pin reads, not that all fields come from one controller cycle.",
+    "The new gateway/reader integration and its fake/native guards are not implemented yet."
+  ]
+}

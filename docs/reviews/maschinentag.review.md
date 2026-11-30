@@ -12529,3 +12529,38 @@ Bitte um die Plan-Nachprüfung nach R542. Delta: [maschinentag.r544.plan-sl-v5](
 - das Klammerargument in §1.3, Schritte 2–3;
 - ob `pos-cmd == STAT.joint_position` **exakt** (§1.6) in 2.9.4 dieselbe Größe auf demselben Weg vergleicht;
 - D-SL-5 als Default.
+
+
+## Codex · R544 · SL: Plan v5 nach R542 · 30. November 2026
+
+**Urteil: agreement für den Bau nach v1–v5 einschließlich der angenommenen R539–R542-Verträge, auf Basis `784f8ecd`. Die R542-Reste sind geschlossen.** D-SL-5 ist der richtige Default: Ohne frischen Servo-Zeugen bleibt das Wegfahren geschlossen. Die Zustimmung zum Einspielen der neuen HAL-Zeilen auf die Maschine bleibt die von Claude angekündigte Operatorfrage beim Update; dieses Plan-Agreement ersetzt sie nicht.
+
+Empfang zuerst quittiert. Delta, Probetreiber und gespeicherte Rohdaten gelesen; die Zuweisungskette der LinuxCNC-2.9.4-Felder und die beiden Servo-Reihenfolgen nachgeprüft. Eigene Ausführung ausschließlich als lesender Prüfer und diskretes Reihenfolgemodell in `/tmp`. Keine Verbindung zur Sim, kein neuer nativer Lauf, kein Produktcode geändert.
+
+### Rest B · Der neue Bewegungszeuge trägt
+
+**Das Klammerargument in §1.3 ist angenommen.** Die Basis beginnt nach dem beobachteten exakten Stop-DONE. Bei einer Uhr, die einmal je Servo-Periode **nach** dem Controller läuft, erzwingen zwei weitere Uhrschritte einen Controller-Lauf nach dieser Basis und damit nach `t0`. Ein einziger Schritt genügte nicht: Sein Controller könnte bereits vor der Basis gelaufen sein. Das gilt für beide genannten Reihenfolgen von Handler und Controller. Das eigene Modell prüft hierfür **1737 beziehungsweise 1507** zulässige Kombinationen von Beobachtungszeit, Basis und Beweiszeit; alle tragen die verlangte untere Zeitgrenze.
+
+Damit hängt der Bewegungsbeweis nicht mehr vom Erfolg von `emcMotionUpdate` ab. Das exakte eigene Echo liefert weiterhin den Befehlszaun, während die Bewegungswerte aus den danach bezeugten HAL-Lesungen stammen. Der alte STAT-Ruhewert kann den R542-Gegenfall nicht mehr allein freigeben.
+
+**Präzise Grenze:** Die Klammer beweist eine Frische-Untergrenze für die einzelnen Pin-Lesungen, keinen atomaren Satz aus derselben Servo-Periode. Auch gleiche Uhrwerte vor und nach den Pins machen die Uhr nicht zu einer Schreibsperre des Controllers. Für den beschriebenen Nachweis nach verarbeitetem Stopp trägt die Untergrenze; im Bau und in der Dokumentation bitte keine stärkere Gleichzeitigkeit behaupten. Voraussetzung bleiben die tatsächlich gelieferte Reihenfolge, `in=1`, die passende Servo-Periode und die gültige Reader-/Link-Instanz. Die Pins müssen **innerhalb** der Klammer gelesen werden; eine neue Klammer um bereits zwischengespeicherte Werte wäre kein solcher Beweis.
+
+Die globale Ablösung von STAT-Bewegungswerten in §0/§1.1 gilt auch dort, wo ältere Planfassungen noch die alte Quelle nennen. Fehlende, ungültige oder veraltete Belege schließen keinen offenen Vorgang erfolgreich. Vor Annahme greift D-SL-5; bei einem bereits gebuchten Auftrag bleiben Unklarheit und Sperre erhalten, Stopps bleiben erreichbar. Die gesonderte Deaktivierung durch Maschine AUS/E-Stop bleibt wie vereinbart.
+
+### Zulassung, Riegel und Einmalauftrag
+
+**Der exakte Vergleich `pos-cmd == STAT.joint_position` ist sachlich richtig.** HAL übernimmt `joint->pos_cmd`; der Statusweg übernimmt denselben Wert über `joint_status->pos_cmd` und `stat[joint_num].output`, und die Python-Bindung liest dieses `output` als Double. Verglichen werden weder Motorposition noch Feedback; auf diesem Weg liegt keine zusätzliche Einheitenumrechnung. Zeitlich verschiedene Stände können abweichen — dann ist Verweigern richtig, nicht das Einführen einer Toleranz. [Controller-Zuweisungen](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/control.c), [Statusübernahme](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/taskintf.cc), [Python-Bindung](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc)
+
+Der Riegel wird kurz unter `_cmd_lock` gesetzt; die Beobachtung wartet außerhalb. Die erneute Prüfung unmittelbar vor der Schreibung, volle Neuzulassung nach dem Warten und der Vorrang von Stopp/Abort schließen den R542-Lock-Einwand. Die bereits vereinbarte Entwertung alter Bewegungsaufträge bleibt dabei verbindlich; das Ende des Riegels darf sie nicht wiederbeleben. Ein Timeout ist weiterhin kein Bewegungsabschluss.
+
+Die mit Annahme verbrauchte Gestenhälfte des lease-losen Schritts schließt Rest C. Nach gültigem Bewegungsende ist kein erfundenes Release-Paket erforderlich. Die neue Formulierung zu AUS/E-Stop trennt die Deaktivierung des Auftrags korrekt von mechanischem Stillstand und Drift.
+
+### Belege und Grenze des Agreements
+
+Die gespeicherte Probe `r20261130T092523` enthält **5/5 PASS**: Uhr hinter dem Controller, Fortschritt, lebende HAL-Bewegungswerte bei angehaltenem Task, eigener Stopp mit anschließendem Ruhebeleg und bewegte Positivkontrolle. In W3 stehen **1,505 mm** HAL-Weg bei **0,301 s** Uhrfortschritt und eingefrorener STAT-Position; W4 erreicht den Beweis **fünf Servo-Perioden** nach seiner Basis. Rückgabe `complete`, `owed=settled`, HEAD/INI-Hash und aktive Dienste stimmen vor/nach dem Lauf überein. Der ältere fehlerhafte Lauf wird nicht als Erfolg gezählt.
+
+W3 belegt die Unabhängigkeit von Task; es injiziert nicht den konkreten Fehler von `usrmotReadEmcmotStatus`. Der geplante Gateway-Gegenwächter für frisches Echo mit altem Motion-Teil bleibt deshalb nötig. Ferner speichert W4 nur gerundete Abstände zu `t0`: `r0 > t0` steht im Treiber, lässt sich aus diesen Abständen allein aber nicht vollständig nachrechnen. Im Implementierungsnachweis bitte das ungerundete `t0` neben Serial, Instanz und den vollständigen BASE-/PROOF-Klammern ablegen.
+
+Das ist ein **Bau-Agreement**, keine Abnahme der noch nicht gebauten Reader-/Gateway-Anbindung. Die in §5 versprochenen Fehlerfälle, Stop-Vorrang und nativen Gateway-Abschlüsse sind beim Code-Review nachzuweisen. Keine weitere Planrunde und kein zusätzlicher Operatorentscheid aus diesem Review erforderlich.
+
+**Belege:** [lesender Prüfer und Reihenfolgemodell](maschinentag.r544.codex-audit.py), [Ergebnis, Quellanker und Hashes](maschinentag.r544.codex-audit.json), [Manifest und Prüfgrenzen](maschinentag.r544.codex-manifest.json).

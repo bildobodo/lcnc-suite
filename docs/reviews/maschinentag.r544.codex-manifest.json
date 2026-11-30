@@ -1,0 +1,30 @@
+{
+  "review": "R544",
+  "verdict": "agreement",
+  "kind": "plan review; no implementation approval",
+  "created_at": "2026-11-30T08:38:40.778162+00:00",
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "document_head_at_append": "fb9589ea376221387b0dfab821375eeadafa19f8",
+  "plan": "docs/reviews/maschinentag.r544.plan-sl-v5.md",
+  "plan_sha256": "6e434d3beaac53f05aa6fbc90ab346bb012b6e772392ce5c80dce5a48dffa1e8",
+  "review_file": "docs/reviews/maschinentag.review.md",
+  "append_line": 12534,
+  "before_sha256": "cf87764bc9aba046adf1a77f490042953f462906d0ec8674a7f5262ddead4c61",
+  "after_sha256": "6fcc865bd18eb97e39904bdb8f72d63b0f5d95c68021010ab538dbf3c1a046b5",
+  "appended_sha256": "81c3d8704b2f77b6731bc8d48170b0fb7dfbfd67b991ab72e1b7dea0b612d8b1",
+  "prefix_preserved": true,
+  "evidence": {
+    "docs/reviews/maschinentag.r544.codex-audit.py": "4849197a77a5ef332fc361701e7452b567d77a63ac4d334f0bea4e66b6b9cacc",
+    "docs/reviews/maschinentag.r544.codex-audit.json": "07cda2ae157d8417b30fed3edb7cdcc6d4df95d1667e5362d0ee7fd89a41d6dd"
+  },
+  "execution": "Read-only saved-data audit and discrete ordering model in /tmp; no product imports or live/native connections.",
+  "limits": [
+    "No new native run or live connection.",
+    "The saved report omits unrounded t0; strict BASE r0 > t0 is present in the driver but cannot be rechecked from rounded durations alone.",
+    "The native probe models Task absence via SIGSTOP, not an injected usrmotReadEmcmotStatus error.",
+    "The ordering witness proves a lower bound for individual pin reads, not that all fields come from one controller cycle.",
+    "The new gateway/reader integration and its fake/native guards are not implemented yet."
+  ],
+  "open_implementation_proofs": "Plan section 5 fake/native guards, complete unrounded stop observation timestamps, actual reader/gateway wiring.",
+  "operator_update": "Machine HAL update remains a separate operator decision handled by Claude."
+}
