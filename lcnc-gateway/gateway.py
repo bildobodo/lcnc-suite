@@ -7810,7 +7810,9 @@ def _sl_tick(polled_link: Any) -> Optional[Dict[str, Any]]:
     pub = _sl_move_off_public()
     if rec.ended:
         _trace.emit("sl.move_off_end", level="info", axis=rec.axis, result=rec.result,
-                    gesture_end=rec.gesture_end, kind=rec.kind, trail=[w for w, _ in rec.trail][-8:])
+                    gesture_end=rec.gesture_end, kind=rec.kind, trail=[w for w, _ in rec.trail][-8:],
+                    evidence=rec.evidence, p0=rec.p0, target=rec.target, jog_serial=rec.jog_serial,
+                    instance=list(_bound_instance) if _bound_instance else None)
         _move_off = None
     return pub
 

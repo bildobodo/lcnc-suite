@@ -1008,9 +1008,11 @@ def sl_cases():
                 no_record()
             _v, win = _framed(ctx, c, "sl-release-midway", run3)
             mid = x()
-            row("sl-release-midway", [e.get("result") for e in ends(win.get("events", []))] == ["stopped"]
-                and SL_X < mid < SL_X + 0.4, f"X {mid}; ends {[e.get('result') for e in ends(win.get('events', []))]}",
-                x=mid)
+            e3 = ends(win.get("events", []))
+            row("sl-release-midway", [e.get("result") for e in e3] == ["stopped"]
+                and SL_X < mid < SL_X + 0.4 and bool(e3 and (e3[0].get("evidence") or {}).get("proof")),
+                f"X {mid}; ends {[e.get('result') for e in e3]}", x=mid,
+                evidence=e3[0].get("evidence") if e3 else None, instance=e3[0].get("instance") if e3 else None)
 
             def run3b():
                 held(14, 0, 2.0, 2.0)
@@ -1033,8 +1035,11 @@ def sl_cases():
                 c.request("abort")
                 no_record()
             _v, win = _framed(ctx, c, "sl-abort", run4)
-            res = [e.get("result") for e in ends(win.get("events", []))]
-            row("sl-abort", res == ["aborted"], f"ends {res}; X {x()}", x=x())
+            e4 = ends(win.get("events", []))
+            res = [e.get("result") for e in e4]
+            row("sl-abort", res == ["aborted"] and bool(e4 and (e4[0].get("evidence") or {}).get("proof")),
+                f"ends {res}; X {x()}", x=x(), evidence=e4[0].get("evidence") if e4 else None,
+                instance=e4[0].get("instance") if e4 else None)
 
             # 5. the refusals (state still standing): toward, another axis,
             #    a script's lease-less jog_cont — nothing written

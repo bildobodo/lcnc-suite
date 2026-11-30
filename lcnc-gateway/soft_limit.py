@@ -225,6 +225,27 @@ class ServoRead:
         return self.vel == 0.0 and self.inpos
 
 
+def witness_pair(t0: float, reads: Sequence[ServoRead], period: float) -> Optional[Tuple[ServoRead, ServoRead]]:
+    """(BASE, PROOF) of witnessed_after — the evidence a proof is kept with."""
+    if not _finite(period) or period <= 0:
+        return None
+    base: Optional[ServoRead] = None
+    last_clock: Optional[float] = None
+    for r in reads:
+        if not r.valid():
+            return None
+        if last_clock is not None and r.clock_a < last_clock:
+            return None
+        last_clock = r.clock_b
+        if base is None:
+            if r.r0 > t0:
+                base = r
+            continue
+        if r.clock_a >= base.clock_a + PROOF_PERIODS * period:
+            return base, r
+    return None
+
+
 def witnessed_after(t0: float, reads: Sequence[ServoRead], period: float) -> Optional[ServoRead]:
     """The PROOF read for an event observed at monotonic `t0`: the first valid
     read whose clock_a lies ≥ PROOF_PERIODS servo periods past the BASE (the
@@ -298,6 +319,9 @@ class MoveOff:
     link_changed: bool = False
     result: Optional[str] = None
     booked_t: Optional[float] = None  # monotonic: the motion write returned with a new serial
+    #: the proof the record ended with (Codex R544 build note): the UNROUNDED
+    #: t0 of the exact DONE, its serial, the full BASE and PROOF brackets
+    evidence: Optional[Dict[str, Any]] = None
     reads: List[ServoRead] = field(default_factory=list)
     trail: List[Tuple[str, Any]] = field(default_factory=list)
 
@@ -434,14 +458,19 @@ class MoveOff:
             for r in self.reads:
                 if (r.r0 > self.booked_t and r.valid() and r.at_rest()
                         and abs(r.pos - self.target) <= at_target_tol):
+                    self.evidence = {"kind": "target", "serial": self.jog_serial, "booked_t": self.booked_t,
+                                     "target": self.target, "tol": at_target_tol, "read": r.__dict__}
                     self.finish("done")
                     return
         # 3. a stop / an Abort proven: its exact DONE, then a witnessed rest.
         #    An UNCLEAR record takes only an Abort (plan v3 §2.4 / v4 §4).
         st = self.stop
         if st is not None and st.done_t is not None and (self.phase != "unclear" or st.kind == "abort"):
-            proof = witnessed_after(st.done_t, self.reads, period)
-            if proof is not None and proof.at_rest():
+            pair = witness_pair(st.done_t, self.reads, period)
+            proof = pair[1] if pair is not None else None
+            if pair is not None and proof is not None and proof.at_rest():
+                self.evidence = {"kind": st.kind, "serial": st.serial, "t0": st.done_t, "period": period,
+                                 "base": pair[0].__dict__, "proof": proof.__dict__}
                 if st.kind == "abort":
                     self.finish("aborted")
                 elif proof.pos == self.p0:

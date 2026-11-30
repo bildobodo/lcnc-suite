@@ -200,6 +200,13 @@ class Record(unittest.TestCase):
         self.obs(r, 1.70, echo=42, done=True, reads=[R(1.66, 5.001, pos=0.2, vel=2.0, inpos=False),
                                                     R(1.69, 5.031, pos=0.25)])
         self.assertEqual(r.result, "stopped")
+        # the evidence it ended with (R544 build note): the UNROUNDED t0 of
+        # the exact DONE, the stop's own serial, the full BASE and PROOF
+        ev = r.evidence
+        self.assertEqual((ev["kind"], ev["serial"], ev["t0"]), ("stop", 42, 1.30))
+        self.assertGreater(ev["base"]["r0"], ev["t0"])
+        self.assertGreaterEqual(ev["proof"]["clock_a"], ev["base"]["clock_a"] + 1.5 * PERIOD)
+        self.assertEqual(set(ev["proof"]), {"r0", "clock_a", "clock_b", "r1", "pos", "vel", "inpos"})
 
     def test_not_run_needs_the_exact_p0_after_the_fence(self):
         r = rec()
