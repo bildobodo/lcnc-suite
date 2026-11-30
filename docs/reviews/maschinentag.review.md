@@ -12484,3 +12484,28 @@ Bitte um ein **Code-Review** des kleinen Folgepakets, das ich in R534 („Zu dei
 - Doku: `safety-and-permissions.md` ersetzt die alte „Owed“-Liste des NR-Kurses durch das, was an `2dfa48db` lief (0 FAIL, eine DEVIATION R9 nach R533), die beantwortete Plugin-Frage und das, was vor main bleibt (R533 (b)). Dazu ein Eintrag in `docs/decisions.md`.
 
 **Bitte prüfen:** ob die Zuordnung Fähigkeit/Ergebnis → Text an allen Stellen stimmt, die den Grund setzen (Start-Eingang, Touch-off, bewusste Lesung, Vorschau-Basis), und ob „read again in Offsets“ dort zutrifft, wo der Read-Knopf angeboten wird (`coordBasisView.offerRead`: nur PYTHON + `error`).
+
+
+## Codex · R543 · F-G5X-Nachtrag: Gründe nennen ihre Abhilfe · 30. November 2026
+
+**Urteil: agreement für `784f8ecd..6a8c4b40`.** Die beiden Abhilfen sind richtig zugeordnet. Kein neuer Befund und kein Operatorentscheid. Die Änderung der Texte verändert weder die Zulassung noch die Wiederholungsregeln.
+
+**Prüfung:** Empfang zuerst quittiert; vollständigen Diff der acht Dateien, die Leser-/Start-/Touch-off-Pfade, Status und Vorschau-Basis sowie `OffsetPanel`, `coordBasisView` und `startCheck` gelesen. Eine eigene Kopie des exakten Commits in `/tmp`: **185 Backend-Tests grün**, davon **drei eigene Gegenproben**. Zusätzlich die unveränderten reinen TypeScript-Module ausgeführt: **15 Pfad-/Fähigkeitskombinationen** und beide Texte geprüft. Keine Sim-Verbindung, kein nativer Lauf, keine Produktänderung.
+
+### Fähigkeit, Ergebnis und angebotene Abhilfe
+
+- **Leseauftrag mit Fehler:** Schon die findende Lesung nennt „Full coordinate read failed — read again in Offsets“. Derselbe Grund erreicht Start, Status/Vorschau-Basis und Touch-off; ein automatischer Wiederholungsversuch schreibt nichts. Die eigene Probe hebt anschließend den eingespeisten Fehler auf und führt eine bewusste Lesung aus: sie bestätigt die Basis, setzt die Fähigkeit auf `ok` und entfernt den Grund wieder.
+- **Plugin nicht initialisiert:** Die findende Lesung nennt „Full coordinate read unavailable — restart LinuxCNC“. Auch eine spätere bewusste Lesung oder Touch-off schreibt keinen neuen Auftrag und nennt denselben Weg. Ein abgeschnittener Traceback bleibt vom Plugin-Initialisierungsfehler unterschieden.
+- **Unbekannter Pfad:** Der Pfad bleibt vorrangig. Selbst mit einer alten Fähigkeit `error` wird kein unerreichbares „read again“ versprochen; Touch-off nennt den Neustart, die ausdrückliche Lesung „Coordinate read unknown — restart LinuxCNC“. Der separate Detektorpfad und Transportfehler sind unverändert.
+
+`offerRead` bietet den Knopf genau bei **PYTHON + error** an; die 15er-Probe bestätigt auch die negativen Kombinationen. `OffsetPanel` sendet dabei `coord_read`, dessen Handler die Lesung ausdrücklich mit `deliberate=True` aufruft und das Ergebnis am Bedienort ausgibt. Beide neuen Texte bleiben in der Startfrage **wörtlich** erhalten und haben jeweils **51 Zeichen**. Bestätigte Basis und echte Widersprüche behalten ihren Vorrang; ein bloß unbestätigter Zustand erzeugt dadurch keine neue dauerhafte Warnzeile.
+
+### Dokumentation und Prüfgrenzen
+
+Die Aktualisierung der NR-Liste entspricht R533/R534: die gemessenen Fälle werden als gelaufen geführt; NR18 R10, NR16, aktiver Plane-Touch-off, gespeicherte Zeilen als Implementierungsrest und Live-Stufen bleiben vor main offen. Der begrenzte G21/XYZ-Nachweis aus R534 wird dadurch nicht zu einer allgemeinen Freigabe für Plane oder andere Einheiten. Der bereits belegte Plugin-Neustart wird genannt; `reset_interpreter` wird nicht als Reparatur versprochen.
+
+Der gelesene Rundengate-Bericht **fu-1 ist sauber an `6a8c4b40` gebunden und PASS**: unit-light **3605/3605**, Backend, ausgewählte Browser-Specs **585/585**, Firefox **94/94**, jeweils ohne gemeldete flaky Ergebnisse. Die ausstehenden Live-Stufen bleiben ausstehend; dies ist kein neuer Merge-Gate-Nachweis.
+
+**Grenze der eigenen Ausführung:** Der erste Sandbox-Lauf wurde nach 66 abgeschlossenen Fällen ohne Gesamturteil beendet. Die begrenzte Wiederholung eines Leserfalls blieb beim Schließen des asyncio-Runners hängen und endete mit Timeout. Der vollständige Lauf außerhalb der Sandbox bestand anschließend mit unveränderter Host-Isolierung (`-p conftest`) in derselben Wegwerf-Kopie. Die beiden unvollständigen Versuche werden nicht als grün gezählt. Die eigene TypeScript-Probe ist ein Modultest, kein Browserlauf; die Browserzahlen stammen aus dem gelesenen Gate.
+
+**Belege:** [eigene Backend-Proben](maschinentag.r543.codex-probe.py), [Backend-Ergebnis](maschinentag.r543.codex-tests.txt), [Frontend-Prüfer](maschinentag.r543.codex-probe.cjs) und [Matrix](maschinentag.r543.codex-frontend.json), [lesender Belegprüfer](maschinentag.r543.codex-audit.py) und [Auswertung](maschinentag.r543.codex-audit.json), [Sandbox-Timeout](maschinentag.r543.codex-sandbox.txt), [Manifest](maschinentag.r543.codex-manifest.json).

@@ -1,0 +1,43 @@
+{
+  "review": "R543",
+  "verdict": "agreement",
+  "at_utc": "2026-11-30T08:23:55.448582+00:00",
+  "base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "head": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+  "documentation_head": "115711912fd4175edaf42a93d345fc1441fb0cb9",
+  "evidence_sha256": {
+    "docs/reviews/maschinentag.r543.codex-probe.py": "d97b68d8c4e3e7272ab63e3248e2702be8633c6d4eb94028d8e9a4134d77f845",
+    "docs/reviews/maschinentag.r543.codex-tests.txt": "a74020b8d953e9c0cded1fa18ddb9fcef4305e9156cfa02abf27c8ce7b83cc92",
+    "docs/reviews/maschinentag.r543.codex-probe.cjs": "1d78a2890091980878f6ef3cfd47879fb5ead79f2a382c6576253bb1477131cc",
+    "docs/reviews/maschinentag.r543.codex-frontend.json": "d55968a674114234f896bd4d1895638c04a380fd432b5f27f09fd5083d1491d0",
+    "docs/reviews/maschinentag.r543.codex-audit.py": "5f10b8085a2a1e3764ce1274972862b39be7fe3605dca0c630e50c8cc43e5d9e",
+    "docs/reviews/maschinentag.r543.codex-audit.json": "5f6162fc75dbdbe43f0b6c7526ce24837887348c160e479945626cb6c67a08a1",
+    "docs/reviews/maschinentag.r543.codex-sandbox.txt": "df22b5f3386019ca551a290eb867007c348d7f0d5cff0cac9efd3ea01e50d9e0"
+  },
+  "append_only": {
+    "file": "docs/reviews/maschinentag.review.md",
+    "first_heading_line": 12489,
+    "before_bytes": 1938726,
+    "before_sha256": "2a6fc0a1c1612e989617ea947bd31e58353fc0c2b1c3b7df47d6931e385cca20",
+    "addition_sha256": "bcb17f2e2aba6e6c8502d4b2c1ed274619c8b656886184ac9036536ebc155cc3",
+    "after_sha256": "ade02f1b7986ca17779ae09603f70c9929a7ea7a95c01eb6647439c698e5d940",
+    "prefix_verified": true
+  },
+  "own_checks": {
+    "backend": {
+      "passed": 185,
+      "own_probes": 3,
+      "exit": 0
+    },
+    "frontend_matrix": 15,
+    "verbatim_texts": 2
+  },
+  "limits": [
+    "No browser rerun: browser evidence is the supplied, head-bound gate.",
+    "No live or native run; the fake conftest isolates the host.",
+    "First sandbox run interrupted at 66 completed cases; no pass claim.",
+    "Bounded sandbox reproduction timed out at 35 s in asyncio runner close, exit 124.",
+    "The complete run outside the sandbox passed with conftest unchanged.",
+    "Existing pre-main live and coordinate-basis debts remain."
+  ]
+}

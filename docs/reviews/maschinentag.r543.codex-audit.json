@@ -1,0 +1,335 @@
+{
+  "review": "R543",
+  "verdict": "agreement",
+  "base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "head": "6a8c4b40a325a3770f180d8016e6785840c5a6fa",
+  "source_sha256": {
+    "docs/architecture/safety-and-permissions.md": "39e3106c8a7c9f58d5fc84792c1ccf00d100e6107ded3e07a34418736553ea31",
+    "docs/decisions.md": "041c7456f71d0ed609344c63637af1fa4b8e9efffb19d6eef46c965a08d32dd1",
+    "lcnc-gateway/coord_basis.py": "fe800ecb5b0135052b6d2334ecce890c3a8769b8c64ff6fbf20400e0c407d4dc",
+    "lcnc-gateway/gateway.py": "155c9e110b45464d4aa4181f2eb1f8f63ef492bae9e81e3bdea2694186b4b6dc",
+    "lcnc-gateway/test_coord_basis.py": "2bec34aaf5be52b4b20a8e4a15fa5b835b0773bb19010826f60d6e9112f526f8",
+    "lcnc-gateway/test_coord_gateway.py": "3b928da46e16576a76da8072a1de8276a88e32a0861565423a766f46562b6336",
+    "lcnc-gateway/test_start_coord.py": "0dd536063c492a925dfd189249bcc69f03bc908baaee331c6717420e5422e9a4",
+    "lcnc-webui/src/startCheck.ts": "83feabf52f509eb2c6f8327baed2bdbdbc8cab2f2a50a3860bcef975e63ef31b"
+  },
+  "gate": {
+    "path": "/home/cnc/gate-tmp/fu-1.json",
+    "sha256": "38b7c101fcdae34e3f1e46f723741c0d814312ebae74cdfb59d8e9911dd293b9",
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "command": "/home/cnc/lcnc-suite-fu/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider /home/cnc/lcnc-suite-fu/scripts/test_select/test_selector.py",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 5
+      },
+      {
+        "name": "lint",
+        "command": "npm run lint",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 9
+      },
+      {
+        "name": "build",
+        "command": "npm run build",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 16
+      },
+      {
+        "name": "unit-light",
+        "command": "npx vitest run --exclude src/viewer/collisionContacts.test.ts --exclude src/viewer/collisionRangeOracle.test.ts --exclude src/viewer/sweepShards.test.ts --exclude src/viewer/contactViewCross.test.ts --exclude src/viewer/collisionLineSample.test.ts --exclude src/viewer/collisionOracle.test.ts --exclude src/viewer/collisionBounds.test.ts --exclude src/viewer/contactViewIndexed.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/fu-1.logs/unit-light.json --reporter=/home/cnc/lcnc-suite-fu/scripts/test_select/vitest_options_reporter.mjs",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 76,
+        "files": 203,
+        "tests": 3605,
+        "passed": 3605,
+        "failed": 0,
+        "skipped": 0,
+        "listed": 3605
+      },
+      {
+        "name": "backend",
+        "command": "/home/cnc/lcnc-suite-fu/lcnc-gateway/.venv/bin/python3 /home/cnc/lcnc-suite-fu/scripts/test_suite.py offline --component backend --out-dir /home/cnc/gate-tmp/fu-1.logs/backend --run-id backend-96c55e1f-3e26-4e60-b67e-d02ee02c52cb",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 439,
+        "run": "backend-96c55e1f-3e26-4e60-b67e-d02ee02c52cb"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-listing",
+        "status": "PASS",
+        "files": 25
+      },
+      {
+        "name": "browser-selected",
+        "command": "npx playwright test -c playwright.select.config.ts --forbid-only --trace off --reporter=line,json",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 1324,
+        "tests": 585,
+        "passed": 585,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 585
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS",
+        "run": "gate-8a27ff1e-6154-4320-a7ba-39d771f54182",
+        "mocks": 3
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS",
+        "report": "replay.json",
+        "frames": 5434,
+        "attempts": 585,
+        "http": {
+          "aborted": 1,
+          "replaced": 584,
+          "served": 10318,
+          "fallback": 2247,
+          "closing": 369,
+          "held": 1,
+          "aborted-early": 19
+        },
+        "outside": [
+          "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+          "the gates and the handlers (admission, effect)",
+          "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+          "coverage against the inventory (step 5c)"
+        ]
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS",
+        "seconds": 0.0,
+        "cache": "hit"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-core",
+        "command": "npx playwright test -c playwright.firefox.config.ts --forbid-only --trace off --reporter=line,json --output /home/cnc/gate-tmp/fu-1.logs/test-results",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 119,
+        "tests": 94,
+        "passed": 94,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 94
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS",
+        "run": "firefox-c05feeef-02f8-40d9-9cb4-cf2e44ea8378"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "loaded": 90,
+        "unloads": 90,
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS",
+        "seconds": 10,
+        "run": "firefox-guard-6338efcf-febf-4118-93b1-c0e0abd47116"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS",
+        "version": "160.0"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS",
+        "webgl": "none"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS",
+        "report": "firefox-replay.json",
+        "frames": 458,
+        "attempts": 94,
+        "http": {
+          "replaced": 23,
+          "ws-handshake": 93,
+          "other-server": 40,
+          "served": 1343,
+          "fallback": 311
+        },
+        "outside": [
+          "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+          "the gates and the handlers (admission, effect)",
+          "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+          "coverage against the inventory (step 5c)"
+        ],
+        "seconds": 0.0
+      }
+    ],
+    "omitted": [
+      {
+        "check": "unit-heavy",
+        "reason": "no heavy file changed, reached or read for"
+      },
+      {
+        "check": "coverage",
+        "reason": "the coverage needs every set of the run — the merge gate runs it (replay step 5c)"
+      }
+    ],
+    "pending": [
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      }
+    ]
+  },
+  "own_backend": {
+    "exit_code": 0,
+    "passed": 185,
+    "command": "timeout 120s env PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-fu/lcnc-gateway/.venv/bin/python -B -m pytest -q -p conftest -p no:cacheprovider -o faulthandler_timeout=30 test_coord_basis.py test_coord_gateway.py test_start_coord.py /tmp/codex-r543-review/probe.py",
+    "cwd": "/tmp/codex-r543-review/head/lcnc-gateway",
+    "existing": 182,
+    "independent_probes": 3,
+    "log_sha256": "a74020b8d953e9c0cded1fa18ddb9fcef4305e9156cfa02abf27c8ce7b83cc92"
+  },
+  "own_frontend": {
+    "matrix": [
+      {
+        "path": "python",
+        "capability": "untried",
+        "offerRead": false
+      },
+      {
+        "path": "python",
+        "capability": "ok",
+        "offerRead": false
+      },
+      {
+        "path": "python",
+        "capability": "failed",
+        "offerRead": false
+      },
+      {
+        "path": "python",
+        "capability": "error",
+        "offerRead": true
+      },
+      {
+        "path": "python",
+        "capability": "unavailable",
+        "offerRead": false
+      },
+      {
+        "path": "detector",
+        "capability": "untried",
+        "offerRead": false
+      },
+      {
+        "path": "detector",
+        "capability": "ok",
+        "offerRead": false
+      },
+      {
+        "path": "detector",
+        "capability": "failed",
+        "offerRead": false
+      },
+      {
+        "path": "detector",
+        "capability": "error",
+        "offerRead": false
+      },
+      {
+        "path": "detector",
+        "capability": "unavailable",
+        "offerRead": false
+      },
+      {
+        "path": "unknown",
+        "capability": "untried",
+        "offerRead": false
+      },
+      {
+        "path": "unknown",
+        "capability": "ok",
+        "offerRead": false
+      },
+      {
+        "path": "unknown",
+        "capability": "failed",
+        "offerRead": false
+      },
+      {
+        "path": "unknown",
+        "capability": "error",
+        "offerRead": false
+      },
+      {
+        "path": "unknown",
+        "capability": "unavailable",
+        "offerRead": false
+      }
+    ],
+    "texts": [
+      {
+        "text": "Full coordinate read unavailable — restart LinuxCNC",
+        "length": 51,
+        "verbatim": true
+      },
+      {
+        "text": "Full coordinate read failed — read again in Offsets",
+        "length": 51,
+        "verbatim": true
+      }
+    ],
+    "scope": "Pure original TypeScript modules; no browser, no network."
+  },
+  "limits": [
+    "No browser rerun: browser evidence is the supplied, head-bound gate.",
+    "No live or native run; the fake conftest isolates the host.",
+    "First sandbox run interrupted at 66 completed cases; no pass claim.",
+    "Bounded sandbox reproduction timed out at 35 s in asyncio runner close, exit 124.",
+    "The complete run outside the sandbox passed with conftest unchanged.",
+    "Existing pre-main live and coordinate-basis debts remain."
+  ]
+}

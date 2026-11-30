@@ -1,0 +1,92 @@
+{
+  "matrix": [
+    {
+      "path": "python",
+      "capability": "untried",
+      "offerRead": false
+    },
+    {
+      "path": "python",
+      "capability": "ok",
+      "offerRead": false
+    },
+    {
+      "path": "python",
+      "capability": "failed",
+      "offerRead": false
+    },
+    {
+      "path": "python",
+      "capability": "error",
+      "offerRead": true
+    },
+    {
+      "path": "python",
+      "capability": "unavailable",
+      "offerRead": false
+    },
+    {
+      "path": "detector",
+      "capability": "untried",
+      "offerRead": false
+    },
+    {
+      "path": "detector",
+      "capability": "ok",
+      "offerRead": false
+    },
+    {
+      "path": "detector",
+      "capability": "failed",
+      "offerRead": false
+    },
+    {
+      "path": "detector",
+      "capability": "error",
+      "offerRead": false
+    },
+    {
+      "path": "detector",
+      "capability": "unavailable",
+      "offerRead": false
+    },
+    {
+      "path": "unknown",
+      "capability": "untried",
+      "offerRead": false
+    },
+    {
+      "path": "unknown",
+      "capability": "ok",
+      "offerRead": false
+    },
+    {
+      "path": "unknown",
+      "capability": "failed",
+      "offerRead": false
+    },
+    {
+      "path": "unknown",
+      "capability": "error",
+      "offerRead": false
+    },
+    {
+      "path": "unknown",
+      "capability": "unavailable",
+      "offerRead": false
+    }
+  ],
+  "texts": [
+    {
+      "text": "Full coordinate read unavailable — restart LinuxCNC",
+      "length": 51,
+      "verbatim": true
+    },
+    {
+      "text": "Full coordinate read failed — read again in Offsets",
+      "length": 51,
+      "verbatim": true
+    }
+  ],
+  "scope": "Pure original TypeScript modules; no browser, no network."
+}
