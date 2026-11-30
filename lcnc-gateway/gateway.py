@@ -7819,7 +7819,7 @@ async def _sl_fence_stop(rec: _sl.MoveOff) -> None:
     """The ONE fence stop (plan v4 §2.3): the step's DONE seen, the joint
     still unmoved — a stop, always safe, whose own exact DONE decides
     "not run" or "stopped". A failure leaves the record's stop debt."""
-    async with _cmd_lock:
+    async with _get_cmd_lock():
         if _move_off is not rec or rec.finished or rec.axis not in _active_jogs:
             return
         try:
@@ -7888,7 +7888,7 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
     if rec is not None:
         same = (lease_key is not None and rec.kind == "held" and rec.owner == lease_key
                 and len(entries) == 1 and entries[0][0] == rec.axis and entries[0][2] is None)
-        if same and rec.gesture_alive:
+        if same and rec.gesture_alive and lease_key is not None:
             if (1 if entries[0][1] > 0 else -1) == rec.sign:
                 _trace.emit("jog.move_off_absorbed", level="debug", axis=rec.axis, lease=lease_key[1])
                 return {"ok": True}
@@ -7932,7 +7932,7 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
     # the synchronized home group: from ONE fresh reader snapshot (v2 §3)
     snap = _reader_fresh_snapshot()
     njoints = safe_get("joints", 0) or 0
-    seqs = [None] * int(njoints)
+    seqs: List[Optional[int]] = [None] * int(njoints)
     if snap is not None:
         for j in range(int(njoints)):
             v = snap.get(f"home_seq_{j}")

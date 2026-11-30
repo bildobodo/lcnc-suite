@@ -53,8 +53,11 @@ test("an axis past its soft limit: only its away direction is open, every other 
     await expect(btn(page, name), name).toBeDisabled();
     await expect(tipOf(page, name), name).toHaveAttribute("title", "Move X off its limit first");
   }
-  for (const cell of [0, 2, 6, 8]) {        // the diagonals
-    await expect(strip(page).locator(".xyGrid > *").nth(cell)).toHaveAttribute("title", "Move X off its limit first");
+  // the diagonals: closed — an X− diagonal says its X part's own reason
+  // (toward the limit), an X+ diagonal its Y part's ("Move X off …")
+  for (const cell of [0, 2, 6, 8]) {
+    await expect(strip(page).locator(".xyGrid > *").nth(cell))
+      .toHaveAttribute("title", /^(X past its min limit — jog X\+ to move off|Move X off its limit first)$/);
   }
   await expect(page.locator(".statusBanner")).toContainText("X 0.40 mm past its min limit — jog X+");
 });
