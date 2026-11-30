@@ -515,8 +515,12 @@ test("no reply in 3 s: said at the button — and an older press's late outcome 
   await abort.tap();
   await expect(page.locator(HINT)).toHaveText(NOT_TAKEN);
   while (Date.now() - t1 < 3400) {
-    const t = await page.locator(HINT).textContent().catch(() => null);
-    expect(t === null || t === NOT_TAKEN, `the hint read "${t}"`).toBe(true);
+    // a read that never waits: the hint hides itself after its own duration
+    // (btnHint hintDuration, ~2.9 s for this text) — textContent() would wait
+    // for a hint that no longer comes, until the test's timeout (merge gate
+    // mg-sl1: a slow page ran this loop past the hide)
+    const texts = await page.locator(HINT).allTextContents();
+    expect(texts.every((t) => t === NOT_TAKEN), `the hint read ${JSON.stringify(texts)}`).toBe(true);
     await page.waitForTimeout(100);
   }
 });
