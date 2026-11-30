@@ -1077,15 +1077,22 @@ def sl_cases():
             z_after = _pos(c.status or {}, 2)
             restore()
             before = _pos(c.status or {}, 2)
-            # the next ordinary jog returns to teleop (a 0.1 step down)
+            # the next ordinary jog returns to teleop (a 0.1 step down): its
+            # END is the moved position at rest — never the rest before it
+            # started (the first native run read that old rest)
             c.request("jog_incr", axis=2, vel=-1.0, distance=0.1)
-            _wait(c, lambda s: s.get("inpos"), 10, "the step's end")
+            try:
+                _wait(c, lambda s: _pos(s, 2) is not None and abs(_pos(s, 2) - before) > 0.05 and s.get("inpos")
+                      and (_vel(s) is not None and _vel(s) <= nc.STANDSTILL), 10, "the step's end")
+            except Exception as e:  # noqa: BLE001 — the row says it
+                rows.append(nc._row("sl-eoffset.step", "FAIL", f"the step after the return never ended: {e}"))
             after = _pos(c.status or {}, 2)
+            teleop = (c.status or {}).get("motion_mode") == 3
             res = [e.get("result") for e in ends(win.get("events", []))]
             row("sl-eoffset", res == ["done"] and z_after is not None and abs(z_after - (-8.4)) <= SL_TOL
-                and before is not None and after is not None and abs((after - before) - (-0.1)) <= 1e-3,
-                f"ends {res}; Z after the move-off {z_after} (target -8.4); teleop return: {before} → {after}",
-                z=z_after, before=before, after=after)
+                and before is not None and after is not None and abs((after - before) - (-0.1)) <= 1e-3 and teleop,
+                f"ends {res}; Z after the move-off {z_after} (target -8.4); teleop return: {before} → {after} "
+                f"(teleop {teleop})", z=z_after, before=before, after=after, teleop=teleop)
             gate("setp", "axis.z.eoffset-counts", "0")
         finally:
             try:
