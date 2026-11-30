@@ -1,0 +1,32 @@
+{
+  "candidate_head": "42e987ebc8a83ae675b82c7e5439b9b4ff2977e8",
+  "copied_existing_dist": true,
+  "sha256": {
+    "index.html": "b25da1b0245b5acc605a3ec1921b12c41c491339275db828fc1225c47d6b6f2f",
+    "static/Inter-Regular-L-twW0ba.woff": "b58160a88d6764b1f0887c3d343e38216007f4ef8364a5a5791a99cdf0ef3c1d",
+    "static/previewWorker-DZMwxwFk.js": "9b3ba583e1bd6ad713cedb90c47c48dd184cb00604a67eff14d03210cc3b7c6c",
+    "static/three-BS1QG6VP.js": "0c5a16b1a7a0ca44a2ad2d36155c9ef366ed13c072b02a1818796a594078ea6d",
+    "static/index-B6CYTfNx.js": "8b6c2d2f79db2a00abbfa9142e729d032273f757db2712b4d04850a8d5d18d22",
+    "static/wsWorker-DpzGcIVN.js": "d4990e51b999d5ccd5d6d3bcf1409337eab9d84e0aa8eff3463e1132f367242c",
+    "static/index-tky6Dhx3.js": "bedbb20e9fbaeb445bb391f6fc75831e09a3a6e124c9c662efd379636f643fd6",
+    "static/index-BE60FhhY.js": "1c6613a558e2864af37cf445f266ac9cd04256b03d49e006c821d7417c4f7512",
+    "static/JetBrainsMono-Regular-BQaDgvhP.woff2": "a9cb1cd82332b23a47e3a1239d25d13c86d16c4220695e34b243effa999f45f2",
+    "static/index-o9DEOgyx.js": "0007256fff1e34d818cc1ffcd1b991a02509e91a4c47588b22e41da108bf71e0",
+    "static/InterVariable-DiVDrmQJ.woff2": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
+    "static/index-TOO4nZef.css": "34f358bdf7fa42b576bd5b9172a6637ff0d3e14fe3ad50d475a0b59fcbb34d2a",
+    "static/partFrameWorker-xK0qWczC.js": "a3061f4a7708cfcd5bf1e90ee3a9c92970c9a6ba23fdbe63b15b35f12d345b61",
+    "static/ToolPreview-C-Tp1wxu.css": "40cc445cde12b5bab3e31ea5968e6f3943e68d3a7e476cd3b9e0070bd1af69ac",
+    "static/index-CX_61fY8.js": "0167eff10e60810dfb7d8d959c125f3c922d5ddfb32cbe28b1ca79c0b70f1500",
+    "static/collisionWorker-zs1oprV6.js": "2764fec9bc1d6aea04130a7583e3d618308fe13e9a216051ad016591b316c072",
+    "static/ToolPreview-CoCizp0v.js": "49bc3a22e07043dfcd44c0210e1fd60ae6300d3fc2391b9b35b75c625a165aed",
+    "static/toolGeometry-CYjOljvp.js": "a4a985380fed5bb3028ba61cbd49abd31a164394b343ee6930493630abe494ed",
+    "static/reachWorker-DyxK9g4-.js": "c9d65b47d67bc77377448ee1adf75d591aab3f9baed52d791b4347d08a55277c",
+    "static/machineNormalsWorker-DL0aYzwZ.js": "207015568e2185492f34ae25b21c70986adc34c02ebdf63e1c4891642b69834e",
+    "static/edgeWorker-eka59H6v.js": "057c2b25dd13c13775f4e790eb030396b339a1b13fd59091e6a23fb31f837249",
+    "static/JetBrainsMono-SemiBold-BM8Dc2t-.woff2": "918edad542a1da608fd2ba8daebaff9ac802309103fe760eed465b8b4e47faf1",
+    "static/gcodeCmLanguage-3ZO1yr3F.js": "df77898f1c755b93cf01e215fdf2fce466f2c81cbaf06d3d62f846f89e4acd6a",
+    "static/ThreeViewer-g_4BiW1v.css": "e42f59474472890a797d4d7d0b9643db69c5adfc8fe0a5dd96079329b2693550",
+    "static/ThreeViewer-C6ACjGPi.js": "7695a46f60525ac5b4f150913315593f5e43722f0e2988726b7df0bae73986e3",
+    "static/msgpack-BkQaaVuN.js": "17214a52f53085576967d71a6e66384420353f08d9b470d6461f265c40544bed"
+  }
+}

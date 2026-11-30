@@ -1,0 +1,60 @@
+{
+  "review": "R547",
+  "verdict": "findings",
+  "created_at": "2026-11-30T16:40:24.184268+00:00",
+  "product_base": "784f8ecd679fb8d1e77a3aff0320a10a4942bfcf",
+  "product_head": "42e987ebc8a83ae675b82c7e5439b9b4ff2977e8",
+  "re_review_from": "1ce2142e3b6fe3dcad63a3053a781d85325fbf67",
+  "document_head_at_append": "59a4a0ee617878f63c6747bf6be2d2cf913e7067",
+  "review_file": "docs/reviews/maschinentag.review.md",
+  "append_line": 12856,
+  "before_sha256": "f6f03915938c325f7b1c0de773a69792ac6f9778043e635c3959573fe7cd9fa0",
+  "after_sha256": "e105ec0ce9b394a48d853068e48bcb97170b912cbffb8b97ba8d587493a73f16",
+  "appended_sha256": "5983025df6da06d09fef81184775a11dfaa06a4f395b52bff4c03a04c0ba4f4e",
+  "prefix_preserved": true,
+  "open_findings": [
+    "MT-I71 rest (P1): cached snapshot survives actual reader EOF cleanup",
+    "MT-I72 rest (P2): standstill not re-admitted at teleop_enable write"
+  ],
+  "closed_findings": [
+    "MT-I73",
+    "MT-I74",
+    "MT-I75"
+  ],
+  "evidence": {
+    "docs/reviews/maschinentag.r547.codex-probe.py": "17630d23793e7e3ee49bdcf474011bdfc4dadd2ce2c7d01b459779f9cadb4b76",
+    "docs/reviews/maschinentag.r547.codex-counterchecks.txt": "fb11eb61d3a317719575a19f21a290b10bb89f4983db1e9685644224ca803526",
+    "docs/reviews/maschinentag.r547.codex-counterchecks.xml": "6f214956180d3dcfa1babe37f1674ce85fb213f60c58b9152be87d41b4f4522d",
+    "docs/reviews/maschinentag.r547.codex-tests.txt": "51d89052fde0c43d5fcfd809c091f9c77bd80dd6dea6b28ce26f5cac811e1f68",
+    "docs/reviews/maschinentag.r547.codex-tests.xml": "66cc7cc258ff115c0416932dc94de4d95ce835de68c7b0a8d2005e8e17860b56",
+    "docs/reviews/maschinentag.r547.codex-pointer.spec.ts": "65ba76afe938c75d8a25667396c146ae67ea30a71c57676de61e580c11ee7159",
+    "docs/reviews/maschinentag.r547.codex-playwright.config.ts": "afeffccf6d44f367be5b73913b2afeaea07923cee9f1e06e3e23bcbe9fdeb51b",
+    "docs/reviews/maschinentag.r547.codex-browser.txt": "75b8699bb76188804ed4efa7c527bc5148dcfb7d48d3435049444dda3f701194",
+    "docs/reviews/maschinentag.r547.codex-browser.json": "279708e600fc145559bcd73180068dcb4c159ff058d7ac0403c9f92d966092a4",
+    "docs/reviews/maschinentag.r547.codex-dist-hashes.json": "0ce12a374d84d97e3436845d51196ea22a141e259d7f09e8854338f405f46555",
+    "docs/reviews/maschinentag.r547.codex-audit.py": "69c354fbde8dcd1b62e1acb1a215f391b75b575ac71bb00e3a0f365f35af4b2a",
+    "docs/reviews/maschinentag.r547.codex-audit.json": "36e92494f31219c55d0a8a40f54921d3a2b425738dd448920d64cc10e1e20f85"
+  },
+  "execution": {
+    "backend": "284 named testcase entries pass including unchanged R545 8/8; suite counter 972 retained separately.",
+    "counterchecks": "2 positive controls pass, 2 counterchecks fail. In-memory transport; actual HalBridge receive-loop EOF cleanup.",
+    "browser": "9/9 pass, one Chromium worker, no retry, own per-worker mock under shared heavy lock.",
+    "frontend_dist": "Existing dist copied from clean candidate head and hashed, no independent rebuild.",
+    "native": "No reviewer live run; saved 14/14 native report and gate sl-6 audited at exact head.",
+    "iterations": "Initial two counterchecks retained under /tmp with hashes in audit; final four strengthen EOF path and add controls."
+  },
+  "reproduce": {
+    "setup": "Archive 42e987eb into /tmp/codex-r547-review/tree. Copy R545 codex-probe.py unchanged to lcnc-gateway/test_codex_r545.py and this codex-probe.py to test_codex_r547.py. Copy pointer/config to lcnc-webui/e2e/codex-r547.spec.ts and lcnc-webui/playwright.r547.config.ts; use candidate dist and test dependencies.",
+    "backend_cwd": "/tmp/codex-r547-review/tree/lcnc-gateway",
+    "backend_command": "PYTHONDONTWRITEBYTECODE=1 LCNC_LOG_DIR=/tmp/codex-r547-review/logs timeout -k 5 60 /home/cnc/lcnc-suite-sl/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p conftest -p no:cacheprovider test_soft_limit.py test_sl_gateway.py test_sl_reader.py test_codex_r545.py test_command_dispatch.py test_button_gates_e.py test_payload_contract.py --junitxml=/tmp/codex-r547-review/tests.xml",
+    "countercheck_command": "PYTHONDONTWRITEBYTECODE=1 LCNC_LOG_DIR=/tmp/codex-r547-review/logs timeout -k 5 30 /home/cnc/lcnc-suite-sl/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p conftest -p no:cacheprovider test_codex_r547.py --junitxml=/tmp/codex-r547-review/counterchecks.xml",
+    "browser_cwd": "/tmp/codex-r547-review/tree/lcnc-webui",
+    "browser_command": "python3 -I /tmp/codex-r547-review/tree/scripts/test_support/heavy_lock.py --who codex-r547-pointer --wait 0 -- timeout -k 5 80 ./node_modules/.bin/playwright test -c playwright.r547.config.ts",
+    "audit": "python3 /tmp/codex-r547-review/audit.py (reads saved artifacts only)"
+  },
+  "answers": {
+    "latch": "Keep agreed 0.5 s as bounded latch interval, never a standstill proof; slow-braking plus overtaking own write remains a named fail-closed usability limitation.",
+    "twp_buttons": "Before SL merge on corrected candidate, with target proof, heavy lock and verified restoration."
+  },
+  "operator_question": null
+}

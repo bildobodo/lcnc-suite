@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="4" time="0.364" timestamp="2026-11-30T17:35:35.939219+01:00" hostname="debian"><testcase classname="test_codex_r547.TestR547Boundaries" name="test_connected_reader_is_a_positive_control" time="0.005" /><testcase classname="test_codex_r547.TestR547Boundaries" name="test_disconnected_real_bridge_does_not_admit_its_cached_snapshot" time="0.005"><failure message="AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])&#10;assert not [(2, 1, 0, 5.0, 1.4)]&#10; +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()&#10; +    where incr_writes = &lt;test_codex_r547.TestR547Boundaries testMethod=test_disconnected_real_bridge_does_not_admit_its_cached_snapshot&gt;.incr_writes">self = &lt;test_codex_r547.TestR547Boundaries testMethod=test_disconnected_real_bridge_does_not_admit_its_cached_snapshot&gt;
+
+    def test_disconnected_real_bridge_does_not_admit_its_cached_snapshot(self):
+        bridge = HalBridge(set_phase=lambda _: None, on_reader_connect=lambda: None,
+                           hello=lambda: {"instance": [1, 2]})
+        snap = self._snap()
+        reader = mock.Mock(readline=mock.AsyncMock(side_effect=[json.dumps(snap).encode()+b'\n', b'']))
+        writer = mock.Mock(wait_closed=mock.AsyncMock())
+        # Real receive-loop dispatch AND cleanup, in-memory transport only.
+        # Cancel at its reconnect backoff, after EOF was fully handled.
+        with mock.patch('hal_bridge.asyncio.open_unix_connection', mock.AsyncMock(return_value=(reader, writer))), \
+             mock.patch.object(bridge, '_reader_handshake', mock.AsyncMock(return_value=('admitted', []))), \
+             mock.patch('hal_bridge.asyncio.sleep', mock.AsyncMock(side_effect=asyncio.CancelledError)):
+            try:
+                asyncio.run(bridge.reader_recv_loop())
+            except asyncio.CancelledError:
+                pass
+        writer.close.assert_called_once()
+        writer.wait_closed.assert_awaited_once()
+        assert bridge.reader_connected is False
+        state = bridge.reader_state()
+        print('after real EOF cleanup:', {'connected': bridge.reader_connected,
+              'cached': state is not None, 'age_s': None if state is None else time.monotonic()-state[1]})
+        with mock.patch.object(gateway, '_hal_bridge', bridge), \
+             mock.patch.object(gateway, '_reader_state_now', bridge.reader_state):
+            reply = self.jog(1)
+&gt;           assert not self.incr_writes(), (reply, self.incr_writes())
+E           AssertionError: ({'ok': True}, [(2, 1, 0, 5.0, 1.4)])
+E           assert not [(2, 1, 0, 5.0, 1.4)]
+E            +  where [(2, 1, 0, 5.0, 1.4)] = incr_writes()
+E            +    where incr_writes = &lt;test_codex_r547.TestR547Boundaries testMethod=test_disconnected_real_bridge_does_not_admit_its_cached_snapshot&gt;.incr_writes
+
+test_codex_r547.py:56: AssertionError</failure></testcase><testcase classname="test_codex_r547.TestR547Boundaries" name="test_teleop_return_rechecks_standstill_at_its_own_write" time="0.006"><failure message="AssertionError: ({'ok': True}, [(1,)], [(1, 0, 0, 5.0)])&#10;assert not [(1,)]">self = &lt;test_codex_r547.TestR547Boundaries testMethod=test_teleop_return_rechecks_standstill_at_its_own_write&gt;
+
+    def test_teleop_return_rechecks_standstill_at_its_own_write(self):
+        self.at(1.0, 0.0, -1.0)  # now inside both windows, still FREE
+        self.warm()
+        msg = self.receive({'cmd':'jog_cont', 'axis':0, 'vel':5.0, 'lease':1})
+        def now_moving():
+            current().stat.inpos = False
+            current().stat.current_vel = 5.0
+            self.hal = [[1.0, 5.0, False], [0, 0, True], [-1, 0, True]]
+        reply = self.at_the_write(msg, now_moving)
+        switches = [a for name, a, _k in self.cmd.calls if name == 'teleop_enable']
+&gt;       assert not switches, (reply, switches, self.jog_writes())
+E       AssertionError: ({'ok': True}, [(1,)], [(1, 0, 0, 5.0)])
+E       assert not [(1,)]
+
+test_codex_r547.py:76: AssertionError</failure></testcase><testcase classname="test_codex_r547.TestR547Boundaries" name="test_teleop_return_still_at_rest_is_a_positive_control" time="0.001" /></testsuite></testsuites>

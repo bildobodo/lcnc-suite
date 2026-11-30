@@ -1,0 +1,18 @@
+
+Running 9 tests using 1 worker
+
+(node:3526944) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3526944) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [e2e] › e2e/codex-r547.spec.ts:7:1 › slide-off stops its pointer with move_off publication=false (1.7s)
+  ✓  2 [e2e] › e2e/codex-r547.spec.ts:7:1 › slide-off stops its pointer with move_off publication=true (1.6s)
+  ✓  3 [e2e] › e2e/soft-limit.spec.ts:47:1 › an axis past its soft limit: only its away direction is open, every other start says why; the banner names it (1.4s)
+  ✓  4 [e2e] › e2e/soft-limit.spec.ts:65:1 › a living move-off record closes every start — the state already cleared too (1.3s)
+  ✓  5 [e2e] › e2e/soft-limit.spec.ts:73:1 › unknown limits (null) close every homed jog; none ([]) opens them all (1.3s)
+  ✓  6 [e2e] › e2e/soft-limit.spec.ts:81:1 › the keyboard follows the same rule: the toward key sends nothing, the away key jogs (1.7s)
+  ✓  7 [e2e] › e2e/soft-limit.spec.ts:95:1 › a held stick after the move-off record appeared: its reversal STOP and its release still go out, no new start (Codex R542 (c)) (1.8s)
+  ✓  8 [e2e] › e2e/soft-limit.spec.ts:133:3 › a held X+ keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75) (1.6s)
+  ✓  9 [e2e] › e2e/soft-limit.spec.ts:133:3 › a held Z- keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75) (1.5s)
+
+  9 passed (14.6s)
