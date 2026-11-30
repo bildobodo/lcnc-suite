@@ -52,13 +52,23 @@ QUEUE_MAX = 5_000            # delivered messages waiting for a cycle: past it t
 #: b three times within 80 ms) — or at once when the reader is gone
 EPISODE_QUIET_S = 2.0
 BARRIERS_KEPT = 64           # answered barrier records kept for their verdicts
+#: a loss whose consequences failed is retried this often (s) — from the
+#: event loop's own paths only (processed, frame): they set asyncio futures
+OWED_RETRY_S = 0.5
 #: the write refusal (v2 §3, ≤ 60 characters)
 WRITES_PAUSED = "Message reader not running — writes paused"
 #: the banner reason (v4 §3)
 BANNER = "Message reader missing — writes locked"
+#: a loss whose consequences are not complete (Codex R536 MT-I68): its own
+#: refusal and banner — the reader runs, the gateway's booking failed
+WRITES_OWED = "Message loss not booked — writes paused"
+BANNER_OWED = "Message loss not booked — writes locked"
 #: drain verdicts
 NOT_PROVEN = "Messages not proven — message reader"
 LOST = "Messages lost — not proven"
+OWED = "Message loss not booked — not proven"
+#: a consumer of the status cycle failed: its messages unsecured (MT-I67)
+UNSECURED = "Messages not processed"
 WAITING = "Messages still waiting"
 NOT_ANSWERED = "Message reader did not answer"
 
@@ -107,6 +117,10 @@ class ErrSource:
         self.loss: Optional[Loss] = None
         self.acted_version = 0
         self.gen = 0                 # the boundary generation: +1 at every loss act
+        # a loss act whose consequences (on_loss) did not complete: no release,
+        # no hand-over, no proof, no write until a retry completes them (MT-I68)
+        self.owed: Optional[str] = None
+        self._owed_at = 0.0
         self.released = False
         self.boundary = 0            # the released b
         self.cut_req: Optional[int] = None
@@ -133,6 +147,7 @@ class ErrSource:
             except (StreamError, KeyError, TypeError, ValueError) as e:
                 self.protocol_errors += 1
                 self._die(f"protocol error: {e}")
+            self._catch_up()
 
     def _frame(self, t: str, b: Dict[str, Any]) -> None:
         if not self.started and t != "S":
@@ -221,11 +236,37 @@ class ErrSource:
         operator's NOTICE is, per episode (_notice)."""
         self.gen += 1
         self._emit("errsrc.loss", level="warn", why=why, gen=self.gen)
+        self._consequences(why)
+        self._notice(why, prev, counted)
+
+    def _consequences(self, why: str) -> None:
+        """The loss's consequences through on_loss — the gateway's ONE
+        callback, every step idempotent (ALL booked, every operation in
+        flight failed). A failure leaves them OWED (Codex R536 MT-I68): no
+        release, no hand-over, no proof, no write until a later run of them
+        completes — a new act's or the retry's (_catch_up). One complete run
+        covers every act owed before it: the steps fail what is in flight
+        NOW, whatever the act."""
         try:
             self._on_loss(why)
-        except Exception as e:  # noqa: BLE001 - the consequences are the caller's; the state stands
-            self._emit("errsrc.on_loss_failed", level="error", error=repr(e)[:200])
-        self._notice(why, prev, counted)
+        except Exception as e:  # noqa: BLE001 - owed: the state below refuses until a run completes
+            self.owed, self._owed_at = why, self._clock()
+            self._emit("errsrc.on_loss_failed", level="error", why=why, error=repr(e)[:200])
+            return
+        if self.owed is not None:
+            self._emit("errsrc.loss_caught_up", owed=self.owed, by=why)
+            self.owed = None
+
+    def _catch_up(self) -> None:
+        """The owed consequences retried (event loop only: on_loss sets
+        asyncio futures), at most every OWED_RETRY_S; once complete, what
+        waited for them — the release, the hand-over — goes on."""
+        if self.owed is None or self._clock() - self._owed_at < OWED_RETRY_S:
+            return
+        self._consequences(f"retry: {self.owed}")
+        if self.owed is None:
+            self._try_release()
+            self._handover()
 
     def _notice(self, why: str, prev: Optional[Loss], counted: bool) -> None:
         """The message center, per loss EPISODE (operator principle "fewer
@@ -236,13 +277,15 @@ class ErrSource:
         (tick) — one burst is one episode, however often b is released inside
         it — or at once when the reader is gone. At most two entries."""
         if self.episode is None:
-            self.episode = {"acts": 1, "unknown": not counted, "released_at": None,
+            self.episode = {"acts": 1, "unknown": not counted, "released_at": None, "shown": None,
                             "count0": prev.count if (counted and prev is not None) else 0,
                             "first": ((prev.last + 1) if prev is not None else self.loss.first)
                             if (counted and self.loss is not None) else None}
             ep = self.episode
-            if counted and self.loss is not None and ep["first"] is not None:
-                self._say(f"Messages lost ({self.loss.count - ep['count0']} in {ep['first']}–{self.loss.last})")
+            shown = self._episode_total(ep)
+            if shown is not None:
+                ep["shown"] = shown              # what the first entry said: the end compares (MT-I69)
+                self._say(f"Messages lost ({shown[0]} in {shown[1]}–{shown[2]})")
             else:
                 self._say(why)
             return
@@ -255,13 +298,27 @@ class ErrSource:
         if not counted:
             ep["unknown"] = True
 
+    def _episode_total(self, ep: Dict[str, Any]) -> Optional[Tuple[int, int, int]]:
+        """The episode's count and range now: (count, first, last), or None
+        while it holds no counted loss."""
+        if ep["first"] is None or self.loss is None:
+            return None
+        return (self.loss.count - ep["count0"], ep["first"], self.loss.last)
+
     def _close_episode(self, gone: Optional[str] = None) -> None:
+        """The episode's end: ONE summary when it had more than one act OR
+        its total is not what its first entry said — one loss version that
+        grew after it was said ("1 in 2–2", then 8 in 2–9) ends with its
+        final total (Codex R536 MT-I69); nothing booked for it."""
         ep, self.episode = self.episode, None
-        if ep is None or ep["acts"] < 2:
+        if ep is None:
+            return
+        total = self._episode_total(ep)
+        if ep["acts"] < 2 and total == ep["shown"]:
             return
         parts = []
-        if ep["first"] is not None and self.loss is not None:
-            parts.append(f"Messages lost ({self.loss.count - ep['count0']} in {ep['first']}–{self.loss.last}) in all")
+        if total is not None:
+            parts.append(f"Messages lost ({total[0]} in {total[1]}–{total[2]}) in all")
         else:
             parts.append(f"Messages lost in {ep['acts']} events")
         if ep["unknown"]:
@@ -307,6 +364,8 @@ class ErrSource:
         all consumers, every undelivered seq ≤ b in a loss of version ≤ v."""
         if self.cut_got is None or self.released:
             return
+        if self.owed is not None:
+            return                                # the loss's consequences first (MT-I68): _catch_up releases
         b, v = self.cut_got
         if v < self.acted_version:
             self._emit("errsrc.cut_stale", b=b, v=v, known=self.acted_version)
@@ -325,7 +384,7 @@ class ErrSource:
     def _handover(self) -> None:
         """The epoch's first barrier EMPTY (v4 §3): asked once a boundary is
         released, decided once its messages are processed."""
-        if self.handover_done or not self.released or self.dead is not None:
+        if self.handover_done or not self.released or self.dead is not None or self.owed is not None:
             return
         if self.handover_rid is None:
             self.handover_rid = self._barrier()
@@ -364,7 +423,8 @@ class ErrSource:
 
     def _barrier(self) -> int:
         rid = self._id()
-        self.barriers[rid] = _Barrier(self.epoch, self.gen, self.released)
+        # a barrier sent while a loss's consequences are owed proves nothing, ever
+        self.barriers[rid] = _Barrier(self.epoch, self.gen, self.released and self.owed is None)
         while len(self.barriers) > BARRIERS_KEPT:
             self.barriers.pop(next(iter(self.barriers)))
         self.out.append({"type": "barrier", "id": rid})
@@ -406,6 +466,7 @@ class ErrSource:
         processed watermark moves (v2 §2.5)."""
         with self._lock:
             self.taken.clear()
+            self._catch_up()
             self._try_release()
             self._handover()
 
@@ -415,10 +476,11 @@ class ErrSource:
         proof (v4 §1: processed, or explicitly treated as unsecured)."""
         with self._lock:
             if not self.taken:
+                self._catch_up()
                 return
             self.taken.clear()
             if self.dead is None:
-                self._act(f"Messages not processed — {why}")
+                self._act(f"{UNSECURED} — {why}")
                 self._need_cut("abandoned")
 
     def verdict(self, rid: Optional[int]) -> Optional[str]:
@@ -430,6 +492,8 @@ class ErrSource:
     def _verdict(self, rid: Optional[int]) -> Optional[str]:
         if self.dead is not None:
             return f"{NOT_PROVEN} gone"
+        if self.owed is not None:
+            return OWED
         rec = self.barriers.get(rid) if rid is not None else None
         if rec is None:
             return f"{NOT_PROVEN} not asked"
@@ -453,15 +517,17 @@ class ErrSource:
                     and now - self.progress[0] > T_LIVE):
                 self._stall(f"no progress for {now - self.progress[0]:.3f} s")
             ep = self.episode
-            if (ep is not None and self.released and ep.get("released_at") is not None
-                    and now - ep["released_at"] >= EPISODE_QUIET_S):
-                self._close_episode()             # quiet since its last release: the episode's end
+            if ep is not None and ep.get("released_at") is not None and now - ep["released_at"] >= EPISODE_QUIET_S:
+                # quiet since its last release (no new loss): the episode's end —
+                # a stall since is no loss and holds no words back (a loss after
+                # it is an episode of its own)
+                self._close_episode()
 
     def state(self, now: Optional[float] = None) -> str:
         with self._lock:
             self.tick(now)
-            if self.dead is not None:
-                return "degraded"
+            if self.dead is not None or self.owed is not None:
+                return "degraded"                 # dead, or a loss's consequences not booked (MT-I68)
             if not self.started:
                 return "starting"
             if self.stalled or self.progress is None:
@@ -476,7 +542,7 @@ class ErrSource:
         with self._lock:
             now = self._clock() if now is None else now
             if self.state(now) != "ready":
-                return WRITES_PAUSED
+                return WRITES_OWED if (self.owed is not None and self.dead is None) else WRITES_PAUSED
             assert self.progress is not None
             if now - self.progress[0] > T_LIVE:
                 return WRITES_PAUSED
@@ -484,11 +550,15 @@ class ErrSource:
 
     def banner(self, now: Optional[float] = None) -> Optional[str]:
         """The safety-chain banner's reason (banner only, v4 §3)."""
-        return None if self.state(now) == "ready" else BANNER
+        with self._lock:
+            if self.state(now) == "ready":
+                return None
+            return BANNER_OWED if (self.owed is not None and self.dead is None) else BANNER
 
     def wire(self, now: Optional[float] = None) -> Dict[str, Any]:
         with self._lock:
-            return {"state": self.state(now), "dead": self.dead, "epoch": self.epoch, "seq": self.last_seq,
+            return {"state": self.state(now), "dead": self.dead, "owed": self.owed, "epoch": self.epoch,
+                    "seq": self.last_seq,
                     "boundary": self.boundary, "loss": self.loss.wire() if self.loss else None,
                     "queued": len(self.queue)}
 
@@ -648,7 +718,9 @@ class ReaderSource:
 
     def banner(self) -> Optional[str]:
         st = self.src.state()
-        return BANNER if st in ("starting", "degraded") else None
+        if st not in ("starting", "degraded"):
+            return None
+        return self.src.banner()
 
     def wire(self) -> Dict[str, Any]:
         return self.src.wire()

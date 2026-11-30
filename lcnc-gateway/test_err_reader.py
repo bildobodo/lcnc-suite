@@ -658,7 +658,14 @@ class TestTheMainThreadWritesNothing(unittest.TestCase):
                                                 if isinstance(n, ast.FunctionDef) and n.name == "main"))
         self.assertIn("wthread.join(timeout=WRITER_JOIN_S)", main)
         self.assertIn("os._exit(code)", main)
-        self.assertLess(main.index("signal.signal(signal.SIGTERM, _stop)"), main.index("import lcnc_trace"))
+        self.assertLess(main.index("signal.signal(sig, _stop)"), main.index("import lcnc_trace"))
+        # blocked before the writer thread starts (it inherits the mask) and
+        # until the re-arm after HAL's import (MT-I70)
+        self.assertLess(main.index("pthread_sigmask(signal.SIG_BLOCK"), main.index("wthread.start()"))
+        serve = ast.get_source_segment(src, next(n for n in ast.parse(src).body
+                                                 if isinstance(n, ast.FunctionDef) and n.name == "_serve"))
+        self.assertLess(serve.index("import hal"), serve.index("rearm()"))
+        self.assertLess(serve.index("hal.component("), serve.index("rearm()"))
 
 
 class TestTheTestsReapTheirReaders(unittest.TestCase):
@@ -697,15 +704,22 @@ class TestLogHandoff(unittest.TestCase):
 
 # ── the process itself, with a fake HAL and a fake NML ──────────────────────
 
-_BOOT = r"""
-import os, sys, time, types
-hal = types.ModuleType("hal")
-class _Comp:
+#: the fake HAL binding, found first on the boot script's path: like
+#: LinuxCNC's own (its module init, `strings _hal*.so`), its IMPORT puts
+#: SIGTERM back to Python's default_int_handler — the reader's unload then
+#: raised KeyboardInterrupt (crash.err_reader in the native runs, Codex R536
+#: MT-I70) unless it re-arms its handler after the import
+_FAKE_HAL = r"""
+import signal
+(lambda s=__import__('signal'):s.signal(s.SIGTERM, s.default_int_handler))()
+class component:
     def __init__(self, name): self.name = name
     def ready(self): pass
     def exit(self): pass
-hal.component = _Comp
-sys.modules["hal"] = hal
+"""
+
+_BOOT = r"""
+import os, sys, time, types
 lc = types.ModuleType("linuxcnc")
 class error(RuntimeError): pass
 lc.error = error
@@ -729,6 +743,17 @@ sys.modules["linuxcnc"] = lc
 import err_reader
 sys.exit(err_reader.main())
 """
+
+
+def write_boot(d: str) -> str:
+    """The reader's boot script in `d`, with the fake HAL binding beside it
+    (first on the script's path); returns the script's path."""
+    boot = os.path.join(d, "boot.py")
+    with open(boot, "w") as f:
+        f.write(_BOOT)
+    with open(os.path.join(d, "hal.py"), "w") as f:
+        f.write(_FAKE_HAL)
+    return boot
 
 
 def _fill(fd: int) -> None:
@@ -767,9 +792,7 @@ class TestReaderProcess(unittest.TestCase):
         os.mkdir(self.log)
         self.fifo = os.path.join(self.log, "trace.ndjson")
         os.mkfifo(self.fifo)                            # the trace sink: nobody reads it
-        boot = os.path.join(d, "boot.py")
-        with open(boot, "w") as f:
-            f.write(_BOOT)
+        boot = write_boot(d)
         self.sock, self.obs = os.path.join(d, "gw.sock"), os.path.join(d, "obs.sock")
         env = dict(os.environ, PYTHONPATH=HERE, LCNC_LOG_DIR=self.log, WEBUI_ERRREADER_SOCK=self.sock,
                    WEBUI_ERRREADER_OBS_SOCK=self.obs, WEBUI_ERRREADER_LOCK_DIR=d,
@@ -839,6 +862,52 @@ class TestReaderProcess(unittest.TestCase):
         self.assertEqual(before, list(range(before[0], b["k"] + 1)))     # every seq ≤ k, in order, before B
         self.assertIsNone(b["L"])
         s.close()
+
+    def test_hal_s_unload_signal_is_a_regular_end(self):
+        """Codex R536 MT-I70: HAL's SIGTERM ends the reader as a regular end —
+        exit 0, `errreader.ending reason=signal` in its trace, no crash record
+        — although its HAL binding's import put SIGTERM back to Python's
+        default_int_handler (the fake does it as LinuxCNC's does)."""
+        got, stop = [], threading.Event()
+
+        def collect():                                  # the trace FIFO, read throughout
+            fd = os.open(self.fifo, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                while not stop.is_set():
+                    try:
+                        b = os.read(fd, 65536)
+                    except BlockingIOError:
+                        b = None
+                    if b:
+                        got.append(b)
+                    else:
+                        time.sleep(0.02)
+            finally:
+                os.close(fd)
+        t = threading.Thread(target=collect, daemon=True)
+        t.start()
+        s, rest = self._gateway()
+        dec = proto.Decoder()
+        dec.feed(rest)
+        self._frames(s, dec, lambda f: sum(1 for t_, _b in f if t_ == "G") >= 3)
+        self.proc.send_signal(signal.SIGTERM)
+        try:
+            rc = self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            rc = None
+        time.sleep(0.2)
+        stop.set()
+        t.join(2)
+        s.close()
+        lines = [json.loads(x) for x in b"".join(got).decode(errors="replace").splitlines() if x.strip()]
+        tags = [x.get("tag") for x in lines]
+        crash = os.path.join(self.log, "crash.log")
+        crashes = open(crash).read() if os.path.exists(crash) else ""
+        self.assertEqual(rc, 0, f"SIGTERM ended the reader with {rc}: {tags[-5:]}")
+        self.assertIn("errreader.started", tags)
+        self.assertTrue(any(x.get("tag") == "errreader.ending" and x.get("reason") == "signal" for x in lines), tags)
+        self.assertNotIn("crash.err_reader", tags)
+        self.assertNotIn("crash.err_reader", crashes)
 
     def test_second_reader_never_reads(self):
         env = dict(os.environ, PYTHONPATH=HERE, LCNC_LOG_DIR=self.log,

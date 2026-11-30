@@ -383,11 +383,164 @@ class TestNoticesPerEpisode(unittest.TestCase):
         self.assertIn("the reader is gone (stream closed)", r.notices[1])
         self.assertIn("and an unknown number", r.notices[1])
 
+    def test_one_version_that_grew_ends_with_its_total(self):
+        """Codex R536 MT-I69 (the real ReaderCore): the ring holds 1, drops 2
+        and says X(v=1, n=1); before the gateway's CUT reaches the reader it
+        drops 3..9 — the SAME version grows to n=8. The episode's end says
+        the final total; booked once."""
+        r = Rig(self, max_entries=1)
+        r.ready()
+        notices = []
+        r.src._on_notice = notices.append
+        r.core.drain(msgs(2))
+        for t, body in r.dec.feed(r.stream._next_frame(77)):
+            self.assertEqual(t, "X")
+            r.src.frame(t, body)
+        r.core.drain(msgs(7, start=3))
+        for t, body in r.dec.feed(r.stream._next_frame(77)):
+            self.assertEqual(t, "X")
+            r.src.frame(t, body)
+        self.assertEqual((r.src.loss.version, r.src.loss.count), (1, 8))
+        r.pump()
+        r.pump()
+        r.consume()
+        self.assertTrue(r.src.released)
+        self.assertEqual(notices, ["Messages lost (1 in 2–2)"])      # said at once, as it stood
+        r.src.tick(r.clock.t + ec.EPISODE_QUIET_S + 0.01)
+        self.assertEqual(notices, ["Messages lost (1 in 2–2)", "Messages lost (8 in 2–9) in all"])
+        self.assertEqual(len(r.losses), 1, "ALL booked once per version — never for the words")
+
+    def test_one_version_grown_by_hand_made_frames(self):
+        """MT-I69, Codex's protocol probe: X(v=1, n=1), X(v=1, n=8), the CUT."""
+        r = Rig(self)
+        r.ready()
+        notices = []
+        r.src._on_notice = notices.append
+        r.src.frame("X", {"e": 77, "L": {"v": 1, "f": 1, "l": 1, "n": 1}})
+        cut = r.src.take_out()[0]["id"]
+        r.src.frame("X", {"e": 77, "L": {"v": 1, "f": 1, "l": 8, "n": 8}})
+        r.src.frame("C", {"e": 77, "r": cut, "b": 8, "v": 1, "L": {"v": 1, "f": 1, "l": 8, "n": 8}})
+        self.assertTrue(r.src.released)
+        r.src.tick(r.clock.t + ec.EPISODE_QUIET_S + 0.01)
+        self.assertEqual(notices, ["Messages lost (1 in 1–1)", "Messages lost (8 in 1–8) in all"])
+
+    def test_one_version_unchanged_is_one_entry(self):
+        """MT-I69's control: a loss that did not grow says it once."""
+        r = Rig(self, max_entries=1)
+        r.ready()
+        notices = []
+        r.src._on_notice = notices.append
+        r.step(msgs(2))
+        r.consume()
+        r.step()
+        r.consume()
+        self.assertTrue(r.src.released)
+        r.src.tick(r.clock.t + ec.EPISODE_QUIET_S + 0.01)
+        self.assertEqual(notices, ["Messages lost (1 in 2–2)"])
+
     def test_a_lone_dead_reader_is_one_entry(self):
         r = self.rig()
         r.ready()
         r.src.stream_ended("stream closed")
         self.assertEqual(r.notices, ["Message reader gone — stream closed"])
+
+
+class TestOwedConsequences(unittest.TestCase):
+    """Codex R536 MT-I68: a loss act whose consequences (on_loss) failed is
+    OWED — no release, no hand-over, no proof, no write — until a later run
+    of them completes (a retry from the event loop's paths, or a new act's);
+    the display text is apart (a failing notice owes nothing)."""
+
+    def rig(self, **kw):
+        r = Rig(self, **kw)
+        r.broken = [True]
+        r.runs = []
+
+        def on_loss(why):
+            r.runs.append(why)
+            if r.broken[0]:
+                raise RuntimeError("booking failed")
+        r.src._on_loss = on_loss
+        return r
+
+    def run_for(self, r, seconds):
+        for _ in range(int(seconds / 0.1) + 1):
+            r.step()
+            r.consume()
+
+    def test_cut_after_a_loss_never_releases_while_owed(self):
+        r = self.rig(max_entries=1)
+        r.broken[0] = False
+        r.ready()
+        r.broken[0] = True
+        r.step(msgs(3))                             # the ring drops 2..3: a loss act, its booking fails
+        r.consume()
+        self.assertIsNotNone(r.src.owed)
+        rid = r.src.barrier()                       # asked while owed: proves nothing, ever
+        self.run_for(r, 2.0)                        # the CUT arrives and is processed; retries fail
+        self.assertIsNotNone(r.src.cut_got, "the CUT is answered — and held")
+        self.assertFalse(r.src.released)
+        self.assertEqual(r.src.state(), "degraded")
+        self.assertEqual(r.src.admission(), ec.WRITES_OWED)
+        self.assertEqual(r.src.banner(), ec.BANNER_OWED)
+        self.assertEqual(r.src.verdict(rid), ec.OWED)
+        self.assertGreater(len(r.runs), 2, "retried")
+        r.broken[0] = False
+        self.run_for(r, ec.OWED_RETRY_S + 0.2)
+        self.assertIsNone(r.src.owed)
+        self.assertTrue(r.src.released)
+        self.assertEqual(r.src.state(), "ready")
+        self.assertIsNone(r.src.admission())
+        self.assertEqual(r.src.verdict(rid), ec.LOST, "a barrier sent while owed never proves")
+        fresh = r.src.barrier()
+        r.step()
+        r.consume()
+        self.assertIsNone(r.src.verdict(fresh))
+
+    def test_stream_start_with_an_unknown_loss_waits_for_its_consequences(self):
+        r = self.rig()
+        r.core.disconnect()
+        r.core.drain(msgs(4))                       # nobody connected: discarded
+        r.stream = r.core.connect()
+        r.pump()                                    # S with c = 4: the unknown loss, its booking fails
+        self.assertIsNotNone(r.src.owed)
+        self.assertIsNone(r.src.handover_rid, "no hand-over asked while owed")
+        self.run_for(r, 2.0)
+        self.assertFalse(r.src.handover_done)
+        self.assertEqual(r.src.admission(), ec.WRITES_OWED)
+        r.broken[0] = False
+        self.run_for(r, ec.OWED_RETRY_S + 0.5)
+        self.assertEqual(r.src.state(), "ready")
+        self.assertIsNone(r.src.admission())
+
+    def test_a_later_complete_run_covers_every_owed_act(self):
+        r = self.rig(max_entries=1)
+        r.broken[0] = False
+        r.ready()
+        r.broken[0] = True
+        r.step(msgs(3))
+        r.consume()
+        self.assertIsNotNone(r.src.owed)
+        self.run_for(r, 0.3)                        # the CUT: released? no — owed
+        r.broken[0] = False
+        r.src._act("Messages not processed — a later act")   # a new act whose run completes
+        self.assertIsNone(r.src.owed)
+
+    def test_a_failing_notice_owes_nothing(self):
+        r = Rig(self, max_entries=1)
+        r.ready()
+
+        def boom(_text):
+            raise RuntimeError("display failed")
+        r.src._on_notice = boom
+        r.step(msgs(3))
+        r.consume()
+        for _ in range(4):
+            r.step()
+            r.consume()
+        self.assertIsNone(r.src.owed)
+        self.assertEqual(r.src.state(), "ready")
+        self.assertEqual(len(r.losses), 1)
 
 
 class TestProtocolErrorsAreDeath(unittest.TestCase):

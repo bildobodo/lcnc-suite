@@ -155,12 +155,179 @@ class TestLossConsequences(unittest.TestCase):
         self.assertEqual(ledger.book.call_args.args[0], gateway._cb.ALL)
         self.assertEqual(list(gateway._err_notices), [], "the words are the episode's (on_notice), not the act's")
 
+    def test_a_failing_step_never_spares_the_others(self):
+        """Codex R536 MT-I68: the ALL booking fails — the drains, the reads
+        and the calibration's run still fail; the callback raises at the end
+        (the source keeps the loss owed)."""
+        answers = []
+        drain_req = mock.Mock(answered=False)
+        drain_req.done = answers.append
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        fut = loop.create_future()
+        read = mock.Mock(lost=False)
+        cal = mock.Mock()
+        ledger = mock.Mock()
+        ledger.book.side_effect = RuntimeError("ALL booking failed")
+        with mock.patch.object(gateway, "_cal_drains", [drain_req]), \
+                mock.patch.object(gateway, "_coord_drains", [mock.Mock(fut=fut)]), \
+                mock.patch.object(gateway, "_coord_reads", [read]), \
+                mock.patch.object(gateway, "_cal", cal), \
+                mock.patch.object(gateway, "_coord_ledger", ledger):
+            with self.assertRaisesRegex(RuntimeError, "ALL booking"):
+                gateway._err_on_loss("Messages lost (2 in 17–19)")
+        self.assertEqual(answers, [ec.LOST])
+        self.assertEqual(fut.result(), ec.LOST)
+        self.assertTrue(read.lost)
+        cal.note_messages_lost.assert_called_once()
+
+    def test_a_failed_booking_keeps_the_writes_shut_until_it_is_caught_up(self):
+        """Codex R536 MT-I68's counter-case with the gateway's own callback on
+        the real source: ring 1, a loss, the ALL booking fails — the pending
+        read fails anyway, the CUT does not reopen the writes; once the
+        booking works again the retry books ALL and the writes open."""
+        from test_err_client import Rig, msgs
+        r = Rig(self, max_entries=1)
+        r.ready()
+        r.src._on_loss = gateway._err_on_loss
+        ledger = mock.Mock()
+        ledger.book.side_effect = RuntimeError("ALL booking failed")
+        pending_read = mock.Mock(lost=False)
+        with mock.patch.object(gateway, "_coord_ledger", ledger), \
+                mock.patch.object(gateway, "_coord_reads", [pending_read]), \
+                mock.patch.object(gateway, "_cal", mock.Mock()):
+            r.step(msgs(3))
+            r.consume()
+            for _ in range(10):
+                r.step()
+                r.consume()
+            self.assertTrue(ledger.book.called)
+            self.assertTrue(pending_read.lost, "the failed booking never spares the pending read")
+            self.assertEqual(r.src.admission(), ec.WRITES_OWED)
+            calls = ledger.book.call_count
+            ledger.book.side_effect = None
+            ledger.book.return_value = 9
+            for _ in range(10):
+                r.step()
+                r.consume()
+        self.assertGreater(ledger.book.call_count, calls, "the retry booked ALL")
+        self.assertIsNone(r.src.owed)
+        self.assertIsNone(r.src.admission())
+
     def test_an_episode_notice_reaches_the_message_center(self):
         notices = gateway._err_notices.copy()
         self.addCleanup(lambda: (gateway._err_notices.clear(), gateway._err_notices.extend(notices)))
         gateway._err_notices.clear()
         gateway._err_on_notice("Messages lost (45 in 17–137) in all")
         self.assertEqual(list(gateway._err_notices), [(11, "Message reader: Messages lost (45 in 17–137) in all")])
+
+
+class TestEveryConsumerMustComplete(unittest.TestCase):
+    """Codex R536 MT-I67: a consumer of the status cycle that FAILED never
+    counts as processed — the cycle's settle names its messages unsecured
+    (a loss act: every proof in flight fails, a new boundary) and proves
+    nothing; the status loop runs on. The class: the calibration's consume,
+    the coordinate observation, its cache check, the Collector, the error
+    booking. Driven on the REAL source (Rig) through the real functions."""
+
+    def prepared(self, *batch_msgs):
+        from test_err_client import Rig, msgs
+        connect_fake(self)
+        r = Rig(self)
+        r.ready()
+        source = ec.ReaderSource(hello=lambda: {}, on_loss=lambda _w: None)
+        source.src = r.src
+        rid = r.src.barrier()
+        r.step(msgs(0))
+        for kind, text in batch_msgs:             # the messages ride the reader's own path
+            r.core.drain(lambda it=iter([(kind, text)]): next(it, None))
+        r.step(msgs(1))
+        seqs, messages = r.src.take(100)
+        self.assertTrue(messages)
+        return r, source, ec.Batch(messages, seqs, rid), gateway._link
+
+    def assertUnsecured(self, r, proof, consumer):
+        self.assertIsNotNone(proof, f"{consumer} failed but the cycle proved EMPTY")
+        self.assertTrue(proof.startswith(ec.UNSECURED), proof)
+        self.assertIn(consumer, proof)
+        self.assertTrue(any(w.startswith(ec.UNSECURED) for w in r.losses), r.losses)
+        self.assertFalse(r.src.released, "a new boundary before the next release")
+        self.assertEqual(gateway._err_unsecured, [], "read once by the settle")
+
+    def coord(self, link, batch, **patches):
+        with mock.patch.object(gateway, "_coord_observe", patches.get("observe", mock.Mock())), \
+                mock.patch.object(gateway, "_coord_cache_check", patches.get("cache", mock.Mock())):
+            return gateway._coord_consume(link, batch.messages)
+
+    def test_control_every_consumer_completes(self):
+        r, source, batch, link = self.prepared()
+        self.coord(link, batch)
+        gateway._cal_consume(0, link, {}, False, True, batch.messages)
+        self.assertIsNone(gateway._err_settle(source, batch))
+
+    def test_the_calibration_s_consume(self):
+        r, source, batch, link = self.prepared()
+        cal = mock.Mock()
+        cal.consume.side_effect = RuntimeError("calibration consume failed")
+        with mock.patch.object(gateway, "_cal", cal):
+            self.assertIsNone(gateway._cal_consume(0, link, {}, False, True, batch.messages).cycle)
+        self.assertUnsecured(r, gateway._err_settle(source, batch), "calibration")
+
+    def test_the_coordinate_observation(self):
+        r, source, batch, link = self.prepared()
+        self.coord(link, batch, observe=mock.Mock(side_effect=RuntimeError("observe")))
+        self.assertUnsecured(r, gateway._err_settle(source, batch), "coordinates")
+
+    def test_the_coordinate_cache_check(self):
+        r, source, batch, link = self.prepared()
+        self.coord(link, batch, cache=mock.Mock(side_effect=RuntimeError("cache")))
+        self.assertUnsecured(r, gateway._err_settle(source, batch), "coordinates")
+
+    def test_the_collector(self):
+        reply = "F5X0123456789abcdef 1 2 3"
+        r, source, batch, link = self.prepared((13, reply))
+        req = mock.Mock(link_seq=link.seq, texts=[])
+        req.collector.feed.side_effect = RuntimeError("collector failed")
+        with mock.patch.object(gateway, "_coord_reads", [req]):
+            self.coord(link, batch)
+        req.collector.feed.assert_called()
+        self.assertUnsecured(r, gateway._err_settle(source, batch), "coordinates")
+
+    def test_the_error_booking(self):
+        r, source, batch, link = self.prepared()          # kind 11: an error books ALL
+        ledger = mock.Mock()
+        ledger.book.side_effect = RuntimeError("coordinate booking failed")
+        with mock.patch.object(gateway, "_coord_ledger", ledger):
+            self.coord(link, batch)
+            ledger.book.assert_called()
+            self.assertUnsecured(r, gateway._err_settle(source, batch), "coordinates")
+
+    def test_a_failure_then_a_clean_recovery(self):
+        """The flow: the failed cycle proves nothing and shuts the writes;
+        clean cycles after it pass the new boundary (the CUT) — then a new
+        drain proves EMPTY and the writes open again."""
+        from test_err_client import msgs
+        r, source, batch, link = self.prepared()
+        pending = mock.Mock(lost=False)
+        with mock.patch.object(gateway, "_coord_reads", [pending]), \
+                mock.patch.object(gateway, "_coord_ledger", mock.Mock(**{"book.side_effect": RuntimeError("x")})):
+            self.coord(link, batch)
+        self.assertIsNotNone(gateway._err_settle(source, batch))
+        self.assertIsNotNone(r.src.admission(), "the writes shut until the new boundary")
+        late = r.src.barrier()
+        for _ in range(4):                                  # clean cycles: the CUT, processed
+            r.step(msgs(1, start=900))
+            seqs, messages = r.src.take(100)
+            self.coord(link, ec.Batch(messages, seqs))
+            self.assertIsNone(gateway._err_settle(source, ec.Batch(messages, seqs)))
+        self.assertTrue(r.src.released)
+        self.assertEqual(r.src.verdict(late), ec.LOST, "a proof asked across the failure never holds")
+        fresh = r.src.barrier()
+        r.step()
+        seqs, messages = r.src.take(100)
+        self.coord(link, ec.Batch(messages, seqs, fresh))
+        self.assertIsNone(gateway._err_settle(source, ec.Batch(messages, seqs, fresh)), "a new drain: EMPTY")
+        self.assertIsNone(r.src.admission())
 
 
 class TestTheCycleOrder(unittest.TestCase):

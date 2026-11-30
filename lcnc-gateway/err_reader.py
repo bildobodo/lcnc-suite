@@ -43,7 +43,7 @@ import socket
 import sys
 import threading
 import time
-from typing import Any, Deque, List, Optional, Tuple
+from typing import Any, Callable, Deque, List, Optional, Tuple
 
 COMP_NAME = "webui-errreader"
 SOCK_PATH = os.environ.get("WEBUI_ERRREADER_SOCK", "/tmp/webui-errreader.sock")
@@ -63,6 +63,8 @@ WRITER_JOIN_S = 1.0
 #: a TEST knob for the natives' small-cap case (plan v2 §1 case 3, E = 16):
 #: the gateway stream's entry bound; unset = err_core.MAX_ENTRIES
 MAX_ENTRIES_ENV = "WEBUI_ERRREADER_MAX_ENTRIES"
+#: the end signals: HAL's unload (SIGTERM) and an interactive stop
+END_SIGNALS = frozenset({signal.SIGTERM, signal.SIGINT})
 
 
 # ── logging off the drain path ──────────────────────────────────────────────
@@ -491,8 +493,23 @@ def main() -> int:
         running[0] = False
     # FIRST: a SIGTERM (HAL's unload) at any point only sets the flag — never
     # the trace's crash hook (it writes the trace from the main thread)
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
+    for sig in END_SIGNALS:
+        signal.signal(sig, _stop)
+    # …and LinuxCNC's `import hal` puts SIGTERM back to Python's
+    # default_int_handler (its module init runs `(lambda s=__import__('signal'):
+    # s.signal(s.SIGTERM, s.default_int_handler))()`): HAL's unload then raised
+    # KeyboardInterrupt in the main thread — crash.err_reader in the native
+    # small-cap and witness runs (Codex R536 MT-I70). The end signals stay
+    # BLOCKED from here until `rearm` put the handler back after that import:
+    # one sent meanwhile waits and reaches `_stop`. Every thread started
+    # meanwhile (the writer) keeps them blocked for good — only the main
+    # thread takes them, after the re-arm.
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, END_SIGNALS)
+
+    def rearm() -> None:
+        for sig in END_SIGNALS:
+            signal.signal(sig, _stop)
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
     import lcnc_trace as _trace
     writer = Writer(handoff, stop, emit=_trace.emit, init=lambda: _trace.init("err_reader"),
@@ -501,7 +518,7 @@ def main() -> int:
     wthread.start()
     code = 1
     try:
-        code = _serve(handoff, writer, running)
+        code = _serve(handoff, writer, running, rearm)
     except BaseException as e:  # noqa: BLE001 - said through the hand-off; the end below is bounded
         handoff.put("crash.err_reader", level="error", error=f"{type(e).__name__}: {e}"[:300])
         code = 1
@@ -511,7 +528,8 @@ def main() -> int:
         os._exit(code)
 
 
-def _serve(handoff: LogHandoff, writer: "Writer", running: List[bool]) -> int:
+def _serve(handoff: LogHandoff, writer: "Writer", running: List[bool],
+           rearm: Callable[[], None]) -> int:
     import hal
     import linuxcnc
     import session_bind as _sb
@@ -521,6 +539,7 @@ def _serve(handoff: LogHandoff, writer: "Writer", running: List[bool]) -> int:
     # starting (R530: no abort; the gateway shows it and locks the writes)
     comp = hal.component(COMP_NAME)
     comp.ready()
+    rearm()          # after HAL's import and its component: the end signals are ours again (MT-I70)
     try:
         return _serve_ready(handoff, writer, running, linuxcnc, _sb, REQUESTS_PER_STEP, FLUSH_BYTES, ReaderCore)
     finally:

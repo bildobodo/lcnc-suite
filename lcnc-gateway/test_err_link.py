@@ -21,15 +21,13 @@ import unittest
 
 import err_client as ec
 import session_bind as sb
-from test_err_reader import _BOOT, HERE, spawn_reaped
+from test_err_reader import HERE, spawn_reaped, write_boot
 
 
 class _Reader:
     def __init__(self, tmp: str, comm_pid: int, rate: str = "200") -> None:
         self.sock = os.path.join(tmp, "gw.sock")
-        boot = os.path.join(tmp, "boot.py")
-        with open(boot, "w") as f:
-            f.write(_BOOT)
+        boot = write_boot(tmp)
         log = os.path.join(tmp, "log")
         os.makedirs(log, exist_ok=True)
         env = dict(os.environ, PYTHONPATH=HERE, LCNC_LOG_DIR=log, WEBUI_ERRREADER_SOCK=self.sock,

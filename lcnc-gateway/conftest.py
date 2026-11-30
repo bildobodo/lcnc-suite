@@ -53,6 +53,8 @@ def _no_host_nml_and_the_connection_as_found():
         import link_fixture
         source_before = gw._message_source
         gw._message_source = link_fixture.source()
+        # a consumer failure a test caused never reaches another test's settle (MT-I67)
+        gw._err_unsecured.clear()
     yield
     if gw is not None:
         gw._nml_connectable = saved_probe
@@ -64,3 +66,5 @@ def _no_host_nml_and_the_connection_as_found():
         raise AssertionError(f"the test left the gateway's connection changed: {before!r} -> {leaked!r}")
     if gw is not None and source_before is not None:
         gw._message_source = source_before
+    if gw is not None:
+        gw._err_unsecured.clear()

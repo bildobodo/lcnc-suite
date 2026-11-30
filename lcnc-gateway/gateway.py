@@ -2662,6 +2662,7 @@ async def _status_poller():
             if _open_batch is not None:
                 _err_abandon(*_open_batch, f"status cycle failed: {type(e).__name__}")
                 _open_batch = None
+            _err_unsecured.clear()           # that abandon covers them
             _poll_fails += 1
             if _poll_fails >= 5:
                 _revoke_link(f"5 status cycles failed: {type(e).__name__}")
@@ -2749,6 +2750,18 @@ _stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write",
 #: reader) — the next status cycle forwards them, never as a consumer's input
 _err_notices: "collections.deque[Tuple[int, str]]" = collections.deque(maxlen=50)
 _ERR_NOTICE_KIND = 11        # EMC_OPERATOR_ERROR: the error tier
+#: the status cycle's message consumers that FAILED since its read (Codex
+#: R536 MT-I67): a consumer that failed never counts as processed — the
+#: cycle's settle names its messages unsecured (abandon: a loss act, a new
+#: boundary) and proves nothing. Cleared at the read, read at the settle.
+_err_unsecured: List[str] = []
+
+
+def _err_consumer_failed(consumer: str, tag: str, e: BaseException) -> None:
+    """A message consumer of the status cycle failed: said, and its
+    messages unsecured at the cycle's settle (MT-I67)."""
+    _trace.emit_exc(tag, e)
+    _err_unsecured.append(consumer)
 
 
 def _err_admission(conn: Optional[Link]) -> Optional[str]:
@@ -2768,6 +2781,7 @@ def _err_admission(conn: Optional[Link]) -> Optional[str]:
 async def _err_read(src: Any, drain: bool) -> Any:
     """This cycle's messages from the Link's message source (a drain: its
     barrier sent now, after the cycle's poll, and awaited — bounded)."""
+    _err_unsecured.clear()            # a new cycle: its consumers' failures from here
     read = getattr(src, "read", None)
     if read is None:
         return _errc.Batch([], why="no message source")
@@ -2780,7 +2794,18 @@ async def _err_read(src: Any, drain: bool) -> Any:
 
 def _err_settle(src: Any, batch: Any) -> Optional[str]:
     """After EVERY consumer of the cycle: the processed watermark moves and
-    the drain's verdict is decided (None: proven EMPTY)."""
+    the drain's verdict is decided (None: proven EMPTY) — only when every
+    consumer COMPLETED: one that failed leaves the cycle's messages
+    unsecured (Codex R536 MT-I67) — abandoned (a loss act: every proof in
+    flight fails, a new boundary before the next release), never processed."""
+    failed = sorted(set(_err_unsecured))
+    _err_unsecured.clear()
+    if failed:
+        why = f"{' and '.join(failed)} failed"
+        _trace.emit("errsrc.consumer_failed", level="error", consumers=failed,
+                    messages=len(getattr(batch, "messages", ()) or ()))
+        _err_abandon(src, batch, why)
+        return f"{_errc.UNSECURED} — {why}"
     settle = getattr(src, "settle", None)
     if settle is None:
         return getattr(batch, "why", None) or "no message source"
@@ -2815,20 +2840,46 @@ def _err_on_loss(why: str) -> None:
     per loss version (F-FLOOD v2 §2, v3 §2, v4 §1): the coordinate ledger
     books ALL, every operation in flight fails and never succeeds later
     (drains, coordinate reads, the calibration's open run). The message
-    center's words are the source's, per episode (on_notice)."""
-    rev = _coord_ledger.book(_cb.ALL, "messages_lost")
-    _trace.emit("coord.booked", op="messages_lost", rev=rev, effect="ALL")
+    center's words are the source's, per episode (on_notice).
+
+    Every step runs whatever another one did, each operation on its own
+    (Codex R536 MT-I68: a failing ALL booking left a waiting read unfailed);
+    a step that failed raises at the END — the source keeps the loss OWED
+    (no release, no proof, no write) and runs this again until it completes:
+    every step is idempotent (ALL booked again, what is in flight NOW
+    failed)."""
+    failed: List[str] = []
+
+    def step(name: str, fn: Callable[[], None]) -> None:
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - the others still run; the source keeps it owed
+            failed.append(name)
+            _trace.emit_exc("errsrc.loss_step_failed", e, step=name, why=why[:120])
+
+    def book() -> None:
+        rev = _coord_ledger.book(_cb.ALL, "messages_lost")
+        _trace.emit("coord.booked", op="messages_lost", rev=rev, effect="ALL")
+    step("ALL booking", book)
     # the message center's words come per EPISODE (the source's on_notice), not per act
     for creq in list(_cal_drains):
-        if not creq.answered:
-            creq.answered = True
-            creq.done(_errc.LOST)
+        def cal_drain(creq: Any = creq) -> None:
+            if not creq.answered:
+                creq.answered = True
+                creq.done(_errc.LOST)
+        step("calibration drain", cal_drain)
     for dreq in list(_coord_drains):
-        if not dreq.fut.done():
-            dreq.fut.set_result(_errc.LOST)
+        def coord_drain(dreq: Any = dreq) -> None:
+            if not dreq.fut.done():
+                dreq.fut.set_result(_errc.LOST)
+        step("coordinate drain", coord_drain)
     for rreq in list(_coord_reads):
-        rreq.lost = True
-    _cal.note_messages_lost(why)
+        def coord_read(rreq: Any = rreq) -> None:
+            rreq.lost = True
+        step("coordinate read", coord_read)
+    step("calibration run", lambda: _cal.note_messages_lost(why))
+    if failed:
+        raise RuntimeError(f"loss consequences failed: {', '.join(sorted(set(failed)))}")
 
 
 def _get_lcnc_pid() -> Optional[int]:
@@ -6607,8 +6658,8 @@ def _coord_consume(polled: Optional[Link], messages: list) -> list:
             if polled_seq is None or req.link_seq != polled_seq:
                 req.link_changed = True
         return out
-    except Exception as e:  # noqa: BLE001 - never stops the status loop; the messages pass on
-        _trace.emit_exc("coord.cycle_failed", e)
+    except Exception as e:  # noqa: BLE001 - never stops the status loop; the messages pass on, UNSECURED
+        _err_consumer_failed("coordinates", "coord.cycle_failed", e)
         return messages
 
 
@@ -10188,8 +10239,9 @@ def _cal_consume(polled_at: float, polled: Optional[Link], fields: Dict[str, Any
         c = Cycle(polled_at=polled_at, link_seq=polled.seq if polled is not None else None, fields=fields, estop=estop,
                   enabled=enabled, messages=tuple((k, str(x)) for k, x in messages), drained=None)
         return _CalStep(c, _cal.consume(c))
-    except Exception as e:  # noqa: BLE001 - a calibration's fault never stops the status loop: said, nothing offered
-        _trace.emit_exc("cal.cycle_failed", e)
+    except Exception as e:  # noqa: BLE001 - a calibration's fault never stops the status loop: said, nothing
+        # offered — and its messages UNSECURED at the cycle's settle (MT-I67)
+        _err_consumer_failed("calibration", "cal.cycle_failed", e)
         return _CalStep(None, messages)
 
 
