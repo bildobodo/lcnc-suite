@@ -99,7 +99,8 @@ export function pageCheck(i: PageCheckInputs): PageCheck {
  *  read" by their form (startCheck.test.ts reads the sources). */
 export const COORD_REASONS: ReadonlySet<string> = new Set([
   "Coordinate basis not confirmed", "Coordinates not confirmed — no full read here",
-  "Coordinate read unknown — restart LinuxCNC", "Full coordinate read unavailable",
+  "Coordinate read unknown — restart LinuxCNC", "Full coordinate read unavailable — restart LinuxCNC",
+  "Full coordinate read failed — read again in Offsets",
   "Full coordinate read failed — no reply", "Rotation outside the checked range",
   "publication built for another fixture", "coordinates not read", "publication built from another G92",
   "publication built from another tool length", "publication without a fixture", "publication not comparable",
