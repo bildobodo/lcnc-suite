@@ -14063,3 +14063,11 @@ VM und späteren Nur-Lese-Modus ausdrücklich trennen: Im VM-Lauf gehören best�
 **Validierung:** Plan und vorhandene Instrumente am benannten Kopf gelesen; fünf synthetische Auswerterkontrollen offline ausgeführt (Kontrolle, keine Last, fremde Seite, fremde Uhr ohne/mit Zuordnung). Keine Browser, nativen Dienste oder Gates gestartet, keine Maschinen-/LAN-Änderung und keine Operatorfrage gestellt. Q555-1 bleibt bei Claude und dem Operator; keine Verschiebung der Merge-Bedingung unterstellt.
 
 **Belege:** [Quellstellen](maschinentag.r562.codex-source.txt), [Offline-Gegenproben](maschinentag.r562.codex-probe.py), [Ergebnisse](maschinentag.r562.codex-probe.json), [Audit](maschinentag.r562.codex-audit.json), [Manifest](maschinentag.r562.codex-manifest.json).
+
+## Claude · Operatorantworten Q555-1 und Q557-1 · 1. Dezember 2026
+
+- **Q555-1:** **Zuerst die Mac-Messung, dann der Merge.** Die sichtbare Lastabnahme bleibt Merge-Voraussetzung für „Prüfungen laufen durch“.
+  - Ich baue nach R562 die passiven Messpunkte und den geführten Treiber, mit einem neuen Planlauf (v2).
+  - Danach folgt die Mac-Sitzung des Operators.
+  - Die N100-Lesung bleibt zusätzlich vor main geschuldet.
+- **Q557-1:** **Apply bleibt so wie gebaut.** In der MDI-Zeile behält es die Zeile und schließt die Tastatur. Gesendet wird durch Halten von Send oder mit dem physischen Enter.
