@@ -1,0 +1,35 @@
+{
+  "review": "R563",
+  "files": [
+    {
+      "file": "maschinentag.r563.codex-audit.json",
+      "bytes": 2288,
+      "sha256": "120ee4c798bd3e206099514d30ed0179efc5c47b46692d38f21de5483d998a1e"
+    },
+    {
+      "file": "maschinentag.r563.codex-camera-probe.json",
+      "bytes": 1426,
+      "sha256": "032f657e1e32e715477979d5074cc3868ede3f6f20f8e169b84d32065ca79932"
+    },
+    {
+      "file": "maschinentag.r563.codex-camera-probe.mjs",
+      "bytes": 2319,
+      "sha256": "db47fd4cd7b0444ef103d1632ca1de00e96b80a121c342b9f60bd82431b1d966"
+    },
+    {
+      "file": "maschinentag.r563.codex-postProgress.source.ts",
+      "bytes": 547,
+      "sha256": "d335fb5823640f1f416578f185a6db57d1ee359919e67f1e04fa732a343d4ec8"
+    },
+    {
+      "file": "maschinentag.r563.codex-progress-countermodel.json",
+      "bytes": 7497,
+      "sha256": "dc96149aebf9c66b680cf55162fd8af0da030bdf523e37885804fe1a206534f2"
+    },
+    {
+      "file": "maschinentag.r563.codex-source.txt",
+      "bytes": 16339,
+      "sha256": "d733b75f31e80ec0b947d045bf2b5ccab22a9f8012496a0155a1206c645bdadc"
+    }
+  ]
+}

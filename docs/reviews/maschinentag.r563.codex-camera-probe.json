@@ -1,0 +1,89 @@
+{
+  "kind": "real OrbitControls, inert DOM, synthetic event timestamps; no browser",
+  "held_without_movement": {
+    "marks": [
+      {
+        "type": "start",
+        "t": 0
+      },
+      {
+        "type": "end",
+        "t": 20000
+      }
+    ],
+    "changes": 0,
+    "before": [
+      0,
+      6.123233995736766e-16,
+      10,
+      -3.061616997868383e-17,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+    ],
+    "after": [
+      0,
+      6.123233995736766e-16,
+      10,
+      -3.061616997868383e-17,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+    ],
+    "camera_changed": false,
+    "first_start_to_last_end_ms": 20000
+  },
+  "two_short_drags_with_gap": {
+    "marks": [
+      {
+        "type": "start",
+        "t": 0
+      },
+      {
+        "type": "end",
+        "t": 500
+      },
+      {
+        "type": "start",
+        "t": 19500
+      },
+      {
+        "type": "end",
+        "t": 20000
+      }
+    ],
+    "changes": 2,
+    "before": [
+      0,
+      6.123233995736766e-16,
+      10,
+      -3.061616997868383e-17,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+    ],
+    "after": [
+      -2.079116908177593,
+      6.123233995736766e-16,
+      9.781476007338057,
+      -3.044845139611787e-17,
+      -0.10452846326765346,
+      -3.2002611990130877e-18,
+      0.9945218953682733,
+      0,
+      0,
+      0
+    ],
+    "camera_changed": true,
+    "first_start_to_last_end_ms": 20000
+  }
+}

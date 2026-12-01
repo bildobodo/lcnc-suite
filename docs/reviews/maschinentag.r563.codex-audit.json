@@ -1,0 +1,40 @@
+{
+  "review": "R563",
+  "document_head": "5da0a1e6faf7e9bed9692a0cf3b0b3ac7b0d9ea8",
+  "scope": "plan v2 delta at 180c3938, not implementation review",
+  "plan": "maschinentag.r563.plan-guided-v2.md",
+  "inputs_sha256": {
+    "lcnc-webui/src/viewer/collisionWorker.ts @ 180c3938": "fc52f9279faf0d31025225c3b31414455be54c4528711eebba3199312dfcb292",
+    "lcnc-webui/src/viewerPerf.ts @ 180c3938": "3e777caadc2f7c920f0a079242ee263c3f42579ae860f9a0e5f543e245500782",
+    "lcnc-webui/src/wsWorker.ts @ 180c3938": "46ef64ccea1096ab559d36b79f79de15854dd39de0f1fb49cb7b9164ab339847",
+    "lcnc-webui/src/lcncWs.ts @ 180c3938": "812491e9aa508ac0e14dc80b9ce123589e1f3aaa268cc8868bcd3e042c0808af",
+    "/home/cnc/lcnc-suite-cam/lcnc-webui/node_modules/three/examples/jsm/controls/OrbitControls.js": "c5d5a92da069a9316344b327772486d6c1b78982ad4f2a83b9832e0a47219edd",
+    "/home/cnc/claude-work/bpc/bpc2.py": "b4211f7697bad1e26ede088375d486ea0011bafccf392efff7dc1800f5808dff",
+    "maschinentag.r562.plan-guided-v1.md": "b7b4bd19659edec10a1aca3c5edf5a5338f11557e070606d3f1aadb445e186c4",
+    "maschinentag.r563.plan-guided-v2.md": "0c98784b7c46267e807680d5f3d19722377974f2f5e9d19e70322acd689d993d"
+  },
+  "camera_probe_command": "node /tmp/codex-r563-review/camera-probe.mjs",
+  "camera_probe": "real installed OrbitControls with inert DOM and synthetic timestamps; no browser, no real 20-second gesture",
+  "progress_countermodel": "synthetic witness-form ambiguity; no implemented R563 evaluator exists",
+  "accepted": [
+    "page/candidate binding contract",
+    "out-of-band prompts",
+    "VM vs machine read-only roles",
+    "operator decision: Mac before merge",
+    "per-shard data in principle, hidden remeasure after product delta"
+  ],
+  "rests": [
+    "MT562-01: concrete clock mapping and genuine camera/idle boundaries",
+    "MT562-03: per-shard freshness, lifecycle, bounds and edge proof"
+  ],
+  "operator_contacted": false,
+  "live_services_touched": false,
+  "heavy_tests_run": false,
+  "limits": [
+    "No native/real browser/gate execution",
+    "No new load or timing acceptance",
+    "Fixture numbers are a proposed offline result, native/browser validation still owed"
+  ],
+  "orbitcontrols_version": "0.182.0",
+  "orbitcontrols_version_matches_candidate_package_lock": true
+}
