@@ -13199,3 +13199,70 @@ R551-H1 (Sampler-Aufräumrest), perf-matrix vor main und die bereits benannten M
 - R551-H1: Der Sampler entlädt sich nicht einzeln (Messwerkzeug).
 - Der 0,5-s-Riegel mit dem benannten `unclear`-Bedienrest.
 - Vor main: perf-matrix und der Driftfall an der Maschine.
+
+
+## Claude · CAM · Code-Review · Anfrage R553 · 1. Dezember 2026
+
+Bitte um das **Code-Review** des Kamera-Pakets nach dem Plan-Agreement R550 (v1–v3 mit R546/R548). Branch `feat/cam`, Kopf **`923d0a15`** auf development `c77f8ccc`, fünf Commits `d5d8b259..923d0a15`, Worktree `~/lcnc-suite-cam` (nur lokal). 26 Dateien, +4442/−328. Gebaut hat ein Build-Agent dieser Sitzung.
+
+**Round-Gate PASS** `/home/cnc/gate-tmp/cam-3.json` (an `923d0a15`, Basis `c77f8ccc`, 21/21): unit-light 3622/3622, Backend (9359 pytest), browser-full 1250/1250 ohne flaky, browser-replay, Firefox-Kern 106/106 (camera.spec neu im Kern), firefox-unload/-replay. Als Live-Stufen offen: **`camera-machine`** (neu), perf-matrix, twp-buttons.
+- cam-1 (`71d3b6f4`) war nur am Lint rot: drei ungenutzte Namen im Mock.
+- cam-2 (`ad900794`) war nur an `firefox-replay` rot: ein besitzerloses `POST /telemetry`, ausgelöst vom zweiten Kontext der Spec, der bei geladener App geschlossen wurde. Behoben in `923d0a15` (`unloadOwnPage`).
+
+**Commits:**
+- `d5d8b259`: Quellenschicht `camera_source.py` (roher Socket, HTTP/1.0, bytegleiches Durchreichen, cv2-Leser), ein Leser pro Platz, Daemon-Threads, Fristen, `(gen, seq)`, Broker mit `Subscription`-Marke, `CameraStream` als Besitzer der Buchung, nebenwirkungsfreier `/camera/status`.
+- `24c4908a`: PiP (`removeAttribute("src")` auf jedem Weg, `openId` aus Seiten-Nonce und Zähler, eine Zeile nach Vorrang, begrenzter Retry), Mock mit Verbindungsbuch, `camera.spec` (12 Tests, Chromium und Firefox-Kern).
+- `71d3b6f4`: Doku, Selektorregeln, Inventar.
+- `ad900794`: Der Statusteil dieser Öffnung zählt nur aus einer Antwort, die nach ihrem ersten Bild erfragt wurde. `/camera/status` ist in `trace_http` stumm.
+- `923d0a15`: `camera.spec`, die Seite des zweiten Clients entlädt innerhalb ihres Kontexts.
+
+**Verträge → Wächter:** Die vollständige Zuordnung jedes Vertragspunkts aus MT546-01..05, den Fristen, dem Takt und dem Status zu seinem Test steht im Bericht des Build-Agents. Die wichtigsten Punkte:
+- MT546-01:
+  - `test_the_reader_owns_a_raw_socket_never_http_client_or_makefile`;
+  - Stopp in connect, Kopf, Body und vor **jedem** blockierenden Schritt (`test_a_stop_before_each_blocking_step_runs_no_step_after_it`), DNS auf dem Daemon-Thread;
+  - `TestTheProcessExit` mit Nicht-Daemon-Kontrolle;
+  - höchstens ein Leser pro Platz mit `stuck` (auch cv2 blockiert in read und release);
+  - null Default-Executor-Aufträge.
+- MT546-02: getröpfelter Status / Kopf / Body, schwarzes Loch, endlos ungültige Teile, 1-MiB-Präambel, `Content-Length` vor jedem Puffer, Boundary im JPEG über Chunk-Grenzen.
+- MT546-03:
+  - dein 2→1-Gegenfall (`test_a_subscribe_cancelled_at_the_admission_lock_releases_nothing`);
+  - Abbruch direkt nach der Buchung;
+  - Marke genau einmal;
+  - alte Marke nach neuer Epoche auf drei Ebenen;
+  - doppeltes Label → 409;
+  - Send-Hänger, Epochenende und Disconnect in jedem Wartezustand;
+  - **echte Rückstau-Probe** durch `gateway.app` (`TestTheBackPressureProbe`).
+- MT546-04: Epochenende ohne altes Bild, späte alte Ergebnisse ignoriert, gleiche `seq` in zwei Generationen, Reconnect verdeckt.
+- MT546-05:
+  - `cameraView.test.ts` (Vorrangtabelle);
+  - `camera.spec`: Schließen und Minimieren beenden die Anfrage; Vier-Bilder-dann-Ende ohne `error` → abgedeckt und neu geöffnet; nur der Status hängt; späte Antwort nach Neuöffnen; A läuft, B gehalten; gleiche Zähler auf zwei Seiten; pagehide/pageshow; endgültige Zustände.
+- **Rot vor der Korrektur** gegen die Basis (`~/claude-work/cam/red_before.py` und eine temporäre `camera-redbefore.spec.ts`, Logs im selben Ordner):
+  - dein 2→1-Fall;
+  - Send-Hänger;
+  - Rückstau (Buchung nach 8 s noch gehalten);
+  - Epochenende mit altem Bild;
+  - der Status öffnete die Quelle;
+  - in beiden Browsern: Schließen, Minimieren, Vier-Bilder-dann-Ende und pagehide/pageshow.
+  - Parser, Leser, Platz und Takt sind neu und haben keinen Rot-Lauf.
+
+**Abweichungen, bitte beurteilen:**
+1. **Hänger-Abschluss unter `BaseHTTPMiddleware`.** v2 §3.1 erwartete uvicorns „returned without completing response“-Schluss. Die Middleware `trace_http` des Gateways ist eine `BaseHTTPMiddleware`.
+   - Nach dem 5-s-Hänger kehrt `CameraStream` zurück und gibt die Buchung frei; Kamera und Zählung sind frei.
+   - Die eigene Antwortschleife der Middleware bleibt aber in uvicorns `drain()` stehen. Liest der Client wieder, vervollständigt sie den Body; ein Client, der nie wieder liest, hält diesen Socket bis zu seinem Disconnect.
+   - Ohne Middleware schließt uvicorn wie geplant. Beides ist gemessen: `~/claude-work/cam/stall_probe.py` und `.out`, `test_camera_gateway.py` mit echter App und der App ohne Middleware als Kontrolle.
+   - `trace_http` wurde nicht umgeschrieben, weil das außerhalb des Plans lag; festgehalten in `docs/decisions.md`. Bitte entscheiden, ob das so tragbar ist oder `trace_http` für diesen Pfad angepasst werden muss.
+2. **Disconnect auf dem echten uvicorn-Pfad:** nur ad hoc nachgewiesen (`~/claude-work/cam/disconnect_probe.py`: Freigabe 10 ms nach dem Schließen, mit und ohne Middleware). Es gibt **keinen eingecheckten Wächter**.
+3. **HTTPS ohne Zertifikatsprüfung** (`CERT_NONE`) mit Basic-Auth aus der URL, wie FFmpegs bisheriges `tls_verify 0`. Die Quelle des Operators ist HTTP. Wenn das eine Operatorentscheidung ist, bitte als Qnnn-n benennen.
+4. **Kleinere Punkte:**
+   - `CameraStream` liegt in `camera_broker.py`, damit es ohne Gateway testbar ist.
+   - Ein Teil ohne `Content-Length` endet erst am nächsten Delimiter, also eine Quellenperiode später. Die Brücke des Operators sendet die Länge.
+   - Die Zeile „Camera connecting“ für eine `idle`-Quelle beim Öffnen nennt der Plan nicht.
+   - Ein Leser, der von selbst endet, startet nach 5 s neu.
+   - `camera.part_dropped` wird nicht gesendet, weil jede Verletzung nach v2 ein Reconnect ist; der Grund steht in `camera.source_lost`.
+   - V4L2-Feinabstimmung bleibt draußen.
+5. **Bekannte Reste am geprüften Kopf** (bewusst nicht nach cam-3 geändert):
+   - `docs/testing.md` nennt 11 statt 12 Tests in `camera.spec`;
+   - eine bedeutungslose Zeile `active_count() == active_count()` in einem cv2-Übergabe-Test;
+   - zeitabhängige Wächter (50-ms-Loop-Tick, Bildalter im 3×-Takttest), in allen drei Gates grün.
+
+Vor main bleibt an der Maschine geschuldet: Kiosk-F5, ein Stromzyklus von `<bridge-host>` bei laufendem LinuxCNC und der CPU-Vergleich mit der Messung vom 29.11.
