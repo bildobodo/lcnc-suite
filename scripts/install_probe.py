@@ -341,6 +341,35 @@ def _close(ctx):
         p.wait()
 
 
+# How long the probe waits for the heavy lock (see main): well inside the
+# merge gate's INSTALL_PROBE_S (3000 s; a probe runs about 100 s).
+PROBE_LOCK_WAIT_S = 1800.0
+
+
+def locked_run(host, steps, run_dir: Path, commit: str, wait: float = PROBE_LOCK_WAIT_S) -> dict:
+    """The probe's steps under the heavy lock, which the probe takes ITSELF,
+    through its restore (Codex R330 FI-I60) — with a BOUNDED wait: the merge
+    gate releases its heavy section before it starts this unit, and a lock
+    taker already waiting gets the lock first (a flock keeps no queue order).
+    With wait=0 that lost a whole merge gate (mg-fu1, 2026-11-30: another
+    session's run waited and took the gap). The probe waits behind such a run
+    instead, up to `wait`, inside the gate's INSTALL_PROBE_S; past it NOTHING
+    is taken or touched and the record names the holder. `lock_wait_s` is
+    recorded either way."""
+    lock_from = time.monotonic()
+    try:
+        with heavy_lock("install_probe", wait=wait):
+            lock_wait_s = round(time.monotonic() - lock_from, 1)
+            report = run(host, steps, run_dir)
+    except TimeoutError as e:
+        lock_wait_s = round(time.monotonic() - lock_from, 1)
+        report = {"started": time.time(), "steps": [], "rows": [ic.row("heavy-lock", "FAIL", str(e))],
+                  "error": f"Refused: {e} (waited {lock_wait_s:.0f} s)",
+                  "restore": {"outcome": "nothing taken", "isolation": None}, "commit": commit}
+    report["lock_wait_s"] = lock_wait_s
+    return report
+
+
 def unit_of(cgroup: str) -> str | None:
     """The unit a process runs in, from /proc/<pid>/cgroup: the LAST
     `.service` of the path — a user unit sits under user@<uid>.service."""
@@ -393,8 +422,7 @@ def main(argv=None) -> int:
     host = ic.InstallProbeHost(run=a.run_dir)
     steps = [clone(commit, a.abort_at), install(a.abort_at), start(a.abort_at), safety(), browser()]
 
-    with heavy_lock("install_probe", wait=0):
-        report = run(host, steps, a.run_dir)
+    report = locked_run(host, steps, a.run_dir, commit)
     report["verdict"] = verdict(report)
     report["run_id"] = a.run_id
     report["abort_at"] = a.abort_at

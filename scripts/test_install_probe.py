@@ -625,7 +625,14 @@ def test_the_probe_runs_after_the_gates_heavy_section_and_holds_its_own_lock():
     assert any(isinstance(n, ast.Call) and ast.unparse(n.func) == "install_probe" for n in ast.walk(tail))
     assert not [n for n in ast.walk(tail) if isinstance(n, ast.With)], "merge_tail takes no lock for the probe"
     probe = (ROOT / "scripts/install_probe.py").read_text()
-    assert 'with heavy_lock("install_probe", wait=0):' in probe and "--under-gate" not in probe
+    # the probe's own take, with its BOUNDED wait (mg-fu1: wait=0 lost a gate
+    # to a waiter that took the gap) — inside the gate's probe budget
+    assert 'with heavy_lock("install_probe", wait=wait):' in probe and "--under-gate" not in probe
+    assert "report = locked_run(host, steps, a.run_dir, commit)" in probe
+    import install_probe as ip
+    sys.path.insert(0, str(ROOT / "scripts/test_select"))
+    import round_gate as rg
+    assert 0 < ip.PROBE_LOCK_WAIT_S and ip.PROBE_LOCK_WAIT_S + 600 < rg.INSTALL_PROBE_S
 
 
 def test_the_restore_always_takes_the_lock(tmp_path, monkeypatch):
@@ -1007,3 +1014,54 @@ def test_a_hanging_systemctl_is_no_state_and_reaches_the_end(tmp_path, monkeypat
     c = rg.install_probe(tmp_path / "gate.logs", SHA, unit="install-probe-test", unread_s=60, sleep=lambda s: None)
     assert c["status"] == "FAIL" and "not read" in c["why"][0]
     assert all(kw.get("timeout") for _, kw in calls), [c for c, kw in calls if not kw.get("timeout")]
+
+
+def _holder(ready, release):
+    """Another taker holding the (test's own) heavy lock until `release`."""
+    import test_support.heavy_lock as hl
+
+    def hold():
+        with hl.heavy_lock("another run (test)", wait=0):
+            ready.set()
+            release.wait(10)
+    t = threading.Thread(target=hold, daemon=True)
+    t.start()
+    assert ready.wait(5)
+    return t
+
+
+def test_the_probe_waits_behind_a_lock_holder_and_runs_once_it_is_free(tmp_path, monkeypatch):
+    """mg-fu1: a taker that got the gap between the gate's heavy section and
+    the probe — the probe WAITS for it (bounded) instead of failing the gate."""
+    import time as _t
+    import install_probe as ip
+    ran = []
+    monkeypatch.setattr(ip, "run", lambda host, steps, run_dir: ran.append(1) or {"rows": [], "restore": {"outcome": "complete", "isolation": []}})
+    ready, release = threading.Event(), threading.Event()
+    t = _holder(ready, release)
+    threading.Timer(0.6, release.set).start()
+    t0 = _t.monotonic()
+    report = ip.locked_run(None, [], tmp_path / "run", "c0ffee", wait=5.0)
+    t.join(5)
+    assert ran == [1], "it ran once the holder was gone"
+    assert report["lock_wait_s"] >= 0.5 and _t.monotonic() - t0 >= 0.5
+    assert "error" not in report
+
+
+def test_a_holder_past_the_bound_refuses_the_probe_naming_it_and_touches_nothing(tmp_path, monkeypatch):
+    import install_probe as ip
+    from native_run import verdict
+    ran = []
+    monkeypatch.setattr(ip, "run", lambda *a, **k: ran.append(1) or {})
+    ready, release = threading.Event(), threading.Event()
+    t = _holder(ready, release)
+    try:
+        report = ip.locked_run(None, [], tmp_path / "run", "c0ffee", wait=0.3)
+    finally:
+        release.set()
+        t.join(5)
+    assert ran == [], "nothing taken or touched"
+    assert report["error"].startswith("Refused: the heavy lock is held") and "another run (test)" in report["error"]
+    assert report["restore"] == {"outcome": "nothing taken", "isolation": None}
+    assert report["lock_wait_s"] >= 0.25
+    assert verdict(report) == "FAIL"
