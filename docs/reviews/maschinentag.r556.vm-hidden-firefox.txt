@@ -1,0 +1,34 @@
+run 20261201T104227-hidden-firefox  commit 4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6  set hidden  browser firefox 160.0  restore complete/complete
+launch: playwright firefox.launch (moz-firefox, BiDi), plain context; hidden = a tab the page opens (window.open); prefs SET BY THE PROBE {'dom.min_background_timeout_value': 1000, 'dom.min_background_timeout_value_without_budget_throttling': 1000, 'dom.timeout.enable_budget_timer_throttling': True, 'layout.testing.top-level-always-active': False} (Firefox's documented defaults, not read from this build (BiDi refuses about:config))
+pre-check: 34.6 frames/s, WebGL llvmpipe, or similar, cores 6, precheck record
+seam: maxSamples lifted to 2000000000 (measurement seam, deviation 15; the page held 2000000000)
+shard rule: held (2 requests, 0 with max_shards)
+base_hidden_real: accepted=True hidden=hidden (a tab the page opened (window.open) in front) canary 9.476/s -> 0.998/s
+check_hidden_synthetic: accepted=True
+  req 2: ok=True why=[] computingAtExit=1 issueGapMs=208
+    shard 2/0/0/mqhdllzn: ok=True confirmed=99 leftAt=exit computingAtExit=True finishedBefore=False
+    shard 2/1/0/cfrrx63a: ok=True confirmed=0 leftAt=None computingAtExit=False finishedBefore=True
+  follow-up: {'tick': 144, 'recv': 122067, 'request': 2, 'shard': 0}
+  rate {'shard': '2/0/0/mqhdllzn', 'progress_per_s': 0.002303, 'full_check_s': 434.3, 'progress_from': 0.0496, 'progress_to': 0.0954}
+check_hidden_real: accepted=True hidden=hidden (a tab the page opened (window.open) in front) canary 9.476/s -> 0.997/s
+  req 2: ok=True why=[] computingAtExit=1 issueGapMs=207
+    shard 2/0/0/mqhdllzn: ok=True confirmed=297 leftAt=exit computingAtExit=True finishedBefore=False
+    shard 2/1/0/cfrrx63a: ok=True confirmed=0 leftAt=None computingAtExit=False finishedBefore=True
+  follow-up: {'tick': 456, 'recv': 192032, 'request': 2, 'shard': 0}
+  rate {'shard': '2/0/0/mqhdllzn', 'progress_per_s': 0.002424, 'full_check_s': 412.6, 'progress_from': 0.1181, 'progress_to': 0.2635}
+check_hidden_real_long: accepted=True hidden=hidden (a tab the page opened (window.open) in front) canary 9.481/s -> 0.994/s, after 303.6 s 0.98/s
+  req 4: ok=True why=[] computingAtExit=1 issueGapMs=211
+    shard 4/0/0/mqhdllzn: ok=True confirmed=1630 leftAt=exit computingAtExit=True finishedBefore=False
+    shard 4/1/0/cfrrx63a: ok=True confirmed=17 leftAt=end computingAtExit=False finishedBefore=False
+  follow-up: {'tick': 2111, 'recv': 542332, 'request': 4, 'shard': 0}
+  rate {'shard': '4/0/0/mqhdllzn', 'progress_per_s': 0.002368, 'full_check_s': 422.2, 'progress_from': 0.0194, 'progress_to': 0.8008}
+  rate {'shard': '4/1/0/cfrrx63a', 'progress_per_s': 0.076465, 'full_check_s': 13.1, 'progress_from': 0.742, 'progress_to': 0.9904}
+between phases: safety.explicit_armed@10:42:51.521 investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (10:43:17); no phase {}
+between phases: wd.hb_edge@10:42:51.554 investigated: hal_watchdog rising edge, trip_count 0 — the gateway's heartbeats beginning at start, before the page probe's first record (10:43:17); no phase; no trip {}
+between phases: safety.latch_faulted_on_connect@10:42:51.842 investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset (wd.trip_reset 10:42:51.891), before the page probe's first record (10:43:17); no phase {}
+between phases: lag.window@10:42:52.000 investigated: gateway start +0.8 s — the driver's first connect (viewer_init client 0 at 51.879) and estop_reset (wd.trip_reset 51.891, coord.booked state 51.913); culprit named reader_recv.readline, 71.7 ms; before the page probe's first record (10:43:17); no phase {'drift_ms': 71.7, 'dominant_phase': 'reader_recv.readline'}
+between phases: HB-WAKE@10:42:52.000 investigated: gateway +799 ms, the same stall as lag.window@10:42:52.000 (gap 105 ms), before the page probe's first record (10:43:17); no phase {'gap_ms': 105}
+between phases: HB-WAKE@10:42:55.448 investigated: gateway +4247 ms (gap 101 ms, no lag.window over 50 ms) — the driver's setup MDI (coord.booked mode 55.370, probe.set_vars #3116 55.448, action.ended mdi held 181 ms at 55.551), before the page probe's first record (10:43:17); no phase {'gap_ms': 101}
+sweep_done 4: samples 500235451 shards 2 1223524/shard-s 1144321/wall-s truncated None coarsened False findings 0
+missing phases: []  probe errors: []  run error: None
+PHASES_OK=True

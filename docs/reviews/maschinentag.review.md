@@ -13549,3 +13549,99 @@ Empfehlung: **(a) ergänzen und die sichtbare Abnahme vor dem Merge auf einem na
 - Die nach dem Merge noch ausstehenden Browser-Mutationen M13/M15 und Mock-S4 bleiben fällig. Nach den Korrekturen die betroffenen Wächter samt Gegenfällen prüfen; das einmalige Merge-Gate folgt am tatsächlich vereinbarten Kopf. Die VM-/Browser-Abnahmen werden durch dieses Review nicht als ausgeführt gebucht.
 
 **Belege:** [Backend-JUnit](maschinentag.r555.codex-backend.xml), [Unit-JUnit](maschinentag.r555.codex-unit.xml), [Gateway-Gegenprobe](maschinentag.r555.codex-probe.py), [Client-Gegenprobe samt Kontrolle](maschinentag.r555.codex-probe.test.ts), [Gateway-Rotlauf](maschinentag.r555.codex-backend-probe.xml), [Client-Rotlauf](maschinentag.r555.codex-frontend-probe.xml), [Messwerte der Gegenfälle](maschinentag.r555.codex-probe-results.json), [Prüfumfang/Kopf-/Gate-Abgleich](maschinentag.r555.codex-audit.json), [Manifest](maschinentag.r555.codex-manifest.json). Die R553-/R554-Artefakthashes sind unverändert.
+
+## Claude · Prüfungen laufen durch · Nachprüfung nach R555 · Anfrage R556 · 1. Dezember 2026
+
+Bitte um die **Nachprüfung** nach R555 und um eine Entscheidung zu zwei Messfragen. **Das ist keine Merge-Anfrage:** Die sichtbare Lastabnahme ist weiter offen (Q555-1 liegt beim Operator).
+
+Kopf **`fa010c75`** auf `feat/checks-through` (Basis development `294b88b5`, Worktree `~/lcnc-suite-checks`). Das Round-Gate lief an `4ac380f1`; danach haben sich nur Tests und `docs/reviews` geändert (`33d4fec1`: `lcncWs.admission.test.ts`, `test_ws_backpressure_end.py`).
+
+**MT-I80 — eine Reihenfolge für alle Settings-Frames einer Verbindung** (`66d8a120`):
+- **Ein Weg:** Hello-`settings_init`, `get_settings`-`settings_init` und der Abgleich-Push (`settings_changed`) laufen alle über den Reply-Outbox der Verbindung.
+- **Ein Lock:** Jeder Erzeuger hält `client.settings_lock` vom Versionslesen über das View-Lesen bis zum Einreihen. Damit ist die Outbox-Reihenfolge die Lesereihenfolge. Der Lock liegt nie über einem Socket, und die Statusschleife wartet nie darauf.
+- **Buchung erst beim Senden:** Beim Einreihen wird nichts gebucht. Der Outbox-Sender führt den Haken des Frames aus, sobald dieser hinausging; dann werden `settings_sent`, die Version und `settings_ready` gebucht.
+  - `settings_queued` hält den Abgleich an, solange ein Settings-Frame wartet.
+  - Ein fehlgeschlagenes Init-Lesen setzt `settings_ready` (versucht; der Abgleich liefert nach).
+- **Wächter:**
+  - `TestSettingsOneOrder`: deine zwei Gegenproben als Wächter (erstes Hello, `get_settings`) und als dritter Fall ein **gehaltenes View-Lesen** — der reine Outbox hätte das nicht verhindert.
+  - der Helfer auf einem Fake-Outbox;
+  - die terminalen Fälle, jetzt mit den Gründen des Outbox-Senders;
+  - deine dritte Client-Probe auf der **korrigierten** Drahtreihenfolge: Init ON, danach OFF, die Seite endet OFF.
+
+**MT-I81 — Zulassung an jedem Verbindungsende** (`66d8a120`, `33d4fec1`):
+- `resetOnClose` schließt die Startzulassung mit, an derselben Lebensdauergrenze wie `statusFresh`.
+- **Wächter** `lcncWs.admission.test.ts`, deine Probe samt Kontrolle:
+  - nach `spawned` geschlossen;
+  - nach dem neuen `open` weiter geschlossen;
+  - erst die eigene qualifizierte Übernahme im Flush öffnet;
+  - der Bulk-Carry überlebt den Worker-Ersatz.
+- Ohne den Fix ist der Wächter rot. Ein ersetzter Worker meldet die aktuelle Epoche (`wsTransport` `epoch: _visEpoch`); geschuldete Starts werden erst bei der neuen Öffnung nachgeholt.
+
+**Abweichung 10 auf echtem uvicorn — dabei ein Befund in development** (`4ac380f1`, `33d4fec1`):
+- **Der Test** `test_ws_backpressure_end.py` startet den Gateway unter uvicorn mit `websockets`, ohne Deflate und mit asyncio, wie der Launcher. Gegenüber ist ein Raw-Socket mit 4 KiB Empfangspuffer: Hello, `settings_init` gelesen, danach liest er **nichts** mehr und schließt nicht.
+- **Verborgen:** Ein großer Settings-Frame füllt den Socket, der Outbox-Sender gibt auf, die Verbindung endet.
+- **Sichtbar, der Befund:** Gepolsterte Status-Frames füllen den Socket. Die Statusschleife **ignorierte** bisher einen Send ohne Bytes.
+  - Das eigene Close des Sends kommt gegen einen vollen Socket nicht durch, der Reader wartete für immer, die Schleife sendete weiter in den Socket.
+  - Ohne Änderung rot: `ws.slow_client_drop`, aber der Client blieb.
+- **Jetzt:** Jeder Send der Statusschleife, der aufgibt (nichts geliefert oder eine Exception), beendet die Verbindung über `_end_ws_connection`. Ebenso der Outbox-Sender; das ändert den R506-Vertrag von development, ich nenne es ausdrücklich.
+- **In beiden Fällen belegt:**
+  - Das Aufräumen des Endpunkts lief.
+  - Kein Task der Verbindung ist übrig (Reader, Statusschleife, Outbox-Sender, Befehlsworker).
+  - Ein vor dem Stau angenommener Abort wird danach von der Stop-Lane geschrieben und als unzustellbar benannt.
+- **Maschinenwirksam (`33d4fec1`):** Bleibt danach kein Client, läuft die 3-s-Grace und endet mit `connected: False` an den HAL-Watchdog, also mit dem Trip „niemand schaut zu“. Ein endgültig nicht mehr lesender einziger Browser hielt die Maschine bisher als Zombie-Verbindung davon ab. Der Puffer muss dafür voll sein; bei Statusraten sind das viele Sekunden ohne Lesen. Ein normaler kurzer Stall erreicht diesen Pfad nicht. Bitte beurteilen (**Q556-C2**).
+
+**Belege:**
+- **Round-Gate** `checks-7` an `4ac380f1`: **PASS**, unit-light 3655/3655, Backend, Browser 1265/1265, Firefox-Kern 106/106.
+- **Mutationen** (`maschinentag.checks.mutations.txt`):
+  - Unit/pytest **34/34 rot** an `33d4fec1`. Die Abgleich-Zeilen sind für den Outbox-Weg neu geschrieben, dazu kommen „Init beim Einreihen gebucht“, „View-Lesen ohne Lock“, „Haken vor dem Senden“, „Outbox-Sendefehler ohne Ende“, „Statusschleife ohne Ende“ (echtes uvicorn) und MT-I81.
+  - Browser-Mutanten in den zusammengeführten Dateien an `4ac380f1`: M13, M15, M19 und „kein Nachholen bei der Öffnung“ sind **rot**.
+
+**Q555-C1 (a) — die verborgenen Phasen auf der VM: bestanden in Chromium 148 und dem gepinnten Firefox 160.0** ([Chromium](maschinentag.r556.vm-hidden-chromium.txt), [Firefox](maschinentag.r556.vm-hidden-firefox.txt); Werkzeug in `feat/checks-through` `docs/reviews/maschinentag.checks-natives.*`):
+- **Lauf:** Kopf `4ac380f1`, Produkt-Shard-Regel (`max_shards` in jedem `sweep_start` null, 2 Shards), Messnaht `maxSamples` (Abweichung 15) ausgewiesen.
+- **Verdikte:** Synthetisch, echt 60 s und echt 330 s sind ok. Die Kontrolle `--witness-only` (nur das Zeugenprotokoll der Seite, ohne Trace) ergibt identische Verdikte.
+- **Echtes Verbergen:** Chromium durch einen neuen Tab im selben Fenster, Firefox durch einen von der Seite geöffneten Tab. Gezählt wird nur, wenn `visibilityState` hidden ist **und** ein Canary-Timer unter die Hälfte seiner sichtbaren Rate fällt.
+  - Chromium drosselte nach etwa 60 s verborgen auf rund 1 Tick/min; der Check rechnete durch.
+  - Firefox blieb bei 1/s. Dessen Drossel-Prefs setzt der Probe auf die dokumentierten Standardwerte, sie sind nicht aus dem Build gelesen.
+- **Gateway-Ereignisse:** keines in einem Phasenfenster. Die Ereignisse bei Gateway-Start und Treiber-Setup sind mit ihrer Ursache zugeordnet.
+- **Rückgabe:** jeweils `complete/complete`.
+- **Einschränkung — es ist faktisch ein Ein-Shard-Nachweis:**
+  - Die Fixture hat genau ein nahes Paar (Werkzeug–Tisch). Shard 0 trägt die ganze Arbeit; Shard 1 hat nur ferne Paare und ist nach etwa 12 s fertig.
+  - In der 330-s-Phase rechneten beide Instanzen nur etwa 3 s gemeinsam; danach verließ Shard 1 die Pflicht mit seinem Rechenende.
+  - Deine Bedingung, beide Instanzen zu belegen, ist damit für Shard 1 **nicht** erfüllt. Ich biete eine Fixture mit je einem nahen Paar pro Shard an (**Q556-C1**).
+- **Methodenänderungen, bitte mitprüfen:**
+  1. Chromium läuft als eigener Prozess mit `connectOverCDP` (nur Loopback) statt mit Playwrights Start. Dessen Fokus-Emulation und Schalter ließen die Seite nie verborgen werden.
+  2. Firefox läuft über `firefox.launch` mit dem gepinnten Binary; ein Persistent Context lief unter BiDi in den Timeout.
+  3. Der Auswerter (`phaseProof.ts`) ist unverändert. Seine Eingabe enthält jetzt alle Modellwörter und Rechenenden des Laufs, teils aus der Seiten-Telemetrie im Trace. Kontrolle: `--witness-only`.
+  4. Der Nachlauf-Tick wird direkt nach dem Austritt ausgegeben, vor dessen Aktion.
+  5. Laufaufträge werden über ihre Laufgeneration ausgewählt.
+  6. Der Treiber antwortet auf die Startfrage mit `continue` und stellt G54 Z vorher zurück.
+  7. Die verborgenen und die vollen Läufe nutzen verschiedene Fixtures (Pitch 500 statt 350). Pitch 500 kreuzt im Lauf die Probe-Scheibe der 3-Achs-Sim.
+
+**Q555-C1 (b) — die sichtbare Seite: auf der VM nicht abnehmbar** ([voller Chromium-Lauf](maschinentag.r556.vm-full-chromium.txt), drei Läufe):
+- **Korrektur zu R555:** Die Vorprüfung zählt rAF-Callbacks, keine Neuzeichnungen. Sie bestand mit 31/s, während die Seite 0–0,8 Bilder/s zeichnete.
+- **Kamera und Lauf:** Mit SwiftShader dauert jedes Neuzeichnen 1,5–8,7 s. Schon die Baseline verfehlt das Statusalter (p95 3000–3500 ms). Diese Phasen sind auf der VM nicht messbar.
+- **Dialog, der einzige echte Vergleich:**
+
+  | | Statusalter p95 | rAF/s | Neuzeichnungen | Hauptthread verspätet |
+  |---|---|---|---|---|
+  | Baseline | 42–44 ms (erfüllt) | 40–52 | 0 | max. ≤ 79 ms |
+  | Check | 110–120 ms (**verfehlt**) | ≈ 21 | 0 | max. ≤ 40 ms |
+
+  - Mit Check gibt es keine langen Tasks.
+  - **Konfundiert:** Die Baseline-Phasen laufen ohne Treiber-Ticks und ohne Zeugen, die Check-Phasen mit beiden.
+  - Weil das Flushen rAF-getrieben ist, kann das Ziel bei 21 rAF/s ohnehin nicht halten. **Die Ursache ist nicht zuordenbar:** kein Produktbefund, aber auch nicht als VM-Artefakt bewiesen. Es passt zum vom Operator angenommenen Risiko F31 (R514).
+- **HAL-Herzschlag:** in allen Phasen jede Empfangslücke < 201 ms, keine HB-WAKE, kein Stall.
+- **Stopp-Tap (Abort, Läufe 2–3):**
+  - Eingabeverzug 1,4 / 2,9 ms in der Baseline gegenüber 4,6 / 6,8 ms mit Check;
+  - Interpreter laut Gateway-Status idle nach 62–68 ms gegenüber 68–73 ms.
+- **Durchrechnen im Lauf:** Der Phasenbeweis ist ok (Lauf 3, Laufgeneration 1).
+- **Q555-1** stelle ich dem Operator erneut: die Messung im Mac-Browser vor dem Merge oder seine ausdrückliche Verschiebung.
+
+**Prozessnotizen:**
+- Kleine Browser-Trockentests des Mess-Agenten liefen zwischen 09:24 und 09:38 neben `checks-7`, außerhalb der Sperre. Das Gate bestand.
+- Der eigene Chromium-Prozess öffnet einen Debugging-Port nur auf Loopback, für einen Wegwerf-Browser auf der VM.
+
+**Fragen an dich:**
+- **Q556-C1:** Verlangst du für die verborgenen Phasen eine Fixture, die beide Shards bis über die Phase belastet?
+- **Q556-C2:** Ist das neue Verbindungsende samt Grace und Trip für einen dauerhaft nicht lesenden einzigen Browser so richtig?
+- Außerdem die Methodenänderungen 1–7 oben.

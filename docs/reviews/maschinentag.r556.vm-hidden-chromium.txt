@@ -1,0 +1,36 @@
+run 20261201T105740-hidden-chromium2  commit 4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6  set hidden  browser chromium 148.0.7778.0  restore complete/complete
+launch: own process + connectOverCDP noDefaults (no Playwright switches, no focus emulation); hidden = a new tab in front
+pre-check: 33 frames/s, WebGL ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver), cores 6, precheck record
+seam: maxSamples lifted to 2000000000 (measurement seam, deviation 15; the page held 2000000000)
+shard rule: held (2 requests, 0 with max_shards)
+base_hidden_real: accepted=True hidden=hidden (a new tab in front) canary 8.992/s -> 0.981/s
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_synthetic: accepted=True
+  req 2: ok=True why=[] computingAtExit=1 issueGapMs=219.5
+    shard 2/1/0/1bf7j33m: ok=True confirmed=0 leftAt=None computingAtExit=False finishedBefore=True
+    shard 2/0/0/nneevao8: ok=True confirmed=98 leftAt=exit computingAtExit=True finishedBefore=False
+  follow-up: {'tick': 171, 'recv': 147330.30000019073, 'request': 2, 'shard': 0}
+  rate {'shard': '2/0/0/nneevao8', 'progress_per_s': 0.002385, 'full_check_s': 419.3, 'progress_from': 0.0553, 'progress_to': 0.103}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_real: accepted=True hidden=hidden (a new tab in front) canary 9.49/s -> 0.982/s
+  req 2: ok=True why=[] computingAtExit=1 issueGapMs=207.40000009536743
+    shard 2/1/0/1bf7j33m: ok=True confirmed=0 leftAt=None computingAtExit=False finishedBefore=True
+    shard 2/0/0/nneevao8: ok=True confirmed=297 leftAt=exit computingAtExit=True finishedBefore=False
+  follow-up: {'tick': 483, 'recv': 217262.80000019073, 'request': 2, 'shard': 0}
+  rate {'shard': '2/0/0/nneevao8', 'progress_per_s': 0.002674, 'full_check_s': 374.0, 'progress_from': 0.1263, 'progress_to': 0.2864}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_real_long: accepted=True hidden=hidden (a new tab in front) canary 9.487/s -> 0.197/s, after 303.1 s 0.037/s
+  req 4: ok=True why=[] computingAtExit=1 issueGapMs=209.09999990463257
+    shard 4/0/0/nneevao8: ok=True confirmed=1633 leftAt=exit computingAtExit=True finishedBefore=False
+    shard 4/1/0/1bf7j33m: ok=True confirmed=15 leftAt=end computingAtExit=False finishedBefore=False
+  follow-up: {'tick': 2143, 'recv': 567752.9000000954, 'request': 4, 'shard': 0}
+  rate {'shard': '4/0/0/nneevao8', 'progress_per_s': 0.002329, 'full_check_s': 429.4, 'progress_from': 0.0201, 'progress_to': 0.7886}
+  rate {'shard': '4/1/0/1bf7j33m', 'progress_per_s': 0.102256, 'full_check_s': 9.8, 'progress_from': 0.7142, 'progress_to': 1}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+between phases: safety.explicit_armed@10:58:03.906 investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (10:58:35); no phase {}
+between phases: wd.hb_edge@10:58:03.940 investigated: hal_watchdog rising edge, trip_count 0 — the gateway's heartbeats beginning at start, before the page probe's first record (10:58:35); no phase; no trip {}
+between phases: safety.latch_faulted_on_connect@10:58:04.243 investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset, before the page probe's first record (10:58:35); no phase {}
+between phases: lag.window@10:58:07.898 investigated: lag.window culprit named in the trace — a driver setup MDI (client#0), 69.7 ms, before the page probe's first record (10:58:35); no phase {'drift_ms': 69.7, 'dominant_phase': 'handle_command cmd=mdi client#0'}
+sweep_done 4: samples 500235451 shards 2 1176454/shard-s 1084945/wall-s truncated None coarsened False findings 0
+missing phases: []  probe errors: []  run error: None
+PHASES_OK=True

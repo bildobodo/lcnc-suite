@@ -1,0 +1,78 @@
+run 20261201T115354-full-chromium3  commit 4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6  set all  browser chromium 148.0.7778.0  restore complete/complete
+launch: own process + connectOverCDP noDefaults (no Playwright switches, no focus emulation); hidden = a new tab in front
+pre-check: 31 frames/s, WebGL ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver), cores 6, precheck refuse
+seam: maxSamples lifted to 2000000000 (measurement seam, deviation 15; the page held 2000000000)
+shard rule: held (4 requests, 0 with max_shards)
+base_camera: accepted=None
+  visible page: status age p95 3500.0 ms (interior 3500.0), max 3080.2 -> NOT MET; cadence p95 1550.0 max 1556.5; frames/s 0.8 (renders/s 0.8, rAF gap max 1556.4); main thread late max 1342
+  input: 1 presses, delay p95 1.0 max 0.4; slow-to-paint p95 None max 0; stalls over 150 ms 1 (max gap 1350, long tasks 1); holds refused 0; rows {'overlapping': 8, 'visible': 8, 'interior': 6, 'chained_and_covered': True}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+base_dialog: accepted=None
+  visible page: status age p95 44.0 ms (interior 44.0), max 3103.2 -> met; cadence p95 42.0 max 1556.6; frames/s 40.2 (renders/s 0.0, rAF gap max 1556.5); main thread late max 76.3
+  input: 2 presses, delay p95 2.0 max 1.7; slow-to-paint p95 3500.0 max 3480; stalls over 150 ms 0 (max gap 84.3, long tasks 0); holds refused 0; rows {'overlapping': 9, 'visible': 9, 'interior': 7, 'chained_and_covered': True}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+base_hidden_real: accepted=True hidden=hidden (a new tab in front) canary 9.488/s -> 0.998/s
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+base_run: accepted=None
+  visible page: status age p95 3500.0 ms (interior 3500.0), max 5009.2 -> NOT MET; cadence p95 1750.0 max 3323.1; frames/s 0.7 (renders/s 0.6, rAF gap max 3323); main thread late max 49.6
+  input: 1 presses, delay p95 2.0 max 1.9; slow-to-paint p95 None max 0; stalls over 150 ms 0 (max gap 101.3, long tasks 1); holds refused 0; rows {'overlapping': 22, 'visible': 21, 'interior': 20, 'chained_and_covered': True}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+  stop tap: input delay 2.9 ms ('Abort'), status idle 62.1 ms after the tap event (2390.0 after the click call), interp at the tap 2, error None
+check_camera: accepted=False
+  req 2: ok=False why=['2/0/0/kj0tu0ki: tick 192 → word for tick 193: 1084 ms'] computingAtExit=1 issueGapMs=1027.1999998092651
+    shard 2/1/0/chhob63e: ok=True confirmed=0 leftAt=None computingAtExit=False finishedBefore=True
+    shard 2/0/0/kj0tu0ki: ok=False confirmed=27 leftAt=None computingAtExit=True finishedBefore=False why=tick 192 → word for tick 193: 1084 ms
+  follow-up: {'tick': 217, 'recv': 266767.09999990463, 'request': 2, 'shard': 0}
+  rate {'shard': '2/0/0/kj0tu0ki', 'progress_per_s': 0.002139, 'full_check_s': 467.4, 'progress_from': 0.0415, 'progress_to': 0.0861}
+  visible page: status age p95 4500.0 ms (interior 4500.0), max 4331.8 -> NOT MET; cadence p95 2500.0 max 2226.6; frames/s 0.7 (renders/s 0.4, rAF gap max 2226.5); main thread late max 56.5
+  input: 1 presses, delay p95 7.0 max 6.1; slow-to-paint p95 None max 0; stalls over 150 ms 0 (max gap 64.5, long tasks 0); holds refused 0; rows {'overlapping': 8, 'visible': 8, 'interior': 6, 'chained_and_covered': True}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_dialog: accepted=True
+  req 2: ok=True why=[] computingAtExit=1 issueGapMs=222.59999990463257
+    shard 2/1/0/chhob63e: ok=True confirmed=0 leftAt=None computingAtExit=False finishedBefore=True
+    shard 2/0/0/kj0tu0ki: ok=True confirmed=111 leftAt=exit computingAtExit=True finishedBefore=False
+  follow-up: {'tick': 349, 'recv': 294233.80000019073, 'request': 2, 'shard': 0}
+  rate {'shard': '2/0/0/kj0tu0ki', 'progress_per_s': 0.001966, 'full_check_s': 508.7, 'progress_from': 0.1009, 'progress_to': 0.1398}
+  visible page: status age p95 120.0 ms (interior 120.0), max 7021.9 -> NOT MET; cadence p95 68.0 max 3734; frames/s 21.3 (renders/s 0.0, rAF gap max 3733.9); main thread late max 29.7
+  input: 2 presses, delay p95 8.0 max 7.1; slow-to-paint p95 2500.0 max 2312; stalls over 150 ms 0 (max gap 37.7, long tasks 0); holds refused 0; rows {'overlapping': 8, 'visible': 8, 'interior': 6, 'chained_and_covered': True}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_synthetic: accepted=True
+  req 2: ok=True why=[] computingAtExit=1 issueGapMs=220
+    shard 2/1/0/chhob63e: ok=True confirmed=0 leftAt=None computingAtExit=False finishedBefore=True
+    shard 2/0/0/kj0tu0ki: ok=True confirmed=98 leftAt=exit computingAtExit=True finishedBefore=False
+  follow-up: {'tick': 463, 'recv': 321913.7000002861, 'request': 2, 'shard': 0}
+  rate {'shard': '2/0/0/kj0tu0ki', 'progress_per_s': 0.002, 'full_check_s': 500.0, 'progress_from': 0.1554, 'progress_to': 0.1954}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_real: accepted=True hidden=hidden (a new tab in front) canary 9.469/s -> 0.999/s
+  req 2: ok=True why=[] computingAtExit=1 issueGapMs=205.5
+    shard 2/1/0/chhob63e: ok=True confirmed=0 leftAt=None computingAtExit=False finishedBefore=True
+    shard 2/0/0/kj0tu0ki: ok=True confirmed=297 leftAt=exit computingAtExit=True finishedBefore=False
+  follow-up: {'tick': 776, 'recv': 391811.80000019073, 'request': 2, 'shard': 0}
+  rate {'shard': '2/0/0/kj0tu0ki', 'progress_per_s': 0.003625, 'full_check_s': 275.9, 'progress_from': 0.2143, 'progress_to': 0.4313}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_real_long: accepted=True hidden=hidden (a new tab in front) canary 9.488/s -> 0.194/s, after 303.2 s 0.037/s
+  req 4: ok=True why=[] computingAtExit=1 issueGapMs=248.09999990463257
+    shard 4/0/0/kj0tu0ki: ok=True confirmed=1632 leftAt=exit computingAtExit=True finishedBefore=False
+    shard 4/1/0/chhob63e: ok=True confirmed=12 leftAt=end computingAtExit=False finishedBefore=False
+  follow-up: {'tick': 2436, 'recv': 742184.5, 'request': 4, 'shard': 0}
+  rate {'shard': '4/0/0/kj0tu0ki', 'progress_per_s': 0.002313, 'full_check_s': 432.4, 'progress_from': 0.0195, 'progress_to': 0.7825}
+  rate {'shard': '4/1/0/chhob63e', 'progress_per_s': 0.104644, 'full_check_s': 9.6, 'progress_from': 0.766, 'progress_to': 0.9964}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_run: accepted=True
+  req 8: ok=True why=[] computingAtExit=1 issueGapMs=224.19999980926514
+    shard 8/0/0/kj0tu0ki: ok=True confirmed=349 leftAt=exit computingAtExit=True finishedBefore=False
+    shard 8/1/0/chhob63e: ok=True confirmed=98 leftAt=end computingAtExit=False finishedBefore=False
+  follow-up: {'tick': 2816, 'recv': 816515.7000002861, 'request': 8, 'shard': 0}
+  rate {'shard': '8/0/0/kj0tu0ki', 'progress_per_s': 0.001647, 'full_check_s': 607.1, 'progress_from': 0.0001, 'progress_to': 0.0987}
+  rate {'shard': '8/1/0/chhob63e', 'progress_per_s': 0.059172, 'full_check_s': 16.9, 'progress_from': 0.0093, 'progress_to': 0.994}
+  visible page: status age p95 4500.0 ms (interior 5000.0), max 5911 -> NOT MET; cadence p95 2500.0 max 3876.2; frames/s 2.3 (renders/s 0.5, rAF gap max 3875.9); main thread late max 85.4
+  input: 0 presses, delay p95 None max 0; slow-to-paint p95 None max 0; stalls over 150 ms 0 (max gap 93.4, long tasks 1); holds refused 0; rows {'overlapping': 22, 'visible': 22, 'interior': 21, 'chained_and_covered': True}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+  stop tap: input delay 6.8 ms ('Abort'), status idle 72.6 ms after the tap event (2339.3 after the click call), interp at the tap 2, error None
+between phases: safety.explicit_armed@11:54:17.880 investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (11:54:49); no phase {}
+between phases: wd.hb_edge@11:54:17.915 investigated: hal_watchdog rising edge, trip_count 0 — the gateway's heartbeats beginning at start, before the page probe's first record (11:54:49); no phase; no trip {}
+between phases: safety.latch_faulted_on_connect@11:54:18.222 investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset, before the page probe's first record (11:54:49); no phase {}
+between phases: lag.window@11:54:18.367 investigated: gateway start — the driver's first connect (viewer_init client 0 at 18.246) and estop_reset (wd.trip_reset 18.251, coord.booked state 18.273); culprit named reader_recv.readline, 71.7 ms; before the page probe's first record (11:54:49); no phase {'drift_ms': 71.7, 'dominant_phase': 'reader_recv.readline'}
+between phases: HB-WAKE@11:54:18.366 investigated: gateway start, the same stall as lag.window@11:54:18.367 (gap 102 ms), before the page probe's first record (11:54:49); no phase {'gap_ms': 102}
+missing phases: []  probe errors: []  run error: None
+PHASES_OK=False
