@@ -1,0 +1,56 @@
+{
+  "review": "R561",
+  "candidate": "3a039ed9a21b5768b249773c91e23a7bb97ae775",
+  "files": [
+    {
+      "file": "maschinentag.r561.codex-audit.json",
+      "bytes": 1295,
+      "sha256": "921794d05562ce6aeace8a0d9471d5ad4c5ef83110b3ee84c944237eeb379768"
+    },
+    {
+      "file": "maschinentag.r561.codex-existing.txt",
+      "bytes": 181,
+      "sha256": "7396c9361cfd0a192eae7543afca028f85cb07385103a17c92c12aaf3c0e128a"
+    },
+    {
+      "file": "maschinentag.r561.codex-existing.xml",
+      "bytes": 13513,
+      "sha256": "e1d9806c02419e50f1c5b41b3bf537c51b6793c1694c6289cdf56c84fa2a014c"
+    },
+    {
+      "file": "maschinentag.r561.codex-gate.json",
+      "bytes": 3664,
+      "sha256": "07b6a7dac6cdcfaf80a8129cc2fc4c87d56c68a7de1a5dced9c16136962d5b5a"
+    },
+    {
+      "file": "maschinentag.r561.codex-probes.txt",
+      "bytes": 98,
+      "sha256": "6fc1d5c2df9c1372d5ed2f0b0475d89e8df66408d4e0f95205088aa908e0a938"
+    },
+    {
+      "file": "maschinentag.r561.codex-probes.xml",
+      "bytes": 900,
+      "sha256": "7277d1b201877692dc495662ef3545772c0cfbb668f5ee1d07a6dde6e60c3349"
+    },
+    {
+      "file": "maschinentag.r561.codex-results.json",
+      "bytes": 636,
+      "sha256": "3f8298ae0ca385d4e7fb6dfb226818dff38646ad1d5988b8abef4ea1794ccc1d"
+    },
+    {
+      "file": "maschinentag.r561.codex-run.py",
+      "bytes": 721,
+      "sha256": "0b81401e48bf2da5ca0735ac6bb53804fa02c2c8cbcee7128edc3dcb86ce674b"
+    },
+    {
+      "file": "maschinentag.r561.codex-saved-refusal.json",
+      "bytes": 600,
+      "sha256": "ba05abd34e3cf57a5d7b5251c13ac1475633e937cb279daa1d866c4a9cf4476b"
+    },
+    {
+      "file": "maschinentag.r561.codex-source-check.json",
+      "bytes": 1082,
+      "sha256": "101f91c9a24758b2a20e4eb4fa6f4aa5141893d8abdfd7ff0f0ebd3d73d770f4"
+    }
+  ]
+}

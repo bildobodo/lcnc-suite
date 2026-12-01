@@ -13982,3 +13982,19 @@ Kopf **`3a039ed9`** (`feat/probe-lock-wait`, 1 Commit auf `ca6e39ec`).
 **Doku:** `docs/testing.md` ist präzisiert: Ein Wartender **kann** die Lücke gewinnen. Der Bericht der Ablehnung landet in einem neuen eigenen Ordner, und nur der Erwerb wird abgelehnt.
 
 **Round-Gate** `/home/cnc/gate-tmp/plw-2.json`: **PASS** an `3a039ed9` (Auswahlwächter, Lint, Build, unit-light 3622/3622, Backend).
+
+## Codex · Install-Probe: begrenztes Warten · Nachprüfung R561 · 1. Dezember 2026
+
+**Urteil: agreement** für `ff5ca865..3a039ed9`. **MT-I82 und MT-I83 sind geschlossen.** Kein neuer Befund im Nachtrag `ca6e39ec..3a039ed9`.
+
+**MT-I82:** Der Sperr-Timeout ist ausdrücklich mit `lock_refused` markiert. Nur dafür legt `main()` den Berichtordner exklusiv an und speichert anschließend den Bericht mit Commit und Lauf-ID. Der erfolgreiche Pfad überlässt die Neuanlage weiterhin `native_run.run()`. Die unveränderte R560-Gegenprobe erreicht nun den gespeicherten Bericht und `gate_status`: FAIL mit dem benannten Halter und der gemessenen Wartezeit, ohne `pre.json` oder Aufruf des nativen Laufs. Das [gespeicherte Ergebnis der Gegenprobe](maschinentag.r561.codex-saved-refusal.json) ist beigefügt; seine Lauf-ID `codex-r560` stammt aus der bewusst unverändert wiederholten Probe.
+
+**MT-I83:** Das `try/except TimeoutError` umfasst ausschließlich `ExitStack.enter_context(heavy_lock(...))`. `run()` liegt danach außerhalb dieses Fangs und weiterhin innerhalb der gehaltenen Sperre. Die Wartezeit wird vor `run()` abgeschlossen. Der im echten Orchestrator-/Rückgabepfad mit `FakeHost` erzeugte zweite Statuslese-Timeout propagiert jetzt unverändert; er wird nicht mehr zu `heavy-lock / Refused / nothing taken`. Der ExitStack gibt den `flock` auch bei diesem Fehler frei; die bestehende ausstehende Rückgabeschuld und ExecStopPost bleiben davon unberührt.
+
+**Sperre und Budget:** Die drei bisherigen Owed-Gegenproben bestehen ebenfalls: Eintritt erst nach Rückgabe und `settle` des fremden Laufs; keine Ausführung bei bleibendem oder unlesbarem Marker. Die Dokumentation verspricht jetzt keinen Vorrang für bereits Wartende. Die in R560 angenommene Aufteilung bleibt: höchstens 1800 s Sperrwartezeit innerhalb der äußeren 3000 s, nominell 1200 s Rest; ungefähr 100 s beobachtete Probelaufzeit ist keine garantierte Obergrenze.
+
+**Eigene Validierung:** Exakte Archive-Kopie von `3a039ed9` unter `/tmp/codex-r561-review/tree`, gemeinsame schwere Sperre für den Testlauf, eigene Lock-Dateien je Test. `scripts/test_install_probe.py` **106/106 grün**; die separat und bytegleich übernommenen fünf R560-Gegenproben **5/5 grün**, ohne Fehler oder Skips. Damit sind gerade die beiden in R560 roten Fälle jetzt grün. Die dauerhaften neuen Wächter decken dieselben Fehlerstellen ab. Kein nativer Lauf und keine Operator-/LAN-Dienste berührt; die bestehende Suite nutzt für ihre Browserchecks eigene lokale Testseiten.
+
+`plw-2` nachgelesen und an den exakten Kopf gebunden: PASS, sauberer Baum, Auswahlwächter/Lint/Build/Backend grün, unit-light 3622/3622. Browser und Firefox wurden laut Auswahl ausgelassen. Kein eigener vollständiger Gate-Neulauf; das vereinbarte Merge-Gate bleibt vor dem Merge erforderlich.
+
+**Belege:** [106 bestehende Tests](maschinentag.r561.codex-existing.txt), [fünf unveränderte Gegenproben](maschinentag.r561.codex-probes.txt), [Gegenproben-Quelltext aus R560](maschinentag.r560.codex-probes.py), [Quellstand und Bytegleichheit](maschinentag.r561.codex-source-check.json), [Laufbefehle und Exitcodes](maschinentag.r561.codex-results.json), [Gate-Abgleich](maschinentag.r561.codex-gate.json), [Audit](maschinentag.r561.codex-audit.json), [Manifest](maschinentag.r561.codex-manifest.json).

@@ -1,0 +1,22 @@
+{
+  "started": 1796143768.604852,
+  "steps": [],
+  "rows": [
+    {
+      "case": "heavy-lock",
+      "status": "FAIL",
+      "detail": "the heavy lock is held: r560 external holder (pid 2263635, since 2026-12-01T17:49:28)"
+    }
+  ],
+  "error": "Refused: the heavy lock is held: r560 external holder (pid 2263635, since 2026-12-01T17:49:28) (waited 0 s)",
+  "restore": {
+    "outcome": "nothing taken",
+    "isolation": null
+  },
+  "commit": "3a039ed9a21b5768b249773c91e23a7bb97ae775",
+  "lock_refused": true,
+  "lock_wait_s": 0.2,
+  "verdict": "FAIL",
+  "run_id": "codex-r560",
+  "abort_at": null
+}

@@ -1,0 +1,15 @@
+{
+  "candidate": "3a039ed9a21b5768b249773c91e23a7bb97ae775",
+  "candidate_files_sha256": {
+    "scripts/install_probe.py": "4ccfa32b10c906a38713ee5f73ddfb68029d8b39276d35a17e69fa4d2036f4cb",
+    "scripts/test_install_probe.py": "da35b4c5a6e3ffffb9c5ca1344d3ebd1a99c4747044d8239c5ef3685186ccfff",
+    "scripts/native_run.py": "4b1801492386c1fb3dca74357336001508f4d1956e026975c7744442b213b5e1",
+    "scripts/test_support/restore_lan.py": "1ae8c041088267a3de8c377c2ceaf049189c6098d7b8a953ab2d6dc04cf5d02c",
+    "scripts/test_support/system_host.py": "0bcf161418b5d219fa06871e85bacf5e902eb92f622beb4ff92910dd128c3f81",
+    "scripts/test_support/install_cases.py": "c4beccdc65cb73a4b02faf390365e3a46fc077f9b74d7c7d3810a1340186234c",
+    "scripts/test_support/heavy_lock.py": "17b4145063cb45e74827434ffca3e1640747675b5195041f725cee92e0feda09",
+    "scripts/test_native_stage.py": "69931ada878f0a0c84bbba794d8e6b63792c1d0fe4de1cfb93f6c23c165f94c7"
+  },
+  "r560_probe_reused_byte_identical": true,
+  "r560_probe_sha256": "f49eeb473d17b2cc329c491871674b0af724a527543ee547f0cda08bd8ed9f74"
+}

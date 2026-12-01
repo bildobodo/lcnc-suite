@@ -1,0 +1,50 @@
+{
+  "review": "R561",
+  "review_document_head": "5f76f77c",
+  "base": "ff5ca865a94f6b23075c45eb236bd9cc2d4f5e0e",
+  "candidate": "3a039ed9a21b5768b249773c91e23a7bb97ae775",
+  "working_copy": "/tmp/codex-r561-review/tree",
+  "source_edited": false,
+  "test_lock_command": [
+    "python3",
+    "-I",
+    "/tmp/codex-r561-review/tree/scripts/test_support/heavy_lock.py",
+    "--who",
+    "codex-r561-offline-review",
+    "--wait",
+    "45",
+    "--",
+    "python3",
+    "-B",
+    "/tmp/codex-r561-review/run.py"
+  ],
+  "r560_probes_reused_unchanged": true,
+  "r560_probes_source": "maschinentag.r560.codex-probes.py",
+  "saved_refusal_source": "/tmp/pytest-of-cnc/pytest-6340/test_main_lock_timeout_persist0/run/report.json",
+  "live_services_touched": false,
+  "tests": {
+    "existing": {
+      "tests": "106",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "46.679"
+    },
+    "probes": {
+      "tests": "5",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "1.432"
+    }
+  },
+  "findings_closed": [
+    "MT-I82",
+    "MT-I83"
+  ],
+  "limits": [
+    "Offline checks only; existing suite uses own loopback test pages",
+    "No native or full merge gate run",
+    "1800-second wait not run; short waits exercise the same code"
+  ]
+}
