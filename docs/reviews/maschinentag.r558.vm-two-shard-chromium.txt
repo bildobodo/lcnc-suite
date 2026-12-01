@@ -1,0 +1,39 @@
+run 20261201T144542-both-chromium  commit 329631eeb3cbaf689133d1b24d92cced4a979818  set hidden  browser chromium 148.0.7778.0  restore complete/complete
+launch: own process + connectOverCDP noDefaults (no Playwright switches, no focus emulation); hidden = a new tab in front
+pre-check: 30.9 frames/s, WebGL ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver), cores 6, precheck record
+seam: maxSamples lifted to 2000000000 (measurement seam, deviation 15; the page held 2000000000)
+shard rule: held (4 requests, 0 with max_shards)
+base_hidden_real: accepted=True hidden=hidden (a new tab in front) canary 9.486/s -> 0.998/s
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_synthetic: accepted=True
+  req 4: ok=True why=[] computingAtExit=2 issueGapMs=225
+    shard 4/0/0/7umak8vx: ok=True confirmed=97 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 178, 'issued_after_X_ms': 12.2, 'recv_after_X_ms': 73.7}
+    shard 4/1/0/5cexsikt: ok=True confirmed=97 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 177, 'issued_after_X_ms': 0.8, 'recv_after_X_ms': 46.1}
+  instrumentation: 106 driver ticks, 210 witness words, 179 sweep_witness telemetry rows
+  follow-up: {'tick': 177, 'recv': 154448.80000019073, 'request': 4, 'shard': 1}
+  rate {'shard': '4/0/0/7umak8vx', 'progress_per_s': 0.001692, 'full_check_s': 591.0, 'progress_from': 0.013, 'progress_to': 0.0467}
+  rate {'shard': '4/1/0/5cexsikt', 'progress_per_s': 0.000474, 'full_check_s': 2109.6, 'progress_from': 0.0033, 'progress_to': 0.0127}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_real: accepted=True hidden=hidden (a new tab in front) canary 9.459/s -> 0.998/s
+  req 6: ok=True why=[] computingAtExit=2 issueGapMs=208.2000002861023
+    shard 6/0/0/7umak8vx: ok=True confirmed=297 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 500, 'issued_after_X_ms': 1.1, 'recv_after_X_ms': 59.5}
+    shard 6/1/0/5cexsikt: ok=True confirmed=297 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 500, 'issued_after_X_ms': 1.1, 'recv_after_X_ms': 50.1}
+  instrumentation: 310 driver ticks, 620 witness words, 601 sweep_witness telemetry rows
+  follow-up: {'tick': 500, 'recv': 233569.5, 'request': 6, 'shard': 1}
+  rate {'shard': '6/0/0/7umak8vx', 'progress_per_s': 0.002803, 'full_check_s': 356.7, 'progress_from': 0.0163, 'progress_to': 0.1842}
+  rate {'shard': '6/1/0/5cexsikt', 'progress_per_s': 0.000735, 'full_check_s': 1360.8, 'progress_from': 0.0047, 'progress_to': 0.0487}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_real_long: accepted=True hidden=hidden (a new tab in front) canary 9.449/s -> 0.197/s, after 303.3 s 0.0/s
+  req 8: ok=True why=[] computingAtExit=2 issueGapMs=218.90000009536743
+    shard 8/0/0/7umak8vx: ok=True confirmed=1631 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 2159, 'issued_after_X_ms': 1.2, 'recv_after_X_ms': 64.5}
+    shard 8/1/0/5cexsikt: ok=True confirmed=1631 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 2159, 'issued_after_X_ms': 1.2, 'recv_after_X_ms': 57.1}
+  instrumentation: 1644 driver ticks, 3288 witness words, 3260 sweep_witness telemetry rows
+  follow-up: {'tick': 2159, 'recv': 583895.6000003815, 'request': 8, 'shard': 1}
+  rate {'shard': '8/0/0/7umak8vx', 'progress_per_s': 0.001847, 'full_check_s': 541.3, 'progress_from': 0.0202, 'progress_to': 0.6295}
+  rate {'shard': '8/1/0/5cexsikt', 'progress_per_s': 0.000617, 'full_check_s': 1620.9, 'progress_from': 0.0051, 'progress_to': 0.2086}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+between phases: safety.explicit_armed@14:46:06.474 investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (14:46:33); no phase {}
+between phases: wd.hb_edge@14:46:06.510 investigated: hal_watchdog rising edge, trip_count 0 — the gateway's heartbeats beginning at start, before the page probe's first record (14:46:33); no phase; no trip {}
+between phases: safety.latch_faulted_on_connect@14:46:06.845 investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset, before the page probe's first record (14:46:33); no phase {}
+missing phases: []  probe errors: []  run error: None
+PHASES_OK=True

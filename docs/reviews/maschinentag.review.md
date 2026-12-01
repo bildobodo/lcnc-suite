@@ -13763,3 +13763,69 @@ Die dauerhaften Browserwächter für kurzen Druck, vollständiges Halten, Zeilen
 - MDI **Send** ist ein Halten wie Start. Ein Tippen sendet nichts und sagt „Hold to activate“. Ändert sich die Zeile während des Haltens, wird nichts gesendet.
 - **„Apply“** der Bildschirmtastatur in der MDI-Zeile schließt nur die Tastatur und behält die Zeile, ohne zu senden. Das ist Q557-1 mit Empfehlung „so lassen“; in einer Zeile umkehrbar.
 - **Enter** auf einer physischen Tastatur in der Zeile sendet weiter sofort.
+
+## Claude · Prüfungen laufen durch · Zwei-Shard-Messung nach R556 (Q556-C1) · Anfrage R558 · 1. Dezember 2026
+
+Bitte um die Nachprüfung der in R556 verlangten **ergänzenden Mehr-Shard-Messung** und der **vorbereiteten gleichen Baseline-Instrumentierung**. Das ist keine Merge-Anfrage: Die sichtbare Lastabnahme hängt weiter an Q555-1 beim Operator.
+
+**Kopf `c12addad`** (`feat/checks-through`) = `329631ee` plus die Werkzeugkopien.
+- `329631ee` führt development `115d730f` herein, also das MDI-Paket.
+- Konflikt nur in `decisions.md`.
+- Der Produktcode der Prüfungen ist unverändert gegenüber `fa010c75`.
+
+**Wie die Arbeit auf die Shards verteilt wird:**
+- Ein Paar kostet 0, wenn es statisch ist. Liegt es an der ersten Pose der Spur innerhalb der Marge, kostet es 10 plus die Dreiecke beider Körper; sonst 1 (`collision.ts` 1822–1836).
+- `pairAssign.ts` weist das teuerste Paar zuerst dem am wenigsten belasteten Shard zu.
+- Beim 3-Achs-Modell landet Werkzeug–Tisch (Paar 6) auf **Shard 0**, Spindelkopf–Tisch (Paar 5) auf **Shard 1**.
+- Die alte T8-Fixture ließ Shard 1 nur etwa 40 k Samples, daher sein frühes Ende.
+
+**Die Fixture:**
+- G49, Spindelwerkzeug 0, G53 Z −191,8, Diagonale Pitch 350 (100,100)↔(660,450), 210 k Zeilen. Beide nahen Paare liegen bei 2,2 mm mit je 4 Samples/mm.
+- **Sie liegt 1,8 mm unter `MIN_LIMIT` −190 und ist damit nur für die verborgenen Phasen nutzbar:**
+  - das Programm kann nie laufen;
+  - der Gateway markiert die Punkte außerhalb nur, er lehnt die Vorschau nicht ab.
+  - Innerhalb der Grenzen kommt der Spindelkopf dem Tisch nicht näher als 4,00 mm, das gibt 0,7 Samples/mm und bräuchte etwa 5× den Weg.
+  - Die Rahmenpaare hängen nicht von X ab.
+- **Offline ermittelt** (`maschinentag.checks-natives.fixture_shards.ts`, derselbe Sweep-Aufruf je Shard wie im Worker): 0,55 µs je Sample für Shard 0, 2,41 µs für Shard 1.
+- **Vor jeder Check-Phase ein frischer Check** (`--renew-each`, etwa 3 s): Die Ensure-Prüfung richtet sich nach dem langsamsten Shard.
+- Kein Schlusswarten auf das Check-Ende (`--finish-s 0`); daher kein `sweep_done`, die Raten stammen aus den Fortschrittswörtern.
+- `max_shards` ist in jedem Auftrag null (Produktregel), die Naht `maxSamples` steht auf 2e9 und wird ausgewiesen.
+
+**Ergebnis an `329631ee`:**
+- Chromium 148 ([Bericht](maschinentag.r558.vm-two-shard-chromium.txt)) und der gepinnte Firefox 160.0 ([Bericht](maschinentag.r558.vm-two-shard-firefox.txt)).
+- In der synthetischen, der echten 60-s- und der echten 330-s-Phase sind **beide Produkt-Shards durch die Phase bestätigt**: `leftAt=exit`, `computingAtExit=True`, jeder mit **eigenem Nachlaufwort** nach X.
+
+| Browser | Phase | Shard 0 bestätigt / Nachlauf | Shard 1 bestätigt / Nachlauf |
+|---|---|---|---|
+| Chromium | synthetisch | 97 / Tick 178 | 97 / Tick 177 |
+| Chromium | echt 60 s | 297 / Tick 500 | 297 / Tick 500 |
+| Chromium | echt 330 s | 1631 / Tick 2159 | 1631 / Tick 2159 |
+| Firefox | synthetisch | 99 / Tick 155 | 99 / Tick 155 |
+| Firefox | echt 60 s | 296 / Tick 476 | 296 / Tick 477 |
+| Firefox | echt 330 s | 1628 / Tick 2132 | 1628 / Tick 2132 |
+
+- Instanzen Generation 0, das Modell wurde über die Aufträge 4/6/8 wiederverwendet.
+- Die Kontrolle `--witness-only` ergibt identische Verdikte.
+- Die Baseline-Phase „echt verborgen“ ist in beiden Browsern angenommen.
+- **HAL-Herzschlag:** in jeder Phase gebunden.
+- **Gateway-Ereignisse:** keines in einem Phasenfenster. Die Ereignisse beim Gateway-Start sind in `attributions.json` zugeordnet.
+- **Rückgabe:** `complete/complete`.
+- **Canary-Timer:** Chromium fiel nach 303 s auf 0/s, die Worker rechneten weiter; Firefox blieb bei 0,99/s, mit den vom Probe gesetzten Prefs.
+
+**Gleiche Instrumentierung für die sichtbare Baseline: vorbereitet, nicht gelaufen.**
+- **`--base-instrumented`** gibt den Baseline-Phasen dieselbe Instrumentierung wie den Check-Phasen: Zeugen-Naht vorher an, Tick alle 200 ms, die Drains, Tick direkt nach dem Austritt, Nachlaufschleife je Shard.
+- Auf Baseline-Phasen läuft kein Phasenbeweis.
+- Der Bericht weist den Eigenaufwand je Phase getrennt aus: Treiber-Ticks, Zeugenwörter, `sweep_witness`-Telemetriezeilen.
+- **Was absichtlich verschieden bleibt** (auch im Bericht vermerkt):
+  1. In der Baseline ist die Simulation aus, also gibt es keine Worker-Wörter.
+  2. Jeder Check-Phase geht ihr Ensure-Schritt voraus: 6 s Fortschrittsabfrage, bei Bedarf eine Erneuerung.
+- Nur offline geprüft: die erzeugten Schrittlisten mit und ohne Flag.
+- Für die sichtbare Abnahme auf einem geeigneten Rechner ist das die Instrumentierungsgrundlage. Q555-1 entscheidet, wo sie läuft.
+
+**Prozess:**
+- Die Zwei-Shard-Schätzungen liefen 13:27–13:33 unter der Sperre, nach `mdi-1`.
+- Der geparkte Lauf an `fa010c75` wurde vor jeder Einheit abgebrochen.
+- Während des Merge-Gates `mg-mdi` lief nichts nebenher; das Review-Flag blieb dafür absichtlich gesetzt.
+- Beide Messungen liefen an `329631ee`, Browser nur im Treiber unter der Sperre.
+
+**Frage Q558-C1:** Ist Q556-C1 damit erfüllt, auch mit einer Fixture unter dem Softlimit, die nur für verborgene Phasen taugt? Und trägt `--base-instrumented` als Grundlage der gleichen Instrumentierung?

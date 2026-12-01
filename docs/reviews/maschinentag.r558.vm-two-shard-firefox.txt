@@ -1,0 +1,41 @@
+run 20261201T145656-both-firefox  commit 329631eeb3cbaf689133d1b24d92cced4a979818  set hidden  browser firefox 160.0  restore complete/complete
+launch: playwright firefox.launch (moz-firefox, BiDi), plain context; hidden = a tab the page opens (window.open); prefs SET BY THE PROBE {'dom.min_background_timeout_value': 1000, 'dom.min_background_timeout_value_without_budget_throttling': 1000, 'dom.timeout.enable_budget_timer_throttling': True, 'layout.testing.top-level-always-active': False} (Firefox's documented defaults, not read from this build (BiDi refuses about:config))
+pre-check: 32.3 frames/s, WebGL llvmpipe, or similar, cores 6, precheck record
+seam: maxSamples lifted to 2000000000 (measurement seam, deviation 15; the page held 2000000000)
+shard rule: held (4 requests, 0 with max_shards)
+base_hidden_real: accepted=True hidden=hidden (a tab the page opened (window.open) in front) canary 9.476/s -> 0.997/s
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_synthetic: accepted=True
+  req 4: ok=True why=[] computingAtExit=2 issueGapMs=214
+    shard 4/1/0/8ezv3c2p: ok=True confirmed=99 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 155, 'issued_after_X_ms': 19, 'recv_after_X_ms': 74}
+    shard 4/0/0/nkntovvp: ok=True confirmed=99 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 155, 'issued_after_X_ms': 19, 'recv_after_X_ms': 77}
+  instrumentation: 109 driver ticks, 212 witness words, 200 sweep_witness telemetry rows
+  follow-up: {'tick': 155, 'recv': 131450, 'request': 4, 'shard': 1}
+  rate {'shard': '4/0/0/nkntovvp', 'progress_per_s': 0.001873, 'full_check_s': 533.9, 'progress_from': 0.0149, 'progress_to': 0.0522}
+  rate {'shard': '4/1/0/8ezv3c2p', 'progress_per_s': 0.000534, 'full_check_s': 1871.8, 'progress_from': 0.0041, 'progress_to': 0.0148}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_real: accepted=True hidden=hidden (a tab the page opened (window.open) in front) canary 9.486/s -> 0.999/s
+  req 6: ok=True why=[] computingAtExit=2 issueGapMs=210
+    shard 6/1/0/8ezv3c2p: ok=True confirmed=296 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 477, 'issued_after_X_ms': 27, 'recv_after_X_ms': 69}
+    shard 6/0/0/nkntovvp: ok=True confirmed=296 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 476, 'issued_after_X_ms': 1, 'recv_after_X_ms': 52}
+  instrumentation: 309 driver ticks, 617 witness words, 594 sweep_witness telemetry rows
+  follow-up: {'tick': 476, 'recv': 210369, 'request': 6, 'shard': 0}
+  rate {'shard': '6/0/0/nkntovvp', 'progress_per_s': 0.001949, 'full_check_s': 513.0, 'progress_from': 0.0175, 'progress_to': 0.1342}
+  rate {'shard': '6/1/0/8ezv3c2p', 'progress_per_s': 0.00055, 'full_check_s': 1819.4, 'progress_from': 0.005, 'progress_to': 0.0379}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+check_hidden_real_long: accepted=True hidden=hidden (a tab the page opened (window.open) in front) canary 9.457/s -> 0.993/s, after 304.0 s 0.993/s
+  req 8: ok=True why=[] computingAtExit=2 issueGapMs=224
+    shard 8/0/0/nkntovvp: ok=True confirmed=1628 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 2132, 'issued_after_X_ms': 2, 'recv_after_X_ms': 75}
+    shard 8/1/0/8ezv3c2p: ok=True confirmed=1628 leftAt=exit computingAtExit=True finishedBefore=False follow-up={'tick': 2132, 'issued_after_X_ms': 2, 'recv_after_X_ms': 83}
+  instrumentation: 1640 driver ticks, 3280 witness words, 3259 sweep_witness telemetry rows
+  follow-up: {'tick': 2132, 'recv': 560794, 'request': 8, 'shard': 0}
+  rate {'shard': '8/0/0/nkntovvp', 'progress_per_s': 0.001976, 'full_check_s': 506.1, 'progress_from': 0.0172, 'progress_to': 0.6691}
+  rate {'shard': '8/1/0/8ezv3c2p', 'progress_per_s': 0.000556, 'full_check_s': 1798.7, 'progress_from': 0.0048, 'progress_to': 0.1882}
+  HAL heartbeat: bound no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met); gateway []
+between phases: safety.explicit_armed@14:57:22.594 investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (14:57:46); no phase {}
+between phases: wd.hb_edge@14:57:22.626 investigated: hal_watchdog rising edge, trip_count 0 — the gateway's heartbeats beginning at start, before the page probe's first record (14:57:46); no phase; no trip {}
+between phases: safety.latch_faulted_on_connect@14:57:22.634 investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset, before the page probe's first record (14:57:46); no phase {}
+between phases: lag.window@14:57:22.778 investigated: lag.window culprit named in the trace — the driver's estop_reset (client#0) at setup, 84.1 ms, before the page probe's first record (14:57:46); no phase {'drift_ms': 84.1, 'dominant_phase': 'handle_command cmd=estop_reset client#0'}
+between phases: HB-WAKE@14:57:22.778 investigated: gateway start, the same stall as lag.window@14:57:22.778 (estop_reset, gap 118 ms), before the page probe's first record (14:57:46); no phase {'gap_ms': 118}
+missing phases: []  probe errors: []  run error: None
+PHASES_OK=True
