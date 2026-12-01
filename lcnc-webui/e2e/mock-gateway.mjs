@@ -522,7 +522,6 @@ let refuseWs = false;
 // frame is withheld — at connect, after a command, in a broadcast — until
 // the op turns it off. Cleared by `reset`, reported by `snapshot`.
 let withholdStatus = false;
-const STATUS_FAMILY = new Set(["status", "status_delta"]);
 // Correlated replies the UI WAITS for (request() in lcncWs): cmd -> reply
 // fields, answered with the command's own req_id (toolsetter-setup.spec:
 // tool_measure with mdi_set true / false / refused).
