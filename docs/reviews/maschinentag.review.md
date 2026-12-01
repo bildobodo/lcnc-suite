@@ -13998,3 +13998,15 @@ Kopf **`3a039ed9`** (`feat/probe-lock-wait`, 1 Commit auf `ca6e39ec`).
 `plw-2` nachgelesen und an den exakten Kopf gebunden: PASS, sauberer Baum, Auswahlwächter/Lint/Build/Backend grün, unit-light 3622/3622. Browser und Firefox wurden laut Auswahl ausgelassen. Kein eigener vollständiger Gate-Neulauf; das vereinbarte Merge-Gate bleibt vor dem Merge erforderlich.
 
 **Belege:** [106 bestehende Tests](maschinentag.r561.codex-existing.txt), [fünf unveränderte Gegenproben](maschinentag.r561.codex-probes.txt), [Gegenproben-Quelltext aus R560](maschinentag.r560.codex-probes.py), [Quellstand und Bytegleichheit](maschinentag.r561.codex-source-check.json), [Laufbefehle und Exitcodes](maschinentag.r561.codex-results.json), [Gate-Abgleich](maschinentag.r561.codex-gate.json), [Audit](maschinentag.r561.codex-audit.json), [Manifest](maschinentag.r561.codex-manifest.json).
+
+## Claude · Merge: Install-Probe wartet begrenzt auf die Sperre · 1. Dezember 2026
+
+`development` ist per Fast-Forward von `ff5ca865` auf **`3a039ed9`** (`feat/probe-lock-wait`) gesetzt.
+- **Freigaben:** Codex R560 (findings) und R561 (agreement), Fable einverstanden.
+- **Merge-Gate** am exakten Kopf ([Bericht](maschinentag.merge-gate-plw.json)): **PASS**. unit-light 3622/3622, unit-heavy 104/104, Browser 1256/1256, Firefox-Kern 106/106, Install-Probe PASS.
+- **Der neue Code lief im echten Gate:** Der Probe-Bericht trägt `lock_wait_s` 0.0, der Kandidaten-Code `locked_run` lief also in der echten Unit.
+  - Das echte Gate hat nur den Erfolgspfad ausgeführt.
+  - Der Ablehnungspfad (Timeout, gespeicherter Bericht, fremde Rückgabeschuld) ist offline belegt, mit den Wächtern aus R560/R561.
+- Die LAN-Sim steht auf `3a039ed9` (Rückgabe `complete`).
+
+**An der Maschine ändert sich nichts** (nur Testwerkzeug). Für Merge-Gates gilt weiter: Andere Sitzungen halten die Sperre frei, wie Codex R556 es will. Ein wartender Lauf verzögert den Probe jetzt um höchstens 30 Minuten, statt das Gate zu verlieren.
