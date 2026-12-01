@@ -9285,6 +9285,13 @@ _END_CANCEL_MSG = "lcnc:end-connection"
 _END_CLOSE_S = 0.5
 
 
+class _ConnectionEnded(BaseException):
+    """A status-loop send's terminal outcome ENDED the connection (R516 rest A,
+    R555): the loop leaves at once. A BaseException, so the loop's own
+    `except Exception` branches (a failure counter, a no-link `break`) never
+    take it for a retryable error."""
+
+
 async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["asyncio.Task"], why: str) -> None:
     """END this connection for good (Codex R516 rest A, plan checks v3 §1.2):
     a terminal send outcome — zero bytes after a send timeout (whose own close
@@ -17963,6 +17970,23 @@ async def ws_endpoint(ws: WebSocket):
         )
 
         async def status_loop():
+            async def _send_or_end(obj: Dict[str, Any]) -> None:
+                """A status-loop frame other than the status itself; a
+                terminal outcome — nothing delivered, or a raise — ENDS the
+                connection (R516 rest A, R555) and leaves the loop through
+                `_ConnectionEnded`, past every `except Exception` inside it."""
+                kind = str(obj.get("type"))
+                try:
+                    _enc, sent = await ws_send_measured(ws, obj)
+                    why = None if sent > 0 else f"{kind} send delivered nothing"
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:  # noqa: BLE001 — terminal
+                    why = f"{kind} send raised {type(e).__name__}"
+                if why is not None:
+                    await _end_ws_connection(ws, client, client_id, _reader_task, why)
+                    raise _ConnectionEnded(why)
+
             _set_phase(f"status_loop.entry client#{client_id}")
             global _tool_meta_dirty, _fb_scale, _spindle_load_pin
             loop = asyncio.get_event_loop()
@@ -18012,7 +18036,7 @@ async def ws_endpoint(ws: WebSocket):
                             _tell_leases_ended(client, _end_client_leases(client.conn_key, why="not_connected"),
                                                "not_connected")
                         try:
-                            await ws_send_json(ws, {
+                            await _send_or_end({
                                 "type": "status_error",
                                 "error": "LinuxCNC not connected",
                                 "clients": [{"ip": c.ip, "armed": c.armed} for c in _clients.values()],
@@ -18084,7 +18108,7 @@ async def ws_endpoint(ws: WebSocket):
                         _t = time.monotonic()
                         try:
                             _set_phase(f"build_viewer_init client#{client_id}")
-                            await ws_send_json(ws, {"type": "viewer_init", "data": build_viewer_init(stl_base_url)})
+                            await _send_or_end({"type": "viewer_init", "data": build_viewer_init(stl_base_url)})
                             client.viewer_init_sent = True
                             _trace.emit(
                                 "ws.conn.viewer_init",
@@ -18258,11 +18282,28 @@ async def ws_endpoint(ws: WebSocket):
                     # flag to bound outstanding work to one send per peer.
                     if client_id in _clients:
                         _clients[client_id].send_pending = True
+                    _send_why = None
                     try:
                         _prev_encode_ms, _bytes_sent = await ws_send_measured(ws, status_msg)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as _send_e:  # noqa: BLE001 — terminal: the connection ends below
+                        _prev_encode_ms, _bytes_sent = 0.0, 0
+                        _send_why = f"status send raised {type(_send_e).__name__}"
                     finally:
                         if client_id in _clients:
                             _clients[client_id].send_pending = False
+                    if _bytes_sent <= 0:
+                        # A terminal outcome (R516 rest A, R555 on deviation
+                        # 10, measured on a real uvicorn socket): the send gave
+                        # up on a peer that stopped reading — its own close
+                        # cannot finish against a full socket — or it raised.
+                        # The CONNECTION ends: a bounded close and the reader's
+                        # end, so the endpoint's cleanup runs; never a status
+                        # loop retrying into a socket nobody reads.
+                        await _end_ws_connection(ws, client, client_id, _reader_task,
+                                                 _send_why or "status send delivered nothing")
+                        return
                     _prev_send_ms = round((time.monotonic() - pre_send) * 1000, 2)
 
                     # Contribute to per-tick aggregate stats (logged by poller on
@@ -18288,7 +18329,7 @@ async def ws_endpoint(ws: WebSocket):
                     # Macro folder changed (package 5): the client reloads the list
                     if _last_macros_ver != _macros_version:
                         _last_macros_ver = _macros_version
-                        await ws_send_json(ws, {"type": "macros_changed", "version": _macros_version})
+                        await _send_or_end({"type": "macros_changed", "version": _macros_version})
 
                     # The machine side of a settings change (the spindle
                     # feedback scale, the spindle-load pin) under its own
@@ -18315,7 +18356,7 @@ async def ws_endpoint(ws: WebSocket):
                     _dv = (_settings_store.devices_version, _devices_presence)
                     if client.device_bound and client.devices_sent != _dv:
                         client.devices_sent = _dv
-                        await ws_send_json(ws, {"type": "devices_changed"})
+                        await _send_or_end({"type": "devices_changed"})
 
                     # Tool change: auto-deassert when request clears
                     if client.prev_tc_req and not st.tool_change_requested:
@@ -18333,7 +18374,7 @@ async def ws_endpoint(ws: WebSocket):
                         pending = _bulk.preview_pending
                         if _bulk.preview_available() and pending is not None:
                             try:
-                                await ws_send_json(ws, {
+                                await _send_or_end({
                                     "type": "viewer_gcode_ready",
                                     "version": _bulk.preview_version,
                                     "file": pending.get("file"),
@@ -18343,7 +18384,7 @@ async def ws_endpoint(ws: WebSocket):
                             except RuntimeError:
                                 pass  # safe-silent: WS closed between iteration start and send
                         else:
-                            await ws_send_json(ws, {
+                            await _send_or_end({
                                 "type": "viewer_gcode",
                                 "data": {"file": None, "feed": [], "feed_lines": [], "rapid": []},
                             })
@@ -18355,7 +18396,7 @@ async def ws_endpoint(ws: WebSocket):
                         _last_surface_version = _bulk.surface_version
                         if _bulk.surface_bytes is not None:
                             try:
-                                await ws_send_json(ws, {
+                                await _send_or_end({
                                     "type": "surface_points_ready",
                                     "version": _bulk.surface_version,
                                 })
@@ -18367,7 +18408,7 @@ async def ws_endpoint(ws: WebSocket):
                         _last_comp_grid_version = _bulk.grid_version
                         if _bulk.grid_bytes is not None:
                             try:
-                                await ws_send_json(ws, {
+                                await _send_or_end({
                                     "type": "comp_grid_ready",
                                     "version": _bulk.grid_version,
                                 })
@@ -18382,7 +18423,7 @@ async def ws_endpoint(ws: WebSocket):
                     if _tool_table_version != _last_tool_table_version:
                         _last_tool_table_version = _tool_table_version
                         try:
-                            await ws_send_json(ws, {
+                            await _send_or_end({
                                 "type": "tool_table_changed",
                                 "version": _tool_table_version,
                             })
@@ -18483,6 +18524,10 @@ async def ws_endpoint(ws: WebSocket):
                     # exceptions truly occur.)
                     _consec_fails = 0
 
+                except _ConnectionEnded:
+                    # a send's terminal outcome ended the connection (_send_or_end)
+                    _set_phase(f"status_loop.ended client#{client_id}")
+                    return
                 except Exception as e:
                     _set_phase(f"status_loop.exception client#{client_id} type={type(e).__name__}")
                     _consec_fails += 1

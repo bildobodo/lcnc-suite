@@ -128,7 +128,9 @@ class TestOnTheRoute(unittest.TestCase):
         and the envelope; hide, a new machine state, show; then release."""
         held = threading.Event()
         release = threading.Event()
-        real_send = gateway.ws_send_json
+        # the status loop sends through the measured sender (a terminal
+        # outcome ends the connection, R555): the hold sits there
+        real_send = gateway.ws_send_measured
 
         async def send(ws, obj):
             if obj.get("type") == "viewer_init" and not release.is_set():
@@ -137,8 +139,8 @@ class TestOnTheRoute(unittest.TestCase):
                     await asyncio.sleep(0.01)
             return await real_send(ws, obj)
 
-        self.addCleanup(setattr, gateway, "ws_send_json", real_send)
-        gateway.ws_send_json = send
+        self.addCleanup(setattr, gateway, "ws_send_measured", real_send)
+        gateway.ws_send_measured = send
         stat = link_fixture.current().stat
         if hasattr(stat, "task_mode"):
             self.addCleanup(setattr, stat, "task_mode", stat.task_mode)
