@@ -1,0 +1,38 @@
+{
+  "review": "R562",
+  "review_document_head": "a70f8f193b4cb5be057b3842cda5962f42a68f9f",
+  "candidate_context": "180c393890774fb05f053f385bb7e6118d0956bd",
+  "scope": "plan only; no implementation acceptance",
+  "plan": "docs/reviews/maschinentag.r562.plan-guided-v1.md",
+  "sha256": {
+    "lcnc-webui/src/viewerPerf.ts": "3e777caadc2f7c920f0a079242ee263c3f42579ae860f9a0e5f543e245500782",
+    "lcnc-webui/src/ws/telemetry.ts": "d25856f40fe353220e8e69ff417c7fc803854b2f03b142b43c045a6a0ad9ed92",
+    "docs/reviews/maschinentag.checks-natives.checks_report.py": "b08914972066eda396998e10338b4db9a6d2178ce2466dade8f194e68e8cf889",
+    "docs/reviews/maschinentag.checks-natives.checks_page_probe.mjs": "edeac33c801405781c91b94bfe34c2cc03b45926c58822cb7060d5cb7d1644fb",
+    "docs/reviews/maschinentag.checks-natives.checks_native.py": "92e33b1428b777fe5c78d96946619de4c34f6d0f627dd6d15dd0b870d28e7101",
+    "lcnc-gateway/gateway.py": "1697e770e1be7a6b2f2a3cf5095065f64bb5bccf1b41710d331db2829f6e0b3c",
+    "docs/reviews/maschinentag.r562.plan-guided-v1.md": "b7b4bd19659edec10a1aca3c5edf5a5338f11557e070606d3f1aadb445e186c4"
+  },
+  "probe_command": "python3 -B /tmp/codex-r562-review/probe.py",
+  "probe_kind": "synthetic input to existing pure visible_page function",
+  "probe_results": {
+    "control": "met",
+    "no_check_running": "met",
+    "another_page_only": "met",
+    "remote_clock_plus_60s_unmapped": "met",
+    "remote_clock_plus_60s_mapped": "NOT MET"
+  },
+  "findings": [
+    "MT562-01: remote clock, page identity, and actual phase boundary binding",
+    "MT562-02: per-action stop timestamps absent; pause/abort require separate outcomes",
+    "MT562-03: positive local workload proof and sample eligibility",
+    "MT562-04: MDI prompts refused during AUTO; VM and read-only machine procedures must differ"
+  ],
+  "live_services_touched": false,
+  "operator_contacted": false,
+  "limits": [
+    "No browser, native run, full gate, or hardware measurement",
+    "Synthetic counterexamples demonstrate required preparation of reporter inputs, not a new product bug",
+    "N100 execution remains deferred to explicit operator go"
+  ]
+}

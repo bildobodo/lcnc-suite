@@ -1,0 +1,378 @@
+
+lcnc-webui/src/viewerPerf.ts @ 180c3938
+130: /** The global clock both the worker and the page read (HR-Time: timeOrigin
+131:  *  + now is comparable across a page and its workers). */
+132: function _epochNow(now: number): number {
+133:   return (typeof performance !== 'undefined' ? performance.timeOrigin : 0) + now;
+134: }
+135: 
+136: let _enabled = true;
+137: // The window's ACTUAL start on the global clock (Codex R185: the nominal
+138: // WINDOW_MS is only the timer's period — under load a window runs longer):
+139: // the last emitted row's end, the module's load before the first.
+140: let _winStart = _epochNow(typeof performance !== 'undefined' ? performance.now() : 0);
+141: 
+142: // Stable per-page-load client identity, so summaries from different browsers/
+143: // tabs can be told apart in the trace (the telemetry POST `peer` is a fresh
+144: // ephemeral port each batch and is useless for this). `host` distinguishes the
+145: // local viewer (localhost/127.0.0.1) from a remote LAN browser (the VM's IP).
+146: const _clientId =
+147:   typeof crypto !== "undefined" && crypto.randomUUID
+148:     ? crypto.randomUUID().slice(0, 8)
+149:     : Math.random().toString(36).slice(2, 10);
+150: const _host = typeof location !== "undefined" ? location.hostname : "?";
+
+lcnc-webui/src/viewerPerf.ts @ 180c3938
+419: /** A key or pointer press: its first listener ran `now − timeStamp` after
+420:  *  the browser stamped it. Exported for tests; the listeners below feed it. */
+421: export function noteInput(timeStamp: number, now: number = performance.now()): void {
+422:   if (!_enabled) return;
+423:   const d = now - timeStamp;
+424:   if (!(d >= 0) || d > INPUT_ODD_MS) { _inOdd++; return; }
+425:   _inN++;
+426:   _histAdd(_inDelayH, d);
+427:   if (d > _inDelayMax) _inDelayMax = d;
+428: }
+429: 
+430: /** An Event Timing entry of a key or pointer press that took ≥ 16 ms to its
+431:  *  next paint (duration) and waited `delay` for its handlers. */
+432: export function noteSlowInput(duration: number, delay: number): void {
+433:   if (!_enabled) return;
+434:   _evN++;
+435:   _histAdd(_evDurH, duration);
+436:   _histAdd(_evDelayH, Math.max(0, delay));
+437:   if (duration > _evDurMax) _evDurMax = duration;
+438: }
+
+lcnc-webui/src/viewerPerf.ts @ 180c3938
+580:   const gpuM = _sorted(_gpuMs);
+581:   const winEnd = _epochNow(performance.now());
+582:   emitTelemetry('viewer.perf', {
+583:     cid: _clientId,                // stable per-page-load id (separates tabs)
+584:     host: _host,                   // localhost = local VM browser, IP = remote
+585:     vis: typeof document !== 'undefined' ? document.visibilityState : '?',
+586:     window_ms: WINDOW_MS,          // the nominal period; the row's own span is win_*
+587:     win_start: +_winStart.toFixed(1),   // global clock: the previous row's end
+588:     win_end: +winEnd.toFixed(1),
+589:     win_ms: +(winEnd - _winStart).toFixed(1),
+590:     // STATUS frames applied (30 Hz active / 5 Hz idle poll) — not the render loop
+
+lcnc-webui/src/viewerPerf.ts @ 180c3938
+620:     clk_conflicts: _clkConflicts,
+621:     age_unbound: _ageUnbound,      // receipts not put on the page's clock (no relation yet): not aged
+622:     ..._spanFields(),              // main-thread spans of an offset change (span_<name>: {n, sum, max})
+623:     // input: press → first listener (and, Event Timing, the presses ≥ 16 ms to the next paint)
+624:     in_n: _inN,
+625:     in_delay_max_ms: +_inDelayMax.toFixed(1),
+626:     in_delay_h: _histOut(_inDelayH),
+627:     in_odd: _inOdd,
+628:     ...(_evSupported ? {
+629:       ev_n: _evN,
+630:       ev_dur_max_ms: +_evDurMax.toFixed(1),
+631:       ev_dur_h: _histOut(_evDurH),
+632:       ev_delay_h: _histOut(_evDelayH),
+633:     } : {}),
+
+lcnc-webui/src/viewerPerf.ts @ 180c3938
+750:     });
+751:     _ltObserver.observe({ type: 'longtask' });
+752:     _stall.setLongTaskSupported(true);
+753:   } catch { _ltObserver = null; }
+754: }
+755: 
+756: // Presses: passive capture listeners that only read the event's stamp (the
+757: // E-Stop key's own capture listener is untouched — nothing here stops or
+758: // prevents anything).
+
+lcnc-webui/src/ws/telemetry.ts @ 180c3938
+15: const _telemetryQueue: Array<Record<string, any>> = [];
+16: const _TELEMETRY_MAX_QUEUE = 200;
+17: // 2 s flush window (was 250 ms): telemetry is best-effort diagnostics, so batch
+18: // it into ~one POST every couple seconds instead of several per second (P0).
+19: // A burst still flushes early on the _TELEMETRY_BATCH_MAX size trigger, and
+20: // unload still flushes immediately via sendBeacon — only the steady trickle is
+21: // coalesced, cutting /telemetry request rate (and its event-loop cost) sharply.
+22: const _TELEMETRY_FLUSH_MS = 2000;
+23: const _TELEMETRY_BATCH_MAX = 32;
+24: let _telemetryFlushScheduled = false;
+25: // One id per document, on every event: the trace tells tabs apart without
+26: // guessing from t_wall_ms - t_perf_ms — two tabs reloaded by the same Vite
+27: // restart on two machines' clocks can start within milliseconds of each other
+28: // (scripts/ws_reconnect_report.py, 2026-09-24).
+29: const _PAGE_ID = Math.random().toString(36).slice(2, 10);
+30: 
+31: export function emitTelemetry(kind: string, fields: Record<string, any> = {}): void {
+32:   // performance.timing isn't valid for our wall-aligned ms but Date.now is;
+33:   // include both so the bundler can correlate against gateway events.
+34:   const evt = {
+35:     kind,
+36:     t_wall_ms: Date.now(),
+37:     t_perf_ms: Math.round(performance.now()),
+38:     page: _PAGE_ID,
+39:     ...fields,
+40:   };
+41:   _telemetryQueue.push(evt);
+42:   if (_telemetryQueue.length > _TELEMETRY_MAX_QUEUE) {
+
+docs/reviews/maschinentag.checks-natives.checks_report.py @ 180c3938
+156: def visible_page(ph: dict, perf: list, stalls: list, refused: list) -> dict:
+157:     """The page's own rows for one phase: rows overlapping it ("all") and
+158:     rows wholly inside it ("interior"); a hidden row (vis not visible, a
+159:     visibility change in its window) is no visible-page row. Status age p95
+160:     < 50 ms is MET only when both readings agree, no receipt is unbound or
+161:     contradicted, and the rows chain through the phase (each window starts
+162:     where the one before ended; the edges within 4.5 s) — else not proven."""
+163:     a, b = ph["wall_entry"], ph["wall_exit"]
+164:     rows = sorted([r for r in perf if r.get("win_end", 0) > a and r.get("win_start", 0) < b], key=lambda r: r.get("win_start", 0))
+165:     vis = [r for r in rows if r.get("vis") == "visible" and not r.get("vis_changes")]
+166:     inner = [r for r in vis if r["win_start"] >= a and r["win_end"] <= b]
+167:     chain = all(abs(y["win_start"] - x["win_end"]) <= 0.2 for x, y in zip(rows, rows[1:]))
+168:     covered = bool(rows) and rows[0]["win_start"] <= a + 4500 and rows[-1]["win_end"] >= b - 4500 and chain
+169:     q_all, q_in = _quant(_pool(vis, "age_h")), _quant(_pool(inner, "age_h"))
+170:     unbound = sum(r.get("age_unbound", 0) for r in vis)
+171:     conflicts = sum(r.get("clk_conflicts", 0) for r in vis)
+172:     neg = sum(r.get("age_neg", 0) for r in vis)
+173:     if not q_all.get("n"):
+174:         age_v = "not proven: no aged status frame"
+175:     elif unbound or conflicts or neg:
+176:         age_v = f"not proven: receipts unbound {unbound}, clock contradictions {conflicts}, ages below zero {neg}"
+177:     elif not covered:
+178:         age_v = "not proven: the rows do not chain through the phase"
+179:     elif not q_in.get("n") or (q_all["p95"] < 50) != (q_in["p95"] < 50):
+180:         age_v = "not proven: the phase edges decide it"
+181:     else:
+182:         age_v = "met" if q_all["p95"] < 50 else "NOT MET"
+183:     wms = sum(r.get("win_ms", 0) for r in (inner or vis))
+184:     ticks = sum(r.get("raf_ticks", 0) for r in (inner or vis))
+185:     renders = sum(r.get("renders", 0) for r in (inner or vis))
+186:     st = [r for r in stalls if r.get("win_end", 0) > a and r.get("win_start", 0) < b]
+187:     rf = [r for r in refused if a / 1000 <= r["t_wall_ns"] / 1e9 <= b / 1000]
+188:     return {
+189:         "rows": {"overlapping": len(rows), "visible": len(vis), "interior": len(inner), "chained_and_covered": covered},
+190:         "status_age_ms": {"all": q_all, "interior": q_in, "max": max((r.get("age_max_ms", 0) for r in vis), default=None),
+191:                           "target_p95_lt_50": age_v, "is": "an upper bound (the receipt at its earliest page time)"},
+192:         "status_cadence_ms": {**_quant(_pool(vis, "gap_h")), "max": max((r.get("gap_max_ms", 0) for r in vis), default=None),
+193:                               "frames": sum(r.get("frames", 0) for r in vis)},
+194:         "input_delay_ms": {"presses": sum(r.get("in_n", 0) for r in vis), **_quant(_pool(vis, "in_delay_h")),
+195:                            "max": max((r.get("in_delay_max_ms", 0) for r in vis), default=None),
+196:                            "slow_to_paint_16ms": {**_quant(_pool(vis, "ev_dur_h")), "max": max((r.get("ev_dur_max_ms", 0) for r in vis), default=None)}},
+197:         "frames_per_s": round(ticks * 1000 / wms, 1) if wms else None,
+198:         "renders_per_s": round(renders * 1000 / wms, 1) if wms else None,
+199:         "raf_gap_max_ms": max((r.get("raf_gap_max_ms", 0) for r in vis), default=None),
+200:         "main_thread_late_max_ms": max((r.get("mt_late_max_ms", 0) for r in vis), default=None),
+201:         "stalls": {"rows": len(st), "over_150ms": sum(r.get("n", 0) for r in st), "max_gap_ms": max((r.get("max_ms", 0) for r in st), default=None),
+202:                    "long_tasks": sum(r.get("lt_n", 0) for r in st), "lt_max_ms": max((r.get("lt_max_ms", 0) for r in st), default=None),
+203:                    "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"},
+204:         "holds_refused": len(rf),
+205:     }
+
+docs/reviews/maschinentag.checks-natives.checks_report.py @ 180c3938
+208: def watchdog_bound(run: Path, inst: dict, phases: list) -> dict:
+209:     """The HAL heartbeat's receipt in the watchdog, per phase (bpc2's rule): no
+210:     [HB-RISING] True-to-True gap over 200 ms in the phase is the BOUND "every
+211:     receipt gap < 201 ms" (p99 < 300 ms met) — only with the anchor (the
+212:     driver's E-Stop reset: one [HB-DUMP] reason=trip_reset line and its
+213:     wd.trip_reset record), the watchdog's own records covering the phase and
+214:     no VM clock step; else not proven. The gateway side: [HB-WAKE] (> 100 ms
+215:     pre-send gap) by time, [HB-STALL] (> 200 ms) placed by its neighbours."""
+
+docs/reviews/maschinentag.checks-natives.checks_report.py @ 180c3938
+389:     events.sort(key=lambda e: e["wall"])
+390:     perf = [e for e in inst.get("trace", []) if e.get("tag") == "browser.viewer.perf"]
+391:     visible = {}
+392:     for ph in phases:
+
+docs/reviews/maschinentag.checks-natives.checks_page_probe.mjs @ 180c3938
+195:     const rate = (a1.progress - a0.progress) / ((Date.now() - t0) / 1000);
+196:     return { remaining_s: (1 - a1.progress) / rate, rate, a0, a1 };
+197:   };
+198:   const kinds = {
+199:     camera: {
+200:       // the press lands where the CANVAS itself takes it (never an overlay),
+201:       // and the camera before and after is recorded: a drag that moved no
+202:       // camera is no camera phase (G1 at 3d5891b8 passed with the camera pause
+203:       // restored — why is still open)
+204:       async enter(st) {
+205:         const p = await page.evaluate(() => {
+206:           const c = document.querySelector(".viewerHost canvas");
+207:           if (!c) return null;
+208:           const r = c.getBoundingClientRect();
+209:           for (const fy of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65])
+210:             for (const fx of [0.35, 0.45, 0.25, 0.55, 0.65]) {
+211:               const x = r.left + r.width * fx, y = r.top + r.height * fy;
+212:               if (document.elementFromPoint(x, y) === c) return { x, y };
+213:             }
+214:           return null;
+215:         });
+216:         if (!p) throw new Error("camera: no point on the canvas that no overlay covers");
+217:         st.x = p.x; st.y = p.y;
+218:         st.cam0 = await page.evaluate(() => window.__viewerDiag?.getCamera?.()?.position ?? null);
+219:         await page.mouse.move(st.x, st.y); await page.mouse.down();
+220:       },
+221:       async during(st) { st.x += 3; await page.mouse.move(st.x, st.y, { steps: 2 }); },
+222:       async exit(st) {
+223:         await page.mouse.up();
+224:         const cam1 = await page.evaluate(() => window.__viewerDiag?.getCamera?.()?.position ?? null);
+225:         const moved = !!(st.cam0 && cam1 && cam1.some((v, i) => Math.abs(v - st.cam0[i]) > 1e-6));
+226:         rec("camera_moved", { moved, cam0: st.cam0, cam1 });
+227:         if (!moved) out.errors.push("camera phase: the drag moved no camera — the phase proves nothing");
+228:       },
+229:     },
+230:     dialog: {
+231:       async enter() { await click(page.getByTitle("Settings", { exact: true }));
+232:                       await page.getByRole("dialog", { name: "Settings" }).waitFor({ timeout: 10_000 }); },
+233:       async exit() { await closeSettings(); },
+234:     },
+235:     hidden_synthetic: {
+236:       async enter() { await page.evaluate(() => {
+237:         Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+
+docs/reviews/maschinentag.checks-natives.checks_page_probe.mjs @ 180c3938
+297:       },
+298:     },
+299:     run: {
+300:       async enter(st, s) {
+301:         // the stop tap's own timing (plan v2 §3.3 "the handling delay of a
+302:         // stop tap"): every click's event time and the moment the first
+303:         // (capture) listener ran, page clock — probe-owned, installed once
+304:         await page.evaluate(() => {
+305:           if (window.__checksTaps) return;
+306:           window.__checksTaps = [];
+307:           addEventListener("click", (e) => {
+308:             const b = e.target?.closest?.("button");
+309:             window.__checksTaps.push({ label: (b?.getAttribute("aria-label") ?? b?.textContent ?? "").trim().slice(0, 40),
+310:                                        ts: e.timeStamp, ran: performance.now(), origin: performance.timeOrigin });
+311:           }, { capture: true });
+312:         });
+313:         writeFileSync(s.ready, String(Date.now()));
+314:         const end = Date.now() + 120_000;
+315:         while (!existsSync(s.go) && Date.now() < end) await page.waitForTimeout(50); },
+316:       async exit(st, s) {
+317:         // the run ends by a TAP on the page's Abort (the Program tab's), the
+318:         // way an operator stops it; the driver times the status that shows
+319:         // the interpreter idle and sends its own abort after it as a backstop
+320:         await page.evaluate(() => { if (window.__checksTaps) window.__checksTaps.length = 0; });
+321:         const btn = page.locator(".sidePane").getByRole("button", { name: "Abort", exact: true }).first();
+322:         const before = Date.now();
+323:         let err = null;
+324:         try { await click(btn); } catch (e) { err = String(e?.message ?? e).slice(0, 200); }
+325:         const after = Date.now();
+326:         const taps = await page.evaluate(() => window.__checksTaps?.splice(0) ?? []);
+327:         st.tap = { wall_before: before, wall_after: after, error: err,
+328:                    events: taps.map((t) => ({ label: t.label, input_delay_ms: +(t.ran - t.ts).toFixed(1),
+329:                                               wall_event: +(t.origin + t.ts).toFixed(1), wall_ran: +(t.origin + t.ran).toFixed(1) })) };
+330:         rec("stop_tap", st.tap);
+331:         if (s.done) writeFileSync(s.done, JSON.stringify(st.tap));
+
+docs/reviews/maschinentag.checks-natives.checks_native.py @ 180c3938
+307:                 if (run / f"{tag}.done").exists() and not any(f"{tag}_abort" in e for e in events):
+308:                     # the page's stop TAP (the probe tapped Abort): when the
+309:                     # gateway's status first shows the interpreter idle — on
+310:                     # the wall clock the probe's tap times share (one host),
+311:                     # at the status cadence — then this driver's own abort
+312:                     # as a backstop (a stop: harmless when already idle)
+313:                     try:
+314:                         tap = json.loads((run / f"{tag}.done").read_text() or "{}")
+315:                     except ValueError:
+316:                         time.sleep(0.05)
+317:                         tap = json.loads((run / f"{tag}.done").read_text() or "{}")
+318:                     st0 = dict(c.status)
+319:                     ev = (tap.get("events") or [{}])[-1] if isinstance(tap, dict) else {}
+320:                     t_tap = (ev.get("wall_event") or tap.get("wall_before") or 0) / 1000
+321:                     seen, end = None, time.monotonic() + 15.0
+322:                     while time.monotonic() < end:
+323:                         note_interp()
+324:                         # the first idle the status showed at or after the tap event
+325:                         idle = [t for t, v in interp_log if v == 1 and t >= t_tap]
+326:                         if idle:
+327:                             seen = idle[0]
+328:                             break
+329:                         time.sleep(0.01)
+330:                     events.append({"t": time.time(), f"{tag}_stop": {
+331:                         # the interpreter state the status showed AT the tap (the run still running: not 1)
+332:                         "interp_at_tap": next((v for t, v in reversed(interp_log) if t < t_tap), None),
+333:                         "interp_when_done_read": st0.get("interp_state"), "idle_seen_wall": seen,
+334:                         "tap_wall_before": tap.get("wall_before"), "tap_event_wall": ev.get("wall_event"),
+335:                         "tap_input_delay_ms": ev.get("input_delay_ms"), "tap_label": ev.get("label"), "tap_error": tap.get("error"),
+336:                         "idle_after_tap_ms": (round(seen * 1000 - ev["wall_event"], 1) if seen and ev.get("wall_event") else None),
+337:                         "idle_after_click_call_ms": (round(seen * 1000 - tap["wall_before"], 1) if seen and tap.get("wall_before") else None)}})
+338:                     events.append({"t": time.time(), f"{tag}_abort": raw("abort")})
+339:                     settle()
+
+lcnc-gateway/gateway.py @ 180c3938
+8295: def reject_if_auto_running() -> Optional[Dict[str, Any]]:
+8296:     link().stat.poll()
+8297:     mode = safe_get("task_mode", None)
+8298:     interp = safe_get("interp_state", None)
+8299: 
+8300:     # If we're in AUTO and interpreter isn't idle, don't allow mode switches / jog / mdi
+8301:     if mode == linuxcnc.MODE_AUTO and interp != linuxcnc.INTERP_IDLE:
+8302:         return {
+8303:             "ok": False,
+8304:             "error": "Busy in AUTO (interpreter not IDLE) — command rejected",
+8305:             "task_mode": mode,
+8306:             "interp_state": interp,
+8307:         }
+8308:     # MDI commands are fire-and-forget — guard against overlapping commands
+8309:     if mode == linuxcnc.MODE_MDI and interp != linuxcnc.INTERP_IDLE:
+8310:         return {
+8311:             "ok": False,
+8312:             "error": "MDI command in progress — command rejected",
+8313:             "task_mode": mode,
+
+lcnc-gateway/gateway.py @ 180c3938
+11612: async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
+11613:                                conn_key: Optional[str]) -> Any:
+11614:     """_handle_command_impl's commands: MDI, macros, the kinematics frame, → Zero. The reply, or _UNHANDLED
+11615:     for a command that is not one of these (split for the type check: the
+11616:     one 1600-line function was too complex for pyright to analyze)."""
+11617:     global _skip_flag_unknown
+11618:     if cmd == "mdi":
+11619:         require_armed(armed)
+11620: 
+11621:         blocked = reject_if_auto_running()
+11622:         if blocked:
+11623:             return blocked
+11624: 
+11625:         text = msg["text"]   # required (validate_payload)
+11626: 
+11627:         if not isinstance(text, str) or not text.strip():
+11628:             return {"ok": False, "error": "Missing text"}
+11629:         # `vars`: the routine's parameters, set FIRST and in this same
+11630:         # command — the line goes only once the interpreter took them
+11631:         # (Codex R16 XZ-06). Two commands left the continuation in the
+11632:         # browser between them, where an abort (any client's) never
+11633:         # reached it; here it cancels this handler (_preempt_inflight).
+11634:         vars_to_set = msg.get("vars")
+11635:         if vars_to_set is not None and (not isinstance(vars_to_set, dict) or not vars_to_set):
+11636:             return {"ok": False, "error": "Missing vars dict"}
+11637:         refused = await _start_guard(armed, clears_flag=vars_to_set is not None)
+11638:         if refused:
+11639:             return refused
+11640:         reply = {"ok": True}
+11641:         if vars_to_set is not None:
+11642:             persisted, mdi_ok = await _apply_probe_vars(_skip_flag_cleared(vars_to_set), armed)
+11643:             if not mdi_ok:
+11644:                 return {"ok": False, "error": "Parameters not taken over — nothing started",
+11645:                         "persisted": persisted, "mdi_set": False}
+11646:             reply.update(persisted=persisted, mdi_set=True)
+11647:         if "3116" in text:
+11648:             # The operator's own line names the flag: no longer known.
+11649:             _skip_flag_unknown = True
+11650:         await set_mode(linuxcnc.MODE_MDI)
+11651:         await _cmd_blocking(link(), op(linuxcnc.command.mdi, text), wait=None)
+11652:         return reply
+11653: 
+
+lcnc-gateway/gateway.py @ 180c3938
+12457:     if cmd == "cycle_pause":
+12458:         # Interrupting a running sequence is a stop (BG-08); resuming it
+12459:         # is new motion and keeps require_armed below.
+12460:         await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None)
+12461:         return {"ok": True}
+12462: 
+12463:     if cmd == "cycle_resume":
+12464:         require_armed(armed)
+12465:         # Don't call set_mode - already in AUTO mode when paused
+12466:         await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None)
+12467:         return {"ok": True}

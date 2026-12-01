@@ -1,0 +1,25 @@
+{
+  "review": "R562",
+  "files": [
+    {
+      "file": "maschinentag.r562.codex-audit.json",
+      "bytes": 2150,
+      "sha256": "8384612550d422cfe781edf5af809d57ea0b39771d03a8ae98131cb98b7446f3"
+    },
+    {
+      "file": "maschinentag.r562.codex-probe.json",
+      "bytes": 5832,
+      "sha256": "922ac59eb077c40ab5799cfcc8a47a673e79d11892f1a2822d81af68bb737b47"
+    },
+    {
+      "file": "maschinentag.r562.codex-probe.py",
+      "bytes": 2089,
+      "sha256": "c18e11c43a4af1dd705bcf7aed19ec93a1c2793d09b088046ae6086ad57ed8eb"
+    },
+    {
+      "file": "maschinentag.r562.codex-source.txt",
+      "bytes": 22513,
+      "sha256": "13ecd3e29a1351bd73c0c6608360661be48cb7bf8e3b015e253ff416371e9500"
+    }
+  ]
+}

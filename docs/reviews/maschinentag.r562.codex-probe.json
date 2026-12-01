@@ -1,0 +1,264 @@
+{
+  "candidate": "180c3938",
+  "kind": "synthetic evaluator counterexamples, not measured runs",
+  "control": {
+    "rows": {
+      "overlapping": 7,
+      "visible": 7,
+      "interior": 6,
+      "chained_and_covered": true
+    },
+    "status_age_ms": {
+      "all": {
+        "n": 630,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0
+      },
+      "interior": {
+        "n": 540,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0
+      },
+      "max": 10,
+      "target_p95_lt_50": "met",
+      "is": "an upper bound (the receipt at its earliest page time)"
+    },
+    "status_cadence_ms": {
+      "n": 0,
+      "max": 0,
+      "frames": 630
+    },
+    "input_delay_ms": {
+      "presses": 0,
+      "n": 0,
+      "max": 0,
+      "slow_to_paint_16ms": {
+        "n": 0,
+        "max": 0
+      }
+    },
+    "frames_per_s": 60.0,
+    "renders_per_s": 60.0,
+    "raf_gap_max_ms": 0,
+    "main_thread_late_max_ms": 0,
+    "stalls": {
+      "rows": 0,
+      "over_150ms": 0,
+      "max_gap_ms": null,
+      "long_tasks": 0,
+      "lt_max_ms": null,
+      "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+    },
+    "holds_refused": 0
+  },
+  "no_check_running": {
+    "rows": {
+      "overlapping": 7,
+      "visible": 7,
+      "interior": 6,
+      "chained_and_covered": true
+    },
+    "status_age_ms": {
+      "all": {
+        "n": 630,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0
+      },
+      "interior": {
+        "n": 540,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0
+      },
+      "max": 10,
+      "target_p95_lt_50": "met",
+      "is": "an upper bound (the receipt at its earliest page time)"
+    },
+    "status_cadence_ms": {
+      "n": 0,
+      "max": 0,
+      "frames": 630
+    },
+    "input_delay_ms": {
+      "presses": 0,
+      "n": 0,
+      "max": 0,
+      "slow_to_paint_16ms": {
+        "n": 0,
+        "max": 0
+      }
+    },
+    "frames_per_s": 60.0,
+    "renders_per_s": 60.0,
+    "raf_gap_max_ms": 0,
+    "main_thread_late_max_ms": 0,
+    "stalls": {
+      "rows": 0,
+      "over_150ms": 0,
+      "max_gap_ms": null,
+      "long_tasks": 0,
+      "lt_max_ms": null,
+      "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+    },
+    "holds_refused": 0
+  },
+  "another_page_only": {
+    "rows": {
+      "overlapping": 7,
+      "visible": 7,
+      "interior": 6,
+      "chained_and_covered": true
+    },
+    "status_age_ms": {
+      "all": {
+        "n": 630,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0
+      },
+      "interior": {
+        "n": 540,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0
+      },
+      "max": 10,
+      "target_p95_lt_50": "met",
+      "is": "an upper bound (the receipt at its earliest page time)"
+    },
+    "status_cadence_ms": {
+      "n": 0,
+      "max": 0,
+      "frames": 630
+    },
+    "input_delay_ms": {
+      "presses": 0,
+      "n": 0,
+      "max": 0,
+      "slow_to_paint_16ms": {
+        "n": 0,
+        "max": 0
+      }
+    },
+    "frames_per_s": 60.0,
+    "renders_per_s": 60.0,
+    "raf_gap_max_ms": 0,
+    "main_thread_late_max_ms": 0,
+    "stalls": {
+      "rows": 0,
+      "over_150ms": 0,
+      "max_gap_ms": null,
+      "long_tasks": 0,
+      "lt_max_ms": null,
+      "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+    },
+    "holds_refused": 0
+  },
+  "remote_clock_plus_60s_unmapped": {
+    "rows": {
+      "overlapping": 7,
+      "visible": 7,
+      "interior": 6,
+      "chained_and_covered": true
+    },
+    "status_age_ms": {
+      "all": {
+        "n": 630,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0
+      },
+      "interior": {
+        "n": 540,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0
+      },
+      "max": 10,
+      "target_p95_lt_50": "met",
+      "is": "an upper bound (the receipt at its earliest page time)"
+    },
+    "status_cadence_ms": {
+      "n": 0,
+      "max": 0,
+      "frames": 630
+    },
+    "input_delay_ms": {
+      "presses": 0,
+      "n": 0,
+      "max": 0,
+      "slow_to_paint_16ms": {
+        "n": 0,
+        "max": 0
+      }
+    },
+    "frames_per_s": 60.0,
+    "renders_per_s": 60.0,
+    "raf_gap_max_ms": 0,
+    "main_thread_late_max_ms": 0,
+    "stalls": {
+      "rows": 0,
+      "over_150ms": 0,
+      "max_gap_ms": null,
+      "long_tasks": 0,
+      "lt_max_ms": null,
+      "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+    },
+    "holds_refused": 0
+  },
+  "remote_clock_plus_60s_mapped": {
+    "rows": {
+      "overlapping": 7,
+      "visible": 7,
+      "interior": 6,
+      "chained_and_covered": true
+    },
+    "status_age_ms": {
+      "all": {
+        "n": 630,
+        "p50": 110.0,
+        "p95": 110.0,
+        "p99": 110.0
+      },
+      "interior": {
+        "n": 540,
+        "p50": 110.0,
+        "p95": 110.0,
+        "p99": 110.0
+      },
+      "max": 100,
+      "target_p95_lt_50": "NOT MET",
+      "is": "an upper bound (the receipt at its earliest page time)"
+    },
+    "status_cadence_ms": {
+      "n": 0,
+      "max": 0,
+      "frames": 630
+    },
+    "input_delay_ms": {
+      "presses": 0,
+      "n": 0,
+      "max": 0,
+      "slow_to_paint_16ms": {
+        "n": 0,
+        "max": 0
+      }
+    },
+    "frames_per_s": 60.0,
+    "renders_per_s": 60.0,
+    "raf_gap_max_ms": 0,
+    "main_thread_late_max_ms": 0,
+    "stalls": {
+      "rows": 0,
+      "over_150ms": 0,
+      "max_gap_ms": null,
+      "long_tasks": 0,
+      "lt_max_ms": null,
+      "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+    },
+    "holds_refused": 0
+  }
+}
