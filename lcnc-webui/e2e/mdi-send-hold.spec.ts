@@ -4,10 +4,11 @@
 // sends nothing; Enter in the line stays instant (like Space, K13); the
 // on-screen keyboard's Apply keeps the line and sends nothing. Holds on
 // the page's clock (e2e/holdClock.ts).
-import { test, expect, type Page } from "./test";
-import { ctl } from "./ctl";
-import { onPageClock } from "./holdClock";
-import { HOLD_MS, hold, pointAt, ready, sent } from "./startAskFixture";
+import { test, expect, type Page, type CDPSession } from "./test";
+import { ctl, MOCK } from "./ctl";
+import { enterTouch } from "./touchMode";
+import { installHoldClock, onPageClock } from "./holdClock";
+import { HOLD_MS, PERMS_ALL, hold, pointAt, ready, sent } from "./startAskFixture";
 
 test.afterEach(async () => { await ctl({ op: "reset" }); });
 
@@ -36,12 +37,21 @@ test("a tap on Send sends nothing and says so; the line stays", async ({ page })
   await expect(line(page)).toHaveValue("G0 X5");
 });
 
-test("a complete hold sends the line shown, once", async ({ page }) => {
+test("a complete hold sends the line shown, once — and its own send's cleared line says nothing at the button", async ({ page }) => {
   await ready(page);
   await mdiTab(page, "G0 X5");
-  await hold(page, sendBtn(page));
-  await expect.poll(mdis).toEqual(["G0 X5"]);
-  await expect(line(page)).toHaveValue("");
+  await pointAt(page, sendBtn(page));
+  await onPageClock(page, async () => {
+    await page.mouse.down();
+    await page.clock.runFor(HOLD_MS);
+    // the first hold whose own fire changes its holdKey (the send clears the
+    // line): read WHILE the finger is still down — the hint is transient
+    await expect.poll(mdis).toEqual(["G0 X5"]);
+    await expect(line(page)).toHaveValue("");
+    const hints = await page.locator("[data-btn-hint]").allTextContents();
+    expect(hints.filter(h => h.includes("Selection changed")), `hints: ${JSON.stringify(hints)}`).toEqual([]);
+    await page.mouse.up();
+  });
   await page.waitForTimeout(300);
   expect(await mdis(), "one send").toEqual(["G0 X5"]);
 });
@@ -87,4 +97,40 @@ test("the on-screen keyboard's Apply keeps the line and sends nothing; the hold 
   expect(await mdis(), "Apply sends nothing").toEqual([]);
   await hold(page, sendBtn(page));
   await expect.poll(mdis).toEqual(["G0 X8"]);
+});
+
+// The operator's panel path: typed on the on-screen keyboard, Send held by
+// TOUCH with the keyboard still open (Full HD touch, as the machine's panel).
+test.describe("touch Full HD", () => {
+  test.use({ hasTouch: true, viewport: { width: 1920, height: 1080 } });
+  const touch = (cdp: CDPSession, type: "touchStart" | "touchEnd", pts: { x: number; y: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts });
+
+  test("typed on the on-screen keyboard, Send held by touch with the keyboard open: one send", async ({ page }) => {
+    await installHoldClock(page);
+    await ctl({ op: "reset" });
+    await page.goto(MOCK);
+    await expect(page.locator("input.setupInput").first()).toBeVisible();
+    await enterTouch(page);
+    await ctl({ op: "status_delta", data: { active_file: "/A.ngc", homed: [1, 1, 1], permissions: PERMS_ALL } });
+    await ctl({ op: "clearCmds" });
+    const cdp = await page.context().newCDPSession(page);
+    await page.getByRole("tab", { name: "MDI", exact: true }).tap();
+    await line(page).tap();
+    const tk = page.locator(".tkStrip");
+    await expect(tk).toBeVisible();
+    for (const k of ["G", "0"]) await tk.getByRole("button", { name: k, exact: true }).tap();
+    await expect(line(page)).toHaveValue("G0");
+    await expect(sendBtn(page)).toBeVisible();
+    const box = (await sendBtn(page).boundingBox())!;
+    const p = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await onPageClock(page, async () => {
+      await touch(cdp, "touchStart", [p]);
+      await page.clock.runFor(HOLD_MS);
+      await touch(cdp, "touchEnd", []);
+    });
+    await expect.poll(mdis).toEqual(["G0"]);
+    await page.waitForTimeout(300);
+    expect(await mdis(), "exactly one").toEqual(["G0"]);
+  });
 });
