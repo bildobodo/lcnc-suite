@@ -1,26 +1,32 @@
-"""The settings reconcile (plan checks v3 §1, Codex R515/R516 rest A).
+"""The settings reconcile (plan checks v3 §1, Codex R515/R516 rest A, R555
+MT-I80).
 
 A device switched off elsewhere must reach EVERY connection of that device —
 a hidden one computing a collision check too, with or without a LinuxCNC
 link, with or without a new poll generation (operator 2026-11-26: the check
-runs through, so "off" is what ends its worker). Two levels:
+runs through, so "off" is what ends its worker). Three levels:
 
 - the helper (settings_reconcile.py) with fakes for the store, the view, the
-  send and the connection end: R3 the ON→OFF race (OFF stays owed), R4 a
-  terminal send outcome books nothing and ends the connection, a failed read
-  retries (traced once per streak), R5 nothing without a change and nothing
-  while a send is pending, R6 another device and an unbound connection;
+  outbox and the connection end: R3 the ON→OFF race (OFF stays owed), R4 an
+  outbox that takes nothing more ends the connection and books nothing, a
+  queued view is booked only when it went out, a failed read retries (traced
+  once per streak), R5 nothing without a change and nothing while a settings
+  frame waits in the outbox, R6 another device and an unbound connection;
 - the real WebSocket route (fake_linuxcnc): R1 no link and R2 no new poll
   generation still deliver ONE settings_changed (visible and hidden), the
   profile's own switch from a second connection with the link gone, and the
-  three terminal outcomes (a timed-out send whose close is scheduled, zero
-  bytes with NO close, a raising send) each CLOSE the socket, END the reader
-  and run the endpoint's cleanup — a status-loop `break` alone left the
-  reader and the socket open (R516).
+  three terminal outcomes of the outbox sender (a timed-out send whose close
+  is scheduled, zero bytes with NO close, a raising send) each CLOSE the
+  socket, END the reader and run the endpoint's cleanup (R516);
+- ONE order (R555 MT-I80, Codex's counter-probes kept as guards): a hello's
+  or a get_settings' settings_init still waiting in the outbox — or still
+  reading its view — never lands after a newer OFF, and nothing is booked
+  (`settings_ready`, `settings_sent`, the version) before it went out.
 """
 import asyncio
 import json
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -52,11 +58,15 @@ class _Client:
     device_bound: bool = True
     settings_ready: bool = True
     device_id: Optional[str] = "A"
-    send_pending: bool = False
+    settings_queued: int = 0
     armed: bool = False
     settings_sent: Optional[str] = None
     settings_ver: Optional[int] = None
     settings_read_failing: bool = False
+    settings_lock: asyncio.Lock = None  # type: ignore[assignment]
+
+    def __post_init__(self):
+        self.settings_lock = asyncio.Lock()
 
 
 class _Store:
@@ -81,13 +91,19 @@ def _sent_json(store: _Store, dev: str) -> str:
 
 
 class _Env:
-    def __init__(self, store: _Store, *, send_result=None, on_send=None):
+    """The outbox as the gateway's `_queue_settings` + `_outbox_sender` keep
+    it: an enqueue counts `settings_queued`; `deliver()` is the sender — the
+    frame went out, its hook books it."""
+
+    def __init__(self, store: _Store, *, accept: bool = True):
         self.store = store
-        self.sent: List[Dict[str, Any]] = []
+        self.queued: List[Dict[str, Any]] = []
+        self.wire: List[Dict[str, Any]] = []
+        self.hooks: List[Any] = []
         self.ends: List[str] = []
         self.read_failures: List[BaseException] = []
-        self.send_result = send_result
-        self.on_send = on_send
+        self.accept = accept
+        self.client: Optional[_Client] = None
 
     async def read_view(self, dev):
         if self.store.fail_reads:
@@ -96,22 +112,34 @@ class _Env:
         await asyncio.sleep(0)
         return self.store.view(dev)
 
-    async def send(self, msg):
-        self.sent.append(msg)
-        if self.on_send:
-            self.on_send()
-        await asyncio.sleep(0)
-        r = self.send_result
-        if isinstance(r, BaseException):
-            raise r
-        return r if r is not None else (0.1, 42)
+    def enqueue(self, msg, on_sent):
+        if not self.accept:
+            return False
+        c = self.client
+        assert c is not None
+
+        def hook():
+            c.settings_queued -= 1
+            on_sent()
+
+        c.settings_queued += 1
+        self.queued.append(msg)
+        self.hooks.append(hook)
+        return True
+
+    def deliver(self):
+        """The outbox sender: every queued frame went out, in order."""
+        while self.queued:
+            self.wire.append(self.queued.pop(0))
+            self.hooks.pop(0)()
 
     async def end(self, why):
         self.ends.append(why)
 
     def step(self, client):
+        self.client = client
         return asyncio.run(settings_reconcile(
-            client, version=lambda: self.store.version, read_view=self.read_view, send=self.send,
+            client, version=lambda: self.store.version, read_view=self.read_view, enqueue=self.enqueue,
             end_connection=self.end, on_read_failed=self.read_failures.append))
 
 
@@ -121,46 +149,50 @@ def _bound(store: _Store, dev: str = "A") -> _Client:
 
 
 class TestReconcileHelper(unittest.TestCase):
-    def test_r3_an_off_stored_during_the_on_send_stays_owed_and_goes_next(self):
+    def test_r3_an_off_stored_while_the_on_waits_in_the_outbox_stays_owed_and_goes_next(self):
         store = _Store()
         c = _bound(store)                       # has ON (v0)
         store.save("A", False)                  # v1: OFF
         env = _Env(store)
-        self.assertEqual(env.step(c), "sent")
+        self.assertEqual(env.step(c), "queued")
+        env.deliver()
         self.assertEqual(c.settings_ver, 1)
         store.save("A", True)                   # v2: ON, read below …
-        once = []
-        env.on_send = lambda: once or (once.append(1), store.save("A", False))   # … OFF (v3) lands during its send
-        self.assertEqual(env.step(c), "sent")
-        self.assertEqual(env.sent[-1]["settings"]["simulation"], {"sim": True})
+        self.assertEqual(env.step(c), "queued")
+        store.save("A", False)                  # … OFF (v3) lands while it waits in the outbox
+        self.assertEqual(env.step(c), "none", "nothing while a settings frame waits")
+        env.deliver()
+        self.assertEqual(env.wire[-1]["settings"]["simulation"], {"sim": True})
         self.assertEqual(c.settings_ver, 2, "only the version read BEFORE the view is booked")
-        self.assertEqual(env.step(c), "sent", "OFF is still owed")
-        self.assertEqual(env.sent[-1]["settings"]["simulation"], {"sim": False})
+        self.assertEqual(env.step(c), "queued", "OFF is still owed")
+        env.deliver()
+        self.assertEqual(env.wire[-1]["settings"]["simulation"], {"sim": False})
         self.assertEqual(c.settings_ver, 3)
         self.assertEqual(env.step(c), "none")
-        self.assertEqual(len(env.sent), 3)
+        self.assertEqual(len(env.wire), 3)
 
-    def test_r4_a_zero_byte_send_books_nothing_and_ends_the_connection(self):
+    def test_r4_a_queued_view_is_booked_only_when_it_went_out(self):
         store = _Store()
         c = _bound(store)
         before = c.settings_sent
         store.save("A", False)
-        env = _Env(store, send_result=(0.1, 0))
-        self.assertEqual(env.step(c), "closed")
-        self.assertEqual((c.settings_sent, c.settings_ver), (before, None), "nothing booked")
-        self.assertEqual(len(env.ends), 1)
-        self.assertFalse(c.send_pending)
+        env = _Env(store)
+        self.assertEqual(env.step(c), "queued")
+        self.assertEqual((c.settings_sent, c.settings_ver, c.settings_queued), (before, None, 1),
+                         "nothing booked at the enqueue (R555 MT-I80)")
+        env.deliver()
+        self.assertEqual((c.settings_sent, c.settings_ver, c.settings_queued), (_sent_json(store, "A"), 1, 0))
 
-    def test_r4_a_raising_send_books_nothing_and_ends_the_connection(self):
+    def test_r4_an_outbox_that_takes_nothing_more_books_nothing_and_ends_the_connection(self):
         store = _Store()
         c = _bound(store)
         before = c.settings_sent
         store.save("A", False)
-        env = _Env(store, send_result=RuntimeError("socket gone"))
+        env = _Env(store, accept=False)
         self.assertEqual(env.step(c), "closed")
-        self.assertEqual((c.settings_sent, c.settings_ver), (before, None))
-        self.assertEqual(env.ends, ["settings send raised RuntimeError"])
-        self.assertFalse(c.send_pending)
+        self.assertEqual((c.settings_sent, c.settings_ver, c.settings_queued), (before, None, 0), "nothing booked")
+        self.assertEqual(env.ends, ["settings could not be queued: the reply outbox is closed"])
+        self.assertFalse(c.settings_lock.locked())
 
     def test_r4_a_failed_read_retries_books_nothing_and_traces_once_per_streak(self):
         store = _Store()
@@ -173,40 +205,50 @@ class TestReconcileHelper(unittest.TestCase):
             self.assertEqual(env.step(c), "retry")
         self.assertEqual((c.settings_sent, c.settings_ver), (before, None))
         self.assertEqual(len(env.read_failures), 1, "one trace per failure streak")
-        self.assertEqual(env.step(c), "sent")
-        self.assertEqual(env.sent[-1]["settings"]["simulation"], {"sim": False})
+        self.assertEqual(env.step(c), "queued")
+        env.deliver()
+        self.assertEqual(env.wire[-1]["settings"]["simulation"], {"sim": False})
         store.fail_reads = 1
         store.save("A", True)
         self.assertEqual(env.step(c), "retry")
         self.assertEqual(len(env.read_failures), 2, "a new streak traces again")
         self.assertEqual(env.ends, [])
 
-    def test_r5_no_change_no_message_and_a_pending_send_holds_until_the_latest(self):
+    def test_r5_no_change_no_message_and_a_waiting_frame_or_a_held_lock_holds_until_the_latest(self):
         store = _Store()
         c = _bound(store)
         env = _Env(store)
         for _ in range(50):
             self.assertEqual(env.step(c), "none")
-        self.assertEqual(env.sent, [])
-        c.send_pending = True
+        self.assertEqual(env.queued, [])
+        c.settings_queued = 1                    # a settings frame of this connection waits (an init)
         store.save("A", False)
         store.save("A", True)
         store.save("A", False)
         for _ in range(5):
-            self.assertEqual(env.step(c), "none", "nothing while a send is pending")
-        c.send_pending = False
-        self.assertEqual(env.step(c), "sent")
+            self.assertEqual(env.step(c), "none", "nothing while a settings frame waits in the outbox")
+        c.settings_queued = 0
+
+        async def held():
+            async with c.settings_lock:          # another producer reads its view
+                return await settings_reconcile(
+                    c, version=lambda: store.version, read_view=env.read_view, enqueue=env.enqueue,
+                    end_connection=env.end, on_read_failed=env.read_failures.append)
+        env.client = c
+        self.assertEqual(asyncio.run(held()), "none", "never waits for another producer's lock")
+        self.assertEqual(env.step(c), "queued")
+        env.deliver()
         self.assertEqual(env.step(c), "none")
-        self.assertEqual([m["settings"]["simulation"] for m in env.sent], [{"sim": False}], "only the latest view")
+        self.assertEqual([m["settings"]["simulation"] for m in env.wire], [{"sim": False}], "only the latest view")
 
     def test_nothing_before_the_connections_own_settings_init(self):
         store = _Store()
-        c = _Client(settings_ready=False, settings_sent=None)   # the hello's bind still running
+        c = _Client(settings_ready=False, settings_sent=None)   # its settings_init not out yet
         env = _Env(store)
         store.save("A", False)
         for _ in range(3):
             self.assertEqual(env.step(c), "none")
-        self.assertEqual((env.sent, c.settings_ver), ([], None))
+        self.assertEqual((env.queued, c.settings_ver), ([], None))
         c.settings_ready, c.settings_sent = True, _sent_json(store, "A")
         self.assertEqual(env.step(c), "none", "its settings_init had the view")
         self.assertEqual(c.settings_ver, 1)
@@ -220,7 +262,7 @@ class TestReconcileHelper(unittest.TestCase):
         self.assertEqual(env.step(b), "none")
         self.assertEqual(b.settings_ver, 1, "B's view is as it was: booked, nothing sent")
         self.assertEqual(env.step(unbound), "none")
-        self.assertEqual(env.sent, [])
+        self.assertEqual(env.queued, [])
 
 
 # ── The real route ─────────────────────────────────────────────────────────
@@ -376,8 +418,9 @@ class TestReconcileOnTheRoute(_RouteCase):
 
 
 class TestTerminalSendEndsTheConnection(_RouteCase):
-    """R516 rest A: each terminal outcome closes the socket, ends the reader
-    and runs the endpoint's cleanup — while the peer keeps its end open."""
+    """R516 rest A, in the outbox sender since R555 MT-I80: each terminal
+    outcome of a settings frame's send closes the socket, ends the reader and
+    runs the endpoint's cleanup — while the peer keeps its end open."""
 
     def _case(self, behave):
         real = gateway.ws_send_measured
@@ -416,28 +459,143 @@ class TestTerminalSendEndsTheConnection(_RouteCase):
             asyncio.create_task(gateway._ws_fanout._safe_ws_close(ws, "test"))
             return (0.1, 0)
         why, _ = self._case(behave)
-        self.assertEqual(why, "settings send delivered nothing")
+        self.assertEqual(why, "settings_changed send delivered nothing")
 
     def test_zero_bytes_with_no_close_at_all(self):
         async def behave(ws, obj):
             return (0.1, 0)          # the RuntimeError branch: nothing closed the socket
         why, reason = self._case(behave)
-        self.assertEqual(why, "settings send delivered nothing")
-        self.assertEqual(reason, "ended: settings send delivered nothing", "the reader was ended by the gateway")
+        self.assertEqual(why, "settings_changed send delivered nothing")
+        self.assertEqual(reason, "ended: settings_changed send delivered nothing", "the reader was ended by the gateway")
 
     def test_a_raising_send(self):
         async def behave(ws, obj):
             raise ValueError("encode failed")
         why, reason = self._case(behave)
-        self.assertEqual(why, "settings send raised ValueError")
-        self.assertEqual(reason, "ended: settings send raised ValueError")
+        self.assertEqual(why, "settings_changed send raised ValueError")
+        self.assertEqual(reason, "ended: settings_changed send raised ValueError")
+
+
+def _settings_wire(frames):
+    return [(f["type"], f["settings"]["simulation"]["enabled"]) for f in frames
+            if f.get("type") in ("settings_init", "settings_changed")]
+
+
+class TestSettingsOneOrder(_RouteCase):
+    """R555 MT-I80 (Codex's counter-probes kept as guards): every settings
+    frame of a connection goes out in ONE order and is booked only when it
+    went out. Hidden page, so only the reconcile could deliver the OFF."""
+
+    def _hold_init_send(self):
+        held, release = threading.Event(), threading.Event()
+        real = gateway._outbox_send
+
+        async def delayed(ws, frame):
+            if frame.get("type") == "settings_init":
+                held.set()
+                while not release.is_set():
+                    await asyncio.sleep(0.005)
+            return await real(ws, frame)
+        return held, release, unittest.mock.patch.object(gateway, "_outbox_send", delayed)
+
+    def _settle(self, ws, c, dev):
+        """After the release: the OFF follows; another round books it."""
+        after, closed = _frames(ws, 1.5)
+        self.assertFalse(closed)
+        self.assertEqual(c.settings_ver, self.store.version, "the reconcile booked the store's version")
+        self.assertFalse(gateway.settings_view(dev)["settings"]["simulation"]["enabled"])
+        return after
+
+    def test_a_first_hellos_init_waiting_in_the_outbox_cannot_follow_its_newer_off(self):
+        held, release, patch = self._hold_init_send()
+        with TestClient(gateway.app) as client:
+            with client.websocket_connect("/ws") as setup:
+                dev = _hello(setup, TOK_A, "setup-r555")["device"]["id"]
+                _save(self.store, dev, True)
+                _frames(setup, 0.4)
+            with patch, client.websocket_connect("/ws") as ws:
+                ws.send_json({"cmd": "hello", "session": "new-r555", "resume_armed": False, "device_token": TOK_A})
+                self.assertTrue(held.wait(3))
+                c = next(c for c in gateway._clients.values() if c.device_id == dev)
+                try:
+                    self.assertEqual((c.settings_ready, c.settings_sent, c.settings_ver, c.settings_queued),
+                                     (False, None, None, 1), "nothing booked while the init waits (R555)")
+                    ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
+                    _frames(ws, 0.1)
+                    self.assertTrue(c.hidden)
+                    _save(self.store, dev, False)
+                    during, _ = _frames(ws, 0.5)
+                    self.assertEqual(_settings_wire(during), [], "no settings frame overtakes the waiting init")
+                finally:
+                    release.set()
+                wire = _settings_wire(during + self._settle(ws, c, dev))
+                self.assertEqual(wire, [("settings_init", True), ("settings_changed", False)], wire)
+
+    def test_a_get_settings_init_waiting_in_the_outbox_cannot_overwrite_a_newer_off(self):
+        held, release, patch = self._hold_init_send()
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            dev = _hello(ws, TOK_A, "r555-order")["device"]["id"]
+            _save(self.store, dev, True)
+            on, _ = _frames(ws, 0.5)
+            self.assertEqual(_settings_wire(on), [("settings_changed", True)])
+            c = next(c for c in gateway._clients.values() if c.device_id == dev)
+            with patch:
+                ws.send_json({"cmd": "get_settings"})
+                self.assertTrue(held.wait(3), "the old ON view reached its outbox sender")
+                try:
+                    ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
+                    _frames(ws, 0.1)
+                    _save(self.store, dev, False)
+                    during, _ = _frames(ws, 0.5)
+                    self.assertEqual(_settings_wire(during), [], "no settings frame overtakes the waiting init")
+                finally:
+                    release.set()
+                wire = _settings_wire(during + self._settle(ws, c, dev))
+            self.assertEqual(wire, [("settings_init", True), ("settings_changed", False)], wire)
+
+    def test_a_get_settings_reading_its_view_cannot_be_overtaken_by_a_newer_off(self):
+        """The READ order is the queue order: the settings_lock spans the
+        version, the view and the enqueue (an init that read ON, an OFF read
+        and queued while it was still reading, the ON queued last — the
+        outbox alone would not stop that)."""
+        held, release, arm = threading.Event(), threading.Event(), threading.Event()
+        real = gateway.settings_view
+
+        def reading(dev):
+            view = real(dev)
+            if arm.is_set():
+                arm.clear()
+                held.set()
+                release.wait(5)
+            return view
+
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            dev = _hello(ws, TOK_A, "r555-read")["device"]["id"]
+            _save(self.store, dev, True)
+            _frames(ws, 0.5)
+            c = next(c for c in gateway._clients.values() if c.device_id == dev)
+            with unittest.mock.patch.object(gateway, "settings_view", reading):
+                arm.set()
+                ws.send_json({"cmd": "get_settings"})
+                self.assertTrue(held.wait(3), "the get_settings read its ON view and is held")
+                try:
+                    ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
+                    _frames(ws, 0.1)
+                    _save(self.store, dev, False)
+                    during, _ = _frames(ws, 0.5)
+                    self.assertEqual(_settings_wire(during), [], "the reconcile waits for the read in progress")
+                finally:
+                    release.set()
+                wire = _settings_wire(during + self._settle(ws, c, dev))
+            self.assertEqual(wire, [("settings_init", True), ("settings_changed", False)], wire)
 
 
 class TestClientStateFields(unittest.TestCase):
     def test_the_reconcile_fields_exist_with_their_defaults(self):
         c = ws_fanout.ClientState(ip="x", ws=None)  # type: ignore[arg-type]
-        self.assertEqual((c.settings_ver, c.settings_read_failing, c.settings_ready, c.ending, c.reader_live, c.end_cancelled),
-                         (None, False, False, None, False, False))
+        self.assertEqual((c.settings_ver, c.settings_read_failing, c.settings_ready, c.settings_queued, c.ending,
+                          c.reader_live, c.end_cancelled), (None, False, False, 0, None, False, False))
+        self.assertFalse(c.settings_lock.locked())
 
 
 if __name__ == "__main__":

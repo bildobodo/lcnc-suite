@@ -24,7 +24,7 @@ import linuxcnc
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import replace as _dc_replace
-from typing import (Any, AsyncIterator, Callable, Concatenate, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
+from typing import (Any, AsyncIterator, Awaitable, Callable, Concatenate, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
                     ParamSpec, Sequence, Tuple, Union)
 from fastapi.staticfiles import StaticFiles
 import re
@@ -9309,21 +9309,34 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
 
 async def _send_settings_view(ws, client, kind: str, created: bool = False) -> None:
     """This connection's settings view — the machine's sections and its
-    device's — as `settings_init` / `settings_changed`; remembered, so the
-    status loop pushes only a CHANGED view (a device's change reaches only
-    that device's connections). Into the connection's outbox (R506): it
-    answers a hello / get_settings, after that reply."""
-    try:
-        view = await asyncio.to_thread(settings_view, client.device_id)
-    except Exception as e:
-        _trace.emit("settings.view_failed", level="warn", exc=type(e).__name__, msg=str(e))
-        return
-    client.settings_sent = json.dumps(view, sort_keys=True)
-    device = dict(view["device"])
-    if created:
-        device["created"] = True   # made by THIS hello: a browser that had one sees it was removed
-    _client_reply(client, {"type": kind, "settings": view["settings"], "revs": view["revs"],
-                           "device": device, "armed": client.armed})
+    device's — as `settings_init` (a hello, a get_settings) into the
+    connection's outbox (R506), after that reply. ONE order with the status
+    loop's reconcile (Codex R555 MT-I80): under the connection's
+    `settings_lock` from the version read through the view read to the
+    enqueue, and BOOKED only when the outbox sender sent it — the view as
+    `settings_sent`, the version, and `settings_ready` (the reconcile acts
+    from then). A failed read sends nothing; a hello's init counts as tried
+    (`settings_ready`: the reconcile delivers the view)."""
+    async with client.settings_lock:
+        v = _settings_store.version          # BEFORE the view (settings_reconcile.py rule 2)
+        try:
+            view = await asyncio.to_thread(settings_view, client.device_id)
+        except Exception as e:
+            _trace.emit("settings.view_failed", level="warn", exc=type(e).__name__, msg=str(e))
+            client.settings_ready = True
+            return
+        vj = json.dumps(view, sort_keys=True)
+        device = dict(view["device"])
+        if created:
+            device["created"] = True   # made by THIS hello: a browser that had one sees it was removed
+
+        def on_sent() -> None:
+            client.settings_sent = vj
+            client.settings_ver = v
+            client.settings_ready = True
+
+        _queue_settings(client, {"type": kind, "settings": view["settings"], "revs": view["revs"],
+                                 "device": device, "armed": client.armed}, on_sent)
 
 
 def _settings_refusal(echo: Dict[str, Any], error: str, **extra) -> Dict[str, Any]:
@@ -17287,6 +17300,28 @@ _WS_REPLY_OUTBOX_MAX = 256
 _STOP_REPLY_CMDS = frozenset({"abort", "estop"})
 
 
+# The hook an outbox frame may carry: run by the sender once the frame went
+# out (never on a failed send, never on an undelivered frame). Popped before
+# the send — it never reaches the wire.
+_OUTBOX_ON_SENT = "__on_sent"
+
+
+def _queue_settings(client: Any, frame: Dict[str, Any], on_sent: Callable[[], None]) -> bool:
+    """A settings frame into the connection's outbox, counted in
+    `settings_queued` until it went out (then `on_sent` books it — Codex
+    R555 MT-I80: nothing is booked at the enqueue). False: the outbox takes
+    nothing more (closed, or its overflow close under way)."""
+    def hook() -> None:
+        client.settings_queued -= 1
+        on_sent()
+
+    client.settings_queued += 1
+    if _client_reply(client, {**frame, _OUTBOX_ON_SENT: hook}):
+        return True
+    client.settings_queued -= 1
+    return False
+
+
 def _client_reply(client: Any, frame: Dict[str, Any]) -> bool:
     """Queue ONE answer frame for `client` (synchronous — never awaited by
     its producer). False when it cannot go out any more: the connection
@@ -17349,14 +17384,21 @@ async def _outbox_send(ws: Any, frame: Dict[str, Any]) -> bool:
     return sent > 0
 
 
-async def _outbox_sender(client_id: int, client: Any) -> None:
+async def _outbox_sender(client_id: int, client: Any,
+                         end: Optional[Callable[[str], Awaitable[None]]] = None) -> None:
     """The connection's ONE reply sender: frames in the order they went in.
-    A frame that does not go out ends it — the socket is closing, the rest
-    is undeliverable (traced)."""
+    A frame's `_OUTBOX_ON_SENT` hook runs once the frame went out (a settings
+    view is booked then — Codex R555 MT-I80). A frame that does not go out
+    ends the sender — the rest is undeliverable (traced) — AND, while the
+    reader still runs, the CONNECTION (`end`: a bounded close that also ends
+    the reader, Codex R516 rest A — a send that returned nothing with no
+    close, or raised, left the socket open with its producers stopped)."""
     box = client.outbox
     while True:
         frame = await box.get()
-        why = "send_failed"
+        on_sent = frame.pop(_OUTBOX_ON_SENT, None)
+        kind = str(frame.get("cmd") or frame.get("type"))
+        why = f"{kind} send delivered nothing"
         try:
             ok = await _outbox_send(client.ws, frame)
         except asyncio.CancelledError:
@@ -17365,12 +17407,17 @@ async def _outbox_sender(client_id: int, client: Any) -> None:
             _outbox_undelivered(client, [frame], "disconnect")
             raise
         except Exception as e:  # noqa: BLE001 - a dying socket: the rest is undeliverable, said once
-            ok, why = False, type(e).__name__
-        if not ok:
-            client.outbox_closed = True
-            _outbox_undelivered(client, [frame, *_drain_queue(box)], why)
-            _trace.emit("ws.reply_sender_ended", level="info", client_id=client_id, why=why)
-            return
+            ok, why = False, f"{kind} send raised {type(e).__name__}"
+        if ok:
+            if on_sent is not None:
+                on_sent()
+            continue
+        client.outbox_closed = True
+        _outbox_undelivered(client, [frame, *_drain_queue(box)], why)
+        _trace.emit("ws.reply_sender_ended", level="info", client_id=client_id, why=why)
+        if end is not None and client.reader_live:
+            await end(why)
+        return
 
 
 # ── The stop lane (central Abort, plan v2 §1.2 / §2; Codex R505 MT505-01/02, R506) ──
@@ -17949,7 +17996,7 @@ async def ws_endpoint(ws: WebSocket):
                     if await settings_reconcile(
                             client, version=lambda: _settings_store.version,
                             read_view=_read_settings_view,
-                            send=lambda m: ws_send_measured(ws, m),
+                            enqueue=lambda m, on_sent: _queue_settings(client, m, on_sent),
                             end_connection=lambda why: _end_ws_connection(ws, client, client_id, _reader_task, why),
                             on_read_failed=lambda e: _trace.emit(
                                 "status.settings_changed_broadcast_failed", level="warn",
@@ -18557,7 +18604,8 @@ async def ws_endpoint(ws: WebSocket):
 
         cmd_task = register_bg_task(asyncio.create_task(cmd_worker()))
         # The connection's ONE reply sender (outbox, R506 MT505-03).
-        outbox_task = register_bg_task(asyncio.create_task(_outbox_sender(client_id, client)))
+        outbox_task = register_bg_task(asyncio.create_task(_outbox_sender(
+            client_id, client, end=lambda why: _end_ws_connection(ws, client, client_id, _reader_task, why))))
 
     _disc_reason = "unknown"
     # Captured on `cmd:"hello"`; the finally block uses this to register
@@ -18716,9 +18764,10 @@ async def ws_endpoint(ws: WebSocket):
                     # every hello on it.
                     _client_reply(client, {"type": "reply", "ok": True, "armed": client.armed,
                                             "conn_key": client.conn_key})
+                    # its settings_init; `settings_ready` (the reconcile acts
+                    # from then) is booked when it WENT OUT (Codex R555 MT-I80)
                     await _send_settings_view(ws, client, "settings_init", created=client.device_created)
                     client.device_created = False
-                    client.settings_ready = True   # the reconcile acts from here (settings_reconcile.py rule 1)
                     continue
 
                 if msg.get("cmd") == "safety_trip_ack":

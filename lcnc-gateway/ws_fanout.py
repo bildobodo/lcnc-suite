@@ -142,18 +142,28 @@ class ClientState:
     device_id: Optional[str] = None
     device_bound: bool = False            # its hello was handled (bound or not)
     device_created: bool = False          # its hello MADE the profile (said once in settings_init)
-    settings_sent: Optional[str] = None   # the settings view last sent (JSON), for change-only pushes
+    settings_sent: Optional[str] = None   # the settings view last SENT (JSON; booked when it went out)
     # The settings reconcile (settings_reconcile.py, plan checks v3 §1): the
     # store version this connection's view was last proven current at —
-    # booked only after a send that reported bytes, or a read equal to what
-    # it has (None = not yet) — and whether its view reads are failing (one
+    # booked only when its frame WENT OUT, or a read equal to what it was
+    # sent (None = not yet) — and whether its view reads are failing (one
     # trace per streak).
     settings_ver: Optional[int] = None
     settings_read_failing: bool = False
-    # Its hello's settings_init went out (or was tried): the reconcile acts
-    # only from then — never a settings_changed before the connection's own
-    # settings_init (a reconcile racing the hello's bind sent the template).
+    # Its hello's settings_init WENT OUT (set by the outbox sender when it
+    # sent it; or its view read failed — tried, the reconcile delivers the
+    # view): the reconcile acts only from then — never a settings_changed
+    # before the connection's own settings_init (a reconcile racing the
+    # hello's bind sent the template; Codex R555 MT-I80: set at the enqueue
+    # it meant nothing).
     settings_ready: bool = False
+    # Settings frames of this connection waiting in its outbox (booked only
+    # when they go out), and the lock every settings producer of it holds
+    # from its version read through its view read to its enqueue — ONE order
+    # for the hello's init, get_settings and the reconcile's push (R555
+    # MT-I80). Never held over a socket.
+    settings_queued: int = 0
+    settings_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     devices_sent: Optional[tuple] = None  # the device-list version last announced
     # The connection is being ENDED by the gateway (Codex R516 rest A: a
     # terminal send outcome — its reason), and whether its reader still runs

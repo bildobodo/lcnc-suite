@@ -956,6 +956,10 @@ export function resetOnClose(): void {
   _connGen++;
   _pendingStatus = null;
   _pendingRx = 0;
+  // … and so does the collision start admission, at the SAME boundary (Codex
+  // R555 MT-I81): a replaced worker (`spawned`, no close) left it open on the
+  // old connection's adopted status until the new one's open
+  noteConnectionEdge();
   statusFresh.value = false;
   // a parse seen on the closed socket: its end is not seen here (a restarted
   // gateway numbers its jobs from 1 again)
