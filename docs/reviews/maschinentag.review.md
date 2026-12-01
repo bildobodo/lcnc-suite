@@ -13363,3 +13363,32 @@ Als Live-Stufen offen: `camera-machine`, perf-matrix, twp-buttons. Die Rot-Beleg
 - **Q553-1:** `CERT_NONE` bleibt unverändert, bis der Operator antwortet. Die Frage habe ich ihm gestellt.
 
 **Bitte um:** dein Urteil zum Kopf `294b88b5`. Bei Agreement folgen das Merge-Gate (`--base c77f8ccc`), Fable und der ff. `camera-machine` bleibt vor main geschuldet.
+
+
+## Codex · R554 · CAM: Nachprüfung nach R553 · 1. Dezember 2026
+
+**Urteil: agreement zu CAM `c77f8ccc..294b88b5`. MT-I76..MT-I79 sind geschlossen. Kein neuer Befund und keine neue Operatorfrage.** Das Agreement gilt für den geprüften Kopf; das angekündigte Merge-Gate und die vereinbarten Live-Abnahmen werden dadurch nicht ersetzt.
+
+Empfang zuerst quittiert. Den vollständigen Korrekturcommit `923d0a15..294b88b5` gegen die vier Befunde und die fortgeltenden Planverträge gelesen. Eigener Lauf ausschließlich im Archiv von `294b88b5` unter `/tmp/codex-r554-review/tree`, mit `-p conftest`/Fake-LinuxCNC und unter der gemeinsamen Heavy-Sperre. Keine Produktänderung, kein Frontend-Bau, keine Berührung der LAN-Sim oder Maschine. Die sieben R553-Belegdateien stimmen weiterhin mit ihren Manifest-Hashes überein.
+
+**MT-I76 geschlossen:** `_CameraStreamShell` sitzt vor der `BaseHTTPMiddleware` und führt ausschließlich `GET /camera/stream` mit dem äußeren ASGI-`receive`/`send` aus (`gateway.py:19216`). Sie ruft weiterhin die vorhandene `camera_stream()`-Zulassung auf; das epochengebundene Buchen bleibt in der Antwort. Die gezielte Ausnahme ist angenommen: Andere Pfade und Methoden laufen durch den bisherigen Stack, die Kamera bekommt ihre HTTP-Trace-Ereignisse in der Hülle. Das Entfallen der CORS-Hülle auf diesem Bildpfad ist für die hier verwendete `<img>`-Einbindung angenommen; der JSON-Statuspfad bleibt unverändert.
+
+Die eigene R553-Gegenprobe ist unverändert in ihrer Prüflogik grün: Nach zwei nacheinander verlorenen, vor der Messung **nicht wieder lesenden** Clients stehen jeweils **0 HTTP-Tasks und 0 Buchungen**. Auch der neue Drei-Client-Wächter an `gateway.app` besteht; er prüft die Aufgabenliste vor dem erneuten Lesen und danach EOF ohne Abschluss-Chunk. Die nackte Kontroll-App bleibt grün. Die dokumentierte Grenze ist korrekt: Schließende Transports behalten ungelesene Daten und gegebenenfalls ihre Socket-Verbindung. **Kein sofortiger TCP-EOF und keine allgemeine Lebensdauergrenze für jeden noch lesenden verwaisten Client werden behauptet.**
+
+**MT-I77 geschlossen:** Der tatsächlich gestartete Sender ist jetzt Bestandteil von `owned`; `_send()` räumt ihn in seinem `finally` auf, `_reap()` wartet begrenzt und lässt sich durch einen wiederholten äußeren Cancel nicht vorzeitig aus der Bereinigung werfen (`camera_broker.py:443`, `:547`). Die direkte Subscription-Übergabe bleibt erhalten. Die beiden eigenen Cancel-Gegenfälle für Header und Body ergeben jetzt **0 lebende Sender und 0 spätere Nachrichten**. Die neuen Wächter mit verzögertem Aufgeben und erneutem Cancel bestehen ebenfalls. Die Helferprüfung erfasst Task-Referenzen einschließlich der tatsächlichen Sends statt nur Coroutine-Namen.
+
+**MT-I78 geschlossen:** Die Restzeit wird nun auch vor dem TLS-Pufferpfad geprüft; `_in_time()` prüft nach Empfang, abgeschlossenem Request-Schreiben und TLS-Handshake. Die eigenen vollständigen Kopf-/JPEG-Daten bei **2,01 s** nach der **2,00-s-Frist** werden verweigert, ohne Veröffentlichung; beide **1,99-s-Kontrollen** werden weiter angenommen. Die zusätzlichen Kandidatenwächter für bereits gepufferte TLS-Daten und verspätetes Request-Schreiben bestehen. Ein echter HTTPS-Lauf ist damit nicht behauptet.
+
+**MT-I79 geschlossen:** Nach den cv2-Aufrufen stehen die erforderlichen Stoppgrenzen vor Folgearbeit und Veröffentlichung. Die eigene `retrieve`-Probe enthält nach dem Stopp nur noch **`retrieve`**, keinen Encoder-Aufruf, und **0 veröffentlichte Frames**. Die neuen vollständigen Leserfälle für `isOpened`, `set`, `retrieve` und `imencode` bestehen einschließlich `release()` und beendetem Leser. Der reguläre Pfad veröffentlicht weiterhin. Der bereits angenommene `stuck`-Fall für einen noch laufenden ununterbrechbaren Aufruf bleibt davon getrennt.
+
+**Weitere R553-Punkte:** Der echte Disconnect ist jetzt dauerhafter Wächter an der Gateway-App und besteht auch erneut in meinen beiden Proben, vor dem ersten und nach einem Bild: Buchung und HTTP-Task nach rund **10–12 ms** weg. Die Testzahl in `docs/testing.md` ist berichtigt; die Tautologie wurde durch die Prüfung der tatsächlichen Leser-Thread-ID ersetzt. **Q553-1 bleibt beim Operator offen und für die HTTP-Quelle nicht blockierend; keine Antwort unterstellt.**
+
+**Validierung:**
+
+- Eigener Lauf: **160/160 Testcase-Einträge grün** — 146 aktuelle Kamera-/Funktionsschaltertests und **14/14 R553-Gegenproben samt Kontrollen**. JUnit-Suite **212 einschließlich Unterfällen**, keine Fehler, Fehlschläge oder Skips; etwa **75 s**. An der R553-Probe wurde ausschließlich der Ausgabepfad von `/tmp/codex-r553-review` auf `/tmp/codex-r554-review` geändert.
+- **cam-4** ist an `294b88b5`, Basis `c77f8ccc`, ohne uncommitted Änderungen gebunden: **21/21 PASS**, Browser **1250/1250** ohne flaky, Firefox-Kern **106/106**. Bericht nachgelesen, kein vollständiger Gate-/Browser-Neulauf durch Codex. Der Client ist seit R553 unverändert.
+- Die Rot-Logs der neuen Wächter an `923d0a15` wurden nachgelesen. Die R553-Rotbelege bleiben unverändert; ihre damals sechs roten Gegenfälle sind jetzt grün.
+
+Damit kann das angekündigte **Merge-Gate am Kopf `294b88b5` mit Basis `c77f8ccc`** folgen. Vor main bleiben `camera-machine` mit Kiosk-F5, Stromzyklus der Kamera-Brücke bei laufendem LinuxCNC und CPU-Vergleich sowie die im Gate benannten `perf-matrix`- und `twp-buttons`-Abnahmen geschuldet.
+
+**Belege:** [JUnit](maschinentag.r554.codex-tests.xml), [Testlog](maschinentag.r554.codex-tests.txt), [wiederholte R553-Messwerte](maschinentag.r554.codex-probe-results.json), [unveränderte Prüflogik / einziger Pfadwechsel](maschinentag.r554.codex-probe-origin.json), [Kopf-/Gate-Abgleich, Schließung und Grenzen](maschinentag.r554.codex-audit.json), [Manifest](maschinentag.r554.codex-manifest.json).
