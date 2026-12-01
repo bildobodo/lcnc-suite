@@ -1,0 +1,126 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_____ TestSettingsOrder.test_first_hello_init_cannot_follow_its_newer_off ______
+
+self = <test_codex_r555.TestSettingsOrder testMethod=test_first_hello_init_cannot_follow_its_newer_off>
+
+    def test_first_hello_init_cannot_follow_its_newer_off(self):
+        held, release = threading.Event(), threading.Event()
+        real = gateway._outbox_send
+    
+        async def delayed_init(ws, frame):
+            if frame.get("type") == "settings_init":
+                held.set()
+                while not release.is_set():
+                    await asyncio.sleep(0.005)
+            return await real(ws, frame)
+    
+        with TestClient(gateway.app) as client:
+            with client.websocket_connect("/ws") as setup:
+                dev = _hello(setup, TOK_A, "setup-r555")["device"]["id"]
+                _save(self.store, dev, True)
+                _frames(setup, 0.4)
+            with patch.object(gateway, "_outbox_send", delayed_init), client.websocket_connect("/ws") as ws:
+                ws.send_json({"cmd": "hello", "session": "new-r555", "resume_armed": False, "device_token": TOK_A})
+                self.assertTrue(held.wait(3))
+                c = next(c for c in gateway._clients.values() if c.device_id == dev)
+                ready_before_init_sent = c.settings_ready
+                try:
+                    ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
+                    _frames(ws, 0.1)
+                    self.assertTrue(c.hidden)
+                    _save(self.store, dev, False)
+                    off, _ = _frames(ws, 0.5)
+                    self.assertTrue(_settings_changed(off), "OFF came before the first settings_init")
+                finally:
+                    release.set()
+                after, _ = _frames(ws, 0.6)
+                settings = [f for f in off + after if f.get("type") in ("settings_init", "settings_changed")]
+                Path("/tmp/codex-r555-review/hello-order.json").write_text(json.dumps({
+                    "ready_before_init_sent": ready_before_init_sent,
+                    "hidden": c.hidden,
+                    "wire": [{"type": f["type"], "enabled": f["settings"]["simulation"]["enabled"]} for f in settings],
+                    "store_enabled": gateway.settings_view(dev)["settings"]["simulation"]["enabled"],
+                    "booked_version": c.settings_ver, "store_version": self.store.version,
+                }, indent=2))
+>               self.assertFalse(settings[-1]["settings"]["simulation"]["enabled"])
+E               AssertionError: True is not false
+
+test_codex_r555.py:54: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[VINIT] try_connect_lcnc OK, pid=424242
+[IDLE] +72ms gateway up, 0 clients connected (waiting)
+[SHUTDOWN] +1694ms lifespan teardown begin
+[SHUTDOWN] +1694ms cancelled 10 bg tasks
+[SHUTDOWN] +1694ms sent final HAL state heartbeat=False connected=False
+[SHUTDOWN] +1694ms HAL sockets disconnected
+[SHUTDOWN] +1695ms camera stopped
+[SHUTDOWN] +1695ms lifespan teardown complete
+DISCONNECTS [{'client_id': 0, 'peer': 'testclient', 'reason': 'WebSocketDisconnect', 'cleanup_ms': 0.0, 'session_ms': 410.8, 'remaining_clients': 0, 'queue_dropped': 0, 'inflight_at_drop': None}, {'client_id': 1, 'peer': 'testclient', 'reason': 'WebSocketDisconnect', 'cleanup_ms': 0.0, 'session_ms': 1204.7, 'remaining_clients': 0, 'queue_dropped': 0, 'inflight_at_drop': None}] ENDED [] HBSTALL []
+________ TestSettingsOrder.test_get_settings_cannot_overwrite_newer_off ________
+
+self = <test_codex_r555.TestSettingsOrder testMethod=test_get_settings_cannot_overwrite_newer_off>
+
+    def test_get_settings_cannot_overwrite_newer_off(self):
+        held, release = threading.Event(), threading.Event()
+        real = gateway._outbox_send
+    
+        async def delayed_init(ws, frame):
+            if frame.get("type") == "settings_init":
+                held.set()
+                while not release.is_set():
+                    await asyncio.sleep(0.005)
+            return await real(ws, frame)
+    
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            dev = _hello(ws, TOK_A, "r555-order")["device"]["id"]
+            _save(self.store, dev, True)
+            on, _ = _frames(ws, 0.5)
+            self.assertTrue(any(f["settings"]["simulation"]["enabled"] for f in _settings_changed(on)))
+            with patch.object(gateway, "_outbox_send", delayed_init):
+                ws.send_json({"cmd": "get_settings"})
+                self.assertTrue(held.wait(3), "old ON snapshot reached its outbox sender")
+                try:
+                    ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
+                    _frames(ws, 0.1)
+                    _save(self.store, dev, False)
+                    off, _ = _frames(ws, 0.5)
+                    self.assertTrue(any(not f["settings"]["simulation"]["enabled"] for f in _settings_changed(off)),
+                                    "the newer OFF was delivered by the real reconcile")
+                finally:
+                    release.set()
+                after, _ = _frames(ws, 0.6)
+            settings = [f for f in off + after if f.get("type") in ("settings_init", "settings_changed")]
+            c = next(c for c in gateway._clients.values() if c.device_id == dev)
+            self.assertTrue(c.hidden)
+            result = {"wire": [{"type": f["type"], "enabled": f["settings"]["simulation"]["enabled"]} for f in settings],
+                      "hidden": c.hidden,
+                      "store_enabled": gateway.settings_view(dev)["settings"]["simulation"]["enabled"],
+                      "booked_version": c.settings_ver, "store_version": self.store.version}
+            Path("/tmp/codex-r555-review/settings-order.json").write_text(json.dumps(result, indent=2))
+>           self.assertEqual(settings[-1]["settings"]["simulation"]["enabled"], False,
+                             "an older settings_init must not re-enable the page after the delivered OFF")
+E           AssertionError: True != False : an older settings_init must not re-enable the page after the delivered OFF
+
+test_codex_r555.py:93: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[VINIT] try_connect_lcnc OK, pid=424242
+[IDLE] +1705ms gateway up, 0 clients connected (waiting)
+[VINIT] client#2 sending viewer_init (post-poll), STAT=OK
+[STATUS] tick gen=34 clients=0/1 poll_ms=0 errors_ms=0 parse_ms=0 overhead_ms=-0 shared_encode_ms=0 encode_sum_ms=0 send_sum_ms=0 send_max_ms=0 bytes_sum=0 bytes_max=0 tool_meta_n=0 wall_ms=34
+[SHUTDOWN] +3425ms lifespan teardown begin
+[SHUTDOWN] +3426ms cancelled 10 bg tasks
+[SHUTDOWN] +3426ms sent final HAL state heartbeat=False connected=False
+[SHUTDOWN] +3426ms HAL sockets disconnected
+[SHUTDOWN] +3426ms camera stopped
+[SHUTDOWN] +3426ms lifespan teardown complete
+DISCONNECTS [{'client_id': 2, 'peer': 'testclient', 'reason': 'WebSocketDisconnect', 'cleanup_ms': 0.0, 'session_ms': 1719.5, 'remaining_clients': 0, 'queue_dropped': 0, 'inflight_at_drop': None}] ENDED [] HBSTALL []
+=========================== short test summary info ============================
+FAILED test_codex_r555.py::TestSettingsOrder::test_first_hello_init_cannot_follow_its_newer_off
+FAILED test_codex_r555.py::TestSettingsOrder::test_get_settings_cannot_overwrite_newer_off
+[GC] +3439ms gen=2 duration=10.5ms collected=1342 uncollectable=0
+[GC] +3447ms gen=2 duration=8.0ms collected=0 uncollectable=0
+[GC] +3455ms gen=2 duration=7.5ms collected=0 uncollectable=0
+[GC] +3462ms gen=2 duration=7.6ms collected=0 uncollectable=0
+[GC] +3470ms gen=2 duration=7.3ms collected=0 uncollectable=0
+[GC] +3477ms gen=2 duration=7.2ms collected=0 uncollectable=0

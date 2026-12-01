@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="2" errors="0" time="0.024282843">
+    <testsuite name="src/codex-r555.test.ts" timestamp="2026-12-01T07:50:21.168Z" hostname="debian" tests="3" failures="2" errors="0" skipped="0" time="0.024282843">
+        <testcase classname="src/codex-r555.test.ts" name="a spawned replacement closes collision admission before its first open" time="0.021941001">
+            <failure message="expected { statusFresh: false, …(1) } to deeply equal { statusFresh: false, …(1) }" type="AssertionError">
+AssertionError: expected { statusFresh: false, …(1) } to deeply equal { statusFresh: false, …(1) }
+
+- Expected
++ Received
+
+  {
+-   &quot;startAdmitted&quot;: false,
++   &quot;startAdmitted&quot;: true,
+    &quot;statusFresh&quot;: false,
+  }
+
+ ❯ src/codex-r555.test.ts:32:20
+            </failure>
+        </testcase>
+        <testcase classname="src/codex-r555.test.ts" name="control: a regular close stays closed until the new connection adopts status" time="0.000937671">
+        </testcase>
+        <testcase classname="src/codex-r555.test.ts" name="the page must not undo OFF with a delayed older init (gateway wire sequence)" time="0.000881003">
+            <failure message="expected true to be false // Object.is equality" type="AssertionError">
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/codex-r555.test.ts:62:30
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>

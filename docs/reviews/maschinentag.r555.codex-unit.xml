@@ -1,0 +1,455 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="218" failures="0" errors="0" time="1.16258679">
+    <testsuite name="src/phaseProof.test.ts" timestamp="2026-12-01T07:43:17.340Z" hostname="debian" tests="11" failures="0" errors="0" skipped="0" time="0.004788019">
+        <testcase classname="src/phaseProof.test.ts" name="the positive control &gt; ticks every 200 ms, words ≤ 300 ms later, a shard computing past the exit: green" time="0.001182337">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="the positive control &gt; a shard that finishes INSIDE the phase leaves with its compute end; red without the end word" time="0.000409293">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="the positive control &gt; a shard whose end was RECEIVED before the entry has no duty" time="0.000144376">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="the positive control &gt; a word of another request, generation or instance is not the shard&apos;s" time="0.000292667">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="Codex R515&apos;s counter-models are red &gt; words only at 9.8 / 9.9 s of a 10 s phase (rule 1)" time="0.000095959">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="Codex R515&apos;s counter-models are red &gt; ticks at 50 / 150 ms, words received at 4.8 / 4.9 s (rules 1 and 2; M25: receipt gaps would pass)" time="0.000097334">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="Codex R515&apos;s counter-models are red &gt; every shard at its compute end before the exit, waiting on the last ack: no duty at X (M27)" time="0.000379084">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="Codex R516&apos;s counter-models are red &gt; A: an end word naming a tick before E — its last slice ran from 920 to 9900 ms — keeps the duty" time="0.00018975">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="Codex R516&apos;s counter-models are red &gt; B: witnesses to 850 ms, compute end at 900, X = 1000, the end word received at 1200 — not computing at X" time="0.000881504">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="the job&apos;s shards are named &gt; a silent shard named by its model word fails; no shards named proves nothing" time="0.000206084">
+        </testcase>
+        <testcase classname="src/phaseProof.test.ts" name="M26: the phase&apos;s edges are checked &gt; a word received after the exit or for a tick issued before the entry confirms nothing" time="0.000112958">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/viewerPerf.test.ts" timestamp="2026-12-01T07:43:17.343Z" hostname="debian" tests="34" failures="0" errors="0" skipped="0" time="0.008614617">
+        <testcase classname="src/viewerPerf.test.ts" name="status cadence and render-loop cadence &gt; emits nothing for an idle window" time="0.00097667">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="status cadence and render-loop cadence &gt; keeps status frames and RAF ticks as separate cadences" time="0.000689669">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="status cadence and render-loop cadence &gt; books a long RAF gap as a stall but a paused loop as a pause" time="0.000155751">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="status cadence and render-loop cadence &gt; names each row&apos;s ACTUAL window on the global clock — the previous row&apos;s end to this one&apos;s (Codex R185)" time="0.000700836">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="status cadence and render-loop cadence &gt; resets every accumulator after a flush" time="0.00021625">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="main-thread probe &gt; counts lateness past the block threshold and stays quiet on time" time="0.000130709">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="main-thread probe &gt; skips hidden-document samples but re-anchors on them" time="0.000214209">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="GPU fences &gt; measures how many ticks the GPU trails a render" time="0.000272876">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="GPU fences &gt; reports 1 tick when the GPU keeps up" time="0.000277376">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="GPU fences &gt; stops fencing at the cap and counts the renders it skipped" time="0.000107584">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="GPU fences &gt; abandons a fence that never signals (lost context) and says so" time="0.000175542">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="GPU fences &gt; ignores a non-WebGL2 context and frees pending fences on teardown" time="0.000722087">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="context provider &gt; merges the viewer&apos;s context fields (chunked-draw counters) into the same row" time="0.000132626">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="histograms that pool (Codex R181 VP181-01) &gt; bins by width 1 / 2 / 10 / 50 / 500 ms, each bin at its lower edge" time="0.000139167">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="histograms that pool (Codex R181 VP181-01) &gt; carries every status gap and apply in the window&apos;s histograms, and clears them at the flush" time="0.00016875">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="status age: the receipt the viewer takes, at its apply &gt; ages no frame at the viewer&apos;s first apply (its build, not the status path)" time="0.00007">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="status age: the receipt the viewer takes, at its apply &gt; keeps the oldest receipt the viewer took before one apply, and consumes it there" time="0.000080501">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="status age: the receipt the viewer takes, at its apply &gt; ignores a status without a receipt, counts a receipt after its apply and one from before a visibility change apart" time="0.000091876">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the gateway → socket bound, timed in the worker and paired by number (Codex R182/R183 VP182-02) &gt; pairs an answer with the heartbeat it names, whenever the page handles them" time="0.000113584">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the gateway → socket bound, timed in the worker and paired by number (Codex R182/R183 VP182-02) &gt; pairs a late answer with ITS heartbeat, never the newest one sent (Codex R183)" time="0.000089042">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the gateway → socket bound, timed in the worker and paired by number (Codex R182/R183 VP182-02) &gt; gives no bound for an answer naming no heartbeat sent here, an unstamped one or a negative pair" time="0.000140792">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the gateway → socket bound, timed in the worker and paired by number (Codex R182/R183 VP182-02) &gt; keeps each valid pair with the gateway&apos;s monotonic stamp, its tick and its send&apos;s witness word (Codex R185/R186)" time="0.000165584">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the gateway → socket bound, timed in the worker and paired by number (Codex R182/R183 VP182-02) &gt; J2: the driver&apos;s ticks and the heartbeat&apos;s share ONE counter — no number twice, in order (plan checks v3 §3.1)" time="0.000102792">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the gateway → socket bound, timed in the worker and paired by number (Codex R182/R183 VP182-02) &gt; caps a window&apos;s pairs and counts the rest" time="0.000247334">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the gateway → socket bound, timed in the worker and paired by number (Codex R182/R183 VP182-02) &gt; counts the visibility changes in a window" time="0.000075167">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the page ↔ WS worker clock relation and the receipt on the page&apos;s clock (Codex R186 VP186-01) &gt; bounds θ = worker − page by each exchange, keeps the intersection and says it per window" time="0.000106292">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the page ↔ WS worker clock relation and the receipt on the page&apos;s clock (Codex R186 VP186-01) &gt; takes a receipt at its earliest page time — a status age is an upper bound — and none without a relation" time="0.000073167">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the page ↔ WS worker clock relation and the receipt on the page&apos;s clock (Codex R186 VP186-01) &gt; a contradiction starts the relation anew; a new worker has none" time="0.000142042">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="the page ↔ WS worker clock relation and the receipt on the page&apos;s clock (Codex R186 VP186-01) &gt; an age from a worker 2 s ahead is no 100 ms (Codex R186&apos;s second case)" time="0.000083167">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="main-thread spans of an offset change (VP188-02 step 0) &gt; sums each fixed name per window, keeps the max, counts a nested span apart and an unknown name only" time="0.000185875">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="main-thread spans of an offset change (VP188-02 step 0) &gt; a window with spans alone is reported in its own row — a check started on a quiet viewer (gate 2026-10-31)" time="0.000158584">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="main-thread spans of an offset change (VP188-02 step 0) &gt; times a call, marks the inner one nested, and closes on a throw" time="0.000475001">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="input delay &gt; measures a press from its stamp to its first listener; a window with only presses still reports" time="0.000100459">
+        </testcase>
+        <testcase classname="src/viewerPerf.test.ts" name="input delay &gt; reports the slow presses only where the browser has Event Timing" time="0.000120168">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/viewer/collisionWorker.test.ts" timestamp="2026-12-01T07:43:17.348Z" hostname="debian" tests="57" failures="0" errors="0" skipped="0" time="0.31932114">
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="how many shards &gt; leaves two cores to the page and the browser" time="0.030771118">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a partial is every shard&apos;s latest word (VP-I47) &gt; a finished shard&apos;s word shows at once, and stays while the others run" time="0.002472301">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a partial is every shard&apos;s latest word (VP-I47) &gt; a shard not heard from counts as swept 0, and the partial names the whole pool" time="0.001538548">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a partial is every shard&apos;s latest word (VP-I47) &gt; a shard stopped at its sample backstop counts with what it swept" time="0.001626006">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a partial is every shard&apos;s latest word (VP-I47) &gt; shard partials go out at most every META_MS; the next progress carries a held one" time="0.001701673">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a partial is every shard&apos;s latest word (VP-I47) &gt; after continue a parked shard&apos;s snapshot stays in the view until it says more" time="0.002016299">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; is handled where it happens — it never reaches the page&apos;s onerror" time="0.002284592">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; a running sweep starts again on this core and answers" time="0.002673427">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; the side request on shard 0 is answered" time="0.002658343">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; a side request cancelled before is acknowledged, not run" time="0.002483343">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; a camera, hidden, decode or re-parse word holds nothing — the run here finishes as without it (plan checks G8, operator 2026-11-26)" time="0.00709236">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; the seam&apos;s hold holds the run here until its own resume — a retired word releases nothing" time="0.005614646">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; the seam&apos;s hold released while the pool ran holds nothing after the fall back" time="0.002072091">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; a request&apos;s slice length reaches the shards" time="0.001836924">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; a parked sweep computes nothing until continue — then from the beginning" time="0.003305221">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; a parked sweep is cancelled with an acknowledgement" time="0.001407714">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; an unanswered stop gets what the shards swept as the parked result" time="0.001457505">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; an unanswered stop with nothing swept yet is answered at once as the end — held or not" time="0.002510927">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a failing sub-worker (VP-I48, VP-I49) &gt; a cancelled sweep is acknowledged, not run again" time="0.001277671">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the seam&apos;s hold (the former re-parse lifetime, VP188-02 E1, Codex R197) &gt; a running check computes no slice while held — a retired word released apart — and goes on at its own resume" time="0.013645677">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the seam&apos;s hold (the former re-parse lifetime, VP188-02 E1, Codex R197) &gt; a retired word alone holds nothing: the slices go on (plan checks G8)" time="0.008172073">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the seam&apos;s hold (the former re-parse lifetime, VP188-02 E1, Codex R197) &gt; a check parked under the hold computes nothing after continue until the hold ends" time="0.007251652">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the seam&apos;s hold (the former re-parse lifetime, VP188-02 E1, Codex R197) &gt; a pooled check: the hold reaches every shard and stays through the fall back until its own resume" time="0.004914018">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the seam&apos;s hold (the former re-parse lifetime, VP188-02 E1, Codex R197) &gt; a hold released while the pool ran holds nothing after the fall back" time="0.002106508">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the seam&apos;s hold (the former re-parse lifetime, VP188-02 E1, Codex R197) &gt; a parked pooled check whose shards failed: continue under the hold computes nothing until its resume" time="0.0044521">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the regular flow &gt; stop, continue, finish and a shard&apos;s error reach the owner" time="0.002110008">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the regular flow &gt; the bodies kept for the shards never wear a tool a local run added" time="0.005205436">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a check during a run says its real slices against the page&apos;s ticks (the browser-PC witness, Codex R186) &gt; says each new tick once, after the first slice that began with it, before the result" time="0.006410441">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a check during a run says its real slices against the page&apos;s ticks (the browser-PC witness, Codex R186) &gt; a cancelled check still says the tick of a slice that ran — never of the slice the cancel cut short" time="0.005685356">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a check during a run says its real slices against the page&apos;s ticks (the browser-PC witness, Codex R186) &gt; a tick with no slice after it says nothing; a check that is not asked says nothing" time="0.010572874">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a check during a run says its real slices against the page&apos;s ticks (the browser-PC witness, Codex R186) &gt; the pool hands each tick to every shard and passes a shard&apos;s word on named by it, even after the run ended" time="0.001968633">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the side id −1 (VP-I50) &gt; a local sweep posts its METADATA after its first slice, then only when it changes — no records (step 4 package 2, C2)" time="0.006000231">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the side id −1 (VP-I50) &gt; no moving pair: the result still names the bodies by class (step 4 plan 1c)" time="0.002122467">
+            <system-err>
+[collision] line: 1 of 1 facets dropped (0 with coordinates that are not numbers)
+
+            </system-err>
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the side id −1 (VP-I50) &gt; a SIDE run&apos;s contacts reach the owner as deltas before its result — no partials (Codex R136 VP-I93, C2)" time="0.006763734">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the side id −1 (VP-I50) &gt; the first local side request can be cancelled" time="0.001731632">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; this core: deltas while it sweeps, one at a time; the result waits for the acknowledgement of the delta before it" time="0.023281131">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; the pairs&apos; body ids go once per generation with its first delta — on this core and through the pool (round B2)" time="0.004518893">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; the pool: a shard&apos;s delta is applied and acknowledged at once; the owner gets one message, then nothing until it acknowledges" time="0.015263017">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; this core: the delta with the first interval goes beside a near miss&apos;s delta still unacknowledged — once (C2, Codex R167)" time="0.018021402">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; the pool: the request&apos;s first interval goes to the owner beside a message still unacknowledged — once (C2, Codex R167)" time="0.002532093">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; the pool&apos;s result waits for the owner&apos;s acknowledgement and carries every shard&apos;s last delta" time="0.002210383">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; a fall back to this core is the request&apos;s next generation" time="0.011736378">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; a pool failure still delivers, in its generation, what the coordinator took over and had not forwarded (VP-I98)" time="0.003052261">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; a pool failure with two messages out (the first interval beside a near miss): the drain says nothing until both are acknowledged (C2)" time="0.002672302">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; the older generation is delivered whole before the newer one says a word on the path, one delta outstanding at a time (Codex R145 VP-I98)" time="0.002255675">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; a result computed and held for the acknowledgement survives a worker&apos;s failure: delivered once, not run again (VP-I98)" time="0.0022393">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; an acknowledgement names its generation: an older one releases nothing of the newer run (VP-I99)" time="0.014733098">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; a side run started again after a pool failure is its request&apos;s next generation (VP-I99)" time="0.00238176">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="contact deltas: one unacknowledged per path (package 2, VP139-03) &gt; the pool&apos;s result keeps the earliest point a shard&apos;s store stopped writing (VP-I100)" time="0.001684923">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a tool change rebuilds no model (P2b-1, Codex R439) &gt; one build on this core across two tools; a request of the other structure asks for the bodies" time="0.005373854">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="a tool change rebuilds no model (P2b-1, Codex R439) &gt; a shard&apos;s word for the join goes on to the owner as it comes, a cancelled run&apos;s too" time="0.001529006">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the compute end, the costs and the join (plan checks v3 §3) &gt; a regular end: ONE compute end, before the result, bound like the witness words; the costs with the result" time="0.005957897">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the compute end, the costs and the join (plan checks v3 §3) &gt; the final wait is the compute end to the final post: an acknowledgement held 400 ms shows there, not in the sweep" time="0.00468756">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the compute end, the costs and the join (plan checks v3 §3) &gt; no compute end at a cancel, at a park or at an error — a continued park ends regularly once" time="0.011533378">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the compute end, the costs and the join (plan checks v3 §3) &gt; without the witness: no compute end word, the costs still come" time="0.011850087">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the compute end, the costs and the join (plan checks v3 §3) &gt; J1: after a pool&apos;s fall back, the run on this core binds its words to the coordinator&apos;s own instance, shard null, the next generation" time="0.003000303">
+        </testcase>
+        <testcase classname="src/viewer/collisionWorker.test.ts" name="the compute end, the costs and the join (plan checks v3 §3) &gt; a pool: the coordinator names each shard&apos;s model word, compute end and costs by its index" time="0.001689173">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/viewer/startDepPayloads.test.ts" timestamp="2026-12-01T07:43:17.358Z" hostname="debian" tests="55" failures="0" errors="0" skipped="0" time="0.756068856">
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the base track: the beginning is a break with no time &gt; names K, keeps the assumed start, breaks 1..K" time="0.00237951">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the base track: the beginning is a break with no time &gt; a track dependent to its end has nothing else (K = n)" time="0.00401289">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the base track: the beginning is a break with no time &gt; a program without a beginning is unchanged" time="0.000419418">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; Δ = 0: the believed path" time="0.000642711">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; Δ = (100, 100, 0): both corners, the path the machine runs" time="0.000488252">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; the bound point K is the base&apos;s point K (the merge&apos;s seam)" time="0.000338418">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; onto the base&apos;s axis (a run check): the beginning&apos;s findings at the start, the base&apos;s where they were" time="0.026360143">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; the side sweep finds an obstacle on the real path, the base sweep never the believed one" time="0.006948693">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; the base sweep&apos;s first pose is point K, never the assumed start" time="0.004447267">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; writes in a beginning the text cannot place are named, on the base and on the bound track" time="0.001403338">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; a G43 and a fixture switch inside the beginning stay relabels, with no time" time="0.00052321">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; the routine&apos;s return takes the start back (K = n)" time="0.000452251">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="bound to a start (E10 Nr. 15: Codex&apos;s RDP counterexample over the whole chain) &gt; an older payload without the assumed start is never shifted" time="0.000151168">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the time of the beginning (E10 Nr. 16, VP122-02) &gt; each move at its own F — the payloads differ only in F, the durations swap" time="0.000390627">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the time of the beginning (E10 Nr. 16, VP122-02) &gt; the first G1 feeds from the start (its F, its kind)" time="0.000191001">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the time of the beginning (E10 Nr. 16, VP122-02) &gt; inverse time: the shortest duration the INI allows, named; none without a limit" time="0.000299459">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the time of the beginning (E10 Nr. 16, VP122-02) &gt; moveTime" time="0.000180126">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the tool basis moves the assumed start with the points before the first row &gt; normalizeToToolBasis" time="0.000168209">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R133 &gt; VP-I83: a G43.1 before the first move — the start shifts in the assumed start&apos;s basis" time="0.005225478">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R133 &gt; VP-I84: X, Y or Z unknown at the first point — no entry move, the beginning not checkable" time="0.000641253">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R133 &gt; VP-I85: a first G1 X Y Z keeps its kind and F with no mask after it" time="0.000138084">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R133 &gt; VP-I87: the run merge keeps the base&apos;s range and its boundary contacts" time="0.001469464">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R133 &gt; VP-I88: a stored position the canon does not see is named with no mask, and after a slice" time="0.000929295">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R133 &gt; VP-I89: the earliest time cause, and the help says it" time="0.02337559">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R133 &gt; VP-I86: a run check never calls an unchecked beginning checked in full" time="0.063761286">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the simulation per device (settings split package 2) &gt; a device without the simulation starts no check during a run: no run check, no side sweep" time="0.064215371">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R136 VP-I93 &gt; a run&apos;s side sweep shows its contact while it runs (its tables, from its first touch); the beginning stays checking until its result" time="0.067406175">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R138 VP-I93 &gt; before the main request&apos;s first partial: the beginning&apos;s contact on the main request as it stands — its progress, its start-dependent beginning, never another track or a finished main request" time="0.059616479">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R134 &gt; VP-I84/I86 at K = 0: a first move from an unseen tool change position is said not checked — idle, in a run, in the &apos;?&apos;" time="0.128511117">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R134 &gt; VP-I90: a run&apos;s side sweep that ends with no result is not checked, with why — never &apos;still checking&apos;" time="0.282081706">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="Codex R149 VP-I110: a base contact at 0 marks only the moves its check saw &gt; the beginning before K is a break on the base track: its lines L3 and L4 sit at 0 but no check saw their moves — only L5 is marked" time="0.003065928">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g55_first, live at the believed start: the first endpoint moves only the commanded axes" time="0.000259835">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g55_first, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000118334">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g55_first_rot, live at the believed start: the first endpoint moves only the commanded axes" time="0.000137959">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g55_first_rot, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000151792">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; mday_head, live at the believed start: the first endpoint moves only the commanded axes" time="0.000233959">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; mday_head, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000189625">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; m6_after_g55, live at the believed start: the first endpoint moves only the commanded axes" time="0.000139583">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; m6_after_g55, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000148792">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; m6_after_g55_rot, live at the believed start: the first endpoint moves only the commanded axes" time="0.000230001">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; m6_after_g55_rot, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000162001">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; m6_first_g43_zero, live at the believed start: the first endpoint moves only the commanded axes" time="0.000143292">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; m6_first_g43_zero, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000134667">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; inch_g43_g55, live at the believed start: the first endpoint moves only the commanded axes" time="0.000134709">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; inch_g43_g55, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000142001">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g20_g55, live at the believed start: the first endpoint moves only the commanded axes" time="0.000193751">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g20_g55, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000183834">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g43_line_then_x, live at the believed start: the first endpoint moves only the commanded axes" time="0.000205584">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g43_line_then_x, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000143167">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g43h_g55_move, live at the believed start: the first endpoint moves only the commanded axes" time="0.000140084">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; g43h_g55_move, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000134334">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; py_motion_first_bound, live at the believed start: the first endpoint moves only the commanded axes" time="0.000144375">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; py_motion_first_bound, live away from the believed start: the first endpoint moves only the commanded axes" time="0.000121959">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; the machine day&apos;s head: Z up alone to machine 0, the beginning 5.4515 s (13.555 s along the diagonal before)" time="0.000257043">
+        </testcase>
+        <testcase classname="src/viewer/startDepPayloads.test.ts" name="the believed start under fixtures that are not zero (P6-a, machine-day F9) &gt; a first point from the cutter-compensation queue: no believed start, X, Y, Z unbound — no entry move" time="0.00031571">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/viewer/sweepHoldSeam.test.ts" timestamp="2026-12-01T07:43:17.368Z" hostname="debian" tests="8" failures="0" errors="0" skipped="0" time="0.033388253">
+        <testcase classname="src/viewer/sweepHoldSeam.test.ts" name="no product path pauses a collision sweep (plan checks G7(c)) &gt; a `{pause|resume, why}` message appears in no product file but ThreeViewer.vue&apos;s _colSetPaused" time="0.01406922">
+        </testcase>
+        <testcase classname="src/viewer/sweepHoldSeam.test.ts" name="no product path pauses a collision sweep (plan checks G7(c)) &gt; _colSetPaused is called only by the seam and its re-apply at a post and a continue" time="0.000703003">
+        </testcase>
+        <testcase classname="src/viewer/sweepHoldSeam.test.ts" name="no product path pauses a collision sweep (plan checks G7(c)) &gt; the seam&apos;s flag is set only by the seam" time="0.000366251">
+        </testcase>
+        <testcase classname="src/viewer/sweepHoldSeam.test.ts" name="no product path pauses a collision sweep (plan checks G7(c)) &gt; the only hold reason the page can send is the seam&apos;s" time="0.000190834">
+        </testcase>
+        <testcase classname="src/viewer/sweepHoldSeam.test.ts" name="the measurement&apos;s maxSamples seam is diag only and off by default (deviation 15) &gt; its value is declared WITHOUT an initializer and written only inside the seam" time="0.000597086">
+        </testcase>
+        <testcase classname="src/viewer/sweepHoldSeam.test.ts" name="the measurement&apos;s maxSamples seam is diag only and off by default (deviation 15) &gt; only ThreeViewer.vue names it — no setting, store, UI or other module" time="0.007957613">
+        </testcase>
+        <testcase classname="src/viewer/sweepHoldSeam.test.ts" name="the measurement&apos;s maxSamples seam is diag only and off by default (deviation 15) &gt; the page passes `maxSamples` to a sweep ONLY from the seam&apos;s value, and only for a main request" time="0.00640265">
+        </testcase>
+        <testcase classname="src/viewer/sweepHoldSeam.test.ts" name="the measurement&apos;s maxSamples seam is diag only and off by default (deviation 15) &gt; the request names it (sweep_start max_samples) so a run report shows it" time="0.002343342">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/ws/statusStore.test.ts" timestamp="2026-12-01T07:43:17.370Z" hostname="debian" tests="53" failures="0" errors="0" skipped="0" time="0.040405905">
+        <testcase classname="src/ws/statusStore.test.ts" name="status rAF batcher &gt; buffers the status and flushes once per rAF; only the latest wins" time="0.002712593">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="status rAF batcher &gt; clears lcncError synchronously on every status" time="0.000506377">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="status rAF batcher &gt; extracts gateway errors BEFORE the buffer so an overwrite cannot lose them" time="0.000500502">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="status_delta rebase &gt; merges onto the PENDING (unflushed) status first" time="0.000213917">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="status_delta rebase &gt; falls back to the flushed status of THIS connection — without one the delta is not adopted" time="0.000300209">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="statusFresh &gt; turns true only when this connection&apos;s status is adopted, in the same step" time="0.000353001">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="statusFresh &gt; a close before the old rAF: that status is never adopted, nothing is fresh" time="0.000224042">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="statusFresh &gt; a reconnect: the old adopted status is no longer fresh until the new one is adopted" time="0.000438293">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="statusFresh &gt; a status error, a clients patch or a bulk value never makes a status fresh" time="0.000609627">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="tool_meta one-shot carry &gt; re-attaches tool_meta when a later same-tool status would have dropped it" time="0.000293126">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="tool_meta one-shot carry &gt; does not leak tool_meta onto a different tool" time="0.000235792">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="safety_trip / reader_stale / config_warning sync &gt; safety_trip keeps object identity while the reason is unchanged (P4.3)" time="0.000282168">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="safety_trip / reader_stale / config_warning sync &gt; reader_stale mirrors the flag; config_warning latches value-compared" time="0.000422585">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="safety_trip / reader_stale / config_warning sync &gt; safety_chain_incomplete mirrors the reason string; absence clears" time="0.000372293">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; mirrors the field while present, keeps identity for the same parse, clears on absence" time="0.018307653">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; a changed basis keeps the preview refreshing until the view applied it (R58 VP-I23)" time="0.000621627">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; mirrors preview_tool_basis, same object for the same basis (VP-I20)" time="0.000272626">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; mirrors preview_table_stale while the gateway marks it, same object for the same mark (Codex R41 MR-I04)" time="0.000179626">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; mirrors preview_origin and run_basis, the same object while the value stands (plan „Prüfung im Lauf“ 1a/1b)" time="0.000365793">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; previewRefreshPct: elapsed over expected, capped at 97 % (only the publish completes it), 0 without an expectation" time="0.000418627">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; ticks the elapsed clock locally while a parse runs and stops when it lands" time="0.000292168">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; labels the gateway&apos;s edge names for the operator" time="0.000288876">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="rfl_status messages &gt; dedupes by ts; failures count unread, progress lines do not" time="0.000709294">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="RTT anchors (function-call crossing only) &gt; a status WITHOUT timing must not consume the anchor; one WITH timing does" time="0.000319626">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="RTT anchors (function-call crossing only) &gt; pong consumes the heartbeat anchor once" time="0.000148292">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="RTT anchors (function-call crossing only) &gt; resetOnClose nulls the readouts and burns the anchors" time="0.000125042">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; patches the current status object" time="0.000170626">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; is only safe for fields the server re-sends every frame" time="0.000161667">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; noteBulkData survives arbitrarily many status frames (F1 fixed)" time="0.000413709">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; a fetch resolving AFTER its status frame was buffered is not overwritten" time="0.000142418">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; carries the SAME array reference, not a copy" time="0.000140792">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; a newer version replaces the carried value and bumps the version" time="0.000135876">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; an EMPTY result is carried too, so a cleared map can clear the display" time="0.000160167">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; a server-sent field of the same name still wins" time="0.000122376">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; survives a reconnect — the map on screen did not stop being true" time="0.000150251">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; status_error surfaces the error and patches the clients list in" time="0.000139417">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; one entry per trip and one per confirmed acknowledgement, whatever the frames repeat" time="0.000638002">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; an acknowledgement of a trip this tab did not record is not recorded" time="0.000146167">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; a cleared history in this page records the same trip no second time" time="0.000139084">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; a reload finds the events in the history and records none twice" time="0.001064712">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; a trip without an id (an older gateway) is recorded where this page saw it begin" time="0.000192709">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="message center &gt; push/dismiss/clear/markRead drive the refs and persist to localStorage" time="0.000415126">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="message center restore (implementation review UI-DI03) &gt; a reload counts only what was counted: log and status entries stay uncounted, notify entries count" time="0.00064442">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="timing stats &gt; timing-bearing statuses recompute stats; CSV includes frame samples" time="0.00023175">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the calibration record, its candidate and the probe booking (P5) &gt; are carried across frames that do not repeat them, each on its own" time="0.000178126">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the calibration record, its candidate and the probe booking (P5) &gt; a candidate that ended is null, not the last one" time="0.000125876">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the calibration record, its candidate and the probe booking (P5) &gt; belong to their connection" time="0.000134667">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the toolsetter booking (P2, Codex R308–R309 FI308-04) &gt; is carried across frames that do not repeat it" time="0.000126001">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the toolsetter booking (P2, Codex R308–R309 FI308-04) &gt; belongs to its connection — a new one shows none until its own arrives" time="0.000828754">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the collision start admission &gt; opens ONCE in the flush that adopts a status of its epoch, after the status is the store&apos;s" time="0.000735753">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the collision start admission &gt; S4b: a status pending at the hide, flushed at the show, opens nothing; nor does a client-list patch" time="0.000811753">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the collision start admission &gt; S4d: hidden again before the qualifying frame drops the release; a frame of a closed connection opens nothing" time="0.000746919">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the collision start admission &gt; resetOnClose keeps the bulk carry and the pending frame&apos;s own connection (R516 B)" time="0.000636627">
+        </testcase>
+    </testsuite>
+</testsuites>

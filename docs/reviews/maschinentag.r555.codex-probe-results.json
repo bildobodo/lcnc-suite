@@ -1,0 +1,42 @@
+{
+  "hello-order": {
+    "ready_before_init_sent": true,
+    "hidden": true,
+    "wire": [
+      {
+        "type": "settings_changed",
+        "enabled": false
+      },
+      {
+        "type": "settings_init",
+        "enabled": true
+      }
+    ],
+    "store_enabled": false,
+    "booked_version": 2,
+    "store_version": 2
+  },
+  "settings-order": {
+    "wire": [
+      {
+        "type": "settings_changed",
+        "enabled": false
+      },
+      {
+        "type": "settings_init",
+        "enabled": true
+      }
+    ],
+    "hidden": true,
+    "store_enabled": false,
+    "booked_version": 2,
+    "store_version": 2
+  },
+  "settings-page": {
+    "afterOlderInit": true
+  },
+  "spawn": {
+    "statusFresh": false,
+    "startAdmitted": true
+  }
+}

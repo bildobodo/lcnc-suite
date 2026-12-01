@@ -1,0 +1,245 @@
+{
+  "review": "R555",
+  "created_at": "2026-12-01T08:54:50+01:00",
+  "base": "294b88b5b78e003cf7c42a8824e0fc149f25c4ed",
+  "head": "49c790ee7a5daf6063577dd9d56f04c03ba71a19",
+  "own_tree": "/tmp/codex-r555-review/tree",
+  "source_worktree": "/home/cnc/lcnc-suite-checks",
+  "isolation": "git archive 49c790ee; independent copied node_modules; backend fake_linuxcnc via -p conftest; PYTHONDONTWRITEBYTECODE=1; logs under /tmp; all executions under real heavy_lock.py, --wait 0. No LinuxCNC/native/live-sim execution. No product source modifications.",
+  "verdict": "findings",
+  "findings": [
+    {
+      "id": "MT-I80",
+      "priority": "P1",
+      "title": "An older outbox settings_init follows the reconciled OFF and undoes it",
+      "locations": [
+        "lcnc-gateway/gateway.py:9323",
+        "lcnc-gateway/gateway.py:17952",
+        "lcnc-gateway/gateway.py:18721",
+        "lcnc-gateway/settings_reconcile.py:87"
+      ],
+      "proof": "Two real endpoint cases with fake LinuxCNC, hidden=True; delay outbox settings_init, commit OFF, receive settings_changed OFF, release init: settings_init ON; store and booked versions both 2. Real client handler accepts this sequence and simulationOn is true."
+    },
+    {
+      "id": "MT-I81",
+      "priority": "P2",
+      "title": "spawned invalidates statusFresh but leaves collision admission open",
+      "locations": [
+        "lcnc-webui/src/lcncWs.ts:238",
+        "lcnc-webui/src/ws/statusStore.ts:952"
+      ],
+      "proof": "Real lcncWs orchestrator with replaced worker transport; qualify old connection, connectWs/spawned without close => statusFresh=false and startAdmitted=true. Regular close/open control stays closed until adoption."
+    }
+  ],
+  "counts": {
+    "backend": {
+      "testcase_elements": 40,
+      "declared_tests": 44,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "unit": {
+      "testcase_elements": 218,
+      "declared_tests": 218,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "backend-probe": {
+      "testcase_elements": 2,
+      "declared_tests": 2,
+      "failures": 2,
+      "errors": 0,
+      "skipped": 0
+    },
+    "frontend-probe": {
+      "testcase_elements": 3,
+      "declared_tests": 3,
+      "failures": 2,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "commands": [
+    "cd tree/lcnc-gateway; python3 -I ../scripts/test_support/heavy_lock.py --who codex-r555-backend --wait 0 -- timeout 180 env PYTHONDONTWRITEBYTECODE=1 LCNC_LOG_DIR=/tmp/codex-r555-review/logs /home/cnc/lcnc-suite/lcnc-gateway/.venv/bin/python3 -B -m pytest -p conftest -p no:cacheprovider -q test_settings_reconcile.py test_vis_epoch.py test_ws_fanout.py --junitxml=/tmp/codex-r555-review/backend.xml",
+    "cd tree/lcnc-webui; python3 -I ../scripts/test_support/heavy_lock.py --who codex-r555-unit --wait 0 -- timeout 180 node node_modules/vitest/vitest.mjs run src/phaseProof.test.ts src/viewer/collisionWorker.test.ts src/viewer/sweepHoldSeam.test.ts src/ws/statusStore.test.ts src/viewerPerf.test.ts src/viewer/startDepPayloads.test.ts --maxWorkers=1 --reporter=junit --outputFile=/tmp/codex-r555-review/unit.xml",
+    "cd tree/lcnc-gateway; same isolated pytest invocation for test_codex_r555.py, backend-probe.xml (final hidden-tab cases)",
+    "cd tree/lcnc-webui; same isolated vitest invocation for src/codex-r555.test.ts, frontend-probe.xml"
+  ],
+  "gate": {
+    "path": "/home/cnc/gate-tmp/checks-6.json",
+    "sha256": "96ff4075353fe22097329e1f97924aae16b90342af24255787e3be3b9d9217ad",
+    "base": "294b88b5b78e003cf7c42a8824e0fc149f25c4ed",
+    "head": "d1c295736bb2a419b0d1e3b220a3b221d1bc3e02",
+    "verdict": "FAIL",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 5
+      },
+      {
+        "name": "lint",
+        "status": "FAIL",
+        "exit": 1,
+        "seconds": 8
+      },
+      {
+        "name": "build",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 16
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 77,
+        "tests": 3653,
+        "passed": 3653,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "name": "backend",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 531
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 2247,
+        "tests": 1265,
+        "passed": 1265,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1265
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS",
+        "seconds": 0.0
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 124,
+        "tests": 106,
+        "passed": 106,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS",
+        "seconds": 10
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS",
+        "seconds": 0.0
+      }
+    ],
+    "head_delta": "Only removal of unused STATUS_FAMILY in mock and mutation evidence after gate head d1c29573. No new full gate claimed.",
+    "pending": [
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/ws_fanout.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      }
+    ]
+  },
+  "accepted_within_code_scope": [
+    "No product hold; rotary parking and start deferrals retained",
+    "Epoch bound before viewer_init await, poll_cycle > show_cycle",
+    "Pair of connection and visibility epoch",
+    "Owned needBodies repairs and provisional-to-full continuation",
+    "Phase evaluator: before-entry end by receipt; post-exit tick witness; bounded cadence",
+    "Diagnostic maxSamples seam: unset by default, main only, memory only, observable; not a runtime measurement"
+  ],
+  "open_validation": [
+    "Real uvicorn WebSocket peer that does not drain; cleanup with outbox sender",
+    "Real hidden Chromium and Firefox phases (60s and 330s) on actual pool, plus baseline and attribution",
+    "Visible load acceptance before merge on a measurable browser host; VM unmeasurable is not PASS",
+    "Postmerge mutations M13/M15/mock S4 and final merge gate after code corrections"
+  ],
+  "Q555_C1": "Accept hidden-only measurement without visible FPS gate for those hidden phases, retaining full R516 predicate, genuine visibility and product shard rule. Do not substitute this for visible operator load acceptance or defer that premerge condition solely to machine-before-main. Recommend operator-authorized Mac browser run or another demonstrably suitable browser host before merge; machine N100 acceptance remains before main.",
+  "prior_artifact_hashes_unchanged": {
+    "docs/reviews/maschinentag.r553.codex-audit.json": true,
+    "docs/reviews/maschinentag.r553.codex-counterprobes.txt": true,
+    "docs/reviews/maschinentag.r553.codex-counterprobes.xml": true,
+    "docs/reviews/maschinentag.r553.codex-probe-results.json": true,
+    "docs/reviews/maschinentag.r553.codex-probes.py": true,
+    "docs/reviews/maschinentag.r553.codex-tests.txt": true,
+    "docs/reviews/maschinentag.r553.codex-tests.xml": true,
+    "docs/reviews/maschinentag.r554.codex-audit.json": true,
+    "docs/reviews/maschinentag.r554.codex-probe-origin.json": true,
+    "docs/reviews/maschinentag.r554.codex-probe-results.json": true,
+    "docs/reviews/maschinentag.r554.codex-tests.txt": true,
+    "docs/reviews/maschinentag.r554.codex-tests.xml": true
+  }
+}

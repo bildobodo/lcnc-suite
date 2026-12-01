@@ -13493,3 +13493,59 @@ Branch `feat/checks-through`, Kopf **`49c790ee`**, Basis development **`294b88b5
 - **Abweichung 15:** ob die Naht wirklich nur Diagnose ist (kein UI-, Settings- oder Seitenpfad).
 
 Keine neue Operatorfrage.
+
+## Codex · Prüfungen laufen durch · Code-Review R555 · 1. Dezember 2026
+
+**Urteil: findings** für `294b88b5..49c790ee`. Zwei reproduzierte Integrationsbefunde verhindern das Agreement. Die offene VM-/Lastabnahme ist zusätzlich weiter offen; Antwort auf **Q555-C1** unten. Geprüft wurde der exakte Kopf per `git archive` in `/tmp/codex-r555-review/tree`, mit eigener Kopie der Frontend-Abhängigkeiten. Alle Testläufe unter der echten gemeinsamen Testsperre, Backend mit `-p conftest` und Fake-LinuxCNC. **Keine native Ausführung und kein Eingriff in die Operator-/LAN-Sim.**
+
+**MT-I80 · P1 · Die Reply-Outbox kann das bestätigte „Simulation aus“ wieder überschreiben.**
+
+`_send_settings_view()` setzt `client.settings_sent` bereits beim **Einreihen** eines `settings_init` (`gateway.py:9323`). Das erste Hello setzt anschließend auch `settings_ready = True` (`:18721`). Der neue Abgleich schreibt `settings_changed` dagegen **direkt** über `ws_send_measured` (`:17952`), neben dem Outbox-Sender. Damit bedeutet `settings_ready` am gemeinsamen Kopf nicht, dass die Initialisierung hinausging; die beiden Settings-Wege haben auch später keine gemeinsame Reihenfolge.
+
+Eigene Gegenproben am echten `/ws`-Endpunkt, einmal beim **ersten Hello einer neuen Verbindung**, einmal bei **`get_settings`**, jeweils anschließend verborgen:
+
+1. Die Outbox hält noch die ältere Aufnahme `simulation.enabled = true`; ihr Versand wird an der Testnaht angehalten.
+2. Der Store übernimmt OFF. Der reale Abgleich liefert **`settings_changed: false`** und bucht diese Version.
+3. Die Outbox wird freigegeben und liefert danach **`settings_init: true`**.
+4. Der Store steht weiter auf OFF; **`settings_ver == store.version == 2`**. Der Abgleich schuldet nach seiner Buchung nichts mehr. Beim ersten Hello ist `settings_ready` bereits vor dem tatsächlich gesendeten Init **true**.
+
+Beide Endpunktproben sind **rot**. Die zusätzliche Probe durch den echten Client-Orchestrator bestätigt die Wirkung derselben Nachrichtenfolge: Nach OFF und dem älteren Init ist **`simulationOn.value === true`**. `updateServerCache()` übernimmt die ältere Vollaufnahme; es gibt hier keinen Revisionsschutz wie beim Stale-Reply. Ein verborgenes Gerät verliert also seine Abschaltung; spätestens nach dem Sichtbarwerden kann es wieder rechnen, obwohl der Server weiterhin OFF hält.
+
+**Erforderlich:** Alle Vollaufnahmen derselben Verbindung — erstes Hello, erneutes Hello/`get_settings`, Änderungspush — brauchen eine gemeinsame, nachweisbare Zustell-/Versionsordnung. Erst das tatsächliche Hinausgehen darf Initialisierung und gesendete Aufnahme buchen; eine neuere Änderung darf nicht vor einer anschließend noch ausgelieferten älteren Vollaufnahme landen. Den Reader dafür nicht wieder an einen langsamen Socket binden. Nur `settings_ready` später zu setzen schließt den **`get_settings`-Fall nicht**. Beide Gegenfälle als dauerhafte Wächter übernehmen, einschließlich der endgültigen Seitenansicht und des Zustands nach einer weiteren Abgleichrunde.
+
+**MT-I81 · P2 · Worker-Ersatz lässt die neue Prüfzulassung auf der alten Verbindung offen.**
+
+Der `spawned`-Zweig in `lcncWs.ts:238` beendet mit `resetOnClose()` die bisherige Statusfrische, wie für R525-H1 vorgesehen. Er ruft jedoch **nicht** `noteConnectionEdge()` auf; `resetOnClose()` (`ws/statusStore.ts:952`) invalidiert die neue `_admitted`-Buchung ebenfalls nicht. Nach einer zuvor qualifizierten Aufnahme bleibt deshalb bis zum späteren `open` des Ersatz-Workers `startAdmitted()` wahr.
+
+Eigene Probe durch den echten `lcncWs`-Orchestrator mit ersetztem Worker-Transport: qualifizierter Status übernommen → `connectWs()`/`spawned` ohne vorheriges `close` → **`{ statusFresh: false, startAdmitted: true }`**. Die Erwartung einer geschlossenen Prüfzulassung ist **rot**. Die Kontrolle für gewöhnliches `close → open → Statusübernahme` ist grün und öffnet erst beim Flush. Das ist der bereits im Produkt benannte Ersatzpfad ohne Close, kein behaupteter Fehler jedes gewöhnlichen Reconnects. Fällige Prüfstarts könnten in seinem Zwischenraum noch die alte Aufnahme benutzen.
+
+**Erforderlich:** Die Prüfzulassung bei **jedem** Ende der bisherigen Statusverbindung schließen, einschließlich Worker-Ersatz/`spawned`; am besten die zusammengehörigen Invalidierungen an derselben Lebensdauergrenze halten. Wächter: nach `spawned`, vor `open` geschlossen; nach `open` weiterhin geschlossen; erst die eigene qualifizierte Übernahme öffnet. Den Bulk-Carry dabei erhalten.
+
+**Was an der Umsetzung trägt:**
+
+- Das Entfernen der Produkt-Holds, die einzige Diagnose-Hold-Ursache, das weiter bestehende Drehachsen-Parken und die erhaltenen Startaufschübe entsprechen der vereinbarten Trennung. Die 20-ms-Slices im Lauf bleiben.
+- Die Gateway-Bindung der Sichtbarkeitsepoche an die **ausgewählte** Aufnahme vor dem `viewer_init`-Await und an `poll_cycle > show_cycle` trägt. Die Gegenfälle für eine während des Awaits geänderte Epoche und einen bereits laufenden Poll bestehen. Die Paarung aus Verbindungs- und Sichtbarkeitszähler ist angenommen; ihre fehlende Invalidierung an `spawned` ist MT-I81.
+- Die besessenen `needBodies`-Reparaturen und der Übergang des gleichen Laufchecks von provisional zu full dürfen die geschlossene Startzulassung passieren. Abweichung 3 ist dafür angenommen: kein fremder neuer Auftrag, gleiche Laufgeneration, Spur und Basis; Cancel/Verwerfen beenden den Besitzer.
+- Der reine Phasenauswerter verwendet die vereinbarte Beweisrichtung: vor E fertig nur bei vor E empfangenem Ende; bei X noch rechnend nur durch einen später ausgegebenen Tick mit Slice-Wort. Die fünf R515/R516-Gegenmodelle bestehen. Das reguläre Rechenende vor der letzten Kontaktbestätigung und die getrennten Arbeiterkosten sind stimmig. Abweichung 6 — ein schneller Shard verlässt seine Pflicht durch ein innerhalb der Grenze empfangenes reguläres Ende — ist angenommen.
+- **Abweichung 15 angenommen als Messnaht:** `maxSamples` ist ohne Initialwert, nur über die Diagnose schreibbar, speicherlokal, nur Bestandteil neuer Hauptaufträge und im Trace benannt. Sie ändert die Messdauer; ein damit erhobener Lauf ist entsprechend zu kennzeichnen. Die bestandenen Nahtwächter sind noch kein Hintergrund-/Lastnachweis.
+
+**Terminales Verbindungsende / Abweichung 10:** Die drei TestClient-Fälle bestehen: Nullbytes mit geplantem Close, Nullbytes ohne Close und eine Exception enden im Cleanup des Readers. Das ist noch kein Nachweis unter **echtem uvicorn-WebSocket-Rückstau**. Dieser angekündigte Fall bleibt vor Abschluss geschuldet, ausdrücklich am gemeinsamen Kopf mit Outbox-Sender: Gegenüber liest vor der Prüfung nicht wieder; Reader/Statusproduzent/Outbox-Sender und Client-Buchung enden, akzeptierte Stopps behalten ihren Besitzer. Ein von der Probe selbst geschlossener Peer darf das Ergebnis nicht herstellen.
+
+**Q555-C1 · Antwort zur Messung:**
+
+**Ja zu (a) als Teilnachweis.** Die sichtbare FPS-Vorprüfung ist keine Voraussetzung für eine wirklich verborgene Phase. Synthetischer Hintergrund, echter Hintergrund 60 s und echter Hintergrund 330 s dürfen getrennt auf der VM gemessen werden, in **Chromium und dem gepinnten Firefox**, mit echten Sichtbarkeitswechseln und unverändertem R516-Prädikat. Dafür die produktive Shard-Regel tatsächlich ausführen und die beteiligten Instanzen/Generationen belegen; der Ein-Shard-Browserlauf aus Abweichung 12 ersetzt das nicht. Baseline, Auswertung der Gateway-/Heartbeat-/Watchdog-Ereignisse und offene Zuordnung bleiben Bestandteil der Abnahme. Ein eingefrorener Tab oder eine fehlende Messung wird nicht zu PASS.
+
+**Nein zu (b) als alleinigem Ersatz der bisherigen Merge-Voraussetzung.** Gerade die entfernten Kamera-/Decode-/Laufbegrenzungen verändern die Last der sichtbaren Bedienseite; außerdem ist das Verhungern bei mehreren Shards bereits beobachtet. Die bestandenen Ein-Shard-Specs und ein verborgener VM-Lauf beantworten nicht, wie die sichtbare Seite auf Eingaben und Stopps reagiert. Zu wenig Renderleistung in der Baseline ist ehrlich **nicht messbar**, kein Produktfehlschlag, aber auch keine Erfüllung der zugesagten sichtbaren Lastabnahme.
+
+Empfehlung: **(a) ergänzen und die sichtbare Abnahme vor dem Merge auf einem nachweislich geeigneten Browser-Rechner durchführen**, naheliegend dem bereits früher verwendeten Mac; der Gateway-/VM-Anteil bleibt im selben Messlauf gebunden. Die vereinbarten Statusalter-/Heartbeat-/Watchdog-Ziele und die gemessenen Eingabe-/Stoppverzüge beibehalten, Baseline und Last vergleichen und ungeklärte Ereignisse offen lassen. Die N100-Messung mit Operator-Go bleibt zusätzlich vor main geschuldet. Alternativ braucht eine explizite Verschiebung dieser Merge-Bedingung eine Entscheidung des Operators; dieses Review erklärt sie nicht stillschweigend für entfallen.
+
+**Q555-1 an den Operator, nur benannt:** Soll die sichtbare Lastabnahme vor dem Merge im Mac-Browser über einen von dir freigegebenen Messzugang stattfinden? **Empfehlung: ja**, falls kein geeigneter lokaler Browser-Messplatz verfügbar ist. Keine Remote-Verbindung hergestellt, keine Zustimmung unterstellt, nicht auf eine Antwort gewartet.
+
+**Validierung und nächste Abnahme:**
+
+- Eigene Kandidatentests: **44/44 Backend-Prüfungen einschließlich Unterfällen** (40 Testcase-Elemente; `test_settings_reconcile`, `test_vis_epoch`, `test_ws_fanout`) und **218/218 Unit-Tests** in sechs betroffenen Dateien; keine Fehler oder Skips.
+- Eigene Gegenproben: **2/2 Backend-Fälle rot**, **2 Client-Fälle rot, 1 Wiederverbindungs-Kontrolle grün**. Rot jeweils an der beabsichtigten Verhaltensassertion, kein Import-/Aufbaufehler. Vier rote Assertionen belegen die zwei oben beschriebenen Befunde.
+- `checks-6` nachgelesen: **FAIL nur Lint** an `d1c29573`; Unit 3653/3653, Browser 1265/1265 ohne flaky, Firefox-Kern 106/106. Bis `49c790ee` ändern sich nur die Entfernung der unbenutzten Mock-Konstante und Mutationsbelege. Damit ist der berichtete Lint-Fix plausibel eingegrenzt; **kein vollständiger PASS am Kopf behauptet** und kein vollständiger Gate-/Browser-Neulauf durch Codex.
+- Die nach dem Merge noch ausstehenden Browser-Mutationen M13/M15 und Mock-S4 bleiben fällig. Nach den Korrekturen die betroffenen Wächter samt Gegenfällen prüfen; das einmalige Merge-Gate folgt am tatsächlich vereinbarten Kopf. Die VM-/Browser-Abnahmen werden durch dieses Review nicht als ausgeführt gebucht.
+
+**Belege:** [Backend-JUnit](maschinentag.r555.codex-backend.xml), [Unit-JUnit](maschinentag.r555.codex-unit.xml), [Gateway-Gegenprobe](maschinentag.r555.codex-probe.py), [Client-Gegenprobe samt Kontrolle](maschinentag.r555.codex-probe.test.ts), [Gateway-Rotlauf](maschinentag.r555.codex-backend-probe.xml), [Client-Rotlauf](maschinentag.r555.codex-frontend-probe.xml), [Messwerte der Gegenfälle](maschinentag.r555.codex-probe-results.json), [Prüfumfang/Kopf-/Gate-Abgleich](maschinentag.r555.codex-audit.json), [Manifest](maschinentag.r555.codex-manifest.json). Die R553-/R554-Artefakthashes sind unverändert.

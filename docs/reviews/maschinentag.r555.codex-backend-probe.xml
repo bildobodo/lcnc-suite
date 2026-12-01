@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="3.670" timestamp="2026-12-01T08:52:00.057127+01:00" hostname="debian"><testcase classname="test_codex_r555.TestSettingsOrder" name="test_first_hello_init_cannot_follow_its_newer_off" time="1.627"><failure message="AssertionError: True is not false">self = &lt;test_codex_r555.TestSettingsOrder testMethod=test_first_hello_init_cannot_follow_its_newer_off&gt;
+
+    def test_first_hello_init_cannot_follow_its_newer_off(self):
+        held, release = threading.Event(), threading.Event()
+        real = gateway._outbox_send
+    
+        async def delayed_init(ws, frame):
+            if frame.get("type") == "settings_init":
+                held.set()
+                while not release.is_set():
+                    await asyncio.sleep(0.005)
+            return await real(ws, frame)
+    
+        with TestClient(gateway.app) as client:
+            with client.websocket_connect("/ws") as setup:
+                dev = _hello(setup, TOK_A, "setup-r555")["device"]["id"]
+                _save(self.store, dev, True)
+                _frames(setup, 0.4)
+            with patch.object(gateway, "_outbox_send", delayed_init), client.websocket_connect("/ws") as ws:
+                ws.send_json({"cmd": "hello", "session": "new-r555", "resume_armed": False, "device_token": TOK_A})
+                self.assertTrue(held.wait(3))
+                c = next(c for c in gateway._clients.values() if c.device_id == dev)
+                ready_before_init_sent = c.settings_ready
+                try:
+                    ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
+                    _frames(ws, 0.1)
+                    self.assertTrue(c.hidden)
+                    _save(self.store, dev, False)
+                    off, _ = _frames(ws, 0.5)
+                    self.assertTrue(_settings_changed(off), "OFF came before the first settings_init")
+                finally:
+                    release.set()
+                after, _ = _frames(ws, 0.6)
+                settings = [f for f in off + after if f.get("type") in ("settings_init", "settings_changed")]
+                Path("/tmp/codex-r555-review/hello-order.json").write_text(json.dumps({
+                    "ready_before_init_sent": ready_before_init_sent,
+                    "hidden": c.hidden,
+                    "wire": [{"type": f["type"], "enabled": f["settings"]["simulation"]["enabled"]} for f in settings],
+                    "store_enabled": gateway.settings_view(dev)["settings"]["simulation"]["enabled"],
+                    "booked_version": c.settings_ver, "store_version": self.store.version,
+                }, indent=2))
+&gt;               self.assertFalse(settings[-1]["settings"]["simulation"]["enabled"])
+E               AssertionError: True is not false
+
+test_codex_r555.py:54: AssertionError</failure></testcase><testcase classname="test_codex_r555.TestSettingsOrder" name="test_get_settings_cannot_overwrite_newer_off" time="1.722"><failure message="AssertionError: True != False : an older settings_init must not re-enable the page after the delivered OFF">self = &lt;test_codex_r555.TestSettingsOrder testMethod=test_get_settings_cannot_overwrite_newer_off&gt;
+
+    def test_get_settings_cannot_overwrite_newer_off(self):
+        held, release = threading.Event(), threading.Event()
+        real = gateway._outbox_send
+    
+        async def delayed_init(ws, frame):
+            if frame.get("type") == "settings_init":
+                held.set()
+                while not release.is_set():
+                    await asyncio.sleep(0.005)
+            return await real(ws, frame)
+    
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            dev = _hello(ws, TOK_A, "r555-order")["device"]["id"]
+            _save(self.store, dev, True)
+            on, _ = _frames(ws, 0.5)
+            self.assertTrue(any(f["settings"]["simulation"]["enabled"] for f in _settings_changed(on)))
+            with patch.object(gateway, "_outbox_send", delayed_init):
+                ws.send_json({"cmd": "get_settings"})
+                self.assertTrue(held.wait(3), "old ON snapshot reached its outbox sender")
+                try:
+                    ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
+                    _frames(ws, 0.1)
+                    _save(self.store, dev, False)
+                    off, _ = _frames(ws, 0.5)
+                    self.assertTrue(any(not f["settings"]["simulation"]["enabled"] for f in _settings_changed(off)),
+                                    "the newer OFF was delivered by the real reconcile")
+                finally:
+                    release.set()
+                after, _ = _frames(ws, 0.6)
+            settings = [f for f in off + after if f.get("type") in ("settings_init", "settings_changed")]
+            c = next(c for c in gateway._clients.values() if c.device_id == dev)
+            self.assertTrue(c.hidden)
+            result = {"wire": [{"type": f["type"], "enabled": f["settings"]["simulation"]["enabled"]} for f in settings],
+                      "hidden": c.hidden,
+                      "store_enabled": gateway.settings_view(dev)["settings"]["simulation"]["enabled"],
+                      "booked_version": c.settings_ver, "store_version": self.store.version}
+            Path("/tmp/codex-r555-review/settings-order.json").write_text(json.dumps(result, indent=2))
+&gt;           self.assertEqual(settings[-1]["settings"]["simulation"]["enabled"], False,
+                             "an older settings_init must not re-enable the page after the delivered OFF")
+E           AssertionError: True != False : an older settings_init must not re-enable the page after the delivered OFF
+
+test_codex_r555.py:93: AssertionError</failure></testcase></testsuite></testsuites>
