@@ -163,6 +163,22 @@ test("the server ends the stream after four pictures, no error: covered and open
   expect(l[1].viewer).not.toBe(l[0].viewer);
 });
 
+test("a status asked before the booking says gone: no reopen once the picture shows", async ({ page }) => {
+  // the gateway books a request inside its own call: a poll racing the
+  // image request can be answered `gone` — only an answer asked after this
+  // open's first picture speaks for it
+  await openApp(page);
+  await cam({ statusNext: [{ body: { configured: true, state: "streaming", viewers: 1, frame_age_s: 0.1, reader: "mjpeg",
+                                     fps_cap: 10, viewer: { state: "gone", send_age_s: null } } }] });
+  await showCamera(page);
+  await recordLines(page);
+  await showing(page);
+  const [only] = open(await ledger());
+  await expect.poll(async () => (await cam()).statusLog.filter(s => s.viewer === only.viewer).length).toBeGreaterThan(2);
+  expect(await ledger()).toHaveLength(1);
+  expect(await linesSeen(page)).not.toContain(LINES.lost);
+});
+
 test("only the status hangs: the line says the status is unknown, the stream goes on", async ({ page }) => {
   await openApp(page);
   await showCamera(page);

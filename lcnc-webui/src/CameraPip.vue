@@ -80,9 +80,13 @@ const pageHidden = ref(false);
 const active = computed(() => props.visible && !minimized.value && !pageHidden.value);
 const nonce = pageNonce();
 let openCount = 0;
-interface Open { id: string; url: string; local: LocalState; openedAt: number; endedFinal: boolean }
+interface Open { id: string; url: string; local: LocalState; openedAt: number; loadedAt: number | null; endedFinal: boolean }
 let cur: Open | null = null;
-let status: { body: CameraStatus; at: number; for: string } | null = null;
+/** `asked`: when the poll was sent — this open's own part counts only from
+ *  an answer asked after its first load (before it, the gateway may not have
+ *  booked the request yet and says `gone`). */
+let status: { body: CameraStatus; at: number; asked: number; for: string } | null = null;
+let pollSoon = false;        // the first load asks at once: after a poll in flight, the next one now
 let session = 0;             // bumps at every start and end: an older session's timers do nothing
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -101,6 +105,7 @@ function endSession() {
   endRequest();
   poll?.abort();
   poll = null;
+  pollSoon = false;
   if (pollTimer !== null) clearTimeout(pollTimer);
   if (retryTimer !== null) clearTimeout(retryTimer);
   pollTimer = retryTimer = null;
@@ -114,7 +119,7 @@ function openRequest() {
   if (!img) return;
   openCount++;
   const id = `${nonce}-${openCount}`;
-  cur = { id, url: cameraStreamUrl(id), local: "opening", openedAt: performance.now(), endedFinal: false };
+  cur = { id, url: cameraStreamUrl(id), local: "opening", openedAt: performance.now(), loadedAt: null, endedFinal: false };
   img.src = cur.url;
   evaluate();
 }
@@ -131,7 +136,12 @@ function ours(): boolean {
 
 function onLoad() {
   if (!ours() || !cur) return;
-  if (cur.local === "opening") cur.local = "showing";
+  if (cur.local === "opening") {
+    cur.local = "showing";
+    cur.loadedAt = performance.now();
+    if (poll) pollSoon = true;
+    else schedulePoll(0);
+  }
   evaluate();
 }
 
@@ -170,6 +180,7 @@ function schedulePoll(ms: number) {
 async function runPoll(s: number) {
   if (poll || !cur) return;
   const id = cur.id;
+  const asked = performance.now();
   const ctl = new AbortController();
   poll = ctl;
   const timer = setTimeout(() => ctl.abort(), POLL_TIMEOUT_MS);
@@ -187,9 +198,10 @@ async function runPoll(s: number) {
     schedulePoll(0);
     return;
   }
-  status = body ? { body, at: performance.now(), for: id } : null;
+  status = body ? { body, at: performance.now(), asked, for: id } : null;
   evaluate();
-  schedulePoll(POLL_MS);
+  schedulePoll(pollSoon ? 0 : POLL_MS);
+  pollSoon = false;
 }
 
 function evaluate() {
@@ -198,7 +210,10 @@ function evaluate() {
     return;
   }
   let st: CameraStatus | null = status ? status.body : null;
-  if (status && st && status.for !== cur.id) st = { state: st.state, frame_age_s: st.frame_age_s };
+  // this open's own part only from an answer about it asked after its first load
+  if (status && st && (status.for !== cur.id || cur.loadedAt === null || status.asked < cur.loadedAt)) {
+    st = { state: st.state, frame_age_s: st.frame_age_s };
+  }
   const d = decideCamera({ local: cur.local, openedAt: cur.openedAt, now: performance.now(), status: st,
                            statusAt: status ? status.at : null });
   line.value = d.line;

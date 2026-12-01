@@ -100,6 +100,8 @@ export function decideCamera(i: CameraInput): CameraDecision {
   if (final) return { line: final, action: "end" };
   if (i.local === "error" || i.local === "retrying") return { line: CAMERA_LINES.lost, action: "none" };
   if (!s) return { line: CAMERA_LINES.unknown, action: "none" };
+  // idle while this request opens: its booking has not landed yet (a cold start)
+  if (s.state === "idle" && i.local === "opening") return { line: CAMERA_LINES.opening, action: "none" };
   if (!sourceFresh(s)) return { line: CAMERA_LINES.reconnecting, action: "none" };
   if (i.local === "opening") {
     return { line: CAMERA_LINES.opening, action: i.now - i.openedAt > OPENING_MS ? "reopen" : "none" };

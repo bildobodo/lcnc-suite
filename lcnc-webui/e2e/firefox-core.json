@@ -170,6 +170,7 @@
         "an image error retries with back-off, the local error before a streaming source",
         "a duplicate open id is refused (409) and opened again with a new id",
         "the server ends the stream after four pictures, no error: covered and opened again",
+        "a status asked before the booking says gone: no reopen once the picture shows",
         "only the status hangs: the line says the status is unknown, the stream goes on",
         "a late status answer after close and reopen is ignored",
         "one viewer held: only it opens again, the other streams on; two pages never share an id",

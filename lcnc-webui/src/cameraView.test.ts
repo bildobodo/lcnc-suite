@@ -53,6 +53,9 @@ describe("decideCamera", () => {
       .toEqual({ line: CAMERA_LINES.opening, action: "none" });
     expect(decideCamera(at(opening, { local: "opening", openedAt: 10_000 - OPENING_MS - 1 })))
       .toEqual({ line: CAMERA_LINES.opening, action: "reopen" });
+    // an idle source while this request opens: the booking has not landed yet
+    expect(decideCamera(at({ state: "idle", frame_age_s: null }, { local: "opening", openedAt: 0 })))
+      .toEqual({ line: CAMERA_LINES.opening, action: "none" });
     // a source not streaming: no reopen of the request, the source's line
     expect(decideCamera(at({ state: "connecting", frame_age_s: null }, { local: "opening", openedAt: 0 })))
       .toEqual({ line: CAMERA_LINES.reconnecting, action: "none" });

@@ -15294,7 +15294,9 @@ async def trace_http(request: Request, call_next):
     # routine pair for it; still surface slow (>50 ms) or error completions.
     # /ready is the browsers' reconnect probe (1 Hz per tab while a WS is
     # down) — the same class.
-    is_telemetry = path in ("/telemetry", "/ready")
+    # /camera/status is the camera picture's poll (every 2 s per visible
+    # picture, CAM) — the same class.
+    is_telemetry = path in ("/telemetry", "/ready", "/camera/status")
     if not is_telemetry:
         _trace.emit("http.start", path=path, method=method, peer=peer)
     status = 0

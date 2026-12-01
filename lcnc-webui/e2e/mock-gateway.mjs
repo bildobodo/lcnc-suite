@@ -175,7 +175,6 @@ let camLedger = [];
 let camStatusLog = [];
 const camHeld = new Set();
 const VIEWER_RE = /^[A-Za-z0-9._-]{1,80}$/;
-const camLive = (viewer) => camLedger.find(e => e.viewer === viewer && e.ended_at === null && e.status === 200);
 function cameraViewerState(viewer) {
   const e = viewer ? [...camLedger].reverse().find(x => x.viewer === viewer) : null;
   if (!e || e.ended_at !== null || e.status !== 200) return { state: "gone", send_age_s: null };
@@ -260,7 +259,7 @@ function cameraReset() {
   cameraNext = [];
   cameraStatusNext = [];
 }
-const cameraLedgerView = () => camLedger.map(({ res: _r, timer: _t, ...e }) => e);
+const cameraLedgerView = () => camLedger.map(e => Object.fromEntries(Object.entries(e).filter(([k]) => k !== "res" && k !== "timer")));
 
 const server = createServer(async (req, res) => {
   const rawPath = (req.url || "/").split("?")[0];
