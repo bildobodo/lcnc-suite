@@ -1,0 +1,38 @@
+{
+  "review": "R565",
+  "document_head": "6cff6bf6996c5339b63e0e2307579103d63efe06",
+  "product_context": "180c3938",
+  "scope": "plan v4 delta, not implementation or visible load acceptance",
+  "inputs_sha256": {
+    "maschinentag.r562.plan-guided-v1.md": "b7b4bd19659edec10a1aca3c5edf5a5338f11557e070606d3f1aadb445e186c4",
+    "maschinentag.r563.plan-guided-v2.md": "0c98784b7c46267e807680d5f3d19722377974f2f5e9d19e70322acd689d993d",
+    "maschinentag.r564.plan-guided-v3.md": "fa74ec4882711c17b71d91744e0c322f2a250a20aec3f99fb1d2da558f0abf4b",
+    "maschinentag.r565.plan-guided-v4.md": "4cc87784dc0263a6987c177a8c697ba545e636ae4331620565311baec777cf67",
+    "maschinentag.r564.codex-probes.json": "3000201c74a3e53c0190b5f5c7a6e0a3c51b393ea5a3650901fd1b2c99846733",
+    "lcnc-webui/src/viewerPerf.ts @ 180c3938": "3e777caadc2f7c920f0a079242ee263c3f42579ae860f9a0e5f543e245500782",
+    "lcnc-webui/src/viewer/collisionWorker.ts @ 180c3938": "fc52f9279faf0d31025225c3b31414455be54c4528711eebba3199312dfcb292",
+    "lcnc-webui/src/lcncWs.ts @ 180c3938": "812491e9aa508ac0e14dc80b9ce123589e1f3aaa268cc8868bcd3e042c0808af"
+  },
+  "command": "python3 docs/reviews/maschinentag.r565.codex-probes.py",
+  "result": "All assertions passed; R564 clock, source backlog and camera-gap countermodels closed by the new plan rules.",
+  "verdict": "agreement",
+  "closed": [
+    "MT562-01 A",
+    "MT562-03",
+    "MT562-01 B"
+  ],
+  "Q-G6": "Per-instance page/shard clock exchange accepted; 5 seconds initial interval, 250 ms diagnostic backlog boundary; report an age interval, not its lower bound as exact age.",
+  "remaining_build_obligations": [
+    "Clock identity and temporal validity, bounded source follow-up, uncertainty retained",
+    "Instrumentation does not create compute proof or delay a stop",
+    "Repeat R558 at instrumented candidate, short VM run, Mac visible acceptance before merge",
+    "Additional N100 reading before main"
+  ],
+  "live_services_touched": false,
+  "heavy_tests_run": false,
+  "operator_contacted": false,
+  "limits": [
+    "Synthetic model checks only; no implemented evaluator or real browser executed.",
+    "No claim of measured Mac performance or completed acceptance."
+  ]
+}

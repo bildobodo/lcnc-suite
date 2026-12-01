@@ -1,0 +1,126 @@
+=== 180c3938:lcnc-webui/src/viewerPerf.ts ===
+395: 
+396: /** One exchange: the page sent at `p0` (its clock), the worker stamped `w`
+397:  *  (its clock), the page received at `p1`. θ = worker − page ∈ [w − p1, w − p0]
+398:  *  widened by CLK_SLACK_MS; intersected with the relation so far. An empty
+399:  *  intersection contradicts a constant relation: counted, and this exchange
+400:  *  starts it anew. */
+401: export function noteClockExchange(p0: unknown, w: unknown, p1: number): void {
+402:   if (!_enabled || typeof p0 !== 'number' || typeof w !== 'number' || !(p1 >= p0)) return;
+403:   const lo = w - p1 - CLK_SLACK_MS, hi = w - p0 + CLK_SLACK_MS;
+404:   _clkN++;
+405:   if (_clkValid && (lo > _clkU || hi < _clkL)) { _clkConflicts++; _clkValid = false; }
+406:   if (!_clkValid) { _clkL = lo; _clkU = hi; _clkValid = true; return; }
+407:   _clkL = Math.max(_clkL, lo); _clkU = Math.min(_clkU, hi);
+408: }
+409: 
+410: /** A WS-worker receipt stamp at its EARLIEST possible time on this page's
+411:  *  clock (rx − U): an age from it is an upper bound. Undefined — and counted —
+412:  *  while no relation holds. */
+413: export function receiptOnPage(rxWorker: unknown): number | undefined {
+414:   if (typeof rxWorker !== 'number' || !(rxWorker > 0)) return undefined;
+415:   if (!_clkValid) { if (_enabled) _ageUnbound++; return undefined; }
+416:   return rxWorker - _clkU;
+417: }
+418: 
+615:     ...(_hbPairsDropped ? { hb_pairs_dropped: _hbPairsDropped } : {}),
+616:     // the page ↔ WS worker clock relation at the window's end (θ = worker − page)
+617:     clk_n: _clkN,
+618:     clk_l: _clkValid ? +_clkL.toFixed(3) : null,
+619:     clk_u: _clkValid ? +_clkU.toFixed(3) : null,
+620:     clk_conflicts: _clkConflicts,
+621:     age_unbound: _ageUnbound,      // receipts not put on the page's clock (no relation yet): not aged
+622:     ..._spanFields(),              // main-thread spans of an offset change (span_<name>: {n, sum, max})
+623:     // input: press → first listener (and, Event Timing, the presses ≥ 16 ms to the next paint)
+624:     in_n: _inN,
+=== 180c3938:lcnc-webui/src/viewer/collisionWorker.ts ===
+459:         self.postMessage({ id, error: String((err as Error)?.message ?? err) });
+460:         return;
+461:       }
+462:       // the slice ended: its word goes out now, once per new tick — a slice
+463:       // cut short by a cancel ran only the epilogue, no sweep
+464:       if (run.witness && !slice.cancelled && tick > run.witness.said) {
+465:         run.witness.said = tick;
+466:         self.postMessage({ id, witness: { shard: run.witness.shard, gen: run.witness.gen, tick,
+467:                                           progress: slice.done ? 1 : slice.progress, instance: _instance } });
+468:       }
+469:       if (!slice.done) {
+470:         // The running sweep's metadata: after the first slice, then when it
+471:         // changed (a note, the coarser steps), at most every META_MS.
+472:         let partial: CollisionResult | undefined;
+473:         if (!side && run.snapshot.meta && (run.lastMeta === null || performance.now() >= run.nextMetaAt)) {
+474:           const meta = run.snapshot.meta();
+475:           const sig = metaSignature(meta);
+476:           if (sig !== run.lastMeta) { run.lastMeta = sig; partial = meta; }
+477:           run.nextMetaAt = performance.now() + META_MS;
+478:         }
+479:         self.postMessage(partial ? { id, progress: slice.progress, partial } : { id, progress: slice.progress });
+480:         // the contacts so far — the first interval at the end of the slice that
+481:         // wrote it — while no delta waits for its acknowledgement
+482:         sendContacts(run);
+483:         if (run.stopRequested && run.snapshot.take) { park(); return; }
+484:         setTimeout(pump, 0);
+485:         return;
+486:       }
+487:       release();
+488:       clearSnapshot(run.snapshot);
+489:       if (slice.cancelled) { _contactRuns.delete(id); self.postMessage({ id, cancelled: true }); return; }
+490:       // the iterator ended REGULARLY: the compute end, before any wait for the
+491:       // last acknowledgement (plan checks v3 §3.1; never at a cancel, a park,
+492:       // an error — those return above or never reach here)
+493:       run.computeEndAt = performance.now();
+528: // (CollisionOptions.shard: the pairs are independent, so the shards merge by
+529: // concatenation, sweepShards.ts) — and this instance only coordinates:
+530: //   - it keeps the request's bodies and sends them to a shard that lacks the
+531: //     model (a new shard, a needBodies) — never builds the model itself;
+532: //   - cancel / stop / continue / pause / resume go to every shard; progress
+533: //     is the least swept shard's; a partial merges every shard's LATEST word
+534: //     — its result once it has one, else its last partial — and counts a
+535: //     shard not heard from yet as swept 0 (Codex R90 VP-I47); a shard's
+536: //     result goes out as a partial at once, shard partials at most every
+537: //     META_MS (what they found are their tables, forwarded as they come); the result
+538: //     comes when every shard has one, `stopped` when every shard is parked
+539: //     or done (a continue resumes the parked ones);
+540: //   - a side request (the sim-entry segment) runs on shard 0, which holds
+541: //     the model, with every pair;
+542: //   - one shard's error ends the sweep with that error (the others are
+543: //     cancelled) — never a merge of what the rest found.
+544: // A sub-worker that FAILS (it does not load, or throws past its own handler)
+545: // takes the pool down for good, and what was in flight moves to this core
+546: // with the owner's state (VP-I48/I49): a running sweep starts again here with
+547: // the seam's hold; a cancelled one is acknowledged; a parked one — or one whose
+548: // stop is not answered yet — computes nothing: the owner keeps (or gets) what
+549: // the shards swept as the parked result, and a continue starts it again from
+550: // the beginning here (the shards' generators are gone) — with nothing swept
+551: // yet to hand over, the stop is answered as an error at once (R91); a side
+552: // run starts again here, a cancelled one is acknowledged.
+553: // K: the cores but TWO, for the page and the browser's own processes (Codex
+554: // R90 — one busy worker once held the Mac's GPU frames behind; four cores
+555: // make two shards), at most MAX_SHARDS, and never more copies of the model
+556: // than SHARD_TRIANGLES allows (every shard holds the whole BVH model: the
+557: // shipped 3-axis table alone is 1.1 M triangles). One shard, no Worker in
+558: // this scope, or a pool that failed: the single-core path, as before.
+559: const MAX_SHARDS = 8;
+560: const SHARD_TRIANGLES = 4_000_000;
+860: function ensureShards(n: number): boolean {
+861:   while (_shards.length > n) { _shards.pop()!.terminate(); _shardModel.pop(); }
+862:   while (_shards.length < n) {
+863:     const k = _shards.length;
+864:     let w: Worker;
+865:     try { w = new Worker(self.location.href, { type: "module" }); }
+866:     catch { _poolBroken = true; return false; }
+867:     w.onmessage = (e: MessageEvent) => onShardMessage(k, e.data);
+868:     w.onerror = (ev: Event) => {
+869:       // Handled HERE: unhandled, a sub-worker's error goes on to this
+870:       // worker's scope and the page's onerror, which drops the sweep.
+=== 180c3938:lcnc-webui/src/lcncWs.ts ===
+230:       // one exchange of the page ↔ worker clock relation a heartbeat
+231:       postWorkerProbe({ type: "clock", p0: performance.timeOrigin + performance.now() });
+232:       break;
+233: 
+234:     case "clock":
+235:       noteClockExchange(m.p0, m.w, performance.timeOrigin + performance.now());
+236:       break;
+237: 
+238:     case "spawned":
+239:       resetClockRelation();   // a new worker: a new clock relation

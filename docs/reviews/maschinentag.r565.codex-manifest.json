@@ -1,0 +1,25 @@
+{
+  "review": "R565",
+  "files": [
+    {
+      "file": "maschinentag.r565.codex-audit.json",
+      "bytes": 2208,
+      "sha256": "9925658e5ca19a38e4ae79462dd9bc66c931efc85ce55fe018c95fef371a10fb"
+    },
+    {
+      "file": "maschinentag.r565.codex-probes.json",
+      "bytes": 1389,
+      "sha256": "2633e2dd3208013e30807bc9e17b5273a1e54d57f43b4bc1cfde63c1d723d3bd"
+    },
+    {
+      "file": "maschinentag.r565.codex-probes.py",
+      "bytes": 4219,
+      "sha256": "de83ffffb735133d183db0f55f374c59457cd5d0968fce4f2db599bab68ecfcd"
+    },
+    {
+      "file": "maschinentag.r565.codex-source.txt",
+      "bytes": 7886,
+      "sha256": "35e73a01a56671f9ed058fca41fab3bd5c1cf6e16a2c07e348e2f90626d5a755"
+    }
+  ]
+}

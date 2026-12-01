@@ -1,0 +1,74 @@
+{
+  "review": "R565",
+  "kind": "synthetic plan checks; not product or load acceptance",
+  "clock": {
+    "fixed_relation": [
+      -53,
+      153
+    ],
+    "later_pair_overlaps": true,
+    "classification_before": "OPEN",
+    "classification_after": "OPEN",
+    "contrary_pair_invalidates": true
+  },
+  "shards": {
+    "R564_backlog_A": {
+      "entry": false,
+      "followup": false,
+      "chain": true,
+      "admitted": false
+    },
+    "fresh_B_control": {
+      "entry": true,
+      "followup": true,
+      "chain": true,
+      "admitted": true
+    }
+  },
+  "camera": {
+    "whole_attempt": [
+      0,
+      20000
+    ],
+    "activity_ms": 16000,
+    "stall_at": 10000,
+    "stall_kept": true
+  },
+  "Q_G6": {
+    "worker_relation_example": [
+      490,
+      510
+    ],
+    "source_interval_example": [
+      1290,
+      1310
+    ],
+    "age_checks": [
+      {
+        "age_interval_ms": [
+          100,
+          200
+        ],
+        "result": "within_bound"
+      },
+      {
+        "age_interval_ms": [
+          200,
+          400
+        ],
+        "result": "threshold_unresolved"
+      },
+      {
+        "age_interval_ms": [
+          300,
+          400
+        ],
+        "result": "definite_backlog"
+      }
+    ]
+  },
+  "limits": [
+    "No implemented evaluator has been tested.",
+    "Freshness coverage remains limited to the agreed one-second resolution."
+  ]
+}
