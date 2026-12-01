@@ -1,0 +1,12 @@
+
+ RUN  v4.1.8 /tmp/codex-r557-review/tree/lcnc-webui
+
+ ✓ src/holdGesture.test.ts (23 tests) 7ms
+ ✓ src/inputSession.test.ts (15 tests) 8ms
+
+ Test Files  2 passed (2)
+      Tests  38 passed (38)
+   Start at  13:33:38
+   Duration  158ms (transform 69ms, setup 0ms, import 123ms, tests 15ms, environment 0ms)
+
+JUNIT report written to /tmp/codex-r557-review/unit.xml

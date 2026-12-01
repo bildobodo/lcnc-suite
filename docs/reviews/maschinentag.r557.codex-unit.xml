@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="38" failures="0" errors="0" time="0.015169693">
+    <testsuite name="src/holdGesture.test.ts" timestamp="2026-12-01T12:33:39.116Z" hostname="debian" tests="23" failures="0" errors="0" skipped="0" time="0.007318533">
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; fires once at the hold time on a smooth page — the normal hold unchanged" time="0.001421798">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; a release before the hold time ends it; nothing fires" time="0.00051321">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; a stall over the hold time (blocked 100 → 520 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires" time="0.000342502">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; a stall over the hold time (blocked 100 → 540 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires" time="0.000396002">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; a stall over the hold time (blocked 100 → 600 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires" time="0.000192793">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; a stall over the hold time (blocked 100 → 700 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires" time="0.000176084">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; a stall before the hold time with the finger still down: stalled — hold again, never a later fire" time="0.000202917">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; long tasks up to the limit (150 ms between observations) keep the watch" time="0.000108709">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; a gap just past the limit ends it" time="0.000401543">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; a continuation of an ended gesture is inert — an old step never fires a new 114 ms press (VM397-02)" time="0.000155834">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; the limit is exact: a gap of 150 ms keeps the watch, 151 ms ends it" time="0.000226501">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; the named limit (Codex R399): timers on time prove no delivered release — a release queued at 120 ms and delivered at 520 ms reads as a full hold" time="0.000066751">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; ended by cancelled: nothing fires afterwards" time="0.000077125">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; ended by moved: nothing fires afterwards" time="0.00006425">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; ended by left: nothing fires afterwards" time="0.000070001">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; ended by hidden: nothing fires afterwards" time="0.000144376">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; ended by blur: nothing fires afterwards" time="0.000195043">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; ended by gate: nothing fires afterwards" time="0.000144375">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; ended by target: nothing fires afterwards" time="0.001107755">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="a hold gesture (Codex R397, operator Q397-1) &gt; ended by unmount: nothing fires afterwards" time="0.000071042">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="the refusal&apos;s evidence (P3, Codex R425 MT425-04) &gt; a stalled end carries the gap that decided it — the gesture&apos;s own observation" time="0.000089292">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="the refusal&apos;s evidence (P3, Codex R425 MT425-04) &gt; every other end has NO gap (never derived from the held time) — and an end is reported once" time="0.00004925">
+        </testcase>
+        <testcase classname="src/holdGesture.test.ts" name="the refusal&apos;s evidence (P3, Codex R425 MT425-04) &gt; a release after a stall reports nothing more" time="0.00006475">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/inputSession.test.ts" timestamp="2026-12-01T12:33:39.121Z" hostname="debian" tests="15" failures="0" errors="0" skipped="0" time="0.00785116">
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; follows the source at once while no press is in progress" time="0.001849634">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; a close during a press waits for the click and lands right after it" time="0.000936004">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; a release no click follows ends the press after PRESS_NO_CLICK_MS (the right button, a dimmed control)" time="0.000343918">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; a press is never ended by its age: a pointer still down holds the strip (SDE-01)" time="0.000255001">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; pointercancel (a pan took the press) ends it at once" time="0.000211209">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; a lost release ends the press when the browser shows it: a move with no button, a lost focus, a hidden page" time="0.00026196">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; another pointer&apos;s release or click never ends a press still down (SDE-02)" time="0.000335251">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; the first pointer&apos;s end waits for the second one still down; a cancel ends only its pointer" time="0.000267376">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; a new PRIMARY pointer ends the earlier ones of its type (none is in contact then); other types keep theirs" time="0.000614002">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; a click that names no just-released pointer (a keyboard click, -1) ends nothing; an unnamed one ends the last release" time="0.000336543">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; an opening or a switch by the click of the only press applies at once — its click has landed" time="0.000465752">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; an opening by another pointer waits while a press has not had its click (R225: the mouse still on G55)" time="0.00032596">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; a switch by another pointer waits the same way" time="0.000283001">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; the value the press ends on is the source&apos;s latest, not the first close" time="0.000281209">
+        </testcase>
+        <testcase classname="src/inputSession.test.ts" name="heldThroughPress &gt; pressHolds reports the press to what holds a place (App&apos;s helperPlace)" time="0.000294126">
+        </testcase>
+    </testsuite>
+</testsuites>

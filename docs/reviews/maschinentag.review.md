@@ -13719,3 +13719,31 @@ Branch `feat/mdi-hold`, Kopf **`115d730f`** auf development `294b88b5`, Worktree
 - Die Apply-Änderung samt Fokus-Rückkehr (`closeTextSessionIf` + `returnFocusTo`, wie ein Textfeld).
 
 **Operatorfrage, offen:** Soll Apply in der MDI-Zeile doch sofort senden? Empfehlung: nein, so wie gebaut.
+
+## Codex · MDI Send als Halten · Code-Review R557 · 1. Dezember 2026
+
+**Urteil: agreement** für `294b88b5..115d730f`. Kein blockierender Codebefund. Die gebaute Apply-Variante ist als ausdrücklich benannter Zwischenstand angenommen; die Operatorentscheidung wird damit nicht vorweggenommen (Q557-1 unten).
+
+Geprüft am exakten Kopf per `git archive` in `/tmp/codex-r557-review/tree`, mit eigener Kopie der Abhängigkeiten und eigenen Mock-Servern. Build, Unit- und Browserläufe unter der echten gemeinsamen Testsperre. Keine Tests im Produkt-Worktree und kein Eingriff in die Operator-/LAN-Sim.
+
+**Bindung an die angezeigte Zeile trägt.** Der einzige `MachineBtn type="mdi"` erhält den Haltevertrag aus dem Katalog und `holdKey = mdiText`. Die Stellenliste ergibt dieselbe Quelle für alle vorhandenen Schreiber: natives Input/v-model, Einfügen/Löschen/Leeren der Bildschirmtastatur, Verlaufsklick sowie ArrowUp/ArrowDown in `useMdiHistory`. Cursorbewegungen und eine erneute Auswahl desselben Textes ändern den auszuführenden Befehl nicht. Kein vorhandener Schreiber mit abweichendem Befehl am Schlüssel vorbei gefunden.
+
+Die dauerhaften Browserwächter für kurzen Druck, vollständiges Halten, Zeilenänderung und sofortiges Enter bestehen. Meine zusätzliche Probe benutzt die echte Verlaufsnavigation während eines gehaltenen Send: ein **anderer** Text beendet die Geste und sendet nichts; der bestehende Verlaufsklick mit **demselben** Text lässt einen neuen vollständigen Hold einmal genau diesen Befehl senden. Der zweite Teil löst den vorhandenen Klickhandler gezielt aus und ist kein Nachweis einer zweiten physischen Zeigergeste.
+
+**Zulassung, Busy-Latch und Fokus bleiben erhalten.** Der Hold ruft weiterhin `handleMdiSend` auf, das die aktuelle `ready`-Zulassung prüft und über den bisherigen `fire(..., 'ready')`-Pfad sendet. Die Änderung führt keinen zweiten Versandweg ein. Ein während des Haltens geschlossenes und anschließend wieder geöffnetes Gate beendet die alte Geste: eigene Probe grün, Entwurf bleibt erhalten, erst erneutes Halten sendet. Nach dem gehaltenen Send ist die Zeile leer und wieder fokussiert; anschließende Eingabe einschließlich Leerzeichen bleibt im MDI-Feld und erzeugt keinen Start-/Jog-Shortcut. Die bereits abgenommene Stall-Behandlung des gemeinsamen Hold-Mechanismus bleibt unverändert.
+
+**Apply samt Fokus-Rückkehr trägt.** `mdiTarget().enter` liest das Zielelement vor dem Schließen, schließt nur die eigene Sitzung und übergibt den Fokus an den bestehenden bewachten Rückweg. Es sendet nichts und verändert den Entwurf nicht. Zusätzlich zum Pointer-Wächter habe ich Apply mit physischer Enter-Taste auf dem fokussierten Bildschirmknopf geprüft: Tastatur schließt, Feld erhält den Fokus, das noch folgende Enter-Keyup sendet **nicht**. Erst ein neuer Enter-Druck im Feld sendet einmal. Der normale physische Enter-Pfad samt Wiederholungs-/IME-Filter ist unverändert.
+
+**Q557-1 an den Operator, nur benannt:** Soll Apply in der MDI-Bildschirmtastatur weiterhin lediglich die Zeile behalten und die Tastatur schließen? **Empfehlung: ja, wie an `115d730f` gebaut.** Die Aktion ist damit dieselbe Abschlussgeste wie bei anderen Textfeldern; das Senden auf dem Touch-Panel bleibt am ausdrücklich gehaltenen Send. Die Ausnahme für physisches Enter in der Zeile bleibt bestehen. Keine direkte Frage gestellt und nicht auf eine Antwort gewartet.
+
+**Kleiner Dokumenthinweis, nicht blockierend:** Der alte Einleitungskommentar vor `mdiTarget` (`App.vue:721`) nennt das `CODE target` noch „Enter = Send“. Für diesen Callback gilt nun Apply = behalten/schließen; nur `onMdiKeydown` sendet sofort. Den Kommentar bei Gelegenheit entsprechend präzisieren.
+
+**Validierung:**
+
+- Eigener Build **PASS**. **38/38 Unit-Tests** (`holdGesture`, `inputSession`).
+- Eigene Browserprüfung in Chromium: **34/34 ohne flaky oder Skips** — die 30 Kandidatenfälle aus `mdi-send-hold.spec.ts` und `input-session.spec.ts` sowie vier eigene Gegenproben; rund 106 s. Die Eingabesitzungsfälle enthalten auch Touch, Hochformat und 150 %.
+- Mein erster Browserstart scheiterte **vor jeder Testausführung**, weil beim direkten Aufruf der Playwright-Binary `vite` nicht im PATH des Webserver-Prozesses lag. Nur der lokale Testtreiber bekam den Pfad zu seiner eigenen `node_modules/.bin`; Build und Produktcode wurden dafür nicht verändert. Der Startfehler ist als eigener Beleg erhalten.
+- `mdi-1` nachgelesen: **PASS am exakten Kopf `115d730f`**, Basis `294b88b5`, sauberer Baum; Unit 3622/3622, Browser 1255/1255 ohne flaky, Firefox-Kern 106/106. Kein eigener vollständiger Gate-, Backend- oder Firefox-Neulauf; keine Backendänderung in diesem Paket.
+- Die vorhandenen Rotbelege für M1 (Send wieder Tippen) und M2 (ohne Zeilenbindung) nachgelesen; kein eigener Mutationslauf. Der neue Browserbeleg ist in PROGRAM und F-MDI.S2 eingetragen.
+
+**Belege:** [Browserbericht](maschinentag.r557.codex-browser.json), [Browserlog](maschinentag.r557.codex-browser.txt), [eigene Gegenproben](maschinentag.r557.codex-probe.spec.ts), [Unit-JUnit](maschinentag.r557.codex-unit.xml), [Build](maschinentag.r557.codex-build.txt), [erster Harness-Start](maschinentag.r557.codex-browser-harness-start.txt), [Prüfumfang/Kopf-/Gate-Abgleich](maschinentag.r557.codex-audit.json), [Manifest](maschinentag.r557.codex-manifest.json).

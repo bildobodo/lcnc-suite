@@ -1,0 +1,215 @@
+{
+  "review": "R557",
+  "created_at": "2026-12-01T13:37:39+01:00",
+  "verdict": "agreement",
+  "base": "294b88b5b78e003cf7c42a8824e0fc149f25c4ed",
+  "head": "115d730faac90fc531e51bc4dc2cdd546469d093",
+  "review_checkout": "e8c86eb4aed17795b03a8398f55299476c24bbaa",
+  "archive": "/tmp/codex-r557-review/tree",
+  "product_changed_by_reviewer": false,
+  "operator_sim_touched": false,
+  "own_checks": {
+    "build": "PASS",
+    "unit_testcases": 38,
+    "unit_suites": [
+      {
+        "name": "src/holdGesture.test.ts",
+        "timestamp": "2026-12-01T12:33:39.116Z",
+        "hostname": "debian",
+        "tests": "23",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0",
+        "time": "0.007318533"
+      },
+      {
+        "name": "src/inputSession.test.ts",
+        "timestamp": "2026-12-01T12:33:39.121Z",
+        "hostname": "debian",
+        "tests": "15",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0",
+        "time": "0.00785116"
+      }
+    ],
+    "browser_stats": {
+      "startTime": "2026-12-01T12:34:15.032Z",
+      "duration": 106327.458,
+      "expected": 34,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "browser_engine": "Chromium",
+    "candidate_browser_cases": 30,
+    "independent_cases": 4,
+    "heavy_lock": "/home/cnc/claude-work/live-tier/heavy.lock",
+    "lock_owner": "codex-r557-browser",
+    "harness_start": "First Playwright launch failed before tests: vite not found in PATH; only local runner PATH amended; original failed-start report retained"
+  },
+  "scope_checks": [
+    "only one mdi MachineBtn",
+    "all existing line writers update mdiText",
+    "different history text cancels, same text does not retarget",
+    "gate closing and reopening cancels old hold; draft retained",
+    "held Send restores focus; later typing is not shortcut",
+    "Apply via Enter on its button: closes and focuses, remaining keyup does not send; new Enter in line sends"
+  ],
+  "operator_question": {
+    "id": "Q557-1",
+    "recommendation": "Keep Apply as draft completion without sending, as built",
+    "asked_directly": false
+  },
+  "nonblocking_comment": "App.vue:721 still calls the CODE target Enter=Send; distinguish Apply callback from physical onMdiKeydown",
+  "gate": {
+    "path": "/home/cnc/gate-tmp/mdi-1.json",
+    "sha256": "5610c47b760182476538892c9d9e485d1e8e6303af8a88abd553f82e1a2766f7",
+    "base": "294b88b5b78e003cf7c42a8824e0fc149f25c4ed",
+    "head": "115d730faac90fc531e51bc4dc2cdd546469d093",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS"
+      },
+      {
+        "name": "lint",
+        "status": "PASS"
+      },
+      {
+        "name": "build",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "tests": 3622,
+        "passed": 3622,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "name": "backend",
+        "status": "PASS"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "tests": 1255,
+        "passed": 1255,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1255
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "tests": 106,
+        "passed": 106,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      }
+    ]
+  },
+  "mutation_evidence_read": {
+    "path": "/home/cnc/claude-work/checks/merge/mutant_mdi.log",
+    "sha256": "6e7f9fb0f323b436f956b59c99d2d4e820a6d1a3c30243e2ff53636c0306d238",
+    "cases": [
+      "M1 tap instead of hold",
+      "M2 missing hold-key"
+    ],
+    "own_run": false
+  },
+  "own_full_gate_or_backend_or_firefox": false,
+  "r556_artifacts_unchanged": {
+    "docs/reviews/maschinentag.r556.codex-audit.json": true,
+    "docs/reviews/maschinentag.r556.codex-backend.txt": true,
+    "docs/reviews/maschinentag.r556.codex-backend.xml": true,
+    "docs/reviews/maschinentag.r556.codex-measurement-input-hashes.json": true,
+    "docs/reviews/maschinentag.r556.codex-measurement-reevaluation.json": true,
+    "docs/reviews/maschinentag.r556.codex-probe.py": true,
+    "docs/reviews/maschinentag.r556.codex-reevaluate.py": true,
+    "docs/reviews/maschinentag.r556.codex-reverse-order.json": true,
+    "docs/reviews/maschinentag.r556.codex-reverse-order.txt": true,
+    "docs/reviews/maschinentag.r556.codex-reverse-order.xml": true,
+    "docs/reviews/maschinentag.r556.codex-unit.txt": true,
+    "docs/reviews/maschinentag.r556.codex-unit.xml": true
+  },
+  "changed_files": [
+    "CLAUDE.md",
+    "docs/architecture/frontend-modules.md",
+    "docs/architecture/ui-patterns.md",
+    "docs/decisions.md",
+    "docs/inventory/funktionen.md",
+    "lcnc-webui/e2e/input-session.spec.ts",
+    "lcnc-webui/e2e/mdi-send-hold.spec.ts",
+    "lcnc-webui/src/App.vue",
+    "lcnc-webui/src/TextKeypadStrip.vue",
+    "lcnc-webui/src/machineControls.ts",
+    "scripts/inventory/functions.json",
+    "scripts/test_select/rules.py"
+  ]
+}
