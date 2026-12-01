@@ -1,0 +1,224 @@
+=== 180c3938:lcnc-webui/src/viewerPerf.ts ===
+367: export function noteHeartbeatReply(rxEpochMs: unknown, serverMs: unknown, hbSeq?: unknown,
+368:                                    gMonoMs?: unknown, gPid?: unknown): void {
+369:   if (!_enabled) return;
+370:   const sent = typeof hbSeq === 'number' ? _hbSent.get(hbSeq) : undefined;
+371:   const sentAt = sent?.at;
+372:   if (typeof hbSeq === 'number') for (const k of [..._hbSent.keys()]) if (k <= hbSeq) _hbSent.delete(k);
+373:   const ok = sentAt !== undefined && typeof rxEpochMs === 'number' && rxEpochMs > 0
+374:     && typeof serverMs === 'number' && Number.isFinite(serverMs);
+375:   const net = ok ? (rxEpochMs as number) - (sentAt as number) - (serverMs as number) : -1;
+376:   if (!(net >= 0)) { _rtInvalid++; return; }
+377:   _rtN++;
+378:   _histAdd(_rtNetH, net);
+379:   if (net > _rtNetMax) _rtNetMax = net;
+380:   // the tick goes out after this answer was handled — whatever computes after
+381:   // it computes after the answer's g was stamped
+382:   const ta = issueWitnessTick().tick;
+383:   if (typeof gMonoMs === 'number' && Number.isFinite(gMonoMs) && typeof gPid === 'number') {
+384:     if (_hbPairs.length < HB_PAIRS_MAX) {
+385:       _hbPairs.push({ seq: hbSeq as number, hs: sentAt as number, hr: rxEpochMs as number, g: gMonoMs, pid: gPid,
+386:                       ta, dt: sent!.dt, dn: sent!.dn });
+387:     } else _hbPairsDropped++;
+388:   }
+389: }
+390: 
+391: /** A new WS worker: no clock relation to it yet. */
+392: export function resetClockRelation(): void {
+393:   _clkL = -Infinity; _clkU = Infinity; _clkValid = false;
+394: }
+395: 
+396: /** One exchange: the page sent at `p0` (its clock), the worker stamped `w`
+397:  *  (its clock), the page received at `p1`. θ = worker − page ∈ [w − p1, w − p0]
+398:  *  widened by CLK_SLACK_MS; intersected with the relation so far. An empty
+399:  *  intersection contradicts a constant relation: counted, and this exchange
+400:  *  starts it anew. */
+401: export function noteClockExchange(p0: unknown, w: unknown, p1: number): void {
+402:   if (!_enabled || typeof p0 !== 'number' || typeof w !== 'number' || !(p1 >= p0)) return;
+403:   const lo = w - p1 - CLK_SLACK_MS, hi = w - p0 + CLK_SLACK_MS;
+404:   _clkN++;
+405:   if (_clkValid && (lo > _clkU || hi < _clkL)) { _clkConflicts++; _clkValid = false; }
+406:   if (!_clkValid) { _clkL = lo; _clkU = hi; _clkValid = true; return; }
+407:   _clkL = Math.max(_clkL, lo); _clkU = Math.min(_clkU, hi);
+408: }
+409: 
+410: /** A WS-worker receipt stamp at its EARLIEST possible time on this page's
+411:  *  clock (rx − U): an age from it is an upper bound. Undefined — and counted —
+412:  *  while no relation holds. */
+413: export function receiptOnPage(rxWorker: unknown): number | undefined {
+414:   if (typeof rxWorker !== 'number' || !(rxWorker > 0)) return undefined;
+415:   if (!_clkValid) { if (_enabled) _ageUnbound++; return undefined; }
+416:   return rxWorker - _clkU;
+417: }
+418: 
+612:     rt_net_max_ms: +_rtNetMax.toFixed(1),
+613:     rt_net_h: _histOut(_rtNetH),
+614:     hb_pairs: _hbPairs.slice(),    // {seq, hs, hr (worker clock), g (gateway monotonic ms), pid, ta, dt, dn}
+615:     ...(_hbPairsDropped ? { hb_pairs_dropped: _hbPairsDropped } : {}),
+616:     // the page ↔ WS worker clock relation at the window's end (θ = worker − page)
+617:     clk_n: _clkN,
+618:     clk_l: _clkValid ? +_clkL.toFixed(3) : null,
+619:     clk_u: _clkValid ? +_clkU.toFixed(3) : null,
+620:     clk_conflicts: _clkConflicts,
+621:     age_unbound: _ageUnbound,      // receipts not put on the page's clock (no relation yet): not aged
+622:     ..._spanFields(),              // main-thread spans of an offset change (span_<name>: {n, sum, max})
+623:     // input: press → first listener (and, Event Timing, the presses ≥ 16 ms to the next paint)
+624:     in_n: _inN,
+756: // Presses: passive capture listeners that only read the event's stamp (the
+757: // E-Stop key's own capture listener is untouched — nothing here stops or
+758: // prevents anything).
+759: function _onInput(e: Event): void {
+760:   noteInput(e.timeStamp);
+761: }
+762: 
+763: interface EventTimingEntry extends PerformanceEntry { processingStart: number }
+764: let _evObserver: PerformanceObserver | null = null;
+765: function _startEventTiming(): void {
+783: let _flushTimer: number | null = null;
+784: function _windowTick(): void {
+785:   flushStallWindow();
+786:   flushViewerPerf();
+787: }
+788: if (typeof window !== 'undefined') {
+789:   _flushTimer = window.setInterval(_windowTick, WINDOW_MS);
+790:   _startLongTasks();
+791:   _startMainThreadProbe();
+792:   document.addEventListener('visibilitychange', _onVisibility);
+793:   window.addEventListener('keydown', _onInput, { capture: true, passive: true });
+794:   window.addEventListener('pointerdown', _onInput, { capture: true, passive: true });
+795:   _startEventTiming();
+=== 180c3938:lcnc-webui/src/viewer/collisionWorker.ts ===
+459:         self.postMessage({ id, error: String((err as Error)?.message ?? err) });
+460:         return;
+461:       }
+462:       // the slice ended: its word goes out now, once per new tick — a slice
+463:       // cut short by a cancel ran only the epilogue, no sweep
+464:       if (run.witness && !slice.cancelled && tick > run.witness.said) {
+465:         run.witness.said = tick;
+466:         self.postMessage({ id, witness: { shard: run.witness.shard, gen: run.witness.gen, tick,
+467:                                           progress: slice.done ? 1 : slice.progress, instance: _instance } });
+468:       }
+469:       if (!slice.done) {
+470:         // The running sweep's metadata: after the first slice, then when it
+471:         // changed (a note, the coarser steps), at most every META_MS.
+472:         let partial: CollisionResult | undefined;
+473:         if (!side && run.snapshot.meta && (run.lastMeta === null || performance.now() >= run.nextMetaAt)) {
+474:           const meta = run.snapshot.meta();
+475:           const sig = metaSignature(meta);
+476:           if (sig !== run.lastMeta) { run.lastMeta = sig; partial = meta; }
+477:           run.nextMetaAt = performance.now() + META_MS;
+478:         }
+479:         self.postMessage(partial ? { id, progress: slice.progress, partial } : { id, progress: slice.progress });
+480:         // the contacts so far — the first interval at the end of the slice that
+481:         // wrote it — while no delta waits for its acknowledgement
+482:         sendContacts(run);
+483:         if (run.stopRequested && run.snapshot.take) { park(); return; }
+484:         setTimeout(pump, 0);
+485:         return;
+486:       }
+487:       release();
+488:       clearSnapshot(run.snapshot);
+489:       if (slice.cancelled) { _contactRuns.delete(id); self.postMessage({ id, cancelled: true }); return; }
+490:       // the iterator ended REGULARLY: the compute end, before any wait for the
+491:       // last acknowledgement (plan checks v3 §3.1; never at a cancel, a park,
+492:       // an error — those return above or never reach here)
+493:       run.computeEndAt = performance.now();
+645: /** Progress, with the merged partial when a shard's word is new — at once
+646:  *  (`now`), else at most every META_MS. */
+647: function postProgress(run: PoolRun, now: boolean): void {
+648:   const progress = Math.min(...run.progress);
+649:   if (run.partialDirty && (now || performance.now() >= run.nextPartialAt)) {
+650:     const partial = poolView(run, "running");
+651:     if (partial) {
+652:       run.partialDirty = false;
+653:       run.nextPartialAt = performance.now() + META_MS;
+654:       self.postMessage({ id: run.id, progress, partial });
+655:       run.posted = progress;
+656:       return;
+657:     }
+658:   }
+659:   if (progress !== run.posted) self.postMessage({ id: run.id, progress });
+660:   run.posted = progress;
+720:   }
+721:   if (m.progress !== undefined) {
+722:     run.progress[k] = m.progress;
+723:     if (m.partial) { run.partial[k] = m.partial; run.partialDirty = true; }
+724:     postProgress(run, false);
+725:     return;
+726:   }
+727:   if (m.result) {
+728:     run.final[k] = m.result;
+729:     run.parked[k] = !!m.stopped;
+730:     if (!m.stopped && Array.isArray(m.costs)) run.costs[k] = (m.costs as ShardCost[]).map(c => ({ ...c, shard: k }));
+731:     // Done: its own coverage from now on — 1 when it swept its pairs whole,
+732:     // what its backstop let it sweep when it stopped there (Codex R91 VP-I47:
+733:     // counted as 1, the pool showed 80 % swept where 20 % was).
+734:     if (!m.stopped) run.progress[k] = m.result.truncated ? m.result.truncated.covered : 1;
+735:     if (run.final.every(r => r)) {
+736:       const merged = mergeShardResults(run.final as CollisionResult[]);
+737:       if (run.parked.some(p => p)) {
+738:         run.stopPending = false;
+739:         run.parkedPosted = true;
+740:         self.postMessage({ id: run.id, stopped: true, result: merged });
+741:         forwardContacts(run);
+742:       } else {
+743:         run.ended = true;
+744:         const costs = run.costs.flatMap(c => c ?? []);
+745:         if (run.stores) { if (!forwardContacts(run, { result: merged, costs })) run.finalMsg = { result: merged, costs }; }
+746:         else self.postMessage({ id: run.id, result: merged, costs });
+747:       }
+748:       return;
+749:     }
+=== 180c3938:lcnc-webui/src/ws/telemetry.ts ===
+25: // One id per document, on every event: the trace tells tabs apart without
+26: // guessing from t_wall_ms - t_perf_ms — two tabs reloaded by the same Vite
+27: // restart on two machines' clocks can start within milliseconds of each other
+28: // (scripts/ws_reconnect_report.py, 2026-09-24).
+29: const _PAGE_ID = Math.random().toString(36).slice(2, 10);
+30: 
+31: export function emitTelemetry(kind: string, fields: Record<string, any> = {}): void {
+32:   // performance.timing isn't valid for our wall-aligned ms but Date.now is;
+33:   // include both so the bundler can correlate against gateway events.
+34:   const evt = {
+35:     kind,
+36:     t_wall_ms: Date.now(),
+37:     t_perf_ms: Math.round(performance.now()),
+38:     page: _PAGE_ID,
+39:     ...fields,
+40:   };
+41:   _telemetryQueue.push(evt);
+42:   if (_telemetryQueue.length > _TELEMETRY_MAX_QUEUE) {
+43:     const over = _telemetryQueue.length - _TELEMETRY_MAX_QUEUE;
+44:     _telemetryQueue.splice(0, over);
+45:     _countDrop("overflow", over);
+46:   }
+47:   if (!_telemetryFlushScheduled) {
+48:     _telemetryFlushScheduled = true;
+49:     setTimeout(_flushTelemetry, _TELEMETRY_FLUSH_MS);
+50:   } else if (_telemetryQueue.length >= _TELEMETRY_BATCH_MAX) {
+51:     // Hit the size threshold mid-window — flush early.
+52:     _flushTelemetry();
+53:   }
+54: }
+55: 
+56: function _telemetryBody(events: Array<Record<string, any>>): string {
+63: // Telemetry stays best effort, but a loss is COUNTED, never swallowed: a
+64: // queue overflow, a POST the browser refused (a network error, the keepalive
+65: // quota), a non-2xx answer, the gateway's own refusal or rejected lines, a
+66: // beacon the browser did not take. The next batch carries
+67: // `telemetry.dropped {events, batches, why, since_ms}` in front. A report
+68: // IN FLIGHT is taken out of the pending count — the next batch never says it
+69: // again — and comes back into it only when its own batch is lost (a non-2xx,
+70: // a refusal: a body the gateway answers with `ok: false` is no delivery). A
+71: // record of a delivered batch is there exactly once; anything else is a
+72: // counted loss, reported once.
+73: interface DropCounts { events: number; batches: number; why: Record<string, number>; since_ms: number }
+74: let _dropped: DropCounts | null = null;
+75: 
+76: function _countDrop(why: string, events: number): void {
+77:   if (events <= 0) return;
+78:   if (!_dropped) _dropped = { events: 0, batches: 0, why: {}, since_ms: Date.now() };
+79:   _dropped.events += events;
+80:   _dropped.batches += 1;
+81:   _dropped.why[why] = (_dropped.why[why] ?? 0) + events;
+82: }

@@ -14179,3 +14179,43 @@ Plan: [maschinentag.r564.plan-guided-v3.md](maschinentag.r564.plan-guided-v3.md)
   - Ein gültiger Versuch, der ein Ziel verfehlt, bleibt im Bericht.
 
 **Q-G5:** Sind die Zahlengrenzen richtig (250 ms, 15 s, 20 s, 1,0 s, 10 s)?
+
+## Codex · Prüfungen laufen durch · Geführte sichtbare Abnahme · Planreview R564 · 1. Dezember 2026
+
+**Urteil: findings zu drei verbleibenden Auswertungsregeln.** Geprüft ist `maschinentag.r564.plan-guided-v3.md` an Dokumentstand `3b29c7df`, als Delta auf v1/v2 und R562/R563, mit Produktkontext `180c3938`. Angenommen sind die eigenen Shard-Zähler, die Senderegel bei jedem neuen Shard-Wort einschließlich Ein-Worker/Fallback, die erwartete Instanzmenge und Lebensdauerzustände, echte Kameraänderungen statt bloßer Druckmarken, `t_sent_seen` als Empfangsbestätigung und das Beibehalten gültiger fehlgeschlagener Versuche. MT562-02 und MT562-04 bleiben als Plan geschlossen. Die folgenden Gegenmodelle prüfen die formulierten Regeln; es gibt noch keinen neuen Auswerter, dessen Implementierung hier getestet würde.
+
+**MT562-01, Rest A · Das Zeitfenster für Paare verhindert rückwirkendes Verengen noch nicht.** Die Intervallformel und OPEN an einem unsicheren Rand sind richtig. §1 verschneidet aber sämtliche Paare bis **Austritt + 10 s** zu einer Relation für die Phase. Ein späteres enges Paar innerhalb dieser erlaubten Spanne kann damit einen früher offenen Rand doch nachträglich räumen.
+
+Konkrete Offline-Probe, alle Zahlen in ms: Phase `[0, 20000]`, durchgehend gleiche PID/Boot/Verbindung, Paare im Abstand von 1000. Vor und in der Phase gilt einschließlich Rundungszugabe `θ ∈ [-53, 153]`. Ein Ereignis bei Gatewayzeit `20` liegt auf der Seite in `[-133, 73]`, also **OPEN**. Das nächste enge Paar bei Seitenzeit `20500` ist ausdrücklich noch zugelassen; sein Verschnitt ergibt `[46, 54]` und setzt dasselbe Ereignis nach `[-34, -26]`, also **OUT**. Eine leere Schnittmenge entsteht nicht. Dieselben Paargrenzen sind sogar mit `θ = -40` während der Phase und `θ = 50` danach vereinbar; dann läge das Ereignis tatsächlich bei Seitenzeit `60`, innen. Dies ist ein synthetischer Mehrdeutigkeitsnachweis, keine Behauptung eines gemessenen Uhrsprungs.
+
+**Korrektur:** Die zeitliche Gültigkeit der für einen Ereigniszeitpunkt verwendeten Relation festlegen. Eine einfache konservative Lösung ist eine vor Eintritt festgelegte Relation für die Phase; spätere Paare dürfen sie widersprechen/ungültig machen, aber kein früheres OPEN beseitigen. Alternativ zeitlich zugeordnete Relationen mit derselben Nicht-Rückwirkungsregel. Das Paar bei `X + 500 ms` als Gegenfall übernehmen, nicht nur ein Paar außerhalb des Zehnsekundenfensters. Den ganzen Verbindungslauf oder eine symmetrische Umgebung zu verschneiden ist allein noch keine solche Zuordnung.
+
+Eine kleine, dabei zwingende Textkorrektur: `clk_l/clk_u` bedeutet im Quelltext **Worker minus Seite**, nicht wie in v3 §1 „page = worker + c“. Es gilt `page = worker − c`; die **Pluszeichen in der vorgeschlagenen Gateway-Formel bleiben richtig** (`viewerPerf.ts:399–418, 616–621`). Ungültige/widersprüchliche Seiten-Worker-Relationen müssen bei der Umsetzung entsprechend sichtbar bleiben; die am Zeilenende neu begonnene Relation darf keine frühere ungebundene Messung still heilen.
+
+**MT562-03, Rest · Eigene neue Wörter beweisen ihre Erzeugung noch nicht am Empfangszeitpunkt.** Der Wiederholungsfehler aus R563 ist durch `wseq` geschlossen. Die neue Belegregel wertet jedoch ausschließlich **Seiten-Empfangszeiten** aus; `wt` wird transportiert, bekommt aber noch keine Zeit-/Frischeprüfung. Auch echte aufsteigende Zähler können aus einem Rückstau stammen. Das gilt ebenso für das als Nachlauf verwendete Wort.
+
+Offline-Gegenfall mit zwei Shards: A hat alle Wörter vor Eintritt erzeugt und rechnet in der Phase nicht mehr. Seine echten Wörter werden während der Phase alle 750 ms zugestellt; B erzeugt und liefert weiter neue Wörter. Identitäten, Auftrag, `run_gen`, Zustände und monotoner Fortschritt passen, kein Wort wird wiederholt. A liefert auch bei `X + 500 ms` noch ein neues Wort aus seinem Rückstau. **Alle in §3 genannten Empfangsbedingungen bestehen**, obwohl die jüngste A-Quellzeit noch `−33250 ms` ist. Für die Probe sind Quell- und Seitenzeit sogar identisch; das Problem braucht keinen Uhrversatz.
+
+**Korrektur:** `wt` mit einer gültigen Relation zur Seitenzeit tatsächlich zur Zulassung verwenden und die zulässige Zustellalter-/Zuordnungsunsicherheit festlegen. Belegabstände, Eintritt und Nachlauf müssen sich auf eigene, zeitlich zugeordnete **Rechenschritte** beziehen; ein nach X empfangenes, vor E erzeugtes Wort kann X nicht belegen. Beim Bündeln die dafür nötigen Quell- und Empfangsgrenzen erhalten. Ohne gültige Relation oder bei altem Wort bleibt die Last offen. Die 1-s-Auflösung bleibt zulässig, aber nur als benannte Belegauflösung, nicht als Umdeutung von Empfang in Rechenzeit. Zusätzlich zu den Wiederholungsfällen den hier beigefügten Rückstau mit jeweils neuem Zähler und verspätetem Nachlauf prüfen.
+
+**MT562-01, Rest B · Kameraaktivität segmentieren, Hänger aber nicht aus dem Latenzbericht schneiden.** Die echte Änderung und die Trennung disjunkter Gesten schließen die beiden R563-Kameraproben. Der neue Satz „the phase's evaluated window is those intervals“ eröffnet jedoch einen Filter genau für den zu messenden Fehler: Ein Hauptthread-Hänger unterbricht auch die `change`-Ereignisse.
+
+Gegenfall: eine gehaltene 20-s-Geste, Änderungen alle 50 ms in `[0, 8000]` und `[12000, 20000]`, dazwischen ein Hänger. Die Summe der ausgewählten Intervalle beträgt **16 s** und besteht die 15-s-Regel; ein Stall bei `10000` liegt aber in keinem ausgewerteten Intervall mehr. Die ununterbrochene Kontrollgeste enthält denselben Zeitpunkt. §5 bewahrt einen gültigen Fehlversuch erst nach der Auswahl und verhindert dieses Wegfiltern deshalb nicht.
+
+**Korrektur:** Das vollständig begrenzte Versuchs-/Gestenfenster für Latenzen, Stalls und offene Gateway-Ereignisse behalten. Die echten Änderungsintervalle dienen zusätzlich als Aktivitätsnachweis; ihre Lücken und fehlende Last werden separat ausgewiesen. Fehlende Aktivität erlaubt weiterhin einen neuen benannten Versuch, ein in der Lücke beobachteter Hänger bleibt aber im ersten Bericht und darf dadurch nicht zu „Ziel erfüllt/keine relevanten Ereignisse“ werden. Die Aktivitätsintervalle dürfen nicht der alleinige Ausschlussfilter für schlechte Messwerte sein. Den obigen 4-s-Unterbruch als Berichtstest aufnehmen.
+
+**Q-G5 · Als erste Messparameter ja, mit folgenden Grenzen:**
+
+| Wert | Urteil |
+|---|---|
+| 250 ms Abstand echter Kameraänderungen | Als Grenze zur Segmentierung brauchbar; keine Erlaubnis, die Lücke aus der Latenz-/Ereignisauswertung zu entfernen. |
+| 15 s Kameraaktivität | Als Mindestaktivität brauchbar. Getrennte Intervalle und ihre Summe offen ausweisen; vollständige `viewer.perf`-Innenfenster und Stichprobenzahlen bleiben zusätzlich erforderlich. |
+| 20 s Leerlauf durch Abwesenheit | Als Referenz brauchbar, mit durchgehender Telemetrie und am Eintritt bekanntem Zustand. Eine schon vorher geöffnete Geste/ein Dialog, Kameraänderungen oder verlorene Ereignisse sind nicht „Abwesenheit“. Nicht nur `in_n == 0` prüfen: dessen aktuelle Listener erfassen `keydown/pointerdown`, keine fortlaufende Bewegung. |
+| 1,0 s Shard-Lücke und Nachlauf | Als Auflösung brauchbar, sobald Quellzeit, Zustellalter und Unsicherheit gemäß MT562-03 einbezogen sind; Empfang allein genügt nicht. |
+| 10 s Paarumgebung/Lückengrenze | Als begrenzter Such-/Verfügbarkeitsrahmen brauchbar. Das ist weder eine maximale Uhrenunsicherheit noch eine Erlaubnis, vergangene Zuordnungen mit künftigen Paaren enger zu machen. |
+
+Diese Zahlen sind **keine bereits gemessene Tauglichkeit** des Mac und verändern die Latenzziele nicht. Die kurze VM-Probe, die Größenbestimmung auf dem Mac und die sichtbare Mac-Abnahme vor dem Merge bleiben vereinbart; N100 zusätzlich vor main. Keine neue Operatorfrage.
+
+**Validierung:** Plan und relevante Quellstellen gelesen; drei deterministische Gegenmodelle mit frischer Shard-Kontrolle und ununterbrochener Kamera-Kontrolle ausgeführt. Keine Browser, nativen Dienste, schweren Tests oder Gates gestartet. Dies ist ein Planreview.
+
+**Belege:** [Gegenproben](maschinentag.r564.codex-probes.py), [Ergebnisse](maschinentag.r564.codex-probes.json), [Quellstellen](maschinentag.r564.codex-source.txt), [Audit](maschinentag.r564.codex-audit.json), [Manifest](maschinentag.r564.codex-manifest.json).

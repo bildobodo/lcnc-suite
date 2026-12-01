@@ -1,0 +1,907 @@
+{
+  "review": "R564",
+  "kind": "synthetic plan countermodels; no implementation executed",
+  "clock": {
+    "phase": [
+      0,
+      20000
+    ],
+    "same_binding": true,
+    "max_pair_gap_ms": 1000,
+    "actual_worker_minus_page": 500,
+    "actual_gateway_minus_page": 50,
+    "per_pair_rounding_padding_ms": 3,
+    "pre_and_in_phase_relation": [
+      -53,
+      153
+    ],
+    "later_pair": {
+      "page_midpoint": 20500,
+      "hs": 20999,
+      "hr": 21001,
+      "g": 20550,
+      "clk_l": 500,
+      "clk_u": 500,
+      "pid": 123,
+      "boot": "same-boot",
+      "connection": "same-connection"
+    },
+    "relation_with_later_pair_inside_plus_10s": [
+      46,
+      54
+    ],
+    "event_g": 20,
+    "before": {
+      "class": "OPEN",
+      "page_interval": [
+        -133,
+        73
+      ]
+    },
+    "after": {
+      "class": "OUT",
+      "page_interval": [
+        -34,
+        -26
+      ]
+    },
+    "also_compatible_history": {
+      "theta_during_phase": -40,
+      "theta_after_phase": 50,
+      "event_page_time": 60,
+      "actual_event_class": "IN"
+    },
+    "issue": "The declared phase-local intersection can rescue an old OPEN event using a later narrow pair."
+  },
+  "shards": {
+    "control_receipt_rule": true,
+    "backlog_receipt_rule": true,
+    "source_clock_relation_for_this_model": "wt equals page time exactly",
+    "A_all_words_generated_before_entry": true,
+    "A_latest_source_time": -33250,
+    "A_followup_receipt": 20500,
+    "backlog_rows": [
+      {
+        "receipt": 250,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 1,
+            "wt": -40000,
+            "progress": 0.1,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 1,
+            "wt": 240,
+            "progress": 0.1,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 1000,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 2,
+            "wt": -39750,
+            "progress": 0.10500000000000001,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 2,
+            "wt": 990,
+            "progress": 0.10500000000000001,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 1750,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 3,
+            "wt": -39500,
+            "progress": 0.11,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 3,
+            "wt": 1740,
+            "progress": 0.11,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 2500,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 4,
+            "wt": -39250,
+            "progress": 0.115,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 4,
+            "wt": 2490,
+            "progress": 0.115,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 3250,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 5,
+            "wt": -39000,
+            "progress": 0.12000000000000001,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 5,
+            "wt": 3240,
+            "progress": 0.12000000000000001,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 4000,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 6,
+            "wt": -38750,
+            "progress": 0.125,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 6,
+            "wt": 3990,
+            "progress": 0.125,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 4750,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 7,
+            "wt": -38500,
+            "progress": 0.13,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 7,
+            "wt": 4740,
+            "progress": 0.13,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 5500,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 8,
+            "wt": -38250,
+            "progress": 0.135,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 8,
+            "wt": 5490,
+            "progress": 0.135,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 6250,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 9,
+            "wt": -38000,
+            "progress": 0.14,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 9,
+            "wt": 6240,
+            "progress": 0.14,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 7000,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 10,
+            "wt": -37750,
+            "progress": 0.14500000000000002,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 10,
+            "wt": 6990,
+            "progress": 0.14500000000000002,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 7750,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 11,
+            "wt": -37500,
+            "progress": 0.15000000000000002,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 11,
+            "wt": 7740,
+            "progress": 0.15000000000000002,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 8500,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 12,
+            "wt": -37250,
+            "progress": 0.155,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 12,
+            "wt": 8490,
+            "progress": 0.155,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 9250,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 13,
+            "wt": -37000,
+            "progress": 0.16,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 13,
+            "wt": 9240,
+            "progress": 0.16,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 10000,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 14,
+            "wt": -36750,
+            "progress": 0.165,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 14,
+            "wt": 9990,
+            "progress": 0.165,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 10750,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 15,
+            "wt": -36500,
+            "progress": 0.17,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 15,
+            "wt": 10740,
+            "progress": 0.17,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 11500,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 16,
+            "wt": -36250,
+            "progress": 0.175,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 16,
+            "wt": 11490,
+            "progress": 0.175,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 12250,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 17,
+            "wt": -36000,
+            "progress": 0.18,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 17,
+            "wt": 12240,
+            "progress": 0.18,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 13000,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 18,
+            "wt": -35750,
+            "progress": 0.185,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 18,
+            "wt": 12990,
+            "progress": 0.185,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 13750,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 19,
+            "wt": -35500,
+            "progress": 0.19,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 19,
+            "wt": 13740,
+            "progress": 0.19,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 14500,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 20,
+            "wt": -35250,
+            "progress": 0.195,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 20,
+            "wt": 14490,
+            "progress": 0.195,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 15250,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 21,
+            "wt": -35000,
+            "progress": 0.2,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 21,
+            "wt": 15240,
+            "progress": 0.2,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 16000,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 22,
+            "wt": -34750,
+            "progress": 0.20500000000000002,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 22,
+            "wt": 15990,
+            "progress": 0.20500000000000002,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 16750,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 23,
+            "wt": -34500,
+            "progress": 0.21000000000000002,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 23,
+            "wt": 16740,
+            "progress": 0.21000000000000002,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 17500,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 24,
+            "wt": -34250,
+            "progress": 0.21500000000000002,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 24,
+            "wt": 17490,
+            "progress": 0.21500000000000002,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 18250,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 25,
+            "wt": -34000,
+            "progress": 0.22,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 25,
+            "wt": 18240,
+            "progress": 0.22,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 19000,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 26,
+            "wt": -33750,
+            "progress": 0.225,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 26,
+            "wt": 18990,
+            "progress": 0.225,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 19750,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 27,
+            "wt": -33500,
+            "progress": 0.23,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 27,
+            "wt": 19740,
+            "progress": 0.23,
+            "state": "computing"
+          }
+        ]
+      },
+      {
+        "receipt": 20500,
+        "id": "check-1",
+        "run_gen": 7,
+        "expected": [
+          "A",
+          "B"
+        ],
+        "shards": [
+          {
+            "shard": "A",
+            "instance": "A1",
+            "gen": 7,
+            "wseq": 28,
+            "wt": -33250,
+            "progress": 0.23500000000000001,
+            "state": "computing"
+          },
+          {
+            "shard": "B",
+            "instance": "B1",
+            "gen": 7,
+            "wseq": 28,
+            "wt": 20490,
+            "progress": 0.23500000000000001,
+            "state": "computing"
+          }
+        ]
+      }
+    ],
+    "issue": "Own advancing wseq plus timely receipt does not place generation inside the phase."
+  },
+  "camera": {
+    "held_gesture": [
+      0,
+      20000
+    ],
+    "continuous_intervals": [
+      [
+        0,
+        20000
+      ]
+    ],
+    "intervals_after_gap_cut": [
+      [
+        0,
+        8000
+      ],
+      [
+        12000,
+        20000
+      ]
+    ],
+    "selected_duration_ms": 16000,
+    "meets_15_second_minimum": true,
+    "stall_event_page_time": 10000,
+    "stall_in_held_gesture": true,
+    "stall_in_selected_camera_union": false,
+    "issue": "Using only the active union as the evaluated window removes the stall that caused the activity gap."
+  }
+}

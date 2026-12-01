@@ -1,0 +1,42 @@
+{
+  "review": "R564",
+  "document_head": "3b29c7df9eb9ea63d3ad81030f0cd191a22340cf",
+  "product_context": "180c3938",
+  "scope": "plan v3 delta, no implementation review or visible acceptance",
+  "inputs_sha256": {
+    "maschinentag.r562.plan-guided-v1.md": "b7b4bd19659edec10a1aca3c5edf5a5338f11557e070606d3f1aadb445e186c4",
+    "maschinentag.r563.plan-guided-v2.md": "0c98784b7c46267e807680d5f3d19722377974f2f5e9d19e70322acd689d993d",
+    "maschinentag.r564.plan-guided-v3.md": "fa74ec4882711c17b71d91744e0c322f2a250a20aec3f99fb1d2da558f0abf4b",
+    "lcnc-webui/src/viewerPerf.ts @ 180c3938": "3e777caadc2f7c920f0a079242ee263c3f42579ae860f9a0e5f543e245500782",
+    "lcnc-webui/src/viewer/collisionWorker.ts @ 180c3938": "fc52f9279faf0d31025225c3b31414455be54c4528711eebba3199312dfcb292",
+    "lcnc-webui/src/ws/telemetry.ts @ 180c3938": "d25856f40fe353220e8e69ff417c7fc803854b2f03b142b43c045a6a0ad9ed92"
+  },
+  "command": "python3 docs/reviews/maschinentag.r564.codex-probes.py",
+  "result": "All assertions passed; three synthetic countermodels reproduce ambiguities in the stated acceptance rules.",
+  "verdict": "findings",
+  "rests": [
+    "MT562-01 A: temporal clock binding must prevent later narrowing from rescuing prior OPEN events",
+    "MT562-03: advancing source counters received during a phase may all have been generated earlier",
+    "MT562-01 B: activity-based camera window selection must not exclude stalls from the latency report"
+  ],
+  "accepted": [
+    "actual camera changes and separated gestures",
+    "own per-shard sequence and lifecycle",
+    "coordinator posts every new shard word",
+    "single-worker and fallback included",
+    "expected shard identities",
+    "t_sent_seen names receipt honestly",
+    "valid failed attempts retained",
+    "MT562-02 action contract",
+    "MT562-04 prompts and roles"
+  ],
+  "Q-G5": "Numerical bounds accepted as initial parameters subject to source freshness and complete latency/event reporting.",
+  "live_services_touched": false,
+  "heavy_tests_run": false,
+  "operator_contacted": false,
+  "limits": [
+    "Synthetic times only; no measured clock step or transport backlog claimed.",
+    "No new product evaluator exists yet; probes implement only the examined plan predicates.",
+    "Mac acceptance before merge and additional N100 reading before main remain owed."
+  ]
+}
