@@ -150,14 +150,15 @@ class TestRelation:
 
 
 # ═══ R562: page, clocks and the real phase edges ═══
-def gesture(start, end, changes, gid=1, part=1, final=True):
-    """A camera mark from change times."""
+def gesture(start, end, changes, gid=1, part=1, final=True, seq=None):
+    """A camera mark from change times (its own sequence number)."""
     ch = sorted(changes)
     breaks = [[a, b] for a, b in zip(ch, ch[1:]) if b - a > 100]
     gaps = [b - a for a, b in zip(ch, ch[1:])]
     return {"tag": "browser.mark", "page": "P", "mark": "camera", "gesture": gid, "kind": "pointer", "part": part, "final": final,
             "start": start, "end": end, "starts": 1, "changes": len(ch), "first_change": ch[0] if ch else None,
-            "last_change": ch[-1] if ch else None, "max_change_gap_ms": max(gaps, default=0), "breaks": breaks, "t": end}
+            "last_change": ch[-1] if ch else None, "max_change_gap_ms": max(gaps, default=0), "breaks": breaks, "t": end,
+            "seq": seq if seq is not None else gid * 100 + part}
 
 
 class TestR562:
@@ -197,7 +198,7 @@ class TestR562:
         tr = perf_rows(140_000, 190_000) + [gesture(160_000, None, list(range(160_000, 170_000, 50)), final=False)]
         rows = gr.page_rows(tr, "P")
         ph = gr.evaluate_phase(rows, {"name": "camera", "kind": "camera", "mode": "baseline", "span_page": (150_000, 190_000)}, [])
-        assert ph["status"] == "not proven" and "without its end" in ph["why"]
+        assert ph["status"] == "not proven" and "the final part is missing" in ph["why"]
 
     def test_no_binding_without_pairs(self):
         tr = [dict(r, hb_pairs=[]) for r in perf_rows(140_000, 190_000)] + [gesture(160_000, 180_000, list(range(160_000, 180_001, 50)))]
@@ -402,11 +403,15 @@ class TestQG6:
         assert rel is None and "no clock exchange of instance new" in why
 
 
-# ═══ the action chain (v2 §1, v3 §4; R562 MT562-02) ═══
+# ═══ the action chain (v2 §1, v3 §4; R562 MT562-02, R566 MT-I84) ═══
 def action(**kw):
-    a = {"action": "pause", "req_id": "t-1", "via": "pointer", "outcome": "done", "t_down": 10_000, "t_up": 10_060,
-         "t_fire": 10_070, "t_sent_seen": 10_075, "t_reply": 10_090, "t_status": 10_200, "effect_at_fire": False,
-         "before": {"interp": 2, "paused": False}, "status": {"gen": 12, "t_pub_ms": 10_400 + 50, "prev_gen": 11, "prev_t_pub_ms": 10_300 + 50}}
+    run = {"id": 7, "state": "sent"}
+    obs = lambda gen, tp, prev: {"gen": gen, "t_pub_ms": tp, "prev_gen": gen - 1, "prev_t_pub_ms": prev, "run": run, "conn": 2,
+                                 "state": {"interp": 3, "paused": True}, "t": 10_200}
+    a = {"action": "pause", "req_id": "t-1", "via": "pointer", "outcome": "done", "release": "released", "t_down": 10_000,
+         "t_up": 10_060, "t_fire": 10_070, "t_sent_seen": 10_075, "t_reply": 10_090, "t_status": 10_200, "effect_at_fire": False,
+         "before": {"interp": 2, "paused": False}, "run": run, "conn": 2,
+         "status": obs(12, 10_400 + 50, 10_300 + 50), "status2": obs(13, 10_433 + 50, 10_400 + 50)}
     a.update(kw)
     return a
 
@@ -414,26 +419,60 @@ def action(**kw):
 class TestActions:
     rows = perf_rows(-2_000, 24_000)
 
-    def test_a_pause_tap_with_its_effect_recorded_after_it(self):
+    def test_a_pause_tap_with_its_effect_recorded_after_the_fire(self):
         r = gr.action_result(action(), self.rows)
-        assert r["operator_result"] and r["recorded_after_tap"] == "yes"
+        assert r["measurement_valid"] and r["recorded_after_fire"] == "yes" and r["observation"] == "first"
         assert r["ms"]["down_to_fire"] == 70 and r["ms"]["fire_to_sent_seen"] == 5
+        assert r["attribution"].startswith("not proven"), "causality is never claimed"
 
-    def test_an_effect_recorded_before_the_tap_is_no_result(self):
-        r = gr.action_result(action(status={"gen": 12, "t_pub_ms": 10_050, "prev_gen": 11, "prev_t_pub_ms": 9_000}), self.rows)
-        assert not r["operator_result"] and r["recorded_after_tap"] == "no"
+    def test_the_next_observation_proves_it_when_the_first_cannot(self):
+        a = action()
+        a["status"]["prev_t_pub_ms"] = 10_050 + 50          # its lower bound before the fire
+        r = gr.action_result(a, self.rows)
+        assert r["measurement_valid"] and r["observation"] == "next"
 
-    def test_an_effect_at_the_edge_is_open(self):
-        r = gr.action_result(action(status={"gen": 12, "t_pub_ms": 10_200, "prev_gen": 11, "prev_t_pub_ms": 10_050}), self.rows)
-        assert r["recorded_after_tap"] == "OPEN" and not r["operator_result"]
+    def test_r566_an_effect_published_before_the_fire(self):
+        # Codex: down 10 000, fire 10 350; the idle publication of 10 250, its
+        # predecessor 10 150 — both before the fire: never "after the tap"
+        a = action(action="abort", t_fire=10_350, t_up=10_340,
+                   status={"gen": 12, "t_pub_ms": 10_250 + 50, "prev_gen": 11, "prev_t_pub_ms": 10_150 + 50,
+                           "run": {"id": 7, "state": "sent"}, "conn": 2}, status2=None)
+        r = gr.action_result(a, self.rows)
+        assert not r["measurement_valid"] and r["recorded_after_fire"] == "no"
+
+    def test_r566_the_probe_rows_never_pass(self):
+        probe = json.loads((FIX / "maschinentag.r566.codex-action-probe.json").read_text())
+        perf = perf_rows(-12_000, 24_000, theta=0, worker=0, leg_out=1, leg_back=1)
+        for case in ("different_run_supplies_effect", "effect_published_before_fire",
+                     "reply_and_effect_before_release", "keyboard_after_cancelled_disabled_press"):
+            for row in probe[case]:
+                r = gr.action_result(row["fields"], perf)
+                assert not r["measurement_valid"], (case, r)
+
+    def test_r566_a_row_without_its_effect_stamp(self):
+        r = gr.action_result(action(t_status=None), self.rows)
+        assert not r["measurement_valid"] and any("t_status" in w for w in r["why_not"])
 
     @pytest.mark.parametrize("change,why", [
         ({"via": "other"}, "not a tap"), ({"outcome": "no_effect"}, "outcome"), ({"effect_at_fire": True}, "already"),
         ({"before": {"interp": 3, "paused": True}}, "not RUNNING"), ({"before": {"interp": 1, "paused": False}}, "not RUNNING"),
+        ({"release": "missing"}, "release"), ({"t_up": None}, "missing"),
+        ({"conn": 3}, "another connection"), ({"run": {"id": 6, "state": "sent"}}, "wrong run"),
     ])
-    def test_what_never_makes_an_operator_result(self, change, why):
+    def test_what_never_makes_a_valid_measurement(self, change, why):
         r = gr.action_result(action(**change), self.rows)
-        assert not r["operator_result"] and any(why in w for w in r["why_not"])
+        assert not r["measurement_valid"] and any(why in w for w in r["why_not"]), r["why_not"]
+
+    def test_the_report_takes_exactly_the_steps_request(self, tmp_path):
+        rows = [dict(r) for r in self.rows]
+        acts = [dict(action(req_id=k), tag="browser.action", page="P") for k in ("t-1", "t-2")]
+        (tmp_path / "trace.ndjson").write_text("\n".join(json.dumps(r) for r in rows + acts))
+        steps = [{"name": "check-pause", "kind": "action", "action": "pause", "page": "P", "req_id": "t-2"},
+                 {"name": "check-abort", "kind": "action", "action": "abort", "page": "P"}]
+        (tmp_path / "session.json").write_text(json.dumps({"steps": steps}))
+        rep = gr.report(tmp_path)
+        assert [a["req_id"] for a in rep["actions"]] == ["t-2", None]
+        assert not rep["actions"][1]["measurement_valid"], "no req_id: no action, never all actions of the page"
 
 
 # ═══ the report end to end on a synthetic run ═══
@@ -495,39 +534,82 @@ class TestRunRequests:
 
 
 class TestWatchdog:
+    """R566 MT-I87: a missing file, a rotation, read gaps, no closing proof
+    and a silent channel are never "bound"."""
     REL = gc.Relation(45, 55)          # gateway − page
+    HEAD = {"ino": 77, "line": "[HB-RECV] +12ms watchdog ready, instrumentation active"}
 
-    def trace(self, t0=-10_000, t1=30_000):
-        return [{"tag": "boot", "pid": 9, "t0_mono": 0.0}] + [
-            {"tag": "wd.tick_summary", "pid": 9, "t_mono_ms": float(t)} for t in range(t0, t1, 1_000)]
+    def trace(self, t0=-10_000, t1=30_000, pid=9, hb_ok=True):
+        return [{"tag": "boot", "proc": "hal_watchdog", "pid": pid, "t0_mono": 0.0, "t_mono_ms": -60_000.0}] + [
+            {"tag": "wd.tick_summary", "pid": pid, "t_mono_ms": float(t), "hb_ok": hb_ok, "msgs": 30} for t in range(t0, t1, 1_000)]
 
-    def lines(self, extra=()):
-        reads = [{"t_prev": t - 250, "t_read": t, "line": ""} for t in range(-5_000, 26_000, 1_000)]
-        return sorted(reads + list(extra), key=lambda l: l["t_read"])
+    def reads(self, extra=None, t0=-5_000, t1=26_000, every=250, ino=77):
+        out = []
+        for t in range(t0, t1, every):
+            r = {"t_before": float(t), "t_after": float(t) + 2, "ok": True, "ino": ino, "size": 100, "lines": []}
+            if extra and t in extra:
+                r["lines"] = [extra[t]]
+            out.append(r)
+        return out
 
-    def test_no_rising_gap_in_the_session_is_the_bound(self):
-        r = gr.watchdog_bound(self.lines(), self.trace(), self.REL, 0, 20_000)
-        assert r["status"] == "bound"
+    def wd(self, reads, head=None):
+        return {"reads": reads, "head": head or self.HEAD}
 
-    def test_a_gap_placed_by_the_driver_reads(self):
-        gap = {"t_prev": 10_000, "t_read": 10_250, "line": "[HB-RISING] +99ms True-to-True gap 260ms"}
-        r = gr.watchdog_bound(self.lines([gap]), self.trace(), self.REL, 0, 20_000)
+    def test_a_working_channel_without_a_gap_is_the_bound(self):
+        # a line this process wrote in the session (a gap UNDER 200 ms is never logged:
+        # an unrelated line proves the channel) — and no rising gap in the phase
+        r = gr.watchdog_bound(self.wd(self.reads({-4_000: "[HB-RISING] +5ms True-to-True gap 210ms"})), self.trace(), self.REL, 0, 20_000)
+        assert r["status"] == "bound", r
+
+    def test_r566_a_never_created_log_is_not_proven(self, tmp_path):
+        import checks_guided as cg
+        t = [-5_000.0]
+        tail = cg.LogTail(tmp_path / "never-created.log", lambda: t[0])
+        for n in range(-5_000, 26_001, 250):
+            t[0] = float(n); tail.poll()
+        r = gr.watchdog_bound({"reads": tail.reads, "head": tail.head}, self.trace(), self.REL, 0, 20_000)
+        assert r["status"] == "not proven", r
+        probe = json.loads((FIX / "maschinentag.r566.codex-probe.json").read_text())
+        assert probe["missing_watchdog_file"]["status"] == "bound", "the reviewer's finding on the old code"
+
+    def test_a_silent_channel_is_not_proven(self):
+        r = gr.watchdog_bound(self.wd(self.reads()), self.trace(), self.REL, 0, 20_000)
+        assert r["status"] == "not proven" and "no write" in r["why"]
+
+    def test_a_gap_placed_by_the_reads_around_it(self):
+        r = gr.watchdog_bound(self.wd(self.reads({10_000: "[HB-RISING] +99ms True-to-True gap 260ms"})), self.trace(), self.REL, 0, 20_000)
         assert r["status"] == "GAPS" and r["gaps"][0]["class"] == "IN"
-        late = {"t_prev": 40_000, "t_read": 40_250, "line": "[HB-RISING] +99ms True-to-True gap 260ms"}
-        assert gr.watchdog_bound(self.lines([late]), self.trace(t1=45_000), self.REL, 0, 20_000)["status"] == "bound"
 
     def test_a_gap_read_after_the_exit_that_reaches_into_the_phase_is_open(self):
-        # written between the reads at gateway 20 050 and 20 300 — its 260 ms
-        # gap may lie in the phase's last moments: OPEN, never "bound"
-        gap = {"t_prev": 20_050, "t_read": 20_300, "line": "[HB-RISING] +99ms True-to-True gap 260ms"}
-        r = gr.watchdog_bound(self.lines([gap]), self.trace(), self.REL, 0, 20_000)
+        r = gr.watchdog_bound(self.wd(self.reads({20_250: "[HB-RISING] +99ms True-to-True gap 260ms"})), self.trace(), self.REL, 0, 20_000)
         assert r["status"] == "GAPS" and r["gaps"][0]["class"] == "OPEN"
 
-    def test_without_the_watchdog_records_or_the_reads_nothing_is_bound(self):
-        assert gr.watchdog_bound(self.lines(), self.trace(t0=12_000), self.REL, 0, 20_000)["status"] == "not proven"
-        assert gr.watchdog_bound([], self.trace(), self.REL, 0, 20_000)["status"] == "not proven"
-        short = [l for l in self.lines() if l["t_read"] < 15_000]
-        assert gr.watchdog_bound(short, self.trace(), self.REL, 0, 20_000)["status"] == "not proven"
+    @pytest.mark.parametrize("what", ["failed read", "rotated", "shorter", "read gap", "no closing", "late start",
+                                      "another process", "head", "no ticks"])
+    def test_what_is_never_a_bound(self, what):
+        line = {-4_000: "[HB-RISING] +5ms True-to-True gap 210ms"}
+        reads, trace, head = self.reads(line), self.trace(), None
+        if what == "failed read":
+            reads[60] = {**reads[60], "ok": False, "why": "missing"}
+        elif what == "rotated":
+            for r in reads[60:]:
+                r["ino"] = 78
+        elif what == "shorter":
+            reads[60] = {**reads[60], "size": 10}
+        elif what == "read gap":
+            reads = [r for r in reads if not (8_000 <= r["t_before"] <= 10_000)]
+        elif what == "no closing":
+            trace = self.trace(t1=20_400)
+        elif what == "late start":
+            reads = [r for r in reads if r["t_before"] >= 1_000]
+        elif what == "another process":
+            trace = trace + [{"tag": "boot", "proc": "hal_watchdog", "pid": 10, "t0_mono": 0.0, "t_mono_ms": 5_000.0}]
+        elif what == "head":
+            head = {"ino": 77, "line": "  +5ms hb=T"}
+        elif what == "no ticks":
+            trace = self.trace(t0=12_000)
+        r = gr.watchdog_bound(self.wd(reads, head), trace, self.REL, 0, 20_000)
+        assert r["status"] == "not proven", (what, r)
 
 
 def test_truncated_browser_rows_are_named(tmp_path):
@@ -545,3 +627,144 @@ def test_the_reviewers_probes_still_give_the_fixtures_used_here(probe, result):
     import subprocess
     r = subprocess.run([sys.executable, "-I", str(FIX / probe)], capture_output=True, text=True, cwd=str(FIX), check=True)
     assert json.loads(r.stdout) == json.loads((FIX / result).read_text())
+
+
+# ═══ Codex R566: the counter-cases, permanent ═══
+R566 = json.loads((FIX / "maschinentag.r566.codex-probe.json").read_text())
+
+
+class TestR566Clock:
+    """MT-I85: an exchange or a pair that straddles the entry is checked for
+    contradiction — never used to narrow, never skipped."""
+    PR = None
+
+    def pr(self):
+        return rows_of(fresh(0, "A", -2_000, 22_000), fresh(1, "B", -2_000, 22_000))
+
+    def test_the_fresh_control_and_a_harmless_straddling_exchange(self):
+        assert gr.load_proof(self.pr(), CLOCKS, 0, 20_000)["verdict"] == "proven" == R566["load_control"]
+        ok = CLOCKS + [{"instance": "A", "n": 2, "p0": -10, "w": 45, "p1": 100}]
+        assert gr.load_proof(self.pr(), ok, 0, 20_000)["verdict"] == "proven"
+
+    def test_a_contradicting_exchange_that_straddles_the_entry(self):
+        cross = CLOCKS + [{"instance": "A", "n": 2, "p0": -10, "w": 10_100, "p1": 100}]
+        assert R566["clock_straddles_entry"] == "proven", "the reviewer's finding on the old code"
+        assert gr.load_proof(self.pr(), cross, 0, 20_000)["verdict"] == "OPEN"
+        late = CLOCKS + [{"instance": "A", "n": 2, "p0": 10, "w": 10_100, "p1": 100}]
+        assert gr.load_proof(self.pr(), late, 0, 20_000)["verdict"] == "OPEN" == R566["same_contradiction_started_after_entry"]
+
+    def test_a_gateway_pair_straddling_the_entry_is_checked(self):
+        rows = perf_rows(-12_000, 24_000)
+        wide = {"tag": "browser.viewer.perf", "page": "P", "win_start": -400, "win_end": -390, "win_ms": 10, "vis": "visible",
+                "vis_changes": 0, "clk_l": 300.0, "clk_u": 700.0, "clk_conflicts": 0, "clk_gen": 1, "conn": 2,
+                "hb_pairs": [{"seq": 9_999, "hs": -50 + 500 - 100, "hr": -50 + 500 + 100, "g": -50 + 50, "pid": 123}]}
+        ctl = gc.bind_phase(rows + [wide], 0, 20_000)
+        assert ctl.ok, "a harmless straddling pair changes nothing"
+        wide["hb_pairs"][0]["g"] = -50 + 5_000                  # a contradicting one
+        b = gc.bind_phase(rows + [wide], 0, 20_000)
+        assert not b.ok and "contradicts" in b.why
+
+
+class TestR566Completeness:
+    """MT-I86: missing camera parts never add activity; the expected shard
+    set is whole or nothing passes."""
+    ROWS = json.loads((FIX / "maschinentag.r566.codex-camera-rows.json").read_text())
+
+    def marks(self):
+        return [dict(r["fields"], tag="browser.mark", page="P") for r in self.ROWS]
+
+    def test_the_real_split_gesture_whole_and_with_its_first_part_lost(self):
+        ms = [m for m in self.marks() if m.get("mark") == "camera"]
+        whole = gr.camera_attempt(ms, (-1, 21_000))
+        assert whole["ok"] and whole["activity_ms"] == 12_000 and not whole["enough_activity"]
+        lost = gr.camera_attempt([m for m in ms if m["part"] != 1], (-1, 21_000))
+        assert not lost["ok"] and "parts [2]" in lost["why"]
+        res = json.loads((FIX / "maschinentag.r566.codex-camera-result.json").read_text())
+        assert res["lost_first_part"]["enough_activity"], "the reviewer's finding on the old code"
+
+    def test_a_final_mark_naming_a_gap_no_break_shows(self):
+        m = gesture(0, 20_000, list(range(0, 20_001, 50)))
+        m.update(part=2, max_change_gap_ms=4_000, breaks=[])
+        a = gr.camera_attempt([m], (-1, 21_000))
+        assert not a["ok"] and R566["missing_gesture_part"]["enough_activity"]
+
+    def test_a_lost_mark_row_is_seen_by_the_sequence(self):
+        ms = self.marks()
+        rows = perf_rows(-12_000, 24_000, extra=lambda t: {"marks": {"seq": 0 if t < 0 else 3, "dialogs": 0, "gesture": False,
+                                                                       "sim": True, "stray_changes": 0}})
+        tr = rows + ms
+        assert gr.seq_lost(gr.page_rows(tr, "P"), 0, 20_050) == []
+        tr = rows + [m for m in ms if m.get("seq") != 2]
+        assert gr.seq_lost(gr.page_rows(tr, "P"), 0, 20_050) == [2]
+
+    def test_k2_with_one_slot_or_none_never_passes(self):
+        pr = rows_of(fresh(0, "A", -2_000, 22_000), fresh(1, "B", -2_000, 22_000))
+        for r in pr:
+            r["expect"]["shards"] = r["expect"]["shards"][:1]
+            r["w"] = [s for s in r["w"] if s["shard"] == 0]
+        assert gr.load_proof(pr, CLOCKS, 0, 20_000)["verdict"] == "NOT proven"
+        assert R566["k2_but_only_one_shard"]["verdict"] == "proven"
+        for r in pr:
+            r["expect"]["shards"] = []
+        assert gr.load_proof(pr, CLOCKS, 0, 20_000)["verdict"] == "NOT proven"
+        assert R566["k2_but_empty_expected_list"] == "proven"
+
+    def test_doubled_slots_or_instances(self):
+        pr = rows_of(fresh(0, "A", -2_000, 22_000), fresh(1, "B", -2_000, 22_000))
+        for r in pr:
+            r["expect"]["shards"][1] = {"shard": 0, "instance": "A", "state": "computing"}
+        assert gr.load_proof(pr, CLOCKS, 0, 20_000)["verdict"] == "NOT proven"
+
+
+class TestR566Run:
+    """MT-I89: a run phase needs a RUN check of the started run and the
+    program running through the window."""
+
+    def trace(self, kind="run", run_gen=3, run=41):
+        pr = rows_of(fresh(0, "A", -2_000, 22_000), fresh(1, "B", -2_000, 22_000))
+        for r in pr:
+            r.update(tag="browser.collision.progress", page="P", req_kind=kind, run_gen=run_gen)
+        tr = perf_rows(-12_000, 24_000) + [gesture(0, 20_000, list(range(0, 20_001, 50)))] + pr
+        tr += [{**c, "tag": "browser.collision.clock", "page": "P"} for c in CLOCKS]
+        tr += [{"tag": "browser.collision.run_check_start", "page": "P", "gen": run_gen, "run": run}]
+        return gr.page_rows(tr, "P")
+
+    @staticmethod
+    def frames(run_id=41, t0=-3_000, t1=24_000, every=33, stop_at=None, skip=None):
+        out, gen = [], 100
+        for t in range(t0, t1, every):
+            gen += 1
+            if skip is not None and gen == skip:
+                continue
+            ran = stop_at is None or t < stop_at
+            out.append({"gen": gen, "t_pub_ms": float(t), "interp": 2 if ran else 1, "paused": False, "run_id": run_id})
+        return out
+
+    def step(self, run_id=41):
+        return {"name": "check-run-camera", "kind": "run_camera", "mode": "check", "span_page": (-1, 21_000), "run_id": run_id}
+
+    def test_a_run_check_of_the_started_run_running_through(self):
+        ph = gr.evaluate_phase(self.trace(), self.step(), [], None, self.frames())
+        assert ph["status"] == "valid attempt", ph["problems"]
+
+    def test_r566_an_idle_check_is_no_run_load(self):
+        ph = gr.evaluate_phase(self.trace(kind="idle", run_gen=None), self.step(), [], None, self.frames())
+        assert ph["status"] == "not proven" and "no RUN check" in ph["load"]["why"]
+        assert R566["run_camera_with_only_idle_check"]["status"] == "valid attempt", "the reviewer's finding on the old code"
+
+    def test_another_runs_check(self):
+        ph = gr.evaluate_phase(self.trace(run=40), self.step(), [], None, self.frames())
+        assert ph["status"] == "not proven" and "not the run started" in ph["load"]["why"]
+
+    @pytest.mark.parametrize("frames,why", [
+        ({"stop_at": 12_000}, "not the started run running"), ({"skip": 400}, "not received"),
+        ({"run_id": 40}, "not the started run running"), ({"t0": 1_000}, "before the window"),
+        ({"t1": 19_000}, "after the window"),
+    ])
+    def test_the_program_not_proven_running_through(self, frames, why):
+        ph = gr.evaluate_phase(self.trace(), self.step(), [], None, self.frames(**frames))
+        assert ph["status"] == "not proven" and any(why in p for p in ph["problems"]), ph["problems"]
+
+    def test_no_run_identity(self):
+        ph = gr.evaluate_phase(self.trace(), self.step(run_id=None), [], None, self.frames())
+        assert ph["status"] == "not proven"

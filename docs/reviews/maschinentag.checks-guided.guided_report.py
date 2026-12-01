@@ -175,16 +175,43 @@ def span_to_page(perf: list[dict], g0: float, g1: float) -> Optional[tuple[float
 
 # ── camera ──
 def gestures(marks: list[dict]) -> list[dict]:
-    """The camera marks joined per gesture (its parts' gaps together)."""
-    by: dict[int, dict] = {}
-    for m in sorted((m for m in marks if m.get("mark") == "camera"), key=lambda m: (m["gesture"], m.get("part", 1))):
-        g = by.setdefault(m["gesture"], {"gesture": m["gesture"], "kind": m.get("kind"), "breaks": [], "parts": 0, "final": False})
-        g["breaks"].extend(tuple(b) for b in m.get("breaks") or [])
-        g["parts"] += 1
+    """The camera marks joined per gesture — its parts 1 … final COMPLETE and
+    each once (R566 MT-I86): a missing, doubled or late part, a final part
+    that is not the last, or cumulative fields that go back or name a gap
+    no listed break shows make the gesture `incomplete` (with why) — a
+    missing part never adds activity."""
+    by: dict[int, list[dict]] = {}
+    for m in (m for m in marks if m.get("mark") == "camera"):
+        by.setdefault(m["gesture"], []).append(m)
+    out = []
+    for gid, ms in by.items():
+        ms = sorted(ms, key=lambda m: m.get("part", 1))
+        last = ms[-1]
+        g = {"gesture": gid, "kind": last.get("kind"), "breaks": [], "parts": len(ms), "final": bool(last.get("final"))}
         for k in ("start", "end", "changes", "first_change", "last_change", "max_change_gap_ms", "starts"):
-            g[k] = m.get(k)
-        g["final"] = g["final"] or bool(m.get("final"))
-    return sorted(by.values(), key=lambda g: g["start"])
+            g[k] = last.get(k)
+        why = []
+        parts = [m.get("part", 1) for m in ms]
+        if parts != list(range(1, len(ms) + 1)):
+            why.append(f"parts {parts} are not 1 … {len(ms)} each once")
+        if not last.get("final") or any(m.get("final") for m in ms[:-1]):
+            why.append("the final part is missing or not the last")
+        seqs = [m.get("seq") for m in ms]
+        if None in seqs or any(b <= a for a, b in zip(seqs, seqs[1:])):
+            why.append(f"the parts' sequence numbers {seqs} do not increase")
+        for a, b in zip(ms, ms[1:]):
+            if (b.get("changes") or 0) < (a.get("changes") or 0) or (b.get("max_change_gap_ms") or 0) < (a.get("max_change_gap_ms") or 0) \
+               or a.get("first_change") != b.get("first_change") or (b.get("last_change") or 0) < (a.get("last_change") or 0):
+                why.append(f"the cumulative fields go back from part {a.get('part')} to {b.get('part')}")
+                break
+        for m in ms:
+            g["breaks"].extend(tuple(x) for x in m.get("breaks") or [])
+        largest = max((b - a for a, b in g["breaks"]), default=0.0)
+        if (g.get("max_change_gap_ms") or 0) > 100 and abs(largest - g["max_change_gap_ms"]) > 1:
+            why.append(f"the largest gap {g['max_change_gap_ms']} ms is not among the listed breaks (largest {largest:.0f})")
+        g["incomplete"] = why
+        out.append(g)
+    return sorted(out, key=lambda g: g["start"] if g["start"] is not None else math.inf)
 
 
 def activity_intervals(g: dict, gap_ms: float = CAMERA_GAP_MS) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
@@ -201,10 +228,14 @@ def activity_intervals(g: dict, gap_ms: float = CAMERA_GAP_MS) -> tuple[list[tup
 
 def camera_attempt(marks: list[dict], span: tuple[float, float]) -> dict:
     """The attempt inside the step's span: its WHOLE window (first start …
-    last end) and the activity (the change intervals, never the window)."""
+    last end) and the activity (the change intervals, never the window) —
+    only from complete gestures."""
     gs = [g for g in gestures(marks) if g["start"] is not None and span[0] <= g["start"] <= span[1]]
     if not gs:
         return {"ok": False, "why": "no camera gesture in the step"}
+    bad = [f"gesture {g['gesture']}: {'; '.join(g['incomplete'])}" for g in gs if g["incomplete"]]
+    if bad:
+        return {"ok": False, "why": "an incomplete gesture record — " + " | ".join(bad)}
     if any(g.get("end") is None or not g["final"] for g in gs):
         return {"ok": False, "why": "a gesture without its end (the page left or the gesture is still held)"}
     ivs, gaps = [], []
@@ -222,6 +253,21 @@ def camera_attempt(marks: list[dict], span: tuple[float, float]) -> dict:
             "activity_ms": round(activity, 1), "intervals": [(round(a, 1), round(b, 1)) for a, b in ivs],
             "gaps_ms": [{"from": round(a, 1), "to": round(b, 1), "ms": round(b - a, 1)} for a, b in gaps if b - a > CAMERA_GAP_MS],
             "enough_activity": activity >= CAMERA_MIN_ACTIVITY_MS}
+
+
+def seq_lost(rows: dict[str, list[dict]], t0: float, t1: float) -> list[int]:
+    """The page's mark/action sequence numbers that should exist from the
+    perf row ending at or before t0 to the first ending at or after t1 and
+    were NOT received (a lost or truncated row — R566 MT-I86). Empty when
+    every one came; [-1] when the rows cannot bound the window."""
+    perf = sorted(rows.get("viewer.perf", []), key=lambda r: r.get("win_end", 0))
+    before = [r for r in perf if r.get("win_end", 0) <= t0 and (r.get("marks") or {}).get("seq") is not None]
+    after = [r for r in perf if r.get("win_end", 0) >= t1 and (r.get("marks") or {}).get("seq") is not None]
+    if not before or not after:
+        return [-1]
+    s0, s1 = before[-1]["marks"]["seq"], after[0]["marks"]["seq"]
+    got = {r.get("seq") for k in ("mark", "action") for r in rows.get(k, [])}
+    return [n for n in range(s0 + 1, s1 + 1) if n not in got]
 
 
 # ── dialog ──
@@ -299,13 +345,19 @@ def _expect_at(progress: list[dict], rid, entry: float) -> Optional[dict]:
     return (before[-1] if before else (rows[0] if rows else None))
 
 
-def load_proof(progress: list[dict], clocks: list[dict], entry: float, exit_: float, gap_ms: float = SHARD_GAP_MS) -> dict:
+def load_proof(progress: list[dict], clocks: list[dict], entry: float, exit_: float, gap_ms: float = SHARD_GAP_MS,
+               run: Optional[dict] = None) -> dict:
     """Every expected shard computes from E to X on its OWN source times:
     a step in [E, E + 1 s], consecutive steps ≤ 1 s apart (upper bound of the
     later − lower bound of the earlier), a follow-up step wholly in
     (X, X + 1 s]; one request, instance and generation; no end before X. A
     word received after X but made before it proves nothing; no relation for
-    an instance → OPEN."""
+    an instance → OPEN. The expected set must be WHOLE (R566 MT-I86): k slots,
+    each shard once (0 … k−1, or the one null of a worker alone), each
+    instance once, every one proven — an empty or short set never passes.
+    `run` (a run phase, R566 MT-I89): the request must be a RUN check
+    (`req_kind` run with its run_gen) of that run — {"run_gen_run": {gen: run
+    id}, "run_id": the run the driver started}."""
     words = words_of(progress)
     # the requests that COMPUTED words received in [E, X + 1 s] (a superseded
     # check's own end word delivered late is no second request)
@@ -322,8 +374,25 @@ def load_proof(progress: list[dict], clocks: list[dict], entry: float, exit_: fl
         return {"verdict": "NOT proven", "why": f"request {rid}: no expected shard set"}
     replaced = [r for r in progress if r.get("id") == rid and (r.get("expect") or {}).get("replaced")
                 and entry - gap_ms <= r.get("base", 0) <= exit_ + gap_ms]
+    k, slots = ex["expect"]["k"], ex["expect"].get("shards") or []
+    head = {"request": rid, "run_gen": ex.get("run_gen"), "req_kind": ex.get("req_kind"), "k": k,
+            "resolution": "1 s on source times — no gapless compute time"}
+    idx = [sl.get("shard") for sl in slots]
+    insts = [sl.get("instance") for sl in slots if sl.get("instance") is not None]
+    want = [None] if k == 1 else list(range(k)) if isinstance(k, int) and k > 1 else None
+    if want is None or len(slots) != k or sorted(idx, key=lambda x: -1 if x is None else x) != want or len(set(insts)) != len(insts):
+        return {**head, "verdict": "NOT proven", "shards": slots,
+                "why": f"the expected set is not whole: k {k}, slots {idx}, instances {insts}"}
+    if run is not None:
+        if ex.get("req_kind") != "run" or ex.get("run_gen") is None:
+            return {**head, "verdict": "NOT proven", "shards": slots,
+                    "why": f"no RUN check computed (req_kind {ex.get('req_kind')}, run_gen {ex.get('run_gen')})"}
+        bound_run = (run.get("run_gen_run") or {}).get(ex["run_gen"])
+        if run.get("run_id") is None or bound_run != run["run_id"]:
+            return {**head, "verdict": "NOT proven", "shards": slots,
+                    "why": f"the run check (run_gen {ex['run_gen']} → run {bound_run}) is not the run started ({run.get('run_id')})"}
     shards_out, verdicts = [], []
-    for slot in ex["expect"]["shards"]:
+    for slot in slots:
         sh, inst = slot.get("shard"), slot.get("instance")
         res = {"shard": sh, "instance": inst}
         shards_out.append(res)
@@ -377,22 +446,40 @@ def load_proof(progress: list[dict], clocks: list[dict], entry: float, exit_: fl
             res.update(verdict="NOT proven", why="; ".join(reasons)); verdicts.append("NOT")
         else:
             res["verdict"] = "proven"; verdicts.append("OK")
-    verdict = "proven" if all(v == "OK" for v in verdicts) and not replaced else (
-        "NOT proven" if "NOT" in verdicts or replaced else "OPEN")
-    return {"verdict": verdict, "request": rid, "run_gen": ex.get("run_gen"), "req_kind": ex.get("req_kind"),
-            "k": ex["expect"]["k"], "shards": shards_out, **({"replaced": True} if replaced else {}),
-            "resolution": "1 s on source times — no gapless compute time"}
+    proven = [r for r in shards_out if r.get("verdict") == "proven"]
+    whole = len(verdicts) == k and len(proven) == k                    # never all([]) on an empty set
+    verdict = "proven" if whole and not replaced else ("NOT proven" if "NOT" in verdicts or replaced or not verdicts else "OPEN")
+    return {**head, "verdict": verdict, "shards": shards_out, **({"replaced": True} if replaced else {})}
 
 
 # ── actions ──
+ACTION_FIELDS = ("req_id", "t_down", "t_up", "t_fire", "t_sent_seen", "t_reply", "t_status", "status", "conn", "run")
+ATTRIBUTION = {
+    "abort": "not proven: a natural end of the program or another client's abort give the same idle",
+    "pause": "not proven: a programmed pause (M0/M1) or another client's pause give the same paused state",
+    "resume": "not proven: another client's resume gives the same running state",
+    "start": "not proven: another client's start gives a new running run too",
+}
+
+
 def action_result(a: dict, perf: list[dict]) -> dict:
-    """One tap as a single measurement: its chain, whether the effect status
-    was RECORDED after the tap (its prev publication mapped through the
-    relation fixed at the tap), and the reasons it is no operator result."""
-    out = {"action": a.get("action"), "req_id": a.get("req_id"), "outcome": a.get("outcome"), "via": a.get("via")}
+    """One tap as a single measurement (R566 MT-I84): its chain — the
+    concrete press, its release, fire, the receipt of `sent`, the reply —
+    and an effect observation of the same connection and run RECORDED AFTER
+    THE FIRE (the latest publication before it published after t_fire,
+    through the relation fixed at the fire; the first observation or the
+    next one). Every field must be there. That the tap CAUSED the effect is
+    not in these data: said as such (`attribution`), never claimed."""
+    out = {"action": a.get("action"), "req_id": a.get("req_id"), "outcome": a.get("outcome"), "via": a.get("via"),
+           "attribution": ATTRIBUTION.get(a.get("action"), "not proven")}
     reasons = []
+    missing = [k for k in ACTION_FIELDS if a.get(k) is None]
+    if missing:
+        reasons.append(f"missing {missing}")
     if a.get("via") != "pointer":
-        reasons.append("not a tap")
+        reasons.append("not a tap (no concrete press dispatched it)")
+    if a.get("release") not in (None, "released"):
+        reasons.append(f"its release: {a.get('release')}")
     if a.get("outcome") != "done":
         reasons.append(f"outcome {a.get('outcome')}")
     before = a.get("before") or {}
@@ -400,26 +487,44 @@ def action_result(a: dict, perf: list[dict]) -> dict:
         reasons.append("the program was not RUNNING at the fire")
     if a.get("effect_at_fire"):
         reasons.append("the effect showed already at the fire")
-    td = a.get("t_down")
+    run0, conn0 = a.get("run") or {}, a.get("conn")
+    obs = [o for o in (a.get("status"), a.get("status2")) if isinstance(o, dict)]
+    for o in obs:
+        orun = o.get("run") or {}
+        if o.get("conn") != conn0:
+            reasons.append(f"an effect observation of another connection ({o.get('conn')} ≠ {conn0})")
+        same_run = orun.get("id") == run0.get("id")
+        if (a.get("action") == "start") == same_run or orun.get("state") != "sent":
+            reasons.append(f"an effect observation of the wrong run ({orun} vs {run0} at the fire)")
+    tf = a.get("t_fire")
     d = lambda x, y: None if x is None or y is None else round(x - y, 1)
-    out["ms"] = {"down_to_up": d(a.get("t_up"), td), "down_to_fire": d(a.get("t_fire"), td),
-                 "fire_to_sent_seen": d(a.get("t_sent_seen"), a.get("t_fire")), "fire_to_reply": d(a.get("t_reply"), a.get("t_fire")),
-                 "down_to_status_adopted": d(a.get("t_status"), td)}
-    st = a.get("status") or {}
-    if td is not None and a.get("t_status") is not None:
-        b = gc.bind_phase(perf, td, a["t_status"])
+    out["ms"] = {"down_to_up": d(a.get("t_up"), a.get("t_down")), "down_to_fire": d(tf, a.get("t_down")),
+                 "fire_to_sent_seen": d(a.get("t_sent_seen"), tf), "fire_to_reply": d(a.get("t_reply"), tf),
+                 "fire_to_status_adopted": d(a.get("t_status"), tf)}
+    if tf is not None and obs:
+        b = gc.bind_phase(perf, tf, a.get("t_status") or tf)
         if not b.ok:
-            out["recorded_after_tap"] = "not proven"; reasons.append(f"no binding at the tap: {b.why}")
-        elif st.get("prev_t_pub_ms") is None:
-            out["recorded_after_tap"] = "not proven"; reasons.append("no publication before the effect status was received")
+            out["recorded_after_fire"] = "not proven"
+            reasons.append(f"no binding at the fire: {b.why}")
         else:
-            lo_page = gc.gateway_to_page(st["prev_t_pub_ms"], b.relation)
-            hi_page = gc.gateway_to_page(st["t_pub_ms"], b.relation) if st.get("t_pub_ms") is not None else None
-            out["recorded_after_tap"] = ("yes" if lo_page[0] > td else "OPEN" if lo_page[1] > td else "no")
-            out["recording_bound_ms"] = [round(lo_page[0] - td, 1), round(hi_page[1] - td, 1) if hi_page else None]
-            if out["recorded_after_tap"] != "yes":
-                reasons.append(f"the effect status recorded after the tap: {out['recorded_after_tap']}")
-    out["operator_result"] = not reasons
+            classes = []
+            for o in obs:
+                if o.get("prev_t_pub_ms") is None:
+                    classes.append("not proven")
+                    continue
+                lo = gc.gateway_to_page(o["prev_t_pub_ms"], b.relation)
+                classes.append("yes" if lo[0] > tf else "OPEN" if lo[1] > tf else "no")
+            first_yes = next((i for i, c in enumerate(classes) if c == "yes"), None)
+            out["recorded_after_fire"] = "yes" if first_yes is not None else ("OPEN" if "OPEN" in classes else classes[0])
+            if first_yes is not None:
+                o = obs[first_yes]
+                lo = gc.gateway_to_page(o["prev_t_pub_ms"], b.relation)
+                hi = gc.gateway_to_page(o["t_pub_ms"], b.relation) if o.get("t_pub_ms") is not None else None
+                out["observation"] = "first" if first_yes == 0 else "next"
+                out["recording_bound_after_fire_ms"] = [round(lo[0] - tf, 1), round(hi[1] - tf, 1) if hi else None]
+            else:
+                reasons.append(f"no effect observation recorded after the fire: {out['recorded_after_fire']}")
+    out["measurement_valid"] = not reasons
     out["why_not"] = reasons
     out["note"] = "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
     return out
@@ -443,45 +548,121 @@ def sim_state(perf: list[dict], marks: list[dict], entry: float, exit_: float, m
 
 
 # ── the watchdog's receipt (v1 §2): its log lines placed by the driver's reads ──
-def watchdog_bound(lines: list[dict], trace: list[dict], rel: gc.Relation, entry: float, exit_: float) -> dict:
-    """No `[HB-RISING]` True-to-True gap over 200 ms placed IN or OPEN in the
-    phase = every receipt gap < 201 ms there (p99 < 300 ms met). A line is
-    placed by the driver's own reads of the log (it appeared between two
-    reads: written in [t_prev, t_read] on the gateway's clock) — no E-Stop
-    reset anchor is needed; the watchdog's own trace records (tick
-    summaries, exactly anchored) must cover the phase."""
+WD_READ_GAP_MS = 1_000
+WD_CLOSE_MS = 500          # the HAL oneshot: hb_ok True at T means a rising edge in [T − 500 ms, T]
+
+
+def watchdog_bound(wd: dict, trace: list[dict], rel: gc.Relation, entry: float, exit_: float) -> dict:
+    """No `[HB-RISING]` True-to-True gap over 200 ms IN or OPEN in the phase =
+    every receipt gap < 201 ms there (p99 < 300 ms met) — only with (R566
+    MT-I87): ONE watchdog process (its boot before, none during; its own tick
+    records covering the phase), its log FILE (the head the driver read at
+    the start is this process's ready line, one inode, never shorter), the
+    driver's SUCCESSFUL reads covering the phase without a gap over 1 s (a
+    missing file or a rotation is no read), a CLOSING proof (a tick record
+    with hb_ok and messages at ≥ X + 500 ms, and a read begun after it: a gap
+    open at X has ended and was written by then) and a WORKING channel (a
+    line this process wrote in the session — its write errors are swallowed,
+    hal_watchdog.py:153–158). A line is placed by the reads around it:
+    written in [the previous read's start, its read's end]."""
     anchors = mono_anchors(trace)
-    ticks = sorted(anchors[r["pid"]] + r["t_mono_ms"] for r in trace
-                   if r.get("tag") == "wd.tick_summary" and r.get("pid") in anchors)
-    pe = (entry + rel.lo, exit_ + rel.hi)                        # the phase on the gateway clock (widest)
-    inside = [t for t in ticks if pe[0] - 3000 <= t <= pe[1] + 3000]
-    holes = [b - a for a, b in zip(inside, inside[1:])]
-    if not inside or inside[0] > pe[0] + 3000 or inside[-1] < pe[1] - 3000 or (holes and max(holes) > 3000):
+    reads = sorted(wd.get("reads") or [], key=lambda r: r["t_before"])
+    head = wd.get("head") or {}
+    g0, g1 = entry + rel.lo, exit_ + rel.hi                      # the phase on the gateway clock (widest)
+    wd_boots = [r for r in trace if r.get("tag") == "boot" and r.get("proc") == "hal_watchdog" and r.get("pid") in anchors]
+    ticks = sorted(((anchors[r["pid"]] + r["t_mono_ms"], r) for r in trace
+                    if r.get("tag") == "wd.tick_summary" and r.get("pid") in anchors), key=lambda x: x[0])
+    near = [(t, r) for t, r in ticks if g0 - 3000 <= t <= g1 + 3000]
+    pids = {r["pid"] for _, r in near}
+    if len(pids) != 1:
+        return {"status": "not proven", "why": f"the watchdog's own records around the phase come from {sorted(pids)} process(es)"}
+    pid = next(iter(pids))
+    if any(r["pid"] != pid and anchors[r["pid"]] + r["t_mono_ms"] >= g0 - 10_000 for r in wd_boots):
+        return {"status": "not proven", "why": "another watchdog started around the phase"}
+    tt = [t for t, _ in near]
+    holes = [b - a for a, b in zip(tt, tt[1:])]
+    if tt[0] > g0 + 3000 or tt[-1] < g1 - 3000 or (holes and max(holes) > 3000):
         return {"status": "not proven", "why": "the watchdog's own records do not cover the phase"}
-    if not lines:
-        return {"status": "not proven", "why": "the watchdog log was not read through the session"}
-    reads = sorted(l["t_read"] for l in lines)
-    if reads[0] > pe[0] or reads[-1] < pe[1]:
-        return {"status": "not proven", "why": "the driver's reads of the watchdog log do not span the phase"}
-    gaps = []
-    for l in lines:
-        m = re.match(r"^\[HB-RISING\] \+(\d+)ms True-to-True gap (\d+)ms", l.get("line", ""))
-        if not m:
-            continue
-        gap = int(m.group(2))
-        cls, page = gc.place(l["t_prev"] - gap, l["t_read"], rel, entry, exit_)
-        if cls != "OUT":
-            gaps.append({"gap_ms": gap, "class": cls, "page": [round(page[0], 1), round(page[1], 1)]})
+    close = next((t for t, r in ticks if r["pid"] == pid and t >= g1 + WD_CLOSE_MS and r.get("hb_ok") is True and (r.get("msgs") or 0) > 0), None)
+    if close is None:
+        return {"status": "not proven", "why": "no closing proof: no watchdog record with a heartbeat after the exit"}
+    if not head.get("line", "").startswith("[HB-RECV]") or "watchdog ready" not in head.get("line", ""):
+        return {"status": "not proven", "why": "the log's head is not this watchdog's ready line"}
+    span = [r for r in reads if r["t_after"] >= g0 - WD_READ_GAP_MS and r["t_before"] <= close + WD_READ_GAP_MS]
+    bad = [r for r in span if not r.get("ok")]
+    if bad:
+        return {"status": "not proven", "why": f"a read of the log failed around the phase ({bad[0].get('why')})"}
+    if not span or span[0]["t_after"] > g0 or not any(r["t_before"] >= close for r in span):
+        return {"status": "not proven", "why": "the driver's reads of the log do not span the phase and its closing proof"}
+    if {r.get("ino") for r in span} != {head.get("ino")}:
+        return {"status": "not proven", "why": "the log file changed (another inode) around the phase"}
+    if any(b.get("size", 0) < a.get("size", 0) for a, b in zip(span, span[1:])):
+        return {"status": "not proven", "why": "the log file got shorter (truncated) around the phase"}
+    rgaps = [b["t_before"] - a["t_after"] for a, b in zip(span, span[1:])]
+    if rgaps and max(rgaps) > WD_READ_GAP_MS:
+        return {"status": "not proven", "why": f"a read gap of {max(rgaps):.0f} ms around the phase"}
+    gaps, wrote = [], False
+    for prev, r in zip(span, span[1:]):
+        for line in r.get("lines") or []:
+            wrote = True
+            m = re.match(r"^\[HB-RISING\] \+(\d+)ms True-to-True gap (\d+)ms", line)
+            if not m:
+                continue
+            gap = int(m.group(2))
+            cls, page = gc.place(prev["t_before"] - gap, r["t_after"], rel, entry, exit_)
+            if cls != "OUT":
+                gaps.append({"gap_ms": gap, "class": cls, "page": [round(page[0], 1), round(page[1], 1)]})
     if gaps:
         return {"status": "GAPS", "gaps": gaps}
+    if not wrote and not any(r.get("lines") for r in reads):
+        return {"status": "not proven", "why": "the log channel showed no write in the session — its write errors are "
+                                               "swallowed (hal_watchdog.py), so no line is no proof"}
     return {"status": "bound", "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)"}
+
+
+# ── the run through a run phase (R566 MT-I89) ──
+def running_through(frames: list[dict], rel: gc.Relation, entry: float, exit_: float, run_id) -> Optional[str]:
+    """The program RAN through the window, by the driver's own status frames
+    (each publication's gen, t_pub and state): a publication recorded at or
+    before the earliest gateway time of the entry and one whose predecessor
+    was published after the latest gateway time of the exit, every
+    publication between them received, all running (not paused) with the
+    one run id the driver started. None when it holds, else why."""
+    if run_id is None:
+        return "the run the driver started is not known"
+    fs = sorted((f for f in frames if f.get("gen") is not None and f.get("t_pub_ms") is not None), key=lambda f: f["gen"])
+    g0, g1 = entry + rel.lo, exit_ + rel.hi
+    first = [f for f in fs if f["t_pub_ms"] <= g0]
+    if not first:
+        return "no status publication before the window"
+    a = first[-1]
+    by = {f["gen"]: f for f in fs}
+    b = next((f for f in fs if f["gen"] > a["gen"] and (by.get(f["gen"] - 1) or {}).get("t_pub_ms", -math.inf) >= g1), None)
+    if b is None:
+        return "no status publication after the window"
+    for gen in range(a["gen"], b["gen"] + 1):
+        f = by.get(gen)
+        if f is None:
+            return f"publication {gen} not received — the state there is unknown"
+        if f.get("interp") not in INTERP_RUNNING or f.get("paused") or f.get("run_id") != run_id:
+            return f"publication {gen}: not the started run running (interp {f.get('interp')}, paused {f.get('paused')}, run {f.get('run_id')})"
+    return None
 
 
 PHASE_KINDS = ("camera", "run_camera", "dialog", "idle")
 
 
 # ── a phase ──
-def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: list[dict], wd: Optional[dict] = None) -> dict:
+def run_checks_of(rows: dict[str, list[dict]]) -> dict:
+    """The page's run checks: run generation → the gateway run id it was
+    started for (`browser.collision.run_check_start` {gen, run})."""
+    return {r.get("gen"): r.get("run") for r in rows.get("collision.run_check_start", []) if r.get("gen") is not None}
+
+
+def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: list[dict], wd: Optional[dict] = None,
+                   frames: Optional[list[dict]] = None) -> dict:
+    """One attempt. `frames`: the driver's own status frames (a run phase's
+    proof that the program ran through the window)."""
     perf = rows.get("viewer.perf", [])
     marks = rows.get("mark", [])
     span = step.get("span_page")
@@ -511,10 +692,20 @@ def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: list[dict], 
     if b.ok:
         out["gateway_events"] = place_events(events, b.relation, entry, exit_, b.pid)
         if wd is not None:
-            out["watchdog"] = watchdog_bound(wd["lines"], wd["trace"], b.relation, entry, exit_)
+            out["watchdog"] = watchdog_bound(wd, wd["trace"], b.relation, entry, exit_)
+    run_phase = step["kind"] == "run_camera"
     if step.get("mode") == "check":
-        out["load"] = load_proof(rows.get("collision.progress", []), rows.get("collision.clock", []), entry, exit_)
+        out["load"] = load_proof(rows.get("collision.progress", []), rows.get("collision.clock", []), entry, exit_,
+                                 run={"run_gen_run": run_checks_of(rows), "run_id": step.get("run_id")} if run_phase else None)
     problems = []
+    lost = seq_lost(rows, entry, exit_)
+    if lost:
+        problems.append("the page's mark/action rows around the window cannot be bounded" if lost == [-1]
+                        else f"{len(lost)} mark/action row(s) of the page lost (seq {lost[:5]})")
+    if run_phase:
+        why = running_through(frames or [], b.relation, entry, exit_, step.get("run_id")) if b.ok else "no binding"
+        if why:
+            problems.append(f"the run through the window: {why}")
     if sim_problem:
         problems.append(sim_problem)
     if not b.ok:
@@ -540,8 +731,10 @@ def report(run: Path) -> dict:
     gwlog = run / "logs" / "gateway.log"
     hb = [l for l in gwlog.read_text(errors="replace").splitlines() if l.startswith("[HB")] if gwlog.exists() else []
     events = gateway_events(trace, hb)
-    wdf = run / "watchdog_lines.json"
-    wd = {"lines": json.loads(wdf.read_text()), "trace": trace} if wdf.exists() else None
+    wdf = run / "watchdog_reads.json"
+    wd = {**json.loads(wdf.read_text()), "trace": trace} if wdf.exists() else None
+    dsf = run / "driver_status.json"
+    frames = json.loads(dsf.read_text()) if dsf.exists() else []
     out = {"session": {k: session.get(k) for k in ("device", "build", "target", "started")}, "phases": [], "actions": []}
     # a browser row over the trace's line cap is replaced by a stub without
     # its fields (lcnc_trace._MAX_LINE_BYTES): named, never silent
@@ -566,15 +759,17 @@ def report(run: Path) -> dict:
             sp = span_to_page(rows.get("viewer.perf", []), step["g0"], step["g1"])
             step = {**step, "span_page": sp}
         if step.get("kind") == "action":
-            for a in rows.get("action", []):
-                if step.get("action") and a.get("action") != step["action"]:
-                    continue
-                sp = span_to_page(rows.get("viewer.perf", []), step["g0"], step["g1"]) if step.get("g0") is not None else None
-                if sp and a.get("t_fire") is not None and not (sp[0] <= a["t_fire"] <= sp[1]):
-                    continue
-                out["actions"].append({"step": step["name"], **action_result(a, rows.get("viewer.perf", []))})
+            # EXACTLY the action the driver confirmed for this step (its
+            # req_id) — no time window, never every action of the page
+            mine = [a for a in rows.get("action", []) if step.get("req_id") is not None and a.get("req_id") == step["req_id"]]
+            if len(mine) != 1:
+                out["actions"].append({"step": step["name"], "action": step.get("action"), "req_id": step.get("req_id"),
+                                       "measurement_valid": False, "ms": None,
+                                       "why_not": [f"{len(mine)} action rows of the step's request (exactly one needed)"]})
+            else:
+                out["actions"].append({"step": step["name"], **action_result(mine[0], rows.get("viewer.perf", []))})
             continue
-        out["phases"].append(evaluate_phase(rows, step, events, wd))
+        out["phases"].append(evaluate_phase(rows, step, events, wd, frames))
     # the measured browser: the bound pages' env marks and client env rows
     bound = {st.get("page") for st in session.get("steps", []) if st.get("page")}
     out["browser"] = [{k: r.get(k) for k in ("page", "ua", "cores", "renderer", "viewport", "dpr", "build")}
@@ -590,7 +785,7 @@ def main(argv: list[str]) -> int:
     for ph in rep.get("phases", []):
         print(f"{ph['name']:24} {ph.get('status', '?'):16} {'; '.join(ph.get('problems', [])) or ph.get('why', '')}")
     for a in rep.get("actions", []):
-        print(f"{a['step']:24} {a['action']:8} operator result {a['operator_result']} {a['ms']} {a['why_not']}")
+        print(f"{a['step']:24} {str(a.get('action')):8} valid {a['measurement_valid']} {a.get('ms')} {a['why_not']}")
     return 0
 
 

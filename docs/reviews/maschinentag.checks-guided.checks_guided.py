@@ -134,35 +134,50 @@ class TraceTail:
 
 
 class LogTail:
-    """The watchdog's log, read with the gateway's clock: each new line is
-    stamped with the read before it and its own read (written in between) —
-    the anchor of its `[HB-RISING]` lines without an E-Stop reset. A read
-    without a new line is kept once a second (the reads span the session)."""
+    """The watchdog's log, read with the gateway's clock (R566 MT-I87): each
+    read is stamped BEFORE and AFTER it (`t_before`, `t_after`) with its file
+    identity (inode, size) and whether it SUCCEEDED — a missing file, a
+    rotation (another inode) or a shorter file is a failed read, never an
+    empty one. A new line was written between the previous read's start and
+    its own read's end. `head` is the file's first line and inode when the
+    driver first read it (the watchdog's ready line of its boot)."""
     def __init__(self, path: Path, clock_ms):
         self.path, self.clock_ms = path, clock_ms
-        self.off = path.stat().st_size if path.exists() else 0
-        self.t_prev = clock_ms()
-        self.lines: list[dict] = []
-        self._last_keep = -1e18
+        self.reads: list[dict] = []
+        self.head: dict = {}
+        self.off = 0
+        self.ino = None
+        try:
+            st = path.stat()
+            with open(path, "rb") as f:
+                first = f.readline().decode(errors="replace").rstrip("\n")
+            self.head = {"ino": st.st_ino, "line": first[:200]}
+            self.ino, self.off = st.st_ino, st.st_size
+        except OSError as e:
+            self.head = {"ino": None, "line": "", "why": type(e).__name__}
 
     def poll(self) -> None:
-        t = self.clock_ms()
-        new = []
-        if self.path.exists():
-            if self.path.stat().st_size < self.off:
-                self.off = 0                                   # truncated / restarted
-            with open(self.path, "rb") as f:
-                f.seek(self.off)
-                data = f.read()
-            end = data.rfind(b"\n") + 1
-            self.off += end
-            new = data[:end].decode(errors="replace").splitlines()
-        for line in new:
-            self.lines.append({"t_prev": self.t_prev, "t_read": t, "line": line[:200]})
-        if not new and t - self._last_keep >= 1000:
-            self.lines.append({"t_prev": self.t_prev, "t_read": t, "line": ""})
-            self._last_keep = t
-        self.t_prev = t
+        t0 = self.clock_ms()
+        rec = {"t_before": t0, "t_after": t0, "ok": False, "why": None, "ino": None, "size": None, "lines": []}
+        try:
+            st = self.path.stat()
+            rec["ino"], rec["size"] = st.st_ino, st.st_size
+            if self.ino is None or st.st_ino != self.ino:
+                rec["why"] = "another file (rotated or recreated)" if self.ino is not None else "no file at the start"
+            elif st.st_size < self.off:
+                rec["why"] = "the file got shorter"
+            else:
+                with open(self.path, "rb") as f:
+                    f.seek(self.off)
+                    data = f.read()
+                end = data.rfind(b"\n") + 1
+                self.off += end
+                rec["lines"] = [l[:200] for l in data[:end].decode(errors="replace").splitlines()]
+                rec["ok"] = True
+        except OSError as e:
+            rec["why"] = f"{type(e).__name__}: {e}"[:120]
+        rec["t_after"] = self.clock_ms()
+        self.reads.append(rec)
 
 
 # ── the operator ──
@@ -206,22 +221,47 @@ class PlaywrightOperator:
 
 
 # ── the session ──
+class RunEnded(RuntimeError):
+    """The program stopped during a step that needs it running."""
+
+
+#: what may still go out after a trip or a lost link (R384): the stop, the
+#: disarm and the liveness heartbeat — never a start, a consent or a resume
+ALWAYS_ADMITTED = ("heartbeat", "abort")
+
+
+def admitted_on_trip(command: dict) -> bool:
+    return command.get("cmd") in ALWAYS_ADMITTED or (command.get("cmd") == "arm" and command.get("armed") is False)
+
+
 class Session:
+    """`evaluate(step_record) -> evaluation`: the phase judged ON THE SPOT
+    after its follow-up (R566 MT-I89) — default: guided_report on the rows
+    read so far. `gw` is the driver's client; its `send` is wrapped so the
+    R384 admission holds at EVERY send, a helper's sub-commands included
+    (R566 MT-I88)."""
     def __init__(self, gw, tail: TraceTail, operator, *, device_id: str, build: Optional[str], out: Path,
                  program: Optional[str] = None, attempts: int = 2, clock=time.monotonic, sleep=time.sleep,
-                 wall=time.time, timeouts: Optional[dict] = None, wdtail: Optional[LogTail] = None):
+                 wall=time.time, timeouts: Optional[dict] = None, wdtail: Optional[LogTail] = None,
+                 evaluate=None, boots: Optional[list] = None):
         self.gw, self.tail, self.op = gw, tail, operator
         self.device_id, self.build, self.out, self.program = device_id, build, out, program
         self.attempts, self.clock, self.sleep, self.wall = attempts, clock, sleep, wall
         self.t = {"sim": 120, "camera_start": 60, "camera_end": 90, "quiet": 3, "dialog_open": 60, "dialog_close": 90,
-                  "idle": 40, "action": 60, "effect": 15, "running": 30, "backstop": 60, "bind": 15, **(timeouts or {})}
+                  "idle": 40, "action": 60, "effect": 15, "running": 30, "backstop": 60, "bind": 15, "follow": 4,
+                  **(timeouts or {})}
         self.page: Optional[str] = None
+        self.conn = None
         self.wdtail = wdtail
+        self.boots = boots or []
         self.steps: list[dict] = []
         self.started = wall()
         self.armed = False
         self.disarmed_at = -1e9
         self.breach: Optional[str] = None
+        self.run_required = False
+        self.evaluate = evaluate or self._evaluate
+        self._wrap_send()
 
     # ── R384: admitted at every send ──
     def _lost(self) -> Optional[str]:
@@ -231,14 +271,32 @@ class Session:
             return "a safety trip waits"
         return None
 
+    def _wrap_send(self) -> None:
+        """The client's ONE send point: a trip or a lost link received before
+        it sends nothing but a stop, a disarm or a heartbeat (R384, R566
+        MT-I88 — a start helper's consent is a send of its own)."""
+        plain = getattr(self.gw, "send", None)
+        if plain is None or getattr(plain, "_r384", False):
+            return
+
+        def send(command):
+            if not admitted_on_trip(command):
+                why = self._lost()
+                if why:
+                    raise NotAdmitted(f"{why} — {command.get('cmd')} not sent")
+            return plain(command)
+        send._r384 = True
+        self.gw.send = send
+
     def send(self, cmd: str, **kw):
         why = self._lost()
-        if why:
+        if why and not admitted_on_trip({"cmd": cmd, **kw}):
             raise NotAdmitted(f"{why} — {cmd} not sent")
         return self.gw.request(cmd, **kw)
 
     def admitted(self, fn):
-        """`fn` (a send of its own) only while admitted (R384)."""
+        """`fn` only while admitted — and every send inside it is admitted
+        again at the send (the wrapper above)."""
         why = self._lost()
         if why:
             raise NotAdmitted(f"{why} — not sent")
@@ -291,6 +349,8 @@ class Session:
         if why:
             self.breach = why
             raise Breach(why)
+        if self.run_required and not self.running():
+            raise RunEnded("the program stopped during the step")
 
     def g(self) -> float:
         """The gateway's clock (CLOCK_MONOTONIC on this host), ms."""
@@ -300,73 +360,139 @@ class Session:
     def rows(self, kind: str) -> list[dict]:
         return [r for r in self.tail.records if r.get("tag") == f"browser.{kind}" and r.get("page") == self.page]
 
+    def _device(self):
+        return None if self.device_id == "@only" else self.device_id
+
     def bind(self) -> None:
-        """EXACTLY one live page of the device on the candidate's build (its
-        perf rows come every 3 s while the status flows: a bounded wait)."""
+        """EXACTLY one live page of the device on the candidate's build, on
+        ONE connection (its perf rows come every 3 s while the status flows:
+        a bounded wait)."""
         b = {"ok": False, "why": "no rows yet"}
         end = self.clock() + self.t["bind"]
         while self.clock() < end:
             self.tail.poll()
-            b = gr.bind_page(self.tail.records, None if self.device_id == "@only" else self.device_id, self.build, live_after_ns=int((self.wall() - 10) * 1e9))
+            b = gr.bind_page(self.tail.records, self._device(), self.build, live_after_ns=int((self.wall() - 10) * 1e9))
             if b["ok"]:
-                break
+                b["conn"] = self.latest_conn(b["page"])
+                if b["conn"] is not None:
+                    break
+                b = {"ok": False, "why": "the page's connection is not known yet"}
             self.sleep(POLL_S)
         if not b["ok"]:
             raise Refused(f"binding: {b['why']}")
-        self.page = b["page"]
-        self.note({"name": "bind", "page": self.page, "builds": b["builds"], "conns": b["conns"], "g": self.g()})
+        self.page, self.conn = b["page"], b["conn"]
+        self.note({"name": "bind", "page": self.page, "conn": self.conn, "builds": b["builds"], "g": self.g()})
+
+    def latest_conn(self, page: str):
+        rows = [r for r in self.tail.records if r.get("tag") == "browser.viewer.perf" and r.get("page") == page]
+        return rows[-1].get("conn") if rows else None
 
     def still_bound(self) -> Optional[str]:
-        """A reload (a new live page of the device) or a new connection: the
-        open phase is discarded and the binding renewed."""
-        b = gr.bind_page(self.tail.records, None if self.device_id == "@only" else self.device_id, self.build, live_after_ns=int((self.wall() - 10) * 1e9))
+        """A reload (a new live page of the device) or a new CONNECTION of the
+        same page (R566 MT-I89): the open attempt is discarded and the
+        binding renewed."""
+        self.tail.poll()
+        b = gr.bind_page(self.tail.records, self._device(), self.build, live_after_ns=int((self.wall() - 10) * 1e9))
         if not b["ok"]:
             return b["why"]
         if b["page"] != self.page:
             return f"the page changed ({self.page} → {b['page']}: a reload)"
+        conn = self.latest_conn(self.page)
+        if conn != self.conn:
+            return f"the page's connection changed ({self.conn} → {conn})"
         return None
 
     def wait_for(self, pred: Callable[[], Optional[dict]], timeout: float) -> Optional[dict]:
         end = self.clock() + timeout
         while self.clock() < end:
-            self.tail.poll()
-            if self.wdtail:
-                self.wdtail.poll()
-            self.guard()
+            self.tick()
             hit = pred()
             if hit is not None:
                 return hit
             self.sleep(POLL_S)
         return None
 
+    def tick(self) -> None:
+        self.tail.poll()
+        if self.wdtail:
+            self.wdtail.poll()
+        self.guard()
+
+    def follow(self) -> None:
+        """The bounded follow-up before an on-the-spot judgement: the load's
+        follow-up (X + 1 s), the telemetry batch (2 s), the coalescing."""
+        end = self.clock() + self.t["follow"]
+        while self.clock() < end:
+            self.tick()
+            self.sleep(POLL_S)
+
     def note(self, step: dict) -> None:
         self.steps.append(step)
         self.write()
 
+    def frames(self) -> list[dict]:
+        return list(getattr(self.gw, "frames_log", []) or [])
+
     def save_trace(self, boots: list[dict], hb_lines: list[str]) -> None:
         """The run's own copy: the processes' boot records (the monotonic
         anchors) and every record read since the session began; the
-        gateway's [HB…] lines of the session."""
+        gateway's [HB…] lines of the session; the watchdog log's reads; the
+        driver's own status frames (a run phase's proof)."""
         self.out.mkdir(parents=True, exist_ok=True)
         with open(self.out / "trace.ndjson", "w") as f:
             for r in boots + self.tail.records:
                 f.write(json.dumps(r) + "\n")
         (self.out / "logs").mkdir(exist_ok=True)
         if self.wdtail:
-            (self.out / "watchdog_lines.json").write_text(json.dumps(self.wdtail.lines))
+            (self.out / "watchdog_reads.json").write_text(json.dumps({"head": self.wdtail.head, "reads": self.wdtail.reads}))
+        (self.out / "driver_status.json").write_text(json.dumps(self.frames()))
         (self.out / "logs" / "gateway.log").write_text("\n".join(hb_lines) + "\n")
 
     def write(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
         tmp = self.out / "session.json.tmp"
         tmp.write_text(json.dumps({"target": "vm", "device": self.device_id, "build": self.build, "started": self.started,
-                                   "page": self.page, "breach": self.breach, "steps": self.steps}, indent=2, default=str))
+                                   "page": self.page, "conn": self.conn, "breach": self.breach, "steps": self.steps},
+                                  indent=2, default=str))
         tmp.replace(self.out / "session.json")
+
+    # ── the on-the-spot judgement (R566 MT-I89) ──
+    def _evaluate(self, rec: dict) -> dict:
+        """guided_report on what has been read so far: the phase's own rows,
+        the step's span, the gateway events, the watchdog reads, the
+        driver's frames."""
+        trace = self.boots + self.tail.records
+        rows = gr.page_rows(trace, self.page)
+        if rec.get("kind") == "action":
+            mine = [a for a in rows.get("action", []) if rec.get("req_id") is not None and a.get("req_id") == rec["req_id"]]
+            if len(mine) != 1:
+                return {"status": "not proven", "problems": [f"{len(mine)} action rows of the request"]}
+            r = gr.action_result(mine[0], rows.get("viewer.perf", []))
+            return {"status": "valid attempt" if r["measurement_valid"] else "not proven", "problems": r["why_not"], "action": r}
+        sp = gr.span_to_page(rows.get("viewer.perf", []), rec["g0"], rec["g1"])
+        wd = {"head": self.wdtail.head, "reads": self.wdtail.reads, "trace": trace} if self.wdtail else None
+        ph = gr.evaluate_phase(rows, {**rec, "span_page": sp}, gr.gateway_events(trace), wd, self.frames())
+        return {"status": ph.get("status"), "problems": ph.get("problems") or ([ph["why"]] if ph.get("why") else []),
+                "targets": ph.get("targets")}
+
+    def judge(self, rec: dict) -> bool:
+        """The marks came: after the follow-up, the measurement is ADMITTED or
+        not. A VALID attempt that misses a target is admitted (it stays, no
+        repetition); missing evidence is not (a new named attempt)."""
+        self.follow()
+        ev = self.evaluate(rec)
+        rec["measurement"] = ev.get("status")
+        rec["problems"] = ev.get("problems")
+        if ev.get("targets"):
+            rec["targets"] = ev["targets"]
+        return ev.get("status") == "valid attempt"
 
     # ── the steps ──
     def _mark_after(self, mark_kind: str, t_g: float, **match) -> Callable[[], Optional[dict]]:
-        """The page's first `mark` of `mark_kind` received after gateway time t_g
-        (the trace's own receipt stamp — a search bound, not an edge)."""
+        """The page's first `mark` of `mark_kind` received after gateway time
+        t_g (the trace's receipt stamp — a SEARCH window only: a mark made up
+        to the telemetry batch before the prompt may be found; the judgement
+        binds the phase by the page's own clock)."""
         def pred():
             for r in self.rows("mark"):
                 if r.get("mark") == mark_kind and r.get("t_wall_ns", 0) >= (self.wall_of(t_g)) and all(r.get(k) == v for k, v in match.items()):
@@ -379,28 +505,40 @@ class Session:
         clocks, read together now: a search bound only)."""
         return (self.wall() * 1000 - (self.g() - t_g)) * 1e6
 
-    def step(self, name: str, kind: str, mode: str, run: Callable[[dict], bool]) -> dict:
+    def step(self, name: str, kind: str, mode: str, run: Callable[[dict], bool], extra: Optional[dict] = None,
+             may_retry: Callable[[], bool] = lambda: True) -> dict:
+        rec: dict = {}
         for attempt in range(1, self.attempts + 1):
-            rec = {"name": f"{mode}-{name}", "kind": kind, "mode": mode, "attempt": attempt, "page": self.page}
-            ok = run(rec)
+            if attempt > 1 and not may_retry():
+                break
+            rec = {"name": f"{mode}-{name}", "kind": kind, "mode": mode, "attempt": attempt, "page": self.page, **(extra or {})}
+            try:
+                ok = run(rec)
+            except RunEnded as e:
+                ok, rec["why"] = False, str(e)
+            rec["marks"] = "confirmed" if ok else "not confirmed"
             gone = self.still_bound()
             if gone:
                 rec.update(outcome="discarded", why=gone)
                 self.note(rec)
                 self.bind()
                 continue
-            rec["outcome"] = "confirmed" if ok else "not confirmed"
+            if not ok:
+                rec["outcome"] = "not admitted"
+                self.note(rec)
+                continue
+            admitted = self.judge(rec)
+            rec["outcome"] = "admitted" if admitted else "not admitted"
             self.note(rec)
-            if ok:
+            if admitted:
                 return rec
         return rec
 
     def sim(self, mode: str) -> bool:
         on = mode == "check"
         prompt = PROMPTS["sim_on" if on else "sim_off"]
-
-        def run(rec):
-            rec["g0"] = self.g()
+        for attempt in range(1, self.attempts + 1):
+            rec = {"name": f"{mode}-sim", "kind": "sim", "mode": mode, "attempt": attempt, "page": self.page, "g0": self.g()}
             self.op.prompt(rec["name"], prompt)
             hit = self.wait_for(self._mark_after("sim", rec["g0"], on=on), self.t["sim"])
             # the state may already be the wanted one (no edge): the LATEST
@@ -409,26 +547,27 @@ class Session:
                 rows = self.rows("viewer.perf")
                 hit = rows[-1] if rows and (rows[-1].get("marks") or {}).get("sim") == on else None
             rec["g1"] = self.g()
-            return hit is not None
-        return self.step("sim", "sim", mode, run)["outcome"] == "confirmed"
+            rec["outcome"] = "confirmed" if hit is not None else "not confirmed"
+            self.note(rec)
+            if hit is not None:
+                return True
+        return False
 
     def idle(self, mode: str) -> None:
         def run(rec):
-            self.op.prompt(f"{mode}-idle", PROMPTS["idle"])
+            self.op.prompt(rec["name"], PROMPTS["idle"])
             rec["g0"] = self.g()
             end = self.clock() + self.t["idle"]
             while self.clock() < end:
-                self.tail.poll()
-                if self.wdtail:
-                    self.wdtail.poll()
-                self.guard()
+                self.tick()
                 self.sleep(POLL_S)
             rec["g1"] = self.g()
-            print(f"PROMPT {mode}-idle-end: Idle is over — thank you.", flush=True)
-            return True           # the report decides absence from the page's rows
+            print(f"PROMPT {rec['name']}-end: Idle is over — thank you.", flush=True)
+            return True           # absence is judged from the page's rows (judge)
         self.step("idle", "idle", mode, run)
 
-    def camera(self, mode: str, name: str = "camera", kind: str = "camera") -> None:
+    def camera(self, mode: str, name: str = "camera", kind: str = "camera", extra: Optional[dict] = None,
+               may_retry: Callable[[], bool] = lambda: True) -> dict:
         def run(rec):
             rec["g0"] = self.g()
             self.op.prompt(rec["name"], PROMPTS["run_camera" if kind == "run_camera" else "camera"])
@@ -459,7 +598,7 @@ class Session:
                     return False
             rec["g1"] = self.g()
             return True
-        self.step(name, kind, mode, run)
+        return self.step(name, kind, mode, run, extra, may_retry)
 
     def dialog(self, mode: str) -> None:
         def run(rec):
@@ -489,6 +628,8 @@ class Session:
         return self.wait_for(lambda: {} if pred() else None, timeout) is not None
 
     def action_after(self, action: str, t_g: float) -> Callable[[], Optional[dict]]:
+        """The page's COMPLETE action row (it goes out once its press was
+        released) of `action` received after t_g — a search window."""
         def pred():
             for r in self.rows("action"):
                 if r.get("action") == action and r.get("t_wall_ns", 0) >= self.wall_of(t_g) and r.get("outcome") != "not_fired":
@@ -496,39 +637,76 @@ class Session:
             return None
         return pred
 
-    def run_phase(self, mode: str) -> None:
-        rec = {"name": f"{mode}-run", "kind": "run", "mode": mode, "page": self.page, "g0": self.g()}
+    def run_id(self):
+        rb = getattr(self.gw, "run_basis", None) or {}
+        return rb.get("run_id") if rb.get("state") == "sent" else None
+
+    def start_run(self) -> Optional[object]:
+        """The driver's own start (armed for it; every send admitted); the
+        run id once it runs."""
         if self.interp() != INTERP_IDLE:
             raise Refused("the interpreter is not idle before the run")
         self.armed_for(lambda: self.admitted(lambda: self.gw.start_program("cycle_start", consent_kind="unchecked")))
         if not self.wait_state(self.running, self.t["running"]):
-            rec.update(outcome="not running", g1=self.g()); self.note(rec)
-            return
-        rec["started_g"] = self.g()
+            return None
+        return self.run_id()
+
+    def tap(self, mode: str, action: str, rec_extra: dict) -> tuple[dict, bool]:
+        """One prompted tap: its complete action row, its state effect, the
+        on-the-spot judgement of its row."""
+        rec = {"name": f"{mode}-{action}", "kind": "action", "action": action, "mode": mode, "page": self.page,
+               "g0": self.g(), **rec_extra}
+        self.op.prompt(rec["name"], PROMPTS[action])
+        row = self.wait_for(self.action_after(action, rec["g0"]), self.t["action"])
+        rec.update(g1=self.g(), req_id=(row or {}).get("req_id"), marks="confirmed" if row else "not confirmed")
+        admitted = False
+        if row is not None:
+            admitted = self.judge(rec)
+        rec["outcome"] = "admitted" if admitted else "not admitted"
         self.note(rec)
+        return rec, admitted
+
+    def run_phase(self, mode: str) -> None:
+        rec = {"name": f"{mode}-run", "kind": "run", "mode": mode, "page": self.page, "g0": self.g()}
+        run_id = self.start_run()
+        rec.update(run_id=run_id, started_g=self.g(), outcome="running" if run_id is not None else "not running")
+        self.note(rec)
+        if run_id is None:
+            return
         try:
-            self.camera(mode, "run-camera", "run_camera")
-            # a Pause tap, confirmed by the paused state
-            pause = {"name": f"{mode}-pause", "kind": "action", "action": "pause", "mode": mode, "page": self.page, "g0": self.g()}
-            self.op.prompt(pause["name"], PROMPTS["pause"])
-            row = self.wait_for(self.action_after("pause", pause["g0"]), self.t["action"])
-            paused = self.wait_state(lambda: (self.gw.status or {}).get("paused") is True, self.t["effect"])
-            pause.update(g1=self.g(), outcome="confirmed" if row and paused else "not confirmed", req_id=(row or {}).get("req_id"))
-            self.note(pause)
-            if paused:
-                self.armed_for(lambda: self.send("cycle_resume"))
-                if not self.wait_state(self.running, self.t["running"]):
-                    self.note({"name": f"{mode}-resume", "outcome": "not running", "g": self.g()})
-                    return
-            if not self.running():
-                return
-            # an Abort tap from the RUNNING program
-            ab = {"name": f"{mode}-abort", "kind": "action", "action": "abort", "mode": mode, "page": self.page, "g0": self.g()}
-            self.op.prompt(ab["name"], PROMPTS["abort"])
-            row = self.wait_for(self.action_after("abort", ab["g0"]), self.t["action"])
-            idle = self.wait_state(lambda: self.interp() == INTERP_IDLE, self.t["effect"])
-            ab.update(g1=self.g(), outcome="confirmed" if row and idle else "not confirmed", req_id=(row or {}).get("req_id"))
-            self.note(ab)
+            # the camera during the run: the run's identity and its running
+            # through every attempt (a stop ends the step — no repetition)
+            self.run_required = True
+            try:
+                self.camera(mode, "run-camera", "run_camera", extra={"run_id": run_id}, may_retry=self.running)
+            finally:
+                self.run_required = False
+            # a Pause tap; after one not admitted the driver resumes and asks again
+            for attempt in range(1, self.attempts + 1):
+                if not self.running():
+                    break
+                _, ok = self.tap(mode, "pause", {"attempt": attempt, "run_id": run_id})
+                if self.wait_state(lambda: (self.gw.status or {}).get("paused") is True, 2):
+                    self.armed_for(lambda: self.send("cycle_resume"))
+                    if not self.wait_state(self.running, self.t["running"]):
+                        self.note({"name": f"{mode}-resume", "outcome": "not running", "g": self.g()})
+                        return
+                if ok:
+                    break
+            # an Abort tap from the RUNNING program; one not admitted: a new run, asked again
+            for attempt in range(1, self.attempts + 1):
+                if not self.running():
+                    run_id = self.start_run()
+                    self.note({"name": f"{mode}-run", "kind": "run", "mode": mode, "page": self.page, "run_id": run_id,
+                               "attempt": attempt, "outcome": "running" if run_id is not None else "not running", "g": self.g()})
+                    if run_id is None:
+                        return
+                _, ok = self.tap(mode, "abort", {"attempt": attempt, "run_id": run_id})
+                self.wait_state(lambda: self.interp() == INTERP_IDLE, self.t["effect"])
+                if ok:
+                    break
+                if self.interp() not in (None, INTERP_IDLE):
+                    self.backstop_abort("the Abort tap did not end the run")
         finally:
             if self.interp() not in (None, INTERP_IDLE) and not self.gw.error:
                 self.backstop_abort("the run did not end by the operator's Abort")
@@ -555,13 +733,24 @@ def make_client(token: str):
             super().__init__(tok, session="checks-guided", auto_confirm=False)
             self.clients = []
             self.last_frame = time.monotonic()
+            # every status frame's publication and state (a run phase's proof
+            # that the program ran through its window — R566 MT-I89)
+            self.frames_log = []
 
         def take(self, msg, confirmed=None):
-            if msg.get("type") in ("status", "status_delta"):
+            status_frame = msg.get("type") in ("status", "status_delta")
+            if status_frame:
                 self.last_frame = time.monotonic()
                 if isinstance(msg.get("clients"), list):
                     self.clients = msg["clients"]
-            return super().take(msg, confirmed)
+            out = super().take(msg, confirmed)
+            tb = msg.get("trip_basis") if status_frame else None
+            if isinstance(tb, dict) and isinstance(tb.get("gen"), int) and isinstance(tb.get("t_pub"), (int, float)):
+                rb = self.run_basis or {}
+                self.frames_log.append({"gen": tb["gen"], "t_pub_ms": round(tb["t_pub"] * 1000, 3), "r": round(self.last_frame * 1000, 1),
+                                        "interp": self.status.get("interp_state"), "paused": self.status.get("paused"),
+                                        "run_id": rb.get("run_id") if rb.get("state") == "sent" else None})
+            return out
     return GuidedClient(token)
 
 
@@ -652,7 +841,7 @@ def main(argv=None) -> int:
         gw.start(arm=False)
         op = PlaywrightOperator(a.stand_in_url, a.stand_in_arg) if a.operator == "playwright" else ChatOperator()
         sess = Session(gw, tail, op, device_id=a.device, build=build, out=out, program=a.program, attempts=a.attempts,
-                       wdtail=wdtail)
+                       wdtail=wdtail, boots=boots)
         try:
             sess.armed_for(lambda: sess.send("load_file", path=a.program))
             sess.run()

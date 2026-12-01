@@ -133,8 +133,12 @@ def bind_phase(rows: list[dict], entry: float, exit_: float) -> Binding:
     if max(gaps) > PAIR_GAP_MS:
         return Binding(False, f"a heartbeat pair gap over {PAIR_GAP_MS // 1000} s in the phase (largest {max(gaps):.0f} ms)",
                        relation=rel, pairs_before=len(before))
-    # later pairs: contradict only, never narrow
-    later = [p for p in pairs if p["_page"][0] > entry and p["_page"][0] <= hi_w]
+    # every OTHER pair around the phase — later ones, and those straddling the
+    # entry (p_lo < E < p_hi) or the window's start (R566 MT-I85): they can
+    # only contradict the fixed relation, never narrow it; an uncertain edge
+    # never hides contradicting evidence
+    used = {id(p) for p in before}
+    later = [p for p in pairs if id(p) not in used and p["_page"][1] >= lo_w and p["_page"][0] <= hi_w]
     for p in later:
         if not rel.overlaps(*p["_theta"]):
             return Binding(False, "a later heartbeat pair contradicts the relation fixed at the entry (a clock step)",
@@ -181,11 +185,15 @@ def worker_relation(exchanges: list[dict], instance: str, entry: float,
 
 def worker_contradiction(exchanges: list[dict], instance: str, rel: Relation, entry: float, until: float,
                          slack: Optional[float] = None) -> Optional[dict]:
-    """A later exchange (after the entry, up to `until`) that contradicts
-    the fixed relation — the phase's source times are then unbound."""
+    """An exchange not used for the fixed relation — answered after the entry,
+    INCLUDING one that straddles it (p0 < E < p1, R566 MT-I85) — up to
+    `until`, that contradicts the fixed relation: the phase's source times
+    are then unbound. It never narrows the relation."""
     slack = WORKER_SLACK_MS if slack is None else slack
     for e in exchanges:
-        if e.get("instance") != instance or e.get("p0") is None or not (entry < e["p0"] <= until):
+        if e.get("instance") != instance or e.get("p0") is None or e.get("p1") is None:
+            continue
+        if not (e["p1"] > entry and e["p0"] <= until):
             continue
         lo, hi = e["w"] - e["p1"] - slack, e["w"] - e["p0"] + slack
         if not rel.overlaps(lo, hi):

@@ -28,6 +28,7 @@ class World:
         self.trace, self.page, self.device, self.build = trace, page, device, build
         self.events: list[tuple[float, callable]] = []
         self.next_perf = 0.0
+        self.conn = 1
         self.seq = 0
         self.gid = 0
         trace.write_text("")
@@ -44,7 +45,7 @@ class World:
             if self.t >= self.next_perf:
                 for pg in [self.page] + getattr(self, "extra_pages", []):
                     keep, self.page = self.page, pg
-                    self.row("viewer.perf", {"device": self.device, "build": self.build, "conn": 1, "win_start": 0, "win_end": 0,
+                    self.row("viewer.perf", {"device": self.device, "build": self.build, "conn": self.conn, "win_start": 0, "win_end": 0,
                                              "marks": {"sim": getattr(self, "sim", None)}})
                     self.page = keep
                 self.next_perf = self.t + 3
@@ -75,6 +76,8 @@ class FakeGateway:
         self.status = {"interp_state": 1, "paused": False}
         self.requests: list[tuple[str, dict]] = []
         self.armed = False
+        self.run_basis = None
+        self.runs = 0
 
     @property
     def last_frame(self): return self.w.t
@@ -93,16 +96,19 @@ class FakeGateway:
         self.requests.append((cmd, {"consent_kind": consent_kind}))
         assert self.armed, "a start only from the driver's own arm"
         self.status.update(interp_state=2, paused=False)
+        self.runs += 1
+        self.run_basis = {"run_id": 40 + self.runs, "state": "sent"}
         return {"ok": True}
 
 
 class StandIn:
     """The operator: acts on prompts as told (`skip`: steps it ignores once
     or always; `late`: a delay)."""
-    def __init__(self, world, gw, skip=(), never=(), late=0.0, reload_at=None):
+    def __init__(self, world, gw, skip=(), never=(), late=0.0, reload_at=None, reconnect_at=None):
         self.w, self.gw, self.skip, self.never, self.late = world, gw, set(skip), set(never), late
         self.prompts: list[str] = []
-        self.reload_at = reload_at
+        self.reload_at, self.reconnect_at = reload_at, reconnect_at
+        self.req = 0
 
     def prompt(self, step, text):
         self.prompts.append(step)
@@ -112,6 +118,9 @@ class StandIn:
         w, d = self.w, self.late
         if self.reload_at == step:
             w.at(d + 1, lambda: setattr(w, "page", "P2"))
+        if self.reconnect_at == step:
+            self.reconnect_at = None
+            w.at(d + 1, lambda: setattr(w, "conn", w.conn + 1))
         if step.endswith("-sim"):
             on = step.startswith("check")
             w.at(d + 2, lambda: (setattr(w, "sim", on), w.mark("sim", on=on)))
@@ -124,20 +133,30 @@ class StandIn:
             w.at(d + 2, lambda: w.mark("dialog", state="open", id="dlg-1", title="Settings"))
             w.at(d + 27, lambda: w.mark("dialog", state="closed", id="dlg-1", title="Settings"))
         elif step.endswith("pause"):
-            w.at(d + 2, lambda: (w.row("action", {"action": "pause", "outcome": "done", "req_id": "t-1"}),
+            self.req += 1
+            rid = f"t-{self.req}"
+            w.at(d + 2, lambda: (w.row("action", {"action": "pause", "outcome": "done", "req_id": rid}),
                                  self.gw.status.update(paused=True, interp_state=3)))
         elif step.endswith("abort"):
-            w.at(d + 2, lambda: (w.row("action", {"action": "abort", "outcome": "done", "req_id": "t-2"}),
+            self.req += 1
+            rid = f"t-{self.req}"
+            w.at(d + 2, lambda: (w.row("action", {"action": "abort", "outcome": "done", "req_id": rid}),
                                  self.gw.status.update(paused=False, interp_state=1)))
 
 
-def session(tmp_path, **op):
+VALID = {"status": "valid attempt", "problems": []}
+
+
+def session(tmp_path, evaluate=None, **op):
+    """The fake world; the on-the-spot judgement a stub (VALID unless the test
+    says otherwise) — the real one runs in test_the_driver_session_goes_through_the_report."""
     w = World(tmp_path / "trace.ndjson")
     gw = FakeGateway(w)
     stand = StandIn(w, gw, **op)
     w.sleep(3.5)   # the page's first rows
     s = cg.Session(gw, cg.TraceTail(w.trace, from_end=False), stand, device_id="D", build="index-X.js",
-                   out=tmp_path / "run", clock=w.clock, sleep=w.sleep, wall=w.wall)
+                   out=tmp_path / "run", clock=w.clock, sleep=w.sleep, wall=w.wall,
+                   evaluate=evaluate or (lambda rec: dict(VALID)))
     return w, gw, stand, s
 
 
@@ -150,10 +169,9 @@ def test_the_whole_sequence_with_a_willing_operator(tmp_path):
     s.run()
     out = steps(s)
     for mode in ("baseline", "check"):
-        for name in ("sim", "camera", "dialog", "run-camera"):
-            assert (f"{mode}-{name}", 1, "confirmed") in out, (mode, name, out)
-        assert any(n == f"{mode}-pause" and o == "confirmed" for n, _, o in out)
-        assert any(n == f"{mode}-abort" and o == "confirmed" for n, _, o in out)
+        assert (f"{mode}-sim", 1, "confirmed") in out
+        for name in ("camera", "dialog", "run-camera", "pause", "abort", "idle"):
+            assert (f"{mode}-{name}", 1, "admitted") in out, (mode, name, out)
     cmds = [c for c, _ in gw.requests]
     assert "mdi" not in cmds, "never a prompt through MDI"
     assert cmds.count("cycle_start") == 2 and cmds.count("cycle_resume") == 2
@@ -162,23 +180,50 @@ def test_the_whole_sequence_with_a_willing_operator(tmp_path):
     arms = [kw["armed"] for c, kw in gw.requests if c == "arm"]
     assert arms == [True, False] * 4 and not gw.armed
     saved = json.loads((tmp_path / "run" / "session.json").read_text())
-    assert saved["page"] == "P" and saved["breach"] is None
+    assert saved["page"] == "P" and saved["conn"] == 1 and saved["breach"] is None
     assert all("g0" in x and "g1" in x for x in saved["steps"] if x.get("kind") in ("camera", "dialog", "idle", "run_camera"))
+    # the run phase's steps carry the run the driver started
+    assert {x.get("run_id") for x in saved["steps"] if x.get("kind") in ("run_camera", "action")} == {41, 42}
+    # the marks and the measurement are apart (R566 MT-I89)
+    cam = next(x for x in saved["steps"] if x["name"] == "check-camera")
+    assert cam["marks"] == "confirmed" and cam["measurement"] == "valid attempt"
 
 
 def test_a_refused_prompt_gets_a_new_named_attempt(tmp_path):
     w, gw, stand, s = session(tmp_path, skip=("baseline-camera",))
     s.run(modes=("baseline",))
     out = steps(s)
-    assert ("baseline-camera", 1, "not confirmed") in out and ("baseline-camera", 2, "confirmed") in out
+    assert ("baseline-camera", 1, "not admitted") in out and ("baseline-camera", 2, "admitted") in out
 
 
 def test_a_late_operator_is_not_confirmed_and_a_missing_confirmation_stays_named(tmp_path):
     w, gw, stand, s = session(tmp_path, never=("baseline-dialog",))
     s.run(modes=("baseline",))
     out = steps(s)
-    assert [o for n, _, o in out if n == "baseline-dialog"] == ["not confirmed", "not confirmed"]
+    assert [o for n, _, o in out if n == "baseline-dialog"] == ["not admitted", "not admitted"]
+    assert all(x["marks"] == "not confirmed" for x in s.steps if x.get("name") == "baseline-dialog")
     assert stand.prompts.count("baseline-dialog") == 2
+
+
+def test_r566_missing_evidence_on_the_spot_is_a_new_named_attempt_a_valid_bad_one_stays(tmp_path):
+    seen = []
+
+    def judge(rec):
+        seen.append((rec["name"], rec["attempt"]))
+        if rec["name"] == "baseline-camera" and rec["attempt"] == 1:
+            return {"status": "not proven", "problems": ["camera activity 9.0 s < 15 s"]}
+        if rec["name"] == "baseline-dialog":
+            return {"status": "valid attempt", "problems": [], "targets": {"status_age_p95_lt_50": "NOT MET"}}
+        return dict(VALID)
+    w, gw, stand, s = session(tmp_path, evaluate=judge)
+    s.run(modes=("baseline",))
+    out = steps(s)
+    assert ("baseline-camera", 1, "not admitted") in out and ("baseline-camera", 2, "admitted") in out
+    assert [o for n, _, o in out if n == "baseline-dialog"] == ["admitted"], "a valid attempt that misses a target is kept"
+    first = next(x for x in s.steps if x["name"] == "baseline-camera")
+    assert first["problems"] == ["camera activity 9.0 s < 15 s"], "the first attempt stays with its numbers"
+    dlg = next(x for x in s.steps if x["name"] == "baseline-dialog")
+    assert dlg["targets"] == {"status_age_p95_lt_50": "NOT MET"}
 
 
 def test_an_abort_tap_that_never_comes_ends_by_the_backstop(tmp_path):
@@ -187,7 +232,41 @@ def test_an_abort_tap_that_never_comes_ends_by_the_backstop(tmp_path):
     cmds = [c for c, _ in gw.requests]
     assert cmds[-2:] == ["abort", "arm"] and gw.requests[-1][1] == {"armed": False}
     assert any(x.get("name") == "backstop-abort" for x in s.steps)
+    assert [o for n, _, o in steps(s) if n == "baseline-abort"] == ["not admitted", "not admitted"]
+    assert cmds.count("cycle_start") == 2, "a new run for the repeated Abort"
     assert gw.status["interp_state"] == 1
+
+
+def test_r566_a_pause_not_admitted_is_resumed_and_asked_again(tmp_path):
+    def judge(rec):
+        return {"status": "not proven", "problems": ["no effect after the fire"]} if (rec["name"], rec["attempt"]) == ("baseline-pause", 1) else dict(VALID)
+    w, gw, stand, s = session(tmp_path, evaluate=judge)
+    s.run(modes=("baseline",))
+    out = steps(s)
+    assert [o for n, _, o in out if n == "baseline-pause"] == ["not admitted", "admitted"]
+    assert [c for c, _ in gw.requests].count("cycle_resume") == 2
+
+
+def test_r566_the_run_ending_during_the_run_camera_ends_the_step(tmp_path):
+    w, gw, stand, s = session(tmp_path)
+    plain = stand.prompt
+
+    def prompt(step, text):
+        plain(step, text)
+        if step.endswith("run-camera"):
+            w.at(10, lambda: gw.status.update(interp_state=1))     # the program ends mid-gesture
+    stand.prompt = prompt
+    s.run(modes=("baseline",))
+    rc = [x for x in s.steps if x.get("name") == "baseline-run-camera"]
+    assert len(rc) == 1 and rc[0]["outcome"] == "not admitted" and "stopped" in rc[0]["why"]
+
+
+def test_r566_a_connection_change_of_the_same_page_discards_the_attempt(tmp_path):
+    w, gw, stand, s = session(tmp_path, reconnect_at="baseline-dialog")
+    s.run(modes=("baseline",))
+    out = steps(s)
+    assert ("baseline-dialog", 1, "discarded") in out and ("baseline-dialog", 2, "admitted") in out
+    assert s.page == "P" and s.conn == 2
 
 
 def test_another_client_armed_is_a_breach(tmp_path):
@@ -237,19 +316,40 @@ def test_the_fixture_proposal():
 
 
 def test_the_watchdog_log_is_read_with_the_gateway_clock(tmp_path):
+    """R566 MT-I87: each read stamped before AND after itself; a missing file,
+    a rotation and a shorter file are failed reads, never empty ones."""
     log = tmp_path / "hal_watchdog.log"
     log.write_text("[HB-RECV] +10ms watchdog ready\n")
     t = {"ms": 1000.0}
-    lt = cg.LogTail(log, lambda: t["ms"])
-    t["ms"] = 1250.0
+
+    def clock():
+        t["ms"] += 1.0          # every stamp a moment later: before < after
+        return t["ms"]
+    lt = cg.LogTail(log, clock)
+    assert lt.head["line"].startswith("[HB-RECV]") and lt.head["ino"] == log.stat().st_ino
     with open(log, "a") as f:
         f.write("[HB-RISING] +5000ms True-to-True gap 260ms\n")
     lt.poll()
-    t["ms"] = 2600.0
-    lt.poll()                       # nothing new: a read kept (the reads span)
-    lines = [l for l in lt.lines if l["line"]]
-    assert lines == [{"t_prev": 1000.0, "t_read": 1250.0, "line": "[HB-RISING] +5000ms True-to-True gap 260ms"}]
-    assert lt.lines[-1]["t_read"] == 2600.0, "the line before the session is not taken; a quiet read is kept"
+    lt.poll()
+    a, b = lt.reads
+    assert a["ok"] and a["lines"] == ["[HB-RISING] +5000ms True-to-True gap 260ms"] and a["t_before"] < a["t_after"]
+    assert b["ok"] and b["lines"] == [] and b["t_before"] > a["t_after"]
+    log.write_text("short\n")                          # truncated in place
+    lt.poll()
+    assert not lt.reads[-1]["ok"] and "shorter" in lt.reads[-1]["why"]
+    log.unlink()
+    lt.poll()
+    assert not lt.reads[-1]["ok"]
+    log.write_text("[HB-RECV] +1ms watchdog ready\n")   # recreated: another inode (most file systems)
+    lt.poll()
+    assert not lt.reads[-1]["ok"]
+
+
+def test_a_log_that_never_existed_reads_nothing_successfully(tmp_path):
+    lt = cg.LogTail(tmp_path / "never.log", lambda: 0.0)
+    for _ in range(5):
+        lt.poll()
+    assert lt.head["ino"] is None and not any(r["ok"] for r in lt.reads)
 
 
 def test_the_driver_session_goes_through_the_report(tmp_path):
@@ -299,4 +399,99 @@ def test_a_trackpad_scroll_is_a_camera_attempt(tmp_path):
     s.op = type("Op", (), {"prompt": staticmethod(wheel_operator)})()
     s.bind()
     s.camera("check")
-    assert ("check-camera", 1, "confirmed") in steps(s)
+    assert ("check-camera", 1, "admitted") in steps(s)
+
+
+def test_the_real_on_the_spot_judgement_runs_on_the_session_rows(tmp_path):
+    """No stub: guided_report judges each attempt from the rows read so far —
+    the fake page has no heartbeat pairs, so nothing is admitted, and every
+    step says why."""
+    w = World(tmp_path / "trace.ndjson")
+    gw = FakeGateway(w)
+    stand = StandIn(w, gw)
+    w.sleep(3.5)
+    s = cg.Session(gw, cg.TraceTail(w.trace, from_end=False), stand, device_id="D", build="index-X.js",
+                   out=tmp_path / "run", clock=w.clock, sleep=w.sleep, wall=w.wall)
+    s.bind()
+    s.camera("baseline")
+    cam = [x for x in s.steps if x.get("name") == "baseline-camera"]
+    assert [x["outcome"] for x in cam] == ["not admitted", "not admitted"]
+    assert all(x["marks"] == "confirmed" and x["measurement"] == "not proven" and x["problems"] for x in cam)
+
+
+# ═══ R566 MT-I88: the admission at EVERY send, with the REAL start helper ═══
+def real_client():
+    sys.path.insert(0, str(cg.WT / "scripts"))
+    from test_support.live_session import SimulatorClient
+    return SimulatorClient("dummy", auto_confirm=False)
+
+
+def test_r566_a_trip_with_the_start_question_sends_no_consent(tmp_path):
+    client = real_client()
+    sent = []
+
+    def wire(command):
+        sent.append(dict(command))
+        if len(sent) == 1:
+            client.safety_trip = {"id": 1}            # the trip arrives with the ask
+            client.replies.put({"cmd": "cycle_start", "ok": False, "ask": {"ask_id": 3, "offers": ["unchecked"]}})
+        else:
+            client.replies.put({"cmd": command["cmd"], "ok": True})
+    client.send = wire
+    sess = cg.Session(client, None, None, device_id="D", build="B", out=tmp_path)
+    with pytest.raises(cg.NotAdmitted):
+        sess.admitted(lambda: client.start_program("cycle_start", consent_kind="unchecked"))
+    assert [c["cmd"] for c in sent] == ["cycle_start"] and "consent" not in sent[0], "no consent after the trip"
+    # the backstop's abort and disarm still go out; a heartbeat too
+    client.send({"cmd": "heartbeat"})
+    client.replies.put({"cmd": "abort", "ok": True})
+    client.request("abort")
+    client.send({"cmd": "arm", "armed": False})
+    assert [c["cmd"] for c in sent] == ["cycle_start", "heartbeat", "abort", "arm"]
+    with pytest.raises(cg.NotAdmitted):
+        client.send({"cmd": "arm", "armed": True})
+    with pytest.raises(cg.NotAdmitted):
+        client.send({"cmd": "cycle_resume"})
+
+
+def test_r566_a_lost_link_between_ask_and_consent_sends_no_consent(tmp_path):
+    client = real_client()
+    sent = []
+
+    def wire(command):
+        sent.append(dict(command))
+        client.replies.put({"cmd": "cycle_start", "ok": False, "ask": {"ask_id": 3, "offers": ["unchecked"]}})
+        client.error = "synthetic connection lost"
+    client.send = wire
+    sess = cg.Session(client, None, None, device_id="D", build="B", out=tmp_path)
+    with pytest.raises((cg.NotAdmitted, RuntimeError)):
+        sess.admitted(lambda: client.start_program("cycle_start", consent_kind="unchecked"))
+    assert [c["cmd"] for c in sent] == ["cycle_start"]
+
+
+def test_r566_the_control_without_a_trip_sends_the_consent(tmp_path):
+    client = real_client()
+    sent = []
+
+    def wire(command):
+        sent.append(dict(command))
+        client.replies.put({"cmd": "cycle_start", "ok": len(sent) > 1, **({} if len(sent) > 1 else {"ask": {"ask_id": 3, "offers": ["unchecked"]}})})
+    client.send = wire
+    sess = cg.Session(client, None, None, device_id="D", build="B", out=tmp_path)
+    sess.admitted(lambda: client.start_program("cycle_start", consent_kind="unchecked"))
+    assert [c.get("consent", {}).get("kind") for c in sent] == [None, "unchecked"]
+
+
+def test_a_breach_during_the_run_ends_it_by_the_backstop(tmp_path):
+    w, gw, stand, s = session(tmp_path)
+    plain = stand.prompt
+
+    def prompt(step, text):
+        plain(step, text)
+        if step.endswith("run-camera"):
+            w.at(5, lambda: gw.clients.append({"ip": "10.0.0.9", "armed": True}))
+    stand.prompt = prompt
+    with pytest.raises(cg.Breach):
+        s.run(modes=("baseline",))
+    assert any(x.get("name") == "backstop-abort" for x in s.steps)
+    assert [c for c, _ in gw.requests][-2:] == ["abort", "arm"] and gw.status["interp_state"] == 1

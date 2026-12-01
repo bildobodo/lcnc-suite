@@ -166,10 +166,12 @@ capture came before the window's end).
   `change` events inside it, coalesced per frame, its gaps over 100 ms with
   their edges; `camera_start`; `dialog` open/closed from the modal registry;
   `sim` as adopted; `env` once), `browser.action` (`actionTelemetry.ts` —
-  Start / Pause / Resume / Abort: press, release, fire, the page's RECEIPT of
-  the worker's `sent`, the reply, the adopted status that first shows the
-  effect with its publication `gen`/`t_pub` and the publication received
-  before it, the recording's lower bound), `browser.collision.progress`
+  Start / Pause / Resume / Abort: the press of the CONTROL that dispatched it
+  (MachineBtn's `dispatchFromControl` — never one guessed by time), its
+  release, fire, the page's RECEIPT of the worker's `sent`, the reply, the
+  first adopted status after the fire of the same connection and run that
+  shows the effect and the next one, with their publication `gen`/`t_pub` and
+  the publication received before each — the recording's lower bound), `browser.collision.progress`
   (`viewer/collisionProgress.ts` — each worker instance's OWN words, every
   word once with its counter, source time and receipt; the expected shard
   set) and `browser.collision.clock` (one exchange per instance every 5 s:
