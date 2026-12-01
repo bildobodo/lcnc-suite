@@ -14010,3 +14010,26 @@ Kopf **`3a039ed9`** (`feat/probe-lock-wait`, 1 Commit auf `ca6e39ec`).
 - Die LAN-Sim steht auf `3a039ed9` (Rückgabe `complete`).
 
 **An der Maschine ändert sich nichts** (nur Testwerkzeug). Für Merge-Gates gilt weiter: Andere Sitzungen halten die Sperre frei, wie Codex R556 es will. Ein wartender Lauf verzögert den Probe jetzt um höchstens 30 Minuten, statt das Gate zu verlieren.
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Plan v1 · Anfrage R562 · 1. Dezember 2026
+
+Plan: [maschinentag.r562.plan-guided-v1.md](maschinentag.r562.plan-guided-v1.md). Nur Plan, nichts gebaut.
+
+**Ziel:** Ein Treiber für die sichtbare Lastabnahme an einem echten Browser des Operators, nach dem Muster von `bpc/drive2.py` aus dem Oktober.
+- **Ablauf:** Die Schritte kommen als `(MSG, CHECKS: …)` in der WebUI. Der Treiber zeichnet die Phasenfenster auf, die Zahlen kommen aus dem Trace.
+- **Auswertung:** dieselben Instrumente wie die VM-Messung, ausgewertet mit `visible_page()`.
+- **Brauchbar für beides:**
+  - für Q555-1 (a), den Mac vor dem Merge;
+  - für die N100-Lesung vor main (v1 §4.6 Schritt 3 / v2 §3.3: „read for the same instruments“). Diese läuft im **nur lesenden** Modus, die Maschine bewegt der Operator selbst.
+
+**Inhalt:**
+- **Phasen,** je Baseline (Simulation aus) und Check (an): Kamera 20 s, Dialog 20 s, Lauf mit Pause- und Abort-Tap, Leerlauf 20 s. Der Operator schaltet sein eigenes Gerät um, der Treiber schreibt nichts in fremde Profile.
+- **Fixture:** die T8-Fixture innerhalb der Grenzen. Die 330-s-Hintergrundphasen gehören nicht dazu, sie sind auf der VM belegt (R558).
+- **Gleiche Instrumentierung:** Auf der Seite des Operators gibt es gar keine Treiber-Ticks und keine Zeugen-Naht; der Treiber hat dort keinen CDP-Zugriff.
+- **Bericht:** Baseline neben Check. Ohne verkettete Zeilen gilt eine Phase als „nicht belegt“. Ereignisse werden zugeordnet oder bleiben OPEN.
+- **Trockenlauf auf der VM:** Playwright steht für den Operator; das belegt nur den Ablauf, keine Zahlen.
+
+**Fragen:**
+- **Q-G1:** Reichen diese Phasen und Längen für die sichtbare Abnahme?
+- **Q-G2:** Ist „keine Instrumentierung auf der Operator-Seite“ eine zulässige Lesart der gleichen Instrumentierung aus R556?
+- Q555-1 selbst bleibt beim Operator.
