@@ -19,6 +19,7 @@ import { ctl } from "./ctl";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
 import { announcement, fulfillPreview, loadOf, publishFile, routeText } from "./programFixture";
 import { evaluatePhase, type PhaseVerdict, type ShardId } from "./phaseProof";
+import { ASK, PERMS_ALL, dialog as startDialog } from "./startAskFixture";
 
 const MODEL = new URL("../../examples/sim_config/machine-5axis-xyzac/", import.meta.url);
 const machine = JSON.parse(readFileSync(new URL("machine.json", MODEL), "utf8"));
@@ -206,6 +207,33 @@ test("G3: the check computes through an open dialog (phase proof)", async ({ pag
     async () => { await page.getByTitle("Settings", { exact: true }).click(); await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible(); },
     async () => { await page.getByRole("button", { name: "Close settings" }).click(); });
   expect(v.why, `the check computed with the dialog open (largest issue gap ${v.issueGapMs} ms)`).toEqual([]);
+});
+
+// plan checks v1 §5.5: once start-ask and this package share a head, the
+// start question's dialog is G3's case too — the dialog a start opens WHILE
+// the check computes ("check not finished — confirm the start") must not
+// pause, cancel or re-post it (its lines update live, start-ask plan v2 §4.6)
+test("G3: the check computes through the start question's dialog (phase proof)", async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await prepare(page, context, { file: "/g3s.ngc", version: 9302 });
+  await ctl({ op: "status_delta", data: { homed: [1, 1, 1, 1, 1], permissions: PERMS_ALL } });
+  await ctl({ op: "startPolicy", policy: { ask: ASK } });
+  await computing(page);
+  const before = await activity(page);
+  const v = await phase(page, "start dialog",
+    async () => {
+      // Space is Cycle Start on an unfocused document (instant, no hold)
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press("Space");
+      await expect(startDialog(page), "the start question is open").toBeVisible();
+    },
+    async () => {
+      await startDialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(startDialog(page)).toHaveCount(0);
+    });
+  expect(v.why, `the check computed with the start question open (largest issue gap ${v.issueGapMs} ms)`).toEqual([]);
+  expect(await page.evaluate(() => window.__viewerDiag!.getCollisionHoldLog!())).toEqual([]);
+  expect((await activity(page)).starts, "the dialog started no new check").toBe(before.starts);
 });
 
 // ── G6 / G7(a): no product path posts a pause — whoever would post it ───────
