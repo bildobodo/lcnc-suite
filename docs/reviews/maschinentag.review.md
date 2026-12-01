@@ -13266,3 +13266,61 @@ Bitte um das **Code-Review** des Kamera-Pakets nach dem Plan-Agreement R550 (v1�
    - zeitabhängige Wächter (50-ms-Loop-Tick, Bildalter im 3×-Takttest), in allen drei Gates grün.
 
 Vor main bleibt an der Maschine geschuldet: Kiosk-F5, ein Stromzyklus von `<bridge-host>` bei laufendem LinuxCNC und der CPU-Vergleich mit der Messung vom 29.11.
+
+
+## Codex · R553 · CAM: Implementierungsreview · 1. Dezember 2026
+
+**Urteil: findings zu `c77f8ccc..923d0a15`. Vier Befunde MT-I76..MT-I79; noch kein Agreement für CAM.** Die Buchungsmarke, der übergreifende Leserplatz und die PiP-Änderungen tragen die wesentlichen Teile des angenommenen Entwurfs. Die begrenzte Antwortbereinigung und zwei Grenzen im Leser sind noch nicht vollständig umgesetzt.
+
+Empfang zuerst quittiert. Den Kandidaten gegen die fortgeltenden Verträge R546/R548/R550 und die Anfrage gelesen; eigene Tests ausschließlich im Archiv von `923d0a15` unter `/tmp/codex-r553-review/tree`, mit `-p conftest` und Fake-LinuxCNC. HTTP-Proben unter der gemeinsamen Heavy-Sperre auf kurzlebigen Loopback-Servern. Kein Produktcode geändert, keine LAN-Sim und keine Maschine berührt.
+
+### MT-I76 · P2 · Die HTTP-Hülle behält den beendeten Kamera-Request
+
+**Abweichung 1 ist so nicht angenommen.** `CameraStream._send()` wartet unter `trace_http` auf den Sendepfad der `BaseHTTPMiddleware`, nicht unmittelbar auf den äußeren Transport (`camera_broker.py:515`, `gateway.py:15277`). Nach dem Timeout endet die innere Antwort und die Buchung verschwindet; der äußere `RequestResponseCycle.run_asgi` bleibt jedoch im Senden hängen. Das ist mehr als eine abweichende Schlussmarkierung: Die weiterhin lebende HTTP-Task hält ihren Antwortstapel und wartenden Sendepfad.
+
+Eigene echte HTTP-Gegenprobe mit `gateway.app`: Zwei nacheinander geöffnete Clients lesen jeweils den Anfang und danach **nichts mehr**. Nach Freigabe der Buchung und weiterer `REAP_S + 0,1 s` stehen **1, dann 2 unerledigte HTTP-Tasks**, jeweils bei `viewers == 0`. Ohne Middleware stehen beide Male **0 HTTP-Tasks**. Erst nach der Messung werden die Clients geschlossen. Die vorhandene Probe liest dagegen nach der Freigabe wieder und lässt damit gerade den festhängenden Pfad weiterlaufen (`test_camera_gateway.py:130`); sie beweist dessen selbständigen Abschluss nicht.
+
+**Korrektur:** Den Kamera-Pfad so durch die HTTP-Hülle führen, dass auch die äußere Antwort innerhalb des vereinbarten Abschlusses endet. Eine bloße Ausnahme im Inhalt von `trace_http`, die weiterhin `call_next` benutzt, umgeht die `BaseHTTPMiddleware` nicht. Den Wächter an der echten App auf unerledigte HTTP-/Sende-Tasks prüfen, ohne vorher wieder zu lesen; mehrere verlorene Clients müssen ohne anwachsende Aufgabenliste bleiben. Die Architekturänderung, die diesen bereits vereinbarten Vertrag ermöglicht, gehört zum Paket.
+
+**Grenze der Kontrolle:** Auch die nackte Kontroll-App hat während der Messung noch schließende Transports mit ungelesenen Daten. Bewiesen ist hier der Unterschied bei den lebenden ASGI-Tasks, **kein sofortiger TCP-EOF beim nicht lesenden Client**. Den tatsächlichen Socket-Abschluss gesondert und präzise beschreiben; „pure ASGI schließt jede Ressource sofort“ wäre aus dieser Probe nicht ableitbar.
+
+### MT-I77 · P2 · Cancel der Antwort lässt ihre Sende-Task zurück
+
+`CameraStream._send()` legt `t = ensure_future(send(message))` an, hat aber kein `finally` um das anschließende `asyncio.wait` (`camera_broker.py:519`). Wird der ASGI-Aufruf dort von außen gecancelt, läuft er direkt in sein äußeres `finally`. Dessen `helpers` enthalten Listener, Epochenwarte-Task und gegebenenfalls Frame-Warte-Task, **nicht diese Sende-Task**.
+
+Eigene Gegenfälle für blockierten Header und blockierten Body: Antwort beendet, Buchung **0**, aber jeweils **1 lebender Sender**. Wird dessen Sendesperre danach geöffnet, schreibt er noch **eine Nachricht nach Ende der Antwort**. Die beiden Disconnect-Kontrollen räumen korrekt auf. Der vorhandene Helferwächter filtert nach `CameraStream` im Coroutine-Namen und sieht einen `AsgiCall.send` beziehungsweise Middleware-Sender nicht (`test_camera_broker.py:605`).
+
+**Korrektur:** Den Sender auch bei äußerem Cancel/Fehler besitzen, canceln und begrenzt einsammeln; wiederholten Cancel während der Bereinigung mit beachten. Den Wächter am tatsächlich gestarteten Sender beziehungsweise an den Task-Referenzen festmachen. Nicht nur die Buchungszahl prüfen. Die direkte, unterbrechungsfreie Übergabe der Subscription bleibt richtig und soll erhalten bleiben.
+
+### MT-I78 · P2 · Die absolute Empfangsfrist wird nach dem Lesen nicht geprüft
+
+`Reader._recv()` prüft die Restzeit nur vor `select`; nach `recv` liefert es die Daten ohne erneute Fristprüfung zurück (`camera_source.py:701–719`). Bei bereits entschlüsselten SSL-Daten entfällt sogar der Weg über `_remaining`. `_read_head()` nimmt den vollständigen Kopf an, `_stream()` veröffentlicht einen vollständigen JPEG und setzt die nächste Frist neu (`:721`, `:735`). Damit kann eine verspätete erfolgreiche Rückkehr die bereits abgelaufene Frist übergehen. V2 §2.1 verlangt ausdrücklich die Prüfung nach jedem `recv`.
+
+Deterministische Gegenprobe an dieser Grenze, nur Uhr/Socket/`select` ersetzt: vollständige Daten bei **2,01 s** nach Frist **2,00 s** werden sowohl als Kopf angenommen als auch als Bild veröffentlicht. Die Kontrollen bei **1,99 s** bestehen. Das ist eine Grenzprobe für die Rückkehr eines verspätet eingeplanten Leserthreads, keine zusätzliche native Zeitmessung.
+
+**Korrektur:** Die absolute Frist unabhängig vom SSL-Pufferpfad vor und nach dem Empfang durchsetzen und vor erfolgreicher Annahme/Veröffentlichung nicht durch eine neue Frist ersetzen lassen. Auch den zugehörigen TLS-/Request-Schreibpfad auf dieselbe Klasse prüfen. Die beiden rechtzeitigen Positivkontrollen erhalten.
+
+### MT-I79 · P2 · Stopp während `retrieve` startet anschließend noch den Encoder
+
+Der cv2-Pfad prüft den Stopp nach `grab()`, nicht aber nach `retrieve()` vor dem nächsten potenziell blockierenden Aufruf `imencode()` (`camera_source.py:833–844`). Ein Stopp während `retrieve` führt deshalb nach dessen Rückkehr noch zum Encodieren und Veröffentlichen. Eine neue blockierende Operation kann den bereits gestoppten Besitzer weiter festhalten; die Generation verhindert zwar eine Übernahme durch den neuen Leser, beendet aber keine Arbeit.
+
+Eigene Probe: `retrieve()` setzt vor seiner Rückkehr das echte Stop-Event. Trotzdem lautet die Aufruffolge **`retrieve, encode`**, `snap.seq == 1`. Erst der nächste Schleifenkopf verweigert. Ohne Stopp ist dieselbe Folge die grüne Kontrolle.
+
+**Korrektur:** Den Stopp vor den weiteren cv2-Arbeitsschritten und vor der Veröffentlichung prüfen; die Geschwister `isOpened`, die beiden `set`-Aufrufe, `retrieve` und `imencode` mit betrachten. Das bereits erworbene Capture bleibt anschließend im Leser-`finally` freizugeben — der Stopp darf `release()` nicht überspringen. Das ist die R550-Präzisierung, kein Widerruf des angenommenen `stuck`-Vertrags für einen bereits laufenden ununterbrechbaren Aufruf.
+
+### Antworten auf die benannten Abweichungen und Reste
+
+- **1:** Siehe MT-I76; die Anpassung der äußeren HTTP-Hülle ist erforderlich.
+- **2:** Der echte Disconnect funktioniert in meinen beiden zusätzlichen Proben mit `gateway.app`: vor dem ersten Bild und nach einem Bild sind Buchung und HTTP-Task nach rund **11 ms** weg. Diesen bislang nur ad hoc belegten Weg bitte als dauerhaften Wächter übernehmen; er ist im beigefügten Probesatz enthalten. Das ersetzt MT-I76/77 nicht.
+- **3 / Q553-1, nicht blockierend für die HTTP-Quelle:** Soll HTTPS für Kameras künftig standardmäßig gegen System- oder ausdrücklich konfigurierte CA-Zertifikate geprüft werden? **Empfehlung: ja; selbst signierte Zertifikate über eine ausdrücklich konfigurierte Vertrauensbasis zulassen.** Der jetzige `CERT_NONE`-Pfad prüft die Gegenstelle nicht. Die behauptete Parität zu FFmpegs bisheriger Konfiguration wurde in diesem Review nicht zusätzlich nachgewiesen; HTTPS wurde nicht nativ getestet. Die Frage ist hier nur benannt, nicht an den Operator gestellt und nicht abgewartet.
+- **4:** Der Ort von `CameraStream`, das Warten auf den nächsten Delimiter bei Teilen ohne Länge, „Camera connecting“ während des anfänglichen `idle`, der benannte 5-s-Neustart nach selbständigem Leser-Ende und `source_lost` statt eines nicht mehr passenden `part_dropped` sind angenommen. Die V4L2-Abstimmung bleibt wie vereinbart außerhalb.
+- **5:** Die Zählung **12 statt 11** berichtigen; die tautologische `active_count() == active_count()`-Zeile entfernen oder durch den beabsichtigten Nachweis ersetzen. Kein eigener Produktbefund daraus. Die zeitabhängigen Wächter bestanden auch im eigenen Lauf; damit ist keine Flake-Freiheit unter beliebiger Last behauptet.
+
+### Belege und Umfang des Ergebnisses
+
+- Der vorhandene **cam-3**-Bericht ist exakt an `923d0a15` / Basis `c77f8ccc` gebunden: **21/21 PASS**, Browser **1250/1250**, Firefox-Kern **106/106**. Nachgelesen, kein vollständiges Gate und kein Browser-Neulauf durch Codex.
+- Eigener vorhandener Testsatz: **133/133 Testcase-Einträge**, JUnit-Suite **169** einschließlich Unterfällen, **0 Fehler / 0 Fehlschläge**, etwa 49 s. Enthält Source, Broker, echte Gateway-Kamerarouten und Funktionsschalter.
+- Eigene gezielte Proben am unveränderten Kandidaten: **14 Fälle, 8 grüne Kontrollen/Nachweise und 6 rote Gegenfälle** zu den vier Befunden. Die roten Ergebnisse werden unverändert aufbewahrt.
+- Maschinenabnahme bleibt geschuldet: Kiosk-F5, Aus-/Einschalten der Kamera-Brücke bei laufendem LinuxCNC und CPU-Vergleich. `camera-machine`, `perf-matrix` und `twp-buttons` sind auch im Gate noch offen.
+
+Artefakte: [ausführbare Gegenproben](maschinentag.r553.codex-probes.py), [Messwerte](maschinentag.r553.codex-probe-results.json), [vorhandene Tests](maschinentag.r553.codex-tests.xml), [Gegenproben-JUnit](maschinentag.r553.codex-counterprobes.xml), [Gegenproben-Log](maschinentag.r553.codex-counterprobes.txt), [Kopf-/Gate-Abgleich und Grenzen](maschinentag.r553.codex-audit.json), [Manifest](maschinentag.r553.codex-manifest.json).

@@ -1,0 +1,143 @@
+{
+  "sender-body-cancel": {
+    "where": "body",
+    "end": "cancel",
+    "bookings": 0,
+    "response_done": true,
+    "senders_left": 1,
+    "messages_written_after_response_end": 1
+  },
+  "sender-body-disconnect": {
+    "where": "body",
+    "end": "disconnect",
+    "bookings": 0,
+    "response_done": true,
+    "senders_left": 0,
+    "messages_written_after_response_end": 0
+  },
+  "sender-header-cancel": {
+    "where": "header",
+    "end": "cancel",
+    "bookings": 0,
+    "response_done": true,
+    "senders_left": 1,
+    "messages_written_after_response_end": 1
+  },
+  "sender-header-disconnect": {
+    "where": "header",
+    "end": "disconnect",
+    "bookings": 0,
+    "response_done": true,
+    "senders_left": 0,
+    "messages_written_after_response_end": 0
+  },
+  "transport-middleware-False": [
+    {
+      "request": 0,
+      "bookings": 0,
+      "unfinished_http_tasks": 0,
+      "connections": 1,
+      "tasks": []
+    },
+    {
+      "request": 1,
+      "bookings": 0,
+      "unfinished_http_tasks": 0,
+      "connections": 2,
+      "tasks": []
+    }
+  ],
+  "transport-middleware-True": [
+    {
+      "request": 0,
+      "bookings": 0,
+      "unfinished_http_tasks": 1,
+      "connections": 1,
+      "tasks": [
+        "<coroutine object RequestResponseCycle.run_asgi at 0xffff9c063240>"
+      ]
+    },
+    {
+      "request": 1,
+      "bookings": 0,
+      "unfinished_http_tasks": 2,
+      "connections": 2,
+      "tasks": [
+        "<coroutine object RequestResponseCycle.run_asgi at 0xffff9c063240>",
+        "<coroutine object RequestResponseCycle.run_asgi at 0xffff9c127b40>"
+      ]
+    }
+  ],
+  "deadline-frame-False": {
+    "where": "frame",
+    "late": false,
+    "received_at": [
+      1.99
+    ],
+    "deadline": 2.0,
+    "accepted": true,
+    "outcome": "eof",
+    "published": 1
+  },
+  "deadline-frame-True": {
+    "where": "frame",
+    "late": true,
+    "received_at": [
+      2.01
+    ],
+    "deadline": 2.0,
+    "accepted": true,
+    "outcome": "eof",
+    "published": 1
+  },
+  "deadline-head-False": {
+    "where": "head",
+    "late": false,
+    "received_at": [
+      1.99
+    ],
+    "deadline": 2.0,
+    "accepted": true,
+    "outcome": "accepted",
+    "published": 0
+  },
+  "deadline-head-True": {
+    "where": "head",
+    "late": true,
+    "received_at": [
+      2.01
+    ],
+    "deadline": 2.0,
+    "accepted": true,
+    "outcome": "accepted",
+    "published": 0
+  },
+  "cv2-stop-False": {
+    "stop_during_retrieve": false,
+    "calls": [
+      "retrieve",
+      "encode"
+    ],
+    "published": 1
+  },
+  "cv2-stop-True": {
+    "stop_during_retrieve": true,
+    "calls": [
+      "retrieve",
+      "encode"
+    ],
+    "published": 1
+  },
+  "disconnect-real-False": {
+    "first_frame": false,
+    "release_seconds": 0.010981802362948656,
+    "bookings": 0,
+    "http_tasks": 0
+  },
+  "disconnect-real-True": {
+    "first_frame": true,
+    "release_seconds": 0.010184797924011946,
+    "bookings": 0,
+    "http_tasks": 0
+  }
+}

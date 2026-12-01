@@ -1,0 +1,470 @@
+..FF.FFF..F...                                                           [100%]
+=================================== FAILURES ===================================
+_______ test_complete_data_after_the_deadline_is_not_accepted[True-head] _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0xffffaa1add90>
+where = 'head', late = True
+
+    @pytest.mark.parametrize('where', ['head', 'frame'])
+    @pytest.mark.parametrize('late', [False, True])
+    def test_complete_data_after_the_deadline_is_not_accepted(monkeypatch, where, late):
+        # A readable socket on resumption after the select deadline: deterministic
+        # analogue of a descheduled reader. Only clock/select/socket are replaced.
+        now = [0.0]
+        deadline = 2.0
+        received = []
+    
+        class Socket:
+            def recv(self, _n):
+                if received:
+                    return b''
+                received.append(now[0])
+                return head() if where == 'head' else part(jpeg(1))
+    
+        sock = Socket()
+    
+        def readable(r, w, x, timeout):
+            now[0] = deadline + (0.01 if late else -0.01)
+            return r, w, []
+    
+        reader = cs.Reader(1, cs.SourceConfig('http://127.0.0.1:9', 10))
+        monkeypatch.setattr(cs.time, 'monotonic', lambda: now[0])
+        monkeypatch.setattr(cs.select, 'select', readable)
+        if where == 'head':
+            try:
+                reader._read_head(sock, deadline)
+                outcome = 'accepted'
+            except cs._Deadline:
+                outcome = 'deadline'
+            accepted = outcome == 'accepted'
+        else:
+            outcome, _ = reader._stream(sock, cs.MultipartParser('frame'), b'')
+            accepted = reader.snap.seq > 0
+        record = dict(where=where, late=late, received_at=received, deadline=deadline,
+                      accepted=accepted, outcome=outcome, published=reader.snap.seq)
+        (OUT / f'deadline-{where}-{late}.json').write_text(json.dumps(record, indent=2))
+>       assert accepted == (not late), record
+E       AssertionError: {'accepted': True, 'deadline': 2.0, 'late': True, 'outcome': 'accepted', ...}
+E       assert True == not True
+
+test_codex_r553.py:55: AssertionError
+______ test_complete_data_after_the_deadline_is_not_accepted[True-frame] _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0xffffaa1b5370>
+where = 'frame', late = True
+
+    @pytest.mark.parametrize('where', ['head', 'frame'])
+    @pytest.mark.parametrize('late', [False, True])
+    def test_complete_data_after_the_deadline_is_not_accepted(monkeypatch, where, late):
+        # A readable socket on resumption after the select deadline: deterministic
+        # analogue of a descheduled reader. Only clock/select/socket are replaced.
+        now = [0.0]
+        deadline = 2.0
+        received = []
+    
+        class Socket:
+            def recv(self, _n):
+                if received:
+                    return b''
+                received.append(now[0])
+                return head() if where == 'head' else part(jpeg(1))
+    
+        sock = Socket()
+    
+        def readable(r, w, x, timeout):
+            now[0] = deadline + (0.01 if late else -0.01)
+            return r, w, []
+    
+        reader = cs.Reader(1, cs.SourceConfig('http://127.0.0.1:9', 10))
+        monkeypatch.setattr(cs.time, 'monotonic', lambda: now[0])
+        monkeypatch.setattr(cs.select, 'select', readable)
+        if where == 'head':
+            try:
+                reader._read_head(sock, deadline)
+                outcome = 'accepted'
+            except cs._Deadline:
+                outcome = 'deadline'
+            accepted = outcome == 'accepted'
+        else:
+            outcome, _ = reader._stream(sock, cs.MultipartParser('frame'), b'')
+            accepted = reader.snap.seq > 0
+        record = dict(where=where, late=late, received_at=received, deadline=deadline,
+                      accepted=accepted, outcome=outcome, published=reader.snap.seq)
+        (OUT / f'deadline-{where}-{late}.json').write_text(json.dumps(record, indent=2))
+>       assert accepted == (not late), record
+E       AssertionError: {'accepted': True, 'deadline': 2.0, 'late': True, 'outcome': 'eof', ...}
+E       assert True == not True
+
+test_codex_r553.py:55: AssertionError
+_______________ test_cv2_does_not_start_encode_after_stop[True] ________________
+
+stop_during_retrieve = True
+
+    @pytest.mark.parametrize('stop_during_retrieve', [False, True])
+    def test_cv2_does_not_start_encode_after_stop(stop_during_retrieve):
+        reader = cs.Reader(1, cs.SourceConfig('0', 10))
+        calls = []
+    
+        class Capture:
+            def grab(self):
+                if calls:
+                    reader.stop()
+                return True
+    
+            def retrieve(self):
+                calls.append('retrieve')
+                if stop_during_retrieve:
+                    reader.stop()
+                return True, object()
+    
+        class Buffer:
+            def tobytes(self):
+                return jpeg(1)
+    
+        class Cv2:
+            IMWRITE_JPEG_QUALITY = 1
+    
+            def imencode(self, *args):
+                calls.append('encode')
+                return True, Buffer()
+    
+        with pytest.raises(cs._Stopped):
+            reader._cv2_read(Cv2(), Capture(), 0.1)
+        record = dict(stop_during_retrieve=stop_during_retrieve, calls=calls, published=reader.snap.seq)
+        (OUT / f'cv2-stop-{stop_during_retrieve}.json').write_text(json.dumps(record, indent=2))
+>       assert ('encode' in calls) == (not stop_during_retrieve), record
+E       AssertionError: {'calls': ['retrieve', 'encode'], 'published': 1, 'stop_during_retrieve': True}
+E       assert ('encode' in ['retrieve', 'encode']) == not True
+
+test_codex_r553.py:90: AssertionError
+_________________ test_response_owns_its_sender[cancel-header] _________________
+
+where = 'header', end = 'cancel'
+
+    @pytest.mark.parametrize('where', ['header', 'body'])
+    @pytest.mark.parametrize('end', ['cancel', 'disconnect'])
+    def test_response_owns_its_sender(where, end):
+        async def run():
+            factory = ReaderFactory()
+            broker = cb.CameraBroker(config(), lambda t: t, start_reader=factory)
+            call = AsgiCall()
+            call.gate.clear()
+            call.hold_start = where == 'header'
+            task = call.start(cb.CameraStream(broker, broker.epoch, 'own.1'))
+            try:
+                await until(lambda: broker._subscribers == 1)
+                factory.last.publish(jpeg(1))
+                await asyncio.wait_for(call.in_send.wait(), 2)
+                # Count the actual send coroutine, NOT only coroutines named CameraStream.
+                senders = [t for t in asyncio.all_tasks()
+                           if getattr(t.get_coro(), '__qualname__', '') == 'AsgiCall.send']
+                assert len(senders) == 1
+                if end == 'cancel':
+                    task.cancel()
+                else:
+                    call.disc.set()
+                await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 2)
+                before = len(call.sent)
+                record = dict(where=where, end=end, bookings=broker._subscribers,
+                              response_done=task.done(), senders_left=sum(not t.done() for t in senders))
+                call.gate.set()
+                await asyncio.wait_for(asyncio.gather(*senders, return_exceptions=True), 2)
+                record['messages_written_after_response_end'] = len(call.sent) - before
+                (OUT / f'sender-{where}-{end}.json').write_text(json.dumps(record, indent=2))
+                assert record['bookings'] == 0
+                assert record['senders_left'] == 0, record
+                assert record['messages_written_after_response_end'] == 0, record
+            finally:
+                call.gate.set()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                await broker.aclose()
+>       asyncio.run(run())
+
+test_codex_r553.py:137: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.13/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/asyncio/base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    async def run():
+        factory = ReaderFactory()
+        broker = cb.CameraBroker(config(), lambda t: t, start_reader=factory)
+        call = AsgiCall()
+        call.gate.clear()
+        call.hold_start = where == 'header'
+        task = call.start(cb.CameraStream(broker, broker.epoch, 'own.1'))
+        try:
+            await until(lambda: broker._subscribers == 1)
+            factory.last.publish(jpeg(1))
+            await asyncio.wait_for(call.in_send.wait(), 2)
+            # Count the actual send coroutine, NOT only coroutines named CameraStream.
+            senders = [t for t in asyncio.all_tasks()
+                       if getattr(t.get_coro(), '__qualname__', '') == 'AsgiCall.send']
+            assert len(senders) == 1
+            if end == 'cancel':
+                task.cancel()
+            else:
+                call.disc.set()
+            await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 2)
+            before = len(call.sent)
+            record = dict(where=where, end=end, bookings=broker._subscribers,
+                          response_done=task.done(), senders_left=sum(not t.done() for t in senders))
+            call.gate.set()
+            await asyncio.wait_for(asyncio.gather(*senders, return_exceptions=True), 2)
+            record['messages_written_after_response_end'] = len(call.sent) - before
+            (OUT / f'sender-{where}-{end}.json').write_text(json.dumps(record, indent=2))
+            assert record['bookings'] == 0
+>           assert record['senders_left'] == 0, record
+E           AssertionError: {'bookings': 0, 'end': 'cancel', 'messages_written_after_response_end': 1, 'response_done': True, ...}
+E           assert 1 == 0
+
+test_codex_r553.py:130: AssertionError
+__________________ test_response_owns_its_sender[cancel-body] __________________
+
+where = 'body', end = 'cancel'
+
+    @pytest.mark.parametrize('where', ['header', 'body'])
+    @pytest.mark.parametrize('end', ['cancel', 'disconnect'])
+    def test_response_owns_its_sender(where, end):
+        async def run():
+            factory = ReaderFactory()
+            broker = cb.CameraBroker(config(), lambda t: t, start_reader=factory)
+            call = AsgiCall()
+            call.gate.clear()
+            call.hold_start = where == 'header'
+            task = call.start(cb.CameraStream(broker, broker.epoch, 'own.1'))
+            try:
+                await until(lambda: broker._subscribers == 1)
+                factory.last.publish(jpeg(1))
+                await asyncio.wait_for(call.in_send.wait(), 2)
+                # Count the actual send coroutine, NOT only coroutines named CameraStream.
+                senders = [t for t in asyncio.all_tasks()
+                           if getattr(t.get_coro(), '__qualname__', '') == 'AsgiCall.send']
+                assert len(senders) == 1
+                if end == 'cancel':
+                    task.cancel()
+                else:
+                    call.disc.set()
+                await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 2)
+                before = len(call.sent)
+                record = dict(where=where, end=end, bookings=broker._subscribers,
+                              response_done=task.done(), senders_left=sum(not t.done() for t in senders))
+                call.gate.set()
+                await asyncio.wait_for(asyncio.gather(*senders, return_exceptions=True), 2)
+                record['messages_written_after_response_end'] = len(call.sent) - before
+                (OUT / f'sender-{where}-{end}.json').write_text(json.dumps(record, indent=2))
+                assert record['bookings'] == 0
+                assert record['senders_left'] == 0, record
+                assert record['messages_written_after_response_end'] == 0, record
+            finally:
+                call.gate.set()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                await broker.aclose()
+>       asyncio.run(run())
+
+test_codex_r553.py:137: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.13/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/asyncio/base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    async def run():
+        factory = ReaderFactory()
+        broker = cb.CameraBroker(config(), lambda t: t, start_reader=factory)
+        call = AsgiCall()
+        call.gate.clear()
+        call.hold_start = where == 'header'
+        task = call.start(cb.CameraStream(broker, broker.epoch, 'own.1'))
+        try:
+            await until(lambda: broker._subscribers == 1)
+            factory.last.publish(jpeg(1))
+            await asyncio.wait_for(call.in_send.wait(), 2)
+            # Count the actual send coroutine, NOT only coroutines named CameraStream.
+            senders = [t for t in asyncio.all_tasks()
+                       if getattr(t.get_coro(), '__qualname__', '') == 'AsgiCall.send']
+            assert len(senders) == 1
+            if end == 'cancel':
+                task.cancel()
+            else:
+                call.disc.set()
+            await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 2)
+            before = len(call.sent)
+            record = dict(where=where, end=end, bookings=broker._subscribers,
+                          response_done=task.done(), senders_left=sum(not t.done() for t in senders))
+            call.gate.set()
+            await asyncio.wait_for(asyncio.gather(*senders, return_exceptions=True), 2)
+            record['messages_written_after_response_end'] = len(call.sent) - before
+            (OUT / f'sender-{where}-{end}.json').write_text(json.dumps(record, indent=2))
+            assert record['bookings'] == 0
+>           assert record['senders_left'] == 0, record
+E           AssertionError: {'bookings': 0, 'end': 'cancel', 'messages_written_after_response_end': 1, 'response_done': True, ...}
+E           assert 1 == 0
+
+test_codex_r553.py:130: AssertionError
+___________ test_real_transport_is_gone_without_reading_again[True] ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0xffffaa1b7350>
+middleware = True
+
+    @pytest.mark.parametrize('middleware', [True, False])
+    def test_real_transport_is_gone_without_reading_again(monkeypatch, middleware):
+        import gateway
+        import uvicorn
+        from starlette.applications import Starlette
+        from starlette.routing import Route
+    
+        async def run():
+            factory = ReaderFactory()
+            broker = cb.CameraBroker(config(fps=50), lambda t: t, start_reader=factory)
+            monkeypatch.setattr(gateway, '_camera_broker', broker)
+            monkeypatch.setattr(gateway, '_feature_refusal', lambda feature: None)
+            monkeypatch.setattr(gateway._trace, 'emit', lambda *a, **k: None)
+    
+            async def endpoint(request):
+                return cb.CameraStream(broker, broker.epoch, request.query_params['viewer'])
+    
+            app = gateway.app if middleware else Starlette(routes=[Route('/camera/stream', endpoint)])
+            server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=0, lifespan='off',
+                                                 ws='none', log_level='critical', loop='asyncio'))
+            serving = asyncio.create_task(server.serve())
+            clients = []
+    
+            async def feed():
+                payload = jpeg(1, b'x' * 200_000)
+                while True:
+                    if factory.readers:
+                        factory.last.publish(payload)
+                    await asyncio.sleep(0.01)
+    
+            feeding = asyncio.create_task(feed())
+            records = []
+            try:
+                await until(lambda: server.started)
+                port = server.servers[0].sockets[0].getsockname()[1]
+                loop = asyncio.get_running_loop()
+                for n in range(2):
+                    client = socket.socket()
+                    client.setblocking(False)
+                    client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+                    clients.append(client)
+                    await loop.sock_connect(client, ('127.0.0.1', port))
+                    await loop.sock_sendall(client, f'GET /camera/stream?viewer=stalled.{n} HTTP/1.1\r\nHost: x\r\n\r\n'.encode())
+                    head = await asyncio.wait_for(loop.sock_recv(client, 256), 2)
+                    assert head.startswith(b'HTTP/1.1 200')
+                    # Never read again until after every observation and cleanup.
+                    await until(lambda: broker._subscribers == 1)
+                    await until(lambda: broker._subscribers == 0, cb.VIEWER_STALL_S + 4)
+                    await asyncio.sleep(cb.REAP_S + 0.1)
+                    records.append(dict(request=n, bookings=broker._subscribers,
+                                        unfinished_http_tasks=len(server.server_state.tasks),
+                                        connections=len(server.server_state.connections),
+                                        tasks=[repr(t.get_coro()) for t in server.server_state.tasks]))
+                (OUT / f'transport-middleware-{middleware}.json').write_text(json.dumps(records, indent=2))
+                assert all(r['unfinished_http_tasks'] == 0 for r in records), records
+            finally:
+                for client in clients:
+                    client.close()
+                feeding.cancel()
+                await asyncio.gather(feeding, return_exceptions=True)
+                await broker.aclose()
+                server.should_exit = True
+                await asyncio.wait_for(serving, 5)
+>       asyncio.run(run())
+
+test_codex_r553.py:203: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.13/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/asyncio/base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    async def run():
+        factory = ReaderFactory()
+        broker = cb.CameraBroker(config(fps=50), lambda t: t, start_reader=factory)
+        monkeypatch.setattr(gateway, '_camera_broker', broker)
+        monkeypatch.setattr(gateway, '_feature_refusal', lambda feature: None)
+        monkeypatch.setattr(gateway._trace, 'emit', lambda *a, **k: None)
+    
+        async def endpoint(request):
+            return cb.CameraStream(broker, broker.epoch, request.query_params['viewer'])
+    
+        app = gateway.app if middleware else Starlette(routes=[Route('/camera/stream', endpoint)])
+        server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=0, lifespan='off',
+                                             ws='none', log_level='critical', loop='asyncio'))
+        serving = asyncio.create_task(server.serve())
+        clients = []
+    
+        async def feed():
+            payload = jpeg(1, b'x' * 200_000)
+            while True:
+                if factory.readers:
+                    factory.last.publish(payload)
+                await asyncio.sleep(0.01)
+    
+        feeding = asyncio.create_task(feed())
+        records = []
+        try:
+            await until(lambda: server.started)
+            port = server.servers[0].sockets[0].getsockname()[1]
+            loop = asyncio.get_running_loop()
+            for n in range(2):
+                client = socket.socket()
+                client.setblocking(False)
+                client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+                clients.append(client)
+                await loop.sock_connect(client, ('127.0.0.1', port))
+                await loop.sock_sendall(client, f'GET /camera/stream?viewer=stalled.{n} HTTP/1.1\r\nHost: x\r\n\r\n'.encode())
+                head = await asyncio.wait_for(loop.sock_recv(client, 256), 2)
+                assert head.startswith(b'HTTP/1.1 200')
+                # Never read again until after every observation and cleanup.
+                await until(lambda: broker._subscribers == 1)
+                await until(lambda: broker._subscribers == 0, cb.VIEWER_STALL_S + 4)
+                await asyncio.sleep(cb.REAP_S + 0.1)
+                records.append(dict(request=n, bookings=broker._subscribers,
+                                    unfinished_http_tasks=len(server.server_state.tasks),
+                                    connections=len(server.server_state.connections),
+                                    tasks=[repr(t.get_coro()) for t in server.server_state.tasks]))
+            (OUT / f'transport-middleware-{middleware}.json').write_text(json.dumps(records, indent=2))
+>           assert all(r['unfinished_http_tasks'] == 0 for r in records), records
+E           AssertionError: [{'bookings': 0, 'connections': 1, 'request': 0, 'tasks': ['<coroutine object RequestResponseCycle.run_asgi at 0xffff9...esponseCycle.run_asgi at 0xffff9c063240>', '<coroutine object RequestResponseCycle.run_asgi at 0xffff9c127b40>'], ...}]
+E           assert False
+E            +  where False = all(<generator object test_real_transport_is_gone_without_reading_again.<locals>.run.<locals>.<genexpr> at 0xffff91ecb100>)
+
+test_codex_r553.py:194: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[VINIT] Loaded machine config: 3-Axis Mill
+=========================== short test summary info ============================
+FAILED test_codex_r553.py::test_complete_data_after_the_deadline_is_not_accepted[True-head]
+FAILED test_codex_r553.py::test_complete_data_after_the_deadline_is_not_accepted[True-frame]
+FAILED test_codex_r553.py::test_cv2_does_not_start_encode_after_stop[True] - ...
+FAILED test_codex_r553.py::test_response_owns_its_sender[cancel-header] - Ass...
+FAILED test_codex_r553.py::test_response_owns_its_sender[cancel-body] - Asser...
+FAILED test_codex_r553.py::test_real_transport_is_gone_without_reading_again[True]
+[GC] +24144ms gen=2 duration=11.2ms collected=1998 uncollectable=0
+[GC] +24152ms gen=2 duration=8.2ms collected=0 uncollectable=0
+[GC] +24160ms gen=2 duration=7.7ms collected=0 uncollectable=0
+[GC] +24168ms gen=2 duration=7.8ms collected=0 uncollectable=0
+[GC] +24175ms gen=2 duration=7.0ms collected=0 uncollectable=0
+[GC] +24183ms gen=2 duration=8.1ms collected=0 uncollectable=0

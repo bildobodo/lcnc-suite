@@ -1,0 +1,289 @@
+{
+  "review": "R553",
+  "head": "923d0a152316bdf4e6c8ec9b199734798ef52bd7",
+  "base": "c77f8ccc1e24744c25b9ddded06593f95e28213e",
+  "scope": "CAM implementation against plans R546/R548/R550",
+  "gate": {
+    "path": "/home/cnc/gate-tmp/cam-3.json",
+    "sha256": "ac9602088b5ee2f5076bc5cefc9130c488ec85f3b361b56e008ee3f91e60179a",
+    "head": "923d0a152316bdf4e6c8ec9b199734798ef52bd7",
+    "base": "c77f8ccc1e24744c25b9ddded06593f95e28213e",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "command": "/home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider /home/cnc/lcnc-suite-cam/scripts/test_select/test_selector.py",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 6
+      },
+      {
+        "name": "lint",
+        "command": "npm run lint",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 11
+      },
+      {
+        "name": "build",
+        "command": "npm run build",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 19
+      },
+      {
+        "name": "unit-light",
+        "command": "npx vitest run --exclude src/viewer/collisionContacts.test.ts --exclude src/viewer/collisionRangeOracle.test.ts --exclude src/viewer/sweepShards.test.ts --exclude src/viewer/contactViewCross.test.ts --exclude src/viewer/collisionLineSample.test.ts --exclude src/viewer/collisionOracle.test.ts --exclude src/viewer/collisionBounds.test.ts --exclude src/viewer/contactViewIndexed.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/cam-3.logs/unit-light.json --reporter=/home/cnc/lcnc-suite-cam/scripts/test_select/vitest_options_reporter.mjs",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 88,
+        "files": 204,
+        "tests": 3622,
+        "passed": 3622,
+        "failed": 0,
+        "skipped": 0,
+        "listed": 3622
+      },
+      {
+        "name": "backend",
+        "command": "/home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 /home/cnc/lcnc-suite-cam/scripts/test_suite.py offline --component backend --out-dir /home/cnc/gate-tmp/cam-3.logs/backend --run-id backend-844e64e1-b270-4281-b062-c7a1951d1939",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 489,
+        "run": "backend-844e64e1-b270-4281-b062-c7a1951d1939"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 2340,
+        "tests": 1250,
+        "passed": 1250,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1250
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS",
+        "run": "gate-6d8c96c1-78a9-41a0-b542-b6aed07ebde2",
+        "mocks": 3
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS",
+        "report": "replay.json",
+        "frames": 11559,
+        "attempts": 1250,
+        "http": {
+          "aborted": 2,
+          "rewritten": 3,
+          "replaced": 5010,
+          "fetched": 5,
+          "fetch-fallback": 1,
+          "fetch-unknown": 1,
+          "other-server": 34,
+          "redirect-chain": 1,
+          "served": 20704,
+          "fallback": 4499,
+          "contact-closed": 20,
+          "redirect-hop": 2,
+          "closing": 670,
+          "held": 6,
+          "aborted-early": 29
+        },
+        "outside": [
+          "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+          "the gates and the handlers (admission, effect)",
+          "HTTP payload values \u2014 a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+          "coverage against the inventory (step 5c)"
+        ]
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS",
+        "seconds": 0.0,
+        "cache": "hit"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-core",
+        "command": "npx playwright test -c playwright.firefox.config.ts --forbid-only --trace off --reporter=line,json --output /home/cnc/gate-tmp/cam-3.logs/test-results",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 130,
+        "tests": 106,
+        "passed": 106,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS",
+        "run": "firefox-ecc5ff9b-9721-47d4-a983-b344bc4cdeef"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "loaded": 102,
+        "unloads": 103,
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS",
+        "seconds": 10,
+        "run": "firefox-guard-3ae062d4-bbd8-427f-9a12-440e6fb85800"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS",
+        "version": "160.0"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS",
+        "webgl": "none"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS",
+        "report": "firefox-replay.json",
+        "frames": 565,
+        "attempts": 106,
+        "http": {
+          "replaced": 23,
+          "ws-handshake": 106,
+          "other-server": 42,
+          "served": 1581,
+          "fallback": 368,
+          "contact-closed": 20
+        },
+        "outside": [
+          "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+          "the gates and the handlers (admission, effect)",
+          "HTTP payload values \u2014 a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+          "coverage against the inventory (step 5c)"
+        ],
+        "seconds": 0.0
+      }
+    ],
+    "pending": [
+      {
+        "check": "camera-machine",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/camera_broker.py",
+          "lcnc-gateway/camera_fixture.py",
+          "lcnc-gateway/camera_source.py",
+          "lcnc-webui/src/CameraPip.vue",
+          "lcnc-webui/src/cameraView.ts"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      }
+    ],
+    "omitted": [
+      {
+        "check": "unit-heavy",
+        "reason": "no heavy file changed, reached or read for"
+      },
+      {
+        "check": "coverage",
+        "reason": "the coverage needs every set of the run \u2014 the merge gate runs it (replay step 5c)"
+      }
+    ]
+  },
+  "candidate_file_sha256": {
+    "CLAUDE.md": "68fabc097b68d881186dbc4201395effb3aab1aa06c518628643089b901c9af2",
+    "README.md": "220ea326453e803ec158bd54b82f1d630c290f18e1a23bafcb42099fbe086ff7",
+    "docs/architecture/frontend-modules.md": "27085426ce2803c331144b63b99567a4016765217be93448bbbbd51f80abf088",
+    "docs/architecture/safety-and-permissions.md": "920f6591fcb5c99fa8b743549c7dc31c61f48f88dc1991648b11f9146c74ba98",
+    "docs/decisions.md": "6c0dcd340f70945071e293bc2c12a8e1bdb8d93c02b9ef85b5cc39b9cbbbe80e",
+    "docs/inventory/funktionen.md": "3f66be733eaad76f80b38c1a49d1318e9056e18a7152cd5d2f95cab6777e69f0",
+    "docs/testing.md": "3a4acc33f41e450ec50a7a9df2c3294f8f521f54706c89ba7f30b7514555745a",
+    "lcnc-gateway/camera_broker.py": "eef5a4439b904db2355fa370c6e041a340c8b34629b021f147e812b184e76c5f",
+    "lcnc-gateway/camera_fixture.py": "9c385ddb2549d06d5ac76350e59f1c357a90448f26f257b3201414d09387a4c0",
+    "lcnc-gateway/camera_source.py": "726b508b48853326e5b0e2e4e8a3a3fbecc9de257bb439362d8d8a05ce95f8dc",
+    "lcnc-gateway/gateway.py": "cbef3ef82812fbe03135b80aa94c7ab1badc68e4f1cb2c1110f710c61bde0025",
+    "lcnc-gateway/test_camera_broker.py": "cc81f6f7da50cb62105420bbd8f79a417ffcf71822c79323c050904b70068697",
+    "lcnc-gateway/test_camera_gateway.py": "5132a06e8bdf91ce31d619a3c9271752830a438ffbea1cf43c8502527e068aea",
+    "lcnc-gateway/test_camera_source.py": "5c14a630c818f81db076ead553c59e286f014915dad449cad919238c222dc607",
+    "lcnc-gateway/test_feature_switches.py": "489310faff9084c999b6ca82bf6d9cbde392a466cf44129008d91927d21794ab",
+    "lcnc-webui/e2e/camera.spec.ts": "399f50580fb64c7f67d17e7fbf200dcb625386d33b30053eb8911a757a328f98",
+    "lcnc-webui/e2e/firefox-core.json": "220e4cbfd28a824eb88e43c62fdee54783330cdc83bdb22d86a29e4a0515cecc",
+    "lcnc-webui/e2e/mock-gateway.mjs": "955cf7b379d39b58dc582f64b4ab46834283c788085506c47cabf779a34e9bf8",
+    "lcnc-webui/e2e/test.ts": "ca013254c523788b3d2f4e3112145f9a41cbf84fe43104883f91d281718bef61",
+    "lcnc-webui/src/CameraPip.vue": "6187bc775788d7d6a189de93c2594522e83e09643b9b6c0aed3648cc325e6702",
+    "lcnc-webui/src/cameraView.test.ts": "4f2c3e4f78089603a932f62cf9b1bd6cc956021a8d737c576d93dc7b3e01ede7",
+    "lcnc-webui/src/cameraView.ts": "76c1daa92e9f0c90aa436334011467d79aefa015ace70f9ad397b1eb47db4a21",
+    "lcnc-webui/src/lcncApi.ts": "77eec5cad074b585e567ba3963751f3c577c7a4eb458c94c6221489519e014e4",
+    "scripts/inventory/atoms.web.json": "74737345a66710465a63f1e72b2661d4d80a2c4c8d696c2bf5ce61f8638511c2",
+    "scripts/inventory/functions.json": "47e90d59fb63082c2e6187f46f6054900327525d6342c8856bb08cb70ef1c0b2",
+    "scripts/test_select/rules.py": "c797ac69b0984c5a7dab15c5c19f3c09972430245e6d1313f1ec04eebb4ce101"
+  },
+  "candidate_files_match_commit": true,
+  "tests": {
+    "tree": "/tmp/codex-r553-review/tree",
+    "fake_linuxcnc": "-p conftest",
+    "live_sim_touched": false,
+    "existing_case_elements": 133,
+    "existing_junit_suite_tests_including_subtests": 169,
+    "existing_failures": 0,
+    "counterprobes": 14,
+    "counterprobe_passed": 8,
+    "counterprobe_failed": 6,
+    "backend_command": "python3 -B -m pytest -q -p conftest -p no:cacheprovider test_camera_source.py test_camera_broker.py test_camera_gateway.py test_feature_switches.py",
+    "probe_command": "python3 -B -m pytest -q -p conftest -p no:cacheprovider test_codex_r553.py",
+    "heavy_lock": "real shared heavy_lock.py, wait 0; HTTP probes loopback only"
+  },
+  "findings": {
+    "MT-I76": "BaseHTTPMiddleware leaves HTTP tasks waiting after camera booking release; real app 1 then 2 tasks, bare control 0. The control also retains closing transports while unread output remains; no immediate TCP-close claim.",
+    "MT-I77": "Outer response cancellation leaves the separately created send task alive, for header and body. Releasing test send gate produces a message after response end.",
+    "MT-I78": "A complete head/frame read after its absolute deadline is accepted; checked with deterministic clock/select/socket boundary, timely controls pass.",
+    "MT-I79": "Stop during cv2.retrieve does not prevent starting imencode and publishing a frame; no-stop control passes."
+  },
+  "limits": [
+    "No independent full gate or browser rerun. Existing cam-3 exact-head records inspected.",
+    "No native camera, TLS or machine acceptance performed.",
+    "Transport tests deliberately do not resume reading before observing HTTP-task ownership.",
+    "Machine acceptance, perf-matrix and twp-buttons remain pending as in gate."
+  ]
+}
