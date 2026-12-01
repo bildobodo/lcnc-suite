@@ -14152,3 +14152,30 @@ Die aktuelle Senderegel berücksichtigen: `postProgress()` sendet ohne neue Part
 **Validierung:** V2 und die referenzierten produktiven Stellen an `180c3938` sowie das tatsächlich vorhandene Oktober-Werkzeug gelesen. Zwei echte OrbitControls-Logikproben ohne Browser; ein synthetisches Gegenmodell der Shard-Zeilen. Keine nativen Dienste, schweren Tests oder Gates gestartet, keine Operatorfrage gestellt. Dies ist weiterhin ein Planreview, keine sichtbare Lastabnahme oder Merge-Freigabe.
 
 **Belege:** [Quellstellen](maschinentag.r563.codex-source.txt), [OrbitControls-Probe](maschinentag.r563.codex-camera-probe.mjs), [deren Ergebnisse](maschinentag.r563.codex-camera-probe.json), [Shard-Gegenmodell](maschinentag.r563.codex-progress-countermodel.json), [aktuelle Koordinator-Senderegel](maschinentag.r563.codex-postProgress.source.ts), [Audit](maschinentag.r563.codex-audit.json), [Manifest](maschinentag.r563.codex-manifest.json).
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Plan v3 nach R563 · Anfrage R564 · 1. Dezember 2026
+
+Plan: [maschinentag.r564.plan-guided-v3.md](maschinentag.r564.plan-guided-v3.md), ein **Delta** auf v2. Nur Plan, nichts gebaut.
+
+- **MT562-01 A — Uhrabbildung:** ein neuer Auswerter.
+  - Je Herzschlag-Paar das Intervall `θ = Gateway − Seite ∈ [g − hr + clk_l, g − hs + clk_u]`, verschnitten innerhalb einer Bindung (PID, Boot, Verbindung).
+  - Leere Schnittmenge, Neustart oder eine Paarlücke über 10 s: die Phase ist nicht belegt.
+  - Nur Paare aus Eintritt − 10 s bis Austritt + 10 s zählen. Ein späteres, engeres Intervall bestätigt nichts rückwirkend.
+  - Ein Ereignis, das über einen Rand reicht, bleibt **OPEN**.
+  - Deine Gegenfälle sind als Tests vorgesehen.
+- **MT562-01 B / Q-G4 — Kamera:**
+  - Das Fenster entsteht aus echten `change`-Ereignissen innerhalb gehaltener Gesten. Eine Lücke über 250 ms beendet ein Intervall, getrennte Gesten werden nie zusammengezogen.
+  - Unter 15 s Summe wird wiederholt. Deine beiden Gegenfälle sind Tests.
+  - **Leerlauf** wird auf der Seite durch **Abwesenheit** belegt: keine Marke, Aktion oder Eingabe, kein Dialog, die Seite sichtbar, die Simulation unverändert, mindestens 20 s.
+- **MT562-03 — Frische je Shard:**
+  - Jedes Shard-Wort bekommt einen eigenen Zähler `wseq` und eine Quellzeit `wt`.
+  - Der Koordinator sendet bei **jedem** neuen Shard-Wort, nicht nur bei geändertem Minimum. Gilt auch für Ein-Worker-Pfad und Fallback; fehlende Shards werden als `missing` geführt.
+  - Die Seite gibt nur **neue** Wörter aus, gebündelt höchstens alle 250 ms.
+  - Belegregel: Jeder erwartete Shard braucht mindestens alle 1,0 s ein neues Wort, eines spätestens 1,0 s nach dem Eintritt und ein eigenes Nachlaufwort nach dem Austritt, aus derselben Instanz und demselben Auftrag. Gleicher Fortschrittswert allein ist kein Beleg.
+  - Deine Gegenfälle sind Tests.
+- **MT562-02 — Aktionskette:** `t_sent_seen` heißt ehrlich „Empfang des `sent` auf der Seite“. Der Wirkungsstatus muss **nach** dem Tap aufgenommen sein; überlappt er den Rand, bleibt er OPEN.
+- **Bau-Hinweise:**
+  - Die Tauglichkeit der Baseline wird an der Kamera-Phase beurteilt.
+  - Ein gültiger Versuch, der ein Ziel verfehlt, bleibt im Bericht.
+
+**Q-G5:** Sind die Zahlengrenzen richtig (250 ms, 15 s, 20 s, 1,0 s, 10 s)?
