@@ -1,0 +1,17 @@
+{
+ "base": {
+  "commit": "180c3938",
+  "passed": 12,
+  "failed": 0,
+  "gaps": [],
+  "tail": "\nRunning 12 tests using 3 workers\n\n[1/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[2/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[3/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[4/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[5/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[6/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[7/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[8/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[9/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[10/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[11/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[12/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n  12 passed (52.8s)\n"
+ },
+ "head": {
+  "commit": "e44f6d28dab3cdabd7f74f87577534954b5f0d05",
+  "passed": 12,
+  "failed": 0,
+  "gaps": [],
+  "tail": "\nRunning 12 tests using 3 workers\n\n[1/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[2/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[3/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[4/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[5/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[6/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[7/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[8/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[9/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[10/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[11/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n[12/12] [e2e] \u203a e2e/checks-through.viewer.spec.ts:169:1 \u203a G1: the check computes through a camera drag (phase proof)\n  12 passed (59.9s)\n"
+ },
+ "restored": true
+}
