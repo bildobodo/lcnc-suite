@@ -402,6 +402,10 @@ operator saw in 159; the pin shows it natively).
   (with its reason) is an event; `firefox-unload` fails an attempt whose app
   loaded from its mock without a complete unload (today the three `smoke`
   pages are skipped: they are the preview's, not the mock's).
+  A page of a context the TEST opened (`browser.newContext()`) is unloaded
+  the same way before the test closes that context (`unloadOwnPage`,
+  `e2e/test.ts`; camera.spec's second client — closing it under a loaded
+  app sent an ownerless `POST /telemetry`, CAM round 2).
   `firefox-unload-guard` runs `e2e/firefox-unload.guard.ts` on its own (its
   own output, events, replay and run id): a held second beacon beside an
   unrelated POST must fail the unload at exactly that mark while the POSTs

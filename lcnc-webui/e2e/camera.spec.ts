@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "./test";
+import { test, expect, unloadOwnPage, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
 
 // The camera picture (CAM, plan v1 §3 + v2 §5 + v3 §3, Codex R546–R550),
@@ -210,7 +210,7 @@ test("a late status answer after close and reopen is ignored", async ({ page }) 
   expect(await linesSeen(page)).not.toContain(LINES.stuck);
 });
 
-test("one viewer held: only it opens again, the other streams on; two pages never share an id", async ({ page, browser }) => {
+test("one viewer held: only it opens again, the other streams on; two pages never share an id", async ({ page, browser, browserName, mock }, testInfo) => {
   await openApp(page);
   await showCamera(page);
   await showing(page);
@@ -237,6 +237,7 @@ test("one viewer held: only it opens again, the other streams on; two pages neve
   expect(l.find(e => e.n === a.n)?.ended_at).toBeNull();          // A untouched …
   expect(l.find(e => e.n === a.n)!.sent).toBeGreaterThan(a.sent);  // … and streaming
   expect(await linesSeen(page)).toEqual([]);
+  await unloadOwnPage(pageB, browserName, mock.instance, testInfo);   // its beacons with this attempt's cookie
   await ctxB.close();
 });
 

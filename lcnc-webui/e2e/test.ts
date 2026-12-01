@@ -166,6 +166,18 @@ async function unloadInContext(page: Page, instance: string, attempt: AttemptOri
   await page.goto("about:blank").catch(() => {});
 }
 
+/** A page of a context the test opened itself (`browser.newContext()`): in
+ *  Firefox it is unloaded inside its context the way the fixture unloads
+ *  `page` (unloadInContext — every beacon received with this attempt's
+ *  cookie) BEFORE the test closes that context: a context closed under a
+ *  loaded app sends its unload beacons without the cookie (R386 VM-I25), an
+ *  ownerless POST the replay refuses. Elsewhere nothing to do. */
+export async function unloadOwnPage(page: Page, browserName: string, instance: string, testInfo: TestInfo): Promise<void> {
+  if (browserName !== "firefox") return;
+  await unloadInContext(page, instance, originOf(testInfo),
+    { testId: testInfo.testId, title: testInfo.title, retry: testInfo.retry, own: true });
+}
+
 export const test = base.extend<{ mockBaseline: void }, { mock: MockHandle & { pristine: Snapshot; pristineWire: Wire }; browserPin: void }>({
   // Firefox (the pinned core, R385): no touch — the context options carry
   // none, every touch call throws; and the page is unloaded inside its
