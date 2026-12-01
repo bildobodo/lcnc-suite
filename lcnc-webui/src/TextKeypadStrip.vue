@@ -29,10 +29,11 @@ const portrait = useMediaMql("(orientation: portrait)");
 const keys = computed(() => pageKeys(inputSession.page, props.axes, inputSession.shift, portrait.value ? 5 : 6));
 const target = computed(() => inputSession.target);
 // The name starts with the visible word (WCAG 2.5.3); the MDI line's Apply
-// sends the command (the editor is the other "code" session: a newline).
+// keeps the line — Send is a hold (the editor is the other "code" session:
+// a newline).
 const enterTitle = computed(() =>
   inputSession.enterLabel === "newline" ? "New line"
-  : inputSession.kind === "code" ? "Apply — send the MDI command" : "Apply");
+  : inputSession.kind === "code" ? "Apply — keep the line, hold Send to send" : "Apply");
 const tabOrClear = computed<"tab" | "clear" | null>(() =>
   target.value?.tab ? "tab" : target.value?.clear ? "clear" : null);
 

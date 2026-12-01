@@ -64,7 +64,7 @@ import GcodeReferenceDialog from "./GcodeReferenceDialog.vue";
 import NumberKeypadStrip from "./NumberKeypadStrip.vue";
 import FloatingOverlays from "./FloatingOverlays.vue";
 import { keypadState } from "./useNumberKeypad";
-import { activeKind, openTextSession, lockTextSessionIf, EDITOR_OWNER, MACRO_EDITOR_OWNER, type TextTarget, returnFocusTo, heldThroughPress, pressHolds } from "./inputSession";
+import { activeKind, openTextSession, closeTextSessionIf, lockTextSessionIf, EDITOR_OWNER, MACRO_EDITOR_OWNER, type TextTarget, returnFocusTo, heldThroughPress, pressHolds } from "./inputSession";
 import { measureStripColumn, safetyFoldNeeded } from "./safetyFold";
 import { explainAt } from "./gateExplain";
 import { loadViewerDefaults, saveViewerDefaults, loadMachineDefaults, loadDisplayDefaults, saveDisplayDefaults, loadGamepadDefaults, loadGamepadDraft, saveGamepadDefaults, settingsVersion, simulationOn, FEATURE_NAMES, type FeatureName, type ThemeMode, type GamepadDefaults, type Layer, type OnTopLayer, type TrackMode, type Projection } from "./defaults";
@@ -741,7 +741,11 @@ function mdiTarget(): TextTarget {
       mdiText.value = cur.slice(0, start) + cur.slice(end);
       nextTick(() => el?.setSelectionRange(start, start));
     },
-    enter() { handleMdiSend(); },
+    // Apply keeps the line and closes the keyboard — it never sends: Send is a
+    // HOLD (operator 2026-11-27); a tap on a touch panel is no deliberate send
+    // (safe default 2026-12-01, the operator asked; the physical Enter stays
+    // instant, onMdiKeydown)
+    enter() { const el = _mdiInputEl(); if (closeTextSessionIf(MDI_OWNER, "done")) returnFocusTo(el); },
     clear() { mdiText.value = ""; },
     moveCursor(d) {
       const el = _mdiInputEl();
@@ -755,7 +759,7 @@ function mdiTarget(): TextTarget {
   };
 }
 // The keyboard opens for every client: the line is a draft (BG-05); its
-// Enter is the gated send (handleMdiSend).
+// Apply keeps the line (Send is a hold; the physical Enter sends).
 function openMdiSession() {
   openTextSession({ ownerId: MDI_OWNER, kind: "code", context: "MDI", target: mdiTarget(), enterLabel: "Apply" });
 }

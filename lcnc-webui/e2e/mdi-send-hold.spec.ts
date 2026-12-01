@@ -1,7 +1,8 @@
 // MDI Send is a hold like Start (operator 2026-11-27): a tap sends nothing
 // and says so at the button; a complete hold sends the line shown, once; a
 // change of the line during the hold — whoever writes it — ends the hold and
-// sends nothing; Enter in the line stays instant (like Space, K13). Holds on
+// sends nothing; Enter in the line stays instant (like Space, K13); the
+// on-screen keyboard's Apply keeps the line and sends nothing. Holds on
 // the page's clock (e2e/holdClock.ts).
 import { test, expect, type Page } from "./test";
 import { ctl } from "./ctl";
@@ -71,4 +72,19 @@ test("Enter in the line stays instant", async ({ page }) => {
   await mdiTab(page, "G0 X7");
   await line(page).press("Enter");
   await expect.poll(mdis).toEqual(["G0 X7"]);
+});
+
+test("the on-screen keyboard's Apply keeps the line and sends nothing; the hold sends it", async ({ page }) => {
+  await ready(page);
+  await mdiTab(page, "G0 X8");
+  await line(page).click();                      // a deliberate tap opens the keyboard
+  const tk = page.locator(".tkStrip");
+  await expect(tk).toBeVisible();
+  await tk.getByRole("button", { name: "Apply — keep the line, hold Send to send", exact: true }).click();
+  await expect(tk).toHaveCount(0);
+  await expect(line(page)).toHaveValue("G0 X8");
+  await page.waitForTimeout(300);
+  expect(await mdis(), "Apply sends nothing").toEqual([]);
+  await hold(page, sendBtn(page));
+  await expect.poll(mdis).toEqual(["G0 X8"]);
 });
