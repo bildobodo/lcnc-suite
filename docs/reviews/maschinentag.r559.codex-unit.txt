@@ -1,0 +1,11 @@
+
+ RUN  v4.1.8 /tmp/codex-r559-review/tree/lcnc-webui
+
+ ✓ src/realTimeHolds.test.ts (2 tests) 25ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  16:11:49
+   Duration  112ms (transform 26ms, setup 0ms, import 32ms, tests 25ms, environment 0ms)
+
+JUNIT report written to /tmp/codex-r559-review/unit.xml

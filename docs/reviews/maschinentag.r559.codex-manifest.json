@@ -1,0 +1,80 @@
+{
+  "review": "R559",
+  "created_at": "2026-12-01T16:13:27+01:00",
+  "candidate": "ff5ca865a94f6b23075c45eb236bd9cc2d4f5e0e",
+  "base": "115d730faac90fc531e51bc4dc2cdd546469d093",
+  "review_file": "docs/reviews/maschinentag.review.md",
+  "review_prefix_bytes": 2144438,
+  "review_prefix_sha256": "3a8bbb2de484c57bd7399f9968f9aff51e66b9e62add5afa33b06108dc2635fd",
+  "review_after_sha256": "0b3f2e210dd52087dbfedd4c90c3ac85cb6adc1d5daea77e51f17e7ddf1ce6f8",
+  "review_append_sha256": "b95dce3ca0765e535fe050d50ec98bbd5a4a87d79f3b4c7d4eab9249e006b58c",
+  "verified_candidate_source_sha256": {
+    "lcnc-webui/src/MachineBtn.vue": "9930a43ca1f741c5ed4701d00f8c77f0d7f197e5960cb59566ffa05b8e4ff652",
+    "docs/inventory/funktionen.md": "2861065b366a2130c3b00ada967478d0a94e1118b849bea0a949c19e84ead8a7",
+    "lcnc-webui/e2e/mdi-send-hold.spec.ts": "d29cca1ea15de995fc58c23a73ab08955f77d77c595a3da96a6817aaa0ee9a51",
+    "lcnc-webui/src/App.vue": "e4f79430d7ad3501f5cfe08b891072f98006b56964296556422262d992e9ae64",
+    "scripts/inventory/functions.json": "6174e349b8792cd6ce68f297235bd1fb33d01ef733a8ce549bc6039cd1917d49"
+  },
+  "artifacts": {
+    "docs/reviews/maschinentag.r559.codex-build.txt": {
+      "bytes": 2438,
+      "sha256": "ecb268caf87e123138523e117e79ce3c5b7641a8cfa84411efad4078379a4d87"
+    },
+    "docs/reviews/maschinentag.r559.codex-unit.txt": {
+      "bytes": 321,
+      "sha256": "fa3913132e47450d57ca30f84e858dc2b355adf8cc7b34ddd1bcc80dcf4a025e"
+    },
+    "docs/reviews/maschinentag.r559.codex-unit.xml": {
+      "bytes": 832,
+      "sha256": "ff626688c9e4eb8583a429ed93e6b973a41a74d550e6e0c57b527503700c44bf"
+    },
+    "docs/reviews/maschinentag.r559.codex-browser.json": {
+      "bytes": 8402,
+      "sha256": "e23cb7929d335d3b82072583fbe73841aa99b13a282c23cd07c01b83e3d1870d"
+    },
+    "docs/reviews/maschinentag.r559.codex-browser.txt": {
+      "bytes": 1415,
+      "sha256": "e176764d8189676530f45c8d519ea73144c2eecfba845095914d85bf7f37ce21"
+    },
+    "docs/reviews/maschinentag.r559.codex-mutant-build.txt": {
+      "bytes": 2438,
+      "sha256": "b162d903833a4aa1adf0a38bcbe2363e4dcbb4dca13aadb9d42b3708d9621621"
+    },
+    "docs/reviews/maschinentag.r559.codex-mutant-browser.json": {
+      "bytes": 7117,
+      "sha256": "a1cc7d30d0e2eb39f737176449331a566c24227bce061d61ffc66235fc35f93d"
+    },
+    "docs/reviews/maschinentag.r559.codex-mutant-browser.txt": {
+      "bytes": 2912,
+      "sha256": "8d7ada7747158fcdb7eae72f458615c0abfdfe335db503d502b6f8dcd20f84d2"
+    },
+    "docs/reviews/maschinentag.r559.codex-restored-build.txt": {
+      "bytes": 2438,
+      "sha256": "71594098c3aee5a174cfb5503b96d92d35f6cace2d0343857c712e7588f92c08"
+    },
+    "docs/reviews/maschinentag.r559.codex-restored-browser.json": {
+      "bytes": 2796,
+      "sha256": "9b05905225e6491f7bcc8123b1a534d56c2e28dfa0587511a50653579ddaee88"
+    },
+    "docs/reviews/maschinentag.r559.codex-restored-browser.txt": {
+      "bytes": 792,
+      "sha256": "53e67e6c8f420bad6998c638726f6544098e3b508981988919b2611358be0a3b"
+    },
+    "docs/reviews/maschinentag.r559.codex-run.py": {
+      "bytes": 2292,
+      "sha256": "eda53591df86672e2a088222bbc0dcc508f7b2bcb68dd9aa75263af13f2e4545"
+    },
+    "docs/reviews/maschinentag.r559.codex-results.json": {
+      "bytes": 1680,
+      "sha256": "2a2a63027bb282a16dd97eb8f51a47f03cc0190224eb7d4ba084f33601690f2e"
+    },
+    "docs/reviews/maschinentag.r559.codex-inventory-check.json": {
+      "bytes": 544,
+      "sha256": "9be4f5f30c88313e1a4802853d660fb1aa408851bd741d92db98469af14a06ab"
+    },
+    "docs/reviews/maschinentag.r559.codex-gate-summary.json": {
+      "bytes": 2039,
+      "sha256": "0f59d4485faebecb695291e39fee4a4bac4d86e976e1ce3112420031fab0630a"
+    }
+  }
+}

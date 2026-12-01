@@ -1,0 +1,49 @@
+[1A[2K[2m[WebServer] [22m(node:2024259) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[2m[WebServer] [22m(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 1 test using 1 worker
+
+[1A[2K(node:2024287) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2024287) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/1] [e2e] › e2e/mdi-send-hold.spec.ts:40:1 › a complete hold sends the line shown, once — and its own send's cleared line says nothing at the button
+[1A[2K  1) [e2e] › e2e/mdi-send-hold.spec.ts:40:1 › a complete hold sends the line shown, once — and its own send's cleared line says nothing at the button 
+
+    Error: hints: ["Selection changed — hold again"]
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoEqual[2m([22m[32mexpected[39m[2m) // deep equality[22m
+
+    [32m- Expected  - 1[39m
+    [31m+ Received  + 3[39m
+
+    [32m- Array [][39m
+    [31m+ Array [[39m
+    [31m+   "Selection changed — hold again",[39m
+    [31m+ ][39m
+
+      50 |     await expect(line(page)).toHaveValue("");
+      51 |     const hints = await page.locator("[data-btn-hint]").allTextContents();
+    > 52 |     expect(hints.filter(h => h.includes("Selection changed")), `hints: ${JSON.stringify(hints)}`).toEqual([]);
+         |                                                                                                   ^
+      53 |     await page.mouse.up();
+      54 |   });
+      55 |   await page.waitForTimeout(300);
+        at /tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts:52:99
+        at onPageClock (/tmp/codex-r559-review/tree/lcnc-webui/e2e/holdClock.ts:27:5)
+        at /tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts:44:3
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/mdi-send-hold-a-complete-h-c0aef--says-nothing-at-the-button-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/mdi-send-hold-a-complete-h-c0aef--says-nothing-at-the-button-e2e/error-context.md
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/mdi-send-hold.spec.ts:40:1 › a complete hold sends the line shown, once — and its own send's cleared line says nothing at the button 

@@ -1,0 +1,21 @@
+[1A[2K[2m[WebServer] [22m(node:2023143) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[2m[WebServer] [22m(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 6 tests using 1 worker
+
+[1A[2K(node:2023185) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2023185) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/6] [e2e] › e2e/mdi-send-hold.spec.ts:25:1 › a tap on Send sends nothing and says so; the line stays
+[1A[2K[2/6] [e2e] › e2e/mdi-send-hold.spec.ts:40:1 › a complete hold sends the line shown, once — and its own send's cleared line says nothing at the button
+[1A[2K[3/6] [e2e] › e2e/mdi-send-hold.spec.ts:59:1 › a change of the line during the hold sends nothing
+[1A[2K[4/6] [e2e] › e2e/mdi-send-hold.spec.ts:80:1 › Enter in the line stays instant
+[1A[2K[5/6] [e2e] › e2e/mdi-send-hold.spec.ts:87:1 › the on-screen keyboard's Apply keeps the line and sends nothing; the hold sends it
+[1A[2K[6/6] [e2e] › e2e/mdi-send-hold.spec.ts:109:3 › touch Full HD › typed on the on-screen keyboard, Send held by touch with the keyboard open: one send
+[1A[2K  6 passed (20.5s)

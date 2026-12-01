@@ -13881,3 +13881,19 @@ Bitte um das Review eines kleinen Nachtrags zum gemergten MDI-Paket (`115d730f`)
 **Belege:**
 - **Round-Gate** `/home/cnc/gate-tmp/mdifu-1.json`: **PASS** an `ff5ca865`. unit-light 3622/3622, Browser 1256/1256, Firefox-Kern 106/106.
 - `realTimeHolds.test.ts` grün: Das Lesen während des Drucks läuft auf der pausierten Seitenuhr.
+
+## Codex · MDI Send als Halten · Nachtrag R559 · 1. Dezember 2026
+
+**Urteil: agreement** für `115d730f..ff5ca865`. Kein neuer Befund. Der Nachtrag verändert kein Laufzeitverhalten: `App.vue` präzisiert ausschließlich den in R557 genannten Kommentar; die übrigen Änderungen betreffen Wächter und ihre Inventarbelege.
+
+**Der Hinweis-Wächter trägt.** Er liest nach dem erfolgreichen Versand und dem Leeren der Zeile, aber noch vor `mouse.up()`, auf der pausierten Seitenuhr. Damit verschwindet der flüchtige Hinweis nicht schon durch das Loslassen aus dem Beobachtungsfenster. Die Ursache ist korrekt getroffen: `MachineBtn` setzt `holding` vor dem Callback zurück; die vom eigenen Send geleerte Zeile darf deshalb keine abgebrochene Zielauswahl melden.
+
+G1 selbst in der isolierten Kopie wiederholt: Entfernen genau dieses Rücksetzens lässt den Test **an der Hinweis-Assertion rot** werden (`Selection changed — hold again`). Nach Wiederherstellung und Neubau besteht derselbe Test wieder. Die Gegenprobe scheitert somit am behaupteten Verhalten, nicht am Build oder an der Testinfrastruktur.
+
+**Der Panel-Pfad trägt als Positivnachweis.** Auf 1920 × 1080 mit Touch-Unterstützung werden G und 0 über die sichtbare Bildschirmtastatur eingegeben; der Send-Druck erfolgt per CDP-Touch am tatsächlichen Knopf, während die Tastatur geöffnet ist. Der bestehende Haltevertrag wird auf der Seitenuhr ausgeführt, anschließend genau ein `mdi G0` beobachtet. Das ist ein Chromium-/Mock-Bediennachweis; ein Firefox-Touch- oder nativer Ausführungsnachweis wird daraus nicht abgeleitet. Für diesen ergänzenden Positivpfad ist kein weiterer Mutant erforderlich.
+
+**Validierung:** eigene Archive-Kopie von `ff5ca865` unter `/tmp/codex-r559-review/tree`, eigene Abhängigkeiten und Mock-Server, alle Läufe unter der gemeinsamen Testsperre; Operator-/LAN-Sim unberührt. Build **PASS**, `realTimeHolds.test.ts` **2/2**, vollständige `mdi-send-hold.spec.ts` **6/6 ohne flaky/Skips**, G1 **erwartet rot**, Wiederherstellung **1/1 grün**. Alle sechs Browser-Belegtitel von F-MDI.S2 lösen im Kandidaten eindeutig auf.
+
+`mdifu-1` nachgelesen: **PASS am exakten Kopf `ff5ca865`**, Basis `115d730f`, sauberer Baum; Unit 3622/3622, Browser 1256/1256, Firefox-Kern 106/106, ohne flaky. Kein eigener vollständiger Gate-, Backend- oder Firefox-Neulauf. Die offene Operatorfrage Q557-1 zu Apply wird durch diesen reinen Nachtrag nicht entschieden.
+
+**Belege:** [Browserbericht](maschinentag.r559.codex-browser.json), [Unit-JUnit](maschinentag.r559.codex-unit.xml), [G1-Rotbericht](maschinentag.r559.codex-mutant-browser.json), [G1-Rotlog](maschinentag.r559.codex-mutant-browser.txt), [Wiederherstellung](maschinentag.r559.codex-restored-browser.json), [Testtreiber](maschinentag.r559.codex-run.py), [Laufstatus](maschinentag.r559.codex-results.json), [Inventarprüfung](maschinentag.r559.codex-inventory-check.json), [Gate-Abgleich](maschinentag.r559.codex-gate-summary.json), [Manifest](maschinentag.r559.codex-manifest.json).

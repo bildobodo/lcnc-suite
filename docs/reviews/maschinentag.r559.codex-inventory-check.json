@@ -1,0 +1,12 @@
+{
+  "function": "F-MDI",
+  "statement": "S2",
+  "unique_matching_test_titles": [
+    "a tap on Send sends nothing and says so; the line stays",
+    "a complete hold sends the line shown, once \u2014 and its own send's cleared line says nothing at the button",
+    "typed on the on-screen keyboard, Send held by touch with the keyboard open: one send",
+    "a change of the line during the hold sends nothing",
+    "Enter in the line stays instant",
+    "the on-screen keyboard's Apply keeps the line and sends nothing; the hold sends it"
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "path": "/home/cnc/gate-tmp/mdifu-1.json",
+  "sha256": "7cda3c4936233849e65074e361b596eaf8ffff3c1e8937397f790f009e8b437f",
+  "head": "ff5ca865a94f6b23075c45eb236bd9cc2d4f5e0e",
+  "base": "115d730faac90fc531e51bc4dc2cdd546469d093",
+  "verdict": "PASS",
+  "checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS"
+    },
+    {
+      "name": "lint",
+      "status": "PASS"
+    },
+    {
+      "name": "build",
+      "status": "PASS"
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "tests": 3622,
+      "passed": 3622,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "backend",
+      "status": "PASS"
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "status": "PASS",
+      "tests": 1256,
+      "passed": 1256,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS",
+      "tests": 1256
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS",
+      "tests": 106
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "tests": 106,
+      "passed": 106,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS",
+      "tests": 106
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS",
+      "skipped": 3
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS"
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "config": {
+    "configFile": "/tmp/codex-r559-review/tree/lcnc-webui/playwright.gate.config.ts",
+    "rootDir": "/tmp/codex-r559-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "codex-r559-mutant-browser",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/codex-r559-review/tree/lcnc-webui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "codex-r559-mutant-browser",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/codex-r559-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "mdi-send-hold.spec.ts",
+      "file": "mdi-send-hold.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a complete hold sends the line shown, once — and its own send's cleared line says nothing at the button",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 2856,
+                  "error": {
+                    "message": "Error: hints: [\"Selection changed — hold again\"]\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 3\u001b[39m\n\n\u001b[32m- Array []\u001b[39m\n\u001b[31m+ Array [\u001b[39m\n\u001b[31m+   \"Selection changed — hold again\",\u001b[39m\n\u001b[31m+ ]\u001b[39m",
+                    "stack": "Error: hints: [\"Selection changed — hold again\"]\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 3\u001b[39m\n\n\u001b[32m- Array []\u001b[39m\n\u001b[31m+ Array [\u001b[39m\n\u001b[31m+   \"Selection changed — hold again\",\u001b[39m\n\u001b[31m+ ]\u001b[39m\n    at /tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts:52:99\n    at onPageClock (/tmp/codex-r559-review/tree/lcnc-webui/e2e/holdClock.ts:27:5)\n    at /tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts:44:3",
+                    "location": {
+                      "file": "/tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts",
+                      "column": 99,
+                      "line": 52
+                    },
+                    "snippet": "  50 |     await expect(line(page)).toHaveValue(\"\");\n  51 |     const hints = await page.locator(\"[data-btn-hint]\").allTextContents();\n> 52 |     expect(hints.filter(h => h.includes(\"Selection changed\")), `hints: ${JSON.stringify(hints)}`).toEqual([]);\n     |                                                                                                   ^\n  53 |     await page.mouse.up();\n  54 |   });\n  55 |   await page.waitForTimeout(300);"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts",
+                        "column": 99,
+                        "line": 52
+                      },
+                      "message": "Error: hints: [\"Selection changed — hold again\"]\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 3\u001b[39m\n\n\u001b[32m- Array []\u001b[39m\n\u001b[31m+ Array [\u001b[39m\n\u001b[31m+   \"Selection changed — hold again\",\u001b[39m\n\u001b[31m+ ]\u001b[39m\n\n  50 |     await expect(line(page)).toHaveValue(\"\");\n  51 |     const hints = await page.locator(\"[data-btn-hint]\").allTextContents();\n> 52 |     expect(hints.filter(h => h.includes(\"Selection changed\")), `hints: ${JSON.stringify(hints)}`).toEqual([]);\n     |                                                                                                   ^\n  53 |     await page.mouse.up();\n  54 |   });\n  55 |   await page.waitForTimeout(300);\n    at /tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts:52:99\n    at onPageClock (/tmp/codex-r559-review/tree/lcnc-webui/e2e/holdClock.ts:27:5)\n    at /tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts:44:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:12:28.707Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/codex-r559-review/tree/lcnc-webui/test-results/mdi-send-hold-a-complete-h-c0aef--says-nothing-at-the-button-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/codex-r559-review/tree/lcnc-webui/test-results/mdi-send-hold-a-complete-h-c0aef--says-nothing-at-the-button-e2e/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/codex-r559-review/tree/lcnc-webui/e2e/mdi-send-hold.spec.ts",
+                    "column": 99,
+                    "line": 52
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "16123aa1327555ef2743-8c56366c191f04a04438",
+          "file": "mdi-send-hold.spec.ts",
+          "line": 40,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T15:12:27.091Z",
+    "duration": 4628.099,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

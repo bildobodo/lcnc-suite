@@ -1,0 +1,95 @@
+[
+  {
+    "name": "build",
+    "command": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "exit": 0,
+    "expected": 0
+  },
+  {
+    "name": "unit",
+    "command": [
+      "./node_modules/.bin/vitest",
+      "run",
+      "src/realTimeHolds.test.ts",
+      "--retry=0",
+      "--reporter=default",
+      "--reporter=junit",
+      "--outputFile.junit=/tmp/codex-r559-review/unit.xml"
+    ],
+    "exit": 0,
+    "expected": 0
+  },
+  {
+    "name": "browser",
+    "command": [
+      "./node_modules/.bin/playwright",
+      "test",
+      "-c",
+      "playwright.gate.config.ts",
+      "e2e/mdi-send-hold.spec.ts",
+      "--workers=1",
+      "--reporter=line,json",
+      "--trace=off"
+    ],
+    "exit": 0,
+    "expected": 0
+  },
+  {
+    "name": "mutant-build",
+    "command": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "exit": 0,
+    "expected": 0
+  },
+  {
+    "name": "mutant-browser",
+    "command": [
+      "./node_modules/.bin/playwright",
+      "test",
+      "-c",
+      "playwright.gate.config.ts",
+      "e2e/mdi-send-hold.spec.ts",
+      "--workers=1",
+      "--reporter=line,json",
+      "--trace=off",
+      "-g",
+      "a complete hold"
+    ],
+    "exit": 1,
+    "expected": 1
+  },
+  {
+    "name": "restored-build",
+    "command": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "exit": 0,
+    "expected": 0
+  },
+  {
+    "name": "restored-browser",
+    "command": [
+      "./node_modules/.bin/playwright",
+      "test",
+      "-c",
+      "playwright.gate.config.ts",
+      "e2e/mdi-send-hold.spec.ts",
+      "--workers=1",
+      "--reporter=line,json",
+      "--trace=off",
+      "-g",
+      "a complete hold"
+    ],
+    "exit": 0,
+    "expected": 0
+  }
+]

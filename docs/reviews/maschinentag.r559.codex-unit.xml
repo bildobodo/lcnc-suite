@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="2" failures="0" errors="0" time="0.024574287">
+    <testsuite name="src/realTimeHolds.test.ts" timestamp="2026-12-01T15:11:49.439Z" hostname="debian" tests="2" failures="0" errors="0" skipped="0" time="0.024574287">
+        <testcase classname="src/realTimeHolds.test.ts" name="a hold in a browser spec runs on the page&apos;s clock &gt; the scan sees a real-time hold in each of its forms, and none on the page&apos;s clock" time="0.001781259">
+        </testcase>
+        <testcase classname="src/realTimeHolds.test.ts" name="a hold in a browser spec runs on the page&apos;s clock &gt; no spec holds in real time but the stall guards; the presses on non-holds are the listed ones" time="0.02217265">
+        </testcase>
+    </testsuite>
+</testsuites>
