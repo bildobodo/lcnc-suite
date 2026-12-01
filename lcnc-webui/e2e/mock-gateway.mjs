@@ -152,6 +152,115 @@ const loggedPath = (raw, decoded) => {
   return section !== null && SECTIONS.has(section) ? decoded : "/settings/{section}";
 };
 
+
+// ── The camera (CAM, plan v1–v3): /camera/stream and /camera/status ──────
+// A tiny multipart generator with a decodable 16×16 JPEG (the browsers must
+// render it) and a connection LEDGER: one entry per stream request, keyed by
+// its own number — a late close of an earlier test's request lands in an
+// entry `reset` already dropped. Per-viewer control (hold one viewer's
+// frames, end its stream after N frames) and per-route hang switches keep
+// the faults apart (plan v2 §5.4). The status is the gateway's shape:
+// {configured, state, viewers, frame_age_s, reader, fps_cap, viewer:
+// {state: none_yet|active|gone, send_age_s}} — 403 with state "off".
+const CAMERA_JPEG = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwBaKKK8c9g//9k=", "base64");
+const CAMERA_PRISTINE = { state: "streaming", frame_age_s: 0.1, interval: 125 };
+let camera = { ...CAMERA_PRISTINE };
+let cameraHang = { status: false, stream: false };
+/** what the NEXT stream request(s) get: {endAfter, refuse}; one-shot each */
+let cameraNext = [];
+/** the next status answer(s): {delayMs, body} (a late answer), one-shot each */
+let cameraStatusNext = [];
+let camN = 0;
+let camLedger = [];
+let camStatusLog = [];
+const camHeld = new Set();
+const VIEWER_RE = /^[A-Za-z0-9._-]{1,80}$/;
+function cameraViewerState(viewer) {
+  const e = viewer ? [...camLedger].reverse().find(x => x.viewer === viewer) : null;
+  if (!e || e.ended_at !== null || e.status !== 200) return { state: "gone", send_age_s: null };
+  if (e.last_sent === null) return { state: "none_yet", send_age_s: null };
+  return { state: "active", send_age_s: Math.round(performance.now() - e.last_sent) / 1000 };
+}
+function cameraStatusBody(viewer) {
+  return { configured: camera.state !== "unconfigured", state: camera.state, viewers: camLedger.filter(e => e.ended_at === null && e.status === 200).length,
+           frame_age_s: camera.state === "streaming" ? camera.frame_age_s : null, reader: "mjpeg", fps_cap: 10,
+           ...(viewer !== null ? { viewer: cameraViewerState(viewer) } : {}) };
+}
+function cameraRoute(req, res, path) {
+  const q = new URL(req.url, "http://mock").searchParams;
+  const viewer = q.get("viewer");
+  if (path === "/camera/status") {
+    res.e2eServed = "handler";
+    camStatusLog.push({ viewer, at: performance.now() });
+    if (cameraHang.status) { camHeld.add(res); res.on("close", () => camHeld.delete(res)); return true; }
+    const next = cameraStatusNext.shift();
+    const answer = () => {
+      if (res.destroyed) return;
+      const body = next?.body ?? cameraStatusBody(viewer);
+      res.writeHead(body.state === "off" ? 403 : 200, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify(body));
+    };
+    if (next?.delayMs) { camHeld.add(res); res.on("close", () => camHeld.delete(res)); setTimeout(answer, next.delayMs); }
+    else answer();
+    return true;
+  }
+  // /camera/stream
+  res.e2eServed = "handler";
+  const next = cameraNext.shift() ?? {};
+  const entry = { n: ++camN, viewer, opened_at: performance.now(), ended_at: null, sent: 0, last_sent: null, hold: false,
+                  end_after: next.endAfter ?? null, status: 200 };
+  camLedger.push(entry);
+  const refuse = (code, error) => {
+    entry.status = code;
+    entry.ended_at = performance.now();
+    res.writeHead(code, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error }));
+    return true;
+  };
+  if (viewer !== null && !VIEWER_RE.test(viewer)) return refuse(400, "Invalid viewer");
+  if (next.refuse) return refuse(next.refuse, "refused by the spec");
+  if (camera.state === "off") return refuse(403, "Camera is off — Settings › Features");
+  if (camera.state === "unconfigured") return refuse(503, "No camera configured");
+  if (camera.state === "needs_opencv") return refuse(503, "Camera needs OpenCV");
+  if (viewer !== null && camLedger.some(e => e !== entry && e.viewer === viewer && e.ended_at === null && e.status === 200))
+    return refuse(409, "Viewer already open");
+  entry.res = res;
+  res.on("close", () => { if (entry.ended_at === null) entry.ended_at = performance.now(); clearInterval(entry.timer); });
+  if (cameraHang.stream) return true;
+  res.writeHead(200, { "content-type": "multipart/x-mixed-replace; boundary=frame", "cache-control": "no-store" });
+  const frame = () => {
+    if (res.destroyed || entry.ended_at !== null || entry.hold || camera.state !== "streaming") return;
+    res.write(Buffer.concat([Buffer.from(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${CAMERA_JPEG.length}\r\n\r\n`),
+                             CAMERA_JPEG, Buffer.from("\r\n")]));
+    entry.sent++;
+    entry.last_sent = performance.now();
+    if (entry.end_after !== null && entry.sent >= entry.end_after) {
+      entry.ended_at = performance.now();
+      clearInterval(entry.timer);
+      res.end();
+    }
+  };
+  frame();
+  entry.timer = setInterval(frame, camera.interval);
+  return true;
+}
+function cameraReset() {
+  for (const e of camLedger) {
+    clearInterval(e.timer);
+    if (e.ended_at === null) e.ended_at = performance.now();
+    e.res?.destroy();
+  }
+  for (const r of camHeld) r.destroy();
+  camHeld.clear();
+  camLedger = [];
+  camStatusLog = [];
+  camera = { ...CAMERA_PRISTINE };
+  cameraHang = { status: false, stream: false };
+  cameraNext = [];
+  cameraStatusNext = [];
+}
+const cameraLedgerView = () => camLedger.map(e => Object.fromEntries(Object.entries(e).filter(([k]) => k !== "res" && k !== "timer")));
+
 const server = createServer(async (req, res) => {
   const rawPath = (req.url || "/").split("?")[0];
   const path = decodeURIComponent(rawPath);
@@ -218,6 +327,10 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify({ ok: true, devices: [{ ...MOCK_DEVICE_ROW, name: MOCK_DEVICE.name }, ...devicesList] }));
     return;
   }
+  if (path === "/camera/stream" || path === "/camera/status") {
+    cameraRoute(req, res, path);
+    return;
+  }
   if (path === "/preview") {
     res.e2eServed = "handler";
     // the gateway's answer names its pair (P2b-F1-1 V4): the mock serves the
@@ -269,6 +382,10 @@ const state = {
     // axis' joint and why Home / Unhome is closed — open here, joint = index
     home_axes: [{ letter: "X", joint: 0, home: null, unhome: null }, { letter: "Y", joint: 1, home: null, unhome: null },
                 { letter: "Z", joint: 2, home: null, unhome: null }],
+    // SL (plan SL v1–v5): no soft-limit state ([]; null would be UNKNOWN and
+    // close every homed jog) and no move-off record
+    limit_state: [],
+    move_off: null,
     permissions: {
       // every class the gateway ships (button gates BG-15: a missing class
       // is closed — the client no longer reads run / machineFrame / goZero
@@ -364,6 +481,7 @@ const isStatusFrame = (f) => !!f && (f.type === "status" || f.type === "status_d
 function sendTo(ws, frame) {
   if (ws.readyState !== 1) return;
   if (!isStatusFrame(frame)) { ws.send(JSON.stringify(frame)); return; }
+  if (withholdStatus) return;   // the control op withholds every status (central Abort specs)
   if (ws.visHidden) { ws.missedStatus = true; return; }
   const { __visEpoch: own, ...f } = frame;
   const epoch = own === "stale" ? (ws.visEpoch ?? 0) - 1 : own !== undefined ? own : (ws.visEpoch ?? null);
@@ -399,6 +517,12 @@ const cmds = [];
 const renewals = [];
 const beats = [];
 let refuseWs = false;
+// No machine status reaches an app connection (central Abort, plan v2 §5 —
+// the page's "WAITING FOR MACHINE STATUS"): every status / status_delta
+// frame is withheld — at connect, after a command, in a broadcast — until
+// the op turns it off. Cleared by `reset`, reported by `snapshot`.
+let withholdStatus = false;
+const STATUS_FAMILY = new Set(["status", "status_delta"]);
 // Correlated replies the UI WAITS for (request() in lcncWs): cmd -> reply
 // fields, answered with the command's own req_id (toolsetter-setup.spec:
 // tool_measure with mdi_set true / false / refused).
@@ -407,8 +531,20 @@ let replies = {};
 // beside `data`): run_basis, preview_origin (plan „Prüfung im Lauf“ 1a/1b).
 // A key set once rides every frame after — full and delta — until a spec
 // sets it null or resets; the client drops a key a frame lacks.
-let envelope = {};
-const withEnvelope = (frame) => ({ ...frame, ...envelope });
+// F-G5X step 1: the real gateway sends `coord_basis` with every frame; the
+// mock's pristine one confirms the shown publication's basis (its field
+// present and null) — a spec sets another or null (R518 MT-I62: a missing
+// entry is unknown and withholds Clear).
+const COORD_CONFIRMED = { state: "confirmed", reason: null, path: "python", capability: "ok", delivery: "active",
+                          findings: {}, open_rows: [], index_open: false, read: null, last: null, point: null,
+                          publication: null };
+let envelope = { coord_basis: COORD_CONFIRMED };
+// the identity of the latest announced publication (viewer_gcode_ready): the
+// pristine verdict names it, as the gateway's does (R519 MT-I62) — a spec's
+// own coord_basis names its own
+let lastPub = null;
+const withEnvelope = (frame) => ({ ...frame, ...envelope,
+  ...(envelope.coord_basis === COORD_CONFIRMED ? { coord_basis: { ...COORD_CONFIRMED, publication_id: lastPub } } : {}) });
 // The start question (start message, plans v2 + v3, Codex R502–R505): how the
 // mock answers a start from idle — cycle_start, auto_step, auto_run. Unscripted
 // it is the gateway's ordinary verified start: ok, its `attempt` echoed
@@ -634,13 +770,18 @@ wss.on("connection", (ws, req) => {
     }
     else if (cmd === "estop_reset" && msg.req_id)
       ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true, confirmed: true }));
+    // ... and an Abort: the gateway's stop lane answers every origin with its
+    // job's outcome (central Abort) — written unless scripted (replyFor:
+    // refused, `joined`, "silent")
+    else if (cmd === "abort" && msg.req_id)
+      ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true }));
     if (cmd === "halshow_live") ws.send(JSON.stringify(HALSHOW_SNAPSHOT));
     // answer everything -> stay connected & armed; the status answering a
     // heartbeat carries the gateway's hold and that heartbeat's number like
     // the gateway's first status after one (`timing.server_ms`, `hb_seq` —
     // the page's round-trip bound pairs them), with its monotonic stamp and
     // pid (`g_mono_ms`, `g_pid` — the browser-PC report's ordering, R185)
-    if (!quiet) sendTo(ws, cmd === "heartbeat"
+    if (!quiet && !withholdStatus) sendTo(ws, cmd === "heartbeat"
       ? { ...withEnvelope(state), timing: { server_ms: 0.2, ...(Number.isInteger(msg?.seq) ? { hb_seq: msg.seq } : {}),
                                             g_mono_ms: Math.round(performance.now() * 1000) / 1000, g_pid: process.pid } }
       : withEnvelope(state));
@@ -670,7 +811,9 @@ ctlWss.on("connection", (ws) => {
       if ("tool_meta" in m) state.tool_meta = m.tool_meta;
       // {envelope: {key: value | null}} — persistent top-level keys (above)
       for (const [k, v] of Object.entries(m.envelope ?? {})) {
-        if (v === null) delete envelope[k]; else envelope[k] = v;
+        if (v === null) delete envelope[k];
+        else if (k === "coord_basis" && v === "default") envelope[k] = COORD_CONFIRMED;   // the pristine verdict again
+        else envelope[k] = v;
       }
       broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: m.data ?? {},
         ...("tool_meta" in m ? { tool_meta: m.tool_meta } : {}),
@@ -702,8 +845,10 @@ ctlWss.on("connection", (ws) => {
       // stay monotonic — a revision that went back would read as unchanged.
       quiet = false;
       refuseWs = false;
+      withholdStatus = false;
       replies = {};
-      envelope = {};
+      envelope = { coord_basis: COORD_CONFIRMED };
+      lastPub = null;
       startPolicy = null;
       openAsks.clear();
       settingsStore = {};
@@ -719,6 +864,7 @@ ctlWss.on("connection", (ws) => {
       _axes = null;
       hellos.length = 0;   // lifecycle.spec asserts on hello COUNTS
       cmds.length = 0;
+      cameraReset();
       broadcast(initFrame());
       broadcast(withEnvelope(state));
     } else if (m.op === "setAxes") {
@@ -780,10 +926,14 @@ ctlWss.on("connection", (ws) => {
       Object.assign(state.data, { active_file: "/leak.ngc", program_id: programId });
       broadcast(withEnvelope({ type: "status_delta", armed: state.armed,
                                data: { active_file: "/leak.ngc", program_id: programId } }));
+      lastPub = { version: _gcodeVer, program_id: programId };
       broadcast({ type: "viewer_gcode_ready", version: _gcodeVer, file: "/leak.ngc", program_id: programId,
                   origin: { source: typeof m.source === "string" ? m.source : null } });
     } else if (m.op === "raw") {
       let frame = m.frame;
+      if (frame?.type === "viewer_gcode_ready" && Number.isFinite(frame.version)) {
+        lastPub = { version: frame.version, program_id: frame.program_id ?? null };
+      }
       if (frame?.type === "settings_init" || frame?.type === "settings_changed") {
         frame = withDevice(frame);
         settingsStore = structuredClone(frame.settings);
@@ -808,9 +958,11 @@ ctlWss.on("connection", (ws) => {
         connect: { status, viewerInit: { ...init, data: initData } },
         armed: state.armed, axes: _axes ?? VIEWER_INIT.data.axes, kins: VIEWER_INIT.data.kins ?? null,
         work_pos: state.data.work_pos, replies: Object.keys(replies).sort(), envelope: Object.keys(envelope).sort(),
-        quiet, refuseWs, settingsEcho, settings: Object.keys(settingsStore).sort(),
+        quiet, refuseWs, withholdStatus, settingsEcho, settings: Object.keys(settingsStore).sort(),
         settingsRevs: { ...settingsRevs }, devices: devicesList.length, deviceName: MOCK_DEVICE.name, settingsOnHello,
         cmds: cmds.length, hellos: hellos.length, clients: wss.clients.size,
+        camera: { ...camera, hang: { ...cameraHang }, next: cameraNext.length + cameraStatusNext.length,
+                  open: camLedger.filter(e => e.ended_at === null).length, ledger: camLedger.length },
         instance: process.env.MOCK_INSTANCE ?? null,
       } }));
       return;
@@ -842,8 +994,31 @@ ctlWss.on("connection", (ws) => {
     } else if (m.op === "startPolicy") {
       startPolicy = m.policy && typeof m.policy === "object" ? m.policy : null;
       if (!startPolicy?.ask) openAsks.clear();
+    } else if (m.op === "camera") {
+      // {op: "camera", source: {state, frame_age_s, interval}, hang: {status, stream},
+      //  next: [{endAfter, refuse}], statusNext: [{delayMs, body}],
+      //  viewer: {match, hold, end}} — the reply carries the ledger
+      if (m.source && typeof m.source === "object") camera = { ...camera, ...m.source };
+      if (m.hang && typeof m.hang === "object") cameraHang = { ...cameraHang, ...m.hang };
+      if (Array.isArray(m.next)) cameraNext.push(...m.next);
+      if (Array.isArray(m.statusNext)) cameraStatusNext.push(...m.statusNext);
+      if (m.hang && m.hang.status === false) { for (const r of camHeld) r.destroy(); camHeld.clear(); }
+      if (m.viewer && typeof m.viewer === "object") {
+        for (const e of camLedger) {
+          if (e.ended_at !== null || (m.viewer.match !== "*" && e.viewer !== m.viewer.match)) continue;
+          if (typeof m.viewer.hold === "boolean") e.hold = m.viewer.hold;
+          if (m.viewer.end === true) { e.ended_at = performance.now(); clearInterval(e.timer); e.res?.end(); }
+        }
+      }
+      ws.send(JSON.stringify({ ok: true, op: m.op, ledger: cameraLedgerView(), statusLog: camStatusLog }));
+      return;
     } else if (m.op === "refuseWs") {
       refuseWs = m.on === true;
+    } else if (m.op === "withholdStatus") {
+      // {op: "withholdStatus", on}: off again sends every app client the
+      // current full status at once (a gateway's first status)
+      withholdStatus = m.on === true;
+      if (!withholdStatus) broadcast(withEnvelope(state));
     } else if (m.op === "shutdownClose") {
       // Server-going-away: close every app client like the gateway's
       // lifespan path does (1001).

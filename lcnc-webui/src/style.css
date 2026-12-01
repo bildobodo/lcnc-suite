@@ -276,6 +276,7 @@
   --state-danger: var(--danger);      /* E-Stop, disconnected */
   --state-warn: var(--warn);          /* machine off, unhomed, tool change, paused */
   --state-ok: var(--ok);              /* running, idle */
+  --state-neutral: var(--fg-muted);   /* no status of this connection yet — no claim */
 
   /* Animation timing */
   --flash-duration: 0.6s;  /* hard on/off (E-Stop) — step-start, ~100 flashes/min */

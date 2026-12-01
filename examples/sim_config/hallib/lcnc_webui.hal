@@ -1,5 +1,5 @@
 # lcnc-suite HAL configuration
-# The four scripts launched below (hal_watchdog.py, hal_reader.py,
+# The scripts launched below (hal_watchdog.py, hal_reader.py, err_reader.py,
 # compensation.py, plus the lcnc-suite launcher) are symlinked into
 # ~/.local/bin by install.sh, so halcmd / haltcl resolve them via PATH
 # regardless of clone location or TWOPASS mode.
@@ -17,6 +17,13 @@ loadusr -Wn webui-safety hal_watchdog.py
 # Independent of webui-safety so the safety supervisor stays single-purpose.
 # Gateway has no `import hal` of its own — all HAL access goes through this process.
 loadusr -Wn webui-reader hal_reader.py
+
+# Web UI message reader: the ONLY reader of LinuxCNC's error channel (F-FLOOD).
+# A GUI that reads the channel in its own process can freeze when task floods
+# it (the binding waits for task's echo holding the GIL; task waits for room
+# in the channel): this process keeps draining whatever the gateway does.
+# No automatic restart — without it the web UI stays visibly locked for writes.
+loadusr -Wn webui-errreader err_reader.py
 
 # Heartbeat watchdog: trips if gateway stops toggling heartbeat (freeze detection).
 # Uses retriggerable oneshot — each heartbeat edge restarts the 0.5s pulse.
@@ -47,6 +54,18 @@ addf and2.2 servo-thread
 # operator's E-Stop Reset pulses .reset — independent of the gateway process.
 loadrt estop_latch names=webui-hb-latch
 addf webui-hb-latch servo-thread
+
+# The servo witness (plan SL v5 §1.3, Codex R542–R544): a clock whose out grows
+# by the servo period on every run, addf'd AFTER motion-controller (addf
+# appends — this file loads after the core HAL). The HAL reader brackets
+# motion's joint pins (pos-cmd, vel-cmd, in-position) with it, so the gateway
+# can prove a joint's motion values were written after an event (a stop's
+# DONE). The safe move-off from a soft limit needs it; without it the move-off
+# is closed with a reason. NOTE: a machine HAL that already loads `integ`
+# must add `webui-servo-clock` to its own loadrt line instead.
+loadrt integ names=webui-servo-clock
+setp webui-servo-clock.in 1
+addf webui-servo-clock servo-thread
 
 # Break the direct estop loopback. Stock configs net
 # iocontrol.0.user-enable-out straight back into emc-enable-in; the web

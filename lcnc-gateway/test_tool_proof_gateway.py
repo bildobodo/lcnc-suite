@@ -87,11 +87,12 @@ class _Tools(_Admission):
         self.replies = []
         self.events = []
 
-        async def reply(_ws, m):
+        def reply(_client, m):   # the handler's reply into its outbox (central Abort, R506)
             self.replies.append(m)
+            return True
         for p in (patch.object(gateway, "get_tool_tbl_path", lambda: str(self.table)),
                   patch.object(gateway, "_tool_lib_store", self.store),
-                  patch.object(gateway, "ws_send_json", reply),
+                  patch.object(gateway, "_client_reply", reply),
                   patch.object(gateway._trace, "emit", lambda ev, *a, **k: self.events.append((ev, k)))):
             p.start()
             self.addCleanup(p.stop)

@@ -26,20 +26,20 @@ export type TypeExportSurface = {
 };
 
 const REF_EXPORTS = [
-  "activeProgramId", "armed", "configWarning", "connected", "driftDecision", "gcodeContent", "gcodeLinesBound", "gcodeProgramId",
+  "activeProgramId", "armed", "configWarning", "connected", "coordBasis", "driftDecision", "gcodeContent", "gcodeLinesBound", "gcodeProgramId",
   "gcodeRevision", "gcodeTextRevision", "gcodeTextSource", "gcodeTextState",
   "halInitialized", "halParams", "halPins", "halSignals",
   "lastReply", "latency", "lcncError", "messages", "networkLatency",
   "previewBasisPending", "previewDecodeFailure", "previewDecoding", "previewLoadError", "previewOrigin", "previewParseError", "previewRefresh", "previewRefreshElapsedMs", "previewRefreshPct", "previewRefusal", "previewTableStale", "previewWait", "previewWaitView", "readerStale", "rflStatus", "runBasis", "safetyChainIncomplete",
   "safetyTrip", "serverShuttingDown", "startAskVoided",
-  "status", "timingStats", "toolTableVersion", "unreadCount",
+  "status", "statusFresh", "timingStats", "toolTableVersion", "unreadCount",
   "viewerGcode", "viewerInit",
 ] as const;
 
 const FN_EXPORTS = [
   "acknowledgeSafetyTrip", "awaitReply", "clearAllMessages", "connectWs", "dismissMessage",
   "emitTelemetry", "getTimingCsv", "markMessagesRead", "nextReqId", "noteWitnessDone", "onStartAdmission", "previewRefreshLabel", "pushMessage", "request", "resetTimingStats",
-  "saveSettings", "send", "setJogLeaseFrameHandler", "startAdmitted", "statusReceiptOf", "tripReasonLabel",
+  "saveSettings", "send", "sendStop", "setJogLeaseFrameHandler", "startAdmitted", "statusReceiptOf", "tripReasonLabel",
 ] as const;
 
 const VALUE_EXPORTS = [...REF_EXPORTS, ...FN_EXPORTS].sort();

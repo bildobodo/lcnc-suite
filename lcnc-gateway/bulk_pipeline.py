@@ -635,7 +635,7 @@ class BulkPipeline:
         return copy.deepcopy(ctx) if ctx is not None else None
 
     def run_start_check(self, filepath: Optional[str], stat, source_now: Optional[str],
-                        open_drift: Optional[str] = None) -> tuple:
+                        open_drift: Optional[str] = None, coord_pending: bool = False) -> tuple:
         """Is the published preview this program's START, for a run about to
         start (plan 1a)? (verified, why). A direct comparison of the
         controller's state now with the published parse's start basis —
@@ -662,11 +662,18 @@ class BulkPipeline:
         # snapshot that contradicts itself — after an abort that dropped the
         # queued offset messages the status names a fixture / tool offset the
         # interpreter no longer has, and a publication made from it would
-        # verify a path the machine does not run — or a basis the gateway
-        # knows to be unconfirmed (the caller's source, F-G5X step 1)
+        # verify a path the machine does not run. Then the coordinate basis
+        # (F-G5X step 1, Codex R507–R513): the START need of this publication
+        # confirmed by a full read, and the publication built from the values
+        # the interpreter has (its applied start state, the stored rows it
+        # selects later) — an equal status, equal codes or an equal parse hash
+        # confirm nothing
+        # `coord_pending` (the start's ENTRY only, F-G5X v5 §1.1 row 3): the
+        # basis is UNCONFIRMED and the start's own read slot will read it —
+        # the record judges the read; the contradiction term stands always
         coord = (coordinate_state_contradiction(getattr(stat, "gcodes", None), getattr(stat, "g5x_index", None),
                                                 getattr(stat, "tool_offset", None))
-                 or self._get_coord_basis_unconfirmed())
+                 or (None if coord_pending else self._get_coord_basis_unconfirmed()))
         if coord:
             return False, coord
         if getattr(stat, "g5x_index", None) != ctx.get("g5x_index"):

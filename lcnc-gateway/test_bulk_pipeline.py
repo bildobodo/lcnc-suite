@@ -903,18 +903,22 @@ class TestRunBinding(unittest.TestCase):
         self.assertEqual(self._check(), (True, None), "back in step")
 
     def test_b_to_e_the_unconfirmed_basis_plugs_into_the_same_verdict(self):
-        """Codex R507 MT507-01, prepared against the plug-in (F-G5X step 1
-        supplies the real source): the codes agree, the basis is KNOWN
-        unconfirmed — (b) a stale inactive row, (c) an equal G43 mode with an
-        unconfirmed offset value — never verified; (d) a re-parse while it
-        stands stays unverified; (e) once the source reports a proven
-        reconciliation and a publication matches, verified again."""
+        """Codex R507 MT507-01 / F-G5X step 1: the codes agree, the basis the
+        gateway KNOWS unconfirmed (its reason) is never verified — (b) a stale
+        inactive row, (c) an equal G43 mode with an unconfirmed offset value,
+        F-G5X's own reasons; (d) a re-parse while it stands stays unverified;
+        (e) once the source answers None (a full read, the publication's
+        values equal), verified again. An equal status, equal codes or an
+        equal parse hash confirm nothing (MF4–MF6)."""
         reason = {"now": None}
         self.b._get_coord_basis_unconfirmed = lambda: reason["now"]
         self._load()
         self.assertEqual(self._check(), (True, None))
         for why in ("G55 row unconfirmed (an inactive G10 not reconciled)",           # (b)
-                    "tool offset value unconfirmed (an H change not reconciled)"):   # (c)
+                    "tool offset value unconfirmed (an H change not reconciled)",    # (c)
+                    "Coordinates not confirmed — no full read here",                 # F-G5X
+                    "publication built from another G54 table",
+                    "Interpreter: G54 · Status: G55"):
             with self.subTest(why=why):
                 reason["now"] = why
                 self.assertIsNone(__import__("gateway_util").coordinate_state_contradiction(
@@ -925,6 +929,19 @@ class TestRunBinding(unittest.TestCase):
         reason["now"] = None                                                          # (e)
         self._load(reason="reparse")
         self.assertEqual(self._check(), (True, None))
+
+    def test_the_entry_s_pending_basis_skips_the_basis_term_never_the_contradiction(self):
+        """F-G5X v5 §1.1 row 3 (the integration with the start question): the
+        ENTRY predicts the start's own read slot — `coord_pending` skips the
+        unconfirmed-basis term only; R507's contradiction still stands, and
+        without it the record (no pending) judges the basis."""
+        from gateway_util import COORD_INCONSISTENT
+        self.b._get_coord_basis_unconfirmed = lambda: "Coordinate basis not confirmed"
+        self._load()
+        self.assertEqual(self._check(), (False, "Coordinate basis not confirmed"), "the record")
+        self.assertEqual(self._check(coord_pending=True), (True, None), "the entry: pending")
+        self.live.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 550, 430, 980, 640, -1, 970, 911, 80, -1)
+        self.assertEqual(self._check(coord_pending=True), (False, COORD_INCONSISTENT), "a contradiction stands")
 
     def test_every_difference_from_the_published_start_is_not_verified(self):
         self._load()

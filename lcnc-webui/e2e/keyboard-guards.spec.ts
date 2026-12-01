@@ -620,12 +620,17 @@ test("documented remainder: Tab leaves the dialog (no focus trap in this wave)",
   // Tab stop after the teleported dialog — `arm` is recorded; disarming is
   // the safe direction). What matters here: no MOTION command.
   expect(typeof inside).toBe("boolean");
+  // since the central Abort the banner Abort is in the dialog's Tab scope in
+  // EVERY state (data-dialog-reachable, R514 Part 2: keyboard reachability):
+  // when Tab lands on it, Space acts — a STOP, never a motion
+  const onAbort = await page.evaluate(() => !!document.activeElement?.closest("[data-banner-abort]"));
+  const stop = onAbort ? ["abort"] : [];
   await ctl({ op: "clearCmds" });
   await page.keyboard.press(" ");
   await settle(page);
   const cmds = await recordedCmds();
-  for (const machine of MACHINE_CMDS) expect(cmds).not.toContain(machine);
-  expect(cmds.filter(c => !READ_ONLY_CMDS.includes(c) && c !== "arm")).toEqual([]);
+  for (const machine of MACHINE_CMDS) if (!stop.includes(machine)) expect(cmds).not.toContain(machine);
+  expect(cmds.filter(c => !READ_ONLY_CMDS.includes(c) && c !== "arm" && !stop.includes(c))).toEqual([]);
 });
 
 test("editor open: Space never starts the program", async ({ page }) => {

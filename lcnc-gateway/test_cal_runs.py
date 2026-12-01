@@ -428,6 +428,25 @@ class TestTheDrainRequest(unittest.TestCase):
         r.serve(9, self.c(drained="x"), 1.0)
         self.assertEqual(self.got, [None], "answered once")
 
+    def test_a_delivery_that_raised_is_not_answered(self):
+        """Codex R537: answered only after the delivery returned — one that
+        raised is delivered again by the next serve, then never again."""
+        calls = []
+
+        def done(why):
+            calls.append(why)
+            if len(calls) == 1:
+                raise RuntimeError("delivery failed")
+        r = DrainRequest(cycle=7, link_seq=1, done=done, deadline=10.0)
+        with self.assertRaises(RuntimeError):
+            r.serve(8, self.c(), 1.0)
+        self.assertFalse(r.answered)
+        self.assertTrue(r.serve(9, self.c(), 1.0))
+        self.assertTrue(r.answered)
+        r.serve(10, self.c(), 1.0)
+        r.answer("again")
+        self.assertEqual(calls, [None, None])
+
     def test_no_proof_is_an_answer(self):
         for c, why in ((self.c(drained="more messages than one read takes"), "more messages than one read takes"),
                        (self.c(drained="no error channel"), "no error channel"),

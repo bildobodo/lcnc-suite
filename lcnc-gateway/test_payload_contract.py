@@ -551,12 +551,14 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
             patch.start()
             self.addCleanup(patch.stop)
 
-    async def _flag(self):
+    async def _flag(self, teleop_only=False, admit=None):
+        self.teleop_only = teleop_only       # SL (R545 MT-I72): the proven identity machine's teleop-only jog
         return self.flag
 
-    def step(self, distance, beyond=(), mode=None):
+    def step(self, distance, beyond=(), mode=None, **over):
         current().stat.motion_mode = mode
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0, g5x_index=1, joints_beyond_limit=list(beyond))
+        gateway._shared_status = _payload(inpos=True, current_vel=0.0, g5x_index=1, joints_beyond_limit=list(beyond),
+                                          **over)
         self.cmd.calls.clear()
         return _run(gateway.handle_command({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": distance}, True))
 
@@ -564,12 +566,20 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
         return [a for n, a, _k in self.cmd.calls if n == "jog"]
 
     def test_backing_off_a_soft_limit_takes_the_joint_span(self):
+        # the joint-mode recovery is the KNOWN non-identity mode's since SL
+        # (plan v2 §1.1; a proven identity machine takes the move-off, and a
+        # published beyond alone opens no FREE there, Codex R545 MT-I72):
+        # here a switchable machine in TCP
+        p = unittest.mock.patch.object(gateway, "_kins_is_switchable", lambda: True)
+        p.start()
+        self.addCleanup(p.stop)
+        tcp = {"kins_type": 0.0, "reader_fresh": True}
         self.flag = 1
-        r = self.step(200.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE)
+        r = self.step(200.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE, **tcp)
         self.assertFalse(r["ok"], r)
         self.assertIn("joint 0", r["error"])
         self.assertEqual(self.cmd.calls, [], "refused before any write")
-        r = self.step(50.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE)
+        r = self.step(50.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE, **tcp)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.jogs(), [(linuxcnc.JOG_INCREMENT, 1, 0, 5.0, 50.0)], "the joint, under its span")
 
@@ -695,6 +705,8 @@ class TestTheMdiLine(_Dispatch):
         """Codex R367 VM-I11 rest B: z_eoffset −1 makes the 254-byte line of
         Z0 a 255-byte line — refused before the mode switch; with 0 the
         254-byte line goes out."""
+        import coord_fixture   # the dbd14cab write admission (F-G5X `interim`): the line's own guard
+        coord_fixture.interim(self)
         x = next(10.0 ** n for n in range(1, 300)
                  if len(f"G10 L20 P9 X{10.0 ** n:.6f} Z0.000000".encode()) == 254)
         r, _b = self._with_reader({"cmd": "touchoff", "axes": {"X": x, "Z": 0}}, z_eoffset=-1)
@@ -744,7 +756,9 @@ class TestTheMdiLine(_Dispatch):
 
     def test_a_generated_line_within_the_limit_still_goes_out(self):
         r = self.send({"cmd": "set_wcs", "target": "G54", "x": 1.5})
-        self.assertTrue(r["ok"], r)
+        # the line goes out; without a parameter file or a full read in this
+        # harness the table is honestly "not read back" (F-G5X, R519 Rest A)
+        self.assertTrue(r["ok"] or r.get("error") == "Work offset written — table not read back", r)
         self.assertEqual(self.last_mdi(), ("G10 L2 P1 X1.500000",))
 
     def test_a_large_parameter_value_its_line_holds_goes_out(self):

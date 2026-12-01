@@ -207,15 +207,16 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
             program.update(None, True, time.monotonic())
             replies = []
 
-            async def reply(ws, m):
+            def reply(_client, m):   # the handler's reply into its outbox (central Abort, R506)
                 replies.append(m)
+                return True
 
             def send(msg):
                 gateway._shared_status = _payload()
                 gateway._cmd_lock = None
                 asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
                 return replies[-1]
-            with patch.object(gateway, "_bulk", b), patch.object(gateway, "ws_send_json", reply), \
+            with patch.object(gateway, "_bulk", b), patch.object(gateway, "_client_reply", reply), \
                     patch.object(gateway, "get_nc_files_dir", return_value=nc):
                 self.assertTrue(send({"cmd": "load_file", "path": str(prog)})["ok"], replies)
                 program.update(str(prog), True, time.monotonic())

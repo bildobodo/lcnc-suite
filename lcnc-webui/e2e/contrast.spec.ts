@@ -291,7 +291,7 @@ for (const pass of PASSES) {
     // Machine states: running (Abort in the banner, Pause live), a preview
     // re-parse (warn banner, the HUD's stale chip), E-Stop (danger tier).
     await delta({ interp_state: 2, permissions: { ...PERMS_ALL, pause: true, idle: false, ready: false, run: false } });
-    await expect(page.locator(".bannerActions").getByRole("button", { name: "Abort" })).toBeVisible();
+    await expect(page.locator(".statusBanner [data-banner-abort]")).toBeVisible();
     await take("running", "header.hdr, .statusBanner, .strip, .sidePane, .viewerPane .overlay-card");
     await delta({ interp_state: 1, permissions: PERMS_ALL });
     await ctl({ op: "quiet", on: true });
@@ -545,6 +545,133 @@ for (const pass of PASSES) {
     await settings.getByRole("tab", { name: "Display", exact: true }).click();
     await take("Settings / Display", '[role="dialog"]');
     expect(hits, `${pass}: ${checked} controls checked`).toEqual([]);
+  });
+}
+
+// The central Abort's place (plan v1 §3.1; Codex R505, R525): the banner's
+// Abort keeps a 3 : 1 EDGE against every background the banner can show
+// behind it — each state colour as the static tint, both phases of the
+// pulse and of the flash — in every theme. The inputs are forced on the
+// REAL banner (its --state-color, its pulse/flash class, the animation
+// paused at a phase), never the mix formula copied here; the edge is the
+// border composited over the button's own body (the border box paints its
+// background under the border), or the ring the slot draws around it.
+const BANNER_STATE_COLOURS = ["--state-ok", "--state-warn", "--state-danger", "--state-neutral"];   // App.vue STATE_COLORS' values
+for (const pass of PASSES) {
+  test(`${pass}: the banner's Abort keeps a 3 : 1 edge on every banner background`, async ({ page }) => {
+    await ready(page, pass);
+    // The ring is PAINTED (not a declaration a parse accepts): the slot is
+    // the button's box, its shadow outset with a spread, and a rendered
+    // pixel just outside the button's edge holds 3 : 1 on the banner beside
+    // it (reduced motion here: the static tint).
+    await expect(page.locator(".statusBanner [data-banner-abort]")).toBeVisible();
+    const decl = await page.evaluate(() => {
+      const btn = document.querySelector(".statusBanner [data-banner-abort]")!;
+      const slot = btn.closest(".bannerAbortSlot")!;
+      const a = btn.getBoundingClientRect(), b = slot.getBoundingClientRect();
+      const sh = getComputedStyle(slot).boxShadow;
+      const px = (sh.replace(/rgba?\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+      return { same: [a.left - b.left, a.top - b.top, a.width - b.width, a.height - b.height].every(d => Math.abs(d) < 0.5),
+        inset: /inset/.test(sh), spread: px[3] ?? 0, shadow: sh };
+    });
+    expect(decl.same, "the slot is the button's box").toBe(true);
+    expect(decl.inset, `an outset ring (${decl.shadow})`).toBe(false);
+    expect(decl.spread, `a ring with a spread (${decl.shadow})`).toBeGreaterThanOrEqual(1);
+    const shot = await page.screenshot();
+    const painted = await page.evaluate(async ({ png }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const cv = document.createElement("canvas");
+      cv.width = img.width; cv.height = img.height;
+      const cx = cv.getContext("2d", { willReadFrequently: true })!;
+      cx.drawImage(img, 0, 0);
+      const at = (x: number, y: number) => Array.from(cx.getImageData(x, y, 1, 1).data.slice(0, 3));
+      const lum = (c: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!); };
+      const ratio = (a: number[], b: number[]) => { const l = [lum(a), lum(b)].sort((x, y) => y - x); return (l[0]! + 0.05) / (l[1]! + 0.05); };
+      const r = document.querySelector(".statusBanner [data-banner-abort]")!.getBoundingClientRect();
+      const k = img.width / innerWidth;
+      const y = Math.round((r.top + r.height / 2) * k);
+      const ring = at(Math.floor(r.left * k) - 1, y);       // the device pixel just outside the left edge
+      const beside = at(Math.floor((r.left - 6) * k), y);   // the banner in the gap before the slot
+      return { q: ratio(ring, beside), ring, beside };
+    }, { png: shot.toString("base64") });
+    expect(painted.q, `the painted edge rgb(${painted.ring}) on the banner rgb(${painted.beside})`).toBeGreaterThanOrEqual(3);
+    // the pulse and the flash run (ready() asks for reduced motion)
+    await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: pass === "auto-dark" ? "dark" : "light" });
+    await ctl({ op: "quiet", on: true });   // no status re-renders the banner under the forced inputs
+    await expect(page.locator(".statusBanner [data-banner-abort]")).toBeVisible();
+    const r = await page.evaluate(({ colours }) => {
+      type RGB = [number, number, number];
+      type RGBA = [number, number, number, number];
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = 1;
+      const cx = cv.getContext("2d", { willReadFrequently: true })!;
+      const rgba = (css: string): RGBA => {
+        cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = css; cx.fillRect(0, 0, 1, 1);
+        const d = cx.getImageData(0, 0, 1, 1).data;
+        return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+      };
+      const over = (top: RGBA, under: RGB): RGB => [0, 1, 2].map(i => top[i]! * top[3] + under[i]! * (1 - top[3])) as RGB;
+      const lum = (c: RGB) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const ratio = (a: RGB, b: RGB) => { const l = [lum(a), lum(b)].sort((x, y) => y - x); return (l[0]! + 0.05) / (l[1]! + 0.05); };
+      const rgb = (c: RGBA): RGB => [c[0], c[1], c[2]];
+      const banner = document.querySelector(".statusBanner") as HTMLElement;
+      const btn = document.querySelector(".statusBanner [data-banner-abort]") as HTMLElement;
+      const slot = btn.closest(".bannerAbortSlot") as HTMLElement;
+      const live = banner.style.getPropertyValue("--state-color").trim();
+      const pageBg = rgb(rgba(getComputedStyle(document.body).backgroundColor));
+      const hits: string[] = [];
+      const flashBgs = new Set<string>();
+      const pulseBgs = new Set<string>();
+      let checked = 0;
+      const clip = getComputedStyle(btn).backgroundClip;
+      banner.style.transition = "none";
+      for (const c of colours) {
+        banner.style.setProperty("--state-color", `var(${c})`);
+        for (const mode of ["static", "banner-pulse", "banner-flash"]) {
+          banner.classList.remove("banner-pulse", "banner-flash");
+          if (mode !== "static") banner.classList.add(mode);
+          for (const ph of mode === "static" ? [null] : [0, 0.25, 0.5, 0.75]) {
+            const anims = banner.getAnimations();
+            if (ph !== null) {
+              if (!anims.length) { hits.push(`${c} ${mode}: no animation runs`); continue; }
+              for (const a of anims) {
+                a.pause();
+                a.currentTime = Number(a.effect!.getComputedTiming().duration) * ph;
+              }
+            }
+            const bannerBg = rgba(getComputedStyle(banner).backgroundColor);
+            const bg = bannerBg[3] >= 1 ? rgb(bannerBg) : over(bannerBg, pageBg);
+            if (mode === "banner-flash") flashBgs.add(`${c}:${bg.map(Math.round).join()}`);
+            if (mode === "banner-pulse") pulseBgs.add(`${c}:${bg.map(Math.round).join()}`);
+            const cs = getComputedStyle(btn);
+            const body = over(rgba(cs.backgroundColor), bg);
+            const edge = over(rgba(cs.borderTopColor), body);
+            // a ring the slot or the button draws (box-shadow, no geometry)
+            const rings = [getComputedStyle(slot).boxShadow, cs.boxShadow]
+              .map(b => /rgba?\([^)]*\)/.exec(b)?.[0]).filter((x): x is string => !!x)
+              .map(css => over(rgba(css), bg));
+            const q = Math.max(ratio(edge, bg), ...rings.map(x => ratio(x, bg)));
+            checked++;
+            if (q < 3) hits.push(`${c} ${mode}${ph === null ? "" : ` @${ph}`}: edge ${q.toFixed(2)} on rgb(${bg.map(Math.round).join(",")})`);
+          }
+        }
+      }
+      banner.classList.remove("banner-pulse", "banner-flash");
+      banner.style.setProperty("--state-color", live);
+      banner.style.transition = "";
+      return { hits, checked, live, clip, flashPhases: flashBgs.size, pulsePhases: pulseBgs.size };
+    }, { colours: BANNER_STATE_COLOURS });
+    await ctl({ op: "quiet", on: false });
+    expect(BANNER_STATE_COLOURS.map(c => `var(${c})`), "the banner's live colour is one this pass forces").toContain(r.live);
+    expect(r.clip, "the border paints over the button's own body").toBe("border-box");
+    expect(r.flashPhases, "the flash showed both of its phases per colour").toBe(2 * BANNER_STATE_COLOURS.length);
+    expect(r.pulsePhases, "the pulse moved its background").toBeGreaterThan(BANNER_STATE_COLOURS.length);
+    expect(r.checked).toBe(BANNER_STATE_COLOURS.length * 9);
+    expect(r.hits, `${pass}: ${r.checked} backgrounds checked`).toEqual([]);
   });
 }
 

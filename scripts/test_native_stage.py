@@ -81,6 +81,7 @@ def test_the_copy_passes_the_target_check_with_its_own_options_and_fails_with_a_
     run, config = _install_copy(tmp_path, monkeypatch)
     ini = config / "lcnc_suite_sim_3axis_xyz.ini"
     suite = {"hal_reader.py": REPO / "lcnc-gateway/hal_reader.py", "hal_watchdog.py": REPO / "lcnc-gateway/hal_watchdog.py",
+             "err_reader.py": REPO / "lcnc-gateway/err_reader.py",
              "compensation.py": REPO / "subroutines/surfacemap/compensation.py"}
     which = lambda n: str(suite[n]) if n in suite else f"/usr/bin/{n}"  # noqa: E731
     lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
@@ -88,6 +89,29 @@ def test_the_copy_passes_the_target_check_with_its_own_options_and_fails_with_a_
         lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which)
     text = ini.read_text().replace("MAX_LINEAR_VELOCITY = 100", "MAX_LINEAR_VELOCITY = 500")
     ini.write_text(text)
+    with pytest.raises(ValueError, match="differs"):
+        lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
+
+
+def test_the_copys_python_section_is_the_shipped_simulators_only_as_recorded(tmp_path, monkeypatch):
+    """F-G5X step 1: the installer's recorded [PYTHON] lines pass the target
+    check (the run copy has them); an edited TOPLEVEL or a removed record
+    does not."""
+    run, config = _install_copy(tmp_path, monkeypatch)
+    ini = config / "lcnc_suite_sim_3axis_xyz.ini"
+    suite = {"hal_reader.py": REPO / "lcnc-gateway/hal_reader.py", "hal_watchdog.py": REPO / "lcnc-gateway/hal_watchdog.py",
+             "err_reader.py": REPO / "lcnc-gateway/err_reader.py",
+             "compensation.py": REPO / "subroutines/surfacemap/compensation.py"}
+    which = lambda n: str(suite[n]) if n in suite else f"/usr/bin/{n}"  # noqa: E731
+    assert "[PYTHON]" in ini.read_text()
+    lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
+    rec = config / ".lcnc-suite-python-migration.json"
+    saved = rec.read_text()
+    rec.unlink()
+    with pytest.raises(ValueError, match="differs"):
+        lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
+    rec.write_text(saved)
+    ini.write_text(ini.read_text().replace("read_toplevel.py", "other.py"))
     with pytest.raises(ValueError, match="differs"):
         lt.check_copy(str(ini), str(REPO / "examples/sim_config"), which, nc_files="nc_files", macro_dir="macros")
 
@@ -141,6 +165,7 @@ def test_the_process_proof_names_a_helper_outside_the_run_tree(tmp_path):
         {"cmdline": ["python3", "-m", "uvicorn", "gateway:app", "--app-dir", str(tree / "lcnc-gateway")], "exe": "/usr/bin/python3"},
         {"cmdline": ["python3", str(tree / "lcnc-gateway/hal_reader.py")], "exe": "/usr/bin/python3"},
         {"cmdline": ["python3", str(tree / "lcnc-gateway/hal_watchdog.py")], "exe": "/usr/bin/python3"},
+        {"cmdline": ["python3", str(tree / "lcnc-gateway/err_reader.py")], "exe": "/usr/bin/python3"},
         {"cmdline": ["python3", str(tree / "subroutines/surfacemap/compensation.py"), "probe-results.txt", "cubic"],
          "exe": "/usr/bin/python3"},
         {"cmdline": ["python3", "sim_toolsetter/sim_toolsetter_feed.py"], "cwd": str(tree), "exe": "/usr/bin/python3"},
@@ -150,6 +175,11 @@ def test_the_process_proof_names_a_helper_outside_the_run_tree(tmp_path):
     bad[2] = {"cmdline": ["python3", "/home/cnc/lcnc-suite/lcnc-gateway/hal_reader.py"], "exe": "/usr/bin/python3"}
     assert any("hal_reader.py" in p for p in lt.process_problems(bad, tree, ini))
     assert any("hal_watchdog.py" in p and "not running" in p for p in lt.process_problems(good[:3] + good[4:], tree, ini))
+    # F-FLOOD: the message reader is one of the run's helpers, by its provenance too
+    assert any("err_reader.py" in p and "not running" in p for p in lt.process_problems(good[:4] + good[5:], tree, ini))
+    bad = [dict(p) for p in good]
+    bad[4] = {"cmdline": ["python3", "/home/cnc/lcnc-suite/lcnc-gateway/err_reader.py"], "exe": "/usr/bin/python3"}
+    assert any("err_reader.py runs" in p for p in lt.process_problems(bad, tree, ini))
 
 
 # ── The restore to the LAN instance (R268/R269, R283/R284: three outcomes) ──
@@ -690,12 +720,13 @@ def test_the_process_proof_checks_the_feed_the_interpreters_and_the_gateways_log
         {"cmdline": ["python3", "-m", "uvicorn", "gateway:app", "--app-dir", str(tree / "lcnc-gateway")], "exe": py, "cwd": str(tree)},
         {"cmdline": ["python3", str(tree / "lcnc-gateway/hal_reader.py")], "exe": py, "cwd": str(config)},
         {"cmdline": ["python3", str(tree / "lcnc-gateway/hal_watchdog.py")], "exe": py, "cwd": str(config)},
+        {"cmdline": ["python3", str(tree / "lcnc-gateway/err_reader.py")], "exe": py, "cwd": str(config)},
         {"cmdline": ["python3", str(tree / "subroutines/surfacemap/compensation.py"), "x", "cubic"], "exe": py, "cwd": str(config)},
         {"cmdline": ["python3", "sim_toolsetter/sim_toolsetter_feed.py"], "exe": py, "cwd": str(config)},
     ]
     assert lt.process_problems(procs, tree, ini) == []
     odd = [dict(p) for p in procs]
-    odd[5] = {**odd[5], "cwd": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_gates"}
+    odd[6] = {**odd[6], "cwd": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_gates"}
     assert any("sim_toolsetter_feed.py" in p for p in lt.process_problems(odd, tree, ini))
     odd = [dict(p) for p in procs]
     odd[2] = {**odd[2], "exe": "/home/x/other-venv/bin/python3"}
@@ -1493,6 +1524,11 @@ class FrameClient:
         self.sent.append((cmd, kw))
         self.frames += self.on.pop(cmd, [])
         return {"ok": True}
+
+    def start_program(self, cmd, **kw):
+        """The start protocol's surface (`SimulatorClient.start_program`):
+        a fake gateway admits the start at once, recorded like any request."""
+        return self.request(cmd, **kw)
 
 
 class _GatewaySettings:
@@ -2292,6 +2328,172 @@ def test_the_real_client_types_its_ends_at_the_boundary():
     with pytest.raises(ls.TransportLost):
         c.request("auto_run", line=7)
     assert not issubclass(ls.TransportLost, ls.Refused) and not issubclass(ls.NoReply, ls.Refused)
+
+
+class _Scripted:
+    """A WebSocket whose every send is recorded and answered by the next
+    scripted reply (into the client's reply queue, as the reader would)."""
+
+    def __init__(self, client, replies):
+        self.client, self.replies, self.sent = client, list(replies), []
+
+    def send(self, data):
+        self.sent.append(json.loads(data))
+        if self.replies:
+            self.client.replies.put(self.replies.pop(0))
+
+
+def test_the_client_starts_in_the_start_protocol_and_answers_the_ask_unchecked():
+    """The joint head (start message × central Abort): a native start from
+    idle is the start question's — an attempt, the claim of a finished check
+    of the shown publication (none without one) and the load; an ask is
+    answered ONCE with `unchecked` for the identical job; every ask is kept.
+    An ask without `unchecked` is a finding (Refused), never a pick; a
+    refusal after the consent is Refused; a non-start is no start."""
+    c = ls.SimulatorClient("t", auto_confirm=False)
+    c.preview_origin, c.status = {"version": 7, "file": "/p/a.ngc"}, {"program_id": "L3"}
+    ask = {"ask_id": 41, "attempt": 1, "offers": ["continue", "unchecked"], "reason": "run_from_line"}
+    c.ws = _Scripted(c, [{"cmd": "auto_run", "ok": False, "error": "asked", "ask": ask},
+                         {"cmd": "auto_run", "ok": True, "seq_id": 5}])
+    reply = c.start_program("auto_run", line=7, file="/p/a.ngc")
+    first, second = c.ws.sent
+    assert reply == {"cmd": "auto_run", "ok": True, "seq_id": 5}
+    assert first == {"cmd": "auto_run", "line": 7, "file": "/p/a.ngc", "attempt": 1, "program_id": "L3",
+                     "check": {"calc": "ended", "result": "full-clear", "version": 7}}
+    assert second == {**first, "consent": {"ask_id": 41, "kind": "unchecked"}}
+    assert c.start_asks == [ask] and c.start_attempt == 1
+    # a start the gateway admits at once: one send, the next attempt; no
+    # publication shown → no check claimed
+    c.preview_origin = None
+    c.ws = _Scripted(c, [{"cmd": "cycle_start", "ok": True}])
+    c.start_program("cycle_start")
+    assert c.ws.sent == [{"cmd": "cycle_start", "attempt": 2, "program_id": "L3", "check": {"calc": "none"}}]
+    c.ws = _Scripted(c, [{"cmd": "cycle_start", "ok": False, "error": "asked",
+                          "ask": {"ask_id": 42, "attempt": 3, "offers": ["continue"]}}])
+    with pytest.raises(ls.Refused, match="without offering unchecked"):
+        c.start_program("cycle_start")
+    assert len(c.ws.sent) == 1
+    c.ws = _Scripted(c, [{"cmd": "cycle_start", "ok": False, "error": "asked",
+                          "ask": {"ask_id": 43, "attempt": 4, "offers": ["unchecked"]}},
+                         {"cmd": "cycle_start", "ok": False, "error": "Program changed"}])
+    with pytest.raises(ls.Refused, match="cycle_start refused: Program changed"):
+        c.start_program("cycle_start")
+    with pytest.raises(ValueError):
+        c.start_program("mdi", text="G0 X0")
+
+
+def test_the_client_keeps_a_void_word_with_its_arrival_in_the_record_region():
+    """S3 at the client: a `start_ask_voided` frame (the owner's outbox at an
+    Abort / E-Stop arrival) is kept with its arrival time; it is no reply and
+    no status."""
+    c = ls.SimulatorClient("t", auto_confirm=False)
+    word = {"type": "start_ask_voided", "ask_id": 9, "attempt": 2, "by": "abort"}
+    c.take(word)
+    assert [m for _t, m in c.voided_asks] == [word] and c.replies.empty() and c.status == {}
+
+
+def _gateway_module(name, monkeypatch):
+    """A PURE gateway-side module by its path (no gateway import: that binds
+    the running sim) — its own pure imports (features, json_types) from the
+    gateway's folder for this test only."""
+    import importlib.util
+    monkeypatch.syspath_prepend(str(HERE.parent / "lcnc-gateway"))
+    spec = importlib.util.spec_from_file_location(f"_native_{name}", HERE.parent / "lcnc-gateway" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod            # dataclasses resolve their module
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_native_start_payloads_hold_the_gateway_schema_and_ask_where_the_cases_need_it(monkeypatch):
+    """The payloads the native start protocol sends — the first start, its
+    consent, the redeemed consent sent again (rfl-running), B's ask and late
+    consent (m6-confirmed) — pass the gateway's ONE payload check
+    (command_policy.validate_payload) for every start command; and the claims
+    the cases rely on decide as they assume (start_ask.decide): a running
+    check of the shown publication ASKS a verified start from 0 and offers
+    `unchecked`, a claim "none" of it does not ask (B must never claim none:
+    its start would run), a run from line always asks."""
+    cp, sa = _gateway_module("command_policy", monkeypatch), _gateway_module("start_ask", monkeypatch)
+    assert "gateway" not in sys.modules and "linuxcnc" not in sys.modules
+    limits = cp.MachineLimits()
+    sent = []
+    c = ls.SimulatorClient("t", auto_confirm=False)
+    c.preview_origin, c.status = {"version": 7, "file": "/p/a.ngc"}, {"program_id": "E.3"}
+    job = dict(line=7, file="/p/a.ngc", version=7, source="ab" * 32, program_id="E.3", pre_tool=1,
+               probe_vars={"3005": 50.0}, safe_z=True, entry_x=10.0, entry_y=5.0, entry_wcs="G54",
+               entry_units="G21")
+    for cmd, kw in (("cycle_start", {}), ("auto_step", {}), ("cycle_start", {"check": {"calc": "running", "version": 7}}),
+                    ("auto_run", job)):
+        c.ws = _Scripted(c, [{"cmd": cmd, "ok": False, "error": "asked",
+                              "ask": {"ask_id": 5, "attempt": c.start_attempt + 1, "offers": ["unchecked"]}},
+                             {"cmd": cmd, "ok": True}])
+        c.start_program(cmd, **kw)
+        sent += [(cmd, {k: v for k, v in m.items() if k != "cmd"}) for m in c.ws.sent]
+    # rfl-running's `again`, B's first start and late consent, as the cases build them
+    running = {"calc": "running", "version": 7}
+    sent += [("auto_run", {**job, "attempt": 4, "check": {"calc": "ended", "result": "full-clear", "version": 7},
+                           "consent": {"ask_id": 5, "kind": "unchecked"}}),
+             ("cycle_start", {"attempt": 1, "check": running, "program_id": "E.3"}),
+             ("cycle_start", {"attempt": 1, "check": running, "program_id": "E.3",
+                              "consent": {"ask_id": 9, "kind": "unchecked"}})]
+    assert len(sent) == 11
+    for cmd, payload in sent:
+        cp.validate_payload(cmd, payload, limits)          # raises on a refused payload
+    with pytest.raises(ValueError):                         # the check is real
+        cp.validate_payload("cycle_start", {"attempt": 1, "consent": {"ask_id": 5, "kind": "maybe"}}, limits)
+    verified = sa.Situation(verified=True, why=None, program_id="E.3", pub_program="E.3", pub_version=7,
+                            action="start", start_line=0)
+    ask = sa.decide(verified, sa.parse_claim(running), None, "d")
+    assert isinstance(ask, sa.Ask) and ask.reason == "check_running" and "unchecked" in ask.offers
+    assert not isinstance(sa.decide(verified, sa.parse_claim({"calc": "none"}), None, "d"), sa.Ask)
+    assert not isinstance(sa.decide(verified, sa.parse_claim({"calc": "ended", "result": "full-clear", "version": 7}),
+                                    None, "d"), sa.Ask)
+    rfl = sa.Situation(verified=True, why=None, program_id="E.3", pub_program="E.3", pub_version=7,
+                       action="rfl", start_line=7)
+    ask = sa.decide(rfl, sa.parse_claim({"calc": "ended", "result": "full-clear", "version": 7}), None, "d")
+    assert isinstance(ask, sa.Ask) and ask.reason == "run_from_line" and "unchecked" in ask.offers
+
+
+def test_the_request_after_an_abort_is_read_from_the_received_frames():
+    """rfl-measuring's product check (joint run 2026-11-29): the tool-change
+    request's end after the Abort is the first RECEIVED frame with none open
+    (requested False AND no sequence) — a frame before the Abort or past the
+    span never counts, a request still open has no end."""
+    class C:
+        frames = [(9.0, {"tool_change_requested": False, "tool_change_seq": None}),
+                  (10.03, {"tool_change_requested": True, "tool_change_seq": 2, "tool_change_tool": 1, "interp_state": 1}),
+                  (10.12, {"tool_change_requested": False, "tool_change_seq": 2}),
+                  (10.15, {"tool_change_requested": False, "tool_change_seq": None, "interp_state": 1}),
+                  (13.0, {"tool_change_requested": False, "tool_change_seq": None})]
+    end_s, rec = nr._request_after(C(), 10.0)
+    assert end_s == 0.15 and [r[0] for r in rec] == [0.03, 0.12, 0.15]
+    C.frames = [(10.1, {"tool_change_requested": True, "tool_change_seq": 2}), (11.9, {"tool_change_requested": True, "tool_change_seq": 2})]
+    assert nr._request_after(C(), 10.0)[0] is None
+    assert nr.REQUEST_END_S == 1.0
+
+
+def test_a_start_after_a_routine_goes_through_the_start_protocol_and_takes_no_send_mark():
+    """`_when_free` sends a start through the client's start protocol (never a
+    raw start: the gateway answers an old client "Reload the page"), a write
+    as a request; a start with a send mark is a harness error."""
+    calls = []
+
+    class C:
+        def start_program(self, cmd, **kw):
+            calls.append(("start", cmd, kw))
+            return {"ok": True}
+
+        def request(self, cmd, mark=None, **kw):
+            calls.append(("request", cmd, kw))
+            return {"ok": True}
+    for cmd in ("cycle_start", "auto_step", "auto_run"):
+        nr._when_free(C(), cmd, line=3)
+    nr._when_free(C(), "mdi", text="G0 X0")
+    assert calls == [("start", "cycle_start", {"line": 3}), ("start", "auto_step", {"line": 3}),
+                     ("start", "auto_run", {"line": 3}), ("request", "mdi", {"text": "G0 X0"})]
+    with pytest.raises(ValueError, match="a start takes no send mark"):
+        nr._when_free(C(), "cycle_start", at_send=lambda m: None)
 
 
 def test_a_real_close_at_the_auto_run_keeps_the_rows_and_the_history(tmp_path, monkeypatch):
@@ -6900,6 +7102,7 @@ def _group_copy(tmp_path, name="lcnc_suite_sim_3axis_xyz.ini"):
 
 def _suite_which(n):
     suite = {"hal_reader.py": REPO / "lcnc-gateway/hal_reader.py", "hal_watchdog.py": REPO / "lcnc-gateway/hal_watchdog.py",
+             "err_reader.py": REPO / "lcnc-gateway/err_reader.py",
              "compensation.py": REPO / "subroutines/surfacemap/compensation.py"}
     return str(suite[n]) if n in suite else f"/usr/bin/{n}"
 

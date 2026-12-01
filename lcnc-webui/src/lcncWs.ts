@@ -38,6 +38,7 @@ import {
   noteFrameSample, noteHeartbeatSent, notePong, pushMessage,
   rebaseStatusDelta, resetOnClose, safetyTrip, noteVisibility, noteConnectionEdge,
 } from "./ws/statusStore";
+export { statusFresh } from "./ws/statusStore";
 
 // ---------- Connection-level state (owned here) ----------
 export const connected = ref(false);
@@ -57,6 +58,7 @@ export {
   previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, type PreviewRefresh,
   previewTableStale, previewBasisPending, previewOrigin, runBasis, rflStatus, startAskVoided, driftDecision, previewWait, statusReceiptOf,
   startAdmitted, onStartAdmission,
+  coordBasis,
   latency, networkLatency, timingStats, messages, unreadCount,
   resetTimingStats, getTimingCsv, dismissMessage, clearAllMessages, markMessagesRead,
   pushMessage,
@@ -186,6 +188,7 @@ function onWorkerMessage(m: any) {
       // hold — connectionGone() disarms the page.
       captureArmedForResume(armed.value);
       connectionGone();
+      endStopsSentOn();   // a reply sent for on this connection cannot come (R525 MT-I66)
       // The binding ends with its connection too (Codex R339 SS-I02): what
       // was not saved does not go to the next connection, and nothing acts
       // or saves on the device's settings until the next connection's
@@ -234,6 +237,13 @@ function onWorkerMessage(m: any) {
 
     case "spawned":
       resetClockRelation();   // a new worker: a new clock relation
+      // A new worker is a new connection, with or without a close event
+      // (connectWs replaces the worker at the start and on HMR; a rebind
+      // and a respawn too): the old one's status ends HERE, before the new
+      // open (Codex R525-H1) — the kept bulk data stays (resetOnClose) —
+      // and the replaced worker's words never come (R525 MT-I66).
+      resetOnClose();
+      _stopOwned.clear();
       break;
 
     case "hbslip":
@@ -274,13 +284,18 @@ function onWorkerMessage(m: any) {
       } else if (m.kind === "dropped_command") {
         // A mutating command was dropped because the socket was closed
         // (issue #18). Surface to the operator and the telemetry timeline.
-        emitTelemetry("ws.dropped_command", { cmd: m.msg });
-        pushMessage(OPERATOR_ERROR, `Command dropped — not connected: ${m.msg}`);
+        // A TRACKED request (a stop whose button answers, central Abort)
+        // is told at its control; the message center keeps it as protocol
+        // only — ONE channel per trigger.
+        emitTelemetry("ws.dropped_command", { cmd: m.msg, req_id: m.req_id ?? null });
+        const tracked = noteTransport(m.req_id, "dropped");
+        pushMessage(OPERATOR_ERROR, `Command dropped — not connected: ${m.msg}`, tracked ? "log" : "notify");
       } else if (m.kind === "send_failed") {
         // send() threw on an OPEN socket (died mid-send) — the command is
         // as lost as a dropped one; give it the same operator visibility.
-        emitTelemetry("ws.send_failed", { cmd: m.msg });
-        pushMessage(OPERATOR_ERROR, `Command send failed — connection lost: ${m.msg}`);
+        emitTelemetry("ws.send_failed", { cmd: m.msg, req_id: m.req_id ?? null });
+        const tracked = noteTransport(m.req_id, "send_failed");
+        pushMessage(OPERATOR_ERROR, `Command send failed — connection lost: ${m.msg}`, tracked ? "log" : "notify");
       } else {
         emitTelemetry("ws.worker_error", { kind: m.kind, msg: m.msg });
       }
@@ -288,6 +303,10 @@ function onWorkerMessage(m: any) {
 
     case "message":
       onFrame(m.data, m.rx);
+      break;
+
+    case "sent":
+      noteTransport(m.req_id, "sent");
       break;
   }
 }
@@ -346,8 +365,11 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
 
     // Server-side status deltas: rebase onto the latest known data, then fall
     // through as a normal status (rebaseStatusDelta rewrites msg.type).
-    if (msg.type === "status_delta") {
-      rebaseStatusDelta(msg);
+    if (msg.type === "status_delta" && !rebaseStatusDelta(msg)) {
+      // a delta with no full status of THIS connection under it is never
+      // adopted (R506 nostatus): the gateway's next full frame is
+      emitTelemetry("ws.delta_without_base", {});
+      return;
     }
 
     if (msg.type === "status") {
@@ -367,6 +389,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       // itself, where the operation began — the generic line said it twice.
       const awaited = typeof msg.req_id === "string" ? _awaited.get(msg.req_id) : undefined;
       awaited?.(msg);
+      const ownedStop = noteStopReply(msg.req_id);   // a stop's button owns its reply (R525 MT-I66)
       // A reply to one of this tab's OWN settings saves names the section's
       // new revision — or, when another writer changed it since (stale), its
       // current state (settings split, SS334-06). A save into another
@@ -375,7 +398,10 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       // A settings save's reply moves the Settings header's status (UX-08).
       if (typeof msg.req_id === "string") noteSaveReply(msg.req_id, msg.ok !== false, msg.error);
       if (msg.ok === false && msg.error && !awaited) {
-        pushMessage(OPERATOR_ERROR, `Command: ${msg.error}`);
+        // a stop's refusal past its button's wait: the button said "no
+        // reply" — the protocol keeps what came after (R525 MT-I66)
+        if (ownedStop) pushMessage(OPERATOR_ERROR, `Late reply to an earlier ${msg.cmd === "estop" ? "E-Stop" : "Abort"}: ${msg.error}`, "log");
+        else pushMessage(OPERATOR_ERROR, `Command: ${msg.error}`);
       }
     } else if (msg.type === "start_ask_voided") {
       handleStartAskVoided(msg);
@@ -487,6 +513,118 @@ export function awaitReply(reqId: string | null, timeoutMs = 5000): Promise<any 
     const done = (reply: any) => { clearTimeout(timer); _awaited.delete(reqId); resolve(reply); };
     const timer = setTimeout(() => done(null), timeoutMs);
     _awaited.set(reqId, done);
+  });
+}
+
+// ---------- A stop whose button answers (central Abort, plan v2 §4) ----------
+// The page's view of ONE stop request, from the release that sent it to its
+// end: the worker's transport outcome for exactly this `req_id` (sent /
+// dropped / send failed), then the gateway's reply. What each proves (Codex
+// R505/R506): a reply `ok` the NML write — never standstill; `joined` a
+// place in a pending job whose outcome is not reported to this request —
+// checked BEFORE the generic `ok: false`; a drop or no worker "not sent";
+// a send that failed, or a send without a reply in time, "no reply". Never
+// "sent" from the mere post to the worker, never "not sent" from a timeout.
+export type StopOutcome =
+  | { kind: "ok" }
+  | { kind: "not_sent" }
+  | { kind: "no_reply" }
+  | { kind: "joined"; error: string }
+  | { kind: "refused"; error: string };
+const STOP_REPLY_MS = 3000;
+
+type Transport = "sent" | "dropped" | "send_failed";
+const _transport = new Map<string, (t: Transport) => void>();
+
+// The button OWNS its request's feedback beyond the promise's end (Codex
+// R525 MT-I66): a timeout leaves the outcome open, and a late transport word
+// or a late refusal is still that press's — never an ordinary unowned error.
+// Late, it is a protocol entry (quiet, uncounted); the button already said
+// "no reply". Bounded and connection-scoped: an entry ends with the word it
+// waits for — a drop or failed send (no reply can follow), the reply — with
+// the close of the connection it was SENT on (its reply died there), with
+// the worker it was posted to (a replaced worker's words never come), and
+// past the bound, the oldest first.
+const STOP_OWNED_MAX = 64;
+const _stopOwned = new Map<string, { sent: boolean }>();
+
+function ownStop(reqId: string): void {
+  _stopOwned.set(reqId, { sent: false });
+  while (_stopOwned.size > STOP_OWNED_MAX) _stopOwned.delete(_stopOwned.keys().next().value!);
+}
+
+/** The connection closed: what was SENT on it gets no reply any more; what
+ *  the worker has not sent yet may still be dropped (its word follows). */
+function endStopsSentOn(): void {
+  for (const [id, o] of _stopOwned) if (o.sent) _stopOwned.delete(id);
+}
+
+/** The worker named a tracked request's transport outcome: true when the
+ *  request is one this page's control owns (its word is not a generic one). */
+function noteTransport(reqId: unknown, t: Transport): boolean {
+  if (typeof reqId !== "string") return false;
+  const owned = _stopOwned.get(reqId);
+  if (owned !== undefined) {
+    if (t === "sent") owned.sent = true;
+    else _stopOwned.delete(reqId);   // dropped / failed: no reply can follow
+  }
+  const f = _transport.get(reqId);
+  f?.(t);
+  return f !== undefined || owned !== undefined;
+}
+
+/** A reply to an owned stop: the ownership ends. True when it was owned. */
+function noteStopReply(reqId: unknown): boolean {
+  return typeof reqId === "string" && _stopOwned.delete(reqId);
+}
+
+/**
+ * Send a stop and follow ITS request to its outcome. Resolves exactly once:
+ * the reply (joined first, then a refusal, else ok), or the transport's drop
+ * ("not sent"), or a failed send / no reply within `timeoutMs` ("no reply").
+ * A connection that closes before the reply waits for the worker's word on
+ * the send (it may still be "not sent"). Each press is its own request — no
+ * press waits for another, none is debounced.
+ */
+export function sendStop(obj: WsCommand, timeoutMs = STOP_REPLY_MS): Promise<StopOutcome> {
+  const reqId = nextReqId();
+  return new Promise<StopOutcome>(resolve => {
+    let settled = false;
+    let transport: Transport | null = null;
+    let replyGone = false;
+    const finish = (o: StopOutcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      _awaited.delete(reqId);
+      _transport.delete(reqId);
+      resolve(o);
+    };
+    const timer = setTimeout(() => finish({ kind: "no_reply" }), timeoutMs);
+    _awaited.set(reqId, (reply: any) => {
+      if (reply === null) {             // the connection closed before a reply
+        _awaited.delete(reqId);
+        if (transport === null) { replyGone = true; return; }
+        finish(transport === "dropped" ? { kind: "not_sent" } : { kind: "no_reply" });
+        return;
+      }
+      if (reply.joined !== undefined && reply.joined !== null) {
+        finish({ kind: "joined", error: String(reply.error ?? "") });
+      } else if (reply.ok === false) {
+        finish({ kind: "refused", error: String(reply.error ?? "") });
+      } else {
+        finish({ kind: "ok" });
+      }
+    });
+    ownStop(reqId);
+    _transport.set(reqId, (t: Transport) => {
+      transport = t;
+      if (t === "dropped") finish({ kind: "not_sent" });
+      else if (t === "send_failed") finish({ kind: "no_reply" });
+      else if (replyGone) finish({ kind: "no_reply" });
+    });
+    const posted = sendCommand(JSON.stringify({ ...obj, req_id: reqId }), obj.cmd, !isQueueSafe(obj.cmd), reqId, true);
+    if (!posted) finish({ kind: "not_sent" });   // no worker: nothing can come back (R506)
   });
 }
 

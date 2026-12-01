@@ -60,6 +60,7 @@ PROFILES = {"3axis_xyz": ("lcnc_suite_sim_3axis_xyz.ini", 3)}
 UNIT = "native-sim"
 #: The suite's programs the copy's HAL starts by name — linked in <run>/bin to the RUN tree's.
 HELPERS = {"hal_reader.py": "lcnc-gateway/hal_reader.py", "hal_watchdog.py": "lcnc-gateway/hal_watchdog.py",
+           "err_reader.py": "lcnc-gateway/err_reader.py",
            "compensation.py": "subroutines/surfacemap/compensation.py", "lcnc-suite": "lcnc-suite"}
 NC_FILES, MACROS = "nc_files", "macros"
 JOG_START = (300.0, 300.0, -50.0)   # G53, inner: away from every limit (R283 FI282-05)
@@ -171,7 +172,7 @@ TS_DEADLINE = 240.0
 LATCH_STOP_S, LATCH_POST_S, RECOVERY_POST_S = 0.9, 1.5, 1.0
 #: how long the latch step waits for the first frame after the continue
 LATCH_RESUME_WAIT_S = 10.0
-VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5")
+VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl", "sl-noclock")
 #: P5: the rect-boss calibration over the 3-axis sim's workpiece — a solid
 #: 80 × 80 mm body (nc.SURFACE: the component's window is ± 40 mm of the
 #: CONTROL POINT, so a side is touched at 510 / 590 whatever the tip's
@@ -406,6 +407,20 @@ def in_restore_unit(unit: str = "native-run") -> bool:
     return "restore_lan.py" in out and f"MainPID={os.getpid()}" in out
 
 
+def one_reader_preflight(tree: Path) -> list[str]:
+    """F-FLOOD MT528-05: err_reader.py is the ONLY reader of the instance's
+    error channel. Before a run: the run tree's product code and this
+    harness (native_run.py and its test_support) open none — a second
+    reader would take messages from the gateway and the run would prove
+    nothing about them."""
+    from test_support import one_reader
+    product = [p for p in sorted((tree / "lcnc-gateway").glob("*.py"))
+               if p.name not in ("err_reader.py", "fake_linuxcnc.py", "link_fixture.py", "conftest.py")
+               and not p.name.startswith("test_")]
+    harness = [HERE / "native_run.py", *sorted((HERE / "test_support").glob("*.py"))]
+    return one_reader.problems(product + harness)
+
+
 def make_tree(commit: str, profile: str):
     def step(ctx):
         run = ctx["run"]
@@ -427,6 +442,9 @@ def make_tree(commit: str, profile: str):
         if b.returncode:
             raise Refused(f"the run tree's build failed: {b.stdout[-400:]}{b.stderr[-400:]}")
         ctx["tree"] = tree
+        problems = one_reader_preflight(tree)
+        if problems:
+            raise Refused("a second error-channel reader: " + "; ".join(problems[:5]))
         ctx["commit"] = ctx["report"]["commit"] = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"],
                                                                  capture_output=True, text=True, check=True).stdout.strip()
         ctx["report"]["profile"] = profile
@@ -868,6 +886,462 @@ def jog_lease_cases():
             raise RuntimeError(f"the session ended after the lease cases — {c.error}")
         return rows
     return ("jog-lease", step)
+
+
+# ── SL: the safe move-off from a soft limit (plans v1–v5, Codex R539–R544) ──
+#: X's place for the SL cases; the soft-limit states are made by the inihal
+#: pins (ini.0.* = joint 0, ini.x.* = axis X) around it — the confined
+#: instance's own HAL, restored after each case
+SL_X = 10.0
+SL_TOL = 1e-5               # TINY_DP at 1000 mm/s² and 1 ms is 1e-6; the sum's noise
+
+
+def sl_cases():
+    """SL through the gateway to the real LinuxCNC (plan v2 §4, v3 §4, v4 §5,
+    v5 §5): the held move-off ends at the FIRST target despite the gesture's
+    speed updates (LinuxCNC adds an increment to its planner target,
+    command.c:875 — a fake without that addition hides it); a narrower joint
+    window; a release mid-way and a new try; an Abort; the refusals; a frozen
+    servo clock closes; the move-off and the teleop return with an ACTIVE
+    external offset (plan v5 §1.6 / R544 (d))."""
+    def step(ctx):
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        gate = ctx["servo"].gate
+        kept: dict = {}
+
+        def setp(pin, value):
+            if pin not in kept:
+                kept[pin] = gate("getp", pin).strip()
+            gate("setp", pin, f"{value}")
+
+        def restore():
+            for pin, v in list(kept.items()):
+                gate("setp", pin, v)
+            kept.clear()
+
+        def x():
+            return _pos(c.status or {}, 0)
+
+        def to_place():
+            c.request("mdi", text=f"G53 G0 X{SL_X:g} Y10 Z-10")
+            _wait(c, lambda s: s.get("inpos") and s.get("interp_state") == 1 and _near(s, [SL_X, 10.0, -10.0]),
+                  30, "the SL place")
+            c.request("set_mode", mode=1)
+
+        def state(letter="X"):
+            return _wait(c, lambda s: any(e.get("letter") == letter for e in (s.get("limit_state") or [])),
+                         10, f"{letter}'s soft-limit state")
+
+        def no_record():
+            _wait(c, lambda s: s.get("move_off") is None, 15, "the move-off record's end")
+
+        def ends(events):
+            return [e for e in events if e.get("tag") == "sl.move_off_end"]
+
+        def held(lease, axis, vel, hold, updates=(), release_after=None):
+            """jog_cont under `lease`, renewed every LEASE_RENEW_S; `updates`:
+            the same gesture's speed updates, one per 0.2 s (the gamepad's)."""
+            c.request("jog_cont", axis=axis, vel=vel, lease=lease)
+            t0 = time.monotonic()
+            nxt, ups = t0 + 0.2, list(updates)
+            stop_at = t0 + (release_after if release_after is not None else hold)
+            while time.monotonic() < stop_at:
+                c.send({"cmd": "jog_renew", "ids": [lease]})
+                if ups and time.monotonic() >= nxt:
+                    c.request("jog_cont", axis=axis, vel=ups.pop(0), lease=lease)
+                    nxt += 0.2
+                time.sleep(LEASE_RENEW_S)
+            c.request("jog_lease_end", lease=lease)
+
+        def row(case, ok, detail, **m):
+            rows.append(nc._row(case, "PASS" if ok else "FAIL", detail, **m))
+
+        try:
+            # 1. joint + axis MIN past by 0.4: the held move-off, the gamepad's
+            #    speed updates absorbed — the FIRST target, one motion write
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            state()
+            target = SL_X + 0.4 + 1.0
+
+            def run1():
+                held(11, 0, 2.0, 2.5, updates=(3.0, 1.0, 4.0, 2.0, 5.0))
+                no_record()
+            _v, win = _framed(ctx, c, "sl-held-updates", run1)
+            ev = win.get("events", [])
+            writes = [e for e in ev if e.get("tag") == "jog.cmd" and e.get("cmd") == "move_off"]
+            absorbed = [e for e in ev if e.get("tag") == "jog.move_off_absorbed"]
+            row("sl-held-updates", abs(x() - target) <= SL_TOL and len(writes) == 1
+                and [e.get("result") for e in ends(ev)] == ["done"],
+                f"X {x()} (target {target}); motion writes {len(writes)}; absorbed {len(absorbed)}; "
+                f"ends {[e.get('result') for e in ends(ev)]}", x=x(), target=target, writes=len(writes),
+                absorbed=len(absorbed))
+            restore()
+
+            # 2. the narrower joint window (R539 form 1): joint [x+0.1; x+0.5],
+            #    axis [x+0.2; x+100] → T = x+0.2 + min(1, 0.15) = x+0.35
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.1)
+            setp("ini.0.max_limit", SL_X + 0.5)
+            setp("ini.x.min_limit", SL_X + 0.2)
+            setp("ini.x.max_limit", SL_X + 100.0)
+            state()
+
+            def run2():
+                held(12, 0, 2.0, 1.5)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-narrow-joint", run2)
+            row("sl-narrow-joint", abs(x() - (SL_X + 0.35)) <= SL_TOL,
+                f"X {x()} (target {SL_X + 0.35}, inside the joint window)", x=x())
+            restore()
+
+            # 3. a release mid-way: stopped (the stop's exact DONE + a witnessed
+            #    rest), still past — a new try after the real release finishes
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            state()
+
+            def run3():
+                held(13, 0, 0.5, 3.0, release_after=0.4)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-release-midway", run3)
+            mid = x()
+            e3 = ends(win.get("events", []))
+            row("sl-release-midway", [e.get("result") for e in e3] == ["stopped"]
+                and SL_X < mid < SL_X + 0.4 and bool(e3 and (e3[0].get("evidence") or {}).get("proof")),
+                f"X {mid}; ends {[e.get('result') for e in e3]}", x=mid,
+                evidence=e3[0].get("evidence") if e3 else None, instance=e3[0].get("instance") if e3 else None)
+
+            def run3b():
+                held(14, 0, 2.0, 2.0)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-new-try", run3b)
+            row("sl-new-try", abs(x() - target) <= SL_TOL, f"X {x()} (target {target})", x=x())
+            restore()
+
+            # 4. an Abort during a move-off: aborted (its own DONE + a witnessed rest)
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            state()
+
+            def run4():
+                c.request("jog_cont", axis=0, vel=0.5, lease=15)
+                for _ in range(4):
+                    c.send({"cmd": "jog_renew", "ids": [15]})
+                    time.sleep(LEASE_RENEW_S)
+                c.request("abort")
+                no_record()
+            _v, win = _framed(ctx, c, "sl-abort", run4)
+            e4 = ends(win.get("events", []))
+            res = [e.get("result") for e in e4]
+            row("sl-abort", res == ["aborted"] and bool(e4 and (e4[0].get("evidence") or {}).get("proof")),
+                f"ends {res}; X {x()}", x=x(), evidence=e4[0].get("evidence") if e4 else None,
+                instance=e4[0].get("instance") if e4 else None)
+
+            # 5. the refusals (state still standing): toward, another axis,
+            #    a script's lease-less jog_cont — nothing written
+            state()
+            toward = _refused(c, "jog_cont", axis=0, vel=-2.0, lease=16)
+            other = _refused(c, "jog_cont", axis=1, vel=2.0, lease=17)
+            leaseless = _refused(c, "jog_cont", axis=0, vel=2.0)
+            row("sl-refusals", bool(toward and "jog X+" in toward) and bool(other and "Move X off" in other)
+                and bool(leaseless and "held jog" in leaseless),
+                f"toward {toward!r}; other {other!r}; lease-less {leaseless!r}")
+
+            # 6. the servo clock FROZEN (its function out of the thread): closed
+            gate("delf", "webui-servo-clock", "servo-thread")
+            try:
+                time.sleep(0.3)
+                frozen = _refused(c, "jog_cont", axis=0, vel=2.0, lease=18)
+            finally:
+                gate("addf", "webui-servo-clock", "servo-thread")
+            row("sl-frozen-clock", bool(frozen and ("Servo clock" in frozen or "servo clock" in frozen)),
+                f"refusal {frozen!r}")
+            restore()
+
+            # 6b. a STEP move-off off a MAX limit: a one-shot — the distance
+            #     carries the direction (negative here), the record ends by its
+            #     proof alone, without a release packet
+            to_place()
+            setp("ini.0.max_limit", SL_X - 0.4)
+            setp("ini.x.max_limit", SL_X - 0.4)
+            state()
+
+            def run6b():
+                c.request("jog_incr", axis=0, vel=2.0, distance=-1.0)
+                # first the record (or the motion) — a status from before the
+                # write shows no record either (the third native run read it)
+                _wait(c, lambda s: s.get("move_off") is not None or abs((_pos(s, 0) or SL_X) - SL_X) > 0.05,
+                      5, "the step's record")
+                no_record()
+                _wait(c, lambda s: s.get("inpos") and _vel(s) is not None and _vel(s) <= nc.STANDSTILL,
+                      10, "the step's standstill")
+            _v, win = _framed(ctx, c, "sl-step-max", run6b)
+            res = [e.get("result") for e in ends(win.get("events", []))]
+            row("sl-step-max", res == ["done"] and abs(x() - (SL_X - 1.0)) <= SL_TOL,
+                f"ends {res}; X {x()} (target {SL_X - 1.0})", x=x())
+            restore()
+
+            # 6c. a slow stop: joint 0's acceleration lowered to 0.5 mm/s²,
+            #     released after 1 s → about 1 s of braking. STAT's DONE needs
+            #     motion DONE — every joint in position (emctaskmain.cc:3551–
+            #     3560; taskintf.cc:980–984, 1610–1613, 2073–2090) — so the
+            #     stop's exact DONE comes only at the rest: the latch's 0.5 s
+            #     bound passes mid-brake (sl.latch_timeout), the record stays
+            #     published while the joint brakes and ends "stopped" by a
+            #     proof at rest equal to the final position. NOT a native
+            #     MT-I73 guard (Codex R545): a MOVING BASE after an exact DONE
+            #     needs a stale STAT motion part or foreign motion — the unit
+            #     guard and Codex's probe cover it. Lease 20: the ids rise
+            #     (one below an id already used is an expired gesture)
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            setp("ini.0.max_acceleration", 0.5)
+            state()
+            seen: dict = {"braking_with_record": False, "first_free_inpos": None}
+
+            def run6c():
+                held(20, 0, 1.0, 3.0, release_after=1.0)
+                # released: the frames until the record's end — the joint
+                # still moving (out of position, or its position changing)
+                # while the record is published
+                t_end, last = time.monotonic() + 15, None
+                while time.monotonic() < t_end:
+                    s = c.status or {}
+                    if s.get("move_off") is None:
+                        seen["first_free_inpos"] = s.get("inpos") is True
+                        break
+                    p = _pos(s, 0)
+                    if s.get("inpos") is False or (last is not None and p is not None and p != last):
+                        seen["braking_with_record"] = True
+                    last = p
+                    time.sleep(0.01)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-slow-stop", run6c)
+            ev6c = win.get("events", [])
+            e6c = ends(ev6c)
+            latch = [e for e in ev6c if e.get("tag") == "sl.latch_timeout"]
+            evd = (e6c[0].get("evidence") or {}) if e6c else {}
+            base, proof = evd.get("base") or {}, evd.get("proof") or {}
+            x6c = x()
+            row("sl-slow-stop", [e.get("result") for e in e6c] == ["stopped"] and bool(base) and bool(proof)
+                and base.get("r0", 0) > evd.get("t0", float("inf")) and proof.get("vel") == 0.0
+                and proof.get("inpos") is True and x6c is not None and abs(proof.get("pos", 1e9) - x6c) <= 1e-6
+                and seen["braking_with_record"] and seen["first_free_inpos"] is True and len(latch) >= 1,
+                f"ends {[e.get('result') for e in e6c]}; braking under the record {seen['braking_with_record']}; "
+                f"first frame without it in position {seen['first_free_inpos']}; latch timeouts {len(latch)}; "
+                f"PROOF pos {proof.get('pos')} vel {proof.get('vel')} inpos {proof.get('inpos')}; X {x6c}",
+                x=x6c, evidence=evd, seen=seen, latch_timeouts=len(latch),
+                instance=e6c[0].get("instance") if e6c else None)
+            restore()
+
+            # 7. an ACTIVE external offset on Z: the move-off in FREE keeps the
+            #    offset frozen; the teleop return does not jump (v5 §1.6, R544 (d))
+            to_place()
+            for pin in ("axis.z.eoffset-counts", "axis.z.eoffset-enable", "axis.z.eoffset-scale"):
+                gate("unlinkp", pin)
+            gate("setp", "axis.z.eoffset-scale", "0.001")
+            gate("setp", "axis.z.eoffset-enable", "1")
+            gate("setp", "axis.z.eoffset-counts", "3000")
+            _wait(c, lambda s: abs((_pos(s, 2) or 0) - (-7.0)) < 1e-3, 15, "the offset applied (Z -10 + 3)")
+            setp("ini.2.max_limit", -7.4)
+            setp("ini.z.max_limit", -7.4)
+            state("Z")
+
+            def run7():
+                held(21, 2, -2.0, 2.0)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-eoffset", run7)
+            z_after = _pos(c.status or {}, 2)
+            restore()
+            before = _pos(c.status or {}, 2)
+            # the next ordinary jog returns to teleop (a 0.1 step down): its
+            # END is the moved position at rest — never the rest before it
+            # started (the first native run read that old rest)
+            c.request("jog_incr", axis=2, vel=1.0, distance=-0.1)   # the distance carries the direction
+            try:
+                _wait(c, lambda s: _pos(s, 2) is not None and abs(_pos(s, 2) - before) > 0.05 and s.get("inpos")
+                      and (_vel(s) is not None and _vel(s) <= nc.STANDSTILL), 10, "the step's end")
+            except Exception as e:  # noqa: BLE001 — the row says it
+                rows.append(nc._row("sl-eoffset.step", "FAIL", f"the step after the return never ended: {e}"))
+            after = _pos(c.status or {}, 2)
+            teleop = (c.status or {}).get("motion_mode") == 3
+            res = [e.get("result") for e in ends(win.get("events", []))]
+            row("sl-eoffset", res == ["done"] and z_after is not None and abs(z_after - (-8.4)) <= SL_TOL
+                and before is not None and after is not None and abs((after - before) - (-0.1)) <= 1e-3 and teleop,
+                f"ends {res}; Z after the move-off {z_after} (target -8.4); teleop return: {before} → {after} "
+                f"(teleop {teleop})", z=z_after, before=before, after=after, teleop=teleop)
+            gate("setp", "axis.z.eoffset-counts", "0")
+        finally:
+            try:
+                restore()
+            except Exception:  # noqa: BLE001 — the instance ends after the run
+                pass
+        return rows
+    return ("sl", step)
+
+
+#: the three servo-clock lines of lcnc_webui.hal (plan SL v5 §1.3) — a
+#: machine updated WITHOUT them is the sl-noclock copy
+SERVO_CLOCK_LINES = ("loadrt integ names=webui-servo-clock", "setp webui-servo-clock.in 1",
+                     "addf webui-servo-clock servo-thread")
+
+
+def strip_servo_clock():
+    """The sl-noclock copy (lcnc-suite-e7 for Codex R549): the copy's
+    lcnc_webui.hal WITHOUT the three servo-clock lines — the component does
+    not exist (not a delf: sl-frozen-clock keeps the component). Exactly
+    those three lines go, each found once; anything else refuses the run."""
+    def step(ctx):
+        hal = ctx["config"] / "hallib/lcnc_webui.hal"
+        lines = hal.read_text().splitlines(keepends=True)
+        hits = [i for i, ln in enumerate(lines) if ln.strip() in SERVO_CLOCK_LINES]
+        found = sorted(lines[i].strip() for i in hits)
+        if found != sorted(SERVO_CLOCK_LINES):
+            raise Refused(f"the copy's lcnc_webui.hal does not carry the three servo-clock lines once each: {found}")
+        hal.write_text("".join(ln for i, ln in enumerate(lines) if i not in hits))
+        left = [ln.strip() for ln in hal.read_text().splitlines()
+                if "webui-servo-clock" in ln and not ln.lstrip().startswith("#")]
+        if left:
+            raise Refused(f"servo-clock lines left in the copy: {left}")
+        ctx["report"]["servo_clock_stripped"] = {"file": str(hal), "removed": found}
+        return []
+    return ("strip-clock", step)
+
+
+def sl_noclock_cases():
+    """sl-noclock (lcnc-suite-e7 for Codex R549): the operator's machine after
+    an update WITHOUT the three servo-clock lines.
+    (a) the gateway ready (start), the reader fresh, no safety-chain banner
+        past its 15 s grace, the missing clock logged ONCE by the reader (then
+        its 30 s reminder — never per tick; LinuxCNC sends the components'
+        output to its print file, read through the launcher's fd 1);
+    (b) no limit state: the ordinary jog runs — a step and a held jog — in teleop;
+    (c) a limit state: every start's refusal named — the away jog (held and
+        step) says NO_CLOCK ("see HAL setup"), never WITNESS_STALE ("wait for
+        the HAL reader": the clock never comes) — and nothing is written:
+        no motion, no record, motion stays in teleop."""
+    def step(ctx):
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        gate = ctx["servo"].gate
+        unit = ctx["state"].get("test_unit")
+        kept: dict = {}
+
+        def setp(pin, value):
+            if pin not in kept:
+                kept[pin] = gate("getp", pin).strip()
+            gate("setp", pin, f"{value}")
+
+        def restore():
+            for pin, v in list(kept.items()):
+                gate("setp", pin, v)
+            kept.clear()
+
+        def row(case, ok, detail, **m):
+            rows.append(nc._row(case, "PASS" if ok else "FAIL", detail, **m))
+
+        def unit_show(prop):
+            return subprocess.run(["systemctl", "--user", "show", unit, "-p", prop, "--value"],
+                                  capture_output=True, text=True).stdout.strip()
+
+        def x():
+            return _pos(c.status or {}, 0)
+
+        def to_place():
+            c.request("mdi", text=f"G53 G0 X{SL_X:g} Y10 Z-10")
+            _wait(c, lambda s: s.get("inpos") and s.get("interp_state") == 1 and _near(s, [SL_X, 10.0, -10.0]),
+                  30, "the SL place")
+            c.request("set_mode", mode=1)
+
+        def standing():
+            _wait(c, lambda s: s.get("inpos") and _vel(s) is not None and _vel(s) <= nc.STANDSTILL,
+                  10, "standstill")
+        try:
+            # (a) ready, fresh, no banner, logged once — observed past the
+            #     safety chain's 15 s grace from the unit's own start
+            start_us = unit_show("ActiveEnterTimestampMonotonic")
+            t_unit = int(start_us) / 1e6 if start_us.isdigit() and int(start_us) > 0 else None
+            i0 = len(c.envelope_history)
+            t_end = max(time.monotonic() + 3.0, (t_unit or 0.0) + 25.0)
+            while time.monotonic() < t_end:
+                time.sleep(0.2)
+            env = c.envelope_history[i0:]
+            stale = sum(1 for e in env if e[1])
+            banners = sorted({str(e[2]) for e in env if e[2]})
+            pid = unit_show("MainPID")
+            try:
+                printed = Path(f"/proc/{pid}/fd/1").read_text(errors="replace").splitlines()
+            except OSError as e:
+                printed, why = None, f"{type(e).__name__}: {e}"
+            first = [ln for ln in (printed or []) if ln.startswith("[READER] read servo read (webui-servo-clock.out")]
+            reminders = [ln for ln in (printed or []) if "still missing" in ln and "webui-servo-clock.out" in ln]
+            up = time.monotonic() - t_unit if t_unit else None
+            row("sl-noclock-ready", len(env) >= 10 and stale == 0 and not banners and printed is not None
+                and len(first) == 1 and up is not None and len(reminders) <= up / 30.0 + 1
+                and c.status.get("limit_state") == [],
+                f"frames {len(env)} (to {round(up or -1)} s after the start); stale {stale}; banners {banners}; "
+                f"the reader logged the clock {len(first)}× + {len(reminders)} reminder(s); "
+                f"limit_state {c.status.get('limit_state')!r}" + ("" if printed is not None else f"; print file: {why}"),
+                frames=len(env), stale=stale, banners=banners, first=first, reminders=len(reminders), uptime_s=up)
+
+            # (b) no limit state: the ordinary jog runs, in teleop
+            to_place()
+            before = x()
+            c.request("jog_incr", axis=0, vel=2.0, distance=1.0)
+            _wait(c, lambda s: _pos(s, 0) is not None and before is not None and abs(_pos(s, 0) - (before + 1.0)) <= 1e-3
+                  and s.get("inpos") and _vel(s) is not None and _vel(s) <= nc.STANDSTILL, 10, "the ordinary step")
+            after_step = x()
+            c.request("jog_cont", axis=0, vel=2.0, lease=31)
+            for _ in range(3):
+                c.send({"cmd": "jog_renew", "ids": [31]})
+                time.sleep(LEASE_RENEW_S)
+            c.request("jog_lease_end", lease=31)
+            standing()
+            after_hold = x()
+            teleop = (c.status or {}).get("motion_mode") == 3
+            row("sl-noclock-ordinary-jog", before is not None and after_step is not None and after_hold is not None
+                and abs(after_step - (before + 1.0)) <= 1e-3 and after_hold > after_step + 0.05 and teleop
+                and c.status.get("move_off") is None,
+                f"step {before} → {after_step}; held → {after_hold}; teleop {teleop}",
+                before=before, after_step=after_step, after_hold=after_hold, teleop=teleop)
+
+            # (c) a limit state: each start's refusal, nothing written
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            _wait(c, lambda s: any(e.get("letter") == "X" for e in (s.get("limit_state") or [])), 10, "X's state")
+            x0 = x()
+            replies = {
+                "held away": _refused(c, "jog_cont", axis=0, vel=2.0, lease=32),
+                "step away": _refused(c, "jog_incr", axis=0, vel=2.0, distance=1.0),
+                "toward": _refused(c, "jog_cont", axis=0, vel=-2.0, lease=33),
+                "other axis": _refused(c, "jog_cont", axis=1, vel=2.0, lease=34),
+                "lease-less": _refused(c, "jog_cont", axis=0, vel=2.0),
+            }
+            time.sleep(0.5)                    # anything written would move X by now
+            want = {"held away": "Move-off needs the servo clock — see HAL setup",
+                    "step away": "Move-off needs the servo clock — see HAL setup",
+                    "toward": "X past its min limit — jog X+ to move off",
+                    "other axis": "Move X off its limit first",
+                    "lease-less": "Move-off needs a held jog from the page"}
+            got_ok = all(replies[k] is not None and replies[k].endswith(want[k]) for k in want)
+            stale_advice = [k for k, v in replies.items() if v and "wait for the HAL reader" in v]
+            teleop = (c.status or {}).get("motion_mode") == 3
+            row("sl-noclock-refusals", got_ok and not stale_advice and x0 is not None and x() == x0
+                and c.status.get("move_off") is None and teleop,
+                f"{replies}; X {x0} → {x()}; move_off {c.status.get('move_off')!r}; teleop {teleop}",
+                replies=replies, x_before=x0, x_after=x(), teleop=teleop)
+        finally:
+            try:
+                restore()
+            except Exception:  # noqa: BLE001 — the instance ends after the run
+                pass
+        return rows
+    return ("sl-noclock", step)
 
 
 def estop_reset_cases():
@@ -1439,6 +1913,12 @@ def _claim_refused(e) -> bool:
     return isinstance(e, SessionRefused) and "starting or running" in str(e)
 
 
+#: A start from idle goes through the start question's protocol at the joint
+#: head (start message × central Abort × F-G5X): an old client's raw start is
+#: refused ("Reload the page to confirm this start").
+START_CMDS = ("cycle_start", "auto_step", "auto_run")
+
+
 def _when_free(c, cmd, before=None, at_send=None, **kw):
     """A write or a start right after a routine: the gateway refuses it while
     the routine's start claim is held ("A program or macro is starting or
@@ -1451,10 +1931,16 @@ def _when_free(c, cmd, before=None, at_send=None, **kw):
     with the send (a probe start binds its baseline and cursor there —
     Codex R382 VM-I24); raising in it sends nothing."""
     end = time.monotonic() + CLAIM_WAIT_S
+    starting = cmd in START_CMDS
+    if starting and at_send is not None:
+        raise ValueError(f"{cmd}: a start takes no send mark")
     while True:
         mark = before() if before else None
         try:
-            reply = c.request(cmd, **kw) if at_send is None else c.request(cmd, mark=at_send, **kw)
+            if starting:        # the start question's protocol (SimulatorClient.start_program)
+                reply = c.start_program(cmd, **kw)
+            else:
+                reply = c.request(cmd, **kw) if at_send is None else c.request(cmd, mark=at_send, **kw)
             return (reply, mark) if before else reply
         except RuntimeError as e:
             if not _claim_refused(e) or time.monotonic() >= end:
@@ -3280,7 +3766,7 @@ def rfl_cases():
             # observation — carried into the line's row on every path
             outcome = None
             try:
-                c.request("auto_run", line=RFL_LINE, file=origin["file"], version=origin["version"],
+                c.start_program("auto_run", line=RFL_LINE, file=origin["file"], version=origin["version"],
                           source=origin["source"], program_id=origin.get("program_id"), spindle_dir="forward", spindle_speed=int(RFL_SPEED), pre_tool=tool,
                           probe_vars={str(k): v for k, v in ts.items()}, safe_z=True, entry_x=RFL_ENTRY[0],
                           entry_y=RFL_ENTRY[1], entry_wcs="G54", entry_units="G21")
@@ -3389,15 +3875,25 @@ class Helper:
             raise Refused(f"helper {cmd}: {out['error']}")
         return out["reply"]
 
+    def start_program(self, cmd, timeout=40, **kw):
+        """A start from idle in the start question's protocol (proto_client
+        op `start` → SimulatorClient.start_program)."""
+        self.proc.stdin.write(json.dumps({"op": "start", "cmd": cmd, "kw": kw}) + "\n")
+        self.proc.stdin.flush()
+        out = self._read(timeout)
+        if "error" in out:
+            raise Refused(f"helper {cmd}: {out['error']}")
+        return out["reply"]
+
     def when_free(self, cmd, **kw):
         """A write right after the previous program's abort: the gateway holds
         the start claim until its next status proof ("starting or running —
         wait") — asked again for CLAIM_WAIT_S, like _when_free; any other
-        refusal ends it at once."""
+        refusal ends it at once. A start goes through the start protocol."""
         end = time.monotonic() + CLAIM_WAIT_S
         while True:
             try:
-                return self.request(cmd, **kw)
+                return self.start_program(cmd, **kw) if cmd in START_CMDS else self.request(cmd, **kw)
             except Refused as e:
                 if "starting or running" not in str(e) or time.monotonic() >= end:
                     raise
@@ -3613,6 +4109,493 @@ def clients_cases():
     return ("clients", step)
 
 
+# ── The central Abort's natives (plan v1 §10 N8/N9 + v2 §9; Codex R505/R506,
+#    R514 Part 2). Case ids LITERAL (the binder finds them in this file). ──
+ABORT_CASES = ("abort-n8-other-queue", "abort-n8-after-is-new", "abort-n9-m6-pending", "abort-n9-probe",
+               # the joint head (start message × central Abort, Codex R526): an Abort after a CONFIRMED start
+               "abort-n9-rfl-measuring", "abort-n9-rfl-running", "abort-n9-m6-confirmed")
+ABORT_START = (300.0, 300.0, -50.0)      # G53, inner: X has 300 mm to its target
+ABORT_TARGET_X = 600.0                   # B's victim MDI: a long G1 toward it
+# read_g30s queued ahead of the victim (each a task_plan_synch): with the one in
+# flight and the victim it stays under the connection's queue cap
+# (_WS_CMD_QUEUE_MAX 32 non-stops) — the first run's 40 overfilled it: the cap
+# refused the victim BEFORE the Abort (a harness error, 2026-11-28)
+ABORT_READS = 20
+ABORT_AFTER_S = 2.0                      # the window after A's Abort
+
+
+def _samples_between(sec, m1, m2=None) -> list:
+    """The servo samples from the phase mark m1 (incl.) to m2 (excl.; None:
+    to the section's end). Marks are column MARK_INDEX of every sample."""
+    from test_support import servo as sv
+    out, on = [], False
+    for _t, _n, vals in sec["samples"]:
+        mk = vals[sv.MARK_INDEX]
+        if mk == m1:
+            on = True
+        if m2 is not None and mk == m2:
+            break
+        if on:
+            out.append(vals)
+    return out
+
+
+def abort_cases():
+    """N8: B's MDI queued behind its own read_g30s when A's Abort ARRIVES is
+    dropped — superseded by its req_id, never at the interpreter: joint X,
+    sampled every servo period from before A's press to 2 s after, never moves
+    toward B's target; the gateway's own trace names B's dropped mdi. Then B's
+    MDI sent AFTER the Abort runs (a new operation, no lock-out). N9: an
+    Abort over a pending M6 (nobody confirms) and over a probe move ends them
+    — no continuation afterwards (motion observed before the Abort, standing
+    after; the M6 request gone, the program not resumed)."""
+    def step(ctx):
+        from test_support import servo as sv
+        from test_support import servo_cases as sc
+        from test_support.live_session import SimulatorClient
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        token = (lt.ini_values(ctx["ini"].read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+        j0, vz = sv.CHANNELS.index("joint.0.pos-fb"), sv.CHANNELS.index("joint.2.vel-cmd")
+        # ── N8 ──
+        _to(c, *ABORT_START)
+        x0 = _pos(c.status, 0)
+        # B's client id: the accept event that is new after B's connect
+        ids_before = {e.get("client_id") for e in _trace_events(ctx, lambda e: e.get("tag") == "ws.connect.accept")}
+        b = SimulatorClient(token, session=f"native-abort-b-{ctx['run'].name}", auto_confirm=False)
+        try:
+            b.start(arm=True)
+            b_ids = sorted({e.get("client_id") for e in _trace_events(
+                ctx, lambda e: e.get("tag") == "ws.connect.accept")} - ids_before - {None})
+            b_id = b_ids[0] if len(b_ids) == 1 else None
+            replies: list = []
+            with _section(ctx, "abort-n8-other-queue") as box:
+                # the phase mark BEFORE the burst: a halcmd round trip between
+                # B's first reply and A's Abort would let the queue drain
+                ctx["servo"].phase(box["attempt"], 1)
+                for i in range(ABORT_READS):
+                    b.send({"cmd": "read_g30", "req_id": f"n8-r{i}"})
+                b.send({"cmd": "mdi", "text": f"G53 G1 X{ABORT_TARGET_X:g} F3000", "req_id": "n8-victim"})
+                first = None
+                end = time.monotonic() + 10
+                while first is None and time.monotonic() < end:
+                    try:
+                        first = b.replies.get(timeout=0.5)
+                        replies.append(first)
+                    except Exception:  # noqa: BLE001 - queue.Empty
+                        pass
+                c.request("abort")
+                ctx["servo"].phase(box["attempt"], 2)
+                time.sleep(ABORT_AFTER_S)
+                while True:
+                    try:
+                        replies.append(b.replies.get(timeout=0.2))
+                    except Exception:  # noqa: BLE001 - queue.Empty
+                        break
+            sec = box.get("section") or {"samples": []}
+            victim = [r for r in replies if r.get("req_id") == "n8-victim"]
+            xs = [vals[j0] for _t, _n, vals in sec["samples"]]
+            towards = max(xs) - x0 if xs else None
+            sup = _trace_events(ctx, lambda e: e.get("tag") == "ws.command_superseded" and e.get("by") == "abort"
+                                and e.get("client_id") == b_id and "mdi" in (e.get("cmds") or []))
+            problems = []
+            if first is None:
+                problems.append("B's first read never answered — the queue was not under way at the Abort")
+            full = [r.get("req_id") for r in replies if "queue full" in str(r.get("error", ""))]
+            if full:
+                problems.append(f"harness: B's queue overfilled before the Abort — refused by the cap: {full}")
+            if [r.get("error") for r in victim] != ["Superseded by abort from another client"]:
+                problems.append(f"B's victim reply: {victim}")
+            if towards is None or towards > 0.01:
+                problems.append(f"joint X moved toward B's target by {towards} mm")
+            if b_id is None:
+                problems.append(f"B's client id not bound from the trace ({b_ids})")
+            if not sup:
+                problems.append("no ws.command_superseded naming B's mdi for B's client id")
+            if not xs:
+                problems.append("no servo samples")
+            rows.append({"case": "abort-n8-other-queue", "status": "PASS" if not problems else "FAIL",
+                         "problems": problems, "x0": x0, "max_x": max(xs) if xs else None, "samples": len(xs),
+                         "b_client": b_id, "superseded": sup[:2], "victim_reply": victim,
+                         "reads_answered": sum(1 for r in replies if str(r.get("req_id", "")).startswith("n8-r")),
+                         "reads_superseded": sum(1 for r in replies if str(r.get("req_id", "")).startswith("n8-r")
+                                                 and str(r.get("error", "")).startswith("Superseded"))})
+            _servo_failed(box, rows, "abort-n8-other-queue")
+            # read after the arrival: a new operation — it runs
+            after = x0 + 5.0
+            b.request("mdi", text=f"G53 G1 X{after:g} F3000")
+            try:
+                _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE and _near(s, (after, ABORT_START[1], ABORT_START[2]), 0.02), 20,
+                      "B's later MDI ran")
+                rows.append({"case": "abort-n8-after-is-new", "status": "PASS", "x": _pos(c.status, 0)})
+            except RuntimeError as e:
+                rows.append({"case": "abort-n8-after-is-new", "status": "FAIL", "detail": str(e)})
+        finally:
+            b.drop()
+        _to(c, *ABORT_START)
+        # ── N9: a pending M6, nobody confirms ──
+        prog = "\n".join(["G21 G90 G94", f"T{PROBE_TOOL} M6", "G53 G0 X400", "M2", ""])
+        _load_program(ctx, c, "native_abort_m6.ngc", prog)
+        _when_free(c, "cycle_start")
+        try:
+            _wait(c, lambda s: s.get("tool_change_requested") is True, 20, "the M6 request")
+            with _section(ctx, "abort-n9-m6-pending") as box:
+                m1 = ctx["servo"].phase(box["attempt"], 1)
+                c.request("abort")
+                time.sleep(ABORT_AFTER_S)
+            sec = box.get("section") or {"samples": []}
+            st = dict(c.status)
+            xs = [vals[j0] for vals in _samples_between(sec, m1)]
+            problems = []
+            if st.get("tool_change_requested"):
+                problems.append("the M6 request still open")
+            if st.get("interp_state") != sc.INTERP_IDLE:
+                problems.append(f"interp {st.get('interp_state')}")
+            if xs and max(abs(x - ABORT_START[0]) for x in xs) > 0.01:
+                problems.append("X moved after the Abort (the program went on)")
+            rows.append({"case": "abort-n9-m6-pending", "status": "PASS" if not problems else "FAIL",
+                         "problems": problems, "samples": len(xs)})
+            _servo_failed(box, rows, "abort-n9-m6-pending")
+        except RuntimeError as e:
+            rows.append({"case": "abort-n9-m6-pending", "status": "incomplete", "detail": str(e)})
+            c.request("abort")
+        _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 15, "idle after the M6 case")
+        # ── N9: a probe move ──
+        _to(c, *ABORT_START)
+        c.request("mdi", text="G91 G38.3 Z-60 F120")
+        with _section(ctx, "abort-n9-probe") as box:
+            time.sleep(1.0)
+            m1 = ctx["servo"].phase(box["attempt"], 1)
+            c.request("abort")
+            time.sleep(ABORT_AFTER_S)
+        sec = box.get("section") or {"samples": []}
+        pre = [vals for _t, _n, vals in sec["samples"]]
+        mark_i = next((i for i, v in enumerate(pre) if v[sv.MARK_INDEX] == m1), None)
+        moving_before = mark_i is not None and any(abs(v[vz]) > 1e-6 for v in pre[max(0, mark_i - 50):mark_i])
+        tail = pre[mark_i + 300:] if mark_i is not None else []
+        still_after = bool(tail) and all(abs(v[vz]) < 1e-9 for v in tail)
+        st = dict(c.status)
+        status = "PASS" if moving_before and still_after and st.get("interp_state") == sc.INTERP_IDLE else (
+            "incomplete" if not moving_before else "FAIL")
+        rows.append({"case": "abort-n9-probe", "status": status, "moving_before": moving_before,
+                     "still_after_0_3s": still_after, "interp": st.get("interp_state"), "samples": len(pre)})
+        _servo_failed(box, rows, "abort-n9-probe")
+        _short(c, "G90")
+        _abort_n9_confirmed(ctx, c, token, j0, rows)   # its rows go into the step's own list
+        return rows
+    return ("abort", step)
+
+
+def _rfl_job(ctx, c, name) -> dict:
+    """Run from line 7 of RFL_PROGRAM with the pre-measurement of T1 (the
+    server's toolsetter section saved first, P2) — the job as the dialog
+    sends it; the client's start protocol answers its ask `unchecked`.
+    `name`: each job its OWN file — a second load of an already published
+    file returned at once on the old publication (its source and file
+    match), whose load and version a reload replaces ("Program changed").
+    The job is read once the publication is QUIET: no parse in flight, no
+    drift decision pending, 1.5 s unchanged (an M600 before it may have
+    changed the table — the drift re-parse publishes anew)."""
+    ts = {**_vars(c, TOOLSETTER_VARS), 3005: M600_SLOW}
+    _save_toolsetter(ctx, c, ts)
+    for line in ("G54", "G92.1", "G10 L2 P1 X0 Y0 Z0"):
+        _short(c, line)
+    path = _load_program(ctx, c, name, RFL_PROGRAM, timeout=120.0)
+    return _rfl_job_now(c, path, ts)
+
+
+def _rfl_job_now(c, path, ts) -> dict:
+    """The RFL job of the file at `path` as the dialog would send it NOW: read
+    once its publication is quiet (no parse in flight, no drift decision
+    pending, the publication's load = the status's, 1.5 s unchanged) — the
+    version and load a re-parse gave it included."""
+    import hashlib
+    digest = hashlib.sha256(RFL_PROGRAM.encode()).hexdigest()
+    end, since, last = time.monotonic() + 120, None, None
+    while True:
+        o = dict(c.preview_origin or {})
+        key = (o.get("version"), o.get("program_id"), c.status.get("program_id"))
+        quiet = (c.preview_refresh is None and (c.drift_decision or {}).get("state") != "pending"
+                 and o.get("source") == digest and o.get("program_id") == c.status.get("program_id")
+                 and Path(str(o.get("file"))).resolve() == path.resolve())
+        if not quiet or key != last or since is None:
+            since, last = (time.monotonic() if quiet else None), key
+        elif time.monotonic() - since >= 1.5:
+            break
+        if time.monotonic() > end:
+            raise Refused(f"the RFL publication did not settle: {o} (status load {c.status.get('program_id')})")
+        time.sleep(0.1)
+    return dict(line=RFL_LINE, file=o["file"], version=o["version"], source=o["source"],
+                program_id=o.get("program_id"), pre_tool=MEASURED_TOOL,
+                probe_vars={str(k): v for k, v in ts.items()}, safe_z=True, entry_x=RFL_ENTRY[0],
+                entry_y=RFL_ENTRY[1], entry_wcs="G54", entry_units="G21")
+
+
+#: after an Abort, the tool-change request ends at iocontrol's next cycle
+#: ([EMCIO] CYCLE_TIME 0.100 in every shipped sim profile) plus the reader's
+#: 30 Hz — longer than this bound is a request the Abort left standing
+REQUEST_END_S = 1.0
+
+
+class _CaseEnded(Exception):
+    """A case wrote its own row and ends here (its machine is aborted by the caller)."""
+
+
+def _no_request(c, timeout=5.0, what="no tool change request open"):
+    """No tool-change request open — read, never assumed (an unread pin is
+    no clean start)."""
+    _wait(c, lambda s: s.get("tool_change_requested") is False and s.get("tool_change_seq") is None, timeout, what)
+
+
+def _request_after(c, t0, span=2.0):
+    """The tool-change request after `t0` (monotonic) from the RECEIVED
+    frames: (s to the first frame with none open — None if none within
+    `span`, the frames' record (dt, requested, seq, tool, interp, mode))."""
+    out, end_s = [], None
+    for t, st in list(c.frames):
+        if t < t0 or t > t0 + span:
+            continue
+        out.append((round(t - t0, 3), st.get("tool_change_requested"), st.get("tool_change_seq"),
+                    st.get("tool_change_tool"), st.get("interp_state"), st.get("task_mode")))
+        if end_s is None and st.get("tool_change_requested") is False and st.get("tool_change_seq") is None:
+            end_s = round(t - t0, 3)
+    return end_s, out
+
+
+def _abort_n9_confirmed(ctx, c, token, j0, rows) -> None:
+    """N9 on the joint head (start message × central Abort, Codex R526): an
+    Abort after a CONFIRMED start, judged by the run's identity. Each case's
+    row goes into `rows` (the step's own list) the moment it is made — a
+    later case's failure never takes it.
+      rfl-measuring: run from line with its pre-measurement, consented
+        `unchecked`; the Abort lands while the M600 WAITS at its own M6 (the
+        request for T1 open, nobody confirms) → the request ENDS within
+        REQUEST_END_S (iocontrol's tool-change pin, from the received
+        frames — the joint run of 2026-11-29 met it still open 26–77 ms
+        after the Abort and could not tell a standing request from iocontrol's
+        100 ms cycle); the spindle tool unchanged; its rfl_status ends
+        `aborted` (ok false) under ITS seq_id and attempt; no run record
+        after it; no skip-flag event (the flag is armed only after the
+        M600 finished); interp idle.
+      rfl-running: the same job with its ONE declared change (T1) confirmed
+        (tool_change.ToolChanges, as rfl_cases) past its AUTO write
+        (rfl_status running, the run record sent with the consent) → the
+        Abort ends the run; the record stays that run's; the redeemed
+        consent sent again starts nothing: the identical job is refused (any
+        reason — the run's T1 re-published the preview, so the version guard
+        answers first), the next job read from the current publication is
+        asked anew.
+      m6-confirmed: a Cycle Start of an M6 program confirmed through its ask
+        (`unchecked`, the run record's `accepted`), the M6 request pending; a
+        SECOND client holds an open ask → A's Abort
+        ends the request (no continuation: X stands) and voids B's ask — B
+        hears `start_ask_voided {ask_id, attempt, by: "abort"}` through its
+        outbox; B's later consent of it starts nothing."""
+    from test_support import servo_cases as sc
+    from test_support import tool_change as tc
+    from test_support.live_session import SimulatorClient
+
+    def flag_events():
+        return _trace_events(ctx, lambda e: e.get("tag") in ("rfl.flag_cleared", "rfl.flag_clear_failed"))
+    # ── rfl-measuring: the Abort while the M600 waits at its own M6 ──
+    try:
+        _no_request(c, what="no tool change request open before rfl-measuring")
+        job = _rfl_job(ctx, c, RFL_FILE)
+        refusal = tc.ToolChanges([MEASURED_TOOL]).precheck(c.status)
+        if refusal:
+            raise Refused(f"rfl-measuring: {refusal}")
+        hist_from, asks_from = len(c.rfl_history), len(c.start_asks)
+        tool_before, rb_before = c.status.get("tool_number"), c.run_basis
+        reply = c.start_program("auto_run", **job)
+        seq, attempt = reply.get("seq_id"), c.start_attempt
+        st_req = _wait(c, lambda s: s.get("tool_change_requested") is True
+                       and s.get("tool_change_tool") == MEASURED_TOOL, 90, "the M600's own T1 request")
+        req_seq = st_req.get("tool_change_seq")
+        flags_before = len(flag_events())     # the start's own clear is before the Abort
+        with _section(ctx, "abort-n9-rfl-measuring") as box:
+            ctx["servo"].phase(box["attempt"], 1)
+            t_abort = time.monotonic()
+            c.request("abort")
+            time.sleep(ABORT_AFTER_S)
+        _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after the Abort")
+        end_s, after = _request_after(c, t_abort)
+        time.sleep(1.0)                       # a flag clear, were one armed, starts after 0.3 s idle
+        flags_after = flag_events()[flags_before:]
+        mine = [p for _, p in c.rfl_history[hist_from:] if p.get("seq_id") == seq]
+        last = mine[-1] if mine else {}
+        later_runs = [rb for t, rb in c.run_basis_history if t >= t_abort and rb != rb_before
+                      and (rb or {}).get("state") == "sent"]
+        asks = c.start_asks[asks_from:]
+        problems = []
+        if end_s is None or end_s > REQUEST_END_S:
+            problems.append(f"the M600's tool-change request (seq {req_seq}, T{MEASURED_TOOL}) still open "
+                            f"{'past 2 s' if end_s is None else f'{end_s} s'} after the Abort — iocontrol's "
+                            f"tool-change stands: {after[:12]}")
+        if c.status.get("tool_number") != tool_before:
+            problems.append(f"the spindle tool changed: {tool_before} → {c.status.get('tool_number')}")
+        if [a.get("reason") for a in asks] != ["run_from_line"]:
+            problems.append(f"the entry's ask: {asks}")
+        if (last.get("phase"), last.get("ok"), last.get("attempt")) != ("aborted", False, attempt):
+            problems.append(f"the sequence's end under seq {seq} / attempt {attempt}: {last}")
+        if later_runs:
+            problems.append(f"a run was sent after the Abort: {later_runs}")
+        if flags_after:
+            problems.append(f"a skip-flag event after an Abort in the M600: {[(e.get('tag'), e.get('err')) for e in flags_after]}")
+        rows.append({"case": "abort-n9-rfl-measuring", "status": "PASS" if not problems else "FAIL",
+                     "problems": problems, "seq_id": seq, "attempt": attempt, "phases": [p.get("phase") for p in mine],
+                     "request_seq": req_seq, "request_end_s": end_s, "frames_after_abort": after[:40],
+                     "flag_after_abort": [e.get("tag") for e in flags_after]})
+        _servo_failed(box, rows, "abort-n9-rfl-measuring")
+    except (RuntimeError, KeyError) as e:
+        rows.append({"case": "abort-n9-rfl-measuring", "status": "incomplete", "detail": str(e)})
+        c.request("abort")
+    _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after rfl-measuring")
+    # ── rfl-running: the declared T1 change confirmed, the Abort in the AUTO run ──
+    try:
+        _no_request(c, what="no tool change request open before rfl-running")
+        job = _rfl_job(ctx, c, "native_abort_rfl_b.ngc")
+        changes = tc.ToolChanges([MEASURED_TOOL])
+        refusal = changes.precheck(c.status)
+        if refusal:
+            raise Refused(f"rfl-running: {refusal}")
+        hist_from = len(c.rfl_history)
+        # a record stays "sent" at idle (R524): this start's is a NEW run_id
+        prev_run = (c.run_basis or {}).get("run_id")
+        cursor = len(c.frames)
+        reply = c.start_program("auto_run", **job)
+        seq, attempt = reply.get("seq_id"), c.start_attempt
+
+        def running(t, st):
+            rb_now = c.run_basis or {}
+            return (any(p.get("seq_id") == seq and p.get("phase") == "running" for _, p in c.rfl_history[hist_from:])
+                    and rb_now.get("state") == "sent" and rb_now.get("run_id") != prev_run
+                    and rb_now.get("start_line") == RFL_LINE)
+        try:
+            tc.serve(c, changes, running, RFL_DEADLINE, cursor=cursor)   # confirms the M600's T1, nothing else
+        except tc.ToolChangeError as e:
+            rows.append({"case": "abort-n9-rfl-running", "status": "incomplete" if e.cause == "unobserved" else "FAIL",
+                         "detail": f"the job's tool change: {e}", "cause": e.cause})
+            raise _CaseEnded() from None
+        rb = dict(c.run_basis)
+        with _section(ctx, "abort-n9-rfl-running") as box:
+            ctx["servo"].phase(box["attempt"], 1)
+            c.request("abort")
+            time.sleep(ABORT_AFTER_S)
+        _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after the Abort")
+        after = c.run_basis or {}
+        used = c.start_asks[-1] if c.start_asks else {}
+        problems = []
+        if (rb.get("accepted") or {}).get("kind") != "unchecked" or rb.get("start_line") != RFL_LINE:
+            problems.append(f"the run record: {rb}")
+        if (rb.get("accepted") or {}).get("ask_id") != used.get("ask_id"):
+            problems.append(f"the run record's consent is not the ask answered: {rb} / {used}")
+        if after.get("run_id") != rb.get("run_id"):
+            problems.append(f"the record changed at the Abort: {after}")
+        if not used:
+            problems.append("the run-from-line start was not asked")
+        # the consent was redeemed once (StartProof): sent again it starts
+        # nothing. The identical job meets the version guard first — the
+        # run's measured T1 changed the table and the preview re-published
+        # (joint run 2026-11-29: "Program changed — confirm Run from line
+        # again", before the question). The NEXT job, read from the current
+        # publication, reaches the question: the redeemed consent covers it
+        # no more — the gateway asks anew, nothing starts.
+        consent = {"ask_id": used.get("ask_id"), "kind": "unchecked"}
+        same = {} if not used else c._raw_reply("auto_run", {**job, "attempt": used.get("attempt"), "consent": consent,
+                                                             "check": {"calc": "ended", "result": "full-clear",
+                                                                       "version": job["version"]}})
+        if same.get("ok"):
+            problems.append(f"the identical job started again on the used consent: {same}")
+            c.request("abort")
+            _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after an unexpected start")
+        nxt = _rfl_job_now(c, Path(job["file"]), {int(k): v for k, v in job["probe_vars"].items()})
+        again = {} if not used else c._raw_reply("auto_run", {**nxt, "attempt": used.get("attempt"), "consent": consent,
+                                                              "check": {"calc": "ended", "result": "full-clear",
+                                                                        "version": nxt["version"]}})
+        if again.get("ok"):
+            problems.append(f"the next job started on the used consent: {again}")
+            c.request("abort")
+        elif used and (again.get("ask") or {}).get("ask_id") in (None, used.get("ask_id")):
+            problems.append(f"the next job on the used consent was not asked anew: {again}")
+        rows.append({"case": "abort-n9-rfl-running", "status": "PASS" if not problems else "FAIL",
+                     "problems": problems, "seq_id": seq, "attempt": attempt, "run_id": rb.get("run_id"),
+                     "served": changes.served,
+                     "identical_job": {k: same.get(k) for k in ("ok", "error")},
+                     "next_job": {"version": nxt.get("version"), "was": job.get("version"), "ok": again.get("ok"),
+                                  "error": again.get("error"), "ask_id": (again.get("ask") or {}).get("ask_id")}})
+        _servo_failed(box, rows, "abort-n9-rfl-running")
+    except _CaseEnded:
+        c.request("abort")
+    except (RuntimeError, KeyError) as e:
+        rows.append({"case": "abort-n9-rfl-running", "status": "incomplete", "detail": str(e)})
+        c.request("abort")
+    _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after rfl-running")
+    # ── m6-confirmed ──
+    try:
+        _no_request(c, what="no tool change request open before m6-confirmed")
+        _to(c, *ABORT_START)
+    except (RuntimeError, KeyError) as e:
+        rows.append({"case": "abort-n9-m6-confirmed", "status": "incomplete", "detail": f"its start point: {e}"})
+        return
+    prog = "\n".join(["G21 G90 G94", f"T{PROBE_TOOL} M6", "G53 G0 X400", "M2", ""])
+    _load_program(ctx, c, "native_abort_m6c.ngc", prog)
+    b = SimulatorClient(token, session=f"native-abort-n9c-{ctx['run'].name}", auto_confirm=False)
+    try:
+        b.start(arm=True)
+        v = (c.preview_origin or {}).get("version")
+        if not isinstance(v, int):
+            raise Refused(f"no publication shown for the M6 program: {c.preview_origin}")
+        # a page whose check still RUNS on the shown publication: every start
+        # asks (start_ask.consent_reason "check_running"); a claim "none" of a
+        # verified start needs no consent — B would START the program
+        running = {"calc": "running", "version": v}
+        pid = {"program_id": c.status["program_id"]} if c.status.get("program_id") else {}
+        b_ask = b._raw_reply("cycle_start", {"attempt": 1, "check": running, **pid})
+        if b_ask.get("ok") or not isinstance(b_ask.get("ask"), dict):
+            raise Refused(f"B's start was not asked: {b_ask}")
+        asks_from, prev_run = len(c.start_asks), (c.run_basis or {}).get("run_id")
+        _when_free(c, "cycle_start", check=running)
+        _wait(c, lambda s: s.get("tool_change_requested") is True, 20, "the M6 request")
+        a_rb = dict(c.run_basis or {})
+        a_asks = c.start_asks[asks_from:]
+        with _section(ctx, "abort-n9-m6-confirmed") as box:
+            m1 = ctx["servo"].phase(box["attempt"], 1)
+            c.request("abort")
+            time.sleep(ABORT_AFTER_S)
+        sec = box.get("section") or {"samples": []}
+        xs = [vals[j0] for vals in _samples_between(sec, m1)]
+        st = dict(c.status)
+        heard = [m for _t, m in b.voided_asks]
+        # B's consent of the voided ask, the same claim: unredeemed → asked
+        # anew (the entry asks before any claim refusal), nothing starts
+        late = b._raw_reply("cycle_start", {"attempt": 1, "check": running, **pid,
+                                            "consent": {"ask_id": b_ask["ask"]["ask_id"], "kind": "unchecked"}})
+        problems = []
+        if len(a_asks) != 1 or (a_rb.get("accepted") or {}).get("kind") != "unchecked" \
+                or (a_rb.get("accepted") or {}).get("ask_id") != a_asks[0].get("ask_id") \
+                or a_rb.get("run_id") == prev_run or a_rb.get("state") != "sent":
+            problems.append(f"A's start not confirmed through its ask: asks {a_asks}, record {a_rb}")
+        if st.get("tool_change_requested"):
+            problems.append("the M6 request still open")
+        if xs and max(abs(x - ABORT_START[0]) for x in xs) > 0.01:
+            problems.append("X moved after the Abort (the program went on)")
+        want = {"type": "start_ask_voided", "ask_id": b_ask["ask"]["ask_id"], "attempt": 1, "by": "abort"}
+        if heard != [want]:
+            problems.append(f"B's void word: {heard}")
+        if late.get("ok") or (late.get("ask") or {}).get("ask_id") in (None, b_ask["ask"]["ask_id"]):
+            problems.append(f"B's late consent: {late}")
+        rows.append({"case": "abort-n9-m6-confirmed", "status": "PASS" if not problems else "FAIL",
+                     "problems": problems, "samples": len(xs), "b_heard": heard, "a_run": a_rb.get("run_id"),
+                     "a_accepted": a_rb.get("accepted"), "b_late": {k: late.get(k) for k in ("ok", "error")}})
+        _servo_failed(box, rows, "abort-n9-m6-confirmed")
+        c.request("abort")
+    except (RuntimeError, KeyError) as e:
+        rows.append({"case": "abort-n9-m6-confirmed", "status": "incomplete", "detail": str(e)})
+        c.request("abort")
+    finally:
+        b.drop()
+    _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after m6-confirmed")
+
+
 def _gateway_pid(ctx) -> int:
     """The gateway of THIS run's test instance: a `gateway:app` process in the
     test unit's own cgroup — never another instance's."""
@@ -3810,6 +4793,8 @@ def main(argv=None) -> int:
     ap.add_argument("--commit", default="HEAD")
     ap.add_argument("--profile", default="3axis_xyz", choices=sorted(PROFILES))
     ap.add_argument("--variant", choices=VARIANTS, help="a step-3 variant: its own run and instance")
+    ap.add_argument("--lock-wait", type=float, default=0.0,
+                    help="seconds to queue for the heavy lock like a gate (default 0: refused when it is held)")
     a = ap.parse_args(argv)
     if not in_restore_unit():
         print("native_run: runs only in the user unit `native-run` with the restore as its ExecStopPost (see --help)")
@@ -3831,21 +4816,40 @@ def main(argv=None) -> int:
         steps = base + [estop_reset_cases(), error_line_cases()]
     elif a.variant == "p5":
         steps = base + [home_cases(joints), calibration_cases()]
+    elif a.variant == "sl":
+        steps = base + [home_cases(joints), sl_cases()]
+    elif a.variant == "sl-noclock":
+        # the copy without the servo clock: stripped after the copy's checks,
+        # before LinuxCNC starts
+        steps = (base[:2] + [strip_servo_clock()] + base[2:]
+                 + [home_cases(joints), sl_noclock_cases()])
+    elif a.variant == "abort":
+        steps = base + [home_cases(joints), abort_cases()]
     else:
         steps = base + [home_cases(joints), jog_cases(joints), plateau_cases(), goto_cases(),
                         io_cases(), probe_cases(), surface_cases(), m600_cases(), m6_hold_case(), ts_sync_cases(), rfl_cases(),
                         disconnect_cases(), clients_cases(), latch_cases()]
-    with heavy_lock("native_run", wait=0):
-        try:
-            report = run(SystemHost(), steps, a.run_dir)
-        except rl.TakeOverRefused as e:
-            # refused before anything was touched (record): no LAN instance
-            # running, or a trip that is the operator's — named, never a
-            # traceback (package 4: a down LAN sim was a TypeError)
-            if a.run_dir.is_dir():
-                write_json(a.run_dir / "report.json", {"verdict": "REFUSED", "refused": str(e), "variant": a.variant})
-            print(f"native_run: refused — {e}")
-            return 2
+    acquired = False
+    try:
+        # --lock-wait queues like a gate (central Abort's natives: the lock was
+        # never free for a wait-0 taker while gates queued — 100 min of probes)
+        with heavy_lock("native_run", wait=a.lock_wait):
+            acquired = True
+            try:
+                report = run(SystemHost(), steps, a.run_dir)
+            except rl.TakeOverRefused as e:
+                # refused before anything was touched (record): no LAN instance
+                # running, or a trip that is the operator's — named, never a
+                # traceback (package 4: a down LAN sim was a TypeError)
+                if a.run_dir.is_dir():
+                    write_json(a.run_dir / "report.json", {"verdict": "REFUSED", "refused": str(e), "variant": a.variant})
+                print(f"native_run: refused — {e}")
+                return 2
+    except TimeoutError as e:
+        if acquired:
+            raise
+        print(f"native_run: the heavy lock stayed held — {e}")
+        return 2
     report["variant"] = a.variant
     report["verdict"] = verdict(report)
     write_json(a.run_dir / "report.json", report)

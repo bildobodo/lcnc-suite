@@ -26,7 +26,7 @@ SAFETY_WINDOW_S = 3.0
 
 #: the helper links the installer writes into ~/.local/bin → their target in the clone
 LINKS = {"lcnc-suite": "lcnc-suite", "hal_watchdog.py": "lcnc-gateway/hal_watchdog.py",
-         "hal_reader.py": "lcnc-gateway/hal_reader.py",
+         "hal_reader.py": "lcnc-gateway/hal_reader.py", "err_reader.py": "lcnc-gateway/err_reader.py",
          "compensation.py": "subroutines/surfacemap/compensation.py"}
 
 #: what the installer could write in the OPERATOR's home were the sandbox to

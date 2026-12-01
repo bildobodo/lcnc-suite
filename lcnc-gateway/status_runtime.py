@@ -423,6 +423,11 @@ class StatusPayload:
     # A joint is homing (STAT joint[i].homing, the configured joints). None =
     # unreadable — the task-mode gates refuse (button gates BG-04).
     homing_active: Optional[bool] = None
+    # SL (plan SL v1–v5): the soft-limit states per wire axis ([] none, None
+    # unknown — every jog closes), and the move-off record (None: none). The
+    # jog buttons, the keyboard and the gamepad read ONE rule from both.
+    limit_state: Optional[List[Dict[str, Any]]] = None
+    move_off: Optional[Dict[str, Any]] = None
 
 
 _CAPTURE_OFFSET_EPS = 1e-6  # matches the remap's rotary_offsets_nonzero
@@ -635,6 +640,7 @@ class StatusRuntime:
         get_joint_jog_before_homing: Callable[[], bool] = lambda: False,
         get_reader_fresh: Callable[[], bool] = lambda: False,
         get_home_axes: Callable[[], Optional[List[Dict[str, Any]]]] = lambda: None,
+        get_soft_limit: Callable[[], Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]] = lambda: ([], None),
         get_prov_a: Callable[[], Optional[List[Optional[float]]]] = lambda: None,
         get_instance: Callable[[], Optional[tuple]] = lambda: None,
         load_record_path: Optional[str] = None,
@@ -658,6 +664,7 @@ class StatusRuntime:
         # count only while it is fresh (BG-12). Default stale = closed.
         self._get_reader_fresh = get_reader_fresh
         self._get_home_axes = get_home_axes
+        self._get_soft_limit = get_soft_limit
         self._get_prov_a = get_prov_a
         self._get_err = get_err
         self._reader_get = reader_get
@@ -999,7 +1006,9 @@ class StatusRuntime:
 
     def read_errors(self, err, *, drain: bool = False) -> Tuple[list, Optional[str]]:
         """(the messages, why the channel is NOT proven empty — None: an
-        `err.poll()` came back empty). ONE packet per cycle; `drain` (P5, plan
+        `err.poll()` came back empty). Since F-FLOOD the gateway reads no NML
+        error channel (err_reader.py is its only reader): this reads a TEST
+        double's channel for the tests' ready source (link_fixture.PollSource). ONE packet per cycle; `drain` (P5, plan
         v6: a calibration start's proof, a run's end) reads packet after
         packet to that empty poll, bounded. The messages stand beside the
         proof: no channel and a failed read give an empty list too, which
@@ -1429,6 +1438,11 @@ class StatusRuntime:
         payload.permissions = evaluate_permissions(_pstate)
         payload.permission_reasons = permission_reasons(_pstate)
         payload.home_axes = self._get_home_axes()
+        # SL: the states from THIS poll; on an identity machine the old
+        # joints_beyond_limit is derived from them (one decision, G1)
+        payload.limit_state, _jbl = self._get_soft_limit()
+        if _jbl is not None:
+            payload.joints_beyond_limit = _jbl
         return payload
 
     def track_tool_change(self, requested: Optional[bool], tool: Optional[int]) -> Optional[int]:

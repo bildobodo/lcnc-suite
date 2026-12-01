@@ -143,3 +143,43 @@ test("a focused value keeps its focus in its cell while locked; the next keys st
   await expect(page.getByRole("button", { name: "Edit G54 C", exact: true }), "back on the button").toBeFocused();
   await expect(line).toHaveText("Select a value to edit it");
 });
+
+// F-G5X step 1 (operator 2026-11-26: "reduce messages"): the coordinate basis
+// marks ONLY a real finding — loud and short, at the viewer card, the Setup
+// strip's frame title and the Offsets panel; nothing for a basis merely not
+// confirmed; Read only where no read runs by itself (capability `error`).
+const COORD = { state: "unconfirmed", reason: "Coordinate basis not confirmed", path: "python", capability: "ok",
+                delivery: "active", findings: {}, open_rows: [2], index_open: false, read: null, last: null,
+                point: null, publication: null };
+const marks = (page: Page) => page.locator("[data-coord-basis]");
+
+test("the coordinate basis: no mark while merely not confirmed; a finding marks the card, the strip title and Offsets", async ({ page }) => {
+  await openOffsets(page, {});
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: COORD } });
+  await expect(page.locator(".offsetPanel .offLabel").first()).toBeVisible();
+  await expect(marks(page), "unconfirmed: no notice anywhere").toHaveCount(0);
+  await expect(page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC", exact: true })).toHaveCount(0);
+  const finding = "G54 X: interpreter 5 · status 0";
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: { ...COORD, state: "inconsistent", reason: finding,
+                                                                       findings: { origin: finding } } } });
+  await expect(page.locator(".offsetPanel [data-coord-basis=finding]")).toContainText(finding);
+  await expect(page.locator(".hudNotes [data-coord-basis=finding]")).toContainText(finding);
+  await expect(page.locator(".wcsTitle [data-coord-basis=finding]")).toHaveText(/G54\?/);
+  // none while a program runs
+  await ctl({ op: "status_delta", data: { interp_state: 2 } });
+  await expect(marks(page)).toHaveCount(0);
+  await ctl({ op: "status_delta", data: { interp_state: 1 }, envelope: { coord_basis: null } });
+  await expect(marks(page)).toHaveCount(0);
+});
+
+test("Offsets → Read is offered only after a read ended in an error, and sends coord_read", async ({ page }) => {
+  await openOffsets(page, {});
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: { ...COORD, capability: "failed" } } });
+  await expect(page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC", exact: true })).toHaveCount(0);
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: { ...COORD, capability: "error" } } });
+  const read = page.locator(".offsetPanel").getByRole("button", { name: "Read from LinuxCNC", exact: true });
+  await expect(read).toBeVisible();
+  await read.click();
+  await expect.poll(async () => (await sent()).map(c => c.cmd)).toContain("coord_read");
+  await ctl({ op: "status_delta", data: {}, envelope: { coord_basis: null } });
+});

@@ -1,0 +1,274 @@
+import { test, expect, unloadOwnPage, type Page } from "./test";
+import { ctl, MOCK } from "./ctl";
+
+// The camera picture (CAM, plan v1 §3 + v2 §5 + v3 §3, Codex R546–R550),
+// against the mock's /camera routes and their connection LEDGER: a close,
+// a minimize and a pagehide END the image request at the server (the kiosk
+// kept a request alive, D3); every open is a NEW request with its own id;
+// the one line over the feed follows the precedence of cameraView.ts —
+// final states, this request lost, the status unknown, the source, this
+// open's own evidence — and the retries are bounded and bound to the open.
+// Mouse and keyboard only (the Firefox core runs it under BiDi).
+
+interface Entry { n: number; viewer: string | null; opened_at: number; ended_at: number | null; sent: number; status: number }
+interface Cam { ledger: Entry[]; statusLog: { viewer: string | null; at: number }[] }
+
+const cam = async (op: Record<string, unknown> = {}): Promise<Cam> => (await ctl({ op: "camera", ...op })) as Cam;
+const ledger = async () => (await cam()).ledger;
+const open = (l: Entry[]) => l.filter(e => e.ended_at === null && e.status === 200);
+
+const pip = (page: Page) => page.locator(".cameraPip");
+const line = (page: Page) => page.locator(".cameraPip [data-camera-line]");
+const feed = (page: Page) => page.locator(".cameraPip img.pipFeed");
+const LINES = {
+  lost: "Camera stream lost — retrying",
+  unknown: "Camera status unknown",
+  reconnecting: "Camera not answering — reconnecting",
+  stuck: "Camera source stuck — restart LinuxCNC",
+  unconfigured: "No camera configured",
+  off: "Camera off",
+};
+
+async function openApp(page: Page) {
+  await ctl({ op: "reset" });
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(MOCK);
+  await expect(page.locator("input.setupInput").first()).toBeVisible();
+}
+
+/** The PiP visible (the toggle may already show it: the setting is shared). */
+async function showCamera(page: Page) {
+  const show = page.getByRole("button", { name: "Show camera", exact: true });
+  const hide = page.getByRole("button", { name: "Hide camera", exact: true });
+  await expect(show.or(hide)).toBeVisible();
+  if (await show.isVisible()) await show.click();
+  await expect(pip(page)).toBeVisible();
+}
+
+/** Showing: this open's first picture decoded, no cover. */
+async function showing(page: Page) {
+  await expect.poll(() => feed(page).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(16);
+  await expect(line(page)).toHaveCount(0);
+}
+
+/** Every line the cover shows from now on. */
+async function recordLines(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __camLines: string[]; __camErrors: number };
+    w.__camLines = [];
+    w.__camErrors = 0;
+    const root = document.querySelector(".cameraPip")!;
+    const note = () => {
+      const t = root.querySelector("[data-camera-line]")?.textContent?.trim();
+      if (t && w.__camLines[w.__camLines.length - 1] !== t) w.__camLines.push(t);
+    };
+    new MutationObserver(note).observe(root, { subtree: true, childList: true, characterData: true });
+    root.querySelector("img")!.addEventListener("error", () => { w.__camErrors++; });
+    note();
+  });
+}
+const linesSeen = (page: Page) => page.evaluate(() => (window as unknown as { __camLines: string[] }).__camLines);
+const errorsSeen = (page: Page) => page.evaluate(() => (window as unknown as { __camErrors: number }).__camErrors);
+
+test("closing the camera ends its request; opening it again is a new request", async ({ page }) => {
+  await openApp(page);
+  await showCamera(page);
+  await showing(page);
+  const [first] = open(await ledger());
+  expect(first.viewer).toMatch(/^[0-9a-f]{16}-\d+$/);
+  await page.getByRole("button", { name: "Close camera" }).click();
+  await expect.poll(async () => (await ledger()).find(e => e.n === first.n)?.ended_at ?? null).not.toBeNull();
+  expect(await feed(page).getAttribute("src")).toBeNull();
+  await page.getByRole("button", { name: "Show camera", exact: true }).click();
+  await showing(page);
+  const l = await ledger();
+  expect(l).toHaveLength(2);
+  expect(open(l)).toHaveLength(1);
+  expect(l[1].viewer).not.toBe(first.viewer);
+  // the old request's end never touches the new one: it streams on
+  const sent = l[1].sent;
+  await expect.poll(async () => (await ledger())[1].sent).toBeGreaterThan(sent);
+});
+
+test("minimizing ends the stream; expanding opens a new request", async ({ page }) => {
+  await openApp(page);
+  await showCamera(page);
+  await showing(page);
+  const [first] = open(await ledger());
+  await page.getByRole("button", { name: "Minimize camera" }).click();
+  await expect.poll(async () => open(await ledger()).length).toBe(0);
+  expect((await ledger()).find(e => e.n === first.n)?.ended_at).not.toBeNull();
+  await page.getByRole("button", { name: "Expand camera" }).click();
+  await expect.poll(async () => open(await ledger()).length).toBe(1);
+  const [again] = open(await ledger());
+  expect(again.viewer).not.toBe(first.viewer);
+  await showing(page);
+});
+
+test("a source outage shows the one line; frames again clear it", async ({ page }) => {
+  await openApp(page);
+  await showCamera(page);
+  await showing(page);
+  await cam({ source: { state: "reconnecting" } });
+  await expect(line(page)).toHaveText(LINES.reconnecting);
+  await expect(feed(page)).toHaveCSS("visibility", "hidden");    // a frozen picture never looks live
+  await cam({ source: { state: "streaming" } });
+  await expect(line(page)).toHaveCount(0);
+  await expect(feed(page)).toHaveCSS("visibility", "visible");
+});
+
+test("an image error retries with back-off, the local error before a streaming source", async ({ page }) => {
+  await openApp(page);
+  await cam({ next: [{ refuse: 503 }, { refuse: 503 }] });
+  await showCamera(page);
+  await recordLines(page);
+  await expect(line(page)).toHaveText(LINES.lost);
+  // the source streams fresh all along: the status said so, the line stayed this request's
+  await expect.poll(async () => (await cam()).statusLog.length).toBeGreaterThan(0);
+  await expect.poll(async () => open(await ledger()).length, { timeout: 15_000 }).toBe(1);
+  await showing(page);
+  const l = await ledger();
+  expect(l.map(e => e.status)).toEqual([503, 503, 200]);
+  expect(new Set(l.map(e => e.viewer)).size).toBe(3);
+  const gaps = [l[1].opened_at - l[0].opened_at, l[2].opened_at - l[1].opened_at];
+  expect(gaps[0]).toBeGreaterThan(900);       // 1 s …
+  expect(gaps[1]).toBeGreaterThan(1900);      // … doubling
+  expect(await linesSeen(page)).not.toContain(LINES.reconnecting);
+});
+
+test("a duplicate open id is refused (409) and opened again with a new id", async ({ page }) => {
+  await openApp(page);
+  await cam({ next: [{ refuse: 409 }] });
+  await showCamera(page);
+  await expect.poll(async () => open(await ledger()).length, { timeout: 15_000 }).toBe(1);
+  await showing(page);
+  const l = await ledger();
+  expect(l.map(e => e.status)).toEqual([409, 200]);
+  expect(l[1].viewer).not.toBe(l[0].viewer);
+});
+
+test("the server ends the stream after four pictures, no error: covered and opened again", async ({ page }) => {
+  await openApp(page);
+  await cam({ next: [{ endAfter: 4 }] });
+  await showCamera(page);
+  await recordLines(page);
+  await expect.poll(async () => (await ledger())[0]?.ended_at ?? null).not.toBeNull();
+  expect((await ledger())[0].sent).toBe(4);
+  // the browser keeps the last picture and reports nothing; the status says gone
+  await expect.poll(async () => (await ledger()).length, { timeout: 15_000 }).toBe(2);
+  await showing(page);
+  expect(await linesSeen(page)).toContain(LINES.lost);
+  expect(await errorsSeen(page)).toBe(0);
+  const l = await ledger();
+  expect(l[1].viewer).not.toBe(l[0].viewer);
+});
+
+test("a status asked before the booking says gone: no reopen once the picture shows", async ({ page }) => {
+  // the gateway books a request inside its own call: a poll racing the
+  // image request can be answered `gone` — only an answer asked after this
+  // open's first picture speaks for it
+  await openApp(page);
+  await cam({ statusNext: [{ body: { configured: true, state: "streaming", viewers: 1, frame_age_s: 0.1, reader: "mjpeg",
+                                     fps_cap: 10, viewer: { state: "gone", send_age_s: null } } }] });
+  await showCamera(page);
+  await recordLines(page);
+  await showing(page);
+  const [only] = open(await ledger());
+  await expect.poll(async () => (await cam()).statusLog.filter(s => s.viewer === only.viewer).length).toBeGreaterThan(2);
+  expect(await ledger()).toHaveLength(1);
+  expect(await linesSeen(page)).not.toContain(LINES.lost);
+});
+
+test("only the status hangs: the line says the status is unknown, the stream goes on", async ({ page }) => {
+  await openApp(page);
+  await showCamera(page);
+  await showing(page);
+  await cam({ hang: { status: true } });
+  await expect(line(page)).toHaveText(LINES.unknown);
+  const [entry] = open(await ledger());
+  await expect.poll(async () => open(await ledger())[0]?.sent ?? 0).toBeGreaterThan(entry.sent);
+  expect(open(await ledger())).toHaveLength(1);       // the request itself untouched
+  await cam({ hang: { status: false } });
+  await expect(line(page)).toHaveCount(0);
+});
+
+test("a late status answer after close and reopen is ignored", async ({ page }) => {
+  await openApp(page);
+  // the first poll answers late, and with a state that would end the request
+  await cam({ statusNext: [{ delayMs: 1000, body: { configured: true, state: "stuck", viewers: 1, frame_age_s: null,
+                                                     reader: "mjpeg", fps_cap: 10, viewer: { state: "active", send_age_s: 0 } } }] });
+  await showCamera(page);
+  await recordLines(page);
+  await expect.poll(async () => (await cam()).statusLog.length).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Close camera" }).click();
+  await page.getByRole("button", { name: "Show camera", exact: true }).click();
+  await showing(page);
+  // the late answer has come and gone; the next polls answer the new open
+  const second = open(await ledger())[0].viewer;
+  await expect.poll(async () => (await cam()).statusLog.filter(s => s.viewer === second).length).toBeGreaterThan(1);
+  await expect(line(page)).toHaveCount(0);
+  expect(await linesSeen(page)).not.toContain(LINES.stuck);
+});
+
+test("one viewer held: only it opens again, the other streams on; two pages never share an id", async ({ page, browser, browserName, mock }, testInfo) => {
+  await openApp(page);
+  await showCamera(page);
+  await showing(page);
+  const ctxB = await browser.newContext();
+  const pageB = await ctxB.newPage();
+  await pageB.setViewportSize({ width: 1600, height: 1000 });
+  await pageB.goto(MOCK);
+  await expect(pageB.locator("input.setupInput").first()).toBeVisible();
+  await showCamera(pageB);
+  await showing(pageB);
+  const both = open(await ledger());
+  expect(both).toHaveLength(2);
+  const [a, b] = both;
+  // the same local counter on both pages, never the same id
+  expect(a.viewer!.split("-")[1]).toBe(b.viewer!.split("-")[1]);
+  expect(a.viewer).not.toBe(b.viewer);
+  await recordLines(page);
+  await cam({ viewer: { match: b.viewer, hold: true } });
+  // B's last send ages past 3 s with a fresh source: B opens again
+  await expect.poll(async () => (await ledger()).find(e => e.n === b.n)?.ended_at ?? null, { timeout: 15_000 }).not.toBeNull();
+  await expect.poll(async () => open(await ledger()).length, { timeout: 15_000 }).toBe(2);
+  await showing(pageB);
+  const l = await ledger();
+  expect(l.find(e => e.n === a.n)?.ended_at).toBeNull();          // A untouched …
+  expect(l.find(e => e.n === a.n)!.sent).toBeGreaterThan(a.sent);  // … and streaming
+  expect(await linesSeen(page)).toEqual([]);
+  await unloadOwnPage(pageB, browserName, mock.instance, testInfo);   // its beacons with this attempt's cookie
+  await ctxB.close();
+});
+
+test("pagehide ends the request; a pageshow from the back-forward cache opens a new one", async ({ page }) => {
+  await openApp(page);
+  await showCamera(page);
+  await showing(page);
+  const [first] = open(await ledger());
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await expect.poll(async () => open(await ledger()).length).toBe(0);
+  expect(await feed(page).getAttribute("src")).toBeNull();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect.poll(async () => open(await ledger()).length).toBe(1);
+  expect(open(await ledger())[0].viewer).not.toBe(first.viewer);
+  await showing(page);
+});
+
+test("final states show their line and retry nothing; a stuck source that recovers opens afresh", async ({ page }) => {
+  await openApp(page);
+  await cam({ source: { state: "unconfigured" } });
+  await showCamera(page);
+  await expect(line(page)).toHaveText(LINES.unconfigured);
+  const polls = (await cam()).statusLog.length;
+  await expect.poll(async () => (await cam()).statusLog.length, { timeout: 8_000 }).toBeGreaterThan(polls + 1);
+  expect((await ledger()).length).toBe(1);                          // no retry loop
+  await cam({ source: { state: "off" } });
+  await expect(line(page)).toHaveText(LINES.off);
+  await cam({ source: { state: "stuck" } });
+  await expect(line(page)).toHaveText(LINES.stuck);
+  expect(open(await ledger())).toHaveLength(0);
+  await cam({ source: { state: "streaming" } });
+  await expect.poll(async () => open(await ledger()).length, { timeout: 15_000 }).toBe(1);
+  await showing(page);
+});

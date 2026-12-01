@@ -59,6 +59,10 @@ SNAPSHOT_PINS = [
     ("spindle.0.speed-in",           "spindle_speed_in",  float),
     ("axis.z.eoffset",               "z_eoffset",         float),
     ("axis.z.eoffset-enable",        "z_eoffset_enable",  bool),
+    # canon's "external offset APPLIED" (control.c:2133 ← axis.c:493–496: any
+    # axis's |eoffset| > TINY_DP): GET_EXTERNAL_POSITION subtracts the offset
+    # only then (emccanon.cc:2667) — the coordinate read mirrors it (F-G5X F-NR12)
+    ("motion.eoffset-active",        "eoffset_applied",   bool),
     ("motion.probe-input",           "probe_input",       bool),
     ("compensation.method",          "comp_method",       int),
     ("compensation.grid-version",    "comp_grid_version", int),
@@ -76,6 +80,18 @@ SNAPSHOT_PINS = [
 # coerced to float (current sole consumer is spindle_load %). Replaced
 # wholesale by the gateway via the `set_extra_pins` RPC.
 _extra_pins: dict = {}
+
+#: The servo witness (plan SL v5 §1.3, Codex R542–R544): a servo-thread clock
+#: (`integ`, in = 1, addf'd after motion-controller — lcnc_webui.hal) whose
+#: `out` grows by the servo period per run. The reader reads it, then motion's
+#: own joint pins, then it again, INSIDE one bracket on CLOCK_MONOTONIC —
+#: `servo_read`. The bracket proves a freshness LOWER BOUND for each pin read,
+#: not an atomic set from one servo period. Absent (no clock, a failed read):
+#: no `servo_read` at all — never a partial one.
+WITNESS_CLOCK = "webui-servo-clock.out"
+#: how many joints' motion pins the bracket reads (set by the gateway through
+#: the `set_servo_read` RPC; 0 = no bracket)
+_servo_joints = 0
 
 # ---- Create HAL component ----
 try:
@@ -149,6 +165,7 @@ def _halshow_dump():
 
 def _handle_request(msg: dict) -> dict:
     """Dispatch a gateway request. Returns a reply dict (with the same id)."""
+    global _servo_joints
     req_id = msg.get("id")
     req = msg.get("req")
     t0 = time.monotonic()
@@ -158,6 +175,14 @@ def _handle_request(msg: dict) -> dict:
             reply = {"type": "reply", "id": req_id, "ok": True}
         elif req == "halshow_dump":
             reply = {"type": "reply", "id": req_id, "ok": True, "result": _halshow_dump()}
+        elif req == "set_servo_read":
+            n = msg.get("joints")
+            if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= 16:
+                reply = {"type": "reply", "id": req_id, "ok": False, "error": "joints must be an int 0..16"}
+            else:
+                _servo_joints = n
+                print(f"[READER] servo read configured: {n} joint(s)", flush=True)
+                reply = {"type": "reply", "id": req_id, "ok": True}
         elif req == "set_extra_pins":
             pins = msg.get("pins") or {}
             if not isinstance(pins, dict):
@@ -237,6 +262,21 @@ def _build_snapshot() -> dict:
             _note_pin_ok(source)
         except Exception as e:
             _note_pin_fail(source, f"'{source}' failed: {e}")
+    if _servo_joints:
+        # ONE bracket: the monotonic clock, the servo clock, every joint's
+        # pins, the servo clock again, the monotonic clock — all read HERE
+        # (a bracket around cached values would prove nothing, Codex R544)
+        try:
+            r0 = time.monotonic()
+            clock_a = float(hal.get_value(WITNESS_CLOCK))
+            rows = [[float(hal.get_value(f"joint.{j}.pos-cmd")), float(hal.get_value(f"joint.{j}.vel-cmd")),
+                     bool(hal.get_value(f"joint.{j}.in-position"))] for j in range(_servo_joints)]
+            clock_b = float(hal.get_value(WITNESS_CLOCK))
+            r1 = time.monotonic()
+            snap["servo_read"] = {"r0": r0, "clock_a": clock_a, "clock_b": clock_b, "r1": r1, "joints": rows}
+            _note_pin_ok(WITNESS_CLOCK)
+        except Exception as e:
+            _note_pin_fail(WITNESS_CLOCK, f"servo read ({WITNESS_CLOCK} + joint pins) failed: {e}")
     for field, pin in _extra_pins.items():
         try:
             snap[field] = float(hal.get_value(pin))

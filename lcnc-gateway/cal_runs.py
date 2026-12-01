@@ -212,6 +212,7 @@ WHY_NO_RESULT = "no result was reported"
 WHY_BASE = "the active offset changed"
 WHY_ROUTINE = "the routine is not the suite's"
 WHY_UNKNOWN_SEND = "the start was not confirmed"
+WHY_LOST = "messages were lost during the run"
 
 #: the controller's operator message kinds that are no error (LinuxCNC:
 #: OPERATOR_TEXT 12, OPERATOR_DISPLAY 13, NML_TEXT 2, NML_DISPLAY 3)
@@ -369,15 +370,38 @@ class CalState:
             r = self.run
             return r is not None and link_seq is not None and at_rest(fields, self._consts)
 
+    def note_messages_lost(self, why: str) -> None:
+        """Messages lost or the reader gone (F-FLOOD v2 §2, v4 §1): the open
+        run's decision can no longer be proven — it ends "not confirmed",
+        whatever it reported; nothing heals backwards."""
+        with self._lock:
+            if self.run is not None and self.run.fault is None:
+                self.run.fault = WHY_LOST
+                self._emit("cal.run_messages_lost", run=self.run.run, why=why)
+
     def cycle(self, c: Cycle, base_rev: Optional[int]) -> List[Tuple[int, str]]:
         """One status cycle: the messages (the result lines consumed), the
         open run's proofs and its end, the candidate's own conditions. The
-        messages to forward come back."""
+        messages to forward come back. The gateway's poller runs the two
+        halves apart — `consume`, every other consumer, then `decide` on the
+        proof settled after them all (F-FLOOD v2 §2.5)."""
         with self._lock:
-            out = self._messages(c)
+            out = self.consume(c)
+            self.decide(c, base_rev)
+            return out
+
+    def consume(self, c: Cycle) -> List[Tuple[int, str]]:
+        """The cycle's messages: the result lines consumed, a run's error
+        noted; the messages to forward come back."""
+        with self._lock:
+            return self._messages(c)
+
+    def decide(self, c: Cycle, base_rev: Optional[int]) -> None:
+        """The open run's proofs and its end, the candidate's conditions —
+        `c.drained` is the cycle's proof settled after every consumer."""
+        with self._lock:
             self._run_step(c, base_rev)
             self._candidate_step(c, base_rev)
-            return out
 
     def _messages(self, c: Cycle) -> List[Tuple[int, str]]:
         out: List[Tuple[int, str]] = []
@@ -572,6 +596,16 @@ class DrainRequest:
             why = "not at rest"
         else:
             why = c.drained
-        self.answered = True
-        self.done(why)
+        self.answer(why)
         return True
+
+    def answer(self, why: Optional[str]) -> None:
+        """Deliver `why` ONCE: booked answered only after the delivery
+        RETURNED — a delivery that raised is delivered again by the next
+        caller (the next cycle's serve, a loss's catch-up), never taken as
+        given (Codex R537: answered first, a failed LOST vanished at the
+        retry and the writes reopened)."""
+        if self.answered:
+            return
+        self.done(why)
+        self.answered = True

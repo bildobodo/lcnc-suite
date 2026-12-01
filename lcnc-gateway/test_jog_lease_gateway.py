@@ -630,6 +630,13 @@ class _Ws(unittest.TestCase):
                                  setattr(gateway, "handle_command", orig[2])))
         gateway._get_lcnc_pid = lambda: 424242
         gateway._nml_connectable = lambda: True
+        # every TestClient runs its own loop: a write lock some earlier test's
+        # loop had to wait on is bound to that loop — the stop lane contends
+        # for it beside a client's handler (central Abort), so each test
+        # starts with its own
+        saved_lock = gateway._cmd_lock
+        self.addCleanup(setattr, gateway, "_cmd_lock", saved_lock)
+        gateway._cmd_lock = None
         self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
         self.cmd = _RecordingCmd()
         conn = link_fixture.FakeConnection(stat=gateway._link.stat, cmd=self.cmd, err=gateway._link.err)
@@ -839,6 +846,41 @@ class TestTheClientsLeasesEnd(_Ws):
             self.pump(ws, 0.5, until=lambda f: f.get("type") == "jog_lease_expired", renew=[6])
             self.assertTrue(any(f.get("type") == "jog_lease_expired" and f.get("id") == 6 for f in self.frames),
                             "its renewals are answered dead")
+
+    def test_a_change_queued_at_the_close_writes_its_stop_half_only(self):
+        """Central Abort, plan v2 §1.3 (Codex R505 MT505-01): a jog_change
+        still queued when its connection closes is handed to the orphan task
+        — its stop half is written, its start half finds the lease ended at
+        the close and starts nothing."""
+        self.slow_command(0.6)
+        seen = []
+        real_emit = gateway._trace.emit
+
+        def emit(tag, *a, **k):
+            seen.append((tag, k))
+            return real_emit(tag, *a, **k)
+        p = mock.patch.object(gateway._trace, "emit", emit)
+        p.start()
+        self.addCleanup(p.stop)
+        with TestClient(gateway.app) as client:
+            with client.websocket_connect("/ws") as ws:
+                self.arm(ws)
+                ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 8, "req_id": "j8"})
+                self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "j8", renew=[8])
+                ws.send_json({"cmd": "zz_slow"})
+                ws.send_json({"cmd": "jog_change", "lease": 8, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}],
+                              "req_id": "c8"})
+                self.pump(ws, 0.2, renew=[8])
+            deadline = time.monotonic() + 4.0
+            while gateway._active_jogs and time.monotonic() < deadline:
+                time.sleep(0.02)
+            time.sleep(0.8)
+        self.assertEqual([k.get("cmd") for t, k in seen if t == "ws.stop_written_after_disconnect"], ["jog_change"],
+                         "the queued change was handed off and ran once")
+        self.assertNotIn((JC, 1, 1, 5.0), self.writes(), f"a start after the close: {self.writes()}")
+        self.assertIn((JS, 1, 0), self.writes())
+        self.assertEqual([w for w in self.writes() if w[0] == JC], [(JC, 1, 0, 5.0)],
+                         "the only start is the gesture's own, before the close")
 
     def test_a_disconnect_drops_them(self):
         with TestClient(gateway.app) as client:

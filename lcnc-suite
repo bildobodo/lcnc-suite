@@ -193,6 +193,22 @@ LCNC_LAUNCHER_LOG="$LCNC_RESOLVED_LOG_DIR/launcher.log"
 _log() { printf '[%s] %s\n' "$(date +%H:%M:%S.%3N)" "$*" >> "$LCNC_LAUNCHER_LOG"; }
 _log "launcher start pid=$$ log_dir=$LCNC_RESOLVED_LOG_DIR"
 
+# ── F-G5X: the START RECORD of the INI this LinuxCNC instance runs (plan v6
+# §2, Codex R512/R513). $INI_FILE is the EFFECTIVE file the linuxcnc script
+# passed (its #INCLUDEs already expanded, /usr/bin/linuxcnc handle_includes),
+# the same path milltask got. Hash, [PYTHON] TOPLEVEL and metadata come from
+# ONE read; a record of the same instance is never rewritten. A failure does
+# not stop the display: the coordinate read path then stays UNKNOWN (no
+# confirmation this session), said here and in launcher.log.
+if [[ -n "$INI_FILE" ]]; then
+  if _rec="$(python3 "$GATEWAY_DIR/ini_start_record.py" --ini "$INI_FILE" --out "$LCNC_RESOLVED_LOG_DIR" 2>&1)"; then
+    _log "ini start record: $_rec"
+  else
+    _log "ini start record FAILED: $_rec"
+    echo "WARNING: no INI start record — coordinates cannot be confirmed this session: $_rec" >&2
+  fi
+fi
+
 # ── [HAL]POSTGUI_HALFILE — run the way axis/gmoccapy run it: by the display,
 # AFTER `halcmd start` (linuxcnc script: threads tick from step 4.3.9, the
 # display starts at 4.3.11). This is the one hook that can link ini.* pins

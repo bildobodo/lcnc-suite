@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import { usePermissions, useFire, useOwnerPermissions, usePermissionReasons } from "./permissions";
+import { coordBasis, request, status } from "./lcncWs";
+import { INTERP_IDLE } from "./lcnc";
+import { droLine, offerRead, TXT as COORD_TXT, HELP as COORD_HELP } from "./coordBasisView";
 import { fmtOffset, NO_VALUE } from "./format";
 import { openKeypad, closeKeypadIf, keypadState, newKeypadOwnerId, dropDrafts } from "./useNumberKeypad";
 import { G5X_LABELS } from "./wcs";
@@ -41,6 +44,30 @@ const selectedWcs = computed<string | null>(() =>
   pinned.value ?? ((G5X_LABELS as readonly string[]).includes(props.g5xLabel) ? props.g5xLabel : null));
 
 const offsetColumns = computed(() => [...props.axes.map(l => l.toLowerCase()), "r"]);
+
+// ─── The coordinate basis (F-G5X step 1) ──────────────────────
+// ONLY a real finding shows — loud, one line (operator 2026-11-26: no
+// standing notice; the start and the touch-off read by themselves). Read is
+// offered only where no read runs by itself: the last full read ended in an
+// error (coordBasisView.offerRead) — its answer shows here, where it began.
+const coordLine = computed(() => droLine(coordBasis.value,
+  (status.value?.data?.interp_state ?? INTERP_IDLE) !== INTERP_IDLE));
+const showRead = computed(() => offerRead(coordBasis.value));
+const coordReading = ref(false);
+const coordReply = ref<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
+async function readCoordinates() {
+  if (coordReading.value) return;
+  coordReading.value = true;
+  coordReply.value = null;
+  try {
+    const r = await request({ cmd: "coord_read" }, 15000);
+    if (!r) coordReply.value = { tone: "error", text: "No answer — the read's result is unknown" };
+    else if (r.confirmed) coordReply.value = { tone: "ok", text: "Offsets read — confirmed" };
+    else coordReply.value = { tone: r.ok ? "warn" : "error", text: r.reason ?? r.error ?? "Coordinates not read" };
+  } finally {
+    coordReading.value = false;
+  }
+}
 
 // Formatting imported from format.ts (fmtOffset)
 
@@ -159,8 +186,11 @@ function clearAll() {
          height in every state, so nothing moves when the gate closes. -->
     <div class="stack-tight">
       <div class="header row-controls">
-        <span class="sub">Work Offsets</span>
+        <span class="sub">Work Offsets<HelpIcon v-if="showRead" label="Read from LinuxCNC">{{ COORD_HELP.readAgain }}</HelpIcon></span>
         <div class="actions row-tight">
+          <MachineBtn v-if="showRead" type="coordRead" :disabled="coordReading" reason="A read is running"
+                      :aria-label="COORD_TXT.readAction" :title="COORD_TXT.readAction"
+                      @click="readCoordinates">Read</MachineBtn>
           <Gate gate="probe">
             <div class="row-tight">
               <!-- Both are hold-to-fire (operator decision 2026-09-19); the title
@@ -249,6 +279,12 @@ function clearAll() {
         </tbody>
       </table>
     </div>
+    <!-- The coordinate basis: ONE line, calm or a warning, and the Read's
+         own answer where it began (F-G5X step 1). -->
+    <div v-if="coordLine" class="text-warn" data-coord-basis="finding">
+      {{ coordLine.text }}<HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon>
+    </div>
+    <div v-if="coordReply" class="statusNote" :class="coordReply.tone" role="status">{{ coordReply.text }}</div>
     <!-- ONE line: nothing in effect only when every source is known; an
          unknown source is named, never shown as zero (Codex R21/R22). -->
     <div v-if="aux.summary" class="offsetSummary text-muted">

@@ -151,6 +151,7 @@ class _Stat:
     actual_position: tuple[float, ...]
     adaptive_feed_enabled: bool
     angular_units: float
+    axis: tuple[dict, ...]
     axis_mask: int = 7
     block_delete: bool
     call_level: int

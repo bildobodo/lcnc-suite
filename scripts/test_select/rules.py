@@ -157,6 +157,8 @@ FULL_ONLY = {
     "http-paths": "the replay's HTTP paths (e2e/httpRecord.ts, the mock, step 5b) — central",
     "telemetry-metrics": "the page's telemetry — stall rows, hold refusals, transport losses (ws/telemetry, "
                          "viewerPerf, stallWindow, MachineBtn's holds: P3) — central",
+    "banner-abort": "the banner Abort: App's banner slot, lcncWs' per-request stop outcome, statusStore's "
+                    "freshness (nostatus), the mock's withholdStatus — central",
 }
 
 # ── Spec groups ──────────────────────────────────────────────────────────
@@ -177,7 +179,7 @@ PROBING = ("probe-click", "probe-calibration", "probe-visual", "compensation", "
 SETUP = ("offsets", "touchoff", "setup-gates", "setup-layout", "choices", "nine-axis", "strip-actions")
 STRIP = ("joint-jog", "keyboard-guards", "touch-hold", "hold-stall", "hold-stall-mouse", "touch-surface", "armed", "disarmed",
          "choices", "setup-layout", "safety-during-edit", "setup-gates", "input-session", "strip-actions",
-         "jog-buttons", "strip-fit", "press-release", "jog-lease")
+         "jog-buttons", "strip-fit", "press-release", "jog-lease", "soft-limit")
 SETTINGS = ("forms", "devices", "appearance", "select-writes", "tabs", "disarmed", "feedback-channels",
             "keyboard-guards", "scenes.viewer", "feature-switches")
 MACROS = ("macros", "devices", "run-hold", "disarmed", "feature-switches")
@@ -232,11 +234,11 @@ RULES: tuple[Rule, ...] = (
              "sidePaneNarrow.ts", "stickyHead.ts", "scrollFade.ts", "helpPlacement.ts",
              "HelpIcon.vue", "FormField.vue", "MoreMenu.vue", "DetailsPopover.vue",
              "useMediaMql.ts", "flashClock.ts", "useDialogState.ts",
-             "dragScroll.ts", "clientDiag.ts", "wakeLock.ts", "StatsDonut.vue"),
+             "dragScroll.ts", "clientDiag.ts", "wakeLock.ts", "StatsDonut.vue", "stopOutcome.ts"),
          "central: every surface, every dialog or every connection depends on it",
          browser=FULL, firefox=True),
     Rule(src("macroFiles.ts", "runBasis.ts", "previewWait.ts", "viewerPerf.ts", "stallWindow.ts", "viewer/eventIndex.ts",
-             "viewer/driftWait.ts",
+             "viewer/driftWait.ts", "coordBasisView.ts",
              "viewer/kinematics.ts", "viewer/kins.ts", "viewer/partFrame.ts",
              "viewer/tloEvents.ts", "viewer/wcsEpochs.ts"),
          "the connection's status and bulk path (lcncWs, ws/statusStore, ws/bulkData) "
@@ -323,6 +325,9 @@ RULES: tuple[Rule, ...] = (
     Rule(src("JogStrip.vue", "jointJog.ts", "jogGesture.ts", "useJogPointers.ts",
              "SafetyStrip.vue", "safetyFold.ts", "OverridesStrip.vue", "SpindleStrip.vue"),
          "the strip's machine controls", browser=STRIP, live=("twp-buttons",)),
+    # the gamepad's jog gestures: its leases, its stops and the one jog
+    # admission it asks (P1b, SL — Codex R542 (c))
+    Rule(src("useGamepad.ts"), "the gamepad's jog gestures", browser=STRIP),
     Rule(src("SettingsPanel.vue", "DevicesSettings.vue", "GamepadTab.vue", "GamepadLiveInput.vue",
              "GamepadMapWizard.vue", "gamepadProfile.ts", "useGamepad.ts", "KeyboardTab.vue",
              "HalshowTab.vue", "DebugTab.vue", "viewerLayerGroups.ts", "viewerSection.ts"),
@@ -331,12 +336,16 @@ RULES: tuple[Rule, ...] = (
              "macroHeader.ts", "macroParams.ts", "macroTemplate.ts", "useMacros.ts"),
          "macros", browser=MACROS, live=("macro-live",)),
     Rule(src("ThreeViewer.vue", "ViewCube.vue", "ScrubBar.vue", "SimPanel.vue",
-             "simPanelStore.ts", "simMode.ts", "CameraPip.vue", "viewer/**",
+             "simPanelStore.ts", "simMode.ts", "CameraPip.vue", "cameraView.ts", "viewer/**",
              "previewWorker.ts", "previewDecode.ts", "edgeWorker.ts", "viewerPerf.ts",
              "geometryCache.ts"),
          "the viewer, the preview and the simulation", browser=VIEWER + ("layout",)),
     Rule(src("previewWorker.ts", "previewDecode.ts"), "the preview's decode",
          live=("live-twp",)),
+    # CAM: the camera picture's request, its one line and its retries — the
+    # camera spec runs in the Firefox core too (plan v2 §5.4, v3 §3)
+    Rule(src("CameraPip.vue", "cameraView.ts"), "the camera picture: its request, its line, its retries",
+         browser=("camera", "feature-switches"), firefox=True, live=("camera-machine",)),
 
     # ── Modules several areas render through (graph.py names them) ───────
     Rule(src("axisColors.ts", "viewer/labelFont.ts"), "axis colours and the label font: probing glyphs and the viewer",
@@ -367,13 +376,18 @@ RULES: tuple[Rule, ...] = (
     Rule(("lcnc-gateway/**",), "the gateway: the browser suite runs against the mock",
          backend=True),
     Rule(("lcnc-gateway/command_policy.py", "lcnc-gateway/gateway.py", "lcnc-gateway/features.py",
-          "lcnc-gateway/jog_lease.py"),
-         "command admission: the motion buttons (the jog lease too)", live=("twp-buttons",)),
+          "lcnc-gateway/jog_lease.py", "lcnc-gateway/soft_limit.py"),
+         "command admission: the motion buttons (the jog lease and the soft-limit move-off too)",
+         live=("twp-buttons",)),
     Rule(("lcnc-gateway/gateway.py", "lcnc-gateway/status_runtime.py",
           "lcnc-gateway/ws_fanout.py", "lcnc-gateway/hal_*.py", "lcnc-gateway/session_bind.py",
-          "lcnc-gateway/lcnc_trace.py"),
-         "the status loop and the safety chain (lcnc_trace: every process's console and crash hooks)",
+          "lcnc-gateway/lcnc_trace.py", "lcnc-gateway/err_*.py", "examples/sim_config/hallib/lcnc_webui.hal"),
+         "the status loop and the safety chain (lcnc_trace: every process's console and crash hooks; "
+         "err_*: the message reader, its stream and the write admission — F-FLOOD)",
          live=("perf-matrix",)),
+    Rule(("scripts/twp_*_check.py", "scripts/test_support/err_observer.py"),
+         "the TWP drivers and the message observer they read LinuxCNC's messages from (F-FLOOD MT528-05)",
+         backend=True, live=("live-twp", "twp-buttons")),
     Rule(("lcnc-gateway/gcode_*.py", "lcnc-gateway/bulk_pipeline.py", "lcnc-gateway/calc_lifetime.py",
           "lcnc-gateway/native_*_probe.py"),
          "the parse and its native parity", live=("live-twp",)),
@@ -383,6 +397,9 @@ RULES: tuple[Rule, ...] = (
          "freshness guard writes P6-a's again from the worker under test and compares the bytes "
          "(test_start_dep_worker TestTheBelievedStartPayloadsAreFresh, Codex R459)", backend=True),
     Rule(("lcnc-gateway/macro_files.py",), "macro files", live=("macro-live",)),
+    Rule(("lcnc-gateway/camera_source.py", "lcnc-gateway/camera_broker.py", "lcnc-gateway/camera_fixture.py"),
+         "the camera source, its slot and the stream response (CAM): owed on the machine — kiosk F5, the "
+         "bridge's power cycle, the gateway's CPU", backend=True, live=("camera-machine",)),
     Rule(("lcnc-gateway/cal_runs.py", "lcnc-gateway/probe_book.py", "lcnc-gateway/probe_routines.py",
           "scripts/gen_probe_routines.py"),
          "the probe calibration's runs and the probing parameters' booking (P5)", backend=True,

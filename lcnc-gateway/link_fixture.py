@@ -17,6 +17,13 @@ test, so no test leaves its fakes behind for the next.
 Nothing is filled in on the test's behalf: a default stat is the fake's
 empty status (every field unknown until the test sets it), a failed poll or
 an unknown instance stays the test's explicit negative case.
+
+The MESSAGE SOURCE (F-FLOOD): production Links carry err_client's
+ReaderSource — the reader's stream, writes admitted only while it is ready,
+never a fallback. A test's `err` is a fake channel (`poll()`); the fixture
+gives the Link a READY source over it (PollSource: the old poller's read,
+packets and drains, admission open). A test that needs a refusing source
+installs one itself. The product never imports this.
 """
 from __future__ import annotations
 
@@ -28,7 +35,50 @@ from typing import Any, Optional
 
 import linuxcnc
 
+import err_client
 import gateway
+
+
+class PollSource:
+    """TEST SUPPORT ONLY — a ready message source over a fake error channel:
+    `read` polls it like the pre-F-FLOOD poller did (status_runtime's
+    read_errors: one packet, a drain to the empty poll), `settle` returns
+    that read's proof, writes are admitted. Attribute reads reach the fake
+    (a test's `.queue`, `.fail`)."""
+
+    def __init__(self, raw: Any) -> None:
+        self.raw = raw
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.raw, name)
+
+    async def read(self, drain: bool) -> err_client.Batch:
+        msgs, why = gateway._status_runtime.read_errors(self.raw, drain=drain)
+        return err_client.Batch(msgs, why=why)
+
+    def settle(self, batch: err_client.Batch) -> Optional[str]:
+        return batch.why
+
+    def abandon(self, batch: err_client.Batch, why: str) -> None:
+        pass
+
+    def admission(self) -> Optional[str]:
+        return None
+
+    def banner(self) -> Optional[str]:
+        return None
+
+
+def source(raw: Any = None) -> Any:
+    """A ready message source over `raw` (a fresh fake channel if None) —
+    for a test that builds a Link itself. A source passes unchanged."""
+    raw = linuxcnc.error_channel() if raw is None else raw
+    return raw if hasattr(raw, "admission") else PollSource(raw)
+
+
+def raw_channel(err: Any) -> Any:
+    """The test's fake channel behind a Link's source."""
+    return err.raw if isinstance(err, PollSource) else err
 
 
 @dataclass
@@ -65,7 +115,7 @@ def _install(conn: Optional[FakeConnection]) -> None:
         return
     _test_seq += 1
     with gateway._link_lock:
-        gateway._link = gateway.Link(stat=conn.stat, cmd=conn.cmd, err=conn.err, pid=None, seq=_test_seq)
+        gateway._link = gateway.Link(stat=conn.stat, cmd=conn.cmd, err=source(conn.err), pid=None, seq=_test_seq)
 
 
 def connect_fake(testcase: unittest.TestCase, *, stat: Any = None, cmd: Any = None,
@@ -88,7 +138,8 @@ def connect_fake(testcase: unittest.TestCase, *, stat: Any = None, cmd: Any = No
 def restore_after(testcase: unittest.TestCase) -> None:
     """For a test that connects through the gateway's OWN connect path
     (try_connect_lcnc with the fake binding): the connection state before
-    it is restored after the test."""
+    it is restored after the test. The Link it publishes carries the READY
+    test source conftest gives every test as the gateway's message source."""
     testcase.addCleanup(restore, snapshot())
 
 
@@ -115,7 +166,7 @@ def current() -> FakeConnection:
     current_link = gateway._link
     if current_link is None:
         raise AssertionError("no connection installed — connect_fake first")
-    return FakeConnection(stat=current_link.stat, cmd=current_link.cmd, err=current_link.err)
+    return FakeConnection(stat=current_link.stat, cmd=current_link.cmd, err=raw_channel(current_link.err))
 
 
 def _kept(stat: Any, cmd: Any, err: Any) -> FakeConnection:
@@ -124,7 +175,7 @@ def _kept(stat: Any, cmd: Any, err: Any) -> FakeConnection:
     conn = FakeConnection()
     installed = gateway._link
     if installed is not None:
-        conn.stat, conn.cmd, conn.err = installed.stat, installed.cmd, installed.err
+        conn.stat, conn.cmd, conn.err = installed.stat, installed.cmd, raw_channel(installed.err)
     if stat is not None:
         conn.stat = stat
     if cmd is not None:

@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1223 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1234 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -106,7 +106,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Referenzieren und Referenz aufheben** `F-HOME` | Banner, Leiste › Setup | 12 | 4 | 4 | 0 |
-| **Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren** `F-JOG` | Leiste › Jog | 42 | 8 | 8 | 0 |
+| **Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren** `F-JOG` | Leiste › Jog | 44 | 9 | 9 | 0 |
 | **Anfahren: G30, Maschinennull, Werkstücknull** `F-GOTO` | Leiste › Setup | 8 | 5 | 5 | 0 |
 
 ### Referenzieren und Referenz aufheben
@@ -138,6 +138,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_jog_lease_gateway.py` — test_renewals_keep_a_jog_and_their_absence_ends_it; gateway: `test_jog_lease_gateway.py` — test_a_start_that_waits_past_its_deadline_is_never_written; gateway: `test_jog_lease_gateway.py` — test_an_expired_lease_leaves_an_axis_another_gesture_took; unit: `jogLease.test.ts` — one jog_renew every RENEW_MS names every live lease, none once they ended; browser: `jog-lease.spec.ts` — a blocked main thread renews nothing while the worker's heartbeat goes on
 - **S7 (Abbruch):** Eine Änderung in einer Geste (Umkehr, eine Achse verlässt oder betritt die Stick-Geste) ist EIN Auftrag (jog_change: erst die eigenen Stopps, dann die neuen Jogs, zugelassen wie jog_cont); eine von außen beendete Freigabe (abgelaufen, abgelehnt, Verbindung, ausdrücklicher Stopp) lässt ihre Geste verbraucht, bis die Quelle selbst endet (Loslassen, Keyup, Ruhelage). — gilt für: alle
   - Beleg: gateway: `test_jog_lease_gateway.py` — test_a_reversal_under_a_live_lease; gateway: `test_jog_lease_gateway.py` — test_a_change_stops_only_what_its_lease_owns; unit: `useGamepad.test.ts` — A expired and still deflected, B valid: B's release ends B at once; A starts again only after its own rest; browser: `jog-lease.spec.ts` — an expiry ends that jog: the reason at the button, no restart while held, a new press is a new lease
+- **S8 (Wirkung):** Steht eine Achse jenseits ihres Softlimits (Joint- oder Achsfenster, referenziert, nachgewiesene Identitäts-Zuordnung), öffnet nur ihre Richtung weg vom Limit: EIN begrenzter Joint-Schritt bis knapp ins gemeinsame Fenster beider Limits, an die Geste gebunden; jede andere Leistentaste, Tastaturtaste und Stick-Auslenkung ist mit Grund gesperrt, bis die Bewegung nachgewiesen beendet und die Geste losgelassen ist. Nachgewiesen nur über das exakte DONE des eigenen Stopps plus HAL-Werte hinter der Servo-Uhr (webui-servo-clock); ohne Uhr bleibt das Wegfahren mit Grund geschlossen. — gilt für: Machine
+  - Beleg: gateway: `test_sl_gateway.py` — test_one_bounded_joint_step_into_the_common_interval; gateway: `test_sl_gateway.py` — test_follow_ups_of_the_gesture_add_no_travel; gateway: `test_sl_gateway.py` — test_a_fresh_echo_with_frozen_motion_never_releases; gateway: `test_sl_gateway.py` — test_without_the_servo_clock_the_move_off_is_closed; unit: `jointJog.test.ts` — opens only the flagged axis's away direction; browser: `soft-limit.spec.ts` — an axis past its soft limit: only its away direction is open, every other start says why; the banner names it
 
 ### Anfahren: G30, Maschinennull, Werkstücknull
 
@@ -194,7 +196,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Antippen (Touch-off) und Nullen je Achse** `F-TOUCHOFF` | Leiste › Setup | 9 | 4 | 4 | 0 |
-| **Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen** `F-WCS` | Leiste › Setup, Tab „Offsets“ | 12 | 3 | 3 | 0 |
+| **Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen** `F-WCS` | Leiste › Setup, Tab „Offsets“ | 13 | 3 | 3 | 0 |
+| **Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige** `F-COORD` | — | 2 | 6 | 6 | 0 |
 | **Kinematik-Modus umschalten: Machine, TCP, Plane** `F-KINS` | Leiste › Jog | 3 | 1 | 1 | 0 |
 | **Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten** `F-TWP` | Leiste › Setup | 31 | 3 | 3 | 0 |
 
@@ -217,6 +220,21 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_command_policy.py` — test_touchoff_blocked_with_eoffset
 - **S3 (Bedienbarkeit):** Die aktive Zeile ist benannt, nicht nur gefärbt; ein Klick auf eine Zeile wählt sie für Löschen und wechselt nie das System. — gilt für: alle
   - Beleg: browser: `offsets.spec.ts` — the active fixture is named, not only tinted; a row click selects for Clear and never switches the WCS
+
+### Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige
+
+- **S1 (Daten):** Jede eigene Schreibung bucht ihre mögliche Wirkung vor der Wirkung, im Schreib-Thread, nach NML-Operation; die Zeilen des eigenen Lese-Auftrags buchen nichts — am Objekt, nie am Text. — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_mdi_books_its_scan_before_the_effect; gateway: `test_coord_gateway.py` — test_the_jobs_lines_book_nothing_but_a_twin_mdi_does
+- **S2 (Ablehnung):** Ohne [PYTHON] (kein vollständiger Read) wird Antasten/Nullen unter active in jedem Zustand verweigert; interim antastet wie bisher. — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_detector_path_refuses_in_every_state; gateway: `test_coord_gateway.py` — test_interim_on_the_detector_path_writes_as_before
+- **S3 (Ablehnung):** Antasten auf PYTHON: Read zuerst; L20-ROW, L20-G92 (angetastete Achsen), L20-R; Widerspruch verweigert; Prüfung im Schreib-Thread; Read nach dem Schreiben. — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_reads_then_writes_then_reads_again; gateway: `test_coord_gateway.py` — test_g37a_z_only_with_stored_x_differing_is_refused; gateway: `test_coord_gateway.py` — test_g37d_g92_z_refuses_a_z_touchoff; gateway: `test_coord_gateway.py` — test_g37e_rotation_not_in_effect; gateway: `test_coord_gateway.py` — test_inconsistent_is_refused
+- **S4 (Daten):** Ein Start ist nur verifiziert, wenn die gezeigte Veröffentlichung aus den gelesenen Werten gebaut ist — auch die später gewählten gespeicherten Zeilen. — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_read_then_auto_then_the_term_is_none; gateway: `test_coord_gateway.py` — test_stored_row_selected_later_differs
+- **S5 (Unbekannt):** Unbestätigt ist nie Clear: eine Prüfung auf unbestätigter Basis zeigt kein Urteilswort; eine Marke nur bei einem echten Widerspruch, laut und kurz — keine ständige Meldung (Operator 2026-11-26). — gilt für: alle
+  - Beleg: unit: `coordBasisView.test.ts` — a check on an unconfirmed basis never reads Clear — and says nothing in its place; unit: `coordBasisView.test.ts` — no mark for a basis merely not confirmed, on any path or capability (Q509-1); unit: `coordBasisView.test.ts` — a finding is loud and short; none while running
+- **S6 (Daten):** Ein Start aus ON + AUTO im Leerlauf liest über MDI und kehrt nach AUTO zurück; „Lauf bis M2, dann Start“ fragt nicht (Operator Q508-1b). — gilt für: alle
+  - Beleg: gateway: `test_coord_gateway.py` — test_the_detour_from_on_auto
 
 ### Kinematik-Modus umschalten: Machine, TCP, Plane
 
@@ -297,7 +315,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 - **S2 (Ablehnung):** Ein alter Client (ohne Prüfungsangabe) bekommt bei nötiger Zustimmung „Reload the page to confirm this start“; es wird nichts geschrieben. — gilt für: alle
   - Beleg: gateway: `test_command_dispatch.py` — test_a_raw_start_gets_the_reload_words_and_writes_nothing; gateway: `test_start_ask_gateway.py` — test_an_old_client_gets_the_reload_words_and_a_changed_program_is_refused
 - **S3 (Abbruch):** Abbruch oder Not-Halt beendet jede offene Startfrage aller Verbindungen; ihr Dialog schließt, eine spätere Zustimmung startet nichts. — gilt für: alle
-  - Beleg: gateway: `test_start_ask_gateway.py` — test_abort_voids_every_connection_s_ask_and_a_later_consent_starts_nothing; gateway: `test_start_ask_gateway.py` — test_the_owner_hears_of_it_by_attempt_and_ask; browser: `start-ask.spec.ts` — an E-Stop (Escape) or another client's Abort voids the open question: the dialog closes, nothing is sent after it
+  - Beleg: gateway: `test_start_ask_gateway.py` — test_abort_voids_every_connection_s_ask_in_the_arrival_and_a_later_consent_starts_nothing; gateway: `test_start_ask_gateway.py` — test_every_owner_hears_of_it_through_its_outbox_by_attempt_and_ask; browser: `start-ask.spec.ts` — an E-Stop (Escape) or another client's Abort voids the open question: the dialog closes, nothing is sent after it
 - **S4 (Bedienbarkeit):** Die Frage öffnet erst nach dem Loslassen des Drucks, der sie auslöste; Abbrechen sendet nichts; die Aktion im Dialog ist ein Halten. — gilt für: alle
   - Beleg: browser: `start-ask.spec.ts` — the question opens only after the press ends; Cancel sends nothing; the next press asks again; browser: `start-ask.spec.ts` — the dialog's action is a hold that sends the consent of exactly this ask once
 - **S5 (Unbekannt):** Eine Controller-Aufnahme, die sich über den Koordinatenzustand widerspricht (G5x-Code ≠ Vorrichtung, G49 mit Versatz im vollen Vektor), ist an jeder Stelle nie geprüft; die Zustimmung „ungeprüft“ macht sie nicht geprüft. — gilt für: alle
@@ -551,7 +569,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab** `F-SIM` | 3D-Ansicht › Zeitleiste, Tab „Sim“ | 13 | 1 | 1 | 0 |
 | **3D-Ansicht bedienen: Ansichten, Würfel, Spur löschen, Hinweise** `F-VIEW` | 3D-Ansicht, 3D-Ansicht › Würfel | 6 | 0 | 0 | Aussagen noch nicht formuliert |
 | **3D-Ansicht einstellen: Ebenen, Farben, Projektion, Verfolgung, HUD** `F-VIEWSET` | Einstellungen | 31 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Kamerabild (Bild im Bild) und Überlagerung** `F-CAMERA` | 3D-Ansicht, 3D-Ansicht › Kamerabild, Einstellungen | 29 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Kamerabild (Bild im Bild) und Überlagerung** `F-CAMERA` | 3D-Ansicht, 3D-Ansicht › Kamerabild, Einstellungen | 31 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab
 
@@ -625,10 +643,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 201 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 202 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 19 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 22 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung
 
@@ -649,7 +667,7 @@ Je Schalter (Einstellungen › Features) die Funktionen und was mit ihren Atomen
 
 | Schalter | Funktion | Rollen | Hinweis |
 |---|---|---|---|
-| camera | Kamerabild (Bild im Bild) und Überlagerung `F-CAMERA` | geschaltet 14, bleibt lesbar 15 | — |
+| camera | Kamerabild (Bild im Bild) und Überlagerung `F-CAMERA` | geschaltet 16, bleibt lesbar 15 | — |
 | gamepad | Gamepad-Bedienung, Belegung und Einrichtungs-Assistent `F-GAMEPAD` | geschaltet 40, bleibt lesbar 8 | — |
 | macros | Makro-Leiste einrichten `F-MACROBAR` | geschaltet 5, bleibt lesbar 2 | — |
 | macros | Makros verwalten: anlegen, bearbeiten, umbenennen, löschen, importieren, herunterladen `F-MACROFILES` | geschaltet 30, bleibt lesbar 3 | — |
@@ -714,5 +732,5 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | jedes Bedienelement | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 | „?“-Hilfe | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 
-**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
+**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
 

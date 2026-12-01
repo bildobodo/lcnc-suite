@@ -770,3 +770,128 @@ class XyzacDatumMigrationTest(unittest.TestCase):
         self.assertRegex(text, r"REMAP\s*=\s*M601 modalgroup=6 ngc=m601", "the template's line, verbatim")
         self.assertEqual(text.count("M600"), 1, "a remap is added once, by its code")
         self.assertIn("OWORD_NARGS = 0", text, "a local value is kept")
+
+
+class PythonReadMigrationTest(unittest.TestCase):
+    """F-G5X step 1 (plans v5 §7, v6 §3; Codex R511–R513): the [PYTHON]
+    section of the full coordinate read in the installed 3- and 5-axis
+    INIs — ownership per INI, the shared asset never deleted (G39–G43d)."""
+
+    THREE = "lcnc_suite_sim_3axis_xyz.ini"
+    FIVE = "lcnc_suite_sim_5axis_xyzac.ini"
+    TWP = "lcnc_suite_sim_6axis_twp_xyzabc.ini"
+    ASSET = ROOT / "examples/sim_config/python/read_toplevel.py"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.dest = self.base / "configs/examples"
+        self.backups = self.base / "backups"
+        home = patch.object(installer.Path, "home", return_value=self.base / "home")
+        home.start()
+        self.addCleanup(home.stop)
+        guard = patch.object(installer, "assert_stopped")
+        guard.start()
+        self.addCleanup(guard.stop)
+
+    def install(self, python_read=True, report=None):
+        return installer.install(ROOT, self.dest, self.backups, python_read=python_read, report=report)
+
+    def ini(self, name):
+        return (self.dest / name).read_text()
+
+    def record(self):
+        p = self.dest / installer.PYTHON_MIGRATION_FILE
+        return json.loads(p.read_text()) if p.is_file() else {}
+
+    def test_g39_a_new_install(self):
+        self.install()
+        line = f"TOPLEVEL = {self.ASSET}"
+        for name in (self.THREE, self.FIVE):
+            with self.subTest(name=name):
+                self.assertIn(f"[PYTHON]\n{line}\n", self.ini(name))
+                self.assertEqual(self.record()[name]["lines"], [line])
+                self.assertTrue(self.record()[name]["inserted_header"])
+        self.assertNotIn(self.TWP, self.record(), "the TWP template keeps its own managed section")
+        self.assertTrue(self.ASSET.is_file())
+
+    def test_g40_a_repeated_install_writes_nothing(self):
+        self.install()
+        before = {n: self.ini(n) for n in (self.THREE, self.FIVE)}
+        self.assertIsNone(self.install())
+        self.assertEqual({n: self.ini(n) for n in (self.THREE, self.FIVE)}, before)
+        self.assertEqual(self.ini(self.THREE).count("[PYTHON]"), 1)
+
+    def test_g41_an_own_toplevel_is_kept(self):
+        self.install(python_read=False)
+        p = self.dest / self.THREE
+        p.write_text(p.read_text() + "\n[PYTHON]\nTOPLEVEL = /opt/mine.py\n")
+        report = []
+        self.install(report=report)
+        self.assertIn("TOPLEVEL = /opt/mine.py", self.ini(self.THREE))
+        self.assertNotIn(str(self.ASSET), self.ini(self.THREE))
+        self.assertNotIn(self.THREE, self.record())
+        self.assertTrue(any("own Python TOPLEVEL kept" in r for r in report))
+
+    def test_g42_g43_a_local_edit_is_kept_by_the_opt_out(self):
+        self.install()
+        p = self.dest / self.THREE
+        p.write_text(p.read_text().replace(f"TOPLEVEL = {self.ASSET}", "TOPLEVEL = /opt/edited.py"))
+        report = []
+        self.install(python_read=False, report=report)
+        self.assertIn("TOPLEVEL = /opt/edited.py", self.ini(self.THREE))
+        self.assertIn("[PYTHON]", self.ini(self.THREE))
+        self.assertTrue(any("changed since the install — kept" in r for r in report))
+
+    def test_g43a_opt_out_removes_only_recorded_lines_and_never_the_asset(self):
+        self.install()
+        # the 5-axis copy's ownership unclear (no record entry): the opt-out keeps it
+        rec = self.record()
+        rec.pop(self.FIVE)
+        (self.dest / installer.PYTHON_MIGRATION_FILE).write_text(json.dumps(rec))
+        self.install(python_read=False)
+        self.assertNotIn("[PYTHON]", self.ini(self.THREE))
+        self.assertIn(f"TOPLEVEL = {self.ASSET}", self.ini(self.FIVE), "unclear ownership: kept")
+        self.assertEqual(self.record(), {})
+        self.assertTrue(self.ASSET.is_file(), "G43d: the shared asset is never deleted")
+
+    def test_g43c_a_key_added_later_keeps_the_header(self):
+        self.install()
+        p = self.dest / self.THREE
+        p.write_text(p.read_text().replace(f"TOPLEVEL = {self.ASSET}\n",
+                                           f"TOPLEVEL = {self.ASSET}\nPATH_APPEND = /opt/py\n"))
+        self.install(python_read=False)
+        text = self.ini(self.THREE)
+        self.assertIn("[PYTHON]\nPATH_APPEND = /opt/py\n", text)
+        self.assertNotIn(str(self.ASSET), text)
+
+    def test_g43b_two_installed_copies_each_own_their_lines(self):
+        other = self.base / "configs/second"
+        self.install()
+        installer.install(ROOT, other, self.base / "backups2")
+        self.install(python_read=False)
+        self.assertNotIn("[PYTHON]", self.ini(self.THREE))
+        self.assertIn(f"TOPLEVEL = {self.ASSET}", (other / self.THREE).read_text())
+        self.assertTrue(self.ASSET.is_file())
+
+
+class PythonReadSyncCheckTest(unittest.TestCase):
+    """config_sync_check reads the installer's own [PYTHON] lines as no drift."""
+    THREE, FIVE = PythonReadMigrationTest.THREE, PythonReadMigrationTest.FIVE
+    setUp = PythonReadMigrationTest.setUp
+    install = PythonReadMigrationTest.install
+
+    def test_no_drift_for_owned_lines(self):
+        import io
+        import sys
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            import config_sync_check as csc
+        finally:
+            sys.path.pop(0)
+        self.install()
+        out = io.StringIO()
+        csc.check(str(SOURCE), str(self.dest), out=out)
+        self.assertNotIn(f"[DRIFT] {self.THREE}", out.getvalue())
+        self.assertNotIn(f"[DRIFT] {self.FIVE}", out.getvalue())

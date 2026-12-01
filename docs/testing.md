@@ -352,7 +352,9 @@ operator saw in 159; the pin shows it natively).
   5 min: `probe-click`, `tabs`, the other dialog rows on the desktop, then
   in portrait, the desktop strip rows of `visual.spec` (its tool dialog left
   out: the core runs without WebGL, below — the case waits for its preview
-  canvas). Measured 2026-11-16: 86 tests in 95–140 s on
+  canvas), then `camera.spec` (step 6, CAM plan v2 §5.4 / v3 §3: the camera
+  request's end and the four-pictures-then-end reopen in both browsers;
+  12 tests, about 55 s on one worker, 2026-12-01). Measured 2026-11-16: 86 tests in 95–140 s on
   the VM's three workers; CI (x86_64, one worker): the required 26 in 42–63 s.
 - **Without a display (R387):** headless Firefox renders WebGL in software
   through an X display when the environment names one, and refuses WebGL
@@ -400,6 +402,10 @@ operator saw in 159; the pin shows it natively).
   (with its reason) is an event; `firefox-unload` fails an attempt whose app
   loaded from its mock without a complete unload (today the three `smoke`
   pages are skipped: they are the preview's, not the mock's).
+  A page of a context the TEST opened (`browser.newContext()`) is unloaded
+  the same way before the test closes that context (`unloadOwnPage`,
+  `e2e/test.ts`; camera.spec's second client — closing it under a loaded
+  app sent an ownerless `POST /telemetry`, CAM round 2).
   `firefox-unload-guard` runs `e2e/firefox-unload.guard.ts` on its own (its
   own output, events, replay and run id): a held second beacon beside an
   unrelated POST must fail the unload at exactly that mark while the POSTs
@@ -1166,6 +1172,49 @@ holds bell 1's contract — a tool never loaded is today's cylinder in the scene
 AND in the collision request — and is turned over by bell 2. The mock answers
 `have_library` like the gateway for a scripted reply that names a `library.rev`
 (`withLibrary`). Red proofs: `docs/reviews/p6c1.mutations.py`.
+
+## The coordinate basis (F-G5X step 1)
+
+- Pure: `lcnc-gateway/test_coord_basis.py` (the scan, the op table, the
+  ledger and its covers, PATH/CAPABILITY/DELIVERY, the tolerance, the
+  mirrors, L20's after-effect, the publication binding, the jobs, the
+  collector, the read's evaluation), `test_ini_start_record.py` (the
+  launcher's start record, the persisted latch).
+- Gateway: `test_coord_gateway.py` with `coord_fixture.py` — a fake
+  controller that answers a read job like the interpreter (serials, echo,
+  the `;py,` / DEBUG reply on the error channel) and a fake status poller
+  that serves `_coord_status_cycle`, the ONE reader. The booking, the
+  poller's observations, the read (capability, latch, re-check), the
+  DETECTOR, the start slot (the REAL Cycle Start), the touch-off (G37a–f,
+  interim, the write-thread admit), Offsets → Read. The dbd14cab touch-off
+  guards elsewhere run under `coord_fixture.interim` (DETECTOR + interim).
+- Installer: `test_example_install.py` `PythonReadMigrationTest` (G39–G43d)
+  and the sync check.
+- Page: `coordBasisView.test.ts`.
+- Mutations (local): `~/claude-work/fg5x/mutate.py <worktree>` — each
+  mutation applied, its guard run, reverted (16/16 red at 2ccf09c8).
+- Native smoke (local driver, through `native_run`'s steps in the
+  `native-run` unit): `~/claude-work/fg5x/drive.sh <commit>` — the
+  deliberate read, a Z touch-off, NR11′ under the protection, a start from
+  MDI after a run. NR12–NR20 and the plugin question are owed.
+
+## The message reader (F-FLOOD)
+
+- The reader: `lcnc-gateway/test_err_reader.py` — the frames (partial writes at every offset, corruption), the drain's bounds, loss (drop newest, the enclosing interval, the version after a payload or a proof, a raising poll its own lost seq), barriers (armed only by a poll begun after them, needing an empty poll, dying with their connection, bounded), CUT, STREAM_START (the epoch's first connection from seq 1, a reconnect at its cut), observers (never slowing the drain), the ownership flock, the hand-off, the C sink's budget (dropped and counted, an old sink moved aside); AST: the loop and the core print, emit or open nothing, and the main thread neither (main / _serve / _serve_ready; the end os._exit after a bounded join). Every reader and fake instance a test starts dies with the test process (`spawn_reaped`, PR_SET_PDEATHSIG). `TestReaderProcess` runs the REAL `err_reader.main()` with a fake HAL and NML (`write_boot`: the boot script and a fake `hal.py` beside it that, like LinuxCNC's, puts SIGTERM back to `default_int_handler` at its import): the hello, pings, a barrier; a second reader never reads; the R530 logging guard (the trace FIFO and the C pipe filled to the last byte while the drain goes on; then SIGTERM with both still full ends the reader in < 3 s); HAL's unload signal a regular end (exit 0, `errreader.ending reason=signal`, no crash record — Codex R536 MT-I70).
+- The gateway's side: `test_err_client.py` (ErrSource driven by `err_core` over the real wire: the hand-over, freshness on the source time, the stall's CUT hand-over, the notices per loss episode (≤ 2, the bookings per version; a version that GREW ends with its total, MT-I69), the owed loss consequences (`TestOwedConsequences`: CUT after a loss, STREAM_START with an unknown loss, a later complete run, a failing notice owes nothing — MT-I68), Codex's v5 guard, the slow consumer, two losses, the late CUT, P2/P3/P4, protocol errors as death), `test_err_link.py` (ReaderSource + ErrLink against the real reader process: SIGSTOP / SIGCONT / SIGKILL, no reader, a wrong instance, backpressure, a NEW gateway connection while the reader lives — the literal cut in the same epoch, the unknown loss once, ready and a clean drain after it: v3 §4's named harness; the observer's drains), `test_err_gateway.py` (the admission at the write's entry and start, the stop class, the loss consequences — every step on its own, a failing ALL booking keeps the writes shut until caught up (MT-I68), a calibration start's LOST booked only once delivered (R537) —, every consumer must complete (`TestEveryConsumerMustComplete`, on the real source: the calibration, the observation, the cache check, the Collector, the error booking, a failure then a clean recovery — MT-I67), the cycle order by AST, the banner, no `error_channel()` at connect, the link started at the lifespan).
+- One reader: `scripts/test_one_reader.py` (every form of `linuxcnc.error_channel` under any name; only `err_reader.py`; the drivers on the observer).
+- Tests take a READY test source: `conftest.py` makes `link_fixture.source()` the gateway's `_message_source` per test; every fixture Link carries `link_fixture.PollSource` over its fake channel.
+- Mutations (local): `~/claude-work/flood/mutants_reader.py <worktree> [ids]` (reader) and `~/claude-work/flood/mutants_gateway.py <worktree> [ids]` (gateway side) — each anchor asserted, `__pycache__` cleared, all red.
+- The native drivers' own guards (no machine): `~/claude-work/flood/test_flood_summary.py` (the shared preconditions: the 28090a8d crash reports red, an injected crash red, a regular signal end passes; the F2 overlap, P5 mixed and restart judges), `test_flood_native.py` (the P5 routine's copy, the restart's holding display), `dry_flood.py` (all six variants with fakes).
+- Natives (owed before shipping, under the heavy lock; `~/claude-work/flood/flood-natives.sh <commit>`: six runs — flood, small-cap, no-line, witness, p5-mixed, restart): a 150-message flood without a trip and the MDI echo under 0.5 s; C output dropped WHILE a paced burst is delivered (F2's overlap: `cd` rising inside the burst); the calibration's start behind a flood ending in an error and its run with result and error lines inside floods (v2 §6.2, `p5-mixed`); the small cap (`WEBUI_ERRREADER_MAX_ENTRIES=16`, a test knob): the loss exact and named, reads and drains inside it refused; SIGSTOP → writes refused at both checks, SIGCONT + fresh pings still refused until the hand-over, then ready; SIGKILL → degraded until restart; a gateway restart with the reader alive (`restart`: LinuxCNC held by a `sleep` display, the run tree's launcher run twice by the driver — one reader, the same epoch, the literal cut, the unknown loss once, the first write after the hand-over); an old config without the HAL line (locked, stops reachable) and a migrated copy; the logging guard live; the largest gap between good polls (`mg`) reported; the overlap witnesses (plan v4 §2, v5 §2).
+
+## The central Abort (banner Abort, stop lane, outbox)
+
+- Gateway: `lcnc-gateway/test_stop_lane.py` (the arrival transaction, Q505-1's one predicate, the lane, the outbox — one loop per test, no TestClient) and `test_ws_command_worker.py` (two connections, the five disconnect points × Abort/E-Stop, the orphan hand-off, arm at the close, the sender's socket blocked; `TestTheArrivalIsTheReadersStep` — a `WebSocket.receive` hook acts IN the step that takes A's Abort: B's woken worker, B's woken handler, B's stalled socket — R1/M10/M11, Codex R525).
+- Page: `lcncWs.stop.test.ts`, `ws/statusStore.test.ts` (`statusFresh`), `stopOutcome.test.ts`, `wsWorker.test.ts`; browser: `e2e/banner-abort.spec.ts` (the mock's `withholdStatus` op withholds every status frame; `replyFor abort` scripts a refusal, `joined` or `"silent"`; "lands between presses" wraps the page's `Worker` to count each relayed `viewer_init` and, with `e2eHoldInit` in the session, to hold the first one until `__releaseInit()`), `e2e/contrast.spec.ts` "the banner's Abort keeps a 3 : 1 edge" (forced state colours and pulse/flash phases on the real banner, five themes; the ring proven painted by a screenshot pixel).
+- Real browser zoom (R505 Q-C8, R525): `lcnc-webui/scripts/bannerAbortZoom.mjs` on an Xvfb display (operator 2026-11-29 — the VM's own display renders no animation frames for a headed window): Chromium HEADED with the profile's default zoom level 150 % (headless ignores it) — `xvfb-run -a -s "-screen 0 1920x1400x24" node scripts/bannerAbortZoom.mjs <out.json>` (the three windows); the pinned Firefox (BiDi, `LCNC_FIREFOX`) with `layout.css.devPixelsPerPx` 1.5, one window per run: without a window manager its kiosk does nothing and a new window takes 90 % of the screen, so the screen is the window ÷ 0.9 — `xvfb-run -a -s "-screen 0 1000x1334x24" node scripts/bannerAbortZoom.mjs --browser firefox --window 900x1200 <out.json>` (1280×800: 1423x889, 1000×800: 1112x889; a persistent BiDi profile does not come up, so no xulstore size). Every layout read waits for proof that the page renders (two animation frames within 2 s, the document visible); the zoom is proven (devicePixelRatio 1.5, the CSS width the window ÷ 1.5). Cases: no status yet, rest, running, paused, E-Stop, trip, all actions; the three helper cases each on its own, by the first operator route that works in the window — a dialog + its number keypad (header › Settings › Machine, else the side pane's Tools › New; one press = one abort), the text keyboard (header › Settings, else the MDI line), the number keypad (a Setup field in the strip); a case no route reaches is reported "not reachable at that zoom" (`unreachable`), never forced — the Abort whole, enabled, at one rect; pictures beside the report. Its own mock on a free port 4590–4598; run under the heavy lock, never in the suite (`~/claude-work/abort/zoom-xvfb.sh <tree> <head>` runs all four, refusing a dirty tree or another head).
+- Mutations: `~/claude-work/abort/mutations.py <tree> <out> [--kind py|unit|e2e]` — each must be red at its guard (e2e ones rebuild dist: heavy lock).
+- Natives: `scripts/native_run.py --variant abort` (N8: another screen's queued MDI dropped at the Abort's arrival — its superseded reply, the gateway's trace, joint X servo-sampled never moving toward the target; a later MDI runs; N9: an Abort over a pending M6 and over a probe move — no continuation). Owed with the start package: N9 after a confirmed M6/RFL start and during its next step (`seq_id`).
 
 ## Live TWP setup
 

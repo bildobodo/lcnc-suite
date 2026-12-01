@@ -12305,6 +12305,251 @@ The metadata are now CHANGED before the table is replaced too (an entry that is 
 
 **Follow-up review R524 (2026-11-29; MT-I64 closed; the MT-I55 rest):** "a run began" waited for the run record AND a busy interpreter NOW — a short foreign run whose record the page first saw at idle (or `sending` → `sent` both at idle) marked nothing, so the late ask opened and run from line sent its automatic consent. Now a run record that turns SENT is the event, by its identity (App `programRunId` → `runSent`); the run known at the send is none, another connection's view counts for nothing; `sending` alone and `unsent` prove no run; `runInProgress` keeps its viewer meaning. Codex's short-run probe: 6 red at a7222796, 0 now.
 
+## 2026-11-29 — The start question × F-G5X step 1: the entry predicts the read slot (integration)
+
+**Problem (found at the integration):** the start question's ENTRY decides before any write; F-G5X's read slot runs after the preparation, before AUTO. After any program run (ALL booked) and on the first start of a fresh instance, the entry found the basis unconfirmed and asked — the slot that would confirm it never got its turn (against operator Q508-1b), and an `unchecked` consent was followed by a read that verified the run anyway.
+
+**Decision (coordinator, from the agreed F-G5X v5 §1.1–§1.3 table — no operator question):** the entry predicts the slot (as the toolsetter prediction): PYTHON path, capability `untried`/`ok`/`failed`, START need UNCONFIRMED, no redeemed `unchecked` consent, Cycle Start / Step from idle → no question at the entry; the slot's read decides at the record (CONFIRMED verified; INCONSISTENT the record asks with the finding; a failed read → `failed`, the record asks). PATH UNKNOWN, DETECTOR, `error`/`unavailable`, a known INCONSISTENT → the entry asks, nothing written. A redeemed `unchecked` → no read, unverified. Run from line unchanged. The page shows the coordinate reasons verbatim (they were all "Preview is not the start state"). The start branch's None stub is deleted; one definition, guarded.
+
+**Evidence:** `test_start_coord.py`, F-G5X's `TestStart` with the real hooks, `test_bulk_pipeline` (`coord_pending`), `startCheck.test.ts` (the reasons verbatim, ≤ 60); mutants: pending never, without the capability check, for run from line, for a known INCONSISTENT; the slot reading under `unchecked`; `run_start_check` ignoring `coord_pending`; the page without the verbatim pass-through — each red.
+
+## 2026-11-26 — F-G5X step 1: the coordinate basis is protected, not repaired (plans v1–v6, Codex R508–R513)
+
+**Decision.** The gateway owns ONE ledger of what it knows about the frame
+LinuxCNC's interpreter applies; every own write books its possible effect
+before it, by NML operation; only a FULL component read through the
+interpreter's Python binding confirms. A config without `[PYTHON]` (DETECTOR
+path) never reaches CONFIRMED: under the default `active` delivery its
+Touch-off and Zero are refused in every state and every start is unverified;
+`interim` (explicit, Q511-1) keeps the dbd14cab touch-off there. The shipped
+3- and 5-axis examples get a `[PYTHON]` section pointing at the shared asset
+`examples/sim_config/python/read_toplevel.py` (install_examples, ownership
+per INI, opt-out `--no-python-read`).
+
+**Why.** An abort drops queued coordinate messages: the status then shows
+other offsets than the interpreter applies — a start was recorded VERIFIED
+while the machine went to X14.0904 Y10.8335 against a preview at X10 Y10
+(native, dbd14cab). Three rounds offered a confirmation without a full read
+(a poll sequence, the parameter file's inode, a point compare); each was
+refuted (R508–R510). A point agreement proves nothing about the path that
+follows (R510 A: R90 vs R0 agree at the origin).
+
+**Not in this step.** The automatic recovery of the STATUS (step 2). The
+start's ask and consent belong to the start package (feat/start-ask); this
+branch supplies the seam `get_coord_basis_unconfirmed` at the same place.
+
+**Merge consequence (plan v5 §8).** `active` on the operator's machine
+(no `[PYTHON]` as of now) refuses Touch-off and Zero; development reaches
+the machine before every start — the merge waits for Q509-2 or Q511-1.
+
+Details: docs/architecture/safety-and-permissions.md "The coordinate basis".
+
+## 2026-11-26 (evening) — F-G5X: the operator's decisions — fewer messages, the read at every start
+
+**The principle (operator):** "Reduce messages. They confuse a plain
+operator. Only when truly necessary. Otherwise design the software so the
+need never arises, or take the safe decision ourselves."
+
+- **Q509-2 yes:** `[PYTHON]` goes into the machine INI (with the operator's
+  go, at the update) — the machine becomes the PYTHON path.
+- **Q508-1b yes:** a start from ON+AUTO idle detours AUTO → MDI → read →
+  AUTO (NR7: both switches on an empty queue have no coordinate effect).
+  "Run to M2, then start" never asks.
+- **Q509-1 / Q508-2:** no calm "not confirmed" line, no row mutes, no
+  tool-length notice. A mark only on a real finding, loud and short; the
+  strip title `G54?` only then.
+- **The check's verdict:** on an unconfirmed basis no Clear and no notice —
+  no verdict word (replaces plan v3 §10's "Check basis not confirmed"; the
+  "no Clear" contract stands).
+- **Offsets → Read:** only in capability `error` — the one state where no
+  read runs by itself and the touch-off stays refused (v5 §2.2: a
+  deliberate read is the agreed retry).
+- **Q508-4:** the foreign-command handling stays (other machines may run
+  halui); it causes a re-read, never a message.
+
+## 2026-11-28 — F-G5X R520: a read-back belongs to its Link; one neutral AUTO reason for the reads
+
+- **The named-row read-back** (set_wcs / clear_wcs) adopts into the table
+  only while the Link its write went through is still the published one —
+  re-admitted under `_link_lock` after the read's last await; the answer
+  judges the Link again after the stamp. A changed connection is said as
+  such ("Work offset written — connection changed, not read back"), never
+  as "not written" (Codex R520 MT-I57 Rest A).
+- **`parameterRead`'s AUTO reason** is "Not readable in AUTO — switch to MDI
+  first": the class serves the G30 Refresh and the coordinate Read, and a
+  G30 text at the Offsets' Read suggested a G30 operation (Codex R518/R520).
+  One class, one text — no per-command reason map beside
+  `GATE_REQUIREMENTS` (its decision and its message stay one table); the
+  control names what it reads. Capture and Save keep the G30 text.
+
+## 2026-11-28 — The central Abort in the banner; the stop lane, the reply outbox, Q505-1; `nostatus` (plan R505 v1 + R506 v2; Codex R505, R506, R514 Part 2; operator 2026-11-25/26)
+
+**Decided by the operator (2026-11-26, evening):** the strip stays as it is; only the banner Abort is built — always there, always live, the size of the other banner buttons (Q-O8/Q-C10: no 44 px floor), stopping program/MDI, jogs, homing and the spindle also when those controls are out of view; Q505-1: an Abort drops on OTHER screens everything still queued except the stops. **Dropped:** v1 §5 (fixed Safety/Jog, the window from Setup, G0/G1, H2, the Stop column, the jog Stop in the dialog scope), v2 §6, the 44 px floor; F-XZ stays its own follow-up.
+
+**Decided in the build** (docs/architecture/safety-and-permissions.md "The central Abort"):
+- **ONE predicate for every queue** (`_dropped_at_stop`): the sender's own queue follows the same rule as the others' — its queued re-arm now drops too (it was kept with every `arm`). A queued disarm stays with its owed jog stop (R514); an in-flight `arm` of either kind is never cancelled.
+- **No notice on other screens.** Their ended jog gestures end silently (`reason` = the stop's kind); v1's "Jog stopped by an abort on another screen" is not built (the operator's messages principle, 2026-11-26). Their dropped commands still get "Superseded by abort from another client" — that a command did not run is necessary.
+- **No HelpIcon in the slot**: its text was Q-O6, unanswered.
+- **The joined words** are R506's "Abort queued — outcome not reported" (v2 §7's "Abort already pending" withdrawn).
+- **Disconnect:** a disarm IN FLIGHT finishes (its jog stop is owed — R514); a queued one is dropped (the disconnect's own jog stop covers a client still armed); `arm` is never handed off.
+- **The worker's outcome per request** is posted only for a TRACKED send (`sent`); drops and failures always carry the `req_id`.
+- **Real browser zoom** (R505 Q-C8): Chromium HEADED with the profile's default zoom level 150 % (headless ignores it) — `lcnc-webui/scripts/bannerAbortZoom.mjs`. Measured 2026-11-28 (`~/claude-work/abort/zoom-run/zoom.json`): devicePixelRatio 1.5 and the zoomed CSS width (848 / 661 / 595 px) at 1280 × 800, 1000 × 800, 900 × 1200; the Abort present, enabled, whole (13 points) and at one rect in rest, running, paused, E-Stop, trip and all actions — except, at first, 900 × 1200 "all actions": the banner started 14.7 px lower. **Found and fixed:** the header's LinuxCNC pill showed "LCNC error" (lcncError) instead of "LCNC: -" / the configuration's name; the narrow header wraps by its content, the wider pill added a row. A first fix stacked its labels in a `stable-width` — one width in every state, and the re-run under real zoom had the Abort at one rect in all six states; but it reserved the error label's width always, so at 595 px the header was a row taller in EVERY state (round gate 4: two `layout.spec` 6-axis portrait 150 % cases lost their room). **The fix:** the pill's words never change with a state — the configuration's name (or "LCNC: -" before it is known); an error turns it red (`title` "LinuxCNC error — the banner says what"), and the banner says the error in words. Guard: `banner-abort.spec` holds the banner's TOP equal across every banner state, also at 595 × 795 CSS px desktop density (the measured zoomed portrait); the reverted pill is red there. Not covered: a gamepad connecting or the keyboard shortcuts switched on add an icon pill to the header — a device or setting event, not a banner state; reserving their place would leave a visible gap (not decided). **The helper cases under real zoom** (dialog + keypad, text keyboard, number keypad) did not complete: a harness limit — the headed window on the VM's display renders NO animation frames (proven: two rAFs never come within 2 s, `visibilityState` visible, also with Chromium's occlusion switches off), so Playwright's stability wait never ends and Vue's out-in transitions stay on their load-time text (the "DISCONNECTED" seen there); every layout read was live. Covered at 100 % by `banner-abort.spec`; under real zoom owed on a display that renders. Firefox: no drivable default-zoom path found (the global default is a content preference; a persistent BiDi profile with it did not come up) — owed.
+
+**Integration seam (start message S1/S3, `feat/start-ask`):** `_void_start_asks_at_stop` (step 3 of every arrival) becomes `_void_start_asks(by)`; `_tell_start_asks_voided_at_stop` sends `start_ask_voided` through the outboxes (the start package's awaited send moves there). N9's `seq_id` on `rfl_status aborted` comes with that package.
+
+**Evidence:** `test_stop_lane.py`, `test_ws_command_worker.py`, `test_jog_lease_gateway.py`; `lcncWs.stop.test.ts`, `statusStore.test.ts`, `stopOutcome.test.ts`, `wsWorker.test.ts`, `permissions.test.ts`; `banner-abort.spec.ts`, `dialogs.spec.ts` (the Abort stays in Tab reach after the run ends); the mutation list `~/claude-work/abort/mutations.py`; natives N8/N9.
+
+**What the operator sees after this is deployed:** an Abort at the banner's right end in every state (today only while a program runs or pauses), at one place, the size of the other banner buttons; a tap or a 2 s hold fires it on release; a press without a connection says "Not sent — no connection to the gateway" at the button. Before the machine's first status (and after a reconnect) the banner reads "WAITING FOR MACHINE STATUS" instead of "MACHINE OFF", the Safety strip's words "—". Another screen's queued command that had not run when someone pressed Abort does not run afterwards ("Superseded by abort from another client").
+
+**Codex R525 (2026-11-29) — corrections:**
+- **MT-I65 — the configuration's name lands between presses.** The first `viewer_init` (and a reconnect to another configuration) arrives at any time; the Abort is operable before it; a longer name wrapped the narrow header and moved the HELD Abort 16 px at 556 px. The pill's words follow `heldThroughPress` (`lcncLabelShown`): they wait until every press has had its click — not the Abort hidden before the first configuration, no reserved width (that added a row at 595 px, round gate 4). Its colour may change at once. Guard: `banner-abort.spec` "lands between presses" (sweep 548–700 px with the unpressed move as precondition, the real first receipt held in the worker and let go under a held mouse, a reconnect with another name).
+- **MT-I66 — the button owns its request past the promise.** The 3 s timeout ends the wait, not the ownership: a late transport word (`dropped`, `send_failed`) or a late refusal of an owned stop is a protocol entry (`log`), never an ordinary unowned error; the button keeps "No reply"; no retry. The registry is bounded (64) and connection-scoped: it ends with the word it waits for, with the close of the connection the stop was SENT on, with its worker. Chosen over acting at the control: the latest press already answered, a late word changes no instruction ("press E-Stop if it moves").
+- **H1 — a new worker ends the old status.** `spawned` (every worker spawn, before any open) runs `resetOnClose`; the kept bulk data stays. Not widened: `connected` / `armed` / the connection key on this dev-only replacement path stay as they were (the new connection's hello and close events settle them).
+- **R1 / M10 / M11 — executable guards for the arrival as the reader's step** (`test_ws_command_worker.py` `TestTheArrivalIsTheReadersStep`): A's receive hook acts IN the step that takes the Abort frame — B's worker woken by an item never runs it (a kept `jog_stop` woken the same way does), B's handler woken in its wait is preempted before it resumes, B's stalled SOCKET (its send itself, not the outbox) never holds A's reader. Mutants red: a yield in the reader before the arrival, the preemption after a yield, the reader awaiting another connection's socket.
+- **The Abort's edge on every banner background — `--fg`, the operator's choice (2026-11-29 ~09:40), a deviation from plan v1 §3.1's token.** `contrast.spec` measures the edge over every banner background (four state colours: static tint, pulse ¼-steps, both flash phases; five themes). The danger button's own edge: 1.2–2.6. The plan's remedy, a `--control-edge` ring: minimum 2.10 (light), 1.47 (dark / auto-dark), 2.78 (hc-light), 2.38 (hc-dark) — it passes in no theme. Built: a `--fg` ring on the slot (1 px outset box-shadow, the button's radius), minimum 6.16 / 6.71 / 8.33 / 8.01 — the role the slider thumbs already use to identify a control. Measured alternatives: `--danger-text` 4.25 / 3.25 / 3.90 / 3.46 (passes, keeps the button red, but is a TEXT role on an edge), `--danger` 2.51 / — / 2.67 / 2.20 (fails). Changing the token is one declaration in `.bannerAbortSlot`. **Decided by the operator (2026-11-29 ~09:40): the ring stays in the text colour `--fg`.**
+- **Owed before the merge (not placed here):** the real Chromium zoom (the operator agreed to `xvfb` on the VM, 2026-11-29 — he installs it) at the final head incl. the dialog and the number / text helpers, and the real Firefox zoom — the VM's display renders no animation frames for a headed window (2026-11-28) and has no Xvfb; it needs either `xvfb` installed on the VM (the operator's yes) or a display that renders (the operator's Mac). S1/S3 wiring and N9-RFL with the start package (integ/start-fg5x).
+
+## 2026-11-29 — F-G5X after R523: the gateway's own non-coordinate parameter writes book NONE (F1 of the joint natives)
+
+**For the integ review — a change after Codex R523's agreement at 2dda1e8a.**
+The joint-head native `20261129T121332-fg5x-5axis_xyzac-python-wcs` (F1):
+after `set_wcs` on an A machine the basis was UNCONFIRMED although the
+post-write full read had just confirmed it — the provenance stamp MDI
+(`#5231…=`, rev 9) and the #3116 skip-flag clear (rev 10) booked ALL by
+`mdi_effect`'s "any `#` is ALL" (v2 §7).
+
+- A parameter write the GATEWAY constructs carries its origin to the
+  booking (`_OwnParamWrite`, `_cmd_blocking(coord_own=…)`): the stamp rows
+  (`_stamp_wcs_rows`, both MDIs) and every chunk of the var-file writer
+  (`_apply_probe_vars_detail`: probe.set_vars, the toolsetter sync, the
+  #3116 clear).
+- Its line books NONE only when it is exactly `#n=%.6f` items and EVERY
+  target is on the exact list (`coord_basis.own_param_write_effect`):
+  `PROV_STAMP_PARAMS` (#5231+20(n−1) … +5, n = 1..9) and `WEBUI_VAR_PARAMS`
+  (#3000–#3999). Anything else — another word, an expression, a comment, one
+  target outside (a coordinate row) — ALL (fail closed).
+- The stamp rows lie in the gap #5211+20n … #5220+20n of each row, which
+  LinuxCNC 2.9.4 never uses: rows are #5201+20n … #5210+20n
+  (interp_convert.cc / interp_find.cc), the interpreter's literal 52xx/53xx
+  numbers name none of them (#5399 is M66's).
+- A user's MDI never takes this path: by origin, not by pattern — a
+  byte-identical `#3116=0.000000` typed by the operator books ALL as before.
+- The G30 write (`#518x=`) keeps ALL: not on the list.
+
+## 2026-11-29 — F-G5X NR natives: the applied eoffset, the cut init failure, and one deviation from v4:66
+
+**For the integ review — after R523.** The NR natives at the joint head
+2b1f61c6 (plan v5 Tests, :248) found two product faults, fixed here:
+- **F-NR12:** the read subtracts the Z eoffset only while motion applies it
+  (`motion.eoffset-active`, canon's own flag) — see
+  `docs/architecture/safety-and-permissions.md`, "The NR natives".
+- **TOPLEVEL failure:** the init failure arrives cut at 254 characters; it
+  is recognised by the echo of the job's own line (`plugin_uninit`), so a
+  missing or broken TOPLEVEL is `unavailable` as v5:93 says.
+
+**Deviation for Codex, no change (v4:66, R9 of NR18):** a stored ≠ applied
+active row (`#5221=5` typed, G54 applied at 0) and a program that STAYS in
+G54: the start reads, then asks "another fixture table" — v4:66 expected
+"verified". Reason (derived from the binding's terms, not traced line by
+line): the preview parses the program from the STORED row
+(5221 = 5); the run moves in the APPLIED frame (0), because nothing in the
+program re-selects G54. The publication therefore shows a path 5 mm off the
+real one, and the publication binding (§2.4) catches exactly that. Asking
+is the true answer; v4:66's "verified" assumed a parse from the applied
+row. Native: `fg5x/nr-natives/runs/20261129T144056-nr-3axis_xyz-nr-python`,
+R9_stay (ask at the record, reason "another fixture table").
+
+## 2026-11-29 — F-FLOOD: one error-channel reader in its own process; writes admitted only while it is ready (plans v1–v5, Codex R528–R532; operator Q528-1)
+
+**The finding.** A burst of more than ~25 operator messages before an MDI's echo froze the gateway for 5 s and latched the E-Stop (measured at dbd14cab: 30 / 60 / 150 tripped, 15 did not; each trip delivered exactly 25). Cause in the 2.9.4 source: the binding's `emcSendCommand` (emcmodule.cc:233–248, 5 s :209) waits for the echo HOLDING the GIL, while task waits for room in the error channel (`emcErrorBufferOKtoWrite`, emctaskmain.cc:170–195) that only the gateway's own poller — frozen by the GIL — could make.
+
+**The decision (direction a, agreed R528–R532).** `lcnc-gateway/err_reader.py` is the ONLY reader of the error channel, a HAL helper beside `hal_reader.py` and `hal_watchdog.py`, no automatic restart; the gateway reads its stream (`err_client.py`) and NEVER opens `error_channel()` again — no fallback (Q-F1). Ordinary NML writes are admitted only while the reader is `ready` (Q528-1 yes), checked at the write's entry and in the write thread; stops pass. Full rules: docs/architecture/safety-and-permissions.md "The message reader".
+
+**Build readings and deviations, each named (milestone 1, coordinator 2026-11-29):**
+- **A loss version after a proof.** The reader bumps the loss version on a drop after a payload got through OR after the loss state was published in a barrier answer or a cut. Without the second, a drop behind CUT(b, v = n) stays under n; the gateway acts once per version (v3 §2) and would prove (b, k] over a lost seq. A build reading of v3 §2 / R532 ("CUT bound to the current boundary change"). Guards: `test_err_reader` (drop after a cut / after a barrier answer), mutant M02.
+- **A raising poll is its own seq, lost.** 2.9.4 `Error_poll` reads the NML entry (`s->c->read()`, emcmodule.cc:1567) before it builds the text (`PyUnicode_FromString`, :1580): a text that is not UTF-8 raises with the entry already consumed. So a poll that raised takes a seq of its own and is recorded as lost (also a broken channel — its polls are no progress anyway). Mutant M04.
+- **The epoch's first connection gets the startup messages (deviation from v4's STREAM_START wording).** Its STREAM_START carries c = 0 and the stream holds everything since the reader started (the same ring caps; an overflow a named loss). Reconnects keep the literal cut (c = the highest seq assigned, nothing ≤ c re-delivered, the unknown loss booked once). Reasons: the operator sees startup messages (tool table, startup code errors) in the message center today; an "unknown loss → ALL + a message" at every regular start contradicts "fewer messages"; the stream stays complete from seq 1, so no proof is weakened. Guards: first connect after N startup messages → all N from seq 1, no loss; a startup overflow → a named loss interval; a reconnect → the literal cut (mutant M21).
+- **"At the queue entry" is the write's entry.** Every NML write passes `_cmd_blocking`; its two checks are the entry (before the executor queue) and the write thread right before the call — beside the Link check, through the same path as `admit`. A WebSocket command that writes nothing (arm, settings) is never refused for the reader.
+- **The stop class is the caller's.** `_stop_write` is set by `handle_command` for `_WS_STOP_CMDS` (the stop lane's jobs go through it) and by `_send_jog_stop` (every jog stop: the commands, the lease stops, the disarm / heartbeat-stall stop) — never inferred from the binding op (`state()` is E-Stop and Machine On, `spindle()` stop and start). E-Stop Reset, Machine On and the unload's abort are ordinary writes: locked with the reader missing.
+- **The banner** names `starting` and `degraded` (a missing, stalled or dead reader); `recovering` after a loss is brief and named in the message center.
+- **The observer drains in drains.** The native drivers read a read-only copy (`err_observer.py`); its `poll()` ends a drain at a sync point (a ping whose EMPTY poll began after the drain's first call, `z`, and every message up to that ping's seq) — a producer that never stops can never keep the driver's loop open.
+
+**After the first native course (coordinator 2026-11-30).**
+- **The C sink is bounded:** 4 MiB per process, the rest read, dropped and counted (`cd` in the pings, the `errreader.c_output_dropped` trace once); an oversized sink from before moved to `.1`. The trace needs no new bound: its rotation holds it (50 MB × 5).
+- **The main thread writes nothing:** signal handlers first (a flag only — the trace's crash hook would write from the main thread), the trace initialised in the writer thread, every main-path line through the hand-off, the end `os._exit` after a bounded join. Guards: SIGTERM with the trace sink and the C pipe full ends the reader in < 3 s (process test; mutants M18 / M22 red), an AST guard over main / _serve / _serve_ready (M24 / M26).
+- **The tests reap their readers:** every reader and fake instance a test starts gets PR_SET_PDEATHSIG = SIGKILL (`spawn_reaped`) — a test run killed by a timeout leaves none (a mutant's reader had run 6 h).
+- **The reader's connection starts with the gateway** (the lifespan), not at the first page connect.
+- **Loss notices per episode (a product choice for the code review).** The E = 16 native burst put five "Messages lost" lines into the message center for one burst — one per loss version, as v3 §2 acts. The operator's principle "fewer messages" decides: the message center gets at most TWO entries per loss episode — the first act at once (in the episode's own count and range), and, when the episode had more than one act, one summary at its end with the episode's count and its enclosing range ("Messages lost (45 in 17–137) in all"). The END is 2 s (`EPISODE_QUIET_S`) after the episode's last release of b with no new loss — or at once when the reader is gone / another epoch: the first build ended an episode at every release, and the native E = 16 burst at 4340369f released b three times within 80 ms (five entries again). Only the WORDS are coalesced: the ALL booking, the failing of every operation in flight and the loss records stay exactly once per loss version. Guards: `test_err_client.TestNoticesPerEpisode` — the native sequence replayed (three losses with a release of b between each, then the quiet interval: two entries), no summary before the quiet interval, the next episode in its own count, a single act one entry, the reader gone (mutants G11–G15).
+
+**After the code review (Codex R536, coordinator 2026-11-30).**
+- **A consumer that failed never counts as processed (MT-I67).** Each consumer of the status cycle still catches its own fault (the loop runs on), but the failure is recorded and the cycle's settle abandons the batch — a loss act, every proof in flight fails, a new boundary — instead of `processed()`: the class is the calibration's consume, the coordinate observation and its cache check, the Collector and the error booking. Guards: `test_err_gateway.TestEveryConsumerMustComplete` (each on the real source, a failure then a clean recovery), Codex's two probes.
+- **Failed loss consequences are OWED, with an idempotent catch-up (MT-I68)** — not a permanently disturbed state: the steps of `_err_on_loss` are idempotent (ALL again, what is in flight NOW failed), so a later complete run settles every owed act. While owed: no release, no hand-over, no proof, no write — `degraded` with its own words ("Message loss not booked — writes paused / locked"): a PRODUCT CHOICE for Codex (decision 6 named `degraded` for a missing, stalled or dead reader; the reader runs here, the gateway's booking failed — a banner, because it does not heal by itself if the fault stays). Retried only from the event loop's paths (`processed`, `frame`, `abandon`) — `admission()` runs in the write threads and the steps set asyncio futures — at most every 0.5 s. Every step runs on its own; the display text stays apart (a failing notice owes nothing). Guards: `test_err_client.TestOwedConsequences` (CUT after a loss, STREAM_START with an unknown loss, a later complete run, a failing notice), `test_err_gateway` (a failing ALL booking spares no other step; the counter-case with the gateway's callback).
+- **A drain's answer is booked only after its delivery (Codex R537, the rest of MT-I68).** `DrainRequest.answer` delivers, then books `answered` — at the loss's step and in the cycle's own `serve`: answered first, a LOST whose delivery raised was skipped at the catch-up, the run counted as complete and the writes reopened without it. Now it stays owed until delivered or its waiter ended (its request leaves `_cal_drains`). Guards: `test_err_gateway` (a delivery failing for good stays owed, a failed one delivered at the catch-up, a receiver that ended frees it, one delivery exactly once), `test_cal_runs` (a raising delivery is not answered).
+- **An episode's end compares its total (MT-I69):** a summary also when ONE loss version grew after its first entry; a stall after the release no longer holds the end back (Codex's probe jumps the clock past the quiet interval: the stall it saw is no loss). Booking unchanged.
+- **The reader's regular signal end (MT-I70).** `import hal` resets SIGTERM to `default_int_handler` (found with `import signal, hal` alone — no HAL needed): HAL's unload ended the reader in a KeyboardInterrupt (`crash.err_reader` in the 28090a8d small-cap and witness runs). The end signals are blocked from `main`'s start until `_serve` re-arms the handler after that import and the component (the writer thread inherits the block). The tests' fake `hal` now resets at import like the real one: the existing SIGTERM-with-full-sinks test and a new regular-end test (exit 0, `errreader.ending reason=signal`, no crash record) are red on 28090a8d's reader.
+- **The native judges hold the shared preconditions** (`~/claude-work/flood`): `flood_native.py`'s exit and `flood_summary.py`'s first row per run follow `native_run.verdict` without its rows (no error, no crash record, restore complete, isolation proven) — the 28090a8d reports stay as they were and re-judge FAIL (two crash rows). New native cases: F2's OVERLAP (C output dropped while a 2 000-message paced burst is delivered: `cd` sampled rising inside the burst's window), `p5-mixed` (v2 §6.2: the calibration's start right behind a flood ending in an error, its run with result and error lines inside floods — the routine's copy in the copy's program folder, found first by `Interp::find_ngc_file`), `restart` (v3 §4: the gateway ends and starts again while the reader lives — LinuxCNC held by a `sleep` display, the run tree's launcher run by the driver; `DISPLAY = dummy` itself waits for <ENTER> on a stdin a systemd unit has not).
+
+**Delivery.** The HAL line ships in `lcnc_webui.hal`; `install.sh` links the helper; the native and install harnesses carry it with provenance. A config without the line stays visibly locked (banner, writes refused, stops reachable). The operator machine's loaded HAL copy changes only with the operator's go at an update. Natives owed before shipping (plans v2 §1, v3 §5, v4 §§2–4, v5 §2): the 150-message flood without a trip and the MDI echo under 0.5 s, the small-cap loss, SIGSTOP / SIGCONT / SIGKILL, the reconnect with a living reader, the old config without the line and a migrated copy, the logging guard live, the overlap witnesses (override and abort).
+
+## 2026-11-30 — F-G5X follow-up: the coordinate read's reasons name their recovery (Codex R533 "Reset/Plugin")
+
+The NR course at the joint head measured that `reset_interpreter` does not restore a failed Python plugin (its `this` stays unset); only a new LinuxCNC session brings the full read back. The reason "Full coordinate read unavailable" stood for two different states with two different recoveries, and named none:
+
+- `unavailable` (the plugin did not start — a broken or missing `[PYTHON]` TOPLEVEL): **"Full coordinate read unavailable — restart LinuxCNC"**. No read is tried again in that session, deliberate or not. The same text stays on the touch-off refusal under an unknown path.
+- `error` (the read job itself raised; Offsets → Read is the agreed retry, v5 §2.2): **"Full coordinate read failed — read again in Offsets"**. Restarting would be the wrong advice here.
+
+The read that FINDS the state says the state's text (the job's own outcome: plugin not initialised → restart, a job error → read again). Both are ≤ 60 characters, in the start question's verbatim list (`startCheck.ts` `COORD_REASONS`, held against the gateway's literals by `startCheck.test.ts`). The architecture's "Owed" list for the NR course is replaced by what ran and what stays before main (R533 (b)).
+
+## 2026-11-30 — SL: a safe move-off from a soft limit, no tolerance (plans v1–v5, Codex R539–R544; operator 2026-11-29)
+
+The operator's machine (absolute encoders, motors off) drifts past a soft limit it was parked on; LinuxCNC then refuses every world-mode move, and an axis past its AXIS limit inside its JOINT window froze in teleop without a word. A tolerance (wider joint limits) was considered and **dropped by the operator**: it only moves the edge and widens what joint mode may reach. Instead: ONE bounded joint step into the common interval of both windows, only in the away direction, bound to its gesture and released only by command-bound proof (the own stop's exact DONE + HAL values behind the servo clock `webui-servo-clock`). **Not built:** an automatic move-off for an axis-window state on a non-identity machine (TCP/TWP/Plane: "away" in joint space is not defined — closed with a reason, D-SL-1); a recovery for synchronized home groups (a real gantry — LinuxCNC jogs none of their joints); de-duplicating LinuxCNC's own soft-limit messages (the message audit's G-94/G-90, M1). Reopen when a non-identity machine needs the axis-gap move-off or the operator asks for a gantry recovery. The operator's own `HOME_SEQUENCE = -1` (no joint jog at all) belongs to the operator's INI, not the suite.
+
+**Code review R545 (Codex, five findings, all taken).**
+- **MT-I71.** The move-off's write re-takes standstill and a CURRENT witness in its own thread. A lost reader, or a newer snapshot without the bracket, is unknown NOW; the history never stands in for it. Codex's probes changed the standstill or the HAL motion in the executor, lost the reader, or dropped the bracket — each one wrote the increment on 1ce2142e. The witness now runs on the write's thread too, so the status loop and that thread take the reader's reads under ONE lock, and an older snapshot taken late regresses neither "now" nor the history's order.
+- **MT-I72.** On the proven identity machine, an older published `joints_beyond_limit` opened the FREE fallback. Such a machine with no state on the current read now jogs in teleop only, and the mode a jog was chosen under is re-admitted at its write.
+- **MT-I73.** A stop proof whose first time-valid read still moved never ended, because the search stopped at that read. It now waits for a read at rest. The unit guard and Codex's probe hold it; it has NO native guard: STAT reports DONE only once motion is DONE — every joint in position (emctaskmain.cc:3551–3560; taskintf.cc:980–984, 1610–1613, 2073–2090) — so a stop's exact DONE comes only at the rest, and a moving read after it needs a stale STAT motion part or foreign motion. Two native tries with slow braking proved that (runs 20261130T151506, 20261130T153110: the BASE at rest).
+- **Found natively, open for Codex.** The same fact makes the latch (bound 0.5 s from the stop's `began` to its exact DONE) expire mid-brake whenever braking takes longer (`sl.latch_timeout`, native `sl-slow-stop`: 0.5 mm/s², about 1 s). An own non-stop write after that passes the stop's echo, the record goes `unclear`, and only an Abort ends it — closed, never open. On the operator's machine braking takes milliseconds. The bound is a contract of the agreed plan, so it is left to Codex.
+- **MT-I74.** A step's gesture is spent when its record is made (and again, idempotently, at its write's outcome), so an unclear step ends when the machine goes off.
+- **MT-I75.** A held strip button stays live for its whole press. Disabled, it swallowed the captured pointermove, and sliding off no longer stopped the jog.
+
+Every guard was red on the reviewed head.
+
+**Code review R547 (Codex): MT-I73, MT-I74, MT-I75 closed; two rests fixed.**
+- **MT-I71 rest.** The REAL reader's loss left its cached snapshot in place (`reader_recv_loop`'s cleanup only drops the writer), so a lost reader could still serve the witness for up to 0.25 s. "Now" is now bound to the live connection: `HalBridge.reader_current` (a generation bumped at admission and at the detected loss, before the cleanup's awaits) — the cache stays history. Guards on the real paths: the bridge over real sockets (loss → None from the cleanup's first step, re-registered → None until its first snapshot), the gateway through the real receive loop (lost, re-registered, first new snapshot — the last one admits).
+- **MT-I72 rest.** The teleop return checked its conditions only before the queue. It now admits them in the switch's own write on the current controller read (no record, standstill, on identity no limit state), in both TELEOP-return branches; the switch into FREE carries the jog's class too.
+- **Answers taken.** Codex accepted the DONE fact (no native MT-I73 guard; `sl-slow-stop` is a braking/record guard). The latch's 0.5 s bound stays: a named operating rest, never extended from a computed braking time. `twp_buttons_check.py` runs live before the SL merge, at the head that is merged.
+
+**Before the merge (Codex R549 agreed on dafa5bdb; lcnc-suite-e7 and Fable).** `feat/sl` takes development 6a8c4b40 by a merge commit (only `docs/decisions.md` conflicted: both entries kept). A native case on a copy WITHOUT the three servo-clock lines (`sl-noclock` — the operator's machine updated without them; `sl-frozen-clock` only took the function out of the thread) found one write too many: the away jog switched to MANUAL and into FREE before the witness refused it with NO_CLOCK. The witness is now asked before any write. The case proves the rest: ready, reader fresh, no banner, the missing clock logged once, the ordinary jog in teleop, every refusal named (NO_CLOCK for the away jog, never WITNESS_STALE).
+
+## 2026-12-01 — CAM: the camera recovers on its own, the newest frame passed through, every request ends with its view (plans v1–v3, Codex R546–R550)
+
+The operator's camera bridge (`<bridge-host>`, MJPEG over HTTP, 8 fps) loses power every day with the machine's main switch. The suite's camera then froze until a LinuxCNC restart (a failed grab looped forever, a failed first open stayed sticky, the kiosk kept a stream request alive after the view closed), every frame was decoded and re-encoded on the machine PC, and `/camera/status` opened the source. Built as agreed:
+
+- **One source layer** (`camera_source.py`, stdlib only). An `http(s)://` source answering `multipart/x-mixed-replace` is read on a RAW socket (no `http.client`, no `makefile`: a socket close does not end a buffered read, Codex R546) and its parts are passed through BYTE-identical; a single image/video type hands the URL to OpenCV in the same thread; anything else is OpenCV. Every socket call is non-blocking and waits at most 0.25 s under a monotonic total deadline: the response head (connect, TLS and the request write included) within 5 s, the next VALID JPEG within 2 s, then `clamp(4 × median of the last 16 good intervals, 2 s, 10 s)` — partial bytes never move it. Full parser bounds; any violation drops the connection (no resynchronisation). Back-off 0.5 s doubling to 5 s on the stop Event; the viewers stay subscribed through the outage.
+- **One slot, one reader** (`camera_broker.py`): at most one live DAEMON reader thread, counted until it really ends — across epoch ends, the HTTP→cv2 hand-over and a new source. A stop only signals (Event + `shutdown`); the reader closes or releases its own resources; a watcher on the loop shows `stuck` ("Camera source stuck — restart LinuxCNC") past 2 s and starts the next reader only after the end. No camera I/O on the event loop or the default executor (the routes' switch read, `to_thread(_feature_refusal)`, is a settings read and stays).
+- **Generations**: every frame and state carries `(gen, seq)`; an epoch end clears the reader's and the broker's frame; a reconnect hides the last frame until a new one; an old generation's late frame or error is ignored (Codex R546's cache probe served the old epoch's frame).
+- **Pacing**: the producer publishes the newest frame on its own monotonic deadline, at most `CAMERA_FPS` (now a CAP), no catch-up burst.
+- **The response owns its booking** (`CameraStream`): `token = await broker.subscribe(epoch, label)` — a `Subscription` or a refusal, booked and returned with no await between; only that token is released, once, in the response's `finally`. Disconnect and the epoch end interrupt the header send, the frame wait and a blocked body send; a body send blocked 5 s (transport back-pressure, D-CAM-2) ends the response without a closing chunk (`camera.viewer_stalled`). The client's `viewer` label names the booking for the status only; a second live booking under one label is refused (409).
+- **`/camera/status`** reads only: `{configured, state, viewers, frame_age_s, reader, fps_cap}` plus, with `?viewer=`, that open's `none_yet` / `active` (`send_age_s`) / `gone`; no source, ever (D-CAM-5); 403 with `state: "off"` while the switch is off.
+- **The PiP** (`CameraPip.vue` + `cameraView.ts`): the request ends with every path that hides the feed (`removeAttribute("src")`), each open a fresh id, ONE line by the agreed precedence, the poll and the retries bound to the open — see `docs/architecture/frontend-modules.md`.
+
+**Where the build differs from the plan's wording (named, not hidden):**
+- **The stall's close under the gateway's middleware — not accepted (Codex R553 MT-I76), fixed.** `trace_http` is a `BaseHTTPMiddleware`; after a stall the camera response ended and its booking went, but the middleware's OUTER response loop stayed parked in uvicorn's send: one live HTTP task (`RequestResponseCycle.run_asgi`) per lost client (3 lost clients → 3 tasks on 923d0a15). The fix is the smallest one that leaves every other route as it was: a pure ASGI layer `_CameraStreamShell`, added LAST and so the OUTERMOST user middleware, serves `GET /camera/stream` itself — the route's own function `camera_stream()` builds the response, which runs with uvicorn's own receive and send. Every other request passes it untouched, `trace_http` unchanged; for this path the shell writes trace_http's own `http.start` / `http.end` (at the response start, as before) / `http.error`. Not on this path any more: CORS (an `<img>` of the same origin sends no Origin) and the assets' cache header. Converting `trace_http` into pure ASGI would have changed every route. **What ends, precisely** (measured, `test_camera_gateway.py`): after the stall the HTTP task ends (uvicorn logs "ASGI callable returned without completing response" and closes the transport); the booking is released once. The SOCKET is then closing, not gone: asyncio keeps the unsent bytes and uvicorn keeps the connection in its set until the client reads them (then EOF, no closing chunk) or resets its end. A client that stays connected and never reads holds one socket and its unsent buffer — no task, no booking, no camera.
+- **`CameraStream` lives in `camera_broker.py`** beside the broker it books with (testable without the gateway); `gateway.py`'s route returns it.
+- **HTTPS is not verified** (`CERT_NONE`), like the FFmpeg path it replaces (`tls_verify` 0): a bridge's certificate is self-signed as a rule.
+- **A part without `Content-Length` ends at the next delimiter**, so such a source is one source period behind; the operator's bridge sends the length.
+- **V4L2 buffer tuning** (`CAP_PROP_BUFFERSIZE`) stays out (unmeasured; the VM has no device), as v1 §2.1 said.
+
+**Code review R553 (Codex): four findings, all taken; deviation 1 not accepted (above).**
+- **MT-I77.** `CameraStream._send` started the send as a task but did not own it on an outer cancel: a blocked header or body send outlived the response and wrote one message after it ended. Every task the response starts — the send included — is now its own: cancelled and reaped within `REAP_S` whatever ends the wait, a cancel repeated during that cleanup included (`_reap`). The Subscription hand-over stays direct. The guard finds the sends by reference (the transport's own send tasks) and the response's tasks through `CameraStream._created` (a weak set), no longer by a coroutine-name filter.
+- **MT-I78.** `Reader._recv` checked the remaining time only before its wait; data back after the absolute deadline was accepted as the head or published as a frame, and TLS data already decrypted skipped the check altogether. The deadline is now checked before every wait (the TLS buffer path too) and AFTER every receive, the request write and the TLS handshake — late data is never accepted, and no new deadline replaces an expired one (2.01 s after a 2.00 s deadline refused, 1.99 s accepted).
+- **MT-I79.** The cv2 path checked the stop after `grab()` only; a stop inside `retrieve()` still encoded and published. A step — the stop checked — now precedes every cv2 call (`isOpened`, both `set`, `retrieve`, `imencode`) and the publication; the capture is still released in the reader's `finally`.
+- **The real disconnect** is a committed guard now (gateway app under uvicorn, before the first frame and after one: booking and HTTP task gone within `REAP_S`).
+- **Q553-1 (HTTPS verification)** is the operator's question; `CERT_NONE` stays until the answer.
+- Every new guard was red on 923d0a15 for its own reason, except the disconnect guard (a positive guard: that path was right) and the reference-based rewrite of the helper guard (the weak set is new).
+
+**Guards**: `test_camera_source.py` (the parser's bounds; the reader against a real local multipart server — refused, EOF, RST, black hole, trickles inside the recv slice, invalid parts, a stop before each blocking step, DNS outliving its stop, cv2 pacing and stops), `test_camera_broker.py` (the token incl. Codex's 2 → 1 counter-case, the slot with a blocked predecessor — fake and cv2 read/release —, no executor job and one socket over on/off cycles, generations, pacing at 3× the cap through a real reader, the response's waits, the process exit with a blocked reader and its non-daemon control), `test_camera_gateway.py` (the status route opens nothing; the real back-pressure probe), `test_feature_switches.py` (the R343/R344 epoch tests on the new response), `cameraView.test.ts`, `e2e/camera.spec.ts` in Chromium and the Firefox core (buildup step 6). **Owed on the machine before main** (with the operator): kiosk F5 with the camera open; a power cycle of `<bridge-host>` while LinuxCNC runs — the picture must come back without any action; the gateway's CPU with pass-through against the 2026-11-29 baseline (about 5.7 % at 8 fps).
+
 ## 2026-11-26 — The collision check runs THROUGH (plans checks v1–v3, Codex R514–R516)
 
 **Operator decision (2026-11-26):** with the simulation on in a device's settings (Settings › Devices), the collision check runs through — no pause or throttle while a program runs, a dialog is open, the 3D view moves or the tab is hidden; only the rotary-jog PARK stays (a pose change, not a compute pause); the advice "not on a weak machine PC" goes in the README only; no new UI message.

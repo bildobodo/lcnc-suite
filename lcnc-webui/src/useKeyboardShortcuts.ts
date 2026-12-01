@@ -42,7 +42,8 @@ interface UseKeyboardShortcutsOptions {
   startContext: Ref<StartContext>;
   /** Why this axis may not jog now beyond the `jog` class — before homing, an
    *  axis the machine closes (package E, jointJog.ts); null when it may. */
-  jogAxisRefusal: (axis: number) => string | null;
+  /** ONE admission per jog start, its direction included (BG-10; SL) */
+  jogAxisRefusal: (axis: number, sign: number) => string | null;
   /** True while a dialog or the number keypad is open (modalRegistry). */
   modalOpen: ComputedRef<boolean>;
   /** A start from idle (start message): the ONE start attempt — it may ask
@@ -149,7 +150,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
       if (e.repeat || jogGestures.has(physicalKey(e))) return;
       if (!opts.permissions.value.jog) return;
       const jog = jogActionToAxis(action);
-      if (!jog || opts.jogAxisRefusal(jog.axis)) return;
+      if (!jog || opts.jogAxisRefusal(jog.axis, jog.dir)) return;
       const vel = (jog.isAngular ? opts.angularJogVel.value : opts.jogVel.value) * jog.dir;
       const step = opts.jogIncrement.value;
       if (step > 0) {

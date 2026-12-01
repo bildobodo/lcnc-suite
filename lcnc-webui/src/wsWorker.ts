@@ -22,7 +22,7 @@ type Cfg = { url: string; session: string; resumeArmed: boolean; hidden: boolean
 type MainMsg =
   | { type: "connect"; url: string; session: string; resumeArmed: boolean; hidden: boolean;
       deviceToken: string | null; deviceStorage: string; epoch?: number }
-  | { type: "send"; payload: string; cmd?: string; dropIfClosed?: boolean }
+  | { type: "send"; payload: string; cmd?: string; dropIfClosed?: boolean; req_id?: string; track?: boolean }
   | { type: "updateConfig"; resumeArmed?: boolean; hidden?: boolean; epoch?: number; fireHeartbeat?: boolean }
   | { type: "witness"; tick: number; n: number }
   | { type: "clock"; p0: number }
@@ -381,19 +381,24 @@ self.onmessage = (ev: MessageEvent<MainMsg>) => {
       break;
 
     case "send":
+      // Every transport outcome names its request (central Abort, plan v2
+      // §4, Codex R505): `req_id` on the drop and the failed send, and — for
+      // a send the page TRACKS (a stop whose button answers) — `sent` once
+      // ws.send returned. Never "sent" from the mere post to this worker.
       if (ws && ws.readyState === WebSocket.OPEN) {
         try {
           ws.send(msg.payload);
+          if (msg.track && msg.req_id) post({ type: "sent", req_id: msg.req_id });
         } catch {
           // Socket died between the OPEN check and the send — the command is
           // lost. Surface it like dropped_command; onclose drives reconnect.
-          post({ type: "error", kind: "send_failed", msg: String(msg.cmd ?? "?") });
+          post({ type: "error", kind: "send_failed", msg: String(msg.cmd ?? "?"), req_id: msg.req_id ?? null });
         }
       } else if (msg.dropIfClosed) {
         // Mutating/motion command issued while the socket is closed — DROP it
         // rather than replay a stale operator action into a fresh connection
         // after reconnect (issue #18). Surface it so the operator knows.
-        post({ type: "error", kind: "dropped_command", msg: String(msg.cmd ?? "?") });
+        post({ type: "error", kind: "dropped_command", msg: String(msg.cmd ?? "?"), req_id: msg.req_id ?? null });
       } else {
         // Read-only/telemetry — safe to queue across a brief blip.
         if (preOpenQueue.length >= QUEUE_MAX) {

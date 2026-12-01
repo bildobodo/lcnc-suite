@@ -46,10 +46,17 @@ describe("applyClientOverlay", () => {
     expect(applyClientOverlay({ ...MACHINE_READY, toolChangeConfirm: true }, false, false).toolChangeConfirm).toBe(false);
   });
 
-  it("a stop follows the backend: closed there, closed here", () => {
+  it("a stop follows the backend: closed there, closed here — but the Abort is never closed", () => {
     const p = applyClientOverlay({ ...MACHINE_READY, spindleStop: false, abort: false }, false, false);
     expect(p.spindleStop).toBe(false);
-    expect(p.abort).toBe(false);
+    // central Abort (plan v1 §3.2): open in every client state — the
+    // gateway's rule has no requirement; a closed socket answers at the button
+    expect(p.abort).toBe(true);
+    for (const machine of [null, undefined, {}]) {
+      for (const [armed, busy, sim] of [[false, false, false], [true, true, false], [false, true, true]] as const) {
+        expect(applyClientOverlay(machine, armed, busy, sim).abort).toBe(true);
+      }
+    }
   });
 
   it("busy closes the busy-subset but not jog/abort", () => {
@@ -164,12 +171,12 @@ describe("a class the gateway does not ship (button gates BG-15)", () => {
     const { run: _r, abort: _a, ...legacy } = MACHINE_READY as any;
     const r = applyClientOverlayReasons({}, true, false, false, legacy);
     expect(r.run).toBe(CLIENT_REASONS.unknownClass);
-    expect(r.abort).toBe(CLIENT_REASONS.unknownClass);
+    expect(r.abort).toBeUndefined();   // the Abort is never closed, so never explained (central Abort)
     expect(r.ready).toBeUndefined();
     // disarmed: arming is the first thing to do; a stop needs no arm
     const d = applyClientOverlayReasons({}, false, false, false, legacy);
     expect(d.run).toBe(CLIENT_REASONS.notArmed);
-    expect(d.abort).toBe(CLIENT_REASONS.unknownClass);
+    expect(d.abort).toBeUndefined();
     expect(CLIENT_REASONS.unknownClass.length).toBeLessThanOrEqual(REASON_MAX_CHARS);
   });
   it("before the first status nothing is compared — no restart reason", () => {

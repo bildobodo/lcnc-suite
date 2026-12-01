@@ -159,6 +159,7 @@ export const BUTTON_TYPES = {
   // backend (command_policy), and a destructive write gets the same hold as
   // Zero / Home (operator decision 2026-09-19).
   wcsClear:       { gate: 'probe',    variant: 'default', size: 'md', hold: true },
+  coordRead:      { gate: 'parameterRead', variant: 'default', size: 'md' },   // F-G5X: no switch out of ON + AUTO
   wcsClearAll:    { gate: 'probe',    variant: 'danger',  size: 'md', hold: true },
   // TWP re-orient: re-solves the head at the current table pose. It MOVES the
   // rotaries, so it carries the probe tier (idle + homed + no eoffset), not

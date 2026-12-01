@@ -92,9 +92,31 @@ export function pageCheck(i: PageCheckInputs): PageCheck {
   return { calc: "ended", result: s.klass, version, lines: [line] };
 }
 
+/** F-G5X's coordinate reasons (coord_basis.py, the gateway's START term):
+ *  already the operator's words (≤ 60) — shown VERBATIM. The literals; the
+ *  findings ("Interpreter: G54 · Status: G55", "G54 X: interpreter 5 · status
+ *  0", "Tool length: interpreter applied · status none") and "<value> not
+ *  read" by their form (startCheck.test.ts reads the sources). */
+export const COORD_REASONS: ReadonlySet<string> = new Set([
+  "Coordinate basis not confirmed", "Coordinates not confirmed — no full read here",
+  "Coordinate read unknown — restart LinuxCNC", "Full coordinate read unavailable — restart LinuxCNC",
+  "Full coordinate read failed — read again in Offsets",
+  "Full coordinate read failed — no reply", "Rotation outside the checked range",
+  "publication built for another fixture", "coordinates not read", "publication built from another G92",
+  "publication built from another tool length", "publication without a fixture", "publication not comparable",
+  "coordinate basis not comparable",
+]);
+const COORD_FINDING = /interpreter\b.*·\s*status\b/i;
+const COORD_NOT_READ = /^(G5[4-9](\.[1-3])?|G5x\?|G92|Tool length|Rotation) not read$/;
+const COORD_PUBLICATION = /^publication built from another (G5[4-9](\.[1-3])?|G5x\?) /;
+export const isCoordReason = (w: string): boolean =>
+  COORD_REASONS.has(w) || COORD_FINDING.test(w) || COORD_NOT_READ.test(w) || COORD_PUBLICATION.test(w);
+
 /** The gateway's start-check why in the operator's words (≤ 60). */
 export function startWhyWords(why: string | null | undefined): string {
   const w = String(why ?? "");
+  // F-G5X's coordinate basis: its own words, verbatim (never "Preview is not the start state")
+  if (isCoordReason(w)) return w;
   if (w === "no publication of this program") return "Preview not ready";
   if (w === "a parse runs or is pending") return "Preview being updated";
   if (w === "drift open: table_mtime" || w === "drift open: table_row") return "Preview older than the tool table";

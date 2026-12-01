@@ -33,8 +33,9 @@ class TestExtraPinsKinsGating(unittest.TestCase):
         pushed = {}
 
         async def fake_request(req, **kwargs):
-            pushed["req"] = req
-            pushed["pins"] = kwargs.get("pins")
+            # every request by its kind: set_extra_pins, then SL's servo
+            # witness bracket (set_servo_read, plan SL v5 §1.3)
+            pushed[req] = kwargs
             return {"ok": True}
 
         orig = (gateway._parse_kins_decl, gateway._hal_bridge,
@@ -48,8 +49,18 @@ class TestExtraPinsKinsGating(unittest.TestCase):
         finally:
             (gateway._parse_kins_decl, gateway._hal_bridge,
              gateway._reader_request, gateway.load_settings) = orig
-        self.assertEqual(pushed.get("req"), "set_extra_pins")
-        return pushed.get("pins") or {}
+        self.assertIn("set_extra_pins", pushed)
+        self.last_pushed = pushed
+        return pushed["set_extra_pins"].get("pins") or {}
+
+    def test_the_servo_witness_is_asked_for_every_joint(self):
+        """SL (plan v5 §1.3): the reader brackets every joint's motion pins
+        with the servo clock — the gateway asks for the joint count."""
+        from link_fixture import connect_fake, current
+        connect_fake(self)
+        current().stat.joints = 3
+        self._configured_pins(None)
+        self.assertEqual(self.last_pushed.get("set_servo_read"), {"joints": 3})
 
     def test_switchable_kins_requests_the_pin(self):
         for decl in (

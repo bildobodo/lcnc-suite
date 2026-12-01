@@ -30,7 +30,7 @@
      "id": "control:App.vue|MachineBtn:abort|@click=fire({ cmd: 'abort' }, 'abort')#3"
     },
     {
-     "id": "control:App.vue|MachineBtn:bannerAbort|@click=fire({ cmd: 'abort' }, 'abort')"
+     "id": "control:App.vue|MachineBtn:bannerAbort|@click=pressBannerAbort @keydown=onStopKeyRepeat"
     },
     {
      "id": "control:App.vue|MachineBtn:bannerAck|@click=acknowledgeSafetyTrip"
@@ -830,6 +830,9 @@
     },
     {
      "id": "control:NumberKeypadStrip.vue|MachineBtn:numOp|@click=negate @contextmenu.prevent= @pointerdown.prevent="
+    },
+    {
+     "id": "control:OffsetPanel.vue|MachineBtn:coordRead|@click=readCoordinates"
     },
     {
      "id": "control:OffsetPanel.vue|MachineBtn:offsetCell|",
@@ -2008,6 +2011,9 @@
      "id": "buttonType:close"
     },
     {
+     "id": "buttonType:coordRead"
+    },
+    {
      "id": "buttonType:detailsIcon"
     },
     {
@@ -2731,6 +2737,10 @@
      "members": [
       "request"
      ]
+    },
+    {
+     "id": "cmd:coord_read",
+     "members": []
     },
     {
      "id": "cmd:cycle_pause",
@@ -3624,6 +3634,12 @@
     },
     {
      "id": "listener:App.vue:window.blur"
+    },
+    {
+     "id": "listener:CameraPip.vue:window.pagehide"
+    },
+    {
+     "id": "listener:CameraPip.vue:window.pageshow"
     },
     {
      "id": "listener:defaults.ts:document.visibilitychange"

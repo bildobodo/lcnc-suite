@@ -16,7 +16,7 @@ import {
   runBasis,
   endPreviewBasisPending,
   readerStale, rebaseStatusDelta, resetOnClose, resetTimingStats, safetyChainIncomplete,
-  safetyTrip, status, timingStats, unreadCount,
+  safetyTrip, status, statusFresh, timingStats, unreadCount,
 } from "./statusStore";
 
 function flushRaf() {
@@ -80,17 +80,65 @@ describe("status_delta rebase", () => {
     expect(delta.data).toEqual({ x: 1, y: 2 });
   });
 
-  it("falls back to the flushed status, then to {}", () => {
+  it("falls back to the flushed status of THIS connection — without one the delta is not adopted", () => {
     handleStatusMessage({ type: "status", data: { a: 1 } });
     flushRaf();                                   // pending drained → flushed base
     const d1: any = { type: "status_delta", data: { b: 2 } };
-    rebaseStatusDelta(d1);
+    expect(rebaseStatusDelta(d1)).toBe(true);
     expect(d1.data).toEqual({ a: 1, b: 2 });
 
-    status.value = null;                          // no base at all
+    resetOnClose();                               // a new connection: no base of its own (R506)
     const d2: any = { type: "status_delta", data: { z: 9 } };
-    rebaseStatusDelta(d2);
-    expect(d2.data).toEqual({ z: 9 });
+    expect(rebaseStatusDelta(d2)).toBe(false);
+    expect(d2.type).toBe("status_delta");
+  });
+});
+
+// nostatus (central Abort, plan v2 §5; Codex R506): freshness is bound to the
+// status the rAF ADOPTS, together with it — never to a frame's receipt.
+describe("statusFresh", () => {
+  it("turns true only when this connection's status is adopted, in the same step", () => {
+    expect(statusFresh.value).toBe(false);
+    handleStatusMessage({ type: "status", data: { is_enabled: true } });
+    expect(statusFresh.value, "received is not adopted").toBe(false);
+    flushRaf();
+    expect(statusFresh.value).toBe(true);
+    expect(status.value?.data).toEqual({ is_enabled: true });
+  });
+
+  it("a close before the old rAF: that status is never adopted, nothing is fresh", () => {
+    handleStatusMessage({ type: "status", data: { n: "old" } });
+    resetOnClose();
+    flushRaf();
+    expect(status.value).toBeNull();
+    expect(statusFresh.value).toBe(false);
+  });
+
+  it("a reconnect: the old adopted status is no longer fresh until the new one is adopted", () => {
+    handleStatusMessage({ type: "status", data: { is_enabled: true } });
+    flushRaf();
+    resetOnClose();
+    expect(statusFresh.value).toBe(false);
+    expect(status.value?.data, "the old object may stay — it is not fresh").toEqual({ is_enabled: true });
+    const orphan: any = { type: "status_delta", data: { is_estop: true } };
+    expect(rebaseStatusDelta(orphan), "never on the old connection's base").toBe(false);
+    handleStatusMessage({ type: "status", data: { is_estop: true, is_enabled: false } });
+    expect(statusFresh.value, "the new frame waits for its rAF").toBe(false);
+    const d: any = { type: "status_delta", data: { interp_state: 1 } };
+    expect(rebaseStatusDelta(d)).toBe(true);
+    expect(d.data).toEqual({ is_estop: true, is_enabled: false, interp_state: 1 });
+    handleStatusMessage(d);
+    flushRaf();
+    expect(statusFresh.value).toBe(true);
+    expect(status.value?.data).toEqual({ is_estop: true, is_enabled: false, interp_state: 1 });
+  });
+
+  it("a status error, a clients patch or a bulk value never makes a status fresh", () => {
+    handleStatusError({ error: "LinuxCNC not connected", clients: [{ ip: "x", armed: false }] });
+    mergeStatusPatch({ clients: [] });
+    noteBulkData("surface_points", 1, []);
+    expect(status.value).not.toBeNull();
+    expect(statusFresh.value).toBe(false);
   });
 });
 

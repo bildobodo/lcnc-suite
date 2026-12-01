@@ -182,6 +182,24 @@ class ClientState:
     # the worker can reply "Preempted by <cmd>" instead of nothing.
     cmd_inflight_task: Optional["asyncio.Task"] = None
     cmd_preempted_by: Optional[str] = None
+    # The command this connection's worker runs (the message itself): the
+    # disconnect hand-off reads WHICH arm it is (a disarm in flight finishes,
+    # Codex R514), not only its name.
+    cmd_inflight_msg: Optional[Dict[str, Any]] = None
+    # The worker's queue (central Abort, plan v1 §6.2 / v2 §3.3): an Abort or
+    # E-Stop arriving on ANY connection drains every connection's queue in
+    # one loop step (_stop_arrival) — so it lives here, from the connection's
+    # construction on, never only in the endpoint's closure. Items are
+    # (msg, enqueued_mono, action-hold).
+    cmd_queue: "asyncio.Queue" = field(default_factory=asyncio.Queue)
+    # The reply outbox (plan v2 §3.2, Codex R506 MT505-03): every frame that
+    # ANSWERS this connection — a command's reply, a supersede / preempt, a
+    # lease notice, the stop lane's outcome — is queued here and sent by ONE
+    # sender task in order; no producer (reader, worker, stop lane) ever
+    # awaits a socket. `outbox_closed`: no more frames go in (the connection
+    # closed, or its outbox overflowed and the close is under way).
+    outbox: "asyncio.Queue" = field(default_factory=asyncio.Queue)
+    outbox_closed: bool = False
 
 
 def diff_status_data(last: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:

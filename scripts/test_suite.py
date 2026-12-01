@@ -296,6 +296,13 @@ def main(argv=None):
                  "--corpus", str(corpus), "--out-dir", str(out / "parity")], ROOT),
             ] + [(Path(name).stem, [python(), str(ROOT / "scripts" / name)], ROOT)
                  for name in LIVE_SCRIPTS]
+            # F-FLOOD MT528-05: the drivers read LinuxCNC's messages from the
+            # message reader's observer socket — none opens a second reader
+            from test_support import one_reader
+            reader_problems = one_reader.problems([ROOT / "scripts" / name for name in LIVE_SCRIPTS]
+                                                  + [ROOT / "scripts/preview_gate.py", ROOT / "scripts/sim_parity.py"])
+            if reader_problems:
+                raise ValueError("a second error-channel reader: " + "; ".join(reader_problems[:5]))
             report["scope"] = "partial" if args.gate else "full"
             report["omitted_gates"] = [name for name in LIVE_GATES
                                         if args.gate and name not in args.gate]

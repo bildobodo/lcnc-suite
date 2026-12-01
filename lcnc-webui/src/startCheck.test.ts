@@ -130,8 +130,46 @@ describe("the gateway's whys in the operator's words (≤ 60)", () => {
     expect(startWhyWords("controller coordinate state not read")).toBe("Controller coordinate state not read");
     expect(startWhyWords("toolsetter inputs cannot be confirmed before start")).toBe("Toolsetter inputs cannot be confirmed before start");
   });
-  // the entry's failed controller read (gateway.START_ENTRY_UNREAD, Codex R517 MT-I54)
   const gw = readFileSync(fileURLToPath(new URL("../../lcnc-gateway/gateway.py", import.meta.url)), "utf8");
+  // F-G5X's coordinate reasons, VERBATIM (≤ 60): every literal its START term
+  // can give — coord_basis.basis_reason / publication_refusal, the unproven
+  // rotation, the gateway's _coord_basis_unconfirmed(_now) — and its finding
+  // forms. A new reason fails here until the page shows it as it is.
+  const cb = readFileSync(fileURLToPath(new URL("../../lcnc-gateway/coord_basis.py", import.meta.url)), "utf8");
+  const fnBody = (src: string, name: string) => {
+    const i = src.indexOf(`def ${name}(`);
+    expect(i, name).toBeGreaterThan(-1);
+    const j = src.indexOf("\ndef ", i + 1);
+    return src.slice(i, j < 0 ? undefined : j);
+  };
+  const lits = (body: string) => [...body.matchAll(/return "([^"]+)"/g)].map(m => m[1]!);
+  const coordLits = [
+    ...lits(fnBody(cb, "basis_reason")), ...lits(fnBody(cb, "publication_refusal")),
+    ...[...cb.matchAll(/unproven = "([^"]+)"/g)].map(m => m[1]!),
+    ...lits(fnBody(gw, "_coord_basis_unconfirmed")), ...lits(fnBody(gw, "_coord_basis_unconfirmed_now")),
+  ];
+  it("F-G5X's coordinate reasons are shown verbatim, each ≤ 60", () => {
+    expect(coordLits.length).toBeGreaterThanOrEqual(12);
+    for (const w of new Set(coordLits)) {
+      expect(w.length, w).toBeLessThanOrEqual(60);
+      expect(startWhyWords(w), w).toBe(w);
+    }
+    // the finding forms (f-strings): each carries "interpreter … · status …"
+    const findings = [...cb.matchAll(/f"([^"]*\binterpreter\b[^"]*)"/gi)].map(m => m[1]!);
+    expect(findings.length).toBeGreaterThanOrEqual(4);
+    for (const f of findings) expect(f, f).toMatch(/·\s*[Ss]tatus\b/);
+    for (const w of ["Interpreter: G54 · Status: G55", "G54 X: interpreter 5 · status 0", "Rotation: interpreter 5 · status 0",
+                     "G92 Z: interpreter 1.5 · status 0", "Tool length Z: interpreter 50 · status 47.69",
+                     "Work X: interpreter 12.5 · status 10", "Tool length: interpreter applied · status none",
+                     "G92 not read", "Tool length not read", "G55 not read", "publication built from another G54 X",
+                     "publication built from another G55 rotation"]) {
+      expect(startWhyWords(w), w).toBe(w);
+    }
+    // the start question's own words stay theirs
+    expect(startWhyWords("controller status not read")).toBe("Start state not read");
+    expect(startWhyWords("controller coordinate state not read")).toBe("Controller coordinate state not read");
+  });
+  // the entry's failed controller read (gateway.START_ENTRY_UNREAD, Codex R517 MT-I54)
   const unread = /^START_ENTRY_UNREAD = "([^"]+)"$/m.exec(gw)?.[1];
   it("the entry's unread controller status says the start state was not read", () => {
     expect(unread).toBe("controller status not read");

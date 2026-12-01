@@ -159,6 +159,25 @@
       "left_out": {
         "desktop: tool edit dialog reference image": "the Firefox core runs without a display and so without WebGL (playwright.firefox.config.ts, R387): the viewer and the tool preview stay empty and the case waits for its preview canvas — measured 2026-11-16"
       }
+    },
+    {
+      "step": 6,
+      "file": "camera.spec.ts",
+      "titles": [
+        "closing the camera ends its request; opening it again is a new request",
+        "minimizing ends the stream; expanding opens a new request",
+        "a source outage shows the one line; frames again clear it",
+        "an image error retries with back-off, the local error before a streaming source",
+        "a duplicate open id is refused (409) and opened again with a new id",
+        "the server ends the stream after four pictures, no error: covered and opened again",
+        "a status asked before the booking says gone: no reopen once the picture shows",
+        "only the status hangs: the line says the status is unknown, the stream goes on",
+        "a late status answer after close and reopen is ignored",
+        "one viewer held: only it opens again, the other streams on; two pages never share an id",
+        "pagehide ends the request; a pageshow from the back-forward cache opens a new one",
+        "final states show their line and retry nothing; a stuck source that recovers opens afresh"
+      ],
+      "why": "CAM (plan v2 §5.4, v3 §3, Codex R548/R550): the camera picture's request ends at close, minimize and pagehide, and the four-pictures-then-end case reopens without an error — in both browsers (Chromium 148 reports one load per stream, Firefox 160 one per picture)"
     }
   ]
 }

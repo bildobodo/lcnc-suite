@@ -155,10 +155,11 @@ test("the G30 read: open with the machine off, closed ON in AUTO with the reason
   await machine(page, { enabled: false, is_enabled: false }, { idle: false, ready: false, machineFrame: false, parameterRead: true });
   await expect(refresh, "off: the confirming synch works").toBeEnabled();
   const AUTO = "G30 not confirmed in AUTO — switch to MDI first";
+  const READ = "Not readable in AUTO — switch to MDI first";   // parameterRead serves the coordinate Read too (R520)
   await machine(page, { enabled: true, is_enabled: true, task_mode: 2 }, { parameterRead: false, g30Write: false, g30Capture: false },
-    { parameterRead: AUTO, g30Write: AUTO, g30Capture: AUTO });
+    { parameterRead: READ, g30Write: AUTO, g30Capture: AUTO });
   await expect(refresh).toBeDisabled();
-  await expect(reasonOf(page, "g30Read")).toHaveAttribute("title", AUTO);
+  await expect(reasonOf(page, "g30Read")).toHaveAttribute("title", READ);
 });
 
 test("the manual spindle unhomed where the machine declares it, MANUAL only (Q1)", async ({ page }) => {

@@ -189,6 +189,12 @@ class HalBridge:
         # come from the same tick — no torn reads even if a caller reads both
         # values across an `await`.
         self._reader_state: Optional[Tuple[dict, float]] = None
+        # The reader CONNECTION's generation and the newest snapshot with the
+        # generation it arrived under, as ONE value (Codex R547): bumped when a
+        # connection is admitted and the moment a loss is detected, so a
+        # snapshot counts as "now" only on the live connection it came on.
+        self._reader_gen = 0
+        self._reader_current: Optional[Tuple[int, Tuple[dict, float]]] = None
         self._reader_writer: Optional[asyncio.StreamWriter] = None
         self._reader_lock = asyncio.Lock()
         self._reader_pending: Dict[int, asyncio.Future] = {}
@@ -481,7 +487,9 @@ class HalBridge:
     def _reader_dispatch(self, msg: dict) -> None:
         mtype = msg.get("type")
         if mtype == "snapshot":
-            self._reader_state = (msg, time.monotonic())
+            state = (msg, time.monotonic())
+            self._reader_state = state
+            self._reader_current = (self._reader_gen, state)
         elif mtype == "reply":
             rid = msg.get("id")
             fut = self._reader_pending.pop(rid, None) if isinstance(rid, int) else None
@@ -593,6 +601,7 @@ class HalBridge:
                 except Exception:
                     pass  # safe-silent: the helper already closed on us
                 continue
+            self._reader_gen += 1           # a new connection: nothing before it is "now"
             self._reader_writer = writer
             _prior_fails = self._reader_connect_fails.success()
             if _prior_fails:
@@ -632,6 +641,9 @@ class HalBridge:
                 _trace.emit("reader.recv_loop_error", level="warn",
                             exc=type(e).__name__, msg=str(e))
             finally:
+                # the loss is KNOWN here: no snapshot of this connection is
+                # "now" any more — before any await of the cleanup (R547)
+                self._reader_gen += 1
                 self._set_phase("reader_recv.cleanup")
                 try:
                     writer.close()
@@ -701,6 +713,18 @@ class HalBridge:
         latch-sticky contract): two reader_get calls may straddle a new
         snapshot."""
         return self._reader_state
+
+    def reader_current(self) -> Optional[Tuple[dict, float]]:
+        """The newest snapshot WITH its arrival, ONLY while the connection it
+        arrived on is the live one — for an admission's "now" (Codex R547):
+        None from the moment a loss is detected (EOF, a receive error: the
+        cleanup bumps the generation before it awaits anything) and after a
+        re-registration until that connection's first snapshot. The cached
+        `reader_state` stays what it was — the history of what was read."""
+        cur = self._reader_current
+        if cur is None or cur[0] != self._reader_gen or self._reader_writer is None:
+            return None
+        return cur[1]
 
     @property
     def stale_sec(self) -> float:
