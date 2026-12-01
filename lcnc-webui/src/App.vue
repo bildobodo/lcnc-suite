@@ -80,6 +80,10 @@ import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 import { modalOpen, repointOpeners } from "./modalRegistry";
 import { g5xLabel as fixtureLabel } from "./wcs";
 import { ACTION_GATES, type StartContext } from "./actionAdmission";
+import { noteSimulationAdopted } from "./guidedMarks";
+import { setViewerPerfPage } from "./viewerPerf";
+import { deviceInfo } from "./defaults";
+import { connectionEpoch } from "./ws/statusStore";
 import { jogDirectionRefusal, softLimitBanner, type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
 import { forceStopAllJogs, initJogPointerSafety, destroyJogPointerSafety, activeJogKeys } from "./useJogPointers";
 import { endAllLeases } from "./jogLease";
@@ -476,6 +480,11 @@ watch(simShown, on => {
 // they held comes to the navigation now — not when the bar leaves, by when
 // it is long on body (Codex R341). A focus that stays on an open control of
 // the bar (the link, the speed) waits for the bar; a focus set elsewhere meanwhile stays.
+// The page's marks (plan guided v2 §1): the simulation as ADOPTED on this
+// device (the computed's edge, never the click), and the device and the
+// connection for every perf row — passive.
+watch(simulationOn, (on, before) => noteSimulationAdopted(on, before === undefined), { immediate: true });
+setViewerPerfPage(() => ({ device: deviceInfo.value.id, conn: connectionEpoch() }));
 watch(simulationOn, on => {
   if (on || !document.activeElement?.closest(".scrubBar")) return;
   void nextTick(() => {

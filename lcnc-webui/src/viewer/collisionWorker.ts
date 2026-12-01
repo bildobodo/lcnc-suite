@@ -121,6 +121,28 @@ export interface CollisionComputeEnd { shard: number | null; gen: number | null;
 export interface ShardCost { shard: number | null; instance: string; gen: number | null;
   sweepMs: number; gapMs: number; finalMs: number }
 
+/** A shard's OWN progress word (plan guided v3 §3, v4 §2; Codex R563–R565):
+ *  posted by the instance that computed, once per real slice of a MAIN run
+ *  (`computing`) and once at its end (`ended` — regular, `parked`,
+ *  `cancelled`, `failed`). `wseq` is that instance's own counter (+1 per
+ *  word, never for a repeat, never for a clock exchange), `wt` its source
+ *  time on THAT worker's clock (timeOrigin + now). `shard`: the pool's index
+ *  (null: this worker alone), `gen` the contact generation. Never a side
+ *  run's. Telemetry only: nothing waits for it, nothing reads it back. */
+export type WordState = "computing" | "ended" | "parked" | "cancelled" | "failed";
+export interface ShardWord { shard: number | null; instance: string; gen: number | null; wseq: number; wt: number;
+  progress: number; state: WordState }
+/** The shard set a main request expects (posted when its run begins: the
+ *  pool's k, or 1 for this worker alone — a fall back to this core is a new
+ *  set under the same request id). */
+export interface ShardExpect { k: number; instance: string; gen: number | null }
+/** One clock exchange (plan guided v4 §2, Codex R565 Q-G6): the page sends
+ *  `clk` with its exchange id; every instance answers with its own stamp
+ *  `w` — the coordinator for itself and, forwarded, for each shard. It
+ *  never drives, continues or holds a sweep and never counts as a word. */
+export interface CollisionClk { clk: number }
+export interface ClkReply { n: number; instance: string; w: number; shard: number | null }
+
 export interface CollisionCancel { cancel: number }
 /** The owner applied the oldest contact delta out of request `contactsAck`
  *  in that generation (one per message, in order). */
@@ -194,6 +216,8 @@ interface Run {
   gapMs: number;
   computeEndAt: number;
   cost: ShardCost | null;
+  /** Its own words' identity (main runs only; null for a side run). */
+  word: { shard: number | null; gen: number | null; progress: number } | null;
 }
 
 let _resident: { key: string; model: CollisionModel } | null = null;
@@ -221,6 +245,19 @@ let _modelBuilds = 0;
  *  request) — random per instance, so a restarted worker or another shard is
  *  never taken for this one. Not a secret: Math.random, no secure context. */
 const _instance = Math.random().toString(36).slice(2, 10);
+/** This instance's word counter (plan guided v3 §3): +1 per word it posts. */
+let _wseq = 0;
+/** This worker's clock — the same clock as the page's perf rows when the
+ *  contexts agree; the page relates them by the clock exchange. */
+const _clockNow = () => performance.timeOrigin + performance.now();
+/** Post the run's own word (main runs only). */
+function postWord(run: Run, state: WordState, progress?: number): void {
+  if (!run.word) return;
+  if (progress !== undefined) run.word.progress = progress;
+  const word: ShardWord = { shard: run.word.shard, instance: _instance, gen: run.word.gen, wseq: ++_wseq,
+                            wt: _clockNow(), progress: run.word.progress, state };
+  self.postMessage({ id: run.id, word });
+}
 /** The MAIN sweep — the one that parks, continues and pauses. */
 let _run: Run | null = null;
 /** An ephemeral SIDE sweep (sim-entry segment); never parks. */
@@ -259,7 +296,7 @@ function sendContacts(run: Run, extra?: Record<string, unknown>): boolean {
 }
 
 type Msg = CollisionReq | CollisionCancel | CollisionPause | CollisionResume | CollisionStop | CollisionContinue | CollisionContactsAck
-  | CollisionTick;
+  | CollisionTick | CollisionClk;
 
 /** Holds a run starts with — the seam's hold, carried over when a pooled
  *  sweep falls back to this core (Codex R90 VP-I49). */
@@ -275,7 +312,7 @@ function setHold(h: HoldFlags, why: PauseWhy, on: boolean): void {
 
 /** One sweep in THIS worker — the single-core path, a shard's work, and every
  *  side run. */
-function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
+function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds = {}): void {
   if ("contactsAck" in d) {
     const run = _contactRuns.get(d.contactsAck);
     if (!run?.store || run.store.generation !== d.generation) return;   // another run's — late or early
@@ -296,6 +333,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
         // would keep wearing the run's program tool (TWP-07): restore here.
         clearSnapshot(_run.snapshot);
         restoreBaseTool(_run.model);
+        postWord(_run, "cancelled");
         _run = null;
         self.postMessage({ id: d.cancel, cancelled: true });
       } else {
@@ -328,7 +366,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
     if (_side) _side.cancelled = true;   // a newer entry segment supersedes it
   } else if (_run) {
     // A new request supersedes the running sweep — or drops a parked one.
-    if (_run.stopped) { clearSnapshot(_run.snapshot); restoreBaseTool(_run.model); _run = null; }
+    if (_run.stopped) { clearSnapshot(_run.snapshot); restoreBaseTool(_run.model); postWord(_run, "cancelled"); _run = null; }
     else _run.cancelled = true;
   }
   const { id, machine, tool, track, wcs, options, modelKey } = d;
@@ -388,6 +426,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       model, store: null, final: null, pairsSent: false,
       witness: d.witness ? { shard: shardOf, gen: d.contacts?.generation ?? null, said: 0 } : null,
       lastSliceEnd: 0, gapMs: 0, computeEndAt: 0, cost: null,
+      word: side ? null : { shard: shardOf, gen: d.contacts?.generation ?? null, progress: 0 },
     };
     if (d.contacts) {
       // a shard's share of the request's budget, a side run's T/8 (plan 2.4)
@@ -417,6 +456,13 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
     // this instance's word for the join — before the sweep: a check cancelled
     // later still counts the build it caused
     self.postMessage({ id, model: use, shard: shardOf });
+    // a main run of this worker ALONE (not a pool's shard): its expected set
+    // is this instance (plan guided v3 §3 — the single path and the fall back
+    // say the same shape as the pool)
+    if (!side && !options.shard) {
+      const expect: ShardExpect = { k: 1, instance: _instance, gen: d.contacts?.generation ?? null };
+      self.postMessage({ id, expect });
+    }
     run.it = sweepCollisionsIter(model, track, wcs, { ...options, maxMs: undefined, clock: activeClock, snapshot: run.snapshot,
                                                        ...(baseTool ? { baseTool } : {}),
                                                        ...(run.store ? { contacts: { store: run.store, origin: d.contacts!.origin } } : {}) });
@@ -428,7 +474,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       run.stopRequested = false;
       run.stopped = true;
       run.lastSliceEnd = 0;   // parked time is no gap between slices
-
+      postWord(run, "parked");
       self.postMessage({ id, stopped: true, result: run.snapshot.take!("stopped") });
       sendContacts(run);
     };
@@ -456,6 +502,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
         release();
         _contactRuns.delete(id);
         restoreBaseTool(run.model);   // the epilogue never ran (TWP-07)
+        postWord(run, "failed");
         self.postMessage({ id, error: String((err as Error)?.message ?? err) });
         return;
       }
@@ -476,6 +523,9 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
           if (sig !== run.lastMeta) { run.lastMeta = sig; partial = meta; }
           run.nextMetaAt = performance.now() + META_MS;
         }
+        // this slice computed: the instance's own word (plan guided v3 §3) —
+        // before the progress, which the bar reads
+        postWord(run, "computing", slice.progress);
         self.postMessage(partial ? { id, progress: slice.progress, partial } : { id, progress: slice.progress });
         // the contacts so far — the first interval at the end of the slice that
         // wrote it — while no delta waits for its acknowledgement
@@ -486,11 +536,12 @@ function handleLocal(d: Exclude<Msg, CollisionTick>, holds: Holds = {}): void {
       }
       release();
       clearSnapshot(run.snapshot);
-      if (slice.cancelled) { _contactRuns.delete(id); self.postMessage({ id, cancelled: true }); return; }
+      if (slice.cancelled) { _contactRuns.delete(id); postWord(run, "cancelled"); self.postMessage({ id, cancelled: true }); return; }
       // the iterator ended REGULARLY: the compute end, before any wait for the
       // last acknowledgement (plan checks v3 §3.1; never at a cancel, a park,
       // an error — those return above or never reach here)
       run.computeEndAt = performance.now();
+      postWord(run, "ended", slice.result?.truncated ? slice.result.truncated.covered : 1);
       if (run.witness) {
         const end: CollisionComputeEnd = { shard: run.witness.shard, gen: run.witness.gen, tick, instance: _instance };
         self.postMessage({ id, computeEnd: end });
@@ -680,6 +731,13 @@ function forwardContacts(run: PoolRun, extra?: Record<string, unknown>): boolean
 }
 
 function onShardMessage(k: number, m: any): void {
+  // a shard's own words go on as they come — EVERY new word, named by the
+  // shard (plan guided v3 §3: no suppression on an unchanged minimum hides
+  // a shard; the minimum below stays the bar's)
+  if (m.word) { self.postMessage({ id: m.id, word: { ...m.word, shard: k } }); return; }
+  // its clock answer, forwarded: the whole forwarding lies inside the
+  // page's [p0, p1] (Codex R565 Q-G6)
+  if (m.clkReply) { self.postMessage({ clkReply: { ...m.clkReply, shard: k } }); return; }
   // a shard's witness words go on as they come, whatever became of its run —
   // real work is evidence of its own (Codex R185); named by the shard
   if (m.witness) { self.postMessage({ id: m.id, witness: { ...m.witness, shard: k } }); return; }
@@ -888,6 +946,14 @@ function onLostParked(lp: LostParked, d: Msg): void {
 
 self.onmessage = (e: MessageEvent<Msg>) => {
   const d = e.data;
+  if ("clk" in d) {
+    // the clock exchange (plan guided v4 §2): this instance's stamp now, and
+    // on to every shard — nothing of a run is touched, no word is counted
+    const reply: ClkReply = { n: d.clk, instance: _instance, w: _clockNow(), shard: null };
+    self.postMessage({ clkReply: reply });
+    for (const w of _shards) w.postMessage(d);
+    return;
+  }
   if ("tick" in d) {
     // here, and on to every shard: a slice that begins after it, begins
     // after the answer the page issued it for (Codex R186)
@@ -976,5 +1042,9 @@ self.onmessage = (e: MessageEvent<Msg>) => {
                  ? Array.from({ length: k }, () => new ContactStore(req.id, req.contacts!.generation, shareOf(req.contacts!.budget ?? REQUEST_BUDGET, k)))
                  : null,
                ownerWaiting: 0, finalMsg: null, pairs: null, pairsSent: false };
+  // the pool's expected set: k shards (their instances are named by their
+  // own words; plan guided v3 §3)
+  const expect: ShardExpect = { k, instance: _instance, gen: req.contacts?.generation ?? null };
+  self.postMessage({ id: req.id, expect });
   _shards.forEach((w, i) => w.postMessage(shardRequest(req, i, k)));
 };

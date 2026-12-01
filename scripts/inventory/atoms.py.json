@@ -887,8 +887,7 @@
      "id": "status:safety_trip_acked"
     },
     {
-     "id": "status:trip_basis",
-     "unread": true
+     "id": "status:trip_basis"
     },
     {
      "id": "status:type"

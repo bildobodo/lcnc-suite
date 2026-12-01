@@ -3618,6 +3618,15 @@
    "limit": "listeners on elements belong to their component's controls",
    "atoms": [
     {
+     "id": "listener:actionTelemetry.ts:window.pointercancel"
+    },
+    {
+     "id": "listener:actionTelemetry.ts:window.pointerdown"
+    },
+    {
+     "id": "listener:actionTelemetry.ts:window.pointerup"
+    },
+    {
      "id": "listener:App.vue:document.focusin"
     },
     {

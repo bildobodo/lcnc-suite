@@ -457,6 +457,20 @@ describe("the page ↔ WS worker clock relation and the receipt on the page's cl
     expect(receiptOnPage(T0 + 5_000)).toBeUndefined();
   });
 
+  it("the relation's generation moves at every new start — a restart inside a window shows (plan guided v4 §1)", () => {
+    recordApply(1, 1000);
+    flushViewerPerf();
+    const g0 = last().clk_gen as number;
+    resetClockRelation();                                  // a new worker
+    noteClockExchange(T0 + 100, T0 + 2105, T0 + 110);
+    noteClockExchange(T0 + 200, T0 + 205, T0 + 210);     // a contradiction: anew
+    noteClockExchange(T0 + 300, T0 + 305, T0 + 310);     // re-validated in the same window
+    recordApply(1, 1033);
+    flushViewerPerf();
+    expect(last().clk_gen).toBe(g0 + 2);
+    expect(last().clk_l, "valid again — only the generation says it restarted").not.toBeNull();
+  });
+
   it("an age from a worker 2 s ahead is no 100 ms (Codex R186's second case)", () => {
     // true: received at page 10000, applied at page 12100 — 2100 ms; the
     // worker stamps 12000 (2000 ahead)
@@ -536,5 +550,20 @@ describe("input delay", () => {
     noteInput(10, 11);
     flushViewerPerf();
     expect(last()).not.toHaveProperty("ev_n");   // node: no PerformanceObserver "event" entries
+  });
+});
+
+describe("the page in every row (plan guided v2 §2)", () => {
+  it("names its build, device, connection and what its marks say", async () => {
+    const { setViewerPerfPage } = await import("./viewerPerf");
+    setViewerPerfPage(() => ({ device: "dev-1", conn: 4 }));
+    recordApply(1, 1000);
+    flushViewerPerf();
+    expect(last()).toMatchObject({ device: "dev-1", conn: 4, marks: { seq: expect.any(Number), dialogs: 0, gesture: false } });
+    expect("build" in last()).toBe(true);
+    setViewerPerfPage(null);
+    recordApply(1, 1033);
+    flushViewerPerf();
+    expect(last()).toMatchObject({ device: null, conn: null });
   });
 });

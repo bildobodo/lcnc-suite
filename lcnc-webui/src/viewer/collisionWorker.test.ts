@@ -257,7 +257,11 @@ describe("a failing sub-worker (VP-I48, VP-I49)", () => {
     send({ cancel: 19 });
     workers[1]!.fail();
     await vi.runAllTimersAsync();
-    expect(sent.filter(m => m.id === 19)).toEqual([{ id: 19, cancelled: true }]);
+    const own = sent.filter(m => m.id === 19);
+    expect(own.filter(m => !m.expect)).toEqual([{ id: 19, cancelled: true }]);
+    // the pool's expected set at its start only — a run again on this core
+    // would say a set of its own (k 1) and its words (plan guided v3 §3)
+    expect(own.filter(m => m.expect).map(m => m.expect.k)).toEqual([2]);
   });
 });
 
@@ -1091,5 +1095,99 @@ describe("the compute end, the costs and the join (plan checks v3 §3)", () => {
     workers[1]!.emit({ id: 52, result: result(), costs: [cost("s1")] });
     const fin = sent.find(m => m.id === 52 && m.result && !m.partial)!;
     expect(fin.costs.map((c: Msg) => [c.shard, c.instance])).toEqual([[0, "s0"], [1, "s1"]]);
+  });
+});
+
+describe("each instance's own words and the clock exchange (plan guided v3 §3, v4 §2; Codex R563–R565)", () => {
+  /** A local run (one core) of `n` points, its slices one iterator step each. */
+  async function local(n = 201, o: { cancelAt?: number; clkAt?: number[] } = {}) {
+    let slices = 0;
+    vi.doMock("./sweepPump", () => ({ runSweepSlice: (it: Iterator<number | undefined, CollisionResult>, _ms: number, cancelled: () => boolean) => {
+      slices++;
+      const cancel = cancelled();
+      const r = it.next(cancel);
+      if (cancel) { for (let g = 0; g < 4 && !it.next(true).done; g++); return { done: true, cancelled: true, result: null, progress: 0, checkpoints: 1 }; }
+      return r.done ? { done: true, cancelled: false, result: r.value, progress: 1, checkpoints: 1 }
+                    : { done: false, cancelled: false, result: null, progress: r.value ?? 0, checkpoints: 1 };
+    } }));
+    const { sent, send } = await setup(2);
+    const pos = new Float32Array(n * 3), cum = new Float32Array(n), lines = new Uint32Array(n);
+    for (let i = 0; i < n; i++) { pos[i * 3] = 10 - i * 0.1; cum[i] = i * 0.1; lines[i] = i + 1; }
+    send({ ...req(41), contacts: { generation: 3 }, track: { pos, abc: new Float32Array(n * 3), cum, rapid: new Uint8Array(n).fill(1), lines, count: n } });
+    for (let i = 0; i < 4000 && !sent.some(terminal); i++) {
+      if (o.cancelAt !== undefined && slices === o.cancelAt) send({ cancel: 41 });
+      if (o.clkAt?.includes(slices)) { send({ clk: 100 + slices }); o.clkAt = o.clkAt.filter(x => x !== slices); }
+      await vi.advanceTimersToNextTimerAsync();
+      if (sent.some(m => m.contacts)) send({ contactsAck: 41, generation: 3 });
+    }
+    return { sent, slices };
+  }
+
+  it("one word per real slice, the instance's own counter +1 each, source time on the worker clock, an end word", async () => {
+    const { sent, slices } = await local();
+    const words = sent.filter(m => m.word).map(m => m.word);
+    const comp = words.filter(w => w.state === "computing");
+    expect(comp.length).toBe(slices - 1);    // the last slice ends the run: its word is `ended`
+    expect(words.map(w => w.wseq)).toEqual(words.map((_, i) => words[0].wseq + i));
+    expect(words[words.length - 1]).toMatchObject({ state: "ended", progress: 1, shard: null, gen: 3 });
+    for (const w of words) expect(w.wt).toBeGreaterThanOrEqual(performance.timeOrigin);
+    // the expected set of this worker alone, before its first word
+    const ex = sent.findIndex(m => m.expect);
+    expect(sent[ex]!.expect).toMatchObject({ k: 1, gen: 3 });
+    expect(ex).toBeLessThan(sent.findIndex(m => m.word));
+    expect(new Set(words.map(w => w.instance))).toEqual(new Set([sent[ex]!.expect.instance]));
+    // the word goes before the progress the bar reads, and before the result
+    expect(sent.findIndex(m => m.word?.state === "ended")).toBeLessThan(sent.findIndex(m => m.result && !m.partial));
+  });
+
+  it("a cancel says `cancelled`; the slice it cut short says no computing word", async () => {
+    const { sent, slices } = await local(201, { cancelAt: 5 });
+    const words = sent.filter(m => m.word).map(m => m.word);
+    expect(words.filter(w => w.state === "computing")).toHaveLength(slices - 1);
+    expect(words[words.length - 1]!.state).toBe("cancelled");
+  });
+
+  it("a clock exchange is answered by the instance, counts no word and changes no run", async () => {
+    const plain = await local(201);
+    const withClk = await local(201, { clkAt: [2, 5, 9] });
+    const replies = withClk.sent.filter(m => m.clkReply).map(m => m.clkReply);
+    expect(replies.map(r => r.n)).toEqual([102, 105, 109]);
+    for (const r of replies) { expect(r.shard).toBeNull(); expect(typeof r.instance).toBe("string"); expect(r.w).toBeGreaterThan(0); }
+    // the same run: as many slices and words, the counter without a gap
+    expect(withClk.slices).toBe(plain.slices);
+    const w = withClk.sent.filter(m => m.word).map(m => m.word.wseq);
+    expect(w.length).toBe(plain.sent.filter(m => m.word).length);
+    expect(w).toEqual(w.map((_, i) => w[0] + i));
+    const strip = (a: Msg[]) => a.filter(m => !m.clkReply && !m.word && !m.expect && !m.model).map(m => Object.keys(m).sort().join());
+    expect(strip(withClk.sent)).toEqual(strip(plain.sent));
+  });
+
+  it("a pool: EVERY shard's new word goes on at once, named by its index — an unchanged minimum hides none (R563)", async () => {
+    const { sent, workers, send } = await setup();
+    send(req(42));
+    expect(sent.filter(m => m.expect).map(m => [m.id, m.expect.k])).toEqual([[42, 2]]);
+    // A frozen at 0.4 (its minimum), B growing: the min never changes after the first
+    workers[0]!.emit({ id: 42, word: { shard: 0, instance: "A", gen: null, wseq: 1, wt: 5, progress: 0.4, state: "computing" } });
+    workers[0]!.emit({ id: 42, progress: 0.4 });
+    for (let i = 1; i <= 5; i++) {
+      workers[1]!.emit({ id: 42, word: { shard: 1, instance: "B", gen: null, wseq: i, wt: 5 + i, progress: 0.5 + i * 0.05, state: "computing" } });
+      workers[1]!.emit({ id: 42, progress: 0.5 + i * 0.05 });
+    }
+    const fwd = sent.filter(m => m.word).map(m => [m.word.shard, m.word.instance, m.word.wseq]);
+    expect(fwd).toEqual([[0, "A", 1], [1, "B", 1], [1, "B", 2], [1, "B", 3], [1, "B", 4], [1, "B", 5]]);
+  });
+
+  it("a pool: the coordinator answers for itself and forwards to each shard; a shard's answer goes on named by its index", async () => {
+    const { sent, workers, send } = await setup();
+    send(req(43));
+    send({ clk: 7 });
+    const own = sent.filter(m => m.clkReply);
+    expect(own).toHaveLength(1);
+    expect(own[0]!.clkReply).toMatchObject({ n: 7, shard: null });
+    expect(workers.map(w => w.messages.filter(m => m.clk === 7).length)).toEqual([1, 1]);
+    workers[1]!.emit({ clkReply: { n: 7, instance: "s1", w: 123, shard: null } });
+    expect(sent.filter(m => m.clkReply).map(m => m.clkReply)).toEqual([own[0]!.clkReply, { n: 7, instance: "s1", w: 123, shard: 1 }]);
+    // nothing of the run was touched: no control went to the shards
+    for (const w of workers) expect(w.messages.filter(m => m.cancel !== undefined || m.stop !== undefined || m.continue !== undefined)).toEqual([]);
   });
 });

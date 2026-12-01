@@ -57,7 +57,9 @@ import { displayDecision } from "./viewer/displayPipeline";
 import type { CollisionBody, CollisionResult, ModelUse } from "./viewer/collision";
 import { partCollides, startDependentOf } from "./viewer/collision";
 import type { CollisionLineQuery } from "./viewer/collisionMarks";
-import type { CollisionComputeEnd, CollisionWitness, PauseWhy, ShardCost } from "./viewer/collisionWorker";
+import type { ClkReply, CollisionComputeEnd, CollisionWitness, PauseWhy, ShardCost, ShardExpect, ShardWord } from "./viewer/collisionWorker";
+import { CLK_EVERY_MS, CollisionProgressTelemetry } from "./viewer/collisionProgress";
+import { attachCameraMarks, noteCameraFrame } from "./guidedMarks";
 import { copyTrackForWorker } from "./viewer/colTrackCopy";
 import { freeHold, holdStep, type Hold, type HoldEvent, type HoldStep } from "./viewer/bakeHold";
 import { bakeFollowsOffsets, bakeKey, pathBehind, type BakeMode } from "./viewer/pathBasis";
@@ -370,6 +372,7 @@ let perspCam: THREE.PerspectiveCamera | null = null;
 let orthoCam: THREE.OrthographicCamera | null = null;
 const isOrtho = ref(false);
 let controls: OrbitControls | null = null;
+let _detachCameraMarks: (() => void) | null = null;
 let raf = 0;
 
 // Transform groups (logical)
@@ -3717,15 +3720,44 @@ function _colPreviousOf(prev: CollisionResult, version: number | null) {
   return null;
 }
 
+// The check's per-shard words and the clock exchange per worker instance
+// (plan guided v3 §3, v4 §2 — viewer/collisionProgress.ts): passive, always
+// on while a collision worker exists; never created for a measurement.
+const _colProgress = new CollisionProgressTelemetry({
+  now: () => performance.timeOrigin + performance.now(),
+  emit: (kind, fields) => emitTelemetry(kind, fields),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+});
+let _colClkTimer: ReturnType<typeof setInterval> | undefined;
+function _colClkExchange(w: Worker) {
+  if (_colWorker !== w) return;
+  try { w.postMessage({ clk: _colProgress.beginExchange() }); } catch { /* a worker mid-teardown: no exchange */ }
+}
+/** The worker is gone (or replaced): its relations and words go with it. */
+function _colProgressEnd() {
+  clearInterval(_colClkTimer);
+  _colClkTimer = undefined;
+  _colProgress.reset();
+}
+
 function _colGetWorker(): Worker {
   if (!_colWorker) {
     const w = new Worker(new URL("./viewer/collisionWorker.ts", import.meta.url), { type: "module" });
     _colWorker = w;
     _colModelSent = null;   // a fresh worker holds no model
+    _colProgressEnd();      // a new worker: its instances start afresh
+    _colClkExchange(w);
+    _colClkTimer = setInterval(() => _colClkExchange(w), CLK_EVERY_MS);
     _colWorker.onmessage = (ev: MessageEvent) => {
       // a terminated worker's late word (the simulation switched off) is no one's
       if (_colWorker !== w) return;
       const m = ev.data as ColMessage;
+      // the instances' own words, the expected set and the clock answers
+      // (plan guided v3 §3, v4 §2): telemetry only, before anything else
+      if (m.word) { _colProgress.noteWord(m.id, m.word); return; }
+      if (m.expect) { _colProgress.noteExpect(m.id, m.expect); return; }
+      if (m.clkReply) { _colProgress.noteClkReply(m.clkReply); return; }
       // a witness check's slices, whatever became of its request (Codex R185)
       if (m.witness) { _colNoteWitness(m.id, m.witness); return; }
       // its shards' regular compute ends (plan checks v3 §3.1)
@@ -3768,6 +3800,7 @@ function _colGetWorker(): Worker {
 /** A message of the collision worker — `firstTouch` set here: it brings
  *  the request's first touch interval. */
 type ColMessage = { id: number; witness?: CollisionWitness; computeEnd?: CollisionComputeEnd; model?: ModelUse; shard?: number | null;
+                    word?: ShardWord; expect?: ShardExpect; clkReply?: ClkReply;
                     costs?: ShardCost[]; progress?: number; partial?: CollisionResult; firstTouch?: boolean; error?: string; result?: CollisionResult;
                     needBodies?: boolean; cancelled?: boolean; stopped?: boolean; contacts?: StoreDelta[]; contactPairs?: Array<[string, string]>;
                     heldCoverage?: { generation: number; covered: number[] } };
@@ -4402,6 +4435,7 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep, own?: Own
   if (!run?.keepShown) collisionContext.value = _colPendingCtx;
   _colReqMeta = { maxShards: req.msg.maxShards ?? null, sliceMs: req.msg.sliceMs ?? null, range: run?.range?.from ?? null };
   _colReqRunGen = run?.gen ?? null;
+  _colProgress.noteRequest(id, run?.gen != null ? "run" : "idle", run?.gen ?? null);
   if (witness) {
     _colWitnessReqs.set(id, { kind: run?.gen != null ? "run" : "idle", gen: run?.gen ?? null, range: run?.range?.from ?? null });
     if (_colWitnessReqs.size > 8) _colWitnessReqs.delete(_colWitnessReqs.keys().next().value as number);
@@ -4809,6 +4843,7 @@ function _simulationOff() {
   _colWorker = null;
   _colModelSent = null;
   w?.terminate();
+  _colProgressEnd();
   _colSide = null;
   collisionSideFirst.value = null;
   collisionRun.value = null;
@@ -5611,6 +5646,7 @@ function animate() {
   if (props.active === false) return; // paused — don't schedule next frame
   raf = requestAnimationFrame(animate);
   recordRafTick();   // render-loop cadence + GPU fence poll (viewerPerf)
+  noteCameraFrame(); // a camera change of this frame, once (guidedMarks)
 
   // Apply pending state before render (natural frame dropping —
   // if multiple status updates arrive between frames, only the latest is used).
@@ -5789,6 +5825,9 @@ onMounted(() => {
 
   // Render-on-demand: any user-initiated camera move flags a render.
   controls.addEventListener("change", requestRender);
+  // The page's camera marks (plan guided v3 §2): real changes inside held
+  // gestures — passive, the same with and without a check.
+  _detachCameraMarks = attachCameraMarks(controls);
   // (A running collision check does NOT pause while the camera moves — it
   // used to, for the GPU side of a busy browser, 2026-09-10; the operator
   // decided on 2026-11-26 that the check runs through. README: no check on
@@ -5889,6 +5928,7 @@ onUnmounted(() => {
   _pfLoadedFor = null;
   _colWorker?.terminate();
   _colWorker = null;
+  _colProgressEnd();
   resizeObs?.disconnect();
   resizeObs = null;
   _hudFitObs?.disconnect();
@@ -5897,6 +5937,8 @@ onUnmounted(() => {
   if (_tweenRaf) cancelAnimationFrame(_tweenRaf);
   _tweenRaf = 0;
 
+  _detachCameraMarks?.();
+  _detachCameraMarks = null;
   controls?.dispose();
 
   window.__viewerLeakProbe = undefined;

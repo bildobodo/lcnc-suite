@@ -19,6 +19,7 @@ import { ContactStore, NONE, type StoreDelta } from "./contactStore";
 import { buildContactView, contactBands, lineMark, targetAt, tintAt, trackLineAt, viewCounts } from "./contactView";
 import { shownContactView } from "./shownContacts";
 import { ContactPublisher, contactOwners, type GenerationTables } from "./contactPublisher";
+import { CLK_EVERY_MS, CollisionProgressTelemetry } from "./collisionProgress";
 
 function viewerFns(names: string[], prelude: string, refs: Record<string, unknown>, exports: string[] = []): Record<string, any> {
   const file = fs.readFileSync(path.resolve(__dirname, "../ThreeViewer.vue"), "utf8");
@@ -43,7 +44,11 @@ const result = (over: Partial<CollisionResult> = {}): CollisionResult => ({
  *  calls, as written, over the refs they read: `post` hands the handler a
  *  worker message; the publisher holds the request's tables (plan 3.6). */
 function owner() {
-  return viewerFns(["_colGetWorker", "_colOnMessage", "_colKick", "_colEmitMarks", "_intervalRows"], `
+  // (the per-shard words and the clock exchange of the worker, plan guided
+  // v3 §3 / v4 §2: the handler's first stop, as written — no timer runs here)
+  return viewerFns(["_colProgress", "_colClkTimer", "_colClkExchange", "_colProgressEnd",
+                    "_colGetWorker", "_colOnMessage", "_colKick", "_colEmitMarks", "_intervalRows"], `
+    const setInterval = () => 0, clearInterval = () => {};
     let _colWorker = null, _colModelSent = null, _colSide = null, _colReqId = 12, _colKeepShown = false;
     let _colPartialReq = null;
     const contactViewFor = () => null, _lineRunsOf = () => null, colShown = { value: null };
@@ -74,7 +79,7 @@ function owner() {
     const shown = () => collisionPartial.value;
     const keepShown = (on) => { _colKeepShown = on; };
     const pubs = () => publications;`,
-    { ContactPublisher }, ["post", "posted", "shown", "keepShown", "pubs", "emitted", "slow", "sideCalls", "setSide"]);
+    { ContactPublisher, CollisionProgressTelemetry, CLK_EVERY_MS }, ["post", "posted", "shown", "keepShown", "pubs", "emitted", "slow", "sideCalls", "setSide"]);
 }
 /** Request `id`'s sweep side (generation 0): `add` appends a stay of pair 0
  *  — with a touch interval or a near miss — and gives its delta. */
@@ -411,5 +416,18 @@ describe("a running check's word is marked running, its result is not (operator 
   it("the entry move's side: running while its first touch is all there is, not once its result came", () => {
     expect(fns("entryRunning")._colViewSpec(side)?.side).toMatchObject({ running: true });
     expect(fns("entryDone")._colViewSpec(side)?.side?.running).toBeUndefined();
+  });
+});
+
+describe("a shard's own word, the expected set and a clock answer through the viewer's worker handler (plan guided v3 §3)", () => {
+  it("go to the telemetry only — never into the publisher or the check's live state", () => {
+    const ui = owner();
+    ui.post({ id: 12, progress: 0.1, partial: result({ notes: ["n"], uncertified: "n" }) });
+    const pubs = ui.pubs(), shown = ui.shown();
+    ui.post({ id: 12, expect: { k: 2, instance: "co", gen: 0 } });
+    ui.post({ id: 12, word: { shard: 0, instance: "A", gen: 0, wseq: 1, wt: 1, progress: 0.9, state: "computing" } });
+    ui.post({ clkReply: { n: 1, instance: "A", w: 5, shard: 0 } });
+    expect(ui.pubs(), "nothing published").toBe(pubs);
+    expect(ui.shown(), "the shown partial unchanged").toBe(shown);
   });
 });

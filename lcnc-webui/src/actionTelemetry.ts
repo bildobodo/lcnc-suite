@@ -1,0 +1,293 @@
+// One passive row per Start / Pause / Resume / Abort the PAGE sends or a
+// tap on its button that sent nothing (plan guided v2 §1, v3 §4; Codex
+// R562 MT562-02, R563) — `browser.action`, always on, the same in a
+// baseline and a check. Times on the perf rows' clock (guidedMarks
+// `pageClock`):
+//
+//   t_down / t_up — the button's pointerdown / pointerup (the events' own
+//                   stamps, a passive capture listener that reads only);
+//   t_fire        — the command handed to the transport (`send` / `sendStop`);
+//   t_sent_seen   — the page's RECEIPT of the WS worker's `sent` frame for
+//                   that req_id (a receipt, never the send time);
+//   t_reply       — the gateway's reply to that req_id received;
+//   t_status      — the flush that ADOPTS the first status showing the
+//                   effect (pause: paused; resume / start: running, not
+//                   paused; abort: the interpreter idle), with that status's
+//                   gateway stamp: its publication `gen` and `t_pub`
+//                   (trip_basis — every full and delta frame) and the latest
+//                   publication this page received BEFORE it (`prev`): the
+//                   poller reads a publication's status only after the
+//                   previous one was published, so the effect was RECORDED
+//                   after prev.t_pub (gateway monotonic) — the evaluator maps
+//                   that bound through the heartbeat relation.
+//
+// What the page saw at the fire rides along (the state, whether it already
+// showed the effect, the run, the connection). A tap whose command was not
+// sent (a closed gate, a hold let go early) is `not_fired`; a send the
+// transport did not take `unsent` / `dropped` / `send_failed`; no reply or
+// no effect within FINISH_MS is said as such. The driver's own commands go
+// through no page and can never fill a row.
+//
+// Fire-and-forget: every hook is called AFTER the command was handed over,
+// inside a try/catch — nothing here delays, merges or awaits a stop.
+import { emitTelemetry } from "./ws/telemetry";
+import { nextMarkSeq, pageClock } from "./guidedMarks";
+import { INTERP_IDLE, INTERP_PAUSED, INTERP_READING, INTERP_WAITING } from "./lcnc";
+import { connectionEpoch, onStatusAdopted, runBasis, status } from "./ws/statusStore";
+
+export type ActionName = "start" | "pause" | "resume" | "abort";
+/** The commands a row is kept for. */
+export const ACTION_OF_CMD: Readonly<Record<string, ActionName>> = {
+  cycle_start: "start", cycle_pause: "pause", cycle_resume: "resume", abort: "abort",
+};
+/** The catalog's button types (MachineBtn `data-control`) of those actions. */
+export const ACTION_OF_CONTROL: Readonly<Record<string, ActionName>> = {
+  start: "start", startAsk: "start", pause: "pause", resume: "resume", abort: "abort", bannerAbort: "abort",
+};
+/** A record ends this long after its fire without reply and effect. */
+export const FINISH_MS = 10_000;
+/** A press binds a fire up to this long after its release (a click). */
+const PRESS_BIND_MS = 1500;
+
+const r1 = (x: number | null | undefined) => (x == null ? null : Math.round(x * 10) / 10);
+
+export interface StatusLike { data?: Record<string, any>; trip_basis?: { gen?: unknown; t_pub?: unknown } }
+
+/** Does this status show the action's effect? */
+export function showsEffect(action: ActionName, st: StatusLike | null | undefined): boolean {
+  const d = st?.data;
+  if (!d) return false;
+  const interp = d.interp_state;
+  const paused = d.paused ?? interp === INTERP_PAUSED;
+  const running = !paused && (interp === INTERP_READING || interp === INTERP_WAITING);
+  if (action === "pause") return paused === true;
+  if (action === "abort") return interp === INTERP_IDLE && !paused;
+  return running;   // start, resume
+}
+
+function stateOf(st: StatusLike | null | undefined): Record<string, unknown> | null {
+  const d = st?.data;
+  if (!d) return null;
+  return { interp: d.interp_state ?? null, paused: d.paused ?? null, task_mode: d.task_mode ?? null, task_state: d.task_state ?? null };
+}
+
+interface Press { action: ActionName; control: string; pointer: number; t_down: number; t_up: number | null;
+  cancelled: boolean; disabled: boolean; bound: boolean; timer: ReturnType<typeof setTimeout> | null }
+interface Rec {
+  action: ActionName; cmd: string; req_id: string | null; via: string; press: Press | null;
+  t_fire: number; t_sent_seen: number | null; t_reply: number | null; reply: Record<string, unknown> | null;
+  transport: string | null; t_status: number | null; status: Record<string, unknown> | null;
+  before: Record<string, unknown> | null; effect_at_fire: boolean; gen_at_fire: number | null;
+  run: unknown; conn: number | null; timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** What the page holds now: the adopted status, the run it knows, the
+ *  connection epoch (statusStore — read, never written). */
+const _page = {
+  status: (): StatusLike | null => status.value as StatusLike | null,
+  run: (): unknown => runBasis.value ? { id: runBasis.value.runId, state: runBasis.value.state } : null,
+  conn: (): number | null => connectionEpoch(),
+};
+
+const _presses: Press[] = [];
+const _pending = new Map<string, Rec>();
+/** Publications received (gen → t_pub, gateway monotonic s): the lower
+ *  bound of a status' recording is the latest one before it. */
+const _pubs: Array<{ gen: number; t_pub: number }> = [];
+const PUBS_KEEP = 64;
+
+/** The row, once; a failing sink is swallowed here (every path — a timer's
+ *  too — goes through this: telemetry never throws into the page). */
+function emitRec(rec: Rec, outcome: string): void {
+  if (rec.timer) clearTimeout(rec.timer);
+  if (rec.req_id) _pending.delete(rec.req_id);
+  const p = rec.press;
+  try { emitTelemetry("action", {
+    seq: nextMarkSeq(), action: rec.action, cmd: rec.cmd, req_id: rec.req_id, via: rec.via, outcome,
+    t_down: r1(p?.t_down), t_up: r1(p?.t_up), t_fire: r1(rec.t_fire), t_sent_seen: r1(rec.t_sent_seen),
+    t_reply: r1(rec.t_reply), reply: rec.reply, transport: rec.transport, t_status: r1(rec.t_status), status: rec.status,
+    before: rec.before, effect_at_fire: rec.effect_at_fire, gen_at_fire: rec.gen_at_fire, run: rec.run ?? null, conn: rec.conn,
+  }); } catch { /* telemetry only */ }
+}
+
+function settle(rec: Rec): void {
+  const r = rec.reply;
+  if (r === null) return;
+  // the start question (`ask`): the consent is its own send — its own row
+  if (r.ask === true) { emitRec(rec, "ask"); return; }
+  if (r.joined === true) { emitRec(rec, "joined"); return; }
+  if (r.ok === false) { emitRec(rec, "refused"); return; }
+  if (rec.t_status !== null) emitRec(rec, "done");
+}
+
+// ── presses (a passive capture listener that only reads) ──
+function controlOf(e: Event): { el: Element; control: string; action: ActionName } | null {
+  const t = e.target as Element | null;
+  const el = t?.closest?.("[data-control]") ?? null;
+  const control = el?.getAttribute("data-control") ?? "";
+  const action = ACTION_OF_CONTROL[control];
+  return el && action ? { el, control, action } : null;
+}
+
+function endPress(p: Press): void {
+  const i = _presses.indexOf(p);
+  if (i >= 0) _presses.splice(i, 1);
+  if (p.timer) clearTimeout(p.timer);
+  if (!p.bound) {
+    try {
+      emitTelemetry("action", { seq: nextMarkSeq(), action: p.action, control: p.control, outcome: "not_fired",
+                                t_down: r1(p.t_down), t_up: r1(p.t_up), cancelled: p.cancelled, disabled: p.disabled,
+                                conn: _page.conn() });
+    } catch { /* telemetry only */ }
+  }
+}
+
+export function onPointerDown(e: PointerEvent): void {
+  try {
+    const c = controlOf(e);
+    if (!c) return;
+    const disabled = (c.el as HTMLButtonElement).disabled === true || c.el.getAttribute("aria-disabled") === "true";
+    _presses.push({ action: c.action, control: c.control, pointer: e.pointerId, t_down: pageClock(e.timeStamp), t_up: null,
+                    cancelled: false, disabled, bound: false, timer: null });
+    while (_presses.length > 8) endPress(_presses[0]!);
+  } catch { /* telemetry never disturbs a press */ }
+}
+
+export function onPointerUp(e: PointerEvent): void {
+  try {
+    for (const p of [..._presses]) {
+      if (p.pointer !== e.pointerId || p.t_up !== null) continue;
+      p.t_up = pageClock(e.timeStamp);
+      p.cancelled = e.type === "pointercancel";
+      // a hold fired while held: its row has the release now; a click fires
+      // right after the release
+      if (p.bound) endPress(p);
+      else p.timer = setTimeout(() => endPress(p), PRESS_BIND_MS);
+    }
+  } catch { /* telemetry never disturbs a press */ }
+}
+
+/** The press a fire of `action` belongs to: the latest unbound one of that
+ *  action still held or released within PRESS_BIND_MS. */
+function pressFor(action: ActionName, now: number): Press | null {
+  for (let i = _presses.length - 1; i >= 0; i--) {
+    const p = _presses[i]!;
+    if (p.action !== action || p.bound) continue;
+    if (p.t_up === null || now - p.t_up <= PRESS_BIND_MS) return p;
+  }
+  return null;
+}
+
+// ── the command's life ──
+/** `cmd` was handed to the transport (req_id) or not (null). Called after
+ *  the send returned. */
+export function noteActionFire(cmd: string, reqId: string | null): void {
+  try {
+    const action = ACTION_OF_CMD[cmd];
+    if (!action) return;
+    const now = pageClock();
+    const press = pressFor(action, now);
+    if (press) {
+      press.bound = true;
+      // released already (a click): its part is done; a hold keeps it until up
+      if (press.t_up !== null) endPress(press);
+    }
+    const st = _page.status();
+    const gen = typeof st?.trip_basis?.gen === "number" ? st.trip_basis.gen : null;
+    const rec: Rec = { action, cmd, req_id: reqId, via: press ? "pointer" : "other", press, t_fire: now, t_sent_seen: null,
+                       t_reply: null, reply: null, transport: null, t_status: null, status: null, before: stateOf(st),
+                       effect_at_fire: showsEffect(action, st), gen_at_fire: gen, run: _page.run(),
+                       conn: _page.conn(), timer: null };
+    if (reqId === null) { emitRec(rec, "unsent"); return; }
+    _pending.set(reqId, rec);
+    rec.timer = setTimeout(() => emitRec(rec, rec.reply === null ? "no_reply" : "no_effect"), FINISH_MS);
+    while (_pending.size > 16) { const first = _pending.values().next().value as Rec; emitRec(first, "evicted"); }
+  } catch { /* telemetry never disturbs a send */ }
+}
+
+/** The WS worker's transport word for a req_id. */
+export function noteActionTransport(reqId: unknown, t: "sent" | "dropped" | "send_failed"): void {
+  try {
+    const rec = typeof reqId === "string" ? _pending.get(reqId) : undefined;
+    if (!rec) return;
+    if (t === "sent") { rec.t_sent_seen = pageClock(); rec.transport = "sent"; return; }
+    rec.transport = t;
+    emitRec(rec, t);
+  } catch { /* telemetry only */ }
+}
+
+/** The gateway's reply to a req_id. */
+export function noteActionReply(reqId: unknown, msg: Record<string, any>): void {
+  try {
+    const rec = typeof reqId === "string" ? _pending.get(reqId) : undefined;
+    if (!rec) return;
+    rec.t_reply = pageClock();
+    rec.reply = { ok: msg.ok !== false, ...(msg.error ? { error: String(msg.error).slice(0, 120) } : {}),
+                  ...(msg.ask ? { ask: true } : {}), ...(msg.joined != null ? { joined: true } : {}) };
+    settle(rec);
+  } catch { /* telemetry only */ }
+}
+
+/** A status frame received (before its flush): its publication's stamp. */
+export function noteStatusReceived(msg: StatusLike): void {
+  try {
+    const gen = msg.trip_basis?.gen, tp = msg.trip_basis?.t_pub;
+    if (typeof gen !== "number" || typeof tp !== "number") return;
+    if (_pubs.length && _pubs[_pubs.length - 1]!.gen >= gen) {
+      // a new gateway (gen restarts): only this one's publications count
+      if (_pubs[_pubs.length - 1]!.gen > gen) _pubs.length = 0; else return;
+    }
+    _pubs.push({ gen, t_pub: tp });
+    if (_pubs.length > PUBS_KEEP) _pubs.shift();
+  } catch { /* telemetry only */ }
+}
+
+/** The flush adopted `st` (now `status.value`) — statusStore calls it. */
+export function noteStatusAdopted(st: StatusLike): void {
+  if (_pending.size === 0) return;
+  try {
+    const now = pageClock();
+    const gen = typeof st.trip_basis?.gen === "number" ? st.trip_basis.gen : null;
+    const tp = typeof st.trip_basis?.t_pub === "number" ? st.trip_basis.t_pub : null;
+    let prev: { gen: number; t_pub: number } | null = null;
+    if (gen !== null) for (const p of _pubs) if (p.gen < gen && (!prev || p.gen > prev.gen)) prev = p;
+    for (const rec of [..._pending.values()]) {
+      if (rec.t_status !== null || !showsEffect(rec.action, st)) continue;
+      rec.t_status = now;
+      rec.status = { gen, t_pub_ms: tp === null ? null : Math.round(tp * 1e6) / 1e3,
+                     prev_gen: prev?.gen ?? null, prev_t_pub_ms: prev ? Math.round(prev.t_pub * 1e6) / 1e3 : null,
+                     state: stateOf(st) };
+      settle(rec);
+    }
+  } catch { /* telemetry only */ }
+}
+
+/** The connection closed: what waits for a reply gets none on it. */
+export function noteActionConnectionLost(): void {
+  try { for (const rec of [..._pending.values()]) emitRec(rec, rec.reply === null ? "connection_lost" : "no_effect"); }
+  catch { /* telemetry only */ }
+}
+
+const _offAdopted = onStatusAdopted(st => noteStatusAdopted(st as StatusLike));
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
+  window.addEventListener("pointerup", onPointerUp, { capture: true, passive: true });
+  window.addEventListener("pointercancel", onPointerUp, { capture: true, passive: true });
+}
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    _offAdopted();
+    window.removeEventListener("pointerdown", onPointerDown, { capture: true });
+    window.removeEventListener("pointerup", onPointerUp, { capture: true });
+    window.removeEventListener("pointercancel", onPointerUp, { capture: true });
+  });
+}
+
+/** Test helper. */
+export function resetActionTelemetry(): void {
+  for (const p of [..._presses]) if (p.timer) clearTimeout(p.timer);
+  _presses.length = 0;
+  for (const r of _pending.values()) if (r.timer) clearTimeout(r.timer);
+  _pending.clear();
+  _pubs.length = 0;
+}

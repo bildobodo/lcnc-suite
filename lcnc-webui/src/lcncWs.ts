@@ -25,6 +25,8 @@ import { applyHalshowSnapshot, applyHalshowUpdate, resetHalshow } from "./ws/hal
 import { emitTelemetry } from "./ws/telemetry";
 import { macroFilesVersion } from "./macroFiles";
 import { noteClockExchange, noteHeartbeatReply, noteHeartbeatSentAt, receiptOnPage, resetClockRelation } from "./viewerPerf";
+import { ACTION_OF_CMD, noteActionConnectionLost, noteActionFire, noteActionReply, noteActionTransport,
+         noteStatusReceived } from "./actionTelemetry";
 import {
   buildWsUrl, captureArmedForResume, connectTransport, rebindTransport,
   persistArmedForReload, postWorkerConfig, postWorkerProbe, sendCommand, setTransportVisEpoch, terminateTransport,
@@ -102,6 +104,8 @@ const _onVisibility = () => {
   emitTelemetry("tab.visibility", {
     visibilityState: document.visibilityState,
     hidden,
+    // on the perf rows' clock (plan guided v2 §1): the page's own edge
+    t: Math.round((performance.timeOrigin + performance.now()) * 10) / 10,
   });
   // A new visibility epoch (plan checks v3 §2): the collision start
   // admission closes until a status recorded for it is adopted.
@@ -189,6 +193,7 @@ function onWorkerMessage(m: any) {
       captureArmedForResume(armed.value);
       connectionGone();
       endStopsSentOn();   // a reply sent for on this connection cannot come (R525 MT-I66)
+      noteActionConnectionLost();   // passive telemetry (after the page's own handling)
       // The binding ends with its connection too (Codex R339 SS-I02): what
       // was not saved does not go to the next connection, and nothing acts
       // or saves on the device's settings until the next connection's
@@ -289,12 +294,14 @@ function onWorkerMessage(m: any) {
         // only — ONE channel per trigger.
         emitTelemetry("ws.dropped_command", { cmd: m.msg, req_id: m.req_id ?? null });
         const tracked = noteTransport(m.req_id, "dropped");
+        noteActionTransport(m.req_id, "dropped");
         pushMessage(OPERATOR_ERROR, `Command dropped — not connected: ${m.msg}`, tracked ? "log" : "notify");
       } else if (m.kind === "send_failed") {
         // send() threw on an OPEN socket (died mid-send) — the command is
         // as lost as a dropped one; give it the same operator visibility.
         emitTelemetry("ws.send_failed", { cmd: m.msg, req_id: m.req_id ?? null });
         const tracked = noteTransport(m.req_id, "send_failed");
+        noteActionTransport(m.req_id, "send_failed");
         pushMessage(OPERATOR_ERROR, `Command send failed — connection lost: ${m.msg}`, tracked ? "log" : "notify");
       } else {
         emitTelemetry("ws.worker_error", { kind: m.kind, msg: m.msg });
@@ -307,6 +314,7 @@ function onWorkerMessage(m: any) {
 
     case "sent":
       noteTransport(m.req_id, "sent");
+      noteActionTransport(m.req_id, "sent");   // passive: the page's receipt of `sent`
       break;
   }
 }
@@ -375,6 +383,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
     if (msg.type === "status") {
       // a heartbeat's answer: the round trip timed in the worker (viewerPerf)
       if (msg.timing) noteHeartbeatReply(rx, msg.timing.server_ms, msg.timing.hb_seq, msg.timing.g_mono_ms, msg.timing.g_pid);
+      noteStatusReceived(msg);   // its publication's stamp (the action rows' recording bound)
       // its age runs from the worker's receipt, at its earliest time on this
       // page's clock (the two-way relation, Codex R186) — none without one
       handleStatusMessage(msg, receiptOnPage(rx));
@@ -390,6 +399,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       const awaited = typeof msg.req_id === "string" ? _awaited.get(msg.req_id) : undefined;
       awaited?.(msg);
       const ownedStop = noteStopReply(msg.req_id);   // a stop's button owns its reply (R525 MT-I66)
+      noteActionReply(msg.req_id, msg);   // passive telemetry (Start/Pause/Resume/Abort rows)
       // A reply to one of this tab's OWN settings saves names the section's
       // new revision — or, when another writer changed it since (stale), its
       // current state (settings split, SS334-06). A save into another
@@ -476,7 +486,12 @@ export function send(obj: WsCommand): string | null {
   // Mutating/motion commands must not be queued+replayed across a reconnect
   // (issue #18); the worker drops them if the socket is closed.
   const req_id = nextReqId();
-  const posted = sendCommand(JSON.stringify({ ...obj, req_id }), obj.cmd, !isQueueSafe(obj.cmd));
+  // a Start / Pause / Resume / Abort: the worker says `sent` for it too (the
+  // action row's receipt, plan guided v3 §4) — nothing else changes for it
+  const action = ACTION_OF_CMD[obj.cmd] !== undefined;
+  const posted = sendCommand(JSON.stringify({ ...obj, req_id }), obj.cmd, !isQueueSafe(obj.cmd),
+                             action ? req_id : undefined, action);
+  if (action) noteActionFire(obj.cmd, posted ? req_id : null);   // after the hand-over
   return posted ? req_id : null;
 }
 
@@ -624,6 +639,7 @@ export function sendStop(obj: WsCommand, timeoutMs = STOP_REPLY_MS): Promise<Sto
       else if (replyGone) finish({ kind: "no_reply" });
     });
     const posted = sendCommand(JSON.stringify({ ...obj, req_id: reqId }), obj.cmd, !isQueueSafe(obj.cmd), reqId, true);
+    noteActionFire(obj.cmd, posted ? reqId : null);   // passive, after the hand-over
     if (!posted) finish({ kind: "not_sent" });   // no worker: nothing can come back (R506)
   });
 }

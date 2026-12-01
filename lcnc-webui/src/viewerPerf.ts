@@ -94,6 +94,7 @@
 
 import { emitTelemetry } from './ws/telemetry';
 import { StallWindow } from './stallWindow';
+import { buildId, markState } from './guidedMarks';
 
 const WINDOW_MS = 3000;   // one summary per 3 s of activity
 const JANK_MS = 50;       // a status-frame gap over this counts as a hiccup
@@ -244,6 +245,10 @@ function _spanFields(): Record<string, unknown> {
 const CLK_SLACK_MS = 4;    // two coarsened stamps (timeOrigin and now, ≤ 1 ms each) on either side
 let _clkL = -Infinity, _clkU = Infinity, _clkValid = false;
 let _clkN = 0, _clkConflicts = 0, _ageUnbound = 0;
+// The relation's generation (plan guided v4 §1): +1 whenever it starts anew
+// — a new worker, a contradiction — never reset, so a relation restarted
+// and re-validated inside one window shows in the row.
+let _clkGen = 0;
 
 // Input delay.
 const _inDelayH = new Map<number, number>();
@@ -287,6 +292,14 @@ let _context: (() => Record<string, unknown>) | null = null;
 export function setViewerPerfContext(fn: (() => Record<string, unknown>) | null): void {
   _context = fn;
 }
+
+// The page's identity for a row (plan guided v2 §2): the device profile it is
+// bound to and its connection epoch — registered by the app (App.vue).
+let _pageInfo: (() => { device: string | null; conn: number }) | null = null;
+export function setViewerPerfPage(fn: (() => { device: string | null; conn: number }) | null): void {
+  _pageInfo = fn;
+}
+let _build: string | null = null;
 
 export function setViewerPerfEnabled(on: boolean): void {
   _enabled = on;
@@ -391,6 +404,7 @@ export function noteHeartbeatReply(rxEpochMs: unknown, serverMs: unknown, hbSeq?
 /** A new WS worker: no clock relation to it yet. */
 export function resetClockRelation(): void {
   _clkL = -Infinity; _clkU = Infinity; _clkValid = false;
+  _clkGen++;
 }
 
 /** One exchange: the page sent at `p0` (its clock), the worker stamped `w`
@@ -402,7 +416,7 @@ export function noteClockExchange(p0: unknown, w: unknown, p1: number): void {
   if (!_enabled || typeof p0 !== 'number' || typeof w !== 'number' || !(p1 >= p0)) return;
   const lo = w - p1 - CLK_SLACK_MS, hi = w - p0 + CLK_SLACK_MS;
   _clkN++;
-  if (_clkValid && (lo > _clkU || hi < _clkL)) { _clkConflicts++; _clkValid = false; }
+  if (_clkValid && (lo > _clkU || hi < _clkL)) { _clkConflicts++; _clkValid = false; _clkGen++; }
   if (!_clkValid) { _clkL = lo; _clkU = hi; _clkValid = true; return; }
   _clkL = Math.max(_clkL, lo); _clkU = Math.min(_clkU, hi);
 }
@@ -618,6 +632,7 @@ export function flushViewerPerf(): void {
     clk_l: _clkValid ? +_clkL.toFixed(3) : null,
     clk_u: _clkValid ? +_clkU.toFixed(3) : null,
     clk_conflicts: _clkConflicts,
+    clk_gen: _clkGen,              // the relation's generation (a restart shows)
     age_unbound: _ageUnbound,      // receipts not put on the page's clock (no relation yet): not aged
     ..._spanFields(),              // main-thread spans of an offset change (span_<name>: {n, sum, max})
     // input: press → first listener (and, Event Timing, the presses ≥ 16 ms to the next paint)
@@ -657,6 +672,12 @@ export function flushViewerPerf(): void {
       gpu_dropped: _gpuDropped,    // renders not fenced (cap) + fences abandoned (lost context)
     } : {}),
     heap_used_mb: _heapUsedMb(),   // null on non-Chromium
+    // the page (plan guided v2 §2): its build, device and connection, and
+    // what its marks say at the window's end (the mark counter, dialogs open,
+    // a camera gesture held, the simulation as adopted)
+    build: _build ?? (_build = buildId()),
+    ...(_pageInfo?.() ?? { device: null, conn: null }),
+    marks: markState(),
     ...(_context?.() ?? {}),
   });
   _winStart = winEnd;

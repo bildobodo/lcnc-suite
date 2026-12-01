@@ -247,6 +247,9 @@ function onHoldPointerDown(e: PointerEvent) {
       // only when it decided (holdGesture.ts), never derived from held_ms
       emitTelemetry('hold.refused', {
         type: props.type, why, held_ms: Math.round(heldMs),
+        // on the perf rows' clock (plan guided v2 §2): a remote page's refusal
+        // is placed in its phase by its own stamp, never the gateway's receipt
+        t: Math.round((performance.timeOrigin + performance.now()) * 10) / 10,
         ...(gapMs !== undefined ? { gap_ms: Math.round(gapMs) } : {}),
       });
     },

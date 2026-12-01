@@ -563,6 +563,18 @@ export function noteConnectionEdge(): void {
   _conn++;
   _admitted = null;
 }
+/** The page's connection epoch (each open and close counts) — telemetry
+ *  binds a row to the connection it was made on. */
+export function connectionEpoch(): number {
+  return _conn;
+}
+/** Called in every flush that ADOPTS a status (after `status.value` is it),
+ *  for passive telemetry (actionTelemetry.ts). Returns the unsubscribe. */
+const _adoptListeners = new Set<(st: WsStatus) => void>();
+export function onStatusAdopted(fn: (st: WsStatus) => void): () => void {
+  _adoptListeners.add(fn);
+  return () => { _adoptListeners.delete(fn); };
+}
 /** May a NEW collision check start now (plan checks v3 §2.2)? */
 export function startAdmitted(): boolean {
   return !!_admitted && _admitted.conn === _conn && _admitted.epoch === _visEpoch && !_pageHidden;
@@ -863,6 +875,9 @@ function _flushPending(): void {
     // adopted together: the status and that it is this connection's
     statusFresh.value = _pendingGen === _connGen;
     _pendingStatus = null;
+    for (const fn of _adoptListeners) {
+      try { fn(st); } catch (e) { console.error("[status] adoption listener failed:", e); }
+    }
     if (qualifies && !startAdmitted()) {
       _admitted = { conn: _conn, epoch: _visEpoch };
       for (const fn of _admitListeners) {

@@ -76,6 +76,7 @@ const entry: DialogEntry = {
   id, kind: props.kind, el: () => box.value,
   initial: () => (box.value ? initialTarget(box.value) : null),
   opener: takeOpener(),
+  title: props.title ?? null,
 };
 pushDialog(entry);
 // The dialog underneath (or the panels) — its input helper pauses.

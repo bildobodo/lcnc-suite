@@ -13,6 +13,7 @@
 // that forgot to register shows up as a mismatch, never as a silent gap.
 import { computed, getCurrentInstance, onUnmounted, ref, shallowReactive, watch, type Ref } from "vue";
 import { focusReturn, helperOpen, setFocusFallback } from "./inputSession";
+import { noteDialog } from "./guidedMarks";
 
 const openCount = ref(0);
 
@@ -60,6 +61,9 @@ export interface DialogEntry {
   /** The control focus returns to when this dialog closes. A LOWER dialog
    *  that closes first re-points it when it lay inside that dialog. */
   opener: HTMLElement | null;
+  /** Its title as given (the page's dialog marks name it; absent for a
+   *  title from a slot). */
+  title?: string | null;
 }
 const stack = shallowReactive<DialogEntry[]>([]);
 
@@ -75,6 +79,8 @@ const stack = shallowReactive<DialogEntry[]>([]);
 export function pushDialog(entry: DialogEntry): void {
   const firstFlow = stack.findIndex(e => e.kind === "flow");
   stack.splice(entry.kind === "flow" || firstFlow < 0 ? stack.length : firstFlow, 0, entry);
+  // the page's mark (plan guided v2 §1): passive, after the stack changed
+  try { noteDialog("open", entry, stack.length); } catch { /* telemetry never disturbs a dialog */ }
 }
 
 /** Remove a dialog; `wasTop` tells whether it was the operating position.
@@ -87,6 +93,7 @@ export function popDialog(id: string): { wasTop: boolean } {
   if (i < 0) return { wasTop: false };
   const [gone] = stack.splice(i, 1);
   const wasTop = i === stack.length;
+  try { noteDialog("closed", gone!, stack.length); } catch { /* telemetry never disturbs a dialog */ }
   const box = gone!.el();
   if (!wasTop && box) {
     for (let k = i; k < stack.length; k++) {
