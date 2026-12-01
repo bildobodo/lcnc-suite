@@ -1,0 +1,32 @@
+[
+  {
+    "name": "existing",
+    "command": [
+      "/home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3",
+      "-B",
+      "-m",
+      "pytest",
+      "-q",
+      "-p",
+      "no:cacheprovider",
+      "scripts/test_install_probe.py",
+      "--junitxml=/tmp/codex-r560-review/existing.xml"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "probes",
+    "command": [
+      "/home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3",
+      "-B",
+      "-m",
+      "pytest",
+      "-q",
+      "-p",
+      "no:cacheprovider",
+      "scripts/test_codex_r560.py",
+      "--junitxml=/tmp/codex-r560-review/probes.xml"
+    ],
+    "exit": 1
+  }
+]

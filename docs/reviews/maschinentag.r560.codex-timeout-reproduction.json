@@ -1,0 +1,13 @@
+{
+  "exception": "FileNotFoundError",
+  "message": "[Errno 2] No such file or directory: '/tmp/r560-vjepxxpb/run/report.json.tmp'",
+  "run_dir_exists": false,
+  "report_exists": false,
+  "pre_exists": false,
+  "gate_status": [
+    "FAIL",
+    [
+      "no probe report \u2014 the probe did not finish"
+    ]
+  ]
+}

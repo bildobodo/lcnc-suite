@@ -1,0 +1,61 @@
+{
+  "review": "R560",
+  "candidate": "ca6e39ec12a855614889cdd163bfee214a21c64f",
+  "files": [
+    {
+      "file": "maschinentag.r560.codex-audit.json",
+      "bytes": 2770,
+      "sha256": "22fccac3d201f9eec5c4cb6da484273be63b0e022a633e0ed92cf894edb26548"
+    },
+    {
+      "file": "maschinentag.r560.codex-existing.txt",
+      "bytes": 181,
+      "sha256": "78b2903b56faf3832b653cc6ccc6538f0f6b19a9a6c42a234262dcbcbd5ceb0a"
+    },
+    {
+      "file": "maschinentag.r560.codex-existing.xml",
+      "bytes": 12800,
+      "sha256": "0df682cc4a5c993cdbe94bed17acf58df7d2a102869c896fe53289e1f3d9f0ca"
+    },
+    {
+      "file": "maschinentag.r560.codex-gate.json",
+      "bytes": 3674,
+      "sha256": "463c233398dec69cda38089581302c558205de6bfefe18d81949d6bb481232d4"
+    },
+    {
+      "file": "maschinentag.r560.codex-probes.py",
+      "bytes": 4320,
+      "sha256": "f49eeb473d17b2cc329c491871674b0af724a527543ee547f0cda08bd8ed9f74"
+    },
+    {
+      "file": "maschinentag.r560.codex-probes.txt",
+      "bytes": 5579,
+      "sha256": "f1a7ad6115486df7226bb0a7b8d490204a0cb8c7d71ad83793fe9b17817990f4"
+    },
+    {
+      "file": "maschinentag.r560.codex-probes.xml",
+      "bytes": 6695,
+      "sha256": "da76267fc0c889077380aec0c9094f5b7e23c651742c20d7d0332e779fff369e"
+    },
+    {
+      "file": "maschinentag.r560.codex-restore-timeout-observed.json",
+      "bytes": 701,
+      "sha256": "41ffbcfb6b7002a104628ac374c626b4828da762d4c6bafedaf3851df03219d6"
+    },
+    {
+      "file": "maschinentag.r560.codex-results.json",
+      "bytes": 636,
+      "sha256": "7b0514568ecbe54c10334cf9caf60d05ce1436f54a289c37b2ff9b7526162bd5"
+    },
+    {
+      "file": "maschinentag.r560.codex-run.py",
+      "bytes": 721,
+      "sha256": "0a6b23da2b0ffb122f51ef9a03e5dde05422686e3a4e68227685c89ecead52e8"
+    },
+    {
+      "file": "maschinentag.r560.codex-timeout-reproduction.json",
+      "bytes": 313,
+      "sha256": "bfd19539feae3b0b467bf29b5f7e31dfcd2bc70ae603f6d5b5f85e295bfd0607"
+    }
+  ]
+}

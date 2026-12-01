@@ -1,0 +1,71 @@
+{
+  "review": "R560",
+  "review_branch": "feat/backlog-integration",
+  "review_document_head": "0ef5221f",
+  "base": "ff5ca865a94f6b23075c45eb236bd9cc2d4f5e0e",
+  "candidate": "ca6e39ec12a855614889cdd163bfee214a21c64f",
+  "candidate_files_sha256": {
+    "scripts/install_probe.py": "beb4ebe7fe6fa01b9e7119f7e75f40073dc8ee362894ae4d653efb2c3bb21761",
+    "scripts/test_install_probe.py": "5ade705835a19f4d3057e0195dd8643e1b042a03676dac5691e542d7afbff662",
+    "scripts/native_run.py": "4b1801492386c1fb3dca74357336001508f4d1956e026975c7744442b213b5e1",
+    "scripts/test_support/restore_lan.py": "1ae8c041088267a3de8c377c2ceaf049189c6098d7b8a953ab2d6dc04cf5d02c",
+    "scripts/test_support/system_host.py": "0bcf161418b5d219fa06871e85bacf5e902eb92f622beb4ff92910dd128c3f81",
+    "scripts/test_support/install_cases.py": "c4beccdc65cb73a4b02faf390365e3a46fc077f9b74d7c7d3810a1340186234c",
+    "scripts/test_support/heavy_lock.py": "17b4145063cb45e74827434ffca3e1640747675b5195041f725cee92e0feda09",
+    "scripts/test_native_stage.py": "69931ada878f0a0c84bbba794d8e6b63792c1d0fe4de1cfb93f6c23c165f94c7"
+  },
+  "working_copy": "/tmp/codex-r560-review/tree",
+  "source_edited": false,
+  "test_lock_command": [
+    "python3",
+    "-I",
+    "/tmp/codex-r560-review/tree/scripts/test_support/heavy_lock.py",
+    "--who",
+    "codex-r560-offline-review",
+    "--wait",
+    "45",
+    "--",
+    "python3",
+    "-B",
+    "/tmp/codex-r560-review/run.py"
+  ],
+  "live_services_touched": false,
+  "tests": {
+    "existing": {
+      "tests": "101",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "45.067"
+    },
+    "probes": {
+      "tests": "5",
+      "failures": "2",
+      "errors": "0",
+      "skipped": "0",
+      "time": "1.448"
+    }
+  },
+  "findings": [
+    {
+      "id": "MT-I82",
+      "severity": "P2",
+      "source": "scripts/install_probe.py:364-368 and 425-429",
+      "test": "test_main_lock_timeout_persists_reason_for_the_gate",
+      "result": "FAIL: FileNotFoundError; no persisted report; gate_status(None,None) has only the missing-report reason"
+    },
+    {
+      "id": "MT-I83",
+      "severity": "P2",
+      "source": "scripts/install_probe.py:360-368",
+      "test": "test_restore_timeout_is_not_relabelled_as_lock_refusal",
+      "result": "FAIL: after the FakeHost LAN stop and restart, restore TimeoutError becomes Refused/heavy-lock/nothing taken; owed marker remains"
+    }
+  ],
+  "limits": [
+    "Offline only; existing suite includes own loopback static-page browser checks, no native LinuxCNC",
+    "No full merge gate or real 1800-second timeout executed",
+    "FakeHost instruments the existing native_run/restore_lan path, not a live restore timeout",
+    "Gate plw-1 read and bound to candidate; not rerun"
+  ]
+}

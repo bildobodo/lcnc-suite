@@ -1,0 +1,119 @@
+{
+  "source": "/home/cnc/gate-tmp/plw-1.json",
+  "sha256": "c8532469cd7be790de58998c8a1f0081483e23b19ab9ee51512b64ae70695b5c",
+  "kind": "round",
+  "note": "install probe bounded lock wait (feat/probe-lock-wait ca6e39ec)",
+  "base": "ff5ca865a94f6b23075c45eb236bd9cc2d4f5e0e",
+  "head": "ca6e39ec12a855614889cdd163bfee214a21c64f",
+  "uncommitted": 0,
+  "plan": [
+    "selection-guards",
+    "lint",
+    "build",
+    "unit-light",
+    "backend"
+  ],
+  "env": {
+    "nproc": 6,
+    "arch": "aarch64",
+    "node": "v22.23.2",
+    "playwright": "Version 1.60.0"
+  },
+  "selection": {
+    "unmatched": [],
+    "unit": {
+      "light": "every unit file but HEAVY_UNIT — every round",
+      "heavy": [],
+      "heavy_reasons": [],
+      "changed": [],
+      "related": []
+    },
+    "browser": {
+      "run": [],
+      "reasons": [
+        "no path selects a browser spec"
+      ]
+    },
+    "backend": {
+      "run": true,
+      "reasons": [
+        "scripts/install_probe.py: scripts and their tests ride the backend gate",
+        "scripts/test_install_probe.py: scripts and their tests ride the backend gate"
+      ]
+    },
+    "firefox": {
+      "needed": false
+    },
+    "live": {}
+  },
+  "heavy_lock_wait_s": 0.0,
+  "verdict": "PASS",
+  "resources": {
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/plw-rg1.service",
+    "cpu_s": 714,
+    "memory_peak_mb": 2587
+  },
+  "checks": [
+    {
+      "name": "selection-guards",
+      "command": "/home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider /home/cnc/lcnc-suite-cam/scripts/test_select/test_selector.py",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 5
+    },
+    {
+      "name": "lint",
+      "command": "npm run lint",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 9
+    },
+    {
+      "name": "build",
+      "command": "npm run build",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 16
+    },
+    {
+      "name": "unit-light",
+      "command": "npx vitest run --exclude src/viewer/collisionContacts.test.ts --exclude src/viewer/collisionRangeOracle.test.ts --exclude src/viewer/sweepShards.test.ts --exclude src/viewer/contactViewCross.test.ts --exclude src/viewer/collisionLineSample.test.ts --exclude src/viewer/collisionOracle.test.ts --exclude src/viewer/collisionBounds.test.ts --exclude src/viewer/contactViewIndexed.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/plw-1.logs/unit-light.json --reporter=/home/cnc/lcnc-suite-cam/scripts/test_select/vitest_options_reporter.mjs",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 73,
+      "files": 204,
+      "tests": 3622,
+      "passed": 3622,
+      "failed": 0,
+      "skipped": 0,
+      "listed": 3622
+    },
+    {
+      "name": "backend",
+      "command": "/home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 /home/cnc/lcnc-suite-cam/scripts/test_suite.py offline --component backend --out-dir /home/cnc/gate-tmp/plw-1.logs/backend --run-id backend-3a89b6ae-e15c-402a-8ca1-b4409463723c",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 481,
+      "run": "backend-3a89b6ae-e15c-402a-8ca1-b4409463723c"
+    }
+  ],
+  "omitted": [
+    {
+      "check": "unit-heavy",
+      "reason": "no heavy file changed, reached or read for"
+    },
+    {
+      "check": "browser",
+      "reason": "no path selects a browser spec"
+    },
+    {
+      "check": "firefox-core",
+      "reason": "no path selects the Firefox core"
+    },
+    {
+      "check": "coverage",
+      "reason": "the coverage needs every set of the run — the merge gate runs it (replay step 5c)"
+    }
+  ],
+  "pending": []
+}

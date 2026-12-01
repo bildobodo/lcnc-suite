@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="5" time="1.448" timestamp="2026-12-01T17:31:21.891728+01:00" hostname="debian"><testcase classname="scripts.test_codex_r560" name="test_main_lock_timeout_persists_reason_for_the_gate" time="0.204"><failure message="FileNotFoundError: [Errno 2] No such file or directory: '/tmp/pytest-of-cnc/pytest-6325/test_main_lock_timeout_persist0/run/report.json.tmp'">tmp_path = PosixPath('/tmp/pytest-of-cnc/pytest-6325/test_main_lock_timeout_persist0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0xffffabde9220&gt;
+
+    def test_main_lock_timeout_persists_reason_for_the_gate(tmp_path, monkeypatch):
+        run_dir = tmp_path/'run'
+        original = ip.locked_run
+        monkeypatch.setattr(ip, 'in_probe_unit', lambda: True)
+        monkeypatch.setattr(ip.ic, 'InstallProbeHost', lambda **k: object())
+        def forbidden(*a, **k): raise AssertionError('the native run must not start')
+        monkeypatch.setattr(ip, 'run', forbidden)
+        monkeypatch.setattr(ip, 'locked_run', lambda host, steps, run, commit: original(host, steps, run, commit, wait=0.1))
+        with hl.heavy_lock('r560 external holder', wait=0):
+&gt;           assert ip.main(['--run-dir', str(run_dir), '--commit', 'HEAD', '--run-id', 'codex-r560']) == 1
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+scripts/test_codex_r560.py:30: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+scripts/install_probe.py:429: in main
+    write_json(a.run_dir / "report.json", report)
+scripts/native_run.py:259: in write_json
+    tmp.write_text(json.dumps(obj, indent=2, default=str) + "\n")
+/usr/lib/python3.13/pathlib/_local.py:557: in write_text
+    return PathBase.write_text(self, data, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/pathlib/_abc.py:651: in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/tmp/pytest-of-cnc/pytest-6325/test_main_lock_timeout_persist0/run/report.json.tmp')
+mode = 'w', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+&gt;       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/tmp/pytest-of-cnc/pytest-6325/test_main_lock_timeout_persist0/run/report.json.tmp'
+
+/usr/lib/python3.13/pathlib/_local.py:539: FileNotFoundError</failure></testcase><testcase classname="scripts.test_codex_r560" name="test_restore_timeout_is_not_relabelled_as_lock_refusal" time="0.001"><failure message="AssertionError: LAN was stopped and returned, but the final status read timed out&#10;assert 'nothing taken' != 'nothing taken'&#10; +  where 'nothing taken' = &lt;built-in method get of dict object at 0xffffac0ad240&gt;('outcome')&#10; +    where &lt;built-in method get of dict object at 0xffffac0ad240&gt; = {'isolation': None, 'outcome': 'nothing taken'}.get&#10; +      where {'isolation': None, 'outcome': 'nothing taken'} = &lt;built-in method get of dict object at 0xffffac0ad600&gt;('restore', {})&#10; +        where &lt;built-in method get of dict object at 0xffffac0ad600&gt; = {'commit': 'c0ffee', 'error': 'Refused: restore status timed out (waited 0 s)', 'lock_wait_s': 0.0, 'restore': {'isolation': None, 'outcome': 'nothing taken'}, ...}.get">tmp_path = PosixPath('/tmp/pytest-of-cnc/pytest-6325/test_restore_timeout_is_not_re0')
+
+    def test_restore_timeout_is_not_relabelled_as_lock_refusal(tmp_path):
+        class Host(FakeHost):
+            def __init__(self):
+                super().__init__(); self.trip_reads = 0; self.stops = []
+            def stop(self, name):
+                self.stops.append(name); super().stop(name)
+            def lan_trip(self):
+                self.trip_reads += 1
+                if self.trip_reads &gt; 1: raise TimeoutError('restore status timed out')
+                return None
+        host = Host(); run_dir = tmp_path/'run'
+        try:
+            report = ip.locked_run(host, [('observed', lambda ctx: [{'case':'observed', 'status':'PASS'}])], run_dir, 'c0ffee', wait=0.1)
+        except TimeoutError as e:
+            assert 'restore status timed out' in str(e)
+            return  # preserving the original failure is acceptable; it is not a lock timeout
+        (OUT/'restore-timeout-observed.json').write_text(json.dumps({'report':report,'stopped':host.stops,
+            'started':host.started,'pre_exists':(run_dir/'pre.json').exists(),'owed':hl.owed()},indent=2)+'\n')
+&gt;       assert report.get('restore',{}).get('outcome') != 'nothing taken', 'LAN was stopped and returned, but the final status read timed out'
+E       AssertionError: LAN was stopped and returned, but the final status read timed out
+E       assert 'nothing taken' != 'nothing taken'
+E        +  where 'nothing taken' = &lt;built-in method get of dict object at 0xffffac0ad240&gt;('outcome')
+E        +    where &lt;built-in method get of dict object at 0xffffac0ad240&gt; = {'isolation': None, 'outcome': 'nothing taken'}.get
+E        +      where {'isolation': None, 'outcome': 'nothing taken'} = &lt;built-in method get of dict object at 0xffffac0ad600&gt;('restore', {})
+E        +        where &lt;built-in method get of dict object at 0xffffac0ad600&gt; = {'commit': 'c0ffee', 'error': 'Refused: restore status timed out (waited 0 s)', 'lock_wait_s': 0.0, 'restore': {'isolation': None, 'outcome': 'nothing taken'}, ...}.get
+
+scripts/test_codex_r560.py:55: AssertionError</failure></testcase><testcase classname="scripts.test_codex_r560" name="test_waiting_probe_enters_only_after_foreign_owed_return_is_settled" time="0.404" /><testcase classname="scripts.test_codex_r560" name="test_remaining_or_unreadable_owed_marker_refuses_without_running[False]" time="0.202" /><testcase classname="scripts.test_codex_r560" name="test_remaining_or_unreadable_owed_marker_refuses_without_running[True]" time="0.201" /></testsuite></testsuites>
