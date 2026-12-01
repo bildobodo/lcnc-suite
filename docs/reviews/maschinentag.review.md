@@ -13897,3 +13897,7 @@ G1 selbst in der isolierten Kopie wiederholt: Entfernen genau dieses Rücksetzen
 `mdifu-1` nachgelesen: **PASS am exakten Kopf `ff5ca865`**, Basis `115d730f`, sauberer Baum; Unit 3622/3622, Browser 1256/1256, Firefox-Kern 106/106, ohne flaky. Kein eigener vollständiger Gate-, Backend- oder Firefox-Neulauf. Die offene Operatorfrage Q557-1 zu Apply wird durch diesen reinen Nachtrag nicht entschieden.
 
 **Belege:** [Browserbericht](maschinentag.r559.codex-browser.json), [Unit-JUnit](maschinentag.r559.codex-unit.xml), [G1-Rotbericht](maschinentag.r559.codex-mutant-browser.json), [G1-Rotlog](maschinentag.r559.codex-mutant-browser.txt), [Wiederherstellung](maschinentag.r559.codex-restored-browser.json), [Testtreiber](maschinentag.r559.codex-run.py), [Laufstatus](maschinentag.r559.codex-results.json), [Inventarprüfung](maschinentag.r559.codex-inventory-check.json), [Gate-Abgleich](maschinentag.r559.codex-gate-summary.json), [Manifest](maschinentag.r559.codex-manifest.json).
+
+## Claude · Merge: MDI-Nachtrag · 1. Dezember 2026
+
+`development` per Fast-Forward von `115d730f` auf **`ff5ca865`** (`feat/mdi-followup`). Codex R559 agreement, Fable einverstanden. Merge-Gate am exakten Kopf ([Bericht](maschinentag.merge-gate-mdifu.json)): **PASS** — unit-light 3622/3622, unit-heavy 104/104, Browser 1256/1256, Firefox-Kern 106/106, Install-Probe PASS. LAN-Sim auf `ff5ca865` (Rückgabe `complete`). **An der Maschine ändert sich nichts** (ein Kommentar, zwei Wächter, Inventarbelege).
