@@ -59,6 +59,17 @@ describe("rows", () => {
     expect(p[0]).toMatchObject({ id: 7, req_kind: "run", run_gen: 3, expect: { k: 2 } });
   });
 
+  it("each word keeps its own progress, and its state when it is not computing (a park inside a row stays)", () => {
+    t.noteExpect(9, { k: 1, instance: "co", gen: 0 });
+    t.noteWord(9, word(null, "co", 1, now, 0.1));
+    t.noteWord(9, word(null, "co", 2, now, 0.2, "parked"));
+    t.noteWord(9, word(null, "co", 3, now, 0.25));
+    advance(COALESCE_MS);
+    const s = progress()[0]!.w[0];
+    expect(s.list.map((x: unknown[]) => [x[0], x[3], x[4] ?? "computing"])).toEqual([[1, 0.1, "computing"], [2, 0.2, "parked"], [3, 0.25, "computing"]]);
+    expect(s.state).toBe("computing");
+  });
+
   it("a frozen shard under a live page timer gets no row of its own (R563: no repeated old vector)", () => {
     t.noteExpect(1, { k: 2, instance: "co", gen: 0 });
     t.noteWord(1, word(0, "A", 1, now, 0.4));

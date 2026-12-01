@@ -202,8 +202,14 @@ export class CollisionProgressTelemetry {
     return {
       shard: a.shard, instance: a.instance, gen: a.gen, state: z.state, progress: z.progress,
       wseq: [a.wseq, z.wseq], wt: [r1(wtMin), r1(wtMax)], n: g.length,
-      // every word: [wseq, wt − base, rx − base] (page and worker ms)
-      list: g.map(x => [x.w.wseq, r1(x.w.wt - base), r1(x.rx - base)]),
+      // every word: [wseq, wt − base, rx − base, progress] (worker and page
+      // ms), its state appended when it is not `computing` (a park and a
+      // continue inside one row stay visible)
+      list: g.map(x => {
+        const item: Array<number | string> = [x.w.wseq, r1(x.w.wt - base), r1(x.rx - base), Math.round(x.w.progress * 1e4) / 1e4];
+        if (x.w.state !== "computing") item.push(x.w.state);
+        return item;
+      }),
     };
   }
 
