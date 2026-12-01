@@ -3,26 +3,53 @@
 // on the run tree's gateway. The steps come from the driver; every record has
 // the wall clock (`t`, shared with the gateway's trace on the same host) and,
 // for the phase proof, the PAGE clock (performance.now) of the phase's edges.
-// The witness log is read through CDP (page.evaluate works on a background tab).
+// The witness log is read through the browser's protocol (page.evaluate works
+// on a background tab).
 //
 //   node checks_page_probe.mjs <tree> <url> <steps.json> <out.json>
+//
+// The browser (CHECKS_BROWSER, the driver's --browser): "chromium" (the
+// tree's Playwright build) or "firefox" (the PINNED Mozilla Firefox of the
+// repo's gate: CHECKS_FIREFOX the binary, CHECKS_FIREFOX_PIN its version —
+// a started browser of another version is refused). A REAL background tab
+// needs the browser's own background policy, and Playwright's launches switch
+// it off (measured on this VM, 2026-12-01):
+//   - Chromium: every Playwright page has focus emulation, which keeps it
+//     "visible" (a tab in front, window.open, a CDP minimize: all stayed
+//     "visible"), and its default switches disable timer throttling,
+//     occluded-window and renderer backgrounding. So the probe starts the
+//     tree's Chromium binary ITSELF (none of those switches, a local
+//     --remote-debugging-port) and attaches with connectOverCDP noDefaults
+//     (no focus emulation for the default context): a new tab in front then
+//     reads "hidden" and a 100 ms page timer drops to 1/s.
+//   - Firefox: launchPersistentContext never came up under BiDi (timed out,
+//     headful and headless); a plain launch does, but a Playwright page is a
+//     new WINDOW there (the first stays "visible"). The page opens a TAB
+//     itself (window.open, the tab in front: "hidden"). Playwright's profile
+//     disables background timer throttling (dom.min_background_timeout_value
+//     0, …_without_budget_throttling 0, dom.timeout.enable_budget_timer_
+//     throttling false) and keeps the top level active (layout.testing.top-
+//     level-always-active true): the probe sets them to Firefox's documented
+//     defaults (1000, 1000, true, false) — SET BY THE PROBE, not read from
+//     this build's default branch (BiDi refuses about:config); the canary
+//     below shows what the browser did.
+// The canary: a chained 100 ms page timer counted through every real hidden
+// phase — the browser's background policy made visible (a page that reads
+// "hidden" with its timers unthrottled proves no background tab).
 import { createRequire } from "node:module";
-import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync, openSync, closeSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 const [tree, url, stepsFile, outFile] = process.argv.slice(2);
 const steps = JSON.parse(readFileSync(stepsFile, "utf8"));
 const require = createRequire(path.join(tree, "lcnc-webui", "package.json"));
-const { chromium } = require("@playwright/test");
+const { chromium, firefox } = require("@playwright/test");
 
 const out = { records: [], errors: [], console: [], phases: [], logs: {}, headful: !!process.env.DISPLAY };
 const rec = (kind, data = {}) => out.records.push({ t: Date.now(), kind, ...data });
 const save = () => writeFileSync(outFile, JSON.stringify(out));
-// A PERSISTENT context: its new pages open as TABS of the one window, so a
-// tab in front hides the page for real (the plan's "background tab"); a
-// plain context opened each page as its own window and a minimized window
-// stayed "visible" on the VM's display (runs of 2026-11-29)
 const userDir = mkdtempSync(path.join(tmpdir(), "checks-probe-"));
 // The display mode (the driver's --display): "xvfb" — headful on a private
 // Xvfb display (xvfb-run -a); "screen" — headful on the VM's own display
@@ -30,22 +57,58 @@ const userDir = mkdtempSync(path.join(tmpdir(), "checks-probe-"));
 // "headless" — no window (a background tab is never hidden there).
 const MODE = process.env.CHECKS_DISPLAY_MODE ?? (process.env.DISPLAY ? "screen" : "headless");
 // the page must render: below this many frames per second the run stops (the
-// status flush and every rAF-paced step starve — nothing measured would hold)
+// status flush and every rAF-paced step starve — nothing measured would hold).
+// CHECKS_PRECHECK=record (the driver's hidden-only sets): the frames and the
+// renderer are recorded, never a refusal — a hidden page draws nothing and its
+// work proof does not hang on the renderer (Codex R555 Q555-C1)
 const MIN_RAF = Number(process.env.CHECKS_MIN_RAF ?? 20);
-out.display = { mode: MODE, display: process.env.DISPLAY ?? null, min_raf: MIN_RAF };
-const context = await chromium.launchPersistentContext(userDir, { headless: !process.env.DISPLAY,
-  viewport: { width: 1600, height: 1000 },
-  // on Xvfb there is no GPU and no EGL display of its own: ANGLE on SwiftShader
-  args: MODE === "xvfb" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
-                        : ["--use-angle=gl-egl", "--ignore-gpu-blocklist"],
-  env: { ...process.env, LP_NUM_THREADS: "2" } });
+const PRECHECK = process.env.CHECKS_PRECHECK ?? "refuse";
+const BROWSER = process.env.CHECKS_BROWSER ?? "chromium";
+out.display = { mode: MODE, display: process.env.DISPLAY ?? null, min_raf: MIN_RAF, precheck: PRECHECK };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const gfxArgs = MODE === "xvfb" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+                                : ["--use-angle=gl-egl", "--ignore-gpu-blocklist"];
+// Firefox's own background policy over Playwright's profile (see the header)
+const FIREFOX_PREFS = { "dom.min_background_timeout_value": 1000, "dom.min_background_timeout_value_without_budget_throttling": 1000,
+                        "dom.timeout.enable_budget_timer_throttling": true, "layout.testing.top-level-always-active": false };
+let browser = null, context = null, chromeProc = null, chromeErr = null;
+const launch = { browser: BROWSER };
+out.launch = launch;
 try {
+  if (BROWSER === "firefox") {
+    const exe = process.env.CHECKS_FIREFOX, pin = process.env.CHECKS_FIREFOX_PIN;
+    if (!exe || !pin) throw new Error("firefox: CHECKS_FIREFOX and CHECKS_FIREFOX_PIN name the pinned binary and its version");
+    browser = await firefox.launch({ channel: "moz-firefox", executablePath: exe, headless: MODE === "headless",
+                                     firefoxUserPrefs: FIREFOX_PREFS, env: { ...process.env, LP_NUM_THREADS: "2" } });
+    Object.assign(launch, { method: "playwright firefox.launch (moz-firefox, BiDi), plain context; hidden = a tab the page opens (window.open)",
+                            executable: exe, version: browser.version(), pin, prefs_set_by_probe: FIREFOX_PREFS,
+                            prefs_note: "Firefox's documented defaults, not read from this build (BiDi refuses about:config)" });
+    if (browser.version() !== pin) throw new Error(`the started Firefox is ${browser.version()}, the pin names ${pin}`);
+    context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
+  } else {
+    const exe = chromium.executablePath();
+    const args = [`--user-data-dir=${userDir}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+                  "--password-store=basic", "--use-mock-keychain", "--disable-search-engine-choice-screen",
+                  "--window-size=1600,1000", ...gfxArgs, ...(MODE === "headless" ? ["--headless"] : []), "about:blank"];
+    // its stderr to a file beside the report (an undrained pipe would block it)
+    chromeErr = openSync(path.join(path.dirname(path.resolve(outFile)), "chromium.stderr.log"), "w");
+    chromeProc = spawn(exe, args, { stdio: ["ignore", "ignore", chromeErr], env: { ...process.env, LP_NUM_THREADS: "2" } });
+    const portFile = path.join(userDir, "DevToolsActivePort");
+    for (let i = 0; i < 300 && !existsSync(portFile); i++) await sleep(100);
+    const port = existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n")[0] : null;
+    if (!port) throw new Error("chromium: no DevToolsActivePort within 30 s");
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { noDefaults: true });
+    Object.assign(launch, { method: "own process + connectOverCDP noDefaults (no Playwright switches, no focus emulation); hidden = a new tab in front",
+                            executable: exe, version: browser.version(), args: args.filter((a) => !a.startsWith("--user-data-dir")) });
+    context = browser.contexts()[0];
+  }
   const page = context.pages()[0] ?? await context.newPage();
   // as the browser specs run (openLayout): no motion — a pulsing banner or a
   // dialog's transition kept the Close button "not stable" for Playwright
   // (VM run 2026-11-29: the Settings dialog never closed, the simulation was
   // never switched on)
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  try { await page.emulateMedia({ reducedMotion: "reduce" }); launch.reduced_motion = "emulateMedia"; }
+  catch (e) { launch.reduced_motion = `emulateMedia failed: ${String(e?.message ?? e).slice(0, 160)}`; }
   page.on("console", (m) => { if (m.type() === "error") out.console.push(m.text().slice(0, 300)); });
   await page.goto(url);
   await page.locator("input.setupInput").first().waitFor({ timeout: 60_000 });
@@ -65,12 +128,20 @@ try {
     return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
   });
   const vis0 = await page.evaluate(() => document.visibilityState);
-  rec("raf_check", { at: "start", ...pre, gl, vis: vis0 });
-  out.raf_check = { ...pre, gl, vis: vis0 };
+  // the cores the page sees: the worker's shard rule takes them less two
+  const nav = await page.evaluate(() => ({ cores: navigator.hardwareConcurrency, ua: navigator.userAgent }));
+  rec("raf_check", { at: "start", ...pre, gl, vis: vis0, ...nav });
+  out.raf_check = { ...pre, gl, vis: vis0, ...nav, precheck: PRECHECK };
   if (!(pre.per_s >= MIN_RAF) || !gl) {
-    out.errors.push(`pre-check failed (${MODE}): ${pre.per_s} frames/s (needs ${MIN_RAF}), WebGL ${gl ?? "none"} — nothing run`);
-    save();
-    throw new Error(out.errors.at(-1));
+    if (PRECHECK === "record") {
+      // a hidden-only run: recorded, not refused (the rAF-paced status
+      // adoption is slower at these rates, never stopped)
+      rec("precheck_recorded", { why: `${pre.per_s} frames/s (a full run needs ${MIN_RAF}), WebGL ${gl ?? "none"}` });
+    } else {
+      out.errors.push(`pre-check failed (${MODE}): ${pre.per_s} frames/s (needs ${MIN_RAF}), WebGL ${gl ?? "none"} — nothing run`);
+      save();
+      throw new Error(out.errors.at(-1));
+    }
   }
   const diag = (fn, arg) => page.evaluate(fn, arg);
   const pageNow = () => page.evaluate(() => performance.now());
@@ -86,16 +157,34 @@ try {
     await page.getByRole("dialog", { name: "Settings" }).waitFor({ state: "detached", timeout: 10_000 });
   };
   const activity = () => page.evaluate(() => window.__viewerDiag?.getCollisionActivity?.() ?? null);
+  // the canary (see the header): its count with the page clock and the wall
+  const canaryStart = () => page.evaluate(() => {
+    if (window.__checksCanary) return;
+    const c = window.__checksCanary = { n: 0, on: true };
+    const f = () => { if (!c.on) return; c.n++; setTimeout(f, 100); };
+    setTimeout(f, 100);
+  });
+  const canaryRead = async () => ({ wall: Date.now(), ...await page.evaluate(() => ({ n: window.__checksCanary?.n ?? null, page: performance.now() })) });
+  const canaryStop = () => page.evaluate(() => { if (window.__checksCanary) window.__checksCanary.on = false; delete window.__checksCanary; });
   let other = null;   // the tab in front during a REAL hidden phase
   // The witness log is bounded (4000 per list): drained — read AND cleared in
   // ONE evaluate — into the phase's own record; model words kept for all.
+  // Model words AND compute ends are kept for the whole run (out.models,
+  // out.ends) whoever drains or clears the log: an end received BEFORE a
+  // phase's entry is what releases its shard from the duty (phaseProof
+  // finishedBefore) — the production shard rule splits the PAIRS, so a shard
+  // with only far pairs ends seconds into a check (calibration 2026-12-01:
+  // its end, drained before the phase and dropped, left it "duty-bound" with
+  // no word)
   out.models = [];
+  out.ends = [];
+  const keep = (l) => { out.models.push(...(l.models ?? [])); out.ends.push(...(l.ends ?? [])); };
   const drain = async (acc) => {
     const l = await page.evaluate(() => {
       const d = window.__viewerDiag; const v = d?.getWitnessLog?.() ?? null; d?.clearWitnessLog?.(); return v;
     });
     if (!l) return;
-    out.models.push(...l.models);
+    keep(l);
     if (acc) for (const k of ["ticks", "words", "ends", "results"]) acc[k].push(...l[k]);
   };
   const progressRate = async (ms = 6000) => {
@@ -153,38 +242,94 @@ try {
         document.dispatchEvent(new Event("visibilitychange")); }); },
     },
     hidden_real: {
-      // the BROWSER hides the page itself: another page in front first; on the
-      // VM's display that left it "visible" (first run, 2026-11-29: Playwright
-      // opens it as its own window) — then the page's window is minimized
-      // through CDP (Browser.setWindowBounds), Chromium's own visibility
-      // logic; the report counts the phase only when the page read "hidden"
+      // the BROWSER hides the page itself: another TAB of the same window in
+      // front (Chromium: a new page of the attached default context; Firefox:
+      // a tab the page opens — a Playwright page is a window there). Should it
+      // stay "visible", Chromium's window is minimized through CDP
+      // (Browser.setWindowBounds — on Xvfb without a window manager that did
+      // nothing, 2026-12-01). The report counts the phase only when the page
+      // read "hidden" AND the canary shows the browser's background policy
       async enter(st) {
-        other = await context.newPage(); await other.goto("about:blank"); await other.bringToFront();
-        let vis = await page.evaluate(() => document.visibilityState), how = "other page in front";
-        if (vis !== "hidden") {
+        await canaryStart();
+        st.canary = [{ at: "visible", ...await canaryRead() }];
+        await page.waitForTimeout(2000);
+        st.canary.push({ at: "before", ...await canaryRead() });
+        let how;
+        if (BROWSER === "firefox") {
+          [other] = await Promise.all([context.waitForEvent("page", { timeout: 10_000 }),
+                                       page.evaluate(() => { window.open("about:blank"); })]);
+          how = "a tab the page opened (window.open) in front";
+        } else {
+          other = await context.newPage(); await other.goto("about:blank"); await other.bringToFront();
+          how = "a new tab in front";
+          // the same window (a tab), recorded
+          try {
+            const a = await context.newCDPSession(page), b = await context.newCDPSession(other);
+            st.windows = { page: (await a.send("Browser.getWindowForTarget")).windowId, other: (await b.send("Browser.getWindowForTarget")).windowId };
+            await a.detach().catch(() => {}); await b.detach().catch(() => {});
+          } catch (e) { st.windows = { error: String(e?.message ?? e).slice(0, 160) }; }
+        }
+        await page.waitForTimeout(500);
+        let vis = await page.evaluate(() => document.visibilityState);
+        if (vis !== "hidden" && BROWSER === "chromium") {
           st.cdp = await context.newCDPSession(page);
           const { windowId } = await st.cdp.send("Browser.getWindowForTarget");
           st.windowId = windowId;
           await st.cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
           await page.waitForTimeout(500);
-          vis = await page.evaluate(() => document.visibilityState); how = "window minimized";
+          vis = await page.evaluate(() => document.visibilityState); how += ", then the window minimized";
         }
-        rec("vis_after_enter", { vis, how });
+        st.vis = vis; st.how = how;
+        st.canary.push({ at: "entry", ...await canaryRead() });
+        rec("vis_after_enter", { vis, how, windows: st.windows ?? null });
       },
+      // the canary every 10 s (50 loop turns of 200 ms)
+      async during(st) { if ((st.turn = (st.turn ?? 0) + 1) % 50 === 0) st.canary.push({ at: "during", ...await canaryRead() }); },
       async exit(st) {
+        st.canary.push({ at: "exit", ...await canaryRead() });
         if (st.cdp) { await st.cdp.send("Browser.setWindowBounds", { windowId: st.windowId, bounds: { windowState: "normal" } });
                       await st.cdp.detach().catch(() => {}); }
         await page.bringToFront(); await other.close(); other = null;
         await page.waitForTimeout(300);
+        await canaryStop();
         // and it renders again (1 s of frames, recorded — the follow-up's ticks wait that long)
         rec("vis_after_exit", { vis: await page.evaluate(() => document.visibilityState), raf: await rafRate(1000) });
       },
     },
     run: {
-      async enter(st, s) { writeFileSync(s.ready, String(Date.now()));
+      async enter(st, s) {
+        // the stop tap's own timing (plan v2 §3.3 "the handling delay of a
+        // stop tap"): every click's event time and the moment the first
+        // (capture) listener ran, page clock — probe-owned, installed once
+        await page.evaluate(() => {
+          if (window.__checksTaps) return;
+          window.__checksTaps = [];
+          addEventListener("click", (e) => {
+            const b = e.target?.closest?.("button");
+            window.__checksTaps.push({ label: (b?.getAttribute("aria-label") ?? b?.textContent ?? "").trim().slice(0, 40),
+                                       ts: e.timeStamp, ran: performance.now(), origin: performance.timeOrigin });
+          }, { capture: true });
+        });
+        writeFileSync(s.ready, String(Date.now()));
         const end = Date.now() + 120_000;
         while (!existsSync(s.go) && Date.now() < end) await page.waitForTimeout(50); },
-      async exit(st, s) { if (s.done) writeFileSync(s.done, String(Date.now())); },
+      async exit(st, s) {
+        // the run ends by a TAP on the page's Abort (the Program tab's), the
+        // way an operator stops it; the driver times the status that shows
+        // the interpreter idle and sends its own abort after it as a backstop
+        await page.evaluate(() => { if (window.__checksTaps) window.__checksTaps.length = 0; });
+        const btn = page.locator(".sidePane").getByRole("button", { name: "Abort", exact: true }).first();
+        const before = Date.now();
+        let err = null;
+        try { await click(btn); } catch (e) { err = String(e?.message ?? e).slice(0, 200); }
+        const after = Date.now();
+        const taps = await page.evaluate(() => window.__checksTaps?.splice(0) ?? []);
+        st.tap = { wall_before: before, wall_after: after, error: err,
+                   events: taps.map((t) => ({ label: t.label, input_delay_ms: +(t.ran - t.ts).toFixed(1),
+                                              wall_event: +(t.origin + t.ts).toFixed(1), wall_ran: +(t.origin + t.ran).toFixed(1) })) };
+        rec("stop_tap", st.tap);
+        if (s.done) writeFileSync(s.done, JSON.stringify(st.tap));
+      },
     },
   };
   for (const s of steps) {
@@ -225,14 +370,23 @@ try {
         // the driver (an offset change — a new check), named in the record
         let a = await activity();
         const pr = a?.busy ? await progressRate() : { remaining_s: 0 };
-        if (!(a?.busy && pr.remaining_s * 1000 > (s.need_ms ?? 30_000))) {
+        // the estimate (6 s of progress) ran 28 % long right after a renewal
+        // (calibration 2026-12-01: 86 s said, 67 s computed) — kept only with
+        // 1.3 x the need; a renewal costs seconds, an under-run the phase
+        if (!(a?.busy && pr.remaining_s * 1000 > 1.3 * (s.need_ms ?? 30_000))) {
+          const tReady = Date.now(), starts0 = a?.starts ?? 0;
           writeFileSync(s.ready, "restart");
           const end = Date.now() + 120_000;
           while (!existsSync(s.go) && Date.now() < end) await page.waitForTimeout(50);
+          const tGo = Date.now();
+          // the renewal's turnaround (sizing): the offset change → a NEW main
+          // check computing (a started count past the one before, progress)
           const e2 = Date.now() + (s.timeout ?? 300_000);
-          while (Date.now() < e2) { a = await activity(); if (a?.busy && a.progress > 0) break; await page.waitForTimeout(500); }
+          while (Date.now() < e2) { a = await activity(); if (a?.busy && a.progress > 0 && (a.starts ?? 0) > starts0) break; await page.waitForTimeout(500); }
+          const tBusy = Date.now();
           const pr2 = await progressRate();
-          rec("ensure", { renewed: true, activity: a, remaining_s: pr2.remaining_s, need_ms: s.need_ms });
+          rec("ensure", { renewed: true, activity: a, remaining_s: pr2.remaining_s, need_ms: s.need_ms,
+                          ready_to_go_ms: tGo - tReady, go_to_busy_ms: tBusy - tGo, rate_per_s: pr2.rate ?? null });
           if (pr2.remaining_s * 1000 < (s.need_ms ?? 30_000)) out.errors.push(`ensure: a fresh check lasts ${Math.round(pr2.remaining_s)} s, the phase needs ${Math.round((s.need_ms ?? 0) / 1000)} s — more --lines`);
         } else rec("ensure", { renewed: false, activity: a, remaining_s: pr.remaining_s });
       } else if (s.do === "computing") {
@@ -246,7 +400,7 @@ try {
         // ticks every 200 ms before (the shards known), during and after it
         const k = kinds[s.kind], st = {}, ticking = !!s.ticks;
         const acc = { ticks: [], words: [], ends: [], results: [] };
-        if (ticking) await drain(null);   // what came before this phase is not its own (models kept)
+        if (ticking) await drain(null);   // what came before this phase is not its own (models and ends kept)
         for (let i = 0; ticking && i < 5; i++) { await tick(); await page.waitForTimeout(200); }
         // `before`: the highest request the page had posted before the run
         // began (read BEFORE the driver starts it: the run's own check may be
@@ -282,6 +436,11 @@ try {
         }
         const exit = await pageNow();
         const w1 = Date.now();
+        // one tick right after the exit, BEFORE the exit's action (the mouse
+        // up, the dialog's close, the tab back, the stop tap): the follow-up
+        // word answers it from a slice that began after X — the stop tap no
+        // longer races the first follow-up tick (the run check ends with the run)
+        if (ticking) await tick();
         await k.exit(st, s);
         // the follow-up after the exit (R516 B), apart from the phase
         let follow = null;
@@ -297,16 +456,26 @@ try {
         if (ticking) await drain(acc);
         out.phases.push({ name: s.name, kind: s.kind, ticks: ticking, entry, exit, wall_entry: w0, wall_exit: w1, before,
                           activity_before: a0, activity_after: await activity(), follow, witness: ticking ? acc : null,
-                          vis: s.kind === "hidden_real" ? out.records.filter((r) => r.kind === "vis_after_enter").at(-1)?.vis ?? null : null });
+                          vis: s.kind === "hidden_real" ? st.vis ?? null : null, tap: st.tap ?? null,
+                          hidden: s.kind === "hidden_real" ? { vis: st.vis ?? null, how: st.how ?? null, windows: st.windows ?? null,
+                                                               canary: st.canary ?? [] } : null });
         rec("phase", { name: s.name });
         save();
       } else if (s.do === "log") {
         out.logs[s.name] = await page.evaluate(() => ({ witness: window.__viewerDiag?.getWitnessLog?.() ?? null,
           activity: window.__viewerDiag?.getCollisionActivity?.() ?? null, gate: window.__viewerDiag?.getStartGate?.() ?? null,
           holds: window.__viewerDiag?.getCollisionHoldLog?.() ?? null, runlog: window.__viewerDiag?.getRunCheckLog?.() ?? null }));
+        if (out.logs[s.name].witness) keep(out.logs[s.name].witness);   // before the clear: kept for the run
         if (s.clear) await page.evaluate(() => window.__viewerDiag?.clearWitnessLog?.());
       } else if (s.do === "wait") {
         await page.waitForTimeout(s.ms);
+      } else if (s.do === "finish") {
+        // the last check computed to its end (its sweep_done: samples and the
+        // shards' own costs — the measured rate), bounded
+        const t0 = Date.now(), end = t0 + (s.timeout ?? 900_000);
+        let a = await activity();
+        while (a?.busy && Date.now() < end) { await page.waitForTimeout(1000); a = await activity(); }
+        rec("finish", { activity: a, waited_ms: Date.now() - t0, ended: !a?.busy });
       }
     } catch (e) {
       out.errors.push(`${s.do}${s.name ? ":" + s.name : ""}: ${String(e?.message ?? e).slice(0, 400)}`);
@@ -315,9 +484,23 @@ try {
     }
     save();
   }
+} catch (e) {
+  // a failure before or between the steps (the launch, the pre-check) — named in the record too
+  const m = String(e?.message ?? e).slice(0, 400);
+  if (!out.errors.some((x) => x.includes(m.slice(0, 80)))) out.errors.push(`probe: ${m}`);
+  throw e;
 } finally {
   save();
-  await context.close();
+  try { if (BROWSER === "firefox") { await context?.close(); await browser?.close(); } else await browser?.close(); }
+  catch (e) { out.errors.push(`close: ${String(e?.message ?? e).slice(0, 200)}`); }
+  // the attached Chromium is OUR process: the connection's close leaves it running — ended here
+  if (chromeProc && chromeProc.exitCode === null && chromeProc.signalCode === null) {
+    const gone = new Promise((r) => chromeProc.once("exit", r));
+    chromeProc.kill("SIGTERM");
+    if (await Promise.race([gone.then(() => true), sleep(5000).then(() => false)]) === false) chromeProc.kill("SIGKILL");
+  }
+  if (chromeErr !== null) closeSync(chromeErr);
   rmSync(userDir, { recursive: true, force: true });
+  save();
 }
 console.log(JSON.stringify({ done: true, errors: out.errors.length, phases: out.phases.length }));

@@ -121,3 +121,6 @@ RED          M29 the start question's dialog holds the sweep while open (onMount
   RED          M15 the admission on document.hidden alone [59 s] ["S4a: hidden idle, the machine starts a run, the tab shows: a :: Error: the adoption's re-check was refused"]
   RED          M19 a repair blocked by the admission [37 s] ['S7: the model lost while hidden — the OWNED check re-posts t :: Error: the repair re-posted']
   RED          no catch-up at the opening [63 s] ['S4c: a re-check refused while hidden starts ONCE at the firs :: Error: expect(received).toBe(expected) // Object.is equality', 'S4d: hidden again before the fresh status drops the release; :: Error: expect(recei
+# the connection end on a REAL uvicorn socket (test_ws_backpressure_end.py) at 4ac380f1 (2026-12-01):
+  RED          R555 a status send that gives up leaves the loop retrying (real uvicorn)
+  RED          R555 the outbox sender's end removed (real uvicorn, hidden)

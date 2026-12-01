@@ -12,11 +12,23 @@ longtask rows and the collision telemetry. Raw records; the phase proofs
 (e2e/phaseProof.ts, the SAME module as the specs) and the verdict are the
 report's (checks_report.py).
 
-Phases: a BASELINE with the simulation off (camera, dialog, a real hidden
-tab — no check), then the check on: camera, dialog, hidden (synthetic),
-hidden (real, 60 s), hidden (real, 330 s — Chromium's intensive throttling
-of chained timers from 5 min), and a run: the program started (the start
-question answered "unchecked" when asked) while its run check computes.
+Phases (--phases): `all` (the default) — a BASELINE with the simulation
+off (camera, dialog, a real hidden tab — no check), then the check on:
+camera, dialog, hidden (synthetic), hidden (real, 60 s), hidden (real,
+330 s — Chromium's intensive throttling of chained timers from 5 min), and a
+run: the program started (the start question answered "unchecked" when
+asked) while its run check computes. `hidden` — the HIDDEN page only (Codex
+R555 Q555-C1 (a)): the baseline's real hidden tab, then hidden (synthetic),
+hidden (real, 60 s), hidden (real, 330 s); the visible phases are not
+measurable on this VM (software WebGL), so the frames pre-check is recorded,
+not a refusal. `hidden-short` — the calibration: `hidden` without the 330 s
+phase. The hidden sets end by letting the last check compute to its end
+(its sweep_done: samples and the shards' costs — the measured rate).
+
+Browser (--browser): chromium (the tree's Playwright build) or firefox (the
+PINNED Mozilla Firefox of the repo's gate, e2e/firefox.json, from
+scripts/fetch_firefox.py's cache). How each is launched so that a
+background tab is REAL: checks_page_probe.mjs's header.
 """
 from __future__ import annotations
 
@@ -31,6 +43,17 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+#: the phase sets (--phases): the baseline's phases (simulation off, no
+#: ticks) and the check's, each (kind, ms)
+PHASE_SETS = {
+    "all": ((("camera", 20_000), ("dialog", 20_000), ("hidden_real", 60_000), ("run", 60_000)),
+            (("camera", 20_000), ("dialog", 20_000), ("hidden_synthetic", 20_000), ("hidden_real", 60_000),
+             ("hidden_real", 330_000), ("run", 60_000))),
+    "hidden": ((("hidden_real", 60_000),),
+               (("hidden_synthetic", 20_000), ("hidden_real", 60_000), ("hidden_real", 330_000))),
+    "hidden-short": ((("hidden_real", 60_000),),
+                     (("hidden_synthetic", 20_000), ("hidden_real", 60_000))),
+}
 PROBE = HERE / "checks_page_probe.mjs"
 URL = "http://127.0.0.1:8000/"
 
@@ -51,10 +74,18 @@ def near_program(z: float, rows: int, length: float, pitch: float) -> str:
     margin — every move costs the sweep its finest steps (MIN_ADV), not its
     line count (the 200 k-line raster cost the page 3-5 s per bake on the VM).
     One line per row, across X by `length`, up Y by `pitch`, wrapping on ONE
-    500 mm band of the table. The height comes from fixture_estimate.ts."""
+    500 mm band of the table. The height comes from fixture_estimate.ts.
+    The band's far edge is a row too: with --pitch 350 every line is the
+    diagonal (100,100)↔(660,450), 660 mm — long lines (a 140 000-line program
+    blocked the page's main thread for seconds at load, 2026-12-01). NOT
+    --pitch 500 for a run: that diagonal (to Y 600) crosses the 3-axis sim's
+    surface workpiece (sim_surface.hal: a probe disc at X550 Y550 r40, top
+    near Z -169) and the RUN stops with "Probe tripped during non-probe
+    move" ~10 s in (full run 2026-12-01); the 350 diagonal passes 143 mm
+    from its centre."""
     lines = ["(checks-through VM measurement: contact-near zigzag)", "G21 G90 G17 G94", "G53 G0 Z-5",
              "G53 G0 X100 Y100", f"G53 G1 Z{z:.3f} F3000"]
-    band = max(1, int(500 // pitch))
+    band = max(1, int(500 // pitch)) + 1
     for r in range(rows):
         x = 100 + length if r % 2 == 0 else 100
         y = 100 + ((r + 1) % band) * pitch
@@ -120,13 +151,17 @@ def make_step(nr, args):
         # the near fixture's height assumes the sweep's default tool body (no tool data): the spindle tool, recorded
         rep["spindle_tool"] = c.status.get("tool_number")
 
+        base_set, check_set = PHASE_SETS[args.phases]
         steps = [{"do": "wait", "ms": 5000}]
         # the BASELINE: this new device's simulation is off — no check
-        for kind, ms in (("camera", 20_000), ("dialog", 20_000), ("hidden_real", 60_000)):
-            steps.append({"do": "phase", "name": f"base_{kind}", "kind": kind, "ms": ms, "ticks": False})
-        # the baseline's run: the program started and aborted, no check
-        steps.append({"do": "phase", "name": "base_run", "kind": "run", "ms": 60_000, "ticks": False,
-                      "ready": str(run / "base_run.ready"), "go": str(run / "base_run.go"), "done": str(run / "base_run.done")})
+        for kind, ms in base_set:
+            if kind == "run":
+                # the baseline's run: the program started and aborted, no check
+                steps.append({"do": "phase", "name": "base_run", "kind": "run", "ms": ms, "ticks": False,
+                              "ready": str(run / "base_run.ready"), "go": str(run / "base_run.go"),
+                              "done": str(run / "base_run.done")})
+            else:
+                steps.append({"do": "phase", "name": f"base_{kind}", "kind": kind, "ms": ms, "ticks": False})
         if args.max_samples is not None or args.shards is not None:
             # the measurement's diag seams, before the first check (deviation 15)
             steps.append({"do": "limits", "maxSamples": args.max_samples, "shards": args.shards})
@@ -134,26 +169,50 @@ def make_step(nr, args):
         steps += [{"do": "witness_on"}, {"do": "sim", "on": True}, {"do": "computing", "timeout": 600_000},
                   {"do": "log", "name": "first", "clear": True}]
         n = 0
-        for kind, ms in (("camera", 20_000), ("dialog", 20_000), ("hidden_synthetic", 20_000),
-                         ("hidden_real", 60_000), ("hidden_real", 330_000)):
+        names = []
+        for kind, ms in check_set:
+            if kind == "run":
+                continue
             n += 1
             steps.append({"do": "ensure", "ready": str(run / f"ensure{n}.ready"), "go": str(run / f"ensure{n}.go"),
                           "need_ms": ms + 15_000})
             name = f"check_{kind}" + ("_long" if ms > 100_000 else "")
+            names.append(name)
             steps.append({"do": "phase", "name": name, "kind": kind, "ms": ms, "ticks": True})
             # the log per phase (it is bounded): read, then cleared
             steps.append({"do": "log", "name": name, "clear": True})
-        steps.append({"do": "ensure", "ready": str(run / "ensure_run.ready"), "go": str(run / "ensure_run.go"),
-                      "need_ms": 30_000})
-        steps.append({"do": "phase", "name": "check_run", "kind": "run", "ms": 60_000, "ticks": True,
-                      "ready": str(run / "run.ready"), "go": str(run / "run.go"), "done": str(run / "run.done")})
-        steps.append({"do": "log", "name": "check_run", "clear": True})
+        if any(kind == "run" for kind, _ in check_set):
+            steps.append({"do": "ensure", "ready": str(run / "ensure_run.ready"), "go": str(run / "ensure_run.go"),
+                          "need_ms": 30_000})
+            steps.append({"do": "phase", "name": "check_run", "kind": "run", "ms": 60_000, "ticks": True,
+                          "ready": str(run / "run.ready"), "go": str(run / "run.go"), "done": str(run / "run.done")})
+            steps.append({"do": "log", "name": "check_run", "clear": True})
+            names.append("check_run")
+        else:
+            # the hidden sets: the last check to its end (the measured rate), then its log
+            steps.append({"do": "finish", "timeout": 900_000})
+            # the page's telemetry goes out in 2 s batches: its sweep_done and
+            # last compute end reach the trace before the page closes (lost in
+            # the first Chromium run, 2026-12-01)
+            steps.append({"do": "wait", "ms": 10_000})
+            steps.append({"do": "log", "name": "finish", "clear": True})
+        # what the report expects: every check phase of the set, and the baseline's
+        rep["phases_selected"] = {"set": args.phases, "base": [f"base_{k}" for k, _ in base_set], "check": names}
         f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, dir=str(run))
         json.dump(steps, f)
         f.close()
         out = run / "probe.json"
         env = dict(os.environ)
         env["CHECKS_DISPLAY_MODE"] = args.display
+        # the full set refuses a page below the frames floor; the hidden sets record it (Q555-C1)
+        env["CHECKS_PRECHECK"] = "refuse" if args.phases == "all" else "record"
+        env["CHECKS_BROWSER"] = args.browser
+        rep["browser"] = {"asked": args.browser}
+        if args.browser == "firefox":
+            # the pinned binary (the cache fetch_firefox.py keeps) and the RUN TREE's pin
+            env["CHECKS_FIREFOX"] = firefox_binary(ctx["tree"])
+            env["CHECKS_FIREFOX_PIN"] = json.loads((ctx["tree"] / "lcnc-webui/e2e/firefox.json").read_text())["version"]
+            rep["browser"].update(binary=env["CHECKS_FIREFOX"], pin=env["CHECKS_FIREFOX_PIN"])
         cmd = ["node", str(PROBE), str(ctx["tree"]), URL, f.name, str(out)]
         if args.display == "xvfb":
             # a private Xvfb display per run (-a: the first free number)
@@ -169,7 +228,18 @@ def make_step(nr, args):
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
         z = 0.0
         events = []
+        # every interpreter-state change the status shows, wall clock, at the
+        # loop's 10 ms (the stop tap's end: the first idle after the tap)
+        interp_log, last_interp = [], object()
+
+        def note_interp():
+            nonlocal last_interp
+            ist = c.status.get("interp_state")
+            if ist != last_interp:
+                interp_log.append((time.time(), ist))
+                last_interp = ist
         while p.poll() is None:
+            note_interp()
             for ready in sorted(run.glob("ensure*.ready")):
                 go = ready.with_suffix(".go")
                 if go.exists():
@@ -182,20 +252,72 @@ def make_step(nr, args):
             for tag, attempt, calc in (("base_run", 1, "none"), ("run", 2, "running")):
                 ready = run / f"{tag}.ready"
                 if ready.exists() and not (run / f"{tag}.go").exists():
+                    if z != 0.0:
+                        # the publication was parsed at the load with G54 Z 0; a
+                        # renewal's G10 raises no re-parse, so a start on the
+                        # renewed table asks "another fixture table" and offers
+                        # only "unchecked" — the run then goes unchecked, no run
+                        # check (full run 2026-12-01, start.downgraded). The
+                        # table back to the published one first (the page
+                        # renews its idle check: the run cancels it anyway)
+                        z = 0.0
+                        nr._short(c, f"G10 L2 P1 Z{z}")
+                        events.append({"t": time.time(), "restore_z_before": tag, "z": z})
+                        time.sleep(3.0)
                     v = (c.preview_origin or {}).get("version")
                     base = {"attempt": attempt, "program_id": c.status.get("program_id"),
                             "check": {"calc": calc, **({"version": v} if calc != "none" else {})}}
                     r = raw("cycle_start", **base)
-                    if not r.get("ok") and isinstance(r.get("ask"), dict):
-                        r = raw("cycle_start", **base, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"})
-                    events.append({"t": time.time(), f"{tag}_start": {k: r.get(k) for k in ("ok", "error")}})
+                    ask = r.get("ask") if not r.get("ok") and isinstance(r.get("ask"), dict) else None
+                    if ask:
+                        # "continue" = the collision check goes on during the run
+                        # (start_ask.py) — the run phase's meaning; "unchecked"
+                        # downgrades the run to not checked (no run check at all:
+                        # full runs of 2026-12-01). Continue whenever offered.
+                        kind = "continue" if "continue" in (ask.get("offers") or []) else "unchecked"
+                        r = raw("cycle_start", **base, consent={"ask_id": ask["ask_id"], "kind": kind})
+                    events.append({"t": time.time(), f"{tag}_start": {**{k: r.get(k) for k in ("ok", "error")},
+                                                                     "ask": ({k: ask.get(k) for k in ("reason", "why", "offers")}
+                                                                             if ask else None),
+                                                                     "consent": kind if ask else None}})
                     (run / f"{tag}.go").write_text("go")
                 if (run / f"{tag}.done").exists() and not any(f"{tag}_abort" in e for e in events):
+                    # the page's stop TAP (the probe tapped Abort): when the
+                    # gateway's status first shows the interpreter idle — on
+                    # the wall clock the probe's tap times share (one host),
+                    # at the status cadence — then this driver's own abort
+                    # as a backstop (a stop: harmless when already idle)
+                    try:
+                        tap = json.loads((run / f"{tag}.done").read_text() or "{}")
+                    except ValueError:
+                        time.sleep(0.05)
+                        tap = json.loads((run / f"{tag}.done").read_text() or "{}")
+                    st0 = dict(c.status)
+                    ev = (tap.get("events") or [{}])[-1] if isinstance(tap, dict) else {}
+                    t_tap = (ev.get("wall_event") or tap.get("wall_before") or 0) / 1000
+                    seen, end = None, time.monotonic() + 15.0
+                    while time.monotonic() < end:
+                        note_interp()
+                        # the first idle the status showed at or after the tap event
+                        idle = [t for t, v in interp_log if v == 1 and t >= t_tap]
+                        if idle:
+                            seen = idle[0]
+                            break
+                        time.sleep(0.01)
+                    events.append({"t": time.time(), f"{tag}_stop": {
+                        # the interpreter state the status showed AT the tap (the run still running: not 1)
+                        "interp_at_tap": next((v for t, v in reversed(interp_log) if t < t_tap), None),
+                        "interp_when_done_read": st0.get("interp_state"), "idle_seen_wall": seen,
+                        "tap_wall_before": tap.get("wall_before"), "tap_event_wall": ev.get("wall_event"),
+                        "tap_input_delay_ms": ev.get("input_delay_ms"), "tap_label": ev.get("label"), "tap_error": tap.get("error"),
+                        "idle_after_tap_ms": (round(seen * 1000 - ev["wall_event"], 1) if seen and ev.get("wall_event") else None),
+                        "idle_after_click_call_ms": (round(seen * 1000 - tap["wall_before"], 1) if seen and tap.get("wall_before") else None)}})
                     events.append({"t": time.time(), f"{tag}_abort": raw("abort")})
                     settle()
-            time.sleep(0.1)
+            time.sleep(0.01)
         o, e = p.communicate()
         rep["driver_events"] = events
+        rep["interp_log"] = interp_log
         rep["probe_stdout"] = (o or "")[-2000:]
         rep["probe_stderr"] = (e or "")[-2000:]
         rep["probe"] = json.loads(out.read_text()) if out.exists() else None
@@ -206,11 +328,23 @@ def make_step(nr, args):
     return ("checks", step)
 
 
+def firefox_binary(tree: Path) -> str:
+    """The pinned Firefox's binary (scripts/fetch_firefox.py path: the cache
+    entry whose marker names the pinned archive), or a refusal."""
+    r = subprocess.run([sys.executable, "-I", str(tree / "scripts/fetch_firefox.py"), "path"], capture_output=True, text=True)
+    path = r.stdout.strip()
+    if r.returncode or not path or not Path(path).exists():
+        raise RuntimeError(f"no pinned Firefox: fetch_firefox.py path → {r.returncode} {path!r} {r.stderr.strip()[-200:]}")
+    return path
+
+
 def instruments(logs: Path) -> dict:
     """The gateway's and the page's own records of the whole run (raw)."""
     out = {"hb_wake": [], "trace": [], "boot_wall_ns": None}
     tags = ("lag.window", "wd.hb_edge", "safety.", "browser.viewer.perf", "browser.stall", "browser.longtask",
-            "browser.ws.hb_delivery_stall", "browser.collision.", "ws.slow_client_drop", "ws.connection_ended", "ws.tab_visibility")
+            "browser.ws.hb_delivery_stall", "browser.collision.", "ws.slow_client_drop", "ws.connection_ended", "ws.tab_visibility",
+            # the watchdog's own records (the receipt bound's coverage and anchor) and refused holds
+            "wd.tick_summary", "wd.trip_reset", "browser.hold.refused")
     for tf in sorted(logs.glob("trace.ndjson*")):
         try:
             for line in open(tf):
@@ -227,6 +361,10 @@ def instruments(logs: Path) -> dict:
         for line in open(logs / "gateway.log", errors="replace"):
             if "[HB-WAKE]" in line:
                 out["hb_wake"].append(line.strip()[:200])
+            if line.startswith(("[HB-WAKE]", "[HB-STALL]", "[HB] ")):
+                # every heartbeat line IN ORDER: HB-STALL has no time of its
+                # own, it is placed by the timed lines around it
+                out.setdefault("hb_lines", []).append(line.strip()[:200])
     except OSError as e:
         out.setdefault("errors", []).append(repr(e))
     return out
@@ -250,6 +388,10 @@ def main(argv=None) -> int:
     ap.add_argument("--shards", type=int, default=None, help="the check's shard count (diag seam); absent = the worker's")
     ap.add_argument("--display", choices=["xvfb", "screen", "headless"], default="xvfb",
                     help="xvfb: headful on xvfb-run -a; screen: the VM's :0; headless: no window")
+    ap.add_argument("--phases", choices=sorted(PHASE_SETS), default="all",
+                    help="all: every phase; hidden: the hidden page only (Q555-C1 a); hidden-short: hidden without the 330 s phase")
+    ap.add_argument("--browser", choices=["chromium", "firefox"], default="chromium",
+                    help="chromium: the tree's Playwright build; firefox: the pinned Mozilla Firefox (e2e/firefox.json)")
     a = ap.parse_args(argv)
     if a.fixture == "near" and a.z is None:
         print("checks_native: --fixture near needs --z (from fixture_estimate.ts)")
@@ -257,6 +399,13 @@ def main(argv=None) -> int:
     if a.display == "xvfb" and not shutil.which("xvfb-run"):
         print("checks_native: --display xvfb needs xvfb-run (not installed) — or --display screen / headless")
         return 2
+    if a.browser == "firefox":
+        # before the lock and the LAN stop: no pinned binary, nothing touched
+        try:
+            firefox_binary(a.scripts.resolve())
+        except RuntimeError as e:
+            print(f"checks_native: {e}")
+            return 2
     sys.path.insert(0, str(a.scripts.resolve() / "scripts"))
     import native_run as nr
     from test_support.heavy_lock import heavy_lock
