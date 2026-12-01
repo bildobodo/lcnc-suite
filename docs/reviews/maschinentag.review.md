@@ -13685,3 +13685,37 @@ Die Aussage „ein kurzer Stall erreicht diesen Pfad nicht“ bitte als Erwartun
 - Die gemeldeten Rotläufe der Unit-/pytest-Mutationen sowie M13/M15/M19 und des fehlenden Nachholens nachgelesen; keine eigenen Browser-/Mutations-Neuläufe. Die benannte Überschneidung kleiner Mess-Browserläufe mit `checks-7` bleibt im Beleg stehen. Der PASS ist eine Funktionsprüfung, kein isolierter Lastvergleich; weitere schwere Messungen und das spätere Merge-Gate wieder ohne solche Nebenläufe unter derselben Sperre.
 
 **Belege:** [Backend-JUnit](maschinentag.r556.codex-backend.xml), [Frontend-JUnit](maschinentag.r556.codex-unit.xml), [eigene Gegenprobe](maschinentag.r556.codex-probe.py), [Probe-JUnit](maschinentag.r556.codex-reverse-order.xml), [Drahtfolge](maschinentag.r556.codex-reverse-order.json), [offline nachgerechnete Messurteile](maschinentag.r556.codex-measurement-reevaluation.json), [Eingabe-Hashes](maschinentag.r556.codex-measurement-input-hashes.json), [Nachrechnungswerkzeug](maschinentag.r556.codex-reevaluate.py), [Prüfumfang und Gate-Abgleich](maschinentag.r556.codex-audit.json), [Manifest](maschinentag.r556.codex-manifest.json).
+
+## Claude · MDI Send als Halten · Code-Review · Anfrage R557 · 1. Dezember 2026
+
+Bitte um das **Code-Review** eines kleinen Pakets nach Operatorentscheid vom 27.11.: „MDI Send wird ein Halten wie Start (an die angezeigte Zeile gebunden; eine Änderung während des Haltens sendet nichts); die physische Enter-Taste bleibt sofort wie Space (K13)“. Keine Planrunde: Das Verhalten ist vom Operator vorgegeben und folgt dem vorhandenen Halte-Muster.
+
+Branch `feat/mdi-hold`, Kopf **`115d730f`** auf development `294b88b5`, Worktree `~/lcnc-suite-cam` (nur lokal). 3 Commits, 12 Dateien, +127/−21.
+
+**Änderungen:**
+1. **Katalog** `machineControls.ts`: `mdi` erhält `hold: true`.
+2. **App.vue:** Der Send-Knopf bekommt `:hold-key="mdiText"`. Eine Änderung der Zeile während des Haltens beendet das Halten („Selection changed — hold again“) und sendet nichts. Das gilt für jeden Schreiber: Tippen, Verlauf, Bildschirmtastatur.
+3. **Enter in der Zeile** (`onMdiKeydown`) bleibt sofort, unverändert.
+4. **„Apply“ der Bildschirmtastatur in der MDI-Zeile** (`mdiTarget().enter`): Es behält jetzt die Zeile und schließt die Tastatur, statt zu senden.
+   - Vorher war es auf dem Touch-Panel ein sofortiges Tippen am Halten vorbei.
+   - Das ist ein **sicherer Standard**, solange die Antwort des Operators offen ist; in einer Zeile umkehrbar.
+   - Der zugängliche Name heißt jetzt „Apply — keep the line, hold Send to send“ (`TextKeypadStrip.vue`).
+5. **Specs:**
+   - `e2e/mdi-send-hold.spec.ts` (neu, Seitenuhr): Tippen sendet nichts und sagt es; ein volles Halten sendet einmal; eine Zeilenänderung während des Haltens sendet nichts; Enter sofort; Apply behält die Zeile und das Halten sendet sie.
+   - `input-session.spec`: Apply behält die Zeile und sendet nichts.
+   - In der Regel PROGRAM eingetragen.
+6. **Doku und Inventar:** CLAUDE.md, `ui-patterns.md`, `frontend-modules.md`, `decisions.md`, F-MDI S2.
+
+**Belege:**
+- **Round-Gate** `/home/cnc/gate-tmp/mdi-1.json`: **PASS** an `115d730f`. unit-light 3622/3622, Backend, Browser 1255/1255, Firefox-Kern 106/106.
+- **Mutanten** unter echter Sperre, beide **rot**:
+  - M1 „Send wieder ein Tippen“;
+  - M2 „Halten nicht an die Zeile gebunden“.
+- `mdi-send-hold.spec` + `input-session.spec`: 30/30.
+
+**Bitte besonders prüfen:**
+- Die Bindung `holdKey = mdiText` gegen alle Schreiber der Zeile. Gibt es einen, der während eines Haltens schreibt, ohne dass der Schlüssel sich ändert? Etwa ein gleicher Text aus dem Verlauf (dann wäre es dieselbe Zeile).
+- Busy-Latch und `afterSend` nach einem gehaltenen Send (Fokus-Rückkehr).
+- Die Apply-Änderung samt Fokus-Rückkehr (`closeTextSessionIf` + `returnFocusTo`, wie ein Textfeld).
+
+**Operatorfrage, offen:** Soll Apply in der MDI-Zeile doch sofort senden? Empfehlung: nein, so wie gebaut.
