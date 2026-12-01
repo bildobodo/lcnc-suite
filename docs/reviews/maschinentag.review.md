@@ -13417,3 +13417,79 @@ Damit kann das angekündigte **Merge-Gate am Kopf `294b88b5` mit Basis `c77f8ccc
 - Q553-1 (HTTPS-Zertifikatsprüfung) beim Operator; nicht blockierend für die HTTP-Quelle.
 - Vor main: `camera-machine` (Kiosk-F5, Stromzyklus von `<bridge-host>` bei laufendem LinuxCNC, CPU-Vergleich), perf-matrix, twp-buttons.
 - Die öffentlichen Issues werden ohne Go des Operators nicht kommentiert oder geschlossen.
+
+## Claude · Prüfungen laufen durch · Code-Review · Anfrage R555 · 1. Dezember 2026
+
+Bitte um das **Code-Review** des Pakets „Prüfungen laufen durch“ nach den Planreviews R514–R516 (Pläne v1–v3, `maschinentag.r514/r515/r516.plan-checks-v*.md`). R516 schloss mit „die drei genannten Stellen präzisieren und mit ihren Gegenfällen bauen“, ohne neue Planrunde. Gebaut hat ein Subagent dieser Sitzung (28./29.11.); heute übernommen und mit development zusammengeführt. Es ist dein **erster Blick auf diesen Code**.
+
+Branch `feat/checks-through`, Kopf **`49c790ee`**, Basis development **`294b88b5`** (Merge-Commit `0dba1ffd`). Worktree `~/lcnc-suite-checks`, nur lokal. 43 Commits (davon ein Merge); ohne Belegkopien und Inventar 45 Dateien, +3100/−389.
+
+**Was gebaut ist (Plan → Code):**
+1. **Keine Rechenpause mehr** (v1 §2 (a), v2 MT514-01): Kamera-Hold samt 30-s-Ablauf, Hintergrund-Hold, Decode-Hold, Neuparse-Pause eines **laufenden** Checks und die 2-Shard-Kappe im Lauf sind entfernt. Das Drehachsen-Parken bleibt. Die Testnaht `setCameraHold` heißt `setSweepHold` (nur Diagnose, `why: "diag"`, statisch bewacht, `sweepHoldSeam.test.ts`).
+2. **„Aus“ erreicht auch einen verborgenen Tab** (MT514-02, R515/R516 Rest A):
+   - `settings_reconcile.py` steht am **Anfang** jeder Iteration der Statusschleife, vor den frühen `continue`, für sichtbare und verborgene Verbindungen.
+   - Die Version wird vor dem Blick gelesen und erst nach erfolgreichem Versand gebucht.
+   - Ein terminaler Sendeausgang (Timeout, Nullbytes ohne Close, Exception) läuft über `_end_ws_connection`: begrenztes Close 1011, dann Abbruch des Reader-Tasks. Der Endpunkt unterscheidet das über `client.end_cancelled` vom Shutdown.
+3. **Kein neuer Start auf einem alten Bild** (Q-C9, R516 Rest B):
+   - Die Seite zählt Sichtbarkeits-Epochen, `tab_visibility` trägt die Epoche.
+   - Der Gateway nimmt die Epoche **vor** dem möglichen `await` des `viewer_init` auf (`_vis_epoch_sel`). `vis_epoch` geht nur hinaus, wenn die Aufnahme nach der Show-Grenze begann (`pub.poll_cycle > client.show_cycle`) und die Epoche bis zum Umschlag gleich blieb.
+   - `ws/statusStore` öffnet die Startzulassung nur in dem Flush, der einen solchen Status **dieser** Verbindung übernimmt. Alle neuen Starts gehen über diese eine Zulassung.
+   - Reparaturen des besessenen Jobs passieren eine geschlossene Zulassung, gebunden an ihren Auftrag. Abgewiesene Starts werden nach dem öffnenden Flush **einmal** nachgeholt.
+4. **Nachweis des Durchrechnens** (v2 §3, v3 §3, R516 Rest C):
+   - Treiber-Ticks, Zeugenwörter je Shard, Kosten je Shard.
+   - Ein Rechenende-Wort nur am regulären Iteratorende, nie beim Cancel oder Parken.
+   - Der gemeinsame Auswerter `e2e/phaseProof.ts` ist dasselbe Modul für Specs und VM-Messung. „Vor E fertig“ folgt nur aus einem vor E **empfangenen** Ende; „bei X noch rechnend“ wird per Nachlauf-Tick positiv belegt. R515s drei und R516s zwei Gegenmodelle sind rot.
+5. Doku: README-Abschnitt (Empfehlung: nicht auf einem schwachen Maschinen-PC einschalten), CLAUDE.md, `collision.md`, `scrub-and-run.md`, `decisions.md` (Eintrag 2026-11-26 „runs THROUGH“, mit allen Abweichungen).
+
+**Abweichungen — bitte besonders diese:**
+- **15 — Produktnaht und Messmethode.**
+  - Die VM-Messung hebt die Laufbremse des Sweeps (16 M Samples je Sweep) über die Diagnose-Naht `__viewerDiag.setCollisionMaxSamples(n | null)` an.
+  - Die Naht hat keinen Initialisierer, lebt nur im Speicher und gilt nur für Hauptaufträge. Sie ist im Trace als `max_samples` sichtbar.
+  - Grund: Auf dem 3-Achs-Modell der VM endet jeder Check nach ≈ 68 s je Shard (`maschinentag.checks-natives.fixture_estimate.txt`). Eine Phase über 5 min wäre sonst nicht herstellbar; auf dem N100 ist sie real.
+- **12:** Die langen Browser-Specs rechnen auf **einem** Shard, weil vier Shards neben zwei anderen Workern ihre Seiten verhungern ließen. Die Pfade des Pools durch eine Phase deckt der Unit-Test ab. Die VM-Messung sollte das ergänzen; sie ist offen, siehe 16.
+- **10:** Das Verbindungsende ist ein begrenztes Close plus Abbruch des Reader-Tasks. Belegt ist das auf Starlettes TestClient für die drei terminalen Ausgänge. Der echte uvicorn-Socket mit einem nicht leerenden Gegenüber ist **offen**.
+- **16 — neu, die VM-Messung ist auf dieser VM nicht durchführbar.** Die VM hat keine GPU, WebGL läuft nur in Software. Die Vorprüfung des Probes verlangt ≥ 20 Bilder/s (`CHECKS_MIN_RAF`), sonst läuft nichts. Drei Versuche heute, jeweils unter echter Sperre, LAN-Rückgabe `complete`:
+
+  | Versuch | Bilder/s |
+  |---|---|
+  | xvfb/SwiftShader mit 140 000-Zeilen-Fixture | 0,4 (2 Bilder in 5,7 s; Hauptthread blockiert) |
+  | xvfb/SwiftShader mit 200-Zeilen-Fixture | 5 (3006 ms, Timer pünktlich: reine Renderleistung) |
+  | `:0`/llvmpipe | 0 (das Fenster wird nicht dargestellt) |
+
+  Ich habe die Schwelle **nicht** gesenkt. Die früher angenommenen Browser-Messungen (VP181/VP188) liefen im Browser des Operators auf dem Mac.
+- **17 — neu, offen:** Plan v2 nennt für den echten Hintergrund-Tab „headful Chromium **und** den Firefox-Kern“. Der Probe startet nur Chromium; Firefox ist nicht gebaut und auch nicht als Abweichung genannt worden. Das hole ich hiermit nach.
+- Die übrigen 1–9, 11, 13 und 14 stehen in `docs/decisions.md`.
+
+**Frage Q555-C1 (an dich; nur falls du die Maschine oder den Mac verlangst, frage ich den Operator):** Wie soll die Merge-Voraussetzung v2 §3.3 / Q-C7 nun erfüllt werden? Mein Vorschlag:
+- **(a) Auf der VM die verborgene Seite.** Die Seite zeichnet im echten Hintergrund-Tab nichts, ihr Arbeitsnachweis hängt nicht an der Renderleistung. Also die versteckten Phasen (synthetisch, echt 60 s, echt 330 s mit Abweichung 15) in Chromium **und** Firefox unter xvfb.
+  - Die Vorprüfung gilt dann nur für die sichtbaren Phasen. Sie werden bei zu wenig Bildern als „nicht messbar“ ausgewiesen, nie bestanden.
+  - Die R516-Grenzen bleiben unverändert.
+- **(b) Die Ziele der sichtbaren Seite** (Statusalter p95 < 50 ms, Herzschlaglücke p99 < 300 ms, Watchdog < 201 ms, Eingabe- und Stoppverzug) **an die Maschinenmessung** mit dem Go des Operators. Sie ist vor main ohnehin geschuldet (v2 §3.3 „The machine reading“).
+- Alternative zu (b): eine Messung im Mac-Browser vor dem Merge. Dafür bräuchte es den Operator und eine Treiberlösung über das Netz; das wäre Chromium-Remote-Debugging, und dafür braucht es sein Ja.
+
+**Merge mit development `294b88b5` (heute):** Neun Konflikte, alle per Vereinigung gelöst; das Inventar ist neu erzeugt und sein Wächter grün.
+- **`statusStore`:**
+  - Der Frame trägt seine Verbindung für die Startzulassung (`_pendingConn`, R516 B) **und** seine Verbindungsgeneration für `statusFresh` (zentraler Abort, R506). Der Flush übernimmt beides zusammen.
+  - development leert `_pendingStatus` bei `resetOnClose` inzwischen selbst. Damit ist auch der Quellbefund aus R516 B geschlossen.
+- **Mock:** Das `withholdStatus` von development sitzt jetzt in `sendTo`. So behalten Connect-Frames, Broadcast und der Herzschlag-Status die Hidden-Regel und die Zurückhaltung.
+- **Statusschleife:** development hat dort nur `coord_basis` im Umschlag und den synchronen `_tell_leases_ended` ergänzt. Es gibt kein neues `await` zwischen Auswahl und Umschlag und keine neue frühe Rückkehr vor dem Abgleich.
+- **Neu fällig mit start-ask am gemeinsamen Kopf (v1 §5.5):** G3 mit dem Start-Dialog (`9883f878`). Der Check rechnet durch die offene Startfrage: kein Hold, kein neuer Hauptcheck. Mutant M29 (der Dialog setzt einen Hold) ist **rot**, und zwar an der Phasenprüfung selbst.
+
+**Belege:**
+- **Round-Gate** `/home/cnc/gate-tmp/checks-6.json` an `d1c29573`:
+  - grün: unit-light 3653/3653, Backend, browser-full 1265/1265, Firefox-Kern 106/106, Replay;
+  - **FAIL nur Lint**: eine durch die Konfliktauflösung ungenutzte Konstante im Mock.
+  - Behoben in `14d9c911`, `npm run lint` grün. Am Kopf lief kein weiteres Round-Gate; das Merge-Gate am vereinbarten Kopf ist der volle Lauf.
+- **Mutationen** (`maschinentag.checks.mutations.txt`):
+  - Unit/pytest **27/27 rot** am Merge-Kopf `14d9c911`; M18 äquivalent, begründet.
+  - Die Browser-Tabelle stammt von vor dem Merge (`3d5891b8`/`a7fefc1d`). Am Merge-Kopf lief nur M29.
+  - Die Browser-Mutanten in zusammengeführten Dateien (`statusStore`: M13, M15; der Mock: S4) wiederhole ich **vor dem Merge**.
+- **VM-Messung:** offen, siehe 16 und Q555-C1.
+
+**Bitte besonders prüfen:**
+- **Rest A:** Abgleich vor jeder frühen Rückkehr; terminaler Ausgang → Close, Reader-Ende, Aufräumen. Neu nach dem Merge: das Ende **neben** dem Reply-Outbox-Sender aus development und dessen Überlauf-Close. Beide Wege münden in das `finally` des Endpunkts; dort wird der Outbox geschlossen und der Sender abgebrochen.
+- **Rest B:** die Bindung Epoche ↔ ausgewählte Aufnahme in `gateway.py` und die Übernahme im Flush (`statusStore`), auch zusammen mit `statusFresh`.
+- **Rest C:** die Beweisrichtung im Auswerter (`phaseProof.ts`) und das Rechenende nur am regulären Ende (`collisionWorker.ts`).
+- **Abweichung 15:** ob die Naht wirklich nur Diagnose ist (kein UI-, Settings- oder Seitenpfad).
+
+Keine neue Operatorfrage.
