@@ -1,0 +1,1389 @@
+{
+  "kind": "merge",
+  "note": "merge gate: MDI Send hold (feat/mdi-hold 115d730f) onto development 294b88b5",
+  "round_selection": {
+    "unit": {
+      "light": "every unit file but HEAVY_UNIT — every round",
+      "heavy": [],
+      "heavy_reasons": [],
+      "changed": [],
+      "related": [
+        "lcnc-webui/src/controlInventory.test.ts",
+        "lcnc-webui/src/inventory/webAtoms.test.ts"
+      ]
+    },
+    "browser": {
+      "run": "full",
+      "reasons": [
+        "lcnc-webui/src/App.vue: central: every surface, every dialog or every connection depends on it",
+        "lcnc-webui/src/TextKeypadStrip.vue: central: every surface, every dialog or every connection depends on it",
+        "lcnc-webui/src/machineControls.ts: central: every surface, every dialog or every connection depends on it"
+      ]
+    },
+    "backend": {
+      "run": true,
+      "reasons": [
+        "scripts/inventory/functions.json: scripts and their tests ride the backend gate",
+        "scripts/test_select/rules.py: scripts and their tests ride the backend gate"
+      ]
+    }
+  },
+  "base": "294b88b5b78e003cf7c42a8824e0fc149f25c4ed",
+  "head": "115d730faac90fc531e51bc4dc2cdd546469d093",
+  "uncommitted": 0,
+  "plan": [
+    "selection-guards",
+    "lint",
+    "build",
+    "unit-light",
+    "unit-heavy",
+    "backend",
+    "ports-free",
+    "browser",
+    "firefox-core"
+  ],
+  "env": {
+    "nproc": 6,
+    "arch": "aarch64",
+    "node": "v22.23.2",
+    "playwright": "Version 1.60.0"
+  },
+  "selection": {
+    "unmatched": [],
+    "unit": {
+      "light": "every unit file but HEAVY_UNIT — every round",
+      "heavy": [
+        "lcnc-webui/src/viewer/collisionBounds.test.ts",
+        "lcnc-webui/src/viewer/collisionContacts.test.ts",
+        "lcnc-webui/src/viewer/collisionLineSample.test.ts",
+        "lcnc-webui/src/viewer/collisionOracle.test.ts",
+        "lcnc-webui/src/viewer/collisionRangeOracle.test.ts",
+        "lcnc-webui/src/viewer/contactViewCross.test.ts",
+        "lcnc-webui/src/viewer/contactViewIndexed.test.ts",
+        "lcnc-webui/src/viewer/sweepShards.test.ts"
+      ],
+      "heavy_reasons": {
+        "lcnc-webui/src/viewer/collisionContacts.test.ts": [
+          "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+        ],
+        "lcnc-webui/src/viewer/collisionRangeOracle.test.ts": [
+          "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+        ],
+        "lcnc-webui/src/viewer/sweepShards.test.ts": [
+          "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+        ],
+        "lcnc-webui/src/viewer/contactViewCross.test.ts": [
+          "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+        ],
+        "lcnc-webui/src/viewer/collisionLineSample.test.ts": [
+          "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+        ],
+        "lcnc-webui/src/viewer/collisionOracle.test.ts": [
+          "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+        ],
+        "lcnc-webui/src/viewer/collisionBounds.test.ts": [
+          "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+        ],
+        "lcnc-webui/src/viewer/contactViewIndexed.test.ts": [
+          "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+        ]
+      },
+      "changed": [],
+      "related": [
+        "lcnc-webui/src/controlInventory.test.ts",
+        "lcnc-webui/src/inventory/webAtoms.test.ts"
+      ]
+    },
+    "browser": {
+      "run": "full",
+      "reasons": [
+        "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+      ]
+    },
+    "backend": {
+      "run": true,
+      "reasons": [
+        "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)"
+      ]
+    },
+    "firefox": {
+      "needed": true,
+      "paths": [
+        "lcnc-webui/src/App.vue",
+        "lcnc-webui/src/TextKeypadStrip.vue",
+        "lcnc-webui/src/machineControls.ts"
+      ],
+      "reasons": [
+        "a merge: the full offline gate on the integrated state (Codex R279 FI-I17)",
+        "lcnc-webui/src/App.vue: selects the Firefox core itself",
+        "lcnc-webui/src/TextKeypadStrip.vue: selects the Firefox core itself",
+        "lcnc-webui/src/machineControls.ts: selects the Firefox core itself",
+        "the full browser run holds the core: lcnc-webui/src/App.vue: central: every surface, every dialog or every connection depends on it",
+        "the full browser run holds the core: lcnc-webui/src/TextKeypadStrip.vue: central: every surface, every dialog or every connection depends on it",
+        "the full browser run holds the core: lcnc-webui/src/machineControls.ts: central: every surface, every dialog or every connection depends on it",
+        "lcnc-webui/src/App.vue → dialogs (a core spec)",
+        "lcnc-webui/src/TextKeypadStrip.vue → dialogs (a core spec)",
+        "lcnc-webui/src/machineControls.ts → dialogs (a core spec)",
+        "lcnc-webui/src/machineControls.ts → hold-stall-mouse (a core spec)",
+        "lcnc-webui/src/App.vue → layout (a core spec)",
+        "lcnc-webui/src/TextKeypadStrip.vue → layout (a core spec)",
+        "lcnc-webui/src/machineControls.ts → layout (a core spec)",
+        "lcnc-webui/src/App.vue → strip-fit (a core spec)",
+        "lcnc-webui/src/TextKeypadStrip.vue → strip-fit (a core spec)",
+        "lcnc-webui/src/machineControls.ts → strip-fit (a core spec)",
+        "lcnc-webui/src/App.vue → visual (a core spec)",
+        "lcnc-webui/src/TextKeypadStrip.vue → visual (a core spec)",
+        "lcnc-webui/src/machineControls.ts → visual (a core spec)"
+      ]
+    },
+    "live": {}
+  },
+  "heavy_lock_wait_s": 0.0,
+  "browser_specs": [
+    {
+      "file": "layout.spec.ts",
+      "ms": 1102636
+    },
+    {
+      "file": "collisions.viewer.spec.ts",
+      "ms": 714928
+    },
+    {
+      "file": "bake-hold.viewer.spec.ts",
+      "ms": 304565
+    },
+    {
+      "file": "setup-layout.spec.ts",
+      "ms": 296994
+    },
+    {
+      "file": "contrast.spec.ts",
+      "ms": 282764
+    },
+    {
+      "file": "sim-panel.viewer.spec.ts",
+      "ms": 274168
+    },
+    {
+      "file": "dialogs.spec.ts",
+      "ms": 251881
+    },
+    {
+      "file": "touchoff.spec.ts",
+      "ms": 146549
+    },
+    {
+      "file": "banner-abort.spec.ts",
+      "ms": 144777
+    },
+    {
+      "file": "safety-during-edit.spec.ts",
+      "ms": 132233
+    },
+    {
+      "file": "start-ask.spec.ts",
+      "ms": 129700
+    },
+    {
+      "file": "scenes.viewer.spec.ts",
+      "ms": 107106
+    },
+    {
+      "file": "input-session.spec.ts",
+      "ms": 104823
+    },
+    {
+      "file": "keyboard-guards.spec.ts",
+      "ms": 100789
+    },
+    {
+      "file": "help-icons.spec.ts",
+      "ms": 97905
+    },
+    {
+      "file": "strip-fit.spec.ts",
+      "ms": 92994
+    },
+    {
+      "file": "press-release.spec.ts",
+      "ms": 92376
+    },
+    {
+      "file": "scrub-start.viewer.spec.ts",
+      "ms": 87015
+    },
+    {
+      "file": "macros.spec.ts",
+      "ms": 86429
+    },
+    {
+      "file": "run-hold.spec.ts",
+      "ms": 83678
+    },
+    {
+      "file": "probe-calibration.spec.ts",
+      "ms": 81326
+    },
+    {
+      "file": "simulation-off.viewer.spec.ts",
+      "ms": 78378
+    },
+    {
+      "file": "tool-load.spec.ts",
+      "ms": 68474
+    },
+    {
+      "file": "camera.spec.ts",
+      "ms": 62971
+    },
+    {
+      "file": "feedback-channels.spec.ts",
+      "ms": 60441
+    },
+    {
+      "file": "toolsetter.viewer.spec.ts",
+      "ms": 57940
+    },
+    {
+      "file": "g30.spec.ts",
+      "ms": 57876
+    },
+    {
+      "file": "choices.spec.ts",
+      "ms": 53299
+    },
+    {
+      "file": "tool-table-read.spec.ts",
+      "ms": 51718
+    },
+    {
+      "file": "hold-stall.spec.ts",
+      "ms": 50296
+    },
+    {
+      "file": "program-identity.spec.ts",
+      "ms": 49847
+    },
+    {
+      "file": "probe-click.spec.ts",
+      "ms": 48537
+    },
+    {
+      "file": "editor-guards.spec.ts",
+      "ms": 45232
+    },
+    {
+      "file": "program-header.viewer.spec.ts",
+      "ms": 44222
+    },
+    {
+      "file": "viewer.spec.ts",
+      "ms": 43924
+    },
+    {
+      "file": "forms.spec.ts",
+      "ms": 43659
+    },
+    {
+      "file": "disarmed.spec.ts",
+      "ms": 43168
+    },
+    {
+      "file": "feature-switches.spec.ts",
+      "ms": 43112
+    },
+    {
+      "file": "visual.spec.ts",
+      "ms": 42994
+    },
+    {
+      "file": "toolsetter-setup.spec.ts",
+      "ms": 38163
+    },
+    {
+      "file": "jog-lease.spec.ts",
+      "ms": 35003
+    },
+    {
+      "file": "devices.spec.ts",
+      "ms": 33580
+    },
+    {
+      "file": "tool-geometry.spec.ts",
+      "ms": 32157
+    },
+    {
+      "file": "tool-edit.spec.ts",
+      "ms": 31573
+    },
+    {
+      "file": "viewcube.viewer.spec.ts",
+      "ms": 29248
+    },
+    {
+      "file": "setup-gates.spec.ts",
+      "ms": 27213
+    },
+    {
+      "file": "strip-actions.spec.ts",
+      "ms": 27161
+    },
+    {
+      "file": "tabs.spec.ts",
+      "ms": 26476
+    },
+    {
+      "file": "probe-visual.spec.ts",
+      "ms": 25177
+    },
+    {
+      "file": "example-tool-library.spec.ts",
+      "ms": 24509
+    },
+    {
+      "file": "offsets.spec.ts",
+      "ms": 22822
+    },
+    {
+      "file": "mdi-send-hold.spec.ts",
+      "ms": 22217
+    },
+    {
+      "file": "gcode-reference.spec.ts",
+      "ms": 20824
+    },
+    {
+      "file": "select-writes.spec.ts",
+      "ms": 20789
+    },
+    {
+      "file": "hold-stall-mouse.spec.ts",
+      "ms": 20217
+    },
+    {
+      "file": "frames.spec.ts",
+      "ms": 19779
+    },
+    {
+      "file": "touch-hold.spec.ts",
+      "ms": 19567
+    },
+    {
+      "file": "telemetry-metrics.spec.ts",
+      "ms": 19248
+    },
+    {
+      "file": "findings.viewer.spec.ts",
+      "ms": 18421
+    },
+    {
+      "file": "tool-forms.spec.ts",
+      "ms": 18004
+    },
+    {
+      "file": "tool-import.spec.ts",
+      "ms": 16513
+    },
+    {
+      "file": "soft-limit.spec.ts",
+      "ms": 16060
+    },
+    {
+      "file": "compensation.spec.ts",
+      "ms": 15794
+    },
+    {
+      "file": "tool-preview.spec.ts",
+      "ms": 14101
+    },
+    {
+      "file": "rapids.viewer.spec.ts",
+      "ms": 13933
+    },
+    {
+      "file": "messages.spec.ts",
+      "ms": 13855
+    },
+    {
+      "file": "appearance.spec.ts",
+      "ms": 13742
+    },
+    {
+      "file": "joint-jog.spec.ts",
+      "ms": 13422
+    },
+    {
+      "file": "reach.viewer.spec.ts",
+      "ms": 9677
+    },
+    {
+      "file": "tool-marker.spec.ts",
+      "ms": 7858
+    },
+    {
+      "file": "jog-buttons.spec.ts",
+      "ms": 7845
+    },
+    {
+      "file": "tool-shape-sim.viewer.spec.ts",
+      "ms": 7781
+    },
+    {
+      "file": "start-believed.viewer.spec.ts",
+      "ms": 7000
+    },
+    {
+      "file": "lifecycle.spec.ts",
+      "ms": 6658
+    },
+    {
+      "file": "nine-axis.spec.ts",
+      "ms": 6550
+    },
+    {
+      "file": "tool-holder.spec.ts",
+      "ms": 6547
+    },
+    {
+      "file": "touch-surface.spec.ts",
+      "ms": 6218
+    },
+    {
+      "file": "start-cost.spec.ts",
+      "ms": 4732
+    },
+    {
+      "file": "replay-origin.spec.ts",
+      "ms": 3174
+    },
+    {
+      "file": "freecad-import.spec.ts",
+      "ms": 3151
+    },
+    {
+      "file": "fatpaths.viewer.spec.ts",
+      "ms": 3131
+    },
+    {
+      "file": "smoke.spec.ts",
+      "ms": 1851
+    },
+    {
+      "file": "http-paths.spec.ts",
+      "ms": 1766
+    },
+    {
+      "file": "armed.spec.ts",
+      "ms": 1275
+    },
+    {
+      "file": "layout-audit.spec.ts",
+      "ms": 840
+    },
+    {
+      "file": "mock-baseline.spec.ts",
+      "ms": 28
+    }
+  ],
+  "firefox": {
+    "pinned": "160.0",
+    "playwright": "Version 1.60.0",
+    "arch": "linux-aarch64",
+    "archive_sha256": "0fd9e4fd7ab97f7b1eec42f70e809080679498ebabd78fd692f0b94f9b6bf92f",
+    "binary": "/home/cnc/.cache/lcnc-suite/firefox/160.0-linux-aarch64/firefox/firefox",
+    "cache": "hit",
+    "newer": {
+      "status": "newer",
+      "latest": "161.0",
+      "pinned": "160.0"
+    },
+    "set": "required + build-up",
+    "started": [
+      "firefox 160.0"
+    ],
+    "caller_display": ":0",
+    "images_not_compared": [],
+    "workers": {
+      "asked": 3,
+      "report": 3,
+      "seconds": 120
+    },
+    "unloads": [
+      {
+        "title": "closing the camera ends its request; opening it again is a new request",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "minimizing ends the stream; expanding opens a new request",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 1 Program Stats: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "mouse: a tap sends nothing, a hold on a smooth page sends once",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 2 Settings: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "a source outage shows the one line; frames again clear it",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 3 Settings discard: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "mouse: a tap or a hold across a blocked page never fires",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 4 Messages: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "mouse: an ended press's step never fires a new short press (an abort, then a new press)",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "an image error retries with back-off, the local error before a streaming source",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 4a Clear all messages: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "a duplicate open id is refused (409) and opened again with a new id",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "desktop, homed: a probe grid's cells keep their size whatever the glyph contributes",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 5 Tool change: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "desktop, unhomed: a probe grid's cells keep their size whatever the glyph contributes",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "the server ends the stream after four pictures, no error: covered and opened again",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "touch-fullhd, homed: a probe grid's cells keep their size whatever the glyph contributes",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 6 Macro parameters: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "touch-fullhd, unhomed: a probe grid's cells keep their size whatever the glyph contributes",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 7 Shutdown: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "a status asked before the booking says gone: no reopen once the picture shows",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Outside: a held probe button sends its routine with the panel's numbers",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Boss/Pocket: a held probe button sends its routine with the panel's numbers",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 8 Compensation: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Ridge/Valley: a held probe button sends its routine with the panel's numbers",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "only the status hangs: the line says the status is unknown, the stream goes on",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Angle: a held probe button sends its routine with the panel's numbers",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "a late status answer after close and reopen is ignored",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 9 G-code Reference: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Calibrate: a held probe button sends its routine with the panel's numbers",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 10 Probe calibration reset: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Surface: a held Start Scan sends the surface_scan_run job with the panel's numbers",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "z_surface: the job the button sends is the native stage's whole job",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 11 Editor discard: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "one viewer held: only it opens again, the other streams on; two pages never share an id",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "one viewer held: only it opens again, the other streams on; two pages never share an id",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "pagehide ends the request; a pageshow from the back-forward cache opens a new one",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "surface_scan: the job the button sends is the native stage's whole job",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Outside: the procedure's grid cells and its reference image",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 12 Upload conflict: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Inside: the procedure's grid cells and its reference image",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Angle: the procedure's grid cells and its reference image",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 13 Run from line: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Boss/Pocket: the procedure's grid cells and its reference image",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Ridge/Valley: the procedure's grid cells and its reference image",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 14 Delete tool: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Surface: the procedure's grid cells and its reference image",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Calibrate: the procedure's grid cells and its reference image",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Toolsetter: the procedure's grid cells and its reference image",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 15 Tool editor: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "final states show their line and retry nothing; a stuck source that recovers opens afresh",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "tab semantics: tablist, tab, tabpanel — one Tab stop, the panel named by its tab",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 16 Tool editor discard: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "arrows move focus, Enter selects; every navigation key stays in the list — no jog",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "strip fit: 3axis-xyz @ touch-fullhd — no overflow, even ends, Tool 24 px above its minimum, one width per section in every state",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "strip fit: 3axis-xyz @ touch-fullhd — inch keeps the millimetre widths",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 17 Import preview: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "a navigation key with a modifier on a focused tab never reaches the jog map (UI-DI06)",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "Probing's 4 × 2 grid: Left / Right in reading order across rows, Up / Down change the row",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "strip fit: 3axis-xyz @ touch-fullhd — a checked choice moves no option",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 18 Replace table: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "a tab switch sends nothing — but a jog still running stops",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "strip fit: 3axis-xyz @ touch-fullhd — the long error note over a loaded tool: the strip keeps its width, note, Retry and rows reachable",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "a Probing procedure switch stops a running jog like a main tab — in the grid and in the narrow select (UI-DI11)",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "3axis-xyz desktop: Jog and Setup reference images",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "a hidden panel is not focusable",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 19 Remove gamepad profile: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "the Run-from-line spindle preset is one option group: Rev, Stop, Fwd",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "5axis-xyzac desktop: Jog and Setup reference images",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "narrow side pane (150 % portrait): the area and the procedure are two labelled selects on one row",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 21 Reset settings: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "6axis-twp desktop: Jog and Setup reference images",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 23 New macro: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 24 Delete macro file: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 25 Macros tab discard: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 22 Gamepad mapping wizard: role and name, tier, initial focus, Tab scope, Escape = E-Stop, backdrop, focus return",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 1 Program Stats at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 2 Settings at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 3 Settings discard at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 4 Messages at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 4a Clear all messages at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 5 Tool change at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 6 Macro parameters at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 7 Shutdown at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 8 Compensation at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 9 G-code Reference at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 10 Probe calibration reset at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 11 Editor discard at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 12 Upload conflict at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 13 Run from line at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 14 Delete tool at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 15 Tool editor at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 16 Tool editor discard at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 17 Import preview at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 18 Replace table at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 19 Remove gamepad profile at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 21 Reset settings at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 23 New macro at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 24 Delete macro file at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 25 Macros tab discard at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      },
+      {
+        "title": "dialog 22 Gamepad mapping wizard at 150 % portrait (touch): nothing sideways, inside the content area, the backdrop's corners",
+        "beacons": 2,
+        "received": 2,
+        "posts": 2
+      }
+    ],
+    "unloads_skipped": [
+      {
+        "title": "app shell mounts with no gateway connected",
+        "why": "the page is not the mock's app (http://localhost:4173/)"
+      },
+      {
+        "title": "default-deny: machine controls are closed while disconnected",
+        "why": "the page is not the mock's app (http://localhost:4173/)"
+      },
+      {
+        "title": "Arm control stays reachable",
+        "why": "the page is not the mock's app (http://localhost:4173/)"
+      }
+    ]
+  },
+  "verdict": "PASS",
+  "resources": {
+    "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/merge-mdi.service",
+    "cpu_s": 12015,
+    "memory_peak_mb": 5464
+  },
+  "checks": [
+    {
+      "name": "selection-guards",
+      "command": "/home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider /home/cnc/lcnc-suite-cam/scripts/test_select/test_selector.py",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 5
+    },
+    {
+      "name": "lint",
+      "command": "npm run lint",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 9
+    },
+    {
+      "name": "build",
+      "command": "npm run build",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 16
+    },
+    {
+      "name": "unit-light",
+      "command": "npx vitest run --exclude src/viewer/collisionContacts.test.ts --exclude src/viewer/collisionRangeOracle.test.ts --exclude src/viewer/sweepShards.test.ts --exclude src/viewer/contactViewCross.test.ts --exclude src/viewer/collisionLineSample.test.ts --exclude src/viewer/collisionOracle.test.ts --exclude src/viewer/collisionBounds.test.ts --exclude src/viewer/contactViewIndexed.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/mg-mdi.logs/unit-light.json --reporter=/home/cnc/lcnc-suite-cam/scripts/test_select/vitest_options_reporter.mjs",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 70,
+      "files": 204,
+      "tests": 3622,
+      "passed": 3622,
+      "failed": 0,
+      "skipped": 0,
+      "listed": 3622
+    },
+    {
+      "name": "unit-heavy",
+      "command": "npx vitest run src/viewer/collisionBounds.test.ts src/viewer/collisionContacts.test.ts src/viewer/collisionLineSample.test.ts src/viewer/collisionOracle.test.ts src/viewer/collisionRangeOracle.test.ts src/viewer/contactViewCross.test.ts src/viewer/contactViewIndexed.test.ts src/viewer/sweepShards.test.ts --allowOnly=false --retry=0 --reporter=default --reporter=json --outputFile.json=/home/cnc/gate-tmp/mg-mdi.logs/unit-heavy.json --reporter=/home/cnc/lcnc-suite-cam/scripts/test_select/vitest_options_reporter.mjs",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 373,
+      "files": 8,
+      "tests": 104,
+      "passed": 104,
+      "failed": 0,
+      "skipped": 0,
+      "listed": 104,
+      "selected": [
+        "lcnc-webui/src/viewer/collisionBounds.test.ts",
+        "lcnc-webui/src/viewer/collisionContacts.test.ts",
+        "lcnc-webui/src/viewer/collisionLineSample.test.ts",
+        "lcnc-webui/src/viewer/collisionOracle.test.ts",
+        "lcnc-webui/src/viewer/collisionRangeOracle.test.ts",
+        "lcnc-webui/src/viewer/contactViewCross.test.ts",
+        "lcnc-webui/src/viewer/contactViewIndexed.test.ts",
+        "lcnc-webui/src/viewer/sweepShards.test.ts"
+      ]
+    },
+    {
+      "name": "backend",
+      "command": "/home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 /home/cnc/lcnc-suite-cam/scripts/test_suite.py offline --component backend --out-dir /home/cnc/gate-tmp/mg-mdi.logs/backend --run-id backend-2b8a79e6-8959-45d3-94bc-7aff4105891b",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 481,
+      "run": "backend-2b8a79e6-8959-45d3-94bc-7aff4105891b"
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 2183,
+      "tests": 1255,
+      "passed": 1255,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS",
+      "tests": 1255
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS",
+      "run": "gate-a1826df5-3533-477d-9796-ba4c2765d90d",
+      "mocks": 3
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS",
+      "report": "replay.json",
+      "frames": 11166,
+      "attempts": 1255,
+      "http": {
+        "aborted": 2,
+        "rewritten": 3,
+        "replaced": 5016,
+        "fetched": 5,
+        "fetch-fallback": 1,
+        "fetch-unknown": 1,
+        "other-server": 34,
+        "redirect-chain": 1,
+        "served": 20798,
+        "fallback": 4362,
+        "contact-closed": 21,
+        "redirect-hop": 2,
+        "closing": 660,
+        "held": 6,
+        "aborted-early": 32
+      },
+      "outside": [
+        "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+        "the gates and the handlers (admission, effect)",
+        "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+        "coverage against the inventory (step 5c)"
+      ]
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS",
+      "seconds": 0.0,
+      "cache": "hit"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS",
+      "tests": 106
+    },
+    {
+      "name": "firefox-core",
+      "command": "npx playwright test -c playwright.firefox.config.ts --forbid-only --trace off --reporter=line,json --output /home/cnc/gate-tmp/mg-mdi.logs/test-results",
+      "status": "PASS",
+      "exit": 0,
+      "seconds": 120,
+      "tests": 106,
+      "passed": 106,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS",
+      "tests": 106
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS",
+      "run": "firefox-6a23ae9f-405c-40a8-b003-90437ac94b60"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS",
+      "loaded": 102,
+      "unloads": 103,
+      "skipped": 3
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS",
+      "seconds": 10,
+      "run": "firefox-guard-2431059f-2f55-459d-8aff-f66726afa76b"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS",
+      "version": "160.0"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS",
+      "webgl": "none"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS",
+      "report": "firefox-replay.json",
+      "frames": 549,
+      "attempts": 106,
+      "http": {
+        "replaced": 23,
+        "ws-handshake": 106,
+        "other-server": 40,
+        "served": 1580,
+        "fallback": 366,
+        "contact-closed": 20
+      },
+      "outside": [
+        "the profile's axis and velocity bounds (MachineLimits holds only the var files' declared numbers)",
+        "the gates and the handlers (admission, effect)",
+        "HTTP payload values — a request's response path and its route's variant are judged (step 5b), never a value; a fallback or a replaced answer is no served route",
+        "coverage against the inventory (step 5c)"
+      ],
+      "seconds": 0.0
+    },
+    {
+      "name": "install-probe",
+      "status": "PASS",
+      "seconds": 98,
+      "run": "/home/cnc/gate-tmp/mg-mdi.logs/install-probe-6cdb60e62a95",
+      "run_id": "6cdb60e62a95",
+      "rows": [
+        "install-run: PASS",
+        "install-links: PASS",
+        "install-venv: PASS",
+        "install-binding: PASS",
+        "install-build: PASS",
+        "install-profiles: PASS",
+        "install-config-sync: PASS",
+        "install-tracked-files: PASS",
+        "install-target: PASS",
+        "install-confinement: PASS",
+        "start-ready: PASS",
+        "start-processes: PASS",
+        "start-safety-chain: PASS",
+        "start-browser: PASS"
+      ]
+    },
+    {
+      "name": "coverage",
+      "status": "PASS",
+      "report": "coverage.json",
+      "gaps": 66
+    }
+  ],
+  "omitted": [],
+  "pending": []
+}

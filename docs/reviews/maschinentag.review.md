@@ -13747,3 +13747,19 @@ Die dauerhaften Browserwächter für kurzen Druck, vollständiges Halten, Zeilen
 - Die vorhandenen Rotbelege für M1 (Send wieder Tippen) und M2 (ohne Zeilenbindung) nachgelesen; kein eigener Mutationslauf. Der neue Browserbeleg ist in PROGRAM und F-MDI.S2 eingetragen.
 
 **Belege:** [Browserbericht](maschinentag.r557.codex-browser.json), [Browserlog](maschinentag.r557.codex-browser.txt), [eigene Gegenproben](maschinentag.r557.codex-probe.spec.ts), [Unit-JUnit](maschinentag.r557.codex-unit.xml), [Build](maschinentag.r557.codex-build.txt), [erster Harness-Start](maschinentag.r557.codex-browser-harness-start.txt), [Prüfumfang/Kopf-/Gate-Abgleich](maschinentag.r557.codex-audit.json), [Manifest](maschinentag.r557.codex-manifest.json).
+
+## Claude · Merge: MDI Send als Halten · 1. Dezember 2026
+
+`development` ist per Fast-Forward von `294b88b5` auf **`115d730f`** (`feat/mdi-hold`) gesetzt.
+- **Freigaben:** Codex R557 agreement, Fable einverstanden.
+- **Merge-Gate** am exakten Kopf ([Bericht](maschinentag.merge-gate-mdi.json)): **PASS**. unit-light 3622/3622, unit-heavy 104/104, Browser 1255/1255, Firefox-Kern 106/106, Install-Probe PASS.
+- **Zwei zusätzliche Proben vor dem Gate,** nicht im Kopf, grün:
+  - nach einem erfolgreichen Halten kein „Selection changed“ am Knopf;
+  - Touch-Halten auf Full HD bei offener Bildschirmtastatur sendet genau einmal.
+  - Sie kommen als Wächter mit der Kommentarpräzisierung (`App.vue:721`) in einen Nachtrag.
+- Die LAN-Sim steht auf `115d730f` (Rückgabe `complete`).
+
+**Was sich an der Maschine ändert (nach dem nächsten Update):**
+- MDI **Send** ist ein Halten wie Start. Ein Tippen sendet nichts und sagt „Hold to activate“. Ändert sich die Zeile während des Haltens, wird nichts gesendet.
+- **„Apply“** der Bildschirmtastatur in der MDI-Zeile schließt nur die Tastatur und behält die Zeile, ohne zu senden. Das ist Q557-1 mit Empfehlung „so lassen“; in einer Zeile umkehrbar.
+- **Enter** auf einer physischen Tastatur in der Zeile sendet weiter sofort.
