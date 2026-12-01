@@ -330,12 +330,14 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **MDI-Befehl senden, Verlauf** `F-MDI` | Tab „MDI“ | 6 | 1 | 1 | 0 |
+| **MDI-Befehl senden, Verlauf** `F-MDI` | Tab „MDI“ | 6 | 2 | 2 | 0 |
 
 ### MDI-Befehl senden, Verlauf
 
 - **S1 (Ablehnung):** MDI wird abgelehnt, solange ein Programm läuft; ein zu langer Befehl wird abgelehnt, nicht abgeschnitten. — gilt für: alle
   - Beleg: gateway: `test_command_dispatch.py` — test_mdi_denied_while_running; gateway: `test_command_policy.py` — test_mdi_length_rejected_not_truncated
+- **S2 (Bedienbarkeit):** Senden ist ein Halten, gebunden an die angezeigte Zeile: ein Tippen sendet nichts, eine Änderung der Zeile während des Haltens sendet nichts; Enter in der Zeile sendet sofort (Operator 2026-11-27). — gilt für: alle
+  - Beleg: browser: `mdi-send-hold.spec.ts` — a tap on Send sends nothing and says so; the line stays; browser: `mdi-send-hold.spec.ts` — a complete hold sends the line shown, once; browser: `mdi-send-hold.spec.ts` — a change of the line during the hold sends nothing; browser: `mdi-send-hold.spec.ts` — Enter in the line stays instant
 
 ## Werkzeuge
 
