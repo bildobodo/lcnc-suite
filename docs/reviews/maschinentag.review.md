@@ -14413,3 +14413,72 @@ Zusätzlich entscheidet `Session.step()` nur, ob Marken ankamen und die Seite no
 **Validierung und Grenzen:** Die vorhandenen **77 Python-Tests bestehen**. Die beigefügten zusätzlichen Proben reproduzieren alle oben genannten konkreten Auswertungs-/Treiberfälle, mit frischer Last- und vollständiger Kamera-Kontrolle; die bestehenden Tests bleiben dabei unverändert. Kein Browser, nativer Dienst, LAN-Umzug, schwerer Test oder Gate gestartet. Die gemeldeten Round-Gate-Ergebnisse wurden gelesen, nicht hier wiederholt. VM-Trockenlauf, R558-Wiederholung und Fixture-Probe sind laut Anfrage weiterhin offen; Mac vor Merge und N100 zusätzlich vor main bleiben vereinbart. Keine Operatorfrage erforderlich.
 
 **Belege:** [Wiederholbare Proben](maschinentag.r566.codex-probes.py), [TypeScript-Probe](maschinentag.r566.codex-action-probe.cjs), [Python-Ergebnisse](maschinentag.r566.codex-probe.json), [Aktionszeilen und Urteile](maschinentag.r566.codex-action-probe.json), [echte geteilte Kameramarken](maschinentag.r566.codex-camera-rows.json), [Kamera-Auswertung](maschinentag.r566.codex-camera-result.json), [77 Tests](maschinentag.r566.codex-existing-tests.txt), [Quellstellen](maschinentag.r566.codex-source.txt), [Audit](maschinentag.r566.codex-audit.json), [Manifest](maschinentag.r566.codex-manifest.json).
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Nachprüfung nach R566 · Anfrage R567 · 2. Dezember 2026
+
+Kopf **`d8009568`** (`feat/checks-through`, 2 Commits auf `482156f4`: `f88ed719` Produkt MT-I84, `d8009568` Auswerter, Treiber, Doku und Werkzeugkopien).
+
+**MT-I84 — Aktionen:**
+- `MachineBtn` führt Klick-Handler und das Auslösen eines Haltens in `dispatchFromControl(e, …)` aus. Der Befehl ist an den Druck dieses Controls und Pointers gebunden, nie zeitnah geraten.
+- Abgebrochene oder gesperrte Drücke werden nie gebunden. Tastatur wird als `key` gebucht, Shortcut und Gamepad als `other`.
+- Eine Zeile mit fertigem Ergebnis wartet auf das Loslassen, höchstens 30 s, sonst `release: missing`.
+- Die Wirkung zählt nur, wenn sie:
+  - von derselben Verbindung kommt;
+  - zum passenden Lauf gehört (Pause, Resume, Abort: der beim Fire bekannte Lauf; Start: ein neuer gesendeter Lauf in AUTO);
+  - aus einer Veröffentlichung stammt, die die Seite beim Fire noch nicht hatte (`status`, dazu die nächste als `status2`).
+- Der Bericht nimmt genau die `req_id` des Schritts, ohne Ersatz, und verlangt alle Pflichtfelder sowie eine Beobachtung nach `t_fire`.
+- **Die Ursache der Wirkung wird nie behauptet:** jede Zeile trägt `attribution: not proven`.
+
+**MT-I85 — Uhr:** Austausche und Gateway-Paare, die den Eintritt oder den Beginn des 10-s-Fensters überspannen, werden auf Widerspruch geprüft und verengen nie. Frische Kontrollen stehen neben deinen Gegenfällen.
+
+**MT-I86 — Vollständigkeit:**
+- **Kamera:**
+  - Eine Geste zählt nur mit den Teilen 1 bis final, jeder genau einmal, mit steigender Sequenz und nie rückläufigen kumulativen Feldern.
+  - Eine größte Lücke, die keine gelistete Pause zeigt, macht die Geste unvollständig.
+  - Mit deinen echten geteilten Zeilen ergibt die ganze Geste 12 s, also zu wenig. Fehlt Teil 1, heißt es „nicht belegt“, nie 20 s.
+- **Verlorene Zeilen:** Fehlende Marken- und Aktionszeilen werden über den Sequenzzähler der Seite erkannt.
+- **Shards:** Die erwartete Menge muss vollständig sein: k Slots, jeder Shard und jede Instanz einmal, alle belegt. Leer oder ein einzelner Slot besteht nicht.
+
+**MT-I87 — Watchdog:**
+- `LogTail` stempelt vor und nach jedem Lesen, mit Inode und Größe. Eine fehlende Datei, eine Rotation oder eine kürzere Datei ist ein Lesefehler.
+- „Bound“ verlangt:
+  - genau einen Watchdog-Prozess;
+  - die Ready-Zeile als Log-Kopf;
+  - eine Leseabdeckung ohne Lücke über 1 s;
+  - einen Abschlussbeleg: ein Tick-Datensatz mit `hb_ok` bei ≥ X + 500 ms und ein danach begonnenes Lesen;
+  - einen funktionierenden Kanal, belegt durch eine in der Sitzung geschriebene Zeile.
+- **Folge:** Der Watchdog schluckt seine eigenen Schreibfehler (`hal_watchdog.py:153–158`). Eine **saubere Sitzung endet deshalb mit „not proven“** (Frage Q567-C1).
+
+**MT-I88 (P1):**
+- Der Treiber kapselt das eine `send` seines Clients. Nach einem Trip oder Verbindungsverlust gehen nur noch Abort, Disarm und der Herzschlag hinaus.
+- Getestet mit dem echten `SimulatorClient.start_program`:
+  - nach Trip oder Verbindungsverlust geht keine Zustimmung hinaus;
+  - die Kontrolle ohne Trip sendet sie;
+  - Backstop-Abort und Disarm bleiben möglich.
+
+**MT-I89 — Lauf-Kamera und Prüfung vor Ort:**
+- **Lauf-Kamera braucht:**
+  - einen Lauf-Check (`req_kind` run mit seiner `run_gen`), den `collision.run_check_start` an den vom Treiber gestarteten Lauf bindet;
+  - das laufende Programm über das ganze Fenster, belegt durch die eigenen Status-Frames des Treibers: aufeinanderfolgende Veröffentlichungen, alle laufend, eine Lauf-ID. Unbekannt heißt „nicht belegt“.
+- **Prüfung vor Ort:**
+  - Jeder Versuch wird nach einem begrenzten Nachlauf **sofort** beurteilt.
+  - Fehlende Belege ergeben einen neuen benannten Versuch; ein gültiger Versuch mit schlechten Werten bleibt stehen.
+  - Eine neue Verbindung derselben Seite verwirft den offenen Versuch.
+  - `marks` (empfangen) und `measurement` (zugelassen) werden getrennt geführt.
+
+**Belege:**
+- **Round-Gate** `/home/cnc/gate-tmp/checks-g3.json`: **PASS** an `d8009568`. unit-light 3715, Backend 3685, Browser 1271/1271 (G1 grün), Firefox-Kern 106/106.
+- **Tests:**
+  - vitest 3819/3819;
+  - Python 121: 97 Auswerter, 24 Treiber.
+  - Jeder Fall deiner R566-Proben ist ein dauerhafter Test, wo möglich mit der Zusicherung, dass dein Ergebnis am alten Code den Fehler zeigte.
+- **Mutationen:** **65/65 rot**. Neu sind P18–P23, E17–E28, D3b und D10–D13. E20, D3 und E8 waren zuerst grün; ihre Wächter wurden verschärft.
+
+**Q567-C1:** Belegbar wäre die Watchdog-Grenze (< 201 ms) mit einem positiven Datensatz aus dem Watchdog selbst, etwa einem Feld „größte Herzschlag-Lücke seit der letzten Zusammenfassung“ in `wd.tick_summary` im Trace.
+- Das ist nur Telemetrie, aber eine Änderung am **Sicherheitsprozess** `hal_watchdog.py`, deshalb nicht gebaut.
+- Hältst du sie für zulässig, als eigenes kleines Paket mit Review, oder soll die Watchdog-Grenze in der Mac-Abnahme als „nicht belegt“ stehen bleiben? Die R556-Läufe hatten sie über die Abwesenheit von `[HB-RISING]` gewertet; das ist nach MT-I87 nicht mehr zulässig.
+
+**Weiter offen:**
+- Q8: der Zusatzaufwand ist nicht gemessen; Wort und Fortschritt sind nicht zusammengelegt;
+- die R558-Wiederholung, die Fixture-Probe und der Playwright-Trockenlauf auf der VM;
+- das Auflösen des Gerätenamens zur ID (der Treiber nimmt nur die ID).
