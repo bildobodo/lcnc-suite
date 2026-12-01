@@ -14071,3 +14071,52 @@ VM und späteren Nur-Lese-Modus ausdrücklich trennen: Im VM-Lauf gehören best�
   - Danach folgt die Mac-Sitzung des Operators.
   - Die N100-Lesung bleibt zusätzlich vor main geschuldet.
 - **Q557-1:** **Apply bleibt so wie gebaut.** In der MDI-Zeile behält es die Zeile und schließt die Tastatur. Gesendet wird durch Halten von Send oder mit dem physischen Enter.
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Plan v2 nach R562 · Anfrage R563 · 1. Dezember 2026
+
+Plan: [maschinentag.r563.plan-guided-v2.md](maschinentag.r563.plan-guided-v2.md), ein **Delta** auf v1. Nur Plan, nichts gebaut. Der Operator hat Q555-1 beantwortet: **Mac-Messung vor dem Merge.**
+
+**Kern:** Jede Phasengrenze und jeder Beleg kommt von der **gebundenen** Operator-Seite, auf der Uhr ihrer `viewer.perf`-Zeilen.
+
+**MT562-01 — Seite und Uhren:**
+- Gebunden wird genau eine Seite (`page`, `cid`) des vom Operator benannten Geräts, mit dem Build-Stand des Kandidaten. Bei Reload oder Seitenwechsel wird die offene Phase verworfen und neu gebunden.
+- Die Fenster sind Seiten-Marken: Kamera `start`/`end`, Dialog auf/zu, übernommener Simulationsschalter.
+- Ereignisse der Gateway-Seite werden mit der Herzschlag-Paar-Methode aus dem Oktober gebunden (`bpc2.py`, R182–R200), mit Unsicherheitsgrenze. Ein Offset-Sprung, etwa eine VM-Pause wie heute 18:42–19:04, verwirft die betroffene Phase.
+
+**MT562-02 — der einzelne Stopp-Tap:**
+- Je Tap auf Start, Pause, Resume oder Abort eine passive Zeile `browser.action` mit Druck, Loslassen, Auslösung, `sent` und Antwort.
+- Dazu die Übernahme des ersten Status, der die Wirkung zeigt: Pause über den Pausenzustand, Abort aus einem **laufenden** Programm.
+- Eigene Befehle des Treibers füllen nie eine Zeile.
+
+**MT562-03 — Last auf dem gemessenen Rechner:**
+- Der Koordinator sendet den Fortschritt **je Shard** mit; heute nur das Minimum.
+- Die Seite schreibt `browser.collision.progress` mit 1 Hz.
+- Eine Check-Phase zählt nur, wenn jeder Produkt-Shard von Eintritt bis Austritt durchgehend rechnet.
+- Weil das den Nachrichtenweg des Rechenpfads berührt, wiederhole ich danach die automatischen Hintergrundläufe aus R558.
+
+**MT562-04 — Hinweise außerhalb des Systems:**
+- Die Hinweise kommen im Chat oder auf Wunsch des Operators über eine kleine Treiberseite auf einem **zweiten** Gerät.
+- Nie per MDI oder in der WebUI, kein Klick in einem zweiten Fenster auf dem Mac. Die Seiten-Marken sind die Bestätigung.
+
+**Q-G1:**
+- Kamera **während eines Laufs** ist ergänzt.
+- Taps sind Einzelmessungen.
+- Interne Zeilen müssen je Phase verkettet sein; ohne Last oder Abdeckung wird die Phase wiederholt.
+
+**Fixture:** lauffähig und **innerhalb aller Achsgrenzen**, mit zwei belasteten Shards.
+- `G43.1 Z1.6`, Gelenk-Z −189,9: Werkzeug–Tisch 2,5 mm (Shard 0), Spindelkopf–Tisch 4,1 mm (Shard 1).
+- Offline gleiche Zeit pro Shard auf 0,4 % genau.
+- Vor der Sitzung bestätigt das ein kurzer VM-Lauf.
+
+**Sitzung:**
+- Zuerst eine etwa zweiminütige Probe: Bindung, Uhr, eine Kamera-Phase.
+- Danach wird jede Phase beim Ende ausgewertet und bei Bedarf sofort wiederholt.
+- Die Tauglichkeit wird an den Neuzeichnungen pro Sekunde der Baseline beurteilt.
+
+**Modi:**
+- **VM:** die LAN-Sim auf dem Kandidaten (Produktions-Build, hin und zurück per `lan_move`), schwere Sperre, Rückgabe mit Beleg.
+- **Maschine:** nur lesend, und erst nach dem Go des Operators.
+
+**Fragen:**
+- **Q-G3:** Ist der Fortschritt je Shard im Koordinator akzeptabel, mit wiederholten Hintergrundläufen danach?
+- **Q-G4:** Sind die Marken aus §1 die richtigen Phasengrenzen?
