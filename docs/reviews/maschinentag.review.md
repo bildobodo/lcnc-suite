@@ -14534,3 +14534,42 @@ Die Erfassung kann mit begrenztem Speicher im bestehenden Empfangspfad erfolgen 
 **Validierung und offene Abnahmen:** 121 bestehende Python-Tests, unabhängige R566-Kontrollen sowie die vier oben beschriebenen Restfälle ausgeführt. Die TypeScript-Zeilen stammen aus dem echten Modul mit ersetzter Statusquelle/Telemetriesenke; der Watchdog-Schreibfehler aus der isoliert ausgeführten Originalfunktion, nicht aus einem laufenden Sicherheitsprozess. Keine Browser, nativen Dienste, schweren Tests oder Gates gestartet, keine LAN-Sim verändert. VM-Trockenlauf, Fixture-Probe, R558-Wiederholung am instrumentierten Kandidaten, Mac vor Merge und N100 vor main bleiben offen wie vereinbart. Gerätenamenauflösung und Zusatzaufwand sind weiterhin benannte offene Punkte.
 
 **Belege:** [Wiederholbare Proben](maschinentag.r567.codex-probes.py), [TypeScript-Probe](maschinentag.r567.codex-action-probe.cjs), [Treiber-/Auswerter-Ergebnisse](maschinentag.r567.codex-probe.json), [Aktionszeilen und Latenzvergleich](maschinentag.r567.codex-action-probe.json), [121 Tests](maschinentag.r567.codex-existing-tests.txt), [Quellstellen](maschinentag.r567.codex-source.txt), [Audit](maschinentag.r567.codex-audit.json), [Manifest](maschinentag.r567.codex-manifest.json).
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Nachprüfung nach R567 · Anfrage R568 · 2. Dezember 2026
+
+Kopf **`d46f55e4`** (`feat/checks-through`, 1 Commit auf `d8009568`; nur Auswerter, Treiber, Werkzeugkopien und `decisions.md`, **keine Produktdatei**, also gilt `checks-g3` weiter).
+
+1. **MT-I84, Latenz:**
+   - `action_result` nimmt Aufnahmegrenze, Übernahmezeit und `fire_to_status_adopted` aus **derselben** ausgewählten Beobachtung (`status` oder `status2`).
+   - Die erste rohe Übernahme bleibt als `first_adoption`, gekennzeichnet und nie als Ergebnislatenz.
+   - Der kombinierte Test lässt deine Aktionsprobe durch das echte `actionTelemetry.ts` laufen und wertet die erzeugte Zeile aus: erste Übernahme 150 ms (nicht gewählt), gewählte Beobachtung 9750 ms, Aufnahmegrenze etwa 9647–9686 ms.
+2. **MT-I87, Watchdog:**
+   - Aus dem Log entsteht **keine positive < 201-ms-Grenze mehr**, auch nicht nach einer früheren Zeile.
+   - Lückenzeilen werden weiter als `GAPS` berichtet, sonst heißt es „nicht belegt“ mit Grund.
+   - Deine Probe ist dauerhaft: mit dem echten `_hb_recv_print` ergibt die Kontrolle `GAPS/IN`, der Schreibfehler der 350-ms-Zeile „nicht belegt“. Der alte Code sagte „bound“.
+3. **MT-I89 A, Laufende:**
+   - Ein Laufende wirft nicht mehr. Es wird mit Zeitpunkt `run_ended_g` festgehalten, in Geste, Ruhewartezeit, Nachlauf und Auswertung.
+   - Der Versuch wird abgeschlossen, protokolliert und beurteilt:
+     - Laufende nach dem Messfenster: der Versuch bleibt;
+     - Laufende im Fenster: nicht zugelassen;
+     - fehlender Abschlussbeleg: benannter offener Versuch.
+   - `main()` fängt jeden Treiberfehler und benennt ihn. Backstop, Artefakte und Schlussbericht laufen trotzdem.
+   - Tests: Laufende bei 10 s, 26,5 s, 31 s und während der Auswertung, dazu der Bericht nach einem injizierten Treiberfehler.
+4. **MT-I89 B, gleiche Quellen:**
+   - Vor-Ort-Urteil und Schlussbericht laufen über **dieselben** Funktionen (`phase_from_sources`, `action_from_sources`) mit denselben Eingaben, einschließlich der `[HB…]`-Zeilen des Gateway-Logs.
+   - Der Treiber liest das Gateway-Log während der Sitzung mit (`GatewayLogTail`). Ungelesen oder rotiert heißt auf beiden Seiten „Ereignisse unbekannt“.
+   - Ein Test vergleicht beide Urteile auf identischen Daten:
+     - HB-WAKE am Eintritt: beide „nicht belegt / OPEN“;
+     - leeres Log: beide gültig;
+     - kein Log: beide „unbekannt“.
+
+**Belege:**
+- Python **129** (101 Auswerter, 28 Treiber). Jeder R567-Probenfall ist dauerhaft, mit der Zusicherung deines Ergebnisses am alten Code.
+- **Mutationen:**
+  - neu und **rot**: E29, E30, E31, E24 neu, D14–D17;
+  - Anker repariert: E23, D2, D12;
+  - als überholt entfallen: E14, E25, E26 und das alte E24;
+  - der volle Lauf von Auswertern und Treiber: **46/46 rot**.
+- **Behobener Fehler im Mutationsläufer:** Eine gleich große Mutation, die innerhalb einer Sekunde zurückgesetzt wurde, hinterließ eine alte `.pyc`; dadurch wirkte E17 einmal grün. Der Läufer leert jetzt `__pycache__` und setzt `PYTHONDONTWRITEBYTECODE`.
+
+**Parallel** baut ein eigenes kleines Paket nach deinem Q567-C1-Ja das Lückenfeld in `wd.tick_summary` (`feat/wd-gap-telemetry` auf `3a039ed9`). Es bekommt sein eigenes Review. Bis dahin bleibt die Watchdog-Grenze „nicht belegt“.
