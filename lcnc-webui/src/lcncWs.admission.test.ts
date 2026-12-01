@@ -15,7 +15,8 @@ vi.mock("./ws/wsTransport", async (orig) => ({
   captureArmedForResume: () => {},
 }));
 import { connectWs } from "./lcncWs";
-import { currentVisEpoch, startAdmitted, statusFresh } from "./ws/statusStore";
+import { currentVisEpoch, noteBulkData, startAdmitted, status as statusRef, statusFresh } from "./ws/statusStore";
+import { simulationOn } from "./defaults";
 
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
 
@@ -30,6 +31,7 @@ it("a spawned replacement closes the admission before its first open; only its o
   status();
   vi.advanceTimersByTime(16);
   expect([statusFresh.value, startAdmitted()]).toEqual([true, true]);
+  noteBulkData("surface_points", 7, [[1, 2, 3]]);
   connectWs();
   onEvent!({ type: "spawned" });
   expect({ statusFresh: statusFresh.value, startAdmitted: startAdmitted() }).toEqual({ statusFresh: false, startAdmitted: false });
@@ -39,6 +41,7 @@ it("a spawned replacement closes the admission before its first open; only its o
   expect(startAdmitted(), "not before the flush adopts it").toBe(false);
   vi.advanceTimersByTime(16);
   expect(startAdmitted()).toBe(true);
+  expect((statusRef.value as any)?.surface_points, "the bulk carry survives the replaced worker").toEqual([[1, 2, 3]]);
 });
 
 it("control: a regular close stays closed until the new connection adopts a status", () => {
@@ -56,4 +59,19 @@ it("control: a regular close stays closed until the new connection adopts a stat
   expect(startAdmitted()).toBe(false);
   vi.advanceTimersByTime(16);
   expect(startAdmitted()).toBe(true);
+});
+
+// R555 MT-I80, the page's end view (Codex's third client case, on the wire
+// order the gateway now guarantees): the init a hello or get_settings
+// queued goes out BEFORE the newer OFF — the page ends OFF.
+it("the corrected wire order — the older init, then the newer OFF — leaves the page OFF", () => {
+  vi.useFakeTimers();
+  connectWs();
+  const setting = (type: string, enabled: boolean, rev: number) => onEvent!({ type: "message", data: JSON.stringify({
+    type, settings: { simulation: { enabled } }, revs: { simulation: rev }, device: { id: "r555" },
+  }) });
+  setting("settings_init", true, 1);
+  expect(simulationOn.value).toBe(true);
+  setting("settings_changed", false, 2);
+  expect(simulationOn.value).toBe(false);
 });

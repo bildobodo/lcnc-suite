@@ -20,7 +20,10 @@ gateway's reason, the client gone from `_clients`), and no task of the
 connection — reader, status loop, outbox sender, command worker — is left.
 An Abort ACCEPTED before the stall keeps its owner, the gateway's stop lane:
 it is written after the connection ended, and its outcome is named as
-undeliverable (R506), never lost silently.
+undeliverable (R506), never lost silently. With no client left the
+all-clients-out grace runs and ends with `connected: False` to the HAL
+watchdog — the machine's "nobody watching" trip, which a stalled sole browser
+used to hold off as a zombie connection.
 """
 import asyncio
 import base64
@@ -204,6 +207,16 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         p = unittest.mock.patch.object(gateway._ws_fanout_mod, "build_status_envelope", envelope)
         p.start()
         self.addCleanup(p.stop)
+        # what the gateway tells the HAL watchdog (the grace's final drop)
+        self.hal = []
+        real_hal = gateway._hal_send
+
+        def hal(msg):
+            self.hal.append(dict(msg))
+            return real_hal(msg)
+        p = unittest.mock.patch.object(gateway, "_hal_send", hal)
+        p.start()
+        self.addCleanup(p.stop)
         self.srv = _Server()
         self.addCleanup(self.srv.stop)
 
@@ -246,6 +259,13 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         self.assertTrue(str(disc[0]["reason"]).startswith("ended: "), disc)
         self.assertTrue(self._wait(lambda: not any(n in _CONNECTION_TASKS for n in self.srv.tasks()), 5),
                         f"no task of the connection left: {self.srv.tasks()}")
+        # no client left: the all-clients-out grace runs (3 s of heartbeats for
+        # a reconnect), then the gateway tells the watchdog `connected: False`
+        # — the HAL chain trips (the "nobody watching" deadman). A stalled sole
+        # browser used to stay in `_clients` and kept the machine out of it.
+        self.assertTrue(self._wait(lambda: {"connected": False, "heartbeat": False} in self.hal,
+                                   gateway._DISCONNECT_GRACE_SEC + 3),
+                        "the grace ended with connected False")
         # the accepted Abort: written after the end, its outcome named
         self.assertEqual(self.written, [])
         self.release.set()
