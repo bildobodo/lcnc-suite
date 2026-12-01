@@ -494,6 +494,8 @@ def test_report_end_to_end(tmp_path):
     session = {"device": "D", "steps": [
         {"name": "check-camera", "kind": "camera", "mode": "check", "page": "P", "g0": g(t0 + 4_000), "g1": g(t0 + 26_000)}]}
     (tmp_path / "session.json").write_text(json.dumps(session))
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "gateway.log").write_text("")     # read, no [HB…] line
     rep = gr.report(tmp_path)
     ph = rep["phases"][0]
     assert ph["status"] == "valid attempt", ph.get("problems")
@@ -555,11 +557,11 @@ class TestWatchdog:
     def wd(self, reads, head=None):
         return {"reads": reads, "head": head or self.HEAD}
 
-    def test_a_working_channel_without_a_gap_is_the_bound(self):
-        # a line this process wrote in the session (a gap UNDER 200 ms is never logged:
-        # an unrelated line proves the channel) — and no rising gap in the phase
+    def test_r567_an_earlier_written_line_proves_no_gap_free_phase(self):
+        # R566 accepted "an unrelated line proves the channel" — R567: no
+        # positive bound from today's silent channel, even after a write
         r = gr.watchdog_bound(self.wd(self.reads({-4_000: "[HB-RISING] +5ms True-to-True gap 210ms"})), self.trace(), self.REL, 0, 20_000)
-        assert r["status"] == "bound", r
+        assert r["status"] == "not proven" and "no positive receipt record" in r["why"], r
 
     def test_r566_a_never_created_log_is_not_proven(self, tmp_path):
         import checks_guided as cg
@@ -574,7 +576,7 @@ class TestWatchdog:
 
     def test_a_silent_channel_is_not_proven(self):
         r = gr.watchdog_bound(self.wd(self.reads()), self.trace(), self.REL, 0, 20_000)
-        assert r["status"] == "not proven" and "no write" in r["why"]
+        assert r["status"] == "not proven" and "no positive receipt record" in r["why"]
 
     def test_a_gap_placed_by_the_reads_around_it(self):
         r = gr.watchdog_bound(self.wd(self.reads({10_000: "[HB-RISING] +99ms True-to-True gap 260ms"})), self.trace(), self.REL, 0, 20_000)
@@ -768,3 +770,111 @@ class TestR566Run:
     def test_no_run_identity(self):
         ph = gr.evaluate_phase(self.trace(), self.step(run_id=None), [], None, self.frames())
         assert ph["status"] == "not proven"
+
+
+# ═══ Codex R567: the rests, permanent ═══
+R567 = json.loads((FIX / "maschinentag.r567.codex-probe.json").read_text())
+
+
+def test_r567_the_valid_actions_latency_is_its_selected_observations(tmp_path):
+    """MT-I84 rest, product AND evaluator: the REAL actionTelemetry.ts (the
+    reviewer's probe, run against this tree) makes the row — its first
+    adoption 150 ms after the fire is published before the fire; the next
+    one, 9750 ms after, is the one recorded after it: bound, adoption and
+    latency all from that one; the first raw adoption only labelled."""
+    import subprocess
+    tree = Path("/home/cnc/lcnc-suite-checks/lcnc-webui")
+    env = {"R567_SRC": str(tree / "src"), "R567_OUT": str(tmp_path), "R567_ESBUILD": str(tree / "node_modules/esbuild"),
+           "PATH": "/usr/bin:/bin:/usr/local/bin"}
+    import os
+    env["PATH"] = os.environ.get("PATH", env["PATH"])
+    subprocess.run(["node", str(FIX / "maschinentag.r567.codex-action-probe.cjs")], env=env, check=True, capture_output=True)
+    rows = json.loads((tmp_path / "action-probe.json").read_text())
+    a = rows["next_observation"][0]["fields"]
+    assert (a["status"]["t"], a["status2"]["t"]) == (10_500, 20_100), "the product keeps both observations"
+    r = gr.action_result(a, perf_rows(-12_000, 24_000, theta=0, worker=0, leg_out=1, leg_back=1))
+    assert r["measurement_valid"] and r["observation"] == "next" and r["observation_gen"] == 14
+    assert r["ms"]["fire_to_status_adopted"] == 9_750 == a["status2"]["t"] - a["t_fire"]
+    lo, hi = r["recording_bound_after_fire_ms"]
+    assert 9_600 < lo <= hi < 9_800, (lo, hi)
+    assert r["first_adoption"] == {"fire_to_adopted_ms": 150, "selected": False}
+    old = json.loads((FIX / "maschinentag.r567.codex-action-probe.json").read_text())["next_observation_report"]
+    assert old["ms"]["fire_to_status_adopted"] == 150, "the reviewer's finding on the old code"
+
+
+def _hb_recv_print_ns(writer):
+    """The watchdog's OWN `_hb_recv_print`, taken unchanged from
+    hal_watchdog.py (never a model of it)."""
+    import ast
+    src = Path("/home/cnc/lcnc-suite-checks/lcnc-gateway/hal_watchdog.py").read_text()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_hb_recv_print")
+    ns = {"_hb_recv_log": writer}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "hal_watchdog.py", "exec"), ns)
+    return ns["_hb_recv_print"]
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_r567_a_swallowed_gap_write_is_never_a_bound(tmp_path, fail):
+    import checks_guided as cg
+    log = tmp_path / "hal_watchdog.log"
+    log.write_text("[HB-RECV] +12ms watchdog ready, instrumentation active\n")
+
+    class Writer:
+        def write(self, line):
+            if fail and "gap 350ms" in line:
+                raise OSError("induced lost diagnostic write")
+            with log.open("a") as f:
+                return f.write(line)
+    hb_print = _hb_recv_print_ns(Writer())
+    clock = [-5_000.0]
+    tail = cg.LogTail(log, lambda: clock[0])
+    for t in range(-5_000, 26_000, 250):
+        clock[0] = float(t)
+        if t == -4_000:
+            hb_print("[HB-RISING] +2000ms True-to-True gap 210ms")
+        if t == 10_000:
+            hb_print("[HB-RISING] +16000ms True-to-True gap 350ms")
+        tail.poll()
+    wd = TestWatchdog()
+    r = gr.watchdog_bound({"head": tail.head, "reads": tail.reads}, wd.trace(), wd.REL, 0, 20_000)
+    if fail:
+        assert r["status"] == "not proven", r
+        assert R567["watchdog_lost_gap_write"]["status"] == "bound", "the reviewer's finding on the old code"
+    else:
+        assert r["status"] == "GAPS" and r["gaps"][0]["class"] == "IN"
+
+
+def test_r567_the_spot_and_the_final_judgement_agree_on_identical_sources(tmp_path):
+    """MT-I89 rest B: the driver's on-the-spot judgement and the final report
+    from the SAME sources — an HB-WAKE at the entry makes both OPEN; without
+    the gateway log both say its events are unknown."""
+    import checks_guided as cg
+    from types import SimpleNamespace
+    case = TestR566Run()
+    rows = case.trace()
+    trace = [r for rs in rows.values() for r in rs] + [
+        {"tag": "boot", "proc": "gateway", "pid": 123, "t0_mono": 0, "t_mono_ms": 0}, {"tag": "boot.start", "pid": 123, "t_mono_ms": 0}]
+    rec = {"name": "check-run-camera", "kind": "run_camera", "mode": "check", "page": "P", "run_id": 41, "g0": -1, "g1": 21_000}
+    for hb in (["[HB-WAKE] +50ms drift=70ms"], [], None):
+        d = tmp_path / str(len(hb) if hb is not None else "none")
+        d.mkdir()
+        gwlog = SimpleNamespace(source=lambda hb=hb: hb, poll=lambda: None) if hb is not None else None
+        gw = SimpleNamespace(error=None, safety_trip=None, frames_log=case.frames())
+        s = cg.Session(gw, SimpleNamespace(records=trace, poll=lambda: []), None, device_id="D", build="B", out=d, gwlog=gwlog)
+        s.page = "P"
+        spot = s._evaluate(rec)
+        (d / "session.json").write_text(json.dumps({"steps": [rec]}))
+        (d / "trace.ndjson").write_text("\n".join(json.dumps(r) for r in trace))
+        (d / "driver_status.json").write_text(json.dumps(case.frames()))
+        if hb is not None:
+            (d / "logs").mkdir()
+            (d / "logs" / "gateway.log").write_text("\n".join(hb) + "\n")
+        final = gr.report(d)["phases"][0]
+        assert (spot["status"], spot["problems"]) == (final["status"], final["problems"]), (hb, spot, final)
+        if hb:
+            assert spot["status"] == "not proven" and any("OPEN at the edges" in p for p in spot["problems"])
+        elif hb == []:
+            assert spot["status"] == "valid attempt"
+        else:
+            assert any("events are unknown" in p for p in spot["problems"])
+    assert R567["onsite_vs_final_HB_WAKE"]["onsite"]["status"] == "valid attempt", "the reviewer's finding on the old code"

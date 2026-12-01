@@ -180,6 +180,44 @@ class LogTail:
         self.reads.append(rec)
 
 
+class GatewayLogTail:
+    """The gateway log's `[HB…]` lines (HB-WAKE / HB-STALL), read during the
+    session from its offset at the start — the SAME source the on-the-spot
+    judgement and the final report use (R567 MT-I89 rest B). A missing file,
+    another inode or a shorter file is a failed read: `ok` turns false for
+    good and the events stay unknown (never an empty set)."""
+    def __init__(self, path: Path):
+        self.path = path
+        self.lines: list[str] = []
+        self.ok = True
+        self.why: Optional[str] = None
+        try:
+            st = path.stat()
+            self.ino, self.off = st.st_ino, st.st_size
+        except OSError as e:
+            self.ino, self.off, self.ok, self.why = None, 0, False, f"no gateway log at the start ({type(e).__name__})"
+
+    def poll(self) -> None:
+        if not self.ok:
+            return
+        try:
+            st = self.path.stat()
+            if st.st_ino != self.ino or st.st_size < self.off:
+                self.ok, self.why = False, "the gateway log was rotated or truncated during the session"
+                return
+            with open(self.path, "rb") as f:
+                f.seek(self.off)
+                data = f.read()
+            end = data.rfind(b"\n") + 1
+            self.off += end
+            self.lines += [l for l in data[:end].decode(errors="replace").splitlines() if l.startswith("[HB")]
+        except OSError as e:
+            self.ok, self.why = False, f"{type(e).__name__}: {e}"[:120]
+
+    def source(self) -> Optional[list[str]]:
+        return list(self.lines) if self.ok else None
+
+
 # ── the operator ──
 class ChatOperator:
     """Prompts printed; the coordinator relays them in the chat."""
@@ -221,10 +259,6 @@ class PlaywrightOperator:
 
 
 # ── the session ──
-class RunEnded(RuntimeError):
-    """The program stopped during a step that needs it running."""
-
-
 #: what may still go out after a trip or a lost link (R384): the stop, the
 #: disarm and the liveness heartbeat — never a start, a consent or a resume
 ALWAYS_ADMITTED = ("heartbeat", "abort")
@@ -243,7 +277,7 @@ class Session:
     def __init__(self, gw, tail: TraceTail, operator, *, device_id: str, build: Optional[str], out: Path,
                  program: Optional[str] = None, attempts: int = 2, clock=time.monotonic, sleep=time.sleep,
                  wall=time.time, timeouts: Optional[dict] = None, wdtail: Optional[LogTail] = None,
-                 evaluate=None, boots: Optional[list] = None):
+                 evaluate=None, boots: Optional[list] = None, gwlog: Optional[GatewayLogTail] = None):
         self.gw, self.tail, self.op = gw, tail, operator
         self.device_id, self.build, self.out, self.program = device_id, build, out, program
         self.attempts, self.clock, self.sleep, self.wall = attempts, clock, sleep, wall
@@ -260,6 +294,8 @@ class Session:
         self.disarmed_at = -1e9
         self.breach: Optional[str] = None
         self.run_required = False
+        self.run_ended_g: Optional[float] = None
+        self.gwlog = gwlog
         self.evaluate = evaluate or self._evaluate
         self._wrap_send()
 
@@ -349,8 +385,6 @@ class Session:
         if why:
             self.breach = why
             raise Breach(why)
-        if self.run_required and not self.running():
-            raise RunEnded("the program stopped during the step")
 
     def g(self) -> float:
         """The gateway's clock (CLOCK_MONOTONIC on this host), ms."""
@@ -416,6 +450,12 @@ class Session:
         self.tail.poll()
         if self.wdtail:
             self.wdtail.poll()
+        if self.gwlog:
+            self.gwlog.poll()
+        # a run phase: the run's end is NOTED (its time), never thrown — the
+        # attempt is finished, recorded and judged by its evidence (R567)
+        if self.run_required and self.run_ended_g is None and not self.running():
+            self.run_ended_g = self.g()
         self.guard()
 
     def follow(self) -> None:
@@ -446,7 +486,13 @@ class Session:
         if self.wdtail:
             (self.out / "watchdog_reads.json").write_text(json.dumps({"head": self.wdtail.head, "reads": self.wdtail.reads}))
         (self.out / "driver_status.json").write_text(json.dumps(self.frames()))
-        (self.out / "logs" / "gateway.log").write_text("\n".join(hb_lines) + "\n")
+        # the gateway log as read: its lines when every read succeeded — else
+        # no gateway.log (the report then says the events are unknown)
+        src = self.gwlog.source() if self.gwlog else hb_lines
+        if src is not None:
+            (self.out / "logs" / "gateway.log").write_text("\n".join(src) + "\n")
+        else:
+            (self.out / "logs" / "gateway.log.unread").write_text((self.gwlog.why if self.gwlog else "not read") + "\n")
 
     def write(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
@@ -458,20 +504,18 @@ class Session:
 
     # ── the on-the-spot judgement (R566 MT-I89) ──
     def _evaluate(self, rec: dict) -> dict:
-        """guided_report on what has been read so far: the phase's own rows,
-        the step's span, the gateway events, the watchdog reads, the
-        driver's frames."""
+        """guided_report's ONE judgement on what has been read so far — the
+        same sources as the final report: the trace, the gateway log's [HB…]
+        lines (unknown when not read: a problem, never an empty set), the
+        watchdog reads, the driver's frames (R567 MT-I89 rest B)."""
         trace = self.boots + self.tail.records
-        rows = gr.page_rows(trace, self.page)
+        step = {**rec, "page": self.page}
         if rec.get("kind") == "action":
-            mine = [a for a in rows.get("action", []) if rec.get("req_id") is not None and a.get("req_id") == rec["req_id"]]
-            if len(mine) != 1:
-                return {"status": "not proven", "problems": [f"{len(mine)} action rows of the request"]}
-            r = gr.action_result(mine[0], rows.get("viewer.perf", []))
+            r = gr.action_from_sources(trace, step)
             return {"status": "valid attempt" if r["measurement_valid"] else "not proven", "problems": r["why_not"], "action": r}
-        sp = gr.span_to_page(rows.get("viewer.perf", []), rec["g0"], rec["g1"])
         wd = {"head": self.wdtail.head, "reads": self.wdtail.reads, "trace": trace} if self.wdtail else None
-        ph = gr.evaluate_phase(rows, {**rec, "span_page": sp}, gr.gateway_events(trace), wd, self.frames())
+        hb = self.gwlog.source() if self.gwlog else None
+        ph = gr.phase_from_sources(trace, step, hb, wd, self.frames())
         return {"status": ph.get("status"), "problems": ph.get("problems") or ([ph["why"]] if ph.get("why") else []),
                 "targets": ph.get("targets")}
 
@@ -512,10 +556,7 @@ class Session:
             if attempt > 1 and not may_retry():
                 break
             rec = {"name": f"{mode}-{name}", "kind": kind, "mode": mode, "attempt": attempt, "page": self.page, **(extra or {})}
-            try:
-                ok = run(rec)
-            except RunEnded as e:
-                ok, rec["why"] = False, str(e)
+            ok = run(rec)
             rec["marks"] = "confirmed" if ok else "not confirmed"
             gone = self.still_bound()
             if gone:
@@ -524,10 +565,19 @@ class Session:
                 self.bind()
                 continue
             if not ok:
+                if self.run_required:
+                    rec["run_ended_g"] = self.run_ended_g
                 rec["outcome"] = "not admitted"
                 self.note(rec)
                 continue
+            if self.run_required:
+                rec["run_ended_g"] = self.run_ended_g
             admitted = self.judge(rec)
+            if self.run_required:
+                # the run's end as the driver saw it, a later one included (the
+                # evidence decides; a missing closing proof is a named open
+                # attempt, never lost)
+                rec["run_ended_g"] = self.run_ended_g
             rec["outcome"] = "admitted" if admitted else "not admitted"
             self.note(rec)
             if admitted:
@@ -676,7 +726,7 @@ class Session:
         try:
             # the camera during the run: the run's identity and its running
             # through every attempt (a stop ends the step — no repetition)
-            self.run_required = True
+            self.run_required, self.run_ended_g = True, None
             try:
                 self.camera(mode, "run-camera", "run_camera", extra={"run_id": run_id}, may_retry=self.running)
             finally:
@@ -833,30 +883,31 @@ def main(argv=None) -> int:
         # emitted at their start, before the session's tail begins
         boots = [r for r in TraceTail(trace_path, from_end=False).poll() if r.get("tag") in ("boot", "boot.start", "browser.ws.client_env")
                  or (r.get("tag") == "browser.mark" and r.get("mark") == "env")]
-        gwlog = log_dir / "gateway.log"
-        gw_off = gwlog.stat().st_size if gwlog.exists() else 0
+        gwlog = GatewayLogTail(log_dir / "gateway.log")
         tail = TraceTail(trace_path, from_end=True)
         wdtail = LogTail(log_dir / "hal_watchdog.log", lambda: time.monotonic() * 1000)
         gw = make_client(token)
         gw.start(arm=False)
         op = PlaywrightOperator(a.stand_in_url, a.stand_in_arg) if a.operator == "playwright" else ChatOperator()
         sess = Session(gw, tail, op, device_id=a.device, build=build, out=out, program=a.program, attempts=a.attempts,
-                       wdtail=wdtail, boots=boots)
+                       wdtail=wdtail, boots=boots, gwlog=gwlog)
         try:
             sess.armed_for(lambda: sess.send("load_file", path=a.program))
             sess.run()
         except (Breach, NotAdmitted) as e:
             print(f"SESSION ENDED: {e}", flush=True)
-            if sess.interp() not in (None, INTERP_IDLE):
-                sess.backstop_abort(str(e))
+        except Exception as e:  # noqa: BLE001 — named in the session; the report and the cleanup still come
+            sess.breach = f"driver error: {type(e).__name__}: {e}"
+            print(f"SESSION ENDED BY A DRIVER ERROR: {e!r}", flush=True)
         finally:
+            # the allowed cleanup: a run left running ends by the driver's stop
+            try:
+                if sess.interp() not in (None, INTERP_IDLE):
+                    sess.backstop_abort(sess.breach or "the session ended with the program running")
+            except Exception as e:  # noqa: BLE001 — named, the artefacts are still written
+                print(f"BACKSTOP FAILED: {e!r}", flush=True)
             sess.write()
-            hb = []
-            if gwlog.exists():
-                with open(gwlog, "rb") as f:
-                    f.seek(gw_off)
-                    hb = [l for l in f.read().decode(errors="replace").splitlines() if l.startswith("[HB")]
-            sess.save_trace(boots, hb)
+            sess.save_trace(boots, [])
             gw.stop.set()
             gw.ws.close()
             if isinstance(op, PlaywrightOperator):

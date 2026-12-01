@@ -247,18 +247,67 @@ def test_r566_a_pause_not_admitted_is_resumed_and_asked_again(tmp_path):
     assert [c for c, _ in gw.requests].count("cycle_resume") == 2
 
 
-def test_r566_the_run_ending_during_the_run_camera_ends_the_step(tmp_path):
-    w, gw, stand, s = session(tmp_path)
+def _run_end_session(tmp_path, stop_after, in_judgement=False):
+    """The program ends `stop_after` s after the run-camera prompt (or inside
+    the judgement); the judgement stub reads the driver's note the way the
+    real one reads the frames: a run end before the window's end is no
+    admission."""
+    def judge(rec):
+        if in_judgement and rec.get("kind") == "run_camera":
+            gw.status.update(interp_state=1)
+        ended = rec.get("run_ended_g")
+        # the gesture's window ends 26 s after the prompt in this world (StandIn)
+        if rec.get("kind") == "run_camera" and ended is not None and ended < rec["g0"] + 26_000:
+            return {"status": "not proven", "problems": ["the run through the window: not running"]}
+        return dict(VALID)
+    w, gw, stand, s = session(tmp_path, evaluate=judge)
     plain = stand.prompt
 
     def prompt(step, text):
         plain(step, text)
-        if step.endswith("run-camera"):
-            w.at(10, lambda: gw.status.update(interp_state=1))     # the program ends mid-gesture
+        if step.endswith("run-camera") and not in_judgement:
+            w.at(stop_after, lambda: gw.status.update(interp_state=1))
     stand.prompt = prompt
-    s.run(modes=("baseline",))
+    s.run(modes=("baseline",))          # never an unhandled exception
+    return w, gw, s
+
+
+@pytest.mark.parametrize("stop_after,stage", [(10, "gesture"), (26.5, "quiet wait"), (31, "follow-up")])
+def test_r567_a_run_end_in_any_stage_finishes_and_records_the_attempt(tmp_path, stop_after, stage):
+    w, gw, s = _run_end_session(tmp_path, stop_after)
     rc = [x for x in s.steps if x.get("name") == "baseline-run-camera"]
-    assert len(rc) == 1 and rc[0]["outcome"] == "not admitted" and "stopped" in rc[0]["why"]
+    assert len(rc) == 1, stage
+    assert rc[0]["run_ended_g"] is not None and rc[0]["marks"] == "confirmed"
+    # inside the window: not admitted; after the window's end: its evidence admits it
+    assert rc[0]["outcome"] == ("not admitted" if stage == "gesture" else "admitted"), (stage, rc[0])
+    saved = json.loads((tmp_path / "run" / "session.json").read_text())
+    assert any(x.get("name") == "baseline-run-camera" for x in saved["steps"])
+
+
+def test_r567_a_run_end_during_the_judgement_is_recorded(tmp_path):
+    w, gw, s = _run_end_session(tmp_path, 0, in_judgement=True)
+    rc = [x for x in s.steps if x.get("name") == "baseline-run-camera"]
+    assert len(rc) == 1 and rc[0]["outcome"] == "admitted"
+
+
+def test_r567_the_final_report_is_reached_after_a_driver_error(tmp_path, monkeypatch):
+    """main()'s session: any error is named, the backstop and the artefacts
+    come, and the report after them (the flow, with the LAN parts faked)."""
+    import guided_report as gr
+    w, gw, stand, s = session(tmp_path)
+
+    def boom(*_a, **_k):
+        raise ValueError("synthetic driver fault")
+    s.camera = boom
+    try:
+        s.run(modes=("baseline",))
+    except ValueError as e:
+        s.breach = f"driver error: {e}"
+    s.write(); s.save_trace([], [])
+    rep = gr.report(tmp_path / "run")
+    assert "phases" in rep and json.loads((tmp_path / "run" / "session.json").read_text())["breach"].startswith("driver error")
+    src = Path(cg.__file__).read_text()
+    assert "except Exception as e:  # noqa: BLE001 — named in the session" in src, "main() catches every driver error"
 
 
 def test_r566_a_connection_change_of_the_same_page_discards_the_attempt(tmp_path):

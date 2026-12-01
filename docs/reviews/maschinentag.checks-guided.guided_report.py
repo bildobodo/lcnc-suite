@@ -500,7 +500,11 @@ def action_result(a: dict, perf: list[dict]) -> dict:
     d = lambda x, y: None if x is None or y is None else round(x - y, 1)
     out["ms"] = {"down_to_up": d(a.get("t_up"), a.get("t_down")), "down_to_fire": d(tf, a.get("t_down")),
                  "fire_to_sent_seen": d(a.get("t_sent_seen"), tf), "fire_to_reply": d(a.get("t_reply"), tf),
-                 "fire_to_status_adopted": d(a.get("t_status"), tf)}
+                 # the SELECTED observation's (below) — never the first raw
+                 # adoption when that one was not admitted (R567)
+                 "fire_to_status_adopted": None}
+    # the first raw adoption, labelled — not the result unless it is the one selected
+    out["first_adoption"] = {"fire_to_adopted_ms": d(a.get("t_status"), tf), "selected": False}
     if tf is not None and obs:
         b = gc.bind_phase(perf, tf, a.get("t_status") or tf)
         if not b.ok:
@@ -517,11 +521,17 @@ def action_result(a: dict, perf: list[dict]) -> dict:
             first_yes = next((i for i, c in enumerate(classes) if c == "yes"), None)
             out["recorded_after_fire"] = "yes" if first_yes is not None else ("OPEN" if "OPEN" in classes else classes[0])
             if first_yes is not None:
+                # recording bound, adoption time and latency: ONE observation (R567 MT-I84 rest)
                 o = obs[first_yes]
                 lo = gc.gateway_to_page(o["prev_t_pub_ms"], b.relation)
                 hi = gc.gateway_to_page(o["t_pub_ms"], b.relation) if o.get("t_pub_ms") is not None else None
                 out["observation"] = "first" if first_yes == 0 else "next"
+                out["observation_gen"] = o.get("gen")
                 out["recording_bound_after_fire_ms"] = [round(lo[0] - tf, 1), round(hi[1] - tf, 1) if hi else None]
+                out["ms"]["fire_to_status_adopted"] = d(o.get("t"), tf)
+                out["first_adoption"]["selected"] = first_yes == 0
+                if o.get("t") is None:
+                    reasons.append("the selected observation has no adoption time")
             else:
                 reasons.append(f"no effect observation recorded after the fire: {out['recorded_after_fire']}")
     out["measurement_valid"] = not reasons
@@ -549,62 +559,31 @@ def sim_state(perf: list[dict], marks: list[dict], entry: float, exit_: float, m
 
 # ── the watchdog's receipt (v1 §2): its log lines placed by the driver's reads ──
 WD_READ_GAP_MS = 1_000
-WD_CLOSE_MS = 500          # the HAL oneshot: hb_ok True at T means a rising edge in [T − 500 ms, T]
+
+
+WD_NO_POSITIVE = ("no positive receipt record: the watchdog's log channel writes only on a gap and swallows its own "
+                  "write errors (hal_watchdog.py _hb_recv_print) — a missing line proves no gap-free phase, even after "
+                  "an earlier line was written (R567); a watchdog-side record is owed (Q567-C1)")
 
 
 def watchdog_bound(wd: dict, trace: list[dict], rel: gc.Relation, entry: float, exit_: float) -> dict:
-    """No `[HB-RISING]` True-to-True gap over 200 ms IN or OPEN in the phase =
-    every receipt gap < 201 ms there (p99 < 300 ms met) — only with (R566
-    MT-I87): ONE watchdog process (its boot before, none during; its own tick
-    records covering the phase), its log FILE (the head the driver read at
-    the start is this process's ready line, one inode, never shorter), the
-    driver's SUCCESSFUL reads covering the phase without a gap over 1 s (a
-    missing file or a rotation is no read), a CLOSING proof (a tick record
-    with hb_ok and messages at ≥ X + 500 ms, and a read begun after it: a gap
-    open at X has ended and was written by then) and a WORKING channel (a
-    line this process wrote in the session — its write errors are swallowed,
-    hal_watchdog.py:153–158). A line is placed by the reads around it:
-    written in [the previous read's start, its read's end]."""
+    """The watchdog's receipt in the phase from its log (R566 MT-I87, R567):
+    the log NEVER yields a positive bound — a gap line that was not written
+    (a swallowed write error) is indistinguishable from no gap, so the
+    p99 < 300 ms statement stays "not proven" until a positive, complete
+    receipt record exists (Q567-C1). What the log shows is still reported:
+    every `[HB-RISING]` True-to-True gap over 200 ms placed IN or OPEN —
+    placed by the driver's successful reads around it (written in [the
+    previous read's start, its read's end]) of ONE watchdog process's file
+    (its ready line at the head, one inode, never shorter)."""
     anchors = mono_anchors(trace)
     reads = sorted(wd.get("reads") or [], key=lambda r: r["t_before"])
     head = wd.get("head") or {}
-    g0, g1 = entry + rel.lo, exit_ + rel.hi                      # the phase on the gateway clock (widest)
-    wd_boots = [r for r in trace if r.get("tag") == "boot" and r.get("proc") == "hal_watchdog" and r.get("pid") in anchors]
-    ticks = sorted(((anchors[r["pid"]] + r["t_mono_ms"], r) for r in trace
-                    if r.get("tag") == "wd.tick_summary" and r.get("pid") in anchors), key=lambda x: x[0])
-    near = [(t, r) for t, r in ticks if g0 - 3000 <= t <= g1 + 3000]
-    pids = {r["pid"] for _, r in near}
-    if len(pids) != 1:
-        return {"status": "not proven", "why": f"the watchdog's own records around the phase come from {sorted(pids)} process(es)"}
-    pid = next(iter(pids))
-    if any(r["pid"] != pid and anchors[r["pid"]] + r["t_mono_ms"] >= g0 - 10_000 for r in wd_boots):
-        return {"status": "not proven", "why": "another watchdog started around the phase"}
-    tt = [t for t, _ in near]
-    holes = [b - a for a, b in zip(tt, tt[1:])]
-    if tt[0] > g0 + 3000 or tt[-1] < g1 - 3000 or (holes and max(holes) > 3000):
-        return {"status": "not proven", "why": "the watchdog's own records do not cover the phase"}
-    close = next((t for t, r in ticks if r["pid"] == pid and t >= g1 + WD_CLOSE_MS and r.get("hb_ok") is True and (r.get("msgs") or 0) > 0), None)
-    if close is None:
-        return {"status": "not proven", "why": "no closing proof: no watchdog record with a heartbeat after the exit"}
-    if not head.get("line", "").startswith("[HB-RECV]") or "watchdog ready" not in head.get("line", ""):
-        return {"status": "not proven", "why": "the log's head is not this watchdog's ready line"}
-    span = [r for r in reads if r["t_after"] >= g0 - WD_READ_GAP_MS and r["t_before"] <= close + WD_READ_GAP_MS]
-    bad = [r for r in span if not r.get("ok")]
-    if bad:
-        return {"status": "not proven", "why": f"a read of the log failed around the phase ({bad[0].get('why')})"}
-    if not span or span[0]["t_after"] > g0 or not any(r["t_before"] >= close for r in span):
-        return {"status": "not proven", "why": "the driver's reads of the log do not span the phase and its closing proof"}
-    if {r.get("ino") for r in span} != {head.get("ino")}:
-        return {"status": "not proven", "why": "the log file changed (another inode) around the phase"}
-    if any(b.get("size", 0) < a.get("size", 0) for a, b in zip(span, span[1:])):
-        return {"status": "not proven", "why": "the log file got shorter (truncated) around the phase"}
-    rgaps = [b["t_before"] - a["t_after"] for a, b in zip(span, span[1:])]
-    if rgaps and max(rgaps) > WD_READ_GAP_MS:
-        return {"status": "not proven", "why": f"a read gap of {max(rgaps):.0f} ms around the phase"}
-    gaps, wrote = [], False
-    for prev, r in zip(span, span[1:]):
+    gaps = []
+    for prev, r in zip(reads, reads[1:]):
+        if not (prev.get("ok") and r.get("ok")) or prev.get("ino") != r.get("ino"):
+            continue
         for line in r.get("lines") or []:
-            wrote = True
             m = re.match(r"^\[HB-RISING\] \+(\d+)ms True-to-True gap (\d+)ms", line)
             if not m:
                 continue
@@ -614,10 +593,18 @@ def watchdog_bound(wd: dict, trace: list[dict], rel: gc.Relation, entry: float, 
                 gaps.append({"gap_ms": gap, "class": cls, "page": [round(page[0], 1), round(page[1], 1)]})
     if gaps:
         return {"status": "GAPS", "gaps": gaps}
-    if not wrote and not any(r.get("lines") for r in reads):
-        return {"status": "not proven", "why": "the log channel showed no write in the session — its write errors are "
-                                               "swallowed (hal_watchdog.py), so no line is no proof"}
-    return {"status": "bound", "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)"}
+    # no gap line: never a bound — the reason names what else is missing too
+    why = [WD_NO_POSITIVE]
+    g0, g1 = entry + rel.lo, exit_ + rel.hi
+    near = [r for r in trace if r.get("tag") == "wd.tick_summary" and r.get("pid") in anchors
+            and g0 - 3000 <= anchors[r["pid"]] + r["t_mono_ms"] <= g1 + 3000]
+    if len({r["pid"] for r in near}) != 1:
+        why.append("the watchdog's own records around the phase are not one process's")
+    if not head.get("line", "").startswith("[HB-RECV]"):
+        why.append("the log's head is not this watchdog's ready line")
+    if any(not r.get("ok") for r in reads if r["t_after"] >= g0 - WD_READ_GAP_MS and r["t_before"] <= g1 + WD_READ_GAP_MS):
+        why.append("a read of the log failed around the phase")
+    return {"status": "not proven", "why": "; ".join(why)}
 
 
 # ── the run through a run phase (R566 MT-I89) ──
@@ -659,7 +646,7 @@ def run_checks_of(rows: dict[str, list[dict]]) -> dict:
     return {r.get("gen"): r.get("run") for r in rows.get("collision.run_check_start", []) if r.get("gen") is not None}
 
 
-def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: list[dict], wd: Optional[dict] = None,
+def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: Optional[list[dict]], wd: Optional[dict] = None,
                    frames: Optional[list[dict]] = None) -> dict:
     """One attempt. `frames`: the driver's own status frames (a run phase's
     proof that the program ran through the window)."""
@@ -689,7 +676,7 @@ def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: list[dict], 
     vp["holds_refused"] = sum(1 for r in rows.get("hold.refused", []) if r.get("t") is not None and entry <= r["t"] <= exit_)
     vp["holds_refused_unstamped"] = sum(1 for r in rows.get("hold.refused", []) if r.get("t") is None)
     out["visible"] = vp
-    if b.ok:
+    if b.ok and events is not None:
         out["gateway_events"] = place_events(events, b.relation, entry, exit_, b.pid)
         if wd is not None:
             out["watchdog"] = watchdog_bound(wd, wd["trace"], b.relation, entry, exit_)
@@ -714,12 +701,40 @@ def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: list[dict], 
         problems.append(f"camera activity {w['activity_ms'] / 1000:.1f} s < 15 s — a new named attempt (this one stays)")
     if out.get("load") and out["load"]["verdict"] != "proven":
         problems.append(f"load {out['load']['verdict']}: {out['load'].get('why', '')}")
-    if b.ok and out["gateway_events"]["OPEN"]:
+    if events is None:
+        problems.append("the gateway's [HB…] lines were not read — its events are unknown, never none")
+    if b.ok and events is not None and out["gateway_events"]["OPEN"]:
         problems.append(f"{len(out['gateway_events']['OPEN'])} gateway event(s) OPEN at the edges")
     out["status"] = "valid attempt" if not problems else "not proven"
     out["problems"] = problems
     out["targets"] = {"status_age_p95_lt_50": vp["status_age_ms"]["target_p95_lt_50"]}
     return out
+
+
+# ── ONE judgement from the bound sources (R567 MT-I89 rest B) ──
+def phase_from_sources(trace: list[dict], step: dict, hb_lines: Optional[list[str]], wd: Optional[dict],
+                       frames: list[dict]) -> dict:
+    """A phase attempt judged from the sources as read: the trace (boot
+    anchors included), the gateway log's [HB…] lines (None = not read: the
+    events are unknown, never an empty set), the watchdog reads, the
+    driver's frames. The driver judges on the spot and the final report
+    with THIS function — the same inputs give the same verdict."""
+    rows = page_rows(trace, step["page"])
+    if step.get("g0") is not None and step.get("g1") is not None:
+        step = {**step, "span_page": span_to_page(rows.get("viewer.perf", []), step["g0"], step["g1"])}
+    events = gateway_events(trace, hb_lines) if hb_lines is not None else None
+    return evaluate_phase(rows, step, events, wd, frames)
+
+
+def action_from_sources(trace: list[dict], step: dict) -> dict:
+    """EXACTLY the action the driver confirmed for the step (its req_id) —
+    no time window, never every action of the page."""
+    rows = page_rows(trace, step["page"])
+    mine = [a for a in rows.get("action", []) if step.get("req_id") is not None and a.get("req_id") == step["req_id"]]
+    if len(mine) != 1:
+        return {"action": step.get("action"), "req_id": step.get("req_id"), "measurement_valid": False, "ms": None,
+                "why_not": [f"{len(mine)} action rows of the step's request (exactly one needed)"]}
+    return action_result(mine[0], rows.get("viewer.perf", []))
 
 
 def report(run: Path) -> dict:
@@ -729,8 +744,8 @@ def report(run: Path) -> dict:
         return {"error": "no trace"}
     trace = read_trace(trace_path)
     gwlog = run / "logs" / "gateway.log"
-    hb = [l for l in gwlog.read_text(errors="replace").splitlines() if l.startswith("[HB")] if gwlog.exists() else []
-    events = gateway_events(trace, hb)
+    # the gateway log as the driver read it; absent = not read (never "no events")
+    hb = [l for l in gwlog.read_text(errors="replace").splitlines() if l.startswith("[HB")] if gwlog.exists() else None
     wdf = run / "watchdog_reads.json"
     wd = {**json.loads(wdf.read_text()), "trace": trace} if wdf.exists() else None
     dsf = run / "driver_status.json"
@@ -754,22 +769,10 @@ def report(run: Path) -> dict:
         if not page:
             out["phases"].append({"name": step["name"], "status": "not proven", "why": "no bound page"})
             continue
-        rows = page_rows(trace, page)
-        if step.get("g0") is not None and step.get("g1") is not None and step.get("kind") != "action":
-            sp = span_to_page(rows.get("viewer.perf", []), step["g0"], step["g1"])
-            step = {**step, "span_page": sp}
         if step.get("kind") == "action":
-            # EXACTLY the action the driver confirmed for this step (its
-            # req_id) — no time window, never every action of the page
-            mine = [a for a in rows.get("action", []) if step.get("req_id") is not None and a.get("req_id") == step["req_id"]]
-            if len(mine) != 1:
-                out["actions"].append({"step": step["name"], "action": step.get("action"), "req_id": step.get("req_id"),
-                                       "measurement_valid": False, "ms": None,
-                                       "why_not": [f"{len(mine)} action rows of the step's request (exactly one needed)"]})
-            else:
-                out["actions"].append({"step": step["name"], **action_result(mine[0], rows.get("viewer.perf", []))})
+            out["actions"].append({"step": step["name"], **action_from_sources(trace, step)})
             continue
-        out["phases"].append(evaluate_phase(rows, step, events, wd, frames))
+        out["phases"].append(phase_from_sources(trace, step, hb, wd, frames))
     # the measured browser: the bound pages' env marks and client env rows
     bound = {st.get("page") for st in session.get("steps", []) if st.get("page")}
     out["browser"] = [{k: r.get(k) for k in ("page", "ua", "cores", "renderer", "viewport", "dpr", "build")}

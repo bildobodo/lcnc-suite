@@ -2,6 +2,8 @@
 IN PLACE, its guard run, the file restored. Run from the worktree root:
     lcnc-gateway/.venv/bin/python3 /home/cnc/claude-work/checks/guided/mutations_guided.py [name-filter…]
 Every line must read RED."""
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +16,8 @@ GC = G / "guided_clock.py"; GR = G / "guided_report.py"; CG = G / "checks_guided
 VT = lambda *f: (["npx", "vitest", "run", *f], "lcnc-webui")
 PYT = lambda *k: (["/home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3", "-m", "pytest", "-q", "-x",
                    "-p", "no:cacheprovider", str(G / "test_guided.py"), *(["-k", k[0]] if k else [])], str(G))
+DRV_GR = lambda *k: (["/home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3", "-m", "pytest", "-q", "-x",
+                      "-p", "no:cacheprovider", str(G / "test_guided.py"), *(["-k", k[0]] if k else [])], str(G))
 DRV = lambda *k: (["/home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3", "-m", "pytest", "-q", "-x",
                    "-p", "no:cacheprovider", str(G / "test_checks_guided.py"), *(["-k", k[0]] if k else [])], str(G))
 
@@ -121,9 +125,6 @@ MUTS = [
     ("E13 a superseded check's end word counts as a second request", GR,
      [("    reqs = sorted({w[\"id\"] for w in inside if w[\"state\"] == \"computing\"})", "    reqs = sorted({w[\"id\"] for w in inside})")],
      PYT("cancelled_idle_check")),
-    ("E14 the watchdog bound without its own records", GR,
-     [("    if tt[0] > g0 + 3000 or tt[-1] < g1 - 3000 or (holes and max(holes) > 3000):", "    if False:")],
-     PYT("no ticks")),
     ("E15 a watchdog gap placed at its read alone", GR,
      [("            cls, page = gc.place(prev[\"t_before\"] - gap, r[\"t_after\"], rel, entry, exit_)",
        "            cls, page = gc.place(r[\"t_after\"], r[\"t_after\"], rel, entry, exit_)")],
@@ -151,19 +152,12 @@ MUTS = [
      [("    if missing:\n        reasons.append(f\"missing {missing}\")", "    if False:\n        reasons.append(f\"missing {missing}\")")],
      PYT("effect_stamp")),
     ("E23 MT-I84 the report falls back to every action of the page", GR,
-     [("            mine = [a for a in rows.get(\"action\", []) if step.get(\"req_id\") is not None and a.get(\"req_id\") == step[\"req_id\"]]",
-       "            mine = [a for a in rows.get(\"action\", []) if a.get(\"action\") == step.get(\"action\")][:1]")],
+     [("    mine = [a for a in rows.get(\"action\", []) if step.get(\"req_id\") is not None and a.get(\"req_id\") == step[\"req_id\"]]",
+       "    mine = [a for a in rows.get(\"action\", []) if a.get(\"action\") == step.get(\"action\")][:1]")],
      PYT("exactly_the_steps_request")),
-    ("E24 MT-I87 a failed read taken as an empty one", GR,
-     [("    bad = [r for r in span if not r.get(\"ok\")]", "    bad = []")],
-     PYT("failed")),
-    ("E25 MT-I87 a silent channel taken as working", GR,
-     [("    if not wrote and not any(r.get(\"lines\") for r in reads):", "    if False:")],
-     PYT("silent_channel")),
-    ("E26 MT-I87 no closing proof needed", GR,
-     [("    if close is None:\n        return {\"status\": \"not proven\", \"why\": \"no closing proof",
-       "    if close is None:\n        close = g1\n    if False:\n        return {\"status\": \"not proven\", \"why\": \"no closing proof")],
-     PYT("closing")),
+    ("E24 R567 a gap line of the log no longer reported", GR,
+     [("    if gaps:\n        return {\"status\": \"GAPS\", \"gaps\": gaps}", "    if False:\n        return {\"status\": \"GAPS\", \"gaps\": gaps}")],
+     PYT("TestWatchdog or swallowed_gap_write")),
     ("E27 MT-I89 a run phase without a RUN check of the started run", GR,
      [("                                 run={\"run_gen_run\": run_checks_of(rows), \"run_id\": step.get(\"run_id\")} if run_phase else None)",
        "                                 run=None)")],
@@ -171,21 +165,33 @@ MUTS = [
     ("E28 MT-I89 the run's running through the window unchecked", GR,
      [("        if why:\n            problems.append(f\"the run through the window: {why}\")", "        pass")],
      PYT("not_proven_running_through or no_run_identity")),
+    ("E29 R567 the valid action's latency from the first raw adoption", GR,
+     [("                out[\"ms\"][\"fire_to_status_adopted\"] = d(o.get(\"t\"), tf)",
+       "                out[\"ms\"][\"fire_to_status_adopted\"] = d(a.get(\"t_status\"), tf)")],
+     PYT("selected_observations")),
+    ("E30 R567 a positive bound after an earlier written line", GR,
+     [("    # no gap line: never a bound — the reason names what else is missing too\n",
+       "    if any(r.get(\"lines\") for r in reads):\n        return {\"status\": \"bound\", \"statement\": \"every gap < 201 ms\"}\n")],
+     PYT("swallowed_gap_write or earlier_written_line")),
+    ("E31 R567 an unread gateway log taken as no events", GR,
+     [("    events = gateway_events(trace, hb_lines) if hb_lines is not None else None",
+       "    events = gateway_events(trace, hb_lines or [])")],
+     PYT("agree_on_identical_sources")),
     # ── the driver ──
     ("D1 the driver stays armed after its start", CG, [("                if not self.gw.error:\n                    self.gw.request(\"arm\", armed=False)        # a disarm is always sent (also on a trip)",
                                                          "                pass")],
      DRV("willing")),
     ("D2 a step admitted by its marks alone (no on-the-spot judgement)", CG,
-     [("            admitted = self.judge(rec)\n            rec[\"outcome\"] = \"admitted\" if admitted else \"not admitted\"\n            self.note(rec)\n            if admitted:",
-       "            admitted = True\n            rec[\"outcome\"] = \"admitted\" if admitted else \"not admitted\"\n            self.note(rec)\n            if admitted:")],
+     [("                rec[\"run_ended_g\"] = self.run_ended_g\n            admitted = self.judge(rec)",
+       "                rec[\"run_ended_g\"] = self.run_ended_g\n            admitted = True")],
      DRV("missing_evidence_on_the_spot or real_on_the_spot")),
     ("D10 MT-I88 the start helper's consent not admitted at its send", CG,
      [("        self._wrap_send()\n", "\n")], DRV("start_question or lost_link")),
     ("D11 MT-I89 a new connection of the same page unseen", CG,
      [("        if conn != self.conn:\n", "        if False:\n")], DRV("connection_change")),
     ("D12 MT-I89 the run not watched through the run camera", CG,
-     [("            self.run_required = True\n            try:", "            self.run_required = False\n            try:")],
-     DRV("run_ending")),
+     [("            self.run_required, self.run_ended_g = True, None\n            try:", "            self.run_required, self.run_ended_g = False, None\n            try:")],
+     DRV("any_stage")),
     ("D13 MT-I88 a trip admits a resume through the wrapper", CG,
      [("    return command.get(\"cmd\") in ALWAYS_ADMITTED or (command.get(\"cmd\") == \"arm\" and command.get(\"armed\") is False)",
        "    return command.get(\"cmd\") in ALWAYS_ADMITTED + (\"cycle_resume\",) or (command.get(\"cmd\") == \"arm\" and command.get(\"armed\") is False)")],
@@ -211,6 +217,21 @@ MUTS = [
     ("E16 the driver's notes evaluated as phases", GR,
      [("        if step.get(\"kind\") not in PHASE_KINDS + (\"action\",):", "        if step.get(\"kind\") is None:")],
      DRV("goes_through_the_report")),
+    ("D14 R567 the spot judgement without the gateway log", CG,
+     [("        hb = self.gwlog.source() if self.gwlog else None", "        hb = []")],
+     DRV_GR("agree_on_identical_sources")),
+    ("D15 R567 a run end thrown out of the step again", CG,
+     [("        if self.run_required and self.run_ended_g is None and not self.running():\n            self.run_ended_g = self.g()",
+       "        if self.run_required and not self.running():\n            raise RuntimeError(\"the program stopped during the step\")")],
+     DRV("any_stage or during_the_judgement")),
+    ("D16 R567 the judgement blind to the run's end", CG,
+     [("            if self.run_required:\n                rec[\"run_ended_g\"] = self.run_ended_g\n            admitted = self.judge(rec)",
+       "            admitted = self.judge(rec)")],
+     DRV("10-gesture")),
+    ("D17 R567 main() without its catch-all (no report after a driver error)", CG,
+     [("        except Exception as e:  # noqa: BLE001 — named in the session; the report and the cleanup still come",
+       "        except ArithmeticError as e:  # narrowed")],
+     DRV("final_report_is_reached")),
     ("D6 two live pages: the first taken", Path("/home/cnc/claude-work/checks/guided/guided_report.py"),
      [("    if len(live) > 1:\n        return {\"ok\": False", "    if False:\n        return {\"ok\": False")], DRV("two_pages")),
 ]
@@ -233,10 +254,16 @@ def main():
             mut = mut.replace(o, n)
         p.write_text(mut)
         try:
-            r = subprocess.run(cmd, cwd=cwd if Path(cwd).is_absolute() else root / cwd, capture_output=True, text=True, timeout=900)
+            # never a cached bytecode of an earlier (mutated or restored) source:
+            # a same-size mutation restored within one second kept a stale .pyc
+            shutil.rmtree(G / "__pycache__", ignore_errors=True)
+            env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+            r = subprocess.run(cmd, cwd=cwd if Path(cwd).is_absolute() else root / cwd, capture_output=True, text=True,
+                               timeout=900, env=env)
             print(f"{'RED' if r.returncode else 'GREEN (!)':12} {name}", flush=True)
         finally:
             p.write_text(src)
+            shutil.rmtree(G / "__pycache__", ignore_errors=True)
 
 
 if __name__ == "__main__":
