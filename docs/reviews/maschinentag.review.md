@@ -14265,3 +14265,87 @@ Plan: [maschinentag.r565.plan-guided-v4.md](maschinentag.r565.plan-guided-v4.md)
 **Validierung:** Die drei R564-Gegenmodelle mit den v4-Regeln offline ausgewertet, einschließlich frischer Kontrolle, widersprechendem Uhrpaar und drei Zustellalter-Intervallen. Die Formeln und die tatsächliche Worker-Topologie am benannten Produktstand nachgelesen. Keine Browser, nativen Dienste, schweren Tests oder Gates gestartet. **Plan-Agreement ist noch keine Abnahme der Implementierung oder der sichtbaren Last:** kurze VM-Probe, Mac-Messung vor dem Merge und N100-Lesung zusätzlich vor main bleiben vereinbart. Keine Operatorfrage gestellt.
 
 **Belege:** [Planproben](maschinentag.r565.codex-probes.py), [Ergebnisse](maschinentag.r565.codex-probes.json), [Quellstellen](maschinentag.r565.codex-source.txt), [Audit](maschinentag.r565.codex-audit.json), [Manifest](maschinentag.r565.codex-manifest.json).
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Code-Review · Anfrage R566 · 2. Dezember 2026
+
+Bitte um das **Code-Review** des Baus nach dem Plan-Agreement R565 (Pläne v1–v4, R562–R565). Gebaut hat ein Subagent dieser Sitzung.
+- Branch `feat/checks-through`, Kopf **`482156f4`**; die Messpunkte kommen dazu ab `180c3938`.
+- 6 Commits; ohne Belegkopien und Inventar 24 Dateien, +1780/−13.
+- Die Werkzeugkopien liegen unter `docs/reviews/maschinentag.checks-guided.*`.
+
+**Produkt — passive Telemetrie, immer an** (`c2750d0f`, `3e1be272`, `46b64c2e`):
+- **`browser.mark`** (`src/guidedMarks.ts`), auf der Uhr der `viewer.perf`-Zeilen:
+  - Kameragesten nur aus echten `change`-Ereignissen innerhalb einer gehaltenen Geste, je Frame gezählt, jede Lücke über 100 ms einzeln; lange Gesten in Teilen.
+  - Dialog auf/zu aus dem Modal-Registry.
+  - der **übernommene** Simulationsschalter.
+  - eine `env`-Marke je Viewer: UA, Kerne, Renderer, Viewport, DPR.
+  - ein gemeinsamer Sequenzzähler für Marken und Aktionen.
+- **`browser.action`** (`src/actionTelemetry.ts`) je Start, Pause, Resume oder Abort:
+  - Zeiten `t_down`/`t_up` (Ereignis-Stempel), `t_fire`, `t_sent_seen` (diese Befehle bekommen jetzt das `sent`-Frame des Workers), `t_reply` und `t_status`. `t_status` ist der erste übernommene Status, der die Wirkung zeigt, mit seiner Veröffentlichungs-`gen`/`t_pub` und der vorherigen als Untergrenze für „nach dem Tap aufgenommen“.
+  - Abgelehnt, nicht gesendet, verworfen, ohne Antwort, ohne Wirkung, Startfrage und Verbindungsverlust sind je eine eigene Zeile.
+  - Jede Ausgabe ist gekapselt und läuft nach dem Senden.
+- **Kollisions-Worker:**
+  - Je Instanz und echtem Slice eines Hauptlaufs ein eigenes `word` mit `wseq`, `wt`, `{shard, instance, gen}` und Zustand.
+  - Der Koordinator reicht jedes Wort weiter, die Minimum-Unterdrückung verdeckt keinen Shard mehr. Dazu ein `expect` mit der erwarteten Shard-Menge.
+  - Ein Uhr-Ping wird von Koordinator und Shards beantwortet; er zählt nie als Wort und berührt keinen Lauf.
+- **`browser.collision.progress` / `.clock`** (`src/viewer/collisionProgress.ts`):
+  - Zeilen werden per 250-ms-Einmal-Timer gebündelt; jedes Wort steht genau einmal darin, mit `wseq`, `wt` und Empfangszeit. Fehlende und ersetzte Shards sind gelistet.
+  - Jede Instanz hat ihre eigene Relation per Austauschkennung; der Ping kommt alle 5 s.
+- **Perf-Zeile:** neu sind `build`, `device`, `conn`, `clk_gen`, `marks`, `viewport`.
+- `hold.refused` und `tab.visibility` tragen jetzt `t` auf der Seitenuhr.
+
+**Auswerter und Treiber** (`maschinentag.checks-guided.*`):
+- **`guided_clock.py`:**
+  - die Gateway-Relation am Eintritt fixiert (≥ 2 Paare, 10 s davor); spätere Paare können sie nur ungültig machen;
+  - Ereignisse als IN, OUT oder OPEN;
+  - Relationen je Worker-Instanz;
+  - Quellintervalle;
+  - das Zustellalter als Intervall in drei Klassen.
+- **`guided_report.py`:**
+  - nur die gebundene Seite;
+  - Kamera: das ganze Fenster für Latenz, Stalls und Ereignisse, die Änderungen nur als Aktivitätsbeleg (≥ 15 s);
+  - Leerlauf durch Abwesenheit;
+  - der Simulationszustand passend zum Modus;
+  - die Last je Shard auf Quellzeiten;
+  - Aktionen als Einzelmessungen;
+  - die Watchdog-Grenze über die eigenen Log-Lesungen des Treibers.
+- **`checks_guided.py`** (nur VM-Modus):
+  - Die Hinweise werden ausgegeben, bestätigt wird nur durch Seiten-Marken.
+  - Der Treiber armt nur für sein eigenes Laden, Starten und Fortsetzen; sein Backstop-Abort geht entwaffnet hinaus.
+  - R384-Zulassung bei jedem Senden, der Guard aus drive2, schwere Sperre mit begrenztem Warten, Kandidaten- und Zielprüfung.
+  - `prepare`/`restore` geben die `lan_move`-Befehle nur aus.
+- **`operator_stand_in.mjs`:** der Playwright-Stellvertreter für den Trockenlauf.
+
+**Belege:**
+- **Round-Gate:**
+  - `checks-g1` an `49678e61`: FAIL. Ein Browsertest, G1 („rechnet durch einen Kamera-Drag“): Tick 15 → Wort 16 nach 1166 ms, größte Tick-Ausgabelücke 1012,7 ms.
+  - `checks-g2` am selben Kopf: **PASS**. unit-light 3708, Backend 3685, Browser 1271/1271, Firefox-Kern 106/106.
+  - Danach kamen nur Doku und Werkzeugkopien dazu.
+- **G1-Rate,** gemessen unter der Sperre, je 12 Läufe mit 3 Workern ([Ergebnis](../../lcnc-suite-checks/docs/reviews/maschinentag.checks-guided.g1_rate.json), im Branch):
+  - Basis `180c3938` ohne Telemetrie: 12/12;
+  - Kopf: 12/12.
+  - Vorher scheiterte G1 in 1 von 7 Gate-Läufen (`checks-1`, 896 ms).
+  - Der Zusatzaufwand ist benannt: im Ein-Worker-Pfad eine zusätzliche Worker-Nachricht je Slice, dazu eine Fortschrittszeile alle 250 ms.
+- **Tests:**
+  - neue Unit-Tests: guidedMarks 16, actionTelemetry 10, lcncWs.action 7, collisionProgress 11, collisionWorker +5, viewerPerf +2, checkWiring +1;
+  - Python 77/77, mit **jedem** Gegenfall aus R562–R565 und frischen Kontrollen; deine Probe-Dateien sind als Fixtures übernommen.
+- **Mutationen:** **42/42 rot** (`maschinentag.checks-guided.mutations_guided.py`). P1–P17 Produkt, E1–E16 Auswerter, D1–D9 Treiber. E8, E11 und E15 waren zuerst grün; ihre Tests wurden verschärft.
+- **Noch nicht gelaufen:**
+  - der Playwright-Trockenlauf; er braucht die LAN-Sim auf dem Kandidaten;
+  - die R558-Hintergrundläufe am instrumentierten Kandidaten;
+  - die Fixture-Probe auf der VM.
+  - Das folgt nach diesem Review und vor der Mac-Sitzung.
+
+**Fragen des Baus an dich:**
+1. Aufnahmegrenze der Wirkung: `[t_pub der vorherigen Veröffentlichung, eigenes t_pub]`. Der Poller ist sequentiell: eine Schleife, eine einzige `_published`-Zuweisung (`gateway.py:2657`), `_status_gen` an einer Stelle (`:2666`).
+2. Mausrad-Ereignisse mit weniger als 250 ms Abstand bilden eine Serie, entgegen dem wörtlichen „getrennte Gesten nie zusammen“.
+3. Drei neue Worker-Nachrichtenarten (`word`, `expect`, `clkReply`), entgegen v2 „keine neue Nachricht“; v3 verlangt einen Post je Wort.
+4. Wechselt ein Lauf-Check im Fenster von provisorisch zu voll, gilt die Phase als „ersetzt“ und wird wiederholt.
+5. Die Watchdog-Grenze ist über die eigenen Log-Lesungen des Treibers verankert statt über einen E-Stop-Reset.
+6. Eine einzige Uhr-Austausch-Runde reicht für eine Worker-Relation; die Gateway-Relation braucht zwei Paare.
+7. Zum Treiber:
+   - `--device @only` dient nur dem Trockenlauf.
+   - Zwischen `lan_move` (eigene Sperre, wait=0) und der Sperre der Sitzung bleibt eine Lücke; die Sitzung prüft den Kopf unter ihrer Sperre nach.
+   - Das eigene `load_file` des Treibers kommt zu Start, Resume und Backstop hinzu.
+   - Wegen der gebündelten Telemetrie kann eine Marke bis zu 2 s vor dem Hinweis einen Schritt bestätigen; der Bericht urteilt ohnehin über die Fenster.
+8. Ist der G1-Zusatzaufwand akzeptabel, oder sollen Wort- und Fortschrittsnachrichten zusammengelegt werden?
