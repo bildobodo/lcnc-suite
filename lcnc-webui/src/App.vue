@@ -2692,7 +2692,10 @@ watch(viewerGcode, (newGcode) => {
                      Passwords (Firefox/macOS) read "G-code command" as a
                      verification-code field and popped up on every focus
                      (operator's variant test 2026-09-23). -->
-                <MachineBtn type="mdi" @click="handleMdiSend">Send</MachineBtn>
+                <!-- A hold bound to the line shown (operator 2026-11-27): a change
+                     during the hold — typed, the history, another writer — sends
+                     nothing; Enter in the line stays instant (onMdiKeydown) -->
+                <MachineBtn type="mdi" :hold-key="mdiText" @click="handleMdiSend">Send</MachineBtn>
                 <MachineBtn type="abort" class="actionEnd" @click="fire({ cmd: 'abort' }, 'abort')" />
               </div>
               <div class="mdiHistoryHeader">

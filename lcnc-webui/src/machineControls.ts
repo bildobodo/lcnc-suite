@@ -52,8 +52,10 @@ export const BUTTON_TYPES = {
   resume:         { gate: 'resume',   variant: 'default', size: 'md', hold: true },
   abort:          { gate: 'abort',    variant: 'danger',  size: 'md' },
 
-  // MDI / motion
-  mdi:            { gate: 'ready',    variant: 'primary', size: 'md' },
+  // MDI / motion. Send is a hold like Start (operator 2026-11-27): the
+  // caller binds it to the line SHOWN (holdKey) — a change during the hold
+  // sends nothing; the physical Enter in the line stays instant (like Space, K13)
+  mdi:            { gate: 'ready',    variant: 'primary', size: 'md', hold: true },
   goTo:           { gate: 'machineFrame', variant: 'default', size: 'md', hold: true },   // → Home / → G30: G53 routines
   goZero:         { gate: 'goZero',   variant: 'default', size: 'md', hold: true },   // → Zero: mode-aware (gateway go_to_zero)
   home:           { gate: 'zero',     variant: 'default', size: 'md', hold: true },

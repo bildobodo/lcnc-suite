@@ -170,7 +170,7 @@ VIEWER = ("bake-hold.viewer", "collisions.viewer", "fatpaths.viewer", "findings.
 PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
            "keyboard-guards", "feedback-channels", "disarmed", "tabs", "select-writes",
            "sim-panel.viewer", "scrub-start.viewer", "strip-actions", "program-identity", "start-ask",
-           "start-cost")
+           "start-cost", "mdi-send-hold")
 TOOLS = ("example-tool-library", "freecad-import", "tool-geometry", "tool-holder", "tool-marker",
          "tool-import", "tool-table-read", "tool-preview", "tool-edit", "tool-load", "tool-forms")
 TOOLSETTER = ("toolsetter-setup", "g30", "forms", "toolsetter.viewer", "feature-switches")
