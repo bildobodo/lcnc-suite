@@ -1,0 +1,377 @@
+{
+  "review": "R558",
+  "verdict": "agreement",
+  "candidate": "c12addad",
+  "measured_head": "329631eeb3cbaf689133d1b24d92cced4a979818",
+  "changes_since_measured_head": [
+    "docs/reviews/maschinentag.checks-natives.checks_native.py",
+    "docs/reviews/maschinentag.checks-natives.checks_page_probe.mjs",
+    "docs/reviews/maschinentag.checks-natives.checks_report.py",
+    "docs/reviews/maschinentag.checks-natives.fixture_shards.mjs",
+    "docs/reviews/maschinentag.checks-natives.fixture_shards.ts"
+  ],
+  "mdi_merge_change_paths": [
+    "CLAUDE.md",
+    "docs/architecture/frontend-modules.md",
+    "docs/architecture/ui-patterns.md",
+    "docs/decisions.md",
+    "docs/inventory/funktionen.md",
+    "lcnc-webui/e2e/input-session.spec.ts",
+    "lcnc-webui/e2e/mdi-send-hold.spec.ts",
+    "lcnc-webui/src/App.vue",
+    "lcnc-webui/src/TextKeypadStrip.vue",
+    "lcnc-webui/src/machineControls.ts",
+    "scripts/inventory/functions.json",
+    "scripts/test_select/rules.py"
+  ],
+  "mdi_merge_delta_matches_reviewed_package_except_decisions": true,
+  "independent_execution": "offline only, archive plus copied measurements; shared heavy lock; no browser/native services started",
+  "first_attempt": {
+    "status": "harness start error",
+    "cause": "copied esbuild JS launcher had no package resolution; replaced with a copy of the same installed native esbuild binary 0.27.2",
+    "source_changes": false
+  },
+  "limits": [
+    "Two-shard hidden phases only; out-of-softlimit fixture is not a running program or machine-motion acceptance.",
+    "base-instrumented step lists and code audited; no live visible baseline/check comparison performed.",
+    "Instrumentation counts are event volumes, not measured CPU time; tick log includes heartbeat ticks and pre/postlude.",
+    "No complete new gate or own browser/native rerun."
+  ],
+  "measurements": [
+    {
+      "run": "20261201T144542-both-chromium",
+      "commit": "329631eeb3cbaf689133d1b24d92cced4a979818",
+      "start": 1796132742.815126,
+      "end": 1796133395.6177778,
+      "boot": {
+        "pid": 1847498,
+        "proc": "gateway",
+        "t_wall_ns": 1796132766215910355
+      },
+      "interp_log": [
+        [
+          1796132785.7558842,
+          1
+        ]
+      ],
+      "driver_events": [
+        {
+          "t": 1796132912.5702739,
+          "renew": "ensure1.ready",
+          "z": 0.001
+        },
+        {
+          "t": 1796132949.082699,
+          "renew": "ensure2.ready",
+          "z": 0.0
+        },
+        {
+          "t": 1796133029.4583864,
+          "renew": "ensure3.ready",
+          "z": 0.001
+        }
+      ],
+      "phases": [
+        {
+          "name": "base_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "canary": {
+            "visible_per_s": 9.486,
+            "hidden_per_s": 0.998,
+            "samples": 9,
+            "first_60s_per_s": 0.998,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          }
+        },
+        {
+          "name": "check_hidden_synthetic",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "canary": null
+        },
+        {
+          "name": "check_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "canary": {
+            "visible_per_s": 9.459,
+            "hidden_per_s": 0.998,
+            "samples": 9,
+            "first_60s_per_s": 0.998,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          }
+        },
+        {
+          "name": "check_hidden_real_long",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "canary": {
+            "visible_per_s": 9.449,
+            "hidden_per_s": 0.197,
+            "samples": 36,
+            "first_60s_per_s": 0.991,
+            "late_per_s": 0.0,
+            "late_from_s": 303.3,
+            "throttled": true,
+            "late_drop": true
+          }
+        }
+      ],
+      "browser": {
+        "asked": "chromium"
+      },
+      "launch": {
+        "browser": "chromium",
+        "method": "own process + connectOverCDP noDefaults (no Playwright switches, no focus emulation); hidden = a new tab in front",
+        "executable": "/home/cnc/.cache/ms-playwright/chromium-1223/chrome-linux/chrome",
+        "version": "148.0.7778.0",
+        "args": [
+          "--remote-debugging-port=0",
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--password-store=basic",
+          "--use-mock-keychain",
+          "--disable-search-engine-choice-screen",
+          "--window-size=1600,1000",
+          "--use-angle=swiftshader",
+          "--enable-unsafe-swiftshader",
+          "--ignore-gpu-blocklist",
+          "about:blank"
+        ],
+        "reduced_motion": "emulateMedia"
+      },
+      "program": {
+        "fixture": "near",
+        "z": -191.8,
+        "rows": 210000,
+        "length": 560.0,
+        "pitch": 350.0,
+        "x0": 100.0,
+        "y0": 100.0,
+        "band_mm": 500.0,
+        "tool": null,
+        "lines": 210007,
+        "load_s": 4.6
+      },
+      "limits": {
+        "max_samples": 2000000000,
+        "shards": null
+      },
+      "instrumentation": {
+        "base_instrumented": false,
+        "differs": [
+          "the baseline has no driver ticks, drains or follow-up loop, and the witness seam is off"
+        ]
+      },
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1862164,
+          306448962
+        ],
+        "isolation": [],
+        "cleanup": []
+      },
+      "restore_post": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1862164,
+          306448962
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      }
+    },
+    {
+      "run": "20261201T145656-both-firefox",
+      "commit": "329631eeb3cbaf689133d1b24d92cced4a979818",
+      "start": 1796133416.8975878,
+      "end": 1796134044.711632,
+      "boot": {
+        "pid": 1863552,
+        "proc": "gateway",
+        "t_wall_ns": 1796133441493008163
+      },
+      "interp_log": [
+        [
+          1796133461.5236611,
+          1
+        ]
+      ],
+      "driver_events": [
+        {
+          "t": 1796133565.884222,
+          "renew": "ensure1.ready",
+          "z": 0.001
+        },
+        {
+          "t": 1796133602.3818703,
+          "renew": "ensure2.ready",
+          "z": 0.0
+        },
+        {
+          "t": 1796133682.6455069,
+          "renew": "ensure3.ready",
+          "z": 0.001
+        }
+      ],
+      "phases": [
+        {
+          "name": "base_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "canary": {
+            "visible_per_s": 9.476,
+            "hidden_per_s": 0.997,
+            "samples": 9,
+            "first_60s_per_s": 0.997,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          }
+        },
+        {
+          "name": "check_hidden_synthetic",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "canary": null
+        },
+        {
+          "name": "check_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "canary": {
+            "visible_per_s": 9.486,
+            "hidden_per_s": 0.999,
+            "samples": 9,
+            "first_60s_per_s": 0.999,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          }
+        },
+        {
+          "name": "check_hidden_real_long",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "canary": {
+            "visible_per_s": 9.457,
+            "hidden_per_s": 0.993,
+            "samples": 36,
+            "first_60s_per_s": 1.005,
+            "late_per_s": 0.993,
+            "late_from_s": 304.0,
+            "throttled": true,
+            "late_drop": false
+          }
+        }
+      ],
+      "browser": {
+        "asked": "firefox",
+        "binary": "/home/cnc/.cache/lcnc-suite/firefox/160.0-linux-aarch64/firefox/firefox",
+        "pin": "160.0"
+      },
+      "launch": {
+        "browser": "firefox",
+        "method": "playwright firefox.launch (moz-firefox, BiDi), plain context; hidden = a tab the page opens (window.open)",
+        "executable": "/home/cnc/.cache/lcnc-suite/firefox/160.0-linux-aarch64/firefox/firefox",
+        "version": "160.0",
+        "pin": "160.0",
+        "prefs_set_by_probe": {
+          "dom.min_background_timeout_value": 1000,
+          "dom.min_background_timeout_value_without_budget_throttling": 1000,
+          "dom.timeout.enable_budget_timer_throttling": true,
+          "layout.testing.top-level-always-active": false
+        },
+        "prefs_note": "Firefox's documented defaults, not read from this build (BiDi refuses about:config)",
+        "reduced_motion": "emulateMedia"
+      },
+      "program": {
+        "fixture": "near",
+        "z": -191.8,
+        "rows": 210000,
+        "length": 560.0,
+        "pitch": 350.0,
+        "x0": 100.0,
+        "y0": 100.0,
+        "band_mm": 500.0,
+        "tool": null,
+        "lines": 210007,
+        "load_s": 4.6
+      },
+      "limits": {
+        "max_samples": 2000000000,
+        "shards": null
+      },
+      "instrumentation": {
+        "base_instrumented": false,
+        "differs": [
+          "the baseline has no driver ticks, drains or follow-up loop, and the witness seam is off"
+        ]
+      },
+      "restore": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1877485,
+          306513872
+        ],
+        "isolation": [],
+        "cleanup": []
+      },
+      "restore_post": {
+        "outcome": "complete",
+        "instance": [
+          "linuxcncsvr",
+          1877485,
+          306513872
+        ],
+        "isolation": [],
+        "cleanup": [],
+        "repeat_of": "complete",
+        "owed": "settled"
+      }
+    }
+  ]
+}

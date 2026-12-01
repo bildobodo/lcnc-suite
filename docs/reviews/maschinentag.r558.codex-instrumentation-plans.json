@@ -1,0 +1,787 @@
+[
+  {
+    "phase_set": "all",
+    "base_instrumented": false,
+    "instrumentation": {
+      "base_instrumented": false,
+      "differs": [
+        "the baseline has no driver ticks, drains or follow-up loop, and the witness seam is off"
+      ]
+    },
+    "steps": [
+      {
+        "do": "wait",
+        "ms": 5000
+      },
+      {
+        "do": "phase",
+        "name": "base_camera",
+        "kind": "camera",
+        "ms": 20000,
+        "ticks": false,
+        "base": true
+      },
+      {
+        "do": "phase",
+        "name": "base_dialog",
+        "kind": "dialog",
+        "ms": 20000,
+        "ticks": false,
+        "base": true
+      },
+      {
+        "do": "phase",
+        "name": "base_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": false,
+        "base": true
+      },
+      {
+        "do": "phase",
+        "name": "base_run",
+        "kind": "run",
+        "ms": 60000,
+        "ticks": false,
+        "base": true,
+        "ready": "/tmp/codex-r558-review/unused-plan-path/base_run.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/base_run.go",
+        "done": "/tmp/codex-r558-review/unused-plan-path/base_run.done"
+      },
+      {
+        "do": "limits",
+        "maxSamples": 2000000000,
+        "shards": null
+      },
+      {
+        "do": "witness_on"
+      },
+      {
+        "do": "sim",
+        "on": true
+      },
+      {
+        "do": "computing",
+        "timeout": 600000
+      },
+      {
+        "do": "log",
+        "name": "first",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure1.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure1.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_camera",
+        "kind": "camera",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_camera",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure2.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure2.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_dialog",
+        "kind": "dialog",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_dialog",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure3.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure3.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_synthetic",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure4.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure4.go",
+        "need_ms": 75000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure5.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure5.go",
+        "need_ms": 345000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real_long",
+        "kind": "hidden_real",
+        "ms": 330000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real_long",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure_run.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure_run.go",
+        "need_ms": 30000
+      },
+      {
+        "do": "phase",
+        "name": "check_run",
+        "kind": "run",
+        "ms": 60000,
+        "ticks": true,
+        "ready": "/tmp/codex-r558-review/unused-plan-path/run.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/run.go",
+        "done": "/tmp/codex-r558-review/unused-plan-path/run.done"
+      },
+      {
+        "do": "log",
+        "name": "check_run",
+        "clear": true
+      }
+    ]
+  },
+  {
+    "phase_set": "all",
+    "base_instrumented": true,
+    "instrumentation": {
+      "base_instrumented": true,
+      "differs": [
+        "simulation off in the baseline: no check, no witness words, no sweep_witness telemetry (counted per phase)",
+        "a check phase follows its ensure step (progress polling 6 s; a renewal re-bakes the path when due)"
+      ]
+    },
+    "steps": [
+      {
+        "do": "wait",
+        "ms": 5000
+      },
+      {
+        "do": "witness_on"
+      },
+      {
+        "do": "phase",
+        "name": "base_camera",
+        "kind": "camera",
+        "ms": 20000,
+        "ticks": true,
+        "base": true
+      },
+      {
+        "do": "phase",
+        "name": "base_dialog",
+        "kind": "dialog",
+        "ms": 20000,
+        "ticks": true,
+        "base": true
+      },
+      {
+        "do": "phase",
+        "name": "base_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true,
+        "base": true
+      },
+      {
+        "do": "phase",
+        "name": "base_run",
+        "kind": "run",
+        "ms": 60000,
+        "ticks": true,
+        "base": true,
+        "ready": "/tmp/codex-r558-review/unused-plan-path/base_run.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/base_run.go",
+        "done": "/tmp/codex-r558-review/unused-plan-path/base_run.done"
+      },
+      {
+        "do": "limits",
+        "maxSamples": 2000000000,
+        "shards": null
+      },
+      {
+        "do": "sim",
+        "on": true
+      },
+      {
+        "do": "computing",
+        "timeout": 600000
+      },
+      {
+        "do": "log",
+        "name": "first",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure1.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure1.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_camera",
+        "kind": "camera",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_camera",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure2.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure2.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_dialog",
+        "kind": "dialog",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_dialog",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure3.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure3.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_synthetic",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure4.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure4.go",
+        "need_ms": 75000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure5.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure5.go",
+        "need_ms": 345000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real_long",
+        "kind": "hidden_real",
+        "ms": 330000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real_long",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure_run.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure_run.go",
+        "need_ms": 30000
+      },
+      {
+        "do": "phase",
+        "name": "check_run",
+        "kind": "run",
+        "ms": 60000,
+        "ticks": true,
+        "ready": "/tmp/codex-r558-review/unused-plan-path/run.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/run.go",
+        "done": "/tmp/codex-r558-review/unused-plan-path/run.done"
+      },
+      {
+        "do": "log",
+        "name": "check_run",
+        "clear": true
+      }
+    ]
+  },
+  {
+    "phase_set": "hidden",
+    "base_instrumented": false,
+    "instrumentation": {
+      "base_instrumented": false,
+      "differs": [
+        "the baseline has no driver ticks, drains or follow-up loop, and the witness seam is off"
+      ]
+    },
+    "steps": [
+      {
+        "do": "wait",
+        "ms": 5000
+      },
+      {
+        "do": "phase",
+        "name": "base_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": false,
+        "base": true
+      },
+      {
+        "do": "limits",
+        "maxSamples": 2000000000,
+        "shards": null
+      },
+      {
+        "do": "witness_on"
+      },
+      {
+        "do": "sim",
+        "on": true
+      },
+      {
+        "do": "computing",
+        "timeout": 600000
+      },
+      {
+        "do": "log",
+        "name": "first",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure1.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure1.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_synthetic",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure2.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure2.go",
+        "need_ms": 75000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure3.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure3.go",
+        "need_ms": 345000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real_long",
+        "kind": "hidden_real",
+        "ms": 330000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real_long",
+        "clear": true
+      },
+      {
+        "do": "wait",
+        "ms": 10000
+      },
+      {
+        "do": "log",
+        "name": "finish",
+        "clear": true
+      }
+    ]
+  },
+  {
+    "phase_set": "hidden",
+    "base_instrumented": true,
+    "instrumentation": {
+      "base_instrumented": true,
+      "differs": [
+        "simulation off in the baseline: no check, no witness words, no sweep_witness telemetry (counted per phase)",
+        "a check phase follows its ensure step (progress polling 6 s; a renewal re-bakes the path when due)"
+      ]
+    },
+    "steps": [
+      {
+        "do": "wait",
+        "ms": 5000
+      },
+      {
+        "do": "witness_on"
+      },
+      {
+        "do": "phase",
+        "name": "base_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true,
+        "base": true
+      },
+      {
+        "do": "limits",
+        "maxSamples": 2000000000,
+        "shards": null
+      },
+      {
+        "do": "sim",
+        "on": true
+      },
+      {
+        "do": "computing",
+        "timeout": 600000
+      },
+      {
+        "do": "log",
+        "name": "first",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure1.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure1.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_synthetic",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure2.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure2.go",
+        "need_ms": 75000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure3.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure3.go",
+        "need_ms": 345000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real_long",
+        "kind": "hidden_real",
+        "ms": 330000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real_long",
+        "clear": true
+      },
+      {
+        "do": "wait",
+        "ms": 10000
+      },
+      {
+        "do": "log",
+        "name": "finish",
+        "clear": true
+      }
+    ]
+  },
+  {
+    "phase_set": "hidden-short",
+    "base_instrumented": false,
+    "instrumentation": {
+      "base_instrumented": false,
+      "differs": [
+        "the baseline has no driver ticks, drains or follow-up loop, and the witness seam is off"
+      ]
+    },
+    "steps": [
+      {
+        "do": "wait",
+        "ms": 5000
+      },
+      {
+        "do": "phase",
+        "name": "base_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": false,
+        "base": true
+      },
+      {
+        "do": "limits",
+        "maxSamples": 2000000000,
+        "shards": null
+      },
+      {
+        "do": "witness_on"
+      },
+      {
+        "do": "sim",
+        "on": true
+      },
+      {
+        "do": "computing",
+        "timeout": 600000
+      },
+      {
+        "do": "log",
+        "name": "first",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure1.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure1.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_synthetic",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure2.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure2.go",
+        "need_ms": 75000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real",
+        "clear": true
+      },
+      {
+        "do": "wait",
+        "ms": 10000
+      },
+      {
+        "do": "log",
+        "name": "finish",
+        "clear": true
+      }
+    ]
+  },
+  {
+    "phase_set": "hidden-short",
+    "base_instrumented": true,
+    "instrumentation": {
+      "base_instrumented": true,
+      "differs": [
+        "simulation off in the baseline: no check, no witness words, no sweep_witness telemetry (counted per phase)",
+        "a check phase follows its ensure step (progress polling 6 s; a renewal re-bakes the path when due)"
+      ]
+    },
+    "steps": [
+      {
+        "do": "wait",
+        "ms": 5000
+      },
+      {
+        "do": "witness_on"
+      },
+      {
+        "do": "phase",
+        "name": "base_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true,
+        "base": true
+      },
+      {
+        "do": "limits",
+        "maxSamples": 2000000000,
+        "shards": null
+      },
+      {
+        "do": "sim",
+        "on": true
+      },
+      {
+        "do": "computing",
+        "timeout": 600000
+      },
+      {
+        "do": "log",
+        "name": "first",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure1.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure1.go",
+        "need_ms": 35000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ms": 20000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_synthetic",
+        "clear": true
+      },
+      {
+        "do": "ensure",
+        "ready": "/tmp/codex-r558-review/unused-plan-path/ensure2.ready",
+        "go": "/tmp/codex-r558-review/unused-plan-path/ensure2.go",
+        "need_ms": 75000,
+        "force": true
+      },
+      {
+        "do": "phase",
+        "name": "check_hidden_real",
+        "kind": "hidden_real",
+        "ms": 60000,
+        "ticks": true
+      },
+      {
+        "do": "log",
+        "name": "check_hidden_real",
+        "clear": true
+      },
+      {
+        "do": "wait",
+        "ms": 10000
+      },
+      {
+        "do": "log",
+        "name": "finish",
+        "clear": true
+      }
+    ]
+  }
+]

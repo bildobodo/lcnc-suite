@@ -1,0 +1,332 @@
+[
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_synthetic",
+    "duration_ms": 20105.700000286102,
+    "shards": [
+      {
+        "identity": [
+          4,
+          0,
+          0,
+          "7umak8vx"
+        ],
+        "confirmed": 97,
+        "first_ms": 58,
+        "max_gap_ms": 309.0,
+        "last_ms": 205.09999990463257,
+        "follow_tick": 178,
+        "follow_issue_ms": 12.199999809265137,
+        "follow_recv_ms": 73.69999980926514,
+        "progress": [
+          0.012995645148481285,
+          0.046703582041433024
+        ]
+      },
+      {
+        "identity": [
+          4,
+          1,
+          0,
+          "5cexsikt"
+        ],
+        "confirmed": 97,
+        "first_ms": 87.5,
+        "max_gap_ms": 319.7999997138977,
+        "last_ms": 205.09999990463257,
+        "follow_tick": 177,
+        "follow_issue_ms": 0.7999997138977051,
+        "follow_recv_ms": 46.09999990463257,
+        "progress": [
+          0.0033327914704057945,
+          0.012747509245333613
+        ]
+      }
+    ],
+    "pids": [
+      {
+        "proc": "hal_watchdog",
+        "pid": 1847396
+      },
+      {
+        "proc": "gateway",
+        "pid": 1847498
+      }
+    ]
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real",
+    "duration_ms": 60099.40000009537,
+    "shards": [
+      {
+        "identity": [
+          6,
+          0,
+          0,
+          "7umak8vx"
+        ],
+        "confirmed": 297,
+        "first_ms": 80.10000038146973,
+        "max_gap_ms": 288.90000009536743,
+        "last_ms": 201.7999997138977,
+        "follow_tick": 500,
+        "follow_issue_ms": 1.0999999046325684,
+        "follow_recv_ms": 59.5,
+        "progress": [
+          0.016321145608116098,
+          0.18423494905388188
+        ]
+      },
+      {
+        "identity": [
+          6,
+          1,
+          0,
+          "5cexsikt"
+        ],
+        "confirmed": 297,
+        "first_ms": 82.40000009536743,
+        "max_gap_ms": 290.40000009536743,
+        "last_ms": 201.7999997138977,
+        "follow_tick": 500,
+        "follow_issue_ms": 1.0999999046325684,
+        "follow_recv_ms": 50.09999990463257,
+        "progress": [
+          0.00472387483981525,
+          0.048731178860218875
+        ]
+      }
+    ],
+    "pids": [
+      {
+        "proc": "hal_watchdog",
+        "pid": 1847396
+      },
+      {
+        "proc": "gateway",
+        "pid": 1847498
+      }
+    ]
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real_long",
+    "duration_ms": 330061.5,
+    "shards": [
+      {
+        "identity": [
+          8,
+          0,
+          0,
+          "7umak8vx"
+        ],
+        "confirmed": 1631,
+        "first_ms": 82.90000009536743,
+        "max_gap_ms": 290.0,
+        "last_ms": 201.69999980926514,
+        "follow_tick": 2159,
+        "follow_issue_ms": 1.200000286102295,
+        "follow_recv_ms": 64.5,
+        "progress": [
+          0.020187211698446363,
+          0.629483456928679
+        ]
+      },
+      {
+        "identity": [
+          8,
+          1,
+          0,
+          "5cexsikt"
+        ],
+        "confirmed": 1631,
+        "first_ms": 59.200000286102295,
+        "max_gap_ms": 291.59999990463257,
+        "last_ms": 201.69999980926514,
+        "follow_tick": 2159,
+        "follow_issue_ms": 1.200000286102295,
+        "follow_recv_ms": 57.10000038146973,
+        "progress": [
+          0.005076257928413888,
+          0.20859550344929328
+        ]
+      }
+    ],
+    "pids": [
+      {
+        "proc": "hal_watchdog",
+        "pid": 1847396
+      },
+      {
+        "proc": "gateway",
+        "pid": 1847498
+      }
+    ]
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_synthetic",
+    "duration_ms": 20133,
+    "shards": [
+      {
+        "identity": [
+          4,
+          0,
+          0,
+          "nkntovvp"
+        ],
+        "confirmed": 99,
+        "first_ms": 56,
+        "max_gap_ms": 294,
+        "last_ms": 203,
+        "follow_tick": 155,
+        "follow_issue_ms": 19,
+        "follow_recv_ms": 77,
+        "progress": [
+          0.014901465707866227,
+          0.05224208365424044
+        ]
+      },
+      {
+        "identity": [
+          4,
+          1,
+          0,
+          "8ezv3c2p"
+        ],
+        "confirmed": 99,
+        "first_ms": 67,
+        "max_gap_ms": 292,
+        "last_ms": 203,
+        "follow_tick": 155,
+        "follow_issue_ms": 19,
+        "follow_recv_ms": 74,
+        "progress": [
+          0.004127036452650211,
+          0.014769559630323108
+        ]
+      }
+    ],
+    "pids": [
+      {
+        "proc": "hal_watchdog",
+        "pid": 1863448
+      },
+      {
+        "proc": "gateway",
+        "pid": 1863552
+      }
+    ]
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real",
+    "duration_ms": 60040,
+    "shards": [
+      {
+        "identity": [
+          6,
+          0,
+          0,
+          "nkntovvp"
+        ],
+        "confirmed": 296,
+        "first_ms": 74,
+        "max_gap_ms": 291,
+        "last_ms": 202,
+        "follow_tick": 476,
+        "follow_issue_ms": 1,
+        "follow_recv_ms": 52,
+        "progress": [
+          0.017512973242908094,
+          0.13415773068200723
+        ]
+      },
+      {
+        "identity": [
+          6,
+          1,
+          0,
+          "8ezv3c2p"
+        ],
+        "confirmed": 296,
+        "first_ms": 46,
+        "max_gap_ms": 290,
+        "last_ms": 202,
+        "follow_tick": 477,
+        "follow_issue_ms": 27,
+        "follow_recv_ms": 69,
+        "progress": [
+          0.004971096339568349,
+          0.03786080316260742
+        ]
+      }
+    ],
+    "pids": [
+      {
+        "proc": "hal_watchdog",
+        "pid": 1863448
+      },
+      {
+        "proc": "gateway",
+        "pid": 1863552
+      }
+    ]
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real_long",
+    "duration_ms": 330181,
+    "shards": [
+      {
+        "identity": [
+          8,
+          0,
+          0,
+          "nkntovvp"
+        ],
+        "confirmed": 1628,
+        "first_ms": 69,
+        "max_gap_ms": 291,
+        "last_ms": 201,
+        "follow_tick": 2132,
+        "follow_issue_ms": 2,
+        "follow_recv_ms": 75,
+        "progress": [
+          0.017167048165927932,
+          0.6691030229281457
+        ]
+      },
+      {
+        "identity": [
+          8,
+          1,
+          0,
+          "8ezv3c2p"
+        ],
+        "confirmed": 1628,
+        "first_ms": 69,
+        "max_gap_ms": 294,
+        "last_ms": 201,
+        "follow_tick": 2132,
+        "follow_issue_ms": 2,
+        "follow_recv_ms": 83,
+        "progress": [
+          0.004756160739585082,
+          0.18820365407686135
+        ]
+      }
+    ],
+    "pids": [
+      {
+        "proc": "hal_watchdog",
+        "pid": 1863448
+      },
+      {
+        "proc": "gateway",
+        "pid": 1863552
+      }
+    ]
+  }
+]

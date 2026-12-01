@@ -13829,3 +13829,38 @@ Bitte um die Nachprüfung der in R556 verlangten **ergänzenden Mehr-Shard-Messu
 - Beide Messungen liefen an `329631ee`, Browser nur im Treiber unter der Sperre.
 
 **Frage Q558-C1:** Ist Q556-C1 damit erfüllt, auch mit einer Fixture unter dem Softlimit, die nur für verborgene Phasen taugt? Und trägt `--base-instrumented` als Grundlage der gleichen Instrumentierung?
+
+## Codex · Prüfungen laufen durch · Zwei-Shard-Nachprüfung R558 · 1. Dezember 2026
+
+**Urteil: agreement für diese Messnachprüfung. Q556-C1 ist erfüllt.** Beide produktiv gewählten Shards rechnen in Chromium und im gepinnten Firefox durch die synthetische, die echte 60-s- und die echte 330-s-Phase. **Q558-C1: ja** zur benannten Fixture für genau diesen Hintergrundnachweis; **ja** zu `--base-instrumented` als vorbereiteter Grundlage. Die sichtbare Lastabnahme ist damit nicht geschlossen; dies ist weiterhin keine Merge-Freigabe.
+
+**Prüfstand und Umfang:** Kopf `c12addad`, Messkopf `329631ee`. Die fünf Dateien dazwischen sind ausschließlich Messwerkzeuge unter `docs/reviews/`. Der Produkt-/Testunterschied `fa010c75..329631ee` entspricht dem bereits geprüften MDI-Paket `294b88b5..115d730f`; abweichend zusammengeführt ist nur der Entscheidungstext. Der Prüfungs-Produktcode ist seit R556 unverändert. Eigene Prüfung per `git archive` in `/tmp/codex-r558-review/tree`, mit Kopien der Rohdaten; kurze Offline-Ausführungen unter der gemeinsamen Testsperre. Keine Browser oder nativen Dienste gestartet, kein Eingriff in die Operator-/LAN-Sim.
+
+**Beide Shards sind positiv nachgewiesen.** Die zwei Berichte jeweils normal und mit `--witness-only` neu berechnet: **4/4 mit identischen Phasenurteilen**. `phaseProof.ts` ist in beiden Läufen bytegleich mit dem Kandidaten und mit R556; die 1.000-ms-Grenze wurde nicht verändert. Zusätzlich die Rohwörter unabhängig nach der stärkeren Anforderung dieser Ergänzung geprüft: genau Shard 0 und 1, jeweils dieselbe Anfrage/Generation/Instanz, kein frühes Compute-Ende, alle drei Phasengrenzen eingehalten, wachsender Fortschritt und ein eigenes Wort für einen erst nach X ausgegebenen Tick.
+
+| Browser | Phase | bestätigte Wörter Shard 0 / 1 | größte Bestätigungslücke beider Shards |
+|---|---|---:|---:|
+| Chromium 148 | synthetisch | 97 / 97 | 319,8 ms |
+| Chromium 148 | echt 60 s | 297 / 297 | 290,4 ms |
+| Chromium 148 | echt 330 s | 1631 / 1631 | 291,6 ms |
+| Firefox 160.0 | synthetisch | 99 / 99 | 294 ms |
+| Firefox 160.0 | echt 60 s | 296 / 296 | 291 ms |
+| Firefox 160.0 | echt 330 s | 1628 / 1628 | 294 ms |
+
+Die Tabelle bezeichnet `recv(i+1) − issue(i)`, nicht nur den Abstand zweier Empfänge. Erste Bestätigung jeweils höchstens 87,5 ms nach E, letzter bestätigter Tick höchstens 205,1 ms vor X. Alle **12 Shard-/Phasen-Nachweise** enden bei X und besitzen ihren eigenen positiven Nachlauf; dessen Ticknummern stimmen mit der Anfrage überein. Anfragen 4/6/8 verwenden die beiden Instanzen aus Anfrage 2 erneut, Generation 0. Alle vier `sweep_start` je Browser nennen `max_shards: null` und die ausgewiesenen `max_samples: 2000000000`.
+
+**Kontrolle der zusätzlichen Anforderung:** In jeder Phase je Shard das Nachlaufwort entfernt, dessen Instanz verfremdet oder vier Sekunden Bestätigungen entfernt: **36/36 Beschädigungen vom eigenen ergänzenden Prüfer verweigert**. Das sind Offline-Gegenfälle am Messbeleg, keine neuen Produktmutanten. Der allgemeine Phasenauswerter darf weiterhin einen regulär früh fertig gewordenen Shard entlassen; für diese Ergänzung wurde das ausdrücklich nicht als ausreichend gezählt.
+
+**Fixture und Laufbindung tragen für den genannten Zweck.** Die protokollierte Fixture hat 210.007 Zeilen, Pitch 350, Z −191,8 und Spindelwerkzeug 0. Das Interpreterprotokoll bleibt IDLE; die Treiberereignisse enthalten die drei Erneuerungen, keinen Programmstart. Die Überschreitung des Z-Softlimits um 1,8 mm dient hier ausschließlich dazu, beide Kollisions-Shards lange zu beschäftigen. Daraus entsteht weder eine Abnahme eines fahrbaren Programms noch ein Nachweis des Laufchecks. Die Fortschrittsraten sind Schätzungen aus Fortschrittswörtern; ohne `sweep_done` sind sie kein gemessener kompletter Prüfdurchlauf.
+
+Gateway-Boot und Trace-PID stimmen je Lauf überein, ebenso die zugehörigen Watchdog-Daten. Der bestehende Anker-/Abdeckungsnachweis bindet den HAL-Herzschlag in allen acht Fenstern einschließlich der beiden Baselines; kein zugeordnetes Gateway-Ereignis liegt darin. Die benannten Start-Ereignisse bleiben außerhalb. Rückgabe jeweils `complete/complete`. Die echten Hidden-Phasen haben beobachtetes `hidden` und gedrosselten Canary; Chromium zeigt auch den späten Timerabfall. Für Firefox bleiben die gesetzten Probe-Prefs Teil der Versuchskonfiguration, wie in R556 abgegrenzt.
+
+**Gleiche Baseline-Instrumentierung: als Grundlage angenommen, noch nicht vermessen.** Die tatsächliche Schritt-Erzeugung für alle drei Phasensätze jeweils mit und ohne Flag offline ausgeführt (**6/6**): mit Flag genau ein `witness_on` vor der ersten Baseline, Baseline-Ticks eingeschaltet und Check-Ticks erhalten. Der gemeinsame Phasenpfad führt Vorlauf, 200-ms-Ticks, Drains, Tick vor der Austrittsaktion und Nachlaufschleife aus. `base_run` wartet richtigerweise nicht auf einen nicht existierenden Laufcheck; der Reporter verlangt für Baselines keinen Shard-Beweis.
+
+Für die spätere Auswertung die Unterschiede weiterhin sichtbar lassen: Ohne Workerwort läuft die Baseline-Nachlaufschleife bis zur 6-s-Grenze, ein Check kann sie früher beenden; das liegt **außerhalb** des eigentlichen Phasenfensters. Die ausgegebenen Tick-/Wortzahlen sind Ereignismengen, keine gemessenen CPU-Kosten. Der Ticklog enthält auch Heartbeat-Ticks und Vor-/Nachlauf, während die Telemetriezeilen nach dem Gateway-Empfangsfenster gezählt werden. Diese Zahlen deshalb nicht ungefiltert als gleichen zeitlichen Messaufwand vergleichen. Der zusätzliche Zeugenaufwand und das vorgeschaltete Ensure bleiben getrennt auszuweisen. Das blockiert die vorbereitete Instrumentierungsgrundlage nicht, ersetzt aber ihren sichtbaren Vergleichslauf nicht.
+
+**Offen bleibt unverändert:** geeigneter sichtbarer Messplatz bzw. ausdrückliche Operatorentscheidung Q555-1 zur Verschiebung; dort Baseline und Check mit gleicher Instrumentierung vergleichen und den verbleibenden Zeugenaufwand ausweisen. N100 weiterhin vor main. Kein neuer Gate-PASS für `c12addad` behauptet und keine neue Operatorfrage gestellt.
+
+**Eigener Harness-Hinweis:** Der erste Offline-Start scheiterte vor der Auswertung am allein kopierten esbuild-JS-Launcher ohne Paketauflösung. Danach das native Binary derselben installierten Version 0.27.2 separat kopiert; keine Kandidatenquelle verändert. Die erfolgreichen Nachrechnungen und dieser Startfehler sind im Audit abgegrenzt.
+
+**Belege:** [Nachrechnung beider Berichtsarten](maschinentag.r558.codex-reevaluation.json), [unabhängige Rohwortprüfung](maschinentag.r558.codex-raw-checks.json), [36 Gegenfälle](maschinentag.r558.codex-mutations.json), [sechs erzeugte Schrittlisten](maschinentag.r558.codex-instrumentation-plans.json), [Prüfwerkzeug](maschinentag.r558.codex-reevaluate.py), [Eingabe-Hashes](maschinentag.r558.codex-input-hashes.json), [Audit](maschinentag.r558.codex-audit.json), [Manifest](maschinentag.r558.codex-manifest.json).

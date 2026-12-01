@@ -1,0 +1,218 @@
+[
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_synthetic",
+    "mutation": "no_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_synthetic",
+    "mutation": "gap_0",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_synthetic",
+    "mutation": "foreign_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_synthetic",
+    "mutation": "no_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_synthetic",
+    "mutation": "gap_1",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_synthetic",
+    "mutation": "foreign_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real",
+    "mutation": "no_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real",
+    "mutation": "gap_0",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real",
+    "mutation": "foreign_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real",
+    "mutation": "no_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real",
+    "mutation": "gap_1",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real",
+    "mutation": "foreign_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real_long",
+    "mutation": "no_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real_long",
+    "mutation": "gap_0",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real_long",
+    "mutation": "foreign_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real_long",
+    "mutation": "no_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real_long",
+    "mutation": "gap_1",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "phase": "check_hidden_real_long",
+    "mutation": "foreign_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_synthetic",
+    "mutation": "no_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_synthetic",
+    "mutation": "gap_0",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_synthetic",
+    "mutation": "foreign_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_synthetic",
+    "mutation": "no_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_synthetic",
+    "mutation": "gap_1",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_synthetic",
+    "mutation": "foreign_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real",
+    "mutation": "no_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real",
+    "mutation": "gap_0",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real",
+    "mutation": "foreign_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real",
+    "mutation": "no_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real",
+    "mutation": "gap_1",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real",
+    "mutation": "foreign_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real_long",
+    "mutation": "no_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real_long",
+    "mutation": "gap_0",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real_long",
+    "mutation": "foreign_follow_0",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real_long",
+    "mutation": "no_follow_1",
+    "rejected": "own follow-up absent"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real_long",
+    "mutation": "gap_1",
+    "rejected": "whole-phase bound"
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "phase": "check_hidden_real_long",
+    "mutation": "foreign_follow_1",
+    "rejected": "own follow-up absent"
+  }
+]

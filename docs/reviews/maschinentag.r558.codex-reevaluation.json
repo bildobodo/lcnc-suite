@@ -1,0 +1,1574 @@
+[
+  {
+    "run": "20261201T144542-both-chromium",
+    "witness_only": false,
+    "exit_code": 0,
+    "same_verdicts": true,
+    "phases_ok": true,
+    "phases": [
+      {
+        "phase": "base_hidden_real",
+        "kind": "hidden_real",
+        "ticks": false,
+        "ms": 60090,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a new tab in front",
+          "windows": {
+            "page": 265815237,
+            "other": 265815237
+          },
+          "canary": {
+            "visible_per_s": 9.486,
+            "hidden_per_s": 0.998,
+            "samples": 9,
+            "first_60s_per_s": 0.998,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 0,
+          "witness_words": 0,
+          "sweep_witness_rows": 0
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ticks": true,
+        "ms": 20106,
+        "hidden": null,
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 106,
+          "witness_words": 210,
+          "sweep_witness_rows": 179
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "4",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 225,
+            "shards": [
+              {
+                "key": "4/0/0/7umak8vx",
+                "ok": true,
+                "why": null,
+                "confirmed": 97,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "4/1/0/5cexsikt",
+                "ok": true,
+                "why": null,
+                "confirmed": 97,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 177,
+          "recv": 154448.80000019073,
+          "request": 4,
+          "shard": 1
+        },
+        "follow_up_per_shard": {
+          "4/1/0/5cexsikt": {
+            "tick": 177,
+            "issued_after_X_ms": 0.8,
+            "recv_after_X_ms": 46.1
+          },
+          "4/0/0/7umak8vx": {
+            "tick": 178,
+            "issued_after_X_ms": 12.2,
+            "recv_after_X_ms": 73.7
+          }
+        },
+        "rates": [
+          {
+            "shard": "4/0/0/7umak8vx",
+            "progress_per_s": 0.001692,
+            "full_check_s": 591.0,
+            "progress_from": 0.013,
+            "progress_to": 0.0467
+          },
+          {
+            "shard": "4/1/0/5cexsikt",
+            "progress_per_s": 0.000474,
+            "full_check_s": 2109.6,
+            "progress_from": 0.0033,
+            "progress_to": 0.0127
+          }
+        ],
+        "instances": [
+          "req 4 shard 0 7umak8vx reused",
+          "req 4 shard 1 5cexsikt reused"
+        ],
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_real",
+        "kind": "hidden_real",
+        "ticks": true,
+        "ms": 60099,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a new tab in front",
+          "windows": {
+            "page": 265815237,
+            "other": 265815237
+          },
+          "canary": {
+            "visible_per_s": 9.459,
+            "hidden_per_s": 0.998,
+            "samples": 9,
+            "first_60s_per_s": 0.998,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 310,
+          "witness_words": 620,
+          "sweep_witness_rows": 601
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "6",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 208.2000002861023,
+            "shards": [
+              {
+                "key": "6/0/0/7umak8vx",
+                "ok": true,
+                "why": null,
+                "confirmed": 297,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "6/1/0/5cexsikt",
+                "ok": true,
+                "why": null,
+                "confirmed": 297,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 500,
+          "recv": 233569.5,
+          "request": 6,
+          "shard": 1
+        },
+        "follow_up_per_shard": {
+          "6/1/0/5cexsikt": {
+            "tick": 500,
+            "issued_after_X_ms": 1.1,
+            "recv_after_X_ms": 50.1
+          },
+          "6/0/0/7umak8vx": {
+            "tick": 500,
+            "issued_after_X_ms": 1.1,
+            "recv_after_X_ms": 59.5
+          }
+        },
+        "rates": [
+          {
+            "shard": "6/0/0/7umak8vx",
+            "progress_per_s": 0.002803,
+            "full_check_s": 356.7,
+            "progress_from": 0.0163,
+            "progress_to": 0.1842
+          },
+          {
+            "shard": "6/1/0/5cexsikt",
+            "progress_per_s": 0.000735,
+            "full_check_s": 1360.8,
+            "progress_from": 0.0047,
+            "progress_to": 0.0487
+          }
+        ],
+        "instances": [
+          "req 6 shard 0 7umak8vx reused",
+          "req 6 shard 1 5cexsikt reused"
+        ],
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_real_long",
+        "kind": "hidden_real",
+        "ticks": true,
+        "ms": 330062,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a new tab in front",
+          "windows": {
+            "page": 265815237,
+            "other": 265815237
+          },
+          "canary": {
+            "visible_per_s": 9.449,
+            "hidden_per_s": 0.197,
+            "samples": 36,
+            "first_60s_per_s": 0.991,
+            "late_per_s": 0.0,
+            "late_from_s": 303.3,
+            "throttled": true,
+            "late_drop": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 1644,
+          "witness_words": 3288,
+          "sweep_witness_rows": 3260
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "8",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 218.90000009536743,
+            "shards": [
+              {
+                "key": "8/0/0/7umak8vx",
+                "ok": true,
+                "why": null,
+                "confirmed": 1631,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "8/1/0/5cexsikt",
+                "ok": true,
+                "why": null,
+                "confirmed": 1631,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 2159,
+          "recv": 583895.6000003815,
+          "request": 8,
+          "shard": 1
+        },
+        "follow_up_per_shard": {
+          "8/1/0/5cexsikt": {
+            "tick": 2159,
+            "issued_after_X_ms": 1.2,
+            "recv_after_X_ms": 57.1
+          },
+          "8/0/0/7umak8vx": {
+            "tick": 2159,
+            "issued_after_X_ms": 1.2,
+            "recv_after_X_ms": 64.5
+          }
+        },
+        "rates": [
+          {
+            "shard": "8/0/0/7umak8vx",
+            "progress_per_s": 0.001847,
+            "full_check_s": 541.3,
+            "progress_from": 0.0202,
+            "progress_to": 0.6295
+          },
+          {
+            "shard": "8/1/0/5cexsikt",
+            "progress_per_s": 0.000617,
+            "full_check_s": 1620.9,
+            "progress_from": 0.0051,
+            "progress_to": 0.2086
+          }
+        ],
+        "instances": [
+          "req 8 shard 0 7umak8vx reused",
+          "req 8 shard 1 5cexsikt reused"
+        ],
+        "accepted": true
+      }
+    ],
+    "restore": {
+      "report": "complete",
+      "post": "complete"
+    },
+    "events": [
+      {
+        "id": "safety.explicit_armed@14:46:06.474",
+        "tag": "safety.explicit_armed",
+        "at": "between phases",
+        "wall": 1796132766.475,
+        "level": "info",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (14:46:33); no phase"
+      },
+      {
+        "id": "wd.hb_edge@14:46:06.510",
+        "tag": "wd.hb_edge",
+        "at": "between phases",
+        "wall": 1796132766.511,
+        "level": "info",
+        "edge": "rising",
+        "proc": "hal_watchdog",
+        "near": [],
+        "attribution": "investigated: hal_watchdog rising edge, trip_count 0 \u2014 the gateway's heartbeats beginning at start, before the page probe's first record (14:46:33); no phase; no trip"
+      },
+      {
+        "id": "safety.latch_faulted_on_connect@14:46:06.845",
+        "tag": "safety.latch_faulted_on_connect",
+        "at": "between phases",
+        "wall": 1796132766.845,
+        "level": "warn",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset, before the page probe's first record (14:46:33); no phase"
+      }
+    ]
+  },
+  {
+    "run": "20261201T144542-both-chromium",
+    "witness_only": true,
+    "exit_code": 0,
+    "same_verdicts": true,
+    "phases_ok": true,
+    "phases": [
+      {
+        "phase": "base_hidden_real",
+        "kind": "hidden_real",
+        "ticks": false,
+        "ms": 60090,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a new tab in front",
+          "windows": {
+            "page": 265815237,
+            "other": 265815237
+          },
+          "canary": {
+            "visible_per_s": 9.486,
+            "hidden_per_s": 0.998,
+            "samples": 9,
+            "first_60s_per_s": 0.998,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 0,
+          "witness_words": 0,
+          "sweep_witness_rows": 0
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ticks": true,
+        "ms": 20106,
+        "hidden": null,
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 106,
+          "witness_words": 210,
+          "sweep_witness_rows": 179
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "4",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 225,
+            "shards": [
+              {
+                "key": "4/0/0/7umak8vx",
+                "ok": true,
+                "why": null,
+                "confirmed": 97,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "4/1/0/5cexsikt",
+                "ok": true,
+                "why": null,
+                "confirmed": 97,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 177,
+          "recv": 154448.80000019073,
+          "request": 4,
+          "shard": 1
+        },
+        "follow_up_per_shard": {
+          "4/1/0/5cexsikt": {
+            "tick": 177,
+            "issued_after_X_ms": 0.8,
+            "recv_after_X_ms": 46.1
+          },
+          "4/0/0/7umak8vx": {
+            "tick": 178,
+            "issued_after_X_ms": 12.2,
+            "recv_after_X_ms": 73.7
+          }
+        },
+        "rates": [
+          {
+            "shard": "4/0/0/7umak8vx",
+            "progress_per_s": 0.001692,
+            "full_check_s": 591.0,
+            "progress_from": 0.013,
+            "progress_to": 0.0467
+          },
+          {
+            "shard": "4/1/0/5cexsikt",
+            "progress_per_s": 0.000474,
+            "full_check_s": 2109.6,
+            "progress_from": 0.0033,
+            "progress_to": 0.0127
+          }
+        ],
+        "instances": [
+          "req 4 shard 0 7umak8vx reused",
+          "req 4 shard 1 5cexsikt reused"
+        ],
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_real",
+        "kind": "hidden_real",
+        "ticks": true,
+        "ms": 60099,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a new tab in front",
+          "windows": {
+            "page": 265815237,
+            "other": 265815237
+          },
+          "canary": {
+            "visible_per_s": 9.459,
+            "hidden_per_s": 0.998,
+            "samples": 9,
+            "first_60s_per_s": 0.998,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 310,
+          "witness_words": 620,
+          "sweep_witness_rows": 601
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "6",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 208.2000002861023,
+            "shards": [
+              {
+                "key": "6/0/0/7umak8vx",
+                "ok": true,
+                "why": null,
+                "confirmed": 297,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "6/1/0/5cexsikt",
+                "ok": true,
+                "why": null,
+                "confirmed": 297,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 500,
+          "recv": 233569.5,
+          "request": 6,
+          "shard": 1
+        },
+        "follow_up_per_shard": {
+          "6/1/0/5cexsikt": {
+            "tick": 500,
+            "issued_after_X_ms": 1.1,
+            "recv_after_X_ms": 50.1
+          },
+          "6/0/0/7umak8vx": {
+            "tick": 500,
+            "issued_after_X_ms": 1.1,
+            "recv_after_X_ms": 59.5
+          }
+        },
+        "rates": [
+          {
+            "shard": "6/0/0/7umak8vx",
+            "progress_per_s": 0.002803,
+            "full_check_s": 356.7,
+            "progress_from": 0.0163,
+            "progress_to": 0.1842
+          },
+          {
+            "shard": "6/1/0/5cexsikt",
+            "progress_per_s": 0.000735,
+            "full_check_s": 1360.8,
+            "progress_from": 0.0047,
+            "progress_to": 0.0487
+          }
+        ],
+        "instances": [
+          "req 6 shard 0 7umak8vx reused",
+          "req 6 shard 1 5cexsikt reused"
+        ],
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_real_long",
+        "kind": "hidden_real",
+        "ticks": true,
+        "ms": 330062,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a new tab in front",
+          "windows": {
+            "page": 265815237,
+            "other": 265815237
+          },
+          "canary": {
+            "visible_per_s": 9.449,
+            "hidden_per_s": 0.197,
+            "samples": 36,
+            "first_60s_per_s": 0.991,
+            "late_per_s": 0.0,
+            "late_from_s": 303.3,
+            "throttled": true,
+            "late_drop": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 1644,
+          "witness_words": 3288,
+          "sweep_witness_rows": 3260
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "8",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 218.90000009536743,
+            "shards": [
+              {
+                "key": "8/0/0/7umak8vx",
+                "ok": true,
+                "why": null,
+                "confirmed": 1631,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "8/1/0/5cexsikt",
+                "ok": true,
+                "why": null,
+                "confirmed": 1631,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 2159,
+          "recv": 583895.6000003815,
+          "request": 8,
+          "shard": 1
+        },
+        "follow_up_per_shard": {
+          "8/1/0/5cexsikt": {
+            "tick": 2159,
+            "issued_after_X_ms": 1.2,
+            "recv_after_X_ms": 57.1
+          },
+          "8/0/0/7umak8vx": {
+            "tick": 2159,
+            "issued_after_X_ms": 1.2,
+            "recv_after_X_ms": 64.5
+          }
+        },
+        "rates": [
+          {
+            "shard": "8/0/0/7umak8vx",
+            "progress_per_s": 0.001847,
+            "full_check_s": 541.3,
+            "progress_from": 0.0202,
+            "progress_to": 0.6295
+          },
+          {
+            "shard": "8/1/0/5cexsikt",
+            "progress_per_s": 0.000617,
+            "full_check_s": 1620.9,
+            "progress_from": 0.0051,
+            "progress_to": 0.2086
+          }
+        ],
+        "instances": [
+          "req 8 shard 0 7umak8vx reused",
+          "req 8 shard 1 5cexsikt reused"
+        ],
+        "accepted": true
+      }
+    ],
+    "restore": {
+      "report": "complete",
+      "post": "complete"
+    },
+    "events": [
+      {
+        "id": "safety.explicit_armed@14:46:06.474",
+        "tag": "safety.explicit_armed",
+        "at": "between phases",
+        "wall": 1796132766.475,
+        "level": "info",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (14:46:33); no phase"
+      },
+      {
+        "id": "wd.hb_edge@14:46:06.510",
+        "tag": "wd.hb_edge",
+        "at": "between phases",
+        "wall": 1796132766.511,
+        "level": "info",
+        "edge": "rising",
+        "proc": "hal_watchdog",
+        "near": [],
+        "attribution": "investigated: hal_watchdog rising edge, trip_count 0 \u2014 the gateway's heartbeats beginning at start, before the page probe's first record (14:46:33); no phase; no trip"
+      },
+      {
+        "id": "safety.latch_faulted_on_connect@14:46:06.845",
+        "tag": "safety.latch_faulted_on_connect",
+        "at": "between phases",
+        "wall": 1796132766.845,
+        "level": "warn",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset, before the page probe's first record (14:46:33); no phase"
+      }
+    ]
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "witness_only": false,
+    "exit_code": 0,
+    "same_verdicts": true,
+    "phases_ok": true,
+    "phases": [
+      {
+        "phase": "base_hidden_real",
+        "kind": "hidden_real",
+        "ticks": false,
+        "ms": 60175,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a tab the page opened (window.open) in front",
+          "windows": null,
+          "canary": {
+            "visible_per_s": 9.476,
+            "hidden_per_s": 0.997,
+            "samples": 9,
+            "first_60s_per_s": 0.997,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 0,
+          "witness_words": 0,
+          "sweep_witness_rows": 0
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ticks": true,
+        "ms": 20133,
+        "hidden": null,
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 109,
+          "witness_words": 212,
+          "sweep_witness_rows": 200
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "4",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 214,
+            "shards": [
+              {
+                "key": "4/1/0/8ezv3c2p",
+                "ok": true,
+                "why": null,
+                "confirmed": 99,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "4/0/0/nkntovvp",
+                "ok": true,
+                "why": null,
+                "confirmed": 99,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 155,
+          "recv": 131450,
+          "request": 4,
+          "shard": 1
+        },
+        "follow_up_per_shard": {
+          "4/1/0/8ezv3c2p": {
+            "tick": 155,
+            "issued_after_X_ms": 19,
+            "recv_after_X_ms": 74
+          },
+          "4/0/0/nkntovvp": {
+            "tick": 155,
+            "issued_after_X_ms": 19,
+            "recv_after_X_ms": 77
+          }
+        },
+        "rates": [
+          {
+            "shard": "4/0/0/nkntovvp",
+            "progress_per_s": 0.001873,
+            "full_check_s": 533.9,
+            "progress_from": 0.0149,
+            "progress_to": 0.0522
+          },
+          {
+            "shard": "4/1/0/8ezv3c2p",
+            "progress_per_s": 0.000534,
+            "full_check_s": 1871.8,
+            "progress_from": 0.0041,
+            "progress_to": 0.0148
+          }
+        ],
+        "instances": [
+          "req 4 shard 0 nkntovvp reused",
+          "req 4 shard 1 8ezv3c2p reused"
+        ],
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_real",
+        "kind": "hidden_real",
+        "ticks": true,
+        "ms": 60040,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a tab the page opened (window.open) in front",
+          "windows": null,
+          "canary": {
+            "visible_per_s": 9.486,
+            "hidden_per_s": 0.999,
+            "samples": 9,
+            "first_60s_per_s": 0.999,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 309,
+          "witness_words": 617,
+          "sweep_witness_rows": 594
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "6",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 210,
+            "shards": [
+              {
+                "key": "6/1/0/8ezv3c2p",
+                "ok": true,
+                "why": null,
+                "confirmed": 296,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "6/0/0/nkntovvp",
+                "ok": true,
+                "why": null,
+                "confirmed": 296,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 476,
+          "recv": 210369,
+          "request": 6,
+          "shard": 0
+        },
+        "follow_up_per_shard": {
+          "6/0/0/nkntovvp": {
+            "tick": 476,
+            "issued_after_X_ms": 1,
+            "recv_after_X_ms": 52
+          },
+          "6/1/0/8ezv3c2p": {
+            "tick": 477,
+            "issued_after_X_ms": 27,
+            "recv_after_X_ms": 69
+          }
+        },
+        "rates": [
+          {
+            "shard": "6/0/0/nkntovvp",
+            "progress_per_s": 0.001949,
+            "full_check_s": 513.0,
+            "progress_from": 0.0175,
+            "progress_to": 0.1342
+          },
+          {
+            "shard": "6/1/0/8ezv3c2p",
+            "progress_per_s": 0.00055,
+            "full_check_s": 1819.4,
+            "progress_from": 0.005,
+            "progress_to": 0.0379
+          }
+        ],
+        "instances": [
+          "req 6 shard 0 nkntovvp reused",
+          "req 6 shard 1 8ezv3c2p reused"
+        ],
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_real_long",
+        "kind": "hidden_real",
+        "ticks": true,
+        "ms": 330181,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a tab the page opened (window.open) in front",
+          "windows": null,
+          "canary": {
+            "visible_per_s": 9.457,
+            "hidden_per_s": 0.993,
+            "samples": 36,
+            "first_60s_per_s": 1.005,
+            "late_per_s": 0.993,
+            "late_from_s": 304.0,
+            "throttled": true,
+            "late_drop": false
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 1640,
+          "witness_words": 3280,
+          "sweep_witness_rows": 3259
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "8",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 224,
+            "shards": [
+              {
+                "key": "8/0/0/nkntovvp",
+                "ok": true,
+                "why": null,
+                "confirmed": 1628,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "8/1/0/8ezv3c2p",
+                "ok": true,
+                "why": null,
+                "confirmed": 1628,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 2132,
+          "recv": 560794,
+          "request": 8,
+          "shard": 0
+        },
+        "follow_up_per_shard": {
+          "8/0/0/nkntovvp": {
+            "tick": 2132,
+            "issued_after_X_ms": 2,
+            "recv_after_X_ms": 75
+          },
+          "8/1/0/8ezv3c2p": {
+            "tick": 2132,
+            "issued_after_X_ms": 2,
+            "recv_after_X_ms": 83
+          }
+        },
+        "rates": [
+          {
+            "shard": "8/0/0/nkntovvp",
+            "progress_per_s": 0.001976,
+            "full_check_s": 506.1,
+            "progress_from": 0.0172,
+            "progress_to": 0.6691
+          },
+          {
+            "shard": "8/1/0/8ezv3c2p",
+            "progress_per_s": 0.000556,
+            "full_check_s": 1798.7,
+            "progress_from": 0.0048,
+            "progress_to": 0.1882
+          }
+        ],
+        "instances": [
+          "req 8 shard 0 nkntovvp reused",
+          "req 8 shard 1 8ezv3c2p reused"
+        ],
+        "accepted": true
+      }
+    ],
+    "restore": {
+      "report": "complete",
+      "post": "complete"
+    },
+    "events": [
+      {
+        "id": "safety.explicit_armed@14:57:22.594",
+        "tag": "safety.explicit_armed",
+        "at": "between phases",
+        "wall": 1796133442.594,
+        "level": "info",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (14:57:46); no phase"
+      },
+      {
+        "id": "wd.hb_edge@14:57:22.626",
+        "tag": "wd.hb_edge",
+        "at": "between phases",
+        "wall": 1796133442.627,
+        "level": "info",
+        "edge": "rising",
+        "proc": "hal_watchdog",
+        "near": [],
+        "attribution": "investigated: hal_watchdog rising edge, trip_count 0 \u2014 the gateway's heartbeats beginning at start, before the page probe's first record (14:57:46); no phase; no trip"
+      },
+      {
+        "id": "safety.latch_faulted_on_connect@14:57:22.634",
+        "tag": "safety.latch_faulted_on_connect",
+        "at": "between phases",
+        "wall": 1796133442.634,
+        "level": "warn",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset, before the page probe's first record (14:57:46); no phase"
+      },
+      {
+        "id": "lag.window@14:57:22.778",
+        "tag": "lag.window",
+        "at": "between phases",
+        "wall": 1796133442.778,
+        "drift_ms": 84.1,
+        "window_ms": 89.1,
+        "dominant_phase": "handle_command cmd=estop_reset client#0",
+        "last_phase": "handle_command cmd=estop_reset client#0",
+        "level": "warn",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: lag.window culprit named in the trace \u2014 the driver's estop_reset (client#0) at setup, 84.1 ms, before the page probe's first record (14:57:46); no phase"
+      },
+      {
+        "id": "HB-WAKE@14:57:22.778",
+        "tag": "HB-WAKE",
+        "at": "between phases",
+        "wall": 1796133442.778,
+        "gap_ms": 118,
+        "near": [],
+        "attribution": "investigated: gateway start, the same stall as lag.window@14:57:22.778 (estop_reset, gap 118 ms), before the page probe's first record (14:57:46); no phase"
+      }
+    ]
+  },
+  {
+    "run": "20261201T145656-both-firefox",
+    "witness_only": true,
+    "exit_code": 0,
+    "same_verdicts": true,
+    "phases_ok": true,
+    "phases": [
+      {
+        "phase": "base_hidden_real",
+        "kind": "hidden_real",
+        "ticks": false,
+        "ms": 60175,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a tab the page opened (window.open) in front",
+          "windows": null,
+          "canary": {
+            "visible_per_s": 9.476,
+            "hidden_per_s": 0.997,
+            "samples": 9,
+            "first_60s_per_s": 0.997,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 0,
+          "witness_words": 0,
+          "sweep_witness_rows": 0
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_synthetic",
+        "kind": "hidden_synthetic",
+        "ticks": true,
+        "ms": 20133,
+        "hidden": null,
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 109,
+          "witness_words": 212,
+          "sweep_witness_rows": 200
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "4",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 214,
+            "shards": [
+              {
+                "key": "4/1/0/8ezv3c2p",
+                "ok": true,
+                "why": null,
+                "confirmed": 99,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "4/0/0/nkntovvp",
+                "ok": true,
+                "why": null,
+                "confirmed": 99,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 155,
+          "recv": 131450,
+          "request": 4,
+          "shard": 1
+        },
+        "follow_up_per_shard": {
+          "4/1/0/8ezv3c2p": {
+            "tick": 155,
+            "issued_after_X_ms": 19,
+            "recv_after_X_ms": 74
+          },
+          "4/0/0/nkntovvp": {
+            "tick": 155,
+            "issued_after_X_ms": 19,
+            "recv_after_X_ms": 77
+          }
+        },
+        "rates": [
+          {
+            "shard": "4/0/0/nkntovvp",
+            "progress_per_s": 0.001873,
+            "full_check_s": 533.9,
+            "progress_from": 0.0149,
+            "progress_to": 0.0522
+          },
+          {
+            "shard": "4/1/0/8ezv3c2p",
+            "progress_per_s": 0.000534,
+            "full_check_s": 1871.8,
+            "progress_from": 0.0041,
+            "progress_to": 0.0148
+          }
+        ],
+        "instances": [
+          "req 4 shard 0 nkntovvp reused",
+          "req 4 shard 1 8ezv3c2p reused"
+        ],
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_real",
+        "kind": "hidden_real",
+        "ticks": true,
+        "ms": 60040,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a tab the page opened (window.open) in front",
+          "windows": null,
+          "canary": {
+            "visible_per_s": 9.486,
+            "hidden_per_s": 0.999,
+            "samples": 9,
+            "first_60s_per_s": 0.999,
+            "late_per_s": null,
+            "late_from_s": null,
+            "throttled": true
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 309,
+          "witness_words": 617,
+          "sweep_witness_rows": 594
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "6",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 210,
+            "shards": [
+              {
+                "key": "6/1/0/8ezv3c2p",
+                "ok": true,
+                "why": null,
+                "confirmed": 296,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "6/0/0/nkntovvp",
+                "ok": true,
+                "why": null,
+                "confirmed": 296,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 476,
+          "recv": 210369,
+          "request": 6,
+          "shard": 0
+        },
+        "follow_up_per_shard": {
+          "6/0/0/nkntovvp": {
+            "tick": 476,
+            "issued_after_X_ms": 1,
+            "recv_after_X_ms": 52
+          },
+          "6/1/0/8ezv3c2p": {
+            "tick": 477,
+            "issued_after_X_ms": 27,
+            "recv_after_X_ms": 69
+          }
+        },
+        "rates": [
+          {
+            "shard": "6/0/0/nkntovvp",
+            "progress_per_s": 0.001949,
+            "full_check_s": 513.0,
+            "progress_from": 0.0175,
+            "progress_to": 0.1342
+          },
+          {
+            "shard": "6/1/0/8ezv3c2p",
+            "progress_per_s": 0.00055,
+            "full_check_s": 1819.4,
+            "progress_from": 0.005,
+            "progress_to": 0.0379
+          }
+        ],
+        "instances": [
+          "req 6 shard 0 nkntovvp reused",
+          "req 6 shard 1 8ezv3c2p reused"
+        ],
+        "accepted": true
+      },
+      {
+        "phase": "check_hidden_real_long",
+        "kind": "hidden_real",
+        "ticks": true,
+        "ms": 330181,
+        "hidden": {
+          "vis": "hidden",
+          "how": "a tab the page opened (window.open) in front",
+          "windows": null,
+          "canary": {
+            "visible_per_s": 9.457,
+            "hidden_per_s": 0.993,
+            "samples": 36,
+            "first_60s_per_s": 1.005,
+            "late_per_s": 0.993,
+            "late_from_s": 304.0,
+            "throttled": true,
+            "late_drop": false
+          },
+          "measurable": true,
+          "why": null
+        },
+        "events": [],
+        "visible_page": null,
+        "instrumentation": {
+          "ticks": 1640,
+          "witness_words": 3280,
+          "sweep_witness_rows": 3259
+        },
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "stop_tap": null,
+        "verdicts": [
+          {
+            "request": "8",
+            "ok": true,
+            "why": [],
+            "computingAtExit": 2,
+            "issueGapMs": 224,
+            "shards": [
+              {
+                "key": "8/0/0/nkntovvp",
+                "ok": true,
+                "why": null,
+                "confirmed": 1628,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              },
+              {
+                "key": "8/1/0/8ezv3c2p",
+                "ok": true,
+                "why": null,
+                "confirmed": 1628,
+                "leftAt": "exit",
+                "finishedBefore": false,
+                "computingAtExit": true
+              }
+            ]
+          }
+        ],
+        "follow_up": {
+          "tick": 2132,
+          "recv": 560794,
+          "request": 8,
+          "shard": 0
+        },
+        "follow_up_per_shard": {
+          "8/0/0/nkntovvp": {
+            "tick": 2132,
+            "issued_after_X_ms": 2,
+            "recv_after_X_ms": 75
+          },
+          "8/1/0/8ezv3c2p": {
+            "tick": 2132,
+            "issued_after_X_ms": 2,
+            "recv_after_X_ms": 83
+          }
+        },
+        "rates": [
+          {
+            "shard": "8/0/0/nkntovvp",
+            "progress_per_s": 0.001976,
+            "full_check_s": 506.1,
+            "progress_from": 0.0172,
+            "progress_to": 0.6691
+          },
+          {
+            "shard": "8/1/0/8ezv3c2p",
+            "progress_per_s": 0.000556,
+            "full_check_s": 1798.7,
+            "progress_from": 0.0048,
+            "progress_to": 0.1882
+          }
+        ],
+        "instances": [
+          "req 8 shard 0 nkntovvp reused",
+          "req 8 shard 1 8ezv3c2p reused"
+        ],
+        "accepted": true
+      }
+    ],
+    "restore": {
+      "report": "complete",
+      "post": "complete"
+    },
+    "events": [
+      {
+        "id": "safety.explicit_armed@14:57:22.594",
+        "tag": "safety.explicit_armed",
+        "at": "between phases",
+        "wall": 1796133442.594,
+        "level": "info",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: the driver's own WS client (client_id 0, native_run connect_client) arming at gateway start, before the page probe's first record (14:57:46); no phase"
+      },
+      {
+        "id": "wd.hb_edge@14:57:22.626",
+        "tag": "wd.hb_edge",
+        "at": "between phases",
+        "wall": 1796133442.627,
+        "level": "info",
+        "edge": "rising",
+        "proc": "hal_watchdog",
+        "near": [],
+        "attribution": "investigated: hal_watchdog rising edge, trip_count 0 \u2014 the gateway's heartbeats beginning at start, before the page probe's first record (14:57:46); no phase; no trip"
+      },
+      {
+        "id": "safety.latch_faulted_on_connect@14:57:22.634",
+        "tag": "safety.latch_faulted_on_connect",
+        "at": "between phases",
+        "wall": 1796133442.634,
+        "level": "warn",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: the HAL latch's boot fault at the gateway's first reader snapshot (audited, not a trip), cleared by the driver's estop_reset, before the page probe's first record (14:57:46); no phase"
+      },
+      {
+        "id": "lag.window@14:57:22.778",
+        "tag": "lag.window",
+        "at": "between phases",
+        "wall": 1796133442.778,
+        "drift_ms": 84.1,
+        "window_ms": 89.1,
+        "dominant_phase": "handle_command cmd=estop_reset client#0",
+        "last_phase": "handle_command cmd=estop_reset client#0",
+        "level": "warn",
+        "proc": "gateway",
+        "near": [],
+        "attribution": "investigated: lag.window culprit named in the trace \u2014 the driver's estop_reset (client#0) at setup, 84.1 ms, before the page probe's first record (14:57:46); no phase"
+      },
+      {
+        "id": "HB-WAKE@14:57:22.778",
+        "tag": "HB-WAKE",
+        "at": "between phases",
+        "wall": 1796133442.778,
+        "gap_ms": 118,
+        "near": [],
+        "attribution": "investigated: gateway start, the same stall as lag.window@14:57:22.778 (estop_reset, gap 118 ms), before the page probe's first record (14:57:46); no phase"
+      }
+    ]
+  }
+]

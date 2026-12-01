@@ -1,0 +1,39 @@
+{
+  "review": "R558",
+  "created_at": "2026-12-01T15:16:27+01:00",
+  "review_file": "docs/reviews/maschinentag.review.md",
+  "review_prefix_bytes": 2135894,
+  "review_prefix_sha256": "bea06b7298d314ade710db0242fb49d5268644fba809de22139f42410ec916ce",
+  "review_append_sha256": "418659228469d163e202cf491995855d04d86c8becf0d7ec3f2862ba155e4028",
+  "review_after_sha256": "cd8f090ffb2e4334ec3e0fa7e88fc21bdae72fcab37d7b1554a52e771c5f57a9",
+  "artifacts": {
+    "docs/reviews/maschinentag.r558.codex-reevaluation.json": {
+      "bytes": 45341,
+      "sha256": "492c15105459cd071ef857fc99e501db4c329bf3ccdccecf8326d8712fe01396"
+    },
+    "docs/reviews/maschinentag.r558.codex-raw-checks.json": {
+      "bytes": 6909,
+      "sha256": "6a129bb6f4d738097f2cdab954063ba3bbfe573f42be563c4ebb00f64bd50f67"
+    },
+    "docs/reviews/maschinentag.r558.codex-mutations.json": {
+      "bytes": 5709,
+      "sha256": "33bd846c1ae074eccb8383ffb1e7bb23dec2507adde5fc575efd687eb47b9fb5"
+    },
+    "docs/reviews/maschinentag.r558.codex-instrumentation-plans.json": {
+      "bytes": 18486,
+      "sha256": "b1c65298f73a2760551174c9e18c2e5506c888a1dfb2b585582b6cd1f118ffee"
+    },
+    "docs/reviews/maschinentag.r558.codex-reevaluate.py": {
+      "bytes": 9252,
+      "sha256": "e221dade691442ccddeb6b2d9e708adccc10245a3b00ad79c98a8d0e9adfd02d"
+    },
+    "docs/reviews/maschinentag.r558.codex-input-hashes.json": {
+      "bytes": 5646,
+      "sha256": "9cb9e1df2db447a969eb1a63ce034d1fcf5dc8c8d177bfaf253429697c3ad1c9"
+    },
+    "docs/reviews/maschinentag.r558.codex-audit.json": {
+      "bytes": 11296,
+      "sha256": "d3d230f8f9dda8b8c649ee787d1726c085d82c5845f3b8eb8df1c04de48e7916"
+    }
+  }
+}
