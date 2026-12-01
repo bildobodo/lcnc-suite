@@ -1,0 +1,233 @@
+{
+  "watchdog_control": {
+    "status": "GAPS",
+    "gaps": [
+      {
+        "gap_ms": 350,
+        "class": "IN",
+        "page": [
+          9345.0,
+          9955.0
+        ]
+      }
+    ]
+  },
+  "watchdog_lost_gap_write": {
+    "status": "bound",
+    "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)"
+  },
+  "run_ends_after_10": {
+    "error": null,
+    "camera_records": [
+      {
+        "name": "baseline-run-camera",
+        "kind": "run_camera",
+        "mode": "baseline",
+        "attempt": 1,
+        "page": "P",
+        "run_id": 41,
+        "g0": 113500.0,
+        "why": "the program stopped during the step",
+        "marks": "not confirmed",
+        "outcome": "not admitted"
+      }
+    ],
+    "steps": [
+      [
+        "baseline-sim",
+        1,
+        "confirmed"
+      ],
+      [
+        "baseline-idle",
+        1,
+        "admitted"
+      ],
+      [
+        "baseline-camera",
+        1,
+        "admitted"
+      ],
+      [
+        "baseline-dialog",
+        1,
+        "admitted"
+      ],
+      [
+        "baseline-run",
+        null,
+        "running"
+      ],
+      [
+        "baseline-run-camera",
+        1,
+        "not admitted"
+      ],
+      [
+        "baseline-run",
+        1,
+        "running"
+      ],
+      [
+        "baseline-abort",
+        1,
+        "admitted"
+      ]
+    ]
+  },
+  "run_ends_after_31": {
+    "error": {
+      "type": "RunEnded",
+      "message": "the program stopped during the step"
+    },
+    "camera_records": [],
+    "steps": [
+      [
+        "baseline-sim",
+        1,
+        "confirmed"
+      ],
+      [
+        "baseline-idle",
+        1,
+        "admitted"
+      ],
+      [
+        "baseline-camera",
+        1,
+        "admitted"
+      ],
+      [
+        "baseline-dialog",
+        1,
+        "admitted"
+      ],
+      [
+        "baseline-run",
+        null,
+        "running"
+      ]
+    ]
+  },
+  "load_control": "proven",
+  "clock_straddles_entry": "OPEN",
+  "shards_short": "NOT proven",
+  "shards_empty": "NOT proven",
+  "empty_status": {
+    "action": "pause",
+    "req_id": "t-1",
+    "outcome": "done",
+    "via": "pointer",
+    "attribution": "not proven: a programmed pause (M0/M1) or another client's pause give the same paused state",
+    "ms": {
+      "down_to_up": 60,
+      "down_to_fire": 70,
+      "fire_to_sent_seen": 5,
+      "fire_to_reply": 20,
+      "fire_to_status_adopted": 130
+    },
+    "recorded_after_fire": "not proven",
+    "measurement_valid": false,
+    "why_not": [
+      "an effect observation of another connection (None \u2260 2)",
+      "an effect observation of the wrong run ({} vs {'id': 7, 'state': 'sent'} at the fire)",
+      "no effect observation recorded after the fire: not proven"
+    ],
+    "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+  },
+  "onsite_vs_final_HB_WAKE": {
+    "onsite": {
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met"
+      }
+    },
+    "final_status": "not proven",
+    "final_problems": [
+      "1 gateway event(s) OPEN at the edges"
+    ],
+    "final_gateway_events": {
+      "IN": [],
+      "OPEN": [
+        {
+          "kind": "HB-WAKE",
+          "page": [
+            -153.0,
+            103.0
+          ],
+          "line": "[HB-WAKE] +50ms drift=70ms"
+        }
+      ],
+      "OUT": 0,
+      "other_gateway": 0
+    }
+  },
+  "start_control": {
+    "sent": [
+      {
+        "cmd": "cycle_start",
+        "attempt": 1,
+        "check": {
+          "calc": "none"
+        }
+      },
+      {
+        "cmd": "cycle_start",
+        "attempt": 1,
+        "check": {
+          "calc": "none"
+        },
+        "consent": {
+          "ask_id": 3,
+          "kind": "unchecked"
+        }
+      }
+    ],
+    "error": null
+  },
+  "trip_admission": {
+    "sent": [
+      {
+        "cmd": "cycle_start",
+        "attempt": 1,
+        "check": {
+          "calc": "none"
+        }
+      }
+    ],
+    "error": "NotAdmitted"
+  },
+  "camera_control": {
+    "ok": true,
+    "window": [
+      0,
+      20050
+    ],
+    "gestures": 1,
+    "changes": 67,
+    "activity_ms": 12000,
+    "intervals": [
+      [
+        0,
+        1000
+      ],
+      [
+        9000,
+        20000
+      ]
+    ],
+    "gaps_ms": [
+      {
+        "from": 1000,
+        "to": 9000,
+        "ms": 8000
+      }
+    ],
+    "enough_activity": false
+  },
+  "camera_missing_part": {
+    "ok": false,
+    "why": "an incomplete gesture record \u2014 gesture 1: parts [2] are not 1 \u2026 1 each once; the largest gap 8000 ms is not among the listed breaks (largest 200)"
+  }
+}

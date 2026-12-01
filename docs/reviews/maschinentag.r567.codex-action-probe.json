@@ -1,0 +1,218 @@
+{
+  "next_observation": [
+    {
+      "kind": "action",
+      "fields": {
+        "seq": 1,
+        "action": "abort",
+        "cmd": "abort",
+        "req_id": "delayed-second-observation",
+        "via": "pointer",
+        "outcome": "done",
+        "t_down": 10000,
+        "t_up": 10340,
+        "press_cancelled": false,
+        "release": "released",
+        "t_fire": 10350,
+        "t_sent_seen": 10350,
+        "t_reply": 10351,
+        "reply": {
+          "ok": true
+        },
+        "transport": "sent",
+        "t_status": 10500,
+        "status": {
+          "gen": 12,
+          "t_pub_ms": 10250,
+          "prev_gen": 11,
+          "prev_t_pub_ms": 10150,
+          "state": {
+            "interp": 1,
+            "paused": false,
+            "task_mode": 2,
+            "task_state": null
+          },
+          "run": {
+            "id": 7,
+            "state": "sent"
+          },
+          "conn": 2,
+          "t": 10500
+        },
+        "status2": {
+          "gen": 14,
+          "t_pub_ms": 20033,
+          "prev_gen": 13,
+          "prev_t_pub_ms": 20000,
+          "state": {
+            "interp": 1,
+            "paused": false,
+            "task_mode": 2,
+            "task_state": null
+          },
+          "run": {
+            "id": 7,
+            "state": "sent"
+          },
+          "conn": 2,
+          "t": 20100
+        },
+        "before": {
+          "interp": 2,
+          "paused": false,
+          "task_mode": 2,
+          "task_state": null
+        },
+        "effect_at_fire": false,
+        "gen_at_fire": 10,
+        "gen_received_at_fire": 10,
+        "run": {
+          "id": 7,
+          "state": "sent"
+        },
+        "conn": 2
+      }
+    }
+  ],
+  "before_release": [],
+  "after_release": [
+    {
+      "kind": "action",
+      "fields": {
+        "seq": 2,
+        "action": "start",
+        "cmd": "cycle_start",
+        "req_id": "held-start",
+        "via": "pointer",
+        "outcome": "done",
+        "t_down": 10000,
+        "t_up": 11500,
+        "press_cancelled": false,
+        "release": "released",
+        "t_fire": 10800,
+        "t_sent_seen": 10800,
+        "t_reply": 10801,
+        "reply": {
+          "ok": true
+        },
+        "transport": "sent",
+        "t_status": 10900,
+        "status": {
+          "gen": 11,
+          "t_pub_ms": 10850,
+          "prev_gen": 10,
+          "prev_t_pub_ms": 9900,
+          "state": {
+            "interp": 2,
+            "paused": false,
+            "task_mode": 2,
+            "task_state": null
+          },
+          "run": {
+            "id": 8,
+            "state": "sent"
+          },
+          "conn": 2,
+          "t": 10900
+        },
+        "status2": {
+          "gen": 12,
+          "t_pub_ms": 10900,
+          "prev_gen": 11,
+          "prev_t_pub_ms": 10850,
+          "state": {
+            "interp": 2,
+            "paused": false,
+            "task_mode": 2,
+            "task_state": null
+          },
+          "run": {
+            "id": 8,
+            "state": "sent"
+          },
+          "conn": 2,
+          "t": 10950
+        },
+        "before": {
+          "interp": 1,
+          "paused": false,
+          "task_mode": 2,
+          "task_state": null
+        },
+        "effect_at_fire": false,
+        "gen_at_fire": 10,
+        "gen_received_at_fire": 10,
+        "run": {
+          "id": 7,
+          "state": "sent"
+        },
+        "conn": 2
+      }
+    }
+  ],
+  "different_run": [
+    {
+      "kind": "action",
+      "fields": {
+        "seq": 3,
+        "action": "abort",
+        "cmd": "abort",
+        "req_id": "different-run",
+        "via": "pointer",
+        "outcome": "no_effect",
+        "t_down": 10000,
+        "t_up": 10020,
+        "press_cancelled": false,
+        "release": "released",
+        "t_fire": 10030,
+        "t_sent_seen": 10030,
+        "t_reply": 10031,
+        "reply": {
+          "ok": true
+        },
+        "transport": "sent",
+        "t_status": null,
+        "status": null,
+        "status2": null,
+        "before": {
+          "interp": 2,
+          "paused": false,
+          "task_mode": 2,
+          "task_state": null
+        },
+        "effect_at_fire": false,
+        "gen_at_fire": 10,
+        "gen_received_at_fire": 10,
+        "run": {
+          "id": 7,
+          "state": "sent"
+        },
+        "conn": 2
+      }
+    }
+  ],
+  "next_observation_report": {
+    "action": "abort",
+    "req_id": "delayed-second-observation",
+    "outcome": "done",
+    "via": "pointer",
+    "attribution": "not proven: a natural end of the program or another client's abort give the same idle",
+    "ms": {
+      "down_to_up": 340,
+      "down_to_fire": 350,
+      "fire_to_sent_seen": 0,
+      "fire_to_reply": 1,
+      "fire_to_status_adopted": 150
+    },
+    "recorded_after_fire": "yes",
+    "observation": "next",
+    "recording_bound_after_fire_ms": [
+      9647.0,
+      9686.0
+    ],
+    "measurement_valid": true,
+    "why_not": [],
+    "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+  },
+  "chosen_observation_delay": 9750
+}

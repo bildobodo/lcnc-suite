@@ -1,0 +1,13 @@
+{
+  "review": "R567",
+  "sha256": {
+    "maschinentag.r567.codex-action-probe.cjs": "3d48a75737aab0339482089b61efbcaae920ed5e2b9b90d6a8713827ba56facd",
+    "maschinentag.r567.codex-action-probe.json": "0f79c0520a31af768a3a2e2314f6375897515982d2d9b5c3b1c34bac199b3961",
+    "maschinentag.r567.codex-audit.json": "a3179748932654412471984a7c3d03ef5bcb6fe8f44c5ef1cbaee21d417fffe9",
+    "maschinentag.r567.codex-existing-tests.txt": "0c2fac6534ca4d204f1e98e7b62ce124ed83e1c5f3643670c43450b9baeace5e",
+    "maschinentag.r567.codex-probe.json": "eab1640f2835f6946799d8a2b907cc749b38a6ca29d765c94c7929f9b5aba0c5",
+    "maschinentag.r567.codex-probes.py": "50999438368725cc29e3f687d4a5604f89c2b3f66d4aaa535fd89807caa65e09",
+    "maschinentag.r567.codex-source.txt": "ceb8f4acb3ca9745c8890c9fdccbd9690b70505a5eaf379a08e21d0e89211731"
+  },
+  "review_section_sha256": "d127bcea8de0d335c509dee0dab0561955f66aba7d68887a1d3d619ac3a29d26"
+}

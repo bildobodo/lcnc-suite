@@ -1,0 +1,47 @@
+{
+  "review": "R567",
+  "verdict": "findings",
+  "base": "482156f4",
+  "head": "d80095680b9a4009ffa8d90d76fdb6dc6e462be4",
+  "request_document": "b3bf3d40b1f3c2a63892dca7433a6081af8d63a0",
+  "time": "2026-12-01T23:50:46.798182+00:00",
+  "closed": [
+    "MT-I85",
+    "MT-I86",
+    "MT-I88"
+  ],
+  "rests": [
+    "MT-I84 selected observation vs latency",
+    "MT-I87 lost diagnostic write after a prior successful write",
+    "MT-I89 A RunEnded in follow-up loses attempt",
+    "MT-I89 B on-the-spot judgement omits gateway.log"
+  ],
+  "question": "Q567-C1: separate positive watchdog telemetry package with review recommended; until then receipt bound not proven",
+  "tests": "121 existing Python tests PASS; offline committed-source counterprobes and controls PASS in the sense of reproducing the recorded outcomes",
+  "candidate_gate_read_only": {
+    "path": "/home/cnc/gate-tmp/checks-g3.json",
+    "sha256": "15c970ae4308c13e7aacab99c5976ff3d9016c1214045638f57b47ce94c8f6b8",
+    "head": "d80095680b9a4009ffa8d90d76fdb6dc6e462be4",
+    "verdict": "PASS"
+  },
+  "reproduce": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 docs/reviews/maschinentag.r567.codex-probes.py --out /tmp/r567-replay",
+  "probes": "Actual actionTelemetry.ts compiled with fake status and telemetry sinks; actual _hb_recv_print AST function and LogTail with induced single OSError; actual evaluator/driver with deterministic synthetic fixture rows. Not native/live measurements. checks_report and checks_native dependencies pinned from candidate source.",
+  "not_executed": [
+    "browser",
+    "native",
+    "gate",
+    "heavy tests",
+    "LAN changes",
+    "VM stand-in/fixture",
+    "R558 instrumented repeat",
+    "Mac or N100 acceptance"
+  ],
+  "source_sha256": {
+    "docs/reviews/maschinentag.checks-guided.guided_report.py": "61cdcf3f7f415b233b29e6b7f19c81bc5b51985200de2aa2eb6a036936ae4c86",
+    "docs/reviews/maschinentag.checks-guided.guided_clock.py": "613d51721303669ac0d32dc6d4a86ba88423b1eb6cc07b0c389c5c419269e370",
+    "docs/reviews/maschinentag.checks-guided.checks_guided.py": "e676d19b48ea53551cd9131807546bb11416fa891e355c3c2532167dffaa1fb2",
+    "lcnc-webui/src/actionTelemetry.ts": "1e3a813678cf76560aaca237c966aa3e8c930f0eeb81d2711812e0b6a61fa5ba",
+    "lcnc-gateway/hal_watchdog.py": "306b5c7dc4aa9371ce12063c2a83e24ea9d396fd91ff7c9130cda63c9eb04f1d",
+    "scripts/test_support/live_session.py": "27ee36c60b5a446736b6a262089629b43cc75798dac5585529bed9ffd0c57947"
+  }
+}
