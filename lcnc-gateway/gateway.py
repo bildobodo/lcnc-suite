@@ -19213,6 +19213,68 @@ async def camera_status(viewer: str = ""):
     return st
 
 
+class _CameraStreamShell:
+    """GET /camera/stream past the HTTP shell's BaseHTTPMiddleware (Codex R553
+    MT-I76). `trace_http` is a BaseHTTPMiddleware: its outer response loop
+    forwards each body chunk with uvicorn's own send. After a stall the
+    camera response ended and released its booking, but that outer loop
+    stayed parked in uvicorn's send — one live HTTP task per lost client.
+    This pure ASGI layer, added LAST (so the OUTERMOST user middleware),
+    serves the camera route itself: the route's own function
+    (`camera_stream`) builds the response, which is called with the
+    server's own receive and send — no buffering layer between them. Every
+    other request passes through untouched, trace_http unchanged. The trace
+    keeps trace_http's form for this path: `http.start`, and `http.end` when
+    the response starts (its status, the time to it) or, with status 0, when
+    the call ends without one; `http.error` on an exception. Not passed:
+    CORS (an <img> of the same origin sends no Origin) and the static
+    assets' cache header (not an asset)."""
+
+    PATH = "/camera/stream"
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http" or scope.get("path") != self.PATH or scope.get("method") != "GET":
+            await self.app(scope, receive, send)
+            return
+        from starlette.datastructures import QueryParams
+        t0 = time.monotonic()
+        client = scope.get("client")
+        peer = f"{client[0]}:{client[1]}" if client else "?"
+        _set_phase(f"http.GET.{self.PATH}")
+        _trace.emit("http.start", path=self.PATH, method="GET", peer=peer)
+        state = {"ended": False}
+
+        def end(status: int) -> None:
+            if not state["ended"]:
+                state["ended"] = True
+                dur = (time.monotonic() - t0) * 1000
+                _trace.emit("http.end", level="warn" if dur > 50 else "info", path=self.PATH, method="GET",
+                            peer=peer, duration_ms=round(dur, 1), status=status)
+
+        async def traced_send(message: Any) -> None:
+            if message.get("type") == "http.response.start":
+                end(int(message.get("status") or 0))
+            await send(message)
+        try:
+            viewer = QueryParams(scope.get("query_string", b"")).get("viewer", "")
+            response = await camera_stream(viewer)
+            await response(scope, receive, traced_send)
+        except Exception as e:
+            _trace.emit("http.error", level="error", path=self.PATH, method="GET",
+                        peer=peer, exc=type(e).__name__, msg=str(e))
+            raise
+        finally:
+            end(0)
+
+
+# Added after every other user middleware: the outermost one (Starlette
+# inserts each at the front), so trace_http never sees the camera stream.
+app.add_middleware(_CameraStreamShell)
+
+
 # ── Production SPA mount (only when LCNC_WEBUI_DIST_DIR is set) ──────────
 # MUST be after @app.websocket("/ws") — Starlette matches routes in order,
 # and mount("/") is a catch-all that would swallow WebSocket connections.

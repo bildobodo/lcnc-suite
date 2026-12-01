@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import unittest
+import unittest.mock
 from collections import deque
 from pathlib import Path
 
@@ -410,7 +411,7 @@ class TestTheReader(_Fast, unittest.TestCase):
         self.assertTrue(wait_until(lambda: r.snap.state == cs.STREAMING and r.snap.kind == cs.CV2, 5))
         self.assertEqual(fake.opens, 1)
         self.assertTrue(wait_until(lambda: srv.ended == 1, 3), "the probe connection was not closed")
-        self.assertEqual(threading.active_count(), threading.active_count())   # (the same thread: no second reader)
+        self.assertEqual(fake.open_threads, [r.thread.ident], "cv2 opened outside the reader's own thread")
         self.assertTrue(r.thread.is_alive())
 
     def test_a_single_image_type_without_opencv_is_final(self):
@@ -547,6 +548,135 @@ class TestTheStop(_Fast, unittest.TestCase):
         srv = self.server(lambda c, n, s: s.wait_closed(c))
         r = self.reader(srv.url)
         self.assertTrue(r.thread.daemon)
+
+
+class TestTheDeadlineAfterReceive(unittest.TestCase):
+    """Codex R553 MT-I78: the absolute deadline holds AFTER a receive too — a
+    reader descheduled past its deadline whose select then says readable
+    must not accept the late data as the head nor publish it as a frame
+    (2.01 s after a 2.00 s deadline); the on-time controls (1.99 s) stay."""
+
+    DEADLINE = 2.0
+
+    def run_case(self, where, late, ssl_pending=False):
+        now = [0.0]
+        got = []
+
+        class Sock:
+            def recv(self, _n):
+                if got:
+                    return b""
+                got.append(now[0])
+                return head() if where == "head" else part(jpeg(1))
+
+            def pending(self):
+                return 1 if ssl_pending and not got else 0
+
+        def readable(r, w, x, timeout):
+            now[0] = self.DEADLINE + (0.01 if late else -0.01)
+            return r, w, []
+
+        reader = cs.Reader(1, cs.SourceConfig("http://127.0.0.1:9", 10))
+        patches = [unittest.mock.patch.object(cs.time, "monotonic", lambda: now[0]),
+                   unittest.mock.patch.object(cs.select, "select", readable)]
+        if ssl_pending:
+            # the SSL buffer path: already decrypted data, no select at all —
+            # the clock is past the deadline when the reader looks
+            now[0] = self.DEADLINE + (0.01 if late else -0.01)
+            patches.append(unittest.mock.patch.object(cs.ssl, "SSLSocket", Sock))
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        if where == "head":
+            try:
+                reader._read_head(Sock(), self.DEADLINE)
+                return True
+            except cs._Deadline:
+                return False
+        if ssl_pending:
+            now[0] = 0.0                    # the frame deadline is set from here …
+            sock = Sock()
+            orig = sock.recv
+
+            def late_recv(n):
+                now[0] = self.DEADLINE + (0.01 if late else -0.01)   # … the buffered data read at
+                return orig(n)
+            sock.recv = late_recv
+            reader._stream(sock, cs.MultipartParser("frame"), b"")
+            return reader.snap.seq > 0
+        reader._stream(Sock(), cs.MultipartParser("frame"), b"")
+        return reader.snap.seq > 0
+
+    def test_late_data_is_neither_the_head_nor_a_frame(self):
+        for where in ("head", "frame"):
+            with self.subTest(where=where):
+                self.assertFalse(self.run_case(where, late=True), "late data accepted")
+
+    def test_on_time_data_is_accepted(self):
+        for where in ("head", "frame"):
+            with self.subTest(where=where):
+                self.assertTrue(self.run_case(where, late=False))
+
+    def test_the_ssl_buffer_path_holds_the_deadline_too(self):
+        for where in ("head", "frame"):
+            with self.subTest(where=where):
+                self.assertFalse(self.run_case(where, late=True, ssl_pending=True), "buffered TLS data accepted late")
+                self.assertTrue(self.run_case(where, late=False, ssl_pending=True))
+
+    def test_a_request_write_completing_late_is_no_write_in_time(self):
+        now = [0.0]
+
+        class Sock:
+            def send(self, data):
+                now[0] = self.deadline + 0.01      # the write returns after the deadline
+                return len(data)
+
+        def writable(r, w, x, timeout):
+            return r, w, []
+        sock = Sock()
+        sock.deadline = self.DEADLINE
+        reader = cs.Reader(1, cs.SourceConfig("http://127.0.0.1:9", 10))
+        with unittest.mock.patch.object(cs.time, "monotonic", lambda: now[0]), \
+                unittest.mock.patch.object(cs.select, "select", writable):
+            with self.assertRaises(cs._Deadline):
+                reader._send_all(sock, b"GET / HTTP/1.0\r\n\r\n", self.DEADLINE)
+
+
+class TestTheCv2Stops(unittest.TestCase):
+    """Codex R553 MT-I79: a stop that arrives INSIDE a cv2 call starts no
+    further cv2 work and publishes nothing — isOpened, the two set calls,
+    retrieve, imencode — and never skips the release."""
+
+    def run_until_stopped(self, stop_in):
+        fake = FakeCv2()
+        fake.stop_in = stop_in
+        cfg = cs.SourceConfig("0", 10.0, resolution=(640, 480), cv2=fake)
+        r = cs.Reader(1, cfg)
+        fake.reader = r
+        r.start()
+        r.thread.join(3)
+        self.assertFalse(r.thread.is_alive())
+        return fake, r
+
+    def test_a_stop_inside_each_cv2_call_ends_the_work_there(self):
+        for call in ("isOpened", "set", "retrieve", "imencode"):
+            with self.subTest(call=call):
+                fake, r = self.run_until_stopped(call)
+                k = fake.calls.index(call)
+                self.assertEqual(fake.calls[k + 1:], ["release"], f"work after the stop in {call}: {fake.calls}")
+                self.assertEqual(r.snap.seq, 0, "published after the stop")
+                self.assertEqual(fake.open_caps, 0, "the capture was not released")
+
+    def test_without_a_stop_the_same_calls_publish(self):
+        fake = FakeCv2()
+        r = cs.Reader(1, cs.SourceConfig("0", 10.0, resolution=(640, 480), cv2=fake))
+        r.start()
+        try:
+            self.assertTrue(wait_until(lambda: r.snap.seq >= 1, 3))
+            self.assertEqual(fake.calls[:6], ["open", "isOpened", "set", "set", "grab", "retrieve"])
+        finally:
+            r.stop()
+            r.thread.join(3)
 
 
 class TestTheCv2Reader(_Fast, unittest.TestCase):

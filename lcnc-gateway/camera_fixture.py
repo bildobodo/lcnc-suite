@@ -204,23 +204,32 @@ class FakeCv2:
         self.opens = 0
         self.grabs = 0
         self.encodes = 0
+        self.calls: list[str] = []
+        self.stop_in: Optional[str] = None     # the reader is stopped INSIDE this call
+        self.reader = None
+        self.open_threads: list[int] = []
         fake = self
 
         class VideoCapture:
             def __init__(self, src) -> None:
                 self.src = src
+                fake.open_threads.append(threading.get_ident())
+                fake._call("open")
                 with fake.lock:
                     fake.opens += 1
                     fake.open_caps += 1
                     fake.max_open = max(fake.max_open, fake.open_caps)
 
             def isOpened(self) -> bool:
+                fake._call("isOpened")
                 return fake.opened
 
             def set(self, *_a) -> bool:
+                fake._call("set")
                 return True
 
             def grab(self) -> bool:
+                fake._call("grab")
                 fake.in_grab.set()
                 fake.grab_gate.wait()
                 with fake.lock:
@@ -229,9 +238,11 @@ class FakeCv2:
                 return True
 
             def retrieve(self):
+                fake._call("retrieve")
                 return True, FakeFrame()
 
             def release(self) -> None:
+                fake.calls.append("release")
                 fake.in_release.set()
                 fake.release_gate.wait()
                 with fake.lock:
@@ -239,7 +250,13 @@ class FakeCv2:
 
         self.VideoCapture = VideoCapture
 
+    def _call(self, name: str) -> None:
+        self.calls.append(name)
+        if self.stop_in == name and self.reader is not None:
+            self.reader.stop()
+
     def imencode(self, _ext, _frame, _params):
+        self._call("imencode")
         with self.lock:
             self.encodes += 1
             n = self.encodes
@@ -361,6 +378,8 @@ class AsgiCall:
         self.in_send = asyncio.Event()
         self._requested = False
         self.task = None
+        self.send_tasks: list = []
+        self.cancel_delay = 0.0
 
     async def receive(self) -> dict:
         if not self._requested:
@@ -370,9 +389,15 @@ class AsgiCall:
         return {"type": "http.disconnect"}
 
     async def send(self, message: dict) -> None:
+        self.send_tasks.append(self.asyncio.current_task())   # every send, by reference
         if message["type"] == "http.response.body" or self.hold_start:
             self.in_send.set()
-            await self.gate.wait()
+            try:
+                await self.gate.wait()
+            except self.asyncio.CancelledError:
+                if self.cancel_delay:                 # a transport slow to give up
+                    await self.asyncio.sleep(self.cancel_delay)
+                raise
         self.sent.append(message)
         self.got.set()
 

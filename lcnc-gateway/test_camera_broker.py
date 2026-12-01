@@ -612,10 +612,6 @@ class TestTheResponse(_Broker):
         await until(lambda: b._subscribers > 0 or call.task.done(), 2)
         return call
 
-    def helpers(self):
-        return [t for t in asyncio.all_tasks() if t is not asyncio.current_task()
-                and "CameraStream" in repr(t.get_coro())]
-
     async def test_a_send_stall_on_the_first_body_chunk_releases_once(self):
         b = self._make()
         released = []
@@ -695,12 +691,12 @@ class TestTheResponse(_Broker):
                     if where == "header":
                         call.hold_start = True
                         call.gate.clear()
-                    call.start(CameraStream(b, b.epoch))
+                    stream = CameraStream(b, b.epoch)
+                    call.start(stream)
                     if where == "header":
                         await asyncio.wait_for(call.in_send.wait(), 2)
                     else:
                         await until(lambda: call.status() == 200)
-                    before = len(self.helpers())
                     t0 = time.monotonic()
                     if how == "epoch":
                         await b.end_epoch()
@@ -709,8 +705,11 @@ class TestTheResponse(_Broker):
                     await asyncio.wait_for(call.task, 2)
                     self.assertLess(time.monotonic() - t0, 0.6)
                     self.assertEqual(b._subscribers, 0)
-                    await asyncio.sleep(0.05)
-                    self.assertEqual(self.helpers(), [], f"helpers left (before: {before})")
+                    # by reference (Codex R553 MT-I77): every task the response
+                    # made and every send it started has ended
+                    self.assertTrue(stream._created, "the response made no task?")
+                    self.assertEqual([t for t in stream._created if not t.done()], [])
+                    self.assertEqual([t for t in call.send_tasks if not t.done()], [])
                     await b.aclose()
 
     async def test_an_old_response_finishing_after_a_new_subscribe_leaves_it_alone(self):
@@ -752,6 +751,70 @@ class TestTheResponse(_Broker):
         self.assertIn(b"Camera is off", call.bodies()[0])
         self.assertEqual(b._subscribers, 1)
         await b.aclose()
+
+
+class TestTheResponseOwnsItsSender(_Broker):
+    """Codex R553 MT-I77: a send the response started is the response's —
+    cancelled and reaped (bounded) when the response is cancelled from
+    outside, also when the cancel repeats during that cleanup; no message is
+    written after the response ended. Found by reference: the transport's
+    own send tasks (AsgiCall.send_tasks)."""
+
+    async def run_case(self, where, end, repeat=False):
+        cb.VIEWER_STALL_S = 30.0
+        b = self._make()
+        call = AsgiCall()
+        call.gate.clear()
+        call.hold_start = where == "header"
+        if repeat:
+            call.cancel_delay = 0.2          # a transport slow to give up its send
+        task = call.start(CameraStream(b, b.epoch, "own.1"))
+        try:
+            await until(lambda: b._subscribers == 1)
+            if where == "body":
+                self.factory.last.publish(jpeg(1))
+            await asyncio.wait_for(call.in_send.wait(), 2)
+            self.assertEqual(len([t for t in call.send_tasks if not t.done()]), 1)
+            if end == "cancel":
+                task.cancel()
+                if repeat:
+                    await asyncio.sleep(0.05)
+                    task.cancel()            # again, during the response's cleanup
+            else:
+                call.disc.set()
+            await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 2)
+            left = [t for t in call.send_tasks if not t.done()]
+            before = len(call.sent)
+            call.gate.set()
+            await asyncio.sleep(0.05)
+            return b._subscribers, left, len(call.sent) - before
+        finally:
+            call.gate.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await b.aclose()
+
+    async def test_an_outer_cancel_reaps_the_blocked_sender(self):
+        for where in ("header", "body"):
+            with self.subTest(where=where):
+                bookings, left, written = await self.run_case(where, "cancel")
+                self.assertEqual(bookings, 0)
+                self.assertEqual(left, [], "a sender outlived the response")
+                self.assertEqual(written, 0, "a message written after the response ended")
+
+    async def test_a_repeated_cancel_during_the_cleanup_still_reaps_it(self):
+        for where in ("header", "body"):
+            with self.subTest(where=where):
+                bookings, left, written = await self.run_case(where, "cancel", repeat=True)
+                self.assertEqual(bookings, 0)
+                self.assertEqual(left, [])
+                self.assertEqual(written, 0)
+
+    async def test_the_disconnect_controls(self):
+        for where in ("header", "body"):
+            with self.subTest(where=where):
+                bookings, left, written = await self.run_case(where, "disconnect")
+                self.assertEqual((bookings, left, written), (0, [], 0))
 
 
 class TestTheProcessExit(unittest.TestCase):

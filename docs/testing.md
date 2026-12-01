@@ -354,7 +354,7 @@ operator saw in 159; the pin shows it natively).
   out: the core runs without WebGL, below — the case waits for its preview
   canvas), then `camera.spec` (step 6, CAM plan v2 §5.4 / v3 §3: the camera
   request's end and the four-pictures-then-end reopen in both browsers;
-  11 tests, about 55 s on one worker, 2026-12-01). Measured 2026-11-16: 86 tests in 95–140 s on
+  12 tests, about 55 s on one worker, 2026-12-01). Measured 2026-11-16: 86 tests in 95–140 s on
   the VM's three workers; CI (x86_64, one worker): the required 26 in 42–63 s.
 - **Without a display (R387):** headless Firefox renders WebGL in software
   through an X display when the environment names one, and refuses WebGL

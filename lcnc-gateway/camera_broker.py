@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+import weakref
 from typing import Any, Awaitable, Callable, NamedTuple, Optional
 
 from starlette.responses import Response
@@ -439,6 +440,28 @@ class CameraBroker:
         return out
 
 
+async def _reap(tasks: "set[asyncio.Future[Any]]") -> None:
+    """Cancel `tasks` and wait for their end, at most REAP_S. A cancel of the
+    caller during this wait does not cut the reap short: it is raised once
+    the wait is over (Codex R553 MT-I77 — a repeated cancel in the cleanup)."""
+    pending = {t for t in tasks if not t.done()}
+    for t in pending:
+        t.cancel()
+    loop = asyncio.get_running_loop()
+    end = loop.time() + REAP_S
+    cancelled = False
+    while pending:
+        left = end - loop.time()
+        if left <= 0:
+            break
+        try:
+            _done, pending = await asyncio.wait(pending, timeout=left)
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError()
+
+
 # ── The response that owns its booking (MT546-03) ────────────────────────
 class CameraStream(Response):
     """`/camera/stream` as an ASGI response that books its viewer INSIDE its
@@ -446,7 +469,13 @@ class CameraStream(Response):
     — the booking's admission aside, the header send, the frame wait, each
     body send — also ends on the client's disconnect and the epoch's end;
     a body send blocked VIEWER_STALL_S (transport back-pressure, D-CAM-2)
-    ends the response without a closing chunk."""
+    ends the response without a closing chunk.
+
+    Every task it starts — a send included — is ITS task (Codex R553
+    MT-I77): cancelled and reaped within REAP_S when the response ends for
+    any reason, an outer cancel too and a cancel repeated during that
+    cleanup; no send it started writes after it ended. `_created` holds
+    them weakly, by reference, for the guards."""
 
     media_type = MEDIA_TYPE
 
@@ -460,51 +489,54 @@ class CameraStream(Response):
         self.background = None
         self.raw_headers = [(b"content-type", MEDIA_TYPE.encode()), (b"cache-control", b"no-store")]
         self._trace = trace or (lambda *a, **k: None)
+        self._created: "weakref.WeakSet[asyncio.Future[Any]]" = weakref.WeakSet()
+
+    def _spawn(self, coro: Any, owned: "set[asyncio.Future[Any]]") -> "asyncio.Future[Any]":
+        t = asyncio.ensure_future(coro)
+        self._created.add(t)
+        owned.add(t)
+        return t
 
     async def __call__(self, scope: Any, receive: Callable[[], Awaitable[Any]],
                        send: Callable[[Any], Awaitable[None]]) -> None:
         token: Optional[Subscription] = None
-        helpers: list[asyncio.Future] = []
+        owned: set[asyncio.Future[Any]] = set()
         try:
+            # the hand-over: booked and returned with no await between (v3 §2)
             got = await self.broker.subscribe(self.epoch, self.label)
             token = got if isinstance(got, Subscription) else None
             if token is None:
                 await self._refuse(send, got)
                 return
-            disc = asyncio.ensure_future(self._listen(receive))
-            ended = asyncio.ensure_future(self.broker.epoch_ended(token.epoch).wait())
-            helpers += [disc, ended]
+            disc = self._spawn(self._listen(receive), owned)
+            ended = self._spawn(self.broker.epoch_ended(token.epoch).wait(), owned)
             stops = (disc, ended)
             if not await self._send(send, {"type": "http.response.start", "status": 200,
-                                           "headers": self.raw_headers}, stops, token):
+                                           "headers": self.raw_headers}, stops, token, owned):
                 return
             last: Optional[tuple[int, int]] = None
             while True:
-                waiter = asyncio.ensure_future(self.broker.next_frame(token, last))
-                helpers.append(waiter)
+                waiter = self._spawn(self.broker.next_frame(token, last), owned)
                 await asyncio.wait({waiter, *stops}, return_when=asyncio.FIRST_COMPLETED)
                 if not waiter.done():
                     break                                    # disconnect or epoch end
-                helpers.remove(waiter)
+                owned.discard(waiter)
                 got_frame = waiter.result()
                 if got_frame is None:
                     break                                    # the booking's epoch ended
                 last, jpeg = got_frame
                 if not await self._send(send, {"type": "http.response.body",
                                                "body": PART_HEAD + jpeg + b"\r\n", "more_body": True},
-                                        stops, token):
+                                        stops, token, owned):
                     return
                 self.broker.mark_sent(token)
             if not disc.done():
                 await self._send(send, {"type": "http.response.body", "body": b"", "more_body": False},
-                                 (disc,), token)
+                                 (disc,), token, owned)
         finally:
-            for t in helpers:
-                t.cancel()
             if token is not None:
-                self.broker.release(token)
-            if helpers:
-                await asyncio.wait(helpers, timeout=REAP_S)
+                self.broker.release(token)               # first, synchronously: exactly once
+            await _reap(owned)
 
     async def _listen(self, receive: Callable[[], Awaitable[Any]]) -> None:
         while True:
@@ -513,21 +545,28 @@ class CameraStream(Response):
                 return
 
     async def _send(self, send: Callable[[Any], Awaitable[None]], message: Any,
-                    stops: tuple, token: Subscription) -> bool:
+                    stops: tuple, token: Subscription, owned: "set[asyncio.Future[Any]]") -> bool:
         """One send, raced against the stops and the stall bound. True when
-        it completed; False when the response must end now."""
-        t = asyncio.ensure_future(send(message))
-        done, _ = await asyncio.wait({t, *stops}, timeout=VIEWER_STALL_S,
-                                     return_when=asyncio.FIRST_COMPLETED)
-        if t in done:
-            t.result()
-            return True
-        t.cancel()
-        await asyncio.wait({t}, timeout=REAP_S)
-        if not done:
-            self._trace("camera.viewer_stalled", level="warn", viewer=self.label, epoch=token.epoch,
-                        stall_s=VIEWER_STALL_S)
-        return False
+        it completed; False when the response must end now. The send task
+        is reaped here whatever ends the wait — a cancel from outside too."""
+        t = self._spawn(send(message), owned)
+        try:
+            done, _ = await asyncio.wait({t, *stops}, timeout=VIEWER_STALL_S,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if t in done:
+                t.result()
+                return True
+            if not done:
+                self._trace("camera.viewer_stalled", level="warn", viewer=self.label, epoch=token.epoch,
+                            stall_s=VIEWER_STALL_S)
+            return False
+        finally:
+            if t.done():
+                owned.discard(t)
+            else:
+                await _reap({t})
+                if t.done():
+                    owned.discard(t)
 
     async def _refuse(self, send: Callable[[Any], Awaitable[None]], got: Any) -> None:
         if got is None:

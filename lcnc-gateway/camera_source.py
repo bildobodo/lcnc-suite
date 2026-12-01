@@ -556,6 +556,14 @@ class Reader:
             raise _Deadline()
         return min(RECV_SLICE_S, r)
 
+    @staticmethod
+    def _in_time(deadline: float) -> None:
+        """AFTER a step returned: a result that came back past the absolute
+        deadline is not accepted (Codex R553 MT-I78: a reader descheduled
+        past it whose select then said readable)."""
+        if time.monotonic() > deadline:
+            raise _Deadline()
+
     def _http_session(self) -> tuple[str, bool]:
         """One connection: ("handover", False) for a single image type, else
         the reason it ended and whether it delivered a valid frame."""
@@ -677,8 +685,10 @@ class Reader:
             raise _Stopped()
         while True:
             self._step("tls")
+            self._remaining(deadline)
             try:
                 ss.do_handshake()
+                self._in_time(deadline)
                 return ss
             except ssl.SSLWantReadError:
                 select.select([ss], [], [], self._remaining(deadline))
@@ -697,13 +707,18 @@ class Reader:
             except (BlockingIOError, ssl.SSLWantWriteError, ssl.SSLWantReadError):
                 continue
             view = view[n:]
+        self._in_time(deadline)
 
     def _recv(self, s: socket.socket, deadline: float) -> bytes:
+        """The next bytes, within the ABSOLUTE deadline: checked before every
+        wait — the TLS buffer path too, which needs no select — and again
+        after the receive (MT-I78): late bytes are never returned."""
         while True:
             self._step("recv")
+            slice_s = self._remaining(deadline)
             pending = s.pending() if isinstance(s, ssl.SSLSocket) else 0
             if not pending:
-                r, _w, _x = select.select([s], [], [], self._remaining(deadline))
+                r, _w, _x = select.select([s], [], [], slice_s)
                 if not r:
                     continue
             if self.stop_event.is_set():
@@ -715,7 +730,9 @@ class Reader:
             if not data:
                 if self.stop_event.is_set():
                     raise _Stopped()
+                self._in_time(deadline)
                 raise _Eof()
+            self._in_time(deadline)
             return data
 
     def _read_head(self, s: socket.socket, deadline: float) -> tuple[bytes, bytes]:
@@ -791,13 +808,14 @@ class Reader:
             try:
                 self._step("cv2_open")
                 cap = cv2.VideoCapture(src)
-                if self.stop_event.is_set():
-                    raise _Stopped()
+                self._step("cv2_isopened")
                 if not cap.isOpened():
                     reason = "open"
                 else:
                     if self.cfg.resolution and isinstance(src, int):
+                        self._step("cv2_set")
                         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.resolution[0])
+                        self._step("cv2_set")
                         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.resolution[1])
                     reason = self._cv2_read(cv2, cap, period)
                     had_frame = reason.startswith("+")
@@ -821,20 +839,24 @@ class Reader:
         had = False
         last_enc = 0.0
         while True:
+            # a step — the stop checked — before EVERY cv2 call and before the
+            # publication (Codex R553 MT-I79): a stop inside one call starts
+            # no further work; the release runs in the caller's finally
             self._step("cv2_read")
             ok = cap.grab()
-            if self.stop_event.is_set():
-                raise _Stopped()
+            self._step("cv2_grabbed")
             if not ok:
                 return ("+" if had else "") + "read"
             now = time.monotonic()
             if now - last_enc < period:
                 continue
             ok, frame = cap.retrieve()
+            self._step("cv2_encode")
             if not ok:
                 return ("+" if had else "") + "read"
             ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, CV2_JPEG_QUALITY])
             del frame                                   # the BGR array never leaves this thread
+            self._step("cv2_publish")
             if not ok:
                 return ("+" if had else "") + "encode"
             last_enc = now
