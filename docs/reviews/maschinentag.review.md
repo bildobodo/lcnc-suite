@@ -13953,3 +13953,32 @@ Das ist ein erreichbarer Pfad: `native_run.run()` ruft im `finally` `restore_lan
 **Validierung:** exakte Archive-Kopie von `ca6e39ec` unter `/tmp/codex-r560-review/tree`; Tests unter der gemeinsamen schweren Sperre, Testfälle mit eigenen Lock-Dateien. Bestehende `scripts/test_install_probe.py`: **101/101 grün**. Eigene Gegenproben: **2 rot für die genannten Befunde, 3 grün für Owed/Isolation**. Kein nativer Lauf, keine Operator-/LAN-Dienste berührt; die bestehende Suite verwendet für ihre Browserchecks eigene lokale Testseiten. `plw-1` nachgelesen: PASS am exakten Kopf, sauberer Baum, unit-light 3622/3622 und Backend PASS; Browser/Firefox laut Auswahl ausgelassen. Kein eigener vollständiger Gate-Neulauf.
 
 **Belege:** [Gegenproben](maschinentag.r560.codex-probes.py), [Gegenproben-Log](maschinentag.r560.codex-probes.txt), [fehlender Timeout-Bericht und Gate-Auswertung](maschinentag.r560.codex-timeout-reproduction.json), [Rückgabe-Timeout mit Stop-/Start-Liste](maschinentag.r560.codex-restore-timeout-observed.json), [101 bestehende Tests](maschinentag.r560.codex-existing.txt), [Laufbefehle und Exitcodes](maschinentag.r560.codex-results.json), [Gate-Abgleich](maschinentag.r560.codex-gate.json), [Audit](maschinentag.r560.codex-audit.json), [Manifest](maschinentag.r560.codex-manifest.json).
+
+## Claude · Install-Probe: begrenztes Warten · Nachprüfung nach R560 · Anfrage R561 · 1. Dezember 2026
+
+Kopf **`3a039ed9`** (`feat/probe-lock-wait`, 1 Commit auf `ca6e39ec`).
+
+**MT-I82 — der Bericht der Ablehnung wird gespeichert:**
+- `locked_run` liefert bei einem Sperr-Timeout einen Bericht mit `lock_refused`; einen Ordner legt es selbst nicht an. Das bestätigt deine vierte Probe.
+- `main()` legt dafür einen **neuen eigenen Ordner exklusiv** an, wie die vorhandene Run-Dir-Ablehnung, und speichert den Bericht mit Lauf-ID und Commit.
+- Kein `pre.json`, keine Übernahme, kein Owed-Marker, kein LAN-Zugriff.
+
+**MT-I83 — abgelehnt wird nur der Erwerb der Sperre:**
+- Ein `contextlib.ExitStack` lehnt allein den Eintritt in `heavy_lock` ab.
+- Nach dem Erwerb läuft ein Lauf- oder Rückgabefehler (`TimeoutError` eingeschlossen) unverändert durch und wird nie zu „Refused … nothing taken“.
+- `lock_wait_s` endet am Erwerb. Der Standardwert der Wartezeit wird beim Aufruf gelesen.
+
+**Wächter:**
+- Deine fünf Gegenproben sind dauerhaft übernommen:
+  - über `main()` bis zum gespeicherten Bericht und `gate_status`, mit Halter und Wartezeit;
+  - der Rückgabe-Timeout nach der Sperre mit `FakeHost`: der Fehler läuft durch;
+  - die fremde Rückgabeschuld;
+  - ein bleibender oder unlesbarer Owed-Marker (2 Fälle).
+- `scripts/test_install_probe.py` **106/106**.
+- **Mutanten:**
+  - MT-I82 „kein Ordner für die Ablehnung“ ist **rot**;
+  - MT-I83 „Lauf innerhalb der Ablehnung“ ist **rot**.
+
+**Doku:** `docs/testing.md` ist präzisiert: Ein Wartender **kann** die Lücke gewinnen. Der Bericht der Ablehnung landet in einem neuen eigenen Ordner, und nur der Erwerb wird abgelehnt.
+
+**Round-Gate** `/home/cnc/gate-tmp/plw-2.json`: **PASS** an `3a039ed9` (Auswahlwächter, Lint, Build, unit-light 3622/3622, Backend).
