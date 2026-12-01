@@ -52,4 +52,33 @@ RED          M1 the camera pause restored (a7fefc1d) — G1 "the check computed 
 #   the parse by its base name); M10 was GREEN at d4a45088 and 6e560dd6 (an INERT mutant: it read _hold.state before `_hold = r.hold`; it now
 #   reads r.hold.state). The runner's earlier table (d4a45088, the pre-rebase head) is superseded by this one.
 # at the merged head 9883f878 (2026-12-01, development 294b88b5 merged; the new G3 start-question case, plan v1 §5.5):
-RED          M28 the start question's dialog holds the sweep while open (onMounted setSweepHold(true)) — G3 "the check computed with the start question open" (the phase proof, before the hold-log assertion)
+RED          M29 the start question's dialog holds the sweep while open (onMounted setSweepHold(true)) — G3 "the check computed with the start question open" (the phase proof, before the hold-log assertion)
+# the unit / pytest table re-run at the merged head 14d9c911 (2026-12-01, development 294b88b5 merged; runner maschinentag.checks.mutations_unit.py):
+  RED          M8 setHold's default branch holds
+  RED          M7 a product path posts diag (camera start)
+  RED          M10 the re-parse pause restored (a product call of the seam's sender)
+  RED          M28 the model word without its shard
+  RED          compute end at a cancel
+  RED          compute end at a park
+  RED          J2 the driver's ticks on a counter of their own
+  RED          M25 receipt gaps instead of recv - issue
+  RED          M26 the phase's edges unchecked
+  RED          M27 no end received by X counts as computing
+  RED          R516 C-A a tick before E in the end word ends the duty
+  RED          the job's shards optional again
+  RED          M15 the admission opens on a visible page alone
+  RED          M16 any adopted status opens it
+  RED          M17 the epoch not compared
+  RED          the frame's connection not compared
+  RED          M22 booking before the send
+  RED          M23 the store's version booked after the send
+  RED          M24 a message every iteration
+  RED          the reconcile before the connection's settings_init
+  RED          a failed read booked
+  RED          R516 A: the loop's break alone (no reader end)
+  RED          R516 A: a terminal outcome books and goes on
+  RED          M21 the reconcile behind the early continues
+  RED          R516 B: the epoch read at envelope time
+  RED          R516 B: the show boundary ignored
+  RED          R516 B: a bool taken as an epoch
+  → 27/27 RED (M18 stays equivalent, see above). The BROWSER table above is from before the merge (3d5891b8 / a7fefc1d); M29 is the only browser mutant run at the merged head.
