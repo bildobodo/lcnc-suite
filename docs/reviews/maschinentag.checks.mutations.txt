@@ -51,3 +51,5 @@ RED          M1 the camera pause restored (a7fefc1d) — G1 "the check computed 
 # Earlier: M3 was GREEN at d4a45088 (a guard gap: G6 had no step with a check computing through a decode; 1d61b118 pinned it, 6e560dd6 named
 #   the parse by its base name); M10 was GREEN at d4a45088 and 6e560dd6 (an INERT mutant: it read _hold.state before `_hold = r.hold`; it now
 #   reads r.hold.state). The runner's earlier table (d4a45088, the pre-rebase head) is superseded by this one.
+# at the merged head 9883f878 (2026-12-01, development 294b88b5 merged; the new G3 start-question case, plan v1 §5.5):
+RED          M28 the start question's dialog holds the sweep while open (onMounted setSweepHold(true)) — G3 "the check computed with the start question open" (the phase proof, before the hold-log assertion)
