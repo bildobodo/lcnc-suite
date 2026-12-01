@@ -190,6 +190,25 @@ export function noteSimulationAdopted(on: boolean, initial = false): void {
   mark("sim", { on, ...(initial ? { initial: true } : {}) });
 }
 
+// ── the measured browser (plan guided v2 §3: the browser, its renderer,
+// the viewport and the machine recorded) ──
+/** Once, when the viewer's WebGL context exists: the user agent, the cores,
+ *  the renderer as the browser names it (a sanitized string where it hides
+ *  the GPU), the viewport and the device pixel ratio. */
+export function noteEnvironment(gl: WebGLRenderingContext | WebGL2RenderingContext | null): void {
+  try {
+    let renderer: string | null = null;
+    if (gl) {
+      const ext = gl.getExtension("WEBGL_debug_renderer_info");
+      renderer = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    }
+    mark("env", { ua: typeof navigator !== "undefined" ? navigator.userAgent : null,
+                  cores: typeof navigator !== "undefined" ? navigator.hardwareConcurrency ?? null : null,
+                  renderer, viewport: typeof window !== "undefined" ? [window.innerWidth, window.innerHeight] : null,
+                  dpr: typeof window !== "undefined" ? window.devicePixelRatio : null, build: buildId() });
+  } catch { /* telemetry only */ }
+}
+
 // ── the page's state for the perf row ──
 /** The served build: the entry module's file name (the content hash of a
  *  production build — `index-<hash>.js`, checkable against the tree's

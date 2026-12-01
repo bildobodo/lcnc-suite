@@ -59,7 +59,7 @@ import { partCollides, startDependentOf } from "./viewer/collision";
 import type { CollisionLineQuery } from "./viewer/collisionMarks";
 import type { ClkReply, CollisionComputeEnd, CollisionWitness, PauseWhy, ShardCost, ShardExpect, ShardWord } from "./viewer/collisionWorker";
 import { CLK_EVERY_MS, CollisionProgressTelemetry } from "./viewer/collisionProgress";
-import { attachCameraMarks, noteCameraFrame } from "./guidedMarks";
+import { attachCameraMarks, noteCameraFrame, noteEnvironment } from "./guidedMarks";
 import { copyTrackForWorker } from "./viewer/colTrackCopy";
 import { freeHold, holdStep, type Hold, type HoldEvent, type HoldStep } from "./viewer/bakeHold";
 import { bakeFollowsOffsets, bakeKey, pathBehind, type BakeMode } from "./viewer/pathBasis";
@@ -5828,6 +5828,7 @@ onMounted(() => {
   // The page's camera marks (plan guided v3 §2): real changes inside held
   // gestures — passive, the same with and without a check.
   _detachCameraMarks = attachCameraMarks(controls);
+  noteEnvironment(renderer.getContext());   // the measured browser, once per viewer
   // (A running collision check does NOT pause while the camera moves — it
   // used to, for the GPU side of a busy browser, 2026-09-10; the operator
   // decided on 2026-11-26 that the check runs through. README: no check on

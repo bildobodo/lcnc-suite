@@ -167,3 +167,14 @@ describe("the build id", () => {
     expect(buildId({} as Document)).toBeNull();
   });
 });
+
+describe("the measured browser", () => {
+  it("one env mark with the renderer the browser names, the cores and the viewport", async () => {
+    const { noteEnvironment } = await import("./guidedMarks");
+    const gl = { RENDERER: 7937, getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 37446 }),
+                 getParameter: (k: number) => (k === 37446 ? "Apple M2" : "WebKit WebGL") };
+    noteEnvironment(gl as unknown as WebGLRenderingContext);
+    expect(marks("env")[0]).toMatchObject({ renderer: "Apple M2" });
+    expect(() => noteEnvironment({ getExtension: () => { throw new Error("lost"); } } as never)).not.toThrow();
+  });
+});

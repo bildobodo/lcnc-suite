@@ -676,6 +676,7 @@ export function flushViewerPerf(): void {
     // what its marks say at the window's end (the mark counter, dialogs open,
     // a camera gesture held, the simulation as adopted)
     build: _build ?? (_build = buildId()),
+    viewport: typeof window !== 'undefined' ? [window.innerWidth, window.innerHeight] : null,
     ...(_pageInfo?.() ?? { device: null, conn: null }),
     marks: markState(),
     ...(_context?.() ?? {}),
