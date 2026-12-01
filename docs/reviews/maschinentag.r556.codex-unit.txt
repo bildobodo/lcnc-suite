@@ -1,0 +1,15 @@
+
+ RUN  v4.1.8 /tmp/codex-r556-review/tree/lcnc-webui
+
+ ✓ src/ws/wsTransport.reload.test.ts (3 tests) 4ms
+ ✓ src/ws/wsTransport.test.ts (11 tests) 13ms
+ ✓ src/ws/statusStore.test.ts (53 tests) 40ms
+ ✓ src/lcncWs.admission.test.ts (3 tests) 20ms
+ ✓ src/lcncWs.stop.test.ts (27 tests) 30ms
+
+ Test Files  5 passed (5)
+      Tests  97 passed (97)
+   Start at  12:30:40
+   Duration  368ms (transform 558ms, setup 0ms, import 916ms, tests 108ms, environment 0ms)
+
+JUNIT report written to /tmp/codex-r556-review/unit.xml

@@ -1,0 +1,22 @@
+.............................................                        [100%]
+=============================== warnings summary ===============================
+test_ws_backpressure_end.py::TestAStalledPeerEndsItsConnection::test_hidden_a_settings_frame_the_peer_does_not_read_ends_the_connection
+  /home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+test_ws_backpressure_end.py::TestAStalledPeerEndsItsConnection::test_hidden_a_settings_frame_the_peer_does_not_read_ends_the_connection
+  /home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+test_ws_backpressure_end.py::TestAStalledPeerEndsItsConnection::test_hidden_a_settings_frame_the_peer_does_not_read_ends_the_connection
+test_ws_backpressure_end.py::TestAStalledPeerEndsItsConnection::test_visible_status_frames_the_peer_does_not_read_end_the_connection
+  /home/cnc/lcnc-suite/lcnc-gateway/.venv/lib/python3.13/site-packages/websockets/legacy/server.py:1178: DeprecationWarning: remove second argument of ws_handler
+    warnings.warn("remove second argument of ws_handler", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+[GC] +68478ms gen=2 duration=12.0ms collected=2689 uncollectable=0
+[GC] +68487ms gen=2 duration=9.2ms collected=0 uncollectable=0
+[GC] +68495ms gen=2 duration=8.5ms collected=0 uncollectable=0
+[GC] +68504ms gen=2 duration=8.5ms collected=0 uncollectable=0
+[GC] +68512ms gen=2 duration=8.2ms collected=0 uncollectable=0
+[GC] +68522ms gen=2 duration=9.4ms collected=0 uncollectable=0

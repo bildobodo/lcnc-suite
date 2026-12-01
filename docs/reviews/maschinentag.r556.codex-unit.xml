@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="97" failures="0" errors="0" time="0.107656182">
+    <testsuite name="src/lcncWs.admission.test.ts" timestamp="2026-12-01T11:30:40.495Z" hostname="debian" tests="3" failures="0" errors="0" skipped="0" time="0.020362306">
+        <testcase classname="src/lcncWs.admission.test.ts" name="a spawned replacement closes the admission before its first open; only its own status opens it" time="0.018597214">
+        </testcase>
+        <testcase classname="src/lcncWs.admission.test.ts" name="control: a regular close stays closed until the new connection adopts a status" time="0.000922129">
+        </testcase>
+        <testcase classname="src/lcncWs.admission.test.ts" name="the corrected wire order — the older init, then the newer OFF — leaves the page OFF" time="0.000380168">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/lcncWs.stop.test.ts" timestamp="2026-12-01T11:30:40.496Z" hostname="debian" tests="27" failures="0" errors="0" skipped="0" time="0.030440604">
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; posts ONE abort, tracked under its own req_id" time="0.01801217">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; no worker: not sent, at once (nothing can come back)" time="0.000871212">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; dropped by the worker: not sent — the message center keeps it as protocol only" time="0.00060742">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; an untracked drop still notifies as before" time="0.00033196">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; a written abort: ok — no generic message" time="0.000477877">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; joined is read BEFORE the generic refusal" time="0.000315377">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; a refusal from the gateway: refused, said at the button only" time="0.000276918">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; sent and no reply in 3 s: no reply — never &apos;not sent&apos; from a timeout" time="0.000529711">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; a silent worker: no reply after 3 s, not &apos;not sent&apos;" time="0.000635336">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; a failed send: no reply" time="0.000498086">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; the connection closes first, then the worker says it dropped it: not sent" time="0.000372835">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; sent, then the connection closes before the reply: no reply" time="0.000251543">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="sendStop &gt; each press is its own request: a second press goes out at once, its outcome its own" time="0.000413627">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; late dropped_command after the timeout stays in the button&apos;s channel" time="0.000320585">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; late send_failed after the timeout stays in the button&apos;s channel" time="0.000269168">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; an old stop&apos;s late refusal after a newer successful press stays out of the generic channel" time="0.00034171">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; control: a current refusal belongs to its button — no message at all" time="0.000219751">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; control: an untracked command&apos;s error remains a generic notification" time="0.000142501">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; control: an untracked refusal remains a generic notification" time="0.000242293">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; timeout, then the connection closes, then the worker&apos;s late drop: quiet" time="0.001212339">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; a stop SENT on a connection that closed: its reply cannot come — the ownership ends with it" time="0.000386002">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; a replaced worker&apos;s outcomes never come: its requests are owned no more" time="0.00027496">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; the ownership is bounded: the oldest of more than the bound is owned no more" time="0.001617591">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; the reply ends the ownership: a second reply naming the same req_id is no longer owned" time="0.000198585">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="a late outcome of an owned stop (Codex R525 MT-I66) &gt; an outcome ends the ownership: a second word on the same req_id is no longer owned" time="0.000233751">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="status freshness across a worker replacement (Codex R525-H1) &gt; replacing the worker ends its old status before the new open" time="0.000487253">
+        </testcase>
+        <testcase classname="src/lcncWs.stop.test.ts" name="status freshness across a worker replacement (Codex R525-H1) &gt; control: a normal close invalidates the old status" time="0.000204918">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/ws/statusStore.test.ts" timestamp="2026-12-01T11:30:40.502Z" hostname="debian" tests="53" failures="0" errors="0" skipped="0" time="0.040094025">
+        <testcase classname="src/ws/statusStore.test.ts" name="status rAF batcher &gt; buffers the status and flushes once per rAF; only the latest wins" time="0.002165094">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="status rAF batcher &gt; clears lcncError synchronously on every status" time="0.00042946">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="status rAF batcher &gt; extracts gateway errors BEFORE the buffer so an overwrite cannot lose them" time="0.000416002">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="status_delta rebase &gt; merges onto the PENDING (unflushed) status first" time="0.000176001">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="status_delta rebase &gt; falls back to the flushed status of THIS connection — without one the delta is not adopted" time="0.000239085">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="statusFresh &gt; turns true only when this connection&apos;s status is adopted, in the same step" time="0.000345335">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="statusFresh &gt; a close before the old rAF: that status is never adopted, nothing is fresh" time="0.000470377">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="statusFresh &gt; a reconnect: the old adopted status is no longer fresh until the new one is adopted" time="0.000432836">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="statusFresh &gt; a status error, a clients patch or a bulk value never makes a status fresh" time="0.000491919">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="tool_meta one-shot carry &gt; re-attaches tool_meta when a later same-tool status would have dropped it" time="0.000241252">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="tool_meta one-shot carry &gt; does not leak tool_meta onto a different tool" time="0.000179793">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="safety_trip / reader_stale / config_warning sync &gt; safety_trip keeps object identity while the reason is unchanged (P4.3)" time="0.000228751">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="safety_trip / reader_stale / config_warning sync &gt; reader_stale mirrors the flag; config_warning latches value-compared" time="0.000149459">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="safety_trip / reader_stale / config_warning sync &gt; safety_chain_incomplete mirrors the reason string; absence clears" time="0.000109917">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; mirrors the field while present, keeps identity for the same parse, clears on absence" time="0.018098462">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; a changed basis keeps the preview refreshing until the view applied it (R58 VP-I23)" time="0.000667378">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; mirrors preview_tool_basis, same object for the same basis (VP-I20)" time="0.00032146">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; mirrors preview_table_stale while the gateway marks it, same object for the same mark (Codex R41 MR-I04)" time="0.000208709">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; mirrors preview_origin and run_basis, the same object while the value stands (plan „Prüfung im Lauf“ 1a/1b)" time="0.000399127">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; previewRefreshPct: elapsed over expected, capped at 97 % (only the publish completes it), 0 without an expectation" time="0.000437877">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; ticks the elapsed clock locally while a parse runs and stops when it lands" time="0.000348501">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="preview_refresh sync (re-parse in flight) &gt; labels the gateway&apos;s edge names for the operator" time="0.000300752">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="rfl_status messages &gt; dedupes by ts; failures count unread, progress lines do not" time="0.000677128">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="RTT anchors (function-call crossing only) &gt; a status WITHOUT timing must not consume the anchor; one WITH timing does" time="0.00046346">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="RTT anchors (function-call crossing only) &gt; pong consumes the heartbeat anchor once" time="0.00018721">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="RTT anchors (function-call crossing only) &gt; resetOnClose nulls the readouts and burns the anchors" time="0.000156417">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; patches the current status object" time="0.000179917">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; is only safe for fields the server re-sends every frame" time="0.000158292">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; noteBulkData survives arbitrarily many status frames (F1 fixed)" time="0.000404419">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; a fetch resolving AFTER its status frame was buffered is not overwritten" time="0.000159376">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; carries the SAME array reference, not a copy" time="0.000157001">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; a newer version replaces the carried value and bumps the version" time="0.000168168">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; an EMPTY result is carried too, so a cleared map can clear the display" time="0.000157834">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; a server-sent field of the same name still wins" time="0.000148543">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; survives a reconnect — the map on screen did not stop being true" time="0.000143334">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="mergeStatusPatch &gt; status_error surfaces the error and patches the clients list in" time="0.000145126">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; one entry per trip and one per confirmed acknowledgement, whatever the frames repeat" time="0.000533377">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; an acknowledgement of a trip this tab did not record is not recorded" time="0.0001325">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; a cleared history in this page records the same trip no second time" time="0.000160042">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; a reload finds the events in the history and records none twice" time="0.001252173">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="a safety trip in the message center (operator Q323-1, Codex R323) &gt; a trip without an id (an older gateway) is recorded where this page saw it begin" time="0.000185501">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="message center &gt; push/dismiss/clear/markRead drive the refs and persist to localStorage" time="0.000413294">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="message center restore (implementation review UI-DI03) &gt; a reload counts only what was counted: log and status entries stay uncounted, notify entries count" time="0.00069767">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="timing stats &gt; timing-bearing statuses recompute stats; CSV includes frame samples" time="0.000228043">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the calibration record, its candidate and the probe booking (P5) &gt; are carried across frames that do not repeat them, each on its own" time="0.00029946">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the calibration record, its candidate and the probe booking (P5) &gt; a candidate that ended is null, not the last one" time="0.000131625">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the calibration record, its candidate and the probe booking (P5) &gt; belong to their connection" time="0.00013">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the toolsetter booking (P2, Codex R308–R309 FI308-04) &gt; is carried across frames that do not repeat it" time="0.000162126">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the toolsetter booking (P2, Codex R308–R309 FI308-04) &gt; belongs to its connection — a new one shows none until its own arrives" time="0.000205501">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the collision start admission &gt; opens ONCE in the flush that adopts a status of its epoch, after the status is the store&apos;s" time="0.000807712">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the collision start admission &gt; S4b: a status pending at the hide, flushed at the show, opens nothing; nor does a client-list patch" time="0.00093813">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the collision start admission &gt; S4d: hidden again before the qualifying frame drops the release; a frame of a closed connection opens nothing" time="0.000727712">
+        </testcase>
+        <testcase classname="src/ws/statusStore.test.ts" name="the collision start admission &gt; resetOnClose keeps the bulk carry and the pending frame&apos;s own connection (R516 B)" time="0.000676295">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/ws/wsTransport.reload.test.ts" timestamp="2026-12-01T11:30:40.510Z" hostname="debian" tests="3" failures="0" errors="0" skipped="0" time="0.003833852">
+        <testcase classname="src/ws/wsTransport.reload.test.ts" name="reload-resume (A1 smoke finding: holds registered, requests never sent) &gt; boots resumeArmed from sessionStorage so the reload hello can request resume" time="0.001909051">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.reload.test.ts" name="reload-resume (A1 smoke finding: holds registered, requests never sent) &gt; the flag is consumed: the next connect in the same page is back to false" time="0.000169959">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.reload.test.ts" name="reload-resume (A1 smoke finding: holds registered, requests never sent) &gt; persistArmedForReload mirrors server state, writing only on change" time="0.00064217">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/ws/wsTransport.test.ts" timestamp="2026-12-01T11:30:40.511Z" hostname="debian" tests="11" failures="0" errors="0" skipped="0" time="0.012925395">
+        <testcase classname="src/ws/wsTransport.test.ts" name="buildWsUrl &gt; targets the gateway directly in dev (no Vite proxy hop) and ends in /ws" time="0.001309256">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="transport lifecycle &gt; connect spawns the wsWorker with a connect message carrying the session id" time="0.001209714">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="transport lifecycle &gt; session id is stable across reconnects (sessionStorage-backed)" time="0.000215001">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="transport lifecycle &gt; reconnect tears the previous worker down (no ghost clients)" time="0.000342043">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="transport lifecycle &gt; sendCommand posts the classified send message; no-op without a worker" time="0.000157626">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="transport lifecycle &gt; postWorkerConfig wraps updateConfig; captureArmedForResume hands armed to the worker" time="0.000166084">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="transport lifecycle &gt; terminate posts close, terminates, and later sends are no-ops" time="0.000384668">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="worker supervision &gt; a worker that fails to load is reported and respawned with a fresh connect" time="0.002243094">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="worker supervision &gt; a worker that stays silent 8 s is reported and respawned; the delay doubles" time="0.001292715">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="worker supervision &gt; a worker that has spoken is never respawned — an error is only reported" time="0.003240515">
+        </testcase>
+        <testcase classname="src/ws/wsTransport.test.ts" name="worker supervision &gt; terminateTransport cancels a pending respawn" time="0.001213672">
+        </testcase>
+    </testsuite>
+</testsuites>

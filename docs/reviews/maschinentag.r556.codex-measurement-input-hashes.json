@@ -1,0 +1,82 @@
+[
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T105740-hidden-chromium2/report.json",
+    "size": 2762436,
+    "sha256": "0efad18e5376873f13480ef54c9a2b12d61c102f9fe387e7a00b2cb6b5da3a0f"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T105740-hidden-chromium2/phaseProof.ts",
+    "size": 8085,
+    "sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T105740-hidden-chromium2/restore-post.json",
+    "size": 179,
+    "sha256": "f464952b632ed043eb77d63e85841c8ec24d5743942c0697a510d8ddc7bac9f8"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T105740-hidden-chromium2/attributions.json",
+    "size": 850,
+    "sha256": "6fa53174dd77bf5bbe6b6e187650dfe8024f95c35c6192c99b56fded5c4081de"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T105740-hidden-chromium2/checks-report.json",
+    "size": 14495,
+    "sha256": "155047792010e1acdb8c9cc05e4e3a4bc83d520d25b69a6a158cda5c652b5de8"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T105740-hidden-chromium2/checks-report-witness-only.json",
+    "size": 13690,
+    "sha256": "bbe49fd1f4ee52a9af491d1c19a2ae6dc9f5a68fd073b8b0e3db4cb8fee8b546"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T105740-hidden-chromium2/logs/hal_watchdog.log",
+    "size": 4654,
+    "sha256": "144ec078da90b354190deb6db1a46cfc4aebaf6fc2545d0e3b4ca91d86840cad"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T105740-hidden-chromium2/logs/trace.ndjson",
+    "size": 2388721,
+    "sha256": "153ad523f46472e06a22f4474ff5f38857448c3652bca5766488db8e1eb5bb55"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T104227-hidden-firefox/report.json",
+    "size": 2577617,
+    "sha256": "32194b5bee3930d4910b9fffb5a6b3cdb817c30a3cf0c7946f704f4dddebfae6"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T104227-hidden-firefox/phaseProof.ts",
+    "size": 8085,
+    "sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T104227-hidden-firefox/restore-post.json",
+    "size": 179,
+    "sha256": "a81553d2d24c52b24e43271d6a9451d31b6253e027820f2512aae27cf36f0ef2"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T104227-hidden-firefox/attributions.json",
+    "size": 1450,
+    "sha256": "0d681cef7c71a4dca5a40ebd5168a6377b787f57897c649f65810dbb13524e68"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T104227-hidden-firefox/checks-report.json",
+    "size": 14144,
+    "sha256": "5d89793b17cd68fdd1c8a9cb9810858ca55422160a7edd2e116d42ff7e63349b"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T104227-hidden-firefox/checks-report-witness-only.json",
+    "size": 14167,
+    "sha256": "d73a23984dbf40f20499098c18be99b537885584faa1f2a447a9b36198556aaf"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T104227-hidden-firefox/logs/hal_watchdog.log",
+    "size": 4654,
+    "sha256": "25b6bac89b31323fdae1946e995c6551d1b215f8a9ca8a2e97f90cabad185855"
+  },
+  {
+    "path": "/home/cnc/claude-work/checks/natives/runs/20261201T104227-hidden-firefox/logs/trace.ndjson",
+    "size": 2230004,
+    "sha256": "55516bad44cdd11028ea3e59d88f8b87cf37ac741328f8ccc318cea0073e8a9c"
+  }
+]

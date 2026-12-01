@@ -1,0 +1,574 @@
+{
+  "review": "R556",
+  "created_at": "2026-12-01T12:35:47+01:00",
+  "verdict": "agreement",
+  "scope": "Code corrections and questions; not merge approval; parallel hidden and visible load acceptance remain open",
+  "review_checkout": "61c41ab2c9e7b6180f413bebb6f5846c51b722e2",
+  "base": "294b88b5b78e003cf7c42a8824e0fc149f25c4ed",
+  "previous": "49c790ee7a5daf6063577dd9d56f04c03ba71a19",
+  "head": "fa010c755b3a8cd86d79151c8f271b493a6a228b",
+  "archive": "/tmp/codex-r556-review/tree",
+  "source_tree_tested": false,
+  "operator_sim_touched": false,
+  "tests": {
+    "backend": {
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "49",
+          "time": "68.738",
+          "timestamp": "2026-12-01T12:28:56.585415+01:00",
+          "hostname": "debian"
+        }
+      ],
+      "testcase_elements": 45
+    },
+    "frontend": {
+      "suites": [
+        {
+          "name": "src/lcncWs.admission.test.ts",
+          "timestamp": "2026-12-01T11:30:40.495Z",
+          "hostname": "debian",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.020362306"
+        },
+        {
+          "name": "src/lcncWs.stop.test.ts",
+          "timestamp": "2026-12-01T11:30:40.496Z",
+          "hostname": "debian",
+          "tests": "27",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.030440604"
+        },
+        {
+          "name": "src/ws/statusStore.test.ts",
+          "timestamp": "2026-12-01T11:30:40.502Z",
+          "hostname": "debian",
+          "tests": "53",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.040094025"
+        },
+        {
+          "name": "src/ws/wsTransport.reload.test.ts",
+          "timestamp": "2026-12-01T11:30:40.510Z",
+          "hostname": "debian",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.003833852"
+        },
+        {
+          "name": "src/ws/wsTransport.test.ts",
+          "timestamp": "2026-12-01T11:30:40.511Z",
+          "hostname": "debian",
+          "tests": "11",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.012925395"
+        }
+      ],
+      "testcase_elements": 97
+    },
+    "independent_reverse_order": {
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "1",
+          "time": "2.773",
+          "timestamp": "2026-12-01T12:31:35.172998+01:00",
+          "hostname": "debian"
+        }
+      ],
+      "testcase_elements": 1
+    }
+  },
+  "isolation": {
+    "shared_heavy_lock": "/home/cnc/claude-work/live-tier/heavy.lock",
+    "owners": [
+      "codex-r556-backend",
+      "codex-r556-unit",
+      "codex-r556-reverse",
+      "codex-r556-evidence"
+    ],
+    "backend": "pytest -p conftest -p no:cacheprovider, fake_linuxcnc; ephemeral loopback ports for uvicorn",
+    "native": "none; existing reports copied and evaluated offline",
+    "node_modules": "own copy from prior R555 /tmp archive"
+  },
+  "closed": {
+    "MT-I80": "ordered full settings views, lock covers read through enqueue, booking after send; original guards and opposite-order probe pass",
+    "MT-I81": "resetOnClose revokes admission including spawned; bulk carry retained",
+    "deviation10": "real uvicorn socket backpressure cleanup, two cases pass; accepted Abort survives and HAL disconnect-grace output recorded with fakes"
+  },
+  "questions": {
+    "Q556-C1": "Yes: additional sustained two-shard fixture for hidden phases in both browsers, positive post-exit witness for each; existing legal early ends remain valid partial proof",
+    "Q556-C2": "Yes: terminal send ends membership, existing all-clients-out grace and reconnect conditions apply; no new universal stall threshold"
+  },
+  "pending": [
+    "sustained multi-shard hidden load acceptance",
+    "visible load acceptance with comparable instrumentation, or explicit operator deferral",
+    "later merge gate on agreed head",
+    "N100 before main"
+  ],
+  "measurements": [
+    {
+      "run": "20261201T104227-hidden-firefox",
+      "witness_only": false,
+      "exit_code": 0,
+      "phases_ok": true,
+      "same_verdicts": true,
+      "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+      "source_sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+      "shard_rule": {
+        "requests": 2,
+        "with_max_shards": [],
+        "held": true
+      },
+      "restore": {
+        "report": "complete",
+        "post": "complete"
+      },
+      "phases": [
+        {
+          "phase": "base_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": []
+        },
+        {
+          "phase": "check_hidden_synthetic",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "2",
+              1
+            ]
+          ]
+        },
+        {
+          "phase": "check_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "2",
+              1
+            ]
+          ]
+        },
+        {
+          "phase": "check_hidden_real_long",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "4",
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "run": "20261201T104227-hidden-firefox",
+      "witness_only": true,
+      "exit_code": 0,
+      "phases_ok": true,
+      "same_verdicts": true,
+      "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+      "source_sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+      "shard_rule": {
+        "requests": 2,
+        "with_max_shards": [],
+        "held": true
+      },
+      "restore": {
+        "report": "complete",
+        "post": "complete"
+      },
+      "phases": [
+        {
+          "phase": "base_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": []
+        },
+        {
+          "phase": "check_hidden_synthetic",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "2",
+              1
+            ]
+          ]
+        },
+        {
+          "phase": "check_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "2",
+              1
+            ]
+          ]
+        },
+        {
+          "phase": "check_hidden_real_long",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "4",
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "run": "20261201T105740-hidden-chromium2",
+      "witness_only": false,
+      "exit_code": 0,
+      "phases_ok": true,
+      "same_verdicts": true,
+      "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+      "source_sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+      "shard_rule": {
+        "requests": 2,
+        "with_max_shards": [],
+        "held": true
+      },
+      "restore": {
+        "report": "complete",
+        "post": "complete"
+      },
+      "phases": [
+        {
+          "phase": "base_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": []
+        },
+        {
+          "phase": "check_hidden_synthetic",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "2",
+              1
+            ]
+          ]
+        },
+        {
+          "phase": "check_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "2",
+              1
+            ]
+          ]
+        },
+        {
+          "phase": "check_hidden_real_long",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "4",
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "run": "20261201T105740-hidden-chromium2",
+      "witness_only": true,
+      "exit_code": 0,
+      "phases_ok": true,
+      "same_verdicts": true,
+      "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+      "source_sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+      "shard_rule": {
+        "requests": 2,
+        "with_max_shards": [],
+        "held": true
+      },
+      "restore": {
+        "report": "complete",
+        "post": "complete"
+      },
+      "phases": [
+        {
+          "phase": "base_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": []
+        },
+        {
+          "phase": "check_hidden_synthetic",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "2",
+              1
+            ]
+          ]
+        },
+        {
+          "phase": "check_hidden_real",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "2",
+              1
+            ]
+          ]
+        },
+        {
+          "phase": "check_hidden_real_long",
+          "accepted": true,
+          "hal_heartbeat": {
+            "status": "bound",
+            "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+            "gateway": []
+          },
+          "shards": [
+            [
+              "4",
+              1
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "gate": {
+    "path": "/home/cnc/gate-tmp/checks-7.json",
+    "sha256": "12d6059815a2aaf90132025f6d61c7e7de507f4557e714fa6052865391bf4b28",
+    "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+    "base": "294b88b5b78e003cf7c42a8824e0fc149f25c4ed",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "lint",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "build",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "exit": 0,
+        "tests": 3655,
+        "passed": 3655,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "name": "backend",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "exit": 0,
+        "tests": 1265,
+        "passed": 1265,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1265
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "exit": 0,
+        "tests": 106,
+        "passed": 106,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      }
+    ],
+    "product_unchanged_since_gate": true,
+    "changed_since_gate": [
+      "docs/reviews/maschinentag.checks-natives.checks_native.py",
+      "docs/reviews/maschinentag.checks-natives.checks_page_probe.mjs",
+      "docs/reviews/maschinentag.checks-natives.checks_report.py",
+      "docs/reviews/maschinentag.checks.mutations.txt",
+      "docs/reviews/maschinentag.checks.mutations_unit.py",
+      "lcnc-gateway/test_ws_backpressure_end.py",
+      "lcnc-webui/src/lcncWs.admission.test.ts"
+    ],
+    "overlap_disclosed": "small browser driver trials 09:24–09:38 outside heavy lock during checks-7; no claim of isolated performance evidence"
+  },
+  "own_full_gate_or_browser_or_mutations": false,
+  "r555_artifacts_unchanged": {
+    "docs/reviews/maschinentag.r555.codex-audit.json": true,
+    "docs/reviews/maschinentag.r555.codex-backend-probe.txt": true,
+    "docs/reviews/maschinentag.r555.codex-backend-probe.xml": true,
+    "docs/reviews/maschinentag.r555.codex-backend.txt": true,
+    "docs/reviews/maschinentag.r555.codex-backend.xml": true,
+    "docs/reviews/maschinentag.r555.codex-frontend-probe.txt": true,
+    "docs/reviews/maschinentag.r555.codex-frontend-probe.xml": true,
+    "docs/reviews/maschinentag.r555.codex-probe-results.json": true,
+    "docs/reviews/maschinentag.r555.codex-probe.py": true,
+    "docs/reviews/maschinentag.r555.codex-probe.test.ts": true,
+    "docs/reviews/maschinentag.r555.codex-unit.txt": true,
+    "docs/reviews/maschinentag.r555.codex-unit.xml": true
+  }
+}

@@ -1,0 +1,302 @@
+[
+  {
+    "run": "20261201T104227-hidden-firefox",
+    "witness_only": false,
+    "exit_code": 0,
+    "phases_ok": true,
+    "same_verdicts": true,
+    "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+    "source_sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+    "shard_rule": {
+      "requests": 2,
+      "with_max_shards": [],
+      "held": true
+    },
+    "restore": {
+      "report": "complete",
+      "post": "complete"
+    },
+    "phases": [
+      {
+        "phase": "base_hidden_real",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": []
+      },
+      {
+        "phase": "check_hidden_synthetic",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "2",
+            1
+          ]
+        ]
+      },
+      {
+        "phase": "check_hidden_real",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "2",
+            1
+          ]
+        ]
+      },
+      {
+        "phase": "check_hidden_real_long",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "4",
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "run": "20261201T104227-hidden-firefox",
+    "witness_only": true,
+    "exit_code": 0,
+    "phases_ok": true,
+    "same_verdicts": true,
+    "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+    "source_sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+    "shard_rule": {
+      "requests": 2,
+      "with_max_shards": [],
+      "held": true
+    },
+    "restore": {
+      "report": "complete",
+      "post": "complete"
+    },
+    "phases": [
+      {
+        "phase": "base_hidden_real",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": []
+      },
+      {
+        "phase": "check_hidden_synthetic",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "2",
+            1
+          ]
+        ]
+      },
+      {
+        "phase": "check_hidden_real",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "2",
+            1
+          ]
+        ]
+      },
+      {
+        "phase": "check_hidden_real_long",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "4",
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "run": "20261201T105740-hidden-chromium2",
+    "witness_only": false,
+    "exit_code": 0,
+    "phases_ok": true,
+    "same_verdicts": true,
+    "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+    "source_sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+    "shard_rule": {
+      "requests": 2,
+      "with_max_shards": [],
+      "held": true
+    },
+    "restore": {
+      "report": "complete",
+      "post": "complete"
+    },
+    "phases": [
+      {
+        "phase": "base_hidden_real",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": []
+      },
+      {
+        "phase": "check_hidden_synthetic",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "2",
+            1
+          ]
+        ]
+      },
+      {
+        "phase": "check_hidden_real",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "2",
+            1
+          ]
+        ]
+      },
+      {
+        "phase": "check_hidden_real_long",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "4",
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "run": "20261201T105740-hidden-chromium2",
+    "witness_only": true,
+    "exit_code": 0,
+    "phases_ok": true,
+    "same_verdicts": true,
+    "head": "4ac380f165e5efe4f0cf8365ff0ccf62a78f6ba6",
+    "source_sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+    "shard_rule": {
+      "requests": 2,
+      "with_max_shards": [],
+      "held": true
+    },
+    "restore": {
+      "report": "complete",
+      "post": "complete"
+    },
+    "phases": [
+      {
+        "phase": "base_hidden_real",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": []
+      },
+      {
+        "phase": "check_hidden_synthetic",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "2",
+            1
+          ]
+        ]
+      },
+      {
+        "phase": "check_hidden_real",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "2",
+            1
+          ]
+        ]
+      },
+      {
+        "phase": "check_hidden_real_long",
+        "accepted": true,
+        "hal_heartbeat": {
+          "status": "bound",
+          "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)",
+          "gateway": []
+        },
+        "shards": [
+          [
+            "4",
+            1
+          ]
+        ]
+      }
+    ]
+  }
+]

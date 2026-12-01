@@ -1,0 +1,18 @@
+{
+  "wire": [
+    [
+      "settings_changed",
+      true
+    ],
+    [
+      "settings_init",
+      false
+    ]
+  ],
+  "closed": false,
+  "booked_version": 3,
+  "store_version": 3,
+  "settings_queued": 0,
+  "hidden": true,
+  "store_enabled": false
+}
