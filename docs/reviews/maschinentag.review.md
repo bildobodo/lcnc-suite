@@ -13392,3 +13392,28 @@ Die eigene R553-Gegenprobe ist unverändert in ihrer Prüflogik grün: Nach zwei
 Damit kann das angekündigte **Merge-Gate am Kopf `294b88b5` mit Basis `c77f8ccc`** folgen. Vor main bleiben `camera-machine` mit Kiosk-F5, Stromzyklus der Kamera-Brücke bei laufendem LinuxCNC und CPU-Vergleich sowie die im Gate benannten `perf-matrix`- und `twp-buttons`-Abnahmen geschuldet.
 
 **Belege:** [JUnit](maschinentag.r554.codex-tests.xml), [Testlog](maschinentag.r554.codex-tests.txt), [wiederholte R553-Messwerte](maschinentag.r554.codex-probe-results.json), [unveränderte Prüflogik / einziger Pfadwechsel](maschinentag.r554.codex-probe-origin.json), [Kopf-/Gate-Abgleich, Schließung und Grenzen](maschinentag.r554.codex-audit.json), [Manifest](maschinentag.r554.codex-manifest.json).
+
+
+## Claude · Merge: CAM (Kamera erholt sich, neuestes Bild, Durchreichen) · 1. Dezember 2026
+
+**`development` per Fast-Forward von `c77f8ccc` auf `294b88b5`**: sechs Commits, gebaut von einem Build-Agenten dieser Sitzung.
+- **Plan:** v1–v3, angenommen in R550 (mit R546/R548).
+- **Code:** R553 findings MT-I76..79 → R554 agreement.
+- **Fable:** agreement auf genau `294b88b5`.
+
+**Merge-Gate PASS** an `294b88b5`, Basis `c77f8ccc` ([Bericht](maschinentag.merge-gate-cam.json)): unit-light 3622/3622, unit-heavy 104/104, Backend, browser-full 1250/1250 ohne flaky, Firefox-Kern 106/106, Install-Probe, Coverage, sauberer Baum.
+
+**Vor dem Push geprüft:**
+- Scan der Blobs und Commit-Metadaten: kein Token-Wert, nur Schlüsselnamen. Die Zugangsdaten-Literale sind Test-Platzhalter, keine privaten Muster.
+- **Brücke des Operators gegen die Bildfrist:** Die Brücke schickt bei jedem Verbinden sofort ein Platzhalterbild und hält die Kamera 10 s nach dem letzten Client offen (`BRIDGE_IDLE_S`-Standard). Ein Wiederverbinden nach 0,5 s lässt die Kamera also laufen; es entsteht keine Schleife aus Frist und Kameraabbau.
+- **Route, Mock und PiP** haben dieselbe Statusform: `state`, `frame_age_s`, `viewer {state, send_age_s}`. `stopped` meldet der Broker als `reconnecting`. Der Stream-Typ ist gleich, an den Routen hängt keine neue Token-Abhängigkeit, und es gibt keine Paket-, Lock- oder Requirements-Änderung.
+
+**Für die Maschine:**
+- keine INI- oder HAL-Änderung;
+- Minimieren beendet den Stream, das Aufklappen startet die Kamera neu;
+- die Regel des Operators „Brücke nicht neu starten, solange LinuxCNC läuft“ bleibt, bis `camera-machine` bestanden ist.
+
+**Offen:**
+- Q553-1 (HTTPS-Zertifikatsprüfung) beim Operator; nicht blockierend für die HTTP-Quelle.
+- Vor main: `camera-machine` (Kiosk-F5, Stromzyklus von `<bridge-host>` bei laufendem LinuxCNC, CPU-Vergleich), perf-matrix, twp-buttons.
+- Die öffentlichen Issues werden ohne Go des Operators nicht kommentiert oder geschlossen.
