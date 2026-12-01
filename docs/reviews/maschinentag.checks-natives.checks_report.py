@@ -306,7 +306,8 @@ def main(run: Path, witness_only: bool = False) -> int:
     for ph in phases:
         if ph.get("kind") == "hidden_real":
             hidden[ph["name"]] = hidden_proof(ph)
-        if not ph.get("ticks"):
+        # a baseline phase has no check to prove (its ticks are instrumentation only)
+        if not ph.get("ticks") or ph.get("base") or ph["name"].startswith("base_"):
             continue
         if ph.get("kind") == "hidden_real" and (ph.get("hidden") or {}).get("vis", ph.get("vis")) != "hidden":
             skipped.append({"phase": ph["name"], "why": hidden[ph["name"]][1]})
@@ -436,10 +437,16 @@ def main(run: Path, witness_only: bool = False) -> int:
                           if hp else None),
                "events": [e["id"] + " " + e["attribution"] for e in events if e["at"] == name],
                "visible_page": visible_page(ph, perf, stalls, refused) if not ph.get("kind", "").startswith("hidden") else None,
+               # the instrumentation's own cost, apart (Codex R556): ticks the driver issued,
+               # witness words the page received, their telemetry rows in the trace
+               "instrumentation": {"ticks": len((ph.get("witness") or {}).get("ticks", [])),
+                                   "witness_words": len((ph.get("witness") or {}).get("words", [])),
+                                   "sweep_witness_rows": sum(1 for e in inst.get("trace", []) if e.get("tag") == "browser.collision.sweep_witness"
+                                                             and ph["wall_entry"] <= e["t_wall_ns"] / 1e6 <= ph["wall_exit"])},
                "hal_heartbeat": wdb.get(name),
                "stop_tap": ({**(stops.get("base_run" if name == "base_run" else "run") or {}), "page": ph.get("tap")}
                             if ph.get("kind") == "run" else None)}
-        if ph.get("ticks"):
+        if ph.get("ticks") and not (ph.get("base") or name.startswith("base_")):
             row["verdicts"] = [{"request": n.split("#")[1], "ok": v["ok"], "why": v["why"], "computingAtExit": v["computingAtExit"],
                                 "issueGapMs": v.get("issueGapMs"),
                                 "shards": [{"key": s["key"], "ok": s["ok"], "why": s["why"], "confirmed": len(s["confirmed"]),
@@ -447,6 +454,16 @@ def main(run: Path, witness_only: bool = False) -> int:
                                             "computingAtExit": s["computingAtExit"]} for s in v["shards"]]}
                                for n, v in by_phase.get(name, [])]
             row["follow_up"] = ph.get("follow")
+            # each shard's own follow-up word (a tick issued after X), from the phase's words
+            w_all = (ph.get("witness") or {}).get("words", [])
+            iss = {t["tick"]: t["at"] for t in (ph.get("witness") or {}).get("ticks", [])}
+            fol = {}
+            for w in w_all:
+                k = f"{w['request']}/{w['shard'] if w['shard'] is not None else '-'}/{w['gen'] if w['gen'] is not None else '-'}/{w['instance']}"
+                if iss.get(w["tick"], -1) > ph["exit"] and k not in fol:
+                    fol[k] = {"tick": w["tick"], "issued_after_X_ms": round(iss[w["tick"]] - ph["exit"], 1),
+                              "recv_after_X_ms": round(w["recv"] - ph["exit"], 1)}
+            row["follow_up_per_shard"] = fol
             w = ph.get("witness") or {}
             row["rates"] = shard_rates(w.get("words", []), ph["entry"], ph["exit"])
             reqs = {int(x["request"]) for x in row["verdicts"] if x["request"].lstrip("-").isdigit()}
@@ -519,7 +536,12 @@ def main(run: Path, witness_only: bool = False) -> int:
             lines.append(f"  req {v['request']}: ok={v['ok']} why={v['why']} computingAtExit={v['computingAtExit']} issueGapMs={v['issueGapMs']}")
             for s in v["shards"]:
                 lines.append(f"    shard {s['key']}: ok={s['ok']} confirmed={s['confirmed']} leftAt={s['leftAt']} "
-                             f"computingAtExit={s['computingAtExit']} finishedBefore={s['finishedBefore']}{' why=' + s['why'] if s['why'] else ''}")
+                             f"computingAtExit={s['computingAtExit']} finishedBefore={s['finishedBefore']}"
+                             f" follow-up={(r.get('follow_up_per_shard') or {}).get(s['key'])}{' why=' + s['why'] if s['why'] else ''}")
+        ins = r.get("instrumentation") or {}
+        if ins.get("ticks") or ins.get("sweep_witness_rows"):
+            lines.append(f"  instrumentation: {ins['ticks']} driver ticks, {ins['witness_words']} witness words, "
+                         f"{ins['sweep_witness_rows']} sweep_witness telemetry rows")
         if r.get("ticks"):
             lines.append(f"  follow-up: {r.get('follow_up')}")
             for x in r.get("rates", []):

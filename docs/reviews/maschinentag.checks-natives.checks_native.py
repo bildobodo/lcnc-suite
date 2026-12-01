@@ -68,7 +68,8 @@ def big_program(n: int) -> str:
     return "\n".join(lines + ["G0 Z-5", "M2"]) + "\n"
 
 
-def near_program(z: float, rows: int, length: float, pitch: float) -> str:
+def near_program(z: float, rows: int, length: float, pitch: float, x0: float = 100.0, y0: float = 100.0,
+                 band_mm: float = 500.0) -> str:
     """A contact-near path (plan A, 2026-11-29): a zigzag of DIAGONAL lines at
     one machine height where the closest pair stays just outside the 2 mm
     margin — every move costs the sweep its finest steps (MIN_ADV), not its
@@ -82,13 +83,18 @@ def near_program(z: float, rows: int, length: float, pitch: float) -> str:
     surface workpiece (sim_surface.hal: a probe disc at X550 Y550 r40, top
     near Z -169) and the RUN stops with "Probe tripped during non-probe
     move" ~10 s in (full run 2026-12-01); the 350 diagonal passes 143 mm
-    from its centre."""
+    from its centre.
+    --band-mm 0 keeps every line at ONE Y (x0 <-> x0 + length along X): the
+    both-shards fixture (Codex R556 Q556-C1) runs where the spindle head AND
+    the tool sit 2.2 mm over the machine frame (z_axis-frame, tool-frame:
+    two pairs the production split puts on different shards; both depend on
+    Y and Z only — fixture_shards.ts)."""
     lines = ["(checks-through VM measurement: contact-near zigzag)", "G21 G90 G17 G94", "G53 G0 Z-5",
-             "G53 G0 X100 Y100", f"G53 G1 Z{z:.3f} F3000"]
-    band = max(1, int(500 // pitch)) + 1
+             f"G53 G0 X{x0:.3f} Y{y0:.3f}", f"G53 G1 Z{z:.3f} F3000"]
+    band = (max(1, int(band_mm // pitch)) + 1) if band_mm > 0 else 1
     for r in range(rows):
-        x = 100 + length if r % 2 == 0 else 100
-        y = 100 + ((r + 1) % band) * pitch
+        x = x0 + length if r % 2 == 0 else x0
+        y = y0 + ((r + 1) % band) * pitch
         lines.append(f"G53 G1 X{x:.3f} Y{y:.3f} F6000")
     return "\n".join(lines + ["G53 G0 Z-5", "M2"]) + "\n"
 
@@ -139,9 +145,9 @@ def make_step(nr, args):
         nr._routine(c, "G53 G0 Z-5", require_busy=False, deadline=60.0)
         t0 = time.time()
         if args.fixture == "near":
-            text = near_program(args.z, args.rows, args.length, args.pitch)
+            text = near_program(args.z, args.rows, args.length, args.pitch, args.x0, args.y0, args.band_mm)
             prog = {"fixture": "near", "z": args.z, "rows": args.rows, "length": args.length, "pitch": args.pitch,
-                    "lines": text.count("\n")}
+                    "x0": args.x0, "y0": args.y0, "band_mm": args.band_mm, "tool": args.tool, "lines": text.count("\n")}
         else:
             text = big_program(args.lines)
             prog = {"fixture": "raster", "lines": args.lines}
@@ -153,20 +159,35 @@ def make_step(nr, args):
 
         base_set, check_set = PHASE_SETS[args.phases]
         steps = [{"do": "wait", "ms": 5000}]
+        # --base-instrumented (Codex R556, the visible acceptance): the
+        # baseline carries the SAME driver instrumentation as the check
+        # phases — the witness seam on, a tick every 200 ms, the drains, the
+        # tick after the exit and the follow-up loop. What still differs is
+        # inherent and reported apart: the simulation is off (no check, no
+        # worker words and their telemetry), and a check phase is preceded by
+        # its `ensure` (6 s of progress polling, a renewal when due)
+        bi = bool(args.base_instrumented)
+        if bi:
+            steps.append({"do": "witness_on"})
+        rep["instrumentation"] = {"base_instrumented": bi, "differs": (
+            ["simulation off in the baseline: no check, no witness words, no sweep_witness telemetry (counted per phase)",
+             "a check phase follows its ensure step (progress polling 6 s; a renewal re-bakes the path when due)"]
+            if bi else ["the baseline has no driver ticks, drains or follow-up loop, and the witness seam is off"])}
         # the BASELINE: this new device's simulation is off — no check
         for kind, ms in base_set:
             if kind == "run":
                 # the baseline's run: the program started and aborted, no check
-                steps.append({"do": "phase", "name": "base_run", "kind": "run", "ms": ms, "ticks": False,
+                steps.append({"do": "phase", "name": "base_run", "kind": "run", "ms": ms, "ticks": bi, "base": True,
                               "ready": str(run / "base_run.ready"), "go": str(run / "base_run.go"),
                               "done": str(run / "base_run.done")})
             else:
-                steps.append({"do": "phase", "name": f"base_{kind}", "kind": kind, "ms": ms, "ticks": False})
+                steps.append({"do": "phase", "name": f"base_{kind}", "kind": kind, "ms": ms, "ticks": bi, "base": True})
         if args.max_samples is not None or args.shards is not None:
             # the measurement's diag seams, before the first check (deviation 15)
             steps.append({"do": "limits", "maxSamples": args.max_samples, "shards": args.shards})
         rep["limits"] = {"max_samples": args.max_samples, "shards": args.shards}
-        steps += [{"do": "witness_on"}, {"do": "sim", "on": True}, {"do": "computing", "timeout": 600_000},
+        rep["procedure"] = {"renew_each": bool(args.renew_each), "finish_s": args.finish_s}
+        steps += ([] if bi else [{"do": "witness_on"}]) + [{"do": "sim", "on": True}, {"do": "computing", "timeout": 600_000},
                   {"do": "log", "name": "first", "clear": True}]
         n = 0
         names = []
@@ -175,7 +196,7 @@ def make_step(nr, args):
                 continue
             n += 1
             steps.append({"do": "ensure", "ready": str(run / f"ensure{n}.ready"), "go": str(run / f"ensure{n}.go"),
-                          "need_ms": ms + 15_000})
+                          "need_ms": ms + 15_000, "force": bool(args.renew_each)})
             name = f"check_{kind}" + ("_long" if ms > 100_000 else "")
             names.append(name)
             steps.append({"do": "phase", "name": name, "kind": kind, "ms": ms, "ticks": True})
@@ -190,7 +211,9 @@ def make_step(nr, args):
             names.append("check_run")
         else:
             # the hidden sets: the last check to its end (the measured rate), then its log
-            steps.append({"do": "finish", "timeout": 900_000})
+            # (--finish-s 0: none — a shard of the both-shards fixture runs ~25 min more)
+            if args.finish_s > 0:
+                steps.append({"do": "finish", "timeout": int(args.finish_s * 1000)})
             # the page's telemetry goes out in 2 s batches: its sweep_done and
             # last compute end reach the trace before the page closes (lost in
             # the first Chromium run, 2026-12-01)
@@ -381,6 +404,9 @@ def main(argv=None) -> int:
     ap.add_argument("--rows", type=int, default=200)
     ap.add_argument("--length", type=float, default=400.0)
     ap.add_argument("--pitch", type=float, default=2.0)
+    ap.add_argument("--x0", type=float, default=100.0, help="near: the lines' start X (G53)")
+    ap.add_argument("--y0", type=float, default=100.0, help="near: the band's start Y (G53)")
+    ap.add_argument("--band-mm", type=float, default=500.0, help="near: the Y band the rows wrap on; 0 = every row at y0")
     ap.add_argument("--tool", type=int, default=None,
                     help="near: the spindle tool (M61 Q + G43 H) whose offset lowers the tip — T8 (Z 68) with --z -123.8")
     ap.add_argument("--max-samples", type=int, default=None,
@@ -390,6 +416,12 @@ def main(argv=None) -> int:
                     help="xvfb: headful on xvfb-run -a; screen: the VM's :0; headless: no window")
     ap.add_argument("--phases", choices=sorted(PHASE_SETS), default="all",
                     help="all: every phase; hidden: the hidden page only (Q555-C1 a); hidden-short: hidden without the 330 s phase")
+    ap.add_argument("--renew-each", action="store_true",
+                    help="a fresh check before every check phase (the both-shards fixture: the estimate reads the slowest shard)")
+    ap.add_argument("--finish-s", type=float, default=900.0,
+                    help="the hidden sets' wait for the last check's end (its sweep_done); 0 = no wait")
+    ap.add_argument("--base-instrumented", action="store_true",
+                    help="the baseline phases with the check phases' driver ticks, drains, follow-up and witness seam (Codex R556)")
     ap.add_argument("--browser", choices=["chromium", "firefox"], default="chromium",
                     help="chromium: the tree's Playwright build; firefox: the pinned Mozilla Firefox (e2e/firefox.json)")
     a = ap.parse_args(argv)

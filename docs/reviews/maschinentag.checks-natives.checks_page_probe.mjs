@@ -373,7 +373,10 @@ try {
         // the estimate (6 s of progress) ran 28 % long right after a renewal
         // (calibration 2026-12-01: 86 s said, 67 s computed) — kept only with
         // 1.3 x the need; a renewal costs seconds, an under-run the phase
-        if (!(a?.busy && pr.remaining_s * 1000 > 1.3 * (s.need_ms ?? 30_000))) {
+        // `force` (the driver's --renew-each): a fresh check before every
+        // phase — the remaining estimate reads the SLOWEST shard's progress,
+        // and a fast shard may end long before it (the both-shards fixture)
+        if (s.force || !(a?.busy && pr.remaining_s * 1000 > 1.3 * (s.need_ms ?? 30_000))) {
           const tReady = Date.now(), starts0 = a?.starts ?? 0;
           writeFileSync(s.ready, "restart");
           const end = Date.now() + 120_000;
@@ -406,14 +409,15 @@ try {
         // began (read BEFORE the driver starts it: the run's own check may be
         // posted the moment its status arrives)
         let before = -1;
-        if (s.kind === "run" && ticking) {
+        // (a baseline phase carries the ticks but has no check: no run check to wait for)
+        if (s.kind === "run" && ticking && !s.base) {
           await drain(acc);
           before = Math.max(-1, ...acc.words.map((w) => w.request), ...out.models.map((m) => m.request));
         }
         const a0 = await activity();
         const w0 = Date.now();
         await k.enter(st, s);
-        if (s.kind === "run" && ticking) {
+        if (s.kind === "run" && ticking && !s.base) {
           // the run's own check: the phase begins at its first word (its
           // provisional and full requests are judged each in its own window)
           const end = Date.now() + 60_000;
@@ -443,19 +447,31 @@ try {
         if (ticking) await tick();
         await k.exit(st, s);
         // the follow-up after the exit (R516 B), apart from the phase
+        // PER SHARD (Codex R556 Q556-C1): every shard of the phase's last
+        // request that gave a word in the last second before X — the loop
+        // runs until each has its word for a tick issued after X (or 6 s);
+        // `follow` stays the first one, `follows` holds each shard's
         let follow = null;
+        const follows = {};
         const fa = Date.now();
         while (ticking && Date.now() - fa < 6_000) {
           await tick(); await page.waitForTimeout(200);
           await drain(acc);
           const issued = new Map(acc.ticks.map((t) => [t.tick, t.at]));
-          const w = acc.words.find((w) => (issued.get(w.tick) ?? -1) > exit);
-          follow = w ? { tick: w.tick, recv: w.recv, request: w.request, shard: w.shard } : null;
-          if (follow) break;
+          const lastReq = acc.words.filter((w) => w.recv <= exit).at(-1)?.request;
+          const want = new Set(acc.words.filter((w) => w.request === lastReq && w.recv <= exit && w.recv > exit - 1000)
+                                        .map((w) => `${w.shard}/${w.gen}/${w.instance}`));
+          for (const w of acc.words) {
+            const k = `${w.shard}/${w.gen}/${w.instance}`;
+            if ((issued.get(w.tick) ?? -1) > exit && !(k in follows)) follows[k] = { tick: w.tick, recv: w.recv, request: w.request, shard: w.shard };
+          }
+          const first = acc.words.find((w) => (issued.get(w.tick) ?? -1) > exit);
+          follow = first ? { tick: first.tick, recv: first.recv, request: first.request, shard: first.shard } : null;
+          if (follow && [...want].every((k) => k in follows)) break;
         }
         if (ticking) await drain(acc);
-        out.phases.push({ name: s.name, kind: s.kind, ticks: ticking, entry, exit, wall_entry: w0, wall_exit: w1, before,
-                          activity_before: a0, activity_after: await activity(), follow, witness: ticking ? acc : null,
+        out.phases.push({ name: s.name, kind: s.kind, ticks: ticking, base: !!s.base, entry, exit, wall_entry: w0, wall_exit: w1, before,
+                          activity_before: a0, activity_after: await activity(), follow, follows, witness: ticking ? acc : null,
                           vis: s.kind === "hidden_real" ? st.vis ?? null : null, tap: st.tap ?? null,
                           hidden: s.kind === "hidden_real" ? { vis: st.vis ?? null, how: st.how ?? null, windows: st.windows ?? null,
                                                                canary: st.canary ?? [] } : null });
