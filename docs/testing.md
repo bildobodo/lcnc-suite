@@ -170,7 +170,14 @@ JavaScript). It takes the VM's LinuxCNC like the native stage and returns it
 with the restore's proof; the isolation also records the operator's home
 links BY TARGET. It runs AFTER the gate's heavy section, in its own run
 folder with its own id and the gate's commit, and holds the heavy lock
-itself (Codex R330–R331); from the LAN stop to the confirmed return the
+itself (Codex R330–R331), taken with a BOUNDED wait (`PROBE_LOCK_WAIT_S`,
+1800 s, inside the gate's 3000 s probe budget; the record's `lock_wait_s`):
+the gate releases its heavy section before it starts the probe, and a taker
+already waiting CAN win that gap (a flock gives no one precedence) — with no
+wait that lost a whole merge gate (mg-fu1, 2026-11-30); past the bound
+nothing is taken, the refusal's report (holder, wait) is saved in a new
+folder of its own; only the lock's acquisition is refused — a run or
+restore failure after it stays that failure (Codex R560); from the LAN stop to the confirmed return the
 return is OWED (`heavy_lock.owe` — a marker beside the lock that only the
 run's own restore may pass, so a gate already waiting never comes between a
 killed probe and its ExecStopPost restore; the native stage shares it). The
