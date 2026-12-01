@@ -627,7 +627,7 @@ def test_the_probe_runs_after_the_gates_heavy_section_and_holds_its_own_lock():
     probe = (ROOT / "scripts/install_probe.py").read_text()
     # the probe's own take, with its BOUNDED wait (mg-fu1: wait=0 lost a gate
     # to a waiter that took the gap) — inside the gate's probe budget
-    assert 'with heavy_lock("install_probe", wait=wait):' in probe and "--under-gate" not in probe
+    assert 'held.enter_context(heavy_lock("install_probe", wait=wait))' in probe and "--under-gate" not in probe
     assert "report = locked_run(host, steps, a.run_dir, commit)" in probe
     import install_probe as ip
     sys.path.insert(0, str(ROOT / "scripts/test_select"))
@@ -1065,3 +1065,104 @@ def test_a_holder_past_the_bound_refuses_the_probe_naming_it_and_touches_nothing
     assert report["restore"] == {"outcome": "nothing taken", "isolation": None}
     assert report["lock_wait_s"] >= 0.25
     assert verdict(report) == "FAIL"
+
+
+# ── Codex R560 (MT-I82 / MT-I83; its counter-probes kept as guards) ─────────
+
+def test_a_lock_timeout_through_main_saves_its_report_for_the_gate(tmp_path, monkeypatch):
+    """MT-I82: the refusal's report reaches the gate — saved in a NEW folder
+    of its own (run() never made one), the holder and the wait in it, no
+    pre.json, nothing run."""
+    import install_probe as ip
+    import test_support.heavy_lock as hl
+    run_dir = tmp_path / "run"
+    original = ip.locked_run
+    monkeypatch.setattr(ip, "in_probe_unit", lambda: True)
+    monkeypatch.setattr(ip.ic, "InstallProbeHost", lambda **k: object())
+
+    def forbidden(*a, **k):
+        raise AssertionError("the native run must not start")
+    monkeypatch.setattr(ip, "run", forbidden)
+    monkeypatch.setattr(ip, "locked_run", lambda host, steps, run, commit: original(host, steps, run, commit, wait=0.1))
+    with hl.heavy_lock("r560 external holder", wait=0):
+        assert ip.main(["--run-dir", str(run_dir), "--commit", "HEAD", "--run-id", "codex-r560"]) == 1
+    report = json.loads((run_dir / "report.json").read_text())
+    status, why = ic.gate_status(report, None)
+    assert status == "FAIL" and "r560 external holder" in why[0]
+    assert report["lock_wait_s"] >= 0.1 and report["run_id"] == "codex-r560"
+    assert not (run_dir / "pre.json").exists()
+
+
+def test_a_restore_timeout_after_the_lock_is_never_relabelled_as_a_refused_lock(tmp_path):
+    """MT-I83: once the lock is held, a TimeoutError of the run's restore
+    (the second status read) is that failure — it propagates, never
+    'Refused … nothing taken' over a LAN that was stopped and restarted."""
+    import install_probe as ip
+    from test_native_stage import FakeHost
+
+    class Host(FakeHost):
+        def __init__(self):
+            super().__init__()
+            self.trip_reads = 0
+
+        def lan_trip(self):
+            self.trip_reads += 1
+            if self.trip_reads > 1:
+                raise TimeoutError("restore status timed out")
+            return None
+    host = Host()
+    with pytest.raises(TimeoutError, match="restore status timed out"):
+        ip.locked_run(host, [("observed", lambda ctx: [{"case": "observed", "status": "PASS"}])],
+                      tmp_path / "run", "c0ffee", wait=0.1)
+
+
+def test_a_waiting_probe_enters_only_after_a_foreign_owed_return_is_settled(tmp_path, monkeypatch):
+    import install_probe as ip
+    import test_support.heavy_lock as hl
+    hl.owe("another-run")
+    events, restored = [], threading.Event()
+
+    def restore():
+        with hl.heavy_lock("other restore", wait=1, owed_by="another-run"):
+            events.append("restore")
+            assert hl.settle("another-run") == "settled"
+        restored.set()
+
+    def run(*a):
+        assert restored.is_set() and hl.owed() is None
+        with pytest.raises(TimeoutError):
+            with hl.heavy_lock("rival", wait=0):
+                pass
+        events.append("run")
+        return {"rows": [], "restore": {"outcome": "complete", "isolation": []}}
+    monkeypatch.setattr(ip, "run", run)
+    t = threading.Timer(0.35, restore)
+    t.start()
+    try:
+        report = ip.locked_run(None, [], tmp_path / "run", "c0ffee", wait=2)
+    finally:
+        t.join(3)
+    assert events == ["restore", "run"] and report["lock_wait_s"] >= 0.3
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_a_remaining_or_unreadable_owed_marker_refuses_without_running(tmp_path, monkeypatch, damaged):
+    import install_probe as ip
+    import test_support.heavy_lock as hl
+    hl.owe("another-run")
+    try:
+        if damaged:
+            hl._owed_path(hl.LOCK).write_text("{broken")
+
+        def forbidden(*a):
+            raise AssertionError("run was called")
+        monkeypatch.setattr(ip, "run", forbidden)
+        report = ip.locked_run(None, [], tmp_path / "run", "c0ffee", wait=0.1)
+        assert report["restore"]["outcome"] == "nothing taken" and report["lock_refused"] is True
+        assert ("cannot be read" if damaged else "return is owed for another-run") in report["error"]
+        report["verdict"] = ip.verdict(report)
+        status, why = ic.gate_status(report, None)
+        assert status == "FAIL" and report["error"] in why[0]
+        assert not (tmp_path / "run").exists(), "locked_run makes no folder (main does, for the report)"
+    finally:
+        hl._owed_path(hl.LOCK).unlink(missing_ok=True)

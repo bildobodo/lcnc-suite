@@ -40,6 +40,7 @@ no probe without a lock owner (Codex R330 FI-I60).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -341,31 +342,41 @@ def _close(ctx):
         p.wait()
 
 
-# How long the probe waits for the heavy lock (see main): well inside the
-# merge gate's INSTALL_PROBE_S (3000 s; a probe runs about 100 s).
+# How long the probe waits for the heavy lock (see locked_run): inside the
+# merge gate's INSTALL_PROBE_S (3000 s) — 1200 s remain nominally for the
+# probe (observed about 100 s; an observation, not a bound).
 PROBE_LOCK_WAIT_S = 1800.0
 
 
-def locked_run(host, steps, run_dir: Path, commit: str, wait: float = PROBE_LOCK_WAIT_S) -> dict:
+def locked_run(host, steps, run_dir: Path, commit: str, wait: float | None = None) -> dict:
     """The probe's steps under the heavy lock, which the probe takes ITSELF,
-    through its restore (Codex R330 FI-I60) — with a BOUNDED wait: the merge
-    gate releases its heavy section before it starts this unit, and a lock
-    taker already waiting gets the lock first (a flock keeps no queue order).
-    With wait=0 that lost a whole merge gate (mg-fu1, 2026-11-30: another
-    session's run waited and took the gap). The probe waits behind such a run
-    instead, up to `wait`, inside the gate's INSTALL_PROBE_S; past it NOTHING
-    is taken or touched and the record names the holder. `lock_wait_s` is
-    recorded either way."""
+    through its restore (Codex R330 FI-I60) — with a BOUNDED wait (`wait`,
+    default PROBE_LOCK_WAIT_S): the merge gate releases its heavy section
+    before it starts this unit, and a taker already waiting CAN win that gap
+    (a flock gives no one precedence). With wait=0 that lost a whole merge
+    gate (mg-fu1, 2026-11-30: another session's run took the gap). The probe
+    waits behind such a run instead, inside the gate's INSTALL_PROBE_S.
+
+    ONLY the lock's acquisition can be refused here (Codex R560 MT-I83): past
+    the bound NOTHING is taken or touched and the report (`lock_refused`)
+    names the holder; the caller saves it in a new folder of its own. Once
+    the lock is held, a failure of the run or its restore is that failure —
+    it propagates as before, never relabelled as a refused lock.
+    `lock_wait_s` (the wait until the lock was held, or until the refusal)
+    is recorded in the report."""
+    wait = PROBE_LOCK_WAIT_S if wait is None else wait
     lock_from = time.monotonic()
-    try:
-        with heavy_lock("install_probe", wait=wait):
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(heavy_lock("install_probe", wait=wait))
+        except TimeoutError as e:
             lock_wait_s = round(time.monotonic() - lock_from, 1)
-            report = run(host, steps, run_dir)
-    except TimeoutError as e:
+            return {"started": time.time(), "steps": [], "rows": [ic.row("heavy-lock", "FAIL", str(e))],
+                    "error": f"Refused: {e} (waited {lock_wait_s:.0f} s)",
+                    "restore": {"outcome": "nothing taken", "isolation": None}, "commit": commit,
+                    "lock_refused": True, "lock_wait_s": lock_wait_s}
         lock_wait_s = round(time.monotonic() - lock_from, 1)
-        report = {"started": time.time(), "steps": [], "rows": [ic.row("heavy-lock", "FAIL", str(e))],
-                  "error": f"Refused: {e} (waited {lock_wait_s:.0f} s)",
-                  "restore": {"outcome": "nothing taken", "isolation": None}, "commit": commit}
+        report = run(host, steps, run_dir)
     report["lock_wait_s"] = lock_wait_s
     return report
 
@@ -423,6 +434,11 @@ def main(argv=None) -> int:
     steps = [clone(commit, a.abort_at), install(a.abort_at), start(a.abort_at), safety(), browser()]
 
     report = locked_run(host, steps, a.run_dir, commit)
+    if report.get("lock_refused"):
+        # nothing was taken and run() never made the run folder: a NEW folder
+        # of its own for the refusal's report (exclusive, like the run-dir
+        # refusal above; Codex R560 MT-I82 — write_json makes no parents)
+        a.run_dir.mkdir(parents=True)
     report["verdict"] = verdict(report)
     report["run_id"] = a.run_id
     report["abort_at"] = a.abort_at
