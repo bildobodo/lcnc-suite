@@ -718,8 +718,10 @@ function _mdiInputEl(): HTMLInputElement | null {
   return el?.querySelector?.("input") ?? null;
 }
 
-// The MDI line as a CODE target: Enter = Send (the gated MDI path), Clr
-// clears the line; the physical keyboard keeps working in parallel.
+// The MDI line as a CODE target: its Apply keeps the line and closes the
+// keyboard (Send is a hold; only the physical Enter in the line sends at
+// once, onMdiKeydown), Clr clears the line; the physical keyboard keeps
+// working in parallel.
 const MDI_OWNER = "mdi-input";
 function mdiTarget(): TextTarget {
   return {
