@@ -1,0 +1,159 @@
+{
+  "load_control": "proven",
+  "clock_straddles_entry": "proven",
+  "same_contradiction_started_after_entry": "OPEN",
+  "k2_but_only_one_shard": {
+    "verdict": "proven",
+    "request": 7,
+    "run_gen": 3,
+    "req_kind": "run",
+    "k": 2,
+    "shards": [
+      {
+        "shard": 0,
+        "instance": "A",
+        "relation": [
+          -4.2,
+          4.2,
+          1
+        ],
+        "delivery": {
+          "within": 525,
+          "unclear": 0,
+          "backlog": 0
+        },
+        "worst_age_ms": [
+          5.8,
+          14.2
+        ],
+        "largest_step_gap_ms": 48.4,
+        "steps": 501,
+        "lost_words": 0,
+        "verdict": "proven"
+      }
+    ],
+    "resolution": "1 s on source times \u2014 no gapless compute time"
+  },
+  "k2_but_empty_expected_list": "proven",
+  "missing_gesture_part": {
+    "ok": true,
+    "window": [
+      0,
+      20000
+    ],
+    "gestures": 1,
+    "changes": 322,
+    "activity_ms": 20000,
+    "intervals": [
+      [
+        0,
+        20000
+      ]
+    ],
+    "gaps_ms": [],
+    "enough_activity": true
+  },
+  "missing_watchdog_file": {
+    "status": "bound",
+    "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)"
+  },
+  "run_camera_with_only_idle_check": {
+    "status": "valid attempt",
+    "problems": [],
+    "load": {
+      "verdict": "proven",
+      "request": 7,
+      "run_gen": null,
+      "req_kind": "idle",
+      "k": 2,
+      "shards": [
+        {
+          "shard": 0,
+          "instance": "A",
+          "relation": [
+            -4.2,
+            4.2,
+            1
+          ],
+          "delivery": {
+            "within": 525,
+            "unclear": 0,
+            "backlog": 0
+          },
+          "worst_age_ms": [
+            5.8,
+            14.2
+          ],
+          "largest_step_gap_ms": 48.4,
+          "steps": 501,
+          "lost_words": 0,
+          "verdict": "proven"
+        },
+        {
+          "shard": 1,
+          "instance": "B",
+          "relation": [
+            -4.2,
+            4.2,
+            1
+          ],
+          "delivery": {
+            "within": 525,
+            "unclear": 0,
+            "backlog": 0
+          },
+          "worst_age_ms": [
+            5.8,
+            14.2
+          ],
+          "largest_step_gap_ms": 48.4,
+          "steps": 501,
+          "lost_words": 0,
+          "verdict": "proven"
+        }
+      ],
+      "resolution": "1 s on source times \u2014 no gapless compute time"
+    }
+  },
+  "trip_between_ask_and_consent": {
+    "trip": {
+      "id": 1
+    },
+    "sent": [
+      {
+        "cmd": "cycle_start",
+        "attempt": 1,
+        "check": {
+          "calc": "none"
+        }
+      },
+      {
+        "cmd": "cycle_start",
+        "attempt": 1,
+        "check": {
+          "calc": "none"
+        },
+        "consent": {
+          "ask_id": 3,
+          "kind": "unchecked"
+        }
+      }
+    ]
+  },
+  "action_missing_effect_stamp": {
+    "action": "pause",
+    "req_id": "t-1",
+    "outcome": "done",
+    "via": "pointer",
+    "ms": {
+      "down_to_up": 60,
+      "down_to_fire": 70,
+      "fire_to_sent_seen": 5,
+      "fire_to_reply": 20,
+      "down_to_status_adopted": null
+    },
+    "operator_result": true,
+    "why_not": [],
+    "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+  }
+}

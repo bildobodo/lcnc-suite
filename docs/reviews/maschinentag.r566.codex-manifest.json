@@ -1,0 +1,15 @@
+{
+  "review": "R566",
+  "sha256": {
+    "maschinentag.r566.codex-action-probe.cjs": "2579bba342e4bb26bb44e2a397c1c90a9998b5e74eb121a4e26613565d55b34f",
+    "maschinentag.r566.codex-action-probe.json": "15e9824d03614baf6b357d35eb514508707eb06304413b12a2330ef0790fe3fb",
+    "maschinentag.r566.codex-audit.json": "1ebfabab275b86321124948412f5b1b869c4887649941b9d3d6dc944ce1c7875",
+    "maschinentag.r566.codex-camera-result.json": "f670f10db888cd8fd19d5055ad84bd3f5b535610d6b538c840e4066c40f4775f",
+    "maschinentag.r566.codex-camera-rows.json": "54f123800fbcc5b4c94a22b46f93d782cecdb83eb24c7e61bf43f3d0dbb144a5",
+    "maschinentag.r566.codex-existing-tests.txt": "3ef4011ce7091536afe2b81f264539fa43864fa572fd392ec13d1a4d7241a711",
+    "maschinentag.r566.codex-probe.json": "860b34df04986cc61790438bf4a6abbde509ff127b3b0395f5073deffa1fa26f",
+    "maschinentag.r566.codex-probes.py": "dcfbecb8388c5b5b6143517b7303ac0b5750c265c2a6452dcf61dbdc7177e3a9",
+    "maschinentag.r566.codex-source.txt": "0b6ef3655a2b1bb407df1c1b04436bcaec7098f4c48b5c8c74d0b0862152601f"
+  },
+  "review_section_sha256": "cf37878d0d64087e8961a18eb1a7c289b0bd0b7e25c8d81b0d11c09bbe72a0fa"
+}

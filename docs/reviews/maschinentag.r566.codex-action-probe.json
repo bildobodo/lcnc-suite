@@ -1,0 +1,236 @@
+{
+  "different_run_supplies_effect": [
+    {
+      "kind": "action",
+      "fields": {
+        "seq": 1,
+        "action": "abort",
+        "cmd": "abort",
+        "req_id": "own-abort",
+        "via": "pointer",
+        "outcome": "done",
+        "t_down": 10000,
+        "t_up": 10020,
+        "t_fire": 10030,
+        "t_sent_seen": 10030,
+        "t_reply": 10040,
+        "reply": {
+          "ok": true
+        },
+        "transport": "sent",
+        "t_status": 10500,
+        "status": {
+          "gen": 12,
+          "t_pub_ms": 10400,
+          "prev_gen": 11,
+          "prev_t_pub_ms": 10300,
+          "state": {
+            "interp": 1,
+            "paused": false,
+            "task_mode": 2,
+            "task_state": null
+          }
+        },
+        "before": {
+          "interp": 2,
+          "paused": false,
+          "task_mode": 2,
+          "task_state": null
+        },
+        "effect_at_fire": false,
+        "gen_at_fire": 10,
+        "run": {
+          "id": "run-A",
+          "state": "running"
+        },
+        "conn": 2
+      },
+      "report": {
+        "action": "abort",
+        "req_id": "own-abort",
+        "outcome": "done",
+        "via": "pointer",
+        "ms": {
+          "down_to_up": 20,
+          "down_to_fire": 30,
+          "fire_to_sent_seen": 0,
+          "fire_to_reply": 10,
+          "down_to_status_adopted": 500
+        },
+        "recorded_after_tap": "yes",
+        "recording_bound_ms": [
+          297.0,
+          403.0
+        ],
+        "operator_result": true,
+        "why_not": [],
+        "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+      }
+    }
+  ],
+  "effect_published_before_fire": [
+    {
+      "kind": "action",
+      "fields": {
+        "seq": 2,
+        "action": "abort",
+        "cmd": "abort",
+        "req_id": "effect-before-fire",
+        "via": "pointer",
+        "outcome": "done",
+        "t_down": 10000,
+        "t_up": 10340,
+        "t_fire": 10350,
+        "t_sent_seen": 10350,
+        "t_reply": 10350,
+        "reply": {
+          "ok": true
+        },
+        "transport": "sent",
+        "t_status": 10500,
+        "status": {
+          "gen": 12,
+          "t_pub_ms": 10250,
+          "prev_gen": 11,
+          "prev_t_pub_ms": 10150,
+          "state": {
+            "interp": 1,
+            "paused": false,
+            "task_mode": 2,
+            "task_state": null
+          }
+        },
+        "before": {
+          "interp": 2,
+          "paused": false,
+          "task_mode": 2,
+          "task_state": null
+        },
+        "effect_at_fire": false,
+        "gen_at_fire": 10,
+        "run": {
+          "id": "run-A",
+          "state": "running"
+        },
+        "conn": 2
+      },
+      "report": {
+        "action": "abort",
+        "req_id": "effect-before-fire",
+        "outcome": "done",
+        "via": "pointer",
+        "ms": {
+          "down_to_up": 340,
+          "down_to_fire": 350,
+          "fire_to_sent_seen": 0,
+          "fire_to_reply": 0,
+          "down_to_status_adopted": 500
+        },
+        "recorded_after_tap": "yes",
+        "recording_bound_ms": [
+          147.0,
+          253.0
+        ],
+        "operator_result": true,
+        "why_not": [],
+        "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+      }
+    }
+  ],
+  "reply_and_effect_before_release": [
+    {
+      "kind": "action",
+      "fields": {
+        "seq": 3,
+        "action": "start",
+        "cmd": "cycle_start",
+        "req_id": "held-start",
+        "via": "pointer",
+        "outcome": "done",
+        "t_down": 10000,
+        "t_up": null,
+        "t_fire": 10800,
+        "t_sent_seen": null,
+        "t_reply": 10800,
+        "reply": {
+          "ok": true
+        },
+        "transport": null,
+        "t_status": 10830,
+        "status": {
+          "gen": 12,
+          "t_pub_ms": 10820,
+          "prev_gen": null,
+          "prev_t_pub_ms": null,
+          "state": {
+            "interp": 2,
+            "paused": false,
+            "task_mode": 2,
+            "task_state": null
+          }
+        },
+        "before": {
+          "interp": 1,
+          "paused": false,
+          "task_mode": 2,
+          "task_state": null
+        },
+        "effect_at_fire": false,
+        "gen_at_fire": 10,
+        "run": {
+          "id": "run-A",
+          "state": "running"
+        },
+        "conn": 2
+      }
+    }
+  ],
+  "keyboard_after_cancelled_disabled_press": [
+    {
+      "kind": "action",
+      "fields": {
+        "seq": 4,
+        "action": "abort",
+        "cmd": "abort",
+        "req_id": "keyboard-after-cancelled-pointer",
+        "via": "pointer",
+        "outcome": "done",
+        "t_down": 10000,
+        "t_up": 10020,
+        "t_fire": 10040,
+        "t_sent_seen": null,
+        "t_reply": 10040,
+        "reply": {
+          "ok": true
+        },
+        "transport": null,
+        "t_status": 10040,
+        "status": {
+          "gen": 12,
+          "t_pub_ms": 10040,
+          "prev_gen": null,
+          "prev_t_pub_ms": null,
+          "state": {
+            "interp": 1,
+            "paused": false,
+            "task_mode": 2,
+            "task_state": null
+          }
+        },
+        "before": {
+          "interp": 2,
+          "paused": false,
+          "task_mode": 2,
+          "task_state": null
+        },
+        "effect_at_fire": false,
+        "gen_at_fire": 10,
+        "run": {
+          "id": "run-A",
+          "state": "running"
+        },
+        "conn": 2
+      }
+    }
+  ]
+}

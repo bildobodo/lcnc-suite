@@ -1,0 +1,805 @@
+
+482156f49fc8807b5d1a9f40e8232d9088636278:lcnc-webui/src/actionTelemetry.ts:110
+110:   }); } catch { /* telemetry only */ }
+111: }
+112: 
+113: function settle(rec: Rec): void {
+114:   const r = rec.reply;
+115:   if (r === null) return;
+116:   // the start question (`ask`): the consent is its own send — its own row
+117:   if (r.ask === true) { emitRec(rec, "ask"); return; }
+118:   if (r.joined === true) { emitRec(rec, "joined"); return; }
+119:   if (r.ok === false) { emitRec(rec, "refused"); return; }
+120:   if (rec.t_status !== null) emitRec(rec, "done");
+121: }
+122: 
+123: // ── presses (a passive capture listener that only reads) ──
+124: function controlOf(e: Event): { el: Element; control: string; action: ActionName } | null {
+125:   const t = e.target as Element | null;
+126:   const el = t?.closest?.("[data-control]") ?? null;
+127:   const control = el?.getAttribute("data-control") ?? "";
+128:   const action = ACTION_OF_CONTROL[control];
+129:   return el && action ? { el, control, action } : null;
+130: }
+131: 
+132: function endPress(p: Press): void {
+133:   const i = _presses.indexOf(p);
+134:   if (i >= 0) _presses.splice(i, 1);
+135:   if (p.timer) clearTimeout(p.timer);
+136:   if (!p.bound) {
+137:     try {
+138:       emitTelemetry("action", { seq: nextMarkSeq(), action: p.action, control: p.control, outcome: "not_fired",
+139:                                 t_down: r1(p.t_down), t_up: r1(p.t_up), cancelled: p.cancelled, disabled: p.disabled,
+140:                                 conn: _page.conn() });
+141:     } catch { /* telemetry only */ }
+142:   }
+143: }
+144: 
+145: export function onPointerDown(e: PointerEvent): void {
+146:   try {
+147:     const c = controlOf(e);
+148:     if (!c) return;
+149:     const disabled = (c.el as HTMLButtonElement).disabled === true || c.el.getAttribute("aria-disabled") === "true";
+150:     _presses.push({ action: c.action, control: c.control, pointer: e.pointerId, t_down: pageClock(e.timeStamp), t_up: null,
+151:                     cancelled: false, disabled, bound: false, timer: null });
+152:     while (_presses.length > 8) endPress(_presses[0]!);
+153:   } catch { /* telemetry never disturbs a press */ }
+154: }
+155: 
+156: export function onPointerUp(e: PointerEvent): void {
+157:   try {
+158:     for (const p of [..._presses]) {
+159:       if (p.pointer !== e.pointerId || p.t_up !== null) continue;
+160:       p.t_up = pageClock(e.timeStamp);
+161:       p.cancelled = e.type === "pointercancel";
+162:       // a hold fired while held: its row has the release now; a click fires
+163:       // right after the release
+164:       if (p.bound) endPress(p);
+165:       else p.timer = setTimeout(() => endPress(p), PRESS_BIND_MS);
+166:     }
+167:   } catch { /* telemetry never disturbs a press */ }
+168: }
+169: 
+170: /** The press a fire of `action` belongs to: the latest unbound one of that
+171:  *  action still held or released within PRESS_BIND_MS. */
+172: function pressFor(action: ActionName, now: number): Press | null {
+173:   for (let i = _presses.length - 1; i >= 0; i--) {
+174:     const p = _presses[i]!;
+175:     if (p.action !== action || p.bound) continue;
+176:     if (p.t_up === null || now - p.t_up <= PRESS_BIND_MS) return p;
+177:   }
+178:   return null;
+179: }
+180: 
+181: // ── the command's life ──
+182: /** `cmd` was handed to the transport (req_id) or not (null). Called after
+183:  *  the send returned. */
+184: export function noteActionFire(cmd: string, reqId: string | null): void {
+185:   try {
+186:     const action = ACTION_OF_CMD[cmd];
+187:     if (!action) return;
+188:     const now = pageClock();
+189:     const press = pressFor(action, now);
+190:     if (press) {
+191:       press.bound = true;
+192:       // released already (a click): its part is done; a hold keeps it until up
+193:       if (press.t_up !== null) endPress(press);
+194:     }
+195:     const st = _page.status();
+196:     const gen = typeof st?.trip_basis?.gen === "number" ? st.trip_basis.gen : null;
+197:     const rec: Rec = { action, cmd, req_id: reqId, via: press ? "pointer" : "other", press, t_fire: now, t_sent_seen: null,
+198:                        t_reply: null, reply: null, transport: null, t_status: null, status: null, before: stateOf(st),
+199:                        effect_at_fire: showsEffect(action, st), gen_at_fire: gen, run: _page.run(),
+
+482156f49fc8807b5d1a9f40e8232d9088636278:lcnc-webui/src/actionTelemetry.ts:225
+225:     rec.reply = { ok: msg.ok !== false, ...(msg.error ? { error: String(msg.error).slice(0, 120) } : {}),
+226:                   ...(msg.ask ? { ask: true } : {}), ...(msg.joined != null ? { joined: true } : {}) };
+227:     settle(rec);
+228:   } catch { /* telemetry only */ }
+229: }
+230: 
+231: /** A status frame received (before its flush): its publication's stamp. */
+232: export function noteStatusReceived(msg: StatusLike): void {
+233:   try {
+234:     const gen = msg.trip_basis?.gen, tp = msg.trip_basis?.t_pub;
+235:     if (typeof gen !== "number" || typeof tp !== "number") return;
+236:     if (_pubs.length && _pubs[_pubs.length - 1]!.gen >= gen) {
+237:       // a new gateway (gen restarts): only this one's publications count
+238:       if (_pubs[_pubs.length - 1]!.gen > gen) _pubs.length = 0; else return;
+239:     }
+240:     _pubs.push({ gen, t_pub: tp });
+241:     if (_pubs.length > PUBS_KEEP) _pubs.shift();
+242:   } catch { /* telemetry only */ }
+243: }
+244: 
+245: /** The flush adopted `st` (now `status.value`) — statusStore calls it. */
+246: export function noteStatusAdopted(st: StatusLike): void {
+247:   if (_pending.size === 0) return;
+248:   try {
+249:     const now = pageClock();
+250:     const gen = typeof st.trip_basis?.gen === "number" ? st.trip_basis.gen : null;
+251:     const tp = typeof st.trip_basis?.t_pub === "number" ? st.trip_basis.t_pub : null;
+252:     let prev: { gen: number; t_pub: number } | null = null;
+253:     if (gen !== null) for (const p of _pubs) if (p.gen < gen && (!prev || p.gen > prev.gen)) prev = p;
+254:     for (const rec of [..._pending.values()]) {
+255:       if (rec.t_status !== null || !showsEffect(rec.action, st)) continue;
+256:       rec.t_status = now;
+257:       rec.status = { gen, t_pub_ms: tp === null ? null : Math.round(tp * 1e6) / 1e3,
+258:                      prev_gen: prev?.gen ?? null, prev_t_pub_ms: prev ? Math.round(prev.t_pub * 1e6) / 1e3 : null,
+259:                      state: stateOf(st) };
+260:       settle(rec);
+261:     }
+262:   } catch { /* telemetry only */ }
+263: }
+264: 
+265: /** The connection closed: what waits for a reply gets none on it. */
+266: export function noteActionConnectionLost(): void {
+267:   try { for (const rec of [..._pending.values()]) emitRec(rec, rec.reply === null ? "connection_lost" : "no_effect"); }
+268:   catch { /* telemetry only */ }
+269: }
+270: 
+271: const _offAdopted = onStatusAdopted(st => noteStatusAdopted(st as StatusLike));
+272: if (typeof window !== "undefined") {
+273:   window.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
+274:   window.addEventListener("pointerup", onPointerUp, { capture: true, passive: true });
+275:   window.addEventListener("pointercancel", onPointerUp, { capture: true, passive: true });
+276: }
+277: if (import.meta.hot) {
+278:   import.meta.hot.dispose(() => {
+279:     _offAdopted();
+280:     window.removeEventListener("pointerdown", onPointerDown, { capture: true });
+
+482156f49fc8807b5d1a9f40e8232d9088636278:lcnc-webui/src/guidedMarks.ts:85
+85: }
+86: 
+87: function emitGesture(g: Gesture, final: boolean): void {
+88:   g.part++;
+89:   mark("camera", {
+90:     gesture: g.id, kind: g.kind, part: g.part, final, start: r1(g.start), end: g.end === null ? null : r1(g.end),
+91:     starts: g.starts, changes: g.changes, first_change: g.first === null ? null : r1(g.first),
+92:     last_change: g.last === null ? null : r1(g.last), max_change_gap_ms: r1(g.maxGap), breaks: g.breaks,
+93:   });
+94:   g.breaks = [];
+95: }
+96: 
+97: function closeWheel(): void {
+98:   if (_wheelTimer !== null) { clearTimeout(_wheelTimer); _wheelTimer = null; }
+99:   if (_wheel) { const w = _wheel; _wheel = null; emitGesture(w, true); }
+100: }
+101: 
+102: /** OrbitControls `start` (a pointer down, a wheel's start). */
+103: export function noteCameraStart(t: number = pageClock()): void {
+104:   if (_g) { _g.starts++; return; }          // a second finger: the same gesture
+105:   _g = newGesture("pointer", t);
+106:   _sync = true;
+107:   queueMicrotask(() => {
+108:     _sync = false;
+109:     // still held after its task: a pointer gesture — say it is open
+110:     if (_g && _g.end === null && _g.kind === "pointer") mark("camera_start", { gesture: _g.id }, _g.start);
+111:   });
+112: }
+113: 
+114: /** OrbitControls `change`: counted only inside a gesture, once per frame. */
+115: export function noteCameraChange(t: number = pageClock()): void {
+116:   const g = _g;
+117:   if (!g) { _stray++; return; }
+118:   if (g.pending === null) g.pending = t;
+119: }
+120: 
+121: /** The viewer's RAF tick: a change of this frame is recorded once. */
+122: export function noteCameraFrame(): void {
+123:   const g = _g;
+124:   if (g && g.pending !== null) { recordChange(g, g.pending); g.pending = null; }
+125: }
+126: 
+127: /** OrbitControls `end`. */
+128: export function noteCameraEnd(t: number = pageClock()): void {
+129:   const g = _g;
+130:   if (!g) return;
+131:   _g = null;
+132:   if (g.pending !== null) { recordChange(g, g.pending); g.pending = null; }
+133:   g.end = t;
+134:   if (_sync) {
+135:     // start and end in ONE task: a wheel event — into the open series when
+136:     // it follows closely, else a new series
+137:     _sync = false;
+138:     if (_wheel && _wheel.end !== null && g.start - _wheel.end <= WHEEL_SERIES_MS) {
+139:       _wheel.starts++;
+140:       if (g.first !== null) recordChange(_wheel, g.first);
+141:       _wheel.end = t;
+142:     } else {
+143:       closeWheel();
+144:       g.kind = "wheel";
+145:       _wheel = g;
+146:     }
+147:     if (_wheelTimer !== null) clearTimeout(_wheelTimer);
+148:     _wheelTimer = setTimeout(closeWheel, WHEEL_SERIES_MS + 1);
+149:     return;
+150:   }
+151:   closeWheel();
+152:   emitGesture(g, true);
+153: }
+154: 
+155: /** The controls go away (unmount): an open gesture is said as unended. */
+156: export function detachCamera(): void {
+157:   closeWheel();
+158:   if (_g) { const g = _g; _g = null; emitGesture(g, true); }
+159: }
+160: 
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.guided_clock.py:120
+120:         return Binding(False, f"another gateway around the phase (pids {sorted(pids)})")
+121:     before = [p for p in pairs if p["_page"][0] >= lo_w and p["_page"][1] <= entry]
+122:     if len(before) < 2:
+123:         return Binding(False, f"{len(before)} heartbeat pair(s) in the 10 s before the entry (two needed)")
+124:     lo = max(p["_theta"][0] for p in before)
+125:     hi = min(p["_theta"][1] for p in before)
+126:     if lo > hi:
+127:         return Binding(False, "the pairs before the entry contradict each other", pairs_before=len(before))
+128:     rel = Relation(lo, hi, len(before))
+129:     # pair gaps through the phase: from the last pair before the entry to the
+130:     # exit, none longer than PAIR_GAP_MS (the exit itself counts as an edge)
+131:     times = [p["_page"][0] for p in pairs if lo_w <= p["_page"][0] <= exit_]
+132:     gaps = [b - a for a, b in zip(times, times[1:])] + [exit_ - times[-1]]
+133:     if max(gaps) > PAIR_GAP_MS:
+134:         return Binding(False, f"a heartbeat pair gap over {PAIR_GAP_MS // 1000} s in the phase (largest {max(gaps):.0f} ms)",
+135:                        relation=rel, pairs_before=len(before))
+136:     # later pairs: contradict only, never narrow
+137:     later = [p for p in pairs if p["_page"][0] > entry and p["_page"][0] <= hi_w]
+138:     for p in later:
+139:         if not rel.overlaps(*p["_theta"]):
+140:             return Binding(False, "a later heartbeat pair contradicts the relation fixed at the entry (a clock step)",
+141:                            relation=rel, pid=next(iter(pids)), later_checked=len(later), pairs_before=len(before),
+142:                            contradicted_by={"seq": p.get("seq"), "theta": p["_theta"]})
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.guided_clock.py:162
+162: # ── the collision worker relations (per instance) ──
+163: def worker_relation(exchanges: list[dict], instance: str, entry: float,
+164:                     slack: Optional[float] = None) -> tuple[Optional[Relation], Optional[str]]:
+165:     """The instance's relation fixed at `entry` from its exchanges answered
+166:     before it (after the last contradiction among them)."""
+167:     slack = WORKER_SLACK_MS if slack is None else slack
+168:     ex = sorted((e for e in exchanges if e.get("instance") == instance and e.get("p1") is not None
+169:                  and e["p1"] <= entry), key=lambda e: e["p1"])
+170:     if not ex:
+171:         return None, f"no clock exchange of instance {instance} before the entry"
+172:     rel: Optional[Relation] = None
+173:     for e in ex:
+174:         lo, hi = e["w"] - e["p1"] - slack, e["w"] - e["p0"] + slack
+175:         if rel is None or not rel.overlaps(lo, hi):
+176:             rel = Relation(lo, hi, 1)      # the first, or anew after a contradiction
+177:         else:
+178:             rel = Relation(max(rel.lo, lo), min(rel.hi, hi), rel.n + 1)
+179:     return rel, None
+180: 
+181: 
+182: def worker_contradiction(exchanges: list[dict], instance: str, rel: Relation, entry: float, until: float,
+183:                          slack: Optional[float] = None) -> Optional[dict]:
+184:     """A later exchange (after the entry, up to `until`) that contradicts
+185:     the fixed relation — the phase's source times are then unbound."""
+186:     slack = WORKER_SLACK_MS if slack is None else slack
+187:     for e in exchanges:
+188:         if e.get("instance") != instance or e.get("p0") is None or not (entry < e["p0"] <= until):
+189:             continue
+190:         lo, hi = e["w"] - e["p1"] - slack, e["w"] - e["p0"] + slack
+191:         if not rel.overlaps(lo, hi):
+192:             return {"n": e.get("n"), "theta": (lo, hi)}
+193:     return None
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.guided_report.py:177
+177: def gestures(marks: list[dict]) -> list[dict]:
+178:     """The camera marks joined per gesture (its parts' gaps together)."""
+179:     by: dict[int, dict] = {}
+180:     for m in sorted((m for m in marks if m.get("mark") == "camera"), key=lambda m: (m["gesture"], m.get("part", 1))):
+181:         g = by.setdefault(m["gesture"], {"gesture": m["gesture"], "kind": m.get("kind"), "breaks": [], "parts": 0, "final": False})
+182:         g["breaks"].extend(tuple(b) for b in m.get("breaks") or [])
+183:         g["parts"] += 1
+184:         for k in ("start", "end", "changes", "first_change", "last_change", "max_change_gap_ms", "starts"):
+185:             g[k] = m.get(k)
+186:         g["final"] = g["final"] or bool(m.get("final"))
+187:     return sorted(by.values(), key=lambda g: g["start"])
+188: 
+189: 
+190: def activity_intervals(g: dict, gap_ms: float = CAMERA_GAP_MS) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+191:     """A gesture's change intervals (a gap > gap_ms ends one) and its gaps."""
+192:     if not g.get("changes") or g.get("first_change") is None:
+193:         return [], []
+194:     ivs, gaps, cur = [], [], g["first_change"]
+195:     for a, b in sorted(g["breaks"]):
+196:         if b - a > gap_ms:
+197:             ivs.append((cur, a)); gaps.append((a, b)); cur = b
+198:     ivs.append((cur, g["last_change"]))
+199:     return ivs, gaps
+200: 
+201: 
+202: def camera_attempt(marks: list[dict], span: tuple[float, float]) -> dict:
+203:     """The attempt inside the step's span: its WHOLE window (first start …
+204:     last end) and the activity (the change intervals, never the window)."""
+205:     gs = [g for g in gestures(marks) if g["start"] is not None and span[0] <= g["start"] <= span[1]]
+206:     if not gs:
+207:         return {"ok": False, "why": "no camera gesture in the step"}
+208:     if any(g.get("end") is None or not g["final"] for g in gs):
+209:         return {"ok": False, "why": "a gesture without its end (the page left or the gesture is still held)"}
+210:     ivs, gaps = [], []
+211:     prev_last = None
+212:     for g in gs:
+213:         i, gp = activity_intervals(g)
+214:         if i and prev_last is not None:
+215:             gaps.append((prev_last, i[0][0]))          # between gestures: never merged
+216:         ivs.extend(i); gaps.extend(gp)
+217:         if i:
+218:             prev_last = i[-1][1]
+219:     window = (min(g["start"] for g in gs), max(g["end"] for g in gs))
+220:     activity = sum(b - a for a, b in ivs)
+221:     return {"ok": True, "window": window, "gestures": len(gs), "changes": sum(g["changes"] or 0 for g in gs),
+222:             "activity_ms": round(activity, 1), "intervals": [(round(a, 1), round(b, 1)) for a, b in ivs],
+223:             "gaps_ms": [{"from": round(a, 1), "to": round(b, 1), "ms": round(b - a, 1)} for a, b in gaps if b - a > CAMERA_GAP_MS],
+224:             "enough_activity": activity >= CAMERA_MIN_ACTIVITY_MS}
+225: 
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.guided_report.py:301
+301: 
+302: def load_proof(progress: list[dict], clocks: list[dict], entry: float, exit_: float, gap_ms: float = SHARD_GAP_MS) -> dict:
+303:     """Every expected shard computes from E to X on its OWN source times:
+304:     a step in [E, E + 1 s], consecutive steps ≤ 1 s apart (upper bound of the
+305:     later − lower bound of the earlier), a follow-up step wholly in
+306:     (X, X + 1 s]; one request, instance and generation; no end before X. A
+307:     word received after X but made before it proves nothing; no relation for
+308:     an instance → OPEN."""
+309:     words = words_of(progress)
+310:     # the requests that COMPUTED words received in [E, X + 1 s] (a superseded
+311:     # check's own end word delivered late is no second request)
+312:     inside = [w for w in words if entry <= w["rx"] <= exit_ + gap_ms]
+313:     reqs = sorted({w["id"] for w in inside if w["state"] == "computing"})
+314:     if not reqs:
+315:         return {"verdict": "NOT proven", "why": "no computing shard word received in the phase"}
+316:     if len(reqs) > 1:
+317:         return {"verdict": "NOT proven", "why": f"more than one check request computed in the phase {reqs} "
+318:                                                  "(replaced — e.g. a run check's provisional → full: the phase is repeated)"}
+319:     rid = reqs[0]
+320:     ex = _expect_at(progress, rid, entry)
+321:     if not ex or not ex.get("expect") or ex["expect"].get("k") is None:
+322:         return {"verdict": "NOT proven", "why": f"request {rid}: no expected shard set"}
+323:     replaced = [r for r in progress if r.get("id") == rid and (r.get("expect") or {}).get("replaced")
+324:                 and entry - gap_ms <= r.get("base", 0) <= exit_ + gap_ms]
+325:     shards_out, verdicts = [], []
+326:     for slot in ex["expect"]["shards"]:
+327:         sh, inst = slot.get("shard"), slot.get("instance")
+328:         res = {"shard": sh, "instance": inst}
+329:         shards_out.append(res)
+330:         if inst is None or slot.get("state") == "missing":
+331:             res.update(verdict="NOT proven", why="missing — not heard from"); verdicts.append("NOT"); continue
+332:         rel, why = gc.worker_relation(clocks, inst, entry)
+333:         if rel is None:
+334:             res.update(verdict="OPEN", why=why); verdicts.append("OPEN"); continue
+335:         bad = gc.worker_contradiction(clocks, inst, rel, entry, exit_ + gap_ms)
+336:         if bad:
+337:             res.update(verdict="OPEN", why=f"a later clock exchange contradicts the relation fixed at the entry ({bad})"); verdicts.append("OPEN"); continue
+338:         res["relation"] = [round(rel.lo, 1), round(rel.hi, 1), rel.n]
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.guided_report.py:377
+377:             res.update(verdict="NOT proven", why="; ".join(reasons)); verdicts.append("NOT")
+378:         else:
+379:             res["verdict"] = "proven"; verdicts.append("OK")
+380:     verdict = "proven" if all(v == "OK" for v in verdicts) and not replaced else (
+381:         "NOT proven" if "NOT" in verdicts or replaced else "OPEN")
+382:     return {"verdict": verdict, "request": rid, "run_gen": ex.get("run_gen"), "req_kind": ex.get("req_kind"),
+383:             "k": ex["expect"]["k"], "shards": shards_out, **({"replaced": True} if replaced else {}),
+384:             "resolution": "1 s on source times — no gapless compute time"}
+385: 
+386: 
+387: # ── actions ──
+388: def action_result(a: dict, perf: list[dict]) -> dict:
+389:     """One tap as a single measurement: its chain, whether the effect status
+390:     was RECORDED after the tap (its prev publication mapped through the
+391:     relation fixed at the tap), and the reasons it is no operator result."""
+392:     out = {"action": a.get("action"), "req_id": a.get("req_id"), "outcome": a.get("outcome"), "via": a.get("via")}
+393:     reasons = []
+394:     if a.get("via") != "pointer":
+395:         reasons.append("not a tap")
+396:     if a.get("outcome") != "done":
+397:         reasons.append(f"outcome {a.get('outcome')}")
+398:     before = a.get("before") or {}
+399:     if a.get("action") in ("pause", "abort") and not (before.get("interp") in INTERP_RUNNING and not before.get("paused")):
+400:         reasons.append("the program was not RUNNING at the fire")
+401:     if a.get("effect_at_fire"):
+402:         reasons.append("the effect showed already at the fire")
+403:     td = a.get("t_down")
+404:     d = lambda x, y: None if x is None or y is None else round(x - y, 1)
+405:     out["ms"] = {"down_to_up": d(a.get("t_up"), td), "down_to_fire": d(a.get("t_fire"), td),
+406:                  "fire_to_sent_seen": d(a.get("t_sent_seen"), a.get("t_fire")), "fire_to_reply": d(a.get("t_reply"), a.get("t_fire")),
+407:                  "down_to_status_adopted": d(a.get("t_status"), td)}
+408:     st = a.get("status") or {}
+409:     if td is not None and a.get("t_status") is not None:
+410:         b = gc.bind_phase(perf, td, a["t_status"])
+411:         if not b.ok:
+412:             out["recorded_after_tap"] = "not proven"; reasons.append(f"no binding at the tap: {b.why}")
+413:         elif st.get("prev_t_pub_ms") is None:
+414:             out["recorded_after_tap"] = "not proven"; reasons.append("no publication before the effect status was received")
+415:         else:
+416:             lo_page = gc.gateway_to_page(st["prev_t_pub_ms"], b.relation)
+417:             hi_page = gc.gateway_to_page(st["t_pub_ms"], b.relation) if st.get("t_pub_ms") is not None else None
+418:             out["recorded_after_tap"] = ("yes" if lo_page[0] > td else "OPEN" if lo_page[1] > td else "no")
+419:             out["recording_bound_ms"] = [round(lo_page[0] - td, 1), round(hi_page[1] - td, 1) if hi_page else None]
+420:             if out["recorded_after_tap"] != "yes":
+421:                 reasons.append(f"the effect status recorded after the tap: {out['recorded_after_tap']}")
+422:     out["operator_result"] = not reasons
+423:     out["why_not"] = reasons
+424:     out["note"] = "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.guided_report.py:446
+446: def watchdog_bound(lines: list[dict], trace: list[dict], rel: gc.Relation, entry: float, exit_: float) -> dict:
+447:     """No `[HB-RISING]` True-to-True gap over 200 ms placed IN or OPEN in the
+448:     phase = every receipt gap < 201 ms there (p99 < 300 ms met). A line is
+449:     placed by the driver's own reads of the log (it appeared between two
+450:     reads: written in [t_prev, t_read] on the gateway's clock) — no E-Stop
+451:     reset anchor is needed; the watchdog's own trace records (tick
+452:     summaries, exactly anchored) must cover the phase."""
+453:     anchors = mono_anchors(trace)
+454:     ticks = sorted(anchors[r["pid"]] + r["t_mono_ms"] for r in trace
+455:                    if r.get("tag") == "wd.tick_summary" and r.get("pid") in anchors)
+456:     pe = (entry + rel.lo, exit_ + rel.hi)                        # the phase on the gateway clock (widest)
+457:     inside = [t for t in ticks if pe[0] - 3000 <= t <= pe[1] + 3000]
+458:     holes = [b - a for a, b in zip(inside, inside[1:])]
+459:     if not inside or inside[0] > pe[0] + 3000 or inside[-1] < pe[1] - 3000 or (holes and max(holes) > 3000):
+460:         return {"status": "not proven", "why": "the watchdog's own records do not cover the phase"}
+461:     if not lines:
+462:         return {"status": "not proven", "why": "the watchdog log was not read through the session"}
+463:     reads = sorted(l["t_read"] for l in lines)
+464:     if reads[0] > pe[0] or reads[-1] < pe[1]:
+465:         return {"status": "not proven", "why": "the driver's reads of the watchdog log do not span the phase"}
+466:     gaps = []
+467:     for l in lines:
+468:         m = re.match(r"^\[HB-RISING\] \+(\d+)ms True-to-True gap (\d+)ms", l.get("line", ""))
+469:         if not m:
+470:             continue
+471:         gap = int(m.group(2))
+472:         cls, page = gc.place(l["t_prev"] - gap, l["t_read"], rel, entry, exit_)
+473:         if cls != "OUT":
+474:             gaps.append({"gap_ms": gap, "class": cls, "page": [round(page[0], 1), round(page[1], 1)]})
+475:     if gaps:
+476:         return {"status": "GAPS", "gaps": gaps}
+477:     return {"status": "bound", "statement": "no receipt gap over 200 ms: every gap < 201 ms (p99 < 300 ms met)"}
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.guided_report.py:484
+484: def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: list[dict], wd: Optional[dict] = None) -> dict:
+485:     perf = rows.get("viewer.perf", [])
+486:     marks = rows.get("mark", [])
+487:     span = step.get("span_page")
+488:     out = {"name": step["name"], "kind": step["kind"], "mode": step.get("mode"), "attempt": step.get("attempt", 1)}
+489:     if span is None:
+490:         return {**out, "status": "not proven", "why": "the step's span is not on the page clock (no heartbeat pairs)"}
+491:     if step["kind"] in ("camera", "run_camera"):
+492:         w = camera_attempt(marks, span)
+493:     elif step["kind"] == "dialog":
+494:         w = dialog_window(marks, span, step.get("title"))
+495:     elif step["kind"] == "idle":
+496:         w = idle_window(perf, rows.get("telemetry.dropped", []), span)
+497:     else:
+498:         return {**out, "status": "not a phase kind"}
+499:     out["window"] = w
+500:     if not w.get("ok"):
+501:         return {**out, "status": "not proven", "why": w["why"]}
+502:     entry, exit_ = w["window"]
+503:     sim_problem = sim_state(perf, marks, entry, exit_, step.get("mode"))
+504:     b = gc.bind_phase(perf, entry, exit_)
+505:     out["binding"] = {"ok": b.ok, "why": b.why, "pairs_before": b.pairs_before, "later_checked": b.later_checked,
+506:                       **({"theta": [round(b.relation.lo, 1), round(b.relation.hi, 1)]} if b.relation else {})}
+507:     vp = visible_page({"wall_entry": entry, "wall_exit": exit_}, perf, rows.get("stall", []), [])
+508:     vp["holds_refused"] = sum(1 for r in rows.get("hold.refused", []) if r.get("t") is not None and entry <= r["t"] <= exit_)
+509:     vp["holds_refused_unstamped"] = sum(1 for r in rows.get("hold.refused", []) if r.get("t") is None)
+510:     out["visible"] = vp
+511:     if b.ok:
+512:         out["gateway_events"] = place_events(events, b.relation, entry, exit_, b.pid)
+513:         if wd is not None:
+514:             out["watchdog"] = watchdog_bound(wd["lines"], wd["trace"], b.relation, entry, exit_)
+515:     if step.get("mode") == "check":
+516:         out["load"] = load_proof(rows.get("collision.progress", []), rows.get("collision.clock", []), entry, exit_)
+517:     problems = []
+518:     if sim_problem:
+519:         problems.append(sim_problem)
+520:     if not b.ok:
+521:         problems.append(f"binding: {b.why}")
+522:     if step["kind"] in ("camera", "run_camera") and not w.get("enough_activity"):
+523:         problems.append(f"camera activity {w['activity_ms'] / 1000:.1f} s < 15 s — a new named attempt (this one stays)")
+524:     if out.get("load") and out["load"]["verdict"] != "proven":
+525:         problems.append(f"load {out['load']['verdict']}: {out['load'].get('why', '')}")
+526:     if b.ok and out["gateway_events"]["OPEN"]:
+527:         problems.append(f"{len(out['gateway_events']['OPEN'])} gateway event(s) OPEN at the edges")
+528:     out["status"] = "valid attempt" if not problems else "not proven"
+529:     out["problems"] = problems
+530:     out["targets"] = {"status_age_p95_lt_50": vp["status_age_ms"]["target_p95_lt_50"]}
+531:     return out
+532: 
+533: 
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.guided_report.py:555
+555:         if step.get("kind") not in PHASE_KINDS + ("action",):
+556:             out["notes"].append(step)
+557:             continue
+558:         if step.get("outcome") == "discarded":
+559:             out["phases"].append({"name": step["name"], "attempt": step.get("attempt"), "status": "discarded", "why": step.get("why")})
+560:             continue
+561:         if not page:
+562:             out["phases"].append({"name": step["name"], "status": "not proven", "why": "no bound page"})
+563:             continue
+564:         rows = page_rows(trace, page)
+565:         if step.get("g0") is not None and step.get("g1") is not None and step.get("kind") != "action":
+566:             sp = span_to_page(rows.get("viewer.perf", []), step["g0"], step["g1"])
+567:             step = {**step, "span_page": sp}
+568:         if step.get("kind") == "action":
+569:             for a in rows.get("action", []):
+570:                 if step.get("action") and a.get("action") != step["action"]:
+571:                     continue
+572:                 sp = span_to_page(rows.get("viewer.perf", []), step["g0"], step["g1"]) if step.get("g0") is not None else None
+573:                 if sp and a.get("t_fire") is not None and not (sp[0] <= a["t_fire"] <= sp[1]):
+574:                     continue
+575:                 out["actions"].append({"step": step["name"], **action_result(a, rows.get("viewer.perf", []))})
+576:             continue
+577:         out["phases"].append(evaluate_phase(rows, step, events, wd))
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.checks_guided.py:136
+136: class LogTail:
+137:     """The watchdog's log, read with the gateway's clock: each new line is
+138:     stamped with the read before it and its own read (written in between) —
+139:     the anchor of its `[HB-RISING]` lines without an E-Stop reset. A read
+140:     without a new line is kept once a second (the reads span the session)."""
+141:     def __init__(self, path: Path, clock_ms):
+142:         self.path, self.clock_ms = path, clock_ms
+143:         self.off = path.stat().st_size if path.exists() else 0
+144:         self.t_prev = clock_ms()
+145:         self.lines: list[dict] = []
+146:         self._last_keep = -1e18
+147: 
+148:     def poll(self) -> None:
+149:         t = self.clock_ms()
+150:         new = []
+151:         if self.path.exists():
+152:             if self.path.stat().st_size < self.off:
+153:                 self.off = 0                                   # truncated / restarted
+154:             with open(self.path, "rb") as f:
+155:                 f.seek(self.off)
+156:                 data = f.read()
+157:             end = data.rfind(b"\n") + 1
+158:             self.off += end
+159:             new = data[:end].decode(errors="replace").splitlines()
+160:         for line in new:
+161:             self.lines.append({"t_prev": self.t_prev, "t_read": t, "line": line[:200]})
+162:         if not new and t - self._last_keep >= 1000:
+163:             self.lines.append({"t_prev": self.t_prev, "t_read": t, "line": ""})
+164:             self._last_keep = t
+165:         self.t_prev = t
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.checks_guided.py:226
+226:     # ── R384: admitted at every send ──
+227:     def _lost(self) -> Optional[str]:
+228:         if self.gw.error:
+229:             return f"the connection is lost ({self.gw.error})"
+230:         if self.gw.safety_trip is not None:
+231:             return "a safety trip waits"
+232:         return None
+233: 
+234:     def send(self, cmd: str, **kw):
+235:         why = self._lost()
+236:         if why:
+237:             raise NotAdmitted(f"{why} — {cmd} not sent")
+238:         return self.gw.request(cmd, **kw)
+239: 
+240:     def admitted(self, fn):
+241:         """`fn` (a send of its own) only while admitted (R384)."""
+242:         why = self._lost()
+243:         if why:
+244:             raise NotAdmitted(f"{why} — not sent")
+245:         return fn()
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.checks_guided.py:319
+319:     def still_bound(self) -> Optional[str]:
+320:         """A reload (a new live page of the device) or a new connection: the
+321:         open phase is discarded and the binding renewed."""
+322:         b = gr.bind_page(self.tail.records, None if self.device_id == "@only" else self.device_id, self.build, live_after_ns=int((self.wall() - 10) * 1e9))
+323:         if not b["ok"]:
+324:             return b["why"]
+325:         if b["page"] != self.page:
+326:             return f"the page changed ({self.page} → {b['page']}: a reload)"
+327:         return None
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.checks_guided.py:380
+380:         return (self.wall() * 1000 - (self.g() - t_g)) * 1e6
+381: 
+382:     def step(self, name: str, kind: str, mode: str, run: Callable[[dict], bool]) -> dict:
+383:         for attempt in range(1, self.attempts + 1):
+384:             rec = {"name": f"{mode}-{name}", "kind": kind, "mode": mode, "attempt": attempt, "page": self.page}
+385:             ok = run(rec)
+386:             gone = self.still_bound()
+387:             if gone:
+388:                 rec.update(outcome="discarded", why=gone)
+389:                 self.note(rec)
+390:                 self.bind()
+391:                 continue
+392:             rec["outcome"] = "confirmed" if ok else "not confirmed"
+393:             self.note(rec)
+394:             if ok:
+395:                 return rec
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.checks_guided.py:431
+431:     def camera(self, mode: str, name: str = "camera", kind: str = "camera") -> None:
+432:         def run(rec):
+433:             rec["g0"] = self.g()
+434:             self.op.prompt(rec["name"], PROMPTS["run_camera" if kind == "run_camera" else "camera"])
+435:             # a held gesture says `camera_start`; a trackpad scroll (wheel
+436:             # events) is a series whose one mark comes at its end
+437:             first_start, first_wheel = self._mark_after("camera_start", rec["g0"]), self._mark_after("camera", rec["g0"], kind="wheel")
+438:             started = self.wait_for(lambda: first_start() or first_wheel(), self.t["camera_start"])
+439:             if started is None:
+440:                 rec["g1"] = self.g(); rec["why"] = "no gesture began"
+441:                 return False
+442:             gid = started.get("gesture")
+443:             done = started if started.get("mark") == "camera" else \
+444:                 self.wait_for(self._mark_after("camera", rec["g0"], gesture=gid, final=True), self.t["camera_end"])
+445:             if done is None:
+446:                 rec["g1"] = self.g(); rec["why"] = "the gesture did not end in time"
+447:                 return False
+448:             # the attempt ends when no new gesture begins for a moment: a
+449:             # gesture begun meanwhile is waited for to its end (bounded)
+450:             last_g = gid
+451:             while True:
+452:                 t_q = self.g()
+453:                 nxt = self.wait_for(self._mark_after("camera_start", t_q), self.t["quiet"])
+454:                 if nxt is None or nxt.get("gesture") == last_g:
+455:                     break
+456:                 last_g = nxt.get("gesture")
+457:                 if self.wait_for(self._mark_after("camera", t_q, gesture=last_g, final=True), self.t["camera_end"]) is None:
+458:                     rec["g1"] = self.g(); rec["why"] = "a later gesture did not end in time"
+459:                     return False
+460:             rec["g1"] = self.g()
+461:             return True
+462:         self.step(name, kind, mode, run)
+
+482156f49fc8807b5d1a9f40e8232d9088636278:docs/reviews/maschinentag.checks-guided.checks_guided.py:499
+499:     def run_phase(self, mode: str) -> None:
+500:         rec = {"name": f"{mode}-run", "kind": "run", "mode": mode, "page": self.page, "g0": self.g()}
+501:         if self.interp() != INTERP_IDLE:
+502:             raise Refused("the interpreter is not idle before the run")
+503:         self.armed_for(lambda: self.admitted(lambda: self.gw.start_program("cycle_start", consent_kind="unchecked")))
+504:         if not self.wait_state(self.running, self.t["running"]):
+505:             rec.update(outcome="not running", g1=self.g()); self.note(rec)
+506:             return
+507:         rec["started_g"] = self.g()
+508:         self.note(rec)
+509:         try:
+510:             self.camera(mode, "run-camera", "run_camera")
+511:             # a Pause tap, confirmed by the paused state
+512:             pause = {"name": f"{mode}-pause", "kind": "action", "action": "pause", "mode": mode, "page": self.page, "g0": self.g()}
+513:             self.op.prompt(pause["name"], PROMPTS["pause"])
+514:             row = self.wait_for(self.action_after("pause", pause["g0"]), self.t["action"])
+515:             paused = self.wait_state(lambda: (self.gw.status or {}).get("paused") is True, self.t["effect"])
+516:             pause.update(g1=self.g(), outcome="confirmed" if row and paused else "not confirmed", req_id=(row or {}).get("req_id"))
+517:             self.note(pause)
+518:             if paused:
+519:                 self.armed_for(lambda: self.send("cycle_resume"))
+520:                 if not self.wait_state(self.running, self.t["running"]):
+521:                     self.note({"name": f"{mode}-resume", "outcome": "not running", "g": self.g()})
+522:                     return
+523:             if not self.running():
+524:                 return
+525:             # an Abort tap from the RUNNING program
+526:             ab = {"name": f"{mode}-abort", "kind": "action", "action": "abort", "mode": mode, "page": self.page, "g0": self.g()}
+527:             self.op.prompt(ab["name"], PROMPTS["abort"])
+528:             row = self.wait_for(self.action_after("abort", ab["g0"]), self.t["action"])
+529:             idle = self.wait_state(lambda: self.interp() == INTERP_IDLE, self.t["effect"])
+530:             ab.update(g1=self.g(), outcome="confirmed" if row and idle else "not confirmed", req_id=(row or {}).get("req_id"))
+531:             self.note(ab)
+532:         finally:
+533:             if self.interp() not in (None, INTERP_IDLE) and not self.gw.error:
+534:                 self.backstop_abort("the run did not end by the operator's Abort")
+535: 
+536:     def run(self, modes=("baseline", "check")) -> None:
+537:         self.bind()
+
+482156f49fc8807b5d1a9f40e8232d9088636278:scripts/test_support/live_session.py:274
+274:             if reply.get("cmd") == cmd or (cmd in UNNAMED_REPLIES and "cmd" not in reply):
+275:                 if not reply["ok"]:
+276:                     raise Refused(f"{cmd} refused: {reply.get('error')}")
+277:                 return reply
+278:         raise NoReply(f"No gateway reply to {cmd}")
+279: 
+280:     # ── A start from idle in the start-question protocol (start message, the
+281:     # joint head with the central Abort and F-G5X). An old client's raw start
+282:     # gets "Reload the page to confirm this start". This client runs no
+283:     # collision check of its own: it CLAIMS a finished check of the shown
+284:     # publication (`check` ended / full-clear at the origin's version — none
+285:     # without one), so a verified start stays verified and F-G5X's read slot
+286:     # still reads; when the gateway ASKS, it answers that ask's consent
+287:     # (`unchecked` where offered: the run unverified, no coordinate read) with
+288:     # the identical job, once. Every ask is kept (`start_asks`) for the cases.
+289:     START_CMDS = ("cycle_start", "auto_step", "auto_run")
+290: 
+291:     def _raw_reply(self, cmd, payload):
+292:         """ONE command and its reply, ok or not (a start's ask is a not-ok reply)."""
+293:         if self.error:
+294:             raise TransportLost(self.error)
+295:         self.send({"cmd": cmd, **payload})
+296:         deadline = time.monotonic() + 30
+297:         while time.monotonic() < deadline:
+298:             if self.error:
+299:                 raise TransportLost(self.error)
+300:             try:
+301:                 reply = self.replies.get(timeout=0.5)
+302:             except queue.Empty:
+303:                 continue
+304:             if reply.get("cmd") == cmd:
+305:                 return reply
+306:         raise NoReply(f"No gateway reply to {cmd}")
+307: 
+308:     def start_program(self, cmd, *, consent_kind="unchecked", **kwargs):
+309:         """`cmd` from idle with its question answered; the final reply, or
+310:         Refused like `request`."""
+311:         if cmd not in self.START_CMDS:
+312:             raise ValueError(f"{cmd} is no start")
+313:         self.start_attempt += 1
+314:         origin = self.preview_origin or {}
+315:         base = {**kwargs, "attempt": self.start_attempt}
+316:         if "program_id" not in base and self.status.get("program_id") is not None:
+317:             base["program_id"] = self.status["program_id"]
+318:         if "check" not in base:
+319:             base["check"] = ({"calc": "ended", "result": "full-clear", "version": origin["version"]}
+320:                              if isinstance(origin.get("version"), int) else {"calc": "none"})
+321:         reply = self._raw_reply(cmd, base)
+322:         ask = reply.get("ask")
+323:         if not reply.get("ok") and isinstance(ask, dict):
+324:             self.start_asks.append(ask)
+325:             offers = ask.get("offers") or []
+326:             if consent_kind not in offers:
+327:                 # `unchecked` is offered by every ask (start_ask.offers_for):
+328:                 # an ask without the kind asked for is a finding, never a pick
+329:                 raise Refused(f"{cmd} asked without offering {consent_kind}: {offers}")
+330:             reply = self._raw_reply(cmd, {**base, "consent": {"ask_id": ask["ask_id"], "kind": consent_kind}})
+331:         if not reply.get("ok"):
+332:             raise Refused(f"{cmd} refused: {reply.get('error')}")
+333:         return reply
+334: 
+335:     def prepare(self, joint_count=6):
+336:         import linuxcnc
+337:         stat = linuxcnc.stat()
+338: 
+339:         def wait_state(state, label):
+340:             deadline = time.monotonic() + 10
+341:             while time.monotonic() < deadline:
+342:                 if self.error:
+343:                     raise RuntimeError(self.error)
+344:                 stat.poll()
+345:                 # Commands acknowledge submission; both controller and
+
+482156f49fc8807b5d1a9f40e8232d9088636278:lcnc-gateway/hal_watchdog.py:132
+132: _T0 = time.monotonic()
+133: _last_hb_recv = None  # monotonic time of last heartbeat msg received
+134: _last_hb_recv_true = None  # monotonic time of last heartbeat msg with value=True
+135: _RECV_GAP_THRESHOLD_S = 0.10
+136: # _trace.init() ran at import top (line ~19), so log_dir() is resolved here.
+137: # No silent /tmp fallback: if there's no log dir, disable the probe rather
+138: # than scatter the file into cwd.
+139: _HB_RECV_LOG_DIR = _trace.log_dir()
+140: _HB_RECV_LOG_PATH = (
+141:     os.path.join(_HB_RECV_LOG_DIR, "hal_watchdog.log") if _HB_RECV_LOG_DIR else None
+142: )
+143: _hb_recv_log = None
+144: if _HB_RECV_LOG_PATH:
+145:     try:
+146:         _hb_recv_log = open(_HB_RECV_LOG_PATH, "w", buffering=1)  # line-buffered
+147:     except OSError as _e:
+148:         print(f"[HB-RECV] failed to open {_HB_RECV_LOG_PATH}: {_e}", flush=True)
+149: else:
+150:     print("[HB-RECV] no log dir resolved; instrumentation disabled", flush=True)
+151: 
+152: 
+153: def _hb_recv_print(line: str) -> None:
+154:     if _hb_recv_log is not None:
+155:         try:
+156:             _hb_recv_log.write(line + "\n")
+157:         except OSError:
+158:             pass  # safe-silent: instrumentation log; failure must not destabilize the watchdog
+159: 
+160: 
+161: # P0.2: keep heartbeat arrivals in a bounded in-memory ring rather than writing
+162: # every ~33 ms arrival to disk. Healthy operation does zero per-heartbeat disk
+163: # I/O; the ring is dumped only on a trip-relevant event (a near-trip True-to-True

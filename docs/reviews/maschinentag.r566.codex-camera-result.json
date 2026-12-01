@@ -1,0 +1,48 @@
+{
+  "control": {
+    "ok": true,
+    "window": [
+      0,
+      20050
+    ],
+    "gestures": 1,
+    "changes": 67,
+    "activity_ms": 12000,
+    "intervals": [
+      [
+        0,
+        1000
+      ],
+      [
+        9000,
+        20000
+      ]
+    ],
+    "gaps_ms": [
+      {
+        "from": 1000,
+        "to": 9000,
+        "ms": 8000
+      }
+    ],
+    "enough_activity": false
+  },
+  "lost_first_part": {
+    "ok": true,
+    "window": [
+      0,
+      20050
+    ],
+    "gestures": 1,
+    "changes": 67,
+    "activity_ms": 20000,
+    "intervals": [
+      [
+        0,
+        20000
+      ]
+    ],
+    "gaps_ms": [],
+    "enough_activity": true
+  }
+}

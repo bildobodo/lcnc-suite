@@ -1,0 +1,37 @@
+{
+  "review": "R566",
+  "verdict": "findings",
+  "time": "2026-12-01T22:22:08.579286+00:00",
+  "base": "180c3938",
+  "head": "482156f49fc8807b5d1a9f40e8232d9088636278",
+  "request_document": "4606721920b18f0868f41ee17be13ef5e5219548",
+  "scope": "code review, passive telemetry + guided driver/evaluator; no live run",
+  "source_sha256": {
+    "lcnc-webui/src/actionTelemetry.ts": "e844b1a8d435c237474f1fa39a66cee20e74ecc17424ac7d28e937e5db885563",
+    "lcnc-webui/src/guidedMarks.ts": "d8c0351dc791b58f92819a038271eedfb178937ccd35a0a4bcc107c7739839d9",
+    "docs/reviews/maschinentag.checks-guided.guided_clock.py": "66e37abb3d158fdc57938f5ec34eaf5bab1e4e9b44a427b0bb6b2c3f694845aa",
+    "docs/reviews/maschinentag.checks-guided.guided_report.py": "6864586136e61bd64d7458e04bf960b7cd811f61d68f0579010f7a202d3a0ae0",
+    "docs/reviews/maschinentag.checks-guided.checks_guided.py": "45150e5a03f3fe5ecb7bf335e7e12ba4a54c2d058def1b801f566cc9438e6240",
+    "scripts/test_support/live_session.py": "27ee36c60b5a446736b6a262089629b43cc75798dac5585529bed9ffd0c57947",
+    "lcnc-gateway/hal_watchdog.py": "306b5c7dc4aa9371ce12063c2a83e24ea9d396fd91ff7c9130cda63c9eb04f1d"
+  },
+  "executed": [
+    "77 existing Python evaluator/driver tests (initial copy run 0.17 s, packaged replay also 77 pass)",
+    "offline Python counterprobes against committed sources",
+    "esbuild/Node actual TS action/gesture logic with only status and telemetry sink stubs; deterministic synthetic times",
+    "real SimulatorClient.start_program with a fake send/reply queue; no connection opened"
+  ],
+  "not_executed": [
+    "browser",
+    "native run",
+    "LAN sim changes",
+    "heavy test or gate",
+    "VM stand-in",
+    "Mac acceptance",
+    "R558 instrumented repetition"
+  ],
+  "reproduce": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 docs/reviews/maschinentag.r566.codex-probes.py --out /tmp/r566-replay",
+  "packaging_note": "First packaged replay missed two prior probe .py fixtures: 75 passed/2 FileNotFound failures. Added the exact committed fixtures; replay passes 77/77. No candidate code changed. The independent initial copied run was already 77/77.",
+  "dependency_note": "Original absolute checks_report.py matches committed bytes (sha256 b08914972066eda396998e10338b4db9a6d2178ce2466dade8f194e68e8cf889). Packaged replay pins the committed module in sys.modules.",
+  "interpretation": "Probe assertions assert reproduction of the bugs at the reviewed head; green probe process is not product acceptance."
+}
