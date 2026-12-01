@@ -157,6 +157,27 @@ capture came before the window's end).
   error), with that batch's events added: a loss is said once. A record is
   there exactly once only when its batch was delivered.
 
+- **The guided acceptance's passive rows** (plans guided v1–v4, Codex
+  R562–R565; the full entry in `docs/decisions.md`, 2026-12-01): always on,
+  the same in a baseline and a check, nothing computes or waits on them and
+  no stop passes through them. Stamped on the perf rows' clock
+  (`performance.timeOrigin + performance.now()`, never `Date.now`):
+  `browser.mark` (`guidedMarks.ts` — `camera` per held gesture from REAL
+  `change` events inside it, coalesced per frame, its gaps over 100 ms with
+  their edges; `camera_start`; `dialog` open/closed from the modal registry;
+  `sim` as adopted; `env` once), `browser.action` (`actionTelemetry.ts` —
+  Start / Pause / Resume / Abort: press, release, fire, the page's RECEIPT of
+  the worker's `sent`, the reply, the adopted status that first shows the
+  effect with its publication `gen`/`t_pub` and the publication received
+  before it, the recording's lower bound), `browser.collision.progress`
+  (`viewer/collisionProgress.ts` — each worker instance's OWN words, every
+  word once with its counter, source time and receipt; the expected shard
+  set) and `browser.collision.clock` (one exchange per instance every 5 s:
+  θ = worker − page ∈ [w − p1, w − p0]). Marks and action rows share ONE
+  sequence number, carried in every perf row (`marks`) with `build`,
+  `device`, `conn`, `clk_gen` and `viewport`; `hold.refused` and
+  `tab.visibility` carry the page-clock stamp `t`.
+
 **F20 is a diagnosis, not a proven cause.** The three layers are separated:
 capture (the probe and the observers run on every page), the window close
 (`flushViewerPerf` still skips windows without status, render, input or span —
