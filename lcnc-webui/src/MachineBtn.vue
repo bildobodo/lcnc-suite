@@ -7,6 +7,7 @@ import { useGateExplain } from './gateExplain';
 import { BUTTON_TYPES, HOLD_FIRE_MS, type ButtonType, type ButtonDef } from './machineControls';
 import { showBtnHint } from './btnHint';
 import { BROWSER_SCHEDULER, HoldGesture, type HoldEnd } from './holdGesture';
+import { dispatchFromControl } from './actionTelemetry';
 import { emitTelemetry } from './ws/telemetry';
 
 defineOptions({ inheritAttrs: false });
@@ -133,7 +134,11 @@ const passAttrs = computed(() => {
     const orig = a.onClick;
     a = { ...a, onClick: (e: Event) => {
       if (busyWillDrop()) showHint('Busy — try again');
-      if (Array.isArray(orig)) orig.forEach((f: (e: Event) => void) => f(e)); else (orig as (e: Event) => void)(e);
+      // the handler runs with ITS gesture known (actionTelemetry: a command
+      // sent in it is bound to this click's press — passive, never changes it)
+      dispatchFromControl(e, () => {
+        if (Array.isArray(orig)) orig.forEach((f: (e: Event) => void) => f(e)); else (orig as (e: Event) => void)(e);
+      });
     } };
   }
   // Wrapped: class/style belong to the wrapper (it is the layout item now —
@@ -231,7 +236,8 @@ function onHoldPointerDown(e: PointerEvent) {
         return;
       }
       if (busyWillDrop()) showHint('Busy — try again');
-      callClickHandler(e);
+      // the hold's fire with its own pointerdown (actionTelemetry's binding)
+      dispatchFromControl(e, () => callClickHandler(e));
     },
     ended: (why, heldMs, gapMs) => {
       if (gesture === g) {

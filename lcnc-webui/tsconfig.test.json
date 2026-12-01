@@ -38,6 +38,7 @@
     "src/viewer/startDepPayloads.test.ts",
     "src/viewer/scrubBarWords.test.ts",
     "src/viewer/checkWiring.test.ts",
+    "src/MachineBtn.dispatch.test.ts",
     "src/viewer/insideCheck.test.ts",
     "src/shims.d.ts",
     "src/bundledFonts.test.ts",
