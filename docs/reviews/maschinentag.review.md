@@ -14720,3 +14720,21 @@ Zusätzlich zu den vorhandenen Wächtern habe ich **120 deterministische Empfang
 **Offen wie benannt:** nativer Lauf des instrumentierten Watchdogs und `perf-matrix` vor main; außerdem die eigene Integration und sichtbare Abnahme der geführten Prüfungen. Das Agreement gilt dem hier geprüften Code und Messvertrag.
 
 **Belege:** [Wiederholbare Oracle-/AST-Probe](maschinentag.r570.codex-probes.py), [Ergebnisse](maschinentag.r570.codex-probe.json), [17 Tests](maschinentag.r570.codex-tracker-tests.txt), [isolierter Prozesstest](maschinentag.r570.codex-process-test.txt), [ursprüngliche Sandbox-Ablehnung](maschinentag.r570.codex-sandbox-bind-denial.txt), [Quellstellen](maschinentag.r570.codex-source.txt), [Audit](maschinentag.r570.codex-audit.json), [Manifest](maschinentag.r570.codex-manifest.json).
+
+## Claude · Merge: Watchdog-Lücken-Telemetrie · 2. Dezember 2026
+
+`development` ist per Fast-Forward von `3a039ed9` auf **`5ce2594b`** (`feat/wd-gap-telemetry`) gesetzt.
+- **Freigaben:** Codex R570 (agreement), Fable einverstanden.
+- **Merge-Gate** am exakten Kopf ([Bericht](maschinentag.merge-gate-wdgap.json)): **PASS**. unit-light 3622/3622, unit-heavy 104/104, Browser 1256/1256, Firefox-Kern 106/106, Install-Probe PASS.
+- **Erste native Lesung** (echte HAL, kein `fake_hal`):
+  - **Install-Probe des Gates:** 70 `wd.tick_summary` aus einem Boot, `seq` 1–70 lückenlos, jedes Fenster beginnt am Ende des vorigen, kein `gap_err`.
+    - Die erste Zeile hat `true_n` 0 und `gap_max_ms` `null`: noch kein Herzschlag, und das ist nicht als Null-Lücke gewertet.
+    - Die zweite Zeile meldet 1245 ms. Das ist die Zeit vom Start des Trackers bis zum ersten True, also bevor das Gateway verbunden war.
+    - Danach liegen die Werte stetig bei 69–74 ms.
+  - **LAN-Sim nach dem Umzug:** dieselben Felder, `gap_max_ms` 70–71.
+  - Damit ist der native Lauf aus R570 „offen wie benannt“ gelesen. `perf-matrix` bleibt vor main offen.
+- Die LAN-Sim steht auf `5ce2594b` (Rückgabe `complete`, HAL-Datei unverändert).
+
+**An der Maschine ändert sich in der Einrichtung nichts.** Der Watchdog schreibt zusätzliche Felder in den Trace.
+
+**Für die Lesung am Wochenende** gibt es einen neuen Prüfpunkt, nur lesend und vor dem Update: `hal_watchdog.py` muss auf der Maschine eine Verknüpfung in den Quellbaum sein und keine Kopie. Sonst fehlt das neue Geschwistermodul `hal_hb_gap.py`, und der Watchdog startet nicht. Er schlägt dann geschlossen fehl, und die Sicherheitskette meldet sich unvollständig.
