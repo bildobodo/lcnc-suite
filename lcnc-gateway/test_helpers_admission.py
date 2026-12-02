@@ -267,10 +267,19 @@ class TestWatchdogGapTelemetry(_HelperHarness):
         self.assertGreaterEqual(last["last_true_ns"], trues[-1]["t"] * 1e9 - 2_000)   # stamped after the write
         self.assertLessEqual(last["last_true_ns"], mark)
         self.assertGreaterEqual(last["open_gap_ms"], (last["t1_ns"] - last["last_true_ns"]) / 1e6)
+        # The summary in which B's first True landed carries the whole gap
+        # from A's last True. A journal time is read before the journal's
+        # file write, the stamp after it: a few ms of margin for that.
         across = (first_b["t"] - last_a["t"]) * 1000
         self.assertGreater(across, 400)
-        self.assertGreaterEqual(max(r["gap_max_ms"] or 0 for r in rows), across - 0.01,
-                                "the gap across the reconnect was cut")
+        n_a = sum(1 for w in trues if w["t"] <= last_a["t"])
+        counted = 0
+        for landed in rows:
+            counted += landed["true_n"]
+            if counted > n_a:
+                break
+        self.assertGreater(counted, n_a)
+        self.assertGreaterEqual(landed["gap_max_ms"], across - 5, "the gap across the reconnect was cut")
         ended = [r["gap_max_ms"] for r in rows if r["true_n"]]
         self.assertTrue(ended and all(isinstance(g, int) and g > 0 for g in ended), rows)
         self.assertTrue(all(r["gap_max_ms"] is None for r in rows if not r["true_n"]), rows)
