@@ -1,0 +1,1491 @@
+{
+  "session": {
+    "device": "@only",
+    "build": "index-CMjLQ_KV.js",
+    "target": "vm",
+    "started": 1796237918.6125946,
+    "declared_max_samples": 2000000000
+  },
+  "phases": [
+    {
+      "name": "baseline-idle",
+      "kind": "idle",
+      "mode": "baseline",
+      "attempt": 1,
+      "window": {
+        "ok": true,
+        "window": [
+          1796238222640.636,
+          1796238266955.6277
+        ],
+        "ms": 44315.0
+      },
+      "binding": {
+        "ok": true,
+        "why": null,
+        "pairs_before": 10,
+        "later_checked": 55,
+        "theta": [
+          -1793072737440.9,
+          -1793072737313.7
+        ]
+      },
+      "visible": {
+        "rows": {
+          "overlapping": 16,
+          "visible": 16,
+          "interior": 14,
+          "chained_and_covered": true
+        },
+        "status_age_ms": {
+          "all": {
+            "n": 239,
+            "p50": 20.0,
+            "p95": 26.0,
+            "p99": 26.0
+          },
+          "interior": {
+            "n": 209,
+            "p50": 20.0,
+            "p95": 26.0,
+            "p99": 26.0
+          },
+          "max": 35.8,
+          "target_p95_lt_50": "met",
+          "is": "an upper bound (the receipt at its earliest page time)"
+        },
+        "status_cadence_ms": {
+          "n": 239,
+          "p50": 210.0,
+          "p95": 220.0,
+          "p99": 220.0,
+          "max": 219.7,
+          "frames": 239
+        },
+        "input_delay_ms": {
+          "presses": 0,
+          "n": 0,
+          "max": 0,
+          "slow_to_paint_16ms": {
+            "n": 0,
+            "max": 0
+          }
+        },
+        "frames_per_s": 99.8,
+        "renders_per_s": 0.0,
+        "raf_gap_max_ms": 96.3,
+        "main_thread_late_max_ms": 9.2,
+        "stalls": {
+          "rows": 2,
+          "over_150ms": 0,
+          "max_gap_ms": 25.5,
+          "long_tasks": 0,
+          "lt_max_ms": 0,
+          "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+        },
+        "holds_refused": 0,
+        "holds_refused_unstamped": 0
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "watchdog": {
+        "status": "not proven",
+        "why": "no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows its own write errors (hal_watchdog.py _hb_recv_print) \u2014 a missing line proves no gap-free phase (R567); the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 75,
+        "target_lt_201": true,
+        "chain": 132,
+        "clock_check_ms": [
+          0.005,
+          0.026
+        ]
+      },
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "baseline-camera",
+      "kind": "camera",
+      "mode": "baseline",
+      "attempt": 1,
+      "window": {
+        "ok": true,
+        "window": [
+          1796238274173.1,
+          1796238297321.6
+        ],
+        "gestures": 1,
+        "changes": 1374,
+        "activity_ms": 23101.2,
+        "intervals": [
+          [
+            1796238274219.9,
+            1796238297321.1
+          ]
+        ],
+        "gaps_ms": [],
+        "enough_activity": true
+      },
+      "binding": {
+        "ok": true,
+        "why": null,
+        "pairs_before": 10,
+        "later_checked": 33,
+        "theta": [
+          -1793072737441.7,
+          -1793072737424.9
+        ]
+      },
+      "visible": {
+        "rows": {
+          "overlapping": 9,
+          "visible": 9,
+          "interior": 7,
+          "chained_and_covered": true
+        },
+        "status_age_ms": {
+          "all": {
+            "n": 134,
+            "p50": 20.0,
+            "p95": 26.0,
+            "p99": 26.0
+          },
+          "interior": {
+            "n": 104,
+            "p50": 20.0,
+            "p95": 26.0,
+            "p99": 26.0
+          },
+          "max": 52.8,
+          "target_p95_lt_50": "met",
+          "is": "an upper bound (the receipt at its earliest page time)"
+        },
+        "status_cadence_ms": {
+          "n": 134,
+          "p50": 210.0,
+          "p95": 220.0,
+          "p99": 220.0,
+          "max": 239.6,
+          "frames": 134
+        },
+        "input_delay_ms": {
+          "presses": 1,
+          "n": 1,
+          "p50": 20.0,
+          "p95": 20.0,
+          "p99": 20.0,
+          "max": 19.4,
+          "slow_to_paint_16ms": {
+            "n": 1,
+            "p50": 66.0,
+            "p95": 66.0,
+            "p99": 66.0,
+            "max": 64
+          }
+        },
+        "frames_per_s": 99.8,
+        "renders_per_s": 59.8,
+        "raf_gap_max_ms": 73.1,
+        "main_thread_late_max_ms": 59.2,
+        "stalls": {
+          "rows": 2,
+          "over_150ms": 0,
+          "max_gap_ms": 67.2,
+          "long_tasks": 1,
+          "lt_max_ms": 65,
+          "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+        },
+        "holds_refused": 0,
+        "holds_refused_unstamped": 0
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "watchdog": {
+        "status": "not proven",
+        "why": "no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows its own write errors (hal_watchdog.py _hb_recv_print) \u2014 a missing line proves no gap-free phase (R567); the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 72,
+        "target_lt_201": true,
+        "chain": 69,
+        "clock_check_ms": [
+          0.005,
+          0.013
+        ]
+      },
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "baseline-dialog",
+      "kind": "dialog",
+      "mode": "baseline",
+      "attempt": 1,
+      "window": {
+        "ok": true,
+        "window": [
+          1796238310076.8,
+          1796238336016
+        ],
+        "title": "Settings",
+        "id": "dlg-v-46"
+      },
+      "binding": {
+        "ok": true,
+        "why": null,
+        "pairs_before": 10,
+        "later_checked": 36,
+        "theta": [
+          -1793072737442.2,
+          -1793072737428.0
+        ]
+      },
+      "visible": {
+        "rows": {
+          "overlapping": 10,
+          "visible": 10,
+          "interior": 8,
+          "chained_and_covered": true
+        },
+        "status_age_ms": {
+          "all": {
+            "n": 149,
+            "p50": 22.0,
+            "p95": 26.0,
+            "p99": 34.0
+          },
+          "interior": {
+            "n": 119,
+            "p50": 22.0,
+            "p95": 26.0,
+            "p99": 28.0
+          },
+          "max": 35.6,
+          "target_p95_lt_50": "met",
+          "is": "an upper bound (the receipt at its earliest page time)"
+        },
+        "status_cadence_ms": {
+          "n": 149,
+          "p50": 210.0,
+          "p95": 220.0,
+          "p99": 220.0,
+          "max": 213.3,
+          "frames": 149
+        },
+        "input_delay_ms": {
+          "presses": 2,
+          "n": 2,
+          "p50": 4.0,
+          "p95": 4.0,
+          "p99": 4.0,
+          "max": 3.6,
+          "slow_to_paint_16ms": {
+            "n": 2,
+            "p50": 34.0,
+            "p95": 34.0,
+            "p99": 34.0,
+            "max": 32
+          }
+        },
+        "frames_per_s": 100.0,
+        "renders_per_s": 0.0,
+        "raf_gap_max_ms": 23.4,
+        "main_thread_late_max_ms": 26.7,
+        "stalls": {
+          "rows": 1,
+          "over_150ms": 0,
+          "max_gap_ms": 34.7,
+          "long_tasks": 0,
+          "lt_max_ms": 0,
+          "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+        },
+        "holds_refused": 0,
+        "holds_refused_unstamped": 0
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "watchdog": {
+        "status": "not proven",
+        "why": "no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows its own write errors (hal_watchdog.py _hb_recv_print) \u2014 a missing line proves no gap-free phase (R567); the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 74,
+        "target_lt_201": true,
+        "chain": 78,
+        "clock_check_ms": [
+          0.005,
+          0.011
+        ]
+      },
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "baseline-run-camera",
+      "kind": "run_camera",
+      "mode": "baseline",
+      "attempt": 1,
+      "window": {
+        "ok": true,
+        "window": [
+          1796238349803.8,
+          1796238380196.8
+        ],
+        "gestures": 1,
+        "changes": 1815,
+        "activity_ms": 30325.7,
+        "intervals": [
+          [
+            1796238349803.9,
+            1796238380129.6
+          ]
+        ],
+        "gaps_ms": [],
+        "enough_activity": true
+      },
+      "binding": {
+        "ok": true,
+        "why": null,
+        "pairs_before": 11,
+        "later_checked": 40,
+        "theta": [
+          -1793072737442.8,
+          -1793072737426.0
+        ]
+      },
+      "visible": {
+        "rows": {
+          "overlapping": 11,
+          "visible": 11,
+          "interior": 9,
+          "chained_and_covered": true
+        },
+        "status_age_ms": {
+          "all": {
+            "n": 963,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "interior": {
+            "n": 787,
+            "p50": 20.0,
+            "p95": 26.0,
+            "p99": 26.0
+          },
+          "max": 25.5,
+          "target_p95_lt_50": "met",
+          "is": "an upper bound (the receipt at its earliest page time)"
+        },
+        "status_cadence_ms": {
+          "n": 963,
+          "p50": 32.0,
+          "p95": 42.0,
+          "p99": 42.0,
+          "max": 41.6,
+          "frames": 963
+        },
+        "input_delay_ms": {
+          "presses": 2,
+          "n": 2,
+          "p50": 6.0,
+          "p95": 13.0,
+          "p99": 13.0,
+          "max": 12.7,
+          "slow_to_paint_16ms": {
+            "n": 2,
+            "p50": 34.0,
+            "p95": 50.0,
+            "p99": 50.0,
+            "max": 48
+          }
+        },
+        "frames_per_s": 100.0,
+        "renders_per_s": 71.6,
+        "raf_gap_max_ms": 12.1,
+        "main_thread_late_max_ms": 8.9,
+        "stalls": {
+          "rows": 2,
+          "over_150ms": 0,
+          "max_gap_ms": 21.6,
+          "long_tasks": 0,
+          "lt_max_ms": 0,
+          "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+        },
+        "holds_refused": 0,
+        "holds_refused_unstamped": 0
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "watchdog": {
+        "status": "not proven",
+        "why": "no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows its own write errors (hal_watchdog.py _hb_recv_print) \u2014 a missing line proves no gap-free phase (R567); the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 76,
+        "target_lt_201": true,
+        "chain": 90,
+        "clock_check_ms": [
+          0.005,
+          0.018
+        ]
+      },
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "check-idle",
+      "kind": "idle",
+      "mode": "check",
+      "attempt": 1,
+      "window": {
+        "ok": true,
+        "window": [
+          1796238445375.5232,
+          1796238489524.9436
+        ],
+        "ms": 44149.4
+      },
+      "binding": {
+        "ok": true,
+        "why": null,
+        "pairs_before": 10,
+        "later_checked": 54,
+        "theta": [
+          -1793072737444.2,
+          -1793072737430.8
+        ]
+      },
+      "visible": {
+        "rows": {
+          "overlapping": 16,
+          "visible": 16,
+          "interior": 14,
+          "chained_and_covered": true
+        },
+        "status_age_ms": {
+          "all": {
+            "n": 1396,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "interior": {
+            "n": 1223,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "max": 25.1,
+          "target_p95_lt_50": "met",
+          "is": "an upper bound (the receipt at its earliest page time)"
+        },
+        "status_cadence_ms": {
+          "n": 1396,
+          "p50": 32.0,
+          "p95": 42.0,
+          "p99": 42.0,
+          "max": 41.1,
+          "frames": 1396
+        },
+        "input_delay_ms": {
+          "presses": 0,
+          "n": 0,
+          "max": 0,
+          "slow_to_paint_16ms": {
+            "n": 0,
+            "max": 0
+          }
+        },
+        "frames_per_s": 100.0,
+        "renders_per_s": 0.0,
+        "raf_gap_max_ms": 12.1,
+        "main_thread_late_max_ms": 5,
+        "stalls": {
+          "rows": 2,
+          "over_150ms": 0,
+          "max_gap_ms": 63.4,
+          "long_tasks": 0,
+          "lt_max_ms": 0,
+          "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+        },
+        "holds_refused": 0,
+        "holds_refused_unstamped": 0
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "watchdog": {
+        "status": "not proven",
+        "why": "no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows its own write errors (hal_watchdog.py _hb_recv_print) \u2014 a missing line proves no gap-free phase (R567); the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 77,
+        "target_lt_201": true,
+        "chain": 131,
+        "clock_check_ms": [
+          0.007,
+          0.031
+        ]
+      },
+      "load": {
+        "request": 6,
+        "run_gen": null,
+        "req_kind": "idle",
+        "k": 2,
+        "resolution": "1 s on source times \u2014 no gapless compute time",
+        "verdict": "proven",
+        "shards": [
+          {
+            "shard": 0,
+            "instance": "1eg0prk1",
+            "relation": [
+              -3.4,
+              18.1,
+              4
+            ],
+            "delivery": {
+              "within": 1002,
+              "unclear": 0,
+              "backlog": 0
+            },
+            "worst_age_ms": [
+              -1.6,
+              19.9
+            ],
+            "largest_step_gap_ms": 67.8,
+            "steps": 981,
+            "lost_words": 0,
+            "verdict": "proven"
+          },
+          {
+            "shard": 1,
+            "instance": "w1iu2ibf",
+            "relation": [
+              -3.3,
+              12.8,
+              4
+            ],
+            "delivery": {
+              "within": 992,
+              "unclear": 0,
+              "backlog": 0
+            },
+            "worst_age_ms": [
+              -1.4,
+              14.7
+            ],
+            "largest_step_gap_ms": 63.4,
+            "steps": 972,
+            "lost_words": 0,
+            "verdict": "proven"
+          }
+        ]
+      },
+      "cap": {
+        "request": 6,
+        "read": true,
+        "max_samples": 2000000000
+      },
+      "deviation": {
+        "max_samples": 2000000000,
+        "from": "product configuration"
+      },
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "check-camera",
+      "kind": "camera",
+      "mode": "check",
+      "attempt": 1,
+      "window": {
+        "ok": true,
+        "window": [
+          1796238505950.4,
+          1796238541888.9
+        ],
+        "gestures": 1,
+        "changes": 2140,
+        "activity_ms": 35901.2,
+        "intervals": [
+          [
+            1796238505966.9,
+            1796238541868.1
+          ]
+        ],
+        "gaps_ms": [],
+        "enough_activity": true
+      },
+      "binding": {
+        "ok": true,
+        "why": null,
+        "pairs_before": 10,
+        "later_checked": 46,
+        "theta": [
+          -1793072737445.2,
+          -1793072737430.7
+        ]
+      },
+      "visible": {
+        "rows": {
+          "overlapping": 13,
+          "visible": 13,
+          "interior": 11,
+          "chained_and_covered": true
+        },
+        "status_age_ms": {
+          "all": {
+            "n": 1132,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "interior": {
+            "n": 958,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "max": 25.1,
+          "target_p95_lt_50": "met",
+          "is": "an upper bound (the receipt at its earliest page time)"
+        },
+        "status_cadence_ms": {
+          "n": 1132,
+          "p50": 32.0,
+          "p95": 42.0,
+          "p99": 42.0,
+          "max": 41.2,
+          "frames": 1132
+        },
+        "input_delay_ms": {
+          "presses": 1,
+          "n": 1,
+          "p50": 3.0,
+          "p95": 3.0,
+          "p99": 3.0,
+          "max": 2.1,
+          "slow_to_paint_16ms": {
+            "n": 1,
+            "p50": 42.0,
+            "p95": 42.0,
+            "p99": 42.0,
+            "max": 40
+          }
+        },
+        "frames_per_s": 100.0,
+        "renders_per_s": 59.5,
+        "raf_gap_max_ms": 18.1,
+        "main_thread_late_max_ms": 5.2,
+        "stalls": {
+          "rows": 2,
+          "over_150ms": 0,
+          "max_gap_ms": 58,
+          "long_tasks": 0,
+          "lt_max_ms": 0,
+          "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+        },
+        "holds_refused": 0,
+        "holds_refused_unstamped": 0
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "watchdog": {
+        "status": "not proven",
+        "why": "no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows its own write errors (hal_watchdog.py _hb_recv_print) \u2014 a missing line proves no gap-free phase (R567); the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 77,
+        "target_lt_201": true,
+        "chain": 107,
+        "clock_check_ms": [
+          0.008,
+          0.068
+        ]
+      },
+      "load": {
+        "request": 9,
+        "run_gen": null,
+        "req_kind": "idle",
+        "k": 2,
+        "resolution": "1 s on source times \u2014 no gapless compute time",
+        "verdict": "proven",
+        "shards": [
+          {
+            "shard": 0,
+            "instance": "1eg0prk1",
+            "relation": [
+              -3.2,
+              5.2,
+              16
+            ],
+            "delivery": {
+              "within": 818,
+              "unclear": 0,
+              "backlog": 0
+            },
+            "worst_age_ms": [
+              -0.8,
+              7.6
+            ],
+            "largest_step_gap_ms": 67.5,
+            "steps": 797,
+            "lost_words": 0,
+            "verdict": "proven"
+          },
+          {
+            "shard": 1,
+            "instance": "w1iu2ibf",
+            "relation": [
+              -3.2,
+              5.3,
+              16
+            ],
+            "delivery": {
+              "within": 810,
+              "unclear": 0,
+              "backlog": 0
+            },
+            "worst_age_ms": [
+              -0.3,
+              8.2
+            ],
+            "largest_step_gap_ms": 68.2,
+            "steps": 789,
+            "lost_words": 0,
+            "verdict": "proven"
+          }
+        ]
+      },
+      "cap": {
+        "request": 9,
+        "read": true,
+        "max_samples": 2000000000
+      },
+      "deviation": {
+        "max_samples": 2000000000,
+        "from": "product configuration"
+      },
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "check-dialog",
+      "kind": "dialog",
+      "mode": "check",
+      "attempt": 1,
+      "window": {
+        "ok": true,
+        "window": [
+          1796238564786.8,
+          1796238593969.4
+        ],
+        "title": "Settings",
+        "id": "dlg-v-92"
+      },
+      "binding": {
+        "ok": true,
+        "why": null,
+        "pairs_before": 10,
+        "later_checked": 39,
+        "theta": [
+          -1793072737446.2,
+          -1793072737431.9
+        ]
+      },
+      "visible": {
+        "rows": {
+          "overlapping": 11,
+          "visible": 11,
+          "interior": 9,
+          "chained_and_covered": true
+        },
+        "status_age_ms": {
+          "all": {
+            "n": 963,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "interior": {
+            "n": 788,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "max": 29.8,
+          "target_p95_lt_50": "met",
+          "is": "an upper bound (the receipt at its earliest page time)"
+        },
+        "status_cadence_ms": {
+          "n": 963,
+          "p50": 32.0,
+          "p95": 42.0,
+          "p99": 42.0,
+          "max": 41.1,
+          "frames": 963
+        },
+        "input_delay_ms": {
+          "presses": 2,
+          "n": 2,
+          "p50": 2.0,
+          "p95": 2.0,
+          "p99": 2.0,
+          "max": 1.6,
+          "slow_to_paint_16ms": {
+            "n": 2,
+            "p50": 42.0,
+            "p95": 42.0,
+            "p99": 42.0,
+            "max": 40
+          }
+        },
+        "frames_per_s": 100.0,
+        "renders_per_s": 0.0,
+        "raf_gap_max_ms": 13.3,
+        "main_thread_late_max_ms": 15.8,
+        "stalls": {
+          "rows": 2,
+          "over_150ms": 0,
+          "max_gap_ms": 34.2,
+          "long_tasks": 0,
+          "lt_max_ms": 0,
+          "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+        },
+        "holds_refused": 0,
+        "holds_refused_unstamped": 0
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "watchdog": {
+        "status": "not proven",
+        "why": "no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows its own write errors (hal_watchdog.py _hb_recv_print) \u2014 a missing line proves no gap-free phase (R567); the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 74,
+        "target_lt_201": true,
+        "chain": 87,
+        "clock_check_ms": [
+          0.008,
+          0.102
+        ]
+      },
+      "load": {
+        "request": 12,
+        "run_gen": null,
+        "req_kind": "idle",
+        "k": 2,
+        "resolution": "1 s on source times \u2014 no gapless compute time",
+        "verdict": "proven",
+        "shards": [
+          {
+            "shard": 0,
+            "instance": "1eg0prk1",
+            "relation": [
+              -3.2,
+              5.2,
+              28
+            ],
+            "delivery": {
+              "within": 670,
+              "unclear": 0,
+              "backlog": 0
+            },
+            "worst_age_ms": [
+              -0.3,
+              8.1
+            ],
+            "largest_step_gap_ms": 54.0,
+            "steps": 649,
+            "lost_words": 0,
+            "verdict": "proven"
+          },
+          {
+            "shard": 1,
+            "instance": "w1iu2ibf",
+            "relation": [
+              -3.2,
+              5.3,
+              28
+            ],
+            "delivery": {
+              "within": 662,
+              "unclear": 0,
+              "backlog": 0
+            },
+            "worst_age_ms": [
+              -0.4,
+              8.1
+            ],
+            "largest_step_gap_ms": 55.3,
+            "steps": 641,
+            "lost_words": 0,
+            "verdict": "proven"
+          }
+        ]
+      },
+      "cap": {
+        "request": 12,
+        "read": true,
+        "max_samples": 2000000000
+      },
+      "deviation": {
+        "max_samples": 2000000000,
+        "from": "product configuration"
+      },
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "check-run-camera",
+      "kind": "run_camera",
+      "mode": "check",
+      "attempt": 1,
+      "window": {
+        "ok": true,
+        "window": [
+          1796238603934,
+          1796238634299.8
+        ],
+        "gestures": 1,
+        "changes": 1815,
+        "activity_ms": 30350.6,
+        "intervals": [
+          [
+            1796238603934.2,
+            1796238634284.8
+          ]
+        ],
+        "gaps_ms": [],
+        "enough_activity": true
+      },
+      "binding": {
+        "ok": true,
+        "why": null,
+        "pairs_before": 10,
+        "later_checked": 40,
+        "theta": [
+          -1793072737446.8,
+          -1793072737430.7
+        ]
+      },
+      "visible": {
+        "rows": {
+          "overlapping": 11,
+          "visible": 11,
+          "interior": 9,
+          "chained_and_covered": true
+        },
+        "status_age_ms": {
+          "all": {
+            "n": 958,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "interior": {
+            "n": 783,
+            "p50": 20.0,
+            "p95": 24.0,
+            "p99": 26.0
+          },
+          "max": 29.2,
+          "target_p95_lt_50": "met",
+          "is": "an upper bound (the receipt at its earliest page time)"
+        },
+        "status_cadence_ms": {
+          "n": 958,
+          "p50": 32.0,
+          "p95": 42.0,
+          "p99": 42.0,
+          "max": 50.9,
+          "frames": 958
+        },
+        "input_delay_ms": {
+          "presses": 1,
+          "n": 1,
+          "p50": 5.0,
+          "p95": 5.0,
+          "p99": 5.0,
+          "max": 4.7,
+          "slow_to_paint_16ms": {
+            "n": 1,
+            "p50": 42.0,
+            "p95": 42.0,
+            "p99": 42.0,
+            "max": 40
+          }
+        },
+        "frames_per_s": 100.0,
+        "renders_per_s": 71.2,
+        "raf_gap_max_ms": 17.1,
+        "main_thread_late_max_ms": 16.8,
+        "stalls": {
+          "rows": 2,
+          "over_150ms": 0,
+          "max_gap_ms": 34.2,
+          "long_tasks": 0,
+          "lt_max_ms": 0,
+          "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+        },
+        "holds_refused": 0,
+        "holds_refused_unstamped": 0
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "watchdog": {
+        "status": "not proven",
+        "why": "no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows its own write errors (hal_watchdog.py _hb_recv_print) \u2014 a missing line proves no gap-free phase (R567); the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 83,
+        "target_lt_201": true,
+        "chain": 90,
+        "clock_check_ms": [
+          0.008,
+          0.028
+        ]
+      },
+      "load": {
+        "request": 14,
+        "run_gen": 1,
+        "req_kind": "run",
+        "k": 2,
+        "resolution": "1 s on source times \u2014 no gapless compute time",
+        "verdict": "proven",
+        "shards": [
+          {
+            "shard": 0,
+            "instance": "1eg0prk1",
+            "relation": [
+              -3.2,
+              5.2,
+              36
+            ],
+            "delivery": {
+              "within": 1250,
+              "unclear": 0,
+              "backlog": 0
+            },
+            "worst_age_ms": [
+              2.9,
+              11.3
+            ],
+            "largest_step_gap_ms": 35.4,
+            "steps": 1211,
+            "lost_words": 0,
+            "verdict": "proven"
+          },
+          {
+            "shard": 1,
+            "instance": "w1iu2ibf",
+            "relation": [
+              -3.2,
+              5.3,
+              36
+            ],
+            "delivery": {
+              "within": 1223,
+              "unclear": 0,
+              "backlog": 0
+            },
+            "worst_age_ms": [
+              2.9,
+              11.4
+            ],
+            "largest_step_gap_ms": 35.8,
+            "steps": 1185,
+            "lost_words": 0,
+            "verdict": "proven"
+          }
+        ]
+      },
+      "cap": {
+        "request": 14,
+        "read": true,
+        "max_samples": 2000000000
+      },
+      "deviation": {
+        "max_samples": 2000000000,
+        "from": "product configuration"
+      },
+      "status": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    }
+  ],
+  "actions": [
+    {
+      "step": "baseline-pause",
+      "action": "pause",
+      "req_id": "tnmqgk-11",
+      "outcome": "done",
+      "via": "pointer",
+      "attribution": "not proven: a programmed pause (M0/M1) or another client's pause give the same paused state",
+      "ms": {
+        "down_to_up": 96.2,
+        "down_to_fire": 100.6,
+        "fire_to_sent_seen": 6.3,
+        "fire_to_reply": 24.1,
+        "fire_to_status_adopted": 63.9
+      },
+      "first_adoption": {
+        "fire_to_adopted_ms": 34.8,
+        "selected": false
+      },
+      "recorded_after_fire": "yes",
+      "observation": "next",
+      "observation_gen": 3732,
+      "recording_bound_after_fire_ms": [
+        12.5,
+        62.2
+      ],
+      "measurement_valid": true,
+      "why_not": [],
+      "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+    },
+    {
+      "step": "baseline-abort",
+      "action": "abort",
+      "req_id": "tnmqgk-13",
+      "outcome": "done",
+      "via": "pointer",
+      "attribution": "not proven: a natural end of the program or another client's abort give the same idle",
+      "ms": {
+        "down_to_up": 74.7,
+        "down_to_fire": 80.0,
+        "fire_to_sent_seen": 6.9,
+        "fire_to_reply": 66.7,
+        "fire_to_status_adopted": 104.7
+      },
+      "first_adoption": {
+        "fire_to_adopted_ms": 75.6,
+        "selected": false
+      },
+      "recorded_after_fire": "yes",
+      "observation": "next",
+      "observation_gen": 3990,
+      "recording_bound_after_fire_ms": [
+        57.8,
+        106.4
+      ],
+      "measurement_valid": true,
+      "why_not": [],
+      "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+    },
+    {
+      "step": "check-pause",
+      "action": "pause",
+      "req_id": "tnmqgk-19",
+      "outcome": "done",
+      "via": "pointer",
+      "attribution": "not proven: a programmed pause (M0/M1) or another client's pause give the same paused state",
+      "ms": {
+        "down_to_up": 111.2,
+        "down_to_fire": 112.4,
+        "fire_to_sent_seen": 3.8,
+        "fire_to_reply": 23.4,
+        "fire_to_status_adopted": 62.2
+      },
+      "first_adoption": {
+        "fire_to_adopted_ms": 31.8,
+        "selected": false
+      },
+      "recorded_after_fire": "yes",
+      "observation": "next",
+      "observation_gen": 11075,
+      "recording_bound_after_fire_ms": [
+        9.1,
+        62.9
+      ],
+      "measurement_valid": true,
+      "why_not": [],
+      "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+    },
+    {
+      "step": "check-abort",
+      "action": "abort",
+      "req_id": "tnmqgk-20",
+      "outcome": "done",
+      "via": "pointer",
+      "attribution": "not proven: a natural end of the program or another client's abort give the same idle",
+      "ms": {
+        "down_to_up": 135.0,
+        "down_to_fire": 136.0,
+        "fire_to_sent_seen": 3.4,
+        "fire_to_reply": 63.6,
+        "fire_to_status_adopted": 100.6
+      },
+      "first_adoption": {
+        "fire_to_adopted_ms": 70.9,
+        "selected": false
+      },
+      "recorded_after_fire": "yes",
+      "observation": "next",
+      "observation_gen": 11378,
+      "recording_bound_after_fire_ms": [
+        56.8,
+        104.8
+      ],
+      "measurement_valid": true,
+      "why_not": [],
+      "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+    }
+  ],
+  "truncated_browser_rows": {
+    "n": 0,
+    "tags": []
+  },
+  "notes": [
+    {
+      "name": "prep",
+      "kind": "prep",
+      "before": {
+        "is_estop": true,
+        "is_enabled": false,
+        "homed_joints": [
+          false,
+          false,
+          false
+        ],
+        "interp_state": 1,
+        "task_mode": 1
+      },
+      "after": {
+        "is_estop": false,
+        "is_enabled": true,
+        "homed_joints": [
+          true,
+          true,
+          true
+        ],
+        "interp_state": 1,
+        "task_mode": 1
+      },
+      "g": 3165185570.849972
+    },
+    {
+      "name": "fixture-000.ngc",
+      "kind": "fixture",
+      "space": "/home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac",
+      "path": "/home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac/fixture-000.ngc",
+      "digest": "9123c672907facdfadf16501eb8195d4d302aa2a8163457711d0ded68afc8d7c"
+    },
+    {
+      "name": "bind",
+      "page": "h9gl1atx",
+      "conn": 2,
+      "builds": [
+        "index-CMjLQ_KV.js"
+      ],
+      "g": 3165187249.60575
+    },
+    {
+      "name": "cap",
+      "kind": "cap",
+      "declared_max_samples": 2000000000,
+      "why": "before the baseline",
+      "g": 3165187250.0727034
+    },
+    {
+      "name": "baseline-sim",
+      "kind": "sim",
+      "mode": "baseline",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165187250.371325,
+      "g1": 3165487412.399736,
+      "outcome": "confirmed"
+    },
+    {
+      "name": "baseline-run",
+      "kind": "run",
+      "mode": "baseline",
+      "page": "h9gl1atx",
+      "g0": 3165604066.0181217,
+      "run_id": 1,
+      "started_g": 3165604787.62271,
+      "outcome": "running"
+    },
+    {
+      "name": "check-sim",
+      "kind": "sim",
+      "mode": "check",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165673094.472712,
+      "g1": 3165686660.856642,
+      "outcome": "confirmed"
+    },
+    {
+      "name": "check-idle-1-renew",
+      "kind": "renew",
+      "page": "h9gl1atx",
+      "g0": 3165686661.3010097,
+      "g1": 3165709976.9137363,
+      "renewal": 1,
+      "request": 6,
+      "older_quiet": true,
+      "relations_narrow": true,
+      "outcome": "computing"
+    },
+    {
+      "name": "check-camera-1-renew",
+      "kind": "renew",
+      "page": "h9gl1atx",
+      "g0": 3165754100.216701,
+      "g1": 3165764106.892353,
+      "renewal": 2,
+      "request": 9,
+      "older_quiet": true,
+      "relations_narrow": true,
+      "outcome": "computing"
+    },
+    {
+      "name": "check-dialog-1-renew",
+      "kind": "renew",
+      "page": "h9gl1atx",
+      "g0": 3165812722.0826077,
+      "g1": 3165822737.74731,
+      "renewal": 3,
+      "request": 12,
+      "older_quiet": true,
+      "relations_narrow": true,
+      "outcome": "computing"
+    },
+    {
+      "name": "check-run",
+      "kind": "run",
+      "mode": "check",
+      "page": "h9gl1atx",
+      "g0": 3165861024.763846,
+      "run_id": 2,
+      "started_g": 3165861597.583428,
+      "outcome": "running"
+    },
+    {
+      "name": "withdraw",
+      "kind": "withdraw",
+      "page": "h9gl1atx",
+      "g0": 3165926486.4904943,
+      "g1": 3165936850.747803,
+      "new_page": "u9mj8yj9",
+      "outcome": "reloaded"
+    },
+    {
+      "name": "fixture-left",
+      "kind": "fixture",
+      "outcome": "left in place: /home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac (4 publication(s)) \u2014 remove it deliberately after the session",
+      "space": "/home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac"
+    }
+  ],
+  "withdrawn": {
+    "withdrawn": true,
+    "new_pages": [
+      "u9mj8yj9"
+    ],
+    "after_g": 3165922478.1469
+  },
+  "summary": {
+    "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+    "return": "complete",
+    "isolation": "changed (found): nc_files changed; settings changed \u2014 not resolved to files (the hashes are per area)",
+    "isolation_expectation": "expected beforehand on the operator's own config: the var file and the tool table (homing, G43.1, the run) and settings.json (the device's switch) \u2014 an expectation, NOT a classification of the changes found above",
+    "fixture_space": "left in place: /home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac (4 publication(s)) \u2014 remove it deliberately after the session"
+  },
+  "browser": [
+    {
+      "page": "h9gl1atx",
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "cores": null,
+      "renderer": null,
+      "viewport": null,
+      "dpr": null,
+      "build": null
+    },
+    {
+      "page": "h9gl1atx",
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "cores": 10,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+      "viewport": [
+        1720,
+        1170
+      ],
+      "dpr": 1,
+      "build": "index-CMjLQ_KV.js"
+    }
+  ]
+}

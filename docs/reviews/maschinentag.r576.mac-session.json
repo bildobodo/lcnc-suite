@@ -1,0 +1,359 @@
+{
+  "target": "vm",
+  "device": "@only",
+  "build": "index-CMjLQ_KV.js",
+  "started": 1796237918.6125946,
+  "declared_max_samples": 2000000000,
+  "page": "h9gl1atx",
+  "conn": 2,
+  "breach": null,
+  "steps": [
+    {
+      "name": "prep",
+      "kind": "prep",
+      "before": {
+        "is_estop": true,
+        "is_enabled": false,
+        "homed_joints": [
+          false,
+          false,
+          false
+        ],
+        "interp_state": 1,
+        "task_mode": 1
+      },
+      "after": {
+        "is_estop": false,
+        "is_enabled": true,
+        "homed_joints": [
+          true,
+          true,
+          true
+        ],
+        "interp_state": 1,
+        "task_mode": 1
+      },
+      "g": 3165185570.849972
+    },
+    {
+      "name": "fixture-000.ngc",
+      "kind": "fixture",
+      "space": "/home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac",
+      "path": "/home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac/fixture-000.ngc",
+      "digest": "9123c672907facdfadf16501eb8195d4d302aa2a8163457711d0ded68afc8d7c"
+    },
+    {
+      "name": "bind",
+      "page": "h9gl1atx",
+      "conn": 2,
+      "builds": [
+        "index-CMjLQ_KV.js"
+      ],
+      "g": 3165187249.60575
+    },
+    {
+      "name": "cap",
+      "kind": "cap",
+      "declared_max_samples": 2000000000,
+      "why": "before the baseline",
+      "g": 3165187250.0727034
+    },
+    {
+      "name": "baseline-sim",
+      "kind": "sim",
+      "mode": "baseline",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165187250.371325,
+      "g1": 3165487412.399736,
+      "outcome": "confirmed"
+    },
+    {
+      "name": "baseline-idle",
+      "kind": "idle",
+      "mode": "baseline",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165487413.1856833,
+      "g1": 3165527513.7426143,
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      },
+      "outcome": "admitted"
+    },
+    {
+      "name": "baseline-camera",
+      "kind": "camera",
+      "mode": "baseline",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165531526.733142,
+      "g1": 3165564160.794703,
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      },
+      "outcome": "admitted"
+    },
+    {
+      "name": "baseline-dialog",
+      "kind": "dialog",
+      "mode": "baseline",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165568175.771334,
+      "title": "Settings",
+      "g1": 3165600056.603937,
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      },
+      "outcome": "admitted"
+    },
+    {
+      "name": "baseline-run",
+      "kind": "run",
+      "mode": "baseline",
+      "page": "h9gl1atx",
+      "g0": 3165604066.0181217,
+      "run_id": 1,
+      "started_g": 3165604787.62271,
+      "outcome": "running"
+    },
+    {
+      "name": "baseline-run-camera",
+      "kind": "run_camera",
+      "mode": "baseline",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "run_id": 1,
+      "g0": 3165604787.8442073,
+      "g1": 3165647969.905241,
+      "marks": "confirmed",
+      "run_ended_g": null,
+      "measurement": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      },
+      "outcome": "admitted"
+    },
+    {
+      "name": "baseline-pause",
+      "kind": "action",
+      "action": "pause",
+      "mode": "baseline",
+      "page": "h9gl1atx",
+      "g0": 3165651982.376016,
+      "attempt": 1,
+      "run_id": 1,
+      "g1": 3165660028.879221,
+      "req_id": "tnmqgk-11",
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "outcome": "admitted"
+    },
+    {
+      "name": "baseline-abort",
+      "kind": "action",
+      "action": "abort",
+      "mode": "baseline",
+      "page": "h9gl1atx",
+      "g0": 3165664061.821876,
+      "attempt": 1,
+      "run_id": 1,
+      "g1": 3165669086.489284,
+      "req_id": "tnmqgk-13",
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "outcome": "admitted"
+    },
+    {
+      "name": "check-sim",
+      "kind": "sim",
+      "mode": "check",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165673094.472712,
+      "g1": 3165686660.856642,
+      "outcome": "confirmed"
+    },
+    {
+      "name": "check-idle-1-renew",
+      "kind": "renew",
+      "page": "h9gl1atx",
+      "g0": 3165686661.3010097,
+      "g1": 3165709976.9137363,
+      "renewal": 1,
+      "request": 6,
+      "older_quiet": true,
+      "relations_narrow": true,
+      "outcome": "computing"
+    },
+    {
+      "name": "check-idle",
+      "kind": "idle",
+      "mode": "check",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165709977.52231,
+      "g1": 3165750079.637813,
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      },
+      "outcome": "admitted"
+    },
+    {
+      "name": "check-camera-1-renew",
+      "kind": "renew",
+      "page": "h9gl1atx",
+      "g0": 3165754100.216701,
+      "g1": 3165764106.892353,
+      "renewal": 2,
+      "request": 9,
+      "older_quiet": true,
+      "relations_narrow": true,
+      "outcome": "computing"
+    },
+    {
+      "name": "check-camera",
+      "kind": "camera",
+      "mode": "check",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165764107.18989,
+      "g1": 3165808696.575223,
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      },
+      "outcome": "admitted"
+    },
+    {
+      "name": "check-dialog-1-renew",
+      "kind": "renew",
+      "page": "h9gl1atx",
+      "g0": 3165812722.0826077,
+      "g1": 3165822737.74731,
+      "renewal": 3,
+      "request": 12,
+      "older_quiet": true,
+      "relations_narrow": true,
+      "outcome": "computing"
+    },
+    {
+      "name": "check-dialog",
+      "kind": "dialog",
+      "mode": "check",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "g0": 3165822738.085804,
+      "title": "Settings",
+      "g1": 3165856997.581862,
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      },
+      "outcome": "admitted"
+    },
+    {
+      "name": "check-run",
+      "kind": "run",
+      "mode": "check",
+      "page": "h9gl1atx",
+      "g0": 3165861024.763846,
+      "run_id": 2,
+      "started_g": 3165861597.583428,
+      "outcome": "running"
+    },
+    {
+      "name": "check-run-camera",
+      "kind": "run_camera",
+      "mode": "check",
+      "attempt": 1,
+      "page": "h9gl1atx",
+      "run_id": 2,
+      "g0": 3165861597.9897127,
+      "g1": 3165900252.946999,
+      "marks": "confirmed",
+      "run_ended_g": null,
+      "measurement": "valid attempt",
+      "problems": [],
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      },
+      "outcome": "admitted"
+    },
+    {
+      "name": "check-pause",
+      "kind": "action",
+      "action": "pause",
+      "mode": "check",
+      "page": "h9gl1atx",
+      "g0": 3165904297.730666,
+      "attempt": 1,
+      "run_id": 2,
+      "g1": 3165912126.715525,
+      "req_id": "tnmqgk-19",
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "outcome": "admitted"
+    },
+    {
+      "name": "check-abort",
+      "kind": "action",
+      "action": "abort",
+      "mode": "check",
+      "page": "h9gl1atx",
+      "g0": 3165916411.818378,
+      "attempt": 1,
+      "run_id": 2,
+      "g1": 3165922478.1469,
+      "req_id": "tnmqgk-20",
+      "marks": "confirmed",
+      "measurement": "valid attempt",
+      "problems": [],
+      "outcome": "admitted"
+    },
+    {
+      "name": "withdraw",
+      "kind": "withdraw",
+      "page": "h9gl1atx",
+      "g0": 3165926486.4904943,
+      "g1": 3165936850.747803,
+      "new_page": "u9mj8yj9",
+      "outcome": "reloaded"
+    },
+    {
+      "name": "fixture-left",
+      "kind": "fixture",
+      "outcome": "left in place: /home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac (4 publication(s)) \u2014 remove it deliberately after the session",
+      "space": "/home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac"
+    }
+  ]
+}
