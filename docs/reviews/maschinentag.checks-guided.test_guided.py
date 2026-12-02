@@ -1224,7 +1224,24 @@ def test_v6_the_report_names_the_return_and_the_expected_isolation(tmp_path):
     assert gr.report(tmp_path)["summary"]["return"].startswith("no take record")
     (tmp_path / "take.json").write_text(json.dumps({"restore": {"outcome": "complete", "isolation": ["config changed"]}}))
     s = gr.report(tmp_path)["summary"]
-    assert s["return"] == "complete" and s["isolation"].startswith("config changed — expected"), s
+    assert s["return"] == "complete" and s["isolation"].startswith("changed (found): config changed"), s
+    assert "not resolved" in s["isolation"] and "expected" not in s["isolation"], s
+    assert "NOT a classification" in s["isolation_expectation"], s
     (tmp_path / "take.json").write_text(json.dumps({"restore": {"outcome": "not_returned", "isolation": None}}))
     s = gr.report(tmp_path)["summary"]
     assert s["return"] == "not_returned" and s["isolation"] == "not proven", s
+
+
+
+@pytest.mark.parametrize("found", [["macros changed"], ["nc_files changed"], ["config changed"],
+                                   ["macros changed", "nc_files changed", "settings changed"]])
+def test_mt_i92_no_deviation_is_declared_expected(tmp_path, found):
+    """Codex R572 MT-I92: the report names what the hashes found, neutral and
+    unresolved — never an all-clear for the program folder, the macros or a
+    configuration directory whose changed file is unknown."""
+    (tmp_path / "session.json").write_text(json.dumps({"steps": []}))
+    (tmp_path / "trace.ndjson").write_text("")
+    (tmp_path / "take.json").write_text(json.dumps({"restore": {"outcome": "complete", "isolation": found}}))
+    s = gr.report(tmp_path)["summary"]
+    assert s["isolation"] == f"changed (found): {'; '.join(found)} — not resolved to files (the hashes are per area)", s
+    assert "expected" not in s["isolation"], s

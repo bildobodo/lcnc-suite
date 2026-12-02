@@ -985,9 +985,19 @@ def report(run: Path) -> dict:
         ret = (json.loads(tk.read_text()).get("restore") or {})
         summary["return"] = ret.get("outcome", "unknown")
         iso = ret.get("isolation")
-        summary["isolation"] = ("not proven" if iso is None else
-                                "unchanged" if not iso else
-                                f"{'; '.join(iso)} — expected on the operator's own config (var file, tool table, settings)")
+        # Codex R572 MT-I92: the deviations are REPORTED as found — the hashes
+        # are per area (a directory, a folder), so no single change is
+        # classified as expected; the expectation is stated apart
+        if iso is None:
+            summary["isolation"] = "not proven"
+        elif not iso:
+            summary["isolation"] = "unchanged"
+        else:
+            summary["isolation"] = f"changed (found): {'; '.join(iso)} — not resolved to files (the hashes are per area)"
+            summary["isolation_expectation"] = (
+                "expected beforehand on the operator's own config: the var file and the tool table (homing, G43.1, "
+                "the run) and settings.json (the device's switch) — an expectation, NOT a classification of the "
+                "changes found above")
     else:
         summary["return"] = "no take record (take.json missing)"
     out["summary"] = summary

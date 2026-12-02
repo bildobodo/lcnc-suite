@@ -18,6 +18,17 @@ sys.path.insert(0, str(HERE))
 import checks_guided as cg      # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _private_heavy_lock(tmp_path, monkeypatch):
+    """No test — and no mutant of the driver under test — ever takes the REAL
+    heavy lock (the H4 mutant of 2026-12-02 reached it for a moment): the
+    lock module's file is a test's own."""
+    sys.path.insert(0, str(cg.WT / "scripts"))
+    import test_support.heavy_lock as hl
+    monkeypatch.setattr(hl, "LOCK", tmp_path / "private-heavy.lock")
+    yield
+
+
 class World:
     """A fake clock driving a fake page (perf rows every 3 s, marks and
     action rows when the stand-in acts) and a fake gateway."""
@@ -1142,7 +1153,7 @@ def test_the_fixture_is_placed_create_only_and_removed_only_when_ours_and_unchan
     (prog / cg.FIXTURE_NAME).unlink()
     rec = cg.place_fixture(prog, src)
     (prog / cg.FIXTURE_NAME).write_text("edited\n")
-    assert cg.remove_fixture(rec).startswith("kept: changed") and (prog / cg.FIXTURE_NAME).exists()
+    assert "changed by another writer" in cg.remove_fixture(rec) and (prog / cg.FIXTURE_NAME).exists()
     # a link in its place is refused
     (prog / cg.FIXTURE_NAME).unlink()
     (prog / cg.FIXTURE_NAME).symlink_to(src)
@@ -1290,3 +1301,138 @@ def test_a_publication_the_page_never_adopts_is_named(tmp_path):
     s.t["renew"] = 20
     rec = s.ensure_check("idle")
     assert rec["outcome"] == "the page did not see the publication" and rec["request"] is None, rec
+
+
+
+# ═══ Codex R572 MT-I90: the renewal keeps the fixture's ownership contract ═══
+def _two_renewals(tmp_path, between, loads=0):
+    """One clean renewal, then `between(path, other)` (another writer), then a
+    second renewal: returns (world, gateway, session, path, other, rec2)."""
+    w, gw, s, prog = _renew_world(tmp_path)
+    rec1 = s.ensure_check("idle")
+    assert rec1["outcome"] == "computing", rec1
+    path = prog / cg.FIXTURE_NAME
+    other = tmp_path / "operators.ngc"
+    other.write_text("(the operator's own program)\nM2\n")
+    between(path, other)
+    loads_before = [c for c, _ in gw.requests if c == "load_file"]
+    s.t["renew"] = 5
+    rec2 = s.ensure_check("camera")
+    loads_after = [c for c, _ in gw.requests if c == "load_file"]
+    assert len(loads_after) - len(loads_before) == loads, "nothing loaded after a refusal; one load for the own file"
+    return w, gw, s, path, other, rec2
+
+
+def test_mt_i90_another_writers_content_is_never_renewed_loaded_or_removed(tmp_path):
+    w, gw, s, path, other, rec = _two_renewals(tmp_path, lambda p, o: p.write_text("(edited by someone)\nG0 X9\n"))
+    assert rec["outcome"] == "fixture not this run's" and "changed by another writer" in rec["why"], rec
+    assert path.read_text() == "(edited by someone)\nG0 X9\n", "not one byte written"
+    assert cg.remove_fixture(s.fixture).startswith("kept") and path.exists(), "never removed"
+    assert s.ensure_check("dialog")["outcome"] == "fixture not this run's", "lost for good"
+
+
+def test_mt_i90_a_replaced_file_is_never_renewed_or_removed(tmp_path):
+    def swap(p, o):
+        body = p.read_text()
+        p.unlink()
+        p.write_text(body)                        # the same bytes, ANOTHER file
+    w, gw, s, path, other, rec = _two_renewals(tmp_path, swap)
+    assert rec["outcome"] == "fixture not this run's" and "replaced" in rec["why"], rec
+    assert cg.remove_fixture(s.fixture).startswith("kept") and path.exists()
+
+
+def test_mt_i90_a_link_in_its_place_is_never_followed(tmp_path):
+    def link(p, o):
+        p.unlink()
+        p.symlink_to(o)
+    w, gw, s, path, other, rec = _two_renewals(tmp_path, link)
+    assert rec["outcome"] == "fixture not this run's", rec
+    assert other.read_text() == "(the operator's own program)\nM2\n", "the link's target untouched"
+    assert cg.remove_fixture(s.fixture).startswith("kept") and path.is_symlink() and other.exists()
+
+
+def test_mt_i90_the_own_unchanged_file_renews_from_its_stored_text(tmp_path):
+    w, gw, s, path, other, rec = _two_renewals(tmp_path, lambda p, o: None, loads=1)
+    assert rec["outcome"] == "computing", rec
+    assert path.read_text() == "(checks-guided renewal 2)\nG0 X1\nM2\n"
+    assert cg.remove_fixture(s.fixture) == "removed"
+
+
+def test_mt_i90_an_attempt_whose_renewal_failed_ends_without_asking_the_operator(tmp_path):
+    w, gw, stand, s = session(tmp_path)
+    s.ensure_check = lambda tag: {"outcome": "fixture not this run's"}
+    ran = []
+    s.step("idle", "idle", "check", lambda rec: ran.append(rec) or True)
+    assert ran == [] and [x.get("why") for x in s.steps if x.get("name") == "check-idle"] == \
+        ["renewal: fixture not this run's"] * s.attempts
+
+
+# ═══ Codex R572 MT-I91: the return hook of THIS run, before anything is taken ═══
+CG_UNIT = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/checks-guided.service\n"
+
+
+def _hook(out, script=None, pre=None, post=None):
+    script = script or str(cg.WT / "scripts" / "test_support" / "restore_lan.py")
+    pre = pre or str(out / "pre.json")
+    post = post or str(out / "restore-post.json")
+    return (f"{{ path=/py ; argv[]=/py -I {script} --from {pre} --out {post} ; ignore_errors=no ; "
+            f"start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}")
+
+
+def test_mt_i91_a_hook_bound_to_this_run_is_admitted(tmp_path):
+    out = tmp_path / "run"
+    out.mkdir()
+    show = lambda unit: {"Id": unit, "InvocationID": "inv-1", "ExecStopPost": _hook(out)}
+    r = cg.verify_return_hook(out, {"INVOCATION_ID": "inv-1"}, show=show, cgroup_text=CG_UNIT)
+    assert r == {"unit": "checks-guided.service", "invocation": "inv-1"}
+
+
+@pytest.mark.parametrize("case", ["no invocation", "a scope", "another invocation", "no hook", "another run's pre",
+                                  "another run's post", "another script", "unreadable"])
+def test_mt_i91_what_is_never_a_return_hook(tmp_path, case):
+    out = tmp_path / "run"
+    out.mkdir()
+    env, cgt = {"INVOCATION_ID": "inv-1"}, CG_UNIT
+    props = {"Id": "checks-guided.service", "InvocationID": "inv-1", "ExecStopPost": _hook(out)}
+    show = lambda unit: dict(props)
+    if case == "no invocation":
+        env = {}
+    elif case == "a scope":
+        cgt = "0::/user.slice/user-1000.slice/session-31.scope\n"
+    elif case == "another invocation":
+        props["InvocationID"] = "inv-2"
+    elif case == "no hook":
+        props["ExecStopPost"] = ""
+    elif case == "another run's pre":
+        props["ExecStopPost"] = _hook(out, pre=str(tmp_path / "old-run" / "pre.json"))
+    elif case == "another run's post":
+        props["ExecStopPost"] = _hook(out, post=str(tmp_path / "old-run" / "restore-post.json"))
+    elif case == "another script":
+        props["ExecStopPost"] = _hook(out, script="/bin/true")
+    elif case == "unreadable":
+        def show(unit):
+            raise RuntimeError("systemctl show failed")
+    with pytest.raises(cg.Refused):
+        cg.verify_return_hook(out, env, show=show, cgroup_text=cgt)
+
+
+def test_mt_i91_main_refuses_before_the_lock_and_the_take(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(cg, "preconditions", lambda *a, **k: seen.append("preconditions"))
+    monkeypatch.setattr(cg, "own_unit", lambda text: None)        # a shell, not a unit
+    with pytest.raises(cg.Refused, match="no systemd service unit"):
+        cg.main(["session", "--candidate", "abc", "--device", "@only", "--program", str(tmp_path / "p.ngc"),
+                 "--out", str(tmp_path / "run"), "--declared-max-samples", "5"], env={"INVOCATION_ID": "x"})
+    assert seen == [], "nothing beyond the hook check"
+
+
+def test_mt_i90_a_link_even_to_the_own_moved_file_is_never_followed(tmp_path):
+    """The same inode and the same bytes behind a LINK: still refused — no
+    link in the fixture's place is ever followed (O_NOFOLLOW)."""
+    def move_and_link(p, o):
+        moved = p.with_name("moved.ngc")
+        p.rename(moved)
+        p.symlink_to(moved)
+    w, gw, s, path, other, rec = _two_renewals(tmp_path, move_and_link)
+    assert rec["outcome"] == "fixture not this run's", rec
+    assert path.with_name("moved.ngc").read_text().startswith("(checks-guided renewal 1)"), "the moved file untouched"

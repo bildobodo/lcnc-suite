@@ -54,7 +54,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import hashlib
 import re
+import stat
 import shutil
 import subprocess
 import sys
@@ -589,7 +591,12 @@ class Session:
             if mode == "check" and kind in RENEWED_KINDS:
                 # a FRESH check for each attempt (dry run #5: one check per
                 # phase ended inside its second attempt)
-                self.ensure_check(f"{name}-{attempt}")
+                ren = self.ensure_check(f"{name}-{attempt}")
+                if ren.get("outcome") not in ("computing", "not renewed"):
+                    # no fresh check: the attempt ends here, the operator is not asked
+                    self.note({"name": f"{mode}-{name}", "kind": kind, "mode": mode, "attempt": attempt, "page": self.page,
+                               "outcome": "not admitted", "why": f"renewal: {ren.get('outcome')}", **(extra or {})})
+                    continue
             rec = {"name": f"{mode}-{name}", "kind": kind, "mode": mode, "attempt": attempt, "page": self.page, **(extra or {})}
             ok = run(rec)
             rec["marks"] = "confirmed" if ok else "not confirmed"
@@ -912,14 +919,19 @@ class Session:
             rec.update(outcome="not renewed", why="no fixture of this run to publish again")
             self.note(rec)
             return rec
+        if fx.get("lost"):
+            rec.update(outcome="fixture not this run's", why=fx["lost"])
+            self.note(rec)
+            return rec
         self._renewals = getattr(self, "_renewals", 0) + 1
-        p = Path(fx["path"])
-        body = p.read_text()
-        if body.startswith("(checks-guided renewal "):
-            body = body.split("\n", 1)[1]
-        text = f"(checks-guided renewal {self._renewals})\n" + body
-        p.write_text(text)
-        fx["digest"] = _sha(text)                 # the removal checks THIS content
+        try:
+            renew_fixture(fx, self._renewals)        # the removal then checks THIS content
+        except Refused as e:
+            # nothing written, loaded or removed — ever again (MT-I90)
+            fx["lost"] = str(e)
+            rec.update(outcome="fixture not this run's", why=str(e), renewal=self._renewals)
+            self.note(rec)
+            return rec
         t_pub = self.g()
         load_fixture(self, fx, clock=self.clock, sleep=self.sleep)
         wall0 = self.wall_of(t_pub)
@@ -1061,6 +1073,63 @@ def make_client(token: str):
                                         "run_id": rb.get("run_id") if rb.get("state") == "sent" else None})
             return out
     return GuidedClient(token)
+
+
+def _systemctl_show(unit: str) -> dict:
+    out = subprocess.run(["systemctl", "--user", "show", unit, "-p", "Id", "-p", "InvocationID", "-p", "ExecStopPost",
+                          "--no-pager"], capture_output=True, text=True, check=True, timeout=10).stdout
+    return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+
+def own_unit(cgroup_text: str) -> Optional[str]:
+    """The systemd service unit this process runs in: the last `.service`
+    component of its (unified) cgroup path; None in a scope or no unit."""
+    for line in cgroup_text.splitlines():
+        path = line.split(":", 2)[-1]
+        units = [x for x in path.split("/") if x.endswith(".service") and not x.startswith("user@")]
+        if units:
+            return units[-1]
+    return None
+
+
+def verify_return_hook(out: Path, env, show=_systemctl_show, cgroup_text: Optional[str] = None) -> dict:
+    """Before anything is taken (Codex R572 MT-I91): the session runs in a
+    systemd unit of THIS invocation whose ExecStopPost returns THIS run's
+    take — `restore_lan.py --from <out>/pre.json --out <out>/restore-post.json`
+    of the guided tree. An invocation id alone proves no hook; a missing, a
+    foreign or an unreadable hook refuses before the LAN stops."""
+    inv = env.get("INVOCATION_ID")
+    if not inv:
+        raise Refused("run the session as a systemd unit with ExecStopPost=restore_lan.py --from <out>/pre.json "
+                      "(`prepare` prints the line): its final restore settles the owed return")
+    try:
+        cg = cgroup_text if cgroup_text is not None else Path("/proc/self/cgroup").read_text()
+    except OSError as e:
+        raise Refused(f"the session's own unit could not be read ({type(e).__name__})") from None
+    unit = own_unit(cg)
+    if not unit:
+        raise Refused("the session runs in no systemd service unit — no return hook can be proven")
+    try:
+        props = show(unit)
+    except Exception as e:  # noqa: BLE001 — unread is a refusal, never a pass
+        raise Refused(f"the unit {unit} could not be read ({type(e).__name__})") from None
+    if props.get("InvocationID") != inv:
+        raise Refused(f"the unit {unit} is not this process's invocation")
+    pre, post = str((out / "pre.json").resolve()), str((out / "restore-post.json").resolve())
+    script = str((WT / "scripts" / "test_support" / "restore_lan.py").resolve())
+
+    def binds(argv: list[str]) -> bool:
+        try:
+            return (any(os.path.realpath(a) == script for a in argv)
+                    and os.path.realpath(argv[argv.index("--from") + 1]) == pre
+                    and os.path.realpath(argv[argv.index("--out") + 1]) == post)
+        except (ValueError, IndexError):
+            return False
+    hooks = [h.split() for h in re.findall(r"argv\[\]=(.*?) ;", props.get("ExecStopPost", ""))]
+    if not any(binds(h) for h in hooks):
+        raise Refused(f"the unit {unit} has no ExecStopPost returning THIS run's take "
+                      f"(restore_lan.py --from {pre} --out {post})")
+    return {"unit": unit, "invocation": inv}
 
 
 def claim_out(out: Path) -> Path:
@@ -1404,9 +1473,7 @@ def main(argv=None, env=None) -> int:
     if a.declared_max_samples is None or a.declared_max_samples <= 0:
         raise Refused("--declared-max-samples <n> (a positive integer) is required: the check phases run at a "
                       "declared cap (v6 §1)")
-    if not env.get("INVOCATION_ID"):
-        raise Refused("run the session as a systemd unit with ExecStopPost=restore_lan.py --from <out>/pre.json "
-                      "(`prepare` prints the line): its final restore settles the owed return")
+    verify_return_hook(out, env)            # MT-I91: the hook of THIS run, before the lock and any take
     sys.path.insert(0, str(WT / "scripts"))
     from test_support.heavy_lock import heavy_lock
     from test_support import live_target as lt
@@ -1445,33 +1512,106 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _read_fd(fd: int) -> bytes:
+    os.lseek(fd, 0, os.SEEK_SET)
+    out = b""
+    while True:
+        chunk = os.read(fd, 1 << 20)
+        if not chunk:
+            return out
+        out += chunk
+
+
+def _own_fd(rec: dict, flags: int) -> int:
+    """The fixture opened WITHOUT following a link and proven THIS run's
+    (Codex R572 MT-I90): the same file (device, inode) as created and the
+    content of the last own write (its digest). An fd — not the path — is
+    what is then written or checked, so a file or link swapped in after this
+    check is never touched. Raises Refused (nothing done) otherwise."""
+    try:
+        fd = os.open(rec["path"], flags | os.O_NOFOLLOW)
+    except OSError as e:
+        raise Refused(f"the fixture cannot be opened as this run's file ({type(e).__name__}: a link or gone)") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (rec.get("dev"), rec.get("ino")):
+            raise Refused("the fixture was replaced (another file in its place) — nothing renewed, loaded or removed")
+        if hashlib.sha256(_read_fd(fd)).hexdigest() != rec["digest"]:
+            raise Refused("the fixture was changed by another writer — nothing renewed, loaded or removed")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def place_fixture(prog_dir: Path, src: Path) -> dict:
     """The session's program into the LAN's program folder as a NEW file
-    (create-only): an existing file of another content is the operator's and
-    refuses; one of exactly this content (an earlier run's) is used and kept."""
+    (create-only, no link followed): an existing file of another content is
+    the operator's and refuses; one of exactly this content (an earlier
+    run's) is used and kept. The record holds the file's identity and the
+    OWN text every renewal is written from (MT-I90)."""
     text = Path(src).read_text()
     dst = Path(prog_dir) / FIXTURE_NAME
-    rec = {"path": str(dst), "digest": _sha(text), "created": False}
+    rec = {"path": str(dst), "digest": _sha(text), "created": False, "body": text}
     if dst.exists() or dst.is_symlink():
         if dst.is_symlink() or not dst.is_file() or _sha(dst.read_text()) != rec["digest"]:
             raise Refused(f"{dst} exists with another content — the operator's file is never overwritten")
         return rec
-    with open(dst, "x") as f:
-        f.write(text)
-    rec["created"] = True
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    try:
+        _write_all(fd, text.encode())
+        st = os.fstat(fd)
+    finally:
+        os.close(fd)
+    rec.update(created=True, dev=st.st_dev, ino=st.st_ino)
     return rec
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        view = view[n:]
+    os.fsync(fd)
+
+
+def renew_fixture(rec: dict, k: int) -> str:
+    """Rewrite THIS run's fixture through a proven fd from its stored own text
+    with the renewal comment on its first line; returns the new text (its
+    digest becomes the record's). Refused → nothing written (MT-I90)."""
+    fd = _own_fd(rec, os.O_RDWR)
+    try:
+        text = f"(checks-guided renewal {k})\n" + rec["body"]
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        _write_all(fd, text.encode())
+    finally:
+        os.close(fd)
+    rec["digest"] = _sha(text)
+    return text
+
+
 def remove_fixture(rec: Optional[dict]) -> str:
-    """Remove the fixture only when THIS run created it and it is unchanged."""
+    """Remove the fixture only when THIS run created it, it is still the same
+    file (no link, same inode) and unchanged since the last own write."""
     if not rec or not rec.get("created"):
         return "kept (not created by this run)" if rec else "none"
+    if rec.get("lost"):
+        return f"kept: {rec['lost']}"
     p = Path(rec["path"])
-    if not p.is_file() or p.is_symlink():
+    if not p.exists() and not p.is_symlink():
         return "already gone"
-    if _sha(p.read_text()) != rec["digest"]:
-        return "kept: changed since this run wrote it"
-    p.unlink()
+    try:
+        fd = _own_fd(rec, os.O_RDONLY)
+    except Refused as e:
+        return f"kept: {e}"
+    try:
+        st = os.lstat(p)
+        if (st.st_dev, st.st_ino) != (rec.get("dev"), rec.get("ino")):
+            return "kept: the fixture was replaced (another file in its place)"
+        p.unlink()
+    finally:
+        os.close(fd)
     return "removed"
 
 
