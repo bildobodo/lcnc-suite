@@ -751,6 +751,7 @@ import json  # noqa: E402
 import threading  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from pathlib import Path  # noqa: E402
+from hal_hb_gap import HbGapTracker  # noqa: E402
 
 class TestStartWriteQueue(_Handlers):
     def setUp(self):
@@ -834,11 +835,14 @@ class TestStartWriteQueue(_Handlers):
 
 def receiver():
     # Execute only the repository's parser, no module startup / imports / HAL.
+    # `_hb_gap`: the receipt-gap telemetry the parser stamps a True heartbeat
+    # into (hal_hb_gap.py, Codex R567) — the real tracker, as in the module.
     tree=ast.parse((Path(__file__).resolve().parent / 'hal_watchdog.py').read_text())
     fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='_consume_buf')
     warnings=[]
     state={'buf':'','comp':{},'json':json,'_wd_msgs_processed':0,
-           '_trace':SimpleNamespace(emit=lambda *a,**kw:warnings.append((a,kw)))}
+           '_trace':SimpleNamespace(emit=lambda *a,**kw:warnings.append((a,kw))),
+           '_hb_gap':HbGapTracker()}
     exec(compile(ast.Module(body=[fn],type_ignores=[]),'hal_watchdog.py:actual-parser','exec'),state)
     state['warnings']=warnings
     return state
