@@ -32,12 +32,25 @@ def main() -> int:
     j = subprocess.Popen(["journalctl", "--user", "-u", a.unit, "-f", "-o", "cat", "--since", "now"],
                          stdout=subprocess.PIPE, text=True)
     pat = re.compile(r"^PROMPT (\S+): (.*)$")
+
+    # the END is the unit's own state, polled — a journal line cannot be
+    # relied on (a transient unit ends with "Consumed …", no "Deactivated";
+    # the first relay of 2026-12-02 never ended and served the next session)
+    def watch_end():
+        seen = False
+        while True:
+            active = subprocess.run(["systemctl", "--user", "is-active", "-q", a.unit]).returncode == 0
+            seen = seen or active
+            if seen and not active:
+                print(f"{time.strftime('%T')} unit ended (inactive)", file=log)
+                j.terminate()
+                return
+            time.sleep(3)
+    import threading
+    threading.Thread(target=watch_end, daemon=True).start()
     try:
         for line in j.stdout:
             line = line.rstrip("\n")
-            if line.startswith("Stopped ") or line.startswith("Finished ") or "Deactivated successfully" in line:
-                print(f"{time.strftime('%T')} unit ended: {line[:80]}", file=log)
-                break
             m = pat.match(line)
             if not m or m.group(1).endswith("-end"):
                 continue
