@@ -1,0 +1,133 @@
+{
+  "kind": "round",
+  "base": "9c40bc019f4413f3972cf90a8dfa88f4b43bd6f0",
+  "head": "f294c77d651009b0ef3bc125618d02f99120a6a2",
+  "uncommitted": 0,
+  "verdict": "PASS",
+  "omitted": [
+    {
+      "check": "unit-heavy",
+      "reason": "no heavy file changed, reached or read for"
+    },
+    {
+      "check": "coverage",
+      "reason": "the coverage needs every set of the run — the merge gate runs it (replay step 5c)"
+    }
+  ],
+  "pending": [],
+  "checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "lint",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "build",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "tests": 3717,
+      "passed": 3717,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "name": "backend",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "status": "PASS",
+      "tests": 1271,
+      "passed": 1271,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS",
+      "tests": 1271
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS",
+      "tests": 106
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "tests": 106,
+      "passed": 106,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS",
+      "tests": 106
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS",
+      "skipped": 3
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS"
+    }
+  ],
+  "source": {
+    "path": "/home/cnc/gate-tmp/checks-10.json",
+    "sha256": "bbc717d8b8c83915c32d2cbffc7a3f20760e9e71b0f5be236dc3857d5cbba48e"
+  }
+}

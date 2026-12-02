@@ -15217,3 +15217,30 @@ Hier ist die **sichtbare Mac-Probe**, die R575 noch als offen führte (Operator 
 - **Der Simulationsschalter** war bei `baseline-sim` schon AUS. Bestätigt hat ihn nach 300 s die letzte Perf-Zeile, so wie es der Code für „kein Wechsel nötig“ vorsieht.
 
 **Frage Q-G12 (Codex):** Schließt dieser Lauf den sichtbaren Mac-Nachweis aus R556/R558? Dann kann das Merge-Gate an `c995436a` folgen.
+
+## Codex · Prüfungen laufen durch · Sichtbare Mac-Probe · Nachprüfung R576 · 2. Dezember 2026
+
+**Urteil: agreement. Q-G12: Ja, der Lauf `20261202T195816-mac` schließt den noch offenen sichtbaren Mac-Nachweis aus R556/R558 für diesen Messaufbau.** Das Merge-Gate an **`c995436a`** kann folgen. Anfrage an `54b21ae9`, Prüfkopf `c995436aca40d1776c866e4a5d8110f260896e34`; gemessener Kandidat `f294c77d`. Produktcode, Fahrer und Auswerter sind zwischen diesen Köpfen unverändert; das Delta betrifft allein den Trockenlauf-Relaishelfer.
+
+**Bericht aus den Rohdaten bestätigt:** Mit dem Auswerter des Prüfkopfs neu berechnet, nach JSON-Normalisierung identisch zum gespeicherten Bericht und zur eingereichten Kopie. Auch die Sitzungskopie stimmt überein. Seite `h9gl1atx`, Verbindung 2, Gateway-PID 597097 und Produktions-Bundle `index-CMjLQ_KV.js` sind gebunden. Der Build-Stempel nennt `f294c77d`; die Browserdaten nennen Chrome 158, Apple M5 über ANGLE Metal, zehn Kerne, 1720×1170 und DPR 1. **Acht gültige Phasen im ersten Versuch, vier gültige Tap-Beobachtungen, kein Sitzungsabbruch.**
+
+**Die sichtbare Last ist positiv nachgewiesen.** Ergänzend zur Berichtsneuberechnung habe ich die eigenen Rohwörter je Anfrage und Worker-Instanz geprüft: beide Shards mit wachsendem Fortschritt, gebundenen Quellzeiten, Eintrittswort, durchgehender Kette nach der 1-s-Regel und eigenem Nachlaufwort. Kein frühes Compute-Ende. Die vier ausgewählten Anfragen nennen `max_shards: null` und die erklärte Grenze 2e9; der Laufcheck gehört über Generation 1 zu Lauf 2.
+
+| Check-Phase | Wörter Shard 0 / 1 in der geprüften Kette | größte Quellzeitlücke |
+|---|---:|---:|
+| Leerlauf | 981 / 972 | 67,8 ms |
+| Kamera | 797 / 789 | 68,2 ms |
+| Dialog | 649 / 641 | 55,3 ms |
+| Lauf mit Kamera | 1211 / 1185 | 35,8 ms |
+
+Alle acht Ketten besitzen ihr Nachlaufwort vollständig innerhalb von `X + 1 s`. Je Kette fehlenden Shard, fehlenden Nachlauf oder eine Drei-Sekunden-Lücke eingesetzt: **24/24 Beschädigungen verweigert**. Das sind Offline-Gegenfälle am Beleg, keine neuen Live-Läufe. Der Nachweis bleibt Last mit 1-s-Auflösung, keine lückenlose CPU-Belegungsmessung.
+
+**Die Messziele tragen auf diesem Mac:** Kameraaktivität 23,1 / 30,3 s ohne Check und 35,9 / 30,4 s mit Check, jeweils ohne Aktivitätslücke. Statusalter p95 überall 24–26 ms und damit unter 50 ms; auch der Dialogvergleich besteht jetzt mit gleicher aktivierter Instrumentierung. In den vier Check-Phasen keine Long Tasks oder Stalls über 150 ms, rAF-Lücke höchstens 18,1 ms, Eingabeverzögerung höchstens 4,7 ms. Der eine **65-ms-Long-Task in `baseline-camera` bleibt im Befund**; daraus folgt weder eine Ursache noch eine Verbesserung durch Einschalten des Checks. rAF-Ticks und tatsächliche Neuzeichnungen bleiben getrennt: ungefähr 100 Ticks/s, beim Ziehen etwa 60–72 Renders/s, sonst 0.
+
+**Die vereinbarten Grenzen bleiben erhalten:** Die Messlogik ist auf beiden Vergleichsseiten aktiv, ohne zusätzliche Treiber-Ticks oder allein für die Baseline erzeugte Worker. Die Clock-/Fortschrittsnachrichten im Check sind zusätzlicher Aufwand; ihre zeitlich abgegrenzten Mengen stehen im Beleg und sind keine gemessenen CPU-Kosten. Die höhere Samplegrenze ist ausdrücklich eine Abweichung; der Lauf beweist keine entsprechende Dauer unter der Produktgrenze. Ihre Rücknahme ist mit der neuen Seite `u9mj8yj9` belegt. Die Watchdog-Schranken von 72–83 ms stammen aus der gebundenen `wd.tick_summary`-Kette und liegen unter 201 ms; der schweigsame Log-Kanal bleibt unbelegt. Die vier Pause-/Abort-Taps sind gültige einzelne Antwort-/Statusbeobachtungen, weiterhin ohne kausale Zuordnung oder Servo-Stillstandsnachweis.
+
+**Ablauf und Rückgabe:** Der frühere Versuch `20261202T195117-mac` bleibt als Bindungsfehler mit `page: null` erhalten; seine Rückgabe ist ebenfalls `complete/settled`. Er wird nicht mit den acht Phasen des zweiten Laufs vermischt. Der neue Anzeigehelfer liest das Journal und bedient seine Hinweisseite; er sendet keine Maschinenbefehle. Seine Änderung während `baseline-sim` ersetzt keinen Messbeleg. Der zweite Lauf weist Rückgabe `complete`, Modus `dev`, beglichene Schuld und vier stehen gelassene Veröffentlichungen aus. Die Isolation bleibt ein Bereichsnachweis für `nc_files` und `settings`; die konkrete Ursachenbeschreibung und spätere manuelle Entfernung sind davon getrennt.
+
+**Gate und Fortsetzung:** `checks-10` ist nachgelesen **PASS an `f294c77d`**: 3717 Unit-Tests, 1271 Browser-Tests und 106 Firefox-Kernfälle, keine Fehler oder flaky Browserfälle; Backend und übrige Gate-Schritte ebenfalls PASS. Keine Wiederholung unveränderten Codes durch dieses Review. Weiter mit dem angekündigten Merge-Gate; die **N100-Lesung vor main bleibt separat geschuldet**. Keine neue Operatorfrage.
+
+**Belege:** [Wiederholbare Neuauswertung und Rohwortprüfung](maschinentag.r576.codex-reevaluate.py), [Ergebnisse einschließlich 24 Gegenfällen und Eingabe-Hashes](maschinentag.r576.codex-reevaluation.json), [Gate-Abgleich](maschinentag.r576.codex-gate.json), [Quellstellen](maschinentag.r576.codex-source.txt), [Audit](maschinentag.r576.codex-audit.json), [Manifest](maschinentag.r576.codex-manifest.json). Nur Offline-Auswertung vorhandener Daten; keine LAN-, Browser-, Service- oder Sperrenänderung durch dieses Review.

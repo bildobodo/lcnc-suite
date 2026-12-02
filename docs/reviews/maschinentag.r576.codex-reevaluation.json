@@ -1,0 +1,900 @@
+{
+  "head": "c995436aca40d1776c866e4a5d8110f260896e34",
+  "run": "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac",
+  "sources": {
+    "docs/reviews/maschinentag.checks-guided.guided_report.py": "606e3b04a90df23a83ff98f054356d083b706786474037d662140162a0c23d4e",
+    "docs/reviews/maschinentag.checks-guided.guided_clock.py": "613d51721303669ac0d32dc6d4a86ba88423b1eb6cc07b0c389c5c419269e370",
+    "docs/reviews/maschinentag.checks-natives.checks_report.py": "b08914972066eda396998e10338b4db9a6d2178ce2466dade8f194e68e8cf889"
+  },
+  "inputs": {
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/session.json": {
+      "sha256": "f4eb7665c2e4a50b19b0a736e2e582c7af93a17411c052506ada1f2de4781448",
+      "bytes": 8791
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/trace.ndjson": {
+      "sha256": "27312de3944f214e8b0965a955c3f6e3aa98c4f91bdba34aee89b97b12859a32",
+      "bytes": 3898559
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/restore.json": {
+      "sha256": "3bde72db74242c172d0b7f76f889419ff1979d43f773e83885d6ab817b2e7751",
+      "bytes": 200
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/state.json": {
+      "sha256": "e8bcddf8eae6068ca0a2988a826da0b177a95845957540934762ef78cf4e1c40",
+      "bytes": 442
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/pre.json": {
+      "sha256": "2fd801506e50367aac8da7c7a3d703cffabba31ae965e4b5f15be0028c439613",
+      "bytes": 1509
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/driver_status.json": {
+      "sha256": "9a195acd6311157d9b40a3992c6aff8a441c3ddeca1501c9eca8bfa632811edf",
+      "bytes": 1245305
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/watchdog_reads.json": {
+      "sha256": "aedf57e1d6b573aadfbaa78a599e47300b787ff11c579f61c65b6fa87cb6344d",
+      "bytes": 391292
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/restore-post.json": {
+      "sha256": "d0ea8121908a74293ffc50dff7178b77ba61ba108678b3ac3688569dc8571060",
+      "bytes": 248
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/guided-report.json": {
+      "sha256": "15123cb10c154c19e9e79169d9212ef1881302a98f6609516c1e8f7fa3f34c19",
+      "bytes": 38925
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/build_stamp.json": {
+      "sha256": "186108fbb4c8cea54f873d6ea22a32563a53a68041ca1b71efb8886b43144fee",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/take.json": {
+      "sha256": "43e5ec55e163b27d6f99ed0bdd40e2b453d4f3c3583501f5b2c4c6b556767f35",
+      "bytes": 977
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac/logs/gateway.log": {
+      "sha256": "4d3689d36a56d4f2c6db4b2fa8fb03b42def3795df367e3a3290d53f103aec39",
+      "bytes": 65
+    }
+  },
+  "report_equal": true,
+  "review_copy_equal": true,
+  "session_copy_equal": true,
+  "page": "h9gl1atx",
+  "gateway_pid": 597097,
+  "connection": 2,
+  "browser": [
+    {
+      "page": "h9gl1atx",
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "cores": null,
+      "renderer": null,
+      "viewport": null,
+      "dpr": null,
+      "build": null
+    },
+    {
+      "page": "h9gl1atx",
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "cores": 10,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+      "viewport": [
+        1720,
+        1170
+      ],
+      "dpr": 1,
+      "build": "index-CMjLQ_KV.js"
+    }
+  ],
+  "phases": [
+    {
+      "name": "baseline-idle",
+      "status": "valid attempt",
+      "activity_ms": null,
+      "status_age_p95_ms": 26.0,
+      "status_cadence_p50_ms": 210.0,
+      "raf_ticks_s": 99.8,
+      "renders_s": 0.0,
+      "raf_gap_max_ms": 96.3,
+      "main_thread_late_max_ms": 9.2,
+      "input_max_ms": 0,
+      "stalls": {
+        "rows": 2,
+        "over_150ms": 0,
+        "max_gap_ms": 25.5,
+        "long_tasks": 0,
+        "lt_max_ms": 0,
+        "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 75,
+        "target_lt_201": true,
+        "chain": 132,
+        "clock_check_ms": [
+          0.005,
+          0.026
+        ]
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "baseline-camera",
+      "status": "valid attempt",
+      "activity_ms": 23101.2,
+      "status_age_p95_ms": 26.0,
+      "status_cadence_p50_ms": 210.0,
+      "raf_ticks_s": 99.8,
+      "renders_s": 59.8,
+      "raf_gap_max_ms": 73.1,
+      "main_thread_late_max_ms": 59.2,
+      "input_max_ms": 19.4,
+      "stalls": {
+        "rows": 2,
+        "over_150ms": 0,
+        "max_gap_ms": 67.2,
+        "long_tasks": 1,
+        "lt_max_ms": 65,
+        "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 72,
+        "target_lt_201": true,
+        "chain": 69,
+        "clock_check_ms": [
+          0.005,
+          0.013
+        ]
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "baseline-dialog",
+      "status": "valid attempt",
+      "activity_ms": null,
+      "status_age_p95_ms": 26.0,
+      "status_cadence_p50_ms": 210.0,
+      "raf_ticks_s": 100.0,
+      "renders_s": 0.0,
+      "raf_gap_max_ms": 23.4,
+      "main_thread_late_max_ms": 26.7,
+      "input_max_ms": 3.6,
+      "stalls": {
+        "rows": 1,
+        "over_150ms": 0,
+        "max_gap_ms": 34.7,
+        "long_tasks": 0,
+        "lt_max_ms": 0,
+        "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 74,
+        "target_lt_201": true,
+        "chain": 78,
+        "clock_check_ms": [
+          0.005,
+          0.011
+        ]
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "baseline-run-camera",
+      "status": "valid attempt",
+      "activity_ms": 30325.7,
+      "status_age_p95_ms": 24.0,
+      "status_cadence_p50_ms": 32.0,
+      "raf_ticks_s": 100.0,
+      "renders_s": 71.6,
+      "raf_gap_max_ms": 12.1,
+      "main_thread_late_max_ms": 8.9,
+      "input_max_ms": 12.7,
+      "stalls": {
+        "rows": 2,
+        "over_150ms": 0,
+        "max_gap_ms": 21.6,
+        "long_tasks": 0,
+        "lt_max_ms": 0,
+        "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 76,
+        "target_lt_201": true,
+        "chain": 90,
+        "clock_check_ms": [
+          0.005,
+          0.018
+        ]
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "check-idle",
+      "status": "valid attempt",
+      "activity_ms": null,
+      "status_age_p95_ms": 24.0,
+      "status_cadence_p50_ms": 32.0,
+      "raf_ticks_s": 100.0,
+      "renders_s": 0.0,
+      "raf_gap_max_ms": 12.1,
+      "main_thread_late_max_ms": 5,
+      "input_max_ms": 0,
+      "stalls": {
+        "rows": 2,
+        "over_150ms": 0,
+        "max_gap_ms": 63.4,
+        "long_tasks": 0,
+        "lt_max_ms": 0,
+        "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 77,
+        "target_lt_201": true,
+        "chain": 131,
+        "clock_check_ms": [
+          0.007,
+          0.031
+        ]
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "check-camera",
+      "status": "valid attempt",
+      "activity_ms": 35901.2,
+      "status_age_p95_ms": 24.0,
+      "status_cadence_p50_ms": 32.0,
+      "raf_ticks_s": 100.0,
+      "renders_s": 59.5,
+      "raf_gap_max_ms": 18.1,
+      "main_thread_late_max_ms": 5.2,
+      "input_max_ms": 2.1,
+      "stalls": {
+        "rows": 2,
+        "over_150ms": 0,
+        "max_gap_ms": 58,
+        "long_tasks": 0,
+        "lt_max_ms": 0,
+        "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 77,
+        "target_lt_201": true,
+        "chain": 107,
+        "clock_check_ms": [
+          0.008,
+          0.068
+        ]
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "check-dialog",
+      "status": "valid attempt",
+      "activity_ms": null,
+      "status_age_p95_ms": 24.0,
+      "status_cadence_p50_ms": 32.0,
+      "raf_ticks_s": 100.0,
+      "renders_s": 0.0,
+      "raf_gap_max_ms": 13.3,
+      "main_thread_late_max_ms": 15.8,
+      "input_max_ms": 1.6,
+      "stalls": {
+        "rows": 2,
+        "over_150ms": 0,
+        "max_gap_ms": 34.2,
+        "long_tasks": 0,
+        "lt_max_ms": 0,
+        "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 74,
+        "target_lt_201": true,
+        "chain": 87,
+        "clock_check_ms": [
+          0.008,
+          0.102
+        ]
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    },
+    {
+      "name": "check-run-camera",
+      "status": "valid attempt",
+      "activity_ms": 30350.6,
+      "status_age_p95_ms": 24.0,
+      "status_cadence_p50_ms": 32.0,
+      "raf_ticks_s": 100.0,
+      "renders_s": 71.2,
+      "raf_gap_max_ms": 17.1,
+      "main_thread_late_max_ms": 16.8,
+      "input_max_ms": 4.7,
+      "stalls": {
+        "rows": 2,
+        "over_150ms": 0,
+        "max_gap_ms": 34.2,
+        "long_tasks": 0,
+        "lt_max_ms": 0,
+        "note": "rows overlapping the phase (a row may reach past its edges); a hold across a stall over 150 ms is refused"
+      },
+      "watchdog_summary": {
+        "status": "bound",
+        "bound_ms": 83,
+        "target_lt_201": true,
+        "chain": 90,
+        "clock_check_ms": [
+          0.008,
+          0.028
+        ]
+      },
+      "gateway_events": {
+        "IN": [],
+        "OPEN": [],
+        "OUT": 24,
+        "other_gateway": 0
+      },
+      "targets": {
+        "status_age_p95_lt_50": "met",
+        "watchdog_receipt_lt_201": true
+      }
+    }
+  ],
+  "raw_shard_chains": [
+    {
+      "phase": "check-idle",
+      "request": 6,
+      "shard": 0,
+      "instance": "1eg0prk1",
+      "words": 981,
+      "max_gap_ms": 67.8,
+      "entry_after_ms": [
+        20.177,
+        41.677
+      ],
+      "follow_after_ms": [
+        20.156,
+        41.656
+      ],
+      "progress_first": 0.0867,
+      "progress_last": 0.5498
+    },
+    {
+      "phase": "check-idle",
+      "request": 6,
+      "shard": 1,
+      "instance": "w1iu2ibf",
+      "words": 972,
+      "max_gap_ms": 63.4,
+      "entry_after_ms": [
+        24.077,
+        40.177
+      ],
+      "follow_after_ms": [
+        37.156,
+        53.256
+      ],
+      "progress_first": 0.0895,
+      "progress_last": 0.5678
+    },
+    {
+      "phase": "check-camera",
+      "request": 9,
+      "shard": 0,
+      "instance": "1eg0prk1",
+      "words": 797,
+      "max_gap_ms": 67.5,
+      "entry_after_ms": [
+        31.8,
+        40.2
+      ],
+      "follow_after_ms": [
+        17.5,
+        25.9
+      ],
+      "progress_first": 0.1148,
+      "progress_last": 0.4083
+    },
+    {
+      "phase": "check-camera",
+      "request": 9,
+      "shard": 1,
+      "instance": "w1iu2ibf",
+      "words": 789,
+      "max_gap_ms": 68.2,
+      "entry_after_ms": [
+        37.1,
+        45.6
+      ],
+      "follow_after_ms": [
+        26.3,
+        34.8
+      ],
+      "progress_first": 0.1266,
+      "progress_last": 0.4475
+    },
+    {
+      "phase": "check-dialog",
+      "request": 12,
+      "shard": 0,
+      "instance": "1eg0prk1",
+      "words": 649,
+      "max_gap_ms": 54.0,
+      "entry_after_ms": [
+        18.4,
+        26.8
+      ],
+      "follow_after_ms": [
+        40.4,
+        48.8
+      ],
+      "progress_first": 0.1103,
+      "progress_last": 0.3644
+    },
+    {
+      "phase": "check-dialog",
+      "request": 12,
+      "shard": 1,
+      "instance": "w1iu2ibf",
+      "words": 641,
+      "max_gap_ms": 55.3,
+      "entry_after_ms": [
+        22.1,
+        30.6
+      ],
+      "follow_after_ms": [
+        14.7,
+        23.2
+      ],
+      "progress_first": 0.1245,
+      "progress_last": 0.4069
+    },
+    {
+      "phase": "check-run-camera",
+      "request": 14,
+      "shard": 0,
+      "instance": "1eg0prk1",
+      "words": 1211,
+      "max_gap_ms": 35.4,
+      "entry_after_ms": [
+        23.5,
+        31.9
+      ],
+      "follow_after_ms": [
+        19.5,
+        27.9
+      ],
+      "progress_first": 0.0383,
+      "progress_last": 0.2515
+    },
+    {
+      "phase": "check-run-camera",
+      "request": 14,
+      "shard": 1,
+      "instance": "w1iu2ibf",
+      "words": 1185,
+      "max_gap_ms": 35.8,
+      "entry_after_ms": [
+        14.9,
+        23.4
+      ],
+      "follow_after_ms": [
+        5.2,
+        13.7
+      ],
+      "progress_first": 0.0428,
+      "progress_last": 0.2783
+    }
+  ],
+  "raw_countercases": [
+    {
+      "phase": "check-idle",
+      "shard": 0,
+      "case": "no_followup",
+      "refused": true
+    },
+    {
+      "phase": "check-idle",
+      "shard": 0,
+      "case": "missing_shard",
+      "refused": true
+    },
+    {
+      "phase": "check-idle",
+      "shard": 0,
+      "case": "three_second_gap",
+      "refused": true
+    },
+    {
+      "phase": "check-idle",
+      "shard": 1,
+      "case": "no_followup",
+      "refused": true
+    },
+    {
+      "phase": "check-idle",
+      "shard": 1,
+      "case": "missing_shard",
+      "refused": true
+    },
+    {
+      "phase": "check-idle",
+      "shard": 1,
+      "case": "three_second_gap",
+      "refused": true
+    },
+    {
+      "phase": "check-camera",
+      "shard": 0,
+      "case": "no_followup",
+      "refused": true
+    },
+    {
+      "phase": "check-camera",
+      "shard": 0,
+      "case": "missing_shard",
+      "refused": true
+    },
+    {
+      "phase": "check-camera",
+      "shard": 0,
+      "case": "three_second_gap",
+      "refused": true
+    },
+    {
+      "phase": "check-camera",
+      "shard": 1,
+      "case": "no_followup",
+      "refused": true
+    },
+    {
+      "phase": "check-camera",
+      "shard": 1,
+      "case": "missing_shard",
+      "refused": true
+    },
+    {
+      "phase": "check-camera",
+      "shard": 1,
+      "case": "three_second_gap",
+      "refused": true
+    },
+    {
+      "phase": "check-dialog",
+      "shard": 0,
+      "case": "no_followup",
+      "refused": true
+    },
+    {
+      "phase": "check-dialog",
+      "shard": 0,
+      "case": "missing_shard",
+      "refused": true
+    },
+    {
+      "phase": "check-dialog",
+      "shard": 0,
+      "case": "three_second_gap",
+      "refused": true
+    },
+    {
+      "phase": "check-dialog",
+      "shard": 1,
+      "case": "no_followup",
+      "refused": true
+    },
+    {
+      "phase": "check-dialog",
+      "shard": 1,
+      "case": "missing_shard",
+      "refused": true
+    },
+    {
+      "phase": "check-dialog",
+      "shard": 1,
+      "case": "three_second_gap",
+      "refused": true
+    },
+    {
+      "phase": "check-run-camera",
+      "shard": 0,
+      "case": "no_followup",
+      "refused": true
+    },
+    {
+      "phase": "check-run-camera",
+      "shard": 0,
+      "case": "missing_shard",
+      "refused": true
+    },
+    {
+      "phase": "check-run-camera",
+      "shard": 0,
+      "case": "three_second_gap",
+      "refused": true
+    },
+    {
+      "phase": "check-run-camera",
+      "shard": 1,
+      "case": "no_followup",
+      "refused": true
+    },
+    {
+      "phase": "check-run-camera",
+      "shard": 1,
+      "case": "missing_shard",
+      "refused": true
+    },
+    {
+      "phase": "check-run-camera",
+      "shard": 1,
+      "case": "three_second_gap",
+      "refused": true
+    }
+  ],
+  "instrumentation_counts": [
+    {
+      "name": "baseline-idle",
+      "window_ms": 44315.0,
+      "clock_exchanges_completed_inside": 0,
+      "progress_envelopes_base_inside": 0,
+      "perf_windows_fully_inside": 14,
+      "meaning": "event counts, not CPU cost; clock/progress instrumentation is additional check work"
+    },
+    {
+      "name": "baseline-camera",
+      "window_ms": 23148.5,
+      "clock_exchanges_completed_inside": 0,
+      "progress_envelopes_base_inside": 0,
+      "perf_windows_fully_inside": 7,
+      "meaning": "event counts, not CPU cost; clock/progress instrumentation is additional check work"
+    },
+    {
+      "name": "baseline-dialog",
+      "window_ms": 25939.2,
+      "clock_exchanges_completed_inside": 0,
+      "progress_envelopes_base_inside": 0,
+      "perf_windows_fully_inside": 8,
+      "meaning": "event counts, not CPU cost; clock/progress instrumentation is additional check work"
+    },
+    {
+      "name": "baseline-run-camera",
+      "window_ms": 30393.0,
+      "clock_exchanges_completed_inside": 0,
+      "progress_envelopes_base_inside": 0,
+      "perf_windows_fully_inside": 9,
+      "meaning": "event counts, not CPU cost; clock/progress instrumentation is additional check work"
+    },
+    {
+      "name": "check-idle",
+      "window_ms": 44149.4,
+      "clock_exchanges_completed_inside": 27,
+      "progress_envelopes_base_inside": 163,
+      "perf_windows_fully_inside": 14,
+      "meaning": "event counts, not CPU cost; clock/progress instrumentation is additional check work"
+    },
+    {
+      "name": "check-camera",
+      "window_ms": 35938.5,
+      "clock_exchanges_completed_inside": 21,
+      "progress_envelopes_base_inside": 133,
+      "perf_windows_fully_inside": 11,
+      "meaning": "event counts, not CPU cost; clock/progress instrumentation is additional check work"
+    },
+    {
+      "name": "check-dialog",
+      "window_ms": 29182.6,
+      "clock_exchanges_completed_inside": 18,
+      "progress_envelopes_base_inside": 108,
+      "perf_windows_fully_inside": 9,
+      "meaning": "event counts, not CPU cost; clock/progress instrumentation is additional check work"
+    },
+    {
+      "name": "check-run-camera",
+      "window_ms": 30365.8,
+      "clock_exchanges_completed_inside": 18,
+      "progress_envelopes_base_inside": 116,
+      "perf_windows_fully_inside": 9,
+      "meaning": "event counts, not CPU cost; clock/progress instrumentation is additional check work"
+    }
+  ],
+  "actions": [
+    {
+      "step": "baseline-pause",
+      "action": "pause",
+      "req_id": "tnmqgk-11",
+      "outcome": "done",
+      "via": "pointer",
+      "attribution": "not proven: a programmed pause (M0/M1) or another client's pause give the same paused state",
+      "ms": {
+        "down_to_up": 96.2,
+        "down_to_fire": 100.6,
+        "fire_to_sent_seen": 6.3,
+        "fire_to_reply": 24.1,
+        "fire_to_status_adopted": 63.9
+      },
+      "first_adoption": {
+        "fire_to_adopted_ms": 34.8,
+        "selected": false
+      },
+      "recorded_after_fire": "yes",
+      "observation": "next",
+      "observation_gen": 3732,
+      "recording_bound_after_fire_ms": [
+        12.5,
+        62.2
+      ],
+      "measurement_valid": true,
+      "why_not": [],
+      "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+    },
+    {
+      "step": "baseline-abort",
+      "action": "abort",
+      "req_id": "tnmqgk-13",
+      "outcome": "done",
+      "via": "pointer",
+      "attribution": "not proven: a natural end of the program or another client's abort give the same idle",
+      "ms": {
+        "down_to_up": 74.7,
+        "down_to_fire": 80.0,
+        "fire_to_sent_seen": 6.9,
+        "fire_to_reply": 66.7,
+        "fire_to_status_adopted": 104.7
+      },
+      "first_adoption": {
+        "fire_to_adopted_ms": 75.6,
+        "selected": false
+      },
+      "recorded_after_fire": "yes",
+      "observation": "next",
+      "observation_gen": 3990,
+      "recording_bound_after_fire_ms": [
+        57.8,
+        106.4
+      ],
+      "measurement_valid": true,
+      "why_not": [],
+      "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+    },
+    {
+      "step": "check-pause",
+      "action": "pause",
+      "req_id": "tnmqgk-19",
+      "outcome": "done",
+      "via": "pointer",
+      "attribution": "not proven: a programmed pause (M0/M1) or another client's pause give the same paused state",
+      "ms": {
+        "down_to_up": 111.2,
+        "down_to_fire": 112.4,
+        "fire_to_sent_seen": 3.8,
+        "fire_to_reply": 23.4,
+        "fire_to_status_adopted": 62.2
+      },
+      "first_adoption": {
+        "fire_to_adopted_ms": 31.8,
+        "selected": false
+      },
+      "recorded_after_fire": "yes",
+      "observation": "next",
+      "observation_gen": 11075,
+      "recording_bound_after_fire_ms": [
+        9.1,
+        62.9
+      ],
+      "measurement_valid": true,
+      "why_not": [],
+      "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+    },
+    {
+      "step": "check-abort",
+      "action": "abort",
+      "req_id": "tnmqgk-20",
+      "outcome": "done",
+      "via": "pointer",
+      "attribution": "not proven: a natural end of the program or another client's abort give the same idle",
+      "ms": {
+        "down_to_up": 135.0,
+        "down_to_fire": 136.0,
+        "fire_to_sent_seen": 3.4,
+        "fire_to_reply": 63.6,
+        "fire_to_status_adopted": 100.6
+      },
+      "first_adoption": {
+        "fire_to_adopted_ms": 70.9,
+        "selected": false
+      },
+      "recorded_after_fire": "yes",
+      "observation": "next",
+      "observation_gen": 11378,
+      "recording_bound_after_fire_ms": [
+        56.8,
+        104.8
+      ],
+      "measurement_valid": true,
+      "why_not": [],
+      "note": "a single measurement; the status bounds the reaction in status cadence, no servo standstill"
+    }
+  ],
+  "withdrawn": {
+    "withdrawn": true,
+    "new_pages": [
+      "u9mj8yj9"
+    ],
+    "after_g": 3165922478.1469
+  },
+  "summary": {
+    "deviation": "load at a lifted sample cap (2000000000) — a deviation from the product configuration",
+    "return": "complete",
+    "isolation": "changed (found): nc_files changed; settings changed — not resolved to files (the hashes are per area)",
+    "isolation_expectation": "expected beforehand on the operator's own config: the var file and the tool table (homing, G43.1, the run) and settings.json (the device's switch) — an expectation, NOT a classification of the changes found above",
+    "fixture_space": "left in place: /home/cnc/linuxcnc/nc_files/.checks-guided-20261202T195816-mac (4 publication(s)) — remove it deliberately after the session"
+  }
+}

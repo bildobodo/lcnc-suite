@@ -1,0 +1,72 @@
+{
+  "review": "R576",
+  "request_head": "54b21ae9c05b220c00a8e071f014fdbd51cb8d8a",
+  "base": "f294c77d651009b0ef3bc125618d02f99120a6a2",
+  "head": "c995436aca40d1776c866e4a5d8110f260896e34",
+  "at": "2026-12-02T19:29:36.670676+00:00",
+  "verdict": "agreement",
+  "question": "Q-G12: yes, visible Mac evidence from R556/R558 is closed for this measured configuration",
+  "delta": [
+    "Only the dry-run relay tool changes between base and head; product, guided driver and evaluator unchanged.",
+    "Prompt page reviewed as an out-of-band journal reader/display, not a machine command sender."
+  ],
+  "measurement": {
+    "run": "/home/cnc/claude-work/checks/guided/runs/20261202T195816-mac",
+    "build_stamp": {
+      "head": "f294c77d651009b0ef3bc125618d02f99120a6a2",
+      "bundle": "index-CMjLQ_KV.js",
+      "built_at": 1796237912.7332373
+    },
+    "report_recomputed_equal": true,
+    "review_report_copy_equal": true,
+    "review_session_copy_equal": true,
+    "page": "h9gl1atx",
+    "gateway_pid": 597097,
+    "connection": 2,
+    "valid_phases": 8,
+    "valid_actions": 4,
+    "check_phases": 4,
+    "proven_shard_phase_pairs": 8,
+    "source_gap_max_ms": 68.2,
+    "countercases_refused": 24,
+    "method": "Pinned evaluator recomputation; supplementary raw-word entry/chain/follow-up check reuses word decoding and the fixed clock-relation helper; missing shard, missing follow-up and 3 s hole each refused for all eight chains."
+  },
+  "first_attempt": {
+    "run": "20261202T195117-mac",
+    "breach": "Refused: binding: no live page of device None",
+    "page": null,
+    "return": {
+      "outcome": "complete",
+      "instance": [
+        "linuxcncsvr",
+        594078,
+        316507308
+      ],
+      "isolation": [
+        "nc_files changed"
+      ],
+      "cleanup": [],
+      "serving": "dev",
+      "repeat_of": "complete",
+      "owed": "settled"
+    },
+    "source_hashes": {
+      "session.json": "bea29d6a31cb0cd4500b87f6bceb3c077c1a44e336a1c0d777aa2dda081df030",
+      "restore-post.json": "dd0556c43a0544e34169ab6accd195172e425f77a1d4c16c2904d664a85edf29"
+    }
+  },
+  "gate": "checks-10 PASS at f294c77d; read, not rerun",
+  "next": "Merge gate at c995436a; N100 reading remains due before main",
+  "limits": [
+    "Measured Mac/Chrome 158 with Apple M5 renderer, 1720x1170 DPR1; not a cross-device performance guarantee.",
+    "Declared max_samples 2000000000; not a measurement at the product limit; withdrawal proved.",
+    "One 65 ms Long Task in the baseline camera phase; no claim that checks caused it or that check mode improved performance.",
+    "Raw-word load proof has 1 s resolution, not continuous CPU occupancy.",
+    "Instrumentation enabled on both comparison sides; clock and progress counts expose extra check-side work, not its CPU cost.",
+    "Four taps are single status/reply observations; causal attribution and servo standstill not proved.",
+    "Watchdog bound uses wd.tick_summary; silent log channel remains not proven.",
+    "Isolation hashes identify changed areas, not the individual changed files.",
+    "No live run, browser, service, shared lock or LAN state changed by reviewer.",
+    "Unchanged unit suites not repeated; existing background-run evidence is separate from this visible measurement."
+  ]
+}

@@ -1,0 +1,78 @@
+## c995436aca40d1776c866e4a5d8110f260896e34:docs/reviews/maschinentag.checks-guided.relay_chat.py
+29:     log = open(a.log, "a", buffering=1)
+30:     env = {**os.environ, "GUIDED_TREE": os.environ.get("GUIDED_TREE", "/home/cnc/lcnc-suite-checks")}
+31:     stand = None          # started at the first prompt: the production page exists only after the take
+32:     j = subprocess.Popen(["journalctl", "--user", "-u", a.unit, "-f", "-o", "cat", "--since", "now"],
+33:                          stdout=subprocess.PIPE, text=True)
+34:     pat = re.compile(r"^PROMPT (\S+): (.*)$")
+35: 
+36:     # the END is the unit's own state, polled — a journal line cannot be
+37:     # relied on (a transient unit ends with "Consumed …", no "Deactivated";
+38:     # the first relay of 2026-12-02 never ended and served the next session)
+39:     def watch_end():
+40:         seen = False
+41:         while True:
+42:             active = subprocess.run(["systemctl", "--user", "is-active", "-q", a.unit]).returncode == 0
+43:             seen = seen or active
+44:             if seen and not active:
+45:                 print(f"{time.strftime('%T')} unit ended (inactive)", file=log)
+46:                 j.terminate()
+47:                 return
+48:             time.sleep(3)
+49:     import threading
+50:     threading.Thread(target=watch_end, daemon=True).start()
+51:     try:
+52:         for line in j.stdout:
+53:             line = line.rstrip("\n")
+54:             m = pat.match(line)
+55:             if not m or m.group(1).endswith("-end"):
+56:                 continue
+57:             print(f"{time.strftime('%T')} relay {m.group(1)} after {a.delay:g} s", file=log)
+58:             time.sleep(a.delay)
+59:             if stand is None:
+60:                 stand = subprocess.Popen(["node", str(HERE / "operator_stand_in.mjs"), a.url], stdin=subprocess.PIPE,
+61:                                          stdout=log, stderr=log, text=True, env=env)
+62:             stand.stdin.write(json.dumps({"step": m.group(1), "text": m.group(2)}) + "\n")
+63:             stand.stdin.flush()
+## c995436aca40d1776c866e4a5d8110f260896e34:docs/reviews/maschinentag.checks-guided.guided_report.py
+352:     later − lower bound of the earlier), a follow-up step wholly in
+353:     (X, X + 1 s]; one request, instance and generation; no end before X. A
+354:     word received after X but made before it proves nothing; no relation for
+355:     an instance → OPEN. The expected set must be WHOLE (R566 MT-I86): k slots,
+356:     each shard once (0 … k−1, or the one null of a worker alone), each
+357:     instance once, every one proven — an empty or short set never passes.
+358:     `run` (a run phase, R566 MT-I89): the request must be a RUN check
+359:     (`req_kind` run with its run_gen) of that run — {"run_gen_run": {gen: run
+360:     id}, "run_id": the run the driver started}."""
+361:     words = words_of(progress)
+362:     # the requests that COMPUTED words received in [E, X + 1 s] (a superseded
+363:     # check's own end word delivered late is no second request)
+364:     inside = [w for w in words if entry <= w["rx"] <= exit_ + gap_ms]
+365:     reqs = sorted({w["id"] for w in inside if w["state"] == "computing"})
+366:     if not reqs:
+## c995436aca40d1776c866e4a5d8110f260896e34:docs/reviews/maschinentag.checks-guided.checks_guided.py
+486:     def tick(self) -> None:
+487:         self.tail.poll()
+488:         if self.wdtail:
+489:             self.wdtail.poll()
+490:         if self.gwlog:
+491:             self.gwlog.poll()
+492:         # a run phase: the run's end is NOTED (its time), never thrown — the
+493:         # attempt is finished, recorded and judged by its evidence (R567)
+494:         if self.run_required and self.run_ended_g is None and not self.running():
+495:             self.run_ended_g = self.g()
+496:         self.guard()
+497: 
+498:     def follow(self) -> None:
+499:         """The bounded follow-up before an on-the-spot judgement: the load's
+500:         follow-up (X + 1 s), the telemetry batch (2 s), the coalescing."""
+501:         end = self.clock() + self.t["follow"]
+502:         while self.clock() < end:
+503:             self.tick()
+504:             self.sleep(POLL_S)
+505: 
+506:     def note(self, step: dict) -> None:
+507:         self.steps.append(step)
+508:         self.write()
+509: 
+510:     def frames(self) -> list[dict]:
