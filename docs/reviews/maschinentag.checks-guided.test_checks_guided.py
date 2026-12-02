@@ -1454,7 +1454,8 @@ def test_mt_i91_a_hook_bound_to_this_run_is_admitted(tmp_path):
 @pytest.mark.parametrize("case", ["no invocation", "a scope", "another invocation", "no hook", "another run's pre",
                                   "another run's post", "unreadable", "bin true with the script", "python -c pass",
                                   "a later second --from", "path bin true argv python", "two entries",
-                                  "python -c with the script as code"])
+                                  "python -c with the script as code", "the system python",
+                                  "system python as path only", "system python as argv0 only"])
 def test_mt_i91_what_is_never_a_return_hook(tmp_path, case):
     out = tmp_path / "run"
     out.mkdir()
@@ -1486,6 +1487,12 @@ def test_mt_i91_what_is_never_a_return_hook(tmp_path, case):
         props["ExecStopPost"] = _entry(want[0], want + ["--from", other + "/pre.json"])
     elif case == "path bin true argv python":
         props["ExecStopPost"] = _entry("/bin/true", want)
+    elif case == "the system python":                          # Codex R574: the venv's python3 resolves to it
+        props["ExecStopPost"] = _entry("/usr/bin/python3", ["/usr/bin/python3"] + want[1:])
+    elif case == "system python as path only":
+        props["ExecStopPost"] = _entry("/usr/bin/python3", want)
+    elif case == "system python as argv0 only":
+        props["ExecStopPost"] = _entry(want[0], ["/usr/bin/python3"] + want[1:])
     elif case == "python -c with the script as code":           # the same length, not the same form
         props["ExecStopPost"] = _entry(want[0], [want[0], "-c"] + want[2:])
     elif case == "two entries":

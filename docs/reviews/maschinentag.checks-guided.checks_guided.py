@@ -1146,7 +1146,11 @@ def verify_return_hook(out: Path, env, show=_systemctl_show, cgroup_text: Option
     def exact(path: str, argv: list[str]) -> bool:
         # the CLOSED form: the program is the argv's first word, every word
         # in its place, the file arguments as the same files, nothing more
-        if len(argv) != len(want) or real(path) != real(want[0]) or real(argv[0]) != real(want[0]):
+        # the INVOCATION path itself (Codex R574): the venv's python3 is a
+        # link to the system's — a resolved comparison admitted
+        # /usr/bin/python3, which lacks the venv's modules (`websockets`) and
+        # could never finish the return; program and argv[0] are THIS string
+        if len(argv) != len(want) or path != want[0] or argv[0] != want[0]:
             return False
         return (argv[1] == want[1] and real(argv[2]) == real(want[2]) and argv[3] == want[3]
                 and real(argv[4]) == real(want[4]) and argv[5] == want[5] and real(argv[6]) == real(want[6]))
