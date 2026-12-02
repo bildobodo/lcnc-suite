@@ -544,3 +544,107 @@ def test_a_breach_during_the_run_ends_it_by_the_backstop(tmp_path):
         s.run(modes=("baseline",))
     assert any(x.get("name") == "backstop-abort" for x in s.steps)
     assert [c for c, _ in gw.requests][-2:] == ["abort", "arm"] and gw.status["interp_state"] == 1
+
+
+# ═══ Codex R568 (MT-I89 B rest): a run folder never mixes two runs ═══
+def _r568_session(run, reader):
+    """Codex's probe setup: a real Session over the R566 run-camera data and a
+    REAL GatewayLogTail; it writes its session and artefacts into `run`."""
+    import test_guided as fx
+    from types import SimpleNamespace
+    case = fx.TestR566Run()
+    trace = [r for rs in case.trace().values() for r in rs] + [
+        {"tag": "boot", "proc": "gateway", "pid": 123, "t0_mono": 0, "t_mono_ms": 0},
+        {"tag": "boot.start", "pid": 123, "t_mono_ms": 0}]
+    rec = {"name": "check-run-camera", "kind": "run_camera", "mode": "check", "page": "P", "run_id": 41, "g0": -1, "g1": 21_000}
+    gw = SimpleNamespace(error=None, safety_trip=None, frames_log=case.frames())
+    s = cg.Session(gw, SimpleNamespace(records=trace, poll=lambda: []), None, device_id="D", build="B", out=run, gwlog=reader)
+    s.page, s.steps = "P", [dict(rec)]
+    return s, rec
+
+
+def _r568_run(root, run, live, state):
+    """One run through the real path: reader → spot judgement → write →
+    save_trace → report. `state`: empty / wake_at_entry / missing / rotated."""
+    import guided_report as gr
+    if live.exists():
+        live.unlink()
+    if state != "missing":
+        live.write_text("")
+    reader = cg.GatewayLogTail(live)
+    if state == "wake_at_entry":
+        live.write_text("[HB-WAKE] +50ms drift=70ms\n")
+    elif state == "rotated":
+        live.rename(root / "old-live.log")
+        live.write_text("")
+    reader.poll()
+    s, rec = _r568_session(run, reader)
+    spot = s._evaluate(rec)
+    s.write()
+    s.save_trace([], [])
+    final = gr.report(run)["phases"][0]
+    return {k: spot[k] for k in ("status", "problems")}, {k: final[k] for k in ("status", "problems")}
+
+
+@pytest.mark.parametrize("state,status", [("empty", "valid attempt"), ("wake_at_entry", "not proven"),
+                                          ("missing", "not proven"), ("rotated", "not proven")])
+def test_r568_fresh_folder_controls(tmp_path, state, status):
+    spot, final = _r568_run(tmp_path, cg.claim_out(tmp_path / "out"), tmp_path / "live.log", state)
+    assert spot == final and spot["status"] == status, (spot, final)
+
+
+def test_r568_a_used_run_folder_is_refused_before_the_session(tmp_path, monkeypatch):
+    import types
+    # the lock and the LAN are never reached by this test, a mutant included
+    fake = types.ModuleType("test_support.heavy_lock")
+
+    def reached(*_a, **_k):
+        raise AssertionError("main() reached the heavy lock with a used run folder")
+    fake.heavy_lock = reached
+    monkeypatch.setitem(sys.modules, "test_support.heavy_lock", fake)
+    monkeypatch.setattr(cg, "preconditions", reached)
+    run = cg.claim_out(tmp_path / "out")
+    with pytest.raises(cg.Refused, match="exists"):
+        cg.claim_out(run)
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(cg.Refused):
+        cg.claim_out(tmp_path / "empty")          # an empty existing folder too
+    # main() refuses it before the lock, the LAN and the session
+    with pytest.raises(cg.Refused):
+        cg.main(["session", "--candidate", "abc", "--device", "D", "--program", "p", "--out", str(run)])
+
+
+@pytest.mark.parametrize("state", ["missing", "rotated"])
+def test_r568_a_forced_reuse_after_a_good_run_stays_unknown(tmp_path, state):
+    """Codex's two counter-cases, the folder reused by force (the driver
+    refuses it): the old log copy never makes the current source known."""
+    run, live = cg.claim_out(tmp_path / "out"), tmp_path / "live.log"
+    spot0, final0 = _r568_run(tmp_path, run, live, "empty")
+    assert final0["status"] == "valid attempt"
+    spot, final = _r568_run(tmp_path, run, live, state)
+    assert spot == final and final["status"] == "not proven" and any("unknown" in p for p in final["problems"])
+    assert not (run / "logs" / "gateway.log").exists(), "the earlier run's log copy is gone"
+
+
+def test_r568_a_forced_reuse_after_a_failed_run_is_the_new_source(tmp_path):
+    run, live = cg.claim_out(tmp_path / "out"), tmp_path / "live.log"
+    _, final0 = _r568_run(tmp_path, run, live, "missing")
+    assert final0["status"] == "not proven"
+    spot, final = _r568_run(tmp_path, run, live, "empty")
+    assert spot == final and final["status"] == "valid attempt"
+    assert not (run / "logs" / "gateway.log.unread").exists(), "the earlier run's marker is gone"
+
+
+def test_r568_a_hand_written_folder_the_marker_wins(tmp_path):
+    import guided_report as gr
+    run, live = cg.claim_out(tmp_path / "out"), tmp_path / "live.log"
+    _r568_run(tmp_path, run, live, "empty")
+    (run / "logs" / "gateway.log.unread").write_text("no gateway log at the start\n")   # beside a log file
+    final = gr.report(run)["phases"][0]
+    assert final["status"] == "not proven" and any("unknown" in p for p in final["problems"])
+
+
+def test_r568_the_reviewers_finding_on_the_old_code():
+    probe = json.loads((HERE / "fixtures" / "maschinentag.r568.codex-probe.json").read_text())["results"]
+    for key in ("reused_missing", "reused_rotated"):
+        assert probe[key]["onsite"]["status"] == "not proven" and probe[key]["final"]["status"] == "valid attempt"

@@ -488,11 +488,17 @@ class Session:
         (self.out / "driver_status.json").write_text(json.dumps(self.frames()))
         # the gateway log as read: its lines when every read succeeded — else
         # no gateway.log (the report then says the events are unknown)
+        # ONE of the two, the other removed: a run's source status is never
+        # mixed with an earlier one's (R568 — the run folder is fresh anyway,
+        # claim_out; this keeps a forced reuse consistent)
         src = self.gwlog.source() if self.gwlog else hb_lines
+        log, unread = self.out / "logs" / "gateway.log", self.out / "logs" / "gateway.log.unread"
         if src is not None:
-            (self.out / "logs" / "gateway.log").write_text("\n".join(src) + "\n")
+            unread.unlink(missing_ok=True)
+            log.write_text("\n".join(src) + "\n")
         else:
-            (self.out / "logs" / "gateway.log.unread").write_text((self.gwlog.why if self.gwlog else "not read") + "\n")
+            log.unlink(missing_ok=True)
+            unread.write_text((self.gwlog.why if self.gwlog else "not read") + "\n")
 
     def write(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
@@ -804,6 +810,19 @@ def make_client(token: str):
     return GuidedClient(token)
 
 
+def claim_out(out: Path) -> Path:
+    """The run folder, created EXCLUSIVELY for this session (R568): an
+    existing one — empty or not — is refused before anything starts, so the
+    artefacts of two runs (a session, a trace, an old gateway log) never mix."""
+    out = Path(out)
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.mkdir(exist_ok=False)
+    except FileExistsError:
+        raise Refused(f"the run folder {out} exists — a session writes only into a new one") from None
+    return out
+
+
 def candidate_build(tree: Path) -> Optional[str]:
     html = (tree / "lcnc-webui" / "dist" / "index.html")
     if not html.exists():
@@ -866,10 +885,10 @@ def main(argv=None) -> int:
     if a.cmd == "restore":
         print(f"  {WT}/lcnc-gateway/.venv/bin/python3 -I {LAN_MOVE} {a.candidate} {a.back} <out.json>")
         return 0
+    out = claim_out(Path(a.out))      # before the lock and anything else: a new folder or nothing
     sys.path.insert(0, str(WT / "scripts"))
     from test_support.heavy_lock import heavy_lock
     from test_support import live_target as lt
-    out = Path(a.out)
     with heavy_lock(f"checks_guided {a.candidate[:8]}", wait=a.lock_wait):
         host, pre = preconditions(a.candidate, a.lock_wait)
         tree = Path(pre["tree"])

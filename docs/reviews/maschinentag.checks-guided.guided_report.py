@@ -744,8 +744,13 @@ def report(run: Path) -> dict:
         return {"error": "no trace"}
     trace = read_trace(trace_path)
     gwlog = run / "logs" / "gateway.log"
-    # the gateway log as the driver read it; absent = not read (never "no events")
-    hb = [l for l in gwlog.read_text(errors="replace").splitlines() if l.startswith("[HB")] if gwlog.exists() else None
+    # the gateway log as the driver read it; absent = not read (never "no
+    # events"); the driver's `.unread` marker ALWAYS wins over a log file
+    # beside it (R568 — a folder written by hand, a forced reuse)
+    if (run / "logs" / "gateway.log.unread").exists() or not gwlog.exists():
+        hb = None
+    else:
+        hb = [l for l in gwlog.read_text(errors="replace").splitlines() if l.startswith("[HB")]
     wdf = run / "watchdog_reads.json"
     wd = {**json.loads(wdf.read_text()), "trace": trace} if wdf.exists() else None
     dsf = run / "driver_status.json"
