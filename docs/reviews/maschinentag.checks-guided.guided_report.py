@@ -714,6 +714,79 @@ def running_through(frames: list[dict], rel: gc.Relation, entry: float, exit_: f
 PHASE_KINDS = ("camera", "run_camera", "dialog", "idle")
 
 
+def cap_of_request(starts: list[dict], request) -> dict:
+    """The sample cap the page's request ran at: its own
+    `collision.sweep_start` (`max_samples`, null = the product cap). Read =
+    exactly one start record of that request."""
+    if request is None:
+        return {"request": None, "read": False, "max_samples": None}
+    mine = [r for r in starts if r.get("id") == request]
+    if len(mine) != 1 or "max_samples" not in mine[0]:
+        return {"request": request, "read": False, "max_samples": None, "why": f"{len(mine)} start record(s) of the request"}
+    return {"request": request, "read": True, "max_samples": mine[0]["max_samples"]}
+
+
+def product_cap_control(trace: list[dict], step: dict) -> dict:
+    """The OPTIONAL product-cap control (v6 §1) from its OWN records only:
+    the control step's request on its page — its start (the cap it ran at),
+    each shard's compute end after the start, its end record (samples,
+    truncated, covered). No estimate; nothing about another request."""
+    rows = page_rows(trace, step.get("page"))
+    rid = step.get("request")
+    out: dict = {"request": rid, "label": "product cap control (Mac)", "step_outcome": step.get("outcome")}
+    if rid is None:
+        return {**out, "measured": False, "why": step.get("why") or "no request of the control"}
+    start = [r for r in rows.get("collision.sweep_start", []) if r.get("id") == rid]
+    if len(start) != 1:
+        return {**out, "measured": False, "why": f"{len(start)} start record(s) of the request"}
+    s0 = start[0]
+    out["max_samples"] = s0.get("max_samples")
+    if s0.get("max_samples") is not None:
+        return {**out, "measured": False, "why": f"the control ran at a cap of {s0['max_samples']}, not the product's"}
+    t0 = s0.get("t_perf_ms")
+    out["shards"] = [{"shard": r.get("shard"), "instance": r.get("instance"),
+                      "compute_ms": (r["t_perf_ms"] - t0) if isinstance(t0, (int, float)) and isinstance(r.get("t_perf_ms"), (int, float)) else None}
+                     for r in rows.get("collision.sweep_compute_end", []) if r.get("id") == rid]
+    ends = [(k, r) for k in ("sweep_done", "sweep_cancelled", "sweep_failed") for r in rows.get(f"collision.{k}", []) if r.get("id") == rid]
+    if len(ends) != 1:
+        return {**out, "measured": False, "why": f"{len(ends)} end record(s) of the request"}
+    kind, e = ends[0]
+    out.update(ended=kind, samples=e.get("samples"), truncated=e.get("truncated"), covered=e.get("covered"),
+               measured=kind == "sweep_done")
+    return out
+
+
+def deviation_withdrawn(trace: list[dict], session: dict) -> Optional[dict]:
+    """After the last phase a NEW page of the bound device (the reload that
+    takes the memory-only cap with it, S9): a page whose FIRST perf row the
+    gateway received after the last phase's end (both on the gateway's monotonic clock: its boot anchor +
+    the row's t_mono_ms, the driver's g). None = no cap declared."""
+    if session.get("declared_max_samples") is None:
+        return None
+    steps = session.get("steps", [])
+    ends = [st.get("g1", st.get("g")) for st in steps if st.get("kind") in PHASE_KINDS + ("action", "run", "sim")]
+    ends = [g for g in ends if isinstance(g, (int, float))]
+    if not ends:
+        return {"withdrawn": False, "why": "no phase ended"}
+    last = max(ends)
+    anchors = mono_anchors(trace)
+    device = session.get("device")
+    first: dict = {}
+    for r in trace:
+        if r.get("tag") != "browser.viewer.perf" or r.get("pid") not in anchors:
+            continue
+        if device not in (None, "@only") and r.get("device") != device:
+            continue
+        g = anchors[r["pid"]] + r.get("t_mono_ms", -math.inf)
+        p = r.get("page")
+        if p not in first or g < first[p]:
+            first[p] = g
+    # a page bound in the session has its first row before its step ended
+    new = sorted(p for p, g in first.items() if g > last)
+    return {"withdrawn": bool(new), "new_pages": new, "after_g": last,
+            **({} if new else {"why": "no new page of the device after the last phase — deviation not withdrawn"})}
+
+
 # ── a phase ──
 def run_checks_of(rows: dict[str, list[dict]]) -> dict:
     """The page's run checks: run generation → the gateway run id it was
@@ -779,6 +852,20 @@ def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: Optional[lis
         problems.append(f"camera activity {w['activity_ms'] / 1000:.1f} s < 15 s — a new named attempt (this one stays)")
     if out.get("load") and out["load"]["verdict"] != "proven":
         problems.append(f"load {out['load']['verdict']}: {out['load'].get('why', '')}")
+    if step.get("mode") == "check":
+        # plan v6 §1: the load proof's request ran at the DECLARED cap — a
+        # deviation from the product configuration, labelled; anything else
+        # (another cap, the product's while one was declared, an unread
+        # start record) is an undeclared cap: not proven
+        declared = step.get("declared_max_samples")
+        cap = cap_of_request(rows.get("collision.sweep_start", []), (out.get("load") or {}).get("request"))
+        out["cap"] = cap
+        if declared is not None:
+            out["deviation"] = {"max_samples": declared, "from": "product configuration"}
+        if cap.get("request") is not None and (not cap["read"] or cap["max_samples"] != declared):
+            problems.append(f"undeclared cap: request {cap['request']} ran at "
+                            f"{cap['max_samples'] if cap['read'] else 'an unread cap'}"
+                            f"{' (the product cap)' if cap['read'] and cap['max_samples'] is None else ''}, declared {declared}")
     if events is None:
         problems.append("the gateway's [HB…] lines were not read — its events are unknown, never none")
     if b.ok and trace is not None and out["watchdog_summary"]["status"] != "bound":
@@ -849,7 +936,8 @@ def report(run: Path) -> dict:
     wd = {**json.loads(wdf.read_text()), "trace": trace} if wdf.exists() else None
     dsf = run / "driver_status.json"
     frames = json.loads(dsf.read_text()) if dsf.exists() else []
-    out = {"session": {k: session.get(k) for k in ("device", "build", "target", "started")}, "phases": [], "actions": []}
+    out = {"session": {k: session.get(k) for k in ("device", "build", "target", "started", "declared_max_samples")},
+           "phases": [], "actions": []}
     # a browser row over the trace's line cap is replaced by a stub without
     # its fields (lcnc_trace._MAX_LINE_BYTES): named, never silent
     trunc = [r for r in trace if str(r.get("tag", "")).startswith("browser.") and r.get("truncated")]
@@ -871,9 +959,38 @@ def report(run: Path) -> dict:
         if step.get("kind") == "action":
             out["actions"].append({"step": step["name"], **action_from_sources(trace, step)})
             continue
-        out["phases"].append(phase_from_sources(trace, step, hb, wd, frames))
+        out["phases"].append(phase_from_sources(trace, {**step, "declared_max_samples": session.get("declared_max_samples")},
+                                                hb, wd, frames))
     # the measured browser: the bound pages' env marks and client env rows
     bound = {st.get("page") for st in session.get("steps", []) if st.get("page")}
+    # plan v6 §1: the declared cap as a labelled deviation, its withdrawal,
+    # and the optional product-cap control from its own records — NO
+    # counter-calculation of the product cap
+    summary: dict = {}
+    n = session.get("declared_max_samples")
+    if n is not None:
+        summary["deviation"] = f"load at a lifted sample cap ({n}) — a deviation from the product configuration"
+        wd_ = deviation_withdrawn(trace, session)
+        out["withdrawn"] = wd_
+        if not (wd_ or {}).get("withdrawn"):
+            summary["withdrawn"] = "deviation not withdrawn"
+    controls = [st for st in session.get("steps", []) if st.get("kind") == "control"]
+    if controls:
+        out["product_cap_control"] = [product_cap_control(trace, st) for st in controls]
+    # plan v6 §0: the take's return and its isolation verdict, named — on the
+    # operator's own config the var file, the tool table and settings.json are
+    # EXPECTED to change (homing, G43.1, the run, the device's switch)
+    tk = run / "take.json"
+    if tk.exists():
+        ret = (json.loads(tk.read_text()).get("restore") or {})
+        summary["return"] = ret.get("outcome", "unknown")
+        iso = ret.get("isolation")
+        summary["isolation"] = ("not proven" if iso is None else
+                                "unchanged" if not iso else
+                                f"{'; '.join(iso)} — expected on the operator's own config (var file, tool table, settings)")
+    else:
+        summary["return"] = "no take record (take.json missing)"
+    out["summary"] = summary
     out["browser"] = [{k: r.get(k) for k in ("page", "ua", "cores", "renderer", "viewport", "dpr", "build")}
                       for r in trace if r.get("page") in bound and (r.get("tag") == "browser.ws.client_env"
                                                                     or (r.get("tag") == "browser.mark" and r.get("mark") == "env"))]

@@ -13,27 +13,39 @@ is offered again as a new, named attempt (at most --attempts); nothing is
 inferred from the prompt's send.
 
 Its own machine commands, on the LAN sim only, from its own armed client —
-armed only around them: the program's load and start (the start question
-answered `unchecked`), the resume after the operator's Pause, and the
-BACKSTOP abort (an Abort tap that did not end the run, a guard breach). It
-never acknowledges a trip, never resets an E-Stop, never powers the machine
-(R384: a trip or a lost link received before a send sends nothing more; on a
-trip only abort and disarm go out).
+armed only around them: the machine prep of the take's OWN fresh instance
+(plan v6 §2: E-Stop reset, machine on, every joint homed — refused with a
+trip waiting), the program's load and start (the start question answered
+`unchecked`), the resume after the operator's Pause, and the BACKSTOP abort
+(an Abort tap that did not end the run, a guard breach). It never
+acknowledges a trip (R384: a trip or a lost link received before a send sends
+nothing more; on a trip only abort and disarm go out).
 
 The guard (drive2's): every status envelope fresh (≤ 2 s), no other client
 armed, no trip — a breach ends the session (a running program aborted) and
 says why.
 
-Before a session (`session`): the review flag absent, the shared heavy lock
-taken (bounded wait), the LAN sim AT THE CANDIDATE (restore_lan.record: the
-tree's HEAD), its production build (the tree's dist/index.html entry = the
-page's `build`), the INI a shipped simulator (live_target.validate_sim_target).
-The LAN sim is moved by `lan_move.py` (which takes the heavy lock itself,
-wait=0): `prepare` prints the move there, `restore` the move back — this
-driver never moves it.
+Before a session (`session`, plans v5 §2 / v6 §2 — the PRODUCTION TAKE): the
+review flag absent, the shared heavy lock taken (bounded wait); ONE
+restore_lan.record of the LAN sim (a trip waiting refuses), the tree AT THE
+CANDIDATE and clean, the LAN target rule (`validate_lan_target`: the running
+LAN variant of a shipped profile — its sibling passes check_copy against the
+LAN tree's own templates with the instance's PATH, the variant adds only the
+closed list of LAN lines); `npm run build` in the LAN tree → a build stamp
+{head, bundle}; the owed-return marker; stop_lan (both recorded units stay
+stopped); the production variant as the run's OWN test unit
+`lcnc-sim-guided-<run>` (the recorded command, folder and environment +
+LCNC_WEBUI_DEV=0; the native stage's state contract, so end_test_resources
+ends it on every return path); /ready; `GET /` serves the stamp's bundle; the
+machine prep; the session; restore_lan.restore in `finally`. The session runs
+as a systemd unit whose ExecStopPost is `restore_lan.py --from <out>/pre.json`
+(that final restore settles the owed marker — `prepare` prints the line). The
+LAN tree is moved to the candidate by `lan_move.py` first (it takes the heavy
+lock itself, wait=0) — this driver never moves it.
 
     python3 checks_guided.py prepare  --candidate <sha>
-    python3 checks_guided.py session  --candidate <sha> --device <name|id> --program <file> --out <run-dir>
+    python3 checks_guided.py session  --candidate <sha> --device <name|id> --program <file> --out <run-dir> \
+                                      --declared-max-samples <n> [--product-cap-control]
     python3 checks_guided.py restore  --candidate <sha> --back <sha>
     python3 guided_report.py <run-dir>
 """
@@ -43,6 +55,8 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -74,6 +88,12 @@ PROMPTS = {
     "run_camera": "The program runs: drag the 3D view continuously for 25 s, then let go.",
     "pause": "Tap Pause ONCE (the program's Pause button).",
     "abort": "The program runs again: tap Abort ONCE.",
+    # plan v6 §1: the declared sample cap (the load acceptance's deviation from the product configuration)
+    "cap": ("Open the browser console on THIS page (Safari: Develop › Show JavaScript Console; Chrome: View › "
+            "Developer › JavaScript Console), run  __viewerDiag.setCollisionMaxSamples({n})  and close the console."),
+    "control": ("Settings › Devices: switch THIS device's simulation ON, then close Settings, do NOT set anything in "
+                "the console yet, and wait hands off until I say the check has ended."),
+    "withdraw": "The session is over: reload this page now (the console setting goes with it).",
 }
 
 
@@ -277,13 +297,17 @@ class Session:
     def __init__(self, gw, tail: TraceTail, operator, *, device_id: str, build: Optional[str], out: Path,
                  program: Optional[str] = None, attempts: int = 2, clock=time.monotonic, sleep=time.sleep,
                  wall=time.time, timeouts: Optional[dict] = None, wdtail: Optional[LogTail] = None,
-                 evaluate=None, boots: Optional[list] = None, gwlog: Optional[GatewayLogTail] = None):
+                 evaluate=None, boots: Optional[list] = None, gwlog: Optional[GatewayLogTail] = None,
+                 declared_max_samples: Optional[int] = None, control: bool = False):
         self.gw, self.tail, self.op = gw, tail, operator
+        # plan v6 §1: the declared lifted sample cap (None = the product's) and the optional product-cap control
+        self.declared_max_samples, self.control = declared_max_samples, control
         self.device_id, self.build, self.out, self.program = device_id, build, out, program
         self.attempts, self.clock, self.sleep, self.wall = attempts, clock, sleep, wall
         self.t = {"sim": 120, "camera_start": 60, "camera_end": 90, "quiet": 3, "dialog_open": 60, "dialog_close": 90,
                   "idle": 40, "action": 60, "effect": 15, "running": 30, "backstop": 60, "bind": 15, "follow": 4,
-                  **(timeouts or {})}
+                  "prep_status": 30, "prep_step": 10, "prep_home": 60, "control_start": 120, "control_end": 900,
+                  "withdraw": 90, **(timeouts or {})}
         self.page: Optional[str] = None
         self.conn = None
         self.wdtail = wdtail
@@ -504,6 +528,7 @@ class Session:
         self.out.mkdir(parents=True, exist_ok=True)
         tmp = self.out / "session.json.tmp"
         tmp.write_text(json.dumps({"target": "vm", "device": self.device_id, "build": self.build, "started": self.started,
+                                   "declared_max_samples": self.declared_max_samples,
                                    "page": self.page, "conn": self.conn, "breach": self.breach, "steps": self.steps},
                                   indent=2, default=str))
         tmp.replace(self.out / "session.json")
@@ -515,7 +540,7 @@ class Session:
         lines (unknown when not read: a problem, never an empty set), the
         watchdog reads, the driver's frames (R567 MT-I89 rest B)."""
         trace = self.boots + self.tail.records
-        step = {**rec, "page": self.page}
+        step = {**rec, "page": self.page, "declared_max_samples": self.declared_max_samples}
         if rec.get("kind") == "action":
             r = gr.action_from_sources(trace, step)
             return {"status": "valid attempt" if r["measurement_valid"] else "not proven", "problems": r["why_not"], "action": r}
@@ -569,6 +594,8 @@ class Session:
                 rec.update(outcome="discarded", why=gone)
                 self.note(rec)
                 self.bind()
+                # a reload clears the memory-only cap (S9): asked again before the next attempt
+                self.cap_prompt(f"the binding was renewed ({gone})")
                 continue
             if not ok:
                 if self.run_required:
@@ -767,8 +794,110 @@ class Session:
             if self.interp() not in (None, INTERP_IDLE) and not self.gw.error:
                 self.backstop_abort("the run did not end by the operator's Abort")
 
+    # ── plan v6: the machine prep, the product-cap control, the declared cap, its withdrawal ──
+    def _prep_wait(self, pred, timeout: float, what: str) -> None:
+        end = self.clock() + timeout
+        while self.clock() < end:
+            if self.gw.error:
+                raise Refused(f"prep: the connection is lost ({self.gw.error})")
+            if self.gw.safety_trip is not None:
+                # the first wait already: a trip waiting refuses the prep before any send
+                raise Refused(f"prep: a safety trip waits ({self.gw.safety_trip}) — the operator's to acknowledge")
+            if pred(self.gw.status or {}):
+                return
+            self.sleep(POLL_S)
+        raise Refused(f"prep: {what} not confirmed within {timeout:g} s")
+
+    def prepare_machine(self) -> dict:
+        """The take's OWN fresh instance made runnable (v6 §2, promoted from
+        the dry-run adapter): a trip waiting refuses — never acknowledged;
+        E-Stop reset, machine on, each joint homed, every step confirmed by
+        the status within its bound; armed only around the commands."""
+        self._prep_wait(lambda st: st.get("is_estop") is not None, self.t["prep_status"], "the first status")
+        keys = ("is_estop", "is_enabled", "homed_joints", "interp_state", "task_mode")
+        before = {k: (self.gw.status or {}).get(k) for k in keys}
+
+        def steps():
+            if (self.gw.status or {}).get("is_estop"):
+                self.send("estop_reset")
+                self._prep_wait(lambda st: st.get("is_estop") is False, self.t["prep_step"], "E-Stop reset")
+            if not (self.gw.status or {}).get("is_enabled"):
+                self.send("machine_on")
+                self._prep_wait(lambda st: st.get("is_enabled") is True, self.t["prep_step"], "machine on")
+            homed = list((self.gw.status or {}).get("homed_joints") or [])
+            if not homed:
+                raise Refused("prep: the joint count is unknown (no homed_joints in the status)")
+            for j in range(len(homed)):
+                if not ((self.gw.status or {}).get("homed_joints") or [False] * len(homed))[j]:
+                    self.send("home", axis=j)
+                    self._prep_wait(lambda st, j=j: bool((st.get("homed_joints") or [False] * len(homed))[j]) and bool(st.get("inpos")),
+                                    self.t["prep_home"], f"joint {j} homed")
+        self.armed_for(steps)
+        after = {k: (self.gw.status or {}).get(k) for k in keys}
+        rec = {"name": "prep", "kind": "prep", "before": before, "after": after, "g": self.g()}
+        self.note(rec)
+        return rec
+
+    def _sweep(self, kind: str, after_g: float, **match) -> Callable[[], Optional[dict]]:
+        def pred():
+            for r in self.rows(f"collision.{kind}"):
+                if r.get("t_wall_ns", 0) >= self.wall_of(after_g) and all(r.get(k) == v for k, v in match.items()):
+                    return r
+            return None
+        return pred
+
+    def control_check(self) -> dict:
+        """The OPTIONAL product-cap control (v6 §1), before the cap is set:
+        one check at the product cap to its natural end; only its own
+        records count (the report), nothing is estimated."""
+        rec = {"name": "product-cap-control", "kind": "control", "page": self.page, "g0": self.g()}
+        self.op.prompt(rec["name"], PROMPTS["control"])
+        start = self.wait_for(self._sweep("sweep_start", rec["g0"], max_samples=None), self.t["control_start"])
+        if start is None:
+            rec.update(g1=self.g(), outcome="not confirmed", why="no check at the product cap began")
+            self.note(rec)
+            return rec
+        rec["request"] = start.get("id")
+        ended = self.wait_for(lambda: next((r for k in ("sweep_done", "sweep_cancelled", "sweep_failed")
+                                            for r in [self._sweep(k, rec["g0"], id=rec["request"])()] if r is not None), None),
+                              self.t["control_end"])
+        rec.update(g1=self.g(), outcome="ended" if ended is not None else "not ended",
+                   end=(ended or {}).get("tag"))
+        print(f"PROMPT {rec['name']}-end: the control check has ended — thank you.", flush=True)
+        self.note(rec)
+        return rec
+
+    def cap_prompt(self, why: str = "before the baseline") -> None:
+        """The declared cap (v6 §1) asked for — its proof is each check
+        phase's own request (the report), never this prompt."""
+        if self.declared_max_samples is None:
+            return
+        self.op.prompt("cap", PROMPTS["cap"].format(n=self.declared_max_samples))
+        self.note({"name": "cap", "kind": "cap", "declared_max_samples": self.declared_max_samples, "why": why, "g": self.g()})
+
+    def withdraw(self) -> dict:
+        """After the last phase (v6 §1): the reload that withdraws the
+        memory-only cap — a NEW page of the device (the report proves it
+        from the trace; this wait only paces the operator)."""
+        rec = {"name": "withdraw", "kind": "withdraw", "page": self.page, "g0": self.g()}
+        self.op.prompt(rec["name"], PROMPTS["withdraw"])
+        old = self.page
+
+        def new_page():
+            self.tail.poll()
+            pages = gr.pages_of(self.tail.records, self._device())
+            fresh = [p for p, v in pages.items() if p != old and (v["first_wall_ns"] or 0) >= self.wall_of(rec["g0"])]
+            return {"page": fresh[0]} if fresh else None
+        hit = self.wait_for(new_page, self.t["withdraw"])
+        rec.update(g1=self.g(), new_page=(hit or {}).get("page"), outcome="reloaded" if hit else "not reloaded")
+        self.note(rec)
+        return rec
+
     def run(self, modes=("baseline", "check")) -> None:
         self.bind()
+        if self.control:
+            self.control_check()
+        self.cap_prompt()
         for mode in modes:
             if not self.sim(mode):
                 self.note({"name": f"{mode}-sim", "outcome": "skipped mode", "why": "the simulation switch was not adopted"})
@@ -777,6 +906,8 @@ class Session:
             self.camera(mode)
             self.dialog(mode)
             self.run_phase(mode)
+        if self.declared_max_samples is not None:
+            self.withdraw()
 
 
 # ── the LAN sim's gateway client (SimulatorClient + the envelope's clients) ──
@@ -841,26 +972,278 @@ def guided_fixture(rows: int) -> str:
     return text.replace("G21 G90 G17 G94\n", "G21 G90 G17 G94\nG43.1 Z1.6\n", 1)
 
 
+# ── plan v6 §2: the LAN target rule ──
+GUIDED_UNIT = "lcnc-sim-guided"
+GATEWAY_UNIT = "lcnc-sim-gates"
+HAL_KEYS = (("HAL", "HALFILE"), ("HAL", "POSTGUI_HALFILE"), ("HAL", "SHUTDOWN"), ("HAL", "HALCMD"))
+
+
+def lan_lines(tree: Path) -> tuple[str, ...]:
+    """The CLOSED list of lines the LAN variant adds to its shipped profile
+    (v6 §0, read 2026-12-02): two jog/spindle switches and the tree's own
+    [PYTHON] TOPLEVEL — normalised `KEY = value`."""
+    return ("WEBUI_JOINT_JOG_BEFORE_HOMING = 1", "WEBUI_SPINDLE_BEFORE_HOMING = 1", "[PYTHON]",
+            f"TOPLEVEL = {Path(tree)}/examples/sim_config/python/read_toplevel.py")
+
+
+def _norm(line: str) -> str:
+    return re.sub(r"\s*=\s*", " = ", line.strip(), count=1)
+
+
+def _shown(line: str) -> str:
+    """A drift line as it may be printed: never a token's value."""
+    return "<a token line>" if "TOKEN" in line.upper() else line.strip()[:120]
+
+
+def instance_path(pid: int, proc: Path = Path("/proc")) -> str:
+    """The PATH of a process of the running LinuxCNC instance (its config's
+    bin first — what a `loadusr` resolves), never the shell's."""
+    try:
+        raw = (Path(proc) / str(pid) / "environ").read_bytes()
+    except OSError as e:
+        raise Refused(f"the LAN instance's PATH was not read ({e})") from None
+    for kv in raw.split(b"\0"):
+        if kv.startswith(b"PATH="):
+            return kv[5:].decode(errors="replace")
+    raise Refused(f"the LAN instance (pid {pid}) has no PATH")
+
+
+def which_on(path: str) -> Callable[[str], Optional[str]]:
+    return lambda name: shutil.which(name, path=path)
+
+
+def validate_lan_target(ini: str, running_ini: Optional[str], tree: Path, run_path: str) -> dict:
+    """The running LAN variant of a shipped simulator profile (v6 §2), or
+    Refused with the reason (never a traceback, never a token value):
+    - the INI LinuxCNC runs;
+    - named `<profile>.ini` or `<profile>_test.ini` of the LAN tree's own
+      profiles; its sibling `<profile>.ini` in the same folder passes
+      check_copy against the LAN tree's OWN templates with the instance's
+      PATH (every HAL file and program the shipped one);
+    - the running INI differs from the rendered template by nothing but the
+      CLOSED list of LAN lines (each at most once; nothing missing) and runs
+      the sibling's HAL lines."""
+    tree = Path(tree)
+    req = os.path.realpath(os.path.expanduser(ini))
+    if not running_ini or req != os.path.realpath(os.path.expanduser(running_ini)):
+        raise Refused("the INI is not the one LinuxCNC runs")
+    sys.path.insert(0, str(WT / "scripts"))
+    from test_support import live_target as lt
+    from config_sync_check import drifted_lines
+    from install_examples import render_ini, python_read_migration, PYTHON_MIGRATION_FILE, PYTHON_TOPLEVEL_ASSET
+    sim = tree / "examples" / "sim_config"
+    try:
+        names = [p["ini"] for p in json.loads((sim / "profiles.json").read_text())["profiles"]]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise Refused(f"the LAN tree's profiles were not read ({e})") from None
+    name = os.path.basename(req)
+    profile = name if name in names else (name[:-len("_test.ini")] + ".ini" if name.endswith("_test.ini") else None)
+    if profile not in names:
+        raise Refused(f"{name} is no LAN variant of a shipped profile of {tree.name}")
+    sibling = os.path.join(os.path.dirname(req), profile)
+    if not os.path.isfile(sibling):
+        raise Refused(f"the sibling {profile} is missing beside {name}")
+    try:
+        lt.check_copy(sibling, sim_config=str(sim), which=which_on(run_path))
+    except ValueError as e:
+        raise Refused(f"the sibling {profile}: {e}") from None
+    text = Path(req).read_text()
+    template = (sim / profile).read_text()
+    expected = render_ini(template, template, tree)
+    try:
+        owned = json.loads((Path(req).parent / PYTHON_MIGRATION_FILE).read_text())
+    except (OSError, ValueError):
+        owned = {}
+    if isinstance(owned, dict) and isinstance(owned.get(profile), dict):
+        expected, _own = python_read_migration(expected, profile, owned[profile].get("profile"),
+                                               str(tree / PYTHON_TOPLEVEL_ASSET), None, False, [])
+    missing, local = drifted_lines(expected, text, ini=True)
+    if missing:
+        raise Refused(f"{name} lacks a line of the shipped profile ({_shown(missing[0][1])})")
+    allowed = lan_lines(tree)
+    seen: dict[str, int] = {}
+    for _n, line in local:
+        key = _norm(line)
+        if key not in allowed:
+            raise Refused(f"{name} differs beyond the LAN lines ({_shown(line)})")
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > 1:
+            raise Refused(f"{name} repeats a LAN line ({_shown(line)})")
+    got, sib = lt.ini_values(text), lt.ini_values(Path(sibling).read_text())
+    for key in HAL_KEYS:
+        if got.get(key, []) != sib.get(key, []):
+            raise Refused(f"{name} runs other {key[1]} lines than {profile}")
+    return {"ini": req, "sibling": sibling, "lan_lines": sorted(seen)}
+
+
+# ── plan v6 §2: the candidate's build and its stamp ──
+def build_candidate(tree: Path, candidate: str, run=subprocess.run, clock=time.time) -> dict:
+    """`npm run build` in the LAN tree: before AND after, HEAD is the
+    candidate and the tracked files are clean; the build REWROTE
+    dist/index.html (a stale bundle is no candidate build); the stamp is
+    {head, bundle, built_at}."""
+    tree = Path(tree)
+
+    def git(*a) -> str:
+        r = run(["git", "-C", str(tree), *a], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise Refused(f"git {a[0]} in the LAN tree failed (exit {r.returncode})")
+        return r.stdout.strip()
+
+    def at_candidate(when: str) -> str:
+        head = git("rev-parse", "HEAD")
+        if not head.startswith(candidate):
+            raise Refused(f"{when}: the LAN tree is at {head[:8]}, not the candidate {candidate}")
+        if git("status", "--porcelain", "--untracked-files=no"):
+            raise Refused(f"{when}: the LAN tree has tracked changes — not the candidate's build")
+        return head
+    head = at_candidate("before the build")
+    html = tree / "lcnc-webui" / "dist" / "index.html"
+    t0 = clock()
+    r = run(["npm", "run", "build"], cwd=str(tree / "lcnc-webui"), capture_output=True, text=True)
+    if r.returncode != 0:
+        tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-1:] or [""]
+        raise Refused(f"the build failed (exit {r.returncode}): {tail[0][:160]}")
+    if at_candidate("after the build") != head:
+        raise Refused("the LAN tree's HEAD moved during the build")
+    try:
+        mtime = html.stat().st_mtime
+    except OSError:
+        raise Refused("the build left no dist/index.html") from None
+    if mtime < t0 - 1:
+        raise Refused("the build did not rewrite dist/index.html — a stale bundle is no candidate build")
+    bundle = candidate_build(tree)
+    if bundle is None:
+        raise Refused("dist/index.html names no index-*.js bundle")
+    return {"head": head, "bundle": bundle, "built_at": clock()}
+
+
+def write_json(path: Path, obj) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, default=str) + "\n")
+    tmp.replace(path)
+
+
+# ── plan v6 §2: the production take ──
+class Take:
+    """The LAN sim taken for the session in its PRODUCTION form and given
+    back (v6 §2). `begin`: ONE record (a trip waiting refuses), the tree at
+    the candidate, the LAN target rule, the build and its stamp, pre.json and
+    the owed-return marker, stop_lan (both recorded units stay stopped), the
+    run's OWN test unit (the recorded gateway command and folder, its
+    environment + LCNC_WEBUI_DEV=0; intent on disk before the start, the
+    InvocationID after — restore_lan's state contract), /ready, the instance
+    in that unit, `GET /` serving the stamp's bundle. `end`: restore_lan.
+    restore (end_test_resources ends the own unit, the recorded ones return
+    with their proofs) — the final restore of the session unit's ExecStopPost
+    settles the marker."""
+    def __init__(self, host, out: Path, candidate: str, *, rl, heavy, build=build_candidate,
+                 path_of=instance_path, validate=validate_lan_target, ready_s: float = 180.0):
+        self.host, self.out, self.candidate = host, Path(out), candidate
+        self.rl, self.heavy, self.build, self.path_of, self.validate = rl, heavy, build, path_of, validate
+        self.ready_s = ready_s
+        self.unit = f"{GUIDED_UNIT}-{self.out.name}"       # one name per run, never reused (R287)
+        self.state: dict = {}
+        self.pre: Optional[dict] = None
+        self.stopped = False
+        self.info: dict = {"unit": self.unit}
+
+    def _save(self, st=None) -> None:
+        write_json(self.out / "state.json", self.state if st is None else st)
+
+    def begin(self) -> dict:
+        try:
+            pre = self.rl.record(self.host)
+        except Exception as e:  # noqa: BLE001 — TakeOverRefused and an unread host alike: nothing touched
+            raise Refused(f"the take-over is refused: {e}") from None
+        if not str(pre.get("head") or "").startswith(self.candidate):
+            raise Refused(f"the LAN sim runs {str(pre.get('head'))[:8]}, not the candidate {self.candidate} — "
+                          f"move it first (prepare)")
+        gw_spec = (pre.get("units") or {}).get(GATEWAY_UNIT)
+        if not gw_spec:
+            raise Refused(f"{GATEWAY_UNIT} is not active — nothing to take in its production form")
+        tree = Path(pre["tree"])
+        self.info["target"] = self.validate(pre["ini"], self.host.gateway_ini(), tree, self.path_of(pre["instance"][1]))
+        stamp = self.build(tree, self.candidate)
+        self.info["stamp"] = stamp
+        write_json(self.out / "build_stamp.json", stamp)
+        st = self.out.stat()
+        pre["run_id"] = [st.st_dev, st.st_ino]
+        write_json(self.out / "pre.json", pre)
+        # from the stop on the LAN instance's return is OWED (Codex R331 FI-I60 A)
+        self.heavy.owe(str(self.out.resolve()))
+        self.pre = pre
+        self.stopped = True
+        self.rl.stop_lan(self.host, pre)
+        write_json(self.out / "pre.json", pre)            # with the hashes the stop left
+        still = [u for u in pre["units"] if self.host.is_active(u)]
+        if still:
+            raise Refused(f"recorded unit(s) still active after the stop: {still}")
+        env = [e for e in gw_spec.get("Environment", []) if not e.startswith("LCNC_WEBUI_DEV=")] + ["LCNC_WEBUI_DEV=0"]
+        spec = {"ExecStart": list(gw_spec["ExecStart"]), "WorkingDirectory": gw_spec["WorkingDirectory"], "Environment": env}
+        self.info["spec_env_keys"] = sorted(e.split("=", 1)[0] for e in env)
+        # what identifies the start if this process dies before its ownership is written (R288)
+        self.state.update(test_unit_intent=self.unit, test_unit_wd=spec["WorkingDirectory"], test_ini=spec["ExecStart"][-1])
+        self._save()
+        self.host.start(self.unit, spec)
+        invocation = self.host.unit_status(self.unit).get("invocation")
+        if not invocation:
+            raise Refused(f"{self.unit} started without an InvocationID — its ownership is not proven")
+        self.state.update(test_unit=self.unit, test_unit_invocation=invocation)
+        self._save()
+        if not self.host.wait_ready(self.ready_s):
+            raise Refused(f"the production gateway did not answer /ready within {self.ready_s:g} s")
+        inst = self.host.lan_instance()
+        if not inst or not self.host.unit_owns(self.unit, inst[1]):
+            raise Refused(f"no LinuxCNC instance of {self.unit} found")
+        serving = getattr(self.host, "serving_mode", None)
+        mode = serving() if callable(serving) else None
+        self.info["serving"] = mode
+        if mode != f"production:{stamp['bundle']}":
+            raise Refused(f"the gateway serves {mode!r}, not the stamp's bundle {stamp['bundle']}")
+        return {"pre": pre, **self.info}
+
+    def end(self) -> Optional[dict]:
+        """The return — only once something was taken (the stop began)."""
+        if not self.stopped:
+            return None
+        out = self.rl.restore(self.host, self.pre, self.state, first=self.out / "restore.json", save=self._save)
+        self._save()
+        self.info["restore"] = out
+        write_json(self.out / "take.json", self.info)
+        return out
+
+
+def with_take(take: Take, body: Callable[[dict], object]) -> dict:
+    """begin → body → end in `finally`: whatever the body raises, the return
+    runs (the session unit's ExecStopPost restores again from pre.json)."""
+    result: dict = {}
+    try:
+        result["begin"] = take.begin()
+        result["body"] = body(result["begin"])
+    finally:
+        result["restore"] = take.end()
+    return result
+
+
 def preconditions(candidate: str, lock_wait: float):
-    """Flag, lock, target: returns (lock context, record) or raises Refused."""
+    """Inside the lock: the review flag absent and the host the take reads
+    (the tree's own SystemHost — GUIDED_TREE)."""
     sys.path.insert(0, str(WT / "scripts"))
     from test_support import restore_lan as rl
+    from test_support import heavy_lock as heavy
     from test_support.system_host import SystemHost
-    from test_support.live_target import validate_sim_target
     if FLAG.exists():
         raise Refused("codex-review.flag is set — not now")
-    host = SystemHost()
-    pre = rl.record(host)
-    if not str(pre["head"]).startswith(candidate):
-        raise Refused(f"the LAN sim runs {pre['head'][:8]}, not the candidate {candidate} — move it first (prepare)")
-    validate_sim_target(pre["ini"], host.gateway_ini())
-    return host, pre
+    return SystemHost(), rl, heavy
 
 
-def main(argv=None) -> int:
+def main(argv=None, env=None) -> int:
+    env = os.environ if env is None else env
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("prepare"); p.add_argument("--candidate", required=True); p.add_argument("--from-head")
+    p.add_argument("--out", default="<run-dir>")
     r = sub.add_parser("restore"); r.add_argument("--candidate", required=True); r.add_argument("--back", required=True)
     s = sub.add_parser("session")
     s.add_argument("--candidate", required=True)
@@ -870,71 +1253,167 @@ def main(argv=None) -> int:
                    help="playwright: the dry run — operator_stand_in.mjs acts (sequencing only)")
     s.add_argument("--stand-in-url", default="http://127.0.0.1:8000/")
     s.add_argument("--stand-in-arg", action="append", default=[], help="passed on, e.g. --skip baseline-camera")
-    s.add_argument("--program", required=True)
+    s.add_argument("--program", required=True, help="a local file: its text goes into the LAN program folder as "
+                   f"{FIXTURE_NAME} (create-only), is loaded and removed at the end")
     s.add_argument("--out", required=True)
     s.add_argument("--target", choices=("vm",), default="vm", help="machine (read-only) is built after the operator's go")
     s.add_argument("--lock-wait", type=float, default=LOCK_WAIT_S)
     s.add_argument("--attempts", type=int, default=2)
     s.add_argument("--log-dir", help="the LAN sim's log dir (default: <tree>/runlogs)")
+    s.add_argument("--declared-max-samples", type=int, default=None,
+                   help="the lifted sample cap the operator sets in the console (v6 §1) — REQUIRED")
+    s.add_argument("--product-cap-control", action="store_true",
+                   help="before the cap: one check at the product cap to its natural end (v6 §1, optional)")
     a = ap.parse_args(argv)
     if a.cmd == "prepare":
-        print(f"move the LAN sim to the candidate (lan_move takes the heavy lock itself, wait=0):\n"
+        print(f"1. move the LAN sim to the candidate (lan_move takes the heavy lock itself, wait=0):\n"
               f"  {WT}/lcnc-gateway/.venv/bin/python3 -I {LAN_MOVE} {a.from_head or '<the LAN head>'} {a.candidate} <out.json>\n"
-              f"then build its frontend in the LAN tree (production, WEBUI_DEV=0) before the session.")
+              f"2. run the session as a systemd unit whose ExecStopPost is the final restore (it settles the owed marker):\n"
+              f"  systemd-run --user --unit=checks-guided -p WorkingDirectory={WT} -E GUIDED_TREE={WT} \\\n"
+              f"    -p 'ExecStopPost={WT}/lcnc-gateway/.venv/bin/python3 -I {WT}/scripts/test_support/restore_lan.py "
+              f"--from {a.out}/pre.json --out {a.out}/restore-post.json' \\\n"
+              f"    {WT}/lcnc-gateway/.venv/bin/python3 -I {HERE}/checks_guided.py session --candidate {a.candidate} "
+              f"--out {a.out} --declared-max-samples <n> …")
         return 0
     if a.cmd == "restore":
         print(f"  {WT}/lcnc-gateway/.venv/bin/python3 -I {LAN_MOVE} {a.candidate} {a.back} <out.json>")
         return 0
     out = claim_out(Path(a.out))      # before the lock and anything else: a new folder or nothing
+    if a.declared_max_samples is None or a.declared_max_samples <= 0:
+        raise Refused("--declared-max-samples <n> (a positive integer) is required: the check phases run at a "
+                      "declared cap (v6 §1)")
+    if not env.get("INVOCATION_ID"):
+        raise Refused("run the session as a systemd unit with ExecStopPost=restore_lan.py --from <out>/pre.json "
+                      "(`prepare` prints the line): its final restore settles the owed return")
     sys.path.insert(0, str(WT / "scripts"))
     from test_support.heavy_lock import heavy_lock
     from test_support import live_target as lt
     with heavy_lock(f"checks_guided {a.candidate[:8]}", wait=a.lock_wait):
-        host, pre = preconditions(a.candidate, a.lock_wait)
-        tree = Path(pre["tree"])
-        build = candidate_build(tree)
-        if build is None:
-            raise Refused(f"no production build in {tree}/lcnc-webui/dist")
-        token = (lt.ini_values(Path(pre["ini"]).read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
-        log_dir = Path(a.log_dir) if a.log_dir else tree / "runlogs"
-        trace_path = log_dir / "trace.ndjson"
-        # the processes' monotonic anchors and the pages' browser records,
-        # emitted at their start, before the session's tail begins
-        boots = [r for r in TraceTail(trace_path, from_end=False).poll() if r.get("tag") in ("boot", "boot.start", "browser.ws.client_env")
-                 or (r.get("tag") == "browser.mark" and r.get("mark") == "env")]
-        gwlog = GatewayLogTail(log_dir / "gateway.log")
-        tail = TraceTail(trace_path, from_end=True)
-        wdtail = LogTail(log_dir / "hal_watchdog.log", lambda: time.monotonic() * 1000)
-        gw = make_client(token)
-        gw.start(arm=False)
-        op = PlaywrightOperator(a.stand_in_url, a.stand_in_arg) if a.operator == "playwright" else ChatOperator()
-        sess = Session(gw, tail, op, device_id=a.device, build=build, out=out, program=a.program, attempts=a.attempts,
-                       wdtail=wdtail, boots=boots, gwlog=gwlog)
-        try:
-            sess.armed_for(lambda: sess.send("load_file", path=a.program))
-            sess.run()
-        except (Breach, NotAdmitted) as e:
-            print(f"SESSION ENDED: {e}", flush=True)
-        except Exception as e:  # noqa: BLE001 — named in the session; the report and the cleanup still come
-            sess.breach = f"driver error: {type(e).__name__}: {e}"
-            print(f"SESSION ENDED BY A DRIVER ERROR: {e!r}", flush=True)
-        finally:
-            # the allowed cleanup: a run left running ends by the driver's stop
-            try:
-                if sess.interp() not in (None, INTERP_IDLE):
-                    sess.backstop_abort(sess.breach or "the session ended with the program running")
-            except Exception as e:  # noqa: BLE001 — named, the artefacts are still written
-                print(f"BACKSTOP FAILED: {e!r}", flush=True)
-            sess.write()
-            sess.save_trace(boots, [])
-            gw.stop.set()
-            gw.ws.close()
-            if isinstance(op, PlaywrightOperator):
-                op.close()
+        host, rl, heavy = preconditions(a.candidate, a.lock_wait)
+        take = Take(host, out, a.candidate, rl=rl, heavy=heavy)
+
+        def body(begun: dict):
+            pre = begun["pre"]
+            tree = Path(pre["tree"])
+            build = begun["stamp"]["bundle"]
+            values = lt.ini_values(Path(pre["ini"]).read_text())
+            token = (values.get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+            prefix = (values.get(("DISPLAY", "PROGRAM_PREFIX")) or [""])[-1]
+            if not prefix:
+                raise Refused("the LAN INI names no [DISPLAY] PROGRAM_PREFIX — the fixture has no program folder")
+            return run_session(a, out, tree, build, token, prog_dir=Path(os.path.expanduser(prefix)))
+        result = with_take(take, body)
+        rs = result.get("restore") or {}
+        print(f"TAKE: restore {rs.get('outcome')}", flush=True)
     rep = gr.report(out) if (out / "session.json").exists() else None
     if rep is not None:
         (out / "guided-report.json").write_text(json.dumps(rep, indent=2, default=str))
     return 0
+
+
+FIXTURE_NAME = "checks_guided_fixture.ngc"
+
+
+def _sha(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def place_fixture(prog_dir: Path, src: Path) -> dict:
+    """The session's program into the LAN's program folder as a NEW file
+    (create-only): an existing file of another content is the operator's and
+    refuses; one of exactly this content (an earlier run's) is used and kept."""
+    text = Path(src).read_text()
+    dst = Path(prog_dir) / FIXTURE_NAME
+    rec = {"path": str(dst), "digest": _sha(text), "created": False}
+    if dst.exists() or dst.is_symlink():
+        if dst.is_symlink() or not dst.is_file() or _sha(dst.read_text()) != rec["digest"]:
+            raise Refused(f"{dst} exists with another content — the operator's file is never overwritten")
+        return rec
+    with open(dst, "x") as f:
+        f.write(text)
+    rec["created"] = True
+    return rec
+
+
+def remove_fixture(rec: Optional[dict]) -> str:
+    """Remove the fixture only when THIS run created it and it is unchanged."""
+    if not rec or not rec.get("created"):
+        return "kept (not created by this run)" if rec else "none"
+    p = Path(rec["path"])
+    if not p.is_file() or p.is_symlink():
+        return "already gone"
+    if _sha(p.read_text()) != rec["digest"]:
+        return "kept: changed since this run wrote it"
+    p.unlink()
+    return "removed"
+
+
+def load_fixture(sess, rec: dict, timeout: float = 600.0, clock=time.monotonic, sleep=time.sleep) -> None:
+    """`load_file` (armed for that command only), then wait until the gateway
+    PUBLISHED exactly this file and text (its preview origin: file + source
+    hash) — the phases never start on another program or an unparsed one."""
+    sess.armed_for(lambda: sess.send("load_file", path=rec["path"]))
+    end = clock() + timeout
+    while True:
+        o = getattr(sess.gw, "preview_origin", None) or {}
+        if o.get("source") == rec["digest"] and Path(str(o.get("file"))).resolve() == Path(rec["path"]).resolve():
+            return
+        if clock() > end:
+            raise Refused(f"the published program is not the fixture within {timeout:g} s")
+        sleep(0.2)
+
+
+def run_session(a, out: Path, tree: Path, build: str, token: str, prog_dir: Optional[Path] = None) -> None:
+    """The session on the take's production instance: the driver's own client
+    from the machine prep to the end (it covers the client gap)."""
+    log_dir = Path(a.log_dir) if a.log_dir else tree / "runlogs"
+    trace_path = log_dir / "trace.ndjson"
+    # the processes' monotonic anchors and the pages' browser records,
+    # emitted at their start, before the session's tail begins
+    boots = [r for r in TraceTail(trace_path, from_end=False).poll() if r.get("tag") in ("boot", "boot.start", "browser.ws.client_env")
+             or (r.get("tag") == "browser.mark" and r.get("mark") == "env")]
+    gwlog = GatewayLogTail(log_dir / "gateway.log")
+    tail = TraceTail(trace_path, from_end=True)
+    wdtail = LogTail(log_dir / "hal_watchdog.log", lambda: time.monotonic() * 1000)
+    gw = make_client(token)
+    gw.start(arm=False)
+    op = PlaywrightOperator(a.stand_in_url, a.stand_in_arg) if a.operator == "playwright" else ChatOperator()
+    sess = Session(gw, tail, op, device_id=a.device, build=build, out=out, program=a.program, attempts=a.attempts,
+                   wdtail=wdtail, boots=boots, gwlog=gwlog, declared_max_samples=a.declared_max_samples,
+                   control=a.product_cap_control)
+    fixture = None
+    try:
+        sess.prepare_machine()
+        if prog_dir is None:
+            raise Refused("no program folder for the fixture")
+        fixture = place_fixture(prog_dir, Path(a.program))
+        sess.note({"name": "fixture", "kind": "fixture", **fixture})
+        load_fixture(sess, fixture)
+        sess.run()
+    except (Breach, NotAdmitted, Refused) as e:
+        sess.breach = sess.breach or f"{type(e).__name__}: {e}"
+        print(f"SESSION ENDED: {e}", flush=True)
+    except Exception as e:  # noqa: BLE001 — named in the session; the report and the cleanup still come
+        sess.breach = f"driver error: {type(e).__name__}: {e}"
+        print(f"SESSION ENDED BY A DRIVER ERROR: {e!r}", flush=True)
+    finally:
+        # the allowed cleanup: a run left running ends by the driver's stop
+        try:
+            if sess.interp() not in (None, INTERP_IDLE):
+                sess.backstop_abort(sess.breach or "the session ended with the program running")
+        except Exception as e:  # noqa: BLE001 — named, the artefacts are still written
+            print(f"BACKSTOP FAILED: {e!r}", flush=True)
+        try:
+            sess.note({"name": "fixture-removed", "kind": "fixture", "outcome": remove_fixture(fixture)})
+        except Exception as e:  # noqa: BLE001 — named; the artefacts are still written
+            print(f"FIXTURE REMOVAL FAILED: {e!r}", flush=True)
+        sess.write()
+        sess.save_trace(boots, [])
+        gw.stop.set()
+        gw.ws.close()
+        if isinstance(op, PlaywrightOperator):
+            op.close()
 
 
 if __name__ == "__main__":

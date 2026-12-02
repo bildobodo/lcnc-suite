@@ -76,6 +76,18 @@ const act = {
   dialog: async () => { const s = await openSettings(); await wait(25_000); await closeSettings(s); },
   pause: () => tap("pause"),
   abort: () => tap("abort"),
+  // plan v6 §1: what the operator types in the console — the call the
+  // prompt names, with its number (never a value of the stand-in's own)
+  cap: async (step, msg) => {
+    const m = /setCollisionMaxSamples\((\d+)\)/.exec(String(msg.text ?? ""));
+    if (!m) throw new Error("the prompt names no setCollisionMaxSamples(n)");
+    await page.waitForFunction(() => window.__viewerDiag?.ready === true, null, { timeout: 60_000 });
+    await page.evaluate(n => window.__viewerDiag.setCollisionMaxSamples(n), Number(m[1]));
+  },
+  // the reload that withdraws the memory-only cap: a NEW page of the device
+  withdraw: async () => { await page.reload(); await page.waitForSelector("canvas", { timeout: 60_000 }); },
+  // the optional product-cap control: the simulation on, nothing in the console
+  control: () => simSwitch(true),
 };
 
 const rl = createInterface({ input: process.stdin });
@@ -89,6 +101,6 @@ for await (const line of rl) {
   const fn = act[kind];
   if (!fn) { console.log(`unknown ${step}`); continue; }
   if (late) await wait(late);
-  try { await fn(step); console.log(`done ${step}`); } catch (e) { console.log(`failed ${step}: ${e}`); }
+  try { await fn(step, msg); console.log(`done ${step}`); } catch (e) { console.log(`failed ${step}: ${e}`); }
 }
 await browser.close();

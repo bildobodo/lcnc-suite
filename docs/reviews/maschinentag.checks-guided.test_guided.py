@@ -50,6 +50,12 @@ def perf_rows(t0, t1, *, theta=50.0, worker=500.0, leg_out=100.0, leg_back=100.0
     return rows
 
 
+def sweep_start(rid=7, cap=None, page="P", run_gen=None, t_perf=-3_000.0):
+    """The page's own start record of a request: the cap it ran at (v6 §1, null = the product cap)."""
+    return {"tag": "browser.collision.sweep_start", "page": page, "id": rid, "run_gen": run_gen, "max_samples": cap,
+            "t_perf_ms": t_perf}
+
+
 def word_rows(words_by_receipt, rid=7, run_gen=3, k=2, shards=(("0", "A"), ("1", "B")), replaced=None):
     """collision.progress rows, one per receipt: words (shard, instance, wseq, wt, progress, state)."""
     rows = []
@@ -507,7 +513,7 @@ def test_report_end_to_end(tmp_path):
     # the gateway is 4 000 000 ms ahead of the page: page t0 + 10 s = gateway 5 010 000
     lag = {"tag": "lag.window", "pid": 123, "t_mono_ms": 5_010_000.0 - 1_000_000.0, "window_ms": 30}
     boot = {"tag": "boot", "pid": 123, "t0_mono": 1_000.0}
-    trace = rows + [camera] + prog + clocks + [boot, lag] + wd_trace(4_980_000, 5_070_000)
+    trace = rows + [camera] + prog + clocks + [boot, lag] + wd_trace(4_980_000, 5_070_000) + [sweep_start()]
     (tmp_path / "trace.ndjson").write_text("\n".join(json.dumps(r) for r in trace))
     g = lambda page_t: page_t + (-t0 + 5_000_000)
     session = {"device": "D", "steps": [
@@ -741,11 +747,11 @@ class TestR566Run:
     """MT-I89: a run phase needs a RUN check of the started run and the
     program running through the window."""
 
-    def trace(self, kind="run", run_gen=3, run=41):
+    def trace(self, kind="run", run_gen=3, run=41, cap=None):
         pr = rows_of(fresh(0, "A", -2_000, 22_000), fresh(1, "B", -2_000, 22_000))
         for r in pr:
             r.update(tag="browser.collision.progress", page="P", req_kind=kind, run_gen=run_gen)
-        tr = perf_rows(-12_000, 24_000) + [gesture(0, 20_000, list(range(0, 20_001, 50)))] + pr
+        tr = perf_rows(-12_000, 24_000) + [gesture(0, 20_000, list(range(0, 20_001, 50)))] + pr + [sweep_start(cap=cap, run_gen=run_gen)]
         tr += [{**c, "tag": "browser.collision.clock", "page": "P"} for c in CLOCKS]
         tr += [{"tag": "browser.collision.run_check_start", "page": "P", "gen": run_gen, "run": run}]
         return gr.page_rows(tr, "P")
@@ -1112,3 +1118,113 @@ def test_an_attempt_without_the_watchdog_bound_is_repeated():
     lost = [r for r in wd_trace(-15_000, 30_000) if not (r.get("seq") == 80)]      # seq 80: gateway ~11.7 s, inside
     ph = gr.phase_from_sources(base + lost, rec, [], None, case.frames())
     assert ph["status"] == "not proven" and any("seq 80" in p for p in ph["problems"]), ph["problems"]
+
+
+# ═══ plan v6 §1: the declared cap, its withdrawal, the product-cap control — no counter-calculation ═══
+class TestDeclaredCap:
+    def phase(self, cap, declared, starts=None):
+        case = TestR566Run()
+        rows = case.trace(cap=cap)
+        if starts is not None:
+            rows["collision.sweep_start"] = starts
+        return gr.evaluate_phase(rows, {**case.step(), "declared_max_samples": declared}, [], None, case.frames())
+
+    def test_the_declared_cap_is_admitted_and_labelled(self):
+        ph = self.phase(2_000_000_000, 2_000_000_000)
+        assert ph["status"] == "valid attempt", ph["problems"]
+        assert ph["deviation"] == {"max_samples": 2_000_000_000, "from": "product configuration"}
+        assert ph["cap"] == {"request": 7, "read": True, "max_samples": 2_000_000_000}
+
+    @pytest.mark.parametrize("cap,declared,starts,why", [
+        (None, 2_000_000_000, None, "the product cap"),
+        (16_000_000, 2_000_000_000, None, "ran at 16000000"),
+        (2_000_000_000, None, None, "declared None"),
+        (2_000_000_000, 2_000_000_000, [], "unread cap"),
+        (2_000_000_000, 2_000_000_000, "twice", "unread cap"),
+    ])
+    def test_an_undeclared_cap_is_not_proven(self, cap, declared, starts, why):
+        if starts == "twice":
+            starts = [sweep_start(cap=cap), sweep_start(cap=cap)]
+        ph = self.phase(cap, declared, starts)
+        assert ph["status"] == "not proven" and any("undeclared cap" in p and why in p for p in ph["problems"]), ph["problems"]
+
+    def test_the_product_configuration_needs_no_label(self):
+        ph = self.phase(None, None)
+        assert ph["status"] == "valid attempt" and "deviation" not in ph, ph["problems"]
+
+
+def _withdraw_trace(new_first_g, device="D", page_new="P2"):
+    """Perf rows on the gateway clock (boot anchor pid 123 at 0): the bound
+    page P before, a new page of the device first received at new_first_g."""
+    tr = [{"tag": "boot", "pid": 123, "t0_mono": 0.0, "t_mono_ms": 0.0}]
+    tr += [{"tag": "browser.viewer.perf", "pid": 123, "t_mono_ms": float(t), "page": "P", "device": device} for t in range(0, 60_000, 3_000)]
+    if new_first_g is not None:
+        tr += [{"tag": "browser.viewer.perf", "pid": 123, "t_mono_ms": float(t), "page": page_new, "device": device}
+               for t in range(new_first_g, new_first_g + 9_000, 3_000)]
+    return tr
+
+
+SESSION_CAP = {"device": "D", "declared_max_samples": 2_000_000_000,
+               "steps": [{"name": "check-camera", "kind": "camera", "page": "P", "g0": 1_000, "g1": 40_000},
+                         {"name": "check-abort", "kind": "action", "page": "P", "g0": 41_000, "g1": 50_000}]}
+
+
+@pytest.mark.parametrize("first_g,page,device,ok", [(52_000, "P2", "D", True), (45_000, "P2", "D", False),
+                                                   (None, "P2", "D", False), (52_000, "P2", "E", False), (52_000, "P", "D", False)])
+def test_the_deviation_is_withdrawn_only_by_a_new_page_after_the_last_phase(first_g, page, device, ok):
+    r = gr.deviation_withdrawn(_withdraw_trace(first_g, device=device, page_new=page), SESSION_CAP)
+    assert r["withdrawn"] is ok, r
+    assert gr.deviation_withdrawn(_withdraw_trace(52_000), {**SESSION_CAP, "declared_max_samples": None}) is None
+
+
+def _control_records(cap=None, end="sweep_done"):
+    tr = [sweep_start(rid=5, cap=cap, t_perf=100.0),
+          {"tag": "browser.collision.sweep_compute_end", "page": "P", "id": 5, "shard": 0, "instance": "A", "t_perf_ms": 17_600.0},
+          {"tag": "browser.collision.sweep_compute_end", "page": "P", "id": 5, "shard": 1, "instance": "B", "t_perf_ms": 56_100.0}]
+    if end:
+        tr.append({"tag": f"browser.collision.{end}", "page": "P", "id": 5, "samples": 32_000_002, "truncated": "samples", "covered": 0.218})
+    # another request's records never count
+    tr += [sweep_start(rid=6, cap=None), {"tag": "browser.collision.sweep_done", "page": "P", "id": 6, "samples": 1}]
+    return tr
+
+
+def test_the_product_cap_control_from_its_own_records_only():
+    step = {"name": "product-cap-control", "kind": "control", "page": "P", "request": 5, "outcome": "ended"}
+    c = gr.product_cap_control(_control_records(), step)
+    assert c["measured"] is True and c["samples"] == 32_000_002 and c["truncated"] == "samples" and c["covered"] == 0.218
+    assert [x["compute_ms"] for x in c["shards"]] == [17_500.0, 56_000.0]
+    assert not any(k for k in c if "would" in k or "estimate" in k), "no counter-calculation"
+    for kw, why in (({"cap": 2_000_000_000}, "not the product's"), ({"end": None}, "0 end record"),
+                    ({"end": "sweep_cancelled"}, None)):
+        c = gr.product_cap_control(_control_records(**kw), step)
+        assert c["measured"] is False and (why is None or why in c["why"]), c
+    assert gr.product_cap_control(_control_records(), {**step, "request": None})["measured"] is False
+
+
+def test_the_report_labels_the_deviation_and_builds_the_control_only_when_run(tmp_path):
+    trace = _withdraw_trace(None) + _control_records()
+    (tmp_path / "trace.ndjson").write_text("\n".join(json.dumps(r) for r in trace))
+    (tmp_path / "session.json").write_text(json.dumps(SESSION_CAP))
+    rep = gr.report(tmp_path)
+    assert "a deviation from the product configuration" in rep["summary"]["deviation"]
+    assert rep["summary"]["withdrawn"] == "deviation not withdrawn"
+    assert "product_cap_control" not in rep, "no control step — no section"
+    steps = SESSION_CAP["steps"] + [{"name": "product-cap-control", "kind": "control", "page": "P", "request": 5, "outcome": "ended"}]
+    (tmp_path / "session.json").write_text(json.dumps({**SESSION_CAP, "steps": steps}))
+    rep = gr.report(tmp_path)
+    assert rep["product_cap_control"][0]["measured"] is True
+    (tmp_path / "session.json").write_text(json.dumps({"device": "D", "steps": []}))
+    summ = gr.report(tmp_path)["summary"]
+    assert "deviation" not in summ and "withdrawn" not in summ, ("the product configuration: nothing to label", summ)
+
+
+def test_v6_the_report_names_the_return_and_the_expected_isolation(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"steps": []}))
+    (tmp_path / "trace.ndjson").write_text("")
+    assert gr.report(tmp_path)["summary"]["return"].startswith("no take record")
+    (tmp_path / "take.json").write_text(json.dumps({"restore": {"outcome": "complete", "isolation": ["config changed"]}}))
+    s = gr.report(tmp_path)["summary"]
+    assert s["return"] == "complete" and s["isolation"].startswith("config changed — expected"), s
+    (tmp_path / "take.json").write_text(json.dumps({"restore": {"outcome": "not_returned", "isolation": None}}))
+    s = gr.report(tmp_path)["summary"]
+    assert s["return"] == "not_returned" and s["isolation"] == "not proven", s

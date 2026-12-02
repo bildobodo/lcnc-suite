@@ -648,3 +648,524 @@ def test_r568_the_reviewers_finding_on_the_old_code():
     probe = json.loads((HERE / "fixtures" / "maschinentag.r568.codex-probe.json").read_text())["results"]
     for key in ("reused_missing", "reused_rotated"):
         assert probe[key]["onsite"]["status"] == "not proven" and probe[key]["final"]["status"] == "valid attempt"
+
+
+# ═══ plan v6 §2: the LAN target rule, the build stamp, the production take, the machine prep ═══
+import os
+import re
+import shutil
+
+LAN_DIR = Path.home() / "linuxcnc/configs/lcnc_suite_sim_look"
+LAN_TREE = Path("/home/cnc/lcnc-suite-gates")
+TEST_INI = "lcnc_suite_sim_3axis_xyz_test.ini"
+SIBLING = "lcnc_suite_sim_3axis_xyz.ini"
+needs_lan = pytest.mark.skipif(not (LAN_DIR / TEST_INI).is_file() or not (LAN_TREE / "examples/sim_config").is_dir(),
+                               reason="the LAN look config / tree is not on this host")
+
+
+def lan_copy(tmp_path) -> Path:
+    """The LAN config copied (links kept — config/bin points into the LAN
+    tree), its token lines replaced by a dummy: no real token is kept."""
+    d = tmp_path / "lcnc_suite_sim_look"
+    shutil.copytree(LAN_DIR, d, symlinks=True)
+    # hallib is a LINK into the LAN tree: materialised, so an edited HAL file
+    # of a refusal case never writes through into the tree (a first version
+    # of this test did — reverted at once)
+    hal = d / "hallib"
+    if hal.is_symlink():
+        target = hal.resolve()
+        hal.unlink()
+        shutil.copytree(target, hal, symlinks=False)
+    for ini in d.glob("*.ini"):
+        assert not ini.is_symlink()
+        ini.write_text(re.sub(r"(?m)^(\s*WEBUI_TOKEN\s*=).*$", r"\1 dummy-token-for-tests", ini.read_text()))
+    return d
+
+
+def run_path(d: Path) -> str:
+    return f"{d / 'bin'}:/usr/bin:/bin"
+
+
+def edit(p: Path, fn) -> None:
+    """Only a file of the test's own copy, never through a link."""
+    real = os.path.realpath(p)
+    assert real.startswith("/tmp/") and not any(Path(*p.parts[:i]).is_symlink() for i in range(2, len(p.parts) + 1)), \
+        f"refusing to edit {p} → {real}: outside the test's copy"
+    p.write_text(fn(p.read_text()))
+
+
+@needs_lan
+def test_v6_the_lan_variant_passes_with_its_closed_list(tmp_path):
+    d = lan_copy(tmp_path)
+    ini = str(d / TEST_INI)
+    r = cg.validate_lan_target(ini, ini, LAN_TREE, run_path(d))
+    assert r["lan_lines"] == sorted(cg.lan_lines(LAN_TREE)), r
+    # the sibling itself (a shipped name) passes with no LAN line
+    sib = str(d / SIBLING)
+    assert cg.validate_lan_target(sib, sib, LAN_TREE, run_path(d))["lan_lines"] == []
+
+
+@needs_lan
+@pytest.mark.parametrize("line", ["WEBUI_JOINT_JOG_BEFORE_HOMING", "WEBUI_SPINDLE_BEFORE_HOMING", "TOPLEVEL"])
+def test_v6_each_closed_line_kind_is_optional(tmp_path, line):
+    d = lan_copy(tmp_path)
+    edit(d / TEST_INI, lambda t: re.sub(rf"(?m)^{line}\s*=.*\n", "", t))
+    ini = str(d / TEST_INI)
+    assert line not in " ".join(cg.validate_lan_target(ini, ini, LAN_TREE, run_path(d))["lan_lines"])
+
+
+@needs_lan
+@pytest.mark.parametrize("case", ["altered jog line", "toplevel elsewhere", "repeated line", "non-LAN drift", "shipped line removed", "HAL line",
+                                  "HAL file changed", "token-like drift", "another directory", "shell PATH",
+                                  "not a variant name", "sibling missing"])
+def test_v6_what_the_lan_rule_refuses(tmp_path, case):
+    d = lan_copy(tmp_path)
+    ini = d / TEST_INI
+    running, path = str(ini), run_path(d)
+    if case == "altered jog line":
+        edit(ini, lambda t: t.replace("WEBUI_JOINT_JOG_BEFORE_HOMING = 1", "WEBUI_JOINT_JOG_BEFORE_HOMING = 0"))
+    elif case == "toplevel elsewhere":
+        edit(ini, lambda t: t.replace(f"TOPLEVEL = {LAN_TREE}/", "TOPLEVEL = /home/cnc/lcnc-suite/"))
+    elif case == "repeated line":
+        edit(ini, lambda t: t.replace("WEBUI_SPINDLE_BEFORE_HOMING = 1\n", "WEBUI_SPINDLE_BEFORE_HOMING = 1\nWEBUI_SPINDLE_BEFORE_HOMING = 1\n"))
+    elif case == "non-LAN drift":
+        edit(ini, lambda t: re.sub(r"(?m)^(MAX_LINEAR_VELOCITY\s*=\s*).*$", r"\g<1>999", t, count=1))
+    elif case == "shipped line removed":
+        edit(ini, lambda t: re.sub(r"(?m)^MAX_LINEAR_VELOCITY\s*=.*\n", "", t, count=1))
+    elif case == "HAL line":
+        edit(ini, lambda t: t.replace("HALFILE = hallib/lcnc_webui.hal", "HALFILE = hallib/lcnc_webui.hal\nHALFILE = hallib/extra.hal"))
+    elif case == "HAL file changed":
+        # only the sibling's check_copy reads the HAL files' contents
+        edit(d / "hallib/sim_cannon.hal", lambda t: t + "\nsetp extra-for-tests.pin 1\n")
+    elif case == "token-like drift":
+        edit(ini, lambda t: t.replace("[DISPLAY]\n", "[DISPLAY]\nSECRET_TOKEN = s3cr3t-value\n", 1))
+    elif case == "another directory":
+        other = tmp_path / "other"
+        other.mkdir()
+        shutil.copy(ini, other / TEST_INI)
+        running = str(other / TEST_INI)
+    elif case == "shell PATH":
+        if not (Path.home() / ".local/bin/compensation.py").exists():
+            pytest.skip("no compensation.py on the shell's PATH here")
+        path = f"{Path.home() / '.local/bin'}:/usr/bin:/bin"
+    elif case == "not a variant name":
+        ini.rename(d / "lcnc_suite_sim_3axis_xyz_look.ini")
+        ini = d / "lcnc_suite_sim_3axis_xyz_look.ini"
+        running = str(ini)
+    elif case == "sibling missing":
+        (d / SIBLING).unlink()
+    with pytest.raises(cg.Refused) as e:
+        cg.validate_lan_target(str(ini), running, LAN_TREE, path)
+    assert "s3cr3t-value" not in str(e.value) and "dummy-token" not in str(e.value), e.value
+
+
+def test_v6_the_instance_path_comes_from_its_environ(tmp_path):
+    (tmp_path / "42").mkdir()
+    (tmp_path / "42" / "environ").write_bytes(b"HOME=/x\0PATH=/cfg/bin:/usr/bin\0LANG=C\0")
+    assert cg.instance_path(42, proc=tmp_path) == "/cfg/bin:/usr/bin"
+    (tmp_path / "43").mkdir()
+    (tmp_path / "43" / "environ").write_bytes(b"HOME=/x\0")
+    with pytest.raises(cg.Refused, match="no PATH"):
+        cg.instance_path(43, proc=tmp_path)
+    with pytest.raises(cg.Refused, match="not read"):
+        cg.instance_path(44, proc=tmp_path)
+
+
+class FakeRun:
+    """git and npm for build_candidate: HEAD, the tracked changes, the build."""
+    def __init__(self, tree: Path, head="c0ffee12" + "0" * 32, dirty="", rc=0, writes=True, head_after=None, dirty_after=None):
+        self.tree, self.head, self.dirty, self.rc, self.writes = tree, head, dirty, rc, writes
+        self.head_after, self.dirty_after = head_after, dirty_after
+        self.cmds: list[list[str]] = []
+        self.built = False
+
+    def __call__(self, cmd, **kw):
+        from types import SimpleNamespace
+        self.cmds.append(cmd)
+        if cmd[0] == "npm":
+            self.built = True
+            if self.writes:
+                html = self.tree / "lcnc-webui/dist/index.html"
+                html.write_text('<script type="module" crossorigin src="/assets/index-NEW1.js"></script>')
+            return SimpleNamespace(returncode=self.rc, stdout="", stderr="build error line" if self.rc else "")
+        if cmd[3] == "rev-parse":
+            return SimpleNamespace(returncode=0, stdout=(self.head_after if self.built and self.head_after else self.head), stderr="")
+        if cmd[3] == "status":
+            return SimpleNamespace(returncode=0, stdout=(self.dirty_after if self.built and self.dirty_after is not None else self.dirty), stderr="")
+        raise AssertionError(cmd)
+
+
+def stale_tree(tmp_path) -> Path:
+    tree = tmp_path / "tree"
+    (tree / "lcnc-webui/dist").mkdir(parents=True)
+    html = tree / "lcnc-webui/dist/index.html"
+    html.write_text('<script type="module" crossorigin src="/assets/index-OLD0.js"></script>')
+    os.utime(html, (1_000_000_000, 1_000_000_000))       # an old build
+    return tree
+
+
+def test_v6_the_build_stamp(tmp_path):
+    tree = stale_tree(tmp_path)
+    run = FakeRun(tree)
+    st = cg.build_candidate(tree, "c0ffee12", run=run)
+    assert st["bundle"] == "index-NEW1.js" and st["head"].startswith("c0ffee12")
+    assert [c[0] for c in run.cmds].count("npm") == 1
+
+
+@pytest.mark.parametrize("case,match", [("other head", "not the candidate"), ("dirty", "tracked changes"),
+                                        ("build fails", "build failed"), ("stale", "did not rewrite"),
+                                        ("head moved", "not the candidate|moved"), ("dirty after", "tracked changes")])
+def test_v6_what_the_build_refuses(tmp_path, case, match):
+    tree = stale_tree(tmp_path)
+    run = {"other head": lambda: FakeRun(tree, head="deadbeef" + "0" * 32),
+           "dirty": lambda: FakeRun(tree, dirty=" M lcnc-webui/src/App.vue"),
+           "build fails": lambda: FakeRun(tree, rc=2),
+           "stale": lambda: FakeRun(tree, writes=False),
+           "head moved": lambda: FakeRun(tree, head_after="c0ffee12" + "1" * 32),
+           "dirty after": lambda: FakeRun(tree, dirty_after=" M package-lock.json")}[case]()
+    with pytest.raises(cg.Refused, match=match):
+        cg.build_candidate(tree, "c0ffee12", run=run)
+    if case in ("other head", "dirty"):
+        assert not run.built, "nothing built for a tree that is not the candidate"
+
+
+GW_SPEC = {"ExecStart": ["/usr/bin/env", "-u", "DISPLAY", "LCNC_WEBUI_BROWSER=0", "linuxcnc", TEST_INI],
+           "WorkingDirectory": "/home/cnc/linuxcnc/configs/lcnc_suite_sim_look", "Environment": ["HOME=/home/cnc", "PATH=/usr/bin"]}
+
+
+class TakeHost:
+    """The host the take sees; every call logged in order."""
+    def __init__(self, out: Path, serving="production:index-NEW1.js", still_active=(), invocation="inv-1", ready=True):
+        self.out, self.serving, self.still, self.invocation, self.ready = out, serving, set(still_active), invocation, ready
+        self.log: list = []
+        self.active = {"lcnc-sim-gates", "bg-keepalive"}
+        self.started: dict = {}
+
+    def gateway_ini(self):
+        return f"{GW_SPEC['WorkingDirectory']}/{TEST_INI}"
+
+    def is_active(self, u):
+        return u in self.active or u in self.still
+
+    def start(self, name, spec):
+        st = json.loads((self.out / "state.json").read_text())
+        self.log.append(("start", name, st))
+        self.started[name] = spec
+        self.active.add(name)
+
+    def unit_status(self, name):
+        self.log.append(("unit_status", name))
+        return {"invocation": self.invocation}
+
+    def wait_ready(self, s):
+        self.log.append(("ready",))
+        return self.ready
+
+    def lan_instance(self):
+        return ("linuxcncsvr", 777, 1)
+
+    def unit_owns(self, unit, pid):
+        return unit in self.started and pid == 777
+
+    def serving_mode(self):
+        self.log.append(("serving",))
+        return self.serving
+
+
+class TakeRL:
+    def __init__(self, host, trip=None, head="c0ffee12" + "0" * 32, units=None):
+        self.host, self.trip, self.head = host, trip, head
+        self.units = {"lcnc-sim-gates": dict(GW_SPEC), "bg-keepalive": {"ExecStart": ["k"], "WorkingDirectory": "/", "Environment": []}} \
+            if units is None else units
+        self.restored = None
+
+    def record(self, host):
+        self.host.log.append(("record",))
+        if self.trip:
+            raise RuntimeError(f"the LAN instance has an unacknowledged trip ({self.trip})")
+        return {"units": self.units, "ini": host.gateway_ini(), "head": self.head, "tree": "/home/cnc/lcnc-suite-gates",
+                "instance": ["linuxcncsvr", 123, 9]}
+
+    def stop_lan(self, host, pre):
+        self.host.log.append(("stop_lan",))
+        assert json.loads((self.host.out / "pre.json").read_text())["head"] == pre["head"], "pre.json on disk before the stop"
+        assert ("owe",) in self.host.log, "the return is owed before the stop"
+        host.active -= set(pre["units"])
+        pre["hashes"] = {"config": "h"}
+
+    def restore(self, host, pre, state, first=None, save=None):
+        self.host.log.append(("restore", dict(state)))
+        self.restored = state
+        return {"outcome": "complete"}
+
+
+class TakeHeavy:
+    def __init__(self, host):
+        self.host = host
+
+    def owe(self, run):
+        self.host.log.append(("owe",))
+
+
+def make_take(tmp_path, **kw):
+    out = tmp_path / "20261202T090000-guided"
+    out.mkdir()
+    host = TakeHost(out, **{k: v for k, v in kw.items() if k in ("serving", "still_active", "invocation", "ready")})
+    rl = TakeRL(host, **{k: v for k, v in kw.items() if k in ("trip", "head", "units")})
+    built = []
+    take = cg.Take(host, out, "c0ffee12", rl=rl, heavy=TakeHeavy(host),
+                   build=lambda tree, cand: built.append(tree) or {"head": "c0ffee12" + "0" * 32, "bundle": "index-NEW1.js"},
+                   path_of=lambda pid: "/cfg/bin:/usr/bin",
+                   validate=lambda ini, running, tree, path: host.log.append(("validate", path)) or {"ini": ini})
+    return take, host, rl, built
+
+
+def test_v6_the_take_in_its_order_with_the_own_unit(tmp_path):
+    take, host, rl, built = make_take(tmp_path)
+    res = cg.with_take(take, lambda begun: "session")
+    kinds = [x[0] for x in host.log]
+    assert kinds[:4] == ["record", "validate", "owe", "stop_lan"], kinds
+    assert kinds.index("start") < kinds.index("unit_status") < kinds.index("ready") < kinds.index("serving") < kinds.index("restore")
+    name, = host.started
+    assert name == take.unit == "lcnc-sim-guided-20261202T090000-guided", "the run's OWN unit, never a recorded name"
+    spec = host.started[name]
+    assert spec["ExecStart"] == GW_SPEC["ExecStart"] and spec["WorkingDirectory"] == GW_SPEC["WorkingDirectory"]
+    assert spec["Environment"] == GW_SPEC["Environment"] + ["LCNC_WEBUI_DEV=0"]
+    # the intent on disk BEFORE the start; the ownership after
+    st_at_start = next(x[2] for x in host.log if x[0] == "start")
+    assert st_at_start == {"test_unit_intent": name, "test_unit_wd": GW_SPEC["WorkingDirectory"], "test_ini": TEST_INI}
+    assert rl.restored["test_unit"] == name and rl.restored["test_unit_invocation"] == "inv-1"
+    assert res["body"] == "session" and res["restore"] == {"outcome": "complete"}
+    assert json.loads((take.out / "build_stamp.json").read_text())["bundle"] == "index-NEW1.js"
+    assert json.loads((take.out / "take.json").read_text())["restore"]["outcome"] == "complete"
+    assert "lcnc-sim-gates" not in host.active and "bg-keepalive" not in host.active, "both recorded units stay stopped"
+
+
+def test_v6_a_recorded_dev_override_is_replaced(tmp_path):
+    units = {"lcnc-sim-gates": {**GW_SPEC, "Environment": ["HOME=/home/cnc", "LCNC_WEBUI_DEV=1"]}}
+    take, host, rl, _ = make_take(tmp_path, units=units)
+    cg.with_take(take, lambda b: None)
+    assert host.started[take.unit]["Environment"] == ["HOME=/home/cnc", "LCNC_WEBUI_DEV=0"]
+
+
+@pytest.mark.parametrize("case,match", [("serving dev", "serves 'dev'"), ("serving unread", "serves None"),
+                                        ("no serving_mode", "serves None"), ("still active", "still active"),
+                                        ("no invocation", "InvocationID"), ("not ready", "/ready")])
+def test_v6_a_take_that_fails_after_the_stop_still_returns(tmp_path, case, match):
+    kw = {"serving dev": {"serving": "dev"}, "serving unread": {"serving": None}, "no serving_mode": {},
+          "still active": {"still_active": ("bg-keepalive",)}, "no invocation": {"invocation": None},
+          "not ready": {"ready": False}}[case]
+    take, host, rl, _ = make_take(tmp_path, **kw)
+    if case == "no serving_mode":
+        host.serving_mode = None
+    body = []
+    with pytest.raises(cg.Refused, match=match):
+        cg.with_take(take, lambda b: body.append(b))
+    assert not body, "no session on a failed take"
+    assert rl.restored is not None, "the return runs on every failure after the stop"
+
+
+@pytest.mark.parametrize("case,match", [("trip", "take-over is refused"), ("other head", "not the candidate"),
+                                        ("no gateway unit", "not active")])
+def test_v6_a_take_refused_before_the_stop_touches_nothing(tmp_path, case, match):
+    kw = {"trip": {"trip": "hb-1"}, "other head": {"head": "deadbeef" + "0" * 32},
+          "no gateway unit": {"units": {"bg-keepalive": {"ExecStart": ["k"], "WorkingDirectory": "/", "Environment": []}}}}[case]
+    take, host, rl, built = make_take(tmp_path, **kw)
+    with pytest.raises(cg.Refused, match=match):
+        cg.with_take(take, lambda b: None)
+    kinds = [x[0] for x in host.log]
+    assert "owe" not in kinds and "stop_lan" not in kinds and not built and rl.restored is None, kinds
+
+
+def test_v6_a_session_error_mid_take_still_returns(tmp_path):
+    take, host, rl, _ = make_take(tmp_path)
+
+    def body(begun):
+        raise RuntimeError("a driver error in the session")
+    with pytest.raises(RuntimeError):
+        cg.with_take(take, body)
+    assert [x[0] for x in host.log][-1] == "restore"
+
+
+class PrepGateway(FakeGateway):
+    """A fresh instance: E-Stop, off, unhomed; each command takes effect."""
+    def __init__(self, world, joints=3, dead=()):
+        super().__init__(world)
+        self.dead = set(dead)
+        self.status.update(is_estop=True, is_enabled=False, homed_joints=[False] * joints, inpos=True, task_mode=1)
+
+    def request(self, cmd, **kw):
+        out = super().request(cmd, **kw)
+        if cmd in self.dead:
+            return out
+        if cmd == "estop_reset":
+            self.status["is_estop"] = False
+        elif cmd == "machine_on":
+            self.status["is_enabled"] = True
+        elif cmd == "home":
+            h = list(self.status["homed_joints"]); h[kw["axis"]] = True; self.status["homed_joints"] = h
+        return out
+
+
+def prep_session(tmp_path, **gwkw):
+    w = World(tmp_path / "trace.ndjson")
+    gw = PrepGateway(w, **gwkw)
+    s = cg.Session(gw, cg.TraceTail(w.trace, from_end=False), StandIn(w, gw), device_id="D", build="index-X.js",
+                   out=tmp_path / "run", clock=w.clock, sleep=w.sleep, wall=w.wall, evaluate=lambda rec: dict(VALID))
+    return w, gw, s
+
+
+def test_v6_the_machine_prep(tmp_path):
+    w, gw, s = prep_session(tmp_path)
+    rec = s.prepare_machine()
+    assert [(c, kw.get("axis", kw.get("armed"))) for c, kw in gw.requests] == \
+        [("arm", True), ("estop_reset", None), ("machine_on", None), ("home", 0), ("home", 1), ("home", 2), ("arm", False)]
+    assert rec["after"]["homed_joints"] == [True] * 3 and rec["before"]["is_estop"] is True
+    assert any(x.get("kind") == "prep" for x in s.steps)
+
+
+def test_v6_a_trip_at_the_prep_is_refused_never_acknowledged(tmp_path):
+    w, gw, s = prep_session(tmp_path)
+    gw.safety_trip = {"id": "e-1"}
+    with pytest.raises(cg.Refused, match="trip"):
+        s.prepare_machine()
+    assert gw.requests == [], "nothing sent: no acknowledgement, no reset, no arm"
+
+
+@pytest.mark.parametrize("dead,match", [("estop_reset", "E-Stop reset"), ("machine_on", "machine on"), ("home", "joint 0 homed")])
+def test_v6_a_prep_step_not_confirmed_is_refused_and_disarmed(tmp_path, dead, match):
+    w, gw, s = prep_session(tmp_path, dead=(dead,))
+    with pytest.raises(cg.Refused, match=match):
+        s.prepare_machine()
+    assert gw.requests[-1] == ("arm", {"armed": False}) and not gw.armed
+
+
+def test_v6_no_joint_count_no_prep(tmp_path):
+    w, gw, s = prep_session(tmp_path, joints=0)
+    with pytest.raises(cg.Refused, match="joint count"):
+        s.prepare_machine()
+
+
+def test_v6_the_session_needs_a_declared_cap_and_a_unit_before_the_lock(tmp_path, monkeypatch):
+    import types
+    fake = types.ModuleType("test_support.heavy_lock")
+
+    def reached(*_a, **_k):
+        raise AssertionError("main() reached the heavy lock")
+    fake.heavy_lock = reached
+    monkeypatch.setitem(sys.modules, "test_support.heavy_lock", fake)
+    base = ["session", "--candidate", "abc", "--device", "D", "--program", "p"]
+    with pytest.raises(cg.Refused, match="declared-max-samples"):
+        cg.main(base + ["--out", str(tmp_path / "a")], env={"INVOCATION_ID": "x"})
+    with pytest.raises(cg.Refused, match="systemd unit"):
+        cg.main(base + ["--out", str(tmp_path / "b"), "--declared-max-samples", "2000000000"], env={})
+
+
+class CapStandIn(StandIn):
+    """Also acts on the cap, the control and the withdrawal."""
+    def prompt(self, step, text):
+        w = self.w
+        if step == "product-cap-control":
+            self.prompts.append(step)
+            w.at(2, lambda: w.row("collision.sweep_start", {"id": 5, "max_samples": None}))
+            w.at(30, lambda: w.row("collision.sweep_done", {"id": 5, "samples": 32_000_002, "truncated": "samples"}))
+            return
+        if step == "withdraw":
+            self.prompts.append(step)
+            w.at(2, lambda: setattr(w, "page", "P3"))
+            return
+        if step == "cap":
+            self.prompts.append(step)
+            self.cap_text = text
+            return
+        return super().prompt(step, text)
+
+
+def cap_session(tmp_path, **kw):
+    w = World(tmp_path / "trace.ndjson")
+    gw = FakeGateway(w)
+    stand = CapStandIn(w, gw, **{k: v for k, v in kw.items() if k in ("reload_at",)})
+    w.sleep(3.5)
+    s = cg.Session(gw, cg.TraceTail(w.trace, from_end=False), stand, device_id="D", build="index-X.js",
+                   out=tmp_path / "run", clock=w.clock, sleep=w.sleep, wall=w.wall, evaluate=lambda rec: dict(VALID),
+                   declared_max_samples=2_000_000_000, control=kw.get("control", False))
+    return w, gw, stand, s
+
+
+def test_v6_the_declared_cap_is_asked_for_recorded_and_withdrawn(tmp_path):
+    w, gw, stand, s = cap_session(tmp_path)
+    s.run()
+    assert stand.prompts[stand.prompts.index("cap") + 1] == "baseline-sim", "asked for before the baseline"
+    assert "2000000000" in stand.cap_text and "__viewerDiag.setCollisionMaxSamples" in stand.cap_text
+    assert stand.prompts[-1] == "withdraw"
+    saved = json.loads((tmp_path / "run" / "session.json").read_text())
+    assert saved["declared_max_samples"] == 2_000_000_000
+    wd = next(x for x in saved["steps"] if x.get("kind") == "withdraw")
+    assert wd["outcome"] == "reloaded" and wd["new_page"] == "P3"
+    assert not any(x.get("kind") == "control" for x in saved["steps"]), "no control unless asked"
+
+
+def test_v6_a_reload_mid_step_asks_for_the_cap_again(tmp_path):
+    w, gw, stand, s = cap_session(tmp_path, reload_at="baseline-camera")
+    s.run()
+    assert stand.prompts.count("cap") == 2, stand.prompts
+
+
+def test_v6_the_product_cap_control_records_its_request(tmp_path):
+    w, gw, stand, s = cap_session(tmp_path, control=True)
+    s.run()
+    c = next(x for x in s.steps if x.get("kind") == "control")
+    assert c["request"] == 5 and c["outcome"] == "ended" and c["end"] == "browser.collision.sweep_done"
+    assert stand.prompts.index("product-cap-control") < stand.prompts.index("cap"), "the control BEFORE the cap"
+
+
+# ═══ the session's program: placed create-only, published, removed (dry-run gap 2026-12-02) ═══
+def test_the_fixture_is_placed_create_only_and_removed_only_when_ours_and_unchanged(tmp_path):
+    src = tmp_path / "src.ngc"
+    src.write_text("G0 X1\nM2\n")
+    prog = tmp_path / "nc"
+    prog.mkdir()
+    rec = cg.place_fixture(prog, src)
+    assert rec["created"] and (prog / cg.FIXTURE_NAME).read_text() == "G0 X1\nM2\n"
+    assert cg.remove_fixture(rec) == "removed" and not (prog / cg.FIXTURE_NAME).exists()
+    # the operator's file of the same name: never overwritten, never removed
+    (prog / cg.FIXTURE_NAME).write_text("his program\n")
+    with pytest.raises(cg.Refused, match="never overwritten"):
+        cg.place_fixture(prog, src)
+    assert (prog / cg.FIXTURE_NAME).read_text() == "his program\n"
+    # an earlier run's identical file: used, kept
+    (prog / cg.FIXTURE_NAME).write_text("G0 X1\nM2\n")
+    rec = cg.place_fixture(prog, src)
+    assert not rec["created"] and cg.remove_fixture(rec).startswith("kept")
+    assert (prog / cg.FIXTURE_NAME).exists()
+    # ours, changed since: kept
+    (prog / cg.FIXTURE_NAME).unlink()
+    rec = cg.place_fixture(prog, src)
+    (prog / cg.FIXTURE_NAME).write_text("edited\n")
+    assert cg.remove_fixture(rec).startswith("kept: changed") and (prog / cg.FIXTURE_NAME).exists()
+    # a link in its place is refused
+    (prog / cg.FIXTURE_NAME).unlink()
+    (prog / cg.FIXTURE_NAME).symlink_to(src)
+    with pytest.raises(cg.Refused):
+        cg.place_fixture(prog, src)
+
+
+def test_the_phases_wait_for_the_published_fixture(tmp_path):
+    from types import SimpleNamespace
+    rec = {"path": str(tmp_path / cg.FIXTURE_NAME), "digest": "d1", "created": True}
+    sent = []
+    gw = SimpleNamespace(preview_origin={"file": "/other.ngc", "source": "d0"})
+    sess = SimpleNamespace(gw=gw, armed_for=lambda fn: fn(), send=lambda cmd, **kw: sent.append((cmd, kw)))
+    t = [0.0]
+    flips = {3: {"file": rec["path"], "source": "d0"}, 6: {"file": rec["path"], "source": "d1"}}
+
+    def sleep(dt):
+        t[0] += 1
+        if int(t[0]) in flips:
+            gw.preview_origin = flips[int(t[0])]
+    cg.load_fixture(sess, rec, timeout=100, clock=lambda: t[0], sleep=sleep)
+    assert sent == [("load_file", {"path": rec["path"]})] and t[0] == 6, "not before its file AND its text"
+    gw.preview_origin = {"file": "/other.ngc", "source": "d1"}
+    t[0] = 0
+    with pytest.raises(cg.Refused, match="not the fixture"):
+        cg.load_fixture(sess, rec, timeout=3, clock=lambda: t[0], sleep=lambda dt: t.__setitem__(0, t[0] + 1))
