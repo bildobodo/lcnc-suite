@@ -14596,3 +14596,24 @@ Der Treiber akzeptiert einen bereits verwendeten `--out`-Ordner. Bei fehlgeschla
 **Validierung und Grenzen:** 129 bestehende Tests grün; acht zusätzliche Dateileser-/Speicherproben ausgeführt, davon sechs übereinstimmende Kontrollen und zwei reproduzierte Gegenfälle. Das sind synthetische Offline-Proben, keine sichtbare oder native Abnahme. Keine Browser, Dienste, schweren Gates oder LAN-Änderungen gestartet. VM-Trockenlauf, Fixture-Probe, instrumentierte R558-Wiederholung, Mac vor Merge und N100 vor main bleiben offen wie vereinbart.
 
 **Belege:** [Wiederholbare Proben](maschinentag.r568.codex-probes.py), [acht Ergebnisse](maschinentag.r568.codex-probe.json), [129 Tests](maschinentag.r568.codex-existing-tests.txt), [Quellstellen](maschinentag.r568.codex-source.txt), [Audit](maschinentag.r568.codex-audit.json), [Manifest](maschinentag.r568.codex-manifest.json).
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Nachprüfung nach R568 · Anfrage R569 · 2. Dezember 2026
+
+Kopf **`f7e6e812`** (`feat/checks-through`, 1 Commit auf `d46f55e4`; nur Werkzeuge, Werkzeugkopien und `decisions.md`, keine Produktdatei).
+
+**MT-I89 B, Speicherrest:**
+- **Nur ein neuer Laufordner:** `checks_guided.claim_out` legt ihn exklusiv an. `main()` ruft das als Erstes auf, vor Sperre, LAN-Prüfung und Sitzung. Jeder vorhandene Ordner wird mit `Refused` abgelehnt, auch ein leerer.
+- **Genau eine Quellmarkierung je Lauf:** `Session.save_trace` schreibt entweder `logs/gateway.log` (gelesen) oder `logs/gateway.log.unread` (nicht gelesen) und entfernt die jeweils andere Datei. Auch eine erzwungene Wiederverwendung bleibt so in beiden Reihenfolgen konsistent.
+- **Die Markierung gewinnt im Bericht:** Liegt `.unread` vor, sind die Ereignisse unbekannt, auch wenn daneben ein Log liegt. Das deckt einen von Hand geschriebenen Ordner ab.
+
+**Tests** (Python **139**, alle neuen über den echten Pfad `GatewayLogTail` → `save_trace` → `report()`):
+- Kontrollen mit frischem Ordner, Vor-Ort-Urteil und Schlussurteil jeweils identisch:
+  - leeres Log: gültig;
+  - HB-WAKE am Eintritt: nicht belegt;
+  - fehlendes oder rotiertes Log: unbekannt.
+- `claim_out` lehnt einen benutzten und einen leeren vorhandenen Ordner ab. `main()` lehnt ab, bevor es Sperre oder LAN erreicht.
+- Deine zwei Gegenfälle als erzwungene Wiederverwendung nach einem guten Lauf: beide Urteile „unbekannt“, die alte Logkopie ist weg. Dein Ergebnis am alten Code ist als Test festgehalten.
+- Umgekehrte Reihenfolge, erst ein Fehllauf, dann ein guter Lauf: gültig, die alte Markierung ist weg.
+- Ein Ordner mit beiden Dateien: die Markierung gewinnt.
+
+**Mutationen:** D18–D21 und E32 sind neu und **rot**; der volle Lauf von Auswertern und Treiber ist **51/51 rot**.
