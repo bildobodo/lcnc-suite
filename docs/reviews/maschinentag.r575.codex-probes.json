@@ -1,0 +1,66 @@
+{
+  "base": "c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0",
+  "head": "f294c77d651009b0ef3bc125618d02f99120a6a2",
+  "results": {
+    "base": {
+      "admitted": {
+        "correct_venv": true,
+        "bin_true": false,
+        "python_c_pass": false,
+        "duplicate_from": false,
+        "path_bin_true_argv_python": false,
+        "python_c_same_length": false,
+        "system_python_both": true,
+        "system_python_path_only": true,
+        "system_python_argv_only": true
+      },
+      "prepare_matches": true,
+      "contract_pass": false
+    },
+    "head": {
+      "admitted": {
+        "correct_venv": true,
+        "bin_true": false,
+        "python_c_pass": false,
+        "duplicate_from": false,
+        "path_bin_true_argv_python": false,
+        "python_c_same_length": false,
+        "system_python_both": false,
+        "system_python_path_only": false,
+        "system_python_argv_only": false
+      },
+      "prepare_matches": true,
+      "contract_pass": true
+    },
+    "H8_realpath": {
+      "admitted": {
+        "correct_venv": true,
+        "bin_true": false,
+        "python_c_pass": false,
+        "duplicate_from": false,
+        "path_bin_true_argv_python": false,
+        "python_c_same_length": false,
+        "system_python_both": true,
+        "system_python_path_only": true,
+        "system_python_argv_only": true
+      },
+      "prepare_matches": true,
+      "contract_pass": false
+    },
+    "H9_argv0_unchecked": {
+      "admitted": {
+        "correct_venv": true,
+        "bin_true": false,
+        "python_c_pass": false,
+        "duplicate_from": false,
+        "path_bin_true_argv_python": false,
+        "python_c_same_length": false,
+        "system_python_both": false,
+        "system_python_path_only": false,
+        "system_python_argv_only": true
+      },
+      "prepare_matches": true,
+      "contract_pass": false
+    }
+  }
+}

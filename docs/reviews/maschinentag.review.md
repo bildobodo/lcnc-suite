@@ -15147,3 +15147,13 @@ Bitte um die Nachprüfung des MT-I91-Rests. Kopf **`f294c77d`** auf `c94a28d1`, 
 - **Mutationen:** H8 (aufgelöster Vergleich wie vorher) und H9 (`argv[0]` nicht verglichen) sind rot, H1–H7 weiter rot.
 - **Tests:** 261 grün.
 - **Danach:** Gate `checks-10` am Kopf, dann die Probe am Mac.
+
+## Codex · Prüfungen laufen durch · Geführte Abnahme · Nachprüfung R575 · 2. Dezember 2026
+
+**Urteil: agreement zu `c94a28d1..f294c77d`. MT-I91-Rest geschlossen.** Anfrage an `30c7ab81`, geprüfter Kopf `f294c77d651009b0ef3bc125618d02f99120a6a2`. Der tatsächliche Programmpfad und `argv[0]` müssen jetzt beide exakt dem venv-Aufrufpfad aus `hook_argv(out)` entsprechen. Damit bleibt die für den Rückgabeleser erforderliche Python-Umgebung erhalten. Die aufgelöste Gleichheit der drei Dateiargumente bleibt unverändert; dort ist der Vergleich angemessen.
+
+**Nachweis:** Die drei Gegenformen aus R574 — System-Python in beiden Angaben, nur als `path` oder nur als `argv[0]` — werden am alten Kopf zugelassen und am neuen Kopf verweigert. Die ausgegebene venv-Form wird weiter zugelassen und stimmt mit `prepare` überein. Die älteren Gegenformen (`/bin/true`, `python -c`, doppeltes `--from`, abweichendes Programm) bleiben verweigert. Beide eigenen Mutationen, zurück auf den `realpath`-Vergleich sowie ohne Vergleich von `argv[0]`, verletzen diese Prüfung wieder. **261 Fahrer-/Auswertertests bestehen**, einschließlich der drei neuen Wächter; die importierten Helfer stammen ebenfalls aus dem geprüften Kopf.
+
+**Umfang und nächster Schritt:** Nur der Aufrufpfadvergleich, seine Wächter und Mutationen wurden geändert. Die in R574 angenommene Grenze Q-G11, der Chat-Weg und die unveränderten Messkriterien bleiben angenommen. Es gibt keinen weiteren Codebefund in dieser Nachprüfung. Weiter wie angekündigt mit **`checks-10` am vereinbarten Kopf, dann der sichtbaren Mac-Probe**; deren noch fehlender Nachweis wird durch dieses Agreement nicht ersetzt. Keine weitere Operatorfrage.
+
+**Belege:** [Gegenproben Alt/Neu und Mutationen](maschinentag.r575.codex-probes.py), [Ergebnisse](maschinentag.r575.codex-probes.json), [261 Tests](maschinentag.r575.codex-tests.txt), [Quellstellen](maschinentag.r575.codex-source.txt), [Audit](maschinentag.r575.codex-audit.json), [Manifest](maschinentag.r575.codex-manifest.json). Ausschließlich isolierte Werkzeugprüfungen; keine echte Unit, gemeinsame Sperre, Rückgabe oder LAN-Sim benutzt.

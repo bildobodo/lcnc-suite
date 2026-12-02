@@ -1,0 +1,77 @@
+{
+  "review": "R575",
+  "request_head": "30c7ab81977d737e5c8f0dec5033303aa32d9dff",
+  "base": "c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0",
+  "head": "f294c77d651009b0ef3bc125618d02f99120a6a2",
+  "at": "2026-12-02T08:42:02.345675+00:00",
+  "verdict": "agreement",
+  "closed": [
+    "MT-I91 rest: venv invocation path"
+  ],
+  "tests": {
+    "passed": 261,
+    "exit": 0,
+    "seconds": 0.99,
+    "method": "Exact-head copies in /tmp/codex-r575, checks_report and checks_native preloaded; pytest -q -p no:cacheprovider test_guided.py test_checks_guided.py; no bytecode"
+  },
+  "probes": {
+    "base": "contract fails: all three system-Python forms admitted",
+    "head": "contract passes: correct printed venv form admitted; all eight counterforms refused",
+    "H8_realpath": "contract fails",
+    "H9_argv0_unchecked": "contract fails",
+    "execution": "Synthetic systemd views; prepare only prints. No hook or restore executed."
+  },
+  "sources": [
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.checks_guided.py",
+      "sha256": "af01bb628486adff767ddb4771103966961fdfe8fcf5ee74cec72f3b7b8dc1ab",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.guided_report.py",
+      "sha256": "606e3b04a90df23a83ff98f054356d083b706786474037d662140162a0c23d4e",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.guided_clock.py",
+      "sha256": "613d51721303669ac0d32dc6d4a86ba88423b1eb6cc07b0c389c5c419269e370",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-natives.checks_report.py",
+      "sha256": "b08914972066eda396998e10338b4db9a6d2178ce2466dade8f194e68e8cf889",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-natives.checks_native.py",
+      "sha256": "92e33b1428b777fe5c78d96946619de4c34f6d0f627dd6d15dd0b870d28e7101",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.test_guided.py",
+      "sha256": "daf60fb44928708f19457f373c1213202c1c8f93f725ddbfb0f7d1414cba74ff",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.test_checks_guided.py",
+      "sha256": "6e4ebf5f080b63a6907dbad3e743df0f4afaeca6e9685987e6769ada0a0f9fb8",
+      "test_copy_exact": true
+    }
+  ],
+  "unchanged": [
+    "Product code",
+    "FixtureSpace and Q-G11 boundary accepted at R574",
+    "Chat driver changes accepted at R574",
+    "Report evaluator and visible acceptance criteria"
+  ],
+  "next_steps": [
+    "checks-10 at the agreed head",
+    "Mac visible rehearsal using unchanged criteria",
+    "Session after successful rehearsal"
+  ],
+  "limits": [
+    "No shared heavy lock, unit, network, LAN simulation, browser or native run used.",
+    "The review closes the narrow tool correction, not the outstanding visible acceptance.",
+    "No repeat of unchanged run12 analysis; see R574."
+  ]
+}

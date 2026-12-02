@@ -1,0 +1,169 @@
+## f294c77d651009b0ef3bc125618d02f99120a6a2:docs/reviews/maschinentag.checks-guided.checks_guided.py
+1109: def hook_argv(out: Path) -> list[str]:
+1110:     """THE return hook's command — the ONE source of its form (Codex R573
+1111:     MT-I91): `prepare` prints it, `verify_return_hook` demands exactly it.
+1112:     The guided tree's venv Python, `-I`, the tree's restore_lan.py, this
+1113:     run's pre.json and restore-post.json."""
+1114:     out = Path(out).resolve()
+1115:     return [str(WT / "lcnc-gateway" / ".venv" / "bin" / "python3"), "-I",
+1116:             str(WT / "scripts" / "test_support" / "restore_lan.py"),
+1117:             "--from", str(out / "pre.json"), "--out", str(out / "restore-post.json")]
+1118: 
+1119: 
+1120: def verify_return_hook(out: Path, env, show=_systemctl_show, cgroup_text: Optional[str] = None) -> dict:
+1121:     """Before anything is taken (Codex R572 MT-I91): the session runs in a
+1122:     systemd unit of THIS invocation whose ExecStopPost returns THIS run's
+1123:     take — `restore_lan.py --from <out>/pre.json --out <out>/restore-post.json`
+1124:     of the guided tree. An invocation id alone proves no hook; a missing, a
+1125:     foreign or an unreadable hook refuses before the LAN stops."""
+1126:     inv = env.get("INVOCATION_ID")
+1127:     if not inv:
+1128:         raise Refused("run the session as a systemd unit with ExecStopPost=restore_lan.py --from <out>/pre.json "
+1129:                       "(`prepare` prints the line): its final restore settles the owed return")
+1130:     try:
+1131:         cg = cgroup_text if cgroup_text is not None else Path("/proc/self/cgroup").read_text()
+1132:     except OSError as e:
+1133:         raise Refused(f"the session's own unit could not be read ({type(e).__name__})") from None
+1134:     unit = own_unit(cg)
+1135:     if not unit:
+1136:         raise Refused("the session runs in no systemd service unit — no return hook can be proven")
+1137:     try:
+1138:         props = show(unit)
+1139:     except Exception as e:  # noqa: BLE001 — unread is a refusal, never a pass
+1140:         raise Refused(f"the unit {unit} could not be read ({type(e).__name__})") from None
+1141:     if props.get("InvocationID") != inv:
+1142:         raise Refused(f"the unit {unit} is not this process's invocation")
+1143:     want = hook_argv(out)
+1144:     real = lambda x: os.path.realpath(x)
+1145: 
+1146:     def exact(path: str, argv: list[str]) -> bool:
+1147:         # the CLOSED form: the program is the argv's first word, every word
+1148:         # in its place, the file arguments as the same files, nothing more
+1149:         # the INVOCATION path itself (Codex R574): the venv's python3 is a
+1150:         # link to the system's — a resolved comparison admitted
+1151:         # /usr/bin/python3, which lacks the venv's modules (`websockets`) and
+1152:         # could never finish the return; program and argv[0] are THIS string
+1153:         if len(argv) != len(want) or path != want[0] or argv[0] != want[0]:
+1154:             return False
+1155:         return (argv[1] == want[1] and real(argv[2]) == real(want[2]) and argv[3] == want[3]
+1156:                 and real(argv[4]) == real(want[4]) and argv[5] == want[5] and real(argv[6]) == real(want[6]))
+1157:     entries = re.findall(r"\{ path=(.*?) ; argv\[\]=(.*?) ; ", props.get("ExecStopPost", ""))
+1158:     if len(entries) != 1:
+1159:         raise Refused(f"the unit {unit} has {len(entries)} ExecStopPost entries — exactly ONE, the run's return, is admitted")
+1160:     path, argv = entries[0][0], entries[0][1].split()
+1161:     if not exact(path, argv):
+1162:         raise Refused(f"the unit {unit}'s ExecStopPost is not this run's return ({' '.join(want)})")
+1163:     return {"unit": unit, "invocation": inv}
+1164: 
+1165: 
+1166: def claim_out(out: Path) -> Path:
+## f294c77d651009b0ef3bc125618d02f99120a6a2:docs/reviews/maschinentag.checks-guided.test_checks_guided.py
+1441: def _hook(out):
+1442:     argv = cg.hook_argv(out)
+1443:     return _entry(argv[0], argv)
+1444: 
+1445: 
+1446: def test_mt_i91_a_hook_bound_to_this_run_is_admitted(tmp_path):
+1447:     out = tmp_path / "run"
+1448:     out.mkdir()
+1449:     show = lambda unit: {"Id": unit, "InvocationID": "inv-1", "ExecStopPost": _hook(out)}
+1450:     r = cg.verify_return_hook(out, {"INVOCATION_ID": "inv-1"}, show=show, cgroup_text=CG_UNIT)
+1451:     assert r == {"unit": "checks-guided.service", "invocation": "inv-1"}
+1452: 
+1453: 
+1454: @pytest.mark.parametrize("case", ["no invocation", "a scope", "another invocation", "no hook", "another run's pre",
+1455:                                   "another run's post", "unreadable", "bin true with the script", "python -c pass",
+1456:                                   "a later second --from", "path bin true argv python", "two entries",
+1457:                                   "python -c with the script as code", "the system python",
+1458:                                   "system python as path only", "system python as argv0 only"])
+1459: def test_mt_i91_what_is_never_a_return_hook(tmp_path, case):
+1460:     out = tmp_path / "run"
+1461:     out.mkdir()
+1462:     env, cgt = {"INVOCATION_ID": "inv-1"}, CG_UNIT
+1463:     want = cg.hook_argv(out)
+1464:     props = {"Id": "checks-guided.service", "InvocationID": "inv-1", "ExecStopPost": _hook(out)}
+1465:     show = lambda unit: dict(props)
+1466:     other = str(tmp_path / "old-run")
+1467:     if case == "no invocation":
+1468:         env = {}
+1469:     elif case == "a scope":
+1470:         cgt = "0::/user.slice/user-1000.slice/session-31.scope\n"
+1471:     elif case == "another invocation":
+1472:         props["InvocationID"] = "inv-2"
+1473:     elif case == "no hook":
+1474:         props["ExecStopPost"] = ""
+1475:     elif case == "another run's pre":
+1476:         props["ExecStopPost"] = _entry(want[0], want[:4] + [other + "/pre.json"] + want[5:])
+1477:     elif case == "another run's post":
+1478:         props["ExecStopPost"] = _entry(want[0], want[:6] + [other + "/restore-post.json"])
+1479:     elif case == "unreadable":
+1480:         def show(unit):
+1481:             raise RuntimeError("systemctl show failed")
+1482:     elif case == "bin true with the script":                 # Codex R573: /bin/true -I <restore> --from … --out …
+1483:         props["ExecStopPost"] = _entry("/bin/true", ["/bin/true"] + want[1:])
+1484:     elif case == "python -c pass":
+1485:         props["ExecStopPost"] = _entry(want[0], [want[0], "-c", "pass"] + want[2:])
+1486:     elif case == "a later second --from":
+1487:         props["ExecStopPost"] = _entry(want[0], want + ["--from", other + "/pre.json"])
+1488:     elif case == "path bin true argv python":
+1489:         props["ExecStopPost"] = _entry("/bin/true", want)
+1490:     elif case == "the system python":                          # Codex R574: the venv's python3 resolves to it
+1491:         props["ExecStopPost"] = _entry("/usr/bin/python3", ["/usr/bin/python3"] + want[1:])
+1492:     elif case == "system python as path only":
+1493:         props["ExecStopPost"] = _entry("/usr/bin/python3", want)
+1494:     elif case == "system python as argv0 only":
+1495:         props["ExecStopPost"] = _entry(want[0], ["/usr/bin/python3"] + want[1:])
+1496:     elif case == "python -c with the script as code":           # the same length, not the same form
+1497:         props["ExecStopPost"] = _entry(want[0], [want[0], "-c"] + want[2:])
+1498:     elif case == "two entries":
+1499:         props["ExecStopPost"] = _hook(out) + " " + _entry("/bin/true", ["/bin/true"])
+1500:     with pytest.raises(cg.Refused):
+1501:         cg.verify_return_hook(out, env, show=show, cgroup_text=cgt)
+1502: 
+1503: 
+1504: def test_mt_i91_prepare_prints_exactly_the_verified_form(tmp_path, capsys):
+1505:     out = tmp_path / "run"
+1506:     cg.main(["prepare", "--candidate", "abc", "--out", str(out)])
+1507:     printed = capsys.readouterr().out
+1508:     assert f"ExecStopPost={' '.join(cg.hook_argv(out))}'" in printed, printed
+1509: 
+1510: 
+1511: def test_mt_i91_main_refuses_before_the_lock_and_the_take(tmp_path, monkeypatch):
+1512:     seen = []
+1513:     monkeypatch.setattr(cg, "preconditions", lambda *a, **k: seen.append("preconditions"))
+1514:     monkeypatch.setattr(cg, "own_unit", lambda text: None)        # a shell, not a unit
+1515:     with pytest.raises(cg.Refused, match="no systemd service unit"):
+1516:         cg.main(["session", "--candidate", "abc", "--device", "@only", "--program", str(tmp_path / "p.ngc"),
+1517:                  "--out", str(tmp_path / "run"), "--declared-max-samples", "5"], env={"INVOCATION_ID": "x"})
+1518:     assert seen == [], "nothing beyond the hook check"
+1519: 
+1520: 
+1521: 
+1522: 
+1523: def test_mt_i90_a_foreign_entry_of_another_name_is_never_loaded_beside(tmp_path):
+1524:     def add(root):
+1525:         _thawed(root)
+1526:         (root / "decoy.ngc").write_text("(someone's)\nG0 X9\n")
+1527:         os.chmod(root, 0o500)
+1528:     w, gw, s, root, rec = _two_renewals(tmp_path, add)
+1529:     assert rec["outcome"] == "fixture not this run's" and "foreign entry" in rec["why"], rec
+1530: 
+## f294c77d651009b0ef3bc125618d02f99120a6a2:docs/reviews/maschinentag.checks-guided.mutations_guided.py
+348:     ("G5 a refused publication still loads (the early return AND the load's own check removed)", CG,
+349:      [('            fx = space.publish()                  # a NEW write-once file, the space frozen again\n        except Refused as e:\n            rec.update(outcome="fixture not this run\'s", why=str(e), renewal=self._renewals)\n            self.note(rec)\n            return rec', '            fx = space.publish()                  # a NEW write-once file, the space frozen again\n        except Refused as e:\n            rec.update(outcome="fixture not this run\'s", why=str(e), renewal=self._renewals)\n            self.note(rec)\n            fx = {"path": str(space.root / "x.ngc"), "name": "x.ngc", "digest": "x"}'),
+350:       ('    if verify is not None:\n        verify()\n    sess.armed_for', '    sess.armed_for')], DRV("mt_i90")),
+351:     ("G6 an attempt runs on after a failed renewal", CG, [('                if ren.get("outcome") not in ("computing", "not renewed"):', '                if False:')], DRV("mt_i90")),
+352:     ("H1 an argv of another length admitted", CG, [('        if len(argv) != len(want) or path != want[0] or argv[0] != want[0]:', '        if path != want[0] or argv[0] != want[0]:')], DRV("mt_i91")),
+353:     ("H8 the invocation path compared resolved (R574: the system python admitted)", CG, [('        if len(argv) != len(want) or path != want[0] or argv[0] != want[0]:', '        if len(argv) != len(want) or real(path) != real(want[0]) or real(argv[0]) != real(want[0]):')], DRV("mt_i91")),
+354:     ("H9 argv[0] not compared", CG, [('        if len(argv) != len(want) or path != want[0] or argv[0] != want[0]:', '        if len(argv) != len(want) or path != want[0]:')], DRV("mt_i91")),
+355:     ("H2 the unit's invocation not compared", CG, [('    if props.get("InvocationID") != inv:', '    if False:')], DRV("mt_i91")),
+356:     ("H3 the executed path not compared", CG, [('        if len(argv) != len(want) or path != want[0] or argv[0] != want[0]:', '        if len(argv) != len(want) or argv[0] != want[0]:')], DRV("mt_i91")),
+357:     ("H4 an invocation id alone admits the take", CG, [('    verify_return_hook(out, env)            # MT-I91: the hook of THIS run, before the lock and any take', '    if not env.get("INVOCATION_ID"):\n        raise Refused("run the session as a systemd unit")')], DRV("mt_i91")),
+358:     ("H5 the interpreter option not compared", CG, [('        return (argv[1] == want[1] and real(argv[2]) == real(want[2])', '        return (real(argv[2]) == real(want[2])')], DRV("mt_i91")),
+359:     ("H6 two ExecStopPost entries admitted", CG, [('    if len(entries) != 1:', '    if not entries:')], DRV("mt_i91")),
+360:     ("H7 the run's pre.json not bound", CG, [('                and real(argv[4]) == real(want[4]) and argv[5] == want[5] and real(argv[6]) == real(want[6]))', '                and argv[5] == want[5] and real(argv[6]) == real(want[6]))')], DRV("mt_i91")),
+361:     ("I1 an unproven isolation read as unchanged", GR, [('        if iso is None:\n            summary["isolation"] = "not proven"', '        if iso is None:\n            summary["isolation"] = "unchanged"')], PYT("expected_isolation")),
+362:     ("I3 every deviation declared expected again (MT-I92)", GR, [('            summary["isolation"] = f"changed (found): {\'; \'.join(iso)} — not resolved to files (the hashes are per area)"', '            summary["isolation"] = f"{\'; \'.join(iso)} — expected on the operator\'s own config"')], PYT("expected or mt_i92")),
+363:     ("I2 a missing take record read as returned", GR, [('        summary["return"] = "no take record (take.json missing)"', '        summary["return"] = "complete"')], PYT("expected_isolation")),
+364:     ("W10 an unbound watchdog no problem", GR, [('    if b.ok and trace is not None and out["watchdog_summary"]["status"] != "bound":', '    if False:')], PYT("repeated")),
+365:     ("W9 the chain from the first summary, not the last before the phase", GR, [("    head = max(heads, key=lambda r: r[\"t1_ns\"])\n    by_key = {(r[\"boot\"], r[\"seq\"]): r for r in rows}\n    chain = [head]\n    while chain[-1][\"t1_ns\"] < b_ns:\n        prev = chain[-1]\n        nxt = by_key.get((prev[\"boot\"], prev[\"seq\"] + 1))\n        if nxt is None:\n            return None, f", "    head = min(heads, key=lambda r: r[\"t1_ns\"])\n    by_key = {(r[\"boot\"], r[\"seq\"]): r for r in rows}\n    chain = [head]\n    while chain[-1][\"t1_ns\"] < b_ns:\n        prev = chain[-1]\n        nxt = by_key.get((prev[\"boot\"], prev[\"seq\"] + 1))\n        if nxt is None:\n            return None, f")], PYT("reference")),

@@ -1,0 +1,12 @@
+........................................................................ [ 27%]
+........................................................................ [ 55%]
+........................................................................ [ 82%]
+.............................................                            [100%]
+261 passed in 0.99s
+checks_report /tmp/codex-r575/checks_report.py
+checks_native /tmp/codex-r575/checks_native.py
+guided_clock /tmp/codex-r575/guided_clock.py
+guided_report /tmp/codex-r575/guided_report.py
+checks_guided /tmp/codex-r575/checks_guided.py
+test_guided /tmp/codex-r575/test_guided.py
+test_checks_guided /tmp/codex-r575/test_checks_guided.py
