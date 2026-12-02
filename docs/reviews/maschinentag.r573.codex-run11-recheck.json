@@ -1,0 +1,60 @@
+{
+  "run": "20261202T082614-dryrun-v6k",
+  "report_json_equal": true,
+  "phases": 12,
+  "valid_phases": 4,
+  "actions": 4,
+  "valid_actions": 4,
+  "load": [
+    {
+      "name": "check-idle",
+      "attempt": 1,
+      "status": "valid attempt",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-camera",
+      "attempt": 1,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-camera",
+      "attempt": 2,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-dialog",
+      "attempt": 1,
+      "status": "valid attempt",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-run-camera",
+      "attempt": 1,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-run-camera",
+      "attempt": 2,
+      "status": "not proven",
+      "load_verdict": "NOT proven"
+    }
+  ],
+  "withdrawn": {
+    "withdrawn": true,
+    "new_pages": [
+      "t54rhpdn"
+    ],
+    "after_g": 3127084745.8830237
+  },
+  "summary": {
+    "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+    "return": "complete",
+    "isolation": "changed (found): settings changed \u2014 not resolved to files (the hashes are per area)",
+    "isolation_expectation": "expected beforehand on the operator's own config: the var file and the tool table (homing, G43.1, the run) and settings.json (the device's switch) \u2014 an expectation, NOT a classification of the changes found above"
+  },
+  "trace_sha256": "a91f8764699d0ab297c025e559c524dff7f5b06323bdb710de55f80cc180b40f"
+}

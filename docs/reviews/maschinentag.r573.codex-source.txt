@@ -1,0 +1,161 @@
+R573 source excerpts at cdf9c189d0454b912a74e65e5b7dc81eaf4e3968
+
+docs/reviews/maschinentag.checks-guided.checks_guided.py
+911:         driver publishes its OWN fixture file again with a renewal comment on
+912:         its first line (the toolpath unchanged; never an offset, a setting or
+913:         any machine state — the native stage's offset renewal would change
+914:         the operator's own config), waits for exactly that publication and
+915:         for the new check's first computing shard word on the bound page."""
+916:         rec = {"name": f"check-{phase}-renew", "kind": "renew", "page": self.page, "g0": self.g()}
+917:         fx = getattr(self, "fixture", None)
+918:         if not fx or not fx.get("created"):
+919:             rec.update(outcome="not renewed", why="no fixture of this run to publish again")
+920:             self.note(rec)
+921:             return rec
+922:         if fx.get("lost"):
+923:             rec.update(outcome="fixture not this run's", why=fx["lost"])
+924:             self.note(rec)
+925:             return rec
+926:         self._renewals = getattr(self, "_renewals", 0) + 1
+927:         try:
+928:             renew_fixture(fx, self._renewals)        # the removal then checks THIS content
+929:         except Refused as e:
+930:             # nothing written, loaded or removed — ever again (MT-I90)
+931:             fx["lost"] = str(e)
+932:             rec.update(outcome="fixture not this run's", why=str(e), renewal=self._renewals)
+933:             self.note(rec)
+934:             return rec
+935:         t_pub = self.g()
+936:         load_fixture(self, fx, clock=self.clock, sleep=self.sleep)
+937:         wall0 = self.wall_of(t_pub)
+938: 
+
+1095: def verify_return_hook(out: Path, env, show=_systemctl_show, cgroup_text: Optional[str] = None) -> dict:
+1096:     """Before anything is taken (Codex R572 MT-I91): the session runs in a
+1097:     systemd unit of THIS invocation whose ExecStopPost returns THIS run's
+1098:     take — `restore_lan.py --from <out>/pre.json --out <out>/restore-post.json`
+1099:     of the guided tree. An invocation id alone proves no hook; a missing, a
+1100:     foreign or an unreadable hook refuses before the LAN stops."""
+1101:     inv = env.get("INVOCATION_ID")
+1102:     if not inv:
+1103:         raise Refused("run the session as a systemd unit with ExecStopPost=restore_lan.py --from <out>/pre.json "
+1104:                       "(`prepare` prints the line): its final restore settles the owed return")
+1105:     try:
+1106:         cg = cgroup_text if cgroup_text is not None else Path("/proc/self/cgroup").read_text()
+1107:     except OSError as e:
+1108:         raise Refused(f"the session's own unit could not be read ({type(e).__name__})") from None
+1109:     unit = own_unit(cg)
+1110:     if not unit:
+1111:         raise Refused("the session runs in no systemd service unit — no return hook can be proven")
+1112:     try:
+1113:         props = show(unit)
+1114:     except Exception as e:  # noqa: BLE001 — unread is a refusal, never a pass
+1115:         raise Refused(f"the unit {unit} could not be read ({type(e).__name__})") from None
+1116:     if props.get("InvocationID") != inv:
+1117:         raise Refused(f"the unit {unit} is not this process's invocation")
+1118:     pre, post = str((out / "pre.json").resolve()), str((out / "restore-post.json").resolve())
+1119:     script = str((WT / "scripts" / "test_support" / "restore_lan.py").resolve())
+1120: 
+1121:     def binds(argv: list[str]) -> bool:
+1122:         try:
+1123:             return (any(os.path.realpath(a) == script for a in argv)
+1124:                     and os.path.realpath(argv[argv.index("--from") + 1]) == pre
+1125:                     and os.path.realpath(argv[argv.index("--out") + 1]) == post)
+1126:         except (ValueError, IndexError):
+1127:             return False
+1128:     hooks = [h.split() for h in re.findall(r"argv\[\]=(.*?) ;", props.get("ExecStopPost", ""))]
+1129:     if not any(binds(h) for h in hooks):
+1130:         raise Refused(f"the unit {unit} has no ExecStopPost returning THIS run's take "
+1131:                       f"(restore_lan.py --from {pre} --out {post})")
+1132:     return {"unit": unit, "invocation": inv}
+1133: 
+
+1525: def _own_fd(rec: dict, flags: int) -> int:
+1526:     """The fixture opened WITHOUT following a link and proven THIS run's
+1527:     (Codex R572 MT-I90): the same file (device, inode) as created and the
+1528:     content of the last own write (its digest). An fd — not the path — is
+1529:     what is then written or checked, so a file or link swapped in after this
+1530:     check is never touched. Raises Refused (nothing done) otherwise."""
+1531:     try:
+1532:         fd = os.open(rec["path"], flags | os.O_NOFOLLOW)
+1533:     except OSError as e:
+1534:         raise Refused(f"the fixture cannot be opened as this run's file ({type(e).__name__}: a link or gone)") from None
+1535:     try:
+1536:         st = os.fstat(fd)
+1537:         if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (rec.get("dev"), rec.get("ino")):
+1538:             raise Refused("the fixture was replaced (another file in its place) — nothing renewed, loaded or removed")
+1539:         if hashlib.sha256(_read_fd(fd)).hexdigest() != rec["digest"]:
+1540:             raise Refused("the fixture was changed by another writer — nothing renewed, loaded or removed")
+1541:         return fd
+1542:     except BaseException:
+1543:         os.close(fd)
+1544:         raise
+1545: 
+1546: 
+1547: def place_fixture(prog_dir: Path, src: Path) -> dict:
+1548:     """The session's program into the LAN's program folder as a NEW file
+
+1578: def renew_fixture(rec: dict, k: int) -> str:
+1579:     """Rewrite THIS run's fixture through a proven fd from its stored own text
+1580:     with the renewal comment on its first line; returns the new text (its
+1581:     digest becomes the record's). Refused → nothing written (MT-I90)."""
+1582:     fd = _own_fd(rec, os.O_RDWR)
+1583:     try:
+1584:         text = f"(checks-guided renewal {k})\n" + rec["body"]
+1585:         os.lseek(fd, 0, os.SEEK_SET)
+1586:         os.ftruncate(fd, 0)
+1587:         _write_all(fd, text.encode())
+1588:     finally:
+1589:         os.close(fd)
+1590:     rec["digest"] = _sha(text)
+1591:     return text
+1592: 
+1593: 
+1594: def remove_fixture(rec: Optional[dict]) -> str:
+1595:     """Remove the fixture only when THIS run created it, it is still the same
+1596:     file (no link, same inode) and unchanged since the last own write."""
+1597:     if not rec or not rec.get("created"):
+1598:         return "kept (not created by this run)" if rec else "none"
+1599:     if rec.get("lost"):
+1600:         return f"kept: {rec['lost']}"
+1601:     p = Path(rec["path"])
+1602:     if not p.exists() and not p.is_symlink():
+1603:         return "already gone"
+1604:     try:
+1605:         fd = _own_fd(rec, os.O_RDONLY)
+1606:     except Refused as e:
+1607:         return f"kept: {e}"
+1608:     try:
+1609:         st = os.lstat(p)
+1610:         if (st.st_dev, st.st_ino) != (rec.get("dev"), rec.get("ino")):
+1611:             return "kept: the fixture was replaced (another file in its place)"
+1612:         p.unlink()
+1613:     finally:
+1614:         os.close(fd)
+1615:     return "removed"
+1616: 
+
+docs/reviews/maschinentag.checks-guided.guided_report.py
+984:     if tk.exists():
+985:         ret = (json.loads(tk.read_text()).get("restore") or {})
+986:         summary["return"] = ret.get("outcome", "unknown")
+987:         iso = ret.get("isolation")
+988:         # Codex R572 MT-I92: the deviations are REPORTED as found — the hashes
+989:         # are per area (a directory, a folder), so no single change is
+990:         # classified as expected; the expectation is stated apart
+991:         if iso is None:
+992:             summary["isolation"] = "not proven"
+993:         elif not iso:
+994:             summary["isolation"] = "unchanged"
+995:         else:
+996:             summary["isolation"] = f"changed (found): {'; '.join(iso)} — not resolved to files (the hashes are per area)"
+997:             summary["isolation_expectation"] = (
+998:                 "expected beforehand on the operator's own config: the var file and the tool table (homing, G43.1, "
+999:                 "the run) and settings.json (the device's switch) — an expectation, NOT a classification of the "
+1000:                 "changes found above")
+1001:     else:
+1002:         summary["return"] = "no take record (take.json missing)"
+1003:     out["summary"] = summary
+1004:     out["browser"] = [{k: r.get(k) for k in ("page", "ua", "cores", "renderer", "viewport", "dpr", "build")}
+1005:                       for r in trace if r.get("page") in bound and (r.get("tag") == "browser.ws.client_env"
+

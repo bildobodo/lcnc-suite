@@ -1,0 +1,76 @@
+{
+  "head": "cdf9c189d0454b912a74e65e5b7dc81eaf4e3968",
+  "synthetic": true,
+  "preopen_controls": {
+    "own": {
+      "outcome": "computing",
+      "load_count": 1,
+      "removal": "removed",
+      "foreign_unchanged": true
+    },
+    "edited": {
+      "outcome": "fixture not this run's",
+      "load_count": 0,
+      "removal": "kept: the fixture was changed by another writer — nothing renewed, loaded or removed",
+      "foreign_unchanged": true
+    },
+    "symlink": {
+      "outcome": "fixture not this run's",
+      "load_count": 0,
+      "removal": "kept: the fixture cannot be opened as this run's file (OSError: a link or gone)",
+      "foreign_unchanged": true
+    }
+  },
+  "postopen_swap": {
+    "load_count": 1,
+    "content_at_load_command": [
+      "(operator)\nG0 X99\nM2\n"
+    ],
+    "eventual_result": "the published program is not the fixture within 5 s",
+    "opened_file_after": "(checks-guided renewal 1)\nG0 X1\nM2\n",
+    "replacement_after": "(operator)\nG0 X99\nM2\n"
+  },
+  "unlink_swap": {
+    "outcome": "removed",
+    "replacement_deleted": true,
+    "original_still_present": true
+  },
+  "unlink_dirfd": {
+    "identity_changed": true,
+    "replacement_deleted": true
+  },
+  "hooks": {
+    "control": {
+      "admitted": true
+    },
+    "true_executable": {
+      "admitted": true,
+      "exit": 0,
+      "restore_record_created": false
+    },
+    "python_command_instead_of_script": {
+      "admitted": true
+    },
+    "duplicate_from": {
+      "admitted": true
+    },
+    "path_differs_from_argv0": {
+      "admitted": true
+    }
+  },
+  "isolation": {
+    "unchanged": {
+      "return": "complete",
+      "isolation": "unchanged"
+    },
+    "unknown": {
+      "return": "complete",
+      "isolation": "not proven"
+    },
+    "changes": {
+      "return": "complete",
+      "isolation": "changed (found): macros changed; nc_files changed; config changed — not resolved to files (the hashes are per area)",
+      "isolation_expectation": "expected beforehand on the operator's own config: the var file and the tool table (homing, G43.1, the run) and settings.json (the device's switch) — an expectation, NOT a classification of the changes found above"
+    }
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "review": "R573",
+  "request_head": "2fc90bdb9cb630d7229ba4c1bc6a5f399f719a48",
+  "base": "8f74a657bedd16b15bf3426bf3cec175663bc8fe",
+  "head": "cdf9c189d0454b912a74e65e5b7dc81eaf4e3968",
+  "at": "2026-12-02T07:47:37.875182+00:00",
+  "verdict": "findings",
+  "closed": [
+    "MT-I92"
+  ],
+  "findings": [
+    {
+      "id": "MT-I90 rest A",
+      "priority": "P1",
+      "issue": "A swap after fd admission is protected at the write, but the following load_file reopens the pathname and receives the foreign program before the eventual publication digest refusal."
+    },
+    {
+      "id": "MT-I90 rest B",
+      "priority": "P1",
+      "issue": "The lstat-to-unlink swap deletes a foreign replacement; a directory fd alone does not bind the entry to the verified inode."
+    },
+    {
+      "id": "MT-I91 rest",
+      "priority": "P2",
+      "issue": "The hook matcher accepts matching strings under /bin/true, Python -c, duplicate --from and a mismatched executable path; it does not validate the executing command shape."
+    }
+  ],
+  "tests": {
+    "passed": 246,
+    "exit": 0,
+    "seconds": 0.88,
+    "command": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 -m pytest -q -p no:cacheprovider /tmp/codex-r573/test_guided.py /tmp/codex-r573/test_checks_guided.py"
+  },
+  "counterexamples": "Exact head modules with synthetic gateway/clock and injected filesystem interleavings; all filesystem changes under /tmp; only /bin/true executed for the hook counterexample.",
+  "sources": [
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.checks_guided.py",
+      "sha256": "0cbf450a6d66febdc5f2398fe110701eb47e4867630a04ca08b182c69a1ef490",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.guided_report.py",
+      "sha256": "c8935a900952b7711d970151246a1f1ccfa200a9c1d5a01106bb1f9cd9b5a02c",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.guided_clock.py",
+      "sha256": "613d51721303669ac0d32dc6d4a86ba88423b1eb6cc07b0c389c5c419269e370",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.test_guided.py",
+      "sha256": "b2d3737b8861f6faa229a4955feab8e26b62a6ce0b904416547334d3bc62b1fc",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.test_checks_guided.py",
+      "sha256": "aae1de53b7a7a6965f02e649c5d994310094d1581ce265f2d1beb7c3716e93ff",
+      "test_copy_exact": true
+    }
+  ],
+  "inspected_artifacts": {
+    "/home/cnc/claude-work/checks/guided/runs/20261202T082614-dryrun-v6k/guided-report.json": {
+      "sha256": "3bcbad20a371368d841686de1c724f55e101bb5bdf4182d3a77ea005a043c343",
+      "bytes": 1348891
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T082614-dryrun-v6k/session.json": {
+      "sha256": "3fcd02e9d72dc00fe591cf1cc706b7f99b0ed3bd2b61b7bc1b54c56870f53700",
+      "bytes": 1291603
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T082614-dryrun-v6k/take.json": {
+      "sha256": "290767d933ca1f7a803c503ce1b43ac7c6414894a47ee88de7bd294b8c04bb15",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T082614-dryrun-v6k/restore-post.json": {
+      "sha256": "59723df94473728561421b69c32075c652b23e582b4bdd9bdc92711b525da91c",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T082614-dryrun-v6k/build_stamp.json": {
+      "sha256": "c8dded206bf1b713ec07ef7271a79c892d0874e2f51bcea9226be08b3fc983fe",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T082614-dryrun-v6k/trace.ndjson": {
+      "sha256": "a91f8764699d0ab297c025e559c524dff7f5b06323bdb710de55f80cc180b40f",
+      "bytes": 4110964
+    }
+  },
+  "run11": {
+    "report_json_equal": true,
+    "valid_phases": 4,
+    "phases": 12,
+    "valid_actions": 4,
+    "load_proven_attempts": 5,
+    "last_run_camera_load": "NOT proven",
+    "return": "complete",
+    "overall_pass": false
+  },
+  "gate": "checks-10 pending after this review; not rerun by reviewer",
+  "limits": [
+    "No product code changes.",
+    "No shared lock, systemd service, LAN instance, native measurement or browser touched.",
+    "Interleaving probes demonstrate correctness gaps, not their frequency."
+  ]
+}
