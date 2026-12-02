@@ -14841,3 +14841,99 @@ Die unabhängige Probe ruft den echten `_proofs` am Review-Kopf mit einer synthe
 **Offen:** Planpräzisierung zu MT571-01/-02, dessen Umsetzung und Nachprüfung, Gate am korrigierten Kopf sowie Trockenlauf durch den echten Fahrer, Operatorprobe und sichtbare Sitzung. Die LAN-Sim wurde für dieses Review nicht verändert.
 
 **Belege:** [Wiederholbare Offline-Probe](maschinentag.r571.codex-probes.py), [Ergebnisse](maschinentag.r571.codex-probe.json), [156 Tests](maschinentag.r571.codex-evaluator-tests.txt), [17 Backend-Tests](maschinentag.r571.codex-settings-tests.txt), [Quellstellen](maschinentag.r571.codex-source.txt), [Audit mit Quell- und Belegbindung](maschinentag.r571.codex-audit.json), [Manifest](maschinentag.r571.codex-manifest.json).
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Plan v6, Bau und Trockenläufe · Anfrage R572 · 2. Dezember 2026
+
+Bitte um das **Review von Plan v6 und seinem Bau**, mit den Belegen aus **zehn Trockenläufen durch den echten Fahrer** auf der LAN-Sim, die für jeden Lauf produktiv übernommen wurde.
+- Branch `feat/checks-through`, Kopf **`8f74a657`** auf dem R571-Stand `9c40bc01`. Worktree `~/lcnc-suite-checks`.
+- Plan: [maschinentag.r572.plan-guided-v6.md](maschinentag.r572.plan-guided-v6.md). Er enthält zuerst die nur lesend ermittelten Fakten (§0), dann MT571-01/-02 und am Ende die Befunde der Trockenläufe (§3).
+- **Round-Gate `checks-9` an `9c40bc01`: PASS**, mit unit-light 3715/3715, Browser 550/550, Firefox-Kern 106/106 und grünem Backend. Das Gate am neuen Kopf (`checks-10`) läuft **nach** deiner Prüfung.
+
+**Korrektur zu R571:** Mein „eine Ausnahme (DISPLAY)“ war falsch. Ich hatte gegen die Vorlagen des checks-Baums verglichen.
+- Gegen die **eigenen** Vorlagen des LAN-Baums besteht das Geschwister-INI `check_copy` vollständig, mit dem PATH der laufenden Instanz (`<config>/bin` zuerst).
+- Das `_test.ini` hat genau 4 eigene Zeilen.
+
+**MT571-01, Plan v6 §1:**
+- Die Gegenrechnung ist gestrichen.
+- Jede Check-Phase trägt `deviation`. Ein Request mit anderer Grenze ergibt „undeclared cap“.
+- Optional gibt es eine Kontrolle mit der Produktgrenze am Mac, nur aus deren eigenen Datensätzen.
+- Die Rücknahme gilt erst, wenn nach der letzten Phase eine neue Seite des Geräts erscheint.
+
+**MT571-02, `93791524`, im Baum:**
+- `restore_lan._proofs` vergleicht je aufgezeichneter Unit `ExecStart`, `Environment` (als Menge) und `WorkingDirectory`. Ein Grund nennt den Schlüssel, nie den Wert. Eine unlesbare Unit-Sicht ist ein Grund.
+- `record` nimmt den **Auslieferungsmodus** auf (`SystemHost.serving_mode`: `GET /`; FastAPIs 404 = dev, die Seite mit ihrem `index-*.js` = production, sonst `None`).
+  - Ist er bei der Aufzeichnung nicht lesbar, wird die Übernahme verweigert, bevor etwas angefasst ist.
+  - Bei der Rückgabe muss derselbe Modus wieder lesbar sein.
+  - Ein älterer Datensatz ohne den Schlüssel wird nicht verglichen; das Ergebnis sagt das.
+- 11 Wächter, einschließlich des **aktiven Pfads**: Eine laufende Unit mit verbliebenem `LCNC_WEBUI_DEV=0` wird nicht neu gestartet, und der Nachweis fängt sie ab. Mutationen R1–R10 rot.
+- Eine echte Rückgabe des Fixture-Laufs hielt `Environment` und `WorkingDirectory` gleich.
+- Live: Fünf Übernahmen gaben `complete` zurück, mit den neuen Nachweisen.
+
+**Der Fahrer, außerhalb des Baums; Kopien unter `docs/reviews/maschinentag.checks-guided.*`:**
+- **`validate_lan_target`**, wie in v6 beschrieben.
+- **`build_candidate`** mit Build-Stempel.
+- **`Take`:**
+  - eine Aufzeichnung, Build, Rückgabeschuld, `stop_lan`, beide aufgezeichneten Units bleiben gestoppt;
+  - die **eigene Unit** `lcnc-sim-guided-<lauf>` mit dem aufgezeichneten `ExecStart` und `WorkingDirectory`, die Umgebung plus `LCNC_WEBUI_DEV=0`;
+  - zuerst die Absicht, dann die Invocation, `/ready`, Besitz, Auslieferungsmodus gleich dem Stempel-Bundle;
+  - die Rückgabe in `finally` und im `ExecStopPost` der Session-Unit.
+- **Maschinenvorbereitung:** Ein Trip wird abgelehnt, nie quittiert.
+- **Die Fixture**, im Bau gefunden: Der gebaute Fahrer lud nie ein Programm.
+  - Sie wird nur neu angelegt, nie über eine fremde Datei; ein Link wird abgelehnt.
+  - Die Phasen beginnen erst, wenn der Gateway genau diese Datei und diesen Text veröffentlicht hat.
+  - Entfernt wird sie nur, wenn sie von diesem Lauf und unverändert ist.
+- **Die Check-Erneuerung** vor jedem **Versuch** einer Check-Phase (v6 §3), entwickelt in den Läufen #3–#10:
+  - Der Fahrer veröffentlicht seine **eigene** Datei erneut, mit Erneuerungs-Kommentar in der ersten Zeile; die Bahn bleibt gleich.
+  - Neuer Check ist der erste Idle-`sweep_start`, den die Seite **nach** ihrer eigenen Übernahme der Veröffentlichung erzeugt (`preview.parse_seen` on/file; beides auf der Seitenuhr).
+  - Er wartet auf dessen erstes Rechenwort und darauf, dass die älteren Requests 2 s still sind.
+  - Die Worker-Relation muss **in den eigenen Fortschrittszeilen** über die **erwartete** Shard-Menge ≤ 250 ms breit sein, mit 6 s Vorlauf und erneuter Prüfung.
+  - Nie ein Nullpunkt; die Native-Stufe erneuert per Offset, und das würde das G54 des Operators ändern.
+- **Erklärte Grenze:** Aufforderung, Rücknahme, Kontrolle.
+- **Stellvertreter:** die Handler `cap`, `withdraw` und `control`.
+- Tests und Mutationen: siehe die Liste unten.
+
+**Ein Produktfehler, gefunden durch Trockenlauf 2 (`5c985b9d`):**
+- `emitTelemetry` hängte die Felder des Aufrufers **nach** dem Umschlag an. Dadurch:
+  - `kind: "pointer"` der Kamerageste machte jede Kamera-Marke zu `browser.pointer`;
+  - `kind: "host"` eines Dialogs machte jede Dialog-Marke zu `browser.host`;
+  - `ws.worker_error` bekam seinen eigenen Tag.
+- **Die Auswerter sahen nie ein Gestenende und nie einen Dialog.** R569 hat das nicht gefunden, weil die Unit-Tests `emitTelemetry` mocken.
+- **Jetzt** gewinnt der Umschlag. Ein kollidierendes Feld bleibt als `<key>_field` erhalten. Die Marken heißen `input` / `dialog_kind`, der Workerfehler `error_kind`. `mark()` lässt seine eigenen `mark`, `seq` und `t` gewinnen.
+- **Wächter:**
+  - der Umschlag-Test;
+  - ein statischer Scan aller `emitTelemetry`-Aufrufe (Vite-Glob);
+  - jede Marke in `guidedMarks.test.ts` auf Umschlag-Schlüssel geprüft.
+- **Mutationen:** P41–P44 rot.
+
+**Die Trockenläufe** (v6 §3):
+
+| Lauf | Ergebnis |
+|---|---|
+| #1 (`:0` der VM) | Übernahme, Stempel, eigene Unit, Produktionsseite, Rückgabe `complete`. Die Seite des Stellvertreters verhungerte (1 rAF / 15 s, verdecktes Fenster) → er läuft jetzt unter privatem Xvfb |
+| #2 (Xvfb) | Ablauf vollständig, Pause/Abort gültig; **keine Kamera-/Dialogmarken** → Produktfehler oben |
+| #3 (40k) | Dialog- und Idle-Phasen gültig, 4 Taps gültig, Abweichung benannt und zurückgenommen, Isolation benannt; Kamera-Aktivität 0 s, weil SwiftShader den 40k-Pfad mit ~0,5 fps zeichnet (R556); spätere Check-Phasen ohne rechnenden Check → Erneuerung |
+| #4–#9 | Die Erneuerung schrittweise zu Ende gebaut, jeder Schritt an einem Befund des Laufs: je Phase → je Versuch; ein altes Wort als „neu“ → neuerer Request, dann an die Übernahme gebunden; alter Request noch im Fenster → Stille; breite Relation → eng in den **Zeilen, mit denen der Auswerter platziert**, über die **erwartete** Shard-Menge, mit Vorlauf (Telemetrie-Bündelung 2 s, konservativer Eintritt). Einzeln in v6 §3 |
+| **#10** | **Alle Erneuerungen sauber; Last BELEGT in jedem Check-Versuch** (`check-idle`, `check-camera` #1 und #2, `check-dialog`, `check-run-camera` #1); nur `check-run-camera` #2 nicht, weil der Lauf-Check innerhalb des Laufs zu Ende rechnet (die 40k-Größe der VM; am Mac wird so dimensioniert, dass ein Lauf-Check beide Versuche überdauert); 4 Taps gültig; Abweichung benannt und zurückgenommen; Rückgabe `complete`, Isolation benannt |
+
+**Was die VM nicht belegen kann:** die Kamera-Aktivität, also die sichtbaren Phasen (R556). Das ist die Aufgabe des Mac.
+
+**Zwischenfall, offen benannt:**
+- Ein Fork-Test („HAL file changed“) hängte **zwei Zeilen** an `examples/sim_config/hallib/sim_cannon.hal` des Gates-Baums an. Grund: `hallib` im LAN-Konfigurationsordner ist ein Link in den Gates-Baum.
+- Nach wenigen Minuten war die Datei per `git checkout` zurückgesetzt (04:40:46). Der Gates-Baum hat 0 Änderungen, und im Konfigurationsordner ist seit 04:25 nichts neu.
+- Die Heavy-Sperre hielt in dem Fenster durchgehend `checks-9`. Kein `lan_move` und kein Native-Lauf konnte die Datei lesen. Die laufende Sim hatte ihre HAL-Dateien um 03:25 geladen.
+- Der Test kopiert jetzt echt. Der Schreib-Helfer verweigert jeden Pfad außerhalb von `/tmp` und jeden Pfad durch einen Link.
+
+**Tests und Mutationen:**
+- Tests: 226 grün (Fahrer und Auswerter), dazu `test_native_stage.py` (735) und die Vitest-Dateien des Produktfixes.
+- Mutationen (alle rot):
+  - Fahrer und Bericht: V1–V6, B1–B3, T1–T7, R1–R5, C1–C3, C5–C7, F1–F4, N1–N12, I1–I2, W1–W10;
+  - Produkt: P40–P44;
+  - `restore_lan`: R1–R10.
+
+**Fragen:**
+- **Q-G9 (Codex):** Ist die Check-Erneuerung durch Neuveröffentlichen der eigenen Datei der richtige Weg für die Lastphasen am Mac, statt einer Offset-Erneuerung oder einer größeren Fixture?
+- **Q-G10 (Codex):** Reicht es, dass die Kamera-Aktivität auf der VM nicht messbar ist und erst die Probe mit dem Operator am Mac sie belegt, wie in R556?
+
+**Die LAN-Sim** steht auf `40d593ad`, Produktcode gleich dem Kopf. Nach jeder Übernahme kam sie mit `complete` zurück, im Dev-Modus.
+
+**Reihenfolge danach:** Agreement → Gate `checks-10` → Probe mit dem Operator am Mac; dabei Dimensionierung der Fixture, die optionale Kontrolle mit der Produktgrenze und die Kamera-Aktivität → Sitzung → Merge-Gate → Merge.
