@@ -1,0 +1,55 @@
+{
+  "head": "c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0",
+  "hooks": {
+    "correct_venv": true,
+    "bin_true": false,
+    "python_c_pass": false,
+    "duplicate_from": false,
+    "path_bin_true_argv_python": false,
+    "python_c_same_length": false,
+    "system_python_both": true,
+    "system_python_argv_only": true,
+    "system_python_path_only": true
+  },
+  "interpreter_probe": {
+    "venv": {
+      "prefix": "/home/cnc/lcnc-suite-checks/lcnc-gateway/.venv",
+      "executable": "/home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3",
+      "result": "dependencies present; stopped before IO"
+    },
+    "system": {
+      "prefix": "/usr",
+      "executable": "/usr/bin/python3",
+      "result": "ModuleNotFoundError",
+      "error": "No module named 'websockets'"
+    }
+  },
+  "same_binary_realpath": true,
+  "frozen_space": {
+    "denied": [
+      "rename",
+      "unlink",
+      "create",
+      "symlink"
+    ],
+    "own_old_bytes_unchanged": true,
+    "distinct_publications": true,
+    "close": "left in place: /tmp/codex-r574-probes-ezsrq8w0/programs/.checks-guided-own (2 publication(s)) — remove it deliberately after the session",
+    "both_still_present": true
+  },
+  "q_g11_boundary": {
+    "chmod_used": false,
+    "content_at_load": [
+      "(foreign)\nG0 X99\nM2\n"
+    ],
+    "outcome": "the program published under the fixture's name is not this run's text — nothing starts",
+    "continued_to_start": false,
+    "foreign_untouched_by_close": true,
+    "close": "left in place: /tmp/codex-r574-probes-ezsrq8w0/programs/.checks-guided-boundary (1 publication(s)) — remove it deliberately after the session"
+  },
+  "precheck_replacement": {
+    "refusal": "the run's space was replaced under its name — nothing loaded",
+    "permanent": true,
+    "close": "left in place: /tmp/codex-r574-probes-ezsrq8w0/programs/.checks-guided-precheck (1 publication(s)) — remove it deliberately after the session"
+  }
+}

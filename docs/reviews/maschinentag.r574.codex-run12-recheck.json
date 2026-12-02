@@ -1,0 +1,104 @@
+{
+  "run": "20261202T090045-dryrun-chat",
+  "report_json_equal": true,
+  "phases": 12,
+  "valid_phases": 4,
+  "actions": 4,
+  "valid_actions": 4,
+  "load": [
+    {
+      "name": "check-idle",
+      "attempt": 1,
+      "status": "valid attempt",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-camera",
+      "attempt": 1,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-camera",
+      "attempt": 2,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-dialog",
+      "attempt": 1,
+      "status": "valid attempt",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-run-camera",
+      "attempt": 1,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-run-camera",
+      "attempt": 2,
+      "status": "not proven",
+      "load_verdict": "NOT proven"
+    }
+  ],
+  "camera_activity_ms": [
+    {
+      "name": "baseline-camera",
+      "attempt": 1,
+      "activity_ms": 0.0
+    },
+    {
+      "name": "baseline-camera",
+      "attempt": 2,
+      "activity_ms": 0.0
+    },
+    {
+      "name": "baseline-run-camera",
+      "attempt": 1,
+      "activity_ms": 0.0
+    },
+    {
+      "name": "baseline-run-camera",
+      "attempt": 2,
+      "activity_ms": 0.0
+    },
+    {
+      "name": "check-camera",
+      "attempt": 1,
+      "activity_ms": 0.0
+    },
+    {
+      "name": "check-camera",
+      "attempt": 2,
+      "activity_ms": 0.0
+    },
+    {
+      "name": "check-run-camera",
+      "attempt": 1,
+      "activity_ms": 0.0
+    },
+    {
+      "name": "check-run-camera",
+      "attempt": 2,
+      "activity_ms": 0.0
+    }
+  ],
+  "withdrawn": {
+    "withdrawn": true,
+    "new_pages": [
+      "05k88b6l"
+    ],
+    "after_g": 3129700397.80823
+  },
+  "summary": {
+    "deviation": "load at a lifted sample cap (2000000000) — a deviation from the product configuration",
+    "return": "complete",
+    "isolation": "changed (found): nc_files changed; settings changed — not resolved to files (the hashes are per area)",
+    "isolation_expectation": "expected beforehand on the operator's own config: the var file and the tool table (homing, G43.1, the run) and settings.json (the device's switch) — an expectation, NOT a classification of the changes found above",
+    "fixture_space": "left in place: /home/cnc/linuxcnc/nc_files/.checks-guided-20261202T090045-dryrun-chat (5 publication(s)) — remove it deliberately after the session"
+  },
+  "overall_pass": false,
+  "trace_sha256": "f128270227353e9898d71fa488e463e417ee15d5be52766ca470f3d10654f1de"
+}

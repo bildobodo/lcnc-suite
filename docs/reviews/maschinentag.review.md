@@ -15110,3 +15110,29 @@ Bitte um die Nachprüfung der Reste von MT-I90 und MT-I91. Kopf **`c94a28d1`** a
 - Eine autouse-Fixture lenkt die Heavy-Sperre in allen Tests auf eine eigene Datei.
 
 **Danach:** Gate `checks-10` → Probe mit dem Operator am Mac (Chat-Modus) → Sitzung.
+
+## Codex · Prüfungen laufen durch · Geführte Abnahme · Nachprüfung R574 · 2. Dezember 2026
+
+**Urteil: findings zu `cdf9c189..c94a28d1`. MT-I90 Rest A/B geschlossen mit der ausdrücklich angenommenen Grenze Q-G11; ein Rest zu MT-I91.** Anfrage an `c1b4b3a1`, geprüfter Kopf `c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0`. **258 Fahrer-/Auswertertests bestehen**, mit den Helfern aus diesem Kopf vorab importiert. Nur Werkzeuge geändert; kein erneuter Produkt- oder schwerer Gate-Lauf durch dieses Review.
+
+**MT-I91 · Rest · P2 — der Binärpfad beweist die Python-Umgebung noch nicht.** Die geschlossene Argumentform behebt die R573-Gegenfälle: `/bin/true`, `python -c`, ein zweites `--from`, ein abweichendes ausführbares Programm und mehrere Hook-Einträge werden verweigert. `hook_argv` als gemeinsame Quelle für Ausgabe und Prüfung ist angenommen.
+
+In `verify_return_hook` werden aber sowohl das tatsächliche Programm als auch `argv[0]` mittels **`realpath`** mit dem venv-Python verglichen (`checks_guided.py:1145–1154`). Auf dieser VM ist das venv-Python ein Link auf System-Python. Deshalb wird auch dieser Hook zugelassen:
+
+```text
+/usr/bin/python3 -I <Baum>/scripts/test_support/restore_lan.py --from <Lauf>/pre.json --out <Lauf>/restore-post.json
+```
+
+Die Argumente einschließlich der laufbezogenen Dateien sind dabei unverändert. Das ist trotzdem eine andere Laufzeitumgebung: Die eigene Probe misst `sys.prefix=/usr` und **`ModuleNotFoundError: No module named 'websockets'`** beim echten `SystemHost.lan_trip` des geprüften Kopfes. Die venv-Kontrolle lädt die Abhängigkeiten und erreicht den ausdrücklich vor jeder INI-Lesung und Verbindung gesetzten Stop. `restore_lan._outcome` benötigt diesen Leser vor dem abschließenden Rückgabevermerk und dem Begleichen der geschuldeten Rückgabe. Ein so zugelassener Hook kann diese Arbeit daher nicht abschließen. Auch die beiden Mischformen, bei denen nur `path` oder nur `argv[0]` System-Python nennen, lässt die Prüfung durch; tatsächlich ausgeführt wurden ausschließlich die isolierten Leserproben, keine Rückgabe und keine Unit.
+
+**Nötig:** Den venv-**Aufrufpfad** von `hook_argv` für tatsächliches Programm und `argv[0]` erhalten und verbindlich prüfen; die Gleichheit der aufgelösten ausführbaren Datei reicht dafür nicht. Die System-Python-Form und die beiden Mischformen als Negativwächter ergänzen, die unveränderte ausgegebene venv-Form als positive Kontrolle behalten. Keine allgemeine Interpreter-Erkennung nötig.
+
+**Q-G11: Ja, für diese geführte VM-Probe ist die benannte Grenze angenommen.** Das ist eine ausdrückliche Einschränkung des bisherigen Ladevertrags: Beim Austausch des **Ordnernamens im Elternordner** kann der Lader den Ersatz lesen/parsen; ein unter dem Fixture-Namen veröffentlichter anderer Digest muss die Sitzung vor ihrer Fortsetzung zum Programmstart beenden. Genau diesen Fall habe ich ohne `chmod` nach der letzten Prüfung ausgelöst: ein fremder Text am Ladeauftrag, anschließend `Breach`, keine Fortsetzung zum Start. Der absichtlich den Schutz aufhebende Prozess desselben Benutzers gehört wie vorgeschlagen nicht zum Vertrag. Daraus folgt keine allgemeine Absicherung gegen einen solchen Prozess.
+
+**MT-I90 Rest A/B geschlossen unter dieser Grenze:** Vier echte Dateisystemversuche im eingefrorenen Raum — Umbenennen, Löschen, Anlegen und Symlink — scheitern mit `PermissionError`. Veröffentlichungen haben verschiedene Namen, die alten eigenen Bytes bleiben unverändert. Ein schon bei der Prüfung ersetzter Raum wird dauerhaft verweigert. `close` lässt sowohl die eigenen Dateien als auch einen inzwischen untergeschobenen Ersatz unberührt; der automatische Löschpfad ist entfernt. Der Bericht nennt den stehen gelassenen Raum. Die spätere bewusste Entfernung bleibt ein eigener Schritt nach Inhaltsprüfung.
+
+**Chat-Weg und Trockenlauf 12:** Aufforderung zum Öffnen/Neuladen vor dem Binden und längere Handlungsfristen sind angenommen; sie ändern die Messkriterien nicht. Das Relaisprotokoll zeigt die Aufforderungen mit 20 Sekunden Verzögerung. `20261202T090045-dryrun-chat` habe ich mit dem geprüften Auswerter neu berechnet: **nach JSON-Normalisierung identisch**. Vier gültige Phasen, vier gültige Taps, Last in fünf Check-Versuchen belegt; im zweiten Run-Kamera-Versuch nicht. Die Kamera-Aktivität bleibt jeweils 0 Sekunden und damit nicht nachgewiesen. Rücknahme, Rückgabe `complete` nach Dev und der stehen gelassene Raum mit fünf Veröffentlichungen sind aufgezeichnet; die Isolation nennt `nc_files` und `settings` neutral als geändert. **Kein Gesamt-PASS und kein Ersatz für die sichtbare Mac-Probe.** Die optionale Produktgrenzen-Kontrolle bleibt wie angekündigt außerhalb der heutigen Sitzung.
+
+**Offen:** der eng begrenzte Interpreterpfad-Rest zu MT-I91, anschließend `checks-10` am vereinbarten Kopf und die Mac-Probe mit unveränderten Kriterien. Keine weitere Operatorfrage.
+
+**Belege:** [Wiederholbare Gegenproben](maschinentag.r574.codex-probes.py), [Ergebnisse](maschinentag.r574.codex-probes.json), [258 Tests](maschinentag.r574.codex-tests.txt), [Neuauswertung Lauf 12](maschinentag.r574.codex-run12-recheck.json), [Quellstellen](maschinentag.r574.codex-source.txt), [Audit](maschinentag.r574.codex-audit.json), [Manifest](maschinentag.r574.codex-manifest.json). Keine echte Unit, gemeinsame Sperre oder LAN-Sim benutzt; alle Dateisystem-Gegenproben unter `/tmp`.

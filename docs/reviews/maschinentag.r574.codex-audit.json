@@ -1,0 +1,115 @@
+{
+  "review": "R574",
+  "request_head": "c1b4b3a1cae247924b00f19a9d83b389c2921588",
+  "base": "cdf9c189d0454b912a74e65e5b7dc81eaf4e3968",
+  "head": "c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0",
+  "at": "2026-12-02T08:36:08.048316+00:00",
+  "verdict": "findings",
+  "closed": [
+    "MT-I90 rest A under the expressly accepted Q-G11 boundary",
+    "MT-I90 rest B"
+  ],
+  "accepted": [
+    "Q-G11 for this guided VM probe: exchanged directory name can cause a foreign parse; mismatching published text terminates before continuation to program start; no hostile chmod contract",
+    "Chat page prompt and human action timeouts; visible criteria unchanged"
+  ],
+  "findings": [
+    {
+      "id": "MT-I91 rest",
+      "priority": "P2",
+      "issue": "realpath equates venv and system Python; the admitted system interpreter lacks websockets, so the return reader cannot finish."
+    }
+  ],
+  "tests": {
+    "passed": 258,
+    "exit": 0,
+    "seconds": 1.17,
+    "method": "Extract exact-head modules, preload checks_report and checks_native from /tmp/codex-r574, pytest -q -p no:cacheprovider test_guided.py test_checks_guided.py; PYTHONDONTWRITEBYTECODE=1",
+    "note": "Initial pass also 258; rerun with pinned helper imports because the external checks_native.py has changes. Both run records retained in /tmp/codex-r574; repository evidence output is the pinned run."
+  },
+  "sources": [
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.checks_guided.py",
+      "sha256": "f4b7960e0279ea0f3bd6addbf868ae094f69a8ac5f79f9c3da15282ce905fc19",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.guided_report.py",
+      "sha256": "606e3b04a90df23a83ff98f054356d083b706786474037d662140162a0c23d4e",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.guided_clock.py",
+      "sha256": "613d51721303669ac0d32dc6d4a86ba88423b1eb6cc07b0c389c5c419269e370",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-natives.checks_report.py",
+      "sha256": "b08914972066eda396998e10338b4db9a6d2178ce2466dade8f194e68e8cf889",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-natives.checks_native.py",
+      "sha256": "92e33b1428b777fe5c78d96946619de4c34f6d0f627dd6d15dd0b870d28e7101",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.test_guided.py",
+      "sha256": "daf60fb44928708f19457f373c1213202c1c8f93f725ddbfb0f7d1414cba74ff",
+      "test_copy_exact": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.test_checks_guided.py",
+      "sha256": "330bca929279dd68f6a28df23625b16d0795d3a7151f4bf89145c77b924b7984",
+      "test_copy_exact": true
+    }
+  ],
+  "inspected_artifacts": {
+    "/home/cnc/claude-work/checks/guided/runs/20261202T090045-dryrun-chat/guided-report.json": {
+      "sha256": "952e6693193d42ab39116b97d51ea637075b5e28dd56729956a4fc07b8063662",
+      "bytes": 68024
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T090045-dryrun-chat/session.json": {
+      "sha256": "1e7996f362e401e7b46b67c522659eb8092b834828997801d343e061ede79a7b",
+      "bytes": 11754
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T090045-dryrun-chat/take.json": {
+      "sha256": "aef471c036da6173ef25d13d608d33fa4291364ff7f7f8ad2c204340b2da5aa4",
+      "bytes": 986
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T090045-dryrun-chat/restore-post.json": {
+      "sha256": "15c9d977c9bc49a8748db6cf47e656d458098d971e1f57eacf081f6fd11d293e",
+      "bytes": 249
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T090045-dryrun-chat/build_stamp.json": {
+      "sha256": "dea8c81072fc3e7654acd5d615d1f6a86eaae9e6d29bbffc35af23ad77932846",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T090045-dryrun-chat/trace.ndjson": {
+      "sha256": "f128270227353e9898d71fa488e463e417ee15d5be52766ca470f3d10654f1de",
+      "bytes": 6452256
+    },
+    "/home/cnc/claude-work/checks/guided/runs/relay-chat.log": {
+      "sha256": "5af57670b9c451e463cc38a118b1968a4a7e2e9b29c49c72fff2c4d90d8fbb00",
+      "bytes": 1213
+    }
+  },
+  "run12": {
+    "report_json_equal": true,
+    "valid_phases": 4,
+    "phases": 12,
+    "valid_actions": 4,
+    "load_proven_attempts": 5,
+    "last_run_camera_load": "NOT proven",
+    "return": "complete",
+    "overall_pass": false
+  },
+  "gate": "checks-10 pending after review, not rerun by reviewer",
+  "limits": [
+    "Only tool changes in this delta.",
+    "No real systemd call, shared heavy lock, LAN instance, native measurement or browser touched.",
+    "Filesystem interleavings and real permissions exercised only under /tmp.",
+    "Hook shape checked against synthetic systemd output; interpreter dependency probes stop before the first INI read and before any network call.",
+    "Mac rehearsal still owed; a VM dry run is not visible acceptance."
+  ]
+}

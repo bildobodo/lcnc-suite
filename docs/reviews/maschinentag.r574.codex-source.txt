@@ -1,0 +1,403 @@
+
+## c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0:docs/reviews/maschinentag.checks-guided.checks_guided.py
+
+243: 
+244: 
+245: # ── the operator ──
+246: #: the waits for an operator's own act when a person answers through the
+247: #: chat relay (prompt → the coordinator → the person): the phase lengths and
+248: #: every machine wait unchanged
+249: CHAT_TIMEOUTS = {"bind": 300, "sim": 300, "camera_start": 180, "dialog_open": 180, "withdraw": 300, "action": 180}
+250: 
+251: 
+252: class ChatOperator:
+253:     """Prompts printed; the coordinator relays them in the chat."""
+254:     def prompt(self, step: str, text: str) -> None:
+255:         print(f"PROMPT {step}: {text}", flush=True)
+431:     def _device(self):
+432:         return None if self.device_id == "@only" else self.device_id
+433: 
+434:     def bind(self) -> None:
+435:         """EXACTLY one live page of the device on the candidate's build, on
+436:         ONE connection (its perf rows come every 3 s while the status flows:
+437:         a bounded wait)."""
+438:         b = {"ok": False, "why": "no rows yet"}
+439:         if getattr(self, "page_prompt", False):
+440:             # a person (the chat): the production page opened — or reloaded — now
+441:             self.op.prompt("page", PROMPTS["page"])
+442:         end = self.clock() + self.t["bind"]
+443:         while self.clock() < end:
+444:             self.tail.poll()
+445:             b = gr.bind_page(self.tail.records, self._device(), self.build, live_after_ns=int((self.wall() - 10) * 1e9))
+446:             if b["ok"]:
+447:                 b["conn"] = self.latest_conn(b["page"])
+448:                 if b["conn"] is not None:
+449:                     break
+450:                 b = {"ok": False, "why": "the page's connection is not known yet"}
+451:             self.sleep(POLL_S)
+452:         if not b["ok"]:
+453:             raise Refused(f"binding: {b['why']}")
+454:         self.page, self.conn = b["page"], b["conn"]
+455:         self.note({"name": "bind", "page": self.page, "conn": self.conn, "builds": b["builds"], "g": self.g()})
+456: 
+457:     def latest_conn(self, page: str):
+458:         rows = [r for r in self.tail.records if r.get("tag") == "browser.viewer.perf" and r.get("page") == page]
+459:         return rows[-1].get("conn") if rows else None
+460: 
+461:     def still_bound(self) -> Optional[str]:
+462:         """A reload (a new live page of the device) or a new CONNECTION of the
+463:         same page (R566 MT-I89): the open attempt is discarded and the
+464:         binding renewed."""
+465:         self.tail.poll()
+918:     def ensure_check(self, phase: str) -> dict:
+919:         """Before a check-mode phase (not the run phase — its run check starts
+920:         with the program): a FRESH main check of the bound page. The idle
+921:         check of one publication ends long before the session does, so the
+922:         driver publishes its OWN fixture file again with a renewal comment on
+923:         its first line (the toolpath unchanged; never an offset, a setting or
+924:         any machine state — the native stage's offset renewal would change
+925:         the operator's own config), waits for exactly that publication and
+926:         for the new check's first computing shard word on the bound page."""
+927:         rec = {"name": f"check-{phase}-renew", "kind": "renew", "page": self.page, "g0": self.g()}
+928:         space = getattr(self, "fixture_space", None)
+929:         if space is None:
+930:             rec.update(outcome="not renewed", why="no fixture space of this run")
+931:             self.note(rec)
+932:             return rec
+933:         if space.lost:
+934:             rec.update(outcome="fixture not this run's", why=space.lost)
+935:             self.note(rec)
+936:             return rec
+937:         self._renewals = getattr(self, "_renewals", 0) + 1
+938:         try:
+939:             fx = space.publish()                  # a NEW write-once file, the space frozen again
+940:         except Refused as e:
+941:             rec.update(outcome="fixture not this run's", why=str(e), renewal=self._renewals)
+942:             self.note(rec)
+943:             return rec
+944:         t_pub = self.g()
+945:         try:
+946:             load_fixture(self, fx, clock=self.clock, sleep=self.sleep, verify=lambda: space.verify(fx["name"]))
+947:         except Refused as e:
+948:             rec.update(outcome="fixture not this run's", why=str(e), renewal=self._renewals)
+949:             self.note(rec)
+950:             return rec
+951:         wall0 = self.wall_of(t_pub)
+952: 
+953:         # the NEW check is the page's first idle sweep_start AFTER the page saw
+954:         # this publication's re-parse (`preview.parse_seen` on, reason file —
+1109: def hook_argv(out: Path) -> list[str]:
+1110:     """THE return hook's command — the ONE source of its form (Codex R573
+1111:     MT-I91): `prepare` prints it, `verify_return_hook` demands exactly it.
+1112:     The guided tree's venv Python, `-I`, the tree's restore_lan.py, this
+1113:     run's pre.json and restore-post.json."""
+1114:     out = Path(out).resolve()
+1115:     return [str(WT / "lcnc-gateway" / ".venv" / "bin" / "python3"), "-I",
+1116:             str(WT / "scripts" / "test_support" / "restore_lan.py"),
+1117:             "--from", str(out / "pre.json"), "--out", str(out / "restore-post.json")]
+1118: 
+1119: 
+1120: def verify_return_hook(out: Path, env, show=_systemctl_show, cgroup_text: Optional[str] = None) -> dict:
+1121:     """Before anything is taken (Codex R572 MT-I91): the session runs in a
+1122:     systemd unit of THIS invocation whose ExecStopPost returns THIS run's
+1123:     take — `restore_lan.py --from <out>/pre.json --out <out>/restore-post.json`
+1124:     of the guided tree. An invocation id alone proves no hook; a missing, a
+1125:     foreign or an unreadable hook refuses before the LAN stops."""
+1126:     inv = env.get("INVOCATION_ID")
+1127:     if not inv:
+1128:         raise Refused("run the session as a systemd unit with ExecStopPost=restore_lan.py --from <out>/pre.json "
+1129:                       "(`prepare` prints the line): its final restore settles the owed return")
+1130:     try:
+1131:         cg = cgroup_text if cgroup_text is not None else Path("/proc/self/cgroup").read_text()
+1132:     except OSError as e:
+1133:         raise Refused(f"the session's own unit could not be read ({type(e).__name__})") from None
+1134:     unit = own_unit(cg)
+1135:     if not unit:
+1136:         raise Refused("the session runs in no systemd service unit — no return hook can be proven")
+1137:     try:
+1138:         props = show(unit)
+1139:     except Exception as e:  # noqa: BLE001 — unread is a refusal, never a pass
+1140:         raise Refused(f"the unit {unit} could not be read ({type(e).__name__})") from None
+1141:     if props.get("InvocationID") != inv:
+1142:         raise Refused(f"the unit {unit} is not this process's invocation")
+1143:     want = hook_argv(out)
+1144:     real = lambda x: os.path.realpath(x)
+1145: 
+1146:     def exact(path: str, argv: list[str]) -> bool:
+1147:         # the CLOSED form: the program is the argv's first word, every word
+1148:         # in its place, the file arguments as the same files, nothing more
+1149:         if len(argv) != len(want) or real(path) != real(want[0]) or real(argv[0]) != real(want[0]):
+1150:             return False
+1151:         return (argv[1] == want[1] and real(argv[2]) == real(want[2]) and argv[3] == want[3]
+1152:                 and real(argv[4]) == real(want[4]) and argv[5] == want[5] and real(argv[6]) == real(want[6]))
+1153:     entries = re.findall(r"\{ path=(.*?) ; argv\[\]=(.*?) ; ", props.get("ExecStopPost", ""))
+1154:     if len(entries) != 1:
+1155:         raise Refused(f"the unit {unit} has {len(entries)} ExecStopPost entries — exactly ONE, the run's return, is admitted")
+1156:     path, argv = entries[0][0], entries[0][1].split()
+1157:     if not exact(path, argv):
+1158:         raise Refused(f"the unit {unit}'s ExecStopPost is not this run's return ({' '.join(want)})")
+1159:     return {"unit": unit, "invocation": inv}
+1160: 
+1161: 
+1162: def claim_out(out: Path) -> Path:
+1547: 
+1548: class FixtureSpace:
+1549:     """The run's OWN publication namespace in the LAN program folder (Codex
+1550:     R573 MT-I90 rests A/B): a hidden directory created EXCLUSIVELY
+1551:     (`.checks-guided-<run>`, held by a directory fd); every publication — the
+1552:     first included — a NEW write-once file (`O_EXCL` through that fd, 0444);
+1553:     the directory FROZEN (0500) from its last create through the loader's
+1554:     open, so no entry in it can be created, renamed, replaced or removed
+1555:     without a deliberate chmod; nothing is ever rewritten, renamed, reused or
+1556:     deleted by the driver — the directory is LEFT IN PLACE, its path in the
+1557:     report (the removal is a deliberate step after the session).
+1558:     The one boundary no path-based loader closes: the directory's own NAME
+1559:     lives in the operator's writable folder — covered after the load by the
+1560:     published digest (`load_fixture`), before anything starts."""
+1561: 
+1562:     PREFIX = ".checks-guided-"
+1563: 
+1564:     def __init__(self, prog_dir: Path, run_name: str, body: str):
+1565:         self.root = Path(prog_dir) / f"{self.PREFIX}{run_name}"
+1566:         try:
+1567:             os.mkdir(self.root, 0o700)
+1568:         except FileExistsError:
+1569:             raise Refused(f"{self.root} exists — a run's space is created exclusively, never reused") from None
+1570:         self.dfd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+1571:         st = os.fstat(self.dfd)
+1572:         self.ident = (st.st_dev, st.st_ino)
+1573:         self.body, self.k, self.files, self.lost = body, 0, {}, None
+1574:         os.fchmod(self.dfd, 0o500)
+1575: 
+1576:     def publish(self) -> dict:
+1577:         """A NEW file for this publication (thawed for exactly its create),
+1578:         frozen again, verified; returns {path, name, digest}."""
+1579:         if self.lost:
+1580:             raise Refused(self.lost)
+1581:         # the space as the run left it — frozen, its own, nothing foreign —
+1582:         # BEFORE the driver thaws it for its create (its own thaw would hide one)
+1583:         try:
+1584:             why = self._space_why()
+1585:         except OSError as e:
+1586:             why = f"the run's space cannot be read ({type(e).__name__})"
+1587:         if why:
+1588:             self.lost = f"{why} — nothing loaded"
+1589:             raise Refused(self.lost)
+1590:         k = self.k
+1591:         self.k += 1
+1592:         text = self.body if k == 0 else f"(checks-guided renewal {k})\n" + self.body
+1593:         name = f"fixture-{k:03d}.ngc"
+1594:         os.fchmod(self.dfd, 0o700)
+1595:         try:
+1596:             fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444, dir_fd=self.dfd)
+1597:         except OSError as e:
+1598:             os.fchmod(self.dfd, 0o500)
+1599:             self.lost = f"the publication's name is taken in the run's space ({type(e).__name__}) — nothing loaded"
+1600:             raise Refused(self.lost) from None
+1601:         try:
+1602:             try:
+1603:                 _write_all(fd, text.encode())
+1604:                 st = os.fstat(fd)
+1605:             finally:
+1606:                 os.close(fd)
+1607:         finally:
+1608:             os.fchmod(self.dfd, 0o500)
+1609:         self.files[name] = (st.st_dev, st.st_ino, _sha(text))
+1610:         self.verify(name)
+1611:         return {"path": str(self.root / name), "name": name, "digest": _sha(text)}
+1612: 
+1613:     def verify(self, name: str) -> None:
+1614:         """The space and its file still exactly the run's, the directory still
+1615:         frozen and reached by its name: else lost for good (Refused)."""
+1616:         try:
+1617:             why = self._why(name)
+1618:         except OSError as e:
+1619:             why = f"the run's space cannot be read ({type(e).__name__})"
+1620:         if why:
+1621:             self.lost = f"{why} — nothing loaded"
+1622:             raise Refused(self.lost)
+1623: 
+1624:     def _space_why(self) -> Optional[str]:
+1625:         st = os.fstat(self.dfd)
+1626:         if stat.S_IMODE(st.st_mode) != 0o500:
+1627:             return "the run's space was thawed by another writer"
+1628:         lst = os.lstat(self.root)
+1629:         if stat.S_ISLNK(lst.st_mode) or (lst.st_dev, lst.st_ino) != self.ident:
+1630:             return "the run's space was replaced under its name"
+1631:         entries = set(os.listdir(self.dfd))
+1632:         if entries - set(self.files):
+1633:             return f"a foreign entry in the run's space ({len(entries - set(self.files))})"
+1634:         return None
+1635: 
+1636:     def _why(self, name: str) -> Optional[str]:
+1637:         why = self._space_why()
+1638:         if why:
+1639:             return why
+1640:         fst = os.stat(name, dir_fd=self.dfd, follow_symlinks=False)
+1641:         dev, ino, digest = self.files[name]
+1642:         if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (dev, ino):
+1643:             return "the publication was replaced"
+1644:         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.dfd)
+1645:         try:
+1646:             data = b""
+1647:             while True:
+1648:                 chunk = os.read(fd, 1 << 20)
+1649:                 if not chunk:
+1650:                     break
+1651:                 data += chunk
+1652:         finally:
+1653:             os.close(fd)
+1654:         if hashlib.sha256(data).hexdigest() != digest:
+1655:             return "the publication was changed by another writer"
+1656:         return None
+1657: 
+1658:     def close(self) -> str:
+1659:         """Left in place (never deleted by the driver); the report names it."""
+1660:         try:
+1661:             os.close(self.dfd)
+1662:         except OSError:
+1663:             pass
+1664:         return f"left in place: {self.root} ({len(self.files)} publication(s)) — remove it deliberately after the session"
+1665: 
+1666: 
+1667: def load_fixture(sess, rec: dict, timeout: float = 600.0, clock=time.monotonic, sleep=time.sleep,
+1668:                  verify: Optional[Callable[[], None]] = None) -> None:
+1669:     """`verify` (the run's space, frozen: Refused → no load), `load_file`
+1670:     (armed for that command only), then wait until the gateway PUBLISHED
+1671:     exactly this file and text (its preview origin: file + source hash) — the
+1672:     phases never start on another program or an unparsed one. A publication
+1673:     under the fixture's name with ANOTHER text (the space's name replaced in
+1674:     the operator's folder, the one boundary a path loader leaves) ends the
+1675:     session at once, before anything starts."""
+1676:     if verify is not None:
+1677:         verify()
+1678:     sess.armed_for(lambda: sess.send("load_file", path=rec["path"]))
+1679:     end = clock() + timeout
+1680:     while True:
+1681:         o = getattr(sess.gw, "preview_origin", None) or {}
+1682:         same_file = Path(str(o.get("file"))).resolve() == Path(rec["path"]).resolve()
+1683:         if same_file and o.get("source") == rec["digest"]:
+1684:             return
+1685:         if same_file and o.get("source") not in (None, rec["digest"]):
+1686:             raise Breach("the program published under the fixture's name is not this run's text — nothing starts")
+1687:         if clock() > end:
+1688:             raise Refused(f"the published program is not the fixture within {timeout:g} s")
+1689:         sleep(0.2)
+1705:     gw.start(arm=False)
+1706:     op = PlaywrightOperator(a.stand_in_url, a.stand_in_arg) if a.operator == "playwright" else ChatOperator()
+1707:     # a person answers through the coordinator's relay: the waits for the
+1708:     # operator's own acts are longer in the chat (the phases' lengths unchanged)
+1709:     timeouts = CHAT_TIMEOUTS if a.operator == "chat" else None
+1710:     sess = Session(gw, tail, op, device_id=a.device, build=build, out=out, program=a.program, attempts=a.attempts,
+1711:                    timeouts=timeouts,
+1712:                    wdtail=wdtail, boots=boots, gwlog=gwlog, declared_max_samples=a.declared_max_samples,
+1713:                    control=a.product_cap_control)
+1714:     space = None
+1715:     sess.page_prompt = a.operator == "chat"     # the person opens the production page when asked
+1716:     try:
+1717:         sess.prepare_machine()
+1718:         if prog_dir is None:
+1719:             raise Refused("no program folder for the fixture")
+1720:         space = FixtureSpace(prog_dir, out.name, Path(a.program).read_text())
+1721:         sess.fixture_space = space
+1722:         fx = space.publish()
+1723:         sess.note({"name": "fixture", "kind": "fixture", "space": str(space.root), **fx})
+1724:         load_fixture(sess, fx, verify=lambda: space.verify(fx["name"]))
+1725:         sess.run()
+1726:     except (Breach, NotAdmitted, Refused) as e:
+1727:         sess.breach = sess.breach or f"{type(e).__name__}: {e}"
+1728:         print(f"SESSION ENDED: {e}", flush=True)
+1729:     except Exception as e:  # noqa: BLE001 — named in the session; the report and the cleanup still come
+1730:         sess.breach = f"driver error: {type(e).__name__}: {e}"
+1731:         print(f"SESSION ENDED BY A DRIVER ERROR: {e!r}", flush=True)
+1732:     finally:
+1733:         # the allowed cleanup: a run left running ends by the driver's stop
+1734:         try:
+1735:             if sess.interp() not in (None, INTERP_IDLE):
+1736:                 sess.backstop_abort(sess.breach or "the session ended with the program running")
+1737:         except Exception as e:  # noqa: BLE001 — named, the artefacts are still written
+1738:             print(f"BACKSTOP FAILED: {e!r}", flush=True)
+1739:         if space is not None:
+1740:             # never deleted by the driver (R573 MT-I90 B): left, named
+1741:             sess.note({"name": "fixture-left", "kind": "fixture", "outcome": space.close(), "space": str(space.root)})
+1742:         sess.write()
+1743:         sess.save_trace(boots, [])
+1744:         gw.stop.set()
+1745:         gw.ws.close()
+1746:         if isinstance(op, PlaywrightOperator):
+1747:             op.close()
+1748: 
+1749: 
+1750: if __name__ == "__main__":
+1751:     sys.exit(main())
+
+## c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0:scripts/test_support/system_host.py
+
+186:     # ── the LAN gateway's own state ──
+187:     def lan_trip(self):
+188:         """`safety_trip` of the LAN gateway's first full status, read by a
+189:         disarmed hello-only client (the INI's token is sent, never printed)."""
+190:         from urllib.parse import urlencode
+191:         from websockets.sync.client import connect
+192:         import msgspec
+193:         token = (ini_values(Path(self.gateway_ini()).read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+194:         with connect(WS_URL + ("?" + urlencode({"token": token}) if token else ""), max_size=None, close_timeout=2) as ws:
+195:             ws.send(json.dumps({"cmd": "hello", "session": "native-stage-restore-probe"}))
+196:             end = time.monotonic() + 10
+197:             while time.monotonic() < end:
+198:                 raw = ws.recv(timeout=max(0.1, end - time.monotonic()))
+199:                 msg = msgspec.msgpack.decode(raw) if isinstance(raw, bytes) else json.loads(raw)
+200:                 if msg.get("type") == "status" and isinstance(msg.get("data"), dict):
+201:                     return msg.get("safety_trip") or msg["data"].get("safety_trip")
+202:         raise RuntimeError("the LAN gateway sent no status within 10 s")
+203: 
+204:     def unit_owns(self, unit, pid):
+205:         """The process lives in the unit's own cgroup (R286 FI-I21: not the
+206:         first linuxcncsvr found anywhere)."""
+
+## c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0:scripts/test_support/restore_lan.py
+
+293: 
+294: 
+295: def _outcome(host, reasons, instance, isolation, cleanup) -> dict:
+296:     base = {"instance": instance, "isolation": isolation, "cleanup": cleanup}
+297:     if reasons:
+298:         return {"outcome": "not_returned", "reasons": reasons, **base}
+299:     trip = host.lan_trip()
+300:     if trip:
+301:         return {"outcome": "lan_started_trip_unacked", "trip": trip, **base}
+302:     return {"outcome": "complete", **base}
+303: 
+304: 
+305: def _write(path: Path, obj) -> None:
+326:     from test_support import heavy_lock as heavy
+327:     # this restore IS the run's owed return: the lock is its own while the
+328:     # run's marker stands (Codex R331 FI-I60 A) — no gate waiting meanwhile takes it
+329:     owner = str(run.resolve())
+330:     with heavy.heavy_lock("restore_lan", wait=600, owed_by=owner):
+331:         out = restore(host_factory(pre), pre, state, first=run / "restore.json", save=lambda st: _write(state_path, st))
+332:         # the run's final return settles what the run owed; a marker this
+333:         # restore cannot read as its own stays (R332 A3) — named in the record
+334:         out["owed"] = heavy.settle(owner) if out["outcome"] != "not_returned" else "kept: not returned"
+335:     if state_path.is_file() or state:
+336:         _write(state_path, state)
+337:     a.out.write_text(json.dumps(out, indent=2) + "\n")
+338:     print(f"restore: {out['outcome']}")
+339:     return 0 if out["outcome"] == "complete" else 1
+340: 
+341: 
+342: if __name__ == "__main__":
+343:     raise SystemExit(main())
+
+## c94a28d1cab2f2e0ed61f8dcd44412fff8a917b0:docs/reviews/maschinentag.checks-guided.guided_report.py
+
+1001:     else:
+1002:         summary["return"] = "no take record (take.json missing)"
+1003:     # the run's own fixture space is LEFT in the program folder (R573 MT-I90 B):
+1004:     # named, so its deliberate removal after the session is not forgotten
+1005:     left = [st.get("outcome") for st in session.get("steps", []) if st.get("name") == "fixture-left"]
+1006:     if left:
+1007:         summary["fixture_space"] = left[-1]
+1008:     out["summary"] = summary
+1009:     out["browser"] = [{k: r.get(k) for k in ("page", "ua", "cores", "renderer", "viewport", "dpr", "build")}
+1010:                       for r in trace if r.get("page") in bound and (r.get("tag") == "browser.ws.client_env"
