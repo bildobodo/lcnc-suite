@@ -25,6 +25,7 @@
     "lcnc-gateway/command_policy.py",
     "lcnc-gateway/settings_store.py",
     "lcnc-gateway/session_bind.py",
+    "lcnc-gateway/hal_hb_gap.py",
     "lcnc-gateway/lcnc_paths.py",
     "lcnc-gateway/lcnc_trace.py",
     "lcnc-gateway/jog_lease.py"

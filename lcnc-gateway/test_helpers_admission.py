@@ -57,9 +57,14 @@ class _HelperHarness(unittest.TestCase):
                    WEBUI_INSTANCE_COMM=comm,
                    LCNC_LOG_DIR=os.path.join(root, "logs"))
         env[self.sock_env] = self.sock
+        self.env = env
+        self._start_helper()
+        self.rejections = []
+
+    def _start_helper(self):
         self.helper = subprocess.Popen(
             [sys.executable, os.path.join(HERE, self.script)],
-            env=env, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            env=self.env, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for _ in range(100):
             if os.path.exists(self.sock):
                 break
@@ -67,7 +72,6 @@ class _HelperHarness(unittest.TestCase):
         else:
             self.fail("helper never bound its socket:\n" + self._helper_output())
         time.sleep(0.2)
-        self.rejections = []
 
     def tearDown(self):
         if self.helper.poll() is None:
@@ -178,6 +182,123 @@ class TestWatchdogAdmission(_HelperHarness):
         out = self.helper.stdout.read()
         self.assertIn("admitted", out)
         self.assertIn("REJECTED", out)
+
+
+class TestWatchdogGapTelemetry(_HelperHarness):
+    """The real watchdog writes the heartbeat-receipt gap into its
+    `wd.tick_summary` records (Codex R567 Q567-C1; the rules in
+    test_hal_hb_gap.py): one record per summary, seq 1, 2, … under one boot,
+    the windows chained on CLOCK_MONOTONIC (the clock the trace's own
+    `boot.t0_mono` + `t_mono_ms` give), true_n = the True heartbeat pin
+    writes, the last stamp after the last True write, a gap across a
+    gateway's reconnect counted whole (the admission resets the pins, never
+    the tracker); a restarted watchdog is a new boot whose seq starts at 1
+    and knows no True."""
+    script = "hal_watchdog.py"
+    sock_env = "WEBUI_SAFETY_SOCK"
+
+    def _trace(self):
+        path = os.path.join(self.tmp.name, "logs", "trace.ndjson")
+        if not os.path.exists(path):
+            return []
+        with open(path) as f:
+            return [json.loads(line) for line in f if line.strip()]
+
+    def _summaries(self, pid, until, timeout=6.0):
+        """This process' wd.tick_summary records once one satisfies `until`."""
+        deadline = time.monotonic() + timeout
+        while True:
+            rows = [r for r in self._trace() if r.get("tag") == "wd.tick_summary" and r.get("pid") == pid]
+            if any(until(r) for r in rows):
+                return rows
+            if time.monotonic() > deadline:
+                self.fail(f"no summary of {pid} satisfied the condition: {rows[-3:]}")
+            time.sleep(0.05)
+
+    def _pump_to_marker(self, b, n, markers):
+        """n alternating heartbeats, then an end marker: once its pin write
+        is journaled, every heartbeat before it has been applied (one
+        stream, in order)."""
+        for i in range(n):
+            b.watchdog_send({"heartbeat": bool(i % 2), "connected": True})
+            time.sleep(0.05)
+        b.watchdog_send({"tool_changed": True})
+        for _ in range(100):
+            if len([w for w in self._journal_lines()
+                    if w["name"] == "webui-safety.tool-changed" and w["value"] is True]) >= markers:
+                return
+            time.sleep(0.02)
+        self.fail("the end marker never reached the pin")
+
+    def test_summaries_carry_the_gap_and_a_restart_is_a_new_boot(self):
+        b = self._bridge(self.instance)
+        self._pump_to_marker(b, 24, 1)
+        last_a = [w for w in self._journal_lines() if w["name"] == "webui-safety.heartbeat" and w["value"] is True][-1]
+        # A gateway reconnect: the gap across it is ONE gap — the admission
+        # resets the pins, never the tracker.
+        b.watchdog_disconnect()
+        time.sleep(0.4)
+        b2 = self._bridge(self.instance)
+        self._pump_to_marker(b2, 10, 2)
+        self.assertTrue(b2.watchdog_admitted, self.rejections)
+        first_b = next(w for w in self._journal_lines()
+                       if w["name"] == "webui-safety.heartbeat" and w["value"] is True and w["t"] > last_a["t"])
+        mark = time.monotonic_ns()
+        pid = self.helper.pid
+        rows = self._summaries(pid, lambda r: (r.get("t0_ns") or 0) >= mark)
+        self.assertTrue(all("seq" in r for r in rows), rows[:2])
+        self.assertEqual([r["seq"] for r in rows], list(range(1, len(rows) + 1)))
+        boot = rows[0]["boot"]
+        self.assertEqual({r["boot"] for r in rows}, {boot})
+        self.assertEqual(boot.split(":")[0], str(pid))
+        self.assertEqual(rows[0]["t0_ns"], int(boot.split(":")[1]))
+        for prev, nxt in zip(rows, rows[1:]):
+            self.assertEqual(nxt["t0_ns"], prev["t1_ns"])
+        # the window's end on the trace's own clock: t1 is read right before the emit
+        anchor = next(r["t0_mono"] for r in self._trace() if r.get("tag") == "boot" and r.get("pid") == pid)
+        for r in rows:
+            emitted_ns = (anchor * 1000 + r["t_mono_ms"]) * 1e6
+            self.assertLessEqual(r["t1_ns"], emitted_ns + 2_000)
+            self.assertLess(emitted_ns - r["t1_ns"], 500e6)
+        trues = [w for w in self._journal_lines() if w["name"] == "webui-safety.heartbeat" and w["value"] is True]
+        self.assertGreaterEqual(len(trues), 10)
+        self.assertEqual(sum(r["true_n"] for r in rows), len(trues))
+        last = rows[-1]
+        self.assertGreaterEqual(last["last_true_ns"], trues[-1]["t"] * 1e9 - 2_000)   # stamped after the write
+        self.assertLessEqual(last["last_true_ns"], mark)
+        self.assertGreaterEqual(last["open_gap_ms"], (last["t1_ns"] - last["last_true_ns"]) / 1e6)
+        # The summary in which B's first True landed carries the whole gap
+        # from A's last True. A journal time is read before the journal's
+        # file write, the stamp after it: a few ms of margin for that.
+        across = (first_b["t"] - last_a["t"]) * 1000
+        self.assertGreater(across, 400)
+        n_a = sum(1 for w in trues if w["t"] <= last_a["t"])
+        counted = 0
+        for landed in rows:
+            counted += landed["true_n"]
+            if counted > n_a:
+                break
+        self.assertGreater(counted, n_a)
+        self.assertGreaterEqual(landed["gap_max_ms"], across - 5, "the gap across the reconnect was cut")
+        ended = [r["gap_max_ms"] for r in rows if r["true_n"]]
+        self.assertTrue(ended and all(isinstance(g, int) and g > 0 for g in ended), rows)
+        self.assertTrue(all(r["gap_max_ms"] is None for r in rows if not r["true_n"]), rows)
+        self.assertFalse([r for r in rows if "gap_err" in r])
+
+        # A restart: the same socket, a new process.
+        b2.watchdog_disconnect()
+        self.helper.send_signal(signal.SIGTERM)
+        self.assertEqual(self.helper.wait(3.0), 0)
+        self._start_helper()
+        pid2 = self.helper.pid
+        rows2 = self._summaries(pid2, lambda r: True)
+        first = rows2[0]
+        self.assertNotEqual(first["boot"], boot)
+        self.assertEqual(first["boot"].split(":")[0], str(pid2))
+        self.assertEqual((first["seq"], first["true_n"], first["gap_max_ms"], first["last_true_ns"]),
+                         (1, 0, None, None))
+        self.assertEqual(first["t0_ns"], int(first["boot"].split(":")[1]))
+        self.assertGreater(first["t0_ns"], last["t1_ns"])
 
 
 class TestReaderAdmission(_HelperHarness):

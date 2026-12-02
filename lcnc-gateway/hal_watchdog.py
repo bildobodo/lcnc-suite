@@ -21,6 +21,7 @@ _trace.init("hal_watchdog")
 _trace.install_crash_hooks("hal_watchdog")
 
 import session_bind as _sb
+from hal_hb_gap import HbGapTracker
 
 try:
     import fcntl as _fcntl
@@ -199,6 +200,14 @@ signal.signal(signal.SIGINT, _stop)
 # `hb_ok` are point-in-time at emit (extras callback resets msgs).
 _wd_msgs_processed = 0
 
+# Heartbeat-receipt gap telemetry (Codex R567 Q567-C1): every True written to
+# the heartbeat pin is stamped, and each wd.tick_summary carries its window's
+# largest True-to-True gap with seq / boot / window and the gap still open at
+# its end. TELEMETRY ONLY — never read by a decision here, never reset by an
+# admission or EOF, never raises, no I/O (hal_hb_gap.py; the fields and the
+# evaluator's rule: docs/architecture/safety-and-permissions.md).
+_hb_gap = HbGapTracker()
+
 
 def _wd_extras() -> dict:
     global _wd_msgs_processed
@@ -210,6 +219,7 @@ def _wd_extras() -> dict:
         "hb_ok": bool(comp["hb-ok-in"]),
     }
     _wd_msgs_processed = 0
+    out.update(_hb_gap.snapshot())  # never raises: a failure is its own gap_err field
     return out
 
 
@@ -273,6 +283,8 @@ def _consume_buf() -> None:
                 _last_hb_recv_true = _now
             _last_hb_recv = _now
             comp["heartbeat"] = _new_val
+            if _new_val:
+                _hb_gap.true_receipt()  # telemetry: stamped after the pin write; never raises, no I/O
         if "connected" in msg:
             comp["connected"] = bool(msg["connected"])
         if "tool_changed" in msg:
