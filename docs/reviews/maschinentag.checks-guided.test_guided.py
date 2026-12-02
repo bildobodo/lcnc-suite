@@ -180,7 +180,7 @@ def gesture(start, end, changes, gid=1, part=1, final=True, seq=None):
     ch = sorted(changes)
     breaks = [[a, b] for a, b in zip(ch, ch[1:]) if b - a > 100]
     gaps = [b - a for a, b in zip(ch, ch[1:])]
-    return {"tag": "browser.mark", "page": "P", "mark": "camera", "gesture": gid, "kind": "pointer", "part": part, "final": final,
+    return {"tag": "browser.mark", "page": "P", "mark": "camera", "gesture": gid, "input": "pointer", "part": part, "final": final,
             "start": start, "end": end, "starts": 1, "changes": len(ch), "first_change": ch[0] if ch else None,
             "last_change": ch[-1] if ch else None, "max_change_gap_ms": max(gaps, default=0), "breaks": breaks, "t": end,
             "seq": seq if seq is not None else gid * 100 + part}

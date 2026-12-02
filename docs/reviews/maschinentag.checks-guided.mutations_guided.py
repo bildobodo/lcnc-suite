@@ -250,6 +250,15 @@ MUTS = [
      DRV("hand_written_folder")),
     ("D6 two live pages: the first taken", Path("/home/cnc/claude-work/checks/guided/guided_report.py"),
      [("    if len(live) > 1:\n        return {\"ok\": False", "    if False:\n        return {\"ok\": False")], DRV("two_pages")),
+    ("P41 a caller's field overrides the telemetry envelope", Path("lcnc-webui/src/ws/telemetry.ts"),
+     [("    if (k in own) { own[`${k}_field`] = own[k]; delete own[k]; }", "    if (false) { own[`${k}_field`] = own[k]; delete own[k]; }"),
+      ("    ...own,\n  };", "    ...fields,\n  };")], VT("src/ws/telemetry.test.ts")),
+    ("P42 the camera mark's input named kind again", GM, [("    gesture: g.id, input: g.kind, part: g.part,", "    gesture: g.id, kind: g.kind, part: g.part,")],
+     VT("src/guidedMarks.test.ts")),
+    ("P43 the dialog mark's kind named kind again", GM, [("  mark(\"dialog\", { state, id: d.id, dialog_kind: d.kind,", "  mark(\"dialog\", { state, id: d.id, kind: d.kind,")],
+     VT("src/guidedMarks.test.ts")),
+    ("P44 the worker error's kind named kind again", WS, [('        emitTelemetry("ws.worker_error", { error_kind: m.kind, msg: m.msg });', '        emitTelemetry("ws.worker_error", { kind: m.kind, msg: m.msg });')],
+     VT("src/ws/telemetry.test.ts")),
     ("P40 the first request's kind noted before the post (the post that creates the worker resets it)", TV,
      [('    // the request\'s kind is noted AFTER the post: a worker created by this\n'
        '    // post resets the telemetry (its instances start afresh), which would\n'

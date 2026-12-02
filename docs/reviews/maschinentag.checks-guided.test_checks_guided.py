@@ -444,7 +444,7 @@ def test_a_trackpad_scroll_is_a_camera_attempt(tmp_path):
 
     def wheel_operator(step, text):
         stand.prompts.append(step)
-        w.at(26, lambda: w.mark("camera", gesture=g, kind="wheel", final=True, part=1))
+        w.at(26, lambda: w.mark("camera", gesture=g, input="wheel", final=True, part=1))
     s.op = type("Op", (), {"prompt": staticmethod(wheel_operator)})()
     s.bind()
     s.camera("check")

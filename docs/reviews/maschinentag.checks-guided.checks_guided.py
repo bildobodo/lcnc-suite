@@ -656,7 +656,7 @@ class Session:
             self.op.prompt(rec["name"], PROMPTS["run_camera" if kind == "run_camera" else "camera"])
             # a held gesture says `camera_start`; a trackpad scroll (wheel
             # events) is a series whose one mark comes at its end
-            first_start, first_wheel = self._mark_after("camera_start", rec["g0"]), self._mark_after("camera", rec["g0"], kind="wheel")
+            first_start, first_wheel = self._mark_after("camera_start", rec["g0"]), self._mark_after("camera", rec["g0"], input="wheel")
             started = self.wait_for(lambda: first_start() or first_wheel(), self.t["camera_start"])
             if started is None:
                 rec["g1"] = self.g(); rec["why"] = "no gesture began"

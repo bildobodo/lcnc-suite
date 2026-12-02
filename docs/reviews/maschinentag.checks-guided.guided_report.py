@@ -187,7 +187,7 @@ def gestures(marks: list[dict]) -> list[dict]:
     for gid, ms in by.items():
         ms = sorted(ms, key=lambda m: m.get("part", 1))
         last = ms[-1]
-        g = {"gesture": gid, "kind": last.get("kind"), "breaks": [], "parts": len(ms), "final": bool(last.get("final"))}
+        g = {"gesture": gid, "input": last.get("input"), "breaks": [], "parts": len(ms), "final": bool(last.get("final"))}
         for k in ("start", "end", "changes", "first_change", "last_change", "max_change_gap_ms", "starts"):
             g[k] = last.get(k)
         why = []
