@@ -304,7 +304,7 @@ class Session:
         self.declared_max_samples, self.control = declared_max_samples, control
         self.device_id, self.build, self.out, self.program = device_id, build, out, program
         self.attempts, self.clock, self.sleep, self.wall = attempts, clock, sleep, wall
-        self.t = {"sim": 120, "camera_start": 60, "camera_end": 90, "quiet": 3, "dialog_open": 60, "dialog_close": 90,
+        self.t = {"renew": 240, "renew_quiet": 30, "renew_clock": 90, "sim": 120, "camera_start": 60, "camera_end": 90, "quiet": 3, "dialog_open": 60, "dialog_close": 90,
                   "idle": 40, "action": 60, "effect": 15, "running": 30, "backstop": 60, "bind": 15, "follow": 4,
                   "prep_status": 30, "prep_step": 10, "prep_home": 60, "control_start": 120, "control_end": 900,
                   "withdraw": 90, **(timeouts or {})}
@@ -586,6 +586,10 @@ class Session:
         for attempt in range(1, self.attempts + 1):
             if attempt > 1 and not may_retry():
                 break
+            if mode == "check" and kind in RENEWED_KINDS:
+                # a FRESH check for each attempt (dry run #5: one check per
+                # phase ended inside its second attempt)
+                self.ensure_check(f"{name}-{attempt}")
             rec = {"name": f"{mode}-{name}", "kind": kind, "mode": mode, "attempt": attempt, "page": self.page, **(extra or {})}
             ok = run(rec)
             rec["marks"] = "confirmed" if ok else "not confirmed"
@@ -890,6 +894,124 @@ class Session:
             return {"page": fresh[0]} if fresh else None
         hit = self.wait_for(new_page, self.t["withdraw"])
         rec.update(g1=self.g(), new_page=(hit or {}).get("page"), outcome="reloaded" if hit else "not reloaded")
+        self.note(rec)
+        return rec
+
+    def ensure_check(self, phase: str) -> dict:
+        """Before a check-mode phase (not the run phase — its run check starts
+        with the program): a FRESH main check of the bound page. The idle
+        check of one publication ends long before the session does, so the
+        driver publishes its OWN fixture file again with a renewal comment on
+        its first line (the toolpath unchanged; never an offset, a setting or
+        any machine state — the native stage's offset renewal would change
+        the operator's own config), waits for exactly that publication and
+        for the new check's first computing shard word on the bound page."""
+        rec = {"name": f"check-{phase}-renew", "kind": "renew", "page": self.page, "g0": self.g()}
+        fx = getattr(self, "fixture", None)
+        if not fx or not fx.get("created"):
+            rec.update(outcome="not renewed", why="no fixture of this run to publish again")
+            self.note(rec)
+            return rec
+        self._renewals = getattr(self, "_renewals", 0) + 1
+        p = Path(fx["path"])
+        body = p.read_text()
+        if body.startswith("(checks-guided renewal "):
+            body = body.split("\n", 1)[1]
+        text = f"(checks-guided renewal {self._renewals})\n" + body
+        p.write_text(text)
+        fx["digest"] = _sha(text)                 # the removal checks THIS content
+        t_pub = self.g()
+        load_fixture(self, fx, clock=self.clock, sleep=self.sleep)
+        wall0 = self.wall_of(t_pub)
+
+        # the NEW check is the page's first idle sweep_start AFTER the page saw
+        # this publication's re-parse (`preview.parse_seen` on, reason file —
+        # both on the page's own clock): a request id bound read from the tail
+        # took the sim switch's check (its rows were still in a telemetry
+        # flush — dry run #9)
+        def adopted():
+            for r in self.rows("preview.parse_seen"):
+                if r.get("t_wall_ns", 0) >= wall0 and r.get("state") == "on" and r.get("reason") == "file" \
+                        and isinstance(r.get("t_wall_ms"), (int, float)):
+                    return {"t": r["t_wall_ms"]}
+            return None
+        pub = self.wait_for(adopted, self.t["renew"])
+        if pub is None:
+            rec.update(g1=self.g(), renewal=self._renewals, request=None, outcome="the page did not see the publication")
+            self.note(rec)
+            return rec
+
+        def computing():
+            starts = sorted((r for r in self.rows("collision.sweep_start") if r.get("run_gen") is None
+                             and isinstance(r.get("id"), int) and (r.get("t_wall_ms") or 0) >= pub["t"]),
+                            key=lambda r: r["t_wall_ms"])
+            if not starts:
+                return None
+            rid = starts[0]["id"]
+            for r in self.rows("collision.progress"):
+                if r.get("id") == rid and r.get("req_kind") == "idle" and \
+                        any(w.get("state") == "computing" for w in r.get("w") or []):
+                    return {"id": rid}
+            return None
+        hit = self.wait_for(computing, self.t["renew"])
+        quiet = None
+        if hit:
+            # the older requests' last words (their cancel) land before the
+            # phase begins — a phase sees ONE request (dry run #4: [3, 6])
+            def older_quiet():
+                old = [r.get("t_wall_ns", 0) for r in self.rows("collision.progress")
+                       if isinstance(r.get("id"), int) and r["id"] < hit["id"]]
+                return {} if not old or self.wall() * 1e9 - max(old) >= OLD_QUIET_S * 1e9 else None
+            quiet = self.wait_for(older_quiet, self.t["renew_quiet"]) is not None
+        narrow = None
+        if hit and quiet:
+            # every instance computing the new request has a worker↔page
+            # relation narrow enough to place its words on the 1 s grid (dry
+            # run #5: [-4.4, 1360.6] right after the renewal — the workers
+            # answered their pings late while they started)
+            def relations_narrow():
+                # the relation the EVALUATOR places the words with: the one
+                # riding the new request's own progress rows (dry run #6: the
+                # clock rows were narrow while the rows around the entry still
+                # carried n=5, [-9.9, 2909.6])
+                # over the EXPECTED shard set: every one of its k shards has
+                # its instance and computes (dry run #7: one instance was
+                # narrow while the second had not yet spoken)
+                expect, latest = None, {}
+                for r in self.rows("collision.progress"):
+                    if r.get("id") != hit["id"]:
+                        continue
+                    if isinstance(r.get("expect"), dict):
+                        expect = r["expect"]
+                    for i, rel in (r.get("rel") or {}).items():
+                        if isinstance(rel, dict):
+                            latest[i] = rel
+                shards = (expect or {}).get("shards") or []
+                if not expect or not isinstance(expect.get("k"), int) or len(shards) != expect["k"] or \
+                        any(not sh.get("instance") or sh.get("state") != "computing" for sh in shards):
+                    return None
+                inst = {sh["instance"] for sh in shards}
+                ok = all(i in latest and latest[i].get("u") is not None and latest[i].get("l") is not None
+                         and latest[i]["u"] - latest[i]["l"] <= CLOCK_NARROW_MS for i in inst)
+                return {"instances": sorted(inst)} if ok else None
+            narrow = self.wait_for(relations_narrow, self.t["renew_clock"]) is not None
+            if narrow:
+                # a LEAD before the phase: the page's rows reach the trace up
+                # to a telemetry flush (2 s) after they were made, and the
+                # step's span maps onto the page clock conservatively (its
+                # entry may lie before the step began) — the narrow relation
+                # must already ride the rows made BEFORE that entry (dry run
+                # #8: narrow rows made 0.7 s after the entry). One exchange
+                # period and more, then narrow still.
+                end = self.clock() + NARROW_LEAD_S
+                while self.clock() < end:
+                    self.tick()
+                    self.sleep(POLL_S)
+                narrow = relations_narrow() is not None
+        rec.update(g1=self.g(), renewal=self._renewals, request=(hit or {}).get("id"), older_quiet=quiet,
+                   relations_narrow=narrow,
+                   outcome=("computing" if narrow else "worker clock relation not narrow" if quiet
+                            else "older request still emitting") if hit else "no computing check")
         self.note(rec)
         return rec
 
@@ -1312,6 +1434,10 @@ def main(argv=None, env=None) -> int:
 
 
 FIXTURE_NAME = "checks_guided_fixture.ngc"
+OLD_QUIET_S = 2.0          # the older check requests silent this long before a phase begins
+NARROW_LEAD_S = 6.0        # the narrow relation held this long before a phase begins (a flush + the span's lead)
+CLOCK_NARROW_MS = 250.0    # a worker↔page relation at most this wide before a phase begins (v4 §2's backlog flag)
+RENEWED_KINDS = ("idle", "camera", "dialog")   # the check-mode phases that get a fresh check per attempt (not the run)
 
 
 def _sha(text: str) -> str:
@@ -1388,6 +1514,7 @@ def run_session(a, out: Path, tree: Path, build: str, token: str, prog_dir: Opti
         if prog_dir is None:
             raise Refused("no program folder for the fixture")
         fixture = place_fixture(prog_dir, Path(a.program))
+        sess.fixture = fixture
         sess.note({"name": "fixture", "kind": "fixture", **fixture})
         load_fixture(sess, fixture)
         sess.run()

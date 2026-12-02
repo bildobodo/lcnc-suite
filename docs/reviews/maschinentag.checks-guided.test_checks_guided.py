@@ -1169,3 +1169,124 @@ def test_the_phases_wait_for_the_published_fixture(tmp_path):
     t[0] = 0
     with pytest.raises(cg.Refused, match="not the fixture"):
         cg.load_fixture(sess, rec, timeout=3, clock=lambda: t[0], sleep=lambda dt: t.__setitem__(0, t[0] + 1))
+
+
+# ═══ a fresh check before each check-mode phase (dry run #3, 2026-12-02: the
+# idle check of one publication ended before the later phases) ═══
+def _renew_world(tmp_path, computes=True, publishes=True, late_rel=None, adopts=True):
+    w, gw, stand, s = session(tmp_path)
+    s.page = "P"
+    prog = tmp_path / "nc"
+    prog.mkdir()
+    src = tmp_path / "fx.ngc"
+    src.write_text("G0 X1\nM2\n")
+    s.fixture = cg.place_fixture(prog, src)
+    gw.preview_origin = None
+    # the OLD check's last computing word, before the renewal: never taken for the new one
+    w.row("collision.progress", {"id": 5, "req_kind": "idle", "w": [{"shard": 0, "state": "computing"}]})
+    w.sleep(1)
+    real = gw.request
+
+    def request(cmd, **kw):
+        out = real(cmd, **kw)
+        if cmd == "load_file" and publishes:
+            text = Path(kw["path"]).read_text()
+            w.at(3, lambda: setattr(gw, "preview_origin", {"file": kw["path"], "source": cg._sha(text)}))
+            # the page adopts the publication (its page clock = the world's wall)
+            if adopts:
+                w.at(3.5, lambda: w.row("preview.parse_seen", {"state": "on", "reason": "file", "t_wall_ms": w.wall() * 1000}))
+            # the OLD check's sweep_start, made BEFORE the adoption but reaching
+            # the trace only now (a telemetry flush — dry run #9): never the new one
+            w.at(3.8, lambda: w.row("collision.sweep_start", {"id": 5, "run_gen": None, "t_wall_ms": (w.wall() - 2) * 1000}))
+            if computes:
+                w.at(4, lambda: w.row("collision.sweep_start", {"id": 77, "run_gen": None, "t_wall_ms": w.wall() * 1000}))
+                # the old request keeps emitting a while after the publication (its words, then its cancel)
+                for dt in (2, 4, 6):
+                    w.at(dt, lambda: w.row("collision.progress", {"id": 5, "req_kind": "idle", "w": [{"shard": 0, "state": "computing"}]}))
+                w.at(7, lambda: w.row("collision.progress", {"id": 5, "req_kind": "idle", "w": [{"shard": 0, "state": "cancelled"}]}))
+                w.at(5, lambda: w.row("collision.progress", {"id": 77, "req_kind": "idle", "w": [{"shard": 0, "instance": "I0", "state": "computing"}],
+                                                             "expect": {"k": 2, "shards": [{"shard": 0, "instance": "I0", "state": "computing"}, {"shard": 1, "instance": None, "state": "missing"}]}}))
+                # the instance's relation riding the request's own rows: wide first
+                # (its pings answered late), narrow later; a NARROW clock row
+                # alone (dry run #6) never lets the phase begin
+                # shard 0 narrow early, shard 1 not yet speaking: never enough (dry run #7)
+                w.at(10, lambda: w.row("collision.progress", {"id": 77, "req_kind": "idle", "w": [{"shard": 0, "instance": "I0", "state": "computing"}],
+                                                             "expect": {"k": 2, "shards": [{"shard": 0, "instance": "I0", "state": "computing"}, {"shard": 1, "instance": None, "state": "missing"}]}, "rel": {"I0": {"l": -4.4, "u": 4.3, "n": 7}}}))
+                w.at(13, lambda: w.row("collision.progress", {"id": 77, "req_kind": "idle", "w": [{"shard": 1, "instance": "I1", "state": "computing"}],
+                                                             "expect": {"k": 2, "shards": [{"shard": 0, "instance": "I0", "state": "computing"}, {"shard": 1, "instance": "I1", "state": "computing"}]}, "rel": {"I0": {"l": -4.4, "u": 4.3, "n": 7}, "I1": {"l": -4.4, "u": 1360.6, "n": 5}}}))
+                w.at(11, lambda: w.row("collision.clock", {"instance": "I0", "rel": {"l": -4.4, "u": 4.3, "n": 6}}))
+                w.at(16, lambda: w.row("collision.progress", {"id": 77, "req_kind": "idle", "w": [{"shard": 1, "instance": "I1", "state": "computing"}],
+                                                              "expect": {"k": 2, "shards": [{"shard": 0, "instance": "I0", "state": "computing"}, {"shard": 1, "instance": "I1", "state": "computing"}]},
+                                                              "rel": {"I0": {"l": -4.4, "u": 4.3, "n": 14}, "I1": late_rel or {"l": -4.4, "u": 4.3, "n": 14}}}))
+        return out
+    gw.request = request
+    return w, gw, s, prog
+
+
+def test_a_check_phase_gets_a_fresh_check_by_publishing_the_drivers_own_file_again(tmp_path):
+    w, gw, s, prog = _renew_world(tmp_path)
+    rec = s.ensure_check("idle")
+    assert rec["outcome"] == "computing" and rec["request"] == 77 and rec["renewal"] == 1 and rec["older_quiet"], rec
+    assert rec["relations_narrow"] and w.clock() >= 16 + cg.NARROW_LEAD_S, \
+        "the phase begins only once EVERY expected instance's relation is narrow — and has been for the lead"
+    assert w.clock() >= 7 + cg.OLD_QUIET_S, "the phase begins only after the older request fell silent"
+    f = prog / cg.FIXTURE_NAME
+    assert f.read_text() == "(checks-guided renewal 1)\nG0 X1\nM2\n", "the toolpath unchanged, one comment line"
+    assert [c for c, _ in gw.requests if c not in ("arm",)] == ["load_file"], "nothing but the load — no offset, no setting"
+    rec = s.ensure_check("camera")
+    assert f.read_text() == "(checks-guided renewal 2)\nG0 X1\nM2\n", "the comment replaced, never stacked"
+    assert cg.remove_fixture(s.fixture) == "removed", "the removal checks the renewed content"
+
+
+def test_no_computing_check_after_the_renewal_is_named(tmp_path):
+    w, gw, s, prog = _renew_world(tmp_path, computes=False)
+    s.t["renew"] = 20
+    rec = s.ensure_check("dialog")
+    assert rec["outcome"] == "no computing check" and rec["request"] is None, rec
+
+
+def test_no_renewal_without_a_fixture_of_this_run(tmp_path):
+    w, gw, stand, s = session(tmp_path)
+    rec = s.ensure_check("idle")
+    assert rec["outcome"] == "not renewed" and not [c for c, _ in gw.requests if c == "load_file"], rec
+
+
+def test_the_renewal_runs_before_each_attempt_of_a_check_phase_never_in_the_baseline_or_the_run(tmp_path):
+    w, gw, stand, s = session(tmp_path)
+    seen = []
+    s.ensure_check = lambda tag: seen.append(tag) or {}
+    s.judge = lambda rec: False                       # every attempt repeated: both attempts seen
+    for mode in ("baseline", "check"):
+        s.step("idle", "idle", mode, lambda rec: True)
+        s.step("camera", "camera", mode, lambda rec: True)
+        s.step("dialog", "dialog", mode, lambda rec: True)
+        s.step("run-camera", "run_camera", mode, lambda rec: True)
+    assert seen == ["idle-1", "idle-2", "camera-1", "camera-2", "dialog-1", "dialog-2"], seen
+
+
+def test_a_relation_that_never_narrows_is_named(tmp_path):
+    w, gw, s, prog = _renew_world(tmp_path)
+    s.t["renew_clock"] = 3
+    rec = s.ensure_check("idle")
+    assert rec["outcome"] == "worker clock relation not narrow" and rec["relations_narrow"] is False, rec
+    # wide by its LOWER bound (the width is u − l, whatever the signs)
+    (tmp_path / "b").mkdir()
+    w, gw, s, prog = _renew_world(tmp_path / "b", late_rel={"l": -1000.0, "u": 4.0, "n": 9})
+    s.t["renew_clock"] = 20
+    rec = s.ensure_check("idle")
+    assert rec["outcome"] == "worker clock relation not narrow", rec
+
+def test_an_older_request_that_never_falls_silent_is_named(tmp_path):
+    w, gw, s, prog = _renew_world(tmp_path)
+    s.t["renew_quiet"] = 10
+    for k in range(40):
+        w.at(1 + k, lambda: w.row("collision.progress", {"id": 5, "req_kind": "idle", "w": [{"shard": 0, "state": "computing"}]}))
+    rec = s.ensure_check("idle")
+    assert rec["outcome"] == "older request still emitting" and rec["request"] == 77, rec
+
+
+def test_a_publication_the_page_never_adopts_is_named(tmp_path):
+    w, gw, s, prog = _renew_world(tmp_path, adopts=False)
+    s.t["renew"] = 20
+    rec = s.ensure_check("idle")
+    assert rec["outcome"] == "the page did not see the publication" and rec["request"] is None, rec
