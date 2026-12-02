@@ -164,6 +164,17 @@ the timer windows now ride `browser.stall` instead) and the transport (now
 counted). Which one lost the new profile's rows shows at the next machine
 visit.
 
+## The watchdog's receipt gap (Codex R567 Q567-C1)
+
+`wd.tick_summary` (hal_watchdog, every 10 turns of its select loop: 0.3–1 s) carries the heartbeat
+receipt gap beside its existing fields: `seq`, `boot`, the window `t0_ns` /
+`t1_ns` on CLOCK_MONOTONIC, `true_n`, `gap_max_ms` (the longest True-to-True
+gap that ended in the window, rounded up), `last_true_ns`, `open_gap_ms` and,
+after a failure, `gap_err`. A missing `seq` — a record this file lost
+(`trace.write_lost`) included — or a new `boot` gives no bound. The fields and
+the evaluator's rule: docs/architecture/safety-and-permissions.md "The
+watchdog's receipt-gap telemetry".
+
 ## Tests
 
 - `lcnc-gateway/test_trace_rotation.py` — real processes: two writers across
