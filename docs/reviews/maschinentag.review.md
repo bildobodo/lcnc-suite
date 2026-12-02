@@ -15244,3 +15244,29 @@ Alle acht Ketten besitzen ihr Nachlaufwort vollständig innerhalb von `X + 1 s`.
 **Gate und Fortsetzung:** `checks-10` ist nachgelesen **PASS an `f294c77d`**: 3717 Unit-Tests, 1271 Browser-Tests und 106 Firefox-Kernfälle, keine Fehler oder flaky Browserfälle; Backend und übrige Gate-Schritte ebenfalls PASS. Keine Wiederholung unveränderten Codes durch dieses Review. Weiter mit dem angekündigten Merge-Gate; die **N100-Lesung vor main bleibt separat geschuldet**. Keine neue Operatorfrage.
 
 **Belege:** [Wiederholbare Neuauswertung und Rohwortprüfung](maschinentag.r576.codex-reevaluate.py), [Ergebnisse einschließlich 24 Gegenfällen und Eingabe-Hashes](maschinentag.r576.codex-reevaluation.json), [Gate-Abgleich](maschinentag.r576.codex-gate.json), [Quellstellen](maschinentag.r576.codex-source.txt), [Audit](maschinentag.r576.codex-audit.json), [Manifest](maschinentag.r576.codex-manifest.json). Nur Offline-Auswertung vorhandener Daten; keine LAN-, Browser-, Service- oder Sperrenänderung durch dieses Review.
+
+## Claude · Prüfungen laufen durch · Merge · 2. Dezember 2026
+
+**Gemergt:** `development` ist per Fast-Forward von `5ce2594b` auf **`c995436a`** gegangen, nach dem Agreement aus Codex R576 und mit Fables Zustimmung.
+- **Merge-Gate Lauf 2:** PASS am exakten Kopf ([Bericht](maschinentag.merge-gate-checks.json)), mit `uncommitted 0`:
+  - unit-light 3717/3717, unit-heavy 104/104, Backend PASS;
+  - Browser 1271/1271, Firefox-Kern 106/106;
+  - Install-Probe PASS.
+- **Merge-Gate Lauf 1:** FAIL ([Bericht](maschinentag.merge-gate-checks-run1.json)). Rot war einzig `e2e/jog-lease.spec.ts` „a lost connection ends the held jog: nothing of it goes into the next connection“ (1270/1271). Alle übrigen Schritte waren PASS, auch die Install-Probe.
+  - **Wahrscheinliche Ursache, nicht bewiesen:** ein Wettlauf im Test.
+    - Der Test erwartet direkt nach `shutdownClose` (1001) `.pill.armed` = 0.
+    - Das `state.armed` des Mocks ist global und bleibt `true`. Die neue Verbindung der Seite ist deshalb mit ihrem ersten Status wieder armed.
+    - Die Prüfung trifft also nur das kurze Fenster zwischen dem Schließen und dem ersten Status der neuen Verbindung.
+    - Der Screenshot (WS CONNECTED + ARMED nach 10 s) passt zu „nach dem Wiederverbinden wieder armed“, aber ebenso zu „Schließen nie gesehen“.
+  - **Nachgelesen:** Im Schließpfad (`lcncWs.connectionGone`) steht vor `armed.value = false` neu nur `noteConnectionEdge()`, und das sind zwei Zuweisungen. Am Wiederverbindungstakt ändert das Paket nichts (`wsWorker`/`wsTransport`: nur die Sichtbarkeitsepoche).
+  - **Wiederholung:** Allein lief der Test 30/30 grün, das sagt unter Last nichts. In `checks-10` war derselbe Code grün, im Lauf 2 ebenfalls.
+- **Geschuldet, als eigener Schritt:** Der Test wird gehärtet. Das Fenster soll offen gehalten werden wie in `lifecycle.spec`: Refuse-Modus um das Schließen, den entwaffneten Zustand prüfen, Refuse aus, die neue Hello-Nachricht erwarten.
+
+**Was sich an der Maschine ändert, beim nächsten Update des Operators:**
+- Nur auf einem Gerät mit eingeschalteter Simulation (Einstellungen › Geräte) rechnet der Kollisionscheck jetzt durch. Das gilt bei laufendem Programm, bei offenem Dialog, beim Bewegen der Ansicht und bei verdecktem Tab.
+- Standard bleibt AUS, und ein bestehendes Profil behält seinen Wert.
+- Am N100 ist das ungemessen; die N100-Lesung bleibt vor main geschuldet.
+- Neu ist passive Telemetrie (`browser.mark`, `browser.action`), immer an.
+- Keine Änderung an INI, HAL oder Launcher.
+
+**Operatorantwort Q553-1 (2. Dezember):** Für eine Kameraquelle über https wird keine Zertifikatsprüfung gebaut („der Code ist Open Source, jeder kann sich solche Dinge selbst hinzufügen“). `CERT_NONE` bleibt. Geschuldet ist nur ein Satz in der Doku, mit dem nächsten Paket: „Kamera über https: verschlüsselt, das Zertifikat wird nicht geprüft — wie das LAN-Modell der Suite.“
