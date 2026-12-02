@@ -1,0 +1,122 @@
+[
+  {
+    "run": "20261202T051135-dryrun-v6",
+    "head": "ac3e798586b1db0875aa06da905685af75b6c63d",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed; config changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 7,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T053223-dryrun-v6b",
+    "head": "ac3e798586b1db0875aa06da905685af75b6c63d",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 15,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T060023-dryrun-v6c",
+    "head": "40d593ade7ea34ac11bc8fc55fc08066f179024e",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 14,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T061621-dryrun-v6d",
+    "head": "40d593ade7ea34ac11bc8fc55fc08066f179024e",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 13,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T063128-dryrun-v6e",
+    "head": "40d593ade7ea34ac11bc8fc55fc08066f179024e",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 13,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T064731-dryrun-v6f",
+    "head": "40d593ade7ea34ac11bc8fc55fc08066f179024e",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 13,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T070348-dryrun-v6g",
+    "head": "40d593ade7ea34ac11bc8fc55fc08066f179024e",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 14,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T072101-dryrun-v6h",
+    "head": "40d593ade7ea34ac11bc8fc55fc08066f179024e",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 13,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T073650-dryrun-v6i",
+    "head": "40d593ade7ea34ac11bc8fc55fc08066f179024e",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 13,
+    "actions": 4,
+    "restore": "complete"
+  },
+  {
+    "run": "20261202T075438-dryrun-v6j",
+    "head": "40d593ade7ea34ac11bc8fc55fc08066f179024e",
+    "summary": {
+      "deviation": "load at a lifted sample cap (2000000000) \u2014 a deviation from the product configuration",
+      "return": "complete",
+      "isolation": "settings changed \u2014 expected on the operator's own config (var file, tool table, settings)"
+    },
+    "phase_count": 12,
+    "actions": 4,
+    "restore": "complete"
+  }
+]

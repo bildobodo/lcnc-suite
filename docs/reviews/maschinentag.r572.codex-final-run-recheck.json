@@ -1,0 +1,54 @@
+{
+  "run": "20261202T075438-dryrun-v6j",
+  "report_json_equal": true,
+  "phases": 12,
+  "valid_phases": 4,
+  "actions": 4,
+  "valid_actions": 4,
+  "load": [
+    {
+      "name": "check-idle",
+      "attempt": 1,
+      "status": "valid attempt",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-camera",
+      "attempt": 1,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-camera",
+      "attempt": 2,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-dialog",
+      "attempt": 1,
+      "status": "valid attempt",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-run-camera",
+      "attempt": 1,
+      "status": "not proven",
+      "load_verdict": "proven"
+    },
+    {
+      "name": "check-run-camera",
+      "attempt": 2,
+      "status": "not proven",
+      "load_verdict": "NOT proven"
+    }
+  ],
+  "withdrawn": {
+    "withdrawn": true,
+    "new_pages": [
+      "hb4qrx9b"
+    ],
+    "after_g": 3125202949.541695
+  },
+  "trace_sha256": "e2ed7c167ae60d89cb29d02edcdba0266ceb43254eb7f7264cca19e271eb98b2"
+}

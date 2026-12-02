@@ -1,0 +1,322 @@
+{
+  "review": "R572",
+  "request_head": "c0e741bd314c4ae8ab6d97387511d050d696b818",
+  "base": "9c40bc019f4413f3972cf90a8dfa88f4b43bd6f0",
+  "head": "8f74a657bedd16b15bf3426bf3cec175663bc8fe",
+  "at": "2026-12-02T07:19:51.090522+00:00",
+  "verdict": "findings",
+  "closed": [
+    "MT571-01",
+    "MT571-02"
+  ],
+  "tests": [
+    {
+      "suite": "guided evaluator and driver",
+      "passed": 226,
+      "exit": 0,
+      "command": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 -m pytest -q -p no:cacheprovider /tmp/codex-r572/test_guided.py /tmp/codex-r572/test_checks_guided.py"
+    },
+    {
+      "suite": "new pure restore tests",
+      "passed": 10,
+      "deselected": 725,
+      "exit": 0,
+      "command": "PYTHONDONTWRITEBYTECODE=1 lcnc-gateway/.venv/bin/python3 -m pytest -q -p no:cacheprovider scripts/test_native_stage.py -k \"r571 and not real_local_server\"",
+      "cwd": "/home/cnc/lcnc-suite-checks"
+    },
+    {
+      "suite": "isolated loopback HTTP serving-mode test",
+      "passed": 1,
+      "exit": 0,
+      "seconds": 2.59,
+      "command": "PYTHONDONTWRITEBYTECODE=1 lcnc-gateway/.venv/bin/python3 -m pytest -q -p no:cacheprovider scripts/test_native_stage.py -k r571_serving_mode_against_a_real_local_server",
+      "cwd": "/home/cnc/lcnc-suite-checks",
+      "sandbox": "approved for local ephemeral HTTP only"
+    },
+    {
+      "suite": "telemetry and guided marks",
+      "passed": 25,
+      "files": 2,
+      "exit": 0,
+      "command": "node node_modules/vitest/vitest.mjs run src/ws/telemetry.test.ts src/guidedMarks.test.ts --maxWorkers=1 --no-cache --configLoader native",
+      "cwd": "/tmp/codex-r572-web/lcnc-webui",
+      "sources": "git archive 8f74a657 lcnc-webui; existing node_modules read-only symlink; native config loader after default loader refused a cache write"
+    }
+  ],
+  "findings": [
+    {
+      "id": "MT-I90",
+      "priority": "P1",
+      "source": "checks_guided.py:917-926, remove_fixture",
+      "issue": "Renewal trusts created flag, overwrites externally changed fixture or follows replacement symlink; advances the owned digest and can later delete edited operator data."
+    },
+    {
+      "id": "MT-I91",
+      "priority": "P2",
+      "source": "checks_guided.py:1399-1401",
+      "issue": "INVOCATION_ID presence does not prove a correctly bound ExecStopPost; missing return hook is admitted before stopping the LAN."
+    },
+    {
+      "id": "MT-I92",
+      "priority": "P2",
+      "source": "guided_report.py:988-990",
+      "issue": "Every nonempty isolation result is labeled expected; directory hashes cannot identify an expected var/tool change or distinguish altered HAL, macros, or NC files."
+    }
+  ],
+  "questions": {
+    "Q-G9": "Direction accepted: renew only the owned unchanged fixture before check attempts, no offsets. Fix file-ownership finding before use; run check still must span the required phases.",
+    "Q-G10": "Yes: VM sequencing/load and Mac visible performance are distinct. Current last dry run is not a whole-session PASS; Mac rehearsal must meet unchanged activity, load and timing predicates."
+  },
+  "tested_sources": [
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.checks_guided.py",
+      "sha256": "9aadfa87a6a74a5c3b967dce79a2c5226f5705924ccfa098c320c449a5fd73af",
+      "exact_test_copy": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.guided_report.py",
+      "sha256": "f0ce5157ec40a851c659c949bbcf4473cf279b4672be9465fb16c31171f242c9",
+      "exact_test_copy": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.guided_clock.py",
+      "sha256": "613d51721303669ac0d32dc6d4a86ba88423b1eb6cc07b0c389c5c419269e370",
+      "exact_test_copy": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.test_guided.py",
+      "sha256": "4301a62e2e9bf8363cbb09c0de0c9ed5da7dab2cf8f1ed66ed1be327eb272429",
+      "exact_test_copy": true
+    },
+    {
+      "path": "docs/reviews/maschinentag.checks-guided.test_checks_guided.py",
+      "sha256": "2ab682fb82cdb4e76b6ff864990f13350785e24b6bb4ca28ae0c0545d4a759a0",
+      "exact_test_copy": true
+    }
+  ],
+  "inspected_artifacts": {
+    "/home/cnc/claude-work/checks/guided/runs/20261202T051135-dryrun-v6/guided-report.json": {
+      "sha256": "85b59dfe09feaf8f2dbd07e21dc122a970e89c3074a8aacdaf37b8bca487b106",
+      "bytes": 11006
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T051135-dryrun-v6/session.json": {
+      "sha256": "fcd56f56fb8a5b7670c9f3c0c4cf1f2befe2cc11c3e040499fde45e2341a39a3",
+      "bytes": 7420
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T051135-dryrun-v6/take.json": {
+      "sha256": "b188c9188ae54d452b8dc832a5ece5b1cada0d483a26c114cf90a674e8f901fa",
+      "bytes": 981
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T051135-dryrun-v6/restore-post.json": {
+      "sha256": "3879fb23a15635c651c6477df0870a0987e290fcf257de4c9a17c476a4c8c6cb",
+      "bytes": 247
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T051135-dryrun-v6/build_stamp.json": {
+      "sha256": "78aae5c230229715f2e04bf32db804353ac6b6c2f84033959404de013264b4cf",
+      "bytes": 123
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T053223-dryrun-v6b/guided-report.json": {
+      "sha256": "1d84fe8fd4f110dcd6e4c266b5c5e22a6d1403ae1ebd04d55b978870d5be9159",
+      "bytes": 20326
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T053223-dryrun-v6b/session.json": {
+      "sha256": "e76515df67ee366e8091bcf342841f407d9d515e9d69a6076443b444465fc5fb",
+      "bytes": 9502
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T053223-dryrun-v6b/take.json": {
+      "sha256": "f7de888aaad75e7d50a6b6bb5d22d80adc4c6cfd38bc81cf5b8d9b74544261b3",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T053223-dryrun-v6b/restore-post.json": {
+      "sha256": "043b7769587d9a2ac1c34018f252fa5edd4f06ec94fb2f35691aa1b21f26c4a2",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T053223-dryrun-v6b/build_stamp.json": {
+      "sha256": "a27f2136588dffdd7b05d45b79ff54faaa91ce102b1e0a5ea82a6717424f6095",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T060023-dryrun-v6c/guided-report.json": {
+      "sha256": "52e9bc16e2a3bb461db09b064dc4c13fd4078de289f8266039927684a59b7c8d",
+      "bytes": 71401
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T060023-dryrun-v6c/session.json": {
+      "sha256": "941a28a780e067fde9c328c3509327176926b8526f0716d29aa1b8994448d993",
+      "bytes": 11499
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T060023-dryrun-v6c/take.json": {
+      "sha256": "bcd44e1c19ebbac9fe840df7e2a067bf500590cf401c497de18168fcb3287bc4",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T060023-dryrun-v6c/restore-post.json": {
+      "sha256": "df1cc032e48d160e41d47788dd80c23ccb2073a626d44145abf97207edac468d",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T060023-dryrun-v6c/build_stamp.json": {
+      "sha256": "b47e3913d065c35bf2ff3a079597913d8033728b7ceb9c25043ded65ccc24b84",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T061621-dryrun-v6d/guided-report.json": {
+      "sha256": "a7b837d779d83f0b0fa1402b72adbeff9c05cd9fe464020bf68fe1197674e4d0",
+      "bytes": 71826
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T061621-dryrun-v6d/session.json": {
+      "sha256": "2aaa681cd692127b941695a4aaf53ddb16deb71c77d23c16c9e546d8ed6df671",
+      "bytes": 11535
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T061621-dryrun-v6d/take.json": {
+      "sha256": "8d0e98f253aa77f1fa5ad56e77bffa48c25b7ae1e8ff4b4aaf3d19c587f3c78b",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T061621-dryrun-v6d/restore-post.json": {
+      "sha256": "f09722b061b5a0c3516f59b13edf2a0e4cebb59fccfc97e48fb8f0922d1e5598",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T061621-dryrun-v6d/build_stamp.json": {
+      "sha256": "fc8598b5640c77666becefc3da412391bd693cf5d24c8f1f026f098d505f4e49",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T063128-dryrun-v6e/guided-report.json": {
+      "sha256": "0a94b0ec0211167117e1b8d0b0a73226559929b8f4ec5977926e60a13e90ceed",
+      "bytes": 72078
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T063128-dryrun-v6e/session.json": {
+      "sha256": "295955ff4f887410cb41dae3227e737ce1c79f7718260e0ec5d8c24dccfb09f7",
+      "bytes": 11467
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T063128-dryrun-v6e/take.json": {
+      "sha256": "a604e2f19060b1759d1a7d836dbecdcd7fd05ff738f20a47355823cf29fb0d13",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T063128-dryrun-v6e/restore-post.json": {
+      "sha256": "36ed331fbd66c26875b2cf8095c3c212f7691a69e83893289643ccdb9784eedd",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T063128-dryrun-v6e/build_stamp.json": {
+      "sha256": "2fdce37257f9815ca2d2d17ad5d1663b5818550451b8c4c8a3e2c13e65a59a40",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T064731-dryrun-v6f/guided-report.json": {
+      "sha256": "57136b70902f32ea12c70c07ffd58f0e597ce89954122d704d11bb1b49970310",
+      "bytes": 73257
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T064731-dryrun-v6f/session.json": {
+      "sha256": "4b4253dffd9a97ad17a5ba9bce3a8ecbb320a4e3c5b6f46ef8db2cec5c769285",
+      "bytes": 12108
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T064731-dryrun-v6f/take.json": {
+      "sha256": "192281b7edf9b523751406bd43c9dd4d4228947f15e493a13e1a75905050b579",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T064731-dryrun-v6f/restore-post.json": {
+      "sha256": "7b6544cdc5441d68fea9a8b8121aea3f7a393783a437ded5a91436531c609528",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T064731-dryrun-v6f/build_stamp.json": {
+      "sha256": "92c5857ee435e9bf77d1c5adc845ab971a702de917514c35fc06c8114eaa390f",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T070348-dryrun-v6g/guided-report.json": {
+      "sha256": "3ca90b3327f0fdfbb8768531094518e726441411f8d0936aba0373a4307df74b",
+      "bytes": 77664
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T070348-dryrun-v6g/session.json": {
+      "sha256": "bfcc1e63fb6fe5bafd9bafb63e105d1ef481d3166b1ef596d22134f692ec3643",
+      "bytes": 12935
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T070348-dryrun-v6g/take.json": {
+      "sha256": "12ee9a365c119f618dfac248b02b331279daf5115990cefd6f7366a7a82d41da",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T070348-dryrun-v6g/restore-post.json": {
+      "sha256": "1f69d82c5ebc9c3388199bab2c5a8ebf22cdcaf7152a97c19519987957e447e2",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T070348-dryrun-v6g/build_stamp.json": {
+      "sha256": "543454bb74cf2cd066eb4626bf1b00e7e752ad704e5f811f2bb7b6809f9a0720",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T072101-dryrun-v6h/guided-report.json": {
+      "sha256": "c1eb3f8787ec58c68df695a108a691dc1cab61779e57bfb7cca2f2b1bab5cf41",
+      "bytes": 72934
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T072101-dryrun-v6h/session.json": {
+      "sha256": "f513abe2468b22aee339d886bc26a8c851e50e9ac2a092922d97c2ee2eae8fd1",
+      "bytes": 12111
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T072101-dryrun-v6h/take.json": {
+      "sha256": "3355c655ce394cdd27acd20f956837a2495e2ec8a1536fcd956bffac5c979823",
+      "bytes": 958
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T072101-dryrun-v6h/restore-post.json": {
+      "sha256": "c3b8216a1f3554a06dc9a7b37d1a874c164e4ac25fb6472c1e05be12ebcbbfa0",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T072101-dryrun-v6h/build_stamp.json": {
+      "sha256": "a2dee12f86a9825a0b4fbfb931af430ae589b9d5e0ae64d8f08ad4cca7250493",
+      "bytes": 123
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T073650-dryrun-v6i/guided-report.json": {
+      "sha256": "4f987bcbd9c1b99fa92c3fcea7f2bb04e4f0c2000c1acf5d09b7f1685f6f9c81",
+      "bytes": 71764
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T073650-dryrun-v6i/session.json": {
+      "sha256": "0dc4d0b56dc091e4eb8e488c4ea430f4fd59c5823bd7244a50c390c1ec068341",
+      "bytes": 12194
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T073650-dryrun-v6i/take.json": {
+      "sha256": "a631eb46ddc005095f03100524de4d6022838181a0ec4ff1cb5bb42f1641f698",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T073650-dryrun-v6i/restore-post.json": {
+      "sha256": "cefe401eb5ae06fa4cc0cc34c7661b3f3ba319ba442aaed1bbbda233fc038404",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T073650-dryrun-v6i/build_stamp.json": {
+      "sha256": "fdb3b46041d5791f12099036c749312477112eed91444840b71e6c321d5a6d60",
+      "bytes": 124
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T075438-dryrun-v6j/guided-report.json": {
+      "sha256": "5bbcd6b6683bdbec6c2b19ad654e067e3f2f38aca13717824c0afd752a3b8d76",
+      "bytes": 69256
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T075438-dryrun-v6j/session.json": {
+      "sha256": "0dc0b0bb6b08e7ddfd6930d0766eddf85237370976bf82f027a63f12b400eecb",
+      "bytes": 11368
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T075438-dryrun-v6j/take.json": {
+      "sha256": "878f82e20b85d9172d6acdd035dd2f76542376a45b7fd2838a92d1c3db5f6997",
+      "bytes": 959
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T075438-dryrun-v6j/restore-post.json": {
+      "sha256": "9271163b194aab42125b97c36e30346f0c5129d6774a782857a1c6ca77ebfcac",
+      "bytes": 225
+    },
+    "/home/cnc/claude-work/checks/guided/runs/20261202T075438-dryrun-v6j/build_stamp.json": {
+      "sha256": "c1c6727e9f089b0fc1bfafe82beca057e6178df8d36e9c81ab1b5f2234ada4d4",
+      "bytes": 124
+    },
+    "/home/cnc/gate-tmp/checks-9.json": {
+      "sha256": "8dc5a488db5e4b10079612c740e11fe8f86459f6c91588fab7a74468fd66f448",
+      "bytes": 32090
+    }
+  },
+  "gate": {
+    "checks-9": "PASS at 9c40bc01, read only",
+    "checks-10": "pending after review"
+  },
+  "limits": [
+    "No LAN takeover, native measurement, heavy gate or browser run by reviewer.",
+    "Ten dry-run summaries inspected; final run read in detail.",
+    "Counterexamples use exact candidate source and synthetic host/clock, all modified files under /tmp.",
+    "Only review/evidence files were written in the main repository."
+  ],
+  "final_dry_run_recheck": {
+    "run": "20261202T075438-dryrun-v6j",
+    "report_json_equal": true,
+    "valid_phases": 4,
+    "phases": 12,
+    "valid_actions": 4,
+    "actions": 4,
+    "artifact": "maschinentag.r572.codex-final-run-recheck.json"
+  }
+}

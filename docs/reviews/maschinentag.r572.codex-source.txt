@@ -1,0 +1,250 @@
+R572 sources at 8f74a657bedd16b15bf3426bf3cec175663bc8fe
+
+docs/reviews/maschinentag.checks-guided.checks_guided.py
+900:     def ensure_check(self, phase: str) -> dict:
+901:         """Before a check-mode phase (not the run phase — its run check starts
+902:         with the program): a FRESH main check of the bound page. The idle
+903:         check of one publication ends long before the session does, so the
+904:         driver publishes its OWN fixture file again with a renewal comment on
+905:         its first line (the toolpath unchanged; never an offset, a setting or
+906:         any machine state — the native stage's offset renewal would change
+907:         the operator's own config), waits for exactly that publication and
+908:         for the new check's first computing shard word on the bound page."""
+909:         rec = {"name": f"check-{phase}-renew", "kind": "renew", "page": self.page, "g0": self.g()}
+910:         fx = getattr(self, "fixture", None)
+911:         if not fx or not fx.get("created"):
+912:             rec.update(outcome="not renewed", why="no fixture of this run to publish again")
+913:             self.note(rec)
+914:             return rec
+915:         self._renewals = getattr(self, "_renewals", 0) + 1
+916:         p = Path(fx["path"])
+917:         body = p.read_text()
+918:         if body.startswith("(checks-guided renewal "):
+919:             body = body.split("\n", 1)[1]
+920:         text = f"(checks-guided renewal {self._renewals})\n" + body
+921:         p.write_text(text)
+922:         fx["digest"] = _sha(text)                 # the removal checks THIS content
+923:         t_pub = self.g()
+924:         load_fixture(self, fx, clock=self.clock, sleep=self.sleep)
+925:         wall0 = self.wall_of(t_pub)
+926: 
+927:         # the NEW check is the page's first idle sweep_start AFTER the page saw
+928:         # this publication's re-parse (`preview.parse_seen` on, reason file —
+929:         # both on the page's own clock): a request id bound read from the tail
+930:         # took the sim switch's check (its rows were still in a telemetry
+
+1276:     def begin(self) -> dict:
+1277:         try:
+1278:             pre = self.rl.record(self.host)
+1279:         except Exception as e:  # noqa: BLE001 — TakeOverRefused and an unread host alike: nothing touched
+1280:             raise Refused(f"the take-over is refused: {e}") from None
+1281:         if not str(pre.get("head") or "").startswith(self.candidate):
+1282:             raise Refused(f"the LAN sim runs {str(pre.get('head'))[:8]}, not the candidate {self.candidate} — "
+1283:                           f"move it first (prepare)")
+1284:         gw_spec = (pre.get("units") or {}).get(GATEWAY_UNIT)
+1285:         if not gw_spec:
+1286:             raise Refused(f"{GATEWAY_UNIT} is not active — nothing to take in its production form")
+1287:         tree = Path(pre["tree"])
+1288:         self.info["target"] = self.validate(pre["ini"], self.host.gateway_ini(), tree, self.path_of(pre["instance"][1]))
+1289:         stamp = self.build(tree, self.candidate)
+1290:         self.info["stamp"] = stamp
+1291:         write_json(self.out / "build_stamp.json", stamp)
+1292:         st = self.out.stat()
+1293:         pre["run_id"] = [st.st_dev, st.st_ino]
+1294:         write_json(self.out / "pre.json", pre)
+1295:         # from the stop on the LAN instance's return is OWED (Codex R331 FI-I60 A)
+1296:         self.heavy.owe(str(self.out.resolve()))
+1297:         self.pre = pre
+1298:         self.stopped = True
+1299:         self.rl.stop_lan(self.host, pre)
+1300:         write_json(self.out / "pre.json", pre)            # with the hashes the stop left
+1301:         still = [u for u in pre["units"] if self.host.is_active(u)]
+1302:         if still:
+1303:             raise Refused(f"recorded unit(s) still active after the stop: {still}")
+1304:         env = [e for e in gw_spec.get("Environment", []) if not e.startswith("LCNC_WEBUI_DEV=")] + ["LCNC_WEBUI_DEV=0"]
+1305:         spec = {"ExecStart": list(gw_spec["ExecStart"]), "WorkingDirectory": gw_spec["WorkingDirectory"], "Environment": env}
+1306:         self.info["spec_env_keys"] = sorted(e.split("=", 1)[0] for e in env)
+1307:         # what identifies the start if this process dies before its ownership is written (R288)
+1308:         self.state.update(test_unit_intent=self.unit, test_unit_wd=spec["WorkingDirectory"], test_ini=spec["ExecStart"][-1])
+1309:         self._save()
+1310:         self.host.start(self.unit, spec)
+1311:         invocation = self.host.unit_status(self.unit).get("invocation")
+1312:         if not invocation:
+1313:             raise Refused(f"{self.unit} started without an InvocationID — its ownership is not proven")
+1314:         self.state.update(test_unit=self.unit, test_unit_invocation=invocation)
+1315:         self._save()
+1316:         if not self.host.wait_ready(self.ready_s):
+1317:             raise Refused(f"the production gateway did not answer /ready within {self.ready_s:g} s")
+1318:         inst = self.host.lan_instance()
+1319:         if not inst or not self.host.unit_owns(self.unit, inst[1]):
+1320:             raise Refused(f"no LinuxCNC instance of {self.unit} found")
+1321:         serving = getattr(self.host, "serving_mode", None)
+1322:         mode = serving() if callable(serving) else None
+1323:         self.info["serving"] = mode
+1324:         if mode != f"production:{stamp['bundle']}":
+1325:             raise Refused(f"the gateway serves {mode!r}, not the stamp's bundle {stamp['bundle']}")
+1326:         return {"pre": pre, **self.info}
+1327: 
+
+1387:     s.add_argument("--product-cap-control", action="store_true",
+1388:                    help="before the cap: one check at the product cap to its natural end (v6 §1, optional)")
+1389:     a = ap.parse_args(argv)
+1390:     if a.cmd == "prepare":
+1391:         print(f"1. move the LAN sim to the candidate (lan_move takes the heavy lock itself, wait=0):\n"
+1392:               f"  {WT}/lcnc-gateway/.venv/bin/python3 -I {LAN_MOVE} {a.from_head or '<the LAN head>'} {a.candidate} <out.json>\n"
+1393:               f"2. run the session as a systemd unit whose ExecStopPost is the final restore (it settles the owed marker):\n"
+1394:               f"  systemd-run --user --unit=checks-guided -p WorkingDirectory={WT} -E GUIDED_TREE={WT} \\\n"
+1395:               f"    -p 'ExecStopPost={WT}/lcnc-gateway/.venv/bin/python3 -I {WT}/scripts/test_support/restore_lan.py "
+1396:               f"--from {a.out}/pre.json --out {a.out}/restore-post.json' \\\n"
+1397:               f"    {WT}/lcnc-gateway/.venv/bin/python3 -I {HERE}/checks_guided.py session --candidate {a.candidate} "
+1398:               f"--out {a.out} --declared-max-samples <n> …")
+1399:         return 0
+1400:     if a.cmd == "restore":
+1401:         print(f"  {WT}/lcnc-gateway/.venv/bin/python3 -I {LAN_MOVE} {a.candidate} {a.back} <out.json>")
+1402:         return 0
+1403:     out = claim_out(Path(a.out))      # before the lock and anything else: a new folder or nothing
+1404:     if a.declared_max_samples is None or a.declared_max_samples <= 0:
+1405:         raise Refused("--declared-max-samples <n> (a positive integer) is required: the check phases run at a "
+1406:                       "declared cap (v6 §1)")
+1407:     if not env.get("INVOCATION_ID"):
+1408:         raise Refused("run the session as a systemd unit with ExecStopPost=restore_lan.py --from <out>/pre.json "
+
+1448: def place_fixture(prog_dir: Path, src: Path) -> dict:
+1449:     """The session's program into the LAN's program folder as a NEW file
+1450:     (create-only): an existing file of another content is the operator's and
+1451:     refuses; one of exactly this content (an earlier run's) is used and kept."""
+1452:     text = Path(src).read_text()
+1453:     dst = Path(prog_dir) / FIXTURE_NAME
+1454:     rec = {"path": str(dst), "digest": _sha(text), "created": False}
+1455:     if dst.exists() or dst.is_symlink():
+1456:         if dst.is_symlink() or not dst.is_file() or _sha(dst.read_text()) != rec["digest"]:
+1457:             raise Refused(f"{dst} exists with another content — the operator's file is never overwritten")
+1458:         return rec
+1459:     with open(dst, "x") as f:
+1460:         f.write(text)
+1461:     rec["created"] = True
+1462:     return rec
+1463: 
+1464: 
+1465: def remove_fixture(rec: Optional[dict]) -> str:
+1466:     """Remove the fixture only when THIS run created it and it is unchanged."""
+1467:     if not rec or not rec.get("created"):
+1468:         return "kept (not created by this run)" if rec else "none"
+1469:     p = Path(rec["path"])
+1470:     if not p.is_file() or p.is_symlink():
+1471:         return "already gone"
+1472:     if _sha(p.read_text()) != rec["digest"]:
+1473:         return "kept: changed since this run wrote it"
+1474:     p.unlink()
+1475:     return "removed"
+1476: 
+
+1512:     try:
+1513:         sess.prepare_machine()
+1514:         if prog_dir is None:
+1515:             raise Refused("no program folder for the fixture")
+1516:         fixture = place_fixture(prog_dir, Path(a.program))
+1517:         sess.fixture = fixture
+1518:         sess.note({"name": "fixture", "kind": "fixture", **fixture})
+1519:         load_fixture(sess, fixture)
+1520:         sess.run()
+1521:     except (Breach, NotAdmitted, Refused) as e:
+1522:         sess.breach = sess.breach or f"{type(e).__name__}: {e}"
+1523:         print(f"SESSION ENDED: {e}", flush=True)
+1524:     except Exception as e:  # noqa: BLE001 — named in the session; the report and the cleanup still come
+1525:         sess.breach = f"driver error: {type(e).__name__}: {e}"
+1526:         print(f"SESSION ENDED BY A DRIVER ERROR: {e!r}", flush=True)
+1527:     finally:
+1528:         # the allowed cleanup: a run left running ends by the driver's stop
+1529:         try:
+1530:             if sess.interp() not in (None, INTERP_IDLE):
+1531:                 sess.backstop_abort(sess.breach or "the session ended with the program running")
+1532:         except Exception as e:  # noqa: BLE001 — named, the artefacts are still written
+1533:             print(f"BACKSTOP FAILED: {e!r}", flush=True)
+1534:         try:
+1535:             sess.note({"name": "fixture-removed", "kind": "fixture", "outcome": remove_fixture(fixture)})
+1536:         except Exception as e:  # noqa: BLE001 — named; the artefacts are still written
+1537:             print(f"FIXTURE REMOVAL FAILED: {e!r}", flush=True)
+1538:         sess.write()
+1539:         sess.save_trace(boots, [])
+1540:         gw.stop.set()
+1541:         gw.ws.close()
+1542:         if isinstance(op, PlaywrightOperator):
+1543:             op.close()
+1544: 
+1545: 
+1546: if __name__ == "__main__":
+
+docs/reviews/maschinentag.checks-guided.guided_report.py
+979:         out["product_cap_control"] = [product_cap_control(trace, st) for st in controls]
+980:     # plan v6 §0: the take's return and its isolation verdict, named — on the
+981:     # operator's own config the var file, the tool table and settings.json are
+982:     # EXPECTED to change (homing, G43.1, the run, the device's switch)
+983:     tk = run / "take.json"
+984:     if tk.exists():
+985:         ret = (json.loads(tk.read_text()).get("restore") or {})
+986:         summary["return"] = ret.get("outcome", "unknown")
+987:         iso = ret.get("isolation")
+988:         summary["isolation"] = ("not proven" if iso is None else
+989:                                 "unchanged" if not iso else
+990:                                 f"{'; '.join(iso)} — expected on the operator's own config (var file, tool table, settings)")
+991:     else:
+992:         summary["return"] = "no take record (take.json missing)"
+993:     out["summary"] = summary
+994:     out["browser"] = [{k: r.get(k) for k in ("page", "ua", "cores", "renderer", "viewport", "dpr", "build")}
+995:                       for r in trace if r.get("page") in bound and (r.get("tag") == "browser.ws.client_env"
+996:                                                                     or (r.get("tag") == "browser.mark" and r.get("mark") == "env"))]
+
+scripts/test_support/restore_lan.py
+250:     instance of the restored unit; a later one THAT instance, still running."""
+251:     reasons = []
+252:     gateway_unit = next(iter(pre["units"]))
+253:     if not instance:
+254:         reasons.append("no LinuxCNC instance found")
+255:     elif earlier is not None and instance != earlier.get("instance"):
+256:         reasons.append(f"the instance {instance} is not the one the restore returned ({earlier.get('instance')})")
+257:     elif earlier is None and instance[1:] == list(pre["instance"])[1:]:
+258:         reasons.append("the instance is the one recorded before the stop — not a new one")
+259:     elif not host.unit_owns(gateway_unit, instance[1]):
+260:         reasons.append(f"the instance {instance} does not belong to {gateway_unit}")
+261:     for name, spec in pre["units"].items():
+262:         # the command, the environment and the directory the unit was
+263:         # recorded with (Codex R571 MT571-02: a take's LCNC_WEBUI_DEV=0 or
+264:         # another directory under the same command is no return); a view
+265:         # that cannot be read proves nothing. A reason names an environment
+266:         # KEY, never its value
+267:         try:
+268:             live = host.unit(name)
+269:         except Exception as e:  # noqa: BLE001 — an unread view is a named reason, never a pass
+270:             reasons.append(f"{name}: its unit could not be read ({type(e).__name__})")
+271:             continue
+272:         if live.get("ExecStart") != spec.get("ExecStart"):
+273:             reasons.append(f"{name} runs another command than recorded")
+274:         if live.get("WorkingDirectory", "") != spec.get("WorkingDirectory", ""):
+275:             reasons.append(f"{name} runs in another working directory than recorded")
+276:         env_live, env_rec = set(live.get("Environment") or []), set(spec.get("Environment") or [])
+277:         if env_live != env_rec:
+278:             keys = sorted({e.split("=", 1)[0] for e in env_live ^ env_rec})
+279:             reasons.append(f"{name} runs with another environment than recorded ({', '.join(keys)})")
+280:     if "serving" in pre:
+281:         mode = host.serving_mode()
+282:         if mode is None:
+283:             reasons.append("the LAN gateway's serving mode could not be read at the return (GET /)")
+284:         elif mode != pre["serving"]:
+285:             reasons.append(f"the LAN gateway serves {mode}, recorded {pre['serving']}")
+286:     if host.gateway_ini() != pre["ini"]:
+287:         reasons.append(f"the gateway runs {host.gateway_ini()}, recorded {pre['ini']}")
+288:     if host.tree_head() != pre["head"]:
+289:         reasons.append(f"the LAN tree's HEAD is {host.tree_head()}, recorded {pre['head']}")
+
+scripts/test_support/system_host.py
+177:     def file_hashes(self):
+178:         home = Path.home()
+179:         out = {"nc_files": _hash_tree(home / "linuxcnc/nc_files"), "macros": _hash_tree(home / "linuxcnc/macros")}
+180:         if self._tree:
+181:             out["settings"] = _hash_tree(Path(self._tree) / "lcnc-gateway/settings.json")
+182:         if self._ini:
+183:             out["config"] = _hash_tree(Path(self._ini).parent)
+184:         return out
+185: 
+

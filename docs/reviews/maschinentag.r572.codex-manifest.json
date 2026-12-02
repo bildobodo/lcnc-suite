@@ -1,0 +1,56 @@
+{
+  "review": "R572",
+  "head": "8f74a657bedd16b15bf3426bf3cec175663bc8fe",
+  "files": [
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-audit.json",
+      "bytes": 15213,
+      "sha256": "c96d72a971bb837edf2ddbf8f85ac7e55bc78fb4cacbea02abab806f3ca93a29"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-final-run-recheck.json",
+      "bytes": 1129,
+      "sha256": "85b8a235a3d227a8067896a919a5b657adb3af470cb83ad2e0aa02705340fdbd"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-probes.json",
+      "bytes": 1598,
+      "sha256": "93a65c4c28b9f5b6cf3b95d6e1fc31a7065cddb3d8550f95099aa3c0cd8a54db"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-probes.py",
+      "bytes": 4847,
+      "sha256": "9e1a2e62785032503f252e2f7a6ad25b3b3718e565d7597bc665eed4af946f61"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-restore-tests.txt",
+      "bytes": 115,
+      "sha256": "93f6b40dfb547921054e63c61467a70c4c4811e7f41f25b5e27260759e2fba87"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-runs-summary.json",
+      "bytes": 4557,
+      "sha256": "bec1cb91816b947173dc74a8fb5a6763f20469f8dee6847a24533aac5c1d6fc6"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-serving-http-test.txt",
+      "bytes": 114,
+      "sha256": "cb4ded3da6b1a1b8b53d6ad154ef38aac2e1dfcb2837dd8bb3531ce17c9564a2"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-source.txt",
+      "bytes": 15305,
+      "sha256": "f9a253bb88270bae9cfeaaecbbc8742d5bc3197a5caf26762e76c07ee38cb1e7"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-telemetry-tests.txt",
+      "bytes": 215,
+      "sha256": "e6f9337c3b9bc04eacffadca5ed89957a813363694681b0ee96d926401dd6647"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r572.codex-tool-tests.txt",
+      "bytes": 340,
+      "sha256": "abbea608b058805cd404447eec641829044e2ac29f96380bda8326eb1fb2f957"
+    }
+  ]
+}

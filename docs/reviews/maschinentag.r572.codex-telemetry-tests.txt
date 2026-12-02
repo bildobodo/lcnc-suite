@@ -1,0 +1,9 @@
+
+ RUN  v4.1.8 /tmp/codex-r572-web/lcnc-webui
+
+
+ Test Files  2 passed (2)
+      Tests  25 passed (25)
+   Start at  08:15:26
+   Duration  1.26s (transform 917ms, setup 0ms, import 1.10s, tests 34ms, environment 0ms)
+

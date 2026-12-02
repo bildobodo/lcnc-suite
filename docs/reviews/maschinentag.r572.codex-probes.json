@@ -1,0 +1,43 @@
+{
+  "head": "8f74a657bedd16b15bf3426bf3cec175663bc8fe",
+  "synthetic": true,
+  "fixture": {
+    "control": {
+      "outcome": "computing",
+      "before": "G0 X1\nM2\n",
+      "after": "(checks-guided renewal 1)\nG0 X1\nM2\n",
+      "load_count": 1,
+      "removal": "removed",
+      "exists_after_removal": false,
+      "foreign_after": null
+    },
+    "edited": {
+      "outcome": "computing",
+      "before": "(operator content)\nG0 X999\nM2\n",
+      "after": "(checks-guided renewal 1)\n(operator content)\nG0 X999\nM2\n",
+      "load_count": 1,
+      "removal": "removed",
+      "exists_after_removal": false,
+      "foreign_after": null
+    },
+    "symlink": {
+      "outcome": "computing",
+      "before": "(operator content)\nG0 X999\nM2\n",
+      "after": "(checks-guided renewal 1)\n(operator content)\nG0 X999\nM2\n",
+      "load_count": 1,
+      "removal": "already gone",
+      "exists_after_removal": true,
+      "foreign_after": "(checks-guided renewal 1)\n(operator content)\nG0 X999\nM2\n"
+    }
+  },
+  "backstop_admission": {
+    "no_unit": "refused before preconditions",
+    "invocation_only_no_hook": "reached preconditions; no return-hook inspection"
+  },
+  "isolation": {
+    "control": "unchanged",
+    "settings": "settings changed — expected on the operator's own config (var file, tool table, settings)",
+    "macros_and_programs": "macros changed; nc_files changed — expected on the operator's own config (var file, tool table, settings)",
+    "unclassified_config": "config changed — expected on the operator's own config (var file, tool table, settings)"
+  }
+}
