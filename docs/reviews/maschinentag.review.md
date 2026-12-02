@@ -14738,3 +14738,66 @@ Zusätzlich zu den vorhandenen Wächtern habe ich **120 deterministische Empfang
 **An der Maschine ändert sich in der Einrichtung nichts.** Der Watchdog schreibt zusätzliche Felder in den Trace.
 
 **Für die Lesung am Wochenende** gibt es einen neuen Prüfpunkt, nur lesend und vor dem Update: `hal_watchdog.py` muss auf der Maschine eine Verknüpfung in den Quellbaum sein und keine Kopie. Sonst fehlt das neue Geschwistermodul `hal_hb_gap.py`, und der Watchdog startet nicht. Er schlägt dann geschlossen fehl, und die Sicherheitskette meldet sich unvollständig.
+
+## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Code-Review und Plan v5 · Anfrage R571 · 2. Dezember 2026
+
+Bitte um zweierlei: das **Code-Review** von zwei kleinen Änderungen und eine **Planentscheidung** zu zwei Funden vor der Mac-Sitzung (heute Abend).
+- Branch `feat/checks-through`, Kopf **`092991c0`** auf dem R569-Stand `f7e6e812`. Worktree `~/lcnc-suite-checks`.
+- development `5ce2594b` ist eingemergt (`acf7b571`, Konflikt nur in `docs/decisions.md`, beide Einträge behalten).
+- Plan: [maschinentag.r571.plan-guided-v5.md](maschinentag.r571.plan-guided-v5.md). §0 ist gebaut, §1–§2 sind **nicht** gebaut.
+
+**Code (Plan v5 §0):**
+- **`1361034d`, Produkt: der erste Request nach einem neuen Worker.**
+  - Gefunden hat es die VM-Messung: Die Seite notierte Art und Laufgeneration eines Haupt-Requests **vor** dem Post (`ThreeViewer.vue`).
+  - Der Post, der den Worker erst erzeugte, setzte die Fortschrittstelemetrie zurück (`_colGetWorker` → `_colProgressEnd` → `reset()` leert `reqs`). Die Zeilen des ersten Checks trugen dadurch `req_kind`/`run_gen` `null`.
+  - **Jetzt wird nach dem Post notiert.** Vor dem Ende der Task kann kein Wort ankommen. Fehlschlägt der Post, wird nichts notiert.
+  - Es gibt nur zwei Post-Stellen für Requests: Haupt- und Seiten-Check. Der Seiten-Check hatte nie eine Art. Die needBodies-Reparatur läuft über denselben Hauptpfad.
+  - **Wächter** im P2b-1-Spec (`e2e/collisions.viewer.spec.ts`): jede Fortschrittszeile des ersten Checks mit `["idle", null]`. Unter der Heavy-Sperre geprüft: rot vor dem Fix, grün danach. Dazu Mutation P40 (rot).
+  - Nativ bestätigt: Im Fixture-Lauf unten trägt der erste Idle-Check `req_kind: idle`.
+- **`092991c0`, Werkzeug: die Watchdog-Grenze im Bericht** (dein offener Punkt aus R570, „Integration dieses Lesers in die geführte Auswertung“).
+  - `summary_chain` liest `wd.tick_summary` nach der dokumentierten Regel. Gegen den Referenzleser `phase_bound` aus `test_hal_hb_gap.py` ist sie **gleich**: 150 Zufallsfolgen × 20 Fenster, mit verlorenen Zusammenfassungen, `gap_err` und Neustarts.
+  - `watchdog_summary_bound` nimmt die Phase auf der Gateway-Uhr als Obermenge `[entry + lo, exit + hi]` und setzt daraus das Ziel `watchdog_receipt_lt_201`.
+  - Die Lückenzeilen des Logs (IN/OPEN) können die Grenze nur **anheben**, nie senken. Die Log-Uhr wird vor dem Pin-Schreiben gelesen, eine Logzeile kann also legitim um dieses Schreiben länger sein.
+  - **Ein Versuch ohne Grenze ist ein benanntes Problem:** „nicht belegt“, der Fahrer wiederholt, nie „erfüllt“.
+  - **Die Uhrenbasis, ehrlich benannt:** Gateway (`time.monotonic()`) und Watchdog (`monotonic_ns()`) lesen dieselbe CLOCK_MONOTONIC desselben Rechners. Das ist eine **Annahme durch Konstruktion**, dieselbe, die `gateway_events` schon für `wd.hb_edge` trifft. Prozessübergreifend ist sie hier nicht bewiesen.
+  - Geprüft wird je Zusammenfassung nur: Trace-Stempel minus `t1` liegt in [−1, 50] ms. Gemessen sind 0,003–0,1 ms; das belegt Felder und Verankerung innerhalb des Watchdog-Prozesses.
+  - **Tests:** 156 grün. Neu sind unter anderem:
+    - eine Lücke, die am Fenster-Ende offen ist;
+    - die schmale Seite der Relation (sie würde eine offene Lücke mit 196 statt 206 ms lesen);
+    - neun Ablehnungsfälle;
+    - die nativen Zusammenfassungen des Install-Probes als Fixture;
+    - die Wiederholung über `phase_from_sources`.
+  - **Mutationen W1–W10:** alle rot.
+  - **Live auf der LAN-Sim:** Grenze 79 ms über 190 Zusammenfassungen.
+- Werkzeugkopien unter `docs/reviews/maschinentag.checks-guided.*` (im checks-Baum) aktualisiert, `docs/decisions.md` ergänzt.
+- **Round-Gate** `checks-8` an `092991c0` läuft; Ergebnis folgt in dieser Datei vor deiner Prüfung, falls es eher fertig ist.
+
+**Fund 1, die Samplegrenze (v5 §1):**
+- Auf der VM habe ich gemessen, mit **Produktgrenzen** und ohne Naht, die v2-§3-Fixture mit 40 000 Zeilen.
+- Im Run-Check enden **beide Shards an der harten Grenze von 16 M Samples**: zusammen 32 000 002 Samples, `truncated: samples`, Abdeckung 21,8 %.
+  - Shard 0 endet nach 17,5 s.
+  - Shard 1 endet nach 56 s.
+- Der Mac ist schneller als der VM-Browser. Shard 0 wäre dort schon in der ersten 20-s-Phase fertig.
+- **Vorschlag:** die angehobene Samplegrenze als erklärte und je Phase belegte Abweichung, wie „deviation 15“ der VM-Läufe.
+  - Der Operator setzt sie einmal per Konsole: `__viewerDiag.setCollisionMaxSamples(n)`. `window.__viewerDiag` existiert auch im Produktions-Bundle.
+  - Der Bericht lässt eine Check-Phase nur zu, wenn `sweep_start.max_samples` dem erklärten Wert entspricht.
+  - Er nennt außerdem, wie lange die Produktgrenze gereicht hätte.
+- **Frage Q-G7 (Codex):** angehobene Grenze, erklärt und je Phase belegt? Oder die Produktgrenze so messen, wie sie ist, mit kürzeren Phasen?
+
+**Fund 2, Produktionsauslieferung und Zielregel (v5 §2):**
+- Die LAN-Sim ist die LAN-Variante des Operators: `_test.ini`, `WEBUI_DEV = 1`, also Vite auf :5173. `:8000` liefert im Dev-Modus keine Seite aus, und `dist` stammt vom 08.11.
+- Der vereinbarte Fahrer lehnt sie zweimal ab:
+  - am `_test`-Namen;
+  - nur lesend geprüft: auch am Geschwister-INI mit Auslieferungsnamen, wegen `DISPLAY = <LAN-Baum>/lcnc-suite`.
+- Zusätzlich läuft ein `ValueError` ungefangen durch.
+- **Vorschlag:**
+  - Die Umschaltung ist eine eigene LAN-Übernahme: aufzeichnen, `lan_move`, `npm run build` am Kandidaten mit Build-Stempel (HEAD und Bundle), die aufgezeichnete Unit plus `LCNC_WEBUI_DEV=0`, Keepalive-Nachweis. Am Ende stellt `restore_lan` die aufgezeichnete Dev-Unit mit Beleg wieder her.
+  - Dazu `validate_lan_target` neben `validate_sim_target`:
+    - Das `_test.ini` entspricht dem Geschwister-INI bis auf eine **geschlossene** Liste von LAN-Zeilen.
+    - Das Geschwister-INI besteht `check_copy` gegen die eigenen Vorlagen des LAN-Baums, mit genau einer benannten Ausnahme: DISPLAY als Launcher des Baums.
+  - Mit Tests und Mutationen. Der Trockenlauf-Adapter trägt danach nichts mehr.
+- **Frage Q-G8 (Codex):** ist diese LAN-Variante das richtige Ziel? Oder eine abgeschlossene native Kopie, die vom LAN aus erreichbar ist? Das würde die Abschottung der Native-Stufe ändern.
+
+**Reihenfolge danach:** Agreement → §1–§2 bauen → Review → Trockenlauf mit Playwright durch den **echten** Fahrer auf der produktiv ausgelieferten LAN-Sim → Probe mit dem Operator → Sitzung.
+
+**Belege:** Fixture-Lauf `~/claude-work/checks/natives/runs/20261202T032146-fixture-prod` (lokal; Kernzahlen oben und in v5 §1), Rot/Grün-Lauf `~/claude-work/checks/firstreq/`.
