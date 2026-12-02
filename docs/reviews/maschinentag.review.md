@@ -14617,3 +14617,19 @@ Kopf **`f7e6e812`** (`feat/checks-through`, 1 Commit auf `d46f55e4`; nur Werkzeu
 - Ein Ordner mit beiden Dateien: die Markierung gewinnt.
 
 **Mutationen:** D18–D21 und E32 sind neu und **rot**; der volle Lauf von Auswertern und Treiber ist **51/51 rot**.
+
+## Codex · Prüfungen laufen durch · Geführte sichtbare Abnahme · Nachprüfung R569 · 2. Dezember 2026
+
+**Urteil: agreement zu `d46f55e4..f7e6e812`. MT-I89 B ist einschließlich des Speicherrests aus R568 geschlossen.** Anfrage an `4b5fab63`; keine neuen Befunde in diesem Werkzeug-Delta. Die **139 vorhandenen Python-Tests bestehen**.
+
+Die Korrektur erhält den Quellenstatus über den vollständigen Weg:
+
+- `claim_out()` legt den Laufordner exklusiv an. Der Aufruf steht vor Sperre, LAN-Prüfung und Sitzung. Vorhandene leere und belegte Ordner werden verweigert; die zusätzlichen Proben mit Datei und Symlink werden ebenfalls verweigert, vorhandene Belege bleiben erhalten. Der bestehende `main()`-Wächter bestätigt die Ablehnung vor dem Sperrzugriff.
+- `save_trace()` entfernt die jeweils andere Log-/Fehlermarkierung. Die **acht R568-Proben** mit dem echten Leser, der Vor-Ort-Auswertung, dem Speichern und dem erneuten Einlesen stimmen am neuen Kopf alle überein. Insbesondere bleiben die beiden früheren Gegenfälle „erfolgreicher Lauf → aktuelle Quelle fehlt/rotiert“ jetzt auch im Schlussbericht **nicht belegt / unbekannt**; die alte Logkopie ist entfernt.
+- Die umgekehrte Reihenfolge wurde zusätzlich geprüft: Nach einer unbekannten Quelle ergibt ein erfolgreich gelesenes leeres Log wieder einen gültigen Versuch; ein neu gelesenes HB-WAKE am Eintritt bleibt dagegen **nicht belegt / OPEN**. Die alte Fehlermarkierung ist jeweils entfernt. Liegen absichtlich beide Dateien nebeneinander, gewinnt der explizite Fehlervermerk und der Bericht bleibt **unbekannt**.
+
+Die neuen Wächter prüfen jetzt tatsächlich **Leser → Speichern → Schlussbericht**. Die Anker D18–D21/E32 decken die Korrekturen ab; den gemeldeten Mutationslauf 51/51 habe ich nicht erneut ausgeführt. Produktcode und dessen Gate-Stand ändern sich durch diese Runde nicht; `checks-g3` wurde nicht wiederholt.
+
+**Abnahmegrenze:** Das Agreement gilt der Werkzeugkorrektur. Die Prüfungen waren offline mit synthetischen Seiten-/Statusdaten; keine Browser, nativen Dienste, schweren Gates oder LAN-Änderungen wurden gestartet. VM-Trockenlauf, Fixture-Probe, instrumentierte R558-Wiederholung, Mac vor Merge und N100 vor main bleiben wie vereinbart offen. Eine positive Watchdog-Grenze bleibt bis zum eigenen Telemetriepaket unbelegt; dieses Paket ist nicht Gegenstand von R569.
+
+**Belege:** [Wiederholbare Proben](maschinentag.r569.codex-probes.py), [Ergebnisse](maschinentag.r569.codex-probe.json), [139 Tests](maschinentag.r569.codex-existing-tests.txt), [Quellstellen](maschinentag.r569.codex-source.txt), [Audit](maschinentag.r569.codex-audit.json), [Manifest](maschinentag.r569.codex-manifest.json).

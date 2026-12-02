@@ -1,0 +1,10 @@
+{
+  "review": "R569",
+  "files": {
+    "docs/reviews/maschinentag.r569.codex-audit.json": "95598b78bea330ab4d2f1da98b0a8440e35a8807248d551fca841d6d95e08012",
+    "docs/reviews/maschinentag.r569.codex-existing-tests.txt": "56038c3ba9673cfd589485fc6ae39aa5fd3bd8c8ced0da5baaa3134ea14831c7",
+    "docs/reviews/maschinentag.r569.codex-probe.json": "3e7b323a5fe8c44e0f2781d2bff0432c024dcc13772042cf72530f5b6c77c1fd",
+    "docs/reviews/maschinentag.r569.codex-probes.py": "076e268e71ca646bf4600f97fffb0a76d127645ea2f33b5860e80b5995c3322c",
+    "docs/reviews/maschinentag.r569.codex-source.txt": "d59e9ff9d589a32f9aac533b4bcf021f01a832c48f8c1431623700fee0fe11a3"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "review": "R569",
+  "verdict": "agreement",
+  "base": "d46f55e4",
+  "head": "f7e6e812d09c459b99f8239e2511c39658b9da98",
+  "request_document": "4b5fab63147745292acd635a5033880b0c749132",
+  "time": "2026-12-02T00:09:21.898535+00:00",
+  "closed": [
+    "MT-I89 B storage rest from R568"
+  ],
+  "tests": "139 existing tests PASS; original 8 R568 round trips now all agree; unknown-to-read ordering (empty and HB-WAKE), conflicting-marker precedence, and exclusive claims of empty/used/file/symlink paths PASS",
+  "test_command": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 -m pytest -q -p no:cacheprovider /tmp/codex-r569/test_guided.py /tmp/codex-r569/test_checks_guided.py",
+  "test_source_note": "Python sources extracted from f7e6e812. Fixtures from previous review evidence. Tests using absolute product sources were run with candidate worktree clean at f7e6e812. The Node test compiles actionTelemetry.ts with synthetic status/telemetry sinks.",
+  "probe_note": "Actual GatewayLogTail -> Session._evaluate/write/save_trace -> report, synthetic page/status data. R568 probe adapted only for fixed source head and corrected expected outputs; extra reverse-order and exclusive-path cases.",
+  "reproduce": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 docs/reviews/maschinentag.r569.codex-probes.py --out /tmp/r569-replay",
+  "source_sha256": {
+    "docs/reviews/maschinentag.checks-guided.checks_guided.py": "e3f1ffa11ab406c9141d9f985d67a2a2cc834cd6d98c6cc630d16a35addebf41",
+    "docs/reviews/maschinentag.checks-guided.guided_report.py": "f826748815df188e85b8b6fd1aca7c5dfbc7754e6358180e2fea618939139e8a",
+    "docs/reviews/maschinentag.checks-guided.test_checks_guided.py": "46b28ae854375a9e2a89b5539be0b145c30be5dd3239553cc7e7447f2e643742",
+    "docs/reviews/maschinentag.checks-guided.test_guided.py": "050a157303e4cf0c81f901d071558b945019ae57a3e72799ade8c3917d2ad74d",
+    "docs/reviews/maschinentag.checks-guided.mutations_guided.py": "a56306027a739495828ecda0339ce18539ede7a0850734a501664b5b9a8beae1"
+  },
+  "gate": "checks-g3 not rerun; no product changes in reviewed delta",
+  "mutations": "D18-D21/E32 reviewed; builder reports 51/51 red; no independent mutation rerun",
+  "not_executed": [
+    "browser",
+    "native",
+    "heavy gate",
+    "LAN changes",
+    "VM stand-in/fixture",
+    "R558 instrumented repeat",
+    "Mac/N100 acceptance",
+    "separate watchdog telemetry package"
+  ]
+}

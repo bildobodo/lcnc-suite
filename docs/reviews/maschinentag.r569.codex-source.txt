@@ -1,0 +1,91 @@
+f7e6e812d09c459b99f8239e2511c39658b9da98:docs/reviews/maschinentag.checks-guided.checks_guided.py
+476:     def save_trace(self, boots: list[dict], hb_lines: list[str]) -> None:
+477:         """The run's own copy: the processes' boot records (the monotonic
+478:         anchors) and every record read since the session began; the
+479:         gateway's [HB…] lines of the session; the watchdog log's reads; the
+480:         driver's own status frames (a run phase's proof)."""
+481:         self.out.mkdir(parents=True, exist_ok=True)
+482:         with open(self.out / "trace.ndjson", "w") as f:
+483:             for r in boots + self.tail.records:
+484:                 f.write(json.dumps(r) + "\n")
+485:         (self.out / "logs").mkdir(exist_ok=True)
+486:         if self.wdtail:
+487:             (self.out / "watchdog_reads.json").write_text(json.dumps({"head": self.wdtail.head, "reads": self.wdtail.reads}))
+488:         (self.out / "driver_status.json").write_text(json.dumps(self.frames()))
+489:         # the gateway log as read: its lines when every read succeeded — else
+490:         # no gateway.log (the report then says the events are unknown)
+491:         # ONE of the two, the other removed: a run's source status is never
+492:         # mixed with an earlier one's (R568 — the run folder is fresh anyway,
+493:         # claim_out; this keeps a forced reuse consistent)
+494:         src = self.gwlog.source() if self.gwlog else hb_lines
+495:         log, unread = self.out / "logs" / "gateway.log", self.out / "logs" / "gateway.log.unread"
+496:         if src is not None:
+497:             unread.unlink(missing_ok=True)
+498:             log.write_text("\n".join(src) + "\n")
+499:         else:
+500:             log.unlink(missing_ok=True)
+501:             unread.write_text((self.gwlog.why if self.gwlog else "not read") + "\n")
+502: 
+
+813: def claim_out(out: Path) -> Path:
+814:     """The run folder, created EXCLUSIVELY for this session (R568): an
+815:     existing one — empty or not — is refused before anything starts, so the
+816:     artefacts of two runs (a session, a trace, an old gateway log) never mix."""
+817:     out = Path(out)
+818:     try:
+819:         out.parent.mkdir(parents=True, exist_ok=True)
+820:         out.mkdir(exist_ok=False)
+821:     except FileExistsError:
+822:         raise Refused(f"the run folder {out} exists — a session writes only into a new one") from None
+823:     return out
+824: 
+825: 
+826: def candidate_build(tree: Path) -> Optional[str]:
+
+880:     if a.cmd == "prepare":
+881:         print(f"move the LAN sim to the candidate (lan_move takes the heavy lock itself, wait=0):\n"
+882:               f"  {WT}/lcnc-gateway/.venv/bin/python3 -I {LAN_MOVE} {a.from_head or '<the LAN head>'} {a.candidate} <out.json>\n"
+883:               f"then build its frontend in the LAN tree (production, WEBUI_DEV=0) before the session.")
+884:         return 0
+885:     if a.cmd == "restore":
+886:         print(f"  {WT}/lcnc-gateway/.venv/bin/python3 -I {LAN_MOVE} {a.candidate} {a.back} <out.json>")
+887:         return 0
+888:     out = claim_out(Path(a.out))      # before the lock and anything else: a new folder or nothing
+889:     sys.path.insert(0, str(WT / "scripts"))
+890:     from test_support.heavy_lock import heavy_lock
+891:     from test_support import live_target as lt
+892:     with heavy_lock(f"checks_guided {a.candidate[:8]}", wait=a.lock_wait):
+893:         host, pre = preconditions(a.candidate, a.lock_wait)
+894:         tree = Path(pre["tree"])
+895:         build = candidate_build(tree)
+896:         if build is None:
+897:             raise Refused(f"no production build in {tree}/lcnc-webui/dist")
+898:         token = (lt.ini_values(Path(pre["ini"]).read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+899:         log_dir = Path(a.log_dir) if a.log_dir else tree / "runlogs"
+900:         trace_path = log_dir / "trace.ndjson"
+
+f7e6e812d09c459b99f8239e2511c39658b9da98:docs/reviews/maschinentag.checks-guided.guided_report.py
+739: 
+740: def report(run: Path) -> dict:
+741:     session = json.loads((run / "session.json").read_text())
+742:     trace_path = next((p for p in (run / "trace.ndjson", run / "logs" / "trace.ndjson") if p.exists()), None)
+743:     if trace_path is None:
+744:         return {"error": "no trace"}
+745:     trace = read_trace(trace_path)
+746:     gwlog = run / "logs" / "gateway.log"
+747:     # the gateway log as the driver read it; absent = not read (never "no
+748:     # events"); the driver's `.unread` marker ALWAYS wins over a log file
+749:     # beside it (R568 — a folder written by hand, a forced reuse)
+750:     if (run / "logs" / "gateway.log.unread").exists() or not gwlog.exists():
+751:         hb = None
+752:     else:
+753:         hb = [l for l in gwlog.read_text(errors="replace").splitlines() if l.startswith("[HB")]
+754:     wdf = run / "watchdog_reads.json"
+755:     wd = {**json.loads(wdf.read_text()), "trace": trace} if wdf.exists() else None
+756:     dsf = run / "driver_status.json"
+757:     frames = json.loads(dsf.read_text()) if dsf.exists() else []
+758:     out = {"session": {k: session.get(k) for k in ("device", "build", "target", "started")}, "phases": [], "actions": []}
+759:     # a browser row over the trace's line cap is replaced by a stub without
+760:     # its fields (lcnc_trace._MAX_LINE_BYTES): named, never silent
+761:     trunc = [r for r in trace if str(r.get("tag", "")).startswith("browser.") and r.get("truncated")]
+
