@@ -1,0 +1,131 @@
+{
+  "head": "9c40bc019f4413f3972cf90a8dfa88f4b43bd6f0",
+  "synthetic": true,
+  "restore_proofs": {
+    "control": {
+      "recorded_unit": {
+        "ExecStart": [
+          "/tree/lcnc-suite",
+          "/sim/test.ini"
+        ],
+        "WorkingDirectory": "/sim",
+        "Environment": [
+          "LCNC_WEBUI_DEV=1"
+        ]
+      },
+      "returned_unit": {
+        "ExecStart": [
+          "/tree/lcnc-suite",
+          "/sim/test.ini"
+        ],
+        "WorkingDirectory": "/sim",
+        "Environment": [
+          "LCNC_WEBUI_DEV=1"
+        ]
+      },
+      "proof_reasons": []
+    },
+    "production_env_not_restored": {
+      "recorded_unit": {
+        "ExecStart": [
+          "/tree/lcnc-suite",
+          "/sim/test.ini"
+        ],
+        "WorkingDirectory": "/sim",
+        "Environment": [
+          "LCNC_WEBUI_DEV=1"
+        ]
+      },
+      "returned_unit": {
+        "ExecStart": [
+          "/tree/lcnc-suite",
+          "/sim/test.ini"
+        ],
+        "WorkingDirectory": "/sim",
+        "Environment": [
+          "LCNC_WEBUI_DEV=0"
+        ]
+      },
+      "proof_reasons": []
+    },
+    "wrong_working_directory": {
+      "recorded_unit": {
+        "ExecStart": [
+          "/tree/lcnc-suite",
+          "/sim/test.ini"
+        ],
+        "WorkingDirectory": "/sim",
+        "Environment": [
+          "LCNC_WEBUI_DEV=1"
+        ]
+      },
+      "returned_unit": {
+        "ExecStart": [
+          "/tree/lcnc-suite",
+          "/sim/test.ini"
+        ],
+        "WorkingDirectory": "/elsewhere",
+        "Environment": [
+          "LCNC_WEBUI_DEV=1"
+        ]
+      },
+      "proof_reasons": []
+    },
+    "wrong_command": {
+      "recorded_unit": {
+        "ExecStart": [
+          "/tree/lcnc-suite",
+          "/sim/test.ini"
+        ],
+        "WorkingDirectory": "/sim",
+        "Environment": [
+          "LCNC_WEBUI_DEV=1"
+        ]
+      },
+      "returned_unit": {
+        "ExecStart": [
+          "/elsewhere/lcnc-suite",
+          "/sim/test.ini"
+        ],
+        "WorkingDirectory": "/sim",
+        "Environment": [
+          "LCNC_WEBUI_DEV=1"
+        ]
+      },
+      "proof_reasons": [
+        "lcnc-sim-gates runs another command than recorded"
+      ]
+    }
+  },
+  "sample_evidence": {
+    "ShardWord_fields": [
+      "shard",
+      "instance",
+      "gen",
+      "wseq",
+      "wt",
+      "progress",
+      "state"
+    ],
+    "progress_word_format": "[wseq, wt-base, rx-base, progress, optional state]",
+    "sample_policy_sites": [
+      {
+        "line": 2816,
+        "text": "if (done > maxSamples && !budgetExceeded) {"
+      },
+      {
+        "line": 2818,
+        "text": "coarsened = true;  // honest: from here on, fixed EXPLORE steps"
+      },
+      {
+        "line": 3016,
+        "text": "if (budgetExceeded) step = Math.min(step, EXPLORE);"
+      },
+      {
+        "line": 3019,
+        "text": "if (done > maxSamples * 4) {   // hard runaway backstop \u2014 said, never silent"
+      }
+    ],
+    "claim": "No per-shard sample counter in the current progress words; maxSamples also changes step selection before the hard stop."
+  }
+}

@@ -1,0 +1,235 @@
+R571 source excerpts at 9c40bc019f4413f3972cf90a8dfa88f4b43bd6f0
+
+lcnc-webui/src/ThreeViewer.vue
+3738: function _colProgressEnd() {
+3739:   clearInterval(_colClkTimer);
+3740:   _colClkTimer = undefined;
+3741:   _colProgress.reset();
+3742: }
+3743: 
+3744: function _colGetWorker(): Worker {
+3745:   if (!_colWorker) {
+3746:     const w = new Worker(new URL("./viewer/collisionWorker.ts", import.meta.url), { type: "module" });
+3747:     _colWorker = w;
+3748:     _colModelSent = null;   // a fresh worker holds no model
+3749:     _colProgressEnd();      // a new worker: its instances start afresh
+3750:     _colClkExchange(w);
+3751:     _colClkTimer = setInterval(() => _colClkExchange(w), CLK_EVERY_MS);
+3752:     _colWorker.onmessage = (ev: MessageEvent) => {
+3753:       // a terminated worker's late word (the simulation switched off) is no one's
+3754:       if (_colWorker !== w) return;
+3755:       const m = ev.data as ColMessage;
+3756:       // the instances' own words, the expected set and the clock answers
+3757:       // (plan guided v3 §3, v4 §2): telemetry only, before anything else
+3758:       if (m.word) { _colProgress.noteWord(m.id, m.word); return; }
+3759:       if (m.expect) { _colProgress.noteExpect(m.id, m.expect); return; }
+3760:       if (m.clkReply) { _colProgress.noteClkReply(m.clkReply); return; }
+3761:       // a witness check's slices, whatever became of its request (Codex R185)
+3762:       if (m.witness) { _colNoteWitness(m.id, m.witness); return; }
+3763:       // its shards' regular compute ends (plan checks v3 §3.1)
+3764:       if (m.computeEnd) { _colNoteComputeEnd(m.id, m.computeEnd); return; }
+3765:       // a worker instance's word for the join (P2b-1), named by its shard
+3766:       if (m.model) { _colNoteModel(m.id, m.model, m.shard ?? null); return; }
+3767:       if (m.result && !m.stopped && _colWitnessReqs.has(m.id)) _witPush(_colWitLog.results, { request: m.id, recv: performance.now() });
+3768:       const mine = m.id === _colReqId || (!!_colSide && m.id === _colSide.id);
+
+4458:                                           // P2b-1, the join: the model generation and the shards allowed
+4459:                                           model_gen: req.modelGen, max_shards: req.msg.maxShards ?? null,
+4460:                                           // the measurement's lifted backstop, when the diag seam set it (deviation 15)
+4461:                                           max_samples: req.msg.options.maxSamples ?? null });
+4462:   try {
+4463:     timeSpan("col_post", () => _colGetWorker().postMessage(req.msg, req.transfer));
+4464:     // the request's kind is noted AFTER the post: a worker created by this
+4465:     // post resets the telemetry (its instances start afresh), which would
+4466:     // drop a note made before it; no word can arrive before this task ends
+4467:     _colProgress.noteRequest(id, run?.gen != null ? "run" : "idle", run?.gen ?? null);
+4468:     _colReqMeta = { ..._colReqMeta!, copies: req.copies, transferred: req.transfer.length,
+4469:                     detached: req.transfer.filter(b => b.byteLength === 0).length };
+4470:     _colModelSent = req.modelKey;   // the worker now holds (or is building) this model
+4471:     _colApplyDiagHold();
+4472:   } catch (err) {
+
+lcnc-webui/src/viewer/collisionWorker.ts
+129:  *  time on THAT worker's clock (timeOrigin + now). `shard`: the pool's index
+130:  *  (null: this worker alone), `gen` the contact generation. Never a side
+131:  *  run's. Telemetry only: nothing waits for it, nothing reads it back. */
+132: export type WordState = "computing" | "ended" | "parked" | "cancelled" | "failed";
+133: export interface ShardWord { shard: number | null; instance: string; gen: number | null; wseq: number; wt: number;
+134:   progress: number; state: WordState }
+135: /** The shard set a main request expects (posted when its run begins: the
+136:  *  pool's k, or 1 for this worker alone — a fall back to this core is a new
+137:  *  set under the same request id). */
+138: export interface ShardExpect { k: number; instance: string; gen: number | null }
+139: /** One clock exchange (plan guided v4 §2, Codex R565 Q-G6): the page sends
+140:  *  `clk` with its exchange id; every instance answers with its own stamp
+
+lcnc-webui/src/viewer/collisionProgress.ts
+1: // The check's per-shard progress on the page (plan guided v2 §1, v3 §3,
+2: // v4 §2; Codex R563–R565) — passive product telemetry, always on, the same
+3: // in a baseline and a check.
+4: //
+5: // Each collision-worker instance posts its OWN word per real slice of a main
+6: // run (`ShardWord`: own counter `wseq`, source time `wt` on that worker's
+7: // clock, identity {shard, instance, gen}, state); the coordinator forwards
+8: // every new word. This module keeps every word the page RECEIVED (its
+9: // receipt `rx` on the page clock, the clock of the `viewer.perf` rows:
+10: // performance.timeOrigin + performance.now()) and emits
+11: // `browser.collision.progress` rows, coalesced to at most one flush per
+12: // COALESCE_MS by a one-shot timer the first new word arms — a row never
+13: // repeats a word and lists EVERY word since the last row (wseq, wt, rx).
+14: // The expected shard set rides each row (a shard not heard from is
+15: // `missing`; a set the request replaced is `replaced`).
+16: //
+17: // The source time of a word is related to the page clock by a clock
+18: // exchange PER INSTANCE (`ClockRelations`): every CLK_EVERY_MS the page sends
+19: // `{clk: n}` at p0 and receives each instance's stamp `w` at p1 — the
+20: // coordinator forwards to its shards, the whole forwarding inside
+21: // [p0, p1] — so θ = worker − page ∈ [w − p1, w − p0] (± CLK_SLACK_MS),
+22: // intersected per instance; an empty intersection is a contradiction:
+23: // counted, and the relation starts anew (a new generation). An answer is
+24: // matched by its exchange id and names its instance: an old answer never
+25: // binds a replacement. The raw exchanges go out too
+26: // (`browser.collision.clock`): the evaluator fixes a phase's relation from
+27: // them itself (Codex R565). A clock exchange is never a word and never
+28: // drives, continues or holds a sweep.
+29: //
+30: // Nothing here is posted to the worker but the exchange; nothing waits for
+31: // anything; a stop never passes through here.
+32: import type { ClkReply, ShardExpect, ShardWord, WordState } from "./collisionWorker";
+33: 
+34: export const COALESCE_MS = 250;
+35: export const CLK_EVERY_MS = 5000;
+
+lcnc-webui/src/viewer/collision.ts
+2810:             && ((done & (SAMPLES_PER_YIELD - 1)) === 0 || clock() - lastYield >= yieldMs)) {
+2811:           if (overBudget()) { truncated = { covered: frac(sweptTo), reason: "time" }; break outer; }
+2812:           if ((yield frac(sweptTo)) === true) { aborted = true; break outer; }
+2813:           lastYield = clock(); holeSince = 0;
+2814:         }
+2815:         interpPose(i, (s - c0) / L);
+2816:         if (done > maxSamples && !budgetExceeded) {
+2817:           budgetExceeded = true;
+2818:           coarsened = true;  // honest: from here on, fixed EXPLORE steps
+2819:         }
+2820:         let step = s1 - s;
+2821:         for (let pi = 0; pi < pairs.length; pi++) {
+2822:           if (skipPair[pi] || (segUnknown && pairTool[pi])) continue;
+2823:           if (sSafe[pi]! > s + 1e-9) {
+
+3010:         if (sink?.full) {
+3011:           // the contact store's budget is spent: stop and say from where
+3012:           // (plan 2.4, Codex R118 Q3) — never a silent cut
+3013:           truncated = { covered: frac(Math.min(sink.failAt, s)), reason: "budget" };
+3014:           break outer;
+3015:         }
+3016:         if (budgetExceeded) step = Math.min(step, EXPLORE);
+3017:         if (s >= s1 - 1e-9) break;
+3018:         s = Math.min(s1, s + Math.max(step, MIN_ADV));
+3019:         if (done > maxSamples * 4) {   // hard runaway backstop — said, never silent
+3020:           truncated = { covered: frac(s), reason: "samples" };
+3021:           break outer;
+3022:         }
+3023:       }
+3024:       // Chunk done: what this chunk could have consumed of each carried
+3025:       // clearance since its last query (or since the chunk start).
+3026:       for (let pi = 0; pi < pairs.length; pi++) {
+3027:         if (skipPair[pi] || (segUnknown && pairTool[pi])) continue;
+3028:         if (inClear[pi]! > 0) {
+
+scripts/test_support/system_host.py
+70: 
+71:     # ── units ──
+72:     def unit(self, name):
+73:         out = subprocess.run(["systemctl", "--user", "show", name, "-p", "ExecStart", "-p", "WorkingDirectory",
+74:                               "-p", "Environment", "--no-pager"], capture_output=True, text=True, check=True).stdout
+75:         props = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+76:         return {"ExecStart": parse_exec_start(props["ExecStart"]), "WorkingDirectory": props.get("WorkingDirectory", ""),
+77:                 "Environment": props.get("Environment", "").split()}
+78: 
+79:     def is_active(self, name):
+80:         return subprocess.run(["systemctl", "--user", "is-active", "-q", name]).returncode == 0
+81: 
+82:     def stop(self, name):
+83:         subprocess.run(["systemctl", "--user", "stop", name], check=True)
+84: 
+85:     def start(self, name, spec):
+86:         subprocess.run(["systemctl", "--user", "reset-failed", name], capture_output=True)
+87:         cmd = ["systemd-run", "--user", f"--unit={name}", "-p", f"WorkingDirectory={settable_wd(spec['WorkingDirectory'])}"]
+88:         cmd += [f"-E{e}" for e in spec.get("Environment", [])]
+89:         subprocess.run(cmd + spec["ExecStart"], check=True, capture_output=True)
+90:         for _ in range(50):
+91:             if self.is_active(name):
+92:                 return
+93:             time.sleep(0.1)
+94:         raise RuntimeError(f"{name} is not active after its start")
+95: 
+96:     def wait_ready(self, timeout):
+
+scripts/test_support/restore_lan.py
+39: def record(host, units=UNITS) -> dict:
+40:     """The LAN instance before the take-over. A trip waiting for its
+41:     acknowledgement refuses the take-over: it is the operator's. No running
+42:     LAN instance (no linuxcncsvr, no launcher) refuses it too, by name —
+43:     there is nothing to take over or give back (package 4: it was a
+44:     TypeError, `Path(None)` in lan_trip)."""
+45:     if not host.lan_instance() or not host.gateway_ini():
+46:         raise TakeOverRefused("the LAN instance is not running — nothing to take over; start lcnc-sim-gates "
+47:                               "and run again")
+48:     trip = host.lan_trip()
+49:     if trip:
+50:         raise TakeOverRefused(f"the LAN instance has an unacknowledged trip ({trip}) — the operator's to acknowledge")
+51:     return {"units": {u: host.unit(u) for u in units if host.is_active(u)},
+52:             "ini": host.gateway_ini(), "head": host.tree_head(), "tree": host.tree_dir(),
+53:             "instance": list(host.lan_instance()), "at": time.time()}
+54: 
+55: 
+
+217:         if name != gateway_unit:
+218:             ready = host.wait_ready(READY_S) if ready is None else ready
+219:             if not ready:
+220:                 break
+221:         if host.is_active(name):
+222:             continue
+223:         try:
+224:             host.start(name, spec)
+225:         except Exception as e:  # noqa: BLE001 — a unit that did not start is a named reason
+226:             reasons.append(f"{name} did not start: {e}")
+227:     if not reasons and not (host.wait_ready(READY_S) if ready is None else ready):
+228:         reasons.append(f"the LAN gateway's /ready did not answer within {READY_S} s")
+229:     instance = list(host.lan_instance() or ())
+230:     if not reasons:
+231:         reasons += _proofs(host, pre, instance, since, earlier)
+232:     out = _outcome(host, reasons, instance, isolation, cleanup)
+233:     if earlier:
+234:         out["repeat_of"] = earlier.get("outcome")
+235:     elif first and out["outcome"] != "not_returned":
+236:         _write(first, out)
+237:     return out
+238: 
+239: 
+240: def _proofs(host, pre, instance, since, earlier=None) -> list[str]:
+241:     """Every current proof of the return. The first return needs a NEW
+242:     instance of the restored unit; a later one THAT instance, still running."""
+243:     reasons = []
+244:     gateway_unit = next(iter(pre["units"]))
+245:     if not instance:
+246:         reasons.append("no LinuxCNC instance found")
+247:     elif earlier is not None and instance != earlier.get("instance"):
+248:         reasons.append(f"the instance {instance} is not the one the restore returned ({earlier.get('instance')})")
+249:     elif earlier is None and instance[1:] == list(pre["instance"])[1:]:
+250:         reasons.append("the instance is the one recorded before the stop — not a new one")
+251:     elif not host.unit_owns(gateway_unit, instance[1]):
+252:         reasons.append(f"the instance {instance} does not belong to {gateway_unit}")
+253:     for name, spec in pre["units"].items():
+254:         if host.unit(name)["ExecStart"] != spec["ExecStart"]:
+255:             reasons.append(f"{name} runs another command than recorded")
+256:     if host.gateway_ini() != pre["ini"]:
+257:         reasons.append(f"the gateway runs {host.gateway_ini()}, recorded {pre['ini']}")
+258:     if host.tree_head() != pre["head"]:
+259:         reasons.append(f"the LAN tree's HEAD is {host.tree_head()}, recorded {pre['head']}")
+260:     if "bg-keepalive" in pre["units"] and not host.keepalive_heartbeat_since(since):
+261:         reasons.append("no fresh heartbeat of the recorded keepalive reached the returned gateway")
+262:     return reasons
+263: 
+264: 
+

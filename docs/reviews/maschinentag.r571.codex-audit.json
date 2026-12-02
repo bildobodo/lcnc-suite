@@ -1,0 +1,218 @@
+{
+  "review": "R571",
+  "request_head": "1514cb9c71ac47a1e9f244e8c05982e49b1321cc",
+  "head": "9c40bc019f4413f3972cf90a8dfa88f4b43bd6f0",
+  "base": "f7e6e812d09c459b99f8239e2511c39658b9da98",
+  "at": "2026-12-02T03:25:07.835886+00:00",
+  "verdict": "findings",
+  "parts": {
+    "built_code": "agreement",
+    "plan_v5": "findings"
+  },
+  "independent_tests": [
+    {
+      "kind": "guided evaluator and driver",
+      "passed": 156,
+      "exit": 0,
+      "seconds": 0.62,
+      "command": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 -m pytest -q -p no:cacheprovider /tmp/codex-r571/test_guided.py /tmp/codex-r571/test_checks_guided.py"
+    },
+    {
+      "kind": "settings ordering, fake LinuxCNC",
+      "passed": 17,
+      "exit": 0,
+      "command": "timeout 90s env PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider -p conftest test_settings_reconcile.py",
+      "cwd": "/home/cnc/lcnc-suite-checks/lcnc-gateway",
+      "sandbox": "approved isolated execution; initial sandbox attempt stalled after seven cases and was interrupted, no diagnostic conclusion"
+    }
+  ],
+  "plan_findings": [
+    {
+      "id": "MT571-01",
+      "priority": "P2",
+      "source": "plan v5 section 1, third proposal bullet",
+      "issue": "Per-shard production-cap duration is not supported by progress telemetry; it has no sample counter and maxSamples alters the sampling policy before the hard stop."
+    },
+    {
+      "id": "MT571-02",
+      "priority": "P2",
+      "source": "plan v5 section 2 point 1; scripts/test_support/restore_lan.py:_proofs",
+      "issue": "Recorded environment and working directory are not checked by existing return proofs. Synthetic real-helper cases accept changed DEV mode and wrong working directory."
+    }
+  ],
+  "questions": {
+    "Q-G7": "Yes to an explicitly declared higher cap for the load acceptance, keeping the 20 s contract; no exact production-cap counterfactual from these progress rows.",
+    "Q-G8": "Yes to production serving on the LAN variant with a dedicated strict validator and proven return including environment and working directory; native confinement unchanged."
+  },
+  "tested_source_copies": {
+    "docs/reviews/maschinentag.checks-guided.guided_clock.py": {
+      "sha256": "613d51721303669ac0d32dc6d4a86ba88423b1eb6cc07b0c389c5c419269e370",
+      "test_copy_exact": true
+    },
+    "docs/reviews/maschinentag.checks-guided.guided_report.py": {
+      "sha256": "8be3bd9035226cdebc319064c96cb97d8149f91eedeb956bbcf2d5a944f15aab",
+      "test_copy_exact": true
+    },
+    "docs/reviews/maschinentag.checks-guided.checks_guided.py": {
+      "sha256": "e3f1ffa11ab406c9141d9f985d67a2a2cc834cd6d98c6cc630d16a35addebf41",
+      "test_copy_exact": true
+    },
+    "docs/reviews/maschinentag.checks-guided.test_guided.py": {
+      "sha256": "130bab2e96840cb165826ac061373c733f18b2c64ac2151e8afecfd81e25480e",
+      "test_copy_exact": true
+    },
+    "docs/reviews/maschinentag.checks-guided.test_checks_guided.py": {
+      "sha256": "bfcae69ad929c6da710f766f79e15f4581e62db2eae648826937f77dbfc97a34",
+      "test_copy_exact": true
+    },
+    "docs/reviews/maschinentag.checks-natives.checks_report.py": {
+      "sha256": "b08914972066eda396998e10338b4db9a6d2178ce2466dade8f194e68e8cf889",
+      "test_copy_exact": true
+    },
+    "docs/reviews/maschinentag.checks-natives.checks_native.py": {
+      "sha256": "92e33b1428b777fe5c78d96946619de4c34f6d0f627dd6d15dd0b870d28e7101",
+      "test_copy_exact": true
+    }
+  },
+  "inspected_artifacts": {
+    "/home/cnc/gate-tmp/checks-8.json": {
+      "sha256": "53fc11a6398f64a9debc6488bfcb0af26e39ce1b65abe353e4f5c1acbd987ce1",
+      "bytes": 32030
+    },
+    "/home/cnc/gate-tmp/checks-8.logs/backend/report.json": {
+      "sha256": "330a9c871fdb713da8e887358e8daeabe4e67147e506aafe53b82f538e6c3aa7",
+      "bytes": 2198
+    },
+    "/home/cnc/claude-work/checks/firstreq/red.log": {
+      "sha256": "b6315a1a683bded34e255103d232d08542db53ee29b6027a799a7acb3246fd25",
+      "bytes": 3196
+    },
+    "/home/cnc/claude-work/checks/firstreq/green.log": {
+      "sha256": "b898023e91c0ff3ae71a128db4522b76ce3729effeb17094645a509885749071",
+      "bytes": 239
+    },
+    "/home/cnc/claude-work/checks/firstreq/ThreeViewer.fixed.vue": {
+      "sha256": "a0a09e310579553b1874a41ec436c8a49a41ab778e02b7cf26f56f7f601f4162",
+      "bytes": 358623
+    }
+  },
+  "gate": {
+    "head": "092991c08369cdb2059ea4468c8f4ecdc417d439",
+    "verdict": "FAIL",
+    "check_summary": [
+      {
+        "name": "selection-guards",
+        "status": "PASS"
+      },
+      {
+        "name": "lint",
+        "status": "PASS"
+      },
+      {
+        "name": "build",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "tests": 3715,
+        "passed": 3715,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "name": "backend",
+        "status": "FAIL"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-listing",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-selected",
+        "status": "PASS",
+        "tests": 550,
+        "passed": 550,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 550
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "tests": 106,
+        "passed": 106,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 106
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      }
+    ],
+    "repeat_at_reviewed_head": "pending, not run by reviewer"
+  },
+  "limits": [
+    "No browser or native session rerun by reviewer. Existing red/green browser evidence inspected; fixed source exactly equals candidate.",
+    "The restore probe executes only the real _proofs function on a synthetic host, no systemd or LAN actions.",
+    "Visible acceptance and plan section 1/2 implementation remain pending.",
+    "No production changes made."
+  ]
+}

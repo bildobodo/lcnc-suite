@@ -1,0 +1,36 @@
+{
+  "review": "R571",
+  "head": "9c40bc019f4413f3972cf90a8dfa88f4b43bd6f0",
+  "files": [
+    {
+      "path": "docs/reviews/maschinentag.r571.codex-audit.json",
+      "sha256": "91c440311be5ca428cf440094a628e841ecfd869f67b5604dd1c95ee9cce33a5",
+      "bytes": 7066
+    },
+    {
+      "path": "docs/reviews/maschinentag.r571.codex-evaluator-tests.txt",
+      "sha256": "eda70b9487f65466a6438a0822c62e442b588d805f4322b0faa8d31c1cc8375d",
+      "bytes": 260
+    },
+    {
+      "path": "docs/reviews/maschinentag.r571.codex-probe.json",
+      "sha256": "5346d207463c289feb0781f61280889f6b7034c3cb7a11d9bc75058a50f28cde",
+      "bytes": 3103
+    },
+    {
+      "path": "docs/reviews/maschinentag.r571.codex-probes.py",
+      "sha256": "e1bd7d3f9449d3e61cee98fab62899cc4cbc6caf8f79cc7cca05d6d00ab9b3c4",
+      "bytes": 4018
+    },
+    {
+      "path": "docs/reviews/maschinentag.r571.codex-settings-tests.txt",
+      "sha256": "6080c0d1dda37db89c93432f45186a316ae75d0c0bf06d14ecf10ae3f62ba0c6",
+      "bytes": 458
+    },
+    {
+      "path": "docs/reviews/maschinentag.r571.codex-source.txt",
+      "sha256": "32165f8a71ffe16883c0a4de5ccad18c5ddd83c02cda48acf35f321dc4bb9ab5",
+      "bytes": 13686
+    }
+  ]
+}
