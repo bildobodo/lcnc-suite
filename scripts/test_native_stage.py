@@ -191,8 +191,10 @@ class FakeHost:
     the tree's HEAD, the hashes of the operator's files, the trip state."""
 
     def __init__(self):
-        self.units = {"lcnc-sim-gates": {"ExecStart": ["/usr/bin/env", "linuxcnc", "lan.ini"], "WorkingDirectory": "/cfg"},
-                      "bg-keepalive": {"ExecStart": ["/py", "keepalive.py", "lan.ini"], "WorkingDirectory": "/"}}
+        self.units = {"lcnc-sim-gates": {"ExecStart": ["/usr/bin/env", "linuxcnc", "lan.ini"], "WorkingDirectory": "/cfg",
+                                         "Environment": ["HOME=/home/x", "PATH=/usr/bin"]},
+                      "bg-keepalive": {"ExecStart": ["/py", "keepalive.py", "lan.ini"], "WorkingDirectory": "/", "Environment": []}}
+        self.serving = "dev"             # what GET / says (SystemHost.serving_mode)
         self.active = {"lcnc-sim-gates": True, "bg-keepalive": True}
         self.instance = ("linuxcncsvr", 100, 5000)       # (name, pid, start ticks)
         self.head = "abc"
@@ -266,6 +268,7 @@ class FakeHost:
     def file_hashes(self): return dict(self.hashes)
     def lan_trip(self): return self.trip
     def keepalive_heartbeat_since(self, t): return self.heartbeat_seen
+    def serving_mode(self): return self.serving
 
 
 def test_a_complete_restore_proves_every_point():
@@ -276,6 +279,158 @@ def test_a_complete_restore_proves_every_point():
     assert out["outcome"] == "complete" and out["isolation"] == [], out
     assert h.started == ["lcnc-sim-gates", "bg-keepalive"]
     assert out["instance"] != pre["instance"], "a new LinuxCNC instance"
+
+
+# ── Codex R571 MT571-02: the return is proven by command, environment,
+# directory and serving mode — the guided take's LCNC_WEBUI_DEV=0 under the
+# same command was no return the old proof could see ──
+class _TakeHost(FakeHost):
+    """A start that applies what a wrong return would leave: an extra
+    environment entry, another directory, another serving mode."""
+
+    def __init__(self, env_extra=(), wd=None, serving_after=None):
+        super().__init__()
+        self.env_extra, self.wd, self.serving_after = list(env_extra), wd, serving_after
+
+    def start(self, name, spec):
+        super().start(name, spec)
+        u = dict(self.units[name])
+        if name == "lcnc-sim-gates":
+            u["Environment"] = list(u.get("Environment") or []) + self.env_extra
+            if self.wd is not None:
+                u["WorkingDirectory"] = self.wd
+            if self.serving_after is not None:
+                self.serving = self.serving_after
+        self.units[name] = u
+
+
+def _returned(h):
+    pre = rl.record(h)
+    rl.stop_lan(h, pre)
+    return pre, rl.restore(h, pre)
+
+
+def test_r571_the_correct_return_compares_and_records_the_serving_mode():
+    pre, out = _returned(_TakeHost())
+    assert pre["serving"] == "dev" and out["outcome"] == "complete" and out["serving"] == "dev", out
+
+
+def test_r571_a_take_override_left_on_the_recorded_unit_is_no_return():
+    pre, out = _returned(_TakeHost(env_extra=["LCNC_WEBUI_DEV=0"]))
+    assert out["outcome"] == "not_returned", out
+    assert any("another environment" in r and "LCNC_WEBUI_DEV" in r for r in out["reasons"]), out["reasons"]
+    assert not any("=0" in r for r in out["reasons"]), "a reason names the key, never its value"
+
+
+def test_r571_the_active_path_a_unit_still_running_with_the_override_is_no_return():
+    """restore does not restart a running unit — the proof must catch it."""
+    h = FakeHost()
+    pre = rl.record(h)
+    h.units["lcnc-sim-gates"] = {**h.units["lcnc-sim-gates"],
+                                 "Environment": h.units["lcnc-sim-gates"]["Environment"] + ["LCNC_WEBUI_DEV=0"]}
+    h.instance = ("linuxcncsvr", 555, 9555)       # running, a new instance, the record's command
+    h.serving = "production:index-abc.js"
+    out = rl.restore(h, pre)
+    assert h.started == [], "nothing restarted: both units were active"
+    assert out["outcome"] == "not_returned", out
+    assert any("LCNC_WEBUI_DEV" in r for r in out["reasons"]) and any("serves production" in r for r in out["reasons"]), out
+
+
+def test_r571_another_working_directory_is_no_return():
+    pre, out = _returned(_TakeHost(wd="/elsewhere"))
+    assert out["outcome"] == "not_returned" and any("working directory" in r for r in out["reasons"]), out
+
+
+def test_r571_an_unreadable_unit_view_is_no_return():
+    class H(FakeHost):
+        reads = 0
+
+        def unit(self, name):
+            if self.started:        # after the return started the units
+                raise RuntimeError("systemctl show failed")
+            return super().unit(name)
+    pre, out = _returned(H())
+    assert out["outcome"] == "not_returned" and any("could not be read" in r for r in out["reasons"]), out
+
+
+def test_r571_another_serving_mode_or_an_unread_one_is_no_return():
+    pre, out = _returned(_TakeHost(serving_after="production:index-abc.js"))
+    assert out["outcome"] == "not_returned" and any("serves production:index-abc.js, recorded dev" in r for r in out["reasons"]), out
+    class Unread(_TakeHost):
+        def serving_mode(self):
+            return None if self.started else "dev"
+    pre, out = _returned(Unread())
+    assert out["outcome"] == "not_returned" and any("could not be read at the return" in r for r in out["reasons"]), out
+
+
+def test_r571_another_command_stays_a_reason():
+    h = FakeHost()
+    pre = rl.record(h)
+    rl.stop_lan(h, pre)
+    h.units["lcnc-sim-gates"] = {**h.units["lcnc-sim-gates"], "ExecStart": ["/usr/bin/env", "linuxcnc", "other.ini"]}
+    out = rl.restore(h, pre)
+    assert out["outcome"] == "not_returned" and any("another command" in r for r in out["reasons"]), out
+
+
+def test_r571_an_unreadable_serving_mode_refuses_the_take_over_before_anything():
+    h = FakeHost()
+    h.serving = None
+    with pytest.raises(rl.TakeOverRefused, match="serving mode could not be read"):
+        rl.record(h)
+    assert all(h.active.values()) and h.started == [], "nothing touched"
+
+
+def test_r571_a_record_of_older_code_is_not_compared_and_says_so():
+    h = _TakeHost(serving_after="production:index-abc.js")
+    pre = rl.record(h)
+    del pre["serving"]
+    rl.stop_lan(h, pre)
+    out = rl.restore(h, pre)
+    assert out["outcome"] == "complete" and out["serving"].startswith("not compared"), out
+
+
+def test_r571_serving_of_reads_only_what_the_page_says():
+    from test_support.system_host import serving_of
+    assert serving_of(404, "application/json", '{"detail":"Not Found"}') == "dev"
+    page = '<script type="module" crossorigin src="/assets/index-Ab12_c.js"></script><script>window.__LCNC_TOKEN__="x"</script>'
+    assert serving_of(200, "text/html; charset=utf-8", page) == "production:index-Ab12_c.js"
+    assert serving_of(200, "text/html", "<html>no bundle</html>") is None
+    assert serving_of(404, "text/html", "") is None
+    assert serving_of(500, "application/json", "") is None
+
+
+def test_r571_serving_mode_against_a_real_local_server():
+    import http.server
+    import threading
+    from test_support.system_host import SystemHost
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        mode = "dev"
+
+        def do_GET(self):
+            if Handler.mode == "dev":
+                body, ctype, code = b'{"detail":"Not Found"}', "application/json", 404
+            else:
+                body, ctype, code = b'<script src="/assets/index-Zz9.js"></script>', "text/html; charset=utf-8", 200
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    try:
+        host = SystemHost.__new__(SystemHost)
+        assert host.serving_mode(url=url) == "dev"
+        Handler.mode = "prod"
+        assert host.serving_mode(url=url) == "production:index-Zz9.js"
+    finally:
+        srv.shutdown()
+    assert host.serving_mode(url=url, tries=1) is None, "nothing answers: unread, never a mode"
 
 
 def test_the_keepalive_starts_only_once_the_returned_gateway_answers():

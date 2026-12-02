@@ -7,8 +7,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -16,6 +18,21 @@ from test_support.live_target import ini_values, read_procs
 
 READY_URL = "http://127.0.0.1:8000/ready"
 WS_URL = "ws://127.0.0.1:8000/ws"
+SERVE_URL = "http://127.0.0.1:8000/"
+
+
+def serving_of(status: int, content_type: str, body: str):
+    """What a gateway's `GET /` says about its serving mode (Codex R571
+    MT571-02): no page (404, FastAPI's JSON) = "dev" (WEBUI_DEV = 1: Vite
+    serves the page); a page naming its bundle = "production:<index-*.js>";
+    anything else None — unread, never a guess. The page carries the token:
+    only the bundle's NAME leaves this function."""
+    if status == 404 and content_type.startswith("application/json"):
+        return "dev"
+    if status == 200 and content_type.startswith("text/html"):
+        m = re.search(r'src="[^"]*/(index-[^"/]+\.js)"', body)
+        return f"production:{m.group(1)}" if m else None
+    return None
 
 
 def parse_exec_start(value: str) -> list[str]:
@@ -104,6 +121,23 @@ class SystemHost:
                 pass
             time.sleep(1)
         return False
+
+    def serving_mode(self, url=SERVE_URL, tries=3):
+        """The LAN gateway's serving mode (`serving_of`), up to `tries`
+        reads half a second apart; None when no read gave one."""
+        for i in range(tries):
+            try:
+                with urllib.request.urlopen(url, timeout=2) as r:
+                    mode = serving_of(r.status, r.headers.get("Content-Type", ""), r.read(65536).decode("utf-8", "replace"))
+            except urllib.error.HTTPError as e:
+                mode = serving_of(e.code, e.headers.get("Content-Type", "") if e.headers else "", "")
+            except (OSError, ValueError):
+                mode = None
+            if mode is not None:
+                return mode
+            if i + 1 < tries:
+                time.sleep(0.5)
+        return None
 
     # ── the instance ──
     def lan_instance(self):

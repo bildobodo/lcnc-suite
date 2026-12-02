@@ -48,9 +48,15 @@ def record(host, units=UNITS) -> dict:
     trip = host.lan_trip()
     if trip:
         raise TakeOverRefused(f"the LAN instance has an unacknowledged trip ({trip}) — the operator's to acknowledge")
+    # the serving mode the return must find again (Codex R571 MT571-02): a
+    # mode that cannot be read now could never be proven at the return —
+    # refused before anything is touched
+    serving = host.serving_mode()
+    if serving is None:
+        raise TakeOverRefused("the LAN gateway's serving mode could not be read (GET /) — nothing touched")
     return {"units": {u: host.unit(u) for u in units if host.is_active(u)},
             "ini": host.gateway_ini(), "head": host.tree_head(), "tree": host.tree_dir(),
-            "instance": list(host.lan_instance()), "at": time.time()}
+            "instance": list(host.lan_instance()), "serving": serving, "at": time.time()}
 
 
 def stop_lan(host, pre: dict) -> None:
@@ -230,6 +236,8 @@ def restore(host, pre: dict, state: dict | None = None, first: Path | None = Non
     if not reasons:
         reasons += _proofs(host, pre, instance, since, earlier)
     out = _outcome(host, reasons, instance, isolation, cleanup)
+    # a record of older code has no serving mode: not compared, and said so
+    out["serving"] = pre["serving"] if "serving" in pre else "not compared: the record has no serving mode (older code)"
     if earlier:
         out["repeat_of"] = earlier.get("outcome")
     elif first and out["outcome"] != "not_returned":
@@ -251,8 +259,30 @@ def _proofs(host, pre, instance, since, earlier=None) -> list[str]:
     elif not host.unit_owns(gateway_unit, instance[1]):
         reasons.append(f"the instance {instance} does not belong to {gateway_unit}")
     for name, spec in pre["units"].items():
-        if host.unit(name)["ExecStart"] != spec["ExecStart"]:
+        # the command, the environment and the directory the unit was
+        # recorded with (Codex R571 MT571-02: a take's LCNC_WEBUI_DEV=0 or
+        # another directory under the same command is no return); a view
+        # that cannot be read proves nothing. A reason names an environment
+        # KEY, never its value
+        try:
+            live = host.unit(name)
+        except Exception as e:  # noqa: BLE001 — an unread view is a named reason, never a pass
+            reasons.append(f"{name}: its unit could not be read ({type(e).__name__})")
+            continue
+        if live.get("ExecStart") != spec.get("ExecStart"):
             reasons.append(f"{name} runs another command than recorded")
+        if live.get("WorkingDirectory", "") != spec.get("WorkingDirectory", ""):
+            reasons.append(f"{name} runs in another working directory than recorded")
+        env_live, env_rec = set(live.get("Environment") or []), set(spec.get("Environment") or [])
+        if env_live != env_rec:
+            keys = sorted({e.split("=", 1)[0] for e in env_live ^ env_rec})
+            reasons.append(f"{name} runs with another environment than recorded ({', '.join(keys)})")
+    if "serving" in pre:
+        mode = host.serving_mode()
+        if mode is None:
+            reasons.append("the LAN gateway's serving mode could not be read at the return (GET /)")
+        elif mode != pre["serving"]:
+            reasons.append(f"the LAN gateway serves {mode}, recorded {pre['serving']}")
     if host.gateway_ini() != pre["ini"]:
         reasons.append(f"the gateway runs {host.gateway_ini()}, recorded {pre['ini']}")
     if host.tree_head() != pre["head"]:

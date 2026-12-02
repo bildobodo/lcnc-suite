@@ -22,7 +22,10 @@ Cases on the VM's REAL LinuxCNC, run by hand, never beside a gate:
 command line, never a bare `flock`: from the LAN stop the return is OWED and only the run's final restore,
 its unit's ExecStopPost, settles it; an unreadable marker keeps everyone out), records and stops the LAN sim, builds a run tree
 of the tested commit and a confined copy of the profile, checks it before the start, runs the cases and
-gives the LAN sim back (`restore_lan.py`, also the unit's ExecStopPost). Without a running LAN sim it
+gives the LAN sim back (`restore_lan.py`, also the unit's ExecStopPost; the return is proven by each recorded
+unit's command, environment — a reason names the key, never its value — and working directory, and by the
+gateway's serving mode recorded at the take, `GET /`: dev or production with its bundle; an unreadable view or
+mode is no return, a mode unreadable at the record refuses the take — Codex R571 MT571-02). Without a running LAN sim it
 refuses by name before touching anything (`native_run: refused — the LAN instance is not running`, a
 `report.json` with `verdict: REFUSED`; package 4 — it was a TypeError). It runs only as the user unit
 `native-run` — the command is in its docstring. Offline guards: `scripts/test_native_stage.py` (the
