@@ -1,0 +1,10 @@
+{
+  "review": "R568",
+  "files": {
+    "docs/reviews/maschinentag.r568.codex-audit.json": "289679589eb4e505cfe2fbf2e98b04b49357d6e3915558ab3cc67168aed7e577",
+    "docs/reviews/maschinentag.r568.codex-existing-tests.txt": "fdd67649bbef1564f9ab50cc38db2aa001b83d89bac5af292f6d274c2d42d14b",
+    "docs/reviews/maschinentag.r568.codex-probe.json": "afed2373ba728f46c957cd07f64870745c57009beb2283d94643e8c5c259d604",
+    "docs/reviews/maschinentag.r568.codex-probes.py": "946fcfeecea7d93e5415c89eac89e411346bc1e4235ddc5b2ffe65ea63cc2a7d",
+    "docs/reviews/maschinentag.r568.codex-source.txt": "ebe708460c97cc15873cdb0a29546ee419e3671eb6e3ad27359ea5105d7e69e5"
+  }
+}

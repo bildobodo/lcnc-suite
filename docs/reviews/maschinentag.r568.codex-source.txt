@@ -1,0 +1,144 @@
+d46f55e463e2e822bb7d9c1eeb598ffe9e0bfa6b:docs/reviews/maschinentag.checks-guided.checks_guided.py
+
+183: class GatewayLogTail:
+184:     """The gateway log's `[HB…]` lines (HB-WAKE / HB-STALL), read during the
+185:     session from its offset at the start — the SAME source the on-the-spot
+186:     judgement and the final report use (R567 MT-I89 rest B). A missing file,
+187:     another inode or a shorter file is a failed read: `ok` turns false for
+188:     good and the events stay unknown (never an empty set)."""
+189:     def __init__(self, path: Path):
+190:         self.path = path
+191:         self.lines: list[str] = []
+192:         self.ok = True
+193:         self.why: Optional[str] = None
+194:         try:
+195:             st = path.stat()
+196:             self.ino, self.off = st.st_ino, st.st_size
+197:         except OSError as e:
+198:             self.ino, self.off, self.ok, self.why = None, 0, False, f"no gateway log at the start ({type(e).__name__})"
+199: 
+200:     def poll(self) -> None:
+201:         if not self.ok:
+202:             return
+203:         try:
+204:             st = self.path.stat()
+205:             if st.st_ino != self.ino or st.st_size < self.off:
+206:                 self.ok, self.why = False, "the gateway log was rotated or truncated during the session"
+207:                 return
+208:             with open(self.path, "rb") as f:
+209:                 f.seek(self.off)
+210:                 data = f.read()
+211:             end = data.rfind(b"\n") + 1
+212:             self.off += end
+213:             self.lines += [l for l in data[:end].decode(errors="replace").splitlines() if l.startswith("[HB")]
+214:         except OSError as e:
+215:             self.ok, self.why = False, f"{type(e).__name__}: {e}"[:120]
+216: 
+217:     def source(self) -> Optional[list[str]]:
+218:         return list(self.lines) if self.ok else None
+219: 
+220: 
+221: # ── the operator ──
+222: class ChatOperator:
+
+476:     def save_trace(self, boots: list[dict], hb_lines: list[str]) -> None:
+477:         """The run's own copy: the processes' boot records (the monotonic
+478:         anchors) and every record read since the session began; the
+479:         gateway's [HB…] lines of the session; the watchdog log's reads; the
+480:         driver's own status frames (a run phase's proof)."""
+481:         self.out.mkdir(parents=True, exist_ok=True)
+482:         with open(self.out / "trace.ndjson", "w") as f:
+483:             for r in boots + self.tail.records:
+484:                 f.write(json.dumps(r) + "\n")
+485:         (self.out / "logs").mkdir(exist_ok=True)
+486:         if self.wdtail:
+487:             (self.out / "watchdog_reads.json").write_text(json.dumps({"head": self.wdtail.head, "reads": self.wdtail.reads}))
+488:         (self.out / "driver_status.json").write_text(json.dumps(self.frames()))
+489:         # the gateway log as read: its lines when every read succeeded — else
+490:         # no gateway.log (the report then says the events are unknown)
+491:         src = self.gwlog.source() if self.gwlog else hb_lines
+492:         if src is not None:
+493:             (self.out / "logs" / "gateway.log").write_text("\n".join(src) + "\n")
+494:         else:
+495:             (self.out / "logs" / "gateway.log.unread").write_text((self.gwlog.why if self.gwlog else "not read") + "\n")
+496: 
+497:     def write(self) -> None:
+498:         self.out.mkdir(parents=True, exist_ok=True)
+499:         tmp = self.out / "session.json.tmp"
+500:         tmp.write_text(json.dumps({"target": "vm", "device": self.device_id, "build": self.build, "started": self.started,
+501:                                    "page": self.page, "conn": self.conn, "breach": self.breach, "steps": self.steps},
+502:                                   indent=2, default=str))
+503:         tmp.replace(self.out / "session.json")
+504: 
+505:     # ── the on-the-spot judgement (R566 MT-I89) ──
+506:     def _evaluate(self, rec: dict) -> dict:
+507:         """guided_report's ONE judgement on what has been read so far — the
+508:         same sources as the final report: the trace, the gateway log's [HB…]
+509:         lines (unknown when not read: a problem, never an empty set), the
+510:         watchdog reads, the driver's frames (R567 MT-I89 rest B)."""
+511:         trace = self.boots + self.tail.records
+512:         step = {**rec, "page": self.page}
+513:         if rec.get("kind") == "action":
+514:             r = gr.action_from_sources(trace, step)
+515:             return {"status": "valid attempt" if r["measurement_valid"] else "not proven", "problems": r["why_not"], "action": r}
+516:         wd = {"head": self.wdtail.head, "reads": self.wdtail.reads, "trace": trace} if self.wdtail else None
+517:         hb = self.gwlog.source() if self.gwlog else None
+518:         ph = gr.phase_from_sources(trace, step, hb, wd, self.frames())
+519:         return {"status": ph.get("status"), "problems": ph.get("problems") or ([ph["why"]] if ph.get("why") else []),
+520:                 "targets": ph.get("targets")}
+
+864:               f"then build its frontend in the LAN tree (production, WEBUI_DEV=0) before the session.")
+865:         return 0
+866:     if a.cmd == "restore":
+867:         print(f"  {WT}/lcnc-gateway/.venv/bin/python3 -I {LAN_MOVE} {a.candidate} {a.back} <out.json>")
+868:         return 0
+869:     sys.path.insert(0, str(WT / "scripts"))
+870:     from test_support.heavy_lock import heavy_lock
+871:     from test_support import live_target as lt
+872:     out = Path(a.out)
+873:     with heavy_lock(f"checks_guided {a.candidate[:8]}", wait=a.lock_wait):
+874:         host, pre = preconditions(a.candidate, a.lock_wait)
+875:         tree = Path(pre["tree"])
+876:         build = candidate_build(tree)
+877:         if build is None:
+878:             raise Refused(f"no production build in {tree}/lcnc-webui/dist")
+879:         token = (lt.ini_values(Path(pre["ini"]).read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+880:         log_dir = Path(a.log_dir) if a.log_dir else tree / "runlogs"
+881:         trace_path = log_dir / "trace.ndjson"
+882:         # the processes' monotonic anchors and the pages' browser records,
+883:         # emitted at their start, before the session's tail begins
+884:         boots = [r for r in TraceTail(trace_path, from_end=False).poll() if r.get("tag") in ("boot", "boot.start", "browser.ws.client_env")
+885:                  or (r.get("tag") == "browser.mark" and r.get("mark") == "env")]
+
+d46f55e463e2e822bb7d9c1eeb598ffe9e0bfa6b:docs/reviews/maschinentag.checks-guided.guided_report.py
+
+715: def phase_from_sources(trace: list[dict], step: dict, hb_lines: Optional[list[str]], wd: Optional[dict],
+716:                        frames: list[dict]) -> dict:
+717:     """A phase attempt judged from the sources as read: the trace (boot
+718:     anchors included), the gateway log's [HB…] lines (None = not read: the
+719:     events are unknown, never an empty set), the watchdog reads, the
+720:     driver's frames. The driver judges on the spot and the final report
+721:     with THIS function — the same inputs give the same verdict."""
+722:     rows = page_rows(trace, step["page"])
+723:     if step.get("g0") is not None and step.get("g1") is not None:
+724:         step = {**step, "span_page": span_to_page(rows.get("viewer.perf", []), step["g0"], step["g1"])}
+725:     events = gateway_events(trace, hb_lines) if hb_lines is not None else None
+726:     return evaluate_phase(rows, step, events, wd, frames)
+
+739: 
+740: def report(run: Path) -> dict:
+741:     session = json.loads((run / "session.json").read_text())
+742:     trace_path = next((p for p in (run / "trace.ndjson", run / "logs" / "trace.ndjson") if p.exists()), None)
+743:     if trace_path is None:
+744:         return {"error": "no trace"}
+745:     trace = read_trace(trace_path)
+746:     gwlog = run / "logs" / "gateway.log"
+747:     # the gateway log as the driver read it; absent = not read (never "no events")
+748:     hb = [l for l in gwlog.read_text(errors="replace").splitlines() if l.startswith("[HB")] if gwlog.exists() else None
+749:     wdf = run / "watchdog_reads.json"
+750:     wd = {**json.loads(wdf.read_text()), "trace": trace} if wdf.exists() else None
+751:     dsf = run / "driver_status.json"
+752:     frames = json.loads(dsf.read_text()) if dsf.exists() else []
+753:     out = {"session": {k: session.get(k) for k in ("device", "build", "target", "started")}, "phases": [], "actions": []}
+754:     # a browser row over the trace's line cap is replaced by a stub without
+

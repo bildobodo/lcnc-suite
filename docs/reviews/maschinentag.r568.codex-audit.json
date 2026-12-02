@@ -1,0 +1,49 @@
+{
+  "review": "R568",
+  "verdict": "findings",
+  "base": "d8009568",
+  "head": "d46f55e463e2e822bb7d9c1eeb598ffe9e0bfa6b",
+  "request_document": "45485bc2b89ae7f5a4a949fabe2ce1119dc6a9c3",
+  "time": "2026-12-02T00:04:36.949015+00:00",
+  "closed": [
+    "MT-I84 rest",
+    "MT-I87 rest",
+    "MT-I89 rest A"
+  ],
+  "remaining": [
+    "MT-I89 rest B: reused output directory retains previous gateway.log after current read fails; final report ignores gateway.log.unread"
+  ],
+  "tests": "129 existing Python tests PASS; 8 offline source/persistence/report cases: 6 controls agree, 2 counterexamples reproduce onsite not proven -> final valid attempt",
+  "existing_tests_command": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 -m pytest -q -p no:cacheprovider /tmp/codex-r568/test_guided.py /tmp/codex-r568/test_checks_guided.py",
+  "existing_tests_sources": "Extracted from reviewed head; fixtures from request document; tests referencing live worktree use the unchanged clean candidate d46f55e4. Actual actionTelemetry.ts compiled by Node with fake sinks, actual watchdog print function isolated. No browser/native process.",
+  "reproduce": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3 docs/reviews/maschinentag.r568.codex-probes.py --out /tmp/r568-replay",
+  "probe": "Actual GatewayLogTail, Session._evaluate/write/save_trace and guided_report.report. Synthetic trace/status fixtures. Reused folders first written by a successful prior Session, never manually forged gateway log artifacts.",
+  "source_sha256": {
+    "docs/reviews/maschinentag.checks-guided.checks_guided.py": "a09a0f485f3c0a414b74bc2551f92112518128beb028fced4ced57bd4b933efe",
+    "docs/reviews/maschinentag.checks-guided.guided_report.py": "2f359bcc0b4ed47d10f95e9974dd02fe9df791e37f1031062daafae817163d43",
+    "docs/reviews/maschinentag.checks-guided.guided_clock.py": "613d51721303669ac0d32dc6d4a86ba88423b1eb6cc07b0c389c5c419269e370",
+    "docs/reviews/maschinentag.checks-guided.test_guided.py": "050a157303e4cf0c81f901d071558b945019ae57a3e72799ade8c3917d2ad74d",
+    "docs/reviews/maschinentag.checks-guided.test_checks_guided.py": "6db5df669ce95f8012c4113a8b461518c8e631edc5eebfe05d25eb30015f2e29",
+    "docs/reviews/maschinentag.checks-guided.mutations_guided.py": "a8efc9a36b63a4686aab11d8dafd90776f4a3d737bfd66ee809d5051b4df825d",
+    "lcnc-webui/src/actionTelemetry.ts": "1e3a813678cf76560aaca237c966aa3e8c930f0eeb81d2711812e0b6a61fa5ba",
+    "lcnc-gateway/hal_watchdog.py": "306b5c7dc4aa9371ce12063c2a83e24ea9d396fd91ff7c9130cda63c9eb04f1d",
+    "scripts/test_support/live_session.py": "27ee36c60b5a446736b6a262089629b43cc75798dac5585529bed9ffd0c57947"
+  },
+  "candidate_gate_read_only": {
+    "path": "/home/cnc/gate-tmp/checks-g3.json",
+    "sha256": "15c970ae4308c13e7aacab99c5976ff3d9016c1214045638f57b47ce94c8f6b8",
+    "head": "d80095680b9a4009ffa8d90d76fdb6dc6e462be4",
+    "verdict": "PASS",
+    "rerun": false
+  },
+  "not_executed": [
+    "heavy gate",
+    "browser",
+    "native",
+    "LAN changes",
+    "VM stand-in/fixture",
+    "R558 instrumented repeat",
+    "Mac/N100 acceptance",
+    "watchdog telemetry package"
+  ]
+}

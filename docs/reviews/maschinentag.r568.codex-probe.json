@@ -1,0 +1,159 @@
+{
+  "head": "d46f55e463e2e822bb7d9c1eeb598ffe9e0bfa6b",
+  "review": "45485bc2b89ae7f5a4a949fabe2ce1119dc6a9c3",
+  "synthetic": true,
+  "results": {
+    "fresh_empty": {
+      "reader_ok": true,
+      "reader_why": null,
+      "reader_source": [],
+      "onsite": {
+        "status": "valid attempt",
+        "problems": []
+      },
+      "final": {
+        "status": "valid attempt",
+        "problems": []
+      },
+      "equal": true,
+      "gateway_log_exists": true,
+      "unread_marker_exists": false
+    },
+    "fresh_wake_at_entry": {
+      "reader_ok": true,
+      "reader_why": null,
+      "reader_source": [
+        "[HB-WAKE] +50ms drift=70ms"
+      ],
+      "onsite": {
+        "status": "not proven",
+        "problems": [
+          "1 gateway event(s) OPEN at the edges"
+        ]
+      },
+      "final": {
+        "status": "not proven",
+        "problems": [
+          "1 gateway event(s) OPEN at the edges"
+        ]
+      },
+      "equal": true,
+      "gateway_log_exists": true,
+      "unread_marker_exists": false
+    },
+    "fresh_missing": {
+      "reader_ok": false,
+      "reader_why": "no gateway log at the start (FileNotFoundError)",
+      "reader_source": null,
+      "onsite": {
+        "status": "not proven",
+        "problems": [
+          "the gateway's [HB\u2026] lines were not read \u2014 its events are unknown, never none"
+        ]
+      },
+      "final": {
+        "status": "not proven",
+        "problems": [
+          "the gateway's [HB\u2026] lines were not read \u2014 its events are unknown, never none"
+        ]
+      },
+      "equal": true,
+      "gateway_log_exists": false,
+      "unread_marker_exists": true
+    },
+    "fresh_rotated": {
+      "reader_ok": false,
+      "reader_why": "the gateway log was rotated or truncated during the session",
+      "reader_source": null,
+      "onsite": {
+        "status": "not proven",
+        "problems": [
+          "the gateway's [HB\u2026] lines were not read \u2014 its events are unknown, never none"
+        ]
+      },
+      "final": {
+        "status": "not proven",
+        "problems": [
+          "the gateway's [HB\u2026] lines were not read \u2014 its events are unknown, never none"
+        ]
+      },
+      "equal": true,
+      "gateway_log_exists": false,
+      "unread_marker_exists": true
+    },
+    "reused_empty": {
+      "reader_ok": true,
+      "reader_why": null,
+      "reader_source": [],
+      "onsite": {
+        "status": "valid attempt",
+        "problems": []
+      },
+      "final": {
+        "status": "valid attempt",
+        "problems": []
+      },
+      "equal": true,
+      "gateway_log_exists": true,
+      "unread_marker_exists": false
+    },
+    "reused_wake_at_entry": {
+      "reader_ok": true,
+      "reader_why": null,
+      "reader_source": [
+        "[HB-WAKE] +50ms drift=70ms"
+      ],
+      "onsite": {
+        "status": "not proven",
+        "problems": [
+          "1 gateway event(s) OPEN at the edges"
+        ]
+      },
+      "final": {
+        "status": "not proven",
+        "problems": [
+          "1 gateway event(s) OPEN at the edges"
+        ]
+      },
+      "equal": true,
+      "gateway_log_exists": true,
+      "unread_marker_exists": false
+    },
+    "reused_missing": {
+      "reader_ok": false,
+      "reader_why": "no gateway log at the start (FileNotFoundError)",
+      "reader_source": null,
+      "onsite": {
+        "status": "not proven",
+        "problems": [
+          "the gateway's [HB\u2026] lines were not read \u2014 its events are unknown, never none"
+        ]
+      },
+      "final": {
+        "status": "valid attempt",
+        "problems": []
+      },
+      "equal": false,
+      "gateway_log_exists": true,
+      "unread_marker_exists": true
+    },
+    "reused_rotated": {
+      "reader_ok": false,
+      "reader_why": "the gateway log was rotated or truncated during the session",
+      "reader_source": null,
+      "onsite": {
+        "status": "not proven",
+        "problems": [
+          "the gateway's [HB\u2026] lines were not read \u2014 its events are unknown, never none"
+        ]
+      },
+      "final": {
+        "status": "valid attempt",
+        "problems": []
+      },
+      "equal": false,
+      "gateway_log_exists": true,
+      "unread_marker_exists": true
+    }
+  }
+}
