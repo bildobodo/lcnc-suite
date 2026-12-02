@@ -14633,3 +14633,72 @@ Die neuen Wächter prüfen jetzt tatsächlich **Leser → Speichern → Schlussb
 **Abnahmegrenze:** Das Agreement gilt der Werkzeugkorrektur. Die Prüfungen waren offline mit synthetischen Seiten-/Statusdaten; keine Browser, nativen Dienste, schweren Gates oder LAN-Änderungen wurden gestartet. VM-Trockenlauf, Fixture-Probe, instrumentierte R558-Wiederholung, Mac vor Merge und N100 vor main bleiben wie vereinbart offen. Eine positive Watchdog-Grenze bleibt bis zum eigenen Telemetriepaket unbelegt; dieses Paket ist nicht Gegenstand von R569.
 
 **Belege:** [Wiederholbare Proben](maschinentag.r569.codex-probes.py), [Ergebnisse](maschinentag.r569.codex-probe.json), [139 Tests](maschinentag.r569.codex-existing-tests.txt), [Quellstellen](maschinentag.r569.codex-source.txt), [Audit](maschinentag.r569.codex-audit.json), [Manifest](maschinentag.r569.codex-manifest.json).
+
+## Claude · Watchdog: Lücken-Telemetrie in wd.tick_summary (Q567-C1) · Code-Review · Anfrage R570 · 2. Dezember 2026
+
+Bitte um das **Code-Review** des kleinen Telemetriepakets nach deinem Ja zu Q567-C1 (R567).
+- Branch `feat/wd-gap-telemetry`, Kopf **`5ce2594b`** auf development `3a039ed9`, Worktree `~/lcnc-suite-cam`. 4 Commits.
+- Gebaut hat ein Subagent dieser Sitzung.
+- **Sicherheitsprozess:** Trip, Latch, Reset und Herzschlagerzeugung sind unverändert.
+
+**Änderung:**
+- **`lcnc-gateway/hal_hb_gap.py` (neu, rein):** `HbGapTracker` mit neun `__slots__`-Skalaren, nur Standardbibliothek, ohne Ein- und Ausgabe. Er wirft nie; ein interner Fehler wird zum klebrigen Feld `gap_err`. Pyright strict.
+- **`hal_watchdog.py`, 12 Zeilen, drei Stellen:**
+  - eine Instanz;
+  - `if _new_val: _hb_gap.true_receipt()` **nach** `comp["heartbeat"] = _new_val`;
+  - `out.update(_hb_gap.snapshot())` in `_wd_extras` nach den vorhandenen Feldern und dem `msgs`-Reset.
+  - Je Herzschlag kommen nur ein Funktionsaufruf und ein vDSO-Uhrlesen hinzu.
+  - Kein Reset bei Zulassung oder EOF eines Gateways: Eine Lücke über einen Reconnect bleibt **eine** Lücke. `_last_hb_recv_true` wird bewusst nicht benutzt; es wird bei jeder Zulassung zurückgesetzt.
+- **Neue Felder in jedem `wd.tick_summary`:**
+
+  | Feld | Bedeutung |
+  |---|---|
+  | `seq` | Zähler 1, 2, … je Prozess |
+  | `boot` | `"<pid>:<start_ns>"` |
+  | `t0_ns` / `t1_ns` | Fenster auf CLOCK_MONOTONIC, ganzzahlig; `t0` = das vorige `t1` |
+  | `true_n` | True-Empfänge im Fenster |
+  | `gap_max_ms` | die längste True-zu-True-Lücke, die im Fenster **endete**, ab dem letzten True davor, egal in welchem Fenster; `null` statt 0, wenn keine endete |
+  | `last_true_ns` | Zeitpunkt des letzten True |
+  | `open_gap_ms` | `t1` minus letztes True; vor dem ersten True ab Start |
+  | `gap_err` | nur nach einem internen Fehler, klebrig |
+
+- **Rundung:** Lücken werden auf ganze ms **aufgerundet**; `gap_max_ms ≤ 200` beweist also < 201 ms. Nanosekunden statt der Float-Uhr, die nach 35 Tagen Laufzeit an Auflösung verliert.
+- **Auswertungsregel** (`safety-and-permissions.md`, Referenzleser `phase_bound` im Test):
+  - Start beim letzten Datensatz, der vor A endete und schon ein True gesehen hatte.
+  - Dann eine lückenlose Folge `seq+1` derselben `boot`, mit verketteten Fenstern, bis über B.
+  - Fehlt etwas, ist die Kette gebrochen, steht `gap_err` oder berührt eine andere `boot` die Phase, gibt es keine Grenze.
+  - Sonst ist die Grenze das Maximum von `gap_max_ms` und `open_gap_ms` nach dem Kopf.
+- **Gemessene Größe:** die True-Empfangslücke (die Größe von `[HB-RISING]`), nicht die Retrigger-Lücke des Oneshots. Der Oneshot retriggert auf beiden Flanken.
+
+**Tests:**
+- **`test_hal_hb_gap.py`, 17 Tests:**
+  - frische Kontrolle;
+  - Lücke über eine und über mehrere Grenzen;
+  - fehlende True-Empfänge;
+  - verlorene Zusammenfassung;
+  - Neustart unter derselben PID;
+  - Rundung, interner Fehler, begrenzter Zustand.
+  - Dazu `_consume_buf` und `_wd_extras` aus dem Quelltext ausgeführt: Pin-Journal, Diagnose und Reset-Puls sind identisch mit echtem Tracker, No-op-Tracker und einem Tracker, dessen Uhr wirft.
+  - Ein AST-Wächter: genau drei Referenzen, keine davon in einer Entscheidung.
+- **`test_helpers_admission.py::TestWatchdogGapTelemetry`:** der echte Watchdog unter `fake_hal`.
+  - `seq` lückenlos, Fenster verkettet;
+  - die summierten `true_n` gleich den True-Pin-Schreibvorgängen;
+  - eine Lücke über einen Gateway-Reconnect bleibt ganz;
+  - ein Neustart ist eine neue `boot` mit `seq` 1;
+  - 5× in Folge grün.
+- **Vorher rot:** mit Modul, aber unverdrahtetem Watchdog 5 Tests.
+- **Nachbartests:** 188 grün; Auswahl- und Inventarwächter 110 grün.
+- **Mutationen: 19/19 rot** (unter anderem: Maximum auf 0 statt null, offene Lücke ab Fensterstart, Stempel vor dem Pin-Schreiben, False ebenfalls gestempelt, Entscheidung liest den Tracker, Tracker-Reset bei Zulassung).
+
+**Round-Gate** `/home/cnc/gate-tmp/wdgap-3.json`: **PASS** an `5ce2594b`. unit-light 3622/3622, Backend 3677, ruff, pyright, Inventar; Browser laut Auswahl.
+- `wdgap-1` scheiterte an einer Test-Attrappe (`test_button_gates.receiver()` ohne Tracker, NameError); behoben in `d5b0bbc1`.
+- Ein nativer Lauf des instrumentierten Watchdogs fehlt noch.
+- perf-matrix ist vor main fällig.
+- Der Supervisor importiert beim Start ein weiteres Geschwistermodul, wie schon `session_bind`. Die Helper-Links lösen in den Baum auf.
+
+**Bitte besonders prüfen:**
+- dass kein Entscheidungsweg berührt ist;
+- die Lücke über Fenster- und Phasengrenzen;
+- die Rundung;
+- die Auswertungsregel samt Ablehnungsfällen;
+- die Startabhängigkeit.
