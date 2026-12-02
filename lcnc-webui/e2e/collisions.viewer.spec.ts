@@ -2538,6 +2538,13 @@ test("a tool change re-checks on the resident model — no bodies, no build, eve
   const d1 = of("collision.sweep_done")[0]!;
   const s1 = of("collision.sweep_start", d1.id)[0]!;
   expect(of("collision.sweep_start")[0]!.bodies, "the first check sends the bodies").toBeGreaterThan(0);
+  // the first check's post CREATED the worker (which resets the progress
+  // telemetry): its progress rows still carry the request's kind (guided
+  // acceptance — a row with no kind binds no phase)
+  const p1 = of("collision.progress", d1.id);
+  expect(p1.length, "the first check's progress rows").toBeGreaterThan(0);
+  expect(p1.map(e => [e.req_kind, e.run_gen]), "kind and run generation on every row")
+    .toEqual(p1.map(() => ["idle", null]));
   await expect.poll(() => of("collision.model_built").length, { timeout: 10_000 }).toBe(d1.model_builds);
   const built = of("collision.model_built");
   expect(built.length, "one build per instance that swept").toBeGreaterThanOrEqual(d1.shards);

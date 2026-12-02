@@ -4435,7 +4435,6 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep, own?: Own
   if (!run?.keepShown) collisionContext.value = _colPendingCtx;
   _colReqMeta = { maxShards: req.msg.maxShards ?? null, sliceMs: req.msg.sliceMs ?? null, range: run?.range?.from ?? null };
   _colReqRunGen = run?.gen ?? null;
-  _colProgress.noteRequest(id, run?.gen != null ? "run" : "idle", run?.gen ?? null);
   if (witness) {
     _colWitnessReqs.set(id, { kind: run?.gen != null ? "run" : "idle", gen: run?.gen ?? null, range: run?.range?.from ?? null });
     if (_colWitnessReqs.size > 8) _colWitnessReqs.delete(_colWitnessReqs.keys().next().value as number);
@@ -4462,6 +4461,10 @@ function runCollisionCheck(trackOverride?: ScrubTrack, run?: RunSweep, own?: Own
                                           max_samples: req.msg.options.maxSamples ?? null });
   try {
     timeSpan("col_post", () => _colGetWorker().postMessage(req.msg, req.transfer));
+    // the request's kind is noted AFTER the post: a worker created by this
+    // post resets the telemetry (its instances start afresh), which would
+    // drop a note made before it; no word can arrive before this task ends
+    _colProgress.noteRequest(id, run?.gen != null ? "run" : "idle", run?.gen ?? null);
     _colReqMeta = { ..._colReqMeta!, copies: req.copies, transferred: req.transfer.length,
                     detached: req.transfer.filter(b => b.byteLength === 0).length };
     _colModelSent = req.modelKey;   // the worker now holds (or is building) this model
