@@ -316,6 +316,31 @@ def _frames(ws, seconds, *, hb=0.5):
     return out, closed
 
 
+def _frames_until(ws, done, timeout=5.0, *, tail=0.3, hb=0.5):
+    """Frames until `done(frames)` holds (bounded by `timeout`), then `tail`
+    seconds more — a frame that must NOT follow still shows. A positive is
+    read after its SIGNAL, never after a fixed wait (checks-8: a fixed 0.5 s
+    window missed the reconcile's frame under the gate's load)."""
+    out, closed = [], False
+    t0 = time.monotonic()
+    last = 0.0
+    while time.monotonic() - t0 < timeout and not done(out):
+        if time.monotonic() - last >= hb:
+            try:
+                ws.send_json({"cmd": "heartbeat"})
+            except Exception:
+                pass
+            last = time.monotonic()
+        m = _receive(ws, 0.05)
+        if m is None:
+            continue
+        if m.get("type") == "websocket.close":
+            return out, True
+        out.append(_decode(m))
+    more, closed = _frames(ws, tail, hb=hb)
+    return out + more, closed
+
+
 def _save(store, dev, enabled):
     rev = gateway.settings_view(dev)["revs"].get("simulation", 0)
     store.save_section("simulation", {"enabled": enabled}, device=dev, base_rev=rev, writer="t")
@@ -500,7 +525,8 @@ class TestSettingsOneOrder(_RouteCase):
 
     def _settle(self, ws, c, dev):
         """After the release: the OFF follows; another round books it."""
-        after, closed = _frames(ws, 1.5)
+        after, closed = _frames_until(
+            ws, lambda fs: c.settings_ver == self.store.version and ("settings_changed", False) in _settings_wire(fs))
         self.assertFalse(closed)
         self.assertEqual(c.settings_ver, self.store.version, "the reconcile booked the store's version")
         self.assertFalse(gateway.settings_view(dev)["settings"]["simulation"]["enabled"])
@@ -536,7 +562,7 @@ class TestSettingsOneOrder(_RouteCase):
         with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             dev = _hello(ws, TOK_A, "r555-order")["device"]["id"]
             _save(self.store, dev, True)
-            on, _ = _frames(ws, 0.5)
+            on, _ = _frames_until(ws, _settings_wire)
             self.assertEqual(_settings_wire(on), [("settings_changed", True)])
             c = next(c for c in gateway._clients.values() if c.device_id == dev)
             with patch:
@@ -572,7 +598,8 @@ class TestSettingsOneOrder(_RouteCase):
         with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             dev = _hello(ws, TOK_A, "r555-read")["device"]["id"]
             _save(self.store, dev, True)
-            _frames(ws, 0.5)
+            on, _ = _frames_until(ws, _settings_wire)
+            self.assertEqual(_settings_wire(on), [("settings_changed", True)])
             c = next(c for c in gateway._clients.values() if c.device_id == dev)
             with unittest.mock.patch.object(gateway, "settings_view", reading):
                 arm.set()
