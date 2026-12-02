@@ -190,8 +190,10 @@ class TestWatchdogGapTelemetry(_HelperHarness):
     test_hal_hb_gap.py): one record per summary, seq 1, 2, … under one boot,
     the windows chained on CLOCK_MONOTONIC (the clock the trace's own
     `boot.t0_mono` + `t_mono_ms` give), true_n = the True heartbeat pin
-    writes, the last stamp after the last True write; a restarted watchdog
-    is a new boot whose seq starts at 1 and knows no True."""
+    writes, the last stamp after the last True write, a gap across a
+    gateway's reconnect counted whole (the admission resets the pins, never
+    the tracker); a restarted watchdog is a new boot whose seq starts at 1
+    and knows no True."""
     script = "hal_watchdog.py"
     sock_env = "WEBUI_SAFETY_SOCK"
 
@@ -213,20 +215,34 @@ class TestWatchdogGapTelemetry(_HelperHarness):
                 self.fail(f"no summary of {pid} satisfied the condition: {rows[-3:]}")
             time.sleep(0.05)
 
-    def test_summaries_carry_the_gap_and_a_restart_is_a_new_boot(self):
-        b = self._bridge(self.instance)
-        for i in range(24):
+    def _pump_to_marker(self, b, n, markers):
+        """n alternating heartbeats, then an end marker: once its pin write
+        is journaled, every heartbeat before it has been applied (one
+        stream, in order)."""
+        for i in range(n):
             b.watchdog_send({"heartbeat": bool(i % 2), "connected": True})
             time.sleep(0.05)
-        # The end marker: once its pin write is journaled every heartbeat
-        # before it has been applied (one stream, in order).
         b.watchdog_send({"tool_changed": True})
         for _ in range(100):
-            if any(w["name"] == "webui-safety.tool-changed" and w["value"] is True for w in self._journal_lines()):
-                break
+            if len([w for w in self._journal_lines()
+                    if w["name"] == "webui-safety.tool-changed" and w["value"] is True]) >= markers:
+                return
             time.sleep(0.02)
-        else:
-            self.fail("the end marker never reached the pin")
+        self.fail("the end marker never reached the pin")
+
+    def test_summaries_carry_the_gap_and_a_restart_is_a_new_boot(self):
+        b = self._bridge(self.instance)
+        self._pump_to_marker(b, 24, 1)
+        last_a = [w for w in self._journal_lines() if w["name"] == "webui-safety.heartbeat" and w["value"] is True][-1]
+        # A gateway reconnect: the gap across it is ONE gap — the admission
+        # resets the pins, never the tracker.
+        b.watchdog_disconnect()
+        time.sleep(0.4)
+        b2 = self._bridge(self.instance)
+        self._pump_to_marker(b2, 10, 2)
+        self.assertTrue(b2.watchdog_admitted, self.rejections)
+        first_b = next(w for w in self._journal_lines()
+                       if w["name"] == "webui-safety.heartbeat" and w["value"] is True and w["t"] > last_a["t"])
         mark = time.monotonic_ns()
         pid = self.helper.pid
         rows = self._summaries(pid, lambda r: (r.get("t0_ns") or 0) >= mark)
@@ -251,13 +267,17 @@ class TestWatchdogGapTelemetry(_HelperHarness):
         self.assertGreaterEqual(last["last_true_ns"], trues[-1]["t"] * 1e9 - 2_000)   # stamped after the write
         self.assertLessEqual(last["last_true_ns"], mark)
         self.assertGreaterEqual(last["open_gap_ms"], (last["t1_ns"] - last["last_true_ns"]) / 1e6)
+        across = (first_b["t"] - last_a["t"]) * 1000
+        self.assertGreater(across, 400)
+        self.assertGreaterEqual(max(r["gap_max_ms"] or 0 for r in rows), across - 0.01,
+                                "the gap across the reconnect was cut")
         ended = [r["gap_max_ms"] for r in rows if r["true_n"]]
         self.assertTrue(ended and all(isinstance(g, int) and g > 0 for g in ended), rows)
         self.assertTrue(all(r["gap_max_ms"] is None for r in rows if not r["true_n"]), rows)
         self.assertFalse([r for r in rows if "gap_err" in r])
 
         # A restart: the same socket, a new process.
-        b.watchdog_disconnect()
+        b2.watchdog_disconnect()
         self.helper.send_signal(signal.SIGTERM)
         self.assertEqual(self.helper.wait(3.0), 0)
         self._start_helper()
