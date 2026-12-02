@@ -304,7 +304,7 @@ function onWorkerMessage(m: any) {
         noteActionTransport(m.req_id, "send_failed");
         pushMessage(OPERATOR_ERROR, `Command send failed — connection lost: ${m.msg}`, tracked ? "log" : "notify");
       } else {
-        emitTelemetry("ws.worker_error", { kind: m.kind, msg: m.msg });
+        emitTelemetry("ws.worker_error", { error_kind: m.kind, msg: m.msg });
       }
       break;
 

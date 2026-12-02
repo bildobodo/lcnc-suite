@@ -30,6 +30,31 @@ function lines(body: string): Array<Record<string, any>> {
 }
 
 describe("telemetry batcher", () => {
+  it("a caller's field never overrides the envelope — it is kept as <key>_field (the dry run, 2026-12-02)", () => {
+    emitTelemetry("mark", { mark: "camera", kind: "pointer", page: "x", t_wall_ms: 1, t_perf_ms: 2 });
+    vi.advanceTimersByTime(2000);
+    const [e] = lines(posted[0]!);
+    expect(e!.kind).toBe("mark");
+    expect(e!.page).not.toBe("x");
+    expect(e!.t_wall_ms).not.toBe(1);
+    expect([e!.kind_field, e!.page_field, e!.t_wall_ms_field, e!.t_perf_ms_field]).toEqual(["pointer", "x", 1, 2]);
+  });
+
+  it("no call site passes an envelope key as a field (a static scan of src)", () => {
+    // Vite's glob (commandPath.test.ts' way): this suite typechecks under the
+    // browser tsconfig, which has no node types
+    const sources = import.meta.glob(["../**/*.{ts,vue}", "!../**/*.test.ts"],
+                                     { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const bad: string[] = [];
+    for (const [f, src] of Object.entries(sources)) {
+      for (const m of src.matchAll(/emitTelemetry\(\s*"[^"]+"\s*,\s*\{([^{}]*)\}/g)) {
+        if (/(^|[,{\s])(kind|page|t_wall_ms|t_perf_ms)\s*:/.test(m[1]!)) bad.push(`${f}: ${m[0].slice(0, 80)}`);
+      }
+    }
+    expect(Object.keys(sources).length).toBeGreaterThan(50);
+    expect(bad).toEqual([]);
+  });
+
   it("coalesces events into one NDJSON POST after the 2 s window", () => {
     emitTelemetry("a", { n: 1 });
     emitTelemetry("b", { n: 2 });

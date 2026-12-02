@@ -26,7 +26,15 @@ beforeEach(() => {
   now = 1000;
   vi.spyOn(performance, "now").mockImplementation(() => now);
 });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+// the dry run of 2026-12-02: a mark's field named like the telemetry
+// envelope's own (`kind`, `page`, `t_wall_ms`, `t_perf_ms`) re-tagged it in the
+// trace (`browser.pointer`, `browser.host`) — no mark carries one
+const ENVELOPE = ["kind", "page", "t_wall_ms", "t_perf_ms"];
+afterEach(() => {
+  const bad = emitted.filter(e => ENVELOPE.some(k => k in e.fields));
+  vi.restoreAllMocks(); vi.useRealTimers();
+  expect(bad.map(e => [e.fields.mark, Object.keys(e.fields).filter(k => ENVELOPE.includes(k))]), "a mark field named like the envelope").toEqual([]);
+});
 
 /** A held pointer gesture: start (its own task), the given change times
  *  (each in a frame of its own), end. */
@@ -42,7 +50,7 @@ describe("camera gestures", () => {
     await drag(0, [], 20_000);
     const g = marks("camera");
     expect(g).toHaveLength(1);
-    expect(g[0]).toMatchObject({ kind: "pointer", changes: 0, first_change: null, last_change: null, final: true });
+    expect(g[0]).toMatchObject({ input: "pointer", changes: 0, first_change: null, last_change: null, final: true });
     expect(g[0]!.end - g[0]!.start).toBe(20_000);
     expect(marks("camera_start"), "the held gesture is said at its start").toHaveLength(1);
   });
@@ -96,7 +104,7 @@ describe("camera gestures", () => {
     wheel(1000);
     vi.advanceTimersByTime(300);
     const g = marks("camera");
-    expect(g.map(x => [x.kind, x.changes, x.starts])).toEqual([["wheel", 3, 3], ["wheel", 1, 1]]);
+    expect(g.map(x => [x.input, x.changes, x.starts])).toEqual([["wheel", 3, 3], ["wheel", 1, 1]]);
     expect(marks("camera_start"), "a wheel is never a held gesture").toHaveLength(0);
   });
 
@@ -132,7 +140,7 @@ describe("dialog and simulation marks", () => {
     noteDialog("open", { id: "d1", kind: "host", title: "Settings" }, 1);
     expect(markState().dialogs).toBe(1);
     noteDialog("closed", { id: "d1", kind: "host", title: "Settings" }, 0);
-    expect(marks("dialog").map(m => [m.state, m.title, m.open])).toEqual([["open", "Settings", 1], ["closed", "Settings", 0]]);
+    expect(marks("dialog").map(m => [m.state, m.title, m.open, m.dialog_kind])).toEqual([["open", "Settings", 1, "host"], ["closed", "Settings", 0, "host"]]);
     expect(markState().dialogs).toBe(0);
   });
 

@@ -28,7 +28,18 @@ let _telemetryFlushScheduled = false;
 // (scripts/ws_reconnect_report.py, 2026-09-24).
 const _PAGE_ID = Math.random().toString(36).slice(2, 10);
 
+/** The envelope's own keys. A caller's field of that name never overrides
+ *  the envelope — the camera gesture's `kind: "pointer"` re-tagged every
+ *  camera mark `browser.pointer` and a dialog's `kind: "host"` every dialog
+ *  mark `browser.host` (the guided dry run, 2026-12-02); it is kept as
+ *  `<key>_field`, never dropped. */
+export const TELEMETRY_ENVELOPE_KEYS = ["kind", "t_wall_ms", "t_perf_ms", "page"] as const;
+
 export function emitTelemetry(kind: string, fields: Record<string, any> = {}): void {
+  const own: Record<string, any> = { ...fields };
+  for (const k of TELEMETRY_ENVELOPE_KEYS) {
+    if (k in own) { own[`${k}_field`] = own[k]; delete own[k]; }
+  }
   // performance.timing isn't valid for our wall-aligned ms but Date.now is;
   // include both so the bundler can correlate against gateway events.
   const evt = {
@@ -36,7 +47,7 @@ export function emitTelemetry(kind: string, fields: Record<string, any> = {}): v
     t_wall_ms: Date.now(),
     t_perf_ms: Math.round(performance.now()),
     page: _PAGE_ID,
-    ...fields,
+    ...own,
   };
   _telemetryQueue.push(evt);
   if (_telemetryQueue.length > _TELEMETRY_MAX_QUEUE) {

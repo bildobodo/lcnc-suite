@@ -44,7 +44,8 @@ export function nextMarkSeq(): number { return ++_seq; }
 
 function mark(kind: string, fields: Record<string, unknown>, t: number = pageClock()): void {
   // never a throw into the camera, a dialog or the settings (telemetry only)
-  try { emitTelemetry("mark", { mark: kind, seq: nextMarkSeq(), t: r1(t), ...fields }); } catch { /* telemetry only */ }
+  // the mark's own keys win over a field of the same name (as the envelope's do)
+  try { emitTelemetry("mark", { ...fields, mark: kind, seq: nextMarkSeq(), t: r1(t) }); } catch { /* telemetry only */ }
 }
 
 // ── camera gestures ──
@@ -87,7 +88,7 @@ function recordChange(g: Gesture, t: number): void {
 function emitGesture(g: Gesture, final: boolean): void {
   g.part++;
   mark("camera", {
-    gesture: g.id, kind: g.kind, part: g.part, final, start: r1(g.start), end: g.end === null ? null : r1(g.end),
+    gesture: g.id, input: g.kind, part: g.part, final, start: r1(g.start), end: g.end === null ? null : r1(g.end),
     starts: g.starts, changes: g.changes, first_change: g.first === null ? null : r1(g.first),
     last_change: g.last === null ? null : r1(g.last), max_change_gap_ms: r1(g.maxGap), breaks: g.breaks,
   });
@@ -177,7 +178,7 @@ let _dialogs = 0;
 /** A dialog joined (open) or left (closed) the modal registry's stack. */
 export function noteDialog(state: "open" | "closed", d: { id: string; kind: string; title?: string | null }, openNow: number): void {
   _dialogs = openNow;
-  mark("dialog", { state, id: d.id, kind: d.kind, title: d.title ?? null, open: openNow });
+  mark("dialog", { state, id: d.id, dialog_kind: d.kind, title: d.title ?? null, open: openNow });
 }
 
 // ── the simulation switch ──
