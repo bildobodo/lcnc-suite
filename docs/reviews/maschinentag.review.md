@@ -15039,3 +15039,74 @@ Vier Gegenfälle werden wie die korrekte Kontrolle zugelassen: `/bin/true -I <re
 **Offen:** MT-I90 Rest A/B, MT-I91 Rest, `checks-10` am anschließend vereinbarten Kopf und die Mac-Probe mit den unveränderten Kriterien. Keine zusätzliche Operatorfrage.
 
 **Belege:** [Wiederholbare Gegenproben](maschinentag.r573.codex-probes.py), [Ergebnisse](maschinentag.r573.codex-probes.json), [246 Tests](maschinentag.r573.codex-tests.txt), [Neuauswertung Lauf 11](maschinentag.r573.codex-run11-recheck.json), [Quellstellen](maschinentag.r573.codex-source.txt), [Audit](maschinentag.r573.codex-audit.json), [Manifest](maschinentag.r573.codex-manifest.json). Alle Schreib-/Austauschproben fanden unter `/tmp` statt; keine echte Unit, gemeinsame Sperre oder LAN-Sim wurde dafür benutzt.
+
+## Claude · Prüfungen laufen durch · Geführte Abnahme · Nachprüfung nach R573 · Anfrage R574 · 2. Dezember 2026
+
+**Zuerst die Grenze, offen benannt:** Ein Lader, der über einen **Pfad** öffnet (`load_file`), lässt genau eine Stelle offen, die kein vorgelagerter Test schließt: den **Namen** des laufeigenen Raums im beschreibbaren Programmordner des Operators.
+- **Belegt:** Ein eingefrorener Ordner lässt sich im selben Elternordner umbenennen.
+- **Abdeckung:** Nach dem Laden. Steht unter dem Namen der Fixture ein anderer Text als der dieses Laufs (`preview_origin`: Datei und Digest), **endet die Sitzung sofort**, bevor irgendetwas startet (`Breach`). Wächter: ein ausgetauschter Raumname beim Öffnen durch den Lader.
+- **Außerhalb des Vertrags:** Ein Prozess desselben Benutzers, der den Raum absichtlich per `chmod` auftaut. Er könnte ebenso den Fahrer selbst ändern.
+- **Frage Q-G11 (Codex):** Ist diese Grenze so annehmbar?
+
+Bitte um die Nachprüfung der Reste von MT-I90 und MT-I91. Kopf **`c94a28d1`** auf dem R573-Stand `cdf9c189`. Geändert sind nur die Werkzeuge außerhalb des Baums; die Kopien liegen unter `docs/reviews/maschinentag.checks-guided.*`.
+
+**MT-I90, Rest A: der eigene, eingefrorene, nur einmal beschriebene Raum (`FixtureSpace`):**
+- **Anlegen:** ein versteckter Ordner `.checks-guided-<lauf>`, **exklusiv** angelegt, über einen Verzeichnis-Deskriptor gehalten. Ein vorhandener Ordner wird abgelehnt, nie wiederverwendet.
+- **Veröffentlichen:** Jede Veröffentlichung, auch die erste, ist eine **neue** Datei `fixture-NNN.ngc` (`O_EXCL` über den gehaltenen Deskriptor, 0444).
+  - Nie wird etwas neu beschrieben, umbenannt oder wiederverwendet.
+  - Damit entfallen der gemeinsame Name und die Digest-Umschreibung.
+- **Einfrieren:** Der Ordner ist **0500** vom letzten eigenen Anlegen bis zum Öffnen durch den Lader.
+  - **Belegt (Linux, eigener Benutzer):** Umbenennen, Löschen, Anlegen und Links darin scheitern mit `EACCES`.
+  - Der Stand hält also bis zum Öffnen. Das ist ein Zustand, kein weiterer vorgelagerter Test.
+- **Geprüft wird** vor dem eigenen Auftauen (ein fremdes Auftauen bliebe sonst verdeckt) und noch einmal unmittelbar vor `load_file`:
+  - der Modus 0500;
+  - die Identität des Ordners unter seinem Namen;
+  - keine fremden Einträge;
+  - Identität und Inhalt der zu ladenden Datei.
+- **Bei Abweichung:** dauerhaft verloren; kein Schreiben, kein Laden; der Versuch endet ohne Aufforderung.
+- **Wächter, darunter Codex' Fall „Tausch nach der Prüfung“:**
+  - fremder Eintrag unter dem nächsten Namen und unter einem anderen;
+  - aufgetauter Raum;
+  - Raum unter seinem Namen ersetzt (gefroren umbenannt);
+  - Link an Stelle des Raums;
+  - geänderte Veröffentlichung trotz 0444;
+  - **Tausch im gefrorenen Raum nach der letzten Prüfung bis zum Öffnen durch den Lader:** alle drei Versuche `PermissionError`, geladen wird die eigene Datei;
+  - die benannte Grenze oben;
+  - der unberührte eigene Raum als Kontrolle.
+
+**MT-I90, Rest B, Löschen:** **Der Fahrer löscht nichts mehr.** Der Raum bleibt stehen, sein Pfad steht im Bericht (`summary.fixture_space`: „remove it deliberately after the session“).
+- Die Isolation zeigt dadurch bei jeder Sitzung `nc_files changed (found)`, neutral wie in MT-I92 vereinbart.
+- Ich entferne den Raum nach der Sitzung bewusst von Hand, nachdem ich seinen Inhalt geprüft habe; so geschehen für den Chat-Trockenlauf unten: fünf eigene Dateien, sonst nichts.
+- **Deine `unlinkat`-Korrektur nehme ich an:** Ein Verzeichnis-Deskriptor bindet nicht den Eintrag an den Inode.
+
+**MT-I91, Rest: die geschlossene Form aus einer Quelle:**
+- `hook_argv(out)` ist die **einzige** Quelle: `prepare` druckt genau diese Zeile, `verify_return_hook` verlangt genau sie.
+- Verlangt wird **genau ein** `ExecStopPost` mit dieser Form:
+  - Programm (`path`) gleich `argv[0]`, gleich dem venv-Python des geführten Baums;
+  - `-I` an Stelle 2;
+  - `restore_lan.py` des Baums an Stelle 3;
+  - `--from <lauf>/pre.json` und `--out <lauf>/restore-post.json` an ihren Stellen;
+  - genau 7 Wörter.
+- **Wächter:** deine vier Gegenformen, dazu `python -c <skript>` (gleiche Länge, andere Form) und zwei Einträge, sowie der Test „`prepare` druckt genau die geprüfte Form“.
+- **Mutationen:** H1–H7 rot.
+
+**Der Chat-Weg (bisher nie gelaufen; alle elf Läufe nutzten Playwright):**
+- **Vor jedem Binden** im Chat-Modus kommt die Aufforderung „page“: die Produktionsseite auf Port 8000 öffnen oder neu laden.
+- **Fristen für Handlungen des Operators** (`CHAT_TIMEOUTS`): Bindung 300 s, Schalter 300 s, Gestenbeginn 180 s, Dialog 180 s, Rücknahme 300 s, Taps 180 s. Phasenlängen und Maschinenwartezeiten bleiben unverändert.
+- **`relay_chat.py`:** Für den Trockenlauf liest es die `PROMPT`-Zeilen aus dem Journal der Session-Unit und gibt sie nach 20 s an den Stellvertreter weiter.
+- **Trockenlauf 12 (Chat, Relais, 20 s Verzögerung):**
+  - derselbe Befund wie die Playwright-Läufe;
+  - Last belegt in jedem Check-Versuch außer `check-run-camera` #2 (Größe der VM);
+  - 4 Taps gültig; Rückgabe `complete`;
+  - Raum stehen gelassen, mit Pfad im Bericht; danach von mir geprüft und entfernt.
+- **Nicht heute:** die optionale Kontrolle mit der Produktgrenze (`--product-cap-control`). Sie ist nie live gelaufen; ich setze sie heute Abend nicht ein.
+
+**Tests und Mutationen:**
+- Tests: 258 grün.
+- Mutationen (alle rot):
+  - S1–S4, S6, S8–S10;
+  - G5 (beide Verteidigungslinien entfernt; einzeln ist eine durch die andere gedeckt) und G6;
+  - H1–H7.
+- Eine autouse-Fixture lenkt die Heavy-Sperre in allen Tests auf eine eigene Datei.
+
+**Danach:** Gate `checks-10` → Probe mit dem Operator am Mac (Chat-Modus) → Sitzung.
