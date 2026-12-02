@@ -1,0 +1,12 @@
+{
+  "review": "R570",
+  "files": {
+    "docs/reviews/maschinentag.r570.codex-audit.json": "e48a6d175997989a11bd9e541dc7d91dfdad70f06a6a4f38d927b38dd039720d",
+    "docs/reviews/maschinentag.r570.codex-probe.json": "f1bfacee98cd0d2c78c478171f3cf9605f72176f8682aefb0fc8438356a486b5",
+    "docs/reviews/maschinentag.r570.codex-probes.py": "fc7b65d3c4798d919d27fd5b456ef38b2d0649b75757ade67a7aa7889e32e145",
+    "docs/reviews/maschinentag.r570.codex-process-test.txt": "423b1d0e014eb1eab96f4420f7b344c2615be505dd574b756ac884826ca74f2d",
+    "docs/reviews/maschinentag.r570.codex-sandbox-bind-denial.txt": "6da3425afff447d9f11fa18e39bb1c4f36670720643af12e3f8c2955a4101090",
+    "docs/reviews/maschinentag.r570.codex-source.txt": "349fdfd4014e28d6e994eff4cd5e71bd8616865b5ad777343987026a2a137c9b",
+    "docs/reviews/maschinentag.r570.codex-tracker-tests.txt": "f44919a3367dc52929a8af8f8919d5f9536d2eb90b5c6c6d38b1e58904be21bc"
+  }
+}

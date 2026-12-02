@@ -1,0 +1,43 @@
+{
+  "review": "R570",
+  "verdict": "agreement",
+  "base": "3a039ed9a21b5768b249773c91e23a7bb97ae775",
+  "head": "5ce2594b710be7701549f3324c32fb9a1bb18aa3",
+  "request_document": "c0f82d2e26e45f7bcfcaf90861da18d7623c0883",
+  "time": "2026-12-02T01:01:35.901654+00:00",
+  "tests": {
+    "tracker_parser_summary": "17 passed",
+    "isolated_watchdog_process": "1 passed with fake_hal, private temporary socket and separate fake instance",
+    "oracle": "120 streams, 10913 snapshots, 8110 admitted phase queries; 120 missing-summary cases and 120 gap_err cases reject",
+    "AST": "Whole watchdog AST equals base after removing exactly the new import, creation, receipt stamp and extras merge"
+  },
+  "commands": [
+    "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider -p conftest test_hal_hb_gap.py",
+    "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 -B -m pytest -q -p no:cacheprovider -p conftest test_helpers_admission.py::TestWatchdogGapTelemetry"
+  ],
+  "test_workdir": "/home/cnc/lcnc-suite-cam/lcnc-gateway (clean at reviewed head)",
+  "process_retry": "First sandbox run blocked at server.bind with EPERM; approved unrestricted repeat passed. No product assertion reached on first run.",
+  "probe_command": "PYTHONDONTWRITEBYTECODE=1 /home/cnc/lcnc-suite-cam/lcnc-gateway/.venv/bin/python3 docs/reviews/maschinentag.r570.codex-probes.py --out /tmp/r570-probe.json",
+  "probe_scope": "Fixed-source deterministic synthetic receipts; receipt age through phase end, not future full duration of an open gap. Does not import HAL or start a service.",
+  "source_sha256": {
+    "lcnc-gateway/hal_hb_gap.py": "96768755cfacc380740bdca321bc7b37a62df7b334d929be4be530799142d751",
+    "lcnc-gateway/hal_watchdog.py": "bf82113d896ab83d985b14b89a6190046e20117b83b02f4bc3f4fe2a687e3a58",
+    "lcnc-gateway/test_hal_hb_gap.py": "ce46aff117a8aca7d0e60d7c1cbcc8dc6a3e6d8e3b5fbe5bb6508c3e8832c97c",
+    "lcnc-gateway/test_helpers_admission.py": "2026bff682fd686eed2608ab31404902733f2678b630b15ce36027612cb1d667"
+  },
+  "gate_read_only": {
+    "path": "/home/cnc/gate-tmp/wdgap-3.json",
+    "head": "5ce2594b710be7701549f3324c32fb9a1bb18aa3",
+    "verdict": "PASS",
+    "sha256": "8fcc69f14489fa1ebf0a9f453dc3a0e2203df80d836df4aad3f4712a323dfd38"
+  },
+  "start_dependency": "install.sh symlinks the helper into the complete source tree; new hal_hb_gap sibling is stdlib only; process test executes successful startup. Native installed startup not run.",
+  "not_executed": [
+    "native HAL or LAN change",
+    "heavy gate rerun",
+    "browser",
+    "native instrumented-watchdog run",
+    "perf-matrix",
+    "guided acceptance integration"
+  ]
+}

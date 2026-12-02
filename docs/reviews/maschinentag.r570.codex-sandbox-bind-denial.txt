@@ -1,0 +1,46 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_ TestWatchdogGapTelemetry.test_summaries_carry_the_gap_and_a_restart_is_a_new_boot _
+
+self = <test_helpers_admission.TestWatchdogGapTelemetry testMethod=test_summaries_carry_the_gap_and_a_restart_is_a_new_boot>
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = self.tmp.name
+        # The fake LinuxCNC instance: a sleep with a unique comm.
+        comm = f"svr{os.getpid() % 100000}"
+        exe = os.path.join(root, comm)
+        shutil.copy(SLEEP, exe)
+        os.chmod(exe, 0o755)
+        self.svr = subprocess.Popen([exe, "120"])
+        self.instance = sb.instance_for_pid(self.svr.pid)
+        self.assertIsNotNone(self.instance)
+        # Stub hal on PYTHONPATH.
+        stub = os.path.join(root, "stub")
+        os.makedirs(stub)
+        with open(os.path.join(stub, "hal.py"), "w") as f:
+            f.write("from fake_hal import *\n")
+        self.journal = os.path.join(root, "hal.journal")
+        self.sock = os.path.join(root, "helper.sock")
+        env = dict(os.environ,
+                   PYTHONPATH=f"{stub}:{HERE}",
+                   FAKE_HAL_JOURNAL=self.journal,
+                   WEBUI_INSTANCE_COMM=comm,
+                   LCNC_LOG_DIR=os.path.join(root, "logs"))
+        env[self.sock_env] = self.sock
+        self.env = env
+>       self._start_helper()
+
+test_helpers_admission.py:61: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_helpers_admission.py:73: in _start_helper
+    self.fail("helper never bound its socket:\n" + self._helper_output())
+E   AssertionError: helper never bound its socket:
+E   OK
+E   Traceback (most recent call last):
+E     File "/home/cnc/lcnc-suite-cam/lcnc-gateway/hal_watchdog.py", line 87, in <module>
+E       server.bind(SOCK_PATH)
+E       ~~~~~~~~~~~^^^^^^^^^^^
+E   PermissionError: [Errno 1] Operation not permitted
+=========================== short test summary info ============================
+FAILED test_helpers_admission.py::TestWatchdogGapTelemetry::test_summaries_carry_the_gap_and_a_restart_is_a_new_boot

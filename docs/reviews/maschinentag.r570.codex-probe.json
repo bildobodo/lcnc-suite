@@ -1,0 +1,47 @@
+{
+  "head": "5ce2594b710be7701549f3324c32fb9a1bb18aa3",
+  "base": "3a039ed9a21b5768b249773c91e23a7bb97ae775",
+  "synthetic": true,
+  "watchdog_AST_without_telemetry_equals_base": true,
+  "seed": 570,
+  "checks": {
+    "streams": 120,
+    "snapshots": 10913,
+    "phase_queries": 8110,
+    "missing_summaries": 120,
+    "gap_err": 120
+  },
+  "sample_bounds": [
+    {
+      "A": 7003949566075,
+      "B": 7019649366165,
+      "reference_bound_ms": 700,
+      "direct_phase_age_ms": 700
+    },
+    {
+      "A": 7017265034455,
+      "B": 7018145102445,
+      "reference_bound_ms": 201,
+      "direct_phase_age_ms": 201
+    },
+    {
+      "A": 7003938442273,
+      "B": 7016849327815,
+      "reference_bound_ms": 700,
+      "direct_phase_age_ms": 700
+    },
+    {
+      "A": 7002977434383,
+      "B": 7011007732604,
+      "reference_bound_ms": 700,
+      "direct_phase_age_ms": 700
+    },
+    {
+      "A": 7002697646294,
+      "B": 7015819273567,
+      "reference_bound_ms": 700,
+      "direct_phase_age_ms": 700
+    }
+  ],
+  "scope": "Receipt-age bound through B (including completed gaps); no claim about future duration of a gap still open after the closing summary."
+}

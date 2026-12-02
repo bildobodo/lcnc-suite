@@ -1,0 +1,164 @@
+5ce2594b710be7701549f3324c32fb9a1bb18aa3:lcnc-gateway/hal_hb_gap.py
+54: 
+55: def _ceil_ms(ns: int) -> int:
+56:     return -(-ns // _NS_PER_MS)
+57: 
+58: 
+59: class HbGapTracker:
+60:     __slots__ = ("_clock", "boot", "_start", "_seq", "_t0", "_last_true", "_true_n", "_gap_max", "_err")
+61: 
+62:     def __init__(self, clock_ns: Callable[[], int] = time.monotonic_ns, pid: int | None = None) -> None:
+63:         self._clock = clock_ns
+64:         start = clock_ns()
+65:         self.boot = f"{os.getpid() if pid is None else pid}:{start}"
+66:         self._start = start
+67:         self._seq = 0
+68:         self._t0 = start
+69:         self._last_true: int | None = None
+70:         self._true_n = 0
+71:         self._gap_max: int | None = None
+72:         self._err: str | None = None
+73: 
+74:     def true_receipt(self) -> None:
+75:         """One True heartbeat, applied to the pin just now. Never raises."""
+76:         try:
+77:             now = self._clock()
+78:             gap = now - (self._start if self._last_true is None else self._last_true)
+79:             if self._gap_max is None or gap > self._gap_max:
+80:                 self._gap_max = gap
+81:             self._last_true = now
+82:             self._true_n += 1
+83:         except Exception as e:
+84:             self._fail(e)
+85: 
+86:     def snapshot(self) -> dict[str, Any]:
+87:         """The window since the previous snapshot; starts the next one.
+88:         Computed first, committed after. Never raises."""
+89:         try:
+90:             t1 = self._clock()
+91:             last = self._last_true
+92:             out: dict[str, Any] = {
+93:                 "seq": self._seq + 1,
+94:                 "boot": self.boot,
+95:                 "t0_ns": self._t0,
+96:                 "t1_ns": t1,
+97:                 "true_n": self._true_n,
+98:                 "gap_max_ms": None if self._gap_max is None else _ceil_ms(self._gap_max),
+99:                 "last_true_ns": last,
+100:                 "open_gap_ms": _ceil_ms(t1 - (self._start if last is None else last)),
+101:             }
+102:         except Exception as e:
+103:             self._fail(e)
+104:             return {"gap_err": self._err}
+105:         if self._err is not None:
+106:             out["gap_err"] = self._err
+107:         self._seq += 1
+108:         self._t0 = t1
+109:         self._true_n = 0
+110:         self._gap_max = None
+111:         return out
+112: 
+113:     def _fail(self, e: Exception) -> None:
+114:         if self._err is None:
+115:             try:
+116:                 self._err = f"{type(e).__name__}: {e}"[:120]
+117:             except Exception:
+118:                 self._err = type(e).__name__
+
+5ce2594b710be7701549f3324c32fb9a1bb18aa3:lcnc-gateway/hal_watchdog.py
+200: # `hb_ok` are point-in-time at emit (extras callback resets msgs).
+201: _wd_msgs_processed = 0
+202: 
+203: # Heartbeat-receipt gap telemetry (Codex R567 Q567-C1): every True written to
+204: # the heartbeat pin is stamped, and each wd.tick_summary carries its window's
+205: # largest True-to-True gap with seq / boot / window and the gap still open at
+206: # its end. TELEMETRY ONLY — never read by a decision here, never reset by an
+207: # admission or EOF, never raises, no I/O (hal_hb_gap.py; the fields and the
+208: # evaluator's rule: docs/architecture/safety-and-permissions.md).
+209: _hb_gap = HbGapTracker()
+210: 
+211: 
+212: def _wd_extras() -> dict:
+213:     global _wd_msgs_processed
+214:     out = {
+215:         "msgs": _wd_msgs_processed,
+216:         "client_inq": _client_inq(client),
+217:         "pending": len(_gate),
+218:         "reset_out": bool(comp["trip-reset-out"]),
+219:         "hb_ok": bool(comp["hb-ok-in"]),
+220:     }
+221:     _wd_msgs_processed = 0
+222:     out.update(_hb_gap.snapshot())  # never raises: a failure is its own gap_err field
+223:     return out
+224: 
+225: 
+226: _wd_tick_agg = _trace.Aggregator(
+227:     "wd.tick_summary", every=10, count_field="ticks", extra_fields=_wd_extras
+228: )
+
+267:             # Log every message (compact format) plus a
+268:             # dedicated `[HB-RISING]` line for True-to-True
+269:             # gaps over 200 ms so trip-relevant gaps are
+270:             # easy to spot.
+271:             ts_ms = int((_now - _T0) * 1000)
+272:             _hb_recv_ring.append((ts_ms, _new_val))  # in-memory only (P0.2)
+273:             if _new_val:
+274:                 if _last_hb_recv_true is not None:
+275:                     rising_gap_ms = int((_now - _last_hb_recv_true) * 1000)
+276:                     if rising_gap_ms > 200:
+277:                         _hb_recv_print(
+278:                             f"[HB-RISING] +{ts_ms}ms "
+279:                             f"True-to-True gap {rising_gap_ms}ms"
+280:                         )
+281:                         if rising_gap_ms > _HB_DUMP_GAP_MS:
+282:                             _hb_recv_flush(f"gap_{rising_gap_ms}ms")
+283:                 _last_hb_recv_true = _now
+284:             _last_hb_recv = _now
+285:             comp["heartbeat"] = _new_val
+286:             if _new_val:
+287:                 _hb_gap.true_receipt()  # telemetry: stamped after the pin write; never raises, no I/O
+288:         if "connected" in msg:
+289:             comp["connected"] = bool(msg["connected"])
+290:         if "tool_changed" in msg:
+291:             comp["tool-changed"] = bool(msg["tool_changed"])
+
+5ce2594b710be7701549f3324c32fb9a1bb18aa3:lcnc-gateway/test_hal_hb_gap.py
+57: def phase_bound(rows, a_ns, b_ns):
+58:     """The reference reader: the largest receipt gap (ms) that touches the
+59:     phase [a_ns, b_ns], or None — no positive bound.
+60: 
+61:     The chain starts at the last summary that ENDED at or before a and had
+62:     seen a True (a gap open at a then began at a True of this boot and is
+63:     measured in full) and follows seq + 1 of the same boot, each t0 equal to
+64:     the previous t1, until a summary ends at or after b. A missing seq, a
+65:     broken t0 chain, a gap_err, another boot's summary touching the phase,
+66:     or no True before the phase: None. The bound is the largest gap_max_ms
+67:     and open_gap_ms of the chain after its head — every gap that ENDED in
+68:     (head.t1, last.t1] in full, and the part up to last.t1 of a gap still
+69:     open there."""
+70:     rows = [r for r in rows if "t1_ns" in r]
+71:     heads = [r for r in rows if r["t1_ns"] <= a_ns and r["last_true_ns"] is not None]
+72:     if not heads:
+73:         return None
+74:     head = max(heads, key=lambda r: r["t1_ns"])
+75:     by_key = {(r["boot"], r["seq"]): r for r in rows}
+76:     chain = [head]
+77:     while chain[-1]["t1_ns"] < b_ns:
+78:         prev = chain[-1]
+79:         nxt = by_key.get((prev["boot"], prev["seq"] + 1))
+80:         if nxt is None or nxt["t0_ns"] != prev["t1_ns"]:
+81:             return None
+82:         chain.append(nxt)
+83:     if any("gap_err" in r for r in chain):
+84:         return None
+85:     if any(r["boot"] != head["boot"] and r["t1_ns"] >= a_ns and r["t0_ns"] <= b_ns for r in rows):
+86:         return None
+87:     vals = [r["open_gap_ms"] for r in chain[1:]]
+88:     vals += [r["gap_max_ms"] for r in chain[1:] if r["gap_max_ms"] is not None]
+89:     return max(vals)
+90: 
+91: 
+92: def run_cadence(t: HbGapTracker, clock: Clock, *, n: int, every_ms: float, snap_every: int, rows: list):
+93:     """n True receipts `every_ms` apart, a snapshot after every `snap_every`."""
+94:     for i in range(n):
+
