@@ -555,7 +555,7 @@ def _r568_session(run, reader):
     case = fx.TestR566Run()
     trace = [r for rs in case.trace().values() for r in rs] + [
         {"tag": "boot", "proc": "gateway", "pid": 123, "t0_mono": 0, "t_mono_ms": 0},
-        {"tag": "boot.start", "pid": 123, "t_mono_ms": 0}]
+        {"tag": "boot.start", "pid": 123, "t_mono_ms": 0}] + fx.wd_trace(-15_000, 30_000)
     rec = {"name": "check-run-camera", "kind": "run_camera", "mode": "check", "page": "P", "run_id": 41, "g0": -1, "g1": 21_000}
     gw = SimpleNamespace(error=None, safety_trip=None, frames_log=case.frames())
     s = cg.Session(gw, SimpleNamespace(records=trace, poll=lambda: []), None, device_id="D", build="B", out=run, gwlog=reader)

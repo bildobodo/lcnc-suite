@@ -21,6 +21,10 @@ DRV_GR = lambda *k: (["/home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python
 DRV = lambda *k: (["/home/cnc/lcnc-suite-checks/lcnc-gateway/.venv/bin/python3", "-m", "pytest", "-q", "-x",
                    "-p", "no:cacheprovider", str(G / "test_checks_guided.py"), *(["-k", k[0]] if k else [])], str(G))
 
+# a Playwright guard: the build first (the e2e serves dist); run ONLY under the heavy lock
+PWB = lambda grep: (["bash", "-c", "npm run build >/dev/null 2>&1 && npx playwright test e2e/collisions.viewer.spec.ts "
+                     f"-g '{grep}' --workers=1 --retries=0 --reporter=line"], "lcnc-webui")
+
 # (name, file, [(old, new), …], guard)
 MUTS = [
     ("P1 a mark on Date.now", GM, [("  return performance.timeOrigin + now;", "  return Date.now() + 0 * now;")],
@@ -246,6 +250,26 @@ MUTS = [
      DRV("hand_written_folder")),
     ("D6 two live pages: the first taken", Path("/home/cnc/claude-work/checks/guided/guided_report.py"),
      [("    if len(live) > 1:\n        return {\"ok\": False", "    if False:\n        return {\"ok\": False")], DRV("two_pages")),
+    ("P40 the first request's kind noted before the post (the post that creates the worker resets it)", TV,
+     [('    // the request\'s kind is noted AFTER the post: a worker created by this\n'
+       '    // post resets the telemetry (its instances start afresh), which would\n'
+       '    // drop a note made before it; no word can arrive before this task ends\n'
+       '    _colProgress.noteRequest(id, run?.gen != null ? "run" : "idle", run?.gen ?? null);\n', ''),
+      ('  _colReqRunGen = run?.gen ?? null;\n',
+       '  _colReqRunGen = run?.gen ?? null;\n  _colProgress.noteRequest(id, run?.gen != null ? "run" : "idle", run?.gen ?? null);\n')],
+     PWB("a tool change re-checks on the resident model")),
+    # the watchdog's own receipt record in the report (R570 open item: the reader wired in)
+    ("W1 a gap_err in the chain ignored", GR, [('    if any("gap_err" in r for r in chain):', '    if False:')], PYT("Watchdog")),
+    ("W2 another boot touching the phase ignored", GR, [('    if any(r["boot"] != head["boot"] and r["t1_ns"] >= a_ns', '    if any(False and r["t1_ns"] >= a_ns')], PYT("Watchdog")),
+    ("W3 a head without a True before the phase", GR, [('    heads = [r for r in rows if r["t1_ns"] <= a_ns and r.get("last_true_ns") is not None]', '    heads = [r for r in rows if r["t1_ns"] <= a_ns]')], PYT("Watchdog or reference")),
+    ("W4 the summaries' clock unchecked", GR, [("    if lo < WD_CLOCK_TOL_MS[0] or hi > WD_CLOCK_TOL_MS[1]:", "    if False:")], PYT("Watchdog")),
+    ("W5 the narrow side of the relation", GR, [("    a_ns, b_ns = (entry + rel.lo) * 1e6, (exit_ + rel.hi) * 1e6", "    a_ns, b_ns = (entry + rel.hi) * 1e6, (exit_ + rel.lo) * 1e6")], PYT("superset")),
+    ("W6 the log's IN gap never raises the bound", GR, [('    if ws.get("status") == "bound" and log_in and max(log_in) > ws["bound_ms"]:', '    if False:')], PYT("InThePhase")),
+    ("W7 an unbound phase read as met", GR, [('"watchdog_receipt_lt_201": ws["target_lt_201"] if ws.get("status") == "bound" else None}', '"watchdog_receipt_lt_201": ws.get("target_lt_201", True)}')], PYT("InThePhase")),
+    ("W8 a gap open at the window's end dropped", GR, [('    vals = [r["open_gap_ms"] for r in chain[1:]]', '    vals = [0]')], PYT("Watchdog or superset")),
+    ("W10 an unbound watchdog no problem", GR, [('    if b.ok and trace is not None and out["watchdog_summary"]["status"] != "bound":', '    if False:')], PYT("repeated")),
+    ("W9 the chain from the first summary, not the last before the phase", GR, [("    head = max(heads, key=lambda r: r[\"t1_ns\"])\n    by_key = {(r[\"boot\"], r[\"seq\"]): r for r in rows}\n    chain = [head]\n    while chain[-1][\"t1_ns\"] < b_ns:\n        prev = chain[-1]\n        nxt = by_key.get((prev[\"boot\"], prev[\"seq\"] + 1))\n        if nxt is None:\n            return None, f", "    head = min(heads, key=lambda r: r[\"t1_ns\"])\n    by_key = {(r[\"boot\"], r[\"seq\"]): r for r in rows}\n    chain = [head]\n    while chain[-1][\"t1_ns\"] < b_ns:\n        prev = chain[-1]\n        nxt = by_key.get((prev[\"boot\"], prev[\"seq\"] + 1))\n        if nxt is None:\n            return None, f")], PYT("reference")),
+
 ]
 
 

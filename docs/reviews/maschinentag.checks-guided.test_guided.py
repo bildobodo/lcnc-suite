@@ -65,6 +65,25 @@ def word_rows(words_by_receipt, rid=7, run_gen=3, k=2, shards=(("0", "A"), ("1",
     return rows
 
 
+def wd_trace(g0_ms, g1_ms, pid=77, cadence=33.4, snap_every=10):
+    """The watchdog's own summaries (a REAL HbGapTracker on an injected
+    clock) covering gateway ms [g0, g1] at a steady heartbeat cadence, with
+    the boot anchor on the same clock (stamp − t1 = 0.005 ms)."""
+    hb, ref = _tracker_mods()
+    clock = ref.Clock(int(g0_ms * 1e6))
+    t = hb.HbGapTracker(clock, pid=pid)
+    rows = [{"tag": "boot", "proc": "hal_watchdog", "pid": pid, "t0_mono": 0.0, "t_mono_ms": 0.0}]
+    i = 0
+    while clock.now < g1_ms * 1e6:
+        clock.step(cadence)
+        t.true_receipt()
+        i += 1
+        if i % snap_every == 0:
+            snap = t.snapshot()
+            rows.append({"tag": "wd.tick_summary", "pid": pid, "t_mono_ms": snap["t1_ns"] / 1e6 + 0.005, **snap})
+    return rows
+
+
 def exact_clock(instance, at=-5000, theta=0.0):
     """An exchange that fixes the instance's relation at theta (± slack)."""
     return {"n": 1, "instance": instance, "p0": at, "w": at + theta, "p1": at}
@@ -488,7 +507,7 @@ def test_report_end_to_end(tmp_path):
     # the gateway is 4 000 000 ms ahead of the page: page t0 + 10 s = gateway 5 010 000
     lag = {"tag": "lag.window", "pid": 123, "t_mono_ms": 5_010_000.0 - 1_000_000.0, "window_ms": 30}
     boot = {"tag": "boot", "pid": 123, "t0_mono": 1_000.0}
-    trace = rows + [camera] + prog + clocks + [boot, lag]
+    trace = rows + [camera] + prog + clocks + [boot, lag] + wd_trace(4_980_000, 5_070_000)
     (tmp_path / "trace.ndjson").write_text("\n".join(json.dumps(r) for r in trace))
     g = lambda page_t: page_t + (-t0 + 5_000_000)
     session = {"device": "D", "steps": [
@@ -853,7 +872,8 @@ def test_r567_the_spot_and_the_final_judgement_agree_on_identical_sources(tmp_pa
     case = TestR566Run()
     rows = case.trace()
     trace = [r for rs in rows.values() for r in rs] + [
-        {"tag": "boot", "proc": "gateway", "pid": 123, "t0_mono": 0, "t_mono_ms": 0}, {"tag": "boot.start", "pid": 123, "t_mono_ms": 0}]
+        {"tag": "boot", "proc": "gateway", "pid": 123, "t0_mono": 0, "t_mono_ms": 0}, {"tag": "boot.start", "pid": 123, "t_mono_ms": 0}] \
+        + wd_trace(-15_000, 30_000)
     rec = {"name": "check-run-camera", "kind": "run_camera", "mode": "check", "page": "P", "run_id": 41, "g0": -1, "g1": 21_000}
     for hb in (["[HB-WAKE] +50ms drift=70ms"], [], None):
         d = tmp_path / str(len(hb) if hb is not None else "none")
@@ -878,3 +898,217 @@ def test_r567_the_spot_and_the_final_judgement_agree_on_identical_sources(tmp_pa
         else:
             assert any("events are unknown" in p for p in spot["problems"])
     assert R567["onsite_vs_final_HB_WAKE"]["onsite"]["status"] == "valid attempt", "the reviewer's finding on the old code"
+
+
+# ═══ the watchdog's own receipt record (Q567-C1, R570): wd.tick_summary in the report ═══
+GW_DIR = "/home/cnc/lcnc-suite-checks/lcnc-gateway"
+
+
+def _tracker_mods():
+    sys.path.insert(0, GW_DIR)
+    import hal_hb_gap                       # noqa: E402 — stdlib only, no HAL
+    import test_hal_hb_gap as ref           # noqa: E402 — the REFERENCE reader phase_bound
+    return hal_hb_gap, ref
+
+
+class TestWatchdogSummary:
+    MS = 1_000_000
+    REL = gc.Relation(45, 55)               # gateway − page (ms)
+    T0 = 7_000_000_000_123                  # the watchdog's CLOCK_MONOTONIC at its start (ns)
+
+    def make(self, every_ms=33.4, n=900, snap_every=10, gaps=(), pid=4242):
+        """A real HbGapTracker driven by an injected clock: n True receipts
+        `every_ms` apart (a gap {i: extra_ms} delays receipt i), a summary
+        every `snap_every` receipts; returned as trace rows with the boot
+        anchor on the SAME clock (anchor + t_mono_ms = the stamp ≥ t1)."""
+        hb, ref = _tracker_mods()
+        clock = ref.Clock(self.T0)
+        t = hb.HbGapTracker(clock, pid=pid)
+        anchor_ms = self.T0 / 1e6 - 500.0
+        rows = [{"tag": "boot", "proc": "hal_watchdog", "pid": pid, "t0_mono": anchor_ms / 1000, "t_mono_ms": 0.0}]
+        gaps = dict(gaps)
+        for i in range(n):
+            clock.step(every_ms + gaps.get(i, 0))
+            t.true_receipt()
+            if (i + 1) % snap_every == 0:
+                s = t.snapshot()
+                rows.append({"tag": "wd.tick_summary", "pid": pid, "t_mono_ms": s["t1_ns"] / 1e6 - anchor_ms + 0.005, **s})
+        return rows
+
+    def page_window(self, rows, i0, i1):
+        """A page phase whose gateway superset [entry+lo, exit+hi] lies
+        inside summaries i0..i1 (the relation subtracted)."""
+        s = [r for r in rows if r["tag"] == "wd.tick_summary"]
+        entry = s[i0]["t1_ns"] / 1e6 + 1 - self.REL.lo
+        exit_ = s[i1]["t0_ns"] / 1e6 - 1 - self.REL.hi
+        return entry, exit_
+
+    def test_a_steady_cadence_is_bound_and_met(self):
+        rows = self.make()
+        e, x = self.page_window(rows, 5, 60)
+        r = gr.watchdog_summary_bound(rows, self.REL, e, x)
+        assert r["status"] == "bound" and r["bound_ms"] <= 34 and r["target_lt_201"] is True, r
+
+    def test_a_260_ms_gap_inside_misses_the_target(self):
+        rows = self.make(gaps={300: 226.6})
+        e, x = self.page_window(rows, 5, 60)
+        r = gr.watchdog_summary_bound(rows, self.REL, e, x)
+        assert r["status"] == "bound" and r["bound_ms"] == 260 and r["target_lt_201"] is False, r
+
+    def test_a_gap_open_at_the_exit_is_counted_to_the_next_summary(self):
+        # the gap begins inside and is still open when the window ends: the
+        # chain runs to the first summary ending after the exit
+        rows = self.make(gaps={600: 300.0}, snap_every=1)
+        s = [r for r in rows if r["tag"] == "wd.tick_summary"]
+        e = s[100]["t1_ns"] / 1e6 + 1 - self.REL.lo
+        x = s[599]["t1_ns"] / 1e6 + 100 - self.REL.hi            # 100 ms into the 333 ms gap
+        r = gr.watchdog_summary_bound(rows, self.REL, e, x)
+        assert r["status"] == "bound" and r["bound_ms"] >= 300 and r["target_lt_201"] is False, r
+
+    @pytest.mark.parametrize("what", ["missing seq", "broken chain", "gap_err", "foreign boot", "no true before",
+                                      "clock", "no anchor", "old watchdog", "chain ends early"])
+    def test_what_is_never_a_bound(self, what):
+        rows = self.make()
+        e, x = self.page_window(rows, 5, 60)
+        s = [r for r in rows if r["tag"] == "wd.tick_summary"]
+        if what == "missing seq":
+            rows.remove(s[30])
+        elif what == "broken chain":
+            s[30]["t0_ns"] += 1
+        elif what == "gap_err":
+            s[30]["gap_err"] = "OSError"
+        elif what == "foreign boot":
+            rows.append({**s[30], "boot": "9:1", "seq": 1})
+        elif what == "no true before":
+            for r in s[:20]:
+                r["last_true_ns"] = None
+            e, x = self.page_window(rows, 2, 60)
+            for r in s[:3]:
+                rows.remove(r)
+        elif what == "clock":
+            rows[0]["t0_mono"] += 1.0                            # the stamps one second off the summaries' clock
+        elif what == "no anchor":
+            rows.pop(0)
+        elif what == "old watchdog":
+            rows = [rows[0]] + [{k: v for k, v in r.items() if k not in ("seq", "t0_ns", "t1_ns")} for r in s]
+        elif what == "chain ends early":
+            for r in s[58:]:
+                rows.remove(r)
+            x = s[57]["t1_ns"] / 1e6 + 10 - self.REL.hi
+        r = gr.watchdog_summary_bound(rows, self.REL, e, x)
+        assert r["status"] == "not proven" and r["why"], (what, r)
+
+    def test_equal_to_the_reference_reader(self):
+        """`summary_chain` and the reference `phase_bound` of
+        test_hal_hb_gap.py on the same rows: random cadences, gaps, lost
+        summaries, errors, a second boot and windows — the same answer."""
+        import random
+        hb, ref = _tracker_mods()
+        rnd = random.Random(570)
+        n_bound = n_none = 0
+        for case in range(150):
+            clock = ref.Clock(self.T0 + rnd.randrange(10**9))
+            rows = []
+            t = hb.HbGapTracker(clock, pid=1)
+            for i in range(rnd.randrange(60, 300)):
+                clock.step(rnd.choice([33.4, 33.4, 33.4, 70, 120, 250, 0.5]))
+                if rnd.random() < 0.85:
+                    t.true_receipt()
+                if rnd.random() < 0.2:
+                    rows.append(t.snapshot())
+                if rnd.random() < 0.004:
+                    t = hb.HbGapTracker(clock, pid=2)          # a restart: a new boot
+            if rnd.random() < 0.3 and rows:
+                rows.pop(rnd.randrange(len(rows)))
+            if rnd.random() < 0.15 and rows:
+                rows[rnd.randrange(len(rows))]["gap_err"] = "X"
+            if len(rows) < 2:
+                continue
+            for _ in range(20):
+                a = rnd.uniform(rows[0]["t0_ns"], rows[-1]["t1_ns"])
+                b = a + rnd.uniform(0, 3e9)
+                want = ref.phase_bound(rows, a, b)
+                got, why, _n = gr.summary_chain(rows, a, b)
+                assert got == want, (case, a, b, got, want, why)
+                n_bound += got is not None
+                n_none += got is None
+        assert n_bound > 300 and n_none > 300, (n_bound, n_none)
+
+    def test_the_native_install_probe_reading(self):
+        """The merge gate's install probe (5ce2594b, real HAL): 70 summaries
+        of one boot — a phase inside them is bound at the cadence (69–74 ms)."""
+        rows = json.loads((FIX / "wdgap-install-probe-summaries.json").read_text())
+        s = [r for r in rows if r["tag"] == "wd.tick_summary"]
+        e = s[5]["t1_ns"] / 1e6 + 1 - self.REL.lo
+        x = s[60]["t0_ns"] / 1e6 - 1 - self.REL.hi
+        r = gr.watchdog_summary_bound(rows, self.REL, e, x)
+        assert r["status"] == "bound" and 60 <= r["bound_ms"] <= 80 and r["target_lt_201"] is True, r
+        assert 0 <= r["clock_check_ms"][0] <= r["clock_check_ms"][1] < 1, r
+        # the start: no True before the first summaries — no bound there
+        e0 = s[0]["t0_ns"] / 1e6 + 1 - self.REL.lo
+        assert gr.watchdog_summary_bound(rows, self.REL, e0, x)["status"] == "not proven"
+
+
+class TestWatchdogInThePhase:
+    """The phase's target: from the summaries; the log's IN gaps can only
+    raise it; no trace = unknown (None), never met."""
+    REL = gc.Relation(45, 55)
+
+    def test_target_none_without_the_trace_and_raised_by_the_log(self, monkeypatch):
+        tr = perf_rows(-12_000, 24_000) + [gesture(0, 20_000, list(range(0, 20_001, 50)))]
+        step = {"name": "c", "kind": "camera", "mode": "baseline", "span_page": (-1, 21_000)}
+        ph = gr.evaluate_phase(gr.page_rows(tr, "P"), step, [])
+        assert ph["targets"]["watchdog_receipt_lt_201"] is None
+        monkeypatch.setattr(gr, "watchdog_summary_bound", lambda *a: {"status": "bound", "bound_ms": 70, "target_lt_201": True})
+        monkeypatch.setattr(gr, "watchdog_bound", lambda *a: {"status": "GAPS", "gaps": [{"gap_ms": 230, "class": "IN", "page": [1, 2]}]})
+        ph = gr.evaluate_phase(gr.page_rows(tr, "P"), step, [], wd={"trace": tr}, trace=tr)
+        if ph["binding"]["ok"]:
+            assert ph["watchdog_summary"]["bound_ms"] == 230 and ph["targets"]["watchdog_receipt_lt_201"] is False, ph
+            ph = gr.evaluate_phase(gr.page_rows(tr, "P"), step, [], trace=tr)
+            assert ph["targets"]["watchdog_receipt_lt_201"] is True, ph
+        else:
+            pytest.fail(f"the fixture's binding: {ph['binding']}")
+
+
+def test_the_window_is_the_relation_superset_not_its_narrow_side():
+    """The phase on the gateway clock is [entry + lo, exit + hi]: a gap still
+    open at exit + lo .. exit + hi counts with its age at exit + hi (the
+    narrow side would read it 10 ms younger — under the target here)."""
+    hb, ref = _tracker_mods()
+    MS = 1_000_000
+    REL = gc.Relation(45, 55)
+    clock = ref.Clock(7_000_000_000_123)
+    t = hb.HbGapTracker(clock, pid=7)
+    anchor_ms = clock.now / 1e6 - 500.0
+    rows = [{"tag": "boot", "proc": "hal_watchdog", "pid": 7, "t0_mono": anchor_ms / 1000, "t_mono_ms": 0.0}]
+
+    def snap():
+        s = t.snapshot()
+        rows.append({"tag": "wd.tick_summary", "pid": 7, "t_mono_ms": s["t1_ns"] / 1e6 - anchor_ms + 0.005, **s})
+    for _ in range(200):                      # a steady cadence, a summary per receipt
+        clock.step(33.4); t.true_receipt(); snap()
+    g = clock.now                             # the last True: the gap opens here
+    for _ in range(400):                      # 400 ms without a True, a summary every ms
+        clock.step(1); snap()
+    entry = (g - 3_000 * MS) / 1e6 - REL.lo
+    exit_ = g / 1e6 + 196 - REL.lo            # the narrow side reads the open gap at 196 ms
+    r = gr.watchdog_summary_bound(rows, REL, entry, exit_)
+    assert r["status"] == "bound" and r["bound_ms"] >= 205 and r["target_lt_201"] is False, r
+
+
+def test_an_attempt_without_the_watchdog_bound_is_repeated():
+    """The < 201 ms target needs the summaries' bound: the SAME sources
+    without them (a watchdog before 5ce2594b, a lost summary) make the
+    attempt "not proven" — the driver repeats it — never "met"."""
+    case = TestR566Run()
+    base = [r for rs in case.trace().values() for r in rs] + [
+        {"tag": "boot", "proc": "gateway", "pid": 123, "t0_mono": 0, "t_mono_ms": 0}, {"tag": "boot.start", "pid": 123, "t_mono_ms": 0}]
+    rec = {"name": "check-run-camera", "kind": "run_camera", "mode": "check", "page": "P", "run_id": 41, "g0": -1, "g1": 21_000}
+    good = gr.phase_from_sources(base + wd_trace(-15_000, 30_000), rec, [], None, case.frames())
+    assert good["status"] == "valid attempt" and good["targets"]["watchdog_receipt_lt_201"] is True, good.get("problems")
+    bare = gr.phase_from_sources(base, rec, [], None, case.frames())
+    assert bare["status"] == "not proven" and bare["targets"]["watchdog_receipt_lt_201"] is None
+    assert any("watchdog's receipt not bound" in p for p in bare["problems"]), bare["problems"]
+    lost = [r for r in wd_trace(-15_000, 30_000) if not (r.get("seq") == 80)]      # seq 80: gateway ~11.7 s, inside
+    ph = gr.phase_from_sources(base + lost, rec, [], None, case.frames())
+    assert ph["status"] == "not proven" and any("seq 80" in p for p in ph["problems"]), ph["problems"]

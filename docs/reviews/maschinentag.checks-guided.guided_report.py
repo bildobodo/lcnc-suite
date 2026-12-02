@@ -561,9 +561,9 @@ def sim_state(perf: list[dict], marks: list[dict], entry: float, exit_: float, m
 WD_READ_GAP_MS = 1_000
 
 
-WD_NO_POSITIVE = ("no positive receipt record: the watchdog's log channel writes only on a gap and swallows its own "
-                  "write errors (hal_watchdog.py _hb_recv_print) — a missing line proves no gap-free phase, even after "
-                  "an earlier line was written (R567); a watchdog-side record is owed (Q567-C1)")
+WD_NO_POSITIVE = ("no positive receipt record in the log: the watchdog's log channel writes only on a gap and swallows "
+                  "its own write errors (hal_watchdog.py _hb_recv_print) — a missing line proves no gap-free phase (R567); "
+                  "the positive bound is the summaries' (watchdog_summary, Q567-C1 / R570)")
 
 
 def watchdog_bound(wd: dict, trace: list[dict], rel: gc.Relation, entry: float, exit_: float) -> dict:
@@ -607,6 +607,81 @@ def watchdog_bound(wd: dict, trace: list[dict], rel: gc.Relation, entry: float, 
     return {"status": "not proven", "why": "; ".join(why)}
 
 
+# ── the watchdog's own receipt record (Q567-C1, R570): wd.tick_summary ──
+WD_TARGET_MS = 201            # the watchdog's receipt < 201 ms (R556)
+WD_CLOCK_TOL_MS = (-1.0, 50.0)  # a summary's trace stamp minus its t1 (measured 0.003–0.1 ms)
+
+
+def summary_chain(rows: list[dict], a_ns: float, b_ns: float) -> tuple[Optional[int], str, int]:
+    """The documented rule (docs/architecture/safety-and-permissions.md, "The
+    watchdog's receipt-gap telemetry"; the reference reader `phase_bound` in
+    lcnc-gateway/test_hal_hb_gap.py — the tests hold this one EQUAL to it):
+    the chain starts at the last summary that ended at or before a and had
+    seen a True, follows seq + 1 of the same boot with each t0 the previous
+    t1 until a summary ends at or after b; a missing seq, a broken chain, a
+    gap_err, another boot touching the phase or no True before it: no bound.
+    Returns (bound_ms or None, why, chain length)."""
+    rows = [r for r in rows if "t1_ns" in r]
+    heads = [r for r in rows if r["t1_ns"] <= a_ns and r.get("last_true_ns") is not None]
+    if not heads:
+        return None, "no summary with a True before the phase", 0
+    head = max(heads, key=lambda r: r["t1_ns"])
+    by_key = {(r["boot"], r["seq"]): r for r in rows}
+    chain = [head]
+    while chain[-1]["t1_ns"] < b_ns:
+        prev = chain[-1]
+        nxt = by_key.get((prev["boot"], prev["seq"] + 1))
+        if nxt is None:
+            return None, f"summary seq {prev['seq'] + 1} of the boot missing (the chain ends before the phase's end)", len(chain)
+        if nxt["t0_ns"] != prev["t1_ns"]:
+            return None, f"summary seq {nxt['seq']} does not begin where seq {prev['seq']} ended", len(chain)
+        chain.append(nxt)
+    if any("gap_err" in r for r in chain):
+        return None, "the tracker reported an internal error (gap_err)", len(chain)
+    if any(r["boot"] != head["boot"] and r["t1_ns"] >= a_ns and r["t0_ns"] <= b_ns for r in rows):
+        return None, "another watchdog boot's summary touches the phase", len(chain)
+    vals = [r["open_gap_ms"] for r in chain[1:]]
+    vals += [r["gap_max_ms"] for r in chain[1:] if r["gap_max_ms"] is not None]
+    return max(vals), "", len(chain)
+
+
+def watchdog_summary_bound(trace: list[dict], rel: gc.Relation, entry: float, exit_: float) -> dict:
+    """The watchdog's receipt through the phase from its OWN summaries: the
+    phase on the gateway's monotonic clock, widened by the relation to
+    [entry + lo, exit + hi] (a superset — the bound is conservative).
+
+    The clock basis, stated as it is: the relation is to the gateway's `g`
+    (`g_mono_ms` = its time.monotonic() × 1000); the summaries' t0/t1 are
+    the watchdog's time.monotonic_ns(). Both read CLOCK_MONOTONIC of ONE
+    host — an ASSUMPTION by construction (the gateway and its helpers run
+    on the LinuxCNC host; `gateway_events` places `wd.hb_edge` on the same
+    assumption), not proven here across the two processes. What IS checked
+    per summary: its trace stamp (boot anchor + t_mono_ms) minus its t1 lies
+    in WD_CLOCK_TOL_MS — the summary's own fields and its trace anchoring
+    agree (no unit, anchor or field error), within the watchdog process."""
+    rows = [r for r in trace if r.get("tag") == "wd.tick_summary" and "t1_ns" in r and "seq" in r]
+    if not rows:
+        return {"status": "not proven", "why": "no wd.tick_summary with the receipt fields (a watchdog before 5ce2594b)"}
+    a_ns, b_ns = (entry + rel.lo) * 1e6, (exit_ + rel.hi) * 1e6
+    anchors = mono_anchors(trace)
+    near = [r for r in rows if r["t1_ns"] >= a_ns - 5e9 and r["t0_ns"] <= b_ns + 5e9]
+    if not near:
+        return {"status": "not proven", "why": "no watchdog summary around the phase"}
+    off = []
+    for r in near:
+        if r.get("pid") not in anchors:
+            return {"status": "not proven", "why": f"the watchdog process {r.get('pid')} has no boot anchor in the trace"}
+        off.append(anchors[r["pid"]] + r["t_mono_ms"] - r["t1_ns"] / 1e6)
+    lo, hi = min(off), max(off)
+    if lo < WD_CLOCK_TOL_MS[0] or hi > WD_CLOCK_TOL_MS[1]:
+        return {"status": "not proven", "why": f"the summaries' clock is not the gateway's (stamp − t1 {lo:.3f}..{hi:.3f} ms)"}
+    bound, why, n = summary_chain(rows, a_ns, b_ns)
+    if bound is None:
+        return {"status": "not proven", "why": why, "chain": n}
+    return {"status": "bound", "bound_ms": bound, "target_lt_201": bound < WD_TARGET_MS, "chain": n,
+            "clock_check_ms": [round(lo, 3), round(hi, 3)]}
+
+
 # ── the run through a run phase (R566 MT-I89) ──
 def running_through(frames: list[dict], rel: gc.Relation, entry: float, exit_: float, run_id) -> Optional[str]:
     """The program RAN through the window, by the driver's own status frames
@@ -647,9 +722,10 @@ def run_checks_of(rows: dict[str, list[dict]]) -> dict:
 
 
 def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: Optional[list[dict]], wd: Optional[dict] = None,
-                   frames: Optional[list[dict]] = None) -> dict:
+                   frames: Optional[list[dict]] = None, trace: Optional[list[dict]] = None) -> dict:
     """One attempt. `frames`: the driver's own status frames (a run phase's
-    proof that the program ran through the window)."""
+    proof that the program ran through the window); `trace`: the whole trace
+    (the watchdog's own summaries — None: not read, the receipt unknown)."""
     perf = rows.get("viewer.perf", [])
     marks = rows.get("mark", [])
     span = step.get("span_page")
@@ -680,6 +756,8 @@ def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: Optional[lis
         out["gateway_events"] = place_events(events, b.relation, entry, exit_, b.pid)
         if wd is not None:
             out["watchdog"] = watchdog_bound(wd, wd["trace"], b.relation, entry, exit_)
+    if b.ok and trace is not None:
+        out["watchdog_summary"] = watchdog_summary_bound(trace, b.relation, entry, exit_)
     run_phase = step["kind"] == "run_camera"
     if step.get("mode") == "check":
         out["load"] = load_proof(rows.get("collision.progress", []), rows.get("collision.clock", []), entry, exit_,
@@ -703,11 +781,27 @@ def evaluate_phase(rows: dict[str, list[dict]], step: dict, events: Optional[lis
         problems.append(f"load {out['load']['verdict']}: {out['load'].get('why', '')}")
     if events is None:
         problems.append("the gateway's [HB…] lines were not read — its events are unknown, never none")
+    if b.ok and trace is not None and out["watchdog_summary"]["status"] != "bound":
+        # the < 201 ms target needs this bound: an attempt without it is
+        # repeated like one without the gateway's events (never "met")
+        problems.append(f"the watchdog's receipt not bound: {out['watchdog_summary']['why']}")
     if b.ok and events is not None and out["gateway_events"]["OPEN"]:
         problems.append(f"{len(out['gateway_events']['OPEN'])} gateway event(s) OPEN at the edges")
     out["status"] = "valid attempt" if not problems else "not proven"
     out["problems"] = problems
-    out["targets"] = {"status_age_p95_lt_50": vp["status_age_ms"]["target_p95_lt_50"]}
+    ws = out.get("watchdog_summary") or {}
+    # the log's gaps are evidence too: its clock is taken BEFORE the pin
+    # write and its line written before the summaries' stamp, so a log gap
+    # can legitimately exceed the summaries' value by that write — the bound
+    # is the larger of both, never the smaller
+    log_in = [g["gap_ms"] for g in (out.get("watchdog") or {}).get("gaps", []) if g["class"] in ("IN", "OPEN")]
+    if ws.get("status") == "bound" and log_in and max(log_in) > ws["bound_ms"]:
+        ws = {**ws, "bound_ms": max(log_in), "summary_bound_ms": ws["bound_ms"], "raised_by_log": True,
+              "target_lt_201": max(log_in) < WD_TARGET_MS}
+        out["watchdog_summary"] = ws
+    out["targets"] = {"status_age_p95_lt_50": vp["status_age_ms"]["target_p95_lt_50"],
+                      # None = not proven (named in watchdog_summary.why), never met
+                      "watchdog_receipt_lt_201": ws["target_lt_201"] if ws.get("status") == "bound" else None}
     return out
 
 
@@ -723,7 +817,7 @@ def phase_from_sources(trace: list[dict], step: dict, hb_lines: Optional[list[st
     if step.get("g0") is not None and step.get("g1") is not None:
         step = {**step, "span_page": span_to_page(rows.get("viewer.perf", []), step["g0"], step["g1"])}
     events = gateway_events(trace, hb_lines) if hb_lines is not None else None
-    return evaluate_phase(rows, step, events, wd, frames)
+    return evaluate_phase(rows, step, events, wd, frames, trace)
 
 
 def action_from_sources(trace: list[dict], step: dict) -> dict:
