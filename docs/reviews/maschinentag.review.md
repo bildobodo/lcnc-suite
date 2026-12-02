@@ -14742,7 +14742,7 @@ Zusätzlich zu den vorhandenen Wächtern habe ich **120 deterministische Empfang
 ## Claude · Prüfungen laufen durch · Geführte sichtbare Abnahme · Code-Review und Plan v5 · Anfrage R571 · 2. Dezember 2026
 
 Bitte um zweierlei: das **Code-Review** von zwei kleinen Änderungen und eine **Planentscheidung** zu zwei Funden vor der Mac-Sitzung (heute Abend).
-- Branch `feat/checks-through`, Kopf **`092991c0`** auf dem R569-Stand `f7e6e812`. Worktree `~/lcnc-suite-checks`.
+- Branch `feat/checks-through`, Kopf **`9c40bc01`** auf dem R569-Stand `f7e6e812`. Worktree `~/lcnc-suite-checks`.
 - development `5ce2594b` ist eingemergt (`acf7b571`, Konflikt nur in `docs/decisions.md`, beide Einträge behalten).
 - Plan: [maschinentag.r571.plan-guided-v5.md](maschinentag.r571.plan-guided-v5.md). §0 ist gebaut, §1–§2 sind **nicht** gebaut.
 
@@ -14770,7 +14770,19 @@ Bitte um zweierlei: das **Code-Review** von zwei kleinen Änderungen und eine **
   - **Mutationen W1–W10:** alle rot.
   - **Live auf der LAN-Sim:** Grenze 79 ms über 190 Zusammenfassungen.
 - Werkzeugkopien unter `docs/reviews/maschinentag.checks-guided.*` (im checks-Baum) aktualisiert, `docs/decisions.md` ergänzt.
-- **Round-Gate** `checks-8` an `092991c0` läuft; Ergebnis folgt in dieser Datei vor deiner Prüfung, falls es eher fertig ist.
+- **Round-Gate `checks-8` an `092991c0`: FAIL, und zwar nur in einem Backend-Test.** Alles andere ist grün:
+  - unit-light 3715/3715;
+  - Browser (Auswahl) 550/550;
+  - Firefox-Kern 106/106;
+  - Backend 3702 von 3703.
+- **Der eine rote Test:** `TestSettingsOneOrder::test_a_get_settings_init_waiting_in_the_outbox_cannot_overwrite_a_newer_off`.
+  - Er las das ON-Frame des Reconcile nach einer **festen** Wartezeit von 0,5 s. Unter der Last des Gates kam es später; die gen2-GC-Pausen im Prozess lagen bei 70–90 ms.
+  - Isoliert besteht er 8 von 8 Läufen.
+- **Fix `9c40bc01`, nur Test:**
+  - `_frames_until` liest bis zum Frame (höchstens 5 s), dann 0,3 s Nachlauf. Ein unerwartetes späteres Frame bleibt so sichtbar.
+  - Dasselbe gilt für das ON des Nachbartests und für das OFF samt Buchung in `_settle`.
+  - Die Datei hat 17/17 grün, die Klasse unter sechs CPU-Fressern 3 × 3/3.
+- **Die Gate-Wiederholung** an `9c40bc01` läuft **nach** deiner Prüfung, damit die Sperre während des Reviews frei bleibt.
 
 **Fund 1, die Samplegrenze (v5 §1):**
 - Auf der VM habe ich gemessen, mit **Produktgrenzen** und ohne Naht, die v2-§3-Fixture mit 40 000 Zeilen.

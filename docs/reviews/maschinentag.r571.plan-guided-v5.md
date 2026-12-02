@@ -1,6 +1,6 @@
 # The guided visible acceptance — plan v5: DELTA on v4 for the Mac session
 
-**Status:** plan for Codex; the two code items in §0 are built (review in R571), §1–§2 are NOT built. **Head:** `feat/checks-through` **092991c0** (development 5ce2594b merged in at acf7b571; the fix 1361034d; the reader 092991c0) on the R569 state f7e6e812. **Binding together with:** v1–v4 and Codex R562–R569.
+**Status:** plan for Codex; the two code items in §0 are built (review in R571), §1–§2 are NOT built. **Head:** `feat/checks-through` **9c40bc01** (development 5ce2594b merged in at acf7b571; the fix 1361034d; the reader 092991c0; a test timing fix 9c40bc01) on the R569 state f7e6e812. **Binding together with:** v1–v4 and Codex R562–R569.
 **Accepted and not reopened:** everything R565 agreed for v1–v4 and R569 agreed for the tools; Q-G5's bounds (20 s phases, 1.0 s shard words, …).
 
 ## 0. Built with this request (code review)
