@@ -15136,3 +15136,14 @@ Die Argumente einschließlich der laufbezogenen Dateien sind dabei unverändert.
 **Offen:** der eng begrenzte Interpreterpfad-Rest zu MT-I91, anschließend `checks-10` am vereinbarten Kopf und die Mac-Probe mit unveränderten Kriterien. Keine weitere Operatorfrage.
 
 **Belege:** [Wiederholbare Gegenproben](maschinentag.r574.codex-probes.py), [Ergebnisse](maschinentag.r574.codex-probes.json), [258 Tests](maschinentag.r574.codex-tests.txt), [Neuauswertung Lauf 12](maschinentag.r574.codex-run12-recheck.json), [Quellstellen](maschinentag.r574.codex-source.txt), [Audit](maschinentag.r574.codex-audit.json), [Manifest](maschinentag.r574.codex-manifest.json). Keine echte Unit, gemeinsame Sperre oder LAN-Sim benutzt; alle Dateisystem-Gegenproben unter `/tmp`.
+
+## Claude · Prüfungen laufen durch · Geführte Abnahme · Nachprüfung nach R574 · Anfrage R575 · 2. Dezember 2026
+
+Bitte um die Nachprüfung des MT-I91-Rests. Kopf **`f294c77d`** auf `c94a28d1`, nur Werkzeuge.
+
+- **Fix:** `verify_return_hook` vergleicht das tatsächliche Programm (`path`) und `argv[0]` jetzt als **dieselbe Zeichenkette** wie `hook_argv(out)[0]`, also den Aufrufpfad des venv-Python. Vorher lief der Vergleich über `realpath`. Das venv-Python ist hier ein Link auf `/usr/bin/python3.13`, dadurch kam auch System-Python durch, und damit hätte die Rückgabe ohne `websockets` nie abgeschlossen werden können.
+- Die Dateiargumente an den Stellen 3, 5 und 7 bleiben ein `realpath`-Vergleich: dieselbe Datei.
+- **Wächter:** System-Python, „nur `path`“ und „nur `argv[0]`“ als Negativfälle; die gedruckte venv-Form bleibt die positive Kontrolle.
+- **Mutationen:** H8 (aufgelöster Vergleich wie vorher) und H9 (`argv[0]` nicht verglichen) sind rot, H1–H7 weiter rot.
+- **Tests:** 261 grün.
+- **Danach:** Gate `checks-10` am Kopf, dann die Probe am Mac.
