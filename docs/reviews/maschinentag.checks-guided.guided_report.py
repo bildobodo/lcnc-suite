@@ -1000,6 +1000,11 @@ def report(run: Path) -> dict:
                 "changes found above")
     else:
         summary["return"] = "no take record (take.json missing)"
+    # the run's own fixture space is LEFT in the program folder (R573 MT-I90 B):
+    # named, so its deliberate removal after the session is not forgotten
+    left = [st.get("outcome") for st in session.get("steps", []) if st.get("name") == "fixture-left"]
+    if left:
+        summary["fixture_space"] = left[-1]
     out["summary"] = summary
     out["browser"] = [{k: r.get(k) for k in ("page", "ua", "cores", "renderer", "viewport", "dpr", "build")}
                       for r in trace if r.get("page") in bound and (r.get("tag") == "browser.ws.client_env"

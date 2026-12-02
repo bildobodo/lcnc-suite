@@ -88,6 +88,8 @@ const act = {
   withdraw: async () => { await page.reload(); await page.waitForSelector("canvas", { timeout: 60_000 }); },
   // the optional product-cap control: the simulation on, nothing in the console
   control: () => simSwitch(true),
+  // the chat's "open the page": the stand-in opened it at its start; a later one reloads
+  page: async () => { await page.reload(); await page.waitForSelector("canvas", { timeout: 60_000 }); },
 };
 
 const rl = createInterface({ input: process.stdin });

@@ -1245,3 +1245,11 @@ def test_mt_i92_no_deviation_is_declared_expected(tmp_path, found):
     s = gr.report(tmp_path)["summary"]
     assert s["isolation"] == f"changed (found): {'; '.join(found)} — not resolved to files (the hashes are per area)", s
     assert "expected" not in s["isolation"], s
+
+
+
+def test_the_report_names_the_fixture_space_left_in_place(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"steps": [
+        {"name": "fixture-left", "kind": "fixture", "outcome": "left in place: /nc/.checks-guided-r (3 publication(s)) — remove it deliberately after the session"}]}))
+    (tmp_path / "trace.ndjson").write_text("")
+    assert gr.report(tmp_path)["summary"]["fixture_space"].startswith("left in place: /nc/.checks-guided-r")
