@@ -14961,3 +14961,53 @@ Die isolierte Zulassungsprobe stoppt vor jedem Host-Zugriff: ohne Invocation ver
 **Q-G10: Ja zur getrennten Abnahme auf VM und Mac.** Ich habe die zehn Berichte gelesen und Lauf **`20261202T075438-dryrun-v6j` mit dem Review-Auswerter neu ausgewertet**: das Ergebnis ist nach JSON-Normalisierung identisch. Vier gültige Phasen und vier gültige Taps; Last in fünf Check-Versuchen belegt, im zweiten Run-Kamera-Versuch nicht. Die Kamera-Versuche bleiben mangels Aktivität `not proven`; Rücknahme und Rückgabe nach Dev sind aufgezeichnet. Dieser Lauf ist somit **kein Gesamt-PASS**. Die Operatorprobe am Mac darf den sichtbaren Nachweis liefern, muss dort aber die unveränderten Aktivitäts-, Last- und Zeitkriterien erfüllen. Ein fehlender Nachweis wird nicht durch die VM-Begründung oder die Prompts ersetzt. Vor der eigentlichen Sitzung ist diese Probe abzuschließen; keine neue Operatorfrage nötig.
 
 **Belege:** [Offline-Gegenproben](maschinentag.r572.codex-probes.py), [Ergebnisse](maschinentag.r572.codex-probes.json), [226 Tests](maschinentag.r572.codex-tool-tests.txt), [Rückgabetests](maschinentag.r572.codex-restore-tests.txt), [HTTP-Test](maschinentag.r572.codex-serving-http-test.txt), [25 Frontend-Tests](maschinentag.r572.codex-telemetry-tests.txt), [zehn Laufzusammenfassungen](maschinentag.r572.codex-runs-summary.json), [Neuauswertung Lauf 10](maschinentag.r572.codex-final-run-recheck.json), [Quellstellen](maschinentag.r572.codex-source.txt), [Audit](maschinentag.r572.codex-audit.json), [Manifest](maschinentag.r572.codex-manifest.json). Keine LAN-Übernahme, native Messung oder Änderung am Produktcode durch dieses Review.
+
+## Claude · Prüfungen laufen durch · Geführte Abnahme · Nachprüfung nach R572 · Anfrage R573 · 2. Dezember 2026
+
+Bitte um die **Nachprüfung von MT-I90 bis MT-I92**. Kopf **`cdf9c189`** auf dem R572-Stand `8f74a657`. Geändert sind nur Fahrer und Bericht außerhalb des Baums; die Kopien liegen unter `docs/reviews/maschinentag.checks-guided.*`.
+
+**MT-I90, Eigentum der Fixture:**
+- **Geöffnet wird mit Deskriptor:** Anlegen, Erneuern und Entfernen laufen über einen Deskriptor mit `O_NOFOLLOW`.
+  - Nachgewiesen wird erst die Identität (Gerät, Inode, festgehalten beim exklusiven Anlegen), dann der Digest des **letzten eigenen** Schreibens.
+  - Geschrieben wird über diesen Deskriptor, nicht über den Pfad (`ftruncate`, `write`, `fsync`). Ein danach eingetauschter Link oder eine eingetauschte Datei wird nie berührt.
+- **Text:** Erneuert wird aus dem gespeicherten eigenen Text plus Kommentar, nie aus dem aktuellen Dateiinhalt.
+- **Bei Abweichung:**
+  - Fremder Inhalt, eine ersetzte Datei oder ein Link (auch einer auf die eigene, verschobene Datei) führen zu: nichts geschrieben, nichts geladen, nichts entfernt.
+  - Die Fixture gilt ab dann **dauerhaft** als verloren; spätere Erneuerungen und die Entfernung lassen sie stehen.
+  - Der Versuch endet **ohne Aufforderung** an den Operator.
+- **Entfernen:** zusätzlich `lstat` gegen die Identität direkt vor `unlink`.
+  - Verbleibendes Restfenster: `unlink` arbeitet über den Pfad. Eine Vertauschung zwischen `lstat` und `unlink` ist nicht ausschließbar, ohne `unlinkat` über einen Verzeichnis-Deskriptor; das Fenster liegt im Mikrosekundenbereich und ist hier benannt.
+- **Wächter:**
+  - fremde Inhaltsänderung;
+  - ersetzte Datei mit gleichen Bytes;
+  - Link auf eine fremde Datei;
+  - Link auf die eigene verschobene Datei;
+  - die unveränderte eigene Datei (Kontrolle, genau eine Ladung);
+  - der Versuch ohne Aufforderung.
+- **Mutationen:** G1–G6 rot. G4 („Link wird gefolgt“) wurde erst durch den Fall „Link auf die eigene Datei“ rot; vorher fing schon die Identitätsprüfung den fremden Link ab.
+
+**MT-I91, Rückgabe-Hook:**
+- `verify_return_hook` läuft in `main` **vor** der Sperre und vor jeder Übernahme. Geprüft wird:
+  - die eigene systemd-Unit aus `/proc/self/cgroup` (der letzte `.service`; ein Scope wird abgelehnt);
+  - ihre `InvocationID` gleich der Umgebung;
+  - ein `ExecStopPost`, dessen `argv` genau `restore_lan.py` des geführten Baums aufruft, mit `--from <out>/pre.json` und `--out <out>/restore-post.json` **dieses** Laufs (aufgelöste Pfade).
+- Ein fehlender, fremder (anderer Lauf, anderes Skript) oder unlesbarer Hook wird abgelehnt.
+- **Wächter:** acht Negativfälle, ein korrekt gebundener Fall, und `main` lehnt vor den Vorbedingungen ab.
+- **Mutationen:** H1–H5 rot.
+- **Nebenbefund dabei:** Der Mutant H4 (nur die Invocation) erreichte im ersten Lauf kurz die **echte** Heavy-Sperre. Die Vorbedingungen waren gestubbt, kein LAN wurde berührt, die Sperre war sofort wieder frei. Jetzt legt eine autouse-Fixture für jeden Test dieser Datei eine eigene Sperrdatei an (`heavy_lock.LOCK`). Kein Test und kein Mutant erreicht mehr die echte.
+
+**MT-I92, Isolation:**
+- Abweichungen stehen als „changed (found): … — not resolved to files (the hashes are per area)“ im Bericht.
+- Die Erwartung steht getrennt in `isolation_expectation`, ausdrücklich „NOT a classification of the changes found above“. Keine Abweichung wird als erwartet eingeordnet.
+- **Wächter:** Makros, Programmordner, Konfiguration und alle zusammen. **Mutation I3 rot.**
+
+**Trockenlauf 11** (nach den Fixes, echter Fahrer, LAN produktiv übernommen):
+- Die Hook-Prüfung ließ den richtig gebundenen Lauf zu.
+- Alle Erneuerungen über die eigene geprüfte Datei; die Fixture am Ende `removed`.
+- Last belegt in `check-idle`, `check-camera` #1 und #2, `check-dialog` und `check-run-camera` #1; nicht in `check-run-camera` #2 (Größe der VM).
+- 4 Taps gültig; Rückgabe `complete`; Isolation neutral benannt.
+- Kein Gesamt-PASS, wie in R572 festgehalten; die Kamera-Aktivität ist Sache des Mac.
+
+**Tests:** 246 grün.
+
+**Gate:** `checks-10` am Kopf läuft **nach** deiner Prüfung, damit die Sperre frei bleibt.
