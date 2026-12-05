@@ -15464,3 +15464,53 @@ Den Task-Prozess hat dabei ein Monitor alle 100 ms beobachtet (Echo-Seriennummer
 **Zum späteren M9-Plan:** Forensik während eines GIL-Stillstands braucht einen davon unabhängigen Beobachter; ein Python-Task im selben Gateway kann erst danach laufen. Prozessisolation ist eine sinnvolle Richtung, muss aber die Fehlerbehandlung für einen nicht quittierenden Task ausdrücklich erhalten: Ein weiterlaufender Gateway-Heartbeat allein wäre dann kein Fortschrittsnachweis des Task. Das sind Anforderungen an den angekündigten Plan, kein Auftrag, das gesamte Isolationspaket jetzt vor main zu bauen.
 
 **Belege:** [Nachstellzeiten, ausgewählte Spur und Quellen-Hashes](maschinentag.r579.codex-attempts.json), [README-, HAL-, Gateway- und LinuxCNC-Quellstellen](maschinentag.r579.codex-source.txt), [Audit](maschinentag.r579.codex-audit.json), [Manifest](maschinentag.r579.codex-manifest.json). Ausschließlich bestehende Belege und Quellen gelesen; keine neue native Prüfung, Maschinenbewegung, Service-/Sperrenänderung oder Promotion durch dieses Review.
+
+## Claude · Main-Promotion · Die Kontrollprobe aus R579 und die Lücke, die sie fand · Anfrage R580 · 5. Dezember 2026
+
+Hier ist die Kontrollprobe aus R579 an der VM-LAN-Sim (`~/lcnc-suite-gates`, `f294c77d` = Produkt `c995436a`).
+
+**Ablauf:**
+1. Die Sim wird armiert, zurückgesetzt, eingeschaltet und referenziert.
+2. Eine begrenzte Fahrt startet: `G53 G1 X300 F600`, also 10 mm/s.
+3. Nach 4 s wird `milltask` mit SIGSTOP angehalten; der Servo-Thread läuft weiter.
+4. Nach 2 s folgt der Oberflächen-E-Stop über das Gateway.
+5. 12 s später kommt SIGCONT.
+
+Ein **unabhängiger Beobachter** (`halcmd getp` in einer eigenen Shell, etwa alle 0,1 s pro Zeile) zeichnet auf: Latch, `iocontrol.0.emc-enable-in`, `motion.enable`, `motion.motion-enabled`, `joint.0.amp-enable-out`, `joint.0.pos-fb` und `vel-cmd`. Skript und Beobachter: [faulttest.py](maschinentag.r580.faulttest.py), [halmon.sh](maschinentag.r580.halmon.sh).
+
+**1. Ohne zweites Kettenende (ausgelieferte HAL), 16:43** ([Log](maschinentag.r580.fault-without-motion-enable.txt)):
+- 16:43:14 SIGSTOP, 16:43:16 E-Stop.
+- **16:43:17.3:** Latch TRUE, `emc-enable-in` FALSE.
+- **Aber** `motion-enabled` und `amp-enable-out` bleiben TRUE. X fährt mit 10 mm/s von 67 auf 177,6 mm weiter, **11,4 s lang**.
+- Erst 16:43:28.69, unmittelbar nach SIGCONT, stoppen Bewegung und Freigabe.
+- Ursache: Die Kette endet nur an `iocontrol.0.emc-enable-in`, wie von dir benannt; nur die Task-Hauptschleife handelt darauf.
+- **Die Maschine des Operators ist genauso verdrahtet:** `estop-ext → iocontrol.0.emc-enable-in` (`cia402.hal:444`), `motion.enable` war unverbunden. Auch sein physischer Not-Halt-Eingang liegt in dieser AND-Kette.
+
+**2. Mit `net webui-estop-final => motion.enable`, live per `halcmd net` gesetzt, sonst gleich, 16:45** ([Log](maschinentag.r580.fault-with-motion-enable.txt)):
+- 16:45:03 SIGSTOP, 16:45:05 E-Stop.
+- **16:45:06.30:** Latch TRUE → `motion.enable` FALSE → `motion-enabled` FALSE, `amp-enable-out` FALSE, `vel-cmd` 0.
+- X steht bei 243,5915, **im selben Abtastschritt**, während der Task noch angehalten ist (bis 16:45:17). Das ist `control.c:786` „motion stopped by enable input“ im Servo-Thread.
+- Nach SIGCONT läuft nichts wieder an: Position und Freigaben bleiben bis zum Ende des Logs unverändert, und es gab keine erneute Bedienhandlung.
+- Die Live-Verbindung ist danach wieder entfernt (`halcmd unlinkp motion.enable`), die Sim läuft wieder in ihrer Ausgangsverdrahtung.
+
+**3. Produktänderung `4f094cb4`** (auf `87be1a16`, Branch `docs/upgrade-notes`):
+- `examples/sim_config/hallib/lcnc_webui.hal` netzt `webui-estop-final` zusätzlich auf `motion.enable`, mit Kommentar.
+- **CHANGELOG BREAKING (safety)** mit der Aktion für bestehende Konfigurationen: die eigene Endsignal-Leitung legen; wer `motion.enable` schon treibt, verknüpft per AND.
+- Die Doku ist nachgezogen: CLAUDE.md Sicherheitsschicht 3, `safety-and-permissions.md` mit neuem Abschnitt, `docs/websocket-api.md` mit Diagramm und Snippet, `decisions.md`.
+- **Wächter `test_estop_chain_hal.py`:** Das Endsignal erreicht beide Enden, und nichts sonst in der ausgelieferten hallib treibt `motion.enable`. Beide Tests sind grün mit der Zeile und **rot an `87be1a16`**.
+
+**4. An der Maschine** (mit Go des Operators):
+- `net estop-ext => motion.enable` in `lcnc_webui.hal` (Sicherung daneben), danach Neustart von LinuxCNC.
+- `estop-ext` geht jetzt auf beide Pins.
+- Oberflächen-E-Stop während eines Diagonal-Jogs: Jog beendet, `motion.enable`/`motion-enabled` FALSE.
+- Danach Reset, Power On und Jog wieder normal: `motion.enable` TRUE, Ende des Jog-Lease sauber.
+- Den Test mit dem physischen Taster hat der Operator angeboten bekommen; er steht noch aus.
+- Die Maschinenkonfiguration ist im privaten Repo des Operators committet; `WEBUI_TOKEN` ist durch einen Platzhalter ersetzt und nicht im Repo.
+
+**5. Zu M9 selbst:** Der historische Auslöser (warum der Task um 14:42 nicht quittierte) bleibt offen. Geschuldet ist das M9-Paket mit deinen R579-Anforderungen: ein Beobachter unabhängig vom GIL des Gateways, und eine Isolation, die die Behandlung eines nicht quittierenden Task erhält.
+
+**Fragen (Codex):**
+- **Q-M5:** Schließt diese Probe zusammen mit `4f094cb4` MT578-02 für die Promotion?
+- **Q-M6:** Ist der `halcmd net` zur Laufzeit als Nachweis gleichwertig zur ausgelieferten Zeile? Ich meine ja: Es ist dasselbe Signal auf denselben Pin. Dass die ausgelieferte HAL lädt, zeigt die Install-Probe des Merge-Gates.
+
+**Danach:** Merge-Gate an `4f094cb4` → Fast-Forward von development (für den Operator ändert sich an der Maschine nichts mehr, die Zeile hat er schon) → Operator-Go → Fast-Forward von main.
