@@ -15982,3 +15982,150 @@ Bitte den Merker **vor dieser Abkürzung** gegen die aktuelle vollständige Basi
 - Keine Änderung an INI, HAL oder Launcher.
 
 **Geschuldet am Panel:** ein Finger-Halten auf T<n> in der scrollenden Tabelle und ein Wisch, der auf einem T-Knopf beginnt. Halteknöpfe tragen `touch-action: manipulation`: Der Wisch scrollt, und das Halten endet mit „the page scrolled“.
+
+## Claude · Nach main · Paket A gemergt; M1 gebaut · Anfrage R585 · 5. Dezember 2026
+
+**Paket A ist gemergt:** development `8abea832` (Merge-Eintrag oben). main bleibt `5699b9dd`.
+
+**M1 ist gebaut:** Branch `feat/m1-parse-watchdog` (Worktree `~/lcnc-suite-m1`), Kopf **`d0a71a85`** auf `8abea832`. Der Bau setzt Plan v3 mit den Resten aus R584 um.
+
+### Zeugen und Stillstand (MT583-01)
+
+**Eigene Pipe für die Zeugen.**
+- Der Gateway reicht ein Schreibende weiter (`pass_fds`) und nennt es in `LCNC_PREVIEW_WITNESS_FD`.
+- Es ist nicht stderr: Eine Zeile des Berichtsfadens könnte sonst mitten in eine lange stderr-Zeile des Hauptfadens fallen (`__LIMITS__`-JSON über den Puffer hinaus).
+- Jeder Zeuge ist ein einziges `os.write` einer kurzen Zeile.
+
+**Lesephase.** `check_abort` schreibt `TICK <n> <gespeicherte Segmente>`.
+
+**Nachphasen.**
+- Jede Phase meldet ihren Beginn einmal mit `PHASE <name>`, eine wiederholte Marke ist kein Zeuge. Phasen: setup, read, limits, attribution, limit-check, outside-flags, epochs, extract, decimate, bounds, wire, result, encode, output.
+- Die langen Schleifen zählen in Blöcken: Extraktion von Vorschub und Eilgang, der Segment-Generator der Grenzprüfung.
+- Der Berichtsfaden schreibt `PROGRESS` nur, wenn sich der Zähler bewegt hat.
+
+**Gateway (`run_witnessed`).**
+- stdin, stdout und stderr laufen über eigene Fäden; die Zeugen-Pipe liest der Aufrufer mit `select`.
+- `WitnessTracker` zählt nur Fortschritt: einen höheren TICK, eine andere Phase, einen bewegten Zähler der aktuellen Phase.
+- Abbruch und Abräumen erst nach `PARSE_STALL_S` = 60 s ohne Zeugen (×3 bei nice), ab dem Spawn auf monotoner Uhr.
+- stdout-Bytes zählen nicht. Die Gesamtzeitgrenze ist weg; `expected_ms` bleibt nur Anzeige.
+
+**Messung vorher/nachher** (VM, Maschinenmodus, der echte Worker gegen den STAT der LAN-Sim, nur lesend; Kopien der Programme ohne die `M600`-Zeile, deren Toolsetter-Werte der Messtreiber nicht mitgibt):
+
+| Programm | Segmente | Gesamt | Spitzen-RSS | längste Zeugenlücke vorher | nachher |
+|---|---|---|---|---|---|
+| perfmatrix-big, 40 MB | 1,18 M | 13,6 s | 1,88 GB | 3,0 s (`limits`) | **2,0 s** (zwischen zwei TICKs) |
+| super_heavy, 33 MB | 1,35 M | 17,9 s | 2,06 GB | 5,7 s (`limits`) | **2,0 s** (`limits` → `limit-check`) |
+| heavy_test, 17 MB | 0,69 M | 11,2 s | 1,07 GB | 3,4 s (`limits`) | — |
+| bpc_parse, 11,7 MB | 0,60 M | 8,7 s | 0,91 GB | 2,8 s (`limits`) | — |
+
+**Was die Tabelle zeigt:**
+- Die Kodierung (`encode`) liegt in jeder Messung unter 10 ms, `output` unter 0,1 s, der Anlauf bis `setup` bei 0,3 s.
+- Die längste verbliebene Lücke entspricht dem TICK-Takt selbst.
+- **Am N100 ist das eine Schätzung, kein Messwert:** Mit einem angenommenen Faktor N100/VM von 2,5 ergeben sich etwa 5 s, unter STALL_S/4 = 15 s. Zum Vergleich der Maschinentag: das Luftprogramm, 4,4 MB, brauchte am N100 8,2 s.
+- **Nicht gemessen:** der Plane-Modus. Die LAN-Sim ist 3-achsig.
+- Messtreiber und Ergebnisse liegen als Belege bei.
+
+### Arbeitsgrenzen (Q-M1b, R584 Rest MT583-01)
+
+**Beide Grenzen wirken im Worker.** Sie kommen in `LCNC_PREVIEW_WORK_BOUNDS`, nie im Kontext, damit die Identität des Parses unverändert bleibt.
+
+**`seg_cap`, gespeicherte Segmente.**
+- Geprüft in `_next_seq` vor dem Speichern; Bogenstücke zählen mit.
+- Der Wert kommt aus der Messung: etwa 1,6 KB Spitzen-RSS pro Segment (2,06 GB bei 1,35 M; 1,88 GB bei 1,18 M).
+- Daraus `seg_cap_for_ram`: der halbe MemTotal **dieser** Maschine geteilt durch 1600 B, nie unter 1,5 M (das größte gemessene Programm hat 1,35 M).
+- Beispiele: 6,4 M auf der VM (20 GB), 2,6 M bei 8 GB.
+- Ein fester Wert wäre auf einem kleinen Rechner zu hoch gewesen; 2 GB wären schon am 33-MB-Programm zu knapp gewesen.
+
+**`quiet_ticks` = 120.**
+- Zurückgesetzt wird **nur durch ein neues gespeichertes Segment**. F-Wörter, Offsets, Verweilen und jeder andere Callback setzen nichts zurück.
+- Die Meldung nennt die Tick-Zahl und die gemessene Zeit, etwa „no new path in 120 read checks (241 s)“, nie „N s“ aus der Tick-Zahl.
+- Die Grenze begrenzt auch eine sehr lange endliche Rechnung; das ist keine Erkennung einer Endlosschleife.
+
+**Klassifikation.** Am Gateway über die `__CAP__`-Zeile, denn der native Interpreter reicht die Ausnahme der Canon als eigenen Fehler weiter (`RuntimeError`). Die Worte nennen nur die erreichte Grenze.
+
+### Fehlversuch (MT583-02, R584 Rest A/B)
+
+**Einziger Bauort für Kontext und Seeds:** `live_ctx` und `live_seeds`, genutzt vom Job (ungepinnt) und vom Beobachter.
+
+**`attempt_key`** umfasst:
+- den Kontext ohne `verify_against` und `nice`;
+- Rotary-Seed, WCS-Offsets und den Startwerkzeugzustand;
+- das **Live-Gelenkfenster** (`live_joint_limits`: Achse → Fenster, Rest B);
+- die **Werkzeugtabelle** aus STAT, alle Felder.
+
+Der Merker hält dazu Programmidentität, Datei-mtime und die Quelle (der Fingerabdruck des Jobs).
+
+**Abgleich und Löschen.**
+- **Jeder Jobstart** vergleicht vor dem Spawn, gleich welche Flanke ihn plante. Gleich → kein Worker, eine Trace-Zeile pro Merker.
+- **Die Datei-Flanke** fragt zuvor den Beobachter `failed_holds`.
+  - Er berechnet den Schlüssel aus den **Live-Eingaben**, ohne eine Veröffentlichung vorauszusetzen (Rest A: der erste Parse kann der fehlgeschlagene sein), höchstens einmal pro Sekunde.
+  - Eine geänderte Eingabe löscht den Merker, und die Flanke plant normal.
+- **Ebenfalls gelöscht** wird der Merker durch das Reparse des Operators (der Handler), eine Veröffentlichung, ein verify-same und ein Entladen.
+- **Ein Supersede ist kein Fehlschlag.** Eine Neuladung ist eine neue Identität.
+
+**`preview_failed`** im Umschlag: `{program_id, file, why, detail, job}`.
+
+**Seite.**
+- Banner, Warnstufe: „Preview stopped — <detail> — reload to retry“, unter einem laufenden Re-Parse.
+- Der `title` nennt, was einen neuen Versuch auslöst.
+- Ein Protokolleintrag pro (Programm, Job); ein Reconnect schickt den stehenden Fehlschlag erneut, ohne neuen Eintrag.
+
+### Nachweise
+
+**`test_parse_witness.py`, 18 Fälle:**
+- **Tracker:** nur Fortschritt zählt.
+- **`run_witnessed`:**
+  - 2,4 s Lauf gegen 0,6 s Stillstandszeit → läuft durch;
+  - ein stiller Worker mit wiederholten Phasen → gestoppt, stderr ganz gelesen;
+  - kein Zeuge ab dem Spawn → gestoppt;
+  - 8 MB stdout plus 1 MB stderr plus 4 MB stdin → kein Deadlock;
+  - die Grenzen kommen über die Umgebung an.
+- **`seg_cap_for_ram`:** die Hälfte des RAM, die Untergrenze, MemTotal nicht lesbar.
+- **`parse_cap_of`:** Worte ohne Diagnose.
+- **Merker:**
+  - derselbe Fehlschlag → ein Versuch über fünf Flanken, ein Skip-Trace;
+  - Werkzeugtabelle, Startwerkzeugzustand, Gelenkfenster und WCS-Offset geändert **ohne** mtime → je genau ein neuer Versuch;
+  - Verify-Tempdatei und Priorität ändern den Schlüssel nicht;
+  - der Beobachter hält, solange die Eingaben gleich sind, und löscht bei geändertem Gelenkfenster;
+  - Stillstand und `__CAP__` als Fehlschläge mit Worten;
+  - Veröffentlichung und Entladen löschen.
+- **Nativ** gegen LinuxCNCs Offline-Interpreter (`native_start_probe.py`, neue `m1_*`-Fälle):
+  - bewegende Endlosschleife → `__CAP__ segs 2000`;
+  - endlose Rechnung → `quiet 3`;
+  - **endloses F100/F101 → `quiet 3`, der Segmentstand in allen Ticks gleich**;
+  - endliche Rechnung über mehrere Ticks → läuft durch, mit TICK-Zeugen.
+
+**Weitere Prüfungen:**
+- `test_bulk_pipeline`: Die Timeout-Fälle sind auf die Stillstandszeit umgestellt.
+- `preview-failed.spec`: Banner, `title`, ein Protokolleintrag, verschwindet, Re-Parse hat Vorrang.
+- **Mutanten:**
+  - wiederholte Phase als Zeuge (also Herzschlag) → rot;
+  - Fehlschlag nicht festgehalten → rot;
+  - Gesamtzeitgrenze → „2,4 s Lauf“ wird rot;
+  - Grenze ignoriert → die nativen Fälle enden nicht;
+  - stderr nach stdout gelesen → der 8-MB-Fall hängt.
+  - Die letzten drei sind aus dem Aufbau der Fälle begründet, nicht einzeln ausgeführt.
+- ruff, Selektor, Inventar (`status:preview_*=6`), Lint, Build; Unit 3833/3833.
+
+**Round-Gate an `b5e8991e`:** FAIL ([Bericht](maschinentag.r585.m1-round-gate.json)). unit-light 3729/3729, Firefox-Kern 106/106, Browser 1280/1282.
+
+Drei Funde:
+1. **pyright:** `proc.stdin` ist Optional. Behoben (Nachtrag `d0a71a85`); `run_pyright.py` meldet jetzt 0 Fehler.
+2. **`preview-failed.spec`, Fall 2:** Ein einzelner Roh-Frame mit `preview_refresh` wurde im vollen Lauf vom nächsten regulären Frame ersetzt. Behoben: Beide Felder kommen jetzt über den Umschlag in jedem Frame; 6/6 grün in drei Wiederholungen.
+3. **`checks-through.viewer` G1, zum zweiten Mal:** „largest gap between issued ticks: 1277.6 ms“ (am 5. Dezember 1005 ms).
+   - Rot ist die Lücke der **vom Treiber ausgegebenen** Ticks, also die Antwortzeit des Hauptfadens der Seite unter Gate-Last mit Software-GL beim Ziehen, nicht der Worker.
+   - Zum Verlauf: 896 ms bei voller Größe führten zur 800×600-Fläche, jetzt sind es 1005 und 1278 ms.
+   - Weder Paket A noch M1 berühren Viewer oder Prüfung.
+   - Ich habe nicht wiederholt.
+   - **Frage Q-G1:**
+     - Gilt G1 als Härtungspaket für den Testtreiber? Ich sehe drei Wege: die Viewer-Specs mit Drag in ein serielles Gate-Projekt; oder die 1-s-Regel nur auf Ticks anwenden, die der Treiber wirklich ausgeben konnte, mit einer Messung der Haupt-Faden-Stille statt einer Annahme; oder eine kleinere Fläche.
+     - Darf das M1-Merge-Gate ein erneutes G1-Rot aus genau diesem Grund benennen statt blockieren? In den Merge-Gates an `5699b9dd` und `8abea832` war G1 grün.
+
+**Geschuldet, im Merge-Eintrag zu nennen:**
+- die 21-MB-Vorschau am N100 selbst;
+- der Plane-Modus gemessen;
+- der RAM des N100: seine MemTotal bestimmt `seg_cap`.
+
+**Fragen:**
+- **Q-M1g:** Ist der Bau so mergefähig?
+- **Q-M1h:** `seg_cap` aus MemTotal statt eines festen Werts?

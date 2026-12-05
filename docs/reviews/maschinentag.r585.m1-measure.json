@@ -1,0 +1,395 @@
+{
+ "perfmatrix-big": {
+  "program": "perfmatrix-big.ngc",
+  "bytes": 40000069,
+  "rc": 0,
+  "total_s": 13.64,
+  "maxrss_mb": 1881.5,
+  "stored_segs_last_tick": 703653,
+  "ticks": 2,
+  "phases": [
+   [
+    0.048,
+    "setup"
+   ],
+   [
+    0.442,
+    "read"
+   ],
+   [
+    5.352,
+    "limits"
+   ],
+   [
+    5.353,
+    "limit-check"
+   ],
+   [
+    6.716,
+    "outside-flags"
+   ],
+   [
+    8.137,
+    "epochs"
+   ],
+   [
+    8.241,
+    "extract"
+   ],
+   [
+    10.851,
+    "decimate"
+   ],
+   [
+    11.531,
+    "bounds"
+   ],
+   [
+    11.814,
+    "wire"
+   ],
+   [
+    12.998,
+    "result"
+   ],
+   [
+    13.596,
+    "encode"
+   ],
+   [
+    13.597,
+    "output"
+   ]
+  ],
+  "longest_gaps": [
+   [
+    2.0,
+    "TICK\t1\t132156",
+    "TICK\t2\t703653"
+   ],
+   [
+    1.706,
+    "TICK\t2\t703653",
+    "PHASE\tlimits"
+   ],
+   [
+    1.421,
+    "PHASE\toutside-flags",
+    "PHASE\tepochs"
+   ],
+   [
+    1.204,
+    "PHASE\tread",
+    "TICK\t1\t132156"
+   ],
+   [
+    1.184,
+    "PHASE\twire",
+    "PHASE\tresult"
+   ],
+   [
+    1.122,
+    "PROGRESS\textract\t321",
+    "PROGRESS\textract\t516"
+   ]
+  ],
+  "parse_line": [
+   "gcode.parse feed=1179962 rapid=2 parse_ms=4900"
+  ],
+  "worker_line": [
+   "worker total_ms=13584 parse_section_ms=13548 encode_ms=36 output=30680422B"
+  ],
+  "output_bytes": 30680422
+ },
+ "super_heavy": {
+  "program": "super_heavy.ngc",
+  "bytes": 33759925,
+  "rc": 0,
+  "total_s": 17.94,
+  "maxrss_mb": 2058.7,
+  "stored_segs_last_tick": 810505,
+  "ticks": 2,
+  "phases": [
+   [
+    0.05,
+    "setup"
+   ],
+   [
+    0.337,
+    "read"
+   ],
+   [
+    5.314,
+    "limits"
+   ],
+   [
+    7.319,
+    "limit-check"
+   ],
+   [
+    8.919,
+    "outside-flags"
+   ],
+   [
+    10.732,
+    "epochs"
+   ],
+   [
+    10.781,
+    "extract"
+   ],
+   [
+    14.608,
+    "decimate"
+   ],
+   [
+    15.766,
+    "bounds"
+   ],
+   [
+    16.09,
+    "wire"
+   ],
+   [
+    17.23,
+    "result"
+   ],
+   [
+    17.884,
+    "encode"
+   ],
+   [
+    17.884,
+    "output"
+   ]
+  ],
+  "longest_gaps": [
+   [
+    2.005,
+    "PHASE\tlimits",
+    "PHASE\tlimit-check"
+   ],
+   [
+    2.0,
+    "TICK\t1\t162403",
+    "TICK\t2\t810505"
+   ],
+   [
+    1.813,
+    "PHASE\toutside-flags",
+    "PHASE\tepochs"
+   ],
+   [
+    1.711,
+    "TICK\t2\t810505",
+    "PHASE\tlimits"
+   ],
+   [
+    1.266,
+    "PHASE\tread",
+    "TICK\t1\t162403"
+   ],
+   [
+    1.238,
+    "PROGRESS\textract\t664",
+    "PHASE\tdecimate"
+   ]
+  ],
+  "parse_line": [
+   "gcode.parse feed=1353270 rapid=4 parse_ms=4955"
+  ],
+  "worker_line": [
+   "worker total_ms=17873 parse_section_ms=17834 encode_ms=39 output=35183519B"
+  ],
+  "output_bytes": 35183519
+ },
+ "heavy_test": {
+  "program": "heavy_test.ngc",
+  "bytes": 17231505,
+  "rc": 0,
+  "total_s": 11.15,
+  "maxrss_mb": 1069.6,
+  "stored_segs_last_tick": 645583,
+  "ticks": 2,
+  "phases": [
+   [
+    0.067,
+    "setup"
+   ],
+   [
+    0.266,
+    "read"
+   ],
+   [
+    3.506,
+    "limits"
+   ],
+   [
+    6.871,
+    "epochs"
+   ],
+   [
+    6.902,
+    "extract"
+   ],
+   [
+    9.126,
+    "decimate"
+   ],
+   [
+    9.821,
+    "bounds"
+   ],
+   [
+    10.017,
+    "wire"
+   ],
+   [
+    10.716,
+    "result"
+   ],
+   [
+    11.113,
+    "encode"
+   ],
+   [
+    11.113,
+    "output"
+   ]
+  ],
+  "longest_gaps": [
+   [
+    3.365,
+    "PHASE\tlimits",
+    "PHASE\tepochs"
+   ],
+   [
+    2.0,
+    "TICK\t1\t131290",
+    "TICK\t2\t645583"
+   ],
+   [
+    1.057,
+    "PHASE\tread",
+    "TICK\t1\t131290"
+   ],
+   [
+    1.011,
+    "PROGRESS\textract\t79",
+    "PROGRESS\textract\t170"
+   ],
+   [
+    0.861,
+    "PROGRESS\textract\t170",
+    "PHASE\tdecimate"
+   ],
+   [
+    0.699,
+    "PHASE\twire",
+    "PHASE\tresult"
+   ]
+  ],
+  "parse_line": [
+   "gcode.parse feed=689190 rapid=4 parse_ms=3226"
+  ],
+  "worker_line": [
+   "worker total_ms=11073 parse_section_ms=11045 encode_ms=28 output=17917464B"
+  ],
+  "output_bytes": 17917464
+ },
+ "bpc_parse": {
+  "program": "bpc_parse.ngc",
+  "bytes": 11695465,
+  "rc": 0,
+  "total_s": 8.71,
+  "maxrss_mb": 912.5,
+  "stored_segs_last_tick": 384911,
+  "ticks": 1,
+  "phases": [
+   [
+    0.059,
+    "setup"
+   ],
+   [
+    0.209,
+    "read"
+   ],
+   [
+    2.982,
+    "limits"
+   ],
+   [
+    5.773,
+    "epochs"
+   ],
+   [
+    5.799,
+    "extract"
+   ],
+   [
+    7.141,
+    "decimate"
+   ],
+   [
+    7.595,
+    "bounds"
+   ],
+   [
+    7.773,
+    "wire"
+   ],
+   [
+    8.345,
+    "result"
+   ],
+   [
+    8.672,
+    "encode"
+   ],
+   [
+    8.673,
+    "output"
+   ]
+  ],
+  "longest_gaps": [
+   [
+    2.791,
+    "PHASE\tlimits",
+    "PHASE\tepochs"
+   ],
+   [
+    1.933,
+    "PHASE\tread",
+    "TICK\t1\t384911"
+   ],
+   [
+    0.884,
+    "PROGRESS\textract\t86",
+    "PHASE\tdecimate"
+   ],
+   [
+    0.84,
+    "TICK\t1\t384911",
+    "PHASE\tlimits"
+   ],
+   [
+    0.572,
+    "PHASE\twire",
+    "PHASE\tresult"
+   ],
+   [
+    0.458,
+    "PHASE\textract",
+    "PROGRESS\textract\t86"
+   ]
+  ],
+  "parse_line": [
+   "gcode.parse feed=600000 rapid=3 parse_ms=2769"
+  ],
+  "worker_line": [
+   "worker total_ms=8637 parse_section_ms=8613 encode_ms=24 output=15601489B"
+  ],
+  "output_bytes": 15601489
+ },
+ "_note": "perfmatrix-big and super_heavy: measured after the limit-check counters (b5e8991e worker); heavy_test and bpc_parse: before (1e3198d8 without them). Programs: copies without their M600 line (the driver gives no toolsetter values). VM, machine frame, the LAN sim STAT read only."
+}
