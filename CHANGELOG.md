@@ -36,8 +36,9 @@ deploying an update to a configured machine.
     to your HAL, beside `hal_reader.py`:
     `loadusr -Wn webui-errreader err_reader.py` (`install.sh` links it into
     `~/.local/bin`; a HAL that loads the helpers by absolute path names
-    `<suite>/lcnc-gateway/err_reader.py`). Without it every write stays locked
-    ("Message reader missing — writes locked").
+    `<suite>/lcnc-gateway/err_reader.py`). Without it ordinary writes stay
+    locked ("Message reader missing — writes locked"); the stops (E-Stop,
+    Abort, Pause, the spindle and jog stops) pass.
 
 - **BREAKING — the full coordinate read needs a `[PYTHON]` section**
   (F-G5X, November 2026). The web UI confirms the frame LinuxCNC applies only
@@ -56,9 +57,11 @@ deploying an update to a configured machine.
     `addf webui-servo-clock servo-thread`); a HAL that already loads `integ`
     adds the name to its own `loadrt` line. Without them the move-off is closed
     with a reason. Joints in a synchronized home group (a negative
-    `HOME_SEQUENCE`) cannot be jogged by LinuxCNC, so the move-off is closed
-    for them too — give such joints a non-negative `HOME_SEQUENCE` unless they
-    form a real gantry.
+    `HOME_SEQUENCE`; the whole group, also a positive entry of the same
+    magnitude) cannot be jogged by LinuxCNC, so the move-off is closed for
+    them too. Joints that only share the value but need no synchronous homing
+    (not a gantry) can get a non-negative `HOME_SEQUENCE` — keeping the homing
+    order your machine needs.
 
 - **BREAKING — heartbeat trip latch moved into the HAL servo thread** ([#34]).
   The `webui-safety.trip-latch` pin **no longer exists**: `hal_watchdog.py`'s
