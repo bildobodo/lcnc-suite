@@ -122,13 +122,15 @@ def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optio
             sink.append(chunk)
 
     def feed_stdin():
+        stdin = proc.stdin
+        assert stdin is not None      # Popen(stdin=PIPE)
         try:
-            proc.stdin.write(ctx_bytes)
+            stdin.write(ctx_bytes)
         except (BrokenPipeError, OSError):
             pass
         finally:
             try:
-                proc.stdin.close()
+                stdin.close()
             except OSError:
                 pass
     threads = [threading.Thread(target=pump, args=(proc.stdout, out), daemon=True),
