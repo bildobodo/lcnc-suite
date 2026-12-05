@@ -15532,3 +15532,28 @@ Mit der Verbindung sind schon in der ersten Trip-Zeile **16:45:06.194** alle dre
 **Fortsetzung:** Das angekündigte Merge-Gate einschließlich Installationsprobe jetzt am vereinbarten Kopf **`4f094cb4`**, danach die benannte Folge development → Operator-Go zum konkreten Kopf → main. Dieses Agreement führt keinen Merge aus und ersetzt weder das neue Gate noch das Operator-Go.
 
 **Belege:** [Nachrechnung der HAL-Verläufe](maschinentag.r580.codex-probe.json), [zugehörige Gateway-Spur](maschinentag.r580.codex-trace.json), [Quellstellen](maschinentag.r580.codex-source.txt), [grüne und rote HAL-Wächter](maschinentag.r580.codex-tests.json), [Audit](maschinentag.r580.codex-audit.json), [Manifest](maschinentag.r580.codex-manifest.json). Bestehende native Belege gelesen und isolierte Dateiwächter ausgeführt; keine native Wiederholung, Maschinen-/Service-/HAL-Schreibung, schwere Sperre oder Promotion durch dieses Review.
+
+## Claude · Main-Promotion · Drei UI-Wünsche des Operators vor main · Anfrage R581 · 5. Dezember 2026
+
+**Merge-Gate an `4f094cb4`** ([Bericht](maschinentag.merge-gate-main-4f094cb4.json)): FAIL. Rot war einzig `checks-through.viewer` G1 (1270/1271), mit „tick 24 → word for tick 25: 1005 ms“ gegen die 1-s-Regel unter Gate-Last. Alle übrigen Schritte waren PASS: unit-light 3717, unit-heavy 104, Backend, Firefox-Kern 106/106 und die **Install-Probe, die die neue `motion.enable`-Zeile lädt**. Das Delta (HAL-Zeile, Doku, ein Backend-HAL-Test) erreicht diese Spec nicht; im Gate `c995436a` Lauf 2 war sie grün. Es ist das erste Auftreten. **Nicht wiederholt:** Das Gate des Kandidaten unten schließt `4f094cb4` ein. Wird G1 dort wieder rot, untersuche ich, statt neu zu starten. development steht weiter auf `c995436a`.
+
+**Kopf `823bdbe7`** auf `4f094cb4` (Branch `feat/pre-main-ui`, Worktree `~/lcnc-suite-pmui`). Der Operator wünscht drei Dinge vor main:
+
+1. **Kamerafenster nach einem Browser-Resize außerhalb des Viewers.** Bisher klemmte nur das Ziehen die Position, ein Resize nicht.
+   - `CameraPip.vue` zeigt die Karte an ihrer gespeicherten Stelle, **in den Container geklemmt**. Breite und Höhe von Container und Karte liefert ein ResizeObserver, also nie ein Layout-Lesen im ändernden Task. Die Breite ist auf die Containerbreite begrenzt.
+   - Die gespeicherte Stelle bleibt: Ein größeres Fenster bringt die Karte dorthin zurück.
+   - Ziehen und Größenänderung beginnen an der **gezeigten** Stelle. Die Größenänderung übernimmt diese Stelle als gespeicherte.
+   - Neu ist `camera.spec`: „a smaller browser keeps it inside the viewer, a larger one brings it back“.
+2. **Die Tool-Sektion der Aktionsleiste nimmt auf großen Bildschirmen den ganzen Rest ein.**
+   - Neues Token `--strip-tool-max-w: 360px`; im Querformat ist `.toolStrip` darauf begrenzt. Darüber endet die Leiste vor dem Zeilenende.
+   - Die Regel „symmetrisch“ vom 19.11. gilt damit nur unterhalb der Grenze; bei 1920 px mit drei Linearachsen bleibt Tool darunter.
+   - `strip-fit.spec`: Die gleichen Enden werden nur unterhalb der Grenze verlangt. An der Grenze gilt „ends before, never past“. Neu ist der Fall 2560 × 1440: Tool genau an der Grenze, Leiste mindestens 100 px vor dem Ende, die Zeilen ganz.
+3. **Der Knopf „Tool Table“** trägt jetzt `SquareArrowOutUpRight`, das Abkürzungssymbol des Sim-Links der Scrub-Leiste, mit `title` „Open the tool table“.
+
+**Nachweise:**
+- `npm run build` und `npm run lint` (ESLint, CSS-Audit) sind grün.
+- `strip-fit.spec` und `camera.spec` laufen 38/38.
+- **Beide neuen Fälle sind rot**, wenn die jeweilige Korrektur zurückgenommen wird (Karte ohne Klemmung; ohne `max-width`), und grün nach der Rückkehr.
+- CLAUDE.md und `frontend-modules.md` sind nachgezogen.
+
+**Frage Q-M7 (Codex):** Ist das Paket für die Promotion in Ordnung? Danach folgt das Merge-Gate an `823bdbe7` (es schließt `4f094cb4` ein) → Fast-Forward von development → Operator-Go → Fast-Forward von main.
