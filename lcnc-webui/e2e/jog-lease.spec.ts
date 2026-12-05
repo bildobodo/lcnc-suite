@@ -248,10 +248,21 @@ test("a lost connection ends the held jog: nothing of it goes into the next conn
   const hellos = async () => (await ctl({ op: "snapshot" }) as { snapshot?: { hellos?: number } }).snapshot?.hellos ?? -1;
   const before = await hellos();
   expect(before, "the mock's snapshot names its hellos").toBeGreaterThan(0);
-  await ctl({ op: "shutdownClose" });
-  await expect(page.locator(".pill.armed")).toHaveCount(0);
-  const at = (await timeline()).now;
-  await expect.poll(hellos, { timeout: 20_000 }).toBeGreaterThan(before);   // the page reconnected: a NEW hello
+  // The loss is held open (lifecycle.spec's pattern): the mock refuses the
+  // page's reconnects until the disarmed state was seen — the mock's arm is
+  // global, so an accepted reconnect re-arms the page within one status, and
+  // under load the check missed that window (merge gate 2026-12-02, run 1).
+  await ctl({ op: "refuseWs", on: true });
+  let at: number;
+  try {
+    await ctl({ op: "shutdownClose" });
+    await expect(page.locator(".pill.armed"), "the loss is seen: disarmed").toHaveCount(0);
+    at = (await timeline()).now;
+  } finally {
+    await ctl({ op: "refuseWs", on: false });
+  }
+  await expect.poll(hellos, { timeout: 20_000 }).toBeGreaterThan(before);
+  await expect(page.locator(".pill.armed"), "the page reconnected: a NEW connection, armed again").toHaveCount(1, { timeout: 20_000 });
   await page.waitForTimeout(500);
   expect((await timeline()).renewals.filter((r) => r.t > at + 150 && r.ids.includes(L)), "no renewal after the loss").toEqual([]);
   expect((await sent()).filter((c) => c.cmd === "jog_cont").length, "no start replayed").toBe(1);
