@@ -1,0 +1,356 @@
+{
+  "review": "R578",
+  "base": "a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a",
+  "head": "f95416711dd4a4a4ccab94cf8a26f3400c83b6c9",
+  "moved": [
+    {
+      "file": "docs/installation.md",
+      "old_readme_ranges": [
+        [
+          276,
+          528
+        ],
+        [
+          948,
+          1332
+        ]
+      ],
+      "content_equal_ignoring_link_targets_and_blank_lines": true,
+      "before_sha256": "f69e250212b72c01f07956f50fa3fcc5a4b0cab4a0b2127e03b6fa11b7528b1b",
+      "after_sha256": "171e70ea6c721d17fda4d29479cf5040d4ab7799c7d987974aecc7fae1dcb9f2"
+    },
+    {
+      "file": "docs/websocket-api.md",
+      "old_readme_ranges": [
+        [
+          544,
+          926
+        ]
+      ],
+      "content_equal_ignoring_link_targets_and_blank_lines": true,
+      "before_sha256": "8712e82331fa790c0886b58c57a0770f844e543996ce2f60d0fbc56ad522e6e0",
+      "after_sha256": "d29a04e4baa17009ed37671880b7ba0e9d50f38a75c6484add2613ce292a7ffb"
+    },
+    {
+      "file": "docs/development.md",
+      "old_readme_ranges": [
+        [
+          927,
+          947
+        ],
+        [
+          529,
+          543
+        ],
+        [
+          1333,
+          1384
+        ]
+      ],
+      "content_equal_ignoring_link_targets_and_blank_lines": true,
+      "before_sha256": "2c19b790115e49a99bfd57392de0c67dcf73db05c9d70d76871e51037a525409",
+      "after_sha256": "33200969ceb0fb28025cffaec759695773933c36650122e4e801a24a019586f9"
+    },
+    {
+      "file": "docs/features.md",
+      "old_readme_ranges": [
+        [
+          34,
+          61
+        ],
+        [
+          116,
+          197
+        ]
+      ],
+      "content_equal_ignoring_link_targets_and_blank_lines": true,
+      "before_sha256": "4ea2a00c35e6bfb767325ef7dcafc335d8e773507b1a2029a729bbf8c85f540c",
+      "after_sha256": "0449095cff1e217d3ab22cecd6b35cf184440e464c2bdd779e9ea35dc6b7d270"
+    }
+  ],
+  "disclaimer_equal": true,
+  "changelog_contributing_license_acknowledgments_tail_equal": true,
+  "relative_links": [
+    {
+      "file": "README.md",
+      "target": "docs/screenshots/main.png",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/features.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/screenshots.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/installation.md#1-ini-display-section",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/installation.md#adapting-the-sample-for-a-real-machine",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/installation.md#linuxcnc-configuration",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "CHANGELOG.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/installation.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/installation.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "CHANGELOG.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/features.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/screenshots.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/websocket-api.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/development.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/testing.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/decisions.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/architecture/",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/freecad-tool-import.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "docs/example-tool-library.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "examples/sim_config/README.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "CHANGELOG.md",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "LICENSE",
+      "resolves": true
+    },
+    {
+      "file": "README.md",
+      "target": "NOTICE",
+      "resolves": true
+    },
+    {
+      "file": "docs/screenshots.md",
+      "target": "screenshots/main.png",
+      "resolves": true
+    },
+    {
+      "file": "docs/screenshots.md",
+      "target": "screenshots/portrait.png",
+      "resolves": true
+    },
+    {
+      "file": "docs/screenshots.md",
+      "target": "screenshots/probing.png",
+      "resolves": true
+    },
+    {
+      "file": "docs/screenshots.md",
+      "target": "screenshots/tools.png",
+      "resolves": true
+    },
+    {
+      "file": "docs/screenshots.md",
+      "target": "screenshots/offsets.png",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "#machine-model-machinejson",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "websocket-api.md#setting-up-the-hal-watchdog",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "websocket-api.md#setting-up-the-hal-watchdog",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "websocket-api.md#setting-up-the-hal-watchdog",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "../examples/sim_config/README.md",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "testing.md",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "../examples/sim_config/lcnc_suite_sim_5axis_xyzac.ini",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "../examples/sim_config/remap_subs/",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "../examples/sim_config/machine-xyzacb-gantry/README.md",
+      "resolves": true
+    },
+    {
+      "file": "docs/installation.md",
+      "target": "testing.md",
+      "resolves": true
+    },
+    {
+      "file": "docs/websocket-api.md",
+      "target": "installation.md#machine-model-machinejson",
+      "resolves": true
+    },
+    {
+      "file": "docs/websocket-api.md",
+      "target": "../examples/sim_config/hallib/lcnc_webui.hal",
+      "resolves": true
+    },
+    {
+      "file": "docs/development.md",
+      "target": "testing.md",
+      "resolves": true
+    },
+    {
+      "file": "docs/development.md",
+      "target": "testing.md",
+      "resolves": true
+    }
+  ],
+  "removed_image_paths": [
+    "docs/screenshots/3D_probing.png",
+    "docs/screenshots/dark_high_contrast.png",
+    "docs/screenshots/darkmode.png",
+    "docs/screenshots/gcode_reference.png",
+    "docs/screenshots/landscape.png",
+    "docs/screenshots/light_high_contrast.png",
+    "docs/screenshots/lightmode.png",
+    "docs/screenshots/messages.png",
+    "docs/screenshots/program.png",
+    "docs/screenshots/settings.png",
+    "docs/screenshots/surfacemap.png",
+    "docs/screenshots/tool_edit.png",
+    "docs/screenshots/tool_table.png",
+    "docs/screenshots/toolpath.png"
+  ],
+  "remaining_markdown_references_to_removed_paths": [],
+  "images": [
+    {
+      "path": "docs/screenshots/main.png",
+      "bytes": 549550,
+      "sha256": "151192d86bde69ba85a4d4d8e30afeb04a7289d389f0ab0eac0410c09e8d8aff",
+      "size": [
+        1920,
+        1080
+      ],
+      "visually_inspected": true
+    },
+    {
+      "path": "docs/screenshots/portrait.png",
+      "bytes": 258422,
+      "sha256": "1134e192b601de3ea31acb401e0e586492479bfb38b13c65b2c41f4cb1fb8cae",
+      "size": [
+        900,
+        1200
+      ],
+      "visually_inspected": true
+    },
+    {
+      "path": "docs/screenshots/probing.png",
+      "bytes": 520502,
+      "sha256": "9119da18f17d7f11ea9e46c2f515b07172ef8619ebbcb1a22f004bb90281869b",
+      "size": [
+        1920,
+        1080
+      ],
+      "visually_inspected": true
+    },
+    {
+      "path": "docs/screenshots/tools.png",
+      "bytes": 525871,
+      "sha256": "50689c41f1ada19705afd8cf281103542771e341eb0006a59e7a5379cbcbae41",
+      "size": [
+        1920,
+        1080
+      ],
+      "visually_inspected": true
+    },
+    {
+      "path": "docs/screenshots/offsets.png",
+      "bytes": 499086,
+      "sha256": "f80c5baa52ccb5721f1e8bca16d7c4012e125e420881c61d62478847b91d5671",
+      "size": [
+        1920,
+        1080
+      ],
+      "visually_inspected": true
+    }
+  ],
+  "image_observation": "All five viewed; wave-relief demo and simulator UI, no visible private program or LAN address. Tools image honestly shows a file/controller mismatch warning.",
+  "new_text_finding": "README.md:70 claims every motion start is a hold despite acknowledged M7 and toolLoad without hold."
+}

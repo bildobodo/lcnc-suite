@@ -1,0 +1,23 @@
+{
+  "review": "R578",
+  "head": "f95416711dd4a4a4ccab94cf8a26f3400c83b6c9",
+  "files": {
+    "docs/reviews/maschinentag.r578.codex-docs.json": {
+      "sha256": "3464a4f6c04b277119b187426c4f481fe229e5570325f2c042a50b5e972f9103",
+      "bytes": 8985
+    },
+    "docs/reviews/maschinentag.r578.codex-m9.json": {
+      "sha256": "98a890607f422d7293506607efd351759f8680135b74845854249a9ce2f3b162",
+      "bytes": 35088
+    },
+    "docs/reviews/maschinentag.r578.codex-source.txt": {
+      "sha256": "900b296f1b721196823ed597a3c712a42979d0fa0807e03d5b34878ff0c175a2",
+      "bytes": 10006
+    },
+    "docs/reviews/maschinentag.r578.codex-audit.json": {
+      "sha256": "16fbf75f32a47ed59b0990425a23b290b7d3397ffb03715eb0217eda6e4be7c5",
+      "bytes": 999
+    }
+  },
+  "review_section_sha256": "81aca6336e1fda8bf53d7649bddf57de687fdf0ee4387341d5a21d9a143010c5"
+}

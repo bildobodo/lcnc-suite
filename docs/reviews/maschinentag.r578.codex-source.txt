@@ -1,0 +1,161 @@
+--- f9541671:README.md:65-81 ---
+65: ## Features
+66: 
+67: - **Headless machine PC.** The machine PC runs LinuxCNC and the gateway; the interface can run on any device in the LAN.
+68: - **Safety chain in HAL.** Connections are armed explicitly; a heartbeat watchdog and a servo-thread E-Stop latch stop
+69:   the machine when the gateway freezes or the last armed client disappears. A disarmed client can watch and stop.
+70: - **Made for touch.** Landscape and portrait layouts, on-screen keypads, every motion start is a hold, stop buttons
+71:   act at once. Keyboard and gamepad jogging are optional.
+72: - **3D view.** Machine model, toolpath and backplot, work offsets, tool setter and G30 markers, machine bounds and a
+73:   per-line soft-limit check.
+74: - **Simulation per device.** Scrub through the program on a timeline and check it for collisions against the
+75:   machine model — computed in the browser, switched on per device.
+76: - **Program panel.** Editor, run from line with a safe re-entry, and a searchable G/M-code reference.
+77: - **Probing and tool setting.** The probe_basic routines (corners, bores, bosses, angles, surface scan), a calibration
+78:   that only takes effect when you apply it, and tool length measurement on a tool setter (M600).
+79: - **Tools and offsets.** Tool table with library import (Fusion 360, FreeCAD) and per-tool 3D models; the work
+80:   offset table; macros as file-based buttons with parameters; a message center; a camera picture-in-picture.
+81: - **5 axes in the simulator.** TCP and the tilted work plane (TWP) for the shipped example kinematics.
+
+--- f9541671:lcnc-webui/src/machineControls.ts:40-53 ---
+40: 
+41: export const BUTTON_TYPES = {
+42:   // Program control. Starting motion is a hold (design wave D6, operator
+43:   // decision 2026-09-25): Start, Step and Resume — the caller binds the hold
+44:   // to the program (holdKey). Pause and Abort stop motion: taps.
+45:   start:          { gate: 'run',      variant: 'primary', size: 'md', hold: true },
+46:   step:           { gate: 'step',     variant: 'default', size: 'md', hold: true },
+47:   // the start question's override (start message): a start without its
+48:   // finished check — amber like jogging before homing, always a hold
+49:   startAsk:       { gate: 'run',      variant: 'warn',    size: 'md', hold: true },
+50:   stepAsk:        { gate: 'step',     variant: 'warn',    size: 'md', hold: true },
+51:   pause:          { gate: 'pause',    variant: 'default', size: 'md' },
+52:   resume:         { gate: 'resume',   variant: 'default', size: 'md', hold: true },
+53:   abort:          { gate: 'abort',    variant: 'danger',  size: 'md' },
+
+--- f9541671:lcnc-webui/src/machineControls.ts:78-83 ---
+78:   // Tool
+79:   toolLoad:       { gate: 'machineFrame',    variant: 'default', size: 'md' },
+80:   // The Tools tab's main action — primary, like Start and Run (operator 2026-10-02)
+81:   toolMeasure:    { gate: 'machineFrame',    variant: 'primary', size: 'md', whileProbing: true, hold: true },
+82:   toolUnload:     { gate: 'machineFrame',    variant: 'default', size: 'md', whileProbing: true },
+83: 
+
+--- f9541671:lcnc-webui/src/ToolTablePanel.vue:515-528 ---
+515: function requestToolChange(toolNum: number) {
+516:   toolChangeMode.value = loadMachineDefaults().toolChangeMode;
+517:   // Through the one gated path (issue #31): `mdi` was fired with a permission
+518:   // re-check at every other call site and raw here — the same command with two
+519:   // policies. Both branches start machine motion, so both take `ready`.
+520:   // Both routines retract with G53 — identity kinematics only (machineFrame).
+521:   if (toolChangeMode.value === "m600") {
+522:     // The M600 job of every other caller (Codex R15 B1, package 3): a set-up
+523:     // toolsetter, the gateway's values taken over, then `T<n> M600`.
+524:     void toolsetterJob(`Load T${toolNum}`, toolNum);
+525:   } else {
+526:     fire({ cmd: "tool_change", tool_number: toolNum }, "machineFrame");
+527:   }
+528: }
+
+--- f9541671:lcnc-webui/src/ToolTablePanel.vue:1199-1203 ---
+1199:                    the button's middle (operator 2026-11-07) -->
+1200:               <span class="row-tight">
+1201:                 <MachineBtn type="toolLoad" @click.stop="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
+1202:                 <!-- The loaded tool: a mark, not only the row's tint (K07) -->
+1203:                 <span v-if="tool.T === currentTool" class="inSpindle" role="img" aria-label="In spindle" title="In spindle"><CircleDot :size="12" /></span>
+
+--- f9541671:lcnc-gateway/gateway.py:6089-6102 ---
+6089:             _coord_book_begin(conn, command, coord_job, coord_own)   # before the effect (F-G5X v2 §2.2)
+6090:             if began is not None:
+6091:                 began()
+6092:             try:
+6093:                 getattr(conn.cmd, command.name)(*args)
+6094:             except BaseException:
+6095:                 _coord_write_failed(conn)  # booked at the begin: its effect stays unknown
+6096:                 if obs is not None:
+6097:                     _actions.failed(obs)   # its effect is unknown — never "not written"
+6098:                 if claim is not None:
+6099:                     claim.state = "unsent"   # nothing reached the controller
+6100:                 if run_basis is not None:
+6101:                     run_basis["state"] = "unsent"   # no run
+6102:                 raise
+
+--- f9541671:lcnc-gateway/gateway.py:6119-6130 ---
+6119:             return 0
+6120:         deadline = time.monotonic() + float(wait)
+6121:         while True:
+6122:             remaining = deadline - time.monotonic()
+6123:             if remaining <= 0:
+6124:                 return -1
+6125:             rc = conn.cmd.wait_complete(min(_CMD_WAIT_SLICE, remaining))
+6126:             if rc != -1:
+6127:                 _coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
+6128:                 return rc
+6129:             if cancel.is_set():
+6130:                 return _RC_WAIT_CANCELLED
+
+--- f9541671:lcnc-gateway/gateway.py:11482-11490 ---
+11482:     if cmd == "estop":
+11483:         await _cmd_blocking(link(), op(linuxcnc.command.state, linuxcnc.STATE_ESTOP), wait=None,
+11484:                             began=lambda: _cal.note_end_of_machine(WHY_ESTOP))
+11485:         _settle_leases_ended_by(("estop", "abort"))   # written: every motion stops (MT-I08)
+11486:         _actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
+11487:         _trace_ended_actions()
+11488:         _estop_hold = True
+11489:         _hal_send({"connected": False})  # hold via _estop_hold
+11490:         return {"ok": True}
+
+--- f9541671:lcnc-gateway/gateway.py:12665-12685 ---
+12665:     if cmd == "unload_file":
+12666:         require_armed(armed)
+12667:         # The load's commit-time admission (button gates BG-03).
+12668:         why = _write_admission_refusal(conn_key)
+12669:         if why:
+12670:             return {"ok": False, "error": why}
+12671:         if not _status_runtime.begin_program_change():
+12672:             return {"ok": False, "error": "Load record not writable — nothing unloaded"}
+12673:         try:
+12674:             # a new program generation right before the unload's first
+12675:             # write; a parse still running is cancelled and nothing restarts
+12676:             # it (P2b-3) — its late end publishes nothing
+12677:             rc_abort = await _cmd_blocking(link(), op(linuxcnc.command.abort),
+12678:                                            began=lambda: _program_began("unload"))
+12679:             _bulk.cancel_inflight("unload")
+12680:             _bulk.reparse_pending = False
+12681:             rc_reset = await _cmd_blocking(link(), op(linuxcnc.command.reset_interpreter))
+12682:             if _cmd_rc_failed(rc_abort) or _cmd_rc_failed(rc_reset):
+12683:                 # Refused or unanswered: the old program may still be
+12684:                 # open — named unconfirmed, never loaded (Codex R19).
+12685:                 _status_runtime.program.abandon_change("the unload was refused")
+
+--- f9541671:lcnc-gateway/gateway.py:17542-17554 ---
+17542: 
+17543: def _stop_job_done(job: _StopJob, reply: Any, ms: int) -> None:
+17544:     """The job's outcome to every origin's outbox, each with its own req_id —
+17545:     an origin whose connection is gone is named in the trace, never a reply
+17546:     rerouted to another connection (R506)."""
+17547:     ok = isinstance(reply, dict) and reply.get("ok") is True
+17548:     job.state = "written" if ok else "write_failed"
+17549:     if not ok:
+17550:         job.why = str(reply.get("error")) if isinstance(reply, dict) else repr(reply)
+17551:     _trace.emit("stop_lane.job_written" if ok else "stop_lane.job_failed", level="info" if ok else "error",
+17552:                 job_id=job.job_id, kind=job.kind, origins=len(job.origins), unreplied=job.unreplied,
+17553:                 ms=ms, why=job.why)
+17554:     for o in job.origins:
+
+--- f9541671:lcnc-gateway/gateway.py:17583-17597 ---
+17583:             lane.taken = job
+17584:             t0 = time.monotonic()
+17585:             try:
+17586:                 reply = await _run_stop_job(job)
+17587:             except asyncio.CancelledError:
+17588:                 raise
+17589:             except Exception as e:  # noqa: BLE001 - a failed write is the job's outcome, never the lane's end
+17590:                 _trace.emit_exc("stop_lane.write_exception", e, job_id=job.job_id, kind=job.kind)
+17591:                 reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+17592:             lane.taken = None
+17593:             try:
+17594:                 _stop_job_done(job, reply, round((time.monotonic() - t0) * 1000))
+17595:             except Exception as e:  # noqa: BLE001 - delivery never ends the lane
+17596:                 _trace.emit_exc("stop_lane.delivery_failed", e, job_id=job.job_id)
+17597:     except asyncio.CancelledError:

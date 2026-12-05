@@ -1,0 +1,1307 @@
+{
+  "review": "R578",
+  "source": {
+    "path": "/home/cnc/lcnc-suite-gates/runlogs/trace.ndjson",
+    "snapshot_bytes": 34991584,
+    "snapshot_prefix_sha256": "7251274f3581132a33eff932dc48d052c4763095fbb40a4f459af2065d3199aa",
+    "filter_wall_start": "2026-12-05T14:40:00+01:00",
+    "filter_wall_end_exclusive": "2026-12-05T14:50:00+01:00"
+  },
+  "gateway_pid": 34905,
+  "late_estop_jobs_ms": [
+    5009,
+    5007,
+    5005,
+    5011,
+    5011,
+    5004
+  ],
+  "long_lag_count": 10,
+  "long_lag_max_ms": 5175.8,
+  "first_long_lag": "2026-12-05T14:42:56.349+01:00",
+  "keepalive_client_0_disconnect": "2026-12-05T14:43:01.827+01:00",
+  "first_lag_precedes_client_end": true,
+  "observations": [
+    {
+      "t_wall_ns": 1796478110972241344,
+      "t_mono_ms": 2270392.436,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 26,
+      "reason": "WebSocketDisconnect",
+      "remaining_clients": 1,
+      "wall_local": "2026-12-05T14:41:50.972+01:00"
+    },
+    {
+      "t_wall_ns": 1796478146439569222,
+      "t_mono_ms": 2305859.764,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 27,
+      "reason": "WebSocketDisconnect",
+      "remaining_clients": 1,
+      "wall_local": "2026-12-05T14:42:26.439+01:00"
+    },
+    {
+      "t_wall_ns": 1796478171344435993,
+      "t_mono_ms": 2330764.631,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "abort",
+      "rev": 8,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:42:51.344+01:00"
+    },
+    {
+      "t_wall_ns": 1796478171838859435,
+      "t_mono_ms": 2331923.353,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 2,
+      "wall_local": "2026-12-05T14:42:51.838+01:00"
+    },
+    {
+      "t_wall_ns": 1796478176349896273,
+      "t_mono_ms": 2335770.091,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 4989.4,
+      "window_ms": 4994.4,
+      "dominant_phase": "handle_command cmd=unload_file client#28",
+      "last_phase": "handle_command cmd=unload_file client#28",
+      "last_phase_age_ms": 5005.9,
+      "wall_local": "2026-12-05T14:42:56.349+01:00"
+    },
+    {
+      "t_wall_ns": 1796478176503755763,
+      "t_mono_ms": 2336588.249,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 2,
+      "wall_local": "2026-12-05T14:42:56.503+01:00"
+    },
+    {
+      "t_wall_ns": 1796478176556454758,
+      "t_mono_ms": 2335976.65,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "mdi",
+      "outcome": "refused_before_write",
+      "handler": "superseded",
+      "writes": 0,
+      "held_ms": 0,
+      "wall_local": "2026-12-05T14:42:56.556+01:00"
+    },
+    {
+      "t_wall_ns": 1796478176556562545,
+      "t_mono_ms": 2335976.758,
+      "pid": 34905,
+      "tag": "stop_lane.job_created",
+      "job_id": 1,
+      "kind": "estop",
+      "client_id": 28,
+      "wall_local": "2026-12-05T14:42:56.556+01:00"
+    },
+    {
+      "t_wall_ns": 1796478176817256593,
+      "t_mono_ms": 2336237.452,
+      "pid": 34905,
+      "tag": "safety.tripped",
+      "wall_local": "2026-12-05T14:42:56.817+01:00"
+    },
+    {
+      "t_wall_ns": 1796478176818190096,
+      "t_mono_ms": 2336238.385,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "partial",
+      "handler": "cancelled",
+      "writes": 1,
+      "held_ms": 5474,
+      "wall_local": "2026-12-05T14:42:56.818+01:00"
+    },
+    {
+      "t_wall_ns": 1796478176818256594,
+      "t_mono_ms": 2336238.452,
+      "pid": 34905,
+      "tag": "ws.command_preempted",
+      "client_id": 28,
+      "cmd": "unload_file",
+      "by": "estop",
+      "ran_ms": 5474,
+      "wall_local": "2026-12-05T14:42:56.818+01:00"
+    },
+    {
+      "t_wall_ns": 1796478176818402838,
+      "t_mono_ms": 2336238.598,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 9,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:42:56.818+01:00"
+    },
+    {
+      "t_wall_ns": 1796478177322463289,
+      "t_mono_ms": 2337406.956,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 3,
+      "wall_local": "2026-12-05T14:42:57.322+01:00"
+    },
+    {
+      "t_wall_ns": 1796478181823481133,
+      "t_mono_ms": 2341243.676,
+      "pid": 34905,
+      "tag": "poll_status.slow",
+      "poll_ms": 5005.5,
+      "serialize_ms": 0.0,
+      "total_ms": 5005.5,
+      "wall_local": "2026-12-05T14:43:01.823+01:00"
+    },
+    {
+      "t_wall_ns": 1796478181826361685,
+      "t_mono_ms": 2341246.557,
+      "pid": 34905,
+      "tag": "stop_lane.job_written",
+      "job_id": 1,
+      "kind": "estop",
+      "ms": 5009,
+      "why": null,
+      "wall_local": "2026-12-05T14:43:01.826+01:00"
+    },
+    {
+      "t_wall_ns": 1796478181826551552,
+      "t_mono_ms": 2341246.747,
+      "pid": 34905,
+      "tag": "safety.hb_stall_disarmed",
+      "client_id": 28,
+      "hb_age_ms": 0,
+      "hb_age_wall_ms": 0,
+      "last_hb_arrival_ms_ago": 0,
+      "hb_arrival_gaps_ms": [
+        0,
+        0,
+        0,
+        0,
+        5270
+      ],
+      "frames_rx_total": 13,
+      "wall_local": "2026-12-05T14:43:01.826+01:00"
+    },
+    {
+      "t_wall_ns": 1796478181826954120,
+      "t_mono_ms": 2341247.149,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 28,
+      "reason": "WebSocketDisconnect",
+      "remaining_clients": 1,
+      "wall_local": "2026-12-05T14:43:01.826+01:00"
+    },
+    {
+      "t_wall_ns": 1796478181827001493,
+      "t_mono_ms": 2341247.197,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 0,
+      "reason": "ended: pong send delivered nothing",
+      "remaining_clients": 0,
+      "wall_local": "2026-12-05T14:43:01.827+01:00"
+    },
+    {
+      "t_wall_ns": 1796478181827185069,
+      "t_mono_ms": 2341911.678,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 3,
+      "wall_local": "2026-12-05T14:43:01.827+01:00"
+    },
+    {
+      "t_wall_ns": 1796478185450236854,
+      "t_mono_ms": 2345534.729,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 4,
+      "wall_local": "2026-12-05T14:43:05.450+01:00"
+    },
+    {
+      "t_wall_ns": 1796478193112493208,
+      "t_mono_ms": 2353196.987,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 4,
+      "wall_local": "2026-12-05T14:43:13.112+01:00"
+    },
+    {
+      "t_wall_ns": 1796478193524243154,
+      "t_mono_ms": 2352944.438,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "refused_before_write",
+      "handler": "ok",
+      "writes": 0,
+      "held_ms": 0,
+      "wall_local": "2026-12-05T14:43:13.524+01:00"
+    },
+    {
+      "t_wall_ns": 1796478195525060364,
+      "t_mono_ms": 2354945.255,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "mdi",
+      "outcome": "refused_before_write",
+      "handler": "ok",
+      "writes": 0,
+      "held_ms": 0,
+      "wall_local": "2026-12-05T14:43:15.525+01:00"
+    },
+    {
+      "t_wall_ns": 1796478198526812467,
+      "t_mono_ms": 2357947.007,
+      "pid": 34905,
+      "tag": "stop_lane.job_created",
+      "job_id": 2,
+      "kind": "estop",
+      "client_id": 29,
+      "wall_local": "2026-12-05T14:43:18.526+01:00"
+    },
+    {
+      "t_wall_ns": 1796478198527071832,
+      "t_mono_ms": 2357947.267,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 10,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:43:18.527+01:00"
+    },
+    {
+      "t_wall_ns": 1796478199032845287,
+      "t_mono_ms": 2359117.339,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 5,
+      "wall_local": "2026-12-05T14:43:19.032+01:00"
+    },
+    {
+      "t_wall_ns": 1796478203532321585,
+      "t_mono_ms": 2362952.517,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 4955.5,
+      "window_ms": 4960.5,
+      "dominant_phase": "ws.receive client#29",
+      "last_phase": "ws.receive client#29",
+      "last_phase_age_ms": 5005.4,
+      "wall_local": "2026-12-05T14:43:23.532+01:00"
+    },
+    {
+      "t_wall_ns": 1796478203533862277,
+      "t_mono_ms": 2362954.057,
+      "pid": 34905,
+      "tag": "stop_lane.job_written",
+      "job_id": 2,
+      "kind": "estop",
+      "ms": 5007,
+      "why": null,
+      "wall_local": "2026-12-05T14:43:23.533+01:00"
+    },
+    {
+      "t_wall_ns": 1796478203533870527,
+      "t_mono_ms": 2363618.364,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 5,
+      "wall_local": "2026-12-05T14:43:23.533+01:00"
+    },
+    {
+      "t_wall_ns": 1796478203534645706,
+      "t_mono_ms": 2362954.841,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 29,
+      "reason": "ended: status send raised WebSocketDisconnect",
+      "remaining_clients": 0,
+      "wall_local": "2026-12-05T14:43:23.534+01:00"
+    },
+    {
+      "t_wall_ns": 1796478207130934001,
+      "t_mono_ms": 2367215.427,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 6,
+      "wall_local": "2026-12-05T14:43:27.130+01:00"
+    },
+    {
+      "t_wall_ns": 1796478210961407612,
+      "t_mono_ms": 2370381.603,
+      "pid": 34905,
+      "tag": "safety.trip_acknowledged",
+      "client_id": 30,
+      "wall_local": "2026-12-05T14:43:30.961+01:00"
+    },
+    {
+      "t_wall_ns": 1796478210968938373,
+      "t_mono_ms": 2371053.432,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 6,
+      "wall_local": "2026-12-05T14:43:30.968+01:00"
+    },
+    {
+      "t_wall_ns": 1796478212465607478,
+      "t_mono_ms": 2371885.803,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "abort",
+      "rev": 11,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:43:32.465+01:00"
+    },
+    {
+      "t_wall_ns": 1796478212956637462,
+      "t_mono_ms": 2373041.131,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 7,
+      "wall_local": "2026-12-05T14:43:32.956+01:00"
+    },
+    {
+      "t_wall_ns": 1796478217473186368,
+      "t_mono_ms": 2376893.381,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 4991.6,
+      "window_ms": 4996.6,
+      "dominant_phase": "handle_command cmd=unload_file client#30",
+      "last_phase": "handle_command cmd=unload_file client#30",
+      "last_phase_age_ms": 5008.0,
+      "wall_local": "2026-12-05T14:43:37.473+01:00"
+    },
+    {
+      "t_wall_ns": 1796478217626814832,
+      "t_mono_ms": 2377711.308,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 7,
+      "wall_local": "2026-12-05T14:43:37.626+01:00"
+    },
+    {
+      "t_wall_ns": 1796478217982330077,
+      "t_mono_ms": 2377402.525,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "mdi",
+      "outcome": "refused_before_write",
+      "handler": "superseded",
+      "writes": 0,
+      "held_ms": 0,
+      "wall_local": "2026-12-05T14:43:37.982+01:00"
+    },
+    {
+      "t_wall_ns": 1796478217982388158,
+      "t_mono_ms": 2377402.583,
+      "pid": 34905,
+      "tag": "stop_lane.job_created",
+      "job_id": 3,
+      "kind": "estop",
+      "client_id": 30,
+      "wall_local": "2026-12-05T14:43:37.982+01:00"
+    },
+    {
+      "t_wall_ns": 1796478218085033578,
+      "t_mono_ms": 2377505.229,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "partial",
+      "handler": "cancelled",
+      "writes": 1,
+      "held_ms": 5620,
+      "wall_local": "2026-12-05T14:43:38.085+01:00"
+    },
+    {
+      "t_wall_ns": 1796478218085089159,
+      "t_mono_ms": 2377505.284,
+      "pid": 34905,
+      "tag": "ws.command_preempted",
+      "client_id": 30,
+      "cmd": "unload_file",
+      "by": "estop",
+      "ran_ms": 5620,
+      "wall_local": "2026-12-05T14:43:38.085+01:00"
+    },
+    {
+      "t_wall_ns": 1796478218085124116,
+      "t_mono_ms": 2377505.319,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 12,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:43:38.085+01:00"
+    },
+    {
+      "t_wall_ns": 1796478218589734869,
+      "t_mono_ms": 2378674.228,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 8,
+      "wall_local": "2026-12-05T14:43:38.589+01:00"
+    },
+    {
+      "t_wall_ns": 1796478223089201409,
+      "t_mono_ms": 2382509.396,
+      "pid": 34905,
+      "tag": "stop_lane.job_written",
+      "job_id": 3,
+      "kind": "estop",
+      "ms": 5005,
+      "why": null,
+      "wall_local": "2026-12-05T14:43:43.089+01:00"
+    },
+    {
+      "t_wall_ns": 1796478223090063003,
+      "t_mono_ms": 2382510.258,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 30,
+      "reason": "ended: status send raised WebSocketDisconnect",
+      "remaining_clients": 0,
+      "wall_local": "2026-12-05T14:43:43.090+01:00"
+    },
+    {
+      "t_wall_ns": 1796478223089187577,
+      "t_mono_ms": 2383173.681,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 8,
+      "wall_local": "2026-12-05T14:43:43.089+01:00"
+    },
+    {
+      "t_wall_ns": 1796478226703335054,
+      "t_mono_ms": 2386787.828,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 9,
+      "wall_local": "2026-12-05T14:43:46.703+01:00"
+    },
+    {
+      "t_wall_ns": 1796478297179661241,
+      "t_mono_ms": 2457264.154,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 9,
+      "wall_local": "2026-12-05T14:44:57.179+01:00"
+    },
+    {
+      "t_wall_ns": 1796478300136112363,
+      "t_mono_ms": 2459556.307,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "mdi",
+      "outcome": "refused_before_write",
+      "handler": "ok",
+      "writes": 0,
+      "held_ms": 0,
+      "wall_local": "2026-12-05T14:45:00.136+01:00"
+    },
+    {
+      "t_wall_ns": 1796478304139004785,
+      "t_mono_ms": 2463559.2,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "abort",
+      "rev": 13,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:45:04.139+01:00"
+    },
+    {
+      "t_wall_ns": 1796478304614090280,
+      "t_mono_ms": 2464698.583,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 10,
+      "wall_local": "2026-12-05T14:45:04.614+01:00"
+    },
+    {
+      "t_wall_ns": 1796478309148819226,
+      "t_mono_ms": 2468569.014,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 4978.3,
+      "window_ms": 4983.3,
+      "dominant_phase": "handle_command cmd=unload_file client#31",
+      "last_phase": "handle_command cmd=unload_file client#31",
+      "last_phase_age_ms": 5010.1,
+      "wall_local": "2026-12-05T14:45:09.148+01:00"
+    },
+    {
+      "t_wall_ns": 1796478309251619368,
+      "t_mono_ms": 2469336.113,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 10,
+      "wall_local": "2026-12-05T14:45:09.251+01:00"
+    },
+    {
+      "t_wall_ns": 1796478311149426777,
+      "t_mono_ms": 2470569.622,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "reset_interpreter",
+      "rev": 14,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:45:11.149+01:00"
+    },
+    {
+      "t_wall_ns": 1796478311633611885,
+      "t_mono_ms": 2471718.105,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 11,
+      "wall_local": "2026-12-05T14:45:11.633+01:00"
+    },
+    {
+      "t_wall_ns": 1796478316258277612,
+      "t_mono_ms": 2476342.771,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 11,
+      "wall_local": "2026-12-05T14:45:16.258+01:00"
+    },
+    {
+      "t_wall_ns": 1796478316310309088,
+      "t_mono_ms": 2475730.504,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 5129.4,
+      "window_ms": 5134.4,
+      "dominant_phase": "reader_recv.readline",
+      "last_phase": "reader_recv.readline",
+      "last_phase_age_ms": 5161.0,
+      "wall_local": "2026-12-05T14:45:16.310+01:00"
+    },
+    {
+      "t_wall_ns": 1796478316464100831,
+      "t_mono_ms": 2475884.296,
+      "pid": 34905,
+      "tag": "stop_lane.job_created",
+      "job_id": 4,
+      "kind": "estop",
+      "client_id": 31,
+      "wall_local": "2026-12-05T14:45:16.464+01:00"
+    },
+    {
+      "t_wall_ns": 1796478316464983848,
+      "t_mono_ms": 2475885.179,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "partial",
+      "handler": "cancelled",
+      "writes": 1,
+      "held_ms": 12326,
+      "wall_local": "2026-12-05T14:45:16.464+01:00"
+    },
+    {
+      "t_wall_ns": 1796478316465034846,
+      "t_mono_ms": 2475885.23,
+      "pid": 34905,
+      "tag": "ws.command_preempted",
+      "client_id": 31,
+      "cmd": "unload_file",
+      "by": "estop",
+      "ran_ms": 12326,
+      "wall_local": "2026-12-05T14:45:16.465+01:00"
+    },
+    {
+      "t_wall_ns": 1796478316465069720,
+      "t_mono_ms": 2475885.265,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 15,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:45:16.465+01:00"
+    },
+    {
+      "t_wall_ns": 1796478316972349725,
+      "t_mono_ms": 2477056.843,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 12,
+      "wall_local": "2026-12-05T14:45:16.972+01:00"
+    },
+    {
+      "t_wall_ns": 1796478321474065122,
+      "t_mono_ms": 2480894.26,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 4960.3,
+      "window_ms": 4965.3,
+      "dominant_phase": "ws_send_measured.send_done peer=127.0.0.1:44056",
+      "last_phase": "ws_send_measured.send_done peer=127.0.0.1:44056",
+      "last_phase_age_ms": 5008.8,
+      "wall_local": "2026-12-05T14:45:21.474+01:00"
+    },
+    {
+      "t_wall_ns": 1796478321475573247,
+      "t_mono_ms": 2480895.768,
+      "pid": 34905,
+      "tag": "stop_lane.job_written",
+      "job_id": 4,
+      "kind": "estop",
+      "ms": 5011,
+      "why": null,
+      "wall_local": "2026-12-05T14:45:21.475+01:00"
+    },
+    {
+      "t_wall_ns": 1796478321476128148,
+      "t_mono_ms": 2480896.323,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 31,
+      "reason": "ended: estop send raised WebSocketDisconnect",
+      "remaining_clients": 0,
+      "wall_local": "2026-12-05T14:45:21.476+01:00"
+    },
+    {
+      "t_wall_ns": 1796478321475590371,
+      "t_mono_ms": 2481560.084,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 12,
+      "wall_local": "2026-12-05T14:45:21.475+01:00"
+    },
+    {
+      "t_wall_ns": 1796478325083606029,
+      "t_mono_ms": 2485168.099,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 13,
+      "wall_local": "2026-12-05T14:45:25.083+01:00"
+    },
+    {
+      "t_wall_ns": 1796478340971265250,
+      "t_mono_ms": 2501055.759,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 13,
+      "wall_local": "2026-12-05T14:45:40.971+01:00"
+    },
+    {
+      "t_wall_ns": 1796478343952158947,
+      "t_mono_ms": 2504036.652,
+      "pid": 34782,
+      "tag": "wd.trip_reset",
+      "wall_local": "2026-12-05T14:45:43.952+01:00"
+    },
+    {
+      "t_wall_ns": 1796478343972729359,
+      "t_mono_ms": 2503392.924,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 16,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:45:43.972+01:00"
+    },
+    {
+      "t_wall_ns": 1796478344472630706,
+      "t_mono_ms": 2504557.124,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 14,
+      "wall_local": "2026-12-05T14:45:44.472+01:00"
+    },
+    {
+      "t_wall_ns": 1796478348979483998,
+      "t_mono_ms": 2508399.679,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 4997.4,
+      "window_ms": 5002.4,
+      "dominant_phase": "reader_recv.readline",
+      "last_phase": "reader_recv.readline",
+      "last_phase_age_ms": 5015.1,
+      "wall_local": "2026-12-05T14:45:48.979+01:00"
+    },
+    {
+      "t_wall_ns": 1796478348981229744,
+      "t_mono_ms": 2509065.723,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 14,
+      "wall_local": "2026-12-05T14:45:48.981+01:00"
+    },
+    {
+      "t_wall_ns": 1796478349981524817,
+      "t_mono_ms": 2509401.72,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "mdi",
+      "outcome": "refused_before_write",
+      "handler": "ok",
+      "writes": 0,
+      "held_ms": 1000,
+      "wall_local": "2026-12-05T14:45:49.981+01:00"
+    },
+    {
+      "t_wall_ns": 1796478351958461120,
+      "t_mono_ms": 2511378.656,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "abort",
+      "rev": 17,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:45:51.958+01:00"
+    },
+    {
+      "t_wall_ns": 1796478352433233186,
+      "t_mono_ms": 2512517.726,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 15,
+      "wall_local": "2026-12-05T14:45:52.433+01:00"
+    },
+    {
+      "t_wall_ns": 1796478357017756307,
+      "t_mono_ms": 2516437.951,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 5014.0,
+      "window_ms": 5019.0,
+      "dominant_phase": "handle_command cmd=unload_file client#32",
+      "last_phase": "handle_command cmd=unload_file client#32",
+      "last_phase_age_ms": 5059.5,
+      "wall_local": "2026-12-05T14:45:57.017+01:00"
+    },
+    {
+      "t_wall_ns": 1796478357068972872,
+      "t_mono_ms": 2517153.466,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 15,
+      "wall_local": "2026-12-05T14:45:57.068+01:00"
+    },
+    {
+      "t_wall_ns": 1796478358968691770,
+      "t_mono_ms": 2518388.887,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "reset_interpreter",
+      "rev": 18,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:45:58.968+01:00"
+    },
+    {
+      "t_wall_ns": 1796478359448878344,
+      "t_mono_ms": 2519533.371,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 16,
+      "wall_local": "2026-12-05T14:45:59.448+01:00"
+    },
+    {
+      "t_wall_ns": 1796478363975062376,
+      "t_mono_ms": 2523395.257,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 5028.4,
+      "window_ms": 5033.4,
+      "dominant_phase": "reader_recv.readline",
+      "last_phase": "reader_recv.readline",
+      "last_phase_age_ms": 5006.4,
+      "wall_local": "2026-12-05T14:46:03.975+01:00"
+    },
+    {
+      "t_wall_ns": 1796478364027164358,
+      "t_mono_ms": 2523447.359,
+      "pid": 34905,
+      "tag": "stop_lane.job_created",
+      "job_id": 5,
+      "kind": "estop",
+      "client_id": 32,
+      "wall_local": "2026-12-05T14:46:04.027+01:00"
+    },
+    {
+      "t_wall_ns": 1796478364026846491,
+      "t_mono_ms": 2524111.34,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 16,
+      "wall_local": "2026-12-05T14:46:04.026+01:00"
+    },
+    {
+      "t_wall_ns": 1796478364028275830,
+      "t_mono_ms": 2523448.471,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "partial",
+      "handler": "cancelled",
+      "writes": 1,
+      "held_ms": 12070,
+      "wall_local": "2026-12-05T14:46:04.028+01:00"
+    },
+    {
+      "t_wall_ns": 1796478364028325912,
+      "t_mono_ms": 2523448.521,
+      "pid": 34905,
+      "tag": "ws.command_preempted",
+      "client_id": 32,
+      "cmd": "unload_file",
+      "by": "estop",
+      "ran_ms": 12070,
+      "wall_local": "2026-12-05T14:46:04.028+01:00"
+    },
+    {
+      "t_wall_ns": 1796478364028361161,
+      "t_mono_ms": 2523448.556,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 19,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:46:04.028+01:00"
+    },
+    {
+      "t_wall_ns": 1796478364542632920,
+      "t_mono_ms": 2524627.126,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 17,
+      "wall_local": "2026-12-05T14:46:04.542+01:00"
+    },
+    {
+      "t_wall_ns": 1796478369038389178,
+      "t_mono_ms": 2528458.584,
+      "pid": 34905,
+      "tag": "stop_lane.job_written",
+      "job_id": 5,
+      "kind": "estop",
+      "ms": 5011,
+      "why": null,
+      "wall_local": "2026-12-05T14:46:09.038+01:00"
+    },
+    {
+      "t_wall_ns": 1796478369038395386,
+      "t_mono_ms": 2529122.889,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 17,
+      "wall_local": "2026-12-05T14:46:09.038+01:00"
+    },
+    {
+      "t_wall_ns": 1796478369039645355,
+      "t_mono_ms": 2528459.841,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 32,
+      "reason": "ended: status send raised WebSocketDisconnect",
+      "remaining_clients": 0,
+      "wall_local": "2026-12-05T14:46:09.039+01:00"
+    },
+    {
+      "t_wall_ns": 1796478372645091689,
+      "t_mono_ms": 2532729.585,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 18,
+      "wall_local": "2026-12-05T14:46:12.645+01:00"
+    },
+    {
+      "t_wall_ns": 1796478410971488016,
+      "t_mono_ms": 2571055.981,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 18,
+      "wall_local": "2026-12-05T14:46:50.971+01:00"
+    },
+    {
+      "t_wall_ns": 1796478417976657876,
+      "t_mono_ms": 2578061.151,
+      "pid": 34782,
+      "tag": "wd.trip_reset",
+      "wall_local": "2026-12-05T14:46:57.976+01:00"
+    },
+    {
+      "t_wall_ns": 1796478417996723440,
+      "t_mono_ms": 2577416.918,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 20,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:46:57.996+01:00"
+    },
+    {
+      "t_wall_ns": 1796478418497406519,
+      "t_mono_ms": 2578581.9,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 19,
+      "wall_local": "2026-12-05T14:46:58.497+01:00"
+    },
+    {
+      "t_wall_ns": 1796478423003485505,
+      "t_mono_ms": 2583087.979,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 19,
+      "wall_local": "2026-12-05T14:47:03.003+01:00"
+    },
+    {
+      "t_wall_ns": 1796478424006903714,
+      "t_mono_ms": 2583427.099,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "mdi",
+      "outcome": "refused_before_write",
+      "handler": "ok",
+      "writes": 0,
+      "held_ms": 1003,
+      "wall_local": "2026-12-05T14:47:04.006+01:00"
+    },
+    {
+      "t_wall_ns": 1796478425983319749,
+      "t_mono_ms": 2585403.515,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "abort",
+      "rev": 21,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:47:05.983+01:00"
+    },
+    {
+      "t_wall_ns": 1796478426492618553,
+      "t_mono_ms": 2586577.112,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 20,
+      "wall_local": "2026-12-05T14:47:06.492+01:00"
+    },
+    {
+      "t_wall_ns": 1796478431188246201,
+      "t_mono_ms": 2590608.441,
+      "pid": 34905,
+      "tag": "lag.window",
+      "drift_ms": 5175.8,
+      "window_ms": 5180.8,
+      "dominant_phase": "handle_command cmd=unload_file client#34",
+      "last_phase": "handle_command cmd=unload_file client#34",
+      "last_phase_age_ms": 5205.3,
+      "wall_local": "2026-12-05T14:47:11.188+01:00"
+    },
+    {
+      "t_wall_ns": 1796478431288686063,
+      "t_mono_ms": 2591373.179,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 20,
+      "wall_local": "2026-12-05T14:47:11.288+01:00"
+    },
+    {
+      "t_wall_ns": 1796478432988364821,
+      "t_mono_ms": 2592408.56,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "reset_interpreter",
+      "rev": 22,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:47:12.988+01:00"
+    },
+    {
+      "t_wall_ns": 1796478433475308092,
+      "t_mono_ms": 2593559.801,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 21,
+      "wall_local": "2026-12-05T14:47:13.475+01:00"
+    },
+    {
+      "t_wall_ns": 1796478438142230846,
+      "t_mono_ms": 2598226.724,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 21,
+      "wall_local": "2026-12-05T14:47:18.142+01:00"
+    },
+    {
+      "t_wall_ns": 1796478438143731357,
+      "t_mono_ms": 2597563.926,
+      "pid": 34905,
+      "tag": "stop_lane.job_created",
+      "job_id": 6,
+      "kind": "estop",
+      "client_id": 34,
+      "wall_local": "2026-12-05T14:47:18.143+01:00"
+    },
+    {
+      "t_wall_ns": 1796478438401034010,
+      "t_mono_ms": 2597821.229,
+      "pid": 34905,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "partial",
+      "handler": "cancelled",
+      "writes": 1,
+      "held_ms": 12418,
+      "wall_local": "2026-12-05T14:47:18.401+01:00"
+    },
+    {
+      "t_wall_ns": 1796478438401083051,
+      "t_mono_ms": 2597821.278,
+      "pid": 34905,
+      "tag": "ws.command_preempted",
+      "client_id": 34,
+      "cmd": "unload_file",
+      "by": "estop",
+      "ran_ms": 12418,
+      "wall_local": "2026-12-05T14:47:18.401+01:00"
+    },
+    {
+      "t_wall_ns": 1796478438401184090,
+      "t_mono_ms": 2597821.379,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 23,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:47:18.401+01:00"
+    },
+    {
+      "t_wall_ns": 1796478438902808413,
+      "t_mono_ms": 2598987.302,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 22,
+      "wall_local": "2026-12-05T14:47:18.902+01:00"
+    },
+    {
+      "t_wall_ns": 1796478443404011286,
+      "t_mono_ms": 2602824.206,
+      "pid": 34905,
+      "tag": "stop_lane.job_written",
+      "job_id": 6,
+      "kind": "estop",
+      "ms": 5004,
+      "why": null,
+      "wall_local": "2026-12-05T14:47:23.404+01:00"
+    },
+    {
+      "t_wall_ns": 1796478443404056910,
+      "t_mono_ms": 2603488.55,
+      "pid": 34782,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 22,
+      "wall_local": "2026-12-05T14:47:23.404+01:00"
+    },
+    {
+      "t_wall_ns": 1796478443406558734,
+      "t_mono_ms": 2602826.754,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 34,
+      "reason": "ended: status send raised WebSocketDisconnect",
+      "remaining_clients": 1,
+      "wall_local": "2026-12-05T14:47:23.406+01:00"
+    },
+    {
+      "t_wall_ns": 1796478491884933619,
+      "t_mono_ms": 2651305.129,
+      "pid": 34905,
+      "tag": "coord.booked",
+      "op": "messages_lost",
+      "rev": 24,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:48:11.884+01:00"
+    },
+    {
+      "t_wall_ns": 1796478491947507189,
+      "t_mono_ms": 2651367.702,
+      "pid": 34905,
+      "tag": "ws.disconnect",
+      "client_id": 33,
+      "reason": "WebSocketDisconnect",
+      "remaining_clients": 0,
+      "wall_local": "2026-12-05T14:48:11.947+01:00"
+    },
+    {
+      "t_wall_ns": 1796478546143392084,
+      "t_mono_ms": 50554.716,
+      "pid": 97350,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 0,
+      "wall_local": "2026-12-05T14:49:06.143+01:00"
+    },
+    {
+      "t_wall_ns": 1796478554171272961,
+      "t_mono_ms": 58582.597,
+      "pid": 97350,
+      "tag": "wd.trip_reset",
+      "wall_local": "2026-12-05T14:49:14.171+01:00"
+    },
+    {
+      "t_wall_ns": 1796478554191511086,
+      "t_mono_ms": 58046.111,
+      "pid": 97465,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 2,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:49:14.191+01:00"
+    },
+    {
+      "t_wall_ns": 1796478566174460065,
+      "t_mono_ms": 70029.06,
+      "pid": 97465,
+      "tag": "coord.booked",
+      "op": "mode",
+      "rev": 3,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:49:26.174+01:00"
+    },
+    {
+      "t_wall_ns": 1796478566283723218,
+      "t_mono_ms": 70138.324,
+      "pid": 97465,
+      "tag": "coord.booked",
+      "op": "mdi",
+      "rev": 4,
+      "effect": [
+        "origin",
+        "row1"
+      ],
+      "wall_local": "2026-12-05T14:49:26.283+01:00"
+    },
+    {
+      "t_wall_ns": 1796478566316789843,
+      "t_mono_ms": 70171.39,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "mdi",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 4,
+      "held_ms": 143,
+      "wall_local": "2026-12-05T14:49:26.316+01:00"
+    },
+    {
+      "t_wall_ns": 1796478570174873251,
+      "t_mono_ms": 74029.474,
+      "pid": 97465,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 5,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:49:30.174+01:00"
+    },
+    {
+      "t_wall_ns": 1796478570279185867,
+      "t_mono_ms": 74133.786,
+      "pid": 97465,
+      "tag": "coord.booked",
+      "op": "left_on",
+      "rev": 6,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:49:30.279+01:00"
+    },
+    {
+      "t_wall_ns": 1796478572175832001,
+      "t_mono_ms": 76030.432,
+      "pid": 97465,
+      "tag": "stop_lane.job_created",
+      "job_id": 1,
+      "kind": "estop",
+      "client_id": 1,
+      "wall_local": "2026-12-05T14:49:32.175+01:00"
+    },
+    {
+      "t_wall_ns": 1796478572175994541,
+      "t_mono_ms": 76030.595,
+      "pid": 97465,
+      "tag": "coord.booked",
+      "op": "state",
+      "rev": 7,
+      "effect": "ALL",
+      "wall_local": "2026-12-05T14:49:32.175+01:00"
+    },
+    {
+      "t_wall_ns": 1796478572274632118,
+      "t_mono_ms": 76129.232,
+      "pid": 97465,
+      "tag": "stop_lane.job_written",
+      "job_id": 1,
+      "kind": "estop",
+      "ms": 99,
+      "why": null,
+      "wall_local": "2026-12-05T14:49:32.274+01:00"
+    },
+    {
+      "t_wall_ns": 1796478574680746383,
+      "t_mono_ms": 78535.347,
+      "pid": 97465,
+      "tag": "ws.disconnect",
+      "client_id": 1,
+      "reason": "WebSocketDisconnect",
+      "remaining_clients": 1,
+      "wall_local": "2026-12-05T14:49:34.680+01:00"
+    }
+  ],
+  "limits": [
+    "Selected trace fields only; no new execution or signal sent.",
+    "Phase labels locate a delayed event-loop interval, not the native function holding the GIL.",
+    "stop_lane.job_written ms times the stop handler, not confirmed physical standstill.",
+    "Reported gateway ESTOP versus direct STAT ON and reset/latch disagreement have not been independently bound to one simultaneous instance snapshot.",
+    "No proof from watchdog trip_count alone that the complete enable chain and controller stop took effect.",
+    "No measured regression against old main; M9 is a new review observation, not attributed to this documentation diff."
+  ]
+}

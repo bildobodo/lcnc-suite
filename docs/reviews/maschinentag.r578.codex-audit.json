@@ -1,0 +1,14 @@
+{
+  "review": "R578",
+  "at": "2026-12-05T13:56:45.126678+00:00",
+  "request_head": "59ae2725da7006bb362881fb718176babaae3b2c",
+  "base": "a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a",
+  "head": "f95416711dd4a4a4ccab94cf8a26f3400c83b6c9",
+  "verdict": "findings",
+  "Q-M2": "Structure, unchanged transfers, links, images and CHANGELOG accepted; new hold-all claim must be narrowed.",
+  "Q-M3": "Recommend holding main promotion until M9 is bounded: repeated stop-handler/loop delays, observed before client end; neither root cause nor full stop effect established.",
+  "product_delta_since_c995436a": [],
+  "machine_code_check": "Gates checkout clean at f294c77d during inspection; product source equal to c995436a/f9541671. This does not establish a native root cause.",
+  "accepted_R577_deferrals": "Unchanged; M9 is new and was not in the accepted M1-M8 list.",
+  "pending": "Candidate merge gate has not been run by reviewer; no new live/native/GUI run, shared lock, service or branch mutation."
+}
