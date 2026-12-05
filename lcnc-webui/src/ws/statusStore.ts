@@ -237,6 +237,12 @@ export interface PreviewRefresh {
   seenAt: number;
 }
 export const previewRefresh = ref<PreviewRefresh | null>(null);
+/** M1 (machine day 2026-12-05): the current program's last preview parse
+ *  FAILED — no progress for the stall time, a work bound reached, or the
+ *  worker failed — and is not tried again until an input changes or the
+ *  program is reloaded (`preview_failed`; absent: nothing failed). */
+export interface PreviewFailed { programId: string; file: string; why: string; detail: string; job: number | null }
+export const previewFailed = ref<PreviewFailed | null>(null);
 // Elapsed ms of the running re-parse, ticked here (one timer, shared by the
 // banner and the viewer HUD); 0 when nothing runs.
 export const previewRefreshElapsedMs = ref(0);
@@ -712,6 +718,15 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   // and (VP-I23) while the client still re-decodes the payload at a basis
   // the gateway verified: the check is not over for the operator until the
   // view shows its result — the same line, the same muted path.
+  const pfWire = msg.preview_failed;
+  const pf: PreviewFailed | null = pfWire && typeof pfWire === "object" && typeof pfWire.detail === "string"
+    && typeof pfWire.program_id === "string"
+    ? { programId: pfWire.program_id, file: String(pfWire.file ?? ""), why: String(pfWire.why ?? ""),
+        detail: pfWire.detail, job: typeof pfWire.job === "number" ? pfWire.job : null }
+    : null;
+  const curPf = previewFailed.value;
+  if ((pf === null) !== (curPf === null) || (pf && curPf && (pf.job !== curPf.job || pf.programId !== curPf.programId
+      || pf.detail !== curPf.detail))) previewFailed.value = pf;
   const prWire = msg.preview_refresh;
   _frameHadRefresh = !!(prWire && typeof prWire === "object");
   _noteParseSeen(_frameHadRefresh ? prWire : null, rx);

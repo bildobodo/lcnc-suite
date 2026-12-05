@@ -58,6 +58,7 @@ export const serverShuttingDown = ref(false);
 export {
   status, lcncError, safetyTrip, tripReasonLabel, readerStale, safetyChainIncomplete, configWarning,
   previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, type PreviewRefresh,
+  previewFailed, type PreviewFailed,
   previewTableStale, previewBasisPending, previewOrigin, runBasis, rflStatus, startAskVoided, driftDecision, previewWait, statusReceiptOf,
   startAdmitted, onStartAdmission,
   coordBasis,

@@ -10,7 +10,7 @@ import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -267,6 +267,9 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (previewParseError.value) return { key: "parse-error", tier: "warn",
     text: `Program won't parse — ${previewParseError.value}`,
     detail: `No preview or simulation until it parses — fix the program or load one posted for this machine. ${previewParseError.value}` };
+  if (previewFailed.value && !previewRefresh.value) return { key: "preview-failed", tier: "warn",
+    text: `Preview stopped — ${previewFailed.value.detail} — reload to retry`,
+    detail: `The preview parse of ${previewFailed.value.file} stopped (${previewFailed.value.detail}). It is not tried again until the program, the tool table, the offsets or the limits change, or you reload the program. No preview or simulation until then.` };
   if (previewRefusal.value) return { key: "preview-refused", tier: "warn",
     text: `Preview stopped — ${previewRefusal.value.text}`,
     detail: `The preview runs from the machine's live state (active work offset, kinematics) and stopped here; a run would stop at the same place. No preview or simulation until it parses. ${previewRefusal.value.text}` };
@@ -298,6 +301,17 @@ const previewRefreshTitle = computed(() => {
   return `Re-parsing ${pr.file} — ${previewRefreshTimes.value}${pr.queued ? '; another re-parse is queued behind it' : ''}. The toolpath, soft-limit marks, collision check and simulation are stale until it lands. The gateway re-parses whenever an input the preview was built from changes (fixture offsets, rotary pose, kinematics mode, tool length, soft-limit window, the file). Reason: ${pr.reason}. Superseded parses so far: ${pr.superseded}.`;
 });
 
+// M1: each failed preview attempt goes into the protocol ONCE (by its
+// program and job — a reconnect re-sends the standing failure)
+const _loggedPreviewFailures = new Set<string>();
+watch(previewFailed, (f) => {
+  if (!f) return;
+  const id = `${f.programId}:${f.job}`;
+  if (_loggedPreviewFailures.has(id)) return;
+  _loggedPreviewFailures.add(id);
+  pushMessage(OPERATOR_ERROR, `Preview stopped — ${f.file}: ${f.detail}`, "log");
+});
+
 const machineStateColor = computed(() => {
   if (safetyTrip.value) return '--state-danger';
   if (safetyChainIncomplete.value) return '--state-danger';
@@ -307,6 +321,7 @@ const machineStateColor = computed(() => {
   if (previewLoadError.value) return '--state-warn';
   if (previewParseError.value) return '--state-warn';
   if (previewRefusal.value) return '--state-warn';
+  if (previewFailed.value) return '--state-warn';
   if (programUnconfirmed.value) return '--state-warn';
   if (previewRefresh.value) return '--state-warn';
   return STATE_COLORS[machineState.value];
@@ -402,6 +417,7 @@ const bannerFlashMode = computed<'none' | 'pulse' | 'flash'>(() => {
   if (previewLoadError.value) return 'pulse';
   if (previewParseError.value) return 'pulse';
   if (previewRefusal.value) return 'pulse';
+  if (previewFailed.value) return 'pulse';
   if (programUnconfirmed.value) return 'pulse';
   if (previewRefresh.value) return 'pulse';
   if (s === 'unhomed' || s === 'toolchange' || s === 'idle') return 'pulse';
