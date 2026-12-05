@@ -4,7 +4,8 @@
 // 1920 px in touch sizes (the machine's panel, full screen and in a
 // maximised window) and in desktop sizes (before the first touch) — no
 // sideways overflow, the strip's two ends even (Tool takes the rest of the
-// row — operator 2026-11-19, "symmetrisch"), Tool at least RESERVE px above
+// row — operator 2026-11-19, "symmetrisch" — up to --strip-tool-max-w,
+// operator 2026-12-05: past it the strip ends before the row), Tool at least RESERVE px above
 // its minimum width, every section one width in every state, nothing clipped
 // sideways, the Tool card down to its body's bottom. A rotary axis (XYA), a
 // kinematics choice and four or more axes keep scrolling with Tool at its
@@ -50,6 +51,8 @@ interface Fit {
   spare: number;
   /** Tool's width, its minimum (--strip-tool-w) and the room between them */
   toolW: number; toolMin: number; room: number;
+  /** Tool's maximum (--strip-tool-max-w, operator 2026-12-05) */
+  toolMax: number;
   /** the first section's content from the strip's inner left edge, the last
    *  section's content from its inner right edge (CSS px) */
   insetLeft: number; insetRight: number;
@@ -125,6 +128,7 @@ async function measureFit(page: Page): Promise<Fit> {
     const body = document.querySelector('[data-strip="tool"] .toolBody') as HTMLElement | null;
     const toolSec = document.querySelector('[data-strip="tool"]') as HTMLElement;
     const toolMin = parseFloat(getComputedStyle(toolSec).getPropertyValue('--strip-tool-w'));
+    const toolMax = parseFloat(getComputedStyle(toolSec).getPropertyValue('--strip-tool-max-w'));
     const toolW = toolSec.getBoundingClientRect().width;
     // a section's content box: Safety carries the strip's left gutter as its
     // own padding, the strip's right padding follows the last section
@@ -137,7 +141,7 @@ async function measureFit(page: Page): Promise<Fit> {
     const card = body?.lastElementChild;
     const r1 = (v: number) => Math.round(v * 10) / 10;
     return {
-      toolW: r1(toolW), toolMin, room: r1(toolW - toolMin),
+      toolW: r1(toolW), toolMin, toolMax, room: r1(toolW - toolMin),
       insetLeft: r1(content(sections[0]!).left - innerLeft),
       insetRight: r1(innerRight - content(sections[sections.length - 1]!).right),
       cardGap: body && card ? r1(body.getBoundingClientRect().top + body.clientTop + body.clientHeight - card.getBoundingClientRect().bottom) : NaN,
@@ -154,9 +158,21 @@ async function measureFit(page: Page): Promise<Fit> {
 function judge(label: string, fit: Fit, widths: Fit['sections'] | null) {
   expect(fit.over, `${label}: the strip runs ${fit.over} px past its width`).toBeLessThanOrEqual(0);
   expect(fit.room, `${label}: Tool ${fit.room} px above its minimum, ${RESERVE} required`).toBeGreaterThanOrEqual(RESERVE);
-  expect(Math.abs(fit.insetLeft - fit.insetRight), `${label}: the ends are ${fit.insetLeft} px (left) and ${fit.insetRight} px (right)`).toBeLessThanOrEqual(0.5);
+  ends(label, fit);
   rows(label, fit);
   if (widths) expect(fit.sections, `${label}: a section changed its width with the state`).toEqual(widths);
+}
+
+/** The strip's right end: even with the left one while Tool takes the rest
+ *  of the row; once Tool is at its maximum (--strip-tool-max-w) the strip
+ *  ends BEFORE the row does — never past it (operator 2026-12-05). */
+function ends(label: string, fit: Fit) {
+  expect(fit.toolW, `${label}: Tool ${fit.toolW} px is past its maximum ${fit.toolMax} px`).toBeLessThanOrEqual(fit.toolMax + 0.5);
+  if (fit.toolW < fit.toolMax - 0.5) {
+    expect(Math.abs(fit.insetLeft - fit.insetRight), `${label}: the ends are ${fit.insetLeft} px (left) and ${fit.insetRight} px (right)`).toBeLessThanOrEqual(0.5);
+  } else {
+    expect(fit.insetRight, `${label}: Tool at its maximum, yet the strip ends ${fit.insetRight} px from the row's end (left ${fit.insetLeft} px)`).toBeGreaterThanOrEqual(fit.insetLeft - 0.5);
+  }
 }
 
 /** Tool's rows without a note, at any width Tool has: nothing cut, every row
@@ -220,6 +236,16 @@ for (const profile of LINEAR) {
 
 // Inch (the gateway reports "in"): its own step options and unit words.
 // The sections keep the millimetre widths.
+test('strip fit: 3axis-xyz @ 2560 × 1440 — Tool stops at its maximum, the strip ends before the row (operator 2026-12-05)', async ({ page }) => {
+  const profile = LINEAR[2]!;
+  await openLayout(page, profile, { name: 'wqhd-desktop', width: 2560, height: 1440, touch: false });
+  const fit = await measureFit(page);
+  expect(fit.over, 'the strip runs past its width').toBeLessThanOrEqual(0);
+  expect(fit.toolW, `Tool ${fit.toolW} px, its maximum ${fit.toolMax} px`).toBeCloseTo(fit.toolMax, 0);
+  expect(fit.insetRight, `the strip ends ${fit.insetRight} px from the row's end, ${fit.insetLeft} px on the left`).toBeGreaterThan(fit.insetLeft + 100);
+  rows('2560 × 1440', fit);
+});
+
 test('strip fit: 3axis-xyz @ touch-fullhd — inch keeps the millimetre widths', async ({ page }, info) => {
   const profile = LINEAR[2]!;
   const viewport = FULLHD[0]!;

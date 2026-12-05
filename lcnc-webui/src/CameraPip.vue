@@ -56,6 +56,37 @@ function getContainerRect(): DOMRect | null {
   return el ? el.getBoundingClientRect() : null;
 }
 
+// The place the card is SHOWN: the saved one clamped into the viewer as it
+// is laid out now (operator 2026-12-05: after a browser resize the camera
+// window could sit off-screen in the 3D viewer — the drag clamps, a resize
+// did not). The saved place stays: a larger window brings the card back to
+// it. Sizes come from a ResizeObserver (after the layout, never a read in
+// the task that changed the DOM); before the first report the saved place is
+// shown as it is.
+const boxW = ref(0);
+const boxH = ref(0);
+const cardW = ref(0);
+const cardH = ref(0);
+let sizeObserver: ResizeObserver | null = null;
+const shownW = computed(() => (boxW.value > 0 ? Math.min(pipW.value, boxW.value) : pipW.value));
+const shownX = computed(() => (boxW.value > 0
+  ? Math.max(0, Math.min(pipX.value, boxW.value - (cardW.value || shownW.value))) : pipX.value));
+const shownY = computed(() => (boxH.value > 0
+  ? Math.max(0, Math.min(pipY.value, boxH.value - cardH.value)) : pipY.value));
+function observeSizes() {
+  const card = containerRef.value;
+  const box = card?.parentElement;
+  if (!card || !box || typeof ResizeObserver === "undefined") return;
+  sizeObserver = new ResizeObserver(() => {
+    boxW.value = box.clientWidth;
+    boxH.value = box.clientHeight;
+    cardW.value = card.offsetWidth;
+    cardH.value = card.offsetHeight;
+  });
+  sizeObserver.observe(box);
+  sizeObserver.observe(card);
+}
+
 // Compute default bottom-right position
 function initPosition() {
   if (pipX.value >= 0 && pipY.value >= 0) return;
@@ -252,7 +283,7 @@ watch(() => props.visible, (vis) => {
 });
 
 // ─── SVG overlay computed ────────────────────────────────────
-const svgW = computed(() => pipW.value);
+const svgW = computed(() => shownW.value);
 const svgH = computed(() => minimized.value ? 0 : pipH.value);
 const cx = computed(() => svgW.value / 2);
 const cy = computed(() => svgH.value / 2);
@@ -273,8 +304,8 @@ function onDragStart(e: PointerEvent) {
   target.setPointerCapture(e.pointerId);
   dragStartX = e.clientX;
   dragStartY = e.clientY;
-  dragOriginX = pipX.value;
-  dragOriginY = pipY.value;
+  dragOriginX = shownX.value;   // the place the operator sees, never an off-screen saved one
+  dragOriginY = shownY.value;
   target.addEventListener("pointermove", onDragMove);
   target.addEventListener("pointerup", onDragEnd);
   // pointercancel (palm rejection, browser gesture takeover) must run the
@@ -318,8 +349,10 @@ function onResizeStart(e: PointerEvent) {
   target.setPointerCapture(e.pointerId);
   resizeStartX = e.clientX;
   resizeStartY = e.clientY;
-  resizeOriginW = pipW.value;
+  resizeOriginW = shownW.value;
   resizeOriginH = pipH.value;
+  pipX.value = shownX.value;   // a resize keeps the card where it is shown
+  pipY.value = shownY.value;
   target.addEventListener("pointermove", onResizeMove);
   target.addEventListener("pointerup", onResizeEnd);
   target.addEventListener("pointercancel", onResizeEnd);
@@ -377,9 +410,11 @@ onMounted(() => {
   window.addEventListener("pageshow", onPageShow);
   if (props.visible) initPosition();
   if (active.value) startSession();
+  observeSizes();
 });
 
 onBeforeUnmount(() => {
+  sizeObserver?.disconnect();
   window.removeEventListener("pagehide", onPageHide);
   window.removeEventListener("pageshow", onPageShow);
   endSession();
@@ -392,9 +427,9 @@ onBeforeUnmount(() => {
     ref="containerRef"
     class="cameraPip overlay-card"
     :style="{
-      left: pipX + 'px',
-      top: pipY + 'px',
-      width: pipW + 'px',
+      left: shownX + 'px',
+      top: shownY + 'px',
+      width: shownW + 'px',
     }"
   >
     <!-- Title bar (drag handle) -->

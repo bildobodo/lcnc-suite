@@ -6,6 +6,7 @@ import { currentTools, readToolTable, useToolTable } from "./toolTable";
 import { toolTypeLabel } from "./toolTypes";
 import { fmtQty, NO_VALUE } from "./format";
 import MachineBtn from "./MachineBtn.vue";
+import { SquareArrowOutUpRight } from "lucide-vue-next";
 
 interface ToolEntry {
   T: number;
@@ -57,7 +58,7 @@ const currentToolData = computed(() =>
   <div class="toolStrip stripFixed">
     <div class="stripSection">
       <div class="sub">Tool</div>
-      <MachineBtn type="nav" @click="emit('openToolTable')" block>Tool Table</MachineBtn>
+      <MachineBtn type="nav" @click="emit('openToolTable')" block title="Open the tool table">Tool Table<SquareArrowOutUpRight :size="14" aria-hidden="true" /></MachineBtn>
       <!-- The body under the fixed head scrolls as ONE area (plan
            leiste-tastatur S4a, Codex R405 LT405-01): a long read failure
            pushed the tool rows out of the fixed section — now the note, its
@@ -107,9 +108,11 @@ const currentToolData = computed(() =>
    as Safety starts from its left (operator 2026-11-19, "symmetrisch"). The
    room Tool has above its minimum is the strip's reserve — a wider font
    takes it from Tool alone; the strip scrolls only once Tool is back at its
-   minimum. Portrait keeps the column's width (.stripFixed). */
+   minimum. Portrait keeps the column's width (.stripFixed). The rest is
+   taken only up to --strip-tool-max-w (operator 2026-12-05): past it the
+   strip ends before the row does. */
 @media (orientation: landscape) {
-  .toolStrip { width: var(--strip-tool-w); flex-grow: 1; }
+  .toolStrip { width: var(--strip-tool-w); flex-grow: 1; max-width: var(--strip-tool-max-w); }
 }
 
 /* The description takes the room its row leaves (a wider Tool shows more

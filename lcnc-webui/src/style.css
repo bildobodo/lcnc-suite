@@ -335,6 +335,11 @@
      three linear axes. Its widest row is "Z Offset −1234.5670 in" — the
      offset state has its own row. The portrait column keeps --strip-fixed-w. */
   --strip-tool-w: 224px;
+  /* ...and at most this wide: Tool takes the rest of the row only up to here,
+     so a large screen ends the strip instead of stretching the tool card
+     (operator 2026-12-05: "soll limitiert werden, damit es vernünftig
+     ausschaut"). At 1920 px with three linear axes Tool stays below it. */
+  --strip-tool-max-w: 360px;
   /* Action-rail minimum width — the wider grid track holding word-labeled
      keys (Send, Clear, Cancel, OK) beside the square character keys. */
   --key-action-w: 70px;

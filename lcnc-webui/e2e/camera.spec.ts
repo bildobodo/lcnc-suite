@@ -272,3 +272,35 @@ test("final states show their line and retry nothing; a stuck source that recove
   await expect.poll(async () => open(await ledger()).length, { timeout: 15_000 }).toBe(1);
   await showing(page);
 });
+
+// Operator 2026-12-05: after a browser resize the camera window could sit off-screen in the 3D
+// viewer (the drag clamped, a resize did not). The card is SHOWN inside its container at every
+// size; the saved place stays, so a larger window brings it back.
+test("camera window: a smaller browser keeps it inside the viewer, a larger one brings it back", async ({ page }) => {
+  await openApp(page);
+  await showCamera(page);
+  const inside = async () => page.evaluate(() => {
+    const card = document.querySelector(".cameraPip") as HTMLElement;
+    const box = card.parentElement!.getBoundingClientRect(), r = card.getBoundingClientRect();
+    return { left: r.left - box.left, top: r.top - box.top, right: box.right - r.right, bottom: box.bottom - r.bottom };
+  });
+  // drag it to the bottom-right corner of the viewer (the drag clamps it there)
+  const handle = page.locator(".cameraPip .pipDragHandle");
+  const h = (await handle.boundingBox())!;
+  await page.mouse.move(h.x + 20, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 2000, h.y + 2000, { steps: 8 });
+  await page.mouse.up();
+  const before = await inside();
+  expect(before.right, "dragged to the right edge").toBeLessThanOrEqual(1);
+  // a smaller window: the card stays whole inside the viewer
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await expect.poll(async () => {
+    const r = await inside();
+    return Math.min(r.left, r.top, r.right, r.bottom) >= -0.5;
+  }, { message: "the camera window left the viewer after the resize" }).toBe(true);
+  // back to the first size: the card returns to its saved corner
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await expect.poll(async () => (await inside()).right).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.abs((await inside()).bottom - before.bottom)).toBeLessThanOrEqual(1);
+});
