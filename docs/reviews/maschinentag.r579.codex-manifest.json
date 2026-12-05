@@ -1,0 +1,19 @@
+{
+  "review": "R579",
+  "head": "87be1a164f4ff88d351b87ebf5e49124ab9cc2b2",
+  "files": {
+    "docs/reviews/maschinentag.r579.codex-attempts.json": {
+      "sha256": "19331532387d271cdde4263b83c352672a7c144140dfd3ed18e8b05499c6aaa4",
+      "bytes": 8747
+    },
+    "docs/reviews/maschinentag.r579.codex-source.txt": {
+      "sha256": "6c9c46f33b9c6825d6eec3acf5423c5a50bda791e9c115a7fdec31bb0a5cdcc2",
+      "bytes": 13967
+    },
+    "docs/reviews/maschinentag.r579.codex-audit.json": {
+      "sha256": "262c82d45ca8ef4ef638c692653edf4e2346505708a3a63a7cf61e86cb92a578",
+      "bytes": 3275
+    }
+  },
+  "review_section_sha256": "ee893b4cb91edbd3446052a4230450bd03a4cdbc7c67f9104b5b0af67d7dc19e"
+}

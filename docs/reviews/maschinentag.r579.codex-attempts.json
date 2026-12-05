@@ -1,0 +1,368 @@
+{
+  "review": "R579",
+  "source": {
+    "path": "/home/cnc/lcnc-suite-gates/runlogs/trace.ndjson",
+    "snapshot_prefix_sha256": "9c3a45fd12335d5e9a041611ae22c5e2aadd0068d71fa871a928ea714e002b8c",
+    "snapshot_bytes": 49159113,
+    "window_start": "2026-12-05T16:23:00+01:00",
+    "window_end_exclusive": "2026-12-05T16:36:00+01:00"
+  },
+  "gateway_pid": 97465,
+  "unload_done_ms": [
+    381,
+    384,
+    313,
+    372,
+    371,
+    328
+  ],
+  "unload_refused": 1,
+  "stop_written_ms": [
+    158,
+    153,
+    102,
+    179,
+    136
+  ],
+  "lag_windows_seen": 24,
+  "lag_windows_over_300ms_or_truncated": 0,
+  "selected_fields": [
+    {
+      "t_wall_ns": 1796484254399305000,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "load_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 54
+    },
+    {
+      "t_wall_ns": 1796484269727360426,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 381
+    },
+    {
+      "t_wall_ns": 1796484277406172352,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "load_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 59
+    },
+    {
+      "t_wall_ns": 1796484307734584110,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 384
+    },
+    {
+      "t_wall_ns": 1796484315404218440,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "load_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 53
+    },
+    {
+      "t_wall_ns": 1796484335665678250,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 313
+    },
+    {
+      "t_wall_ns": 1796484343353392585,
+      "pid": 97465,
+      "tag": "stop_lane.job_created",
+      "job_id": 2,
+      "kind": "estop",
+      "client_id": 2,
+      "pending": 1
+    },
+    {
+      "t_wall_ns": 1796484343511656098,
+      "pid": 97465,
+      "tag": "stop_lane.job_written",
+      "job_id": 2,
+      "kind": "estop",
+      "origins": 1,
+      "unreplied": 0,
+      "ms": 158,
+      "why": null
+    },
+    {
+      "t_wall_ns": 1796484387072387440,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "load_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 52
+    },
+    {
+      "t_wall_ns": 1796484402576541822,
+      "pid": 97350,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 1
+    },
+    {
+      "t_wall_ns": 1796484407111402341,
+      "pid": 97350,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 1
+    },
+    {
+      "t_wall_ns": 1796484407146100588,
+      "pid": 97465,
+      "tag": "safety.tripped",
+      "trip_id": "897794a3-1"
+    },
+    {
+      "t_wall_ns": 1796484409037065863,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "refused_before_write",
+      "handler": "ok",
+      "writes": 0,
+      "held_ms": 0
+    },
+    {
+      "t_wall_ns": 1796484417038968997,
+      "pid": 97465,
+      "tag": "stop_lane.job_created",
+      "job_id": 3,
+      "kind": "estop",
+      "client_id": 4,
+      "pending": 1
+    },
+    {
+      "t_wall_ns": 1796484417192385340,
+      "pid": 97465,
+      "tag": "stop_lane.job_written",
+      "job_id": 3,
+      "kind": "estop",
+      "origins": 1,
+      "unreplied": 0,
+      "ms": 153,
+      "why": null
+    },
+    {
+      "t_wall_ns": 1796484426636288748,
+      "pid": 97350,
+      "tag": "wd.hb_edge",
+      "edge": "falling",
+      "trip_count": 2
+    },
+    {
+      "t_wall_ns": 1796484432221490932,
+      "pid": 97350,
+      "tag": "wd.hb_edge",
+      "edge": "rising",
+      "trip_count": 2
+    },
+    {
+      "t_wall_ns": 1796484492201116361,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "load_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 54
+    },
+    {
+      "t_wall_ns": 1796484504519647074,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 372
+    },
+    {
+      "t_wall_ns": 1796484510203964064,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "load_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 54
+    },
+    {
+      "t_wall_ns": 1796484520151691783,
+      "pid": 97465,
+      "tag": "stop_lane.job_created",
+      "job_id": 4,
+      "kind": "estop",
+      "client_id": 7,
+      "pending": 1
+    },
+    {
+      "t_wall_ns": 1796484520253509420,
+      "pid": 97465,
+      "tag": "stop_lane.job_written",
+      "job_id": 4,
+      "kind": "estop",
+      "origins": 1,
+      "unreplied": 0,
+      "ms": 102,
+      "why": null
+    },
+    {
+      "t_wall_ns": 1796484616119745417,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "load_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 64
+    },
+    {
+      "t_wall_ns": 1796484631565673261,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 371
+    },
+    {
+      "t_wall_ns": 1796484641329248262,
+      "pid": 97465,
+      "tag": "stop_lane.job_created",
+      "job_id": 5,
+      "kind": "estop",
+      "client_id": 8,
+      "pending": 1
+    },
+    {
+      "t_wall_ns": 1796484641508637520,
+      "pid": 97465,
+      "tag": "stop_lane.job_written",
+      "job_id": 5,
+      "kind": "estop",
+      "origins": 1,
+      "unreplied": 0,
+      "ms": 179,
+      "why": null
+    },
+    {
+      "t_wall_ns": 1796484726849703682,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "load_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 53
+    },
+    {
+      "t_wall_ns": 1796484949429677980,
+      "pid": 97465,
+      "tag": "action.ended",
+      "what": "unload_file",
+      "outcome": "done",
+      "handler": "ok",
+      "writes": 1,
+      "held_ms": 328
+    },
+    {
+      "t_wall_ns": 1796484954103751825,
+      "pid": 97465,
+      "tag": "stop_lane.job_created",
+      "job_id": 6,
+      "kind": "estop",
+      "client_id": 13,
+      "pending": 1
+    },
+    {
+      "t_wall_ns": 1796484954239657566,
+      "pid": 97465,
+      "tag": "stop_lane.job_written",
+      "job_id": 6,
+      "kind": "estop",
+      "origins": 1,
+      "unreplied": 0,
+      "ms": 136,
+      "why": null
+    }
+  ],
+  "scripts": [
+    {
+      "path": "/home/cnc/claude-work/shots/m9repro.py",
+      "bytes": 2391,
+      "sha256": "801ae7edb5000830ea3cedfb819d8a986b95cc4b9722dbad1d2c378c9b45690c"
+    },
+    {
+      "path": "/home/cnc/claude-work/shots/m9e.py",
+      "bytes": 2103,
+      "sha256": "9e0808c4863f7b272c366f38bcdf4b6fc07fcc5e9ac7426615307d91368cc3d1"
+    },
+    {
+      "path": "/home/cnc/claude-work/shots/m9f.py",
+      "bytes": 1315,
+      "sha256": "4aea86a99d2ab081e96f9037b719598b7876b3e7d98727509ee2faec1cec5b53"
+    },
+    {
+      "path": "/home/cnc/claude-work/shots/m9g.py",
+      "bytes": 1745,
+      "sha256": "afd414fec0045961bf6354f951bcf64c59e17c1aed9ef8f101381d313ffb28eb"
+    },
+    {
+      "path": "/home/cnc/claude-work/shots/taskmon.py",
+      "bytes": 796,
+      "sha256": "5cedf705def70d966d9d43fa6fb84b0bf79015ed17de6b296352976c5e17cbce"
+    },
+    {
+      "path": "/home/cnc/claude-work/shots/m9-marks.json",
+      "bytes": 537,
+      "sha256": "3a1d83cb1ea4aa8198d2e58725b3815d8fe2a98db6485791ae09e482f20cc051"
+    }
+  ],
+  "monitor": {
+    "artifact": {
+      "path": "/home/cnc/claude-work/machine-20261205/m9-taskmon-replay.log",
+      "bytes": 5292,
+      "sha256": "e542fce45a9dae1eb5e5fecec2bc64d5963b50dd8c371a7e51a95abd05fe72d4"
+    },
+    "records": 78,
+    "first": "2026-12-05T16:31:03.369000+01:00",
+    "last": "2026-12-05T16:36:17.812000+01:00",
+    "states": [
+      "R",
+      "S"
+    ],
+    "error_lines": 0,
+    "limits": [
+      "taskmon.py records only changes, not each 100 ms poll.",
+      "Provided replay log begins at 16:31:03, after the A-G attempts; not evidence of monitoring all attempts.",
+      "PID selected by first pgrep milltask result; log has no recorded PID/starttime/INI identity."
+    ]
+  },
+  "scope": "Existing negative reproduction attempts; no induced missing task echo and no measurement of motion disable under a stopped task. D is the estop step in m9repro.py after case C, accounting for the request table combining C/D."
+}

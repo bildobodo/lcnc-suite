@@ -1,0 +1,264 @@
+--- 87be1a164f4ff88d351b87ebf5e49124ab9cc2b2:README.md:65-81 ---
+65: ## Features
+66: 
+67: - **Headless machine PC.** The machine PC runs LinuxCNC and the gateway; the interface can run on any device in the LAN.
+68: - **Safety chain in HAL.** Connections are armed explicitly; a heartbeat watchdog and a servo-thread E-Stop latch stop
+69:   the machine when the gateway freezes or the last armed client disappears. A disarmed client can watch and stop.
+70: - **Made for touch.** Landscape and portrait layouts, on-screen keypads; program start, step, resume, MDI send
+71:   and macros start on a hold, the stop buttons need none. Keyboard and gamepad jogging are optional.
+72: - **3D view.** Machine model, toolpath and backplot, work offsets, tool setter and G30 markers, machine bounds and a
+73:   per-line soft-limit check.
+74: - **Simulation per device.** Scrub through the program on a timeline and check it for collisions against the
+75:   machine model — computed in the browser, switched on per device.
+76: - **Program panel.** Editor, run from line with a safe re-entry, and a searchable G/M-code reference.
+77: - **Probing and tool setting.** The probe_basic routines (corners, bores, bosses, angles, surface scan), a calibration
+78:   that only takes effect when you apply it, and tool length measurement on a tool setter (M600).
+79: - **Tools and offsets.** Tool table with library import (Fusion 360, FreeCAD) and per-tool 3D models; the work
+80:   offset table; macros as file-based buttons with parameters; a message center; a camera picture-in-picture.
+81: - **5 axes in the simulator.** TCP and the tilted work plane (TWP) for the shipped example kinematics.
+
+--- 87be1a164f4ff88d351b87ebf5e49124ab9cc2b2:lcnc-webui/src/machineControls.ts:40-60 ---
+40: 
+41: export const BUTTON_TYPES = {
+42:   // Program control. Starting motion is a hold (design wave D6, operator
+43:   // decision 2026-09-25): Start, Step and Resume — the caller binds the hold
+44:   // to the program (holdKey). Pause and Abort stop motion: taps.
+45:   start:          { gate: 'run',      variant: 'primary', size: 'md', hold: true },
+46:   step:           { gate: 'step',     variant: 'default', size: 'md', hold: true },
+47:   // the start question's override (start message): a start without its
+48:   // finished check — amber like jogging before homing, always a hold
+49:   startAsk:       { gate: 'run',      variant: 'warn',    size: 'md', hold: true },
+50:   stepAsk:        { gate: 'step',     variant: 'warn',    size: 'md', hold: true },
+51:   pause:          { gate: 'pause',    variant: 'default', size: 'md' },
+52:   resume:         { gate: 'resume',   variant: 'default', size: 'md', hold: true },
+53:   abort:          { gate: 'abort',    variant: 'danger',  size: 'md' },
+54: 
+55:   // MDI / motion. Send is a hold like Start (operator 2026-11-27): the
+56:   // caller binds it to the line SHOWN (holdKey) — a change during the hold
+57:   // sends nothing; the physical Enter in the line stays instant (like Space, K13)
+58:   mdi:            { gate: 'ready',    variant: 'primary', size: 'md', hold: true },
+59:   goTo:           { gate: 'machineFrame', variant: 'default', size: 'md', hold: true },   // → Home / → G30: G53 routines
+60:   goZero:         { gate: 'goZero',   variant: 'default', size: 'md', hold: true },   // → Zero: mode-aware (gateway go_to_zero)
+
+--- 87be1a164f4ff88d351b87ebf5e49124ab9cc2b2:lcnc-webui/src/machineControls.ts:192-203 ---
+192: 
+193:   // Macros (design wave D6, UI-D02 / N95): a macro runs MDI motion, so it
+194:   // runs on a hold like every motion button — the bar button itself for a
+195:   // macro without parameters (the caller sets hold + holdKey), the dialog's
+196:   // Execute for one with parameters (opening the dialog is no motion).
+197:   macro:          { gate: 'probe',    variant: 'default', size: 'md' },
+198:   macroExecute:   { gate: 'probe',    variant: 'primary', size: 'md', hold: true },
+199:   // The Macros tab's Run (package 5): the bar button's class; a macro with
+200:   // parameters overrides `hold` — a tap opens its dialog
+201:   macroRun:       { gate: 'probe',    variant: 'primary', size: 'md', hold: true },
+202: 
+203:   // Safety
+
+--- 87be1a164f4ff88d351b87ebf5e49124ab9cc2b2:lcnc-webui/src/App.vue:2709-2716 ---
+2709:                      (operator's variant test 2026-09-23). -->
+2710:                 <!-- A hold bound to the line shown (operator 2026-11-27): a change
+2711:                      during the hold — typed, the history, another writer — sends
+2712:                      nothing; Enter in the line stays instant (onMdiKeydown) -->
+2713:                 <MachineBtn type="mdi" :hold-key="mdiText" @click="handleMdiSend">Send</MachineBtn>
+2714:                 <MachineBtn type="abort" class="actionEnd" @click="fire({ cmd: 'abort' }, 'abort')" />
+2715:               </div>
+2716:               <div class="mdiHistoryHeader">
+
+--- 87be1a164f4ff88d351b87ebf5e49124ab9cc2b2:lcnc-webui/src/App.vue:3004-3013 ---
+3004:           <template #actions>
+3005:             <MachineBtn type="dialogCancel" @click="macroParamDialog = null">Cancel</MachineBtn>
+3006:             <!-- A hold bound to the macro, its command and these values: an edit
+3007:                  or a save from another client during the hold cancels it -->
+3008:             <MachineBtn type="macroExecute" class="macroExecute"
+3009:                         :hold-key="macroExecuteKey()" :disabled="!!dialogFileBlock || !features.macros || (dialogFile?.frame === 'machine' && !permissions.machineFrame)"
+3010:                         :reason="dialogFileBlock ?? (!features.macros ? featureOffReason('macros') : dialogFile?.frame === 'machine' && !permissions.machineFrame ? permissionReasons.machineFrame ?? 'Machine frame only' : undefined)"
+3011:                         @click="confirmMacroParams">Execute</MachineBtn>
+3012:           </template>
+3013:       </DialogFrame>
+
+--- 87be1a164f4ff88d351b87ebf5e49124ab9cc2b2:examples/sim_config/hallib/lcnc_webui.hal:93-108 ---
+93: # is where it gets fixed.
+94: net estop-loop                    => and2.0.in0
+95: net webui-connected webui-safety.connected => and2.0.in1
+96: net estop-connected and2.0.out    => and2.1.in0
+97: net webui-hb-ok oneshot.0.out   => and2.1.in1
+98: # Servo-thread latch: ok-in goes FALSE the cycle the oneshot expires → latched.
+99: net webui-hb-ok                 => webui-hb-latch.ok-in
+100: # Forensic only: the watchdog still observes the same signal for hb-edge traces.
+101: # It no longer gates the chain (the HAL latch above does).
+102: net webui-hb-ok                 => webui-safety.hb-ok-in
+103: net hb-chain-ok and2.1.out        => and2.2.in0
+104: net webui-latch-ok webui-hb-latch.ok-out => and2.2.in1
+105: # Operator E-Stop Reset: gateway → hal_watchdog → pulsed reset → latch clears.
+106: net webui-latch-reset webui-safety.trip-reset-out => webui-hb-latch.reset
+107: net webui-estop-final and2.2.out  => iocontrol.0.emc-enable-in
+108: 
+
+--- 87be1a164f4ff88d351b87ebf5e49124ab9cc2b2:lcnc-gateway/gateway.py:11482-11490 ---
+11482:     if cmd == "estop":
+11483:         await _cmd_blocking(link(), op(linuxcnc.command.state, linuxcnc.STATE_ESTOP), wait=None,
+11484:                             began=lambda: _cal.note_end_of_machine(WHY_ESTOP))
+11485:         _settle_leases_ended_by(("estop", "abort"))   # written: every motion stops (MT-I08)
+11486:         _actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
+11487:         _trace_ended_actions()
+11488:         _estop_hold = True
+11489:         _hal_send({"connected": False})  # hold via _estop_hold
+11490:         return {"ok": True}
+
+--- 87be1a164f4ff88d351b87ebf5e49124ab9cc2b2:lcnc-gateway/gateway.py:17542-17554 ---
+17542: 
+17543: def _stop_job_done(job: _StopJob, reply: Any, ms: int) -> None:
+17544:     """The job's outcome to every origin's outbox, each with its own req_id —
+17545:     an origin whose connection is gone is named in the trace, never a reply
+17546:     rerouted to another connection (R506)."""
+17547:     ok = isinstance(reply, dict) and reply.get("ok") is True
+17548:     job.state = "written" if ok else "write_failed"
+17549:     if not ok:
+17550:         job.why = str(reply.get("error")) if isinstance(reply, dict) else repr(reply)
+17551:     _trace.emit("stop_lane.job_written" if ok else "stop_lane.job_failed", level="info" if ok else "error",
+17552:                 job_id=job.job_id, kind=job.kind, origins=len(job.origins), unreplied=job.unreplied,
+17553:                 ms=ms, why=job.why)
+17554:     for o in job.origins:
+
+--- local LinuxCNC 2.9.4 source /home/cnc/claude-work/softlimit/upstream-2.9.4/emcmodule.cc:209-250 ---
+209: #define EMC_COMMAND_TIMEOUT 5.0  // how long to wait until timeout
+210: #define EMC_COMMAND_DELAY   0.01 // how long to sleep between checks
+211: 
+212: static int emcWaitCommandComplete(pyCommandChannel *s, double timeout) {
+213:     double start = etime();
+214: 
+215:     do {
+216:         double now = etime();
+217:         if(s->s->peek() == EMC_STAT_TYPE) {
+218:            EMC_STAT *stat = (EMC_STAT*)s->s->get_address();
+219:            int serial_diff = stat->echo_serial_number - s->serial;
+220:            if (serial_diff > 0) {
+221:                 return RCS_DONE;
+222:            }
+223:            if (serial_diff == 0 &&
+224:                ( stat->status == RCS_DONE || stat->status == RCS_ERROR )) {
+225:                 return stat->status;
+226:            }
+227:         }
+228:         esleep(fmin(timeout - (now - start), EMC_COMMAND_DELAY));
+229:     } while (etime() - start < timeout);
+230:     return -1;
+231: }
+232: 
+233: static int emcSendCommand(pyCommandChannel *s, RCS_CMD_MSG & cmd) {
+234:     if (s->c->write(&cmd)) {
+235:         return -1;
+236:     }
+237:     s->serial = cmd.serial_number;
+238: 
+239:     double start = etime();
+240:     while (etime() - start < EMC_COMMAND_TIMEOUT) {
+241:         EMC_STAT *stat = (EMC_STAT*)s->s->get_address();
+242:         int serial_diff = stat->echo_serial_number - s->serial;
+243:         if(s->s->peek() == EMC_STAT_TYPE &&
+244:            serial_diff >= 0) {
+245:                 return 0;
+246:            }
+247:         esleep(EMC_COMMAND_DELAY);
+248:     }
+249:     return -1;
+250: }
+
+--- local LinuxCNC 2.9.4 source /home/cnc/claude-work/softlimit/upstream-2.9.4/emcmodule.cc:995-1011 ---
+995: static PyObject *state(pyCommandChannel *s, PyObject *o) {
+996:     EMC_TASK_SET_STATE m;
+997:     if(!PyArg_ParseTuple(o, "i", &m.state)) return NULL;
+998:     switch(m.state){
+999:         case EMC_TASK_STATE_ESTOP:
+1000:         case EMC_TASK_STATE_ESTOP_RESET:
+1001:         case EMC_TASK_STATE_ON:
+1002:         case EMC_TASK_STATE_OFF:
+1003:             break;
+1004:         default:
+1005:             PyErr_Format(PyExc_ValueError,"Machine state should be STATE_ESTOP, STATE_ESTOP_RESET, STATE_ON, or STATE_OFF");
+1006:             return NULL;
+1007:     }
+1008:     emcSendCommand(s, m);
+1009:     Py_INCREF(Py_None);
+1010:     return Py_None;
+1011: }
+
+--- local LinuxCNC 2.9.4 source /home/cnc/claude-work/softlimit/upstream-2.9.4/emcmodule.cc:1106-1111 ---
+1106: static PyObject *emcabort(pyCommandChannel *s, PyObject *o) {
+1107:     EMC_TASK_ABORT m;
+1108:     emcSendCommand(s, m);
+1109:     Py_INCREF(Py_None);
+1110:     return Py_None;
+1111: }
+
+--- local LinuxCNC 2.9.4 source /home/cnc/claude-work/softlimit/upstream-2.9.4/emctaskmain.cc:3393-3438 ---
+3393:         static int gave_soft_limit_message = 0;
+3394:         check_ini_hal_items(emcStatus->motion.traj.joints);
+3395: 	// read command
+3396: 	if (0 != emcCommandBuffer->read()) {
+3397: 	    // got a new command, so clear out errors
+3398: 	    taskPlanError = 0;
+3399: 	    taskExecuteError = 0;
+3400: 	}
+3401: 	// run control cycle
+3402: 	if (0 != emcTaskPlan()) {
+3403: 	    taskPlanError = 1;
+3404: 	}
+3405: 	if (0 != emcTaskExecute()) {
+3406: 	    taskExecuteError = 1;
+3407: 	}
+3408: 	// update subordinate status
+3409: 
+3410: 	emcIoUpdate(&emcStatus->io);
+3411: 	emcMotionUpdate(&emcStatus->motion);
+3412: 	// synchronize subordinate states
+3413: 	if (emcStatus->io.aux.estop) {
+3414: 	    if (emcStatus->motion.traj.enabled) {
+3415: 		emcTrajDisable();
+3416: 		emcTaskAbort();
+3417:         emcIoAbort(EMC_ABORT_AUX_ESTOP);
+3418:         for (int s = 0; s < emcStatus->motion.traj.spindles; s++) emcSpindleAbort(s);
+3419:         emcJointUnhome(-2); // only those joints which are volatile_home
+3420: 		mdi_execute_abort();
+3421: 		emcAbortCleanup(EMC_ABORT_AUX_ESTOP);
+3422: 		emcTaskPlanSynch();
+3423: 	    }
+3424: 	    if (emcStatus->io.coolant.mist) {
+3425: 		emcCoolantMistOff();
+3426: 	    }
+3427: 	    if (emcStatus->io.coolant.flood) {
+3428: 		emcCoolantFloodOff();
+3429: 	    }
+3430: 	    if (emcStatus->io.lube.on) {
+3431: 		emcLubeOff();
+3432: 	    }
+3433: 	    for (int n = 0; n < emcStatus->motion.traj.spindles; n++){
+3434: 	    	if (emcStatus->motion.spindle[n].enabled) {
+3435: 	    		emcSpindleOff(n);
+3436: 	    	}
+3437: 	    }
+3438: 	}
+
+--- local LinuxCNC 2.9.4 source /home/cnc/claude-work/softlimit/upstream-2.9.4/motion.c:618-623 ---
+618: 
+619:     *(emcmot_hal_data->probe_input) = 0;
+620:     /* default value of enable is TRUE, so simple machines
+621:        can leave it disconnected */
+622:     *(emcmot_hal_data->enable) = 1;
+623: 
+
+--- local LinuxCNC 2.9.4 source /home/cnc/claude-work/softlimit/upstream-2.9.4/control.c:778-791 ---
+778: {
+779:     int joint_num, spindle_num, error_num;
+780:     emcmot_joint_t *joint;
+781:     int neg_limit_override, pos_limit_override;
+782: 
+783:     /* check for various global fault conditions */
+784:     /* only check enable input if running */
+785:     if ( GET_MOTION_ENABLE_FLAG() != 0 ) {
+786: 	if ( *(emcmot_hal_data->enable) == 0 ) {
+787: 	    reportError(_("motion stopped by enable input"));
+788: 	    emcmotInternal->enabling = 0;
+789: 	}
+790:     }
+791:     /* check for spindle ampfifier errors */

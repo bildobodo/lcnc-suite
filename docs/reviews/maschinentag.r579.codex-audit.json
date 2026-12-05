@@ -1,0 +1,51 @@
+{
+  "review": "R579",
+  "at": "2026-12-05T15:40:28.965469+00:00",
+  "request_head": "4f78ac998caa4d4d2df4781e500a619bf8dfc682",
+  "base": "f95416711dd4a4a4ccab94cf8a26f3400c83b6c9",
+  "head": "87be1a164f4ff88d351b87ebf5e49124ab9cc2b2",
+  "verdict": "findings",
+  "MT578-01": "closed; README named holds and stop-without-hold text matches controls and macro execute dialog.",
+  "MT578-02": "open; positive evidence for shutdown with non-acknowledging task is missing.",
+  "Q-M4": "Not yet: source supports the 5 s echo-wait mechanism, but neither historical attribution nor task-independent stop effect follows from these negative attempts. A controlled failure-class proof can close the issue without recovering the lost old instance.",
+  "upstream_sources": [
+    {
+      "path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/emcmodule.cc",
+      "bytes": 83784,
+      "sha256": "ca6b677f75ec2cd999bec81e422220d2a2430c24d1d96e290b56c91cc5b3a413"
+    },
+    {
+      "path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/emctaskmain.cc",
+      "bytes": 107299,
+      "sha256": "1c0fad637343e7a86c8f0c1b6b8b38c61b12d10c67da365883d09a8f19dc468e"
+    },
+    {
+      "path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/motion.c",
+      "bytes": 48352,
+      "sha256": "84cc39904195e1975aff4268eb0513f8f0f4be0f6560385d06214236931af0bd"
+    },
+    {
+      "path": "/home/cnc/claude-work/softlimit/upstream-2.9.4/control.c",
+      "bytes": 85633,
+      "sha256": "4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e"
+    }
+  ],
+  "source_findings": [
+    "emcSendCommand waits up to 5 s for echo without a local GIL release.",
+    "state()/emcabort() ignore emcSendCommand -1 and return None; successful Python return/job_written is not a task acknowledgement.",
+    "Shipped webui-estop-final drives iocontrol.0.emc-enable-in.",
+    "Task main loop handles io.aux.estop by emcTrajDisable/aborts; motion.enable defaults true and is not wired to the watchdog in shipped hallib.",
+    "Thus a responsive-task client-loss trial does not demonstrate motion shutdown when task itself ceases to progress."
+  ],
+  "not_proved": [
+    "Original task actually stopped advancing, versus another cause for missing echo.",
+    "Original STAT ON versus gateway ESTOP contradiction resolved on the same instance.",
+    "Whole safety chain stopped motion in the original incident or under an induced non-acknowledging task."
+  ],
+  "next_evidence": "Bounded VM-only failure-class probe at the candidate: known task/instance identity, induced non-acknowledgement while servo progress remains observable, independent HAL motion/enable/position witness, command-entry/return timing, coherent recovery without automatic restart. No hardware rerun requested.",
+  "followup_plan_notes": [
+    "Forensics triggered inside a GIL-blocked gateway cannot reliably capture during the stall; use an observer outside that process or a proved native signal path.",
+    "Process isolation keeps the gateway heartbeat alive; retain an explicit failure path for a non-acknowledging task instead of removing the accidental watchdog trigger."
+  ],
+  "actions": "Read-only source, script and existing trace inspection; no new native tests, service operations, motion, merges or shared-lock use."
+}
