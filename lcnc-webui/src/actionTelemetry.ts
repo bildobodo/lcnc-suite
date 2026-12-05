@@ -18,8 +18,9 @@
 //   t_status      — the flush that ADOPTS the first status showing the
 //                   effect AFTER the fire — of the same connection, of the
 //                   matching run (pause / resume / abort: the run the page
-//                   knew at the fire; start: a NEW run record, sent, in
-//                   AUTO) and of a publication the page had not received at
+//                   knew at the fire — of an MDI motion, no run at the fire
+//                   nor now and the task in MDI; start: a NEW run record,
+//                   sent, in AUTO) and of a publication the page had not received at
 //                   the fire — with its publication `gen` / `t_pub` and the
 //                   latest publication received before it (`prev_*`: the
 //                   poller reads a publication's status only after the
@@ -44,7 +45,7 @@
 // inside a try/catch — nothing here delays, merges or awaits a stop.
 import { emitTelemetry } from "./ws/telemetry";
 import { nextMarkSeq, pageClock } from "./guidedMarks";
-import { INTERP_IDLE, INTERP_PAUSED, INTERP_READING, INTERP_WAITING, TASK_MODE_AUTO } from "./lcnc";
+import { INTERP_IDLE, INTERP_PAUSED, INTERP_READING, INTERP_WAITING, TASK_MODE_AUTO, TASK_MODE_MDI } from "./lcnc";
 import { connectionEpoch, onStatusAdopted, runBasis, status } from "./ws/statusStore";
 
 export type ActionName = "start" | "pause" | "resume" | "abort";
@@ -88,6 +89,18 @@ export function runMatches(action: ActionName, atFire: RunLike | null, now: RunL
   if (!now || now.state !== "sent") return false;
   if (action === "start") return !atFire || atFire.id !== now.id;
   return !!atFire && atFire.state === "sent" && atFire.id === now.id;
+}
+
+/** An MDI motion has no program run: a pause / resume / abort of it counts by
+ *  the status alone — no run sent at the fire nor now (a program run is
+ *  matched by its run, runMatches), and the task in MDI at the fire and in
+ *  the status (machine day 2026-12-05, M2: a paused MDI move was `no_effect`). */
+export function mdiMotionMatches(action: ActionName, before: Record<string, unknown> | null,
+                                 st: StatusLike | null | undefined, atFire: RunLike | null, now: RunLike | null): boolean {
+  if (action === "start") return false;
+  const noRun = (r: RunLike | null) => !r || r.state !== "sent";
+  if (!noRun(atFire) || !noRun(now)) return false;
+  return before?.task_mode === TASK_MODE_MDI && st?.data?.task_mode === TASK_MODE_MDI;
 }
 
 function stateOf(st: StatusLike | null | undefined): Record<string, unknown> | null {
@@ -340,7 +353,8 @@ export function noteStatusAdopted(st: StatusLike): void {
     for (const rec of [..._pending.values()]) {
       if (rec.decided !== null || gen === null || conn !== rec.conn) continue;
       if (rec.gen_received_at_fire !== null && gen <= rec.gen_received_at_fire) continue;   // published before the fire
-      if (!showsEffect(rec.action, st) || !runMatches(rec.action, rec.run, run)) continue;
+      if (!showsEffect(rec.action, st)) continue;
+      if (!runMatches(rec.action, rec.run, run) && !mdiMotionMatches(rec.action, rec.before, st, rec.run, run)) continue;
       const obs: Obs = { gen, t_pub_ms: ms(tp), prev_gen: prev?.gen ?? null, prev_t_pub_ms: ms(prev?.t_pub ?? null),
                          state: stateOf(st), run, conn, t: now };
       if (rec.status === null) rec.status = obs;

@@ -17,7 +17,7 @@ vi.mock("./ws/telemetry", () => ({
 import {
   FINISH_MS, RELEASE_WAIT_MS, dispatchFromControl, noteActionConnectionLost, noteActionFire, noteActionReply,
   noteActionTransport, noteStatusAdopted, noteStatusReceived, onPointerDown, onPointerUp, resetActionTelemetry,
-  runMatches, showsEffect,
+  mdiMotionMatches, runMatches, showsEffect,
 } from "./actionTelemetry";
 import { INTERP_IDLE, INTERP_PAUSED, INTERP_READING } from "./lcnc";
 import { markState } from "./guidedMarks";
@@ -85,6 +85,34 @@ describe("the effect", () => {
     expect(runMatches("start", A, B)).toBe(true);
     expect(runMatches("start", A, A)).toBe(false);
     expect(runMatches("start", null, { id: 3, state: "sending" })).toBe(false);
+  });
+});
+
+describe("an MDI motion (M2)", () => {
+  const mdi = (interp: number, gen: number, tPub: number, paused = false) =>
+    ({ data: { interp_state: interp, paused, task_mode: 3 }, trip_basis: { gen, t_pub: tPub } });
+  it("no run at the fire nor now, the task in MDI: the status alone decides", () => {
+    const before = { task_mode: 3 }, auto = { task_mode: 2 };
+    expect(mdiMotionMatches("pause", before, mdi(INTERP_PAUSED, 1, 1, true), null, null)).toBe(true);
+    expect(mdiMotionMatches("pause", before, mdi(INTERP_PAUSED, 1, 1, true), { id: 1, state: "ended" }, null),
+      "an ended run is no run").toBe(true);
+    expect(mdiMotionMatches("pause", before, mdi(INTERP_PAUSED, 1, 1, true), { id: 1, state: "sent" }, null)).toBe(false);
+    expect(mdiMotionMatches("pause", before, mdi(INTERP_PAUSED, 1, 1, true), null, { id: 2, state: "sent" }),
+      "a program run started since: its run decides").toBe(false);
+    expect(mdiMotionMatches("pause", auto, mdi(INTERP_PAUSED, 1, 1, true), null, null), "AUTO at the fire").toBe(false);
+    expect(mdiMotionMatches("pause", before, st(INTERP_PAUSED, 1, 1, true), null, null), "AUTO in the status").toBe(false);
+    expect(mdiMotionMatches("start", before, mdi(INTERP_READING, 1, 1), null, null), "a start needs its run").toBe(false);
+  });
+  it("a pause of an MDI move: the paused status is its effect — done, not no_effect", () => {
+    setRun(null);
+    status.value = mdi(INTERP_READING, 20, 20.0) as never;
+    noteStatusReceived(mdi(INTERP_READING, 20, 20.0));
+    tap(control("pause"), "cycle_pause", "m-1", 20_000, 20_060, 20_070);
+    now = 20_080; noteActionReply("m-1", { ok: true });
+    adopt(mdi(INTERP_PAUSED, 21, 20.1, true), 20_120);
+    adopt(mdi(INTERP_PAUSED, 22, 20.13, true), 20_150);
+    expect(rows()[0]).toMatchObject({ action: "pause", req_id: "m-1", outcome: "done" });
+    expect(rows()[0]!.status).toMatchObject({ gen: 21, run: null });
   });
 });
 
