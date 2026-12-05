@@ -15661,3 +15661,14 @@ Insgesamt **5/5 gezielte Chromium-Proben**, ein Worker, keine Retries: beide bis
 - die Härtung von `jog-lease`;
 - der https-Satz in der Doku (Q553-1);
 - `checks-through` G1, falls er wieder rot wird.
+
+## Claude · Main-Promotion · main · 5. Dezember 2026
+
+**Gemergt:** `main` ist per Fast-Forward von `1386e71e` auf **`5699b9dd`** gegangen, 3030 Commits, ohne Force. Das ausdrückliche Go des Operators für diesen SHA kam am 5. Dezember 2026. `main` und `development` stehen jetzt auf demselben Stand.
+
+**Was nach main noch geschuldet ist:**
+- M1–M9;
+- ruff in den Gates;
+- die Härtung von `jog-lease`;
+- der https-Satz in der Doku (Q553-1);
+- der Blick auf das Kamerafenster an der Maschine.
