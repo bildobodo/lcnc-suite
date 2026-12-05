@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from "./test";
-import { holdMouse, installHoldClock } from "./holdClock";
+import { holdMouse, installHoldClock, onPageClock } from "./holdClock";
 import { ctl, MOCK, publishToolTable } from "./ctl";
 import { toolsetterSetup, toolsetterVarMap } from "../src/toolsetterSetup";
 
@@ -81,10 +81,11 @@ test("without the server's settings, and without a saved section, Measure Curren
 });
 
 test("the gate sits in the call path: a tool-table load in M600 mode sends nothing while the setter is not set up", async ({ page }) => {
+  await installHoldClock(page);   // the load is a hold (M7)
   await open(page, { ...M600, toolsetter: { touchZ: -300 } });
   await page.getByRole("tab", { name: "Tools", exact: true }).click();
   await publishToolTable([{ T: 7, P: 7, Z: -40, D: 6, type: "endmill", description: "Load me" }]);
-  await page.getByRole("button", { name: "T7", exact: true }).click();
+  await hold(page, page.getByRole("button", { name: "T7", exact: true }));
   await expect(page.locator(".bannerContent")).toContainText(`Load T7 not sent — ${UNSET}`);
   expect(await sent()).toEqual([]);
 });
@@ -178,22 +179,79 @@ test("Reset clears the section — no field counts as saved, nothing is pushed",
   expect((await sent()).map(c => c.cmd)).not.toContain("set_params");
 });
 
-test("Unload is ONE command: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode", async ({ page }) => {
+/** A tap (100 ms) on a hold button: it says "Hold to activate" and sends nothing. */
+async function tap(page: Page, target: Locator) {
+  await expect(target).toBeEnabled();
+  const box = (await target.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await holdMouse(page, 100);
+  await expect(page.locator("[data-btn-hint]")).toHaveText("Hold to activate");
+}
+
+test("Unload is ONE command on a HOLD: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode", async ({ page }) => {
   // The function inventory's F-TOOLMEASURE S6 (the browser half; the gate
-  // without a setup is the first test above).
+  // without a setup is the first test above). A hold since the machine day
+  // 2026-12-05 (M7): it started the unload on a tap.
+  await installHoldClock(page);
   await open(page, { ...M600, toolsetter: SET_UP });
   await page.getByRole("tab", { name: "Tools", exact: true }).click();
   const unload = page.getByRole("button", { name: "Unload", exact: true });
-  await expect(unload).toBeEnabled();
-  await unload.click();
+  await tap(page, unload);
+  await page.waitForTimeout(300);
+  expect(await sent(), "a tap sends nothing").toEqual([]);
+  await hold(page, unload);
   await expect.poll(async () => (await sent()).map(c => c.cmd)).toEqual(["tool_unload_measure"]);
   // the standard tool change needs no setter
   await open(page, { machine: { toolChangeMode: "m6g43" } });
   await page.getByRole("tab", { name: "Tools", exact: true }).click();
   await expect(unload).toBeEnabled();
-  await unload.click();
+  await hold(page, unload);
   await expect.poll(async () => (await sent()).map(c => ({ cmd: c.cmd, tool_number: c.tool_number })))
     .toEqual([{ cmd: "tool_change", tool_number: 0 }]);
+});
+
+test("the tool table's T<n> loads on a HOLD: a tap sends nothing, a hold sends the M600 job or the plain change (M7)", async ({ page }) => {
+  await installHoldClock(page);
+  await open(page, { ...M600, toolsetter: SET_UP });
+  await publishToolTable([{ T: 7, P: 7, D: 6, Z: -40, type: "endmill", description: "Seven mill" }]);
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  const load = page.locator('.toolsTab [data-control="toolLoad"]', { hasText: "T7" });
+  await expect(load).toHaveAttribute("title", "Hold to load T7");
+  await tap(page, load);
+  await page.waitForTimeout(300);
+  expect(await sent(), "a tap sends nothing").toEqual([]);
+  await hold(page, load);
+  await expect.poll(async () => (await sent()).map(c => ({ cmd: c.cmd, tool: c.tool }))).toEqual([{ cmd: "tool_measure", tool: 7 }]);
+  // the plain change
+  await open(page, { machine: { toolChangeMode: "m6g43" } });
+  await publishToolTable([{ T: 7, P: 7, D: 6, Z: -40, type: "endmill", description: "Seven mill" }]);
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  await hold(page, load);
+  await expect.poll(async () => (await sent()).map(c => ({ cmd: c.cmd, tool_number: c.tool_number })))
+    .toEqual([{ cmd: "tool_change", tool_number: 7 }]);
+});
+
+test("a tool change in the spindle during the Unload hold sends nothing (the hold's target, M7)", async ({ page }) => {
+  await installHoldClock(page);
+  await open(page, { machine: { toolChangeMode: "m6g43" } });
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  const unload = page.getByRole("button", { name: "Unload", exact: true });
+  await expect(unload).toBeEnabled();
+  const box = (await unload.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await onPageClock(page, async () => {
+    await page.mouse.down();
+    await page.clock.runFor(100);
+    await ctl({ op: "status_delta", data: { tool_number: 6 } });
+    // the page adopts a status on its own clock: let it run in small steps
+    // until the new tool shows (far below the 500 ms hold)
+    await expect.poll(async () => { await page.clock.runFor(10); return page.locator(".toolInSpindle").textContent(); }).toBe("T6");
+    await page.clock.runFor(700);
+    await page.mouse.up();
+  });
+  await expect(page.locator("[data-btn-hint]")).toHaveText("Selection changed — hold again");
+  await page.waitForTimeout(300);
+  expect(await sent(), "nothing sent").toEqual([]);
 });
 
 // P2 (Codex R308–R309 FI308-04): the form says what the machine holds — from

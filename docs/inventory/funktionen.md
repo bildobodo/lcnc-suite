@@ -447,7 +447,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 - **S5 (Wirkung):** Auf echtem LinuxCNC landet die gemessene Länge in der Werkzeugtabelle (die Länge vor der Messung ± 0,002 mm) und als derselbe Wert im G43-Offset; ein um 1 mm versetztes #3102 fällt durch. — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — m600-t1; native: `native_run.py` — m600-t1.counter-3102
 - **S6 (Daten):** Entladen sendet im M600-Modus EINEN Auftrag tool_unload_measure, im Standardmodus tool_change 0. — gilt für: alle
-  - Beleg: browser: `toolsetter-setup.spec.ts` — Unload is ONE command: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode
+  - Beleg: browser: `toolsetter-setup.spec.ts` — Unload is ONE command on a HOLD: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode
 - **S6b (Wirkung):** Auf echtem LinuxCNC entlädt T0 M600 das Werkzeug: die Spindel leer, keine Länge mehr aktiv. — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — m600-unload
 - **S7 (Wirkung):** Mit Rückfahrt (#3106 = 1) endet M600 oben an X/Y des Aufrufs, auch von der obersten Lage auf ein längeres Werkzeug: kein Endlagenfehler, kein eigener Abstieg. — gilt für: 3axis_xyz

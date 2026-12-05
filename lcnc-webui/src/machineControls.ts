@@ -75,11 +75,14 @@ export const BUTTON_TYPES = {
   // the grid aligned to the work, so probing one tilted is directionally wrong.
   surfaceScan:    { gate: 'surfaceComp', variant: 'default', size: 'md', whileProbing: true, hold: true },
 
-  // Tool
-  toolLoad:       { gate: 'machineFrame',    variant: 'default', size: 'md' },
+  // Tool. Loading, measuring and unloading move the machine (the G53 tool
+  // change, M600 at the setter): holds like Start (machine day 2026-12-05 M7 —
+  // the table's T<n> and Unload started on a tap). The caller binds the hold to
+  // its target (holdKey: the tool and the route).
+  toolLoad:       { gate: 'machineFrame',    variant: 'default', size: 'md', hold: true },
   // The Tools tab's main action — primary, like Start and Run (operator 2026-10-02)
   toolMeasure:    { gate: 'machineFrame',    variant: 'primary', size: 'md', whileProbing: true, hold: true },
-  toolUnload:     { gate: 'machineFrame',    variant: 'default', size: 'md', whileProbing: true },
+  toolUnload:     { gate: 'machineFrame',    variant: 'default', size: 'md', whileProbing: true, hold: true },
 
   // Spindle
   // Fwd / Rev / ±: `ready`, or unhomed in MANUAL where the machine declares

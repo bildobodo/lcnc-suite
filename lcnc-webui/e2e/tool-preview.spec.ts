@@ -7,7 +7,7 @@
 import { test, expect } from "./test";
 import { ctl, publishToolTable } from "./ctl";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
-import { installHoldClock, onPageClock } from "./holdClock";
+import { holdMouse, installHoldClock, onPageClock } from "./holdClock";
 
 const TOOLS = Array.from({ length: 40 }, (_, i) => i + 5)
   .map(T => ({ T, P: T, D: 6, Z: -40, type: "endmill", description: `Mill ${T}` }));
@@ -100,4 +100,28 @@ test("the tab alone closes the card (no scroll, no press, no hover)", async ({ p
   await expect(card(page)).toBeVisible();
   await leaveToolsByKeyboard(page);
   await expect(card(page), "the card left with the Tools tab").toHaveCount(0);
+});
+
+test("a press on T<n> is no tap on its row: a tap says hold and opens no card, a hold loads (M7)", async ({ page }) => {
+  await installHoldClock(page);
+  await openTools(page, true);
+  await ctl({ op: "clearCmds" });
+  const tools = async () => ((await ctl({ op: "lastCmds" })).cmds as { cmd: string }[])
+    .filter(c => c.cmd === "tool_change" || c.cmd === "tool_measure").map(c => c.cmd);
+  const load = page.locator(".toolsTab").getByRole("button", { name: "T5", exact: true });
+  await expect(load).toBeEnabled();
+  // a tap: the button's own answer, never the row's card (the row's tap pins one)
+  await load.click();
+  await expect(page.locator("[data-btn-hint]")).toHaveText("Hold to activate");
+  await page.waitForTimeout(400);
+  await expect(card(page), "no card from a tap on the button").toHaveCount(0);
+  expect(await tools(), "a tap loads nothing").toEqual([]);
+  // a hold loads
+  const box = (await load.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await holdMouse(page, 700);   // > HOLD_FIRE_MS, on the page's clock
+  await expect.poll(tools, "the hold loaded the tool").toHaveLength(1);
+  await page.waitForTimeout(400);
+  await expect(card(page), "no card from the hold").toHaveCount(0);
+  await ctl({ op: "reset" });
 });

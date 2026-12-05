@@ -2769,8 +2769,12 @@ watch(viewerGcode, (newGcode) => {
                      Abort beside them on the left, the management behind More at
                      the right end (MoreMenu.vue) -->
                 <div class="actionGroup">
-                  <MachineBtn v-if="toolsetterShown" data-feature="toolsetter" type="toolMeasure" :disabled="!st.tool_number || !toolsetter.ok" :reason="!st.tool_number ? 'No tool loaded' : toolsetterReason" @click="measureAuto">Measure Current</MachineBtn>
-                  <MachineBtn type="toolUnload" :disabled="unloadUsesToolsetter && !toolsetter.ok" :reason="toolsetterReason" @click="unloadTool">Unload</MachineBtn>
+                  <!-- Holds bound to their target (M7): the tool in the spindle and,
+                       for Unload, the route (M600 at the setter or the plain change) -->
+                  <MachineBtn v-if="toolsetterShown" data-feature="toolsetter" type="toolMeasure" :hold-key="`measure:T${st.tool_number ?? 0}`"
+                              :disabled="!st.tool_number || !toolsetter.ok" :reason="!st.tool_number ? 'No tool loaded' : toolsetterReason" @click="measureAuto">Measure Current</MachineBtn>
+                  <MachineBtn type="toolUnload" :hold-key="`unload:T${st.tool_number ?? 0}:${unloadUsesToolsetter ? 'm600' : 'change'}`" title="Hold to unload"
+                              :disabled="unloadUsesToolsetter && !toolsetter.ok" :reason="toolsetterReason" @click="unloadTool">Unload</MachineBtn>
                   <MachineBtn type="abort" @click="fire({ cmd: 'abort' }, 'abort')" />
                   <MoreMenu class="actionEnd" label="More tool actions">
                     <MachineBtn type="toolOp" @click="toolTableRef?.openAdd()">New</MachineBtn>

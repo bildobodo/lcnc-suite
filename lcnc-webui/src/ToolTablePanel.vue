@@ -4,7 +4,7 @@ import { touchInput } from "./touchDetect";
 import { awaitReply, connected, request, toolTableVersion } from "./lcncWs";
 import { useFire } from "./permissions";
 import { useToolsetterJob } from "./toolsetterVars";
-import { loadMachineDefaults, type ToolChangeMode } from "./defaults";
+import { loadMachineDefaults, settingsVersion, type ToolChangeMode } from "./defaults";
 import { TOOL_TYPE_LABELS, toolTypeLabel } from "./toolTypes";
 import { fmtCell } from "./format";
 import { authHeaders } from "./auth";
@@ -70,6 +70,9 @@ const props = defineProps<{
 const fire = useFire();
 const toolsetterJob = useToolsetterJob();
 const toolChangeMode = ref<ToolChangeMode>(loadMachineDefaults().toolChangeMode);
+// The route a load takes NOW (M600 at the setter or the plain change): part of
+// the T<n> hold's target, so a route switched during the hold cancels it (M7).
+const loadRoute = computed<ToolChangeMode>(() => { void settingsVersion.value; return loadMachineDefaults().toolChangeMode; });
 const unitsPerMm = computed(() => toolUnitsPerMillimeter(props.linearUnit));
 
 interface Tool extends ToolMeta {
@@ -803,6 +806,8 @@ function onToolLeave() {
 /** Touch equivalent of the hover preview: tap a row to pin it, re-tap to hide. */
 function onToolTap(tool: Tool, e: MouseEvent) {
   if (!tapNotHover()) return;
+  // the T<n> button's own press (a hold) is no tap on its row
+  if ((e.target as Element | null)?.closest?.('[data-control="toolLoad"]')) return;
   if (hoverTool.value?.T === tool.T) { closePreview(); return; }
   if (!previewShown()) return;
   const row = e.currentTarget as HTMLElement;
@@ -1198,7 +1203,10 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
                    inline, `vertical-align: middle` set the mark 1.5 px below
                    the button's middle (operator 2026-11-07) -->
               <span class="row-tight">
-                <MachineBtn type="toolLoad" @click.stop="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
+                <!-- A hold (M7): it starts the tool change; its release's click
+                     is not the row's tap (onToolTap skips the button) -->
+                <MachineBtn type="toolLoad" :hold-key="`load:T${tool.T}:${loadRoute}`" :title="`Hold to load T${tool.T}`"
+                            @click="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
                 <!-- The loaded tool: a mark, not only the row's tint (K07) -->
                 <span v-if="tool.T === currentTool" class="inSpindle" role="img" aria-label="In spindle" title="In spindle"><CircleDot :size="12" /></span>
               </span>

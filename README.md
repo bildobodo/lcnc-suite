@@ -67,8 +67,8 @@ BY USING THIS SOFTWARE, YOU EXPRESSLY ACKNOWLEDGE AND ASSUME ALL RISKS ASSOCIATE
 - **Headless machine PC.** The machine PC runs LinuxCNC and the gateway; the interface can run on any device in the LAN.
 - **Safety chain in HAL.** Connections are armed explicitly; a heartbeat watchdog and a servo-thread E-Stop latch stop
   the machine when the gateway freezes or the last armed client disappears. A disarmed client can watch and stop.
-- **Made for touch.** Landscape and portrait layouts, on-screen keypads; program start, step, resume, MDI send
-  and macros start on a hold, the stop buttons need none. Keyboard and gamepad jogging are optional.
+- **Made for touch.** Landscape and portrait layouts, on-screen keypads; program start, step, resume, MDI send,
+  macros and tool load, measure and unload start on a hold, the stop buttons need none. Keyboard and gamepad jogging are optional.
 - **3D view.** Machine model, toolpath and backplot, work offsets, tool setter and G30 markers, machine bounds and a
   per-line soft-limit check.
 - **Simulation per device.** Scrub through the program on a timeline and check it for collisions against the

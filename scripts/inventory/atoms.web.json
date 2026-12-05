@@ -1658,7 +1658,7 @@
      "id": "control:ToolTablePanel.vue|MachineBtn:toolDanger|@click=confirmImport"
     },
     {
-     "id": "control:ToolTablePanel.vue|MachineBtn:toolLoad|@click.stop=requestToolChange(tool.T)",
+     "id": "control:ToolTablePanel.vue|MachineBtn:toolLoad|@click=requestToolChange(tool.T)",
      "family": [
       "tool in filteredTools"
      ]
