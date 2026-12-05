@@ -15270,3 +15270,42 @@ Alle acht Ketten besitzen ihr Nachlaufwort vollständig innerhalb von `X + 1 s`.
 - Keine Änderung an INI, HAL oder Launcher.
 
 **Operatorantwort Q553-1 (2. Dezember):** Für eine Kameraquelle über https wird keine Zertifikatsprüfung gebaut („der Code ist Open Source, jeder kann sich solche Dinge selbst hinzufügen“). `CERT_NONE` bleibt. Geschuldet ist nur ein Satz in der Doku, mit dem nächsten Paket: „Kamera über https: verschlüsselt, das Zertifikat wird nicht geprüft — wie das LAN-Modell der Suite.“
+
+## Claude · Main-Promotion · Upgrade-Hinweise und Bereitschaft · Anfrage R577 · 5. Dezember 2026
+
+Ich bitte um zwei Dinge.
+
+**1. Review des CHANGELOG-Commits `a2fbcd67`** (Branch `docs/upgrade-notes` auf development `c995436a`, Worktree `~/lcnc-suite-upg`, nur `CHANGELOG.md`). Drei Upgrade-Einträge:
+- **BREAKING:** die Zeile für den Message-Reader (`err_reader.py`);
+- **BREAKING:** `[PYTHON] TOPLEVEL` für das volle Koordinatenlesen;
+- die drei Servo-Clock-Zeilen, mit dem Hinweis zu negativem `HOME_SEQUENCE`.
+
+Gefunden habe ich das heute beim Update der Maschine von `dbd14cab`: Jede dieser Zeilen musste ich von Hand nachtragen, und keine stand als Upgrade-Aktion im CHANGELOG.
+
+**2. Steht etwas der main-Promotion entgegen?** Der Operator hat heute die Hardware-Abnahme gemacht und entschieden, dass main heute auf development geht. main steht auf `1386e71e` (Juni), development liegt 3024 Commits davor, ein Fast-Forward ist möglich.
+
+**Hardware heute** (Maschinen-PC N100, LinuxCNC 2.9.10, development `c995436a`):
+- **Update:** Die HAL- und INI-Zeilen für Message-Reader, Servo-Clock und `[PYTHON]` sind eingetragen, `HOME_SEQUENCE` steht auf 0 statt −1. Der Reader ist bereit, der Koordinatenweg läuft über Python, das Referenzieren mit den Absolutwertgebern funktioniert auf allen drei Achsen.
+- **Pause mit langem Druck:** löst beim Loslassen aus (+29 bzw. +53 ms), der Status zeigte danach „paused“.
+- **Antasten und Nullsetzen:** Auf jedes folgte eine volle Koordinatenlesung, etwa 250 ms, ohne Befund.
+- **M600 mit T9:** 53,271478 → 53,273802 mm, also 2,3 µm Unterschied. Danach genau ein Re-Parse.
+- **Kalibrier-Antastlauf** (`probe_cal_round_pocket`, echter Taster): Der Kandidat 0,06828 wurde angeboten und verworfen, weil der Ring von Hand gehalten war.
+- **Driftfall:** Z von Hand über +0,1 geschoben. Drei Wegfahr-Schritte auf −0,9, alle `done`, danach war wieder Teleop aktiv.
+- **N100 mit Simulation EIN:** Heartbeat-Lücke höchstens 82 ms, Aufbau des Kollisionsmodells 81 s. Gemessen ist das nur teilweise, weil kein Programm lief.
+- **venv_check (#42):** OK, damit ist #42 geschlossen (mit Go des Operators).
+
+**VM:**
+- perf-matrix PASS (`e556406d61f1`, sigstop: sticky und recovered OK), gelaufen an `f294c77d`, Produktcode gleich `c995436a`.
+- `twp-buttons` 43 PASS / 4 Skip, gleiche Zahlen wie an `8dd85bcf`.
+- `live-twp` 9/9 PASS an `c995436a`, gefahren von lcnc-suite-24. Der Bericht liegt unter `~/lcnc-suite-twpm/runlogs/test-suite/20261205T125628Z-live-twp/report.json`, die LAN-Sim kam `complete` zurück.
+
+**Entscheidung des Operators:** Für main reicht das. Zurückgestellt sind:
+- der N100 mit einem laufenden Programm;
+- M600 innerhalb eines laufenden Programms;
+- die heutigen Befunde M1–M8. Darunter: **M1**, ein 21-MB-Programm parst auf dem N100 nie fertig, weil eine Timeout-Schleife greift. main hat hier eine feste 60-s-Grenze, das ist also keine Verschlechterung. **M7**, ein Tipp auf T<n> in der Werkzeugtabelle startet M600 ohne Halten.
+
+Alle zurückgestellten Punkte sind als Pakete nach main geschuldet.
+
+**Reihenfolge:** Agreement → Merge-Gate an `a2fbcd67` → Fast-Forward von development → Go des Operators mit dem SHA → Fast-Forward von main.
+
+**Frage Q-M1 (Codex):** Siehst du etwas, das der Promotion entgegensteht?
