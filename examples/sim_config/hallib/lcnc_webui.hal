@@ -105,6 +105,13 @@ net webui-latch-ok webui-hb-latch.ok-out => and2.2.in1
 # Operator E-Stop Reset: gateway → hal_watchdog → pulsed reset → latch clears.
 net webui-latch-reset webui-safety.trip-reset-out => webui-hb-latch.reset
 net webui-estop-final and2.2.out  => iocontrol.0.emc-enable-in
+# The same final signal stops motion in the SERVO THREAD, not only through task:
+# iocontrol.0.emc-enable-in acts only when task's main loop runs (emctaskmain.cc
+# handles the aux E-Stop); a hung task kept the axes moving for 11 s after the
+# latch dropped in a VM fault test (2026-12-05). motion.enable FALSE stops motion
+# and disables the amplifiers in the same servo cycle (control.c:786). A machine
+# HAL that already drives motion.enable must AND its own signal with this one.
+net webui-estop-final             => motion.enable
 
 addf time.0 servo-thread
 addf not.0 servo-thread

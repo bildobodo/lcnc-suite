@@ -28,6 +28,19 @@ deploying an update to a configured machine.
 
 ### Changed
 
+- **BREAKING (safety) — the E-Stop chain also drives `motion.enable`** (December 2026).
+  The WebUI's chain (E-Stop input, connected client, heartbeat, the servo-thread
+  latch) ended only in `iocontrol.0.emc-enable-in`, which LinuxCNC's task acts on in
+  its main loop. With task hung, a VM fault test kept the axes moving for 11 s after
+  the latch had dropped. `motion.enable` is read by the motion controller in the
+  servo thread and stops motion and the amplifiers without task.
+  - **Action:** add to your HAL, after the chain:
+    `net webui-estop-final => motion.enable` (the shipped `lcnc_webui.hal` has it).
+    A machine HAL with its own E-Stop chain nets that chain's final signal instead
+    (for example `net estop-ext => motion.enable`). If your HAL already drives
+    `motion.enable`, AND your signal with the chain's. Then restart LinuxCNC and
+    check that an E-Stop stops a slow jog.
+
 - **BREAKING — the message reader `err_reader.py` is required** (F-FLOOD,
   November 2026). The gateway no longer reads LinuxCNC's error channel itself:
   a GUI that does can freeze when task floods the channel. A new HAL helper is

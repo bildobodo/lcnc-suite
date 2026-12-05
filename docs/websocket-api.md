@@ -242,11 +242,13 @@ The HAL config inserts three AND gates, a retriggerable `oneshot` monostable, an
 estop-loop ───────┐
                   AND2.0 ──┐
 connected ────────┘        AND2.1 ──┐
-oneshot.0.out ─────────────┘        AND2.2 ──► emc-enable-in
-webui-hb-latch.ok-out ──────────────┘
+oneshot.0.out ─────────────┘        AND2.2 ──► emc-enable-in (task)
+webui-hb-latch.ok-out ──────────────┘        └─► motion.enable (servo thread)
 ```
 
 Machine stays enabled only when ALL FOUR: user hasn't pressed e-stop, at least one web client is connected, the gateway heartbeat is alive (`oneshot.0.out` TRUE), AND no watchdog trip is latched (`webui-hb-latch.ok-out` TRUE). `oneshot` is retriggerable — each heartbeat edge restarts its 0.5 s pulse, so it self-heals when edges resume; `webui-hb-latch` is the operator-cleared latch that turns a transient stall into a real ESTOP. It runs in the **servo thread**, so it latches in the *same ~1 ms cycle* the oneshot expires — a userspace poller cannot lose the race against the oneshot re-arming when heartbeats resume right after a brief stall (the pre-#34 Python edge detector did exactly that and silently auto-recovered from ESTOP).
+
+The final signal goes to BOTH ends. `iocontrol.0.emc-enable-in` makes task E-Stop the machine, but only while task's main loop runs; `motion.enable` stops motion and disables the amplifiers in the servo thread itself (`control.c`, "motion stopped by enable input"). Without the second line a hung task kept the axes moving for 11 s after the latch dropped (VM fault test, 2026-12-05). A HAL that already drives `motion.enable` must AND its own signal with `webui-estop-final`.
 
 #### Layer Behavior
 
@@ -327,6 +329,7 @@ net hb-chain-ok and2.1.out                 => and2.2.in0
 net webui-latch-ok webui-hb-latch.ok-out   => and2.2.in1
 net webui-latch-reset webui-safety.trip-reset-out => webui-hb-latch.reset
 net webui-estop-final and2.2.out           => iocontrol.0.emc-enable-in
+net webui-estop-final                      => motion.enable   # stops motion without task (2026-12-05)
 ```
 
 The `loadusr` lines resolve `hal_watchdog.py` / `hal_reader.py` by bare name because `install.sh` symlinks them into `~/.local/bin` — if you skipped `install.sh`, use absolute paths (and make sure `~/.local/bin` is on the PATH LinuxCNC starts with; a desktop-icon launch with a minimal PATH breaks bare-name `loadusr`).
