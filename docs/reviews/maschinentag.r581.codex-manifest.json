@@ -1,0 +1,70 @@
+{
+  "review": "R581",
+  "files": [
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-audit.json",
+      "bytes": 4964,
+      "sha256": "95c1620bf2c3c0b54a6287e20e2caa2b31e4db39eab8a772d7eb1a56a2adb453"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-browser-run1.json",
+      "bytes": 9834,
+      "sha256": "22195e61bda108e65ca2617fbf500b0108499a9a42385d2e94eaaabde5568e9e"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-browser-run2.json",
+      "bytes": 11394,
+      "sha256": "20ed0b634dcdd0b191aaa7c37ab247c19ccdd78dd82b9671fa677431447d472b"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-browser-run3.json",
+      "bytes": 6641,
+      "sha256": "62ad17a933a39da5542d4dc827e082aa3979aab3a39ca46840825a15dc0073b9"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-build.log",
+      "bytes": 2384,
+      "sha256": "67b66e43e06cd927f386064b7200190d6ed647dd9ff8789e947ed79b85c1df30"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-harness-setup-failure.json",
+      "bytes": 15987,
+      "sha256": "7b429d7894f8d40c55acf8bd6a6d4186fa981d800706940de034120e68825fc4"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-probe.config.ts",
+      "bytes": 362,
+      "sha256": "5c09a4722d9f743943d5551c431fff7dd762020cce7189efde7d28b3b4dc448d"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-probe.spec.ts",
+      "bytes": 3162,
+      "sha256": "3c6b31b3c725eaa11fdddb96a1e580e66fb3385080a3efd59a8f2ba81f75339d"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-short-browser.json",
+      "bytes": 541,
+      "sha256": "3c26416e3897f5ae11e137a7220a5be5f1595161d9f1db71e2b25d3418e3c4de"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-short-browser.png",
+      "bytes": 87914,
+      "sha256": "9c92a4c0f0aecbe2ceb28732a834dbde082539cbf0ae23c3a80e9924dba0ab01"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-source.diff",
+      "bytes": 14607,
+      "sha256": "575544be5b23463e59487d4a7fb5218cd96be030913795e9f58d4606a13ee3d3"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-tall-card.json",
+      "bytes": 540,
+      "sha256": "c8143007b8c7d688b9c48ded85885a780601c046b9344f4add9ff441a39f0140"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r581.codex-tall-card.png",
+      "bytes": 98993,
+      "sha256": "ce775dff78c69a55cfe4fb0ddcf222de144e7ffd1d499bd37a2228118746fc3d"
+    }
+  ]
+}

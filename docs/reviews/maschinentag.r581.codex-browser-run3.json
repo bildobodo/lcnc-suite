@@ -1,0 +1,155 @@
+{
+  "config": {
+    "configFile": "/tmp/r581-review/lcnc-webui/r581.config.ts",
+    "rootDir": "/tmp/r581-review/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "491869-1796491920472",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r581-review/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "491869-1796491920472",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r581-review/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/r581-review\\.spec\\.ts|camera\\.spec\\.ts|strip-fit\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r581-review/report.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "r581-review.spec.ts",
+      "file": "r581-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R581 tall card shrunk with browser stays inside",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 1984,
+                  "error": {
+                    "message": "Error: whole camera and resize handle must remain reachable\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m-0.5\u001b[39m\nReceived:    \u001b[31m-47\u001b[39m",
+                    "stack": "Error: whole camera and resize handle must remain reachable\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m-0.5\u001b[39m\nReceived:    \u001b[31m-47\u001b[39m\n    at /tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts:37:78",
+                    "location": {
+                      "file": "/tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts",
+                      "column": 78,
+                      "line": 37
+                    },
+                    "snippet": "  35 |  await page.screenshot({path:'/tmp/r581-review/tall-card.png'});\n  36 |  writeFileSync('/tmp/r581-review/tall-card.json',JSON.stringify({before,after},null,2));\n> 37 |  expect(after.bottom,'whole camera and resize handle must remain reachable').toBeGreaterThanOrEqual(-.5);\n     |                                                                              ^\n  38 | });\n  39 | test('R581 default card short landscape browser stays inside',async({page})=>{\n  40 |  await open(page);const before=await sizes(page);"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts",
+                        "column": 78,
+                        "line": 37
+                      },
+                      "message": "Error: whole camera and resize handle must remain reachable\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m-0.5\u001b[39m\nReceived:    \u001b[31m-47\u001b[39m\n\n  35 |  await page.screenshot({path:'/tmp/r581-review/tall-card.png'});\n  36 |  writeFileSync('/tmp/r581-review/tall-card.json',JSON.stringify({before,after},null,2));\n> 37 |  expect(after.bottom,'whole camera and resize handle must remain reachable').toBeGreaterThanOrEqual(-.5);\n     |                                                                              ^\n  38 | });\n  39 | test('R581 default card short landscape browser stays inside',async({page})=>{\n  40 |  await open(page);const before=await sizes(page);\n    at /tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts:37:78"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T17:32:00.882Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r581-review/test-results/r581-review-R581-tall-card-shrunk-with-browser-stays-inside-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r581-review/test-results/r581-review-R581-tall-card-shrunk-with-browser-stays-inside-e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r581-review/test-results/r581-review-R581-tall-card-shrunk-with-browser-stays-inside-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts",
+                    "column": 78,
+                    "line": 37
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "392f42bc7f0e935f2172-6872f2f065d4054444ce",
+          "file": "r581-review.spec.ts",
+          "line": 21,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-05T17:32:00.475Z",
+    "duration": 2669.95,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

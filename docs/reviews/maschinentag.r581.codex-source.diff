@@ -1,0 +1,272 @@
+diff --git a/lcnc-webui/e2e/camera.spec.ts b/lcnc-webui/e2e/camera.spec.ts
+index e4438442..51c286a1 100644
+--- a/lcnc-webui/e2e/camera.spec.ts
++++ b/lcnc-webui/e2e/camera.spec.ts
+@@ -272,3 +272,35 @@ test("final states show their line and retry nothing; a stuck source that recove
+   await expect.poll(async () => open(await ledger()).length, { timeout: 15_000 }).toBe(1);
+   await showing(page);
+ });
++
++// Operator 2026-12-05: after a browser resize the camera window could sit off-screen in the 3D
++// viewer (the drag clamped, a resize did not). The card is SHOWN inside its container at every
++// size; the saved place stays, so a larger window brings it back.
++test("camera window: a smaller browser keeps it inside the viewer, a larger one brings it back", async ({ page }) => {
++  await openApp(page);
++  await showCamera(page);
++  const inside = async () => page.evaluate(() => {
++    const card = document.querySelector(".cameraPip") as HTMLElement;
++    const box = card.parentElement!.getBoundingClientRect(), r = card.getBoundingClientRect();
++    return { left: r.left - box.left, top: r.top - box.top, right: box.right - r.right, bottom: box.bottom - r.bottom };
++  });
++  // drag it to the bottom-right corner of the viewer (the drag clamps it there)
++  const handle = page.locator(".cameraPip .pipDragHandle");
++  const h = (await handle.boundingBox())!;
++  await page.mouse.move(h.x + 20, h.y + h.height / 2);
++  await page.mouse.down();
++  await page.mouse.move(h.x + 2000, h.y + 2000, { steps: 8 });
++  await page.mouse.up();
++  const before = await inside();
++  expect(before.right, "dragged to the right edge").toBeLessThanOrEqual(1);
++  // a smaller window: the card stays whole inside the viewer
++  await page.setViewportSize({ width: 1100, height: 760 });
++  await expect.poll(async () => {
++    const r = await inside();
++    return Math.min(r.left, r.top, r.right, r.bottom) >= -0.5;
++  }, { message: "the camera window left the viewer after the resize" }).toBe(true);
++  // back to the first size: the card returns to its saved corner
++  await page.setViewportSize({ width: 1600, height: 1000 });
++  await expect.poll(async () => (await inside()).right).toBeLessThanOrEqual(1);
++  await expect.poll(async () => Math.abs((await inside()).bottom - before.bottom)).toBeLessThanOrEqual(1);
++});
+diff --git a/lcnc-webui/e2e/strip-fit.spec.ts b/lcnc-webui/e2e/strip-fit.spec.ts
+index 569053c9..95612b46 100644
+--- a/lcnc-webui/e2e/strip-fit.spec.ts
++++ b/lcnc-webui/e2e/strip-fit.spec.ts
+@@ -4,7 +4,8 @@
+ // 1920 px in touch sizes (the machine's panel, full screen and in a
+ // maximised window) and in desktop sizes (before the first touch) — no
+ // sideways overflow, the strip's two ends even (Tool takes the rest of the
+-// row — operator 2026-11-19, "symmetrisch"), Tool at least RESERVE px above
++// row — operator 2026-11-19, "symmetrisch" — up to --strip-tool-max-w,
++// operator 2026-12-05: past it the strip ends before the row), Tool at least RESERVE px above
+ // its minimum width, every section one width in every state, nothing clipped
+ // sideways, the Tool card down to its body's bottom. A rotary axis (XYA), a
+ // kinematics choice and four or more axes keep scrolling with Tool at its
+@@ -50,6 +51,8 @@ interface Fit {
+   spare: number;
+   /** Tool's width, its minimum (--strip-tool-w) and the room between them */
+   toolW: number; toolMin: number; room: number;
++  /** Tool's maximum (--strip-tool-max-w, operator 2026-12-05) */
++  toolMax: number;
+   /** the first section's content from the strip's inner left edge, the last
+    *  section's content from its inner right edge (CSS px) */
+   insetLeft: number; insetRight: number;
+@@ -125,6 +128,7 @@ async function measureFit(page: Page): Promise<Fit> {
+     const body = document.querySelector('[data-strip="tool"] .toolBody') as HTMLElement | null;
+     const toolSec = document.querySelector('[data-strip="tool"]') as HTMLElement;
+     const toolMin = parseFloat(getComputedStyle(toolSec).getPropertyValue('--strip-tool-w'));
++    const toolMax = parseFloat(getComputedStyle(toolSec).getPropertyValue('--strip-tool-max-w'));
+     const toolW = toolSec.getBoundingClientRect().width;
+     // a section's content box: Safety carries the strip's left gutter as its
+     // own padding, the strip's right padding follows the last section
+@@ -137,7 +141,7 @@ async function measureFit(page: Page): Promise<Fit> {
+     const card = body?.lastElementChild;
+     const r1 = (v: number) => Math.round(v * 10) / 10;
+     return {
+-      toolW: r1(toolW), toolMin, room: r1(toolW - toolMin),
++      toolW: r1(toolW), toolMin, toolMax, room: r1(toolW - toolMin),
+       insetLeft: r1(content(sections[0]!).left - innerLeft),
+       insetRight: r1(innerRight - content(sections[sections.length - 1]!).right),
+       cardGap: body && card ? r1(body.getBoundingClientRect().top + body.clientTop + body.clientHeight - card.getBoundingClientRect().bottom) : NaN,
+@@ -154,11 +158,23 @@ async function measureFit(page: Page): Promise<Fit> {
+ function judge(label: string, fit: Fit, widths: Fit['sections'] | null) {
+   expect(fit.over, `${label}: the strip runs ${fit.over} px past its width`).toBeLessThanOrEqual(0);
+   expect(fit.room, `${label}: Tool ${fit.room} px above its minimum, ${RESERVE} required`).toBeGreaterThanOrEqual(RESERVE);
+-  expect(Math.abs(fit.insetLeft - fit.insetRight), `${label}: the ends are ${fit.insetLeft} px (left) and ${fit.insetRight} px (right)`).toBeLessThanOrEqual(0.5);
++  ends(label, fit);
+   rows(label, fit);
+   if (widths) expect(fit.sections, `${label}: a section changed its width with the state`).toEqual(widths);
+ }
+ 
++/** The strip's right end: even with the left one while Tool takes the rest
++ *  of the row; once Tool is at its maximum (--strip-tool-max-w) the strip
++ *  ends BEFORE the row does — never past it (operator 2026-12-05). */
++function ends(label: string, fit: Fit) {
++  expect(fit.toolW, `${label}: Tool ${fit.toolW} px is past its maximum ${fit.toolMax} px`).toBeLessThanOrEqual(fit.toolMax + 0.5);
++  if (fit.toolW < fit.toolMax - 0.5) {
++    expect(Math.abs(fit.insetLeft - fit.insetRight), `${label}: the ends are ${fit.insetLeft} px (left) and ${fit.insetRight} px (right)`).toBeLessThanOrEqual(0.5);
++  } else {
++    expect(fit.insetRight, `${label}: Tool at its maximum, yet the strip ends ${fit.insetRight} px from the row's end (left ${fit.insetLeft} px)`).toBeGreaterThanOrEqual(fit.insetLeft - 0.5);
++  }
++}
++
+ /** Tool's rows without a note, at any width Tool has: nothing cut, every row
+  *  one line, nothing to scroll, the card down to the body's bottom. */
+ function rows(label: string, fit: Fit) {
+@@ -220,6 +236,16 @@ for (const profile of LINEAR) {
+ 
+ // Inch (the gateway reports "in"): its own step options and unit words.
+ // The sections keep the millimetre widths.
++test('strip fit: 3axis-xyz @ 2560 × 1440 — Tool stops at its maximum, the strip ends before the row (operator 2026-12-05)', async ({ page }) => {
++  const profile = LINEAR[2]!;
++  await openLayout(page, profile, { name: 'wqhd-desktop', width: 2560, height: 1440, touch: false });
++  const fit = await measureFit(page);
++  expect(fit.over, 'the strip runs past its width').toBeLessThanOrEqual(0);
++  expect(fit.toolW, `Tool ${fit.toolW} px, its maximum ${fit.toolMax} px`).toBeCloseTo(fit.toolMax, 0);
++  expect(fit.insetRight, `the strip ends ${fit.insetRight} px from the row's end, ${fit.insetLeft} px on the left`).toBeGreaterThan(fit.insetLeft + 100);
++  rows('2560 × 1440', fit);
++});
++
+ test('strip fit: 3axis-xyz @ touch-fullhd — inch keeps the millimetre widths', async ({ page }, info) => {
+   const profile = LINEAR[2]!;
+   const viewport = FULLHD[0]!;
+diff --git a/lcnc-webui/src/CameraPip.vue b/lcnc-webui/src/CameraPip.vue
+index d560a5b2..b2c2c8b3 100644
+--- a/lcnc-webui/src/CameraPip.vue
++++ b/lcnc-webui/src/CameraPip.vue
+@@ -56,6 +56,37 @@ function getContainerRect(): DOMRect | null {
+   return el ? el.getBoundingClientRect() : null;
+ }
+ 
++// The place the card is SHOWN: the saved one clamped into the viewer as it
++// is laid out now (operator 2026-12-05: after a browser resize the camera
++// window could sit off-screen in the 3D viewer — the drag clamps, a resize
++// did not). The saved place stays: a larger window brings the card back to
++// it. Sizes come from a ResizeObserver (after the layout, never a read in
++// the task that changed the DOM); before the first report the saved place is
++// shown as it is.
++const boxW = ref(0);
++const boxH = ref(0);
++const cardW = ref(0);
++const cardH = ref(0);
++let sizeObserver: ResizeObserver | null = null;
++const shownW = computed(() => (boxW.value > 0 ? Math.min(pipW.value, boxW.value) : pipW.value));
++const shownX = computed(() => (boxW.value > 0
++  ? Math.max(0, Math.min(pipX.value, boxW.value - (cardW.value || shownW.value))) : pipX.value));
++const shownY = computed(() => (boxH.value > 0
++  ? Math.max(0, Math.min(pipY.value, boxH.value - cardH.value)) : pipY.value));
++function observeSizes() {
++  const card = containerRef.value;
++  const box = card?.parentElement;
++  if (!card || !box || typeof ResizeObserver === "undefined") return;
++  sizeObserver = new ResizeObserver(() => {
++    boxW.value = box.clientWidth;
++    boxH.value = box.clientHeight;
++    cardW.value = card.offsetWidth;
++    cardH.value = card.offsetHeight;
++  });
++  sizeObserver.observe(box);
++  sizeObserver.observe(card);
++}
++
+ // Compute default bottom-right position
+ function initPosition() {
+   if (pipX.value >= 0 && pipY.value >= 0) return;
+@@ -252,7 +283,7 @@ watch(() => props.visible, (vis) => {
+ });
+ 
+ // ─── SVG overlay computed ────────────────────────────────────
+-const svgW = computed(() => pipW.value);
++const svgW = computed(() => shownW.value);
+ const svgH = computed(() => minimized.value ? 0 : pipH.value);
+ const cx = computed(() => svgW.value / 2);
+ const cy = computed(() => svgH.value / 2);
+@@ -273,8 +304,8 @@ function onDragStart(e: PointerEvent) {
+   target.setPointerCapture(e.pointerId);
+   dragStartX = e.clientX;
+   dragStartY = e.clientY;
+-  dragOriginX = pipX.value;
+-  dragOriginY = pipY.value;
++  dragOriginX = shownX.value;   // the place the operator sees, never an off-screen saved one
++  dragOriginY = shownY.value;
+   target.addEventListener("pointermove", onDragMove);
+   target.addEventListener("pointerup", onDragEnd);
+   // pointercancel (palm rejection, browser gesture takeover) must run the
+@@ -318,8 +349,10 @@ function onResizeStart(e: PointerEvent) {
+   target.setPointerCapture(e.pointerId);
+   resizeStartX = e.clientX;
+   resizeStartY = e.clientY;
+-  resizeOriginW = pipW.value;
++  resizeOriginW = shownW.value;
+   resizeOriginH = pipH.value;
++  pipX.value = shownX.value;   // a resize keeps the card where it is shown
++  pipY.value = shownY.value;
+   target.addEventListener("pointermove", onResizeMove);
+   target.addEventListener("pointerup", onResizeEnd);
+   target.addEventListener("pointercancel", onResizeEnd);
+@@ -377,9 +410,11 @@ onMounted(() => {
+   window.addEventListener("pageshow", onPageShow);
+   if (props.visible) initPosition();
+   if (active.value) startSession();
++  observeSizes();
+ });
+ 
+ onBeforeUnmount(() => {
++  sizeObserver?.disconnect();
+   window.removeEventListener("pagehide", onPageHide);
+   window.removeEventListener("pageshow", onPageShow);
+   endSession();
+@@ -392,9 +427,9 @@ onBeforeUnmount(() => {
+     ref="containerRef"
+     class="cameraPip overlay-card"
+     :style="{
+-      left: pipX + 'px',
+-      top: pipY + 'px',
+-      width: pipW + 'px',
++      left: shownX + 'px',
++      top: shownY + 'px',
++      width: shownW + 'px',
+     }"
+   >
+     <!-- Title bar (drag handle) -->
+diff --git a/lcnc-webui/src/ToolStrip.vue b/lcnc-webui/src/ToolStrip.vue
+index 0c13f1c4..3d3c9d77 100644
+--- a/lcnc-webui/src/ToolStrip.vue
++++ b/lcnc-webui/src/ToolStrip.vue
+@@ -6,6 +6,7 @@ import { currentTools, readToolTable, useToolTable } from "./toolTable";
+ import { toolTypeLabel } from "./toolTypes";
+ import { fmtQty, NO_VALUE } from "./format";
+ import MachineBtn from "./MachineBtn.vue";
++import { SquareArrowOutUpRight } from "lucide-vue-next";
+ 
+ interface ToolEntry {
+   T: number;
+@@ -57,7 +58,7 @@ const currentToolData = computed(() =>
+   <div class="toolStrip stripFixed">
+     <div class="stripSection">
+       <div class="sub">Tool</div>
+-      <MachineBtn type="nav" @click="emit('openToolTable')" block>Tool Table</MachineBtn>
++      <MachineBtn type="nav" @click="emit('openToolTable')" block title="Open the tool table">Tool Table<SquareArrowOutUpRight :size="14" aria-hidden="true" /></MachineBtn>
+       <!-- The body under the fixed head scrolls as ONE area (plan
+            leiste-tastatur S4a, Codex R405 LT405-01): a long read failure
+            pushed the tool rows out of the fixed section — now the note, its
+@@ -107,9 +108,11 @@ const currentToolData = computed(() =>
+    as Safety starts from its left (operator 2026-11-19, "symmetrisch"). The
+    room Tool has above its minimum is the strip's reserve — a wider font
+    takes it from Tool alone; the strip scrolls only once Tool is back at its
+-   minimum. Portrait keeps the column's width (.stripFixed). */
++   minimum. Portrait keeps the column's width (.stripFixed). The rest is
++   taken only up to --strip-tool-max-w (operator 2026-12-05): past it the
++   strip ends before the row does. */
+ @media (orientation: landscape) {
+-  .toolStrip { width: var(--strip-tool-w); flex-grow: 1; }
++  .toolStrip { width: var(--strip-tool-w); flex-grow: 1; max-width: var(--strip-tool-max-w); }
+ }
+ 
+ /* The description takes the room its row leaves (a wider Tool shows more
+diff --git a/lcnc-webui/src/style.css b/lcnc-webui/src/style.css
+index 5dc32fa7..cb1343b4 100644
+--- a/lcnc-webui/src/style.css
++++ b/lcnc-webui/src/style.css
+@@ -335,6 +335,11 @@
+      three linear axes. Its widest row is "Z Offset −1234.5670 in" — the
+      offset state has its own row. The portrait column keeps --strip-fixed-w. */
+   --strip-tool-w: 224px;
++  /* ...and at most this wide: Tool takes the rest of the row only up to here,
++     so a large screen ends the strip instead of stretching the tool card
++     (operator 2026-12-05: "soll limitiert werden, damit es vernünftig
++     ausschaut"). At 1920 px with three linear axes Tool stays below it. */
++  --strip-tool-max-w: 360px;
+   /* Action-rail minimum width — the wider grid track holding word-labeled
+      keys (Send, Clear, Cancel, OK) beside the square character keys. */
+   --key-action-w: 70px;

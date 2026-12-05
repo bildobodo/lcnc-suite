@@ -1,0 +1,273 @@
+{
+  "config": {
+    "configFile": "/tmp/r581-review/lcnc-webui/r581.config.ts",
+    "rootDir": "/tmp/r581-review/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "488571-1796491794475",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r581-review/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "488571-1796491794475",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r581-review/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/r581-review\\.spec\\.ts|camera\\.spec\\.ts|strip-fit\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r581-review/report.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "camera.spec.ts",
+      "file": "camera.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "camera window: a smaller browser keeps it inside the viewer, a larger one brings it back",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1833,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T17:29:54.795Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "46b3768d175a3aa7b8eb-e0e7ef19595bdbfd869f",
+          "file": "camera.spec.ts",
+          "line": 279,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "r581-review.spec.ts",
+      "file": "r581-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R581 tall card shrunk with browser stays inside",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1778,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T17:29:56.731Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "392f42bc7f0e935f2172-6872f2f065d4054444ce",
+          "file": "r581-review.spec.ts",
+          "line": 21,
+          "column": 1
+        },
+        {
+          "title": "R581 default card short landscape browser stays inside",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 1637,
+                  "error": {
+                    "message": "Error: default card must fit the resized viewer\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m-0.5\u001b[39m\nReceived:    \u001b[31m-167\u001b[39m",
+                    "stack": "Error: default card must fit the resized viewer\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m-0.5\u001b[39m\nReceived:    \u001b[31m-167\u001b[39m\n    at /tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts:44:66",
+                    "location": {
+                      "file": "/tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts",
+                      "column": 66,
+                      "line": 44
+                    },
+                    "snippet": "  42 |  await page.screenshot({path:'/tmp/r581-review/short-browser.png'});\n  43 |  writeFileSync('/tmp/r581-review/short-browser.json',JSON.stringify({before,after},null,2));\n> 44 |  expect(after.bottom,'default card must fit the resized viewer').toBeGreaterThanOrEqual(-.5);\n     |                                                                  ^\n  45 | });\n  46 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts",
+                        "column": 66,
+                        "line": 44
+                      },
+                      "message": "Error: default card must fit the resized viewer\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m-0.5\u001b[39m\nReceived:    \u001b[31m-167\u001b[39m\n\n  42 |  await page.screenshot({path:'/tmp/r581-review/short-browser.png'});\n  43 |  writeFileSync('/tmp/r581-review/short-browser.json',JSON.stringify({before,after},null,2));\n> 44 |  expect(after.bottom,'default card must fit the resized viewer').toBeGreaterThanOrEqual(-.5);\n     |                                                                  ^\n  45 | });\n  46 |\n    at /tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts:44:66"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T17:29:58.513Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r581-review/test-results/r581-review-R581-default-c-c5c9c-dscape-browser-stays-inside-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r581-review/test-results/r581-review-R581-default-c-c5c9c-dscape-browser-stays-inside-e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r581-review/test-results/r581-review-R581-default-c-c5c9c-dscape-browser-stays-inside-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r581-review/lcnc-webui/e2e/r581-review.spec.ts",
+                    "column": 66,
+                    "line": 44
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "392f42bc7f0e935f2172-e1f2da10b9d7d93603d5",
+          "file": "r581-review.spec.ts",
+          "line": 36,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "strip-fit.spec.ts",
+      "file": "strip-fit.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "strip fit: 3axis-xyz @ 2560 × 1440 — Tool stops at its maximum, the strip ends before the row (operator 2026-12-05)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2139,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T17:30:00.590Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc9a1a793d77f05bed04-fe63bb77d8497f59fcfb",
+          "file": "strip-fit.spec.ts",
+          "line": 239,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-05T17:29:54.478Z",
+    "duration": 8384.594000000001,
+    "expected": 3,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "review": "R581",
+  "base": "4f094cb4608b674fd04c54451a72c2b9266588bb",
+  "head": "823bdbe736fda981eaf1f485883399aff63c1ef2",
+  "verdict": "findings",
+  "finding": "MT581-01: camera height remains pipH; a viewport shorter than the card clips its image and resize handle even after shownY is clamped to zero.",
+  "agreement_parts": [
+    "Tool section max-width 360px in landscape with updated symmetric-end contract",
+    "Tool Table nav glyph and title; action unchanged"
+  ],
+  "sources": [
+    {
+      "file": "CLAUDE.md",
+      "sha256": "04231e60f81d29398fce37b52d8520d1d51534a8da1d826418b1e87bcb9b9729"
+    },
+    {
+      "file": "docs/architecture/frontend-modules.md",
+      "sha256": "210a241ad48b45cf5684d53be088a5fc1fd26c994f37bf41acbb4e17cd1745da"
+    },
+    {
+      "file": "lcnc-webui/e2e/camera.spec.ts",
+      "sha256": "7168f87728753dbece2b91767a27cb2f5a00eb673129471ef5f6029a22ed3ee8",
+      "temporary_copy_matches": true
+    },
+    {
+      "file": "lcnc-webui/e2e/strip-fit.spec.ts",
+      "sha256": "d89108d58e975bf8579901e2acc2098c695974bb54b4902c681aa1da28060f8d",
+      "temporary_copy_matches": true
+    },
+    {
+      "file": "lcnc-webui/src/CameraPip.vue",
+      "sha256": "85f57a741407377ae28ce1d29c43e4d81d5cc24e097b843fb017e4209245bc7d",
+      "temporary_copy_matches": true
+    },
+    {
+      "file": "lcnc-webui/src/ToolStrip.vue",
+      "sha256": "ea041f964beb1ec785991899620e807114a84d2e78ddce177d2e9a5188969cad",
+      "temporary_copy_matches": true
+    },
+    {
+      "file": "lcnc-webui/src/style.css",
+      "sha256": "aa2b51007d759212a2ecba0fb762f3ee59fa3331544a0f5abe7c2ffd034b6ec7",
+      "temporary_copy_matches": true
+    }
+  ],
+  "execution": {
+    "environment": "Git archive of 823bdbe7 in /tmp/r581-review; fresh vite build --configLoader runner; shared dependency packages; Chromium with the repository per-worker mock; one worker, zero retries; no LinuxCNC connection.",
+    "lock": "All browser/build processes went through scripts/test_support/heavy_lock.py; each returned and released its lock.",
+    "harness_setup": "First start failed before test bodies because the copied config pointed its event log to an absent test-results directory; record retained. Directory then created. No product claim from that start.",
+    "run1": "Existing new camera shrink/restore and WQHD strip tests passed. Default camera at 1100x520 failed by 167px. Initial resized-card case remained within the viewer and passed; it did not exercise an oversized card.",
+    "run2": "Default camera at 1100x640 failed by 47px. The other test failed its preparatory assertion requesting a card >400px (actual 337px); excluded as an overflow finding.",
+    "run3": "The resized camera is required to be >330px and then the viewer shrinks to 1100x700. Its 337px card overflows the 290px viewer by 47px; resize handle by 46px. This is the second confirmed overflow case.",
+    "counts_not_a_gate": "Focused review probes only; no full build/typecheck/lint gate verdict claimed."
+  },
+  "prior_merge_gate": {
+    "source": "maschinentag.merge-gate-main-4f094cb4.json",
+    "verdict": "FAIL",
+    "selected_checks": [
+      {
+        "name": "browser-full",
+        "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+        "status": "FAIL",
+        "exit": 1,
+        "seconds": 2653,
+        "tests": 1271,
+        "passed": 1270,
+        "failed": 1,
+        "flaky": 0,
+        "skipped": 0,
+        "why": [
+          "1 failed"
+        ]
+      },
+      {
+        "name": "firefox-core",
+        "command": "npx playwright test -c playwright.firefox.config.ts --forbid-only --trace off --reporter=line,json --output /home/cnc/gate-tmp/mg-main.logs/test-results",
+        "status": "PASS",
+        "exit": 0,
+        "seconds": 121,
+        "tests": 106,
+        "passed": 106,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      {
+        "name": "install-probe",
+        "status": "PASS",
+        "seconds": 98,
+        "run": "/home/cnc/gate-tmp/mg-main.logs/install-probe-6e28220440ee",
+        "run_id": "6e28220440ee",
+        "rows": [
+          "install-run: PASS",
+          "install-links: PASS",
+          "install-venv: PASS",
+          "install-binding: PASS",
+          "install-build: PASS",
+          "install-profiles: PASS",
+          "install-config-sync: PASS",
+          "install-tracked-files: PASS",
+          "install-target: PASS",
+          "install-confinement: PASS",
+          "start-ready: PASS",
+          "start-processes: PASS",
+          "start-safety-chain: PASS",
+          "start-browser: PASS"
+        ]
+      }
+    ]
+  },
+  "Q-M7": "Not the entire package yet: close MT581-01 and run the merge gate on the resulting exact head. Prior FAIL is retained, not reclassified.",
+  "scope": "Product branch unchanged; only review evidence and review text written. No merge, machine/service action or LAN-sim action."
+}

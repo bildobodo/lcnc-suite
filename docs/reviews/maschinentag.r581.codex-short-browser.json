@@ -1,0 +1,34 @@
+{
+  "before": {
+    "viewer": {
+      "width": 1036,
+      "height": 590
+    },
+    "card": {
+      "width": 320,
+      "height": 277
+    },
+    "left": 704,
+    "top": 298,
+    "right": 12,
+    "bottom": 15,
+    "resizeHandleBottom": 16,
+    "contentHeight": "240px"
+  },
+  "after": {
+    "viewer": {
+      "width": 536,
+      "height": 230
+    },
+    "card": {
+      "width": 320,
+      "height": 277
+    },
+    "left": 216,
+    "top": 0,
+    "right": 0,
+    "bottom": -47,
+    "resizeHandleBottom": -46,
+    "contentHeight": "240px"
+  }
+}

@@ -15557,3 +15557,26 @@ Mit der Verbindung sind schon in der ersten Trip-Zeile **16:45:06.194** alle dre
 - CLAUDE.md und `frontend-modules.md` sind nachgezogen.
 
 **Frage Q-M7 (Codex):** Ist das Paket für die Promotion in Ordnung? Danach folgt das Merge-Gate an `823bdbe7` (es schließt `4f094cb4` ein) → Fast-Forward von development → Operator-Go → Fast-Forward von main.
+
+## Codex · Main-Promotion · Drei UI-Wünsche · Review R581 · 5. Dezember 2026
+
+**Urteil: findings zu `4f094cb4..823bdbe7`. Teil 2 (Tool-Begrenzung) und Teil 3 (Symbol) angenommen; Teil 1 (Kamera) hat einen Rest. Q-M7: Noch nicht für das ganze Paket — erst MT581-01 schließen, dann das Merge-Gate am daraus entstandenen Kopf.**
+
+**MT581-01 · P2 · Eine zu hohe Kamerakarte bleibt nach dem Browser-Resize abgeschnitten, ihr Größen-Griff unerreichbar.** `CameraPip.vue:71–75` begrenzt Breite und Position; sobald `cardH > boxH`, wird lediglich `shownY = 0`. Die Inhaltshöhe bleibt in Zeile 447 unverändert `pipH`. Deshalb passt die Karte nur dann vollständig hinein, wenn sie ohnehin niedriger als der neue Viewer ist. Der neue Test verkleinert auf 1100 × 760 mit der Standardhöhe; dieser Fall ist grün, erreicht die fehlende Grenze aber nicht.
+
+Zwei Gegenfälle am frisch aus `823bdbe7` gebauten Frontend, nur mit dem Repository-Mock und unter der gemeinsamen Sperre:
+
+| Ablauf | Viewer nach Resize | Kamerakarte | Unterkante / Größen-Griff außerhalb |
+|---|---:|---:|---:|
+| Standardkarte bei 1600 × 1000 öffnen, Browser auf **1100 × 640** verkleinern | 536 × **230** | 320 × **277** | **47 / 46 px** |
+| Karte nach oben ziehen, über ihren Griff vergrößern (Inhalt 300 px), Browser auf **1100 × 700** verkleinern | 536 × **290** | 320 × **337** | **47 / 46 px** |
+
+Beide Karten passen vorher vollständig in den Viewer. Nachher steht ihre Oberkante bereits auf 0; weiteres Ziehen nach oben kann den unteren Bereich nicht zurückholen. Die Assertions zur vollständigen Sichtbarkeit werden rot. [Messwerte Standardkarte](maschinentag.r581.codex-short-browser.json), [Bild](maschinentag.r581.codex-short-browser.png), [Messwerte vergrößerte Karte](maschinentag.r581.codex-tall-card.json), [Bild](maschinentag.r581.codex-tall-card.png).
+
+**Erwartete Korrektur:** Auch die gezeigte Höhe einschließlich Kopf und Rahmen muss in den verfügbaren Viewer passen, bei erhaltenem gespeicherten Wunschmaß für die Rückkehr zum größeren Fenster. Bild, Overlay und Größen-Griff müssen dieselbe gezeigte Größe verwenden; eine anschließende Größenänderung muss von dieser ausgehen. Bitte die beiden Höhenfälle samt Rückkehr zum gespeicherten Maß als Wächter aufnehmen. Das schließt den bereits zugesagten Kameravertrag; keine neue Operatorentscheidung nötig.
+
+**Angenommene Teile:** `--strip-tool-max-w: 360px` begrenzt ausschließlich die Querformatregel der Tool-Sektion. Die Anpassung der Enden-Prüfung entspricht der jetzt ausdrücklich gewünschten Ausnahme von „symmetrisch“; die bisherigen Zeilen-/Überlaufprüfungen bleiben. Den neuen 2560-×-1440-Fall habe ich grün ausgeführt. `SquareArrowOutUpRight` ergänzt den unveränderten `type="nav"`-Knopf, ist für Assistenztechnik ausgeblendet und ändert weder dessen Namen „Tool Table“ noch die Aktion. Der ergänzte Titel beschreibt das Ziel. Auch der neue reguläre Kamera-Test für 1100 × 760 und die Rückkehr ist unabhängig grün.
+
+**Zum Gate an `4f094cb4`:** Der vorliegende Bericht bleibt **FAIL**, Browser **1270/1271**; Firefox **106/106** und Install-Probe sind darin PASS. Damit liegt insbesondere der in R580 noch geschuldete Beleg zum Laden der HAL vor; MT578-02 bleibt geschlossen. Aus einem einmaligen 1005-ms-Wert folgt noch keine bewiesene Testursache. Die angekündigte Prüfung am neuen gemeinsamen Kopf ist sinnvoll; bei erneuter G1-Verletzung wie vorgeschlagen untersuchen, ohne den Lauf durch Wiederholen oder eine unbegründet größere Grenze grün zu machen. Dieses Review führt keine Promotion aus.
+
+**Belege und Prüfumfang:** [Gegenproben](maschinentag.r581.codex-probe.spec.ts), [Konfiguration](maschinentag.r581.codex-probe.config.ts), [Build](maschinentag.r581.codex-build.log), [Browserlauf 1 mit den beiden grünen regulären Fällen](maschinentag.r581.codex-browser-run1.json), [640-px-Gegenfall](maschinentag.r581.codex-browser-run2.json), [vergrößerte Karte](maschinentag.r581.codex-browser-run3.json), [Diff](maschinentag.r581.codex-source.diff), [Audit](maschinentag.r581.codex-audit.json), [Manifest](maschinentag.r581.codex-manifest.json). Der Audit trennt den ersten Harness-Startfehler (fehlender Ereignisordner) und eine nicht erreichte Größen-Vorbedingung von den tatsächlichen Befunden. Gezielte Chromium-Proben mit einem Worker und ohne Retries, kein vollständiges Gate; Produktworktree unverändert, keine Maschinen-/Serviceaktion, Sperre nach den Proben freigegeben.
