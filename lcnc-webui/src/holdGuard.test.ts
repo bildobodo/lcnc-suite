@@ -17,6 +17,22 @@ const MOTION_GATES = new Set([
   "toolChangeConfirm",
 ]);
 
+// The gates that admit nothing that starts motion — each with its reason. A
+// gate the catalog uses must be in exactly one of the two sets (Fable on
+// R583: a new motion gate must not pass unseen).
+const NON_MOTION_GATES: Record<string, string> = {
+  always: "reading, navigation, preselections, the jog pad's Stop",
+  armed: "protected settings and their resets, Shut down, Sim Trip",
+  abort: "a stop", pause: "a stop", spindleStop: "a stop",
+  override: "changes the speed of what already moves",
+  programLoad: "loads or unloads a program file",
+  sourceWrite: "writes a program or macro file",
+  toolTableWrite: "writes the tool table",
+  parameterRead: "the confirmed G30 read",
+  g30Capture: "a G30 draft from the current position; nothing written",
+  g30Write: "writes the G30 parameters (#5181–#5189); moves nothing",
+};
+
 // Under a motion gate, no hold — and why.
 const NO_HOLD: Record<string, string> = {
   jog: "a jog runs only while it is held: the release stops it (jogGesture.ts)",
@@ -58,9 +74,11 @@ describe("starting motion is a hold — the catalog", () => {
     expect(stale).toEqual([]);
   });
 
-  it("MOTION_GATES names only gates the catalog uses", () => {
+  it("every gate the catalog uses is classified: motion or not, never both, none stale", () => {
     const used = new Set<string>(Object.values(defs).map((d) => d.gate));
-    expect([...MOTION_GATES].filter((g) => !used.has(g))).toEqual([]);
+    expect([...used].filter((g) => !MOTION_GATES.has(g) && !(g in NON_MOTION_GATES)), "unclassified").toEqual([]);
+    expect([...MOTION_GATES].filter((g) => g in NON_MOTION_GATES), "both").toEqual([]);
+    expect([...MOTION_GATES, ...Object.keys(NON_MOTION_GATES)].filter((g) => !used.has(g)), "stale").toEqual([]);
   });
 });
 
