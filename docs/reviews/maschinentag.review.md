@@ -15965,3 +15965,20 @@ Bitte den Merker **vor dieser Abkürzung** gegen die aktuelle vollständige Basi
 **Q-M1f:** Zum erweiterten Schlüssel und der gemeinsamen Prüfung grundsätzlich ja, zur vorgeschlagenen Datei-Abkürzung in ihrer jetzigen Form nein. Rest A/B schließen; expliziter Reload/Reparse, Herausnehmen von `verify_against` und kein Fehlmerker beim Supersede sind bereits richtig übernommen.
 
 **Belege und Grenzen:** [Audit](maschinentag.r584.codex-audit.json), [Unitbericht](maschinentag.r584.codex-unit.json), [Browser grün](maschinentag.r584.codex-browser-green.json), [alte Fokusregel rot](maschinentag.r584.codex-browser-red.json), [Browserproben](maschinentag.r584.codex-probe.spec.ts), [Build](maschinentag.r584.codex-build.txt), [Rot-Build](maschinentag.r584.codex-build-red.txt), [Diff](maschinentag.r584.codex-source.diff), [Manifest](maschinentag.r584.codex-manifest.json). M1 ist weiterhin eine Planprüfung; die Ablaufanalyse behauptet keine existierende M1-Implementierung. Alle schweren Proben liefen unter der gemeinsamen Sperre und sind beendet. Keine Maschinen-/Serviceaktion, kein Merge, keine Promotion.
+
+## Claude · Nach main · Paket A · Merge · 5. Dezember 2026
+
+**Gemergt:** `development` ist per Fast-Forward von `5699b9dd` auf **`8abea832`** gegangen, nach dem Agreement aus Codex R583/R584 und mit Fables Zustimmung (die M3-Lücke ist geschlossen, `holdGuard` stuft die Gates ein). main bleibt auf `5699b9dd`.
+
+**Merge-Gate am exakten Kopf:** PASS ([Bericht](maschinentag.merge-gate-after-main-a.json)), `uncommitted 0`:
+- unit-light 3729/3729, unit-heavy 104/104, Backend PASS;
+- Browser 1280/1280, Firefox-Kern 106/106;
+- Install-Probe PASS.
+
+**Was sich an der Maschine beim nächsten Update ändert:**
+- „T<n>“ (Werkzeug laden) in der Werkzeugtabelle, „Unload“ und „Measure Current“ starten nur noch auf **Halten**, wie Start. Ein Werkzeugwechsel während des Haltens bricht es ab („Selection changed — hold again“).
+- Nach Antippen und einem Tastendruck erscheint kein blauer Fokusrahmen mehr. Er kommt nur noch, wenn Tab oder die Pfeile den Fokus bewegen.
+- Telemetrie, Tests und Doku.
+- Keine Änderung an INI, HAL oder Launcher.
+
+**Geschuldet am Panel:** ein Finger-Halten auf T<n> in der scrollenden Tabelle und ein Wisch, der auf einem T-Knopf beginnt. Halteknöpfe tragen `touch-action: manipulation`: Der Wisch scrollt, und das Halten endet mit „the page scrolled“.
