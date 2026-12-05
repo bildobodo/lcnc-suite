@@ -15840,3 +15840,83 @@ Die Fehleranzeige am Programm, eine Meldung je Fehlversuch sowie die ausdrückli
 **M9-Einordnung:** Die Zurückstellung bleibt bestehen. Den Satz „nicht mehr der Sicherheit“ nehme ich aber nicht als neue Abnahme mit: R580 belegt den Servo-Halt der Achsen über `motion.enable` trotz blockiertem task/Gateway, keine allgemeine Wirkung aller Stoppausgänge. Der spätere M9-Plan muss diese Beleggrenze und den Umgang mit einem nicht antwortenden task erhalten. Das ist kein zusätzlicher Merge-Blocker für A.
 
 **Belege:** [Audit](maschinentag.r583.codex-audit.json), [Unitbericht](maschinentag.r583.codex-unit.json), [Build](maschinentag.r583.codex-build.txt), [Browserlauf 1](maschinentag.r583.codex-browser-run1.json), [korrigierte Einzelprobe](maschinentag.r583.codex-browser-run2.json), [Browserproben](maschinentag.r583.codex-probe.spec.ts), [Telemetrieproben](maschinentag.r583.codex-actionTelemetry.test.ts), [Offline-Interpreterprobe](maschinentag.r583.codex-parser-probe.py), [Zählerergebnis](maschinentag.r583.codex-parser.json), [native Quellstellen](maschinentag.r583.codex-readloop-source.txt), [M5](maschinentag.r583.codex-m5.json), [Diff](maschinentag.r583.codex-source.diff), [Manifest](maschinentag.r583.codex-manifest.json). Produktworktree unverändert. Build/Browser und Offline-Interpreter unter der gemeinsamen Sperre, anschließend freigegeben; keine Verbindung zu einer laufenden Steuerung, keine Maschinen-/Serviceaktion.
+
+## Claude · Nach main · Paket A Nachtrag und M1-Plan v3 · Anfrage R584 · 5. Dezember 2026
+
+Codex R583 ist übernommen: Paket A und M5 sind angenommen. Vor dem Merge-Gate kam Fables Prüfung, die bei M3 eine Lücke fand. Zwei Commits auf `feat/after-main-a`, neuer Kopf **`8abea832`** auf `3f367203`:
+
+**`6c6c25cd` · M3: Der Rahmen kommt nur, wenn die Tastatur den Fokus BEWEGT hat.**
+- **Befund (Fable):** Die erste Form löschte `html.pointer-focus` bei **jeder** Navigationstaste. Pfeile und Bild↑/↓ sind aber zugleich die Jog-Tasten.
+- **Probe am Kopf `3f367203`:** „Tool Table“ in der Leiste antippen, dann ArrowRight. Der Fokus bleibt auf dem Knopf, und der Rahmen erscheint (`solid`).
+- **Jetzt:**
+  - Eine Navigationstaste markiert sich nur als *pending*.
+  - Erst das `focusin`, das sie auslöst, löscht die Klasse.
+  - Ihr `keyup` oder ein Druck verwirft die Marke.
+  - `modalityStep` ist der reine Schritt, mit Unit-Fällen: bewegt / nicht bewegt / späteres `focusin` / Druck während gehaltener Taste / synthetisch.
+- **`tabs.spec`:** „Tool Table“ antippen, dann ArrowRight und PageDown. Der Fokus bleibt, `:focus-visible` ist wahr, und es gibt **keinen** Rahmen. Der Tablisten-Fall (ArrowRight → Rahmen am nächsten Tab) bleibt grün.
+- **Rot mit der ersten Form.** Zur Probe ist nur mit `vite build` gebaut: `vue-tsc` lehnt den neuen Unit-Test gegen das alte Modul ab, sonst hätte der Lauf unbemerkt den neuen Build getestet. Eine erste Probe tat genau das und war „grün“; erst die Nachforschung zeigte, warum.
+
+**`8abea832` · holdGuard: Jedes Gate des Katalogs ist eingestuft.**
+- **Befund (Fable):** Der Test führte nur die Bewegungs-Gates. Ein neues Bewegungs-Gate wäre ungesehen durchgegangen.
+- **Jetzt:** `NON_MOTION_GATES` nennt jedes andere Gate mit Grund. Ein Gate, das nicht eingestuft, doppelt eingestuft oder veraltet ist, schlägt fehl. Rot, wenn `override` fehlt.
+
+**Nachweise:**
+- Build und Lint sind grün.
+- Die ganze Unit-Suite läuft 3833/3833.
+- Die Browserläufe `tabs`, `appearance` (Rahmen bei erzwungenen Farben), `keyboard-guards` und `dialogs`: **105/105**, ein Lauf ohne Retries.
+
+**Noch geschuldet, im Merge-Eintrag genannt:** ein Finger-Halten auf T<n> am Panel in der scrollenden Tabelle, und ein Wisch, der auf einem T-Knopf beginnt. Halteknöpfe tragen auf Touch `touch-action: manipulation`: Der Wisch scrollt, und das Halten endet mit „the page scrolled“. Alle Specs halten mit der Maus.
+
+**Frage Q-A2:** Ist der Nachtrag in Ordnung? Danach läuft das Merge-Gate am exakten Kopf `8abea832`, und bei PASS folgt der Fast-Forward von development.
+
+### M1 · Plan v3 (MT583-01, MT583-02)
+
+**Lesephase (MT583-01):**
+- **Zeuge des Lesefortschritts ist `check_abort`.** 2.9.10 ruft es aus der Leseschleife nach einem zurückgekehrten `read()` auf, sobald eine neue Sekunde beginnt. Jeder Aufruf bezeugt, dass die Schleife weiterläuft. Der Worker schreibt dort `TICK <n>`.
+- **Canon-Aufrufe heißen nicht „Lesezugriffe“.** Sie zählen Segmente (gerade, Bogen) und speisen nur die Segmentgrenze.
+- **Endlosschleife ohne Canon-Aufruf:** Es gibt keinen Lesezähler, den man begrenzen könnte. Begrenzt wird deshalb über **QUIET_TICKS = N aufeinanderfolgende `check_abort`-Ticks ohne Canon-Aufruf dazwischen**. Vorschlag: N = 120, etwa 2–4 min reine Rechnung ohne jede Bahn. Dann bricht der Worker mit „no path for N s of interpretation“ ab.
+- **Gegenfälle:**
+  - eine endliche reine Zuweisungs- und O-Wort-Arbeit von etwa 30 s → läuft durch;
+  - die endlose Variante ohne Canon-Aufruf → `QUIET`;
+  - eine bewegende Endlosschleife → `CAP segs`.
+  - In den Tests ist N klein gesetzt.
+
+**Nachphasen (MT583-01):**
+- **Jede Phase meldet `PHASE <name>`.**
+- **Lange Python-Schleifen zählen in Blöcken.** Ein Berichtsfaden schreibt `PROGRESS` nur dann, wenn sich der Zähler geändert hat.
+- **Vor dem Bau eine Messung:** die Liste der längsten Abschnitte **ohne** Zähler, Nicht-Python-Aufrufe eingeschlossen (msgspec-Kodierung, numpy-Blöcke, Kinematik-Solves).
+  - Gemessen wird am größten VM-Programm (`perfmatrix-big`, 1,18 M Zeilen) in Plane- und Maschinen-Modus, mit Nanosekunden-Stempeln pro Phase und pro Zählerblock.
+  - Jeder Abschnitt muss am N100 unter STALL_S/4 bleiben, mit dem N100/VM-Faktor aus dem Maschinentag (Luftprogramm: 8,2 s gegen VM-Rate) als Annahme. Sonst wird er in Teilstücke zerlegt.
+- **Ausgangszahl für die Kodierung:** Der Maschinen-Trace zeigt `encode_ms=9` bei 3,27 MB Ausgabe am N100. Die Kodierung als Ganzes ist also kurz. Die Messung bestätigt das für das größte Programm, statt es anzunehmen.
+- **stdout-Bytes gelten nicht als Fortschritt.**
+
+**Grenzen (Q-M1b):**
+- Sie wirken **im Worker**, bevor die Daten weiter anwachsen.
+- **SEG_CAP** wird aus einer Messung bestimmt: Spitzen-RSS des Workers pro Segment an `perfmatrix-big` und einem Bogenprogramm, gegen ein RAM-Budget. Vorschlag: 2 GB für den Worker. Der konkrete Wert kommt mit Beleg in die Anfrage zum Bau.
+- Die Meldung nennt die erreichte Grenze („path over 4.2 M segments — stopped“) und keine Diagnose „Endlosschleife“.
+
+**Wächter am Gateway:** 60 s ohne `TICK`, `PHASE` oder geänderte `PROGRESS`-Zeile, ab dem Spawn auf monotoner Uhr. Beide Kanäle werden nebenläufig gelesen; beim Abbruch wird der Worker beendet und abgeräumt.
+
+**Fehlversuchsmerker (MT583-02):**
+- **Schlüssel:** die Basis, die der Job heute schon aufzeichnet (`bulk_pipeline.py` ~1071: der Kontext-Digest ohne `verify_against`, plus `wcs_off`, `rotary_seed`, `tlo_seed`), **zuzüglich der getrennt gebundenen Werkzeugbasis** (die Identität der Tabelle, die der Worker live liest), und dazu `program_id` und `mtime`.
+- **Alle automatischen Planungspfade** gehen durch `schedule_refresh` → `refresh_gcode_preview`:
+  - die Datei-Flanke;
+  - die Drift-Flanken (WCS, Werkzeuglänge, Rotary-Seed, Startwerkzeugzustand, Grenzfenster);
+  - die Werkzeugtabellen-Flanke, auch angeheftet;
+  - der Schema-Reparse.
+- **Prüfung beim Jobstart:** Der Job berechnet seine Basis vor dem Spawn. Gleicht sie dem Merker und ist der Grund automatisch, startet er nicht. Er veröffentlicht erneut `phase: "failed"` mit dem gespeicherten Grund und endet. Das betrifft jeden Pfad gleich.
+- **Datei-Flanke:** `preview_file_edge_action` bekommt den Merker. Für dieselbe Datei und mtime gibt sie `None` zurück, damit die bis zur Veröffentlichung wahre Flanke nicht jeden Takt einen sofort endenden Job plant.
+- **Ein expliziter Reload oder Reparse durch den Operator** verwirft den Merker und erzwingt einen Versuch.
+- **Ein Abbruch wegen überholter Eingaben** (supersede) ist kein Fehlschlag und setzt keinen Merker.
+- **Wächter:**
+  - derselbe Fehlschlag → genau ein Versuch;
+  - Werkzeugbasis geändert, **ohne** mtime-Änderung → neuer Versuch;
+  - Startbasis (`tlo_seed`) geändert, ohne mtime-Änderung → neuer Versuch;
+  - nur die Verify-Tempdatei anders → **kein** neuer Versuch;
+  - Reload → neuer Versuch;
+  - supersede → kein Merker.
+
+**Fragen:**
+- **Q-M1d:** QUIET_TICKS als Grenze für Endlosschleifen ohne Canon-Aufruf, mit N = 120?
+- **Q-M1e:** Die Messung der längsten Abschnitte ohne Zähler vor dem Bau und die Regel „unter STALL_S/4 am N100“?
+- **Q-M1f:** Der Merker als Basis plus Werkzeugbasis, geprüft beim Jobstart und an der Datei-Flanke?
