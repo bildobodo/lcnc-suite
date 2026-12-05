@@ -154,6 +154,20 @@ test("a TAPPED tab draws no ring after a key; a navigation key brings the ring (
   expect(await ring(tab("Program")), "a press takes it away again").toBe("none");
 });
 
+test("a TAPPED strip button draws no ring through a jog key: a navigation key that moves no focus (Fable on R583)", async ({ page }) => {
+  await ready(page);
+  const btn = page.locator(".strip").getByRole("button", { name: /Tool Table/ });
+  const ring = () => btn.evaluate(b => getComputedStyle(b).outlineStyle);
+  await btn.click();
+  await expect(btn).toBeFocused();
+  for (const key of ["ArrowRight", "PageDown"]) {
+    await page.keyboard.press(key);   // the arrows and Page keys are also the jog keys
+    await expect(btn, `${key} moved no focus`).toBeFocused();
+    expect(await btn.evaluate(b => b.matches(":focus-visible")), `${key}: the browser counts it as keyboard focus`).toBe(true);
+    expect(await ring(), `${key}: no ring — the keyboard moved no focus`).toBe("none");
+  }
+});
+
 test("a navigation key with a modifier on a focused tab never reaches the jog map (UI-DI06)", async ({ page }) => {
   // The list used to return BEFORE consuming a key with Ctrl / Alt / Meta:
   // the global map matches `e.key` alone, so Ctrl+ArrowRight on the
