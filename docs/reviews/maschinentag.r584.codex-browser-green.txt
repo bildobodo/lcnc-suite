@@ -1,0 +1,16 @@
+
+Running 4 tests using 1 worker
+
+[1A[2K(node:934827) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:934827) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/4] [e2e] › e2e/tabs.spec.ts:96:1 › arrows move focus, Enter selects; every navigation key stays in the list — no jog
+[1A[2K[2/4] [e2e] › e2e/tabs.spec.ts:138:1 › a TAPPED tab draws no ring after a key; a navigation key brings the ring (machine day M3)
+[1A[2K[3/4] [e2e] › e2e/tabs.spec.ts:157:1 › a TAPPED strip button draws no ring through a jog key: a navigation key that moves no focus (Fable on R583)
+[1A[2K[4/4] [e2e] › e2e/tabs.spec.ts:362:1 › R584: pointer, jog key release, later focus, Tab and Shift-Tab keep distinct focus modes
+[1A[2K  4 passed (7.7s)

@@ -1,0 +1,116 @@
+gateway.py
+2194:             # No edge while no program is proven (the load window, an
+2195:             # unresolved change): a parse there would read the old path under
+2196:             # the new generation and turn the real load into a restart.
+2197:             _pid = st.program_id
+2198:             _pub_active = bool(_pid) and _pid == _bulk.published_program
+2199:             file_changed = preview_file_changed(st.active_file, _cur_mtime, _bulk.last_file, _bulk.last_mtime,
+2200:                                                 _pid, _bulk.published_program)
+2201:             # reparse_pending: an operator Reparse that arrived during an
+2202:             # in-flight parse (or any Reparse — the flag is the request,
+2203:             # the cache keys are no longer cleared for it).
+2204:             _now = time.monotonic()
+2205:             _bulk.rotary_hold = rotary_hold_update(_bulk.rotary_hold, st.rotary_abc, _now)
+2206:             _fe = preview_file_edge_action(
+2207:                 file_changed, _bulk.reparse_pending, _bulk.refresh_running,
+2208:                 _bulk.inflight, st.active_file if st.program_id else None, _cur_mtime)
+2209:             _rw = _restart_wait(st, file_changed) if _fe == "schedule" else None
+2210:             if _rw is not None:
+
+gateway.py
+2330:                 bool(st.active_file)
+2331:                 and _pub_active   # (the active program's own publication — P2b-F1-1)
+2332:                 and not _bulk.refresh_running
+2333:                 and _bulk.preview_available()
+2334:                 and _bulk.published_schema != PREVIEW_SCHEMA
+2335:                 and _bulk.schema_reparse_attempted != (_bulk.last_file, _bulk.last_mtime)
+2336:             ):
+2337:                 _bulk.schema_reparse_attempted = (_bulk.last_file, _bulk.last_mtime)
+2338:                 _trace.emit("gcode.schema_stale_reparse", level="warn",
+2339:                             published=_bulk.published_schema, expected=PREVIEW_SCHEMA)
+2340:                 _bulk.schedule_refresh(st.active_file, "schema", _spawn_preview_task, program_id=st.program_id)
+2341:             elif st.active_file and _pub_active and midrun_table_gate_open(   # (the file, and its own publication — P2b-F1-1)
+2342:                 # Mid-run tool-table edge (operator 2026-09-29): the program
+2343:                 # measured a tool (T13 M600 → G10 L1) and goes on cutting —
+2344:                 # the idle edge below never gets its turn before M2, so the
+2345:                 # preview stayed muted on the old length for the whole run.
+2346:                 # Re-parse NOW with the published parse's start state
+2347:                 # PINNED (bulk_pipeline.pinned_ctx) and the table read live,
+2348:                 # niced; only the table signals count (evaluate_tlo_drift
+
+gateway.py
+2372:                     _bulk.schedule_refresh(st.active_file, "midrun:" + _mdrift,
+2373:                                            _spawn_preview_task, pinned=True,
+2374:                                            run=_run_for_pin(st.active_file), program_id=st.program_id)
+2375:                 elif _mact == "stale" and _mdrift and _mwhy:
+2376:                     # No faithful re-parse before idle: the viewer keeps the
+2377:                     # path muted and says why (MR-I04).
+2378:                     _bulk.mark_table_stale(_mdrift, _mwhy)
+2379:             elif (
+2380:                 # TLO drift edge (W2 P4): the per-line limit flags bake the
+2381:                 # parse-time tool table, so a toolsetter re-measure after
+2382:                 # load leaves them stale (11,532 false Z-max flags live).
+2383:                 # Idle-gated — never reparse under a run (the client's
+2384:                 # parse_tlos hint covers that window) — and debounced to one
+2385:                 # check per 2 s so MDI/touch-off sequences settle first.
+2386:                 # The rotary / kins / WCS-offset edges below share this
+2387:                 # gate. They used to sit under `published_tlo is not None`
+2388:                 # too, so a payload whose __TLO__ line was absent or
+2389:                 # malformed never re-seeded its rotary pose at all.
+2390:                 st.active_file and _pub_active and drift_gate_open(   # (drift of the active program's own publication — P2b-F1-1)
+2391:                     st.active_file, _bulk.refresh_running, _bulk.preview_available(),
+2392:                     st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
+2393:                     time.monotonic() - _bulk.tlo_check_ts)
+2394:                 # P2b-3: no input action held or observed, all clients, and
+
+gateway.py
+2480:                                             reason=_wdrift)
+2481:                                 _drift = _wdrift
+2482:                             elif _wdrift is None or not _wsettled:
+2483:                                 # Soft-limit window drift (2026-09-12): the
+2484:                                 # payload's per-line records and per-vertex
+2485:                                 # outside flags were checked against the
+2486:                                 # LIVE joint window at parse time; a runtime
+2487:                                 # window change (ini.N.* pins) makes both
+2488:                                 # stale. Fires only for a live-sourced
+2489:                                 # window, so it cannot loop.
+2490:                                 _ldrift = evaluate_limits_drift(
+2491:                                     _bulk.published_limits, st.joint_limits,
+2492:                                     _axes_from_mask(int(getattr(st, "axis_mask", 0) or 0)))
+2493:                                 if _ldrift:
+2494:                                     _trace.emit("gcode.reparse_limits_drift",
+2495:                                                 reason=_ldrift)
+2496:                                     _drift = _ldrift
+2497:                 elif _drift:
+2498:                     _trace.emit("gcode.reparse_tlo_drift", reason=_drift,
+2499:                                 tool=st.tool_number)
+2500:                 # The toolsetter basis (M600 plan, section 2): read the values
+2501:                 # back once while unconfirmed, re-parse when they changed.
+2502:                 _ts_reason = _ts_poll(st)
+2503:                 if not _drift and _ts_reason:
+2504:                     _drift = _ts_reason
+2505:                     _trace.emit("gcode.reparse_toolsetter", version=_ts_basis_version)
+2506:                 if _drift:
+
+bulk_pipeline.py
+1071:             _basis = (ctx_digest({**{k: v for k, v in ctx.items() if k != "verify_against"},
+1072:                                   "wcs_off": _seed_wcs, "rotary_seed": _seed_rot,
+1073:                                   "tlo_seed": _tlo_seed}) or "")[:12]
+1074:             self.inflight = {
+1075:                 "job": _job, "basis": _basis, "gen": _gen_at, "program_id": _job_pid,
+
+gcode_parse_worker.py
+722:     axis_limits = read_axis_limits(ini.find, s.axis_mask)
+723:     # The LIVE joint window (2026-09-12) — what motion actually enforces —
+724:     # when STAT carries it; the INI file's window is the offline fallback.
+725:     # Which one was used rides a stderr line for the gateway's limits
+726:     # drift edge (a runtime window change reparses; a persistent INI-vs-
+727:     # live difference never loops because the live window IS the source).
+728:     _live_lims = live_joint_limits(getattr(s, "joint", None), getattr(s, "axis_mask", 0))
+729:     _limits_source = "ini"
+730:     if _live_lims:
+731:         axis_limits = _live_lims
+732:         _limits_source = "live"
+733:     print("__LIMITS__\t" + json.dumps({"source": _limits_source,
+734:                                        "limits": {k: list(v) for k, v in axis_limits.items()}}),
+735:           file=sys.stderr, flush=True)

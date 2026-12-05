@@ -1,0 +1,60 @@
+{
+  "scope": "Offline native interpreter, artificial nonmoving programs; no controller connection; literal plan quiet counter model, not built product code",
+  "module": "/usr/lib/python3/dist-packages/gcode.cpython-313-aarch64-linux-gnu.so",
+  "rows": [
+    {
+      "case": "assignments",
+      "result": "harness stopped at third check_abort",
+      "ticks": [
+        {
+          "elapsed_s": 1.8690970400348306,
+          "canon_calls_since_previous": 1,
+          "segments": 0,
+          "quiet_ticks_if_any_canon_resets": 0
+        },
+        {
+          "elapsed_s": 3.869100230745971,
+          "canon_calls_since_previous": 0,
+          "segments": 0,
+          "quiet_ticks_if_any_canon_resets": 1
+        },
+        {
+          "elapsed_s": 5.869097434915602,
+          "canon_calls_since_previous": 0,
+          "segments": 0,
+          "quiet_ticks_if_any_canon_resets": 2
+        }
+      ],
+      "next_line_calls": 1,
+      "set_feed_rate_calls": 0,
+      "segments": 0
+    },
+    {
+      "case": "feed_rates",
+      "result": "harness stopped at third check_abort",
+      "ticks": [
+        {
+          "elapsed_s": 1.999905384145677,
+          "canon_calls_since_previous": 4353873,
+          "segments": 0,
+          "quiet_ticks_if_any_canon_resets": 0
+        },
+        {
+          "elapsed_s": 3.9999049082398415,
+          "canon_calls_since_previous": 4279790,
+          "segments": 0,
+          "quiet_ticks_if_any_canon_resets": 0
+        },
+        {
+          "elapsed_s": 5.999904903117567,
+          "canon_calls_since_previous": 4318712,
+          "segments": 0,
+          "quiet_ticks_if_any_canon_resets": 0
+        }
+      ],
+      "next_line_calls": 6476188,
+      "set_feed_rate_calls": 6476187,
+      "segments": 0
+    }
+  ]
+}

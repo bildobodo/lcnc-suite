@@ -1,0 +1,47 @@
+
+Running 1 test using 1 worker
+
+[1A[2K(node:935317) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:935317) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/1] [e2e] › e2e/tabs.spec.ts:157:1 › a TAPPED strip button draws no ring through a jog key: a navigation key that moves no focus (Fable on R583)
+[1A[2K  1) [e2e] › e2e/tabs.spec.ts:157:1 › a TAPPED strip button draws no ring through a jog key: a navigation key that moves no focus (Fable on R583) 
+
+    Error: ArrowRight: no ring — the keyboard moved no focus
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m"none"[39m
+    Received: [31m"solid"[39m
+
+      165 |     await expect(btn, `${key} moved no focus`).toBeFocused();
+      166 |     expect(await btn.evaluate(b => b.matches(":focus-visible")), `${key}: the browser counts it as keyboard focus`).toBe(true);
+    > 167 |     expect(await ring(), `${key}: no ring — the keyboard moved no focus`).toBe("none");
+          |                                                                           ^
+      168 |   }
+      169 | });
+      170 |
+        at /tmp/r584-review/lcnc-webui/e2e/tabs.spec.ts:167:75
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../browser-results/tabs-a-TAPPED-strip-button-e718f-ves-no-focus-Fable-on-R583--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../browser-results/tabs-a-TAPPED-strip-button-e718f-ves-no-focus-Fable-on-R583--e2e/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../browser-results/tabs-a-TAPPED-strip-button-e718f-ves-no-focus-Fable-on-R583--e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../browser-results/tabs-a-TAPPED-strip-button-e718f-ves-no-focus-Fable-on-R583--e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/tabs.spec.ts:157:1 › a TAPPED strip button draws no ring through a jog key: a navigation key that moves no focus (Fable on R583) 

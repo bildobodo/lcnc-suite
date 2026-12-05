@@ -1,0 +1,155 @@
+{
+  "config": {
+    "configFile": "/tmp/r584-review/lcnc-webui/r584.config.ts",
+    "rootDir": "/tmp/r584-review/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "935304-1796505465225",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r584-review/browser-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "935304-1796505465225",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r584-review/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/tabs\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r584-review/browser.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "tabs.spec.ts",
+      "file": "tabs.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a TAPPED strip button draws no ring through a jog key: a navigation key that moves no focus (Fable on R583)",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 1857,
+                  "error": {
+                    "message": "Error: ArrowRight: no ring — the keyboard moved no focus\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"none\"\u001b[39m\nReceived: \u001b[31m\"solid\"\u001b[39m",
+                    "stack": "Error: ArrowRight: no ring — the keyboard moved no focus\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"none\"\u001b[39m\nReceived: \u001b[31m\"solid\"\u001b[39m\n    at /tmp/r584-review/lcnc-webui/e2e/tabs.spec.ts:167:75",
+                    "location": {
+                      "file": "/tmp/r584-review/lcnc-webui/e2e/tabs.spec.ts",
+                      "column": 75,
+                      "line": 167
+                    },
+                    "snippet": "  165 |     await expect(btn, `${key} moved no focus`).toBeFocused();\n  166 |     expect(await btn.evaluate(b => b.matches(\":focus-visible\")), `${key}: the browser counts it as keyboard focus`).toBe(true);\n> 167 |     expect(await ring(), `${key}: no ring — the keyboard moved no focus`).toBe(\"none\");\n      |                                                                           ^\n  168 |   }\n  169 | });\n  170 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r584-review/lcnc-webui/e2e/tabs.spec.ts",
+                        "column": 75,
+                        "line": 167
+                      },
+                      "message": "Error: ArrowRight: no ring — the keyboard moved no focus\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"none\"\u001b[39m\nReceived: \u001b[31m\"solid\"\u001b[39m\n\n  165 |     await expect(btn, `${key} moved no focus`).toBeFocused();\n  166 |     expect(await btn.evaluate(b => b.matches(\":focus-visible\")), `${key}: the browser counts it as keyboard focus`).toBe(true);\n> 167 |     expect(await ring(), `${key}: no ring — the keyboard moved no focus`).toBe(\"none\");\n      |                                                                           ^\n  168 |   }\n  169 | });\n  170 |\n    at /tmp/r584-review/lcnc-webui/e2e/tabs.spec.ts:167:75"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T21:17:45.541Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r584-review/browser-results/tabs-a-TAPPED-strip-button-e718f-ves-no-focus-Fable-on-R583--e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r584-review/browser-results/tabs-a-TAPPED-strip-button-e718f-ves-no-focus-Fable-on-R583--e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r584-review/browser-results/tabs-a-TAPPED-strip-button-e718f-ves-no-focus-Fable-on-R583--e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r584-review/lcnc-webui/e2e/tabs.spec.ts",
+                    "column": 75,
+                    "line": 167
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "58bda22211c26f1298af-b29c2b077db6fbd2120f",
+          "file": "tabs.spec.ts",
+          "line": 157,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-05T21:17:45.228Z",
+    "duration": 2448.849,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

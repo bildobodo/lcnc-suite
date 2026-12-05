@@ -1,0 +1,46 @@
+{
+  "review": "R584",
+  "at": "2026-12-05T21:21:25.829992+00:00",
+  "base": "3f367203e1e9b2176e50e75462d4e1e36edd386f",
+  "head": "8abea8321cc6e2bf8fef373551c50d4f1fe209f5",
+  "candidate_status": "",
+  "candidate_modified": false,
+  "build": "Fresh git archive; Vite candidate build PASS, old focus module Vite rebuild PASS; no vue-tsc fallback",
+  "unit": {
+    "numTotalTests": 10,
+    "numPassedTests": 10,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser_green": {
+    "startTime": "2026-12-05T21:17:31.482Z",
+    "duration": 7714.423,
+    "expected": 4,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "browser_red": {
+    "startTime": "2026-12-05T21:17:45.228Z",
+    "duration": 2448.849,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "red_cause": "Old focus module: ArrowRight retains focused Tool Table button but computed outline is solid, expected none",
+  "parser_scope": "Offline gcode module 2.9.4; artificial programs and variable file in /tmp; test driver aborts at third check_abort; no running LinuxCNC connection",
+  "plan_analysis": "Literal v3 wording, no M1 implementation exists; first-failure model uses existing pure helper and publication preconditions from source",
+  "heavy_lock": "All build/browser/native offline probes under official heavy_lock.py, completed and released",
+  "verdicts": {
+    "package_A_addendum": "agreement",
+    "M1_v3": "findings"
+  },
+  "findings": [
+    "MT583-01 rest: quiet interval must not reset on non-path Canon callbacks",
+    "MT583-02 rest A: path+mtime suppression makes full basis check unreachable before first publication",
+    "MT583-02 rest B: current trace basis omits the live limits among promised invalidators"
+  ],
+  "deferred": "Physical touch hold/swipe at the panel remains explicitly owed; not simulated as physical proof",
+  "no_merge_or_promotion": true
+}

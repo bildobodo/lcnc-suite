@@ -1,0 +1,222 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 47c9f4e7..0dee5c9e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -85,7 +85,7 @@ One line per module: what it is and the rule that matters when you touch it. The
+ - The strip: `SafetyStrip.vue` (buttons named for the NEXT action; the E-Stop acts on the PRESS — each press its own gesture per pointer: an E-Stop press acts at once and its click is consumed, a Reset needs a press that BEGAN on Reset, a held Enter's repeats do nothing; the active codes one button; at the strip's left in every state; portrait folds its machine info only where a helper would not fit with it — `safetyFold.ts`), `JogStrip.vue` (rotary axes half a column in landscape; the step a direct choice; the block owns its focus), `SetupStrip.vue` + `SetupActions.vue` + `setupLayout.ts` (the arrangement by axis count: landscape has six rows and pays for width — the axes in columns of up to six, the actions as ONE block under the last column, beside the axes or in rows under them (TWP up to six axes); portrait as one list; the WCS title on the Setup line, a long frame chip runs out to the left — the section never widens with a state; axis actions as symbols, named for the action), `OverridesStrip.vue`, `SpindleStrip.vue` (the RPM field is the preselection, free in every state; the commanded speed in the head while turning), `ToolStrip.vue` (the row's rest up to `--strip-tool-max-w` 360 px, operator 2026-12-05; the Tool Table button carries the shortcut glyph of the Sim link; read-only; whether the spindle tool's own offset is in effect is its own row, "In effect"; landscape: at least `--strip-tool-w` 224 px and the REST of the row — the strip's two ends even, Tool's room above its minimum is the strip's reserve; under the head ONE scroll area — the read failure, its Retry and the rows — whose last card reaches its bottom). The strip FITS at 1920 px with one to three linear axes (X, XY, XYZ, no kinematics choice) in touch and desktop sizes, the ends even, Tool ≥ 24 px above its minimum, every section one width in every state (`strip-fit.spec`, Chromium and the Firefox core); a rotary axis, a kinematics choice or more axes keep scrolling (plan leiste-tastatur, operator 2026-11-16).
+ - `ToolsetterSettings.vue` + `g30Form.ts` — the toolsetter form and the G30 draft; a reply applies only to what its request was sent under.
+ - `useAxes.ts` — the ONE axis set (from `viewer_init.axes`); never hardcode axis letters or positions.
+-- Others: `GamepadLiveInput.vue`, `DebugTab.vue`, `gcodeReference.ts`, `interpolation.ts`, `toolsetterVars.ts`, `dragScroll.ts` (one state per pointer, ONE window release watcher), `edgeWorker.ts`, `releaseClick.ts` (a touch press acts on its RELEASE however long it was — the panel's Chromium gives no click after a long press; once, never twice, kept per pointer; a press the scroll owner took over — `dragScroll`'s threshold —, moved past the slop, slid off or cancelled acts nowhere and the browser's click of it is swallowed (`[press] refused` on the console); a `:disabled` control gets no click; a control that owns its press — a hold, a jog direction, the E-Stop — carries `data-press-owned`), `touchDetect.ts` (`touchInput` — the input behaviour: inputmode none, tap not hover — at the first touch's pointerdown; `isTouchDevice` + `html.touch-device` — the sizes — once that press has ended; no context menu on a long press), `focusModality.ts` (`html.pointer-focus`: the ring only after a keyboard navigation, M3), `useGamepad.ts`, `useJogPointers.ts`, `ws/bulkData.ts` (wire types), `ws/telemetry.ts` (best effort, a loss COUNTED — a refused POST, a non-2xx, the gateway's refusal, a refused beacon — and reported ONCE in front of the next batch as `telemetry.dropped` — a report in flight is out of the count, back in only if its batch is lost), `stallWindow.ts` (`browser.stall` on EVERY page: gaps in viewerPerf's timer observation past the hold limit 150 ms, binned 150/250/500/1000, hidden time excluded, long tasks apart and absent where unsupported; a row per window with a stall, else per 30 s, chained by `seq`), `guidedMarks.ts` + `actionTelemetry.ts` + `viewer/collisionProgress.ts` (the guided acceptance's PASSIVE rows on the perf rows' clock — camera gestures from real changes, dialogs, the adopted simulation, Start/Pause/Resume/Abort with the adopted effect status, each collision instance's own words and clock exchange; every emit swallowed, called after the send: never delays a stop — docs/architecture/trace-and-forensics.md).
++- Others: `GamepadLiveInput.vue`, `DebugTab.vue`, `gcodeReference.ts`, `interpolation.ts`, `toolsetterVars.ts`, `dragScroll.ts` (one state per pointer, ONE window release watcher), `edgeWorker.ts`, `releaseClick.ts` (a touch press acts on its RELEASE however long it was — the panel's Chromium gives no click after a long press; once, never twice, kept per pointer; a press the scroll owner took over — `dragScroll`'s threshold —, moved past the slop, slid off or cancelled acts nowhere and the browser's click of it is swallowed (`[press] refused` on the console); a `:disabled` control gets no click; a control that owns its press — a hold, a jog direction, the E-Stop — carries `data-press-owned`), `touchDetect.ts` (`touchInput` — the input behaviour: inputmode none, tap not hover — at the first touch's pointerdown; `isTouchDevice` + `html.touch-device` — the sizes — once that press has ended; no context menu on a long press), `focusModality.ts` (`html.pointer-focus`: the ring only when the keyboard moved focus, M3), `useGamepad.ts`, `useJogPointers.ts`, `ws/bulkData.ts` (wire types), `ws/telemetry.ts` (best effort, a loss COUNTED — a refused POST, a non-2xx, the gateway's refusal, a refused beacon — and reported ONCE in front of the next batch as `telemetry.dropped` — a report in flight is out of the count, back in only if its batch is lost), `stallWindow.ts` (`browser.stall` on EVERY page: gaps in viewerPerf's timer observation past the hold limit 150 ms, binned 150/250/500/1000, hidden time excluded, long tasks apart and absent where unsupported; a row per window with a stall, else per 30 s, chained by `seq`), `guidedMarks.ts` + `actionTelemetry.ts` + `viewer/collisionProgress.ts` (the guided acceptance's PASSIVE rows on the perf rows' clock — camera gestures from real changes, dialogs, the adopted simulation, Start/Pause/Resume/Abort with the adopted effect status, each collision instance's own words and clock exchange; every emit swallowed, called after the send: never delays a stop — docs/architecture/trace-and-forensics.md).
+ - `viewer/` — `programZero.ts` (program-zero markers through the machine chain), `kins.ts` (the ONE kinematics boundary — never inline letter mapping), `machineAssetCache.ts` / `geometryCache.ts` (STL caches), `disposal.ts`, `viewerContext.ts`, `labelFont.ts` (every troika label sets the bundled font), `lineIndex.ts` (typed arrays — no per-line Maps), `colJobKey.ts` (the collision job's key — an explicit exclusion list; a run reuses a finished idle main result only under an equal key), the toolpath / backplot / surface controllers, `partFrameWorker.ts`; the simulation modules are under "3D Machine Model, Preview and Simulation".
+ 
+ ### Main Tabs
+@@ -355,7 +355,7 @@ The rules in short. The full form of each pattern — measured values, the specs
+ - **Spacing tokens** — `--gap-micro` 2 / `--gap-tight` 4 / `--gap-controls` 8 / `--gap-section` 12 / `--gap-panel` 20 px for every gap; padding inside controls stays hardcoded; at least `--gap-tight` between clickable elements.
+ - **Opacity tokens** — `--opacity-subtle` 0.3, `--opacity-disabled` 0.4, `--opacity-muted` 0.6, `--opacity-secondary` 0.8; never a literal (keyframes excepted); opacity is for disabled controls and decoration, never for a text someone reads.
+ - **Control height** — ONE height per density: `--control-h` (32 px desktop, 44 px touch) for fields, tabs and md text buttons; an AREA (`.strip`, `.dataTable`, `.macroBar`, `.denseArea`) redefines it to `--control-h-compact` (28 / 36). A scrolling table keeps its scrollbar's room (`scrollbar-gutter: stable`). Never a per-control padding for height.
+-- **Focus ring** — ONE ring: `:focus-visible` draws `2px solid var(--focus-ring)` outside (`outline-offset: 4px`), a FIELD draws it inside (`-2px`). Selection never uses the ring. A control draws it only after a keyboard NAVIGATION (`focusModality.ts`: a real press sets `html.pointer-focus`, Tab / arrows / Home / End / Page keys clear it — a tapped tab draws no ring when a shortcut key follows, M3); a field keeps its ring.
++- **Focus ring** — ONE ring: `:focus-visible` draws `2px solid var(--focus-ring)` outside (`outline-offset: 4px`), a FIELD draws it inside (`-2px`). Selection never uses the ring. A control draws it only when the keyboard MOVED focus (`focusModality.ts`: a real press sets `html.pointer-focus`; a Tab / arrow / Home / End / Page key marks itself pending and the `focusin` it causes clears the class — a tapped tab draws no ring when a shortcut or jog key follows, M3); a field keeps its ring.
+ - **Non-text contrast** — what identifies an active control holds 3 : 1 against its neighbour (switch edge `--control-edge`, checked knob `--control-knob-on`, slider thumbs `--fg`).
+ - **Motion and forced colours** — a pulse or flash moves a BACKGROUND, never the words; `prefers-reduced-motion` stops them; under `forced-colors` a selection takes `SelectedItem`. Every flash runs on ONE clock (`flashClock.ts`).
+ - **UI font** — the app SHIPS Inter and JetBrains Mono (`src/assets/fonts/`, first in `--font-sans` / `--font-mono`); every troika `Text` sets `font = LABEL_FONT_URL` (without it troika fetches fonts from a CDN at run time).
+diff --git a/docs/architecture/frontend-modules.md b/docs/architecture/frontend-modules.md
+index 7efda941..73767b24 100644
+--- a/docs/architecture/frontend-modules.md
++++ b/docs/architecture/frontend-modules.md
+@@ -95,7 +95,7 @@
+ - `edgeWorker.ts` — Web Worker for Three.js edge geometry computation
+ - `useAxes.ts` — Single source for the machine's axis set (from `viewer_init.axes`): entries {letter,index,kind}, primary/abc/uvw groups, by-letter index resolvers. Never hardcode axis positions or letter sets in components.
+ - `releaseClick.ts` — a touch/pen press acts on its RELEASE however long it was (machine day 2026-11-21, F12, plan P1a): the panel's Chromium dispatches no click after a long-press gesture. A pure `ReleaseTracker` (unit-tested) plus ONE set of capture listeners on the document (`installReleaseClick`, main.ts): a press that began and ended on the same click control (`button`, `[role=button|tab|radio|…]`, a label, a checkbox), within 10 px and not cancelled, gets its click — at the release after the long-press `contextmenu`, else after 120 ms without the browser's own of that pointer (any press length — a second finger's tap gets no browser click); that pointer's late browser click before its next press is swallowed (never a keyboard activation or another pointer's click — Codex R420). A press `dragScroll.ts` took over at its threshold (`noteScrollGesture`), moved past the slop, slid off or was cancelled acts nowhere, its browser click swallowed (`[press] refused` on the console for a move or slide-off); `dragScroll.ts` keeps ONE state per pointer (only the first past the threshold moves the container) and ONE window release watcher (`initDragScroll`/`stopDragScroll`, a stop ends the presses in flight, a stopped service books none — Codex R422/R423); a `:disabled` control gets no click, its explanation wrapper takes the press. The click it gives is a pointer `click` event from that pointer at the release point (detail 1). Controls that own their press carry `data-press-owned` (MachineBtn keeps the caller's mark): holds, the jog directions, the E-Stop while it reads E-Stop (SafetyStrip).
+-- `focusModality.ts` — the focus ring only after a keyboard navigation (M3): a trusted pointerdown sets `html.pointer-focus`, a trusted Tab / arrow / Home / End / Page key clears it; style.css takes the ring off controls (never fields) while it is set.
++- `focusModality.ts` — the focus ring only when the keyboard MOVED focus (M3): a trusted pointerdown sets `html.pointer-focus`; a trusted Tab / arrow / Home / End / Page key marks itself pending and the `focusin` it causes clears the class (keyup or a press drops the mark — a jog key that moves no focus keeps the ring off); style.css takes the ring off controls (never fields) while it is set. `modalityStep` is the pure state step.
+ - `touchDetect.ts` — two flags by FUNCTION: `touchInput` — the input behaviour (MachineInput's and CodeEditor's `inputmode="none"`, the keyboard glyph's absence, the tool table's tap instead of hover) — set at the first touch's pointerdown, before its tap focuses a field (Codex R231 LO-01: deferred with the sizes, a first touch into the MDI line focused it without `inputmode="none"`); `isTouchDevice` + `html.touch-device` — the SIZES (the CSS touch layer, the code panel's line height) — set once that touch's press has ENDED (`pressHolds`, inputSession.ts; leftovers package 2026-10-29 — the switch to touch sizes re-laid the strip out under the finger that showed the touch: a first hold on Home X ended beside it), and refuses the browser's context menu on touch everywhere but in editable text: Chromium ends a LONG PRESS with `contextmenu`, and a hold that just fired re-renders into its `.btnTip` wrapper (busy latch) where the hold's own handler is not — the menu opened after the action (operator, real machine 2026-09-26). A mouse right click on a desktop keeps the menu. The body sets `-webkit-tap-highlight-color: transparent` (inherited): Chromium's grey tap box flashed over sliders and the view cube.
+ - `useGamepad.ts` — Gamepad polling composable (analog sticks + buttons; X/Y/Z resolved by letter). Since P1b (the jog lease) ONE input owner per stick — the left stick moves X and Y, the right stick Z — from leaving rest to returning, with ONE lease: an axis joining is a `jog_cont` under it, an axis leaving or reversing ONE `jog_change` (its stop, then its new jog), the stick at rest its `jog_lease_end`; each D-pad direction is its own gesture and lease. An owner whose lease ended from outside (expired, refused, the connection) or by an explicit stop (the dead man, a closed gate, App's stop of every jog) is SPENT until it was at rest — a D-pad direction until released (a start needs a new press). Per poll the releases, the rests and the dead man go before any start. The Z modifier starts nothing itself.
+ - `useJogPointers.ts` — Jogging pointer event management composable
+diff --git a/docs/architecture/ui-patterns.md b/docs/architecture/ui-patterns.md
+index 09568e7c..4d6efbc8 100644
+--- a/docs/architecture/ui-patterns.md
++++ b/docs/architecture/ui-patterns.md
+@@ -4,7 +4,7 @@
+ > The entries record each rule with the reason and the review round that set it.
+ 
+ - **No hardcoded visual styles** — never invent custom font-size, padding, border-radius, colors, opacity, or font-family for new elements. Always inherit from the nearest parent class or global base styles in `style.css`. New CSS should only override layout properties (flex, width, text-align). If a visual style doesn't exist, extend the existing class hierarchy or global base — never create one-off overrides. For color semantics: machine active states use `--ok` (green), form controls (toggles, radios, checkboxes) use `--info` (blue), danger/abort uses `--danger`, warnings use `--warn` — as FILLS, borders and tints; a TEXT or state glyph in that state reads its `-text` role (`--ok-text`, `--warn-text`, `--danger-text`, `--info-text`, `--accent-text`), muted text `--fg-muted` (see Text roles).
+-- **Focus ring** — ONE keyboard ring (design wave D3, UI-K12): `:focus-visible` on buttons, selects, checkboxes, radios, `[role="button"]` and sliders (`outline-offset: 4px` — the 6 px track sits inside its box) draws `2px solid var(--focus-ring)` — its own role per theme, ≥ 3 : 1 on bg, panel and button (`--info` was 2.9 : 1 on white; design wave D8a). A FIELD (`.inputField`, `textarea`) draws it INSIDE, over its edge (`outline-offset: -2px`): outside it was cut off wherever a field sits flush with a scroller's edge — the MDI line, the Tools search, the probe forms (live look 2026-10-01; `layout.spec` focuses every field in every side tab and requires its whole ring inside every clipping ancestor). Selection never uses the ring (tabs show it by shape). The ring follows the input that last MOVED focus (machine day 2026-12-05, M3): Chromium starts matching `:focus-visible` on a control focused by a tap as soon as any key is pressed — the operator tapped a tab, pressed a key for a shortcut and a blue ring appeared. `focusModality.ts` sets `html.pointer-focus` at a trusted pointerdown and clears it at a trusted navigation key (Tab, the arrows, Home / End, Page Up / Down); while it is set, style.css takes the ring off buttons, selects, `[role="button"]`, checkboxes, radios, sliders, `.btnTip` and the "?". Any other key (Space, Enter, a shortcut) changes nothing; a field keeps its ring in every case (it shows where typing goes). `tabs.spec` taps a tab, presses F2 (the browser now counts it as `:focus-visible`), finds no ring, and finds it on the next tab after ArrowRight.
++- **Focus ring** — ONE keyboard ring (design wave D3, UI-K12): `:focus-visible` on buttons, selects, checkboxes, radios, `[role="button"]` and sliders (`outline-offset: 4px` — the 6 px track sits inside its box) draws `2px solid var(--focus-ring)` — its own role per theme, ≥ 3 : 1 on bg, panel and button (`--info` was 2.9 : 1 on white; design wave D8a). A FIELD (`.inputField`, `textarea`) draws it INSIDE, over its edge (`outline-offset: -2px`): outside it was cut off wherever a field sits flush with a scroller's edge — the MDI line, the Tools search, the probe forms (live look 2026-10-01; `layout.spec` focuses every field in every side tab and requires its whole ring inside every clipping ancestor). Selection never uses the ring (tabs show it by shape). The ring follows the input that last MOVED focus (machine day 2026-12-05, M3): Chromium starts matching `:focus-visible` on a control focused by a tap as soon as any key is pressed — the operator tapped a tab, pressed a key for a shortcut and a blue ring appeared. `focusModality.ts` sets `html.pointer-focus` at a trusted pointerdown; a trusted navigation key (Tab, the arrows, Home / End, Page Up / Down) only marks itself PENDING, and the `focusin` it causes clears the class — its keyup or a press drops the mark. A navigation key that moves no focus keeps the ring off: the arrows and Page keys are also the jog keys (Fable on R583: a tapped strip button drew the ring at the first keyboard jog). While the class is set, style.css takes the ring off buttons, selects, `[role="button"]`, checkboxes, radios, sliders, `.btnTip` and the "?". Any other key (Space, Enter, a shortcut) changes nothing; a field keeps its ring in every case (it shows where typing goes). `tabs.spec` taps a tab, presses F2 (the browser now counts it as `:focus-visible`), finds no ring, and finds it on the next tab after ArrowRight; it taps the strip's Tool Table and presses ArrowRight and PageDown — focus stays, no ring (red with the first form, which cleared the class at the key).
+ - **Non-text contrast** (viewer contrast plan V5, WCAG 1.4.11) — what identifies an ACTIVE control holds 3 : 1 against what lies next to it: a switch (`input.toggle`) carries an inset `--control-edge` in both states (the off track sat at 1.3 : 1) and its checked knob is `--control-knob-on` (the light knob sat at 2.4 : 1 on the dark themes' `--info`); slider thumbs are `--fg`. `contrast.spec`'s non-text pass checks cards (edge or body on the scene), switches (edge or track on the panel, knob on the track), button glyphs, and slider thumbs from RENDERED pixels (found along the axis — the thumb overflows a thin track's box) in the viewer (simulation off and on), the strip and Settings, five themes.
+ - **Motion and forced colours** (design wave D8) — a pulse or flash moves a BACKGROUND, never the words (`banner-pulse`, `pulse-warn`: they faded the whole box to 50 %); `prefers-reduced-motion: reduce` stops every pulse and flash and leaves the state as a static fill, and the banner's fade-in is dropped (a new animation adds its own reduce rule after its base rule); under `forced-colors: active` a selection takes `SelectedItem` / `SelectedItemText` (Btn.vue `.b.selected`), the state banner an outline — backgrounds and shadows are dropped there. Every FLASH runs on ONE clock (`flashClock.ts`, operator 2026-10-05): a shared `--flash-duration` fixes the rate, never the phase — a CSS animation starts when its own element starts flashing, and the banner flashes from the safety trip (or a lost connection) a status before the E-Stop state lights the button's Reset; one `animationstart` listener puts every `flash-` animation on the document timeline (`startTime = 0`), so every flash of one duration is in step whatever started first (pulses, transitions and the fade untouched). `appearance.spec` pins all four (the flash: trip first, E-Stop 300 ms later — one start, banner on ⇔ button on at every sample).
+ - **Control height** (design wave D4, UI-K03) — ONE height per density: `--control-h` (32 px desktop, 44 px touch — operator decision 2026-09-26) for fields (`.inputField`: input and select), TabNav tabs and the md TEXT buttons of the side pane and dialogs (Btn.vue `.b.md` — not the icon buttons: a dialog's X keeps the header's line box); `--control-h-compact` (28 / 36 px) is an AREA's choice — `.strip`, `.dataTable`, `.macroBar` and `.denseArea` redefine `--control-h` to it, so every control inside follows. A scrolling table list (`.dataTable.scroll-thin`: Tools, Macros, the message center, the G-code reference, the Simulation tab) keeps its scrollbar's room whether or not it overflows (`scrollbar-gutter: stable`): the first macro on the bar brought the macro bar in, the table started scrolling and every column moved by the bar's width (operator 2026-10-06; `macros.spec`). `.denseArea` (operator 2026-10-05: "the dropdown is very tall and its text does not need the room") is a ROW whose fields hold a short word: the search-and-filter rows (Tools, Macros, the message center, the G-code reference), the narrow pane's area select row, the Simulation tab's head and list head; a FORM keeps the full height (its fields stand together). Never a per-control padding for height (the catalog's size tiers are gone; `density: 'compact'` is only the strip DRO field's dense look). The strip's own button sizes are D6's.
+diff --git a/lcnc-webui/e2e/tabs.spec.ts b/lcnc-webui/e2e/tabs.spec.ts
+index 24615071..2ee3b6ab 100644
+--- a/lcnc-webui/e2e/tabs.spec.ts
++++ b/lcnc-webui/e2e/tabs.spec.ts
+@@ -154,6 +154,20 @@ test("a TAPPED tab draws no ring after a key; a navigation key brings the ring (
+   expect(await ring(tab("Program")), "a press takes it away again").toBe("none");
+ });
+ 
++test("a TAPPED strip button draws no ring through a jog key: a navigation key that moves no focus (Fable on R583)", async ({ page }) => {
++  await ready(page);
++  const btn = page.locator(".strip").getByRole("button", { name: /Tool Table/ });
++  const ring = () => btn.evaluate(b => getComputedStyle(b).outlineStyle);
++  await btn.click();
++  await expect(btn).toBeFocused();
++  for (const key of ["ArrowRight", "PageDown"]) {
++    await page.keyboard.press(key);   // the arrows and Page keys are also the jog keys
++    await expect(btn, `${key} moved no focus`).toBeFocused();
++    expect(await btn.evaluate(b => b.matches(":focus-visible")), `${key}: the browser counts it as keyboard focus`).toBe(true);
++    expect(await ring(), `${key}: no ring — the keyboard moved no focus`).toBe("none");
++  }
++});
++
+ test("a navigation key with a modifier on a focused tab never reaches the jog map (UI-DI06)", async ({ page }) => {
+   // The list used to return BEFORE consuming a key with Ctrl / Alt / Meta:
+   // the global map matches `e.key` alone, so Ctrl+ArrowRight on the
+diff --git a/lcnc-webui/src/focusModality.test.ts b/lcnc-webui/src/focusModality.test.ts
+index 6c98d784..290d730d 100644
+--- a/lcnc-webui/src/focusModality.test.ts
++++ b/lcnc-webui/src/focusModality.test.ts
+@@ -1,15 +1,31 @@
+ import { describe, expect, it } from "vitest";
+-import { modalityAfter, NAV_KEYS } from "./focusModality";
++import { modalityStep, NAV_KEYS, type Modality, type ModalityEvent } from "./focusModality";
+ 
+-describe("the focus ring follows the input that moved focus (M3)", () => {
+-  it("a real press takes the ring away, a navigation key brings it back, other keys change nothing", () => {
+-    expect(modalityAfter({ type: "pointerdown", isTrusted: true })).toBe(true);
+-    for (const key of NAV_KEYS) expect(modalityAfter({ type: "keydown", isTrusted: true, key }), key).toBe(false);
+-    for (const key of [" ", "Enter", "Escape", "p", "F5", "Shift"])
+-      expect(modalityAfter({ type: "keydown", isTrusted: true, key }), key).toBeNull();
++const run = (events: ModalityEvent[], s: Modality = { pointer: false, pending: false }) =>
++  events.reduce(modalityStep, s);
++const press: ModalityEvent = { type: "pointerdown", isTrusted: true };
++const down = (key: string): ModalityEvent => ({ type: "keydown", isTrusted: true, key });
++const up = (key: string): ModalityEvent => ({ type: "keyup", isTrusted: true, key });
++const focusin: ModalityEvent = { type: "focusin", isTrusted: true };
++
++describe("the focus ring follows a focus MOVE by the keyboard (M3)", () => {
++  it("a press takes the ring away; a navigation key that moves focus brings it back", () => {
++    expect(run([press]).pointer).toBe(true);
++    for (const key of NAV_KEYS) expect(run([press, down(key), focusin, up(key)]).pointer, key).toBe(false);
++  });
++  it("a navigation key that moves NO focus keeps it away — the arrows and Page keys also jog", () => {
++    expect(run([press, down("ArrowRight"), up("ArrowRight")]).pointer).toBe(true);
++    expect(run([press, down("PageDown"), up("PageDown"), focusin]).pointer, "a later focus move is not the key's").toBe(true);
++  });
++  it("other keys change nothing, even when focus moves", () => {
++    for (const key of [" ", "Enter", "Escape", "p", "F2"])
++      expect(run([press, down(key), focusin, up(key)]).pointer, key).toBe(true);
++  });
++  it("a press during a held navigation key drops its mark", () => {
++    expect(run([press, down("ArrowDown"), press, focusin]).pointer).toBe(true);
+   });
+   it("a script's synthetic event decides nothing", () => {
+-    expect(modalityAfter({ type: "pointerdown", isTrusted: false })).toBeNull();
+-    expect(modalityAfter({ type: "keydown", isTrusted: false, key: "Tab" })).toBeNull();
++    expect(run([{ type: "pointerdown", isTrusted: false }]).pointer).toBe(false);
++    expect(run([press, { type: "keydown", isTrusted: false, key: "Tab" }, focusin]).pointer).toBe(true);
+   });
+ });
+diff --git a/lcnc-webui/src/focusModality.ts b/lcnc-webui/src/focusModality.ts
+index a63865ce..0292778f 100644
+--- a/lcnc-webui/src/focusModality.ts
++++ b/lcnc-webui/src/focusModality.ts
+@@ -1,11 +1,14 @@
+-// The focus ring only after a keyboard NAVIGATION (machine day 2026-12-05,
++// The focus ring only when the keyboard MOVED focus (machine day 2026-12-05,
+ // M3). Chromium starts matching :focus-visible on a control focused by a
+ // tap as soon as ANY key is pressed — the operator tapped a tab, pressed a
+ // key for a shortcut, and a blue ring appeared on the tab. The ring now
+ // follows the input that last moved focus: a real pointer press sets
+ // `html.pointer-focus` (style.css takes the ring off buttons, tabs, choices,
+-// selects and the "?"), a navigation key — the keys that MOVE focus — clears
+-// it. Any other key (Space, Enter, a shortcut letter) leaves it as it is.
++// selects and the "?"); it is cleared only by a FOCUS MOVE that a navigation
++// key caused — the key marks itself pending, the `focusin` it causes clears
++// the class, its keyup or a press drops the mark. A navigation key that
++// moves no focus — the arrows and Page keys are also the jog keys — keeps
++// the ring off (Fable on R583: tap a strip button, jog with ArrowRight).
+ // Fields keep their ring in every case: it shows where typing goes.
+ // Only trusted input decides (a script's synthetic press changes nothing).
+ 
+@@ -14,23 +17,29 @@ export const NAV_KEYS: ReadonlySet<string> = new Set([
+ ]);
+ export const POINTER_FOCUS_CLASS = "pointer-focus";
+ 
+-/** What the class should be after this event: true = set, false = cleared,
+- *  null = unchanged. Pure, for the unit test. */
+-export function modalityAfter(ev: { type: string; isTrusted: boolean; key?: string }): boolean | null {
+-  if (!ev.isTrusted) return null;
+-  if (ev.type === "pointerdown") return true;
+-  if (ev.type === "keydown" && ev.key !== undefined && NAV_KEYS.has(ev.key)) return false;
+-  return null;
++export interface Modality { pointer: boolean; pending: boolean }
++export interface ModalityEvent { type: string; isTrusted: boolean; key?: string }
++
++/** The state after one event. Pure, for the unit test. `pointer`: the class
++ *  is set; `pending`: a navigation key is down and has not moved focus yet. */
++export function modalityStep(s: Modality, ev: ModalityEvent): Modality {
++  if (ev.type === "focusin") return s.pending ? { pointer: false, pending: s.pending } : s;
++  if (!ev.isTrusted) return s;
++  if (ev.type === "pointerdown") return { pointer: true, pending: false };
++  if (ev.type === "keydown" && ev.key !== undefined && NAV_KEYS.has(ev.key)) return { ...s, pending: true };
++  if (ev.type === "keyup") return { ...s, pending: false };
++  return s;
+ }
+ 
+ let installed = false;
+ export function initFocusModality(doc: Document = document): void {
+   if (installed) return;
+   installed = true;
++  let s: Modality = { pointer: false, pending: false };
+   const apply = (e: Event) => {
+-    const v = modalityAfter(e as Event & { key?: string });
+-    if (v !== null) doc.documentElement.classList.toggle(POINTER_FOCUS_CLASS, v);
++    const next = modalityStep(s, e as Event & { key?: string });
++    if (next.pointer !== s.pointer) doc.documentElement.classList.toggle(POINTER_FOCUS_CLASS, next.pointer);
++    s = next;
+   };
+-  doc.addEventListener("pointerdown", apply, true);
+-  doc.addEventListener("keydown", apply, true);
++  for (const t of ["pointerdown", "keydown", "keyup", "focusin"]) doc.addEventListener(t, apply, true);
+ }
+diff --git a/lcnc-webui/src/holdGuard.test.ts b/lcnc-webui/src/holdGuard.test.ts
+index 620bfd5e..d4cd3476 100644
+--- a/lcnc-webui/src/holdGuard.test.ts
++++ b/lcnc-webui/src/holdGuard.test.ts
+@@ -17,6 +17,22 @@ const MOTION_GATES = new Set([
+   "toolChangeConfirm",
+ ]);
+ 
++// The gates that admit nothing that starts motion — each with its reason. A
++// gate the catalog uses must be in exactly one of the two sets (Fable on
++// R583: a new motion gate must not pass unseen).
++const NON_MOTION_GATES: Record<string, string> = {
++  always: "reading, navigation, preselections, the jog pad's Stop",
++  armed: "protected settings and their resets, Shut down, Sim Trip",
++  abort: "a stop", pause: "a stop", spindleStop: "a stop",
++  override: "changes the speed of what already moves",
++  programLoad: "loads or unloads a program file",
++  sourceWrite: "writes a program or macro file",
++  toolTableWrite: "writes the tool table",
++  parameterRead: "the confirmed G30 read",
++  g30Capture: "a G30 draft from the current position; nothing written",
++  g30Write: "writes the G30 parameters (#5181–#5189); moves nothing",
++};
++
+ // Under a motion gate, no hold — and why.
+ const NO_HOLD: Record<string, string> = {
+   jog: "a jog runs only while it is held: the release stops it (jogGesture.ts)",
+@@ -58,9 +74,11 @@ describe("starting motion is a hold — the catalog", () => {
+     expect(stale).toEqual([]);
+   });
+ 
+-  it("MOTION_GATES names only gates the catalog uses", () => {
++  it("every gate the catalog uses is classified: motion or not, never both, none stale", () => {
+     const used = new Set<string>(Object.values(defs).map((d) => d.gate));
+-    expect([...MOTION_GATES].filter((g) => !used.has(g))).toEqual([]);
++    expect([...used].filter((g) => !MOTION_GATES.has(g) && !(g in NON_MOTION_GATES)), "unclassified").toEqual([]);
++    expect([...MOTION_GATES].filter((g) => g in NON_MOTION_GATES), "both").toEqual([]);
++    expect([...MOTION_GATES, ...Object.keys(NON_MOTION_GATES)].filter((g) => !used.has(g)), "stale").toEqual([]);
+   });
+ });
+ 

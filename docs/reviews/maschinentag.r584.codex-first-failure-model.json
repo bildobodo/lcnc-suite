@@ -1,0 +1,55 @@
+{
+  "kind": "plan-level counterexample using existing pure helper and the existing publication preconditions; no M1 implementation is claimed",
+  "rows": [
+    {
+      "changed_basis": "none",
+      "program_id": "new-program",
+      "published_program": null,
+      "preview_available": false,
+      "original_file_edge": "schedule",
+      "v3_path_mtime_shortcut": null,
+      "post_publish_drift_admission_possible": false,
+      "job_start_reachable": false
+    },
+    {
+      "changed_basis": "tool_start",
+      "program_id": "new-program",
+      "published_program": null,
+      "preview_available": false,
+      "original_file_edge": "schedule",
+      "v3_path_mtime_shortcut": null,
+      "post_publish_drift_admission_possible": false,
+      "job_start_reachable": false
+    },
+    {
+      "changed_basis": "tool_table",
+      "program_id": "new-program",
+      "published_program": null,
+      "preview_available": false,
+      "original_file_edge": "schedule",
+      "v3_path_mtime_shortcut": null,
+      "post_publish_drift_admission_possible": false,
+      "job_start_reachable": false
+    },
+    {
+      "changed_basis": "rotary_seed",
+      "program_id": "new-program",
+      "published_program": null,
+      "preview_available": false,
+      "original_file_edge": "schedule",
+      "v3_path_mtime_shortcut": null,
+      "post_publish_drift_admission_possible": false,
+      "job_start_reachable": false
+    },
+    {
+      "changed_basis": "wcs",
+      "program_id": "new-program",
+      "published_program": null,
+      "preview_available": false,
+      "original_file_edge": "schedule",
+      "v3_path_mtime_shortcut": null,
+      "post_publish_drift_admission_possible": false,
+      "job_start_reachable": false
+    }
+  ]
+}

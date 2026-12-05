@@ -1,0 +1,82 @@
+{
+  "maschinentag.r584.codex-admission-source.txt": {
+    "bytes": 7871,
+    "sha256": "ccf3fec8fc95502065c880a646ccc878a99265d4ef34182d00a6ed378faaa68a"
+  },
+  "maschinentag.r584.codex-audit.json": {
+    "bytes": 1895,
+    "sha256": "2c53e249992317af49da67f30d180350b2d16304b1156cb2cf3ebfd2ffd4339e"
+  },
+  "maschinentag.r584.codex-browser-green.json": {
+    "bytes": 5994,
+    "sha256": "ac03fd26bcc7504aea849fa3d11ff0ab02239dc4f945bfe09617564e1db51f59"
+  },
+  "maschinentag.r584.codex-browser-green.txt": {
+    "bytes": 983,
+    "sha256": "f02bb1d9033b99bf98620a20723a428d56b249f58de75aa0ada6f20f80d10658"
+  },
+  "maschinentag.r584.codex-browser-red.json": {
+    "bytes": 6447,
+    "sha256": "96a5ff0755ced3f637e3b3af30a31481e960be48bfafe0b6878eaa17e321535d"
+  },
+  "maschinentag.r584.codex-browser-red.txt": {
+    "bytes": 3112,
+    "sha256": "5e80af8782d1826d68f4b2f6202d8a68ffdcb7601d62c49b5e2ee4ee99c197a0"
+  },
+  "maschinentag.r584.codex-build-red.txt": {
+    "bytes": 2384,
+    "sha256": "16d106de656f78404ca024c9f7d91e7f9e829ec2c5080e42f6ef1a0d05f17c2e"
+  },
+  "maschinentag.r584.codex-build.txt": {
+    "bytes": 2384,
+    "sha256": "24f251a1fec9b17b8ce3958c74cdfbade16c7dd6c1304ef22b50478314285452"
+  },
+  "maschinentag.r584.codex-extra-browser.ts": {
+    "bytes": 1004,
+    "sha256": "7221bc82b2136bfe4a8c36d37eb1a7925302276b29259b3fe1d43208b6c50b55"
+  },
+  "maschinentag.r584.codex-first-failure-model.json": {
+    "bytes": 1744,
+    "sha256": "fb7a099cf9c33d5c6a0f5d8110a0ad2f2db855cebfde6ca2c6d5eea7118aaa00"
+  },
+  "maschinentag.r584.codex-new-focusModality.ts": {
+    "bytes": 2472,
+    "sha256": "0b0c0fd3ad4b33d91530e92808ca8776538bc8171597916ecc85ffb824221b7f"
+  },
+  "maschinentag.r584.codex-old-focusModality.ts": {
+    "bytes": 1797,
+    "sha256": "74ddab1e9f547fad1fb92bf412afd37eaecf7f034f9022df0ffdc2ae4f78d462"
+  },
+  "maschinentag.r584.codex-probe.config.ts": {
+    "bytes": 322,
+    "sha256": "57c5704e8905d2d144b98690964e771fa8aaa00b307a4d076e55ae14cd9ba105"
+  },
+  "maschinentag.r584.codex-probe.spec.ts": {
+    "bytes": 20753,
+    "sha256": "aefecc0d4dbe42b290b639991888930d8f7479897df4e2b4e9d9e2fe812b6da7"
+  },
+  "maschinentag.r584.codex-quiet-probe.json": {
+    "bytes": 1765,
+    "sha256": "84fc9fbce396230aaa803b2b7cd89d5adb162776d3ca8687f6afc30c67badc44"
+  },
+  "maschinentag.r584.codex-quiet-probe.py": {
+    "bytes": 2529,
+    "sha256": "1151dc146974e9592bd62752a8fa66c6fe252ca685fc5218b0c58c5e8a2343f5"
+  },
+  "maschinentag.r584.codex-run.sh": {
+    "bytes": 1109,
+    "sha256": "cf24d1016fc5d2f6535ec4dc5e69330d70c13be8ba5fcb807ec372494ee66e32"
+  },
+  "maschinentag.r584.codex-source.diff": {
+    "bytes": 32878,
+    "sha256": "f31e34329e094f7e82d6cf9352b3d6838412768f6790e5c7c465b4c431dea80c"
+  },
+  "maschinentag.r584.codex-unit.json": {
+    "bytes": 4470,
+    "sha256": "d0574750aab64033d03b4900d72855918631e72f94527c3795cac97f017cb36a"
+  },
+  "maschinentag.r584.codex-unit.txt": {
+    "bytes": 50,
+    "sha256": "8ffeb750f1a6cd54fdbcca1f2c2975ffbda05e0d55004a2012fda466ce629dad"
+  }
+}

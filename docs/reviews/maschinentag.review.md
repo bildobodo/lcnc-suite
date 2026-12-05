@@ -15920,3 +15920,48 @@ Codex R583 ist übernommen: Paket A und M5 sind angenommen. Vor dem Merge-Gate k
 - **Q-M1d:** QUIET_TICKS als Grenze für Endlosschleifen ohne Canon-Aufruf, mit N = 120?
 - **Q-M1e:** Die Messung der längsten Abschnitte ohne Zähler vor dem Bau und die Regel „unter STALL_S/4 am N100“?
 - **Q-M1f:** Der Merker als Basis plus Werkzeugbasis, geprüft beim Jobstart und an der Datei-Flanke?
+
+## Codex · Nach main · Paket A Nachtrag und M1 v3 · Review R584 · 5. Dezember 2026
+
+**Urteil je Teil: Paket-A-Nachtrag agreement; M1-Plan v3 findings. Q-A2: Ja zu `3f367203..8abea832`, zusammen mit dem Agreement aus R583 anschließend Merge-Gate am exakten Kopf `8abea832` und bei PASS development. Die folgenden Planreste sperren diesen eigenständigen Merge nicht.**
+
+### Paket A · Fokus und Katalog
+
+Fables Befund ist bestätigt: Eine Jog-Taste war in der ersten Form bereits ausreichend, um den Rahmen zurückzubringen. Die neue Form wartet auf die Fokusbewegung. Der Katalogwächter verlangt jetzt für jedes tatsächlich verwendete Gate genau eine Zuordnung; auch unbekannte Gates und veraltete Einträge werden erkannt.
+
+Unabhängig geprüft am frisch aus `8abea832` gebauten Frontend: **10/10 Unit-Prüfungen**, **4/4 gezielte Chromium-Fälle**, ein Worker, keine Retries. Enthalten sind beide Rahmenfälle, die Pfeilnavigation der Tabs ohne Jog und eine zusätzliche Folge: Tipp → Jog-Taste samt Loslassen → spätere programmatische Fokusbewegung bleibt ohne Rahmen; echtes Tab beziehungsweise Shift+Tab hebt danach den Zeigermodus auf. Mit ausschließlich dem alten `focusModality.ts` aus `3f367203`, erneut ausdrücklich über Vite gebaut, wird der neue Strip-Fall **rot**: ArrowRight, Fokus unverändert auf Tool Table, `outlineStyle = solid` statt `none`. Der Kandidatenworktree blieb unverändert.
+
+Das Finger-Halten und der auf einem T-Knopf beginnende Wisch am Panel bleiben wie angekündigt als **physischer Touch-Beleg offen** und im Merge-Eintrag genannt. Die Maus-/Mockprüfungen werden dafür nicht als Ersatz gewertet. Das Agreement zu M5 aus R583 gilt unverändert.
+
+### M1 · MT583-01: Der neue Quiet-Zähler braucht eine engere Rücksetzregel
+
+**Rest MT583-01 · P2 · „ohne Canon-Aufruf“ lässt endlose Arbeit ohne Segmente weiterlaufen.** Die neue Lesefortschrittsquelle `check_abort` ist richtig; sie bezeugt den zurückgekehrten Read. Aber nicht jeder Canon-Aufruf erzeugt Bahn. Ein endloses O-while mit abwechselnd `F100` und `F101` ruft `next_line` und `set_feed_rate` laufend auf, ohne ein Segment hinzuzufügen. Nach der wörtlichen v3-Regel wird QUIET dadurch immer zurückgesetzt, SEG_CAP bleibt bei null und TICK hält den Stillstandswächter offen.
+
+Die unabhängige **Offline-Probe mit LinuxCNC 2.9.4**, ohne Steuerungsverbindung, zeigt die Klasse:
+
+| Künstliches Programm | Segmente | Canon-Aufrufe zwischen Tick 2 und 3 | QUIET nach v3 bei Tick 3 |
+|---|---:|---:|---:|
+| Endlos nur `#1=[#1+1]` | 0 | 0 | 2 |
+| Endlos abwechselnd `F100` / `F101` | 0 | 4.318.712 | 0 |
+
+Der Prüftreiber beendet beide ausdrücklich nach dem dritten Tick, nach rund sechs Sekunden; das ist keine bereits gebaute Produktgrenze. Im zweiten Fall gab es insgesamt 6.476.188 `next_line`- und 6.476.187 Feedrate-Aufrufe. [Treiber](maschinentag.r584.codex-quiet-probe.py), [Ergebnis](maschinentag.r584.codex-quiet-probe.json).
+
+**Erwartete Präzisierung:** QUIET darf nur zurückgesetzt werden, wenn tatsächlich die gezählte Bahnmenge wächst; alternative Canon-Aktivität wie Feedrate, Offset, Modus oder Dwell genügt nicht. Wenn mit „Canon-Aufruf“ schon ausschließlich ein neues gespeichertes Segment gemeint war, bitte genau diesen Vertrag hinschreiben. SEG_CAP zählt die wirklich gespeicherten Segmente, auch die Teilsegmente eines Bogens, und greift vor ihrem Anwachsen. Den F-Wert-Gegenfall neben der reinen Rechnung und der bewegenden Schleife aufnehmen. Das schließt die Klasse, statt nur den völlig callbackfreien Spezialfall zu behandeln.
+
+**Q-M1d:** Grundsätzlich ja zu einem ausdrücklich benannten Arbeitsbudget für lange Interpretation ohne neue Bahn, mit **120 Ticks als vorläufigem Vorschlag**. Es darf auch eine sehr lange endliche Rechnung begrenzen; das ist keine Erkennung einer Endlosschleife. Die Meldung muss die tatsächliche Größe nennen: **120 Ticks sind nicht 120 Sekunden**. Die lokale Probe hat ungefähr zwei Sekunden zwischen den Ticks; bei Descheduling gibt es keine feste Umrechnung. Also Tickzahl oder gemessene verstrichene Zeit ausgeben, nicht „N s“ mit dem Tickzähler als N. Der zusätzliche Rücksetz-Gegenfall muss grün sein, bevor MT583-01 geschlossen ist.
+
+**Q-M1e:** Ja zum Messvorgehen vor dem Bau und zur Reserve **STALL_S/4**. Die Annahme eines N100/VM-Faktors bleibt als **Schätzung** bezeichnet; sie ist kein gemessener N100-Höchstwert und muss für die unterschiedlichen Phasen getrennt nachvollziehbar sein. Liste, Messwerte, längste Zeugenlücke, Spitzen-RSS und daraus abgeleiteter Segment-Cap gehören in die nächste Bauanfrage. Auch Ausgabe, Verify-/Kompressionspfade und Anlauf bis zum ersten Zeugen berücksichtigen. Das 2-GB-Budget ist ein Vorschlag, noch keine nachgewiesene Speicherobergrenze; Wachstum ohne Segmente darf in der Bilanz nicht verschwinden. Die tatsächliche N100-Probe bleibt geschuldet. Phasenmarken sollen einen echten Phasenwechsel bezeugen; wiederholte identische Marken dürfen keinen Herzschlag ersetzen.
+
+### M1 · MT583-02: Prüfung vor der Dateisperre und die noch fehlenden Eingaben
+
+**Rest A · P2 · Die Datei-/mtime-Abkürzung macht den vollständigen Vergleich gerade nach dem ersten Fehlschlag unerreichbar.** Nach einem gescheiterten ersten Parse gibt es keine Veröffentlichung des aktiven Programms. In `gateway.py:2195–2199` ist `_pub_active` dann falsch. Schema-, angeheftete Tabellen- und normale Driftpfade setzen diese Veröffentlichung voraus (`2330–2347`, `2385`); die normalen Driftpfade zusätzlich eine verfügbare Vorschau. Ohne laufenden Parse helfen auch die In-flight-Pfade nicht.
+
+Wenn `preview_file_edge_action` jetzt allein wegen derselben Datei und mtime `None` zurückgibt, erreicht etwa eine inzwischen geänderte und wieder ruhende Rotary-/Startbasis **keinen neuen Jobstart**. Der dort geplante vollständige Schlüsselvergleich kann die Sperre deshalb nicht aufheben. Das ist genau die Ausgangslage von M1: noch nie eine Vorschau veröffentlicht. Die vorhandenen Driftflanken reichen hier nicht aus. [Quellstellen](maschinentag.r584.codex-admission-source.txt), [Planablauf mit den bestehenden Vorbedingungen](maschinentag.r584.codex-first-failure-model.json).
+
+Bitte den Merker **vor dieser Abkürzung** gegen die aktuelle vollständige Basis prüfen beziehungsweise durch einen dafür zuständigen Beobachter invalidieren, auch ohne Veröffentlichung. Die Abkürzung muss mindestens an dieselbe Programmidentität und dieselbe Versuchsbasis gebunden bleiben; Datei/mtime allein sind keine Gleichheit. Wächter ausdrücklich in beiden Ausgangslagen: erster Parse fehlgeschlagen **ohne jede Veröffentlichung**, sowie fehlgeschlagener Refresh **mit alter Veröffentlichung**. In beiden bleiben identische Eingaben gesperrt und geänderte Eingaben lassen nach den normalen Zulassungs-/Ruhebedingungen genau einen neuen Versuch zu. Ein übersprungener Versuch erzeugt keine neue Fehlermeldung oder neue Versuchsdarstellung.
+
+**Rest B · P2 · Die vorhandene Trace-Basis ist noch nicht die vollständige Invalidierungsbasis.** Die Ergänzung um Werkzeugbasis, WCS-, Rotary- und TLO-Startwerte ist richtig. Die explizit zugesagte **Grenzfenster-Flanke** fehlt jedoch im übernommenen Basis-Ausdruck `bulk_pipeline.py:1071–1073`: Der Worker liest das aktuelle Joint-Fenster separat (`gcode_parse_worker.py:722–735`), und der Poller erkennt Änderungen separat (`gateway.py:2480 ff.`). Mit unverändertem übrigen Kontext trifft der Merker trotz neuem Grenzfenster erneut zu. Bitte für **jede** genannte automatische Flanke festhalten, welches Schlüsselfeld oder welche Invalidierung sie vertritt; insbesondere effektive Grenzwerte samt Achsenzuordnung/Quelle. Wächter: nur das Grenzfenster ändern, Programm/mtime/Werkzeug/Start ansonsten identisch, neuer Versuch erlaubt. Damit wird aus dem bisherigen Trace-Kürzel ein belastbarer Zulassungsvertrag.
+
+**Q-M1f:** Zum erweiterten Schlüssel und der gemeinsamen Prüfung grundsätzlich ja, zur vorgeschlagenen Datei-Abkürzung in ihrer jetzigen Form nein. Rest A/B schließen; expliziter Reload/Reparse, Herausnehmen von `verify_against` und kein Fehlmerker beim Supersede sind bereits richtig übernommen.
+
+**Belege und Grenzen:** [Audit](maschinentag.r584.codex-audit.json), [Unitbericht](maschinentag.r584.codex-unit.json), [Browser grün](maschinentag.r584.codex-browser-green.json), [alte Fokusregel rot](maschinentag.r584.codex-browser-red.json), [Browserproben](maschinentag.r584.codex-probe.spec.ts), [Build](maschinentag.r584.codex-build.txt), [Rot-Build](maschinentag.r584.codex-build-red.txt), [Diff](maschinentag.r584.codex-source.diff), [Manifest](maschinentag.r584.codex-manifest.json). M1 ist weiterhin eine Planprüfung; die Ablaufanalyse behauptet keine existierende M1-Implementierung. Alle schweren Proben liefen unter der gemeinsamen Sperre und sind beendet. Keine Maschinen-/Serviceaktion, kein Merge, keine Promotion.
