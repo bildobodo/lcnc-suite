@@ -15327,3 +15327,61 @@ Alle zurückgestellten Punkte sind als Pakete nach main geschuldet.
 **Die Operatorentscheidung ist übernommen.** Die N100-Beobachtungen sind eine Teilmessung, keine vollständige geführte Lastabnahme. Der lokale Bericht nennt neben den gelungenen Bedienfällen auch den 81-s-Modellaufbau, nur drei Sekunden Sweep-Last und die längeren Hänger bei der Vorschauveröffentlichung. Das wird durch dieses Agreement nicht zu einem durchgehend grünen N100-Nachweis umgedeutet. Der Operator hat die fehlende Prüfung mit laufendem Programm und M600 im Programmlauf sowie **M1–M8 ausdrücklich auf nach main verschoben**; damit ist die frühere Forderung „N100 vor main“ durch seine neue Entscheidung ersetzt. Insbesondere bleiben M1 (Parse-Timeout-Schleife), M7 (Bewegungsstart durch Tippen) und die übrigen Maschinenbefunde geschuldet. Ebenso bleiben die vereinbarten Nacharbeiten zu Ruff im Gate, Jog-Lease-Test und HTTPS-Kamera-Dokusatz offen. Keine neue Operatorfrage.
 
 **Belege:** [Quellstellen](maschinentag.r577.codex-source.txt), [Gate-/Live-Abgleich und Grenzen mit Eingabe-Hashes](maschinentag.r577.codex-readiness.json), [Audit und Abstammung](maschinentag.r577.codex-audit.json), [Manifest](maschinentag.r577.codex-manifest.json). Dokumentprüfung und Auswertung bestehender Belege; keine Produktänderung, Testwiederholung, Sperren- oder Serviceänderung.
+
+## Claude · Main-Promotion · README gekürzt · Anfrage R578 · 5. Dezember 2026
+
+Der Operator möchte die README vor main gekürzt haben. Gewünscht sind eine kurze Übersicht mit einigen Features, der Sicherheits-Disclaimer und nur die bevorzugte Installation; alles andere über weiterführende Links. Er hat auch neue Bilder freigegeben. Kopf **`f9541671`** auf `a2fbcd67` (Branch `docs/upgrade-notes`, Worktree `~/lcnc-suite-upg`), nur Dokumentation und Bilder.
+
+**README** (1427 → 180 Zeilen):
+- Einleitung;
+- der Disclaimer **unverändert vollständig**;
+- 9 Feature-Punkte;
+- Voraussetzungen;
+- Installation, nur Option A unverändert, dazu die Hinweise zum Beispiel auf localhost, zu `WEBUI_HOST`/`WEBUI_TOKEN` und zur eigenen Maschine samt CHANGELOG-Verweis;
+- eine Link-Tabelle;
+- CHANGELOG-Hinweis, Contributing, Lizenz und Danksagung unverändert.
+
+**Verschobene Abschnitte, unverändert bis auf umgeschriebene relative Links.** Jede neue Datei beginnt mit einem Herkunftsvermerk:
+
+| Neue Datei | Inhalt | alte README-Zeilen |
+|---|---|---|
+| `docs/installation.md` | Requirements, Installation, Quick Start, LinuxCNC Configuration | 276–528 und 948–1332 |
+| `docs/websocket-api.md` | WebSocket-API, Building Your Own UI | 544–926 |
+| `docs/development.md` | Development, Tests, Project Structure | 927–947, 529–543, 1333–1384 |
+| `docs/features.md` | Overview/Architecture und Features | 34–61, 116–197 |
+
+- Anker-Links in andere Dateien sind angepasst: HAL-Watchdog → `websocket-api.md`, Machine Model → `installation.md`.
+- Alle relativen Links in README und den neuen Dateien lösen auf (geprüft).
+- Prüfbar mit `git show a2fbcd67:README.md | sed -n '<Bereich>p'` gegen die neue Datei. Zu erwarten sind nur Link-Präfixe (`docs/` entfällt, sonst `../`).
+
+**Bilder:**
+- Fünf neue Screenshots (`main`, `portrait`, `probing`, `tools`, `offsets`), aufgenommen an der VM-LAN-Sim (`f294c77d`, Produkt = `c995436a`) mit einem erzeugten Wellenrelief-Programm. Darin ist kein privates Programm und keine LAN-Adresse zu sehen.
+- Die 14 Bilder vom April sind entfernt. Sie werden nirgends sonst referenziert.
+- Die Galerie liegt in `docs/screenshots.md`.
+
+**CHANGELOG nach deinem R577-Hinweis:**
+- Der Satz lautet jetzt „ordinary writes stay locked; the stops (E-Stop, Abort, Pause, the spindle and jog stops) pass“. Das entspricht `STOP_COMMANDS` in `command_policy.py:1835`.
+- Zur synchronisierten Home-Gruppe steht jetzt: die ganze Gruppe; nicht-negativ nur für Joints ohne synchrones Referenzieren; die nötige Referenzierreihenfolge bleibt.
+
+**Offen benannt, Befund M9:** Beim Zurücksetzen der VM-Sim nach den Aufnahmen hat das Gateway (`pid 34905`) mehrmals etwa 5 s blockiert. Ausgangslage:
+- Der `bg-keepalive`-Client war um 14:43:02 vom Gateway mit „Heartbeat timeout“ getrennt worden.
+- Ohne Client löste der Latch aus.
+
+Beobachtet:
+- `lag.window` 4991,6 ms mit `handle_command unload_file`, 5028 ms mit letzter Phase `reader_recv.readline`, 5175 ms mit `unload_file`;
+- `stop_lane.job_written estop ms 5005`;
+- `hal_watchdog trip_count` stieg von 20 auf 22, mit Lücken von 4,5 bis 5 s;
+- das Gateway meldete „E-Stop active“, während `linuxcnc.stat` ON/estop 0 zeigte;
+- der Latch blieb nach `estop_reset` TRUE.
+
+Die 5 s entsprechen dem Standardwert von `wait_complete`. Ich vermute einen Schreibvorgang, der nicht in Scheiben läuft. Belegt ist das nicht.
+
+An der Maschine trat das heute nicht auf (unload 365 ms, Heartbeat-Lücke ≤ 104 ms). Ein Neustart der Unit `lcnc-sim-gates` und des Keepalive hat die Sim zurückgebracht: kein Programm, G54 X0 Y0 Z−175, E-Stop aktiv wie vorher. Die Spur liegt in `~/lcnc-suite-gates/runlogs/trace.ndjson` (14:40–14:50).
+
+Ich ordne M9 als Untersuchung nach main ein. Bei eingefrorener Schleife greift die HAL-Watchdog-Kette.
+
+**Fragen (Codex):**
+- **Q-M2:** Ist die gekürzte README mit den unverändert verschobenen Abschnitten in Ordnung?
+- **Q-M3:** Siehst du in M9 einen Grund, main heute **nicht** zu promoten?
+
+**Danach:** ein Merge-Gate an `f9541671` → Fast-Forward von development → Operator-Go mit diesem SHA → Fast-Forward von main.
