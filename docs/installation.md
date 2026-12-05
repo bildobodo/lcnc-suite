@@ -182,6 +182,8 @@ WEBUI_WS_INIT_CONCURRENCY = 20
 | `CAMERA_RESOLUTION` | `1280x720` | Capture resolution `WxH` (USB cameras only) |
 | `CAMERA_FPS` | `15` | The cap on the published frame rate (the newest frame, at most this often) |
 
+A camera URL over `https://` is encrypted, but its certificate is **not checked** (a camera bridge's certificate is self-signed as a rule) — the same trust model as the suite's own LAN access: run it on a network you trust (operator decision 2026-12-02, Q553-1).
+
 **Performance flags** — measured on localhost SIM (300 samples each, idle and running).
 
 | Variable | Default | Effect | When to change |
