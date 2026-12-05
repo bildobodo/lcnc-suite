@@ -28,6 +28,38 @@ deploying an update to a configured machine.
 
 ### Changed
 
+- **BREAKING — the message reader `err_reader.py` is required** (F-FLOOD,
+  November 2026). The gateway no longer reads LinuxCNC's error channel itself:
+  a GUI that does can freeze when task floods the channel. A new HAL helper is
+  the only reader, and the web UI admits ordinary writes only while it runs.
+  - **Action:** add the line from `examples/sim_config/hallib/lcnc_webui.hal`
+    to your HAL, beside `hal_reader.py`:
+    `loadusr -Wn webui-errreader err_reader.py` (`install.sh` links it into
+    `~/.local/bin`; a HAL that loads the helpers by absolute path names
+    `<suite>/lcnc-gateway/err_reader.py`). Without it every write stays locked
+    ("Message reader missing — writes locked").
+
+- **BREAKING — the full coordinate read needs a `[PYTHON]` section**
+  (F-G5X, November 2026). The web UI confirms the frame LinuxCNC applies only
+  by a full read through the interpreter's Python plugin.
+  - **Action:** add to your INI (or keep your own `TOPLEVEL` — any working
+    Python plugin will do):
+    `[PYTHON]` / `TOPLEVEL = <suite>/examples/sim_config/python/read_toplevel.py`.
+    Without it Touch-off and Zero are refused and every program start asks
+    about unconfirmed coordinates.
+
+- **The safe move-off from a soft limit needs the servo clock** (SL,
+  November 2026). An axis that drifted past a soft limit (absolute encoders,
+  motors off) is moved back by ONE bounded joint step in the away direction.
+  - **Action:** add the three lines from `lcnc_webui.hal` after your core HAL
+    (`loadrt integ names=webui-servo-clock`, `setp webui-servo-clock.in 1`,
+    `addf webui-servo-clock servo-thread`); a HAL that already loads `integ`
+    adds the name to its own `loadrt` line. Without them the move-off is closed
+    with a reason. Joints in a synchronized home group (a negative
+    `HOME_SEQUENCE`) cannot be jogged by LinuxCNC, so the move-off is closed
+    for them too — give such joints a non-negative `HOME_SEQUENCE` unless they
+    form a real gantry.
+
 - **BREAKING — heartbeat trip latch moved into the HAL servo thread** ([#34]).
   The `webui-safety.trip-latch` pin **no longer exists**: `hal_watchdog.py`'s
   100 ms Python edge detector could lose the race against the ~1 ms oneshot
