@@ -304,3 +304,51 @@ test("camera window: a smaller browser keeps it inside the viewer, a larger one 
   await expect.poll(async () => (await inside()).right).toBeLessThanOrEqual(1);
   await expect.poll(async () => Math.abs((await inside()).bottom - before.bottom)).toBeLessThanOrEqual(1);
 });
+
+// Codex R581 MT581-01: a card TALLER than the smaller viewer must fit too — its content height is limited
+// under the head (the resize grip stays reachable); the saved height returns with the larger window.
+async function cardInside(page: Page) {
+  return page.evaluate(() => {
+    const card = document.querySelector(".cameraPip") as HTMLElement;
+    const grip = card.querySelector(".pipResize") as HTMLElement;
+    const box = card.parentElement!.getBoundingClientRect(), r = card.getBoundingClientRect(), g = grip.getBoundingClientRect();
+    const content = (card.querySelector(".pipContent") as HTMLElement).getBoundingClientRect().height;
+    return { fits: r.left >= box.left - 0.5 && r.top >= box.top - 0.5 && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5,
+             gripInside: g.bottom <= box.bottom + 0.5 && g.right <= box.right + 0.5, content };
+  });
+}
+for (const c of [
+  { name: "the default card", grow: 0, small: { width: 1100, height: 640 } },
+  { name: "a card enlarged to a 300 px picture", grow: 300, small: { width: 1100, height: 700 } },
+]) {
+  test(`camera window: ${c.name} taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height`, async ({ page }) => {
+    await openApp(page);
+    await showCamera(page);
+    // to the top-left corner first, so a grown card fits at the large size
+    const handle = page.locator(".cameraPip .pipDragHandle");
+    const h = (await handle.boundingBox())!;
+    await page.mouse.move(h.x + 20, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x - 2000, h.y - 2000, { steps: 8 });
+    await page.mouse.up();
+    if (c.grow) {
+      // grow through the grip until the picture is at least c.grow px high
+      for (let i = 0; i < 4 && (await cardInside(page)).content < c.grow - 1; i++) {
+        const grip = (await page.locator(".cameraPip .pipResize").boundingBox())!;
+        const now = (await cardInside(page)).content;
+        await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + (c.grow - now), { steps: 6 });
+        await page.mouse.up();
+      }
+      expect((await cardInside(page)).content, "the card grew to the asked picture height").toBeGreaterThanOrEqual(c.grow - 1);
+    }
+    const saved = (await cardInside(page)).content;
+    await page.setViewportSize(c.small);
+    await expect.poll(async () => { const r = await cardInside(page); return r.fits && r.gripInside; },
+      { message: "the camera card or its resize grip left the smaller viewer" }).toBe(true);
+    expect((await cardInside(page)).content, "the picture got smaller to fit").toBeLessThan(saved);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await expect.poll(async () => Math.round((await cardInside(page)).content)).toBe(Math.round(saved));
+  });
+}

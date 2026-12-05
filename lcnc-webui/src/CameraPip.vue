@@ -66,25 +66,37 @@ function getContainerRect(): DOMRect | null {
 const boxW = ref(0);
 const boxH = ref(0);
 const cardW = ref(0);
-const cardH = ref(0);
+/** The card's height without its content: the head and the borders (Codex
+ *  R581 MT581-01 — a card taller than the viewer kept its bottom and the
+ *  resize grip cut off). Measured from the head, never from the card, so it
+ *  does not depend on the height it limits. */
+const chromeH = ref(0);
+const headRef = ref<HTMLDivElement | null>(null);
 let sizeObserver: ResizeObserver | null = null;
 const shownW = computed(() => (boxW.value > 0 ? Math.min(pipW.value, boxW.value) : pipW.value));
+/** The content height shown: the saved one, at most what the viewer leaves
+ *  under the head — the whole card, its grip included, stays reachable. */
+const shownH = computed(() => (boxH.value > 0 && !minimized.value
+  ? Math.max(0, Math.min(pipH.value, boxH.value - chromeH.value)) : pipH.value));
+const shownCardH = computed(() => chromeH.value + (minimized.value ? 0 : shownH.value));
 const shownX = computed(() => (boxW.value > 0
   ? Math.max(0, Math.min(pipX.value, boxW.value - (cardW.value || shownW.value))) : pipX.value));
 const shownY = computed(() => (boxH.value > 0
-  ? Math.max(0, Math.min(pipY.value, boxH.value - cardH.value)) : pipY.value));
+  ? Math.max(0, Math.min(pipY.value, boxH.value - shownCardH.value)) : pipY.value));
 function observeSizes() {
   const card = containerRef.value;
   const box = card?.parentElement;
-  if (!card || !box || typeof ResizeObserver === "undefined") return;
+  const head = headRef.value;
+  if (!card || !box || !head || typeof ResizeObserver === "undefined") return;
   sizeObserver = new ResizeObserver(() => {
     boxW.value = box.clientWidth;
     boxH.value = box.clientHeight;
     cardW.value = card.offsetWidth;
-    cardH.value = card.offsetHeight;
+    chromeH.value = head.offsetHeight + (card.offsetHeight - card.clientHeight);
   });
   sizeObserver.observe(box);
   sizeObserver.observe(card);
+  sizeObserver.observe(head);
 }
 
 // Compute default bottom-right position
@@ -284,7 +296,7 @@ watch(() => props.visible, (vis) => {
 
 // ─── SVG overlay computed ────────────────────────────────────
 const svgW = computed(() => shownW.value);
-const svgH = computed(() => minimized.value ? 0 : pipH.value);
+const svgH = computed(() => minimized.value ? 0 : shownH.value);
 const cx = computed(() => svgW.value / 2);
 const cy = computed(() => svgH.value / 2);
 const gridLines = computed(() => {
@@ -350,7 +362,7 @@ function onResizeStart(e: PointerEvent) {
   resizeStartX = e.clientX;
   resizeStartY = e.clientY;
   resizeOriginW = shownW.value;
-  resizeOriginH = pipH.value;
+  resizeOriginH = shownH.value;
   pipX.value = shownX.value;   // a resize keeps the card where it is shown
   pipY.value = shownY.value;
   target.addEventListener("pointermove", onResizeMove);
@@ -368,7 +380,7 @@ function onResizeMove(e: PointerEvent) {
   nh = Math.max(MIN_H, nh);
   // Clamp to container
   nw = Math.min(nw, rect.width - pipX.value);
-  nh = Math.min(nh, rect.height - pipY.value);
+  nh = Math.min(nh, rect.height - pipY.value - chromeH.value);
   pipW.value = nw;
   pipH.value = nh;
 }
@@ -433,7 +445,7 @@ onBeforeUnmount(() => {
     }"
   >
     <!-- Title bar (drag handle) -->
-    <div class="dialogHeader compact pipDragHandle" @pointerdown="onDragStart">
+    <div ref="headRef" class="dialogHeader compact pipDragHandle" @pointerdown="onDragStart">
       <span class="dialogTitle">Camera</span>
       <div class="row-tight">
         <MachineBtn type="windowToggle" @click.stop="toggleMinimize" :aria-label="minimized ? 'Expand camera' : 'Minimize camera'" :title="minimized ? 'Expand camera' : 'Minimize camera'">
@@ -444,7 +456,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Content area -->
-    <div v-show="!minimized" class="pipContent" :style="{ height: pipH + 'px' }">
+    <div v-show="!minimized" class="pipContent" :style="{ height: shownH + 'px' }">
       <img ref="feedRef" class="pipFeed" :class="{ covered: line !== null }" alt="" @load="onLoad" @error="onError" />
       <div v-if="line !== null" class="pipPlaceholder emptyState" data-camera-line>{{ line }}</div>
 
