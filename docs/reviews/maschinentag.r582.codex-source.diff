@@ -1,0 +1,160 @@
+diff --git a/docs/architecture/frontend-modules.md b/docs/architecture/frontend-modules.md
+index 3386c0ec..1c28e57a 100644
+--- a/docs/architecture/frontend-modules.md
++++ b/docs/architecture/frontend-modules.md
+@@ -49,7 +49,7 @@
+ - `DialogFrame.vue` — the ONE dialog frame (design wave D2, plan Anhang B): Teleport (defer) to `#content-dialog-area`, `role="dialog"` named by its title (`aria-labelledby`), the tier (`size`: confirm / md / lg, `wide`, `full`, `box-class` for a per-dialog size rule — GLOBAL, the caller's scoped rule never reaches the box), the header X (`close-label`, class `dialogClose`), the `#header` and `#actions` slots (`.dialogActions` is the frame's; the cancel side LEFT, the verb repeated right), self-registration in the registry and the stack while mounted (callers mount it with `v-if` and never call `registerModal`), the initial focus (`initial-focus`; by kind: form → first field, info → the X, host → the container, confirm / flow → the first action = the safe one; a flow with two machine actions passes `container`), `pauseInputIn` of the dialog below (or the panels) on mount, and the guarded focus return on unmount. Only the TOPMOST dialog is an operating position (implementation review UI-DI01/02): one opened under a machine flow waits behind it — no initial focus, no pause, and focus a header click took goes back to the flow; only the topmost returns focus when it closes — with a dialog left, its opener counts only inside that dialog's scope (a child's control in its parent), else the guarded return falls back to the new top's initial focus (the header button that opened a flow over Settings is outside Settings' scope); a LOWER dialog closing under a surviving top (the machine ends a tool change under a confirm, a save replies under Settings) leaves focus alone. The initial target must take focus: disabled (incl. by an enclosing Gate — Settings' selected tab while disarmed, review UI-DI04), not rendered, or outside the visible part of the dialog's content (WAI-ARIA APG: the initial focus never hides a dialog's beginning — Run from line's first option under its warning text at 1280 × 720) → the container, which always can. ONE close policy by `kind`: info / confirm close on X and backdrop (emit `close`), `form` and `flow` ignore the backdrop (N41), `host` (Settings) emits for its own guard, `busy` closes nothing until the operation replied (the caller clears it on success, error and lost connection). No native `<dialog>`, no `inert`: both would make the safety strip unreachable, and a modal `<dialog>` turns Escape (E-Stop) into a cancel. Dialogs stay inside the armed Gate: disarmed, their buttons are disabled with everything else (default-deny); the container (tabindex -1) stays the focus fallback. The CSS audit's `DIALOG_FRAME` fails the gate on a hand-built overlay (`dialogOverlay` class or `role="dialog"` outside this file); `e2e/dialogs.spec.ts` scans all 25 dialogs from one table (role, name, tier, action order, initial focus, Tab scope, Escape = exactly `estop`, backdrop, focus return, registry, and a HIT TEST: a pointer at the focused element's centre lands in the focused dialog, never on another layer's scrim) and scans each again NARROW — opened at the desktop size, then 900 × 1200 at 150 % with touch density: nothing sideways, the dialog inside the content area (2026-10-04: Program Stats and Run from line ran out of it on both sides, the message center's header 8 px out of its dialog; the scan had run at the desktop size only) plus the UI-D01 and UI-D06 acceptance cases and the stack orders of review round 1 (flow ↔ Settings / Messages both ways, a lower flow or a save ending under a surviving top).
+ - `gcodeHighlight.ts` — G-code syntax tokenizer + highlighter (shared by GcodePanel + MDI history)
+ - `OffsetPanel.vue` — WCS offset table editor (G54–G59.3), inline cell editing, auxiliary rows (G52/G92, G43, Comp). Operator P5/P6: an editable value is a BUTTON (catalog `offsetCell`, Btn's `value` look — the cell's typography; Tab, Enter/Space open the keypad), four cues for four states (active fixture = a bar + `aria-current`, selected for Clear = the row tint, edited = the cell's inner edge, focus = the global ring); A/B/C and R in degrees. Locked the value is TEXT in the button's place (`data-layout-slot` — the layout sweep holds it to the button's footprint): a dimmed button would fade 70 values read during a run. Locked means the OWNER `probe` gate (`useOwnerPermissions`, no busy latch — the latch must not flip the table after every confirmed value); the cell's editable tint and a tap stay on `can.probe` (a tap inside the latch opens nothing — UI-I05's draft contract). A focused value keeps a focus in its cell: the button's focus goes to its text (`tabindex="-1"`; arrows, Space, Enter stay there — never BODY, where an arrow jogs) and back to the button when the gate opens; ONE reserved line under the head says what a tap does or why the values are read-only (`Read-only — <the probe gate's reason>`, nowrap) — Codex R25 OP-I06, answer 5. `offsetRows.ts` (pure) reads G52/G92 and the tool offset in effect (row "G43" — "Tool" read as the Tool strip's table length) from their CANONICAL slot (`"XYZABCUVW"` — on XYZAC the C column showed B), a missing or short vector is unknown, comp enabled with no amount is unknown; ONE summary line says "nothing in effect" only when every source is known, else names the unknown ones. A "?" in the head's corner (the name column is fixed at 56 px) says what G52/G92 is — one register, kept BY DEFAULT after program end and restart (`[RS274NGC] DISABLE_G92_PERSISTENCE = 1` clears them — the help never claims more, Codex R36 OP-I07), G92.2 suspends it — and that G43 is in effect, not the tool table; the rows carry no explanatory title (operator P6, 2026-09-29). Clear <fixture> / Clear All are hold-to-fire (operator decision 2026-09-19); their titles name the hold and its target, Clear All's accessible name spells out the scope (all work offsets G54–G59.3) — no dialog (UX-12).
+-- `CameraPip.vue` + `cameraView.ts` — Picture-in-picture camera overlay with MJPEG feed, SVG crosshair/circle/grid overlay; chrome = `.overlay-card`, minimize/expand = `windowToggle` lucide icons. The feed (CAM, plans v1–v3, Codex R546–R550, `docs/decisions.md` 2026-12-01): **Shown inside the viewer** (operator 2026-12-05): the left/top/width the card renders are the saved ones clamped into its container as a ResizeObserver reports it (container and card), so a smaller browser never leaves it off-screen and a larger one brings it back to the saved place; a drag and a resize start from the shown place (`camera.spec` "a smaller browser keeps it inside the viewer").
++- `CameraPip.vue` + `cameraView.ts` — Picture-in-picture camera overlay with MJPEG feed, SVG crosshair/circle/grid overlay; chrome = `.overlay-card`, minimize/expand = `windowToggle` lucide icons. The feed (CAM, plans v1–v3, Codex R546–R550, `docs/decisions.md` 2026-12-01): **Shown inside the viewer** (operator 2026-12-05): the left/top/width and the picture height the card renders are the saved ones clamped into its container (the height under the measured head, so a card taller than the viewer keeps its bottom and its resize grip reachable — Codex R581 MT581-01) as a ResizeObserver reports it (container and card), so a smaller browser never leaves it off-screen and a larger one brings it back to the saved place; a drag and a resize start from the shown place (`camera.spec` "a smaller browser keeps it inside the viewer").
+   - **The request ends with the view.** ONE `<img>` whose `src` is set and removed imperatively — never a `v-if` that drops the element with its request (D3: the kiosk Chromium kept a `/camera/stream` request alive after the view closed, and the gateway never reached 0 viewers). Close, minimize (D-CAM-3: minimized streams nothing), unmount, an `error` and `pagehide` each run `removeAttribute("src")` first; `pageshow` with `persisted` (the back-forward cache) opens afresh. Measured (Codex R548): both browsers end the server request within 500 ms of the removal.
+   - **Every open is its own request**: `?viewer=<openId>`, the page's nonce (`crypto.getRandomValues`, available on LAN HTTP) + an open counter — two pages never share an id; the gateway books the request under it and refuses a second live booking of one id (409: the PiP opens again with a new id).
+   - **ONE line over the feed** (`cameraView.decideCamera`, its table in `cameraView.test.ts`), highest first: a final source state ("Camera off", "No camera configured", "Camera needs OpenCV", "Camera source stuck — restart LinuxCNC" — the request ends, nothing retries it, a fresh open once the state clears); this request lost ("Camera stream lost — retrying"); the status unknown ("Camera status unknown" — a failed or aborted poll, or an answer older than 5 s, never keeps an old positive state); the source not streaming or its newest frame older than 3 s ("Camera not answering — reconnecting"); opening ("Camera connecting", a fresh open past 3 s with a fresh source); showing — this open `gone` (the server ended it: both browsers keep the last picture and report no error, Codex R548) or its last completed send older than 3 s with a fresh source → cover and open again. This open's own part counts only from an answer ASKED after its first picture (the gateway books the request inside its own call: a poll racing the image request may say `gone`); the first picture asks at once. The cover hides the picture (`visibility: hidden`): a frozen frame never looks live. No message, no banner (operator: fewer messages).
+diff --git a/lcnc-webui/e2e/camera.spec.ts b/lcnc-webui/e2e/camera.spec.ts
+index 51c286a1..7e4d965c 100644
+--- a/lcnc-webui/e2e/camera.spec.ts
++++ b/lcnc-webui/e2e/camera.spec.ts
+@@ -304,3 +304,51 @@ test("camera window: a smaller browser keeps it inside the viewer, a larger one
+   await expect.poll(async () => (await inside()).right).toBeLessThanOrEqual(1);
+   await expect.poll(async () => Math.abs((await inside()).bottom - before.bottom)).toBeLessThanOrEqual(1);
+ });
++
++// Codex R581 MT581-01: a card TALLER than the smaller viewer must fit too — its content height is limited
++// under the head (the resize grip stays reachable); the saved height returns with the larger window.
++async function cardInside(page: Page) {
++  return page.evaluate(() => {
++    const card = document.querySelector(".cameraPip") as HTMLElement;
++    const grip = card.querySelector(".pipResize") as HTMLElement;
++    const box = card.parentElement!.getBoundingClientRect(), r = card.getBoundingClientRect(), g = grip.getBoundingClientRect();
++    const content = (card.querySelector(".pipContent") as HTMLElement).getBoundingClientRect().height;
++    return { fits: r.left >= box.left - 0.5 && r.top >= box.top - 0.5 && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5,
++             gripInside: g.bottom <= box.bottom + 0.5 && g.right <= box.right + 0.5, content };
++  });
++}
++for (const c of [
++  { name: "the default card", grow: 0, small: { width: 1100, height: 640 } },
++  { name: "a card enlarged to a 300 px picture", grow: 300, small: { width: 1100, height: 700 } },
++]) {
++  test(`camera window: ${c.name} taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height`, async ({ page }) => {
++    await openApp(page);
++    await showCamera(page);
++    // to the top-left corner first, so a grown card fits at the large size
++    const handle = page.locator(".cameraPip .pipDragHandle");
++    const h = (await handle.boundingBox())!;
++    await page.mouse.move(h.x + 20, h.y + h.height / 2);
++    await page.mouse.down();
++    await page.mouse.move(h.x - 2000, h.y - 2000, { steps: 8 });
++    await page.mouse.up();
++    if (c.grow) {
++      // grow through the grip until the picture is at least c.grow px high
++      for (let i = 0; i < 4 && (await cardInside(page)).content < c.grow - 1; i++) {
++        const grip = (await page.locator(".cameraPip .pipResize").boundingBox())!;
++        const now = (await cardInside(page)).content;
++        await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
++        await page.mouse.down();
++        await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + (c.grow - now), { steps: 6 });
++        await page.mouse.up();
++      }
++      expect((await cardInside(page)).content, "the card grew to the asked picture height").toBeGreaterThanOrEqual(c.grow - 1);
++    }
++    const saved = (await cardInside(page)).content;
++    await page.setViewportSize(c.small);
++    await expect.poll(async () => { const r = await cardInside(page); return r.fits && r.gripInside; },
++      { message: "the camera card or its resize grip left the smaller viewer" }).toBe(true);
++    expect((await cardInside(page)).content, "the picture got smaller to fit").toBeLessThan(saved);
++    await page.setViewportSize({ width: 1600, height: 1000 });
++    await expect.poll(async () => Math.round((await cardInside(page)).content)).toBe(Math.round(saved));
++  });
++}
+diff --git a/lcnc-webui/src/CameraPip.vue b/lcnc-webui/src/CameraPip.vue
+index b2c2c8b3..4826f412 100644
+--- a/lcnc-webui/src/CameraPip.vue
++++ b/lcnc-webui/src/CameraPip.vue
+@@ -66,25 +66,37 @@ function getContainerRect(): DOMRect | null {
+ const boxW = ref(0);
+ const boxH = ref(0);
+ const cardW = ref(0);
+-const cardH = ref(0);
++/** The card's height without its content: the head and the borders (Codex
++ *  R581 MT581-01 — a card taller than the viewer kept its bottom and the
++ *  resize grip cut off). Measured from the head, never from the card, so it
++ *  does not depend on the height it limits. */
++const chromeH = ref(0);
++const headRef = ref<HTMLDivElement | null>(null);
+ let sizeObserver: ResizeObserver | null = null;
+ const shownW = computed(() => (boxW.value > 0 ? Math.min(pipW.value, boxW.value) : pipW.value));
++/** The content height shown: the saved one, at most what the viewer leaves
++ *  under the head — the whole card, its grip included, stays reachable. */
++const shownH = computed(() => (boxH.value > 0 && !minimized.value
++  ? Math.max(0, Math.min(pipH.value, boxH.value - chromeH.value)) : pipH.value));
++const shownCardH = computed(() => chromeH.value + (minimized.value ? 0 : shownH.value));
+ const shownX = computed(() => (boxW.value > 0
+   ? Math.max(0, Math.min(pipX.value, boxW.value - (cardW.value || shownW.value))) : pipX.value));
+ const shownY = computed(() => (boxH.value > 0
+-  ? Math.max(0, Math.min(pipY.value, boxH.value - cardH.value)) : pipY.value));
++  ? Math.max(0, Math.min(pipY.value, boxH.value - shownCardH.value)) : pipY.value));
+ function observeSizes() {
+   const card = containerRef.value;
+   const box = card?.parentElement;
+-  if (!card || !box || typeof ResizeObserver === "undefined") return;
++  const head = headRef.value;
++  if (!card || !box || !head || typeof ResizeObserver === "undefined") return;
+   sizeObserver = new ResizeObserver(() => {
+     boxW.value = box.clientWidth;
+     boxH.value = box.clientHeight;
+     cardW.value = card.offsetWidth;
+-    cardH.value = card.offsetHeight;
++    chromeH.value = head.offsetHeight + (card.offsetHeight - card.clientHeight);
+   });
+   sizeObserver.observe(box);
+   sizeObserver.observe(card);
++  sizeObserver.observe(head);
+ }
+ 
+ // Compute default bottom-right position
+@@ -284,7 +296,7 @@ watch(() => props.visible, (vis) => {
+ 
+ // ─── SVG overlay computed ────────────────────────────────────
+ const svgW = computed(() => shownW.value);
+-const svgH = computed(() => minimized.value ? 0 : pipH.value);
++const svgH = computed(() => minimized.value ? 0 : shownH.value);
+ const cx = computed(() => svgW.value / 2);
+ const cy = computed(() => svgH.value / 2);
+ const gridLines = computed(() => {
+@@ -350,7 +362,7 @@ function onResizeStart(e: PointerEvent) {
+   resizeStartX = e.clientX;
+   resizeStartY = e.clientY;
+   resizeOriginW = shownW.value;
+-  resizeOriginH = pipH.value;
++  resizeOriginH = shownH.value;
+   pipX.value = shownX.value;   // a resize keeps the card where it is shown
+   pipY.value = shownY.value;
+   target.addEventListener("pointermove", onResizeMove);
+@@ -368,7 +380,7 @@ function onResizeMove(e: PointerEvent) {
+   nh = Math.max(MIN_H, nh);
+   // Clamp to container
+   nw = Math.min(nw, rect.width - pipX.value);
+-  nh = Math.min(nh, rect.height - pipY.value);
++  nh = Math.min(nh, rect.height - pipY.value - chromeH.value);
+   pipW.value = nw;
+   pipH.value = nh;
+ }
+@@ -433,7 +445,7 @@ onBeforeUnmount(() => {
+     }"
+   >
+     <!-- Title bar (drag handle) -->
+-    <div class="dialogHeader compact pipDragHandle" @pointerdown="onDragStart">
++    <div ref="headRef" class="dialogHeader compact pipDragHandle" @pointerdown="onDragStart">
+       <span class="dialogTitle">Camera</span>
+       <div class="row-tight">
+         <MachineBtn type="windowToggle" @click.stop="toggleMinimize" :aria-label="minimized ? 'Expand camera' : 'Minimize camera'" :title="minimized ? 'Expand camera' : 'Minimize camera'">
+@@ -444,7 +456,7 @@ onBeforeUnmount(() => {
+     </div>
+ 
+     <!-- Content area -->
+-    <div v-show="!minimized" class="pipContent" :style="{ height: pipH + 'px' }">
++    <div v-show="!minimized" class="pipContent" :style="{ height: shownH + 'px' }">
+       <img ref="feedRef" class="pipFeed" :class="{ covered: line !== null }" alt="" @load="onLoad" @error="onError" />
+       <div v-if="line !== null" class="pipPlaceholder emptyState" data-camera-line>{{ line }}</div>
+ 

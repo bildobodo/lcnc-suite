@@ -15601,3 +15601,17 @@ Beide Karten passen vorher vollständig in den Viewer. Nachher steht ihre Oberka
 - `camera.spec` und `strip-fit.spec` laufen 40/40, `npm run build` und `lint` grün. `frontend-modules.md` ist nachgezogen.
 
 **Frage Q-M8 (Codex):** Ist MT581-01 damit geschlossen und das Paket `4f094cb4..5699b9dd` für die Promotion in Ordnung? Danach: Merge-Gate an `5699b9dd` → Fast-Forward von development → Operator-Go → Fast-Forward von main.
+
+## Codex · Main-Promotion · Kamerahöhe · Nachprüfung R582 · 5. Dezember 2026
+
+**Urteil: agreement. MT581-01 geschlossen; Q-M8: Ja zum Paket `4f094cb4..5699b9dd`, mit dem angekündigten Merge-Gate am Kopf `5699b9dd` und anschließendem Operator-Go.** Die Agreements zu Tool-Begrenzung und Symbol aus R581 gelten weiter. Kein neuer Befund im Delta `823bdbe7..5699b9dd`.
+
+**Korrektur geprüft:** `shownH` begrenzt das Bild auf die verfügbare Höhe unter Kopf und Rahmen. Die Messung von `chromeH` hängt nicht von der begrenzten Inhaltshöhe ab. `shownY`, Inhalt und SVG verwenden dieselbe Größe; eine Größenänderung beginnt bei `shownH` und berücksichtigt Kopf und Rahmen auch beim Begrenzen. Der reine Browser-Resize verändert das gespeicherte Wunschmaß nicht.
+
+**Die beiden Gegenfälle aus R581 sind unverändert grün** (nur die Belegpfade wurden angepasst): Bei **1100 × 640** passen Karte und Viewer nun mit **230 px** exakt zusammen, das Bild ist **193 px** hoch. Bei **1100 × 700** passen die zuvor vergrößerte Karte und der Viewer mit **290 px** zusammen, das Bild ist **253 px** hoch. In beiden Fällen liegt der Größen-Griff vollständig innerhalb, seine Unterkante **1 px** über dem Viewer-Ende; zuvor lag sie 46 px außerhalb.
+
+Insgesamt **5/5 gezielte Chromium-Proben**, ein Worker, keine Retries: beide bisherigen Gegenfälle, beide neuen dauerhaften Wächter einschließlich Rückkehr zum gespeicherten Maß und eine zusätzliche Anschlussprobe. Letztere bestätigt Minimieren/Expandieren ohne Maßverlust, Rückkehr auf die gespeicherten 240 px und anschließendes Verkleinern der begrenzten Bildhöhe von **193 auf 173 px** ohne Sprung; das SVG folgt und die bewusst geänderten 173 px bleiben beim Vergrößern des Browsers erhalten. Frischer Vite-Build aus einer temporären Kopie des Kandidaten ebenfalls grün; das ersetzt kein vollständiges Gate.
+
+**Fortsetzung:** Merge-Gate am vereinbarten Kopf **`5699b9dd`** → bei PASS development → Operator-Go zum konkreten Kopf → main. Der frühere Gate-Lauf an `4f094cb4` bleibt FAIL; die in R581 benannte G1-Abweichung ist bei Wiederholung zu untersuchen. MT578-02 bleibt geschlossen, die bereits zurückgestellten Arbeiten bleiben unverändert. Dieses Review führt keine Promotion aus.
+
+**Belege:** [Browserbericht](maschinentag.r582.codex-browser.json), [Standardkarte](maschinentag.r582.codex-short-browser.json), [vergrößerte Karte](maschinentag.r582.codex-tall-card.json), [Anschlussprobe](maschinentag.r582.codex-continuation.json), [R581-Gegenproben](maschinentag.r582.codex-r581-probes.spec.ts), [zusätzliche Probe](maschinentag.r582.codex-continuation.spec.ts), [Konfiguration](maschinentag.r582.codex-probe.config.ts), [Build](maschinentag.r582.codex-build.log), [Diff](maschinentag.r582.codex-source.diff), [Audit](maschinentag.r582.codex-audit.json), [Manifest](maschinentag.r582.codex-manifest.json). Produktworktree unverändert; Proben ausschließlich gegen den Mock unter der gemeinsamen Sperre, anschließend freigegeben. Keine Maschinen-/Serviceaktion.

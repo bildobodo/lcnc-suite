@@ -1,0 +1,18 @@
+{
+  "review": "R582",
+  "candidate": "5699b9dd33bcc460c919101876ff5b77c895c527",
+  "delta_base": "823bdbe736fda981eaf1f485883399aff63c1ef2",
+  "package_base": "4f094cb4608b674fd04c54451a72c2b9266588bb",
+  "verdict": "agreement",
+  "closed": "MT581-01",
+  "Q-M8": "Yes: the reviewed UI package is agreed; a successful merge gate at 5699b9dd and operator approval of the exact promotion head remain required.",
+  "verification": {
+    "candidate_copy": "Fresh git archive; CameraPip.vue and camera.spec.ts checked byte-identical to the clean candidate worktree.",
+    "build": "vite build --configLoader runner succeeded in the temporary copy. This is not a claim of a full typecheck or merge gate.",
+    "browser": "5 passed, one Chromium worker, zero retries, repository per-worker mock; the two R581 probes unchanged apart from evidence destination paths; both new permanent camera tests; one extra minimization/restore/resize/overlay consistency case.",
+    "lock": "Shared heavy lock acquired through heavy_lock.py for build and tests; command returned and released lock.",
+    "old_failure": "R581 red evidence retained; R582 does not reclassify the earlier merge gate FAIL at 4f094cb4."
+  },
+  "remaining": "Merge gate on the agreed head; existing deferred M9 and operator items unchanged.",
+  "scope": "No product edits, merge, service action or LinuxCNC connection; evidence and review text only."
+}
