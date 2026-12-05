@@ -2203,8 +2203,14 @@ async def _status_poller():
             # the cache keys are no longer cleared for it).
             _now = time.monotonic()
             _bulk.rotary_hold = rotary_hold_update(_bulk.rotary_hold, st.rotary_abc, _now)
+            # M1 (R584 rest A): a failed attempt of this program at this file
+            # time still standing — its full attempt key read from the LIVE
+            # inputs, publication or not — is no file edge: one failure, one
+            # attempt. A changed input clears it here and the edge plans.
+            _failed_hold = (file_changed and _bulk.failed_attempt is not None
+                            and _bulk.failed_holds(st.program_id, st.active_file, _cur_mtime))
             _fe = preview_file_edge_action(
-                file_changed, _bulk.reparse_pending, _bulk.refresh_running,
+                file_changed and not _failed_hold, _bulk.reparse_pending, _bulk.refresh_running,
                 _bulk.inflight, st.active_file if st.program_id else None, _cur_mtime)
             _rw = _restart_wait(st, file_changed) if _fe == "schedule" else None
             if _rw is not None:
@@ -12790,6 +12796,10 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         # completion rewrote them — replied ok, nothing respawned), and
         # it also made the poller's unload branch unreachable.
         _bulk.reparse_pending = True
+        if _bulk.failed_attempt is not None:
+            # the operator asks: a failed attempt is tried once more (M1)
+            _trace.emit("gcode.failed_attempt_cleared", why="operator", job=_bulk.failed_attempt.get("job"))
+            _bulk.failed_attempt = None
         _trace.emit("gcode.reparse_requested",
                     deferred=bool(_bulk.refresh_running))
         if _bulk.refresh_running:
@@ -18158,6 +18168,7 @@ async def ws_endpoint(ws: WebSocket):
                         reader_stale=_reader_is_stale(),
                         safety_chain=_safety_chain_reason(),
                         preview_refresh=_bulk.preview_refresh_status(),
+                        preview_failed=_bulk.preview_failed_status(),
                         preview_table_stale=_bulk.table_stale,
                         preview_tool_basis=_bulk.tool_basis_status(),
                         preview_origin=_bulk.preview_origin_status(),

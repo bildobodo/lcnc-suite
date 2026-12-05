@@ -73,6 +73,46 @@ _trace.init("gcode_parse_worker")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gcode_canon
 from gcode_canon import PreviewCanon, apply_var_patches
+import threading
+
+# ── M1 (machine day 2026-12-05): the witnesses after the read ──
+# The read phase is witnessed by check_abort (gcode_canon `TICK`); every
+# later phase says its start once (`PHASE`) and its long loops count
+# (`progress`); a reporter thread writes `PROGRESS` once a second ONLY when
+# the count moved — a loop that makes no progress falls silent, a plain
+# heartbeat would not. All of it goes to the witness pipe (gcode_canon.witness).
+_PROG = [None, 0]          # [phase, count]
+# The work bounds (gcode_canon.PreviewCanon.seg_cap / quiet_ticks): the
+# gateway passes them in LCNC_PREVIEW_WORK_BOUNDS (main) — never in the
+# context, which is the parse's identity; a probe may name them in the
+# context's `work_bounds` instead.
+WORK_BOUNDS: dict = {}
+
+
+def phase(name: str) -> None:
+    """A real phase change: one PHASE witness (a repeated name is none)."""
+    if _PROG[0] != name:
+        _PROG[0] = name
+        gcode_canon.witness(f"PHASE\t{name}")
+
+
+def progress(k: int = 1) -> None:
+    _PROG[1] += k
+
+
+def _report(stop: threading.Event, interval: float) -> None:
+    last = _PROG[1]
+    while not stop.wait(interval):
+        n = _PROG[1]
+        if n != last:
+            last = n
+            gcode_canon.witness(f"PROGRESS\t{_PROG[0]}\t{n}")
+
+
+def start_reporter(interval: float = 1.0) -> threading.Event:
+    stop = threading.Event()
+    threading.Thread(target=_report, args=(stop, interval), daemon=True, name="m1-witness").start()
+    return stop
 from gateway_util import (
     scan_tool_stats, read_axis_limits, check_limit_violations,
     live_joint_limits, segment_outside_flags, trsrn_segment_outside_flags,
@@ -634,6 +674,10 @@ def parse(ctx: dict) -> dict:
         except OSError:
             _pct = None
         canon.percent_delimited = _pct is not None
+        _bounds = ctx.get("work_bounds") or WORK_BOUNDS
+        canon.seg_cap = _bounds.get("seg_cap")
+        canon.quiet_ticks = _bounds.get("quiet_ticks")
+        phase("read")
         t0 = time.monotonic()
         result, seq = gcode.parse(filename, canon, initcodes, "")
         t1 = time.monotonic()
@@ -719,6 +763,7 @@ def parse(ctx: dict) -> dict:
     # limits. Canon ends are machine-frame (g5x+g92+rotation applied at
     # parse time): exactly the frame soft limits act in. Touch-off after
     # load shifts that frame — the annotations refresh on the next re-parse.
+    phase("limits")
     axis_limits = read_axis_limits(ini.find, s.axis_mask)
     # The LIVE joint window (2026-09-12) — what motion actually enforces —
     # when STAT carries it; the INI file's window is the offline fallback.
@@ -877,6 +922,7 @@ def parse(ctx: dict) -> dict:
     _caller_notes = []
     _caller_map, _unattributed = {}, None
     if canon.sub_events:
+        phase("attribution")
         _caller_map, _unattributed = attribute_sub_callers(
             canon.sub_events, _src_text, _remap_env, _caller_notes)
     _limit_scope = limit_scope_of(canon.sub_events or [], _caller_map)
@@ -892,18 +938,24 @@ def parse(ctx: dict) -> dict:
             # A start-dependent axis (parity-ef plan E7) has the preview's
             # guess, not the run's value: NaN there — never a limit record.
             for _i, (_lineno, _start, _end, _rate, _tlo, _seq) in enumerate(canon.feed):
+                if not _i & 0xFFF:
+                    progress()
                 if not (feed_world and feed_world[_i]) and _i not in _cut_f:
                     _b, _a = _dep_masks(_seq)
                     yield _lineno, dep_nan(_start, _b), dep_nan(_end, _a), _tlo, _seq
             for _i, (_lineno, _start, _end, _tlo, _seq) in enumerate(canon.rapid):
+                if not _i & 0xFFF:
+                    progress()
                 if _seq in relabel_seqs or _i in _cut_r:
                     continue  # a kins/epoch RELABEL connector (a re-expression, not motion), or past the cut
                 if not (rapid_world and rapid_world[_i]):
                     _b, _a = _dep_masks(_seq)
                     yield (_lineno, dep_nan(ustart_start_tuple(_end, _rot_seed) if _seq in ustart_seqs else _start, _b),
                            dep_nan(_end, _a), _tlo, _seq)
+        phase("limit-check")
         violations, violations_total = check_limit_violations(
             _identity_segs(), axis_limits, unit_scale, scope_of=_limit_scope)
+        phase("outside-flags")
         # Per-segment OUTSIDE flags (2026-09-12): the raw joint-side verdict
         # the viewer paints — same segments, same window, no attribution —
         # aligned 1:1 with canon.feed / canon.rapid; reduced onto the kept
@@ -1017,6 +1069,7 @@ def parse(ctx: dict) -> dict:
             _limit_bounds.add(int(_r[0]))
             _limit_bounds.add(int(_r[1]) + 1)
 
+    phase("epochs")
     # Per-epoch subtraction terms (review P2 — the metre-off TWP preview):
     # every endpoint subtracts ITS OWN epoch's basis instead of one
     # program-start basis, so a program cutting in several fixtures — or one
@@ -1077,7 +1130,10 @@ def parse(ctx: dict) -> dict:
     total_feed_dist = 0.0
     total_feed_time = 0.0
     feed_rates = set()
+    phase("extract")
     for i, (lineno, start, end, rate, _tlo, seq) in enumerate(canon.feed):
+        if not i & 0xFFF:
+            progress()
         e = _ep[feed_epoch[i]]
         dx = end[0] - e[0]
         dy = end[1] - e[1]
@@ -1124,6 +1180,8 @@ def parse(ctx: dict) -> dict:
         return max(lin_t, rot_t)
 
     for i, (lineno, start, end, _tlo, seq) in enumerate(canon.rapid):
+        if not i & 0xFFF:
+            progress()
         e = _ep[rapid_epoch[i]]
         dx = end[0] - e[0]
         dy = end[1] - e[1]
@@ -1277,6 +1335,7 @@ def parse(ctx: dict) -> dict:
               ((t[2][3], t[2][4], t[2][5]) for t in canon.rapid)),
         _abc_all)
 
+    phase("decimate")
     # A2: RDP decimation (within _RDP_EPS_MM) of the two streams. Stats above
     # use the full canon.feed / canon.rapid counts so they remain accurate.
     # The streams are ONE path, merged by seq on the client: a vertex next to
@@ -1438,6 +1497,7 @@ def parse(ctx: dict) -> dict:
         file=sys.stderr, flush=True,
     )
 
+    phase("bounds")
     # Bounding boxes over the rendered (post-RDP) polylines, in the same
     # raw-program coords as the points, computed here so the frontend skips an
     # O(n) main-thread scan per load (P4.1). Two boxes with different jobs:
@@ -1525,6 +1585,7 @@ def parse(ctx: dict) -> dict:
         "fileSize": file_size,
     }
 
+    phase("wire")
     # Flat little-endian binaries for the wire (P4.1 end-state): feed/rapid as
     # float32 xyz triplets, feed_lines as uint32 (msgspec encodes bytes as msgpack
     # bin). vs nested [[x,y,z],...] lists this is ~12 B/point instead of ~28 B
@@ -1705,6 +1766,7 @@ def parse(ctx: dict) -> dict:
                                         "g5x_selects": list(getattr(canon, "g5x_selects", None) or [])}),
           file=sys.stderr, flush=True)
 
+    phase("result")
     result = {"file": filename,
               # Parse-time tool-table rows [[tool, xo, yo, zo]…] for the
               # tools involved (W2 P4) — lets the client say "parsed with a
@@ -2110,6 +2172,15 @@ def main() -> None:
     import signal
     signal.signal(signal.SIGTERM, _on_sigterm)
     t_main = time.monotonic()
+    # M1: the witness pipe the gateway passed (its write end's number)
+    _wfd = os.environ.get("LCNC_PREVIEW_WITNESS_FD")
+    if _wfd:
+        gcode_canon.set_witness_fd(int(_wfd))
+    _wb = os.environ.get("LCNC_PREVIEW_WORK_BOUNDS")
+    if _wb:
+        WORK_BOUNDS.update(json.loads(_wb))
+    phase("setup")
+    start_reporter()
     raw = sys.stdin.buffer.read()
     try:
         ctx = msgspec.msgpack.decode(raw)
@@ -2123,7 +2194,9 @@ def main() -> None:
         print(f"parse failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         sys.exit(3)
     t_parse_done = time.monotonic()
+    phase("encode")
     out = msgspec.msgpack.encode(result)
+    phase("output")
     if ctx.get("verify_against") and verify_same(ctx["verify_against"], out):
         # VERIFY at the actual offset (VP-I20, plan Fassungen 4–6): every
         # consumer gets the same inputs from the published payload,

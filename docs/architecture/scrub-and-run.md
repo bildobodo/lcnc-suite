@@ -985,9 +985,39 @@ scheduled reason is that edge, never a bare "drift". A running parse for
 the CURRENT file+mtime is never superseded by its own file edge
 (`preview_file_edge_action` — `file_changed` holds until the publish;
 the first acceptance run killed every load parse 33 ms after spawn).
-The worker timeout is `max(60 s, 3× expected)` where expected = the last
-measured publish of that path, else 1.2 ms/byte (the flat 60 s sat 14 s
-above the plane-mode parse). While a parse runs the status envelope
+The worker has NO total time limit (machine day 2026-12-05, M1: a 21 MB
+program on the N100 ran past its `max(60 s, 3× expected)` timeout,
+published nothing, and the file edge — true until a publication —
+scheduled the same parse with the same timeout, forever). The worker
+witnesses its progress on its own pipe (`LCNC_PREVIEW_WITNESS_FD`, never
+stderr — a reporter-thread line could land inside a long stderr line): the
+native read loop's `check_abort` (LinuxCNC 2.9.x calls it after a returned
+read, once a new second began) writes `TICK`, every later phase its start
+once (`PHASE`), its long loops a moved count (`PROGRESS`, from a reporter
+thread only when the count moved — a stuck loop falls silent). The gateway
+(`run_witnessed`, `WitnessTracker`) reads stdin/stdout/stderr on their own
+threads and kills — and reaps — the worker only after `PARSE_STALL_S`
+(60 s; ×3 niced) without a witness, from the spawn; a repeated line is no
+witness. Two work bounds in the worker (`WORK_BOUNDS`, passed in
+`LCNC_PREVIEW_WORK_BOUNDS`, never the context — the parse's identity):
+`seg_cap` stored segments (checked before the segment is stored, arc pieces
+count) and `quiet_ticks` read checks in a row without a new stored segment
+(a feed word, an offset or any other callback resets nothing — Codex R584's
+endless F100/F101). The words name the bound (`__CAP__` → "path over N
+segments", "no new path in N read checks (S s)"), never an endless loop.
+ONE failure is ONE attempt (`failed_attempt`, MT583-02/R584): keyed by the
+program identity, the file time, the source and `attempt_key` — the
+context without the verify temp file and the priority, the rotary seed, the
+WCS offsets, the start tool state, the live joint window and the tool table
+— checked at every job's start (any edge) and, through the poller's
+observer `failed_holds` (the same `live_ctx` / `live_seeds` the job reads,
+no publication needed), before the file edge; a changed input clears it,
+the operator's Reparse or a reload starts a new attempt, a supersede is no
+failure. The envelope carries `preview_failed` {program_id, file, why,
+detail, job}; the banner says "Preview stopped — <detail> — reload to
+retry" (below a running re-parse) and the protocol logs each failed attempt
+once. `expected_ms` (the last measured publish, else 1.2 ms/byte) is the
+progress display only. While a parse runs the status envelope
 carries `preview_refresh` {reason, file, expected_ms, started_ms,
 queued, superseded}: App.vue shows a warn banner with the reason in
 operator wording (`previewRefreshLabel`), a locally ticked elapsed clock

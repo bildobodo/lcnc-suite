@@ -851,6 +851,9 @@
      "id": "status:errors"
     },
     {
+     "id": "status:preview_failed"
+    },
+    {
      "id": "status:preview_origin"
     },
     {

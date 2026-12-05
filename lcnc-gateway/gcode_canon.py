@@ -8,6 +8,8 @@ apply_var_patches() when building the context handed to the worker.
 
 import math
 import os
+import sys
+import time
 from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -55,6 +57,31 @@ def interp_this():
             return None
     return getattr(_INTERP, "this", None)
 
+
+
+
+# M1: the witness channel — its own pipe (the gateway passes its write end
+# and names it in LCNC_PREVIEW_WITNESS_FD), never stderr: a witness written
+# from the worker's reporter thread could land inside a long stderr line the
+# main thread is writing (a `__LIMITS__` JSON past the buffer). Each witness
+# is ONE os.write of one short line (< PIPE_BUF: atomic). None: no channel
+# (a unit test, a run without the gateway) — the witnesses go nowhere.
+_witness_fd: Optional[int] = None
+
+
+def set_witness_fd(fd: Optional[int]) -> None:
+    global _witness_fd
+    _witness_fd = fd
+
+
+def witness(line: str) -> None:
+    if _witness_fd is not None:
+        os.write(_witness_fd, (line + "\n").encode())
+
+
+class ParseCapReached(Exception):
+    """A work bound of the preview parse was reached (M1): the parse stops;
+    the `__CAP__` line names the bound."""
 
 class PreviewCanon(Translated, ArcsToSegmentsMixin, StatMixin):
     # Does the CONTROLLER move the machine at an M6 where the preview cannot
@@ -847,7 +874,43 @@ class PreviewCanon(Translated, ArcsToSegmentsMixin, StatMixin):
             self._pos_return = 0
             self._pending_offset_lines = ()
     def message(self, _): pass
-    def check_abort(self): pass
+
+    # ── M1 (machine day 2026-12-05): the parse's witnesses and work bounds ──
+    # No total time limit: the gateway stops a worker only when no witness
+    # came for its stall time. In the READ phase the witness is check_abort —
+    # LinuxCNC 2.9.x calls it from the read loop after a returned read(),
+    # once a new wall-clock second began (gcodemodule.cc, `wait = 1`): one
+    # `TICK` witness per call. Two bounds stop a parse that only grows or
+    # never ends, each named with the bound it reached (reaching one proves
+    # no endless loop): `seg_cap` STORED segments (checked in _next_seq,
+    # before the segment is stored — arc pieces count), and `quiet_ticks`
+    # ticks in a row in which the stored path did not grow — only a new
+    # stored segment resets it; a feed word, an offset, a dwell or any other
+    # callback does not (Codex R584: an endless O-while of F100/F101 calls
+    # the canon millions of times and stores nothing). None = unbounded.
+    seg_cap: Optional[int] = None
+    quiet_ticks: Optional[int] = None
+    _ticks = 0
+    _tick_seq = 0
+    _quiet = 0
+    _quiet_t0: Optional[float] = None
+
+    def check_abort(self):
+        self._ticks += 1
+        if self.seq > self._tick_seq:
+            self._quiet, self._quiet_t0 = 0, None
+        else:
+            self._quiet += 1
+            if self._quiet_t0 is None:
+                self._quiet_t0 = time.monotonic()
+        self._tick_seq = self.seq
+        witness(f"TICK\t{self._ticks}\t{self.seq}")
+        if self.quiet_ticks is not None and self._quiet >= self.quiet_ticks:
+            ran = 0 if self._quiet_t0 is None else round((time.monotonic() - self._quiet_t0) * 1000)
+            print(f"__CAP__\tquiet\t{self._quiet}\t{ran}", file=sys.stderr, flush=True)
+            return True      # gcodemodule: KeyboardInterrupt "Load aborted"
+        return False
+
     def user_defined_function(self, i, p, q): pass
     def dwell(self, _): pass
 
@@ -940,6 +1003,10 @@ class PreviewCanon(Translated, ArcsToSegmentsMixin, StatMixin):
             if self.start_unbound is None:
                 self.start_unbound = ((0, 1, 2) if self.start_lo is None
                                       else tuple(a for a in (0, 1, 2) if a in self.stale))
+        if self.seg_cap is not None and self.seq >= self.seg_cap:
+            # before this segment is stored: the path never grows past it
+            print(f"__CAP__\tsegs\t{self.seg_cap}", file=sys.stderr, flush=True)
+            raise ParseCapReached(f"path over {self.seg_cap} segments")
         self.seq += 1
         return self.seq
 

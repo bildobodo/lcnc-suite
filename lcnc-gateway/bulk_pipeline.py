@@ -42,12 +42,176 @@ import lcnc_trace as _trace
 from tool_import import decode_tool_blob
 from gateway_util import (AXIS_LETTERS, PIN_UNSUPPORTED_EXIT, evaluate_limits_drift,
                           evaluate_start_drift, evaluate_tlo_drift, evaluate_wcs_offset_drift,
-                          program_source, rotary_seed_values, start_tlo_seed, coordinate_state_contradiction)
+                          program_source, rotary_seed_values, start_tlo_seed, coordinate_state_contradiction,
+                          live_joint_limits)
+import select
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 GCODE_WORKER_PATH = os.path.join(_BASE_DIR, "gcode_parse_worker.py")
 TOOL_IMPORT_WORKER_PATH = os.path.join(_BASE_DIR, "tool_import.py")
 TOOL_IMPORT_INLINE_MAX = 1 << 20   # <=1 MiB decodes in ~15 ms — a thread is fine
+
+
+class WitnessTracker:
+    """M1 (machine day 2026-12-05): which witness line proves progress. A
+    TICK with a higher number (the read loop advanced past a read), a PHASE
+    different from the current one (a real phase change), a PROGRESS whose
+    count moved. A repeated or older line proves nothing — it never
+    extends the stall time. Pure."""
+
+    def __init__(self) -> None:
+        self.tick = 0
+        self.phase: Optional[str] = None
+        self.count: Optional[int] = None
+        self.segs: Optional[int] = None
+
+    def feed(self, line: str) -> bool:
+        f = line.rstrip("\n").split("\t")
+        try:
+            if f[0] == "TICK" and len(f) >= 3:
+                n, segs = int(f[1]), int(f[2])
+                if n > self.tick:
+                    self.tick, self.segs = n, segs
+                    return True
+            elif f[0] == "PHASE" and len(f) >= 2:
+                if f[1] != self.phase:
+                    self.phase, self.count = f[1], None
+                    return True
+            elif f[0] == "PROGRESS" and len(f) >= 3:
+                n = int(f[2])
+                if f[1] == self.phase and n != self.count:
+                    self.count = n
+                    return True
+        except ValueError:
+            pass
+        return False
+
+
+class ParseStalled(Exception):
+    """The worker gave no witness for the stall time (M1): killed, reaped."""
+
+    def __init__(self, phase: Optional[str], silent_s: float, ran_s: float, stderr: bytes) -> None:
+        super().__init__(f"no progress for {silent_s:.0f} s in phase {phase}")
+        self.phase, self.silent_s, self.ran_s, self.stderr = phase, silent_s, ran_s, stderr
+
+
+def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optional[dict] = None,
+                  on_spawn: Optional[Callable[[Any], None]] = None,
+                  clock: Callable[[], float] = time.monotonic, poll_s: float = 0.25):
+    """Run a parse worker to its end with NO total time limit (M1): stdin is
+    written and stdout/stderr read by their own threads (a large stdout can
+    never deadlock the pipes); the worker's witness pipe is read here, and
+    the worker is killed — and reaped — only when no witness came for
+    `stall_s`, counted from the spawn on the monotonic clock. Returns
+    (returncode, stdout, stderr, tracker); raises ParseStalled."""
+    import threading
+    r, w = os.pipe()
+    env = {**os.environ, **(env_extra or {}), "LCNC_PREVIEW_WITNESS_FD": str(w)}
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, pass_fds=(w,), env=env)
+    finally:
+        os.close(w)
+    if on_spawn is not None:
+        on_spawn(proc)
+    out: list = []
+    err: list = []
+
+    def pump(stream, sink):
+        for chunk in iter(lambda: stream.read(65536), b""):
+            sink.append(chunk)
+
+    def feed_stdin():
+        try:
+            proc.stdin.write(ctx_bytes)
+        except (BrokenPipeError, OSError):
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+    threads = [threading.Thread(target=pump, args=(proc.stdout, out), daemon=True),
+               threading.Thread(target=pump, args=(proc.stderr, err), daemon=True),
+               threading.Thread(target=feed_stdin, daemon=True)]
+    for t in threads:
+        t.start()
+    tracker = WitnessTracker()
+    t0 = last = clock()
+    buf = b""
+    stalled: Optional[float] = None
+    try:
+        while True:
+            ready, _, _ = select.select([r], [], [], poll_s)
+            if ready:
+                chunk = os.read(r, 4096)
+                if not chunk:
+                    break                      # every write end closed: the worker ended
+                buf += chunk
+                *lines, buf = buf.split(b"\n")
+                for ln in lines:
+                    if tracker.feed(ln.decode(errors="replace")):
+                        last = clock()
+            now = clock()
+            if now - last > stall_s:
+                stalled = now - last
+                proc.kill()
+                break
+    finally:
+        os.close(r)
+    proc.wait()
+    for t in threads:
+        t.join()
+    stderr = b"".join(err)
+    if stalled is not None:
+        raise ParseStalled(tracker.phase, stalled, clock() - t0, stderr)
+    return proc.returncode, b"".join(out), stderr, tracker
+
+
+#: M1: the preview worker's peak RSS per STORED segment, measured
+#: 2026-12-05 on the VM (machine frame, the real worker): 2.06 GB at 1.35 M
+#: segments (super_heavy, 33 MB), 1.88 GB at 1.18 M (perfmatrix-big, 40 MB)
+#: — about 1.6 KB each.
+SEG_BYTES = 1600
+#: never below this many segments (the largest measured program: 1.35 M)
+SEG_CAP_FLOOR = 1_500_000
+
+
+def seg_cap_for_ram(meminfo: str = "/proc/meminfo") -> int:
+    """The stored-segment bound for THIS machine (M1): half its memory at
+    SEG_BYTES per segment, never below SEG_CAP_FLOOR. Unreadable memory: the
+    floor (said in the trace)."""
+    try:
+        with open(meminfo) as f:
+            for ln in f:
+                if ln.startswith("MemTotal:"):
+                    total = int(ln.split()[1]) * 1024
+                    return max(SEG_CAP_FLOOR, int(total * 0.5 / SEG_BYTES))
+    except (OSError, ValueError, IndexError):
+        pass
+    _trace.emit("gcode.seg_cap_floor", level="warn", why="MemTotal not readable")
+    return SEG_CAP_FLOOR
+
+
+def parse_cap_of(stderr: Optional[bytes]) -> Optional[str]:
+    """The work bound a worker reached (its `__CAP__` line), in words — or
+    None. Reaching a bound proves no endless loop; the words name the bound
+    and the measured size, nothing else."""
+    if not stderr:
+        return None
+    for ln in stderr.decode(errors="replace").splitlines():
+        if ln.startswith("__CAP__\t"):
+            f = ln.split("\t")
+            if len(f) >= 3 and f[1] == "segs":
+                return f"path over {f[2]} segments"
+            if len(f) >= 4 and f[1] == "quiet":
+                try:
+                    secs = round(int(f[3]) / 1000)
+                except ValueError:
+                    secs = None
+                return (f"no new path in {f[2]} read checks"
+                        + (f" ({secs} s)" if secs is not None else ""))
+    return None
 
 
 def ctx_digest(ctx: Optional[dict]) -> Optional[str]:
@@ -266,6 +430,19 @@ class BulkPipeline:
         # it was spawned for: {"program_id", "job", "why"} — the wait
         # record's `last_end`.
         self.last_unpublished_end: Optional[dict] = None
+        # M1 (MT583-02): the last FAILED attempt — stalled, a work bound
+        # reached, the worker failed — {program_id, file, mtime, key, why,
+        # detail, job}. An automatic re-parse of the same program, file time
+        # and attempt key (every input an automatic edge could change,
+        # attempt_key) is not started again: one failure, one attempt. A
+        # changed input, the operator's Reparse, a publication or an unload
+        # clear it; a supersede never sets it. None: nothing failed.
+        self.failed_attempt: Optional[dict] = None
+        self.failed_skips = 0
+        self.WORK_BOUNDS = {"seg_cap": seg_cap_for_ram(), "quiet_ticks": 120}
+        self._failed_checked: Optional[tuple] = None
+        # the last run's witnesses (tick, phase, stored segments) — a trace aid
+        self.last_witness: Optional[dict] = None
         # Parse-time rotary seed of the published payload (W6), from the
         # worker's `__ABCSEED__` stderr line: {letter: degrees} the sync
         # initcode posed uncommanded rotaries at. The same idle drift edge
@@ -484,6 +661,7 @@ class BulkPipeline:
     def clear_preview(self) -> None:
         """Unload contract: drop all preview payloads together, THEN bump the
         version so every client's status loop sends an empty viewer_gcode."""
+        self.failed_attempt = None
         self.preview_pending = None
         self.preview_bytes = None
         self.preview_bytes_gz = None
@@ -528,41 +706,39 @@ class BulkPipeline:
         if cur_ini:
             self.caches_ini = cur_ini
 
-    def _run_gcode_worker_blocking(self, ctx_bytes: bytes, timeout: float):
-        """Spawn the parse worker and run it to completion. Runs in a worker thread
-        (via asyncio.to_thread) so the fork happens OFF the event loop — B7.
+    def _run_gcode_worker_blocking(self, ctx_bytes: bytes, stall_s: float):
+        """Spawn the parse worker and run it to its end. Runs in a worker thread
+        (via asyncio.to_thread) so the fork happens OFF the event loop — B7
+        (asyncio.create_subprocess_exec forked the large gateway on the loop:
+        a 62 ms stall, #35). The Popen handle is published to gcode_parse_proc
+        so a cancel or the lifespan shutdown can end an in-flight parse.
 
-        asyncio.create_subprocess_exec forks the (large) gateway process
-        synchronously on the loop; under load that copy-on-write fork + pipe
-        registration stalled the loop ~60 ms (#35 attribution: a 62 ms
-        _SelectorTransport._add_reader). stdlib subprocess.Popen here forks inside
-        the thread (the fork syscall releases the GIL, so the loop keeps running) and
-        uses posix_spawn where the platform allows, which is cheaper still. The Popen
-        handle is published to gcode_parse_proc so lifespan shutdown can terminate an
-        in-flight parse. Returns (returncode, stdout, stderr); raises
-        subprocess.TimeoutExpired on timeout (child already killed + reaped)."""
-        proc = subprocess.Popen(
-            [sys.executable, GCODE_WORKER_PATH],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        self.gcode_parse_proc = proc
-        try:
-            stdout, stderr = proc.communicate(input=ctx_bytes, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()  # reap the killed child so it doesn't zombie
-            raise
-        return proc.returncode, stdout, stderr
+        M1 (machine day 2026-12-05): no total time limit — a 21 MB program
+        on the N100 ran past its size-based timeout, published nothing and was
+        scheduled again with the same timeout, forever. The worker is stopped
+        only when it gave no witness for `stall_s` (run_witnessed); its work
+        bounds ride the environment, never the context (no input of the
+        parse's identity). Returns (returncode, stdout, stderr); raises
+        ParseStalled (the child killed and reaped)."""
+        rc, out, err, tracker = run_witnessed(
+            [sys.executable, GCODE_WORKER_PATH], ctx_bytes, stall_s,
+            env_extra={"LCNC_PREVIEW_WORK_BOUNDS": json.dumps(self.WORK_BOUNDS)},
+            on_spawn=lambda proc: setattr(self, "gcode_parse_proc", proc))
+        self.last_witness = {"tick": tracker.tick, "phase": tracker.phase, "segs": tracker.segs}
+        return rc, out, err
 
     #: Size-based parse estimate when a file has no history: ~48 s for the
     #: 40 MB / 1.18 M-line perf-matrix program on the dev VM (machine
     #: frame, after the 2026-09-05 speed-ups it is well under that — the
     #: estimate only has to bound the timeout and seed the first banner).
     _PARSE_MS_PER_BYTE = 1.2e-3
-    _PARSE_TIMEOUT_FLOOR_S = 60.0
-    _PARSE_TIMEOUT_FACTOR = 3.0
+    #: M1: the worker is stopped after this long WITHOUT a witness (a read
+    #: tick, a phase change, a moved count) — never for its total time.
+    PARSE_STALL_S = 60.0
+    #: M1: the worker's work bounds (gcode_canon): stored segments, and
+    #: read ticks in a row without a new stored segment. seg_cap comes from
+    #: THIS machine's memory (seg_cap_for_ram); the default here is a test's.
+    WORK_BOUNDS = {"seg_cap": 20_000_000, "quiet_ticks": 120}
 
     #: A pinned (mid-run) parse runs niced: on a real machine it yields CPU
     #: to LinuxCNC's task feeding the motion queue — a priority, no guarantee
@@ -786,14 +962,112 @@ class BulkPipeline:
             size = 0
         return int(max(1500, size * self._PARSE_MS_PER_BYTE))
 
-    def parse_timeout_s(self, filepath: str) -> float:
-        """Worker timeout scaled to the file (2026-09-05): the flat 60 s
-        sat 14 s above the plane-mode parse of the 1.18 M-line program —
-        a slightly larger program would have silently stopped previewing
-        (`gcode.parse_timeout`, nothing else). Floor 60 s, else 3x the
-        expected time."""
-        return max(self._PARSE_TIMEOUT_FLOOR_S,
-                   self._PARSE_TIMEOUT_FACTOR * self.expected_parse_ms(filepath) / 1000.0)
+    def live_ctx(self, filepath: str, stat) -> dict:
+        """The context an UNPINNED parse of `filepath` reads now — ONE
+        builder for the job and the failed-attempt observer (M1, MT583-02),
+        so both name the same inputs. `nice` is added by the job."""
+        active_idx = getattr(stat, "g5x_index", None) if stat is not None else None
+        _live_kt, _live_kf = self._get_live_kins()
+        ctx = {
+            "file": filepath,
+            "ini_path": getattr(stat, "ini_filename", None) if stat is not None else None,
+            "units": self._get_machine_units(),
+            "var_patches": self._build_wcs_rotation_patches(),
+            "g5x_index": active_idx if isinstance(active_idx, int) else 1,
+            # Fifth freshness input: live switchkins type + plane frame
+            # (None on untracked configs — worker seeds nothing).
+            "kins_type": _live_kt,
+            "kins_frame": _live_kf,
+        }
+        # The toolsetter values the routine reads (a pinned parse keeps the
+        # published ctx's: the basis it ran with).
+        _ts_ctx = self._get_toolsetter_ctx()
+        if _ts_ctx:
+            ctx["toolsetter"] = _ts_ctx
+        return ctx
+
+    def live_seeds(self, stat) -> tuple:
+        """(rotary seed, WCS offsets, start tool state) an UNPINNED parse
+        seeds now — the same reads as the job's."""
+        return (rotary_seed_values(getattr(stat, "axis_mask", 0) or 0, getattr(stat, "actual_position", None)),
+                self._get_wcs_off_flat(), self.live_start(stat))
+
+    _TOOL_FIELDS = ("id", "xoffset", "yoffset", "zoffset", "aoffset", "boffset", "coffset",
+                    "uoffset", "voffset", "woffset", "diameter", "frontangle", "backangle", "orientation")
+
+    @classmethod
+    def attempt_key(cls, ctx: dict, seeds: tuple, stat) -> str:
+        """The identity of a parse ATTEMPT (M1, MT583-02 / R584): every input
+        an automatic re-parse follows — the context (without the verify temp
+        file and the priority), the rotary seed, the WCS offsets, the start
+        tool state, the live joint window the worker checks the limits
+        against (axis to window), and the tool table the worker reads live.
+        Equal key, equal program and file time: the same attempt."""
+        rot, wcs, tlo = seeds
+        lims = live_joint_limits(getattr(stat, "joint", None), getattr(stat, "axis_mask", 0)) if stat is not None else None
+        table = [[getattr(t, f, None) for f in cls._TOOL_FIELDS] for t in (getattr(stat, "tool_table", None) or [])]
+        body = {"ctx": {k: v for k, v in ctx.items() if k not in ("verify_against", "nice")},
+                "rotary_seed": rot, "wcs_off": wcs, "tlo_seed": tlo,
+                "limits": {k: list(v) for k, v in (lims or {}).items()} if lims else lims,
+                "table": table}
+        return hashlib.sha256(json.dumps(body, sort_keys=True, default=repr).encode()).hexdigest()
+
+    def failed_holds(self, program_id: Optional[str], filepath: Optional[str], mtime: Optional[float]) -> bool:
+        """The poller's observer (R584 rest A): does the failed attempt still
+        stand for the active program as it is NOW — the same identity, file
+        time and attempt key, read from the live inputs (no publication
+        needed: the first parse may be the one that failed)? A changed input
+        clears the marker (traced) and the edges plan as usual."""
+        fa = self.failed_attempt
+        if fa is None or not filepath:
+            return False
+        if fa.get("program_id") != program_id or fa.get("file") != filepath or fa.get("mtime") != mtime:
+            return False
+        if fa.get("pinned"):
+            return True       # a pinned attempt's own job compares (its run's context)
+        now = time.monotonic()
+        chk = self._failed_checked
+        if chk is not None and chk[1] is fa and now - chk[0] < 1.0:
+            return True       # compared within the last second (the poll runs at up to 30 Hz)
+        stat = self._get_stat()
+        try:
+            key = self.attempt_key(self.live_ctx(filepath, stat), self.live_seeds(stat), stat)
+        except Exception as e:      # an input not readable: no proof of sameness
+            _trace.emit("gcode.failed_attempt_unread", level="warn", exc=type(e).__name__, msg=str(e)[:200])
+            key = None
+        if key == fa.get("key"):
+            self._failed_checked = (now, fa)
+            return True
+        _trace.emit("gcode.failed_attempt_cleared", why="inputs", job=fa.get("job"),
+                    file=os.path.basename(filepath))
+        self.failed_attempt = None
+        return False
+
+    def note_failed(self, *, program_id: Optional[str], filepath: str, mtime: Optional[float], key: Optional[str],
+                    why: str, detail: str, job: Optional[int], pinned: bool) -> None:
+        self.failed_attempt = {"program_id": program_id, "file": filepath, "mtime": mtime, "key": key,
+                               "why": why, "detail": detail, "job": job, "pinned": pinned}
+        self.failed_skips = 0
+        _trace.emit("gcode.parse_failed_attempt", level="warn", job=job, why=why, detail=detail,
+                    file=os.path.basename(filepath), **(_PINNED if pinned else {}))
+
+    def preview_failed_status(self) -> Optional[dict]:
+        """The status wire's `preview_failed` (M1): the current program's
+        last attempt failed and is not tried again until an input changes or
+        the operator asks — what and why. None otherwise (key absent)."""
+        fa = self.failed_attempt
+        program_id = self.program_id_of(self.generation.snapshot()) if self.generation is not None else None
+        if fa is None or not program_id or fa.get("program_id") != program_id:
+            return None
+        return {"program_id": fa["program_id"], "file": os.path.basename(fa.get("file") or ""),
+                "why": fa["why"], "detail": fa["detail"], "job": fa.get("job")}
+
+    def parse_stall_s(self, niced: bool) -> float:
+        """The worker's stall time (M1): PARSE_STALL_S without a witness; a
+        niced parse (pinned, or a drift re-parse at nice 19) may be starved
+        of CPU by the machine's own work — it gets the longer leash
+        (_PINNED_TIMEOUT_FACTOR, a budget, no promised duration)."""
+        return self.PARSE_STALL_S * (self._PINNED_TIMEOUT_FACTOR if niced else 1.0)
 
     def inflight_ran_ms(self) -> Optional[int]:
         inf = self.inflight
@@ -1003,25 +1277,9 @@ class BulkPipeline:
                 active_idx = ctx.get("g5x_index")
                 _live_kt, _live_kf = ctx.get("kins_type"), ctx.get("kins_frame")
             else:
-                active_idx = getattr(stat, "g5x_index", None) if stat is not None else None
-                patches = self._build_wcs_rotation_patches()
-                _live_kt, _live_kf = self._get_live_kins()
-                ctx = {
-                    "file": filepath,
-                    "ini_path": ini_path,
-                    "units": self._get_machine_units(),
-                    "var_patches": patches,
-                    "g5x_index": active_idx if isinstance(active_idx, int) else 1,
-                    # Fifth freshness input: live switchkins type + plane frame
-                    # (None on untracked configs — worker seeds nothing).
-                    "kins_type": _live_kt,
-                    "kins_frame": _live_kf,
-                }
-                # The toolsetter values the routine reads (a pinned parse
-                # keeps the published ctx's: the basis it ran with).
-                _ts_ctx = self._get_toolsetter_ctx()
-                if _ts_ctx:
-                    ctx["toolsetter"] = _ts_ctx
+                ctx = self.live_ctx(filepath, stat)
+                active_idx = ctx["g5x_index"]
+                _live_kt, _live_kf = ctx["kins_type"], ctx["kins_frame"]
                 if reason not in self.LOAD_REASONS and self.refreshes_published(filepath, _mtime_at_parse):
                     ctx["nice"] = self.DRIFT_NICE
             # VERIFY (VP-I20, plan Fassungen 4–6): the start tool state moved
@@ -1043,27 +1301,38 @@ class BulkPipeline:
             # absorbs that), the live kins type/frame the ctx carries, and
             # the fixture table + g92 the var-file patches were built from.
             expected_ms = self.expected_parse_ms(filepath)
-            timeout_s = self.parse_timeout_s(filepath)
             # a niced parse (pinned, or a drift re-parse) gets the longer
-            # leash — a budget, no promised duration — and stays out of the
-            # duration history (P2a-3: keyed on the priority, not on `pinned`)
+            # stall leash and stays out of the duration history (P2a-3:
+            # keyed on the priority, not on `pinned`)
             niced = pinned or ctx.get("nice") is not None
-            if niced:
-                timeout_s *= self._PINNED_TIMEOUT_FACTOR
+            stall_s = self.parse_stall_s(niced)
             if pinned:
                 # A pinned parse's inputs ARE the published seeds.
                 _seed_rot = dict(self.published_rotary_seed) if self.published_rotary_seed else None
                 _seed_wcs = list(self.published_wcs_off) if self.published_wcs_off is not None else None
+                _tlo_seed = None
             else:
-                _seed_rot = rotary_seed_values(getattr(stat, "axis_mask", 0) or 0,
-                                               getattr(stat, "actual_position", None))
-                _seed_wcs = self._get_wcs_off_flat()
+                # the observer reads the same (live_seeds — MT583-02)
+                _seed_rot, _seed_wcs, _tlo_seed = self.live_seeds(stat)
             self.cancel_reason = None
             if job is None:      # a direct call (a test): numbered here
                 self.job_seq += 1
                 job = self.job_seq
             _job = job
-            _tlo_seed = None if pinned else self.live_start(stat)
+            # M1 (MT583-02): the attempt's identity — and the same attempt
+            # after a failure is not started again, whatever edge asked (one
+            # failure, one attempt; the operator's Reparse clears the marker)
+            _attempt = self.attempt_key(ctx, (_seed_rot, _seed_wcs, _tlo_seed), stat)
+            _fa = self.failed_attempt
+            if (_fa is not None and _fa.get("program_id") == _job_pid and _fa.get("file") == filepath
+                    and _fa.get("mtime") == _mtime_at_parse and _fa.get("source") == _source_at_parse
+                    and _fa.get("key") == _attempt and bool(_fa.get("pinned")) == bool(pinned)):
+                self.failed_skips += 1
+                if self.failed_skips == 1:
+                    _trace.emit("gcode.parse_skipped_failed", job=_job, reason=reason, why=_fa.get("why"),
+                                failed_job=_fa.get("job"), file=os.path.basename(filepath))
+                _gen_published["why"] = "failed_before"
+                return
             # the start basis: the context the worker parses from (a verify's
             # temp file name is no input of its own) with the input snapshot
             # the drift edges compare — the offsets live in the var file the
@@ -1088,19 +1357,30 @@ class BulkPipeline:
             _trace.emit("gcode.spawn_start", job=_job, basis=_basis,
                         file=os.path.basename(filepath), active_idx=active_idx,
                         reason=reason, expected_ms=expected_ms,
-                        timeout_s=round(timeout_s, 1), nice=ctx.get("nice") or 0,
+                        stall_s=round(stall_s, 1), nice=ctx.get("nice") or 0,
                         **(_PINNED if pinned else {}))
 
             t_spawn = time.monotonic()
             # Spawn + run the worker entirely off the event loop (B7): the fork no
-            # longer stalls the loop. communicate() (write ctx, read stdout/stderr,
-            # wait) and the timeout all run in the thread.
+            # longer stalls the loop. The pipes and the stall watch (M1) run
+            # in the thread; there is no total time limit.
+            def _failed(why: str, detail: str) -> None:
+                self.note_failed(program_id=_job_pid, filepath=filepath, mtime=_mtime_at_parse,
+                                 key=_attempt, why=why, detail=detail, job=_job, pinned=pinned)
+                if self.failed_attempt is not None:
+                    self.failed_attempt["source"] = _source_at_parse
+                _gen_published["why"] = f"failed:{why}"
             try:
                 returncode, stdout, stderr = await asyncio.to_thread(
-                    self._run_gcode_worker_blocking, ctx_bytes, timeout_s)
-            except subprocess.TimeoutExpired:
-                _trace.emit("gcode.parse_timeout", level="warn", job=_job, file=filepath,
-                            timeout_s=round(timeout_s, 1), expected_ms=expected_ms)
+                    self._run_gcode_worker_blocking, ctx_bytes, stall_s)
+            except ParseStalled as e:
+                if self.cancel_reason is not None:
+                    return        # superseded meanwhile: no failure of this attempt
+                _trace.emit("gcode.parse_stalled", level="warn", job=_job, file=filepath,
+                            stall_s=round(stall_s, 1), phase=e.phase, silent_s=round(e.silent_s, 1),
+                            ran_s=round(e.ran_s, 1), expected_ms=expected_ms,
+                            stderr_tail=e.stderr.decode(errors="replace")[-240:])
+                _failed("stalled", f"no progress for {round(e.silent_s)} s ({e.phase or 'start'})")
                 return
             t_communicated = time.monotonic()
             # the parse call's own bounds, whatever became of it (a cancelled
@@ -1131,6 +1411,11 @@ class BulkPipeline:
                 err_tail = stderr.decode(errors="replace")[:500] if stderr else ""
                 _trace.emit("gcode.parse_worker_failed", level="warn", job=_job,
                             rc=returncode, stderr_tail=err_tail)
+                cap = parse_cap_of(stderr)
+                if cap is not None:
+                    _failed("cap", cap)
+                else:
+                    _failed("failed", f"the parse worker ended with {returncode}")
                 return
             # Surface worker-side timing + lift the partial-parse marker into a
             # structured event WITHOUT decoding the (multi-MB) stdout payload.
@@ -1278,6 +1563,7 @@ class BulkPipeline:
                         _gen_published["why"] = "discarded"
                         return
                     _gen_published["why"] = "verified_same"   # nothing new to adopt
+                    self.failed_attempt = None
                     _trace.emit("gcode.reparse_verified_same", job=_job, file=os.path.basename(filepath),
                                 basis=self.tool_basis, version=self.preview_version,
                                 total_ms=round((time.monotonic() - t_start) * 1000, 1))
@@ -1380,6 +1666,7 @@ class BulkPipeline:
                 _gen_published["why"] = "discarded"
                 return
             _gen_published["version"] = self.preview_version
+            self.failed_attempt = None      # a publication: nothing failed stands (M1)
             for_run = _binding["for_run"]
             if _binding["lost"] is not None:
                 _trace.emit("gcode.run_binding_lost", level="warn", file=filepath,

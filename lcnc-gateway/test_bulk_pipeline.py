@@ -461,7 +461,7 @@ class TestCancelInflight(unittest.TestCase):
         self.assertEqual(can["reason"], "wcsoff:G54:x")
         spawn = [f for t, f in events if t == "gcode.spawn_start"][0]
         self.assertEqual(spawn["reason"], "drift")
-        self.assertGreaterEqual(spawn["timeout_s"], 60.0)
+        self.assertGreaterEqual(spawn["stall_s"], 60.0)
 
     def test_every_event_names_its_job_and_the_basis(self):
         """Codex R181 VP181-01: a measurement proves one parse at a time and
@@ -565,14 +565,16 @@ class TestCancelInflight(unittest.TestCase):
         self.assertEqual(parse_span_of(b"__PARSE_T0__\t12\n__PARSE_T0__\t99\n"), {"p0_ns": 12, "p1_ns": None})
         self.assertEqual(parse_span_of(b"__PARSE_T0__\tx\n__PARSE_T1__\t34\n"), {"p0_ns": None, "p1_ns": 34})
 
-    def test_expected_time_history_and_timeout_scale(self):
+    def test_expected_time_is_a_display_never_a_limit(self):
+        # M1: the expected time names the wait; the worker is stopped only
+        # for a missing witness, the same stall time whatever the size
         b = _pipeline(self.ini)
         est = b.expected_parse_ms(self.ngc)
         self.assertGreaterEqual(est, 1500)          # floor for a small file
-        self.assertEqual(b.parse_timeout_s(self.ngc), 60.0)   # floor
+        self.assertEqual(b.parse_stall_s(False), 60.0)
         b.parse_ms_by_file[self.ngc] = 30000
         self.assertEqual(b.expected_parse_ms(self.ngc), 30000)
-        self.assertEqual(b.parse_timeout_s(self.ngc), 90.0)   # 3x expected
+        self.assertEqual(b.parse_stall_s(False), 60.0, "a long history does not move the stall time")
         self.assertEqual(b.expected_parse_ms(os.path.join(self.td, "missing.ngc")), 1500)
 
     def test_successful_parse_records_its_time_and_clears_inflight(self):
@@ -1290,13 +1292,13 @@ class TestDriftReparseNiced(_NiceBase):
         self.assertEqual([f["nice"] for f in spawns], [0] * 4 + [19] * 5)
 
     def test_the_leash_and_the_history_follow_the_priority(self):
-        self.b.parse_ms_by_file[self.ngc] = 30000                # 3 × 30 s = 90 s normal
+        self.b.parse_ms_by_file[self.ngc] = 30000
         _ctx, t_load = self.parse("file")
-        self.assertEqual(t_load, 90.0)
+        self.assertEqual(t_load, BulkPipeline.PARSE_STALL_S)
         loaded = self.b.parse_ms_by_file[self.ngc]
         self.assertLess(loaded, 30000, "a load's duration enters the history")
         _ctx, t_drift = self.parse("wcsoff:G54:z")
-        self.assertEqual(t_drift, self.b.parse_timeout_s(self.ngc) * BulkPipeline._PINNED_TIMEOUT_FACTOR)
+        self.assertEqual(t_drift, BulkPipeline.PARSE_STALL_S * BulkPipeline._PINNED_TIMEOUT_FACTOR)
         self.assertEqual(self.b.parse_ms_by_file[self.ngc], loaded, "a niced parse is no estimate")
 
     def test_the_priority_is_no_input(self):

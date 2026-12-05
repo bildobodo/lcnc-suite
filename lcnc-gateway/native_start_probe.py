@@ -383,6 +383,31 @@ _LIM_SAFE = "G1 X0 F100\nG1 X10\nG1 X20\nG1 X10\n"
 _LIM_OUT = "G1 X0 F100\nG1 X10\nG1 X600\nG1 X10\n"
 
 
+# M1 (machine day 2026-12-05): the work bounds against the native read loop.
+# `m1`: the probe reports the bound reached, the witnesses and the stored
+# path instead of the payload. The endless programs end ONLY by a bound.
+def _m1(prog, **bounds):
+    return (prog, "mm", 0.0, (490,), {"m1": True, "ctx": {"work_bounds": bounds}})
+
+
+CASES.update({
+    # an endless loop that moves: the stored-segment bound
+    "m1_moving_endless": _m1("G21 G90\nG0 X0 Y0 Z0\n#1=0\no100 while [1]\nG1 X[#1 MOD 50] F100\n"
+                             "#1=[#1+1]\no100 endwhile\nM2\n", seg_cap=2000, quiet_ticks=30),
+    # endless pure arithmetic, no canon call at all: the quiet bound
+    "m1_quiet_pure": _m1("G21 G90\nG0 X0 Y0 Z0\n#1=0\no100 while [1]\n#1=[#1+1]\no100 endwhile\nM2\n",
+                         seg_cap=2000, quiet_ticks=3),
+    # endless F100 / F101 (Codex R584): millions of canon calls, no stored
+    # segment — the quiet bound still ends it
+    "m1_quiet_feed": _m1("G21 G90\nG0 X0 Y0 Z0\no100 while [1]\nF100\nF101\no100 endwhile\nM2\n",
+                         seg_cap=2000, quiet_ticks=3),
+    # finite pure arithmetic over several read checks, then a move: runs
+    # through under a bound it does not reach
+    "m1_finite_pure": _m1("G21 G90\nG0 X0 Y0 Z0\n#1=0\no100 while [#1 LT 3000000]\n#1=[#1+1]\n"
+                          "o100 endwhile\nG1 X10 F100\nM2\n", seg_cap=2000, quiet_ticks=1000),
+})
+
+
 def _lim_child(body, mark=True):
     return ("o<lim_child> sub\n" + ("(WEBUI_SUB=lim_child)\n" if mark else "(no marker)\n") + body
             + ("(WEBUI_SUB_END)\n" if mark else "(no marker)\n") + "o<lim_child> endsub\n")
@@ -1213,6 +1238,27 @@ if extra.get("suite_py") is not None:
     gateway_util.SUITE_PY_READS = {k: frozenset(v) for k, v in extra["suite_py"].items()}
 err = io.StringIO()
 _mmap = (work / ".tool.mmap").read_bytes()
+if extra.get("m1"):
+    import time as _time  # noqa: E402
+    import gcode_canon  # noqa: E402
+    _witnesses = []
+    gcode_canon.witness = _witnesses.append
+    _t0 = _time.monotonic()
+    _exc = None
+    with contextlib.redirect_stderr(err):
+        try:
+            _out = worker.parse(ctx)
+        except BaseException as e:          # the quiet bound: KeyboardInterrupt "Load aborted"
+            _exc, _out = type(e).__name__, None
+    print(json.dumps({
+        "exc": _exc, "ran_s": round(_time.monotonic() - _t0, 2),
+        "caps": [ln for ln in err.getvalue().splitlines() if ln.startswith("__CAP__")],
+        "ticks": [w for w in _witnesses if w.startswith("TICK")],
+        "phases": [w.split("\t")[1] for w in _witnesses if w.startswith("PHASE")],
+        "feed_points": (len(np.frombuffer(_out["feed"], dtype=np.float32)) // 3
+                        if _out is not None and isinstance(_out.get("feed"), bytes) else None),
+    }))
+    sys.exit(0)
 with contextlib.redirect_stderr(err):
     out = worker.parse(ctx)
 # the preview never writes the tool data a live LinuxCNC shares (a G10 L1 / M6

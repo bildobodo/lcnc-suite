@@ -159,6 +159,8 @@ FULL_ONLY = {
                          "viewerPerf, stallWindow, MachineBtn's holds: P3) — central",
     "banner-abort": "the banner Abort: App's banner slot, lcncWs' per-request stop outcome, statusStore's "
                     "freshness (nostatus), the mock's withholdStatus — central",
+    "preview-failed": "a failed preview attempt (M1): App's banner line and protocol entry, statusStore's "
+                      "preview_failed — central",
 }
 
 # ── Spec groups ──────────────────────────────────────────────────────────
