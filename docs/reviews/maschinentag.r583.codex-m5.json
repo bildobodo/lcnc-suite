@@ -1,0 +1,23 @@
+{
+  "scope": "Bundled closure, no configured remaps; pure functions, no machine access",
+  "probe_effect": [],
+  "coord_effect": "ALL",
+  "closure": [
+    "probe_cal_round_pocket",
+    "probe_z_minus_sub",
+    "probe_y_plus",
+    "probe_y_minus",
+    "probe_x_plus",
+    "probe_x_minus",
+    "probe_set_wco"
+  ],
+  "closure_sha256": {
+    "probe_cal_round_pocket": "41d69ae30eacf0f8ed43a092e271b9dcd7db1e9f16a60c262fb4106168cc2a40",
+    "probe_z_minus_sub": "a05724b5a0df8531046b53d808daf1d7e1fa985549b4cd48cb086cdc1496b8cc",
+    "probe_y_plus": "eba1788d86daadf66d77950e73dd835386333ad71d09cdfced575279fe85376a",
+    "probe_y_minus": "539adb6c677222fce1aab9b753d97ec5f1829018b3abb7c36a4d04048235caa2",
+    "probe_x_plus": "67ed80d6bf7463afc05774258fc4c79129cbc229525a400e727aebfd3babd45b",
+    "probe_x_minus": "1f8a4d3749fa36ee33afb4562486552f660a8e75cd9b4dabcf9b158591127bf9",
+    "probe_set_wco": "f5e01aaab37e2846f5373fda0b049eabb25b18b5961db37af1dc0f827841ae8e"
+  }
+}

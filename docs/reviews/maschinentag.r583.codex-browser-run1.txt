@@ -1,0 +1,53 @@
+
+Running 9 tests using 1 worker
+
+[1A[2K(node:885219) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:885219) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/9] [e2e] › e2e/jog-lease.spec.ts:243:1 › a lost connection ends the held jog: nothing of it goes into the next connection
+[1A[2K[2/9] [e2e] › e2e/tabs.spec.ts:138:1 › a TAPPED tab draws no ring after a key; a navigation key brings the ring (machine day M3)
+[1A[2K[3/9] [e2e] › e2e/tool-preview.spec.ts:105:1 › a press on T<n> is no tap on its row: a tap says hold and opens no card, a hold loads (M7)
+[1A[2K[4/9] [e2e] › e2e/toolsetter-setup.spec.ts:191:1 › Unload is ONE command on a HOLD: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode
+[1A[2K[5/9] [e2e] › e2e/toolsetter-setup.spec.ts:213:1 › the tool table's T<n> loads on a HOLD: a tap sends nothing, a hold sends the M600 job or the plain change (M7)
+[1A[2K[6/9] [e2e] › e2e/toolsetter-setup.spec.ts:234:1 › a tool change in the spindle during the Unload hold sends nothing (the hold's target, M7)
+[1A[2K[7/9] [e2e] › e2e/toolsetter-setup.spec.ts:346:3 › R583: load hold cancels when its route or target changes
+[1A[2K[8/9] [e2e] › e2e/toolsetter-setup.spec.ts:346:3 › R583: unload hold cancels when its route or target changes
+[1A[2K[9/9] [e2e] › e2e/toolsetter-setup.spec.ts:346:3 › R583: measure hold cancels when its route or target changes
+[1A[2K  1) [e2e] › e2e/toolsetter-setup.spec.ts:346:3 › R583: measure hold cancels when its route or target changes 
+
+    Error: Timeout 10000ms exceeded while waiting on the predicate
+
+      361 |       else await ctl({op:'raw', frame:{type:'settings_changed', settings:{machine:{toolChangeMode:'m6g43'},toolsetter:SET_UP}}});
+      362 |       await expect.poll(async () => { await page.clock.runFor(10); return page.locator('[data-btn-hint]').textContent(); })
+    > 363 |         .toBe('Selection changed — hold again');
+          |          ^
+      364 |       await page.clock.runFor(700);
+      365 |       await page.mouse.up();
+      366 |     });
+        at /tmp/r583-review/lcnc-webui/e2e/toolsetter-setup.spec.ts:363:10
+        at onPageClock (/tmp/r583-review/lcnc-webui/e2e/holdClock.ts:27:5)
+        at /tmp/r583-review/lcnc-webui/e2e/toolsetter-setup.spec.ts:357:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../browser-results/toolsetter-setup-R583-meas-e1892-its-route-or-target-changes-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../browser-results/toolsetter-setup-R583-meas-e1892-its-route-or-target-changes-e2e/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../browser-results/toolsetter-setup-R583-meas-e1892-its-route-or-target-changes-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../browser-results/toolsetter-setup-R583-meas-e1892-its-route-or-target-changes-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/toolsetter-setup.spec.ts:346:3 › R583: measure hold cancels when its route or target changes 
+  8 passed (42.9s)

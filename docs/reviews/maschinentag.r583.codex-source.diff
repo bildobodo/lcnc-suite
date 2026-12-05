@@ -1,0 +1,763 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e53bf66c..47c9f4e7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -85,7 +85,7 @@ One line per module: what it is and the rule that matters when you touch it. The
+ - The strip: `SafetyStrip.vue` (buttons named for the NEXT action; the E-Stop acts on the PRESS — each press its own gesture per pointer: an E-Stop press acts at once and its click is consumed, a Reset needs a press that BEGAN on Reset, a held Enter's repeats do nothing; the active codes one button; at the strip's left in every state; portrait folds its machine info only where a helper would not fit with it — `safetyFold.ts`), `JogStrip.vue` (rotary axes half a column in landscape; the step a direct choice; the block owns its focus), `SetupStrip.vue` + `SetupActions.vue` + `setupLayout.ts` (the arrangement by axis count: landscape has six rows and pays for width — the axes in columns of up to six, the actions as ONE block under the last column, beside the axes or in rows under them (TWP up to six axes); portrait as one list; the WCS title on the Setup line, a long frame chip runs out to the left — the section never widens with a state; axis actions as symbols, named for the action), `OverridesStrip.vue`, `SpindleStrip.vue` (the RPM field is the preselection, free in every state; the commanded speed in the head while turning), `ToolStrip.vue` (the row's rest up to `--strip-tool-max-w` 360 px, operator 2026-12-05; the Tool Table button carries the shortcut glyph of the Sim link; read-only; whether the spindle tool's own offset is in effect is its own row, "In effect"; landscape: at least `--strip-tool-w` 224 px and the REST of the row — the strip's two ends even, Tool's room above its minimum is the strip's reserve; under the head ONE scroll area — the read failure, its Retry and the rows — whose last card reaches its bottom). The strip FITS at 1920 px with one to three linear axes (X, XY, XYZ, no kinematics choice) in touch and desktop sizes, the ends even, Tool ≥ 24 px above its minimum, every section one width in every state (`strip-fit.spec`, Chromium and the Firefox core); a rotary axis, a kinematics choice or more axes keep scrolling (plan leiste-tastatur, operator 2026-11-16).
+ - `ToolsetterSettings.vue` + `g30Form.ts` — the toolsetter form and the G30 draft; a reply applies only to what its request was sent under.
+ - `useAxes.ts` — the ONE axis set (from `viewer_init.axes`); never hardcode axis letters or positions.
+-- Others: `GamepadLiveInput.vue`, `DebugTab.vue`, `gcodeReference.ts`, `interpolation.ts`, `toolsetterVars.ts`, `dragScroll.ts` (one state per pointer, ONE window release watcher), `edgeWorker.ts`, `releaseClick.ts` (a touch press acts on its RELEASE however long it was — the panel's Chromium gives no click after a long press; once, never twice, kept per pointer; a press the scroll owner took over — `dragScroll`'s threshold —, moved past the slop, slid off or cancelled acts nowhere and the browser's click of it is swallowed (`[press] refused` on the console); a `:disabled` control gets no click; a control that owns its press — a hold, a jog direction, the E-Stop — carries `data-press-owned`), `touchDetect.ts` (`touchInput` — the input behaviour: inputmode none, tap not hover — at the first touch's pointerdown; `isTouchDevice` + `html.touch-device` — the sizes — once that press has ended; no context menu on a long press), `useGamepad.ts`, `useJogPointers.ts`, `ws/bulkData.ts` (wire types), `ws/telemetry.ts` (best effort, a loss COUNTED — a refused POST, a non-2xx, the gateway's refusal, a refused beacon — and reported ONCE in front of the next batch as `telemetry.dropped` — a report in flight is out of the count, back in only if its batch is lost), `stallWindow.ts` (`browser.stall` on EVERY page: gaps in viewerPerf's timer observation past the hold limit 150 ms, binned 150/250/500/1000, hidden time excluded, long tasks apart and absent where unsupported; a row per window with a stall, else per 30 s, chained by `seq`), `guidedMarks.ts` + `actionTelemetry.ts` + `viewer/collisionProgress.ts` (the guided acceptance's PASSIVE rows on the perf rows' clock — camera gestures from real changes, dialogs, the adopted simulation, Start/Pause/Resume/Abort with the adopted effect status, each collision instance's own words and clock exchange; every emit swallowed, called after the send: never delays a stop — docs/architecture/trace-and-forensics.md).
++- Others: `GamepadLiveInput.vue`, `DebugTab.vue`, `gcodeReference.ts`, `interpolation.ts`, `toolsetterVars.ts`, `dragScroll.ts` (one state per pointer, ONE window release watcher), `edgeWorker.ts`, `releaseClick.ts` (a touch press acts on its RELEASE however long it was — the panel's Chromium gives no click after a long press; once, never twice, kept per pointer; a press the scroll owner took over — `dragScroll`'s threshold —, moved past the slop, slid off or cancelled acts nowhere and the browser's click of it is swallowed (`[press] refused` on the console); a `:disabled` control gets no click; a control that owns its press — a hold, a jog direction, the E-Stop — carries `data-press-owned`), `touchDetect.ts` (`touchInput` — the input behaviour: inputmode none, tap not hover — at the first touch's pointerdown; `isTouchDevice` + `html.touch-device` — the sizes — once that press has ended; no context menu on a long press), `focusModality.ts` (`html.pointer-focus`: the ring only after a keyboard navigation, M3), `useGamepad.ts`, `useJogPointers.ts`, `ws/bulkData.ts` (wire types), `ws/telemetry.ts` (best effort, a loss COUNTED — a refused POST, a non-2xx, the gateway's refusal, a refused beacon — and reported ONCE in front of the next batch as `telemetry.dropped` — a report in flight is out of the count, back in only if its batch is lost), `stallWindow.ts` (`browser.stall` on EVERY page: gaps in viewerPerf's timer observation past the hold limit 150 ms, binned 150/250/500/1000, hidden time excluded, long tasks apart and absent where unsupported; a row per window with a stall, else per 30 s, chained by `seq`), `guidedMarks.ts` + `actionTelemetry.ts` + `viewer/collisionProgress.ts` (the guided acceptance's PASSIVE rows on the perf rows' clock — camera gestures from real changes, dialogs, the adopted simulation, Start/Pause/Resume/Abort with the adopted effect status, each collision instance's own words and clock exchange; every emit swallowed, called after the send: never delays a stop — docs/architecture/trace-and-forensics.md).
+ - `viewer/` — `programZero.ts` (program-zero markers through the machine chain), `kins.ts` (the ONE kinematics boundary — never inline letter mapping), `machineAssetCache.ts` / `geometryCache.ts` (STL caches), `disposal.ts`, `viewerContext.ts`, `labelFont.ts` (every troika label sets the bundled font), `lineIndex.ts` (typed arrays — no per-line Maps), `colJobKey.ts` (the collision job's key — an explicit exclusion list; a run reuses a finished idle main result only under an equal key), the toolpath / backplot / surface controllers, `partFrameWorker.ts`; the simulation modules are under "3D Machine Model, Preview and Simulation".
+ 
+ ### Main Tabs
+@@ -355,7 +355,7 @@ The rules in short. The full form of each pattern — measured values, the specs
+ - **Spacing tokens** — `--gap-micro` 2 / `--gap-tight` 4 / `--gap-controls` 8 / `--gap-section` 12 / `--gap-panel` 20 px for every gap; padding inside controls stays hardcoded; at least `--gap-tight` between clickable elements.
+ - **Opacity tokens** — `--opacity-subtle` 0.3, `--opacity-disabled` 0.4, `--opacity-muted` 0.6, `--opacity-secondary` 0.8; never a literal (keyframes excepted); opacity is for disabled controls and decoration, never for a text someone reads.
+ - **Control height** — ONE height per density: `--control-h` (32 px desktop, 44 px touch) for fields, tabs and md text buttons; an AREA (`.strip`, `.dataTable`, `.macroBar`, `.denseArea`) redefines it to `--control-h-compact` (28 / 36). A scrolling table keeps its scrollbar's room (`scrollbar-gutter: stable`). Never a per-control padding for height.
+-- **Focus ring** — ONE ring: `:focus-visible` draws `2px solid var(--focus-ring)` outside (`outline-offset: 4px`), a FIELD draws it inside (`-2px`). Selection never uses the ring.
++- **Focus ring** — ONE ring: `:focus-visible` draws `2px solid var(--focus-ring)` outside (`outline-offset: 4px`), a FIELD draws it inside (`-2px`). Selection never uses the ring. A control draws it only after a keyboard NAVIGATION (`focusModality.ts`: a real press sets `html.pointer-focus`, Tab / arrows / Home / End / Page keys clear it — a tapped tab draws no ring when a shortcut key follows, M3); a field keeps its ring.
+ - **Non-text contrast** — what identifies an active control holds 3 : 1 against its neighbour (switch edge `--control-edge`, checked knob `--control-knob-on`, slider thumbs `--fg`).
+ - **Motion and forced colours** — a pulse or flash moves a BACKGROUND, never the words; `prefers-reduced-motion` stops them; under `forced-colors` a selection takes `SelectedItem`. Every flash runs on ONE clock (`flashClock.ts`).
+ - **UI font** — the app SHIPS Inter and JetBrains Mono (`src/assets/fonts/`, first in `--font-sans` / `--font-mono`); every troika `Text` sets `font = LABEL_FONT_URL` (without it troika fetches fonts from a CDN at run time).
+@@ -369,7 +369,7 @@ The rules in short. The full form of each pattern — measured values, the specs
+ - **Catalog components** — every interactive element is a `Machine*` component; never `<Btn>` in a template. `MachineBtn` / `MachineInput` render exactly ONE root (a Teleport or a second root drops the parent's scoped-CSS id). A class on a `MachineBtn` PLACES it (flex, grid, width, margin), never styles its interior — a dimmed button is wrapped in `.btnTip`, which takes the class. Equal-share rows are grid tracks (`minmax(max-content, 1fr)`), not `flex: 1`.
+ - **Gate.vue** — `<fieldset :disabled="!allow">` with `.fs-reset`; browser-enforced default-deny for a SECTION (no outer armed Gate since button gates package C — a disarmed client navigates, reads and stops); it provides its closed state so the controls inside explain with its reason (BG-16).
+ - **Tab pattern** — every side-pane tab's head is `.panelHead`: `.panelObject`, then ONE `.actionGroup`: the machine actions with Abort beside them on the left and, where the tab has management, More (`MoreMenu.vue`) at the RIGHT end. Download (`fileDownload`, gate `always`) saves the file as it is.
+-- **Starting motion is a hold** — Start, Step, Resume, the Run-from-line action, macros and MDI Send are holds (`holdKey` = path + published revision + displayed-text revision; MDI Send: the line shown — Enter in the line stays instant, the on-screen Apply keeps the line); a hold the page could not watch (a gap past 150 ms) ends for good, nothing sent — hold specs run on the page's clock (`e2e/holdClock.ts`; `realTimeHolds.test.ts` finds a real-time hold in a spec), the stall itself in real time (`hold-stall*.spec`, each case proving its setting from the page's deliveries); Pause and Abort are taps; every tap acts on its release however long the press (`releaseClick.ts`, machine day F12), only the E-Stop on the press; the Space shortcut stays instant. A macro's parameter dialog reads its file live by name.
++- **Starting motion is a hold** — Start, Step, Resume, the Run-from-line action, macros, MDI Send and the tool actions (load T<n>, Measure Current, Unload — bound to the tool and the route) are holds; `holdGuard.test.ts` holds every button that can start motion to it (`holdKey` = path + published revision + displayed-text revision; MDI Send: the line shown — Enter in the line stays instant, the on-screen Apply keeps the line); a hold the page could not watch (a gap past 150 ms) ends for good, nothing sent — hold specs run on the page's clock (`e2e/holdClock.ts`; `realTimeHolds.test.ts` finds a real-time hold in a spec), the stall itself in real time (`hold-stall*.spec`, each case proving its setting from the page's deliveries); Pause and Abort are taps; every tap acts on its release however long the press (`releaseClick.ts`, machine day F12), only the E-Stop on the press; the Space shortcut stays instant. A macro's parameter dialog reads its file live by name.
+ - **Nothing moves under a press** — a layout change a press causes lands after its click (`heldThroughPress`): a helper closing at the pointerdown keeps the strip's layout — and its own place (`helperPlace`, the scroll range) — until then; a helper ANOTHER pointer opened appears only once every press has had its click. Each pointer ends its OWN press (its click, its cancel, 500 ms after a release with no click, or evidence its release was lost), never by its age; only trusted input holds. The strip never centres — Safety stands at the left in every state, a helper directly right of it (the keypad right of its owner section). A text that grows with the machine state takes no width where controls follow it (Setup's frame chip runs out to the left).
+ - **Forms** — a labelled field is a `FormField` in a `.formGrid` (two columns while each keeps `--form-col-min` 160 px); `.formLabel` is the one label class; a unit is never a placeholder; `.sectionColumns` splits a section by the same rule (`--section-col-min` 320 px). A field against the server shows its state ON the field (`FormField` `state`, the ONE pattern: amber = draft, red = refused, saved neutral, closed = its gate) and the section says the rest in ONE `.sectionLine` — never a text under a field.
+ - **Resets and list rows** — a reset sits at the end of its section (`.resetRow`), asks once, keeps the button's gate; a row's actions are pencil / `Trash2` (`listAction`) named for their target. Command names come from ONE list (`INPUT_COMMAND_LABELS`).
+diff --git a/README.md b/README.md
+index f5c0c71e..1c0d697c 100644
+--- a/README.md
++++ b/README.md
+@@ -67,8 +67,8 @@ BY USING THIS SOFTWARE, YOU EXPRESSLY ACKNOWLEDGE AND ASSUME ALL RISKS ASSOCIATE
+ - **Headless machine PC.** The machine PC runs LinuxCNC and the gateway; the interface can run on any device in the LAN.
+ - **Safety chain in HAL.** Connections are armed explicitly; a heartbeat watchdog and a servo-thread E-Stop latch stop
+   the machine when the gateway freezes or the last armed client disappears. A disarmed client can watch and stop.
+-- **Made for touch.** Landscape and portrait layouts, on-screen keypads; program start, step, resume, MDI send
+-  and macros start on a hold, the stop buttons need none. Keyboard and gamepad jogging are optional.
++- **Made for touch.** Landscape and portrait layouts, on-screen keypads; program start, step, resume, MDI send,
++  macros and tool load, measure and unload start on a hold, the stop buttons need none. Keyboard and gamepad jogging are optional.
+ - **3D view.** Machine model, toolpath and backplot, work offsets, tool setter and G30 markers, machine bounds and a
+   per-line soft-limit check.
+ - **Simulation per device.** Scrub through the program on a timeline and check it for collisions against the
+diff --git a/docs/architecture/frontend-modules.md b/docs/architecture/frontend-modules.md
+index 1c28e57a..7efda941 100644
+--- a/docs/architecture/frontend-modules.md
++++ b/docs/architecture/frontend-modules.md
+@@ -95,6 +95,7 @@
+ - `edgeWorker.ts` — Web Worker for Three.js edge geometry computation
+ - `useAxes.ts` — Single source for the machine's axis set (from `viewer_init.axes`): entries {letter,index,kind}, primary/abc/uvw groups, by-letter index resolvers. Never hardcode axis positions or letter sets in components.
+ - `releaseClick.ts` — a touch/pen press acts on its RELEASE however long it was (machine day 2026-11-21, F12, plan P1a): the panel's Chromium dispatches no click after a long-press gesture. A pure `ReleaseTracker` (unit-tested) plus ONE set of capture listeners on the document (`installReleaseClick`, main.ts): a press that began and ended on the same click control (`button`, `[role=button|tab|radio|…]`, a label, a checkbox), within 10 px and not cancelled, gets its click — at the release after the long-press `contextmenu`, else after 120 ms without the browser's own of that pointer (any press length — a second finger's tap gets no browser click); that pointer's late browser click before its next press is swallowed (never a keyboard activation or another pointer's click — Codex R420). A press `dragScroll.ts` took over at its threshold (`noteScrollGesture`), moved past the slop, slid off or was cancelled acts nowhere, its browser click swallowed (`[press] refused` on the console for a move or slide-off); `dragScroll.ts` keeps ONE state per pointer (only the first past the threshold moves the container) and ONE window release watcher (`initDragScroll`/`stopDragScroll`, a stop ends the presses in flight, a stopped service books none — Codex R422/R423); a `:disabled` control gets no click, its explanation wrapper takes the press. The click it gives is a pointer `click` event from that pointer at the release point (detail 1). Controls that own their press carry `data-press-owned` (MachineBtn keeps the caller's mark): holds, the jog directions, the E-Stop while it reads E-Stop (SafetyStrip).
++- `focusModality.ts` — the focus ring only after a keyboard navigation (M3): a trusted pointerdown sets `html.pointer-focus`, a trusted Tab / arrow / Home / End / Page key clears it; style.css takes the ring off controls (never fields) while it is set.
+ - `touchDetect.ts` — two flags by FUNCTION: `touchInput` — the input behaviour (MachineInput's and CodeEditor's `inputmode="none"`, the keyboard glyph's absence, the tool table's tap instead of hover) — set at the first touch's pointerdown, before its tap focuses a field (Codex R231 LO-01: deferred with the sizes, a first touch into the MDI line focused it without `inputmode="none"`); `isTouchDevice` + `html.touch-device` — the SIZES (the CSS touch layer, the code panel's line height) — set once that touch's press has ENDED (`pressHolds`, inputSession.ts; leftovers package 2026-10-29 — the switch to touch sizes re-laid the strip out under the finger that showed the touch: a first hold on Home X ended beside it), and refuses the browser's context menu on touch everywhere but in editable text: Chromium ends a LONG PRESS with `contextmenu`, and a hold that just fired re-renders into its `.btnTip` wrapper (busy latch) where the hold's own handler is not — the menu opened after the action (operator, real machine 2026-09-26). A mouse right click on a desktop keeps the menu. The body sets `-webkit-tap-highlight-color: transparent` (inherited): Chromium's grey tap box flashed over sliders and the view cube.
+ - `useGamepad.ts` — Gamepad polling composable (analog sticks + buttons; X/Y/Z resolved by letter). Since P1b (the jog lease) ONE input owner per stick — the left stick moves X and Y, the right stick Z — from leaving rest to returning, with ONE lease: an axis joining is a `jog_cont` under it, an axis leaving or reversing ONE `jog_change` (its stop, then its new jog), the stick at rest its `jog_lease_end`; each D-pad direction is its own gesture and lease. An owner whose lease ended from outside (expired, refused, the connection) or by an explicit stop (the dead man, a closed gate, App's stop of every jog) is SPENT until it was at rest — a D-pad direction until released (a start needs a new press). Per poll the releases, the rests and the dead man go before any start. The Z modifier starts nothing itself.
+ - `useJogPointers.ts` — Jogging pointer event management composable
+diff --git a/docs/architecture/ui-patterns.md b/docs/architecture/ui-patterns.md
+index 133a89fd..09568e7c 100644
+--- a/docs/architecture/ui-patterns.md
++++ b/docs/architecture/ui-patterns.md
+@@ -4,11 +4,11 @@
+ > The entries record each rule with the reason and the review round that set it.
+ 
+ - **No hardcoded visual styles** — never invent custom font-size, padding, border-radius, colors, opacity, or font-family for new elements. Always inherit from the nearest parent class or global base styles in `style.css`. New CSS should only override layout properties (flex, width, text-align). If a visual style doesn't exist, extend the existing class hierarchy or global base — never create one-off overrides. For color semantics: machine active states use `--ok` (green), form controls (toggles, radios, checkboxes) use `--info` (blue), danger/abort uses `--danger`, warnings use `--warn` — as FILLS, borders and tints; a TEXT or state glyph in that state reads its `-text` role (`--ok-text`, `--warn-text`, `--danger-text`, `--info-text`, `--accent-text`), muted text `--fg-muted` (see Text roles).
+-- **Focus ring** — ONE keyboard ring (design wave D3, UI-K12): `:focus-visible` on buttons, selects, checkboxes, radios, `[role="button"]` and sliders (`outline-offset: 4px` — the 6 px track sits inside its box) draws `2px solid var(--focus-ring)` — its own role per theme, ≥ 3 : 1 on bg, panel and button (`--info` was 2.9 : 1 on white; design wave D8a). A FIELD (`.inputField`, `textarea`) draws it INSIDE, over its edge (`outline-offset: -2px`): outside it was cut off wherever a field sits flush with a scroller's edge — the MDI line, the Tools search, the probe forms (live look 2026-10-01; `layout.spec` focuses every field in every side tab and requires its whole ring inside every clipping ancestor). Selection never uses the ring (tabs show it by shape).
++- **Focus ring** — ONE keyboard ring (design wave D3, UI-K12): `:focus-visible` on buttons, selects, checkboxes, radios, `[role="button"]` and sliders (`outline-offset: 4px` — the 6 px track sits inside its box) draws `2px solid var(--focus-ring)` — its own role per theme, ≥ 3 : 1 on bg, panel and button (`--info` was 2.9 : 1 on white; design wave D8a). A FIELD (`.inputField`, `textarea`) draws it INSIDE, over its edge (`outline-offset: -2px`): outside it was cut off wherever a field sits flush with a scroller's edge — the MDI line, the Tools search, the probe forms (live look 2026-10-01; `layout.spec` focuses every field in every side tab and requires its whole ring inside every clipping ancestor). Selection never uses the ring (tabs show it by shape). The ring follows the input that last MOVED focus (machine day 2026-12-05, M3): Chromium starts matching `:focus-visible` on a control focused by a tap as soon as any key is pressed — the operator tapped a tab, pressed a key for a shortcut and a blue ring appeared. `focusModality.ts` sets `html.pointer-focus` at a trusted pointerdown and clears it at a trusted navigation key (Tab, the arrows, Home / End, Page Up / Down); while it is set, style.css takes the ring off buttons, selects, `[role="button"]`, checkboxes, radios, sliders, `.btnTip` and the "?". Any other key (Space, Enter, a shortcut) changes nothing; a field keeps its ring in every case (it shows where typing goes). `tabs.spec` taps a tab, presses F2 (the browser now counts it as `:focus-visible`), finds no ring, and finds it on the next tab after ArrowRight.
+ - **Non-text contrast** (viewer contrast plan V5, WCAG 1.4.11) — what identifies an ACTIVE control holds 3 : 1 against what lies next to it: a switch (`input.toggle`) carries an inset `--control-edge` in both states (the off track sat at 1.3 : 1) and its checked knob is `--control-knob-on` (the light knob sat at 2.4 : 1 on the dark themes' `--info`); slider thumbs are `--fg`. `contrast.spec`'s non-text pass checks cards (edge or body on the scene), switches (edge or track on the panel, knob on the track), button glyphs, and slider thumbs from RENDERED pixels (found along the axis — the thumb overflows a thin track's box) in the viewer (simulation off and on), the strip and Settings, five themes.
+ - **Motion and forced colours** (design wave D8) — a pulse or flash moves a BACKGROUND, never the words (`banner-pulse`, `pulse-warn`: they faded the whole box to 50 %); `prefers-reduced-motion: reduce` stops every pulse and flash and leaves the state as a static fill, and the banner's fade-in is dropped (a new animation adds its own reduce rule after its base rule); under `forced-colors: active` a selection takes `SelectedItem` / `SelectedItemText` (Btn.vue `.b.selected`), the state banner an outline — backgrounds and shadows are dropped there. Every FLASH runs on ONE clock (`flashClock.ts`, operator 2026-10-05): a shared `--flash-duration` fixes the rate, never the phase — a CSS animation starts when its own element starts flashing, and the banner flashes from the safety trip (or a lost connection) a status before the E-Stop state lights the button's Reset; one `animationstart` listener puts every `flash-` animation on the document timeline (`startTime = 0`), so every flash of one duration is in step whatever started first (pulses, transitions and the fade untouched). `appearance.spec` pins all four (the flash: trip first, E-Stop 300 ms later — one start, banner on ⇔ button on at every sample).
+ - **Control height** (design wave D4, UI-K03) — ONE height per density: `--control-h` (32 px desktop, 44 px touch — operator decision 2026-09-26) for fields (`.inputField`: input and select), TabNav tabs and the md TEXT buttons of the side pane and dialogs (Btn.vue `.b.md` — not the icon buttons: a dialog's X keeps the header's line box); `--control-h-compact` (28 / 36 px) is an AREA's choice — `.strip`, `.dataTable`, `.macroBar` and `.denseArea` redefine `--control-h` to it, so every control inside follows. A scrolling table list (`.dataTable.scroll-thin`: Tools, Macros, the message center, the G-code reference, the Simulation tab) keeps its scrollbar's room whether or not it overflows (`scrollbar-gutter: stable`): the first macro on the bar brought the macro bar in, the table started scrolling and every column moved by the bar's width (operator 2026-10-06; `macros.spec`). `.denseArea` (operator 2026-10-05: "the dropdown is very tall and its text does not need the room") is a ROW whose fields hold a short word: the search-and-filter rows (Tools, Macros, the message center, the G-code reference), the narrow pane's area select row, the Simulation tab's head and list head; a FORM keeps the full height (its fields stand together). Never a per-control padding for height (the catalog's size tiers are gone; `density: 'compact'` is only the strip DRO field's dense look). The strip's own button sizes are D6's.
+-- **Starting motion is a hold** (design wave D6, operator 2026-09-25) — Start, Step, Resume (catalog `hold`, `holdKey` = the program's path + published revision + displayed-text revision, UI-DI05), the Run-from-line action (+ the line) and macros (macro FILES, package 5 — a bar button without parameters: the file's name + its sha256 revision; with parameters the dialog's Execute, `macroExecute`: + the values; a parameter is a number field, so Enter opens its keypad and never executes). The parameter dialog reads its file LIVE by name (`useMacros` `dialogFile`): a revision saved while it is open — by any client — is what it shows, binds and runs; entered values stay, a new parameter shows its default, a deleted file runs nothing (round 4, UI-DI08). MDI Send too (operator 2026-11-27): its `holdKey` is the line shown, so a change during the hold — typed, from the history, by any writer — ends it with "Selection changed — hold again" and sends nothing; Enter in the line stays instant like Space (K13); the on-screen keyboard's Apply keeps the line and sends nothing (2026-12-01). Start with a selected line only opens the dialog (a tap). Pause and Abort are taps; the Space shortcut stays instant (K13 follow-up). A tap acts on its RELEASE however long the press was (machine day 2026-11-21, F12; operator decision for plan P1a, `docs/reviews/maschinentag.review.md`): on the operator's touch panel Chromium turns a long press into a long-press gesture — `contextmenu` after ≈ 650 ms, then the release and NO click — and Pause, Abort, the UI E-Stop, Reset, Arm and the tabs did nothing. `releaseClick.ts` gives a touch/pen press that began and ended on the same click control (within 10 px, not cancelled) its click: at the release when the long-press `contextmenu` came, else after 120 ms when the browser's own click of that pointer did not come — a press of any length: a second finger's tap while another touch is down gets no browser click either (the jog pad's Stop beside a held jog); a trusted click on that control before the next press is the late duplicate and is swallowed. A press that moved past the slop (back at its start included), slid off onto another control or was cancelled acts nowhere — no click is given and the browser's own click of that pointer is swallowed (Chromium clicked the jog pad's Stop after a 14 px swipe inside it, Codex R421); a refused press says so on the console (`[press] refused`). Everything is kept PER POINTER, each press its own gesture (Codex R420): the late duplicate swallowed is that pointer's click only — a keyboard activation (detail 0) or another pointer's click is never taken for it; a press the strip's drag-scroll took over at its 5 px threshold (`noteScrollGesture`) acts nowhere and the browser's own click of it is swallowed (Chromium clicked Power under the finger after a 6 px drag, before P1a too); a `:disabled` native control gets no click — its `.btnTip` explanation wrapper takes the press —, judged at the press and again at the click. A press-owning control carries `data-press-owned` (MachineBtn keeps the caller's mark beside its own for a hold): a hold, a jog direction, and the E-Stop, which alone acts on the PRESS (operator: a swipe that starts on it stops too — a stop is safe; many Abort buttons sit in swipeable areas, so they stay on the release, and so does the jog pad's Stop). Each E-Stop press decides its action at the press (E-Stop → sent at once; Reset → on its click) and its click ends exactly that gesture: a press that stopped the machine never resets it, however late its click and whatever another pointer does; a Reset needs a press that began on Reset; a held Enter's repeats do nothing. `press-release.spec.ts` dispatches the panel's recorded sequence (headless Chromium clicks after any touch length) and checks every case at the command the mock received; 9 of its 13 cases are red at 98748fab. The macro send checks `probe`, the button's class. A hold is ONE gesture (`holdGesture.ts`, a pure state machine — hold after a stall, operator Q397-1, Codex R397–R399): its due and its watch timers are its own and end with it, so an ended gesture's step never fires a new press; the press is watched every 20 ms by a timer chain (not frames: a GPU-bound viewer draws below 10 fps with the main thread free), and EVERY observed gap past 150 ms ends it for good — "Page delayed — hold again" at the control, nothing sent, never a later fire. The limit is named: timers on time prove no delivered release (`holdGesture.test.ts` pins that sequence). Measured: a short tap with the main thread blocked across the hold time fired 3 of 27 before, 0 of 60 after (Chromium touch), and every blocked case in Firefox 160 (mouse) ended without a fire. Every spec that holds a button holds it on the page's clock (`e2e/holdClock.ts`; `src/realTimeHolds.test.ts` scans every spec for a real-time wait of ≥ 150 ms under a pressed pointer — the gate at 893356e1 failed two such holds under load —, the presses on non-holds listed per file), the stall itself runs in real time (`hold-stall.spec.ts`, `hold-stall-mouse.spec.ts` — the latter in the Firefox core).
++- **Starting motion is a hold** (design wave D6, operator 2026-09-25) — Start, Step, Resume (catalog `hold`, `holdKey` = the program's path + published revision + displayed-text revision, UI-DI05), the Run-from-line action (+ the line) and macros (macro FILES, package 5 — a bar button without parameters: the file's name + its sha256 revision; with parameters the dialog's Execute, `macroExecute`: + the values; a parameter is a number field, so Enter opens its keypad and never executes). The parameter dialog reads its file LIVE by name (`useMacros` `dialogFile`): a revision saved while it is open — by any client — is what it shows, binds and runs; entered values stay, a new parameter shows its default, a deleted file runs nothing (round 4, UI-DI08). MDI Send too (operator 2026-11-27): its `holdKey` is the line shown, so a change during the hold — typed, from the history, by any writer — ends it with "Selection changed — hold again" and sends nothing; Enter in the line stays instant like Space (K13); the on-screen keyboard's Apply keeps the line and sends nothing (2026-12-01). The tool actions too (machine day 2026-12-05, M7 — the table's T<n> and Unload started the tool change on a tap): load T<n> (`toolLoad`, `holdKey` = the tool + the route, M600 or the plain change), Measure Current (`toolMeasure`: the tool in the spindle) and Unload (`toolUnload`: the tool + the route); the T<n> button's release is no tap on its row (the preview card). `src/holdGuard.test.ts` holds the catalog to the rule: every button type whose gate can start motion is a hold or named in its allow-list with the reason (the jog runs only while held, Spindle ± changes a turning spindle's speed only — LinuxCNC 2.9.4 motion/command.c: a stopped spindle stays stopped —, the M6 confirmation answers the program's own request, a dialog or editor opener moves nothing). Start with a selected line only opens the dialog (a tap). Pause and Abort are taps; the Space shortcut stays instant (K13 follow-up). A tap acts on its RELEASE however long the press was (machine day 2026-11-21, F12; operator decision for plan P1a, `docs/reviews/maschinentag.review.md`): on the operator's touch panel Chromium turns a long press into a long-press gesture — `contextmenu` after ≈ 650 ms, then the release and NO click — and Pause, Abort, the UI E-Stop, Reset, Arm and the tabs did nothing. `releaseClick.ts` gives a touch/pen press that began and ended on the same click control (within 10 px, not cancelled) its click: at the release when the long-press `contextmenu` came, else after 120 ms when the browser's own click of that pointer did not come — a press of any length: a second finger's tap while another touch is down gets no browser click either (the jog pad's Stop beside a held jog); a trusted click on that control before the next press is the late duplicate and is swallowed. A press that moved past the slop (back at its start included), slid off onto another control or was cancelled acts nowhere — no click is given and the browser's own click of that pointer is swallowed (Chromium clicked the jog pad's Stop after a 14 px swipe inside it, Codex R421); a refused press says so on the console (`[press] refused`). Everything is kept PER POINTER, each press its own gesture (Codex R420): the late duplicate swallowed is that pointer's click only — a keyboard activation (detail 0) or another pointer's click is never taken for it; a press the strip's drag-scroll took over at its 5 px threshold (`noteScrollGesture`) acts nowhere and the browser's own click of it is swallowed (Chromium clicked Power under the finger after a 6 px drag, before P1a too); a `:disabled` native control gets no click — its `.btnTip` explanation wrapper takes the press —, judged at the press and again at the click. A press-owning control carries `data-press-owned` (MachineBtn keeps the caller's mark beside its own for a hold): a hold, a jog direction, and the E-Stop, which alone acts on the PRESS (operator: a swipe that starts on it stops too — a stop is safe; many Abort buttons sit in swipeable areas, so they stay on the release, and so does the jog pad's Stop). Each E-Stop press decides its action at the press (E-Stop → sent at once; Reset → on its click) and its click ends exactly that gesture: a press that stopped the machine never resets it, however late its click and whatever another pointer does; a Reset needs a press that began on Reset; a held Enter's repeats do nothing. `press-release.spec.ts` dispatches the panel's recorded sequence (headless Chromium clicks after any touch length) and checks every case at the command the mock received; 9 of its 13 cases are red at 98748fab. The macro send checks `probe`, the button's class. A hold is ONE gesture (`holdGesture.ts`, a pure state machine — hold after a stall, operator Q397-1, Codex R397–R399): its due and its watch timers are its own and end with it, so an ended gesture's step never fires a new press; the press is watched every 20 ms by a timer chain (not frames: a GPU-bound viewer draws below 10 fps with the main thread free), and EVERY observed gap past 150 ms ends it for good — "Page delayed — hold again" at the control, nothing sent, never a later fire. The limit is named: timers on time prove no delivered release (`holdGesture.test.ts` pins that sequence). Measured: a short tap with the main thread blocked across the hold time fired 3 of 27 before, 0 of 60 after (Chromium touch), and every blocked case in Firefox 160 (mouse) ended without a fire. Every spec that holds a button holds it on the page's clock (`e2e/holdClock.ts`; `src/realTimeHolds.test.ts` scans every spec for a real-time wait of ≥ 150 ms under a pressed pointer — the gate at 893356e1 failed two such holds under load —, the presses on non-holds listed per file), the stall itself runs in real time (`hold-stall.spec.ts`, `hold-stall-mouse.spec.ts` — the latter in the Firefox core).
+ - **Nothing moves under a press** (operator 2026-10-28/29) — a layout change a press causes lands when the press has ended, after its click: the input helper closes at the pointerdown outside its area (UI-15a), the strip keeps what it shows until then (`heldThroughPress`, inputSession.ts — `stripVis`, Setup's `entryOpen`, the Safety fold), and the closed helper's PLACE stays as an empty box of its measured size (App's `helperPlace`, measured only from a helper that was RENDERED — a queued one owns no place, and a missing measurement never replaces a held one, Codex R226: the strip's scroll range does not shrink, so the browser never clamps a sideways scroll under the click — Codex R224 SDE-03, G55 slid 150 px at 150 %); an opening or a switch waits until every press has had its click — the click that opened it has, another pointer still down has not (Codex R225: a touch opening MDI hid Setup under the mouse holding G55; the helpers render from the held layout, the new one appears when it follows). A press is tracked PER POINTER and ends with that pointer only — its click, its pointercancel, 500 ms after its release when no click followed, or when the browser shows its release was lost (a move of it with no button, a new primary pointer of its type, blur, a hidden page) — never by its age (a 2 s backstop let a 3 s press on G55 miss, SDE-01) and never by another pointer (a second finger lifting moved Home X under the first, SDE-02). Only trusted input holds: a script's pointerdown still closes the helper. The strip's sections start at the LEFT and never centre: Safety stands at the same place in every state and at every width, a helper starts directly right of it (the number keypad right of its owner section), free room stays at the far end. Found as Disarm, E-Stop and Power doing nothing while a keypad or the keyboard was open (Safety sat ~550 px right while the strip centred the few visible sections and jumped back under the press) and a hold on Setup's Home X ending beside it; `safety-during-edit.spec` presses every safety button with each helper open by mouse and touch, landscape and portrait. The first touch's switch to touch sizes waits for its press too (`touchDetect.ts`, leftovers package 2026-10-29: it re-laid the strip out under the finger that showed the touch). **Nor under a state change:** a text that grows with the machine state takes no width of its own where controls follow it — Setup's frame chip runs out to the left over its empty title line (`width: 0; min-width: 100%` + `justify-content: flex-end`), because a chip that widened the section moved every strip control right of it whenever the table turned (up to 91 px, Spindle Stop included; `setup-layout.spec`); in portrait the chip has a line of its own under "WCS" (beside it a long one wrapped and moved the fixtures under a finger, R235 SL-01); Jog's plane note ("Plane: head not aligned — Orient") takes no width either and wraps under the frame choice, where nothing follows (it widened the column by 31 px and slid Setup from under a finger). A choice's selection moves nothing either: every option keeps the room of its semibold label (`.choice[data-label]::after`, plan leiste-tastatur S2 — "Auto" checked widened the Jog column 1 px in a run), and Jog's head line takes the width its controls set (`width: 0; min-width: 100%` — the joint-jog note widened a one-axis Jog 222 → 326 px; the note ellipsizes, its "?" says it whole). **The strip fits at Full HD** (operator 2026-11-16, plan leiste-tastatur R405/R406): with one to three linear axes (X, XY, XYZ, no kinematics choice) at 1920 px, touch and desktop sizes, no sideways overflow, the strip's two ends even and Tool at least 24 px above its minimum in every state, Chromium and the Firefox core (`strip-fit.spec`); measured: Tool 256.5 px with XYZ in touch sizes (32.5 above 224), 265.5 in desktop sizes. The Tool section takes at least `--strip-tool-w` (224 px) and the rest of the row in landscape (operator 2026-11-19, "symmetrisch"), its card down to its body's bottom, the offset state on its own row; the 8 px gap the strip put before its zero-width end fade is cancelled (landscape only). A rotary axis (XYA: 24 px over), a kinematics choice or more axes keep scrolling — named, measured, not required.
+ - **Tab pattern** (design wave D5, UI-K05; operator 2026-10-02) — every side-pane tab's head is `.panelHead`: `.panelObject` (what it acts on and its state), then ONE `.actionGroup`: the machine actions with Abort right BESIDE them on the left, and — where the tab has management — the "More" disclosure (`MoreMenu.vue`, class `actionEnd`) at the RIGHT end: Program Start · Step · Pause · Abort … More (M01, /BD, Edit, Reload, Unload, Files, Upload, Download), Tools Measure Current (primary) · Unload · Abort … More (New, Files, Upload, Download), Macros Run · Abort … More (New, Upload, Download); MDI and Probing have no More and Abort ends their group at the right edge. Search / filter, content, inline feedback follow. One files toggle, "Files", pressed while the browser shows (Macros has none: its list IS the folder). Download (catalog `fileDownload`, gate `always` — a read moves nothing; `download.ts` `saveAsFile`) saves the file as it is: the loaded program (`GET /gcode`), the tool table FILE as LinuxCNC reads it (`GET /tool-table`, token, its name in `X-File-Name`), the selected macro. No card around a group. `layout.spec` sweeps the rule over the four DR states (N80 reformulated: with More, More ends the group at its right edge after Abort and Abort follows the machine actions; without, Abort ends it). Narrow (`.sidePane.narrow`) the head's rows sit at `--gap-tight`; Program's run grid is two rows, Step and Pause as symbols (Start · Step · Pause / Abort … More); the management lives behind More in every width (the narrow-only `.panelMore` / `.foldNarrow` fold is gone).
+ - **Resets and list rows** (design wave D4, N65/N67) — a reset to defaults sits at the end of its section, right (`.resetRow`), asks once, and its confirm keeps the button's gate. A list row's actions are pencil / `Trash2` in the listAction look (`listAction`, or `listActionSetup` where the action needs setup) named for their target ("Edit T5"). Keyboard and gamepad command names come from ONE list (`INPUT_COMMAND_LABELS`, defaults.ts); both binding tables read Action | binding.
+diff --git a/docs/installation.md b/docs/installation.md
+index ef0d3755..7fed24bc 100644
+--- a/docs/installation.md
++++ b/docs/installation.md
+@@ -182,6 +182,8 @@ WEBUI_WS_INIT_CONCURRENCY = 20
+ | `CAMERA_RESOLUTION` | `1280x720` | Capture resolution `WxH` (USB cameras only) |
+ | `CAMERA_FPS` | `15` | The cap on the published frame rate (the newest frame, at most this often) |
+ 
++A camera URL over `https://` is encrypted, but its certificate is **not checked** (a camera bridge's certificate is self-signed as a rule) — the same trust model as the suite's own LAN access: run it on a network you trust (operator decision 2026-12-02, Q553-1).
++
+ **Performance flags** — measured on localhost SIM (300 samples each, idle and running).
+ 
+ | Variable | Default | Effect | When to change |
+diff --git a/docs/inventory/funktionen.md b/docs/inventory/funktionen.md
+index c5f9bc4f..499b11c0 100644
+--- a/docs/inventory/funktionen.md
++++ b/docs/inventory/funktionen.md
+@@ -447,7 +447,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
+ - **S5 (Wirkung):** Auf echtem LinuxCNC landet die gemessene Länge in der Werkzeugtabelle (die Länge vor der Messung ± 0,002 mm) und als derselbe Wert im G43-Offset; ein um 1 mm versetztes #3102 fällt durch. — gilt für: 3axis_xyz
+   - Beleg: native: `native_run.py` — m600-t1; native: `native_run.py` — m600-t1.counter-3102
+ - **S6 (Daten):** Entladen sendet im M600-Modus EINEN Auftrag tool_unload_measure, im Standardmodus tool_change 0. — gilt für: alle
+-  - Beleg: browser: `toolsetter-setup.spec.ts` — Unload is ONE command: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode
++  - Beleg: browser: `toolsetter-setup.spec.ts` — Unload is ONE command on a HOLD: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode
+ - **S6b (Wirkung):** Auf echtem LinuxCNC entlädt T0 M600 das Werkzeug: die Spindel leer, keine Länge mehr aktiv. — gilt für: 3axis_xyz
+   - Beleg: native: `native_run.py` — m600-unload
+ - **S7 (Wirkung):** Mit Rückfahrt (#3106 = 1) endet M600 oben an X/Y des Aufrufs, auch von der obersten Lage auf ein längeres Werkzeug: kein Endlagenfehler, kein eigener Abstieg. — gilt für: 3axis_xyz
+diff --git a/lcnc-webui/e2e/jog-lease.spec.ts b/lcnc-webui/e2e/jog-lease.spec.ts
+index c94c6210..62bcb4a2 100644
+--- a/lcnc-webui/e2e/jog-lease.spec.ts
++++ b/lcnc-webui/e2e/jog-lease.spec.ts
+@@ -248,10 +248,21 @@ test("a lost connection ends the held jog: nothing of it goes into the next conn
+   const hellos = async () => (await ctl({ op: "snapshot" }) as { snapshot?: { hellos?: number } }).snapshot?.hellos ?? -1;
+   const before = await hellos();
+   expect(before, "the mock's snapshot names its hellos").toBeGreaterThan(0);
+-  await ctl({ op: "shutdownClose" });
+-  await expect(page.locator(".pill.armed")).toHaveCount(0);
+-  const at = (await timeline()).now;
+-  await expect.poll(hellos, { timeout: 20_000 }).toBeGreaterThan(before);   // the page reconnected: a NEW hello
++  // The loss is held open (lifecycle.spec's pattern): the mock refuses the
++  // page's reconnects until the disarmed state was seen — the mock's arm is
++  // global, so an accepted reconnect re-arms the page within one status, and
++  // under load the check missed that window (merge gate 2026-12-02, run 1).
++  await ctl({ op: "refuseWs", on: true });
++  let at: number;
++  try {
++    await ctl({ op: "shutdownClose" });
++    await expect(page.locator(".pill.armed"), "the loss is seen: disarmed").toHaveCount(0);
++    at = (await timeline()).now;
++  } finally {
++    await ctl({ op: "refuseWs", on: false });
++  }
++  await expect.poll(hellos, { timeout: 20_000 }).toBeGreaterThan(before);
++  await expect(page.locator(".pill.armed"), "the page reconnected: a NEW connection, armed again").toHaveCount(1, { timeout: 20_000 });
+   await page.waitForTimeout(500);
+   expect((await timeline()).renewals.filter((r) => r.t > at + 150 && r.ids.includes(L)), "no renewal after the loss").toEqual([]);
+   expect((await sent()).filter((c) => c.cmd === "jog_cont").length, "no start replayed").toBe(1);
+diff --git a/lcnc-webui/e2e/tabs.spec.ts b/lcnc-webui/e2e/tabs.spec.ts
+index 977df434..24615071 100644
+--- a/lcnc-webui/e2e/tabs.spec.ts
++++ b/lcnc-webui/e2e/tabs.spec.ts
+@@ -135,6 +135,25 @@ test("arrows move focus, Enter selects; every navigation key stays in the list 
+   expect(await cmds(), "selecting a tab is no machine action").toEqual([]);
+ });
+ 
++test("a TAPPED tab draws no ring after a key; a navigation key brings the ring (machine day M3)", async ({ page }) => {
++  await ready(page);
++  const side = page.getByRole("tablist", { name: "Side panel", exact: true });
++  const tab = (name: string) => side.getByRole("tab", { name, exact: true });
++  const ring = (l: Locator) => l.evaluate(b => getComputedStyle(b).outlineStyle);
++  await tab("MDI").click();
++  await expect(tab("MDI")).toBeFocused();
++  await page.keyboard.press("F2");   // a key that moves no focus — the operator pressed one for a shortcut
++  await expect(tab("MDI")).toBeFocused();
++  expect(await tab("MDI").evaluate(b => b.matches(":focus-visible")),
++    "the scenario: the browser now counts the tapped tab as keyboard focus").toBe(true);
++  expect(await ring(tab("MDI")), "no ring on a tapped tab").toBe("none");
++  await page.keyboard.press("ArrowRight");
++  await expect(tab("Probing")).toBeFocused();
++  expect(await ring(tab("Probing")), "focus moved by the keyboard: the ring").toBe("solid");
++  await tab("Program").click();
++  expect(await ring(tab("Program")), "a press takes it away again").toBe("none");
++});
++
+ test("a navigation key with a modifier on a focused tab never reaches the jog map (UI-DI06)", async ({ page }) => {
+   // The list used to return BEFORE consuming a key with Ctrl / Alt / Meta:
+   // the global map matches `e.key` alone, so Ctrl+ArrowRight on the
+diff --git a/lcnc-webui/e2e/tool-preview.spec.ts b/lcnc-webui/e2e/tool-preview.spec.ts
+index f7243991..3c60abe4 100644
+--- a/lcnc-webui/e2e/tool-preview.spec.ts
++++ b/lcnc-webui/e2e/tool-preview.spec.ts
+@@ -7,7 +7,7 @@
+ import { test, expect } from "./test";
+ import { ctl, publishToolTable } from "./ctl";
+ import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
+-import { installHoldClock, onPageClock } from "./holdClock";
++import { holdMouse, installHoldClock, onPageClock } from "./holdClock";
+ 
+ const TOOLS = Array.from({ length: 40 }, (_, i) => i + 5)
+   .map(T => ({ T, P: T, D: 6, Z: -40, type: "endmill", description: `Mill ${T}` }));
+@@ -101,3 +101,27 @@ test("the tab alone closes the card (no scroll, no press, no hover)", async ({ p
+   await leaveToolsByKeyboard(page);
+   await expect(card(page), "the card left with the Tools tab").toHaveCount(0);
+ });
++
++test("a press on T<n> is no tap on its row: a tap says hold and opens no card, a hold loads (M7)", async ({ page }) => {
++  await installHoldClock(page);
++  await openTools(page, true);
++  await ctl({ op: "clearCmds" });
++  const tools = async () => ((await ctl({ op: "lastCmds" })).cmds as { cmd: string }[])
++    .filter(c => c.cmd === "tool_change" || c.cmd === "tool_measure").map(c => c.cmd);
++  const load = page.locator(".toolsTab").getByRole("button", { name: "T5", exact: true });
++  await expect(load).toBeEnabled();
++  // a tap: the button's own answer, never the row's card (the row's tap pins one)
++  await load.click();
++  await expect(page.locator("[data-btn-hint]")).toHaveText("Hold to activate");
++  await page.waitForTimeout(400);
++  await expect(card(page), "no card from a tap on the button").toHaveCount(0);
++  expect(await tools(), "a tap loads nothing").toEqual([]);
++  // a hold loads
++  const box = (await load.boundingBox())!;
++  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
++  await holdMouse(page, 700);   // > HOLD_FIRE_MS, on the page's clock
++  await expect.poll(tools, "the hold loaded the tool").toHaveLength(1);
++  await page.waitForTimeout(400);
++  await expect(card(page), "no card from the hold").toHaveCount(0);
++  await ctl({ op: "reset" });
++});
+diff --git a/lcnc-webui/e2e/toolsetter-setup.spec.ts b/lcnc-webui/e2e/toolsetter-setup.spec.ts
+index 540d8be8..a8043865 100644
+--- a/lcnc-webui/e2e/toolsetter-setup.spec.ts
++++ b/lcnc-webui/e2e/toolsetter-setup.spec.ts
+@@ -1,5 +1,5 @@
+ import { test, expect, type Page, type Locator } from "./test";
+-import { holdMouse, installHoldClock } from "./holdClock";
++import { holdMouse, installHoldClock, onPageClock } from "./holdClock";
+ import { ctl, MOCK, publishToolTable } from "./ctl";
+ import { toolsetterSetup, toolsetterVarMap } from "../src/toolsetterSetup";
+ 
+@@ -81,10 +81,11 @@ test("without the server's settings, and without a saved section, Measure Curren
+ });
+ 
+ test("the gate sits in the call path: a tool-table load in M600 mode sends nothing while the setter is not set up", async ({ page }) => {
++  await installHoldClock(page);   // the load is a hold (M7)
+   await open(page, { ...M600, toolsetter: { touchZ: -300 } });
+   await page.getByRole("tab", { name: "Tools", exact: true }).click();
+   await publishToolTable([{ T: 7, P: 7, Z: -40, D: 6, type: "endmill", description: "Load me" }]);
+-  await page.getByRole("button", { name: "T7", exact: true }).click();
++  await hold(page, page.getByRole("button", { name: "T7", exact: true }));
+   await expect(page.locator(".bannerContent")).toContainText(`Load T7 not sent — ${UNSET}`);
+   expect(await sent()).toEqual([]);
+ });
+@@ -178,24 +179,81 @@ test("Reset clears the section — no field counts as saved, nothing is pushed",
+   expect((await sent()).map(c => c.cmd)).not.toContain("set_params");
+ });
+ 
+-test("Unload is ONE command: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode", async ({ page }) => {
++/** A tap (100 ms) on a hold button: it says "Hold to activate" and sends nothing. */
++async function tap(page: Page, target: Locator) {
++  await expect(target).toBeEnabled();
++  const box = (await target.boundingBox())!;
++  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
++  await holdMouse(page, 100);
++  await expect(page.locator("[data-btn-hint]")).toHaveText("Hold to activate");
++}
++
++test("Unload is ONE command on a HOLD: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode", async ({ page }) => {
+   // The function inventory's F-TOOLMEASURE S6 (the browser half; the gate
+-  // without a setup is the first test above).
++  // without a setup is the first test above). A hold since the machine day
++  // 2026-12-05 (M7): it started the unload on a tap.
++  await installHoldClock(page);
+   await open(page, { ...M600, toolsetter: SET_UP });
+   await page.getByRole("tab", { name: "Tools", exact: true }).click();
+   const unload = page.getByRole("button", { name: "Unload", exact: true });
+-  await expect(unload).toBeEnabled();
+-  await unload.click();
++  await tap(page, unload);
++  await page.waitForTimeout(300);
++  expect(await sent(), "a tap sends nothing").toEqual([]);
++  await hold(page, unload);
+   await expect.poll(async () => (await sent()).map(c => c.cmd)).toEqual(["tool_unload_measure"]);
+   // the standard tool change needs no setter
+   await open(page, { machine: { toolChangeMode: "m6g43" } });
+   await page.getByRole("tab", { name: "Tools", exact: true }).click();
+   await expect(unload).toBeEnabled();
+-  await unload.click();
++  await hold(page, unload);
+   await expect.poll(async () => (await sent()).map(c => ({ cmd: c.cmd, tool_number: c.tool_number })))
+     .toEqual([{ cmd: "tool_change", tool_number: 0 }]);
+ });
+ 
++test("the tool table's T<n> loads on a HOLD: a tap sends nothing, a hold sends the M600 job or the plain change (M7)", async ({ page }) => {
++  await installHoldClock(page);
++  await open(page, { ...M600, toolsetter: SET_UP });
++  await publishToolTable([{ T: 7, P: 7, D: 6, Z: -40, type: "endmill", description: "Seven mill" }]);
++  await page.getByRole("tab", { name: "Tools", exact: true }).click();
++  const load = page.locator('.toolsTab [data-control="toolLoad"]', { hasText: "T7" });
++  await expect(load).toHaveAttribute("title", "Hold to load T7");
++  await tap(page, load);
++  await page.waitForTimeout(300);
++  expect(await sent(), "a tap sends nothing").toEqual([]);
++  await hold(page, load);
++  await expect.poll(async () => (await sent()).map(c => ({ cmd: c.cmd, tool: c.tool }))).toEqual([{ cmd: "tool_measure", tool: 7 }]);
++  // the plain change
++  await open(page, { machine: { toolChangeMode: "m6g43" } });
++  await publishToolTable([{ T: 7, P: 7, D: 6, Z: -40, type: "endmill", description: "Seven mill" }]);
++  await page.getByRole("tab", { name: "Tools", exact: true }).click();
++  await hold(page, load);
++  await expect.poll(async () => (await sent()).map(c => ({ cmd: c.cmd, tool_number: c.tool_number })))
++    .toEqual([{ cmd: "tool_change", tool_number: 7 }]);
++});
++
++test("a tool change in the spindle during the Unload hold sends nothing (the hold's target, M7)", async ({ page }) => {
++  await installHoldClock(page);
++  await open(page, { machine: { toolChangeMode: "m6g43" } });
++  await page.getByRole("tab", { name: "Tools", exact: true }).click();
++  const unload = page.getByRole("button", { name: "Unload", exact: true });
++  await expect(unload).toBeEnabled();
++  const box = (await unload.boundingBox())!;
++  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
++  await onPageClock(page, async () => {
++    await page.mouse.down();
++    await page.clock.runFor(100);
++    await ctl({ op: "status_delta", data: { tool_number: 6 } });
++    // the page adopts a status on its own clock: let it run in small steps
++    // until the new tool shows (far below the 500 ms hold)
++    await expect.poll(async () => { await page.clock.runFor(10); return page.locator(".toolInSpindle").textContent(); }).toBe("T6");
++    await page.clock.runFor(700);
++    await page.mouse.up();
++  });
++  await expect(page.locator("[data-btn-hint]")).toHaveText("Selection changed — hold again");
++  await page.waitForTimeout(300);
++  expect(await sent(), "nothing sent").toEqual([]);
++});
++
+ // P2 (Codex R308–R309 FI308-04): the form says what the machine holds — from
+ // the gateway's booking (toolsetter_booking), never from a reply or its own
+ // memory. The booking rides the status envelope; the mock sets it per test.
+diff --git a/lcnc-webui/src/App.vue b/lcnc-webui/src/App.vue
+index c7004681..3e7c8c05 100644
+--- a/lcnc-webui/src/App.vue
++++ b/lcnc-webui/src/App.vue
+@@ -2769,8 +2769,12 @@ watch(viewerGcode, (newGcode) => {
+                      Abort beside them on the left, the management behind More at
+                      the right end (MoreMenu.vue) -->
+                 <div class="actionGroup">
+-                  <MachineBtn v-if="toolsetterShown" data-feature="toolsetter" type="toolMeasure" :disabled="!st.tool_number || !toolsetter.ok" :reason="!st.tool_number ? 'No tool loaded' : toolsetterReason" @click="measureAuto">Measure Current</MachineBtn>
+-                  <MachineBtn type="toolUnload" :disabled="unloadUsesToolsetter && !toolsetter.ok" :reason="toolsetterReason" @click="unloadTool">Unload</MachineBtn>
++                  <!-- Holds bound to their target (M7): the tool in the spindle and,
++                       for Unload, the route (M600 at the setter or the plain change) -->
++                  <MachineBtn v-if="toolsetterShown" data-feature="toolsetter" type="toolMeasure" :hold-key="`measure:T${st.tool_number ?? 0}`"
++                              :disabled="!st.tool_number || !toolsetter.ok" :reason="!st.tool_number ? 'No tool loaded' : toolsetterReason" @click="measureAuto">Measure Current</MachineBtn>
++                  <MachineBtn type="toolUnload" :hold-key="`unload:T${st.tool_number ?? 0}:${unloadUsesToolsetter ? 'm600' : 'change'}`" title="Hold to unload"
++                              :disabled="unloadUsesToolsetter && !toolsetter.ok" :reason="toolsetterReason" @click="unloadTool">Unload</MachineBtn>
+                   <MachineBtn type="abort" @click="fire({ cmd: 'abort' }, 'abort')" />
+                   <MoreMenu class="actionEnd" label="More tool actions">
+                     <MachineBtn type="toolOp" @click="toolTableRef?.openAdd()">New</MachineBtn>
+diff --git a/lcnc-webui/src/ToolTablePanel.vue b/lcnc-webui/src/ToolTablePanel.vue
+index b8a04a43..f95fcb5c 100644
+--- a/lcnc-webui/src/ToolTablePanel.vue
++++ b/lcnc-webui/src/ToolTablePanel.vue
+@@ -4,7 +4,7 @@ import { touchInput } from "./touchDetect";
+ import { awaitReply, connected, request, toolTableVersion } from "./lcncWs";
+ import { useFire } from "./permissions";
+ import { useToolsetterJob } from "./toolsetterVars";
+-import { loadMachineDefaults, type ToolChangeMode } from "./defaults";
++import { loadMachineDefaults, settingsVersion, type ToolChangeMode } from "./defaults";
+ import { TOOL_TYPE_LABELS, toolTypeLabel } from "./toolTypes";
+ import { fmtCell } from "./format";
+ import { authHeaders } from "./auth";
+@@ -70,6 +70,9 @@ const props = defineProps<{
+ const fire = useFire();
+ const toolsetterJob = useToolsetterJob();
+ const toolChangeMode = ref<ToolChangeMode>(loadMachineDefaults().toolChangeMode);
++// The route a load takes NOW (M600 at the setter or the plain change): part of
++// the T<n> hold's target, so a route switched during the hold cancels it (M7).
++const loadRoute = computed<ToolChangeMode>(() => { void settingsVersion.value; return loadMachineDefaults().toolChangeMode; });
+ const unitsPerMm = computed(() => toolUnitsPerMillimeter(props.linearUnit));
+ 
+ interface Tool extends ToolMeta {
+@@ -803,6 +806,8 @@ function onToolLeave() {
+ /** Touch equivalent of the hover preview: tap a row to pin it, re-tap to hide. */
+ function onToolTap(tool: Tool, e: MouseEvent) {
+   if (!tapNotHover()) return;
++  // the T<n> button's own press (a hold) is no tap on its row
++  if ((e.target as Element | null)?.closest?.('[data-control="toolLoad"]')) return;
+   if (hoverTool.value?.T === tool.T) { closePreview(); return; }
+   if (!previewShown()) return;
+   const row = e.currentTarget as HTMLElement;
+@@ -1198,7 +1203,10 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
+                    inline, `vertical-align: middle` set the mark 1.5 px below
+                    the button's middle (operator 2026-11-07) -->
+               <span class="row-tight">
+-                <MachineBtn type="toolLoad" @click.stop="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
++                <!-- A hold (M7): it starts the tool change; its release's click
++                     is not the row's tap (onToolTap skips the button) -->
++                <MachineBtn type="toolLoad" :hold-key="`load:T${tool.T}:${loadRoute}`" :title="`Hold to load T${tool.T}`"
++                            @click="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
+                 <!-- The loaded tool: a mark, not only the row's tint (K07) -->
+                 <span v-if="tool.T === currentTool" class="inSpindle" role="img" aria-label="In spindle" title="In spindle"><CircleDot :size="12" /></span>
+               </span>
+diff --git a/lcnc-webui/src/actionTelemetry.test.ts b/lcnc-webui/src/actionTelemetry.test.ts
+index bfe5633d..d09b615b 100644
+--- a/lcnc-webui/src/actionTelemetry.test.ts
++++ b/lcnc-webui/src/actionTelemetry.test.ts
+@@ -17,7 +17,7 @@ vi.mock("./ws/telemetry", () => ({
+ import {
+   FINISH_MS, RELEASE_WAIT_MS, dispatchFromControl, noteActionConnectionLost, noteActionFire, noteActionReply,
+   noteActionTransport, noteStatusAdopted, noteStatusReceived, onPointerDown, onPointerUp, resetActionTelemetry,
+-  runMatches, showsEffect,
++  mdiMotionMatches, runMatches, showsEffect,
+ } from "./actionTelemetry";
+ import { INTERP_IDLE, INTERP_PAUSED, INTERP_READING } from "./lcnc";
+ import { markState } from "./guidedMarks";
+@@ -88,6 +88,34 @@ describe("the effect", () => {
+   });
+ });
+ 
++describe("an MDI motion (M2)", () => {
++  const mdi = (interp: number, gen: number, tPub: number, paused = false) =>
++    ({ data: { interp_state: interp, paused, task_mode: 3 }, trip_basis: { gen, t_pub: tPub } });
++  it("no run at the fire nor now, the task in MDI: the status alone decides", () => {
++    const before = { task_mode: 3 }, auto = { task_mode: 2 };
++    expect(mdiMotionMatches("pause", before, mdi(INTERP_PAUSED, 1, 1, true), null, null)).toBe(true);
++    expect(mdiMotionMatches("pause", before, mdi(INTERP_PAUSED, 1, 1, true), { id: 1, state: "ended" }, null),
++      "an ended run is no run").toBe(true);
++    expect(mdiMotionMatches("pause", before, mdi(INTERP_PAUSED, 1, 1, true), { id: 1, state: "sent" }, null)).toBe(false);
++    expect(mdiMotionMatches("pause", before, mdi(INTERP_PAUSED, 1, 1, true), null, { id: 2, state: "sent" }),
++      "a program run started since: its run decides").toBe(false);
++    expect(mdiMotionMatches("pause", auto, mdi(INTERP_PAUSED, 1, 1, true), null, null), "AUTO at the fire").toBe(false);
++    expect(mdiMotionMatches("pause", before, st(INTERP_PAUSED, 1, 1, true), null, null), "AUTO in the status").toBe(false);
++    expect(mdiMotionMatches("start", before, mdi(INTERP_READING, 1, 1), null, null), "a start needs its run").toBe(false);
++  });
++  it("a pause of an MDI move: the paused status is its effect — done, not no_effect", () => {
++    setRun(null);
++    status.value = mdi(INTERP_READING, 20, 20.0) as never;
++    noteStatusReceived(mdi(INTERP_READING, 20, 20.0));
++    tap(control("pause"), "cycle_pause", "m-1", 20_000, 20_060, 20_070);
++    now = 20_080; noteActionReply("m-1", { ok: true });
++    adopt(mdi(INTERP_PAUSED, 21, 20.1, true), 20_120);
++    adopt(mdi(INTERP_PAUSED, 22, 20.13, true), 20_150);
++    expect(rows()[0]).toMatchObject({ action: "pause", req_id: "m-1", outcome: "done" });
++    expect(rows()[0]!.status).toMatchObject({ gen: 21, run: null });
++  });
++});
++
+ describe("a tap's row", () => {
+   it("press, release, fire, sent, reply, the first effect after the fire and the next one, with their stamps", () => {
+     status.value = running(10, 50.0) as never;
+diff --git a/lcnc-webui/src/actionTelemetry.ts b/lcnc-webui/src/actionTelemetry.ts
+index 39641e0c..aedc7236 100644
+--- a/lcnc-webui/src/actionTelemetry.ts
++++ b/lcnc-webui/src/actionTelemetry.ts
+@@ -18,8 +18,9 @@
+ //   t_status      — the flush that ADOPTS the first status showing the
+ //                   effect AFTER the fire — of the same connection, of the
+ //                   matching run (pause / resume / abort: the run the page
+-//                   knew at the fire; start: a NEW run record, sent, in
+-//                   AUTO) and of a publication the page had not received at
++//                   knew at the fire — of an MDI motion, no run at the fire
++//                   nor now and the task in MDI; start: a NEW run record,
++//                   sent, in AUTO) and of a publication the page had not received at
+ //                   the fire — with its publication `gen` / `t_pub` and the
+ //                   latest publication received before it (`prev_*`: the
+ //                   poller reads a publication's status only after the
+@@ -44,7 +45,7 @@
+ // inside a try/catch — nothing here delays, merges or awaits a stop.
+ import { emitTelemetry } from "./ws/telemetry";
+ import { nextMarkSeq, pageClock } from "./guidedMarks";
+-import { INTERP_IDLE, INTERP_PAUSED, INTERP_READING, INTERP_WAITING, TASK_MODE_AUTO } from "./lcnc";
++import { INTERP_IDLE, INTERP_PAUSED, INTERP_READING, INTERP_WAITING, TASK_MODE_AUTO, TASK_MODE_MDI } from "./lcnc";
+ import { connectionEpoch, onStatusAdopted, runBasis, status } from "./ws/statusStore";
+ 
+ export type ActionName = "start" | "pause" | "resume" | "abort";
+@@ -90,6 +91,18 @@ export function runMatches(action: ActionName, atFire: RunLike | null, now: RunL
+   return !!atFire && atFire.state === "sent" && atFire.id === now.id;
+ }
+ 
++/** An MDI motion has no program run: a pause / resume / abort of it counts by
++ *  the status alone — no run sent at the fire nor now (a program run is
++ *  matched by its run, runMatches), and the task in MDI at the fire and in
++ *  the status (machine day 2026-12-05, M2: a paused MDI move was `no_effect`). */
++export function mdiMotionMatches(action: ActionName, before: Record<string, unknown> | null,
++                                 st: StatusLike | null | undefined, atFire: RunLike | null, now: RunLike | null): boolean {
++  if (action === "start") return false;
++  const noRun = (r: RunLike | null) => !r || r.state !== "sent";
++  if (!noRun(atFire) || !noRun(now)) return false;
++  return before?.task_mode === TASK_MODE_MDI && st?.data?.task_mode === TASK_MODE_MDI;
++}
++
+ function stateOf(st: StatusLike | null | undefined): Record<string, unknown> | null {
+   const d = st?.data;
+   if (!d) return null;
+@@ -340,7 +353,8 @@ export function noteStatusAdopted(st: StatusLike): void {
+     for (const rec of [..._pending.values()]) {
+       if (rec.decided !== null || gen === null || conn !== rec.conn) continue;
+       if (rec.gen_received_at_fire !== null && gen <= rec.gen_received_at_fire) continue;   // published before the fire
+-      if (!showsEffect(rec.action, st) || !runMatches(rec.action, rec.run, run)) continue;
++      if (!showsEffect(rec.action, st)) continue;
++      if (!runMatches(rec.action, rec.run, run) && !mdiMotionMatches(rec.action, rec.before, st, rec.run, run)) continue;
+       const obs: Obs = { gen, t_pub_ms: ms(tp), prev_gen: prev?.gen ?? null, prev_t_pub_ms: ms(prev?.t_pub ?? null),
+                          state: stateOf(st), run, conn, t: now };
+       if (rec.status === null) rec.status = obs;
+diff --git a/lcnc-webui/src/focusModality.test.ts b/lcnc-webui/src/focusModality.test.ts
+new file mode 100644
+index 00000000..6c98d784
+--- /dev/null
++++ b/lcnc-webui/src/focusModality.test.ts
+@@ -0,0 +1,15 @@
++import { describe, expect, it } from "vitest";
++import { modalityAfter, NAV_KEYS } from "./focusModality";
++
++describe("the focus ring follows the input that moved focus (M3)", () => {
++  it("a real press takes the ring away, a navigation key brings it back, other keys change nothing", () => {
++    expect(modalityAfter({ type: "pointerdown", isTrusted: true })).toBe(true);
++    for (const key of NAV_KEYS) expect(modalityAfter({ type: "keydown", isTrusted: true, key }), key).toBe(false);
++    for (const key of [" ", "Enter", "Escape", "p", "F5", "Shift"])
++      expect(modalityAfter({ type: "keydown", isTrusted: true, key }), key).toBeNull();
++  });
++  it("a script's synthetic event decides nothing", () => {
++    expect(modalityAfter({ type: "pointerdown", isTrusted: false })).toBeNull();
++    expect(modalityAfter({ type: "keydown", isTrusted: false, key: "Tab" })).toBeNull();
++  });
++});
+diff --git a/lcnc-webui/src/focusModality.ts b/lcnc-webui/src/focusModality.ts
+new file mode 100644
+index 00000000..a63865ce
+--- /dev/null
++++ b/lcnc-webui/src/focusModality.ts
+@@ -0,0 +1,36 @@
++// The focus ring only after a keyboard NAVIGATION (machine day 2026-12-05,
++// M3). Chromium starts matching :focus-visible on a control focused by a
++// tap as soon as ANY key is pressed — the operator tapped a tab, pressed a
++// key for a shortcut, and a blue ring appeared on the tab. The ring now
++// follows the input that last moved focus: a real pointer press sets
++// `html.pointer-focus` (style.css takes the ring off buttons, tabs, choices,
++// selects and the "?"), a navigation key — the keys that MOVE focus — clears
++// it. Any other key (Space, Enter, a shortcut letter) leaves it as it is.
++// Fields keep their ring in every case: it shows where typing goes.
++// Only trusted input decides (a script's synthetic press changes nothing).
++
++export const NAV_KEYS: ReadonlySet<string> = new Set([
++  "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown",
++]);
++export const POINTER_FOCUS_CLASS = "pointer-focus";
++
++/** What the class should be after this event: true = set, false = cleared,
++ *  null = unchanged. Pure, for the unit test. */
++export function modalityAfter(ev: { type: string; isTrusted: boolean; key?: string }): boolean | null {
++  if (!ev.isTrusted) return null;
++  if (ev.type === "pointerdown") return true;
++  if (ev.type === "keydown" && ev.key !== undefined && NAV_KEYS.has(ev.key)) return false;
++  return null;
++}
++
++let installed = false;
++export function initFocusModality(doc: Document = document): void {
++  if (installed) return;
++  installed = true;
++  const apply = (e: Event) => {
++    const v = modalityAfter(e as Event & { key?: string });
++    if (v !== null) doc.documentElement.classList.toggle(POINTER_FOCUS_CLASS, v);
++  };
++  doc.addEventListener("pointerdown", apply, true);
++  doc.addEventListener("keydown", apply, true);
++}
+diff --git a/lcnc-webui/src/holdGuard.test.ts b/lcnc-webui/src/holdGuard.test.ts
+new file mode 100644
+index 00000000..620bfd5e
+--- /dev/null
++++ b/lcnc-webui/src/holdGuard.test.ts
+@@ -0,0 +1,83 @@
++// "Starting motion is a hold" held to the catalog (machine day 2026-12-05, M7:
++// the tool table's T<n> and Unload started the tool change on a TAP and
++// nothing noticed). Every button type whose gate can admit a machine motion
++// is a hold, or it is named here with the reason it needs none. A new type
++// under such a gate fails until it is one or the other.
++import { describe, it, expect } from "vitest";
++import { readFileSync, readdirSync } from "node:fs";
++import { join } from "node:path";
++import { BUTTON_TYPES, type ButtonDef } from "./machineControls";
++
++// The gates that admit something that moves the machine (a program, MDI, a
++// G53 routine, homing, a probe cycle, the spindle, a jog) — the classes of
++// permissions.ts a motion command is sent under.
++const MOTION_GATES = new Set([
++  "run", "step", "resume", "ready", "machineFrame", "goZero", "zero", "probe",
++  "surfaceComp", "spindleManual", "jog", "touchoff", "touchoffRotary", "twpCapture",
++  "toolChangeConfirm",
++]);
++
++// Under a motion gate, no hold — and why.
++const NO_HOLD: Record<string, string> = {
++  jog: "a jog runs only while it is held: the release stops it (jogGesture.ts)",
++  spindleIncrease: "changes a TURNING spindle's speed; a stopped one stays stopped (LinuxCNC 2.9.4 motion/command.c EMCMOT_SPINDLE_INCREASE)",
++  spindleDecrease: "changes a TURNING spindle's speed; a stopped one stays stopped (LinuxCNC 2.9.4 motion/command.c EMCMOT_SPINDLE_DECREASE)",
++  toolChangeConfirm: "answers the running program's own M6 request (the program asked; BG-17/BG-20)",
++  probeReset: "opens the calibration reset's confirmation; it writes values, moves nothing",
++  wcs: "selects the work offset (G54 …); moves nothing",
++  offsetCell: "opens a work offset's value editor; moves nothing",
++  dialogReady: "a dialog's confirm of a setting (the compensation switch); moves nothing",
++  dialogReadyDanger: "a dialog's confirm of a setting; moves nothing",
++  macro: "the bar sets the hold per FILE (`:hold`): a file without parameters runs on a hold, one with parameters opens its dialog, whose Execute (`macroExecute`) is a hold",
++};
++
++// A template may turn a catalog hold OFF for one instance only where the
++// press then opens a dialog whose own confirm is the hold.
++const HOLD_OFF_ALLOWED: Record<string, string> = {
++  "MacroBar.vue:macro": "a file with parameters opens its dialog (Execute = macroExecute, a hold)",
++  "MacrosPanel.vue:macroRun": "a file with parameters opens its dialog (Execute = macroExecute, a hold)",
++  "GcodePanel.vue:start": "with a selected line Start only opens the Run-from-line dialog, whose action is a hold",
++};
++
++const defs = BUTTON_TYPES as Record<string, ButtonDef>;
++
++describe("starting motion is a hold — the catalog", () => {
++  it("every button type under a motion gate is a hold or named with its reason", () => {
++    const missing = Object.entries(defs)
++      .filter(([name, d]) => MOTION_GATES.has(d.gate) && !d.hold && !(name in NO_HOLD))
++      .map(([name, d]) => `${name} (gate ${d.gate})`);
++    expect(missing, "a hold, or a reason in NO_HOLD").toEqual([]);
++  });
++
++  it("the tool actions are holds (M7)", () => {
++    for (const t of ["toolLoad", "toolMeasure", "toolUnload"]) expect(defs[t]?.hold, t).toBe(true);
++  });
++
++  it("NO_HOLD names only existing, unheld types under a motion gate (no stale reason)", () => {
++    const stale = Object.keys(NO_HOLD).filter((n) => !defs[n] || defs[n].hold || !MOTION_GATES.has(defs[n].gate));
++    expect(stale).toEqual([]);
++  });
++
++  it("MOTION_GATES names only gates the catalog uses", () => {
++    const used = new Set<string>(Object.values(defs).map((d) => d.gate));
++    expect([...MOTION_GATES].filter((g) => !used.has(g))).toEqual([]);
++  });
++});
++
++describe("starting motion is a hold — the templates", () => {
++  it("a template turns a hold off only where its dialog's confirm is the hold", () => {
++    const dir = join(__dirname);
++    const found: string[] = [];
++    for (const f of readdirSync(dir).filter((n) => n.endsWith(".vue"))) {
++      const text = readFileSync(join(dir, f), "utf8");
++      for (const m of text.matchAll(/<MachineBtn\b[^>]*>/gs)) {
++        const tag = m[0];
++        if (!/\s:hold="/.test(tag) && !/\shold="false"/.test(tag)) continue;
++        const type = /\stype="(\w+)"/.exec(tag)?.[1] ?? "(dynamic)";
++        found.push(`${f}:${type}`);
++      }
++    }
++    expect(found.filter((k) => !(k in HOLD_OFF_ALLOWED)), "a hold turned off per instance").toEqual([]);
++    expect(Object.keys(HOLD_OFF_ALLOWED).filter((k) => !found.includes(k)), "a stale exception").toEqual([]);
++  });
++});
+diff --git a/lcnc-webui/src/machineControls.ts b/lcnc-webui/src/machineControls.ts
+index 408979e2..ca6cf0b2 100644
+--- a/lcnc-webui/src/machineControls.ts
++++ b/lcnc-webui/src/machineControls.ts
+@@ -75,11 +75,14 @@ export const BUTTON_TYPES = {
+   // the grid aligned to the work, so probing one tilted is directionally wrong.
+   surfaceScan:    { gate: 'surfaceComp', variant: 'default', size: 'md', whileProbing: true, hold: true },
+ 
+-  // Tool
+-  toolLoad:       { gate: 'machineFrame',    variant: 'default', size: 'md' },
++  // Tool. Loading, measuring and unloading move the machine (the G53 tool
++  // change, M600 at the setter): holds like Start (machine day 2026-12-05 M7 —
++  // the table's T<n> and Unload started on a tap). The caller binds the hold to
++  // its target (holdKey: the tool and the route).
++  toolLoad:       { gate: 'machineFrame',    variant: 'default', size: 'md', hold: true },
+   // The Tools tab's main action — primary, like Start and Run (operator 2026-10-02)
+   toolMeasure:    { gate: 'machineFrame',    variant: 'primary', size: 'md', whileProbing: true, hold: true },
+-  toolUnload:     { gate: 'machineFrame',    variant: 'default', size: 'md', whileProbing: true },
++  toolUnload:     { gate: 'machineFrame',    variant: 'default', size: 'md', whileProbing: true, hold: true },
+ 
+   // Spindle
+   // Fwd / Rev / ±: `ready`, or unhomed in MANUAL where the machine declares
+diff --git a/lcnc-webui/src/main.ts b/lcnc-webui/src/main.ts
+index 8a1fed50..7d04094c 100644
+--- a/lcnc-webui/src/main.ts
++++ b/lcnc-webui/src/main.ts
+@@ -7,6 +7,7 @@ import { deviceToken, initDeviceToken } from './deviceToken'
+ import { initDragScroll } from './dragScroll'
+ import { initScrollFade } from './scrollFade'
+ import { initTouchDetect } from './touchDetect'
++import { initFocusModality } from './focusModality'
+ import { installReleaseClick } from './releaseClick'
+ import { initFlashClock } from './flashClock'
+ import { startClientDiag } from './clientDiag'
+@@ -15,6 +16,8 @@ const SERVER_SECTIONS = ["macros", "machine", "camera", "mdi", "gamepad", "keybo
+ 
+ async function bootstrap() {
+   initTouchDetect();
++  // The focus ring only after a keyboard navigation (M3, focusModality.ts).
++  initFocusModality();
+   // A long press acts on its release (machine day F12, P1a): the panel's
+   // browser dispatches no click after a long-press gesture.
+   installReleaseClick();
+diff --git a/lcnc-webui/src/style.css b/lcnc-webui/src/style.css
+index cb1343b4..15378d94 100644
+--- a/lcnc-webui/src/style.css
++++ b/lcnc-webui/src/style.css
+@@ -705,6 +705,21 @@ input[type="range"]:focus-visible {
+   outline: 2px solid var(--focus-ring);
+   outline-offset: 4px;
+ }
++/* The ring only after a keyboard NAVIGATION (machine day 2026-12-05, M3,
++   focusModality.ts): Chromium shows it on a TAPPED control as soon as any
++   key is pressed. While the last focus move was a pointer press
++   (`html.pointer-focus`) no control draws it; a navigation key (Tab, the
++   arrows, Home / End, Page Up / Down) clears the class. Fields keep theirs. */
++html.pointer-focus button:focus-visible,
++html.pointer-focus select:focus-visible,
++html.pointer-focus [role="button"]:focus-visible,
++html.pointer-focus input[type="checkbox"]:focus-visible,
++html.pointer-focus input[type="radio"]:focus-visible,
++html.pointer-focus input[type="range"]:focus-visible,
++html.pointer-focus .btnTip:focus-visible,
++html.pointer-focus .helpIcon:focus-visible {
++  outline: none;
++}
+ 
+ /* ── Tab navigation (TabNav.vue, design wave D3) ──
+    main: equal columns on a baseline the selected tab opens into; sub: a
+diff --git a/lcnc-webui/tsconfig.app.json b/lcnc-webui/tsconfig.app.json
+index 9b406235..2377b811 100644
+--- a/lcnc-webui/tsconfig.app.json
++++ b/lcnc-webui/tsconfig.app.json
+@@ -33,6 +33,7 @@
+     "src/themeTokens.test.ts",
+     "src/playwrightProjects.test.ts",
+     "src/realTimeHolds.test.ts",
++    "src/holdGuard.test.ts",
+     "src/e2eJsonLines.test.ts",
+     "src/radioNames.test.ts",
+     "src/commandShapes.test.ts", "src/toolLoadWords.test.ts",
+diff --git a/lcnc-webui/tsconfig.test.json b/lcnc-webui/tsconfig.test.json
+index 66e45f5e..47082440 100644
+--- a/lcnc-webui/tsconfig.test.json
++++ b/lcnc-webui/tsconfig.test.json
+@@ -47,6 +47,7 @@
+     "src/themeTokens.test.ts",
+     "src/playwrightProjects.test.ts",
+     "src/realTimeHolds.test.ts",
++    "src/holdGuard.test.ts",
+     "src/e2eJsonLines.test.ts",
+     "src/radioNames.test.ts",
+     "src/commandShapes.test.ts", "src/toolLoadWords.test.ts",
+diff --git a/scripts/inventory/atoms.web.json b/scripts/inventory/atoms.web.json
+index be12f1be..46402e1c 100644
+--- a/scripts/inventory/atoms.web.json
++++ b/scripts/inventory/atoms.web.json
+@@ -1658,7 +1658,7 @@
+      "id": "control:ToolTablePanel.vue|MachineBtn:toolDanger|@click=confirmImport"
+     },
+     {
+-     "id": "control:ToolTablePanel.vue|MachineBtn:toolLoad|@click.stop=requestToolChange(tool.T)",
++     "id": "control:ToolTablePanel.vue|MachineBtn:toolLoad|@click=requestToolChange(tool.T)",
+      "family": [
+       "tool in filteredTools"
+      ]
+diff --git a/scripts/inventory/functions.json b/scripts/inventory/functions.json
+index 6534b293..df4dcb94 100644
+--- a/scripts/inventory/functions.json
++++ b/scripts/inventory/functions.json
+@@ -416,7 +416,7 @@
+     {"id": "S4", "kind": "Daten", "text": "Die Abbildung nennt genau 23 Var-Nummern: #3004–#3007, #3009, #3010, #3013, #3100–#3115.", "applies": ["alle"], "evidence": [{"layer": "unit", "file": "toolsetterSetup.test.ts", "title": "writes the var numbers tool_touch_off.ngc reads"}]},
+     {"id": "S4b", "kind": "Daten", "text": "Jede Nummer der Abbildung ist die, die tool_touch_off.ngc für ihren Wert liest; jede andere Verwendung der Bereiche im Code der Routine, gelesen wie LinuxCNC liest (Leerraum ignoriert), ist benannt oder abgelehnt.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_toolsetter_routine_map.py", "title": "test_every_mapped_number_is_read_into_the_keys_own_variable"}, {"layer": "gateway", "file": "test_toolsetter_routine_map.py", "title": "test_every_use_of_the_ranges_is_its_own_read_or_the_known_write"}, {"layer": "gateway", "file": "test_toolsetter_routine_map.py", "title": "test_the_probe_number_is_not_a_toolsetter_field"}, {"layer": "gateway", "file": "test_toolsetter_routine_map.py", "title": "test_a_read_spelled_with_spaces_or_split_digits_is_seen"}, {"layer": "gateway", "file": "test_toolsetter_routine_map.py", "title": "test_an_unknown_parameter_form_fails"}, {"layer": "gateway", "file": "test_toolsetter_routine_map.py", "title": "test_comments_and_the_routines_own_spellings_pass"}]},
+     {"id": "S5", "kind": "Wirkung", "text": "Auf echtem LinuxCNC landet die gemessene Länge in der Werkzeugtabelle (die Länge vor der Messung ± 0,002 mm) und als derselbe Wert im G43-Offset; ein um 1 mm versetztes #3102 fällt durch.", "applies": ["3axis_xyz"], "evidence": [{"layer": "native", "file": "native_run.py", "title": "m600-t1", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "m600-t1.counter-3102", "profile": "3axis_xyz"}]},
+-    {"id": "S6", "kind": "Daten", "text": "Entladen sendet im M600-Modus EINEN Auftrag tool_unload_measure, im Standardmodus tool_change 0.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "toolsetter-setup.spec.ts", "title": "Unload is ONE command: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode"}]},
++    {"id": "S6", "kind": "Daten", "text": "Entladen sendet im M600-Modus EINEN Auftrag tool_unload_measure, im Standardmodus tool_change 0.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "toolsetter-setup.spec.ts", "title": "Unload is ONE command on a HOLD: the tool_unload_measure job in M600 mode, tool_change 0 in the standard mode"}]},
+     {"id": "S6b", "kind": "Wirkung", "text": "Auf echtem LinuxCNC entlädt T0 M600 das Werkzeug: die Spindel leer, keine Länge mehr aktiv.", "applies": ["3axis_xyz"], "evidence": [{"layer": "native", "file": "native_run.py", "title": "m600-unload", "profile": "3axis_xyz"}]},
+     {"id": "S7", "kind": "Wirkung", "text": "Mit Rückfahrt (#3106 = 1) endet M600 oben an X/Y des Aufrufs, auch von der obersten Lage auf ein längeres Werkzeug: kein Endlagenfehler, kein eigener Abstieg.", "applies": ["3axis_xyz"], "evidence": [{"layer": "native", "file": "native_run.py", "title": "m600-t1-return", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "m600-t1-return.counter-x+1", "profile": "3axis_xyz"}, {"layer": "gateway", "file": "test_m600_preview_worker.py", "title": "test_the_return_from_the_top_with_a_longer_tool_stays_inside_the_travel"}]}
+    ]},
+diff --git a/scripts/test_select/rules.py b/scripts/test_select/rules.py
+index 57fb81b6..9e8ac1f7 100644
+--- a/scripts/test_select/rules.py
++++ b/scripts/test_select/rules.py
+@@ -230,7 +230,7 @@ RULES: tuple[Rule, ...] = (
+              "MachineSelect.vue", "MachineRadio.vue", "MachineColor.vue", "Gate.vue",
+              "permissions.ts", "machineControls.ts",
+              "actionAdmission.ts", "lcnc.ts", "defaults.ts", "settingsSaveStatus.ts", "fieldState.ts", "deviceToken.ts", "simShown.ts", "features.ts",
+-             "format.ts", "useAxes.ts", "useKeyboardShortcuts.ts", "touchDetect.ts", "releaseClick.ts", "jogLease.ts",
++             "format.ts", "useAxes.ts", "useKeyboardShortcuts.ts", "touchDetect.ts", "focusModality.ts", "releaseClick.ts", "jogLease.ts",
+              "sidePaneNarrow.ts", "stickyHead.ts", "scrollFade.ts", "helpPlacement.ts",
+              "HelpIcon.vue", "FormField.vue", "MoreMenu.vue", "DetailsPopover.vue",
+              "useMediaMql.ts", "flashClock.ts", "useDialogState.ts",

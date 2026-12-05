@@ -1,0 +1,39 @@
+{
+  "module": "/usr/lib/python3/dist-packages/gcode.cpython-313-aarch64-linux-gnu.so",
+  "rows": [
+    {
+      "assignment_executions": 1,
+      "return_value": [
+        1,
+        5
+      ],
+      "next_line_calls": 4,
+      "line_numbers": [
+        0,
+        1,
+        4,
+        5
+      ],
+      "segments": 2,
+      "check_abort_calls": 0,
+      "seconds": 0.0015774248167872429
+    },
+    {
+      "assignment_executions": 10000,
+      "return_value": [
+        1,
+        10004
+      ],
+      "next_line_calls": 4,
+      "line_numbers": [
+        0,
+        1,
+        10003,
+        10004
+      ],
+      "segments": 2,
+      "check_abort_calls": 0,
+      "seconds": 0.011983518954366446
+    }
+  ]
+}

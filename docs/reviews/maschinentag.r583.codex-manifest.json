@@ -1,0 +1,78 @@
+{
+  "maschinentag.r583.codex-actionTelemetry.test.ts": {
+    "bytes": 15562,
+    "sha256": "1822e0583bf754a727f9b7d2f80d913902d19311c140c8a628e805dec08b2434"
+  },
+  "maschinentag.r583.codex-audit.json": {
+    "bytes": 2302,
+    "sha256": "efd3769d898e354fdac1312a0b3d064a5f51971b578af0375fe585cf36f81ffd"
+  },
+  "maschinentag.r583.codex-browser-run1.json": {
+    "bytes": 15231,
+    "sha256": "c3f430b91c2349fced6b8121017637639ca499c36ec9f2ea20e747d8bfe72085"
+  },
+  "maschinentag.r583.codex-browser-run1.txt": {
+    "bytes": 4205,
+    "sha256": "058d08f9728c739cb1e41a482709d258f7a1861b2e6e85e39ec864f27ce44e49"
+  },
+  "maschinentag.r583.codex-browser-run2.json": {
+    "bytes": 2835,
+    "sha256": "50789834884baf1cb02cf2d267bb87a2faeeee73771470f1a18cbba935a7f621"
+  },
+  "maschinentag.r583.codex-browser-run2.txt": {
+    "bytes": 531,
+    "sha256": "c456c7e148fbad314bd71e5b31085a0d2b5b09afca653fde15425baa0463344f"
+  },
+  "maschinentag.r583.codex-build.txt": {
+    "bytes": 2384,
+    "sha256": "fbe47cd12f61a21d911203ddd7f5cb52ed3af91b0aa2acde655b0ebe7c89d5e8"
+  },
+  "maschinentag.r583.codex-extra-browser-run1.ts": {
+    "bytes": 1451,
+    "sha256": "9031d1e1160b83e901a9ce0973d8e58041d9ad9d257a034cadf4f2e83830be85"
+  },
+  "maschinentag.r583.codex-m5.json": {
+    "bytes": 974,
+    "sha256": "5affb5aee37ef05154637888314506045d0c5ac5c94b8c33b625b1f88d6f5598"
+  },
+  "maschinentag.r583.codex-measure.sh": {
+    "bytes": 196,
+    "sha256": "f7d962ff2f93060e95b77ea4a6e8e5a547221fa36346a755fd5095fe221fd0c0"
+  },
+  "maschinentag.r583.codex-parser-probe.py": {
+    "bytes": 1618,
+    "sha256": "2287898a8f75cfac2e76b551c5df21eab20b08e8232f1f01fa0658962bfdad10"
+  },
+  "maschinentag.r583.codex-parser.json": {
+    "bytes": 709,
+    "sha256": "0413a8b9c8acb8b2e0f54e13610c5b534c2cd1a2495d3c5cd30d566da00af8b9"
+  },
+  "maschinentag.r583.codex-probe.config.ts": {
+    "bytes": 392,
+    "sha256": "804f0e5e2e9ab2c50a7605640de54afefe0fa70e7e58db369633551826d03a04"
+  },
+  "maschinentag.r583.codex-probe.spec.ts": {
+    "bytes": 22819,
+    "sha256": "81dc5e5f2fced86ee4db84765737763478f51f0d364c9bdc481e0bb799821ba4"
+  },
+  "maschinentag.r583.codex-readloop-source.txt": {
+    "bytes": 3036,
+    "sha256": "1d770f54bbd9cb53e1dedb97d0d0cd757e45eb6155538d9dc268d8317ff2f4d9"
+  },
+  "maschinentag.r583.codex-run.sh": {
+    "bytes": 599,
+    "sha256": "de2a41a82c3f7ab2eb2d400335deb351dbb33e8f2152f356c3b9a4b67d532e83"
+  },
+  "maschinentag.r583.codex-source.diff": {
+    "bytes": 87642,
+    "sha256": "3af63ec6fc30d1870bbd7af9c0865274c9982485d9b7e21b766745dec0d86a30"
+  },
+  "maschinentag.r583.codex-unit.json": {
+    "bytes": 9136,
+    "sha256": "420d916aafeb7f6ff9ff70b285f64f55b7294d074dc6f8e48daa38f1c2cff82f"
+  },
+  "maschinentag.r583.codex-unit.txt": {
+    "bytes": 50,
+    "sha256": "259fa51f3f0cab4fca2b4fbe84e954382ee3e0169efd43d7d4601a7b9456dcb3"
+  }
+}

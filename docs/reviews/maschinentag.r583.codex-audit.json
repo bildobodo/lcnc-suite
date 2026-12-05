@@ -1,0 +1,49 @@
+{
+  "review": "R583",
+  "at": "2026-12-05T20:50:23.316233+00:00",
+  "base": "5699b9dd33bcc460c919101876ff5b77c895c527",
+  "head": "3f367203e1e9b2176e50e75462d4e1e36edd386f",
+  "candidate_worktree": "/home/cnc/lcnc-suite-ama",
+  "candidate_status": "",
+  "product_modified": false,
+  "build": "PASS, fresh git archive candidate in /tmp; vite build --configLoader runner",
+  "unit": {
+    "numTotalTests": 25,
+    "numPassedTests": 25,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser_run1": {
+    "startTime": "2026-12-05T20:46:13.776Z",
+    "duration": 42879.717,
+    "expected": 8,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "browser_run2": {
+    "startTime": "2026-12-05T20:47:45.721Z",
+    "duration": 3725.179,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "browser_scope": "9 unique Chromium cases, one worker, zero retries; 8 passed on run 1; Measure-Current counter-case passed after fixing only the Codex probe wait",
+  "probe_correction": "First probe called locator.textContent on an absent hint while the page clock stood at 110 ms. The auto-wait blocked further clock steps needed for status adoption. Changed to immediate evaluateAll so polling can advance the clock; product unchanged.",
+  "parser_scope": "Offline gcode.parse only, custom no-op Canon, artificial assignment-only blocks, parameters confined to /tmp; no linuxcnc.stat/command, no gateway, no HAL, no running-controller connection",
+  "parser_library": "/usr/lib/python3/dist-packages/gcode.cpython-313-aarch64-linux-gnu.so",
+  "python_package_version": "linuxcnc-uspace\t1:2.9.4-2+deb13u1",
+  "gate_reviewed": "maschinentag.after-main-a.round-gate.json, PASS exact head3f367203 base5699b9dd clean; browser1279 Firefox106 unit3726 backendPASS; not a new merge-gate",
+  "heavy_lock": "All build/browser and offline interpreter probes through scripts/test_support/heavy_lock.py; completed and released",
+  "verdicts": {
+    "package_A": "agreement",
+    "M1_plan": "findings",
+    "M5": "agreement"
+  },
+  "findings": [
+    "MT583-01: next_line is not a read counter; no counter coverage during monolithic encoding",
+    "MT583-02: failure identity/invalidation must include all actual parse inputs, not ctx_digest alone"
+  ],
+  "no_merge_or_promotion": true
+}

@@ -1,0 +1,75 @@
+Local LinuxCNC upstream-2.9.4/gcodemodule.cc
+sha256=044575ae9cf0d11288f195e281350dce49cc1fa58a6e5c5a2ee5460503b6aec0
+
+155: static void maybe_new_line(int sequence_number=pinterp->sequence_number());
+156: static void maybe_new_line(int sequence_number) {
+157:     if(!pinterp) return;
+158:     if(interp_error) return;
+159:     if(sequence_number == last_sequence_number)
+160:         return;
+161:     LineCode *new_line_code =
+162:         (LineCode*)(PyObject_New(LineCode, &LineCodeType));
+163:     pinterp->active_settings(new_line_code->settings);
+164:     pinterp->active_g_codes(new_line_code->gcodes);
+165:     pinterp->active_m_codes(new_line_code->mcodes);
+166:     new_line_code->gcodes[0] = sequence_number;
+167:     last_sequence_number = sequence_number;
+168:     PyObject *result = 
+169:         callmethod(callback, "next_line", "O", new_line_code);
+170:     Py_DECREF(new_line_code);
+171:     if(result == NULL) interp_error ++;
+172:     Py_XDECREF(result);
+173: }
+174: 
+
+222:                    double x, double y, double z,
+223:                    double a, double b, double c,
+224:                    double u, double v, double w) {
+225:     _pos_x=x; _pos_y=y; _pos_z=z; 
+226:     _pos_a=a; _pos_b=b; _pos_c=c;
+227:     _pos_u=u; _pos_v=v; _pos_w=w;
+228:     if(metric) { x /= 25.4; y /= 25.4; z /= 25.4; u /= 25.4; v /= 25.4; w /= 25.4; }
+229:     maybe_new_line(line_number);
+230:     if(interp_error) return;
+231:     PyObject *result =
+232:         callmethod(callback, "straight_feed", "fffffffff",
+233:                             x, y, z, a, b, c, u, v, w);
+234:     if(result == NULL) interp_error ++;
+235:     Py_XDECREF(result);
+236: }
+237: 
+238: void STRAIGHT_TRAVERSE(int line_number,
+239:                        double x, double y, double z,
+240:                        double a, double b, double c,
+241:                        double u, double v, double w) {
+242:     _pos_x=x; _pos_y=y; _pos_z=z; 
+243:     _pos_a=a; _pos_b=b; _pos_c=c;
+244:     _pos_u=u; _pos_v=v; _pos_w=w;
+245:     if(metric) { x /= 25.4; y /= 25.4; z /= 25.4; u /= 25.4; v /= 25.4; w /= 25.4; }
+246:     maybe_new_line(line_number);
+247:     if(interp_error) return;
+248:     PyObject *result =
+249:         callmethod(callback, "straight_traverse", "fffffffff",
+250:                             x, y, z, a, b, c, u, v, w);
+251:     if(result == NULL) interp_error ++;
+252:     Py_XDECREF(result);
+
+784:     }
+785:     while(!interp_error && RESULT_OK) {
+786:         error_line_offset = 1;
+787:         result = pinterp->read();
+788:         gettimeofday(&t1, NULL);
+789:         if(t1.tv_sec > t0.tv_sec + wait) {
+790:             if(check_abort()) return NULL;
+791:             t0 = t1;
+792:         }
+793:         if(!RESULT_OK) break;
+794:         error_line_offset = 0;
+795:         result = pinterp->execute();
+796:     }
+797: out_error:
+798:     if(pinterp)
+799:     {
+800:         auto interp = dynamic_cast<Interp*>(pinterp);
+801:         if(interp) interp->_setup.use_lazy_close = false;
+802:         pinterp->close();
