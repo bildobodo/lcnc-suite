@@ -67,7 +67,7 @@ class TestRunWitnessed(unittest.TestCase):
             run_witnessed(_fake("""
                 w("PHASE\\textract")
                 sys.stderr.write("still here\\n"); sys.stderr.flush()
-                while True:
+                for _ in range(60):                # 3 s, then it ends by itself
                     time.sleep(0.05)
                     w("PHASE\\textract")          # repeated: no witness
             """), b"ctx", stall_s=0.5, poll_s=0.05)
