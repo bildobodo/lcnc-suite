@@ -1,0 +1,179 @@
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:CHANGELOG.md:29-61 ---
+29: ### Changed
+30: 
+31: - **BREAKING — the message reader `err_reader.py` is required** (F-FLOOD,
+32:   November 2026). The gateway no longer reads LinuxCNC's error channel itself:
+33:   a GUI that does can freeze when task floods the channel. A new HAL helper is
+34:   the only reader, and the web UI admits ordinary writes only while it runs.
+35:   - **Action:** add the line from `examples/sim_config/hallib/lcnc_webui.hal`
+36:     to your HAL, beside `hal_reader.py`:
+37:     `loadusr -Wn webui-errreader err_reader.py` (`install.sh` links it into
+38:     `~/.local/bin`; a HAL that loads the helpers by absolute path names
+39:     `<suite>/lcnc-gateway/err_reader.py`). Without it every write stays locked
+40:     ("Message reader missing — writes locked").
+41: 
+42: - **BREAKING — the full coordinate read needs a `[PYTHON]` section**
+43:   (F-G5X, November 2026). The web UI confirms the frame LinuxCNC applies only
+44:   by a full read through the interpreter's Python plugin.
+45:   - **Action:** add to your INI (or keep your own `TOPLEVEL` — any working
+46:     Python plugin will do):
+47:     `[PYTHON]` / `TOPLEVEL = <suite>/examples/sim_config/python/read_toplevel.py`.
+48:     Without it Touch-off and Zero are refused and every program start asks
+49:     about unconfirmed coordinates.
+50: 
+51: - **The safe move-off from a soft limit needs the servo clock** (SL,
+52:   November 2026). An axis that drifted past a soft limit (absolute encoders,
+53:   motors off) is moved back by ONE bounded joint step in the away direction.
+54:   - **Action:** add the three lines from `lcnc_webui.hal` after your core HAL
+55:     (`loadrt integ names=webui-servo-clock`, `setp webui-servo-clock.in 1`,
+56:     `addf webui-servo-clock servo-thread`); a HAL that already loads `integ`
+57:     adds the name to its own `loadrt` line. Without them the move-off is closed
+58:     with a reason. Joints in a synchronized home group (a negative
+59:     `HOME_SEQUENCE`) cannot be jogged by LinuxCNC, so the move-off is closed
+60:     for them too — give such joints a non-negative `HOME_SEQUENCE` unless they
+61:     form a real gantry.
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:install.sh:374-385 ---
+374: info "Installing symlinks to ~/.local/bin..."
+375: mkdir -p "$HOME/.local/bin"
+376: ln -sf "$TARGET_DIR/lcnc-suite"                                   "$HOME/.local/bin/lcnc-suite"
+377: ln -sf "$TARGET_DIR/lcnc-gateway/hal_watchdog.py"                 "$HOME/.local/bin/hal_watchdog.py"
+378: ln -sf "$TARGET_DIR/lcnc-gateway/hal_reader.py"                   "$HOME/.local/bin/hal_reader.py"
+379: ln -sf "$TARGET_DIR/lcnc-gateway/err_reader.py"                   "$HOME/.local/bin/err_reader.py"
+380: ln -sf "$TARGET_DIR/subroutines/surfacemap/compensation.py"       "$HOME/.local/bin/compensation.py"
+381: ok "Symlinks installed (lcnc-suite, hal_watchdog.py, hal_reader.py, err_reader.py, compensation.py)"
+382: 
+383: case ":$PATH:" in
+384:   *":$HOME/.local/bin:"*) ;;
+385:   *) warn '~/.local/bin is not on PATH — add `export PATH="$HOME/.local/bin:$PATH"` to your shell rc' ;;
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:examples/sim_config/hallib/lcnc_webui.hal:15-26 ---
+15: 
+16: # Web UI HAL reader: observes pins for the gateway via Unix socket.
+17: # Independent of webui-safety so the safety supervisor stays single-purpose.
+18: # Gateway has no `import hal` of its own — all HAL access goes through this process.
+19: loadusr -Wn webui-reader hal_reader.py
+20: 
+21: # Web UI message reader: the ONLY reader of LinuxCNC's error channel (F-FLOOD).
+22: # A GUI that reads the channel in its own process can freeze when task floods
+23: # it (the binding waits for task's echo holding the GIL; task waits for room
+24: # in the channel): this process keeps draining whatever the gateway does.
+25: # No automatic restart — without it the web UI stays visibly locked for writes.
+26: loadusr -Wn webui-errreader err_reader.py
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:examples/sim_config/hallib/lcnc_webui.hal:57-68 ---
+57: 
+58: # The servo witness (plan SL v5 §1.3, Codex R542–R544): a clock whose out grows
+59: # by the servo period on every run, addf'd AFTER motion-controller (addf
+60: # appends — this file loads after the core HAL). The HAL reader brackets
+61: # motion's joint pins (pos-cmd, vel-cmd, in-position) with it, so the gateway
+62: # can prove a joint's motion values were written after an event (a stop's
+63: # DONE). The safe move-off from a soft limit needs it; without it the move-off
+64: # is closed with a reason. NOTE: a machine HAL that already loads `integ`
+65: # must add `webui-servo-clock` to its own loadrt line instead.
+66: loadrt integ names=webui-servo-clock
+67: setp webui-servo-clock.in 1
+68: addf webui-servo-clock servo-thread
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:examples/sim_config/python/read_toplevel.py:1-24 ---
+1: # The suite's [PYTHON] TOPLEVEL for the 3- and 5-axis example profiles
+2: # (F-G5X step 1, plans v5 §7 / v6 §3, Codex R511–R513).
+3: #
+4: # It defines nothing on purpose: its only job is that LinuxCNC's interpreter
+5: # starts its Python plugin, so the WebUI's FULL coordinate read — a generated
+6: # `;py,` MDI line reading fixed fields of the interpreter (the applied
+7: # fixture, offsets, G92, tool length offset, the stored rows) — can run.
+8: # Without a plugin no read can confirm the offsets LinuxCNC applies, and the
+9: # WebUI refuses Touch-off and Zero.
+10: #
+11: # Plainly: with this section, every `;py,` / `(PY,…)` line in MDI or a
+12: # program runs Python inside LinuxCNC (it fails without it).
+13: #
+14: # A regular suite asset: shared by every installed profile that points at
+15: # it; the installer NEVER deletes it — its opt-out (`install_examples.py
+16: # --no-python-read`) removes only the INI lines it inserted.
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:lcnc-gateway/gateway.py:5972-5986 ---
+5972:     # F-FLOOD (v2 §3, Q528-1): an ordinary write only while the message
+5973:     # reader is ready — here at the write's entry and again at its start in
+5974:     # the write thread (below); a stop passes under the stop contract
+5975:     is_stop = _stop_write.get()
+5976:     if not is_stop:
+5977:         _why = _err_admission(conn)
+5978:         if _why:
+5979:             _trace.emit("errsrc.write_refused", level="warn", op=command.name, at="entry", reason=_why)
+5980:             raise _WriteRefused(_why)
+5981:         # SL fence latch (plan v5 §2): a stop's exact DONE is being observed —
+5982:         # no own non-stop write may overtake its echo; stops never wait
+5983:         if _sl_latch_holds():
+5984:             _trace.emit("fence.write_held", level="info", op=command.name)
+5985:             raise _WriteRefused(_sl.FENCE_PENDING)
+5986:     cancel = threading.Event()
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:lcnc-gateway/gateway.py:7173-7197 ---
+7173:     L20-ROW: no unrequested coordinate moves — never a healing); the drain
+7174:     of the error channel (v4 §6.3); the write-thread admit (rev, Link, the
+7175:     whole need CONFIRMED, a fresh poll equal to what the read compared).
+7176:     `interim` (Q511-1, explicit only) changes ONE cell — the DETECTOR path:
+7177:     as dbd14cab, refused only on a KNOWN contradiction; UNKNOWN stays
+7178:     refused (v5 §1.4)."""
+7179:     if route != "plane" and not 1 <= p <= 9:
+7180:         return f"Active fixture index {p} out of range", None, False
+7181:     cfg = _coord_config(conn)
+7182:     path = _coord_path(check_hash=False)
+7183:     need = _coord_need_touchoff(route, p)
+7184:     seq = conn.seq
+7185:     if _coord_ledger.snapshot().link_seq != seq:
+7186:         _coord_ledger.link(seq)
+7187:     cls = _cb.classify(_coord_ledger.snapshot(), need, seq)
+7188:     if path == _cb.PATH_DETECTOR and cfg["delivery"] == _cb.DELIVERY_INTERIM:   # ONE cell (v5 §1.4)
+7189:         if cls == _cb.INCONSISTENT:
+7190:             return COORD_TXT_INCONSISTENT, None, False
+7191:         _trace.emit("coord.touchoff_interim", path=path)
+7192:         return None, None, False
+7193:     if path == _cb.PATH_DETECTOR:
+7194:         return COORD_TXT_NEEDS_FULL, None, False
+7195:     if path != _cb.PATH_PYTHON:
+7196:         return COORD_TXT_UNAVAILABLE, None, False
+7197:     if cls == _cb.INCONSISTENT:
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:lcnc-gateway/coord_basis.py:585-594 ---
+585: def delivery_mode(value: Optional[str]) -> Tuple[str, Optional[str]]:
+586:     """[DISPLAY] WEBUI_COORD_PROTECTION: exactly `interim` selects the
+587:     interim; anything else is `active` (an invalid value named)."""
+588:     v = (value or "").strip().lower()
+589:     if v in ("", DELIVERY_ACTIVE):
+590:         return DELIVERY_ACTIVE, None
+591:     if v == DELIVERY_INTERIM:
+592:         return DELIVERY_INTERIM, None
+593:     return DELIVERY_ACTIVE, f"WEBUI_COORD_PROTECTION={value!r} is neither active nor interim"
+594: 
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:lcnc-gateway/soft_limit.py:194-203 ---
+194: def synchronized(joint: int, seqs: Sequence[Optional[int]]) -> Optional[bool]:
+195:     """Is `joint` in a synchronized home group (homing.c:211–226)? A joint is
+196:     synchronized when some joint with a NEGATIVE sequence shares its absolute
+197:     value. Needs every joint's sequence: any unread → None (unknown, closes)."""
+198:     if not 0 <= joint < len(seqs) or any(s is None for s in seqs):
+199:         return None
+200:     mine = abs(int(seqs[joint]))   # type: ignore[arg-type]
+201:     return any(int(s) < 0 and abs(int(s)) == mine for s in seqs)   # type: ignore[arg-type]
+202: 
+203: 
+
+--- a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a:lcnc-suite:196-210 ---
+196: # ── F-G5X: the START RECORD of the INI this LinuxCNC instance runs (plan v6
+197: # §2, Codex R512/R513). $INI_FILE is the EFFECTIVE file the linuxcnc script
+198: # passed (its #INCLUDEs already expanded, /usr/bin/linuxcnc handle_includes),
+199: # the same path milltask got. Hash, [PYTHON] TOPLEVEL and metadata come from
+200: # ONE read; a record of the same instance is never rewritten. A failure does
+201: # not stop the display: the coordinate read path then stays UNKNOWN (no
+202: # confirmation this session), said here and in launcher.log.
+203: if [[ -n "$INI_FILE" ]]; then
+204:   if _rec="$(python3 "$GATEWAY_DIR/ini_start_record.py" --ini "$INI_FILE" --out "$LCNC_RESOLVED_LOG_DIR" 2>&1)"; then
+205:     _log "ini start record: $_rec"
+206:   else
+207:     _log "ini start record FAILED: $_rec"
+208:     echo "WARNING: no INI start record — coordinates cannot be confirmed this session: $_rec" >&2
+209:   fi
+210: fi

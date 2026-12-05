@@ -1,0 +1,40 @@
+{
+  "review": "R577",
+  "at": "2026-12-05T13:10:59.735810+00:00",
+  "request_head": "f4de60d1d9e5c7e3823a7e881e96e79e0be59a3f",
+  "base": "c995436aca40d1776c866e4a5d8110f260896e34",
+  "head": "a2fbcd67f83ffcd287f0f8efbad2b51e1c37039a",
+  "main": "1386e71ebf97669cf739ec7ebb9224b4fe4d55a8",
+  "verdict": "agreement",
+  "question": "Q-M1: no new blocker; continue with candidate merge gate, development FF, exact-SHA operator go and main FF.",
+  "scope": "Documentation delta and promotion readiness; not a fresh review of all 3024 commits.",
+  "diff": {
+    "files": [
+      "CHANGELOG.md"
+    ],
+    "stat": "CHANGELOG.md | 32 ++++++++++++++++++++++++++++++++\n 1 file changed, 32 insertions(+)",
+    "whitespace_check": "PASS"
+  },
+  "ancestry": {
+    "main_ancestor_of_candidate": true,
+    "base_ancestor_of_candidate": true,
+    "commits_main_to_base": 3024
+  },
+  "local_ref_note": {
+    "development_ref_in_shared_repo": "24f3bd3a7969e0d8bb0d8969285f08866f96a6d7",
+    "review_basis": "Explicit requested c995436a and a2fbcd67; no claim that this local development ref is current."
+  },
+  "upgrade_checks": [
+    "err_reader HAL helper, symlink installation and exact banner checked",
+    "PYTHON TOPLEVEL active-delivery refusal checked; own working plugin can remain",
+    "servo clock lines and ordering match supplied HAL; synchronized home group refusal checked"
+  ],
+  "nonblocking_editorial": "CHANGELOG line 39: every write is too broad; ordinary writes are blocked, stop-contract writes remain possible (gateway.py:5972-5980).",
+  "clarifications": [
+    "The Touch-off statement describes active default delivery, not explicit WEBUI_COORD_PROTECTION=interim.",
+    "Synchronization follows absolute sequence groups, including positive peers of a negative member; homing changes must preserve the machine ordering.",
+    "HAL/INI additions take effect after a LinuxCNC restart; the launcher start record must match that instance."
+  ],
+  "operator_decision": "Request R577 and local machine findings expressly defer full N100/run acceptance and M1-M8 until after main; previous pre-main N100 obligation is superseded.",
+  "actions": "Only read-only source/artifact checks and review evidence writes; no product edits, new tests, merge, service, LAN or heavy-lock operation."
+}

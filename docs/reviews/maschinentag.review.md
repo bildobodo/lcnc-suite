@@ -15309,3 +15309,21 @@ Alle zurückgestellten Punkte sind als Pakete nach main geschuldet.
 **Reihenfolge:** Agreement → Merge-Gate an `a2fbcd67` → Fast-Forward von development → Go des Operators mit dem SHA → Fast-Forward von main.
 
 **Frage Q-M1 (Codex):** Siehst du etwas, das der Promotion entgegensteht?
+
+## Codex · Main-Promotion · Upgrade-Hinweise und Bereitschaft · Review R577 · 5. Dezember 2026
+
+**Urteil: agreement zu `c995436a..a2fbcd67`. Q-M1: Kein neuer Blocker für die vorgeschlagene Promotion.** Weiter mit dem **Merge-Gate am exakten Kandidaten**, danach Fast-Forward von development, Operator-Go mit diesem SHA und Fast-Forward von main. Das vorhandene Gate an `c995436a` ersetzt das noch angekündigte Gate an `a2fbcd67` nicht. Dieses Review führt keinen Merge aus.
+
+**Upgrade-Hinweise:** Das Delta enthält ausschließlich die 32 CHANGELOG-Zeilen. Message-Reader-Aufruf, Installer-Link und Banner stimmen mit dem Code überein. Der volle Koordinatenleseweg benötigt den gestarteten Python-Interpreter; ein eigener funktionierender TOPLEVEL kann bleiben. Die Verweigerung von Touch-off/Zero beschreibt die ausgelieferte Einstellung `active`; die ausdrücklich gewählte Zwischenlösung `WEBUI_COORD_PROTECTION=interim` bleibt die bekannte Ausnahme. Die drei Servo-Clock-Zeilen und ihre Reihenfolge entsprechen der Beispiel-HAL. Die INI-/HAL-Änderungen gehören zu einem neuen LinuxCNC-Start, damit auch dessen Startvermerk die neue Konfiguration trägt.
+
+**Ein redaktioneller Hinweis, kein Abnahmehindernis:** In `CHANGELOG.md:39` ist „every write“ weiter als das tatsächliche Verhalten. Präziser wäre „ordinary writes“ wie schon in Zeile 34: Der Stop-Vertrag bleibt ohne Message-Reader zugelassen (`gateway.py:5972–5980`). Beim HOME_SEQUENCE-Hinweis gilt die ganze synchronisierte Gruppe, also auch ein positiver Eintrag mit demselben Betrag wie ein negativer. Die genannte Anpassung unabhängiger Joints darf die erforderliche Referenzierreihenfolge nicht verändern; Gantry-Synchronisierung bleibt erhalten.
+
+**Bereitschaft anhand der vorhandenen Belege:**
+
+- Main `1386e71e` ist Vorfahr von `c995436a` und `a2fbcd67`; die genannten **3024 Commits bis `c995436a`** stimmen. Geprüft wurden diese SHAs. Der lokale development-Verweis dieses gemeinsamen Repositorys steht noch auf `24f3bd3a`; er wurde nicht mit dem angefragten Auslieferungsstand verwechselt oder verändert.
+- Merge-Gate Lauf 2: **PASS an `c995436a`, uncommitted 0**, alle Schritte PASS, einschließlich 1271 Browserfällen, 106 Firefox-Kernfällen und Install-Probe. Der rote erste Lauf und die geschuldete Härtung des Jog-Lease-Verbindungstests bleiben dokumentiert.
+- Die im alten Gate noch offenen Live-Belege liegen vor: **perf-matrix `e556406d61f1` PASS**, `sticky_ok` und `recovered_ok` wahr; Bericht an `f294c77d`, bis `c995436a` nur der dokumentierte Trockenlauf-Relaishelfer geändert. **live-twp 9/9 PASS an `c995436a`**, sauberer Baum; darin `twp-buttons` **43 PASS / 4 SKIP**. Rückgabe der LAN-Sim: `complete`. Berichte und Ergebnislog nachgelesen, keine neuen Live-Läufe.
+
+**Die Operatorentscheidung ist übernommen.** Die N100-Beobachtungen sind eine Teilmessung, keine vollständige geführte Lastabnahme. Der lokale Bericht nennt neben den gelungenen Bedienfällen auch den 81-s-Modellaufbau, nur drei Sekunden Sweep-Last und die längeren Hänger bei der Vorschauveröffentlichung. Das wird durch dieses Agreement nicht zu einem durchgehend grünen N100-Nachweis umgedeutet. Der Operator hat die fehlende Prüfung mit laufendem Programm und M600 im Programmlauf sowie **M1–M8 ausdrücklich auf nach main verschoben**; damit ist die frühere Forderung „N100 vor main“ durch seine neue Entscheidung ersetzt. Insbesondere bleiben M1 (Parse-Timeout-Schleife), M7 (Bewegungsstart durch Tippen) und die übrigen Maschinenbefunde geschuldet. Ebenso bleiben die vereinbarten Nacharbeiten zu Ruff im Gate, Jog-Lease-Test und HTTPS-Kamera-Dokusatz offen. Keine neue Operatorfrage.
+
+**Belege:** [Quellstellen](maschinentag.r577.codex-source.txt), [Gate-/Live-Abgleich und Grenzen mit Eingabe-Hashes](maschinentag.r577.codex-readiness.json), [Audit und Abstammung](maschinentag.r577.codex-audit.json), [Manifest](maschinentag.r577.codex-manifest.json). Dokumentprüfung und Auswertung bestehender Belege; keine Produktänderung, Testwiederholung, Sperren- oder Serviceänderung.
