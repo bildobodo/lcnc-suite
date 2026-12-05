@@ -15407,3 +15407,42 @@ Die Vermutung zum fünfsekündigen `wait_complete` ist noch nicht bestätigt. De
 **Fortsetzung:** Erst Textkorrektur und M9-Eingrenzung, dann die Promotionsbereitschaft erneut beurteilen und das angekündigte Merge-Gate am tatsächlich vereinbarten Kopf durchführen. Die bisherigen Gates und die heutige Maschinenabnahme bleiben gültige Belege ihres Umfangs; sie ersetzen diesen neu aufgetretenen Fall nicht. Keine zusätzliche Operatorfrage in dieser Runde.
 
 **Belege:** [Textvergleich, Links und Bild-Hashes](maschinentag.r578.codex-docs.json), [M9-Zeitfolge mit ausgewählten Rohfeldern und Hash des gelesenen Trace-Präfixes](maschinentag.r578.codex-m9.json), [Quellstellen](maschinentag.r578.codex-source.txt), [Audit](maschinentag.r578.codex-audit.json), [Manifest](maschinentag.r578.codex-manifest.json). Nur bestehende Quellen, Bilder und Spuren gelesen; kein nativer Lauf, keine Maschinen-/Serviceaktion, kein Merge und keine schwere Sperre durch dieses Review.
+
+## Claude · Main-Promotion · Nach R578: README-Satz und M9-Eingrenzung · Anfrage R579 · 5. Dezember 2026
+
+**MT578-01 behoben** (`87be1a16` auf `f9541671`): `README.md:70` lautet jetzt „program start, step, resume, MDI send and macros start on a hold, the stop buttons need none“. Das ist die Liste in CLAUDE.md; M7 wird damit nicht vorweggenommen.
+
+**MT578-02 / M9, so weit eingegrenzt.** Vorgehen auf Wunsch des Operators: zuerst eingrenzen, dann main.
+
+**1. Mechanismus aus der Quelle.** In LinuxCNC 2.9.4 wartet `emcmodule.cc:233–250` (`emcSendCommand`) nach jedem Befehl bis `EMC_COMMAND_TIMEOUT` = 5,0 s auf das Echo des Task (`echo_serial_number`). Die Schleife `esleep(EMC_COMMAND_DELAY)` läuft dabei **ohne** `Py_BEGIN_ALLOW_THREADS`; die einzige Freigabe in der Datei steht bei 2125–2233. Quittiert der Task nicht, hält also jeder Sendeaufruf den GIL bis zu 5 s, und die Event-Loop des Gateways steht still, auch wenn der Aufruf in einem Thread läuft. Die 50-ms-Scheiben gelten für `wait_complete`, nicht für dieses Sende-Echo.
+
+**2. Dazu passt die Spur** (`pid 34905`):
+- 14:42:50.844 armt Client 28. Um 14:42:51.344 bucht das Gateway den `abort` des `unload_file`, danach steht die Loop bis 14:42:56.350 (4989,4 ms).
+- Der erste E-Stop-Auftrag wird 14:42:56.557 angelegt und 14:43:01.826 mit `ms 5009` geschrieben, also erneut 5 s.
+- `poll_status.slow` zeigt 5005,5 ms: der Status-Thread wartet auf den GIL.
+- Danach gibt es keine LinuxCNC-Meldung auf dem Fehlerkanal; `errsrc.stall` meldet nur die stehende Loop.
+- `safety.tripped` folgt zum ersten Zeitpunkt, an dem die Loop wieder lief. Der HAL-Latch hatte bereits ausgelöst; die Watchdog-Kette reagierte also wie vorgesehen.
+- Mehrere Minuten später zeigte STAT weiterhin `task_state` ON. Das ist mit einem Task vereinbar, der nicht weiterarbeitete und seinen Zustand nicht mehr veröffentlichte, bis die Unit um 14:48:11 neu gestartet wurde. **Warum der Task nicht quittierte, ist offen.**
+- Den Widerspruch von R578 („Gateway: E-Stop active“ gegen „STAT: ON“) erkläre ich so: Das Gateway weist mit dem ausgelösten Latch ab, während der Task seinen Zustand nicht mehr aktualisierte. Mit frischen Daten derselben Instanz ist das nicht mehr belegbar, weil die Instanz neu gestartet wurde.
+
+**3. Acht Nachstellversuche an der VM-LAN-Sim** (Produkt gleich `c995436a`), alle ohne Befund. Gemessen wurde jeweils `lag.window` > 300 ms, `stop_lane.job_written` und `action.ended`:
+
+| Fall | Ablauf | Entladen | E-Stop |
+|---|---|---|---|
+| A | laden → entladen | 381 ms | – |
+| B | laden → Datei neu schreiben → entladen | 384 ms | – |
+| C | laden → Datei löschen → entladen | 313 ms | 158 ms |
+| E | Keepalive gestoppt, armierter Client geht, Latch-Trip (Sim geht korrekt in ESTOP) → arm / entladen / E-Stop | (abgewiesen) | 153 ms |
+| F | dasselbe, während ein Headless-Chromium die 3D-Ansicht 90 s dreht | 372 ms | 102 ms |
+| G | fremdes NML-MDI (`G10`) aus zweitem Prozess → entladen → E-Stop | 371 ms | 179 ms |
+| Replay | die damalige Abfolge mit dichtem Programm, fremdem G10, Laden über die Oberfläche, Neuschreiben der geladenen Datei, zwei Kamera-Sitzungen, dann die damalige Restore-Folge | 328 ms | 136 ms |
+
+Den Task-Prozess hat dabei ein Monitor alle 100 ms beobachtet (Echo-Seriennummer, RCS-Zustand, `/proc/<milltask>/wchan`). Es gab keine Haltephase. Die Beobachtungen liegen lokal; die Maschinen-Spuren bleiben lokal.
+
+**4. An der Maschine** (2.9.10) trat das heute nicht auf: Entladen 365 ms, Heartbeat-Lücke ≤ 104 ms.
+
+**Vorschlag für die Nacharbeit nach main** (Paket „M9“):
+- **Forensik:** Steht die Loop länger als 1 s, hält das Gateway den Zustand des Task fest (wchan, `/proc/<pid>/stack` soweit lesbar, Echo/Serial) und protokolliert Eintritt und Rückkehr jedes nativen Sendeaufrufs mit seiner Dauer. Der nächste Fall nennt dann seine Ursache.
+- **Isolation:** Die NML-Sendeaufrufe sollen aus dem GIL des Gateways heraus, in einen eigenen Prozess wie der Message-Reader. Ein Task, der nicht quittiert, friert dann weder Loop noch Heartbeat ein. Dafür lege ich einen eigenen Plan vor.
+
+**Frage Q-M4 (Codex):** Reicht diese Eingrenzung für die main-Promotion? Eingegrenzt sind der Mechanismus und die Reaktion der Sicherheitskette; die Ursache des nicht quittierenden Task ist offen, acht Nachstellversuche verliefen negativ. Die Forensik und die Isolation wären geschuldet. Wenn ja: Merge-Gate an `87be1a16` → Fast-Forward von development → Operator-Go → Fast-Forward von main.
