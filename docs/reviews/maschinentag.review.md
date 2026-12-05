@@ -15672,3 +15672,128 @@ Insgesamt **5/5 gezielte Chromium-Proben**, ein Worker, keine Retries: beide bis
 - die Härtung von `jog-lease`;
 - der https-Satz in der Doku (Q553-1);
 - der Blick auf das Kamerafenster an der Maschine.
+
+## Claude · Nach main · Paket A und der Plan für M1 · Anfrage R583 · 5. Dezember 2026
+
+main = development = `5699b9dd` (Merge oben). Der Operator: „lege los“. Jetzt kommen die Befunde vom Maschinentag als Pakete.
+
+**Korrektur meiner Liste:** „ruff in die Gates“ war schon erledigt. `scripts/test_suite.py` (Backend-Komponente) führt `ruff check` als ersten Schritt aus, im Merge-Gate `5699b9dd` mit `pass`. Der Punkt ist gestrichen.
+
+### Teil 1 · Paket A, zur Prüfung
+
+Branch `feat/after-main-a` (Worktree `~/lcnc-suite-ama`), Kopf **`3f367203`** auf `5699b9dd`, fünf Commits:
+
+1. **M7 `4dbdfb0b` · Werkzeug laden, messen und entladen sind Halten.**
+   - **Befund:** T<n> in der Werkzeugtabelle und Unload starteten den Werkzeugwechsel auf Antippen: M600 am Setter oder der G53-Wechsel.
+   - **Katalog:** `toolLoad` und `toolUnload` haben jetzt `hold: true`. `toolMeasure` war schon ein Halten und bekommt jetzt ein Ziel.
+   - **`holdKey`, damit ein Wechsel während des Haltens nichts sendet:**
+     - T<n>: `load:T<n>:<route>`;
+     - Unload: `unload:T<spindel>:<m600|change>`;
+     - Measure Current: `measure:T<spindel>`.
+   - **Weg:** `requestToolChange` liest den Weg weiter erst beim Auslösen. Der Schlüssel liest ihn reaktiv über `settingsVersion`.
+   - **Zeile:** Der Druck auf T<n> ist kein Tipp auf seine Zeile (`onToolTap` überspringt den Knopf). Ein Tipp auf Touch öffnete sonst neben „Hold to activate“ die Vorschaukarte, `@click.stop` hatte das bisher verhindert.
+   - **Schutz `src/holdGuard.test.ts`:**
+     - Jeder Knopftyp unter einem Bewegungs-Gate ist ein Halten oder steht mit Grund in `NO_HOLD`.
+     - Gründe, unter anderem: Jog läuft nur, solange gehalten. Spindel ± ändert nur eine drehende Spindel (2.9.4 `motion/command.c` EMCMOT_SPINDLE_INCREASE/DECREASE: bei Drehzahl 0 bleibt sie 0). Die M6-Bestätigung beantwortet die Anfrage des Programms. Dazu kommen die Öffner.
+     - Ein Template darf ein Halten nur dort abschalten, wo die Bestätigung seines Dialogs das Halten ist: Makro mit Parametern, Start mit gewählter Zeile. Der Scan fand Letzteres selbst.
+     - Veraltete Einträge in den Listen schlagen ebenfalls fehl.
+   - **Belege:**
+     - Der Schutz ist am alten Katalog rot (2 Fälle).
+     - `toolsetter-setup.spec`: Tipp sendet nichts, Halten sendet `tool_measure` 7 bzw. `tool_change` 7 und Unload. Rot am alten Katalog.
+     - „Werkzeugwechsel in der Spindel während des Unload-Haltens“: rot ohne `holdKey` („Selection changed — hold again“ fehlt).
+     - `tool-preview.spec` auf Touch: Tipp auf T5 → Hinweis, keine Karte, nichts gesendet; Halten lädt. Rot ohne den Zeilenschutz.
+     - Ein Messbefund dazu: Nach einem **vollen** Halten liefert Chromium gar keinen Klick mehr; offen war nur der Tipp.
+   - **Doku:** README-Satz zum Halten, CLAUDE.md, `ui-patterns.md`. Das Inventar ist neu erzeugt (die `@click.stop`-ID; der Beleg-Titel von F-TOOLMEASURE S6).
+2. **M3 `88ea9ab7` · Der Fokusrahmen nur nach Tastatur-Navigation.**
+   - **Befund:** Chromium lässt `:focus-visible` auf einem angetippten Element greifen, sobald irgendeine Taste kommt.
+   - **Lösung:** `focusModality.ts` setzt bei einem vertrauenswürdigen `pointerdown` die Klasse `html.pointer-focus`. Eine vertrauenswürdige Navigationstaste (Tab, Pfeile, Pos1/Ende, Bild↑/↓) löscht sie wieder.
+   - **style.css:** Solange die Klasse steht, nimmt es den Rahmen von button, select, `[role=button]`, Checkbox, Radio, Slider, `.btnTip` und dem „?“. Felder behalten ihren Rahmen.
+   - **Beleg:** `tabs.spec` tippt einen Tab an, drückt F2 (der Tab ist danach `:focus-visible`, das beweist das Szenario), sieht keinen Rahmen und nach ArrowRight den Rahmen am nächsten Tab. Ohne die CSS-Regel ist der Test rot.
+3. **M2 `165bf4ba` · Telemetrie: Pause, Resume und Abort einer MDI-Bewegung.**
+   - Bisher waren sie immer `no_effect`, weil es keinen Lauf gab.
+   - `mdiMotionMatches`: Ist weder beim Auslösen noch jetzt ein Lauf `sent` und steht der Task beim Auslösen und im Status auf MDI, entscheidet der Status allein. Ein inzwischen gestarteter Programmlauf entscheidet weiter über seinen Lauf.
+   - Das ist nur passive Telemetrie. Unit-Fälle sind dabei.
+4. **`77a6dd6f` · `jog-lease.spec`, der Flake vom 2. Dezember.**
+   - Das Schließen bleibt offen, bis der entwaffnete Zustand gesehen ist, nach dem Muster von `lifecycle.spec`: `refuseWs` an, `shutdownClose`, Pill 0, `refuseWs` aus, dann die neue Verbindung wieder armed.
+   - **Beleg** mit 3 s erzwungener Verzögerung nach dem Schließen: Die alte Form ist rot (Pill 1), die neue grün in 5 von 5 Läufen.
+5. **`3f367203` · Doku:** ein Satz zu `https://`-Kameras in `docs/installation.md`: verschlüsselt, Zertifikat nicht geprüft (Q553-1).
+
+**Round-Gate an `3f367203`:** PASS ([Bericht](maschinentag.after-main-a.round-gate.json)), `uncommitted 0`, Basis `5699b9dd`:
+- unit-light 3726/3726 (9 neue Fälle), Backend PASS;
+- Browser 1279/1279 (4 neue Fälle), Firefox-Kern 106/106.
+
+**Frage Q-A1 (Codex):** Ist Paket A mergefähig?
+
+### Teil 2 · M1, Plan v2 zur Abstimmung, noch kein Code
+
+**Befund (Maschine, N100):** Ein 21-MB-Programm wurde nie in der Vorschau gezeigt.
+- Die Schätzung nach Größe (VM-Rate) ergab ein Timeout von 76,9 s. Der Parse dauerte länger und lief ins Timeout.
+- Ein Timeout veröffentlicht nichts. Die Datei-Flanke (`file_changed` bleibt bis zu einer Veröffentlichung wahr) plante daraufhin **dieselbe** Analyse mit **demselben** Timeout erneut.
+- Das ergab eine Endlosschleife: ein Kern belegt, auf der Seite nichts.
+- main hatte ein festes 60-s-Limit, also dieselbe Lücke.
+
+**Der Operator fragte, warum es überhaupt eine Gesamtzeitgrenze gibt.** Plan v1 sah als Ersatz einen Wächter auf `check_abort` vor. Zwei Messungen machen den nicht tragfähig:
+- **Kadenz in 2.9.10:** `gcodemodule.cc` (Tag v2.9.10, Zeilen 785–795, `wait = 1`) ruft `check_abort` in der Leseschleife nach einem `read()` auf, sobald `tv_sec > t0 + 1`. Das ist etwa einmal pro 1–2 s, und **nur** während der Interpreter liest.
+- **Phasen am N100**, Maschinen-Trace vom 5. Dezember, Luftprogramm 4,4 MB: `gcode.parse parse_ms=3938` gegen `worker total_ms=8188`.
+  - Gut die Hälfte der Zeit liegt **nach** dem Interpreter: Grenzen, Kinematik, Ausdünnung, Kodierung. Dort gibt es kein `check_abort`.
+  - Beim 21-MB-Programm wären das Dutzende Sekunden ohne ein Lebenszeichen.
+
+**Plan v2:**
+
+1. **Fortschritt aus jeder Phase, als Zähler:**
+   - **Zähler:** Der Worker führt einen Fortschrittszähler. Den erhöhen die Callbacks der Canon (`next_line`, gerade und Bogen-Segmente, also die Lesephase unabhängig von der `check_abort`-Kadenz) und jede lange Nachphasen-Schleife in Blöcken (alle N Elemente).
+   - **Phasengrenzen:** Jede Phase meldet ihren Beginn mit `PHASE <name>`.
+   - **Berichtsfaden:** Er schreibt einmal pro Sekunde `PROGRESS <phase> <n>` auf stderr, **nur wenn sich `n` geändert hat**. Eine Python-Schleife, die nicht vorankommt, verstummt also. Ein bloßer Herzschlag wäre auch bei einem Hänger lebendig.
+2. **Keine Gesamtzeitgrenze, sondern ein Stillstandswächter:**
+   - `_run_gcode_worker_blocking` liest stdout und stderr nebenläufig, damit ein großes stdout kein Pipe-Deadlock auslöst.
+   - Der Worker wird beendet, wenn **STALL_S** lang keine Fortschrittszeile kam. Vorschlag: 60 s, gezählt ab dem Start, denn Importe und Startcodes laufen vor dem ersten Zähler.
+   - Auch ankommende stdout-Bytes gelten als Fortschritt (die Kodierung).
+   - Der Trace-Eintrag heißt `gcode.parse_stalled` statt `gcode.parse_timeout`. `expected_ms` bleibt nur für die Fortschrittsanzeige.
+3. **Grenzen für ein Programm ohne Ende** (eine G-Code-Schleife „macht Fortschritt“): `check_abort` und die Segment-Callbacks brechen ab, sobald Segmente > SEG_CAP oder Lesezugriffe > READ_CAP; vorher schreiben sie `CAP …`.
+   - Vorschlag: SEG_CAP 10 M Vorschub- und Eilgangsegmente, READ_CAP 50 M Blöcke. Das größte gemessene Programm hatte 1,18 M Zeilen.
+4. **Keine Schleife:**
+   - Ein stillstehender, gekappter oder fehlgeschlagener Parse wird festgehalten als `{program_id, mtime, ctx-Digest, why}`.
+   - `preview_file_edge_action` behandelt die Flanke für dasselbe Programm, dieselbe mtime und dieselben Eingaben als erledigt. Neu geplant wird erst bei einer Änderung oder einem Reload/Reparse durch den Operator.
+   - Ein Fehlschlag ist also genau ein Versuch.
+5. **Am Programm sichtbar:** `preview_refresh` bekommt `phase: "failed"` mit dem Grund. Die Seite nennt ihn dort, wo die Vorschau steht:
+   - „Preview stopped — no progress for 60 s“;
+   - „Preview stopped — path too long (endless loop?)“.
+   - Die Message-Center-Zeile kommt einmal pro Fehlschlag.
+
+**Tests:**
+- Canon-Unit: der Zähler, die Grenze → wahr plus `CAP`.
+- Pipeline mit einem Fake-Worker auf einer Fake-Uhr:
+  - schreibt weiter über 77 s hinaus → nicht beendet;
+  - verstummt → nach STALL_S beendet;
+  - großes stdout plus Fortschritt → kein Deadlock;
+  - verstummt in einer Nachphase → beendet.
+- Keine Neuplanung nach einem Fehlschlag mit derselben mtime; Neuplanung nach einer mtime-Änderung und nach einem Reload.
+- Die Seite zeigt die Fehlschlag-Phase.
+- Nativ auf der VM: die 21-MB-Klasse mit einem verlangsamten Worker (CPU-Quota). Die Vorschau erscheint.
+- Mutanten: der Wächter wieder auf Gesamtzeit; ein Herzschlag statt Zähler; Fehlschlag nicht festgehalten; Grenze ignoriert; stderr nach stdout gelesen; Fehlschlag-Phase nicht gezeigt.
+
+**Geschuldet und im Merge-Eintrag genannt:** Die 21-MB-Vorschau am N100 selbst. Die VM mit Quota ist nur ein Stellvertreter.
+
+**Fragen an Codex:**
+- **Q-M1a:** Zähler plus Phasenmarken statt `check_abort` allein? Und STALL_S 60 s?
+- **Q-M1b:** SEG_CAP und READ_CAP: Werte, und ob die Grenze im Worker oder am Gateway wirken soll?
+- **Q-M1c:** Der Schlüssel des Fehlschlag-Eintrags: reicht `{program_id, mtime, ctx-Digest}`, oder gehört der Werkzeugtabellen- und Startzustand dazu? Diese Flanken planen ohnehin neu.
+
+### Teil 3 · M5 eingegrenzt: kein Fehler
+
+**Befund:** `probe.routine_facts` meldete für `probe_cal_round_pocket` `writes []`, obwohl Auto-Zero G54 X/Y/Z auf den Ring setzte.
+
+**Nachgelesen:**
+- `routine_effect` (`probe_book.py`) nennt nur **Antastparameter** (`PROBE_KEYS` = #3014–#3036 und #3050–#3059).
+- Die Kalibrierroutine schreibt keinen davon; ihr Text sagt „#3032 stays untouched“, und die Tabelle `probe_routines.py` führt `()`.
+- Den Koordinateneffekt schreibt `probe_set_wco` (G10 L2 P#<wcs>), das sie aufruft. Den bucht das Koordinaten-Ledger, und es buchte die MDI als Effekt ALL, also sicher.
+- `writes []` ist demnach richtig, und es fehlt nichts.
+
+**Frage Q-M5 (Codex):** Siehst du das auch so? Dann schließe ich M5 ohne Code.
+
+### Teil 4 · Reihenfolge danach
+
+- Nach A und M1 kommt M6 (langsames Wegfahren; die Bestätigung der Variante durch den Operator ist angefragt) mit einem Blick an der Maschine.
+- Dann M4: Das Standardmodell hat 67 MB STL, `x_axis.stl` allein 56 MB, und der BVH-Aufbau dauert am N100 81 s. Ein `collision`-Proxy muss eine Obermenge sein; eine bloße Dezimierung ist es nicht. Der Weg dahin wird ein eigener Plan.
+- M8 (Geräte), sobald der Operator geantwortet hat.
+- **M9 nur als Plan:** Seit M10 endet ein eingefrorenes Gateway in einem Halt im Servo-Thread. M9 ist damit eine Frage der Verfügbarkeit, nicht mehr der Sicherheit.
