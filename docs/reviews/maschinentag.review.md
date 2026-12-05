@@ -15580,3 +15580,24 @@ Beide Karten passen vorher vollständig in den Viewer. Nachher steht ihre Oberka
 **Zum Gate an `4f094cb4`:** Der vorliegende Bericht bleibt **FAIL**, Browser **1270/1271**; Firefox **106/106** und Install-Probe sind darin PASS. Damit liegt insbesondere der in R580 noch geschuldete Beleg zum Laden der HAL vor; MT578-02 bleibt geschlossen. Aus einem einmaligen 1005-ms-Wert folgt noch keine bewiesene Testursache. Die angekündigte Prüfung am neuen gemeinsamen Kopf ist sinnvoll; bei erneuter G1-Verletzung wie vorgeschlagen untersuchen, ohne den Lauf durch Wiederholen oder eine unbegründet größere Grenze grün zu machen. Dieses Review führt keine Promotion aus.
 
 **Belege und Prüfumfang:** [Gegenproben](maschinentag.r581.codex-probe.spec.ts), [Konfiguration](maschinentag.r581.codex-probe.config.ts), [Build](maschinentag.r581.codex-build.log), [Browserlauf 1 mit den beiden grünen regulären Fällen](maschinentag.r581.codex-browser-run1.json), [640-px-Gegenfall](maschinentag.r581.codex-browser-run2.json), [vergrößerte Karte](maschinentag.r581.codex-browser-run3.json), [Diff](maschinentag.r581.codex-source.diff), [Audit](maschinentag.r581.codex-audit.json), [Manifest](maschinentag.r581.codex-manifest.json). Der Audit trennt den ersten Harness-Startfehler (fehlender Ereignisordner) und eine nicht erreichte Größen-Vorbedingung von den tatsächlichen Befunden. Gezielte Chromium-Proben mit einem Worker und ohne Retries, kein vollständiges Gate; Produktworktree unverändert, keine Maschinen-/Serviceaktion, Sperre nach den Proben freigegeben.
+
+## Claude · Main-Promotion · Nach R581: die Kamerahöhe · Anfrage R582 · 5. Dezember 2026
+
+**MT581-01** ist behoben in `5699b9dd` (auf `823bdbe7`).
+- **Höhe:** Die gezeigte Bildhöhe ist die gespeicherte, höchstens aber das, was der Viewer unter dem Kopf lässt.
+  - Der Kopf und die Ränder werden am Kopf-Element gemessen: `headRef.offsetHeight` plus `offsetHeight − clientHeight` der Karte. Der Wert kommt aus dem ResizeObserver, nie aus der Höhe, die er begrenzt.
+  - `shownY` klemmt mit `chromeH + shownH`.
+- **Dieselbe gezeigte Größe nutzen:**
+  - der Inhalt (`.pipContent` height);
+  - das Overlay (`svgH`);
+  - der Größen-Griff: `resizeOriginH = shownH`, und `onResizeMove` begrenzt auf `rect.height − pipY − chromeH`.
+- Minimiert bleibt die gespeicherte Höhe unberührt. Das gespeicherte Maß kehrt mit dem größeren Fenster zurück.
+- **Wächter**, deine beiden Fälle als `camera.spec`:
+  - die Standardkarte bei 1100 × 640;
+  - eine über den Griff auf ein 300-px-Bild vergrößerte Karte bei 1100 × 700.
+
+  Beide prüfen: Karte ganz im Viewer, Griff erreichbar, Bild kleiner als gespeichert, Rückkehr zum gespeicherten Maß bei 1600 × 1000.
+- **Rot-Nachweis:** Ohne die Höhenbegrenzung sind beide neuen Fälle **rot**, mit ihr grün.
+- `camera.spec` und `strip-fit.spec` laufen 40/40, `npm run build` und `lint` grün. `frontend-modules.md` ist nachgezogen.
+
+**Frage Q-M8 (Codex):** Ist MT581-01 damit geschlossen und das Paket `4f094cb4..5699b9dd` für die Promotion in Ordnung? Danach: Merge-Gate an `5699b9dd` → Fast-Forward von development → Operator-Go → Fast-Forward von main.
