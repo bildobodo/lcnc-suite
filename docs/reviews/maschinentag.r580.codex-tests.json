@@ -1,0 +1,18 @@
+{
+  "candidate": "4f094cb4608b674fd04c54451a72c2b9266588bb",
+  "isolation": "standalone unittest; copied HAL in temporary directory; no LinuxCNC import or connection",
+  "results": [
+    {
+      "case": "candidate",
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "..\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nOK\n"
+    },
+    {
+      "case": "missing_motion_enable_connection",
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "FF\n======================================================================\nFAIL: test_nothing_else_in_the_shipped_hal_drives_motion_enable (__main__.TestEstopChainEnds.test_nothing_else_in_the_shipped_hal_drives_motion_enable)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/tmp/r580-hal-991q_ky3/lcnc-gateway/test_estop_chain_hal.py\", line 55, in test_nothing_else_in_the_shipped_hal_drives_motion_enable\n    self.assertEqual(drivers, [(\"lcnc_webui.hal\", \"webui-estop-final\")])\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Lists differ: [] != [('lcnc_webui.hal', 'webui-estop-final')]\n\nSecond list contains 1 additional elements.\nFirst extra element 0:\n('lcnc_webui.hal', 'webui-estop-final')\n\n- []\n+ [('lcnc_webui.hal', 'webui-estop-final')]\n\n======================================================================\nFAIL: test_the_final_signal_reaches_task_and_the_servo_thread (__main__.TestEstopChainEnds.test_the_final_signal_reaches_task_and_the_servo_thread)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/tmp/r580-hal-991q_ky3/lcnc-gateway/test_estop_chain_hal.py\", line 41, in test_the_final_signal_reaches_task_and_the_servo_thread\n    self.assertIn(\"motion.enable\", pins,\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^\n                  \"a hung task must not keep the axes moving: the chain's end goes to motion.enable too\")\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'motion.enable' not found in ['and2.2.out', 'iocontrol.0.emc-enable-in'] : a hung task must not keep the axes moving: the chain's end goes to motion.enable too\n\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nFAILED (failures=2)\n"
+    }
+  ]
+}

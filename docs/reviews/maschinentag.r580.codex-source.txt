@@ -1,0 +1,318 @@
+
+/home/cnc/claude-work/softlimit/upstream-2.9.4/emctaskmain.cc sha256=1c0fad637343e7a86c8f0c1b6b8b38c61b12d10c67da365883d09a8f19dc468e
+3413: 	if (emcStatus->io.aux.estop) {
+3414: 	    if (emcStatus->motion.traj.enabled) {
+3415: 		emcTrajDisable();
+3416: 		emcTaskAbort();
+3417:         emcIoAbort(EMC_ABORT_AUX_ESTOP);
+3418:         for (int s = 0; s < emcStatus->motion.traj.spindles; s++) emcSpindleAbort(s);
+3419:         emcJointUnhome(-2); // only those joints which are volatile_home
+3420: 		mdi_execute_abort();
+3421: 		emcAbortCleanup(EMC_ABORT_AUX_ESTOP);
+3422: 		emcTaskPlanSynch();
+3423: 	    }
+3424: 	    if (emcStatus->io.coolant.mist) {
+3425: 		emcCoolantMistOff();
+3426: 	    }
+3427: 	    if (emcStatus->io.coolant.flood) {
+3428: 		emcCoolantFloodOff();
+3429: 	    }
+3430: 	    if (emcStatus->io.lube.on) {
+3431: 		emcLubeOff();
+3432: 	    }
+3433: 	    for (int n = 0; n < emcStatus->motion.traj.spindles; n++){
+3434: 	    	if (emcStatus->motion.spindle[n].enabled) {
+3435: 	    		emcSpindleOff(n);
+3436: 	    	}
+3437: 	    }
+3438: 	}
+3439: 
+3440: 	// toolchanger indicated fault code > 0
+3441: 	if ((emcStatus->io.status == RCS_ERROR) &&
+3442: 	    emcStatus->io.fault) {
+3443: 	    static int reported = -1;
+3444: 	    if (emcStatus->io.reason > 0) {
+
+/home/cnc/claude-work/softlimit/upstream-2.9.4/control.c sha256=4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e
+248:     read_homing_in_pins(ALL_JOINTS);
+249:     handle_kinematicsSwitch();
+250:     process_inputs();
+251:     do_forward_kins();
+252:     process_probe_inputs();
+253:     check_for_faults();
+254:     set_operating_mode();
+255:     if (!*emcmot_hal_data->jog_inhibit) {
+256:         handle_jjogwheels();
+257:     }
+258:     if (!emcmotStatus->on_soft_limit && !*emcmot_hal_data->jog_inhibit) {  // change from teleop to move off joint soft limit
+259:         axis_handle_jogwheels(GET_MOTION_TELEOP_FLAG(), GET_MOTION_ENABLE_FLAG(), get_homing_is_active());
+
+/home/cnc/claude-work/softlimit/upstream-2.9.4/control.c sha256=4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e
+777: static void check_for_faults(void)
+778: {
+779:     int joint_num, spindle_num, error_num;
+780:     emcmot_joint_t *joint;
+781:     int neg_limit_override, pos_limit_override;
+782: 
+783:     /* check for various global fault conditions */
+784:     /* only check enable input if running */
+785:     if ( GET_MOTION_ENABLE_FLAG() != 0 ) {
+786: 	if ( *(emcmot_hal_data->enable) == 0 ) {
+787: 	    reportError(_("motion stopped by enable input"));
+788: 	    emcmotInternal->enabling = 0;
+789: 	}
+790:     }
+791:     /* check for spindle ampfifier errors */
+
+/home/cnc/claude-work/softlimit/upstream-2.9.4/control.c sha256=4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e
+857: static void set_operating_mode(void)
+858: {
+859:     int joint_num;
+860:     emcmot_joint_t *joint;
+861:     double positions[EMCMOT_MAX_JOINTS];
+862: 
+863:     /* check for disabling */
+864:     if (!emcmotInternal->enabling && GET_MOTION_ENABLE_FLAG()) {
+865: 	/* clear out the motion emcmotInternal->coord_tp and interpolators */
+866: 	tpClear(&emcmotInternal->coord_tp);
+867: 	for (joint_num = 0; joint_num < ALL_JOINTS; joint_num++) {
+868: 	    /* point to joint data */
+869: 	    joint = &joints[joint_num];
+870: 	    /* disable free mode planner */
+871: 	    joint->free_tp.enable = 0;
+872: 	    joint->free_tp.curr_vel = 0.0;
+873: 	    /* drain coord mode interpolators */
+874: 	    cubicDrain(&(joint->cubic));
+875: 	    if (GET_JOINT_ACTIVE_FLAG(joint)) {
+876: 		SET_JOINT_INPOS_FLAG(joint, 1);
+877: 		SET_JOINT_ENABLE_FLAG(joint, 0);
+878: 		do_cancel_homing(joint_num);
+879: 	    }
+880: 	    /* don't clear the joint error flag, since that may signify why
+881: 	       we just went into disabled state */
+882: 	}
+883: 
+884:     axis_jog_abort_all(1);
+885: 
+886: 	SET_MOTION_ENABLE_FLAG(0);
+887: 	/* don't clear the motion error flag, since that may signify why we
+888: 	   just went into disabled state */
+889:     }
+890: 
+891:     /* check for emcmotInternal->enabling */
+892:     if (emcmotInternal->enabling && !GET_MOTION_ENABLE_FLAG()) {
+893:         if (*(emcmot_hal_data->eoffset_limited)) {
+894:             reportError("Note: Motion enabled after reaching a coordinate "
+
+/home/cnc/claude-work/softlimit/upstream-2.9.4/control.c sha256=4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e
+1851:     emcmot_joint_t *joint;
+1852:     joint_hal_t *joint_data;
+1853:     static int old_motion_index[EMCMOT_MAX_SPINDLES] = {0};
+1854:     static int old_hal_index[EMCMOT_MAX_SPINDLES] = {0};
+1855: 
+1856:     /* output machine info to HAL for scoping, etc */
+1857:     *(emcmot_hal_data->motion_enabled) = GET_MOTION_ENABLE_FLAG();
+1858:     *(emcmot_hal_data->in_position) = GET_MOTION_INPOS_FLAG();
+1859:     *(emcmot_hal_data->coord_mode) = GET_MOTION_COORD_FLAG();
+1860:     *(emcmot_hal_data->teleop_mode) = GET_MOTION_TELEOP_FLAG();
+
+/home/cnc/claude-work/softlimit/upstream-2.9.4/control.c sha256=4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e
+2013: 	/* point to HAL data */
+2014: 	/* write to HAL pins */
+2015: 	*(joint_data->motor_offset) = joint->motor_offset;
+2016: 	*(joint_data->motor_pos_cmd) = joint->motor_pos_cmd;
+2017: 	*(joint_data->joint_pos_cmd) = joint->pos_cmd;
+2018: 	*(joint_data->joint_pos_fb) = joint->pos_fb;
+2019: 	*(joint_data->amp_enable) = GET_JOINT_ENABLE_FLAG(joint);
+2020: 
+2021: 	*(joint_data->coarse_pos_cmd) = joint->coarse_pos;
+2022: 	*(joint_data->joint_vel_cmd) = joint->vel_cmd;
+2023: 	*(joint_data->joint_acc_cmd) = joint->acc_cmd;
+
+/home/cnc/claude-work/softlimit/upstream-2.9.4/motion.c sha256=84cc39904195e1975aff4268eb0513f8f0f4be0f6560385d06214236931af0bd
+616:     *(emcmot_hal_data->jog_stop_immediate) = 0;
+617:     *(emcmot_hal_data->is_all_homed) = 0;
+618: 
+619:     *(emcmot_hal_data->probe_input) = 0;
+620:     /* default value of enable is TRUE, so simple machines
+621:        can leave it disconnected */
+622:     *(emcmot_hal_data->enable) = 1;
+623: 
+624:     /* motion synched dio, init to not enabled */
+
+/home/cnc/lcnc-suite-upg/examples/sim_config/hallib/lcnc_webui.hal sha256=a31c314efa9ef205e149ecce13e3b1f8ff342323f8bc1f0041502e70a23d5ab7
+96: net estop-connected and2.0.out    => and2.1.in0
+97: net webui-hb-ok oneshot.0.out   => and2.1.in1
+98: # Servo-thread latch: ok-in goes FALSE the cycle the oneshot expires → latched.
+99: net webui-hb-ok                 => webui-hb-latch.ok-in
+100: # Forensic only: the watchdog still observes the same signal for hb-edge traces.
+101: # It no longer gates the chain (the HAL latch above does).
+102: net webui-hb-ok                 => webui-safety.hb-ok-in
+103: net hb-chain-ok and2.1.out        => and2.2.in0
+104: net webui-latch-ok webui-hb-latch.ok-out => and2.2.in1
+105: # Operator E-Stop Reset: gateway → hal_watchdog → pulsed reset → latch clears.
+106: net webui-latch-reset webui-safety.trip-reset-out => webui-hb-latch.reset
+107: net webui-estop-final and2.2.out  => iocontrol.0.emc-enable-in
+108: # The same final signal stops motion in the SERVO THREAD, not only through task:
+109: # iocontrol.0.emc-enable-in acts only when task's main loop runs (emctaskmain.cc
+110: # handles the aux E-Stop); a hung task kept the axes moving for 11 s after the
+111: # latch dropped in a VM fault test (2026-12-05). motion.enable FALSE stops motion
+112: # and disables the amplifiers in the same servo cycle (control.c:786). A machine
+113: # HAL that already drives motion.enable must AND its own signal with this one.
+114: net webui-estop-final             => motion.enable
+115: 
+116: addf time.0 servo-thread
+117: addf not.0 servo-thread
+118: 
+119: # ---- Program timer ----
+120: net prog-running not.0.in <= halui.program.is-idle
+
+/home/cnc/lcnc-suite-upg/examples/sim_config/hallib/core_sim_3.hal sha256=2cc05378e4e25c1612f628805ebf20e0e3ca66dffd9206022dc405d4a8bf652e
+12: 
+13: # add motion controller functions to servo thread
+14: addf motion-command-handler servo-thread
+15: addf motion-controller servo-thread
+16: # link the differentiator functions into the code
+17: addf ddt_x servo-thread
+18: addf ddt_xv servo-thread
+19: addf ddt_y servo-thread
+20: addf ddt_yv servo-thread
+21: addf ddt_z servo-thread
+22: addf ddt_zv servo-thread
+23: addf vel_xy servo-thread
+24: addf vel_xyz servo-thread
+25: 
+
+/home/cnc/lcnc-suite-upg/lcnc-gateway/test_estop_chain_hal.py sha256=58932d4da95441e2ab9b1df68d9244cb96222aecd42f08bf751a8265e7930419
+1: """The shipped E-Stop chain ends in the servo thread too (2026-12-05).
+2: 
+3: `iocontrol.0.emc-enable-in` makes task E-Stop the machine — but only while
+4: task's main loop runs (emctaskmain.cc handles the aux E-Stop there). A VM
+5: fault test with milltask stopped kept the axes moving for 11 s after the
+6: latch had dropped. `motion.enable` is read by the motion controller in the
+7: servo thread (control.c:786, "motion stopped by enable input") and stops
+8: motion without task. The shipped HAL must drive BOTH from the one final
+9: signal, and nothing else may drive `motion.enable`.
+10: """
+11: import glob
+12: import os
+13: import re
+14: import unittest
+15: 
+16: _HALLIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+17:                        "examples", "sim_config", "hallib")
+18: 
+19: 
+20: def _nets(path):
+21:     """Every `net <signal> <pins…>` of a HAL file: signal → its pin names
+22:     (arrows dropped, comments stripped)."""
+23:     out = {}
+24:     with open(path) as f:
+25:         for raw in f:
+26:             line = raw.split("#", 1)[0].strip()
+27:             if not line.startswith("net "):
+28:                 continue
+29:             words = [w for w in line.split()[1:] if w not in ("=>", "<=", "<=>")]
+30:             out.setdefault(words[0], []).extend(words[1:])
+31:     return out
+32: 
+33: 
+34: class TestEstopChainEnds(unittest.TestCase):
+35:     def setUp(self):
+36:         self.webui = _nets(os.path.join(_HALLIB, "lcnc_webui.hal"))
+37: 
+38:     def test_the_final_signal_reaches_task_and_the_servo_thread(self):
+39:         pins = self.webui.get("webui-estop-final", [])
+40:         self.assertIn("iocontrol.0.emc-enable-in", pins)
+41:         self.assertIn("motion.enable", pins,
+42:                       "a hung task must not keep the axes moving: the chain's end goes to motion.enable too")
+43:         self.assertIn("and2.2.out", pins, "the final signal is the chain's last AND")
+44: 
+45:     def test_nothing_else_in_the_shipped_hal_drives_motion_enable(self):
+46:         drivers = []
+47:         for path in sorted(glob.glob(os.path.join(_HALLIB, "*.hal"))):
+48:             for sig, pins in _nets(path).items():
+49:                 if "motion.enable" in pins:
+50:                     drivers.append((os.path.basename(path), sig))
+51:             with open(path) as f:
+52:                 text = f.read()
+53:             self.assertIsNone(re.search(r"^\s*(setp|linkps|linksp)\b.*\bmotion\.enable\b", text, re.M),
+54:                               f"{os.path.basename(path)} sets or links motion.enable outside the chain")
+55:         self.assertEqual(drivers, [("lcnc_webui.hal", "webui-estop-final")])
+56: 
+57: 
+58: if __name__ == "__main__":
+59:     unittest.main()
+
+/home/cnc/lcnc-suite-upg/scripts/install_probe.py sha256=4ccfa32b10c906a38713ee5f73ddfb68029d8b39276d35a17e69fa4d2036f4cb
+143:                        (f"timed out after {INSTALL_S} s" if rc is None else f"exit {rc} after {took:.0f} s"),
+144:                        tail=tail if rc != 0 else None)]
+145:         if rc != 0:
+146:             raise StepFailed(rows, "the installer did not complete")
+147:         home = ctx["home"]
+148:         config = home / "linuxcnc/configs/lcnc_suite_sim"
+149:         ctx["config"], ctx["ini"] = config, config / PROFILE
+150:         rows.append(ic.eval_links(home, src))
+151:         venv = src / "lcnc-gateway/.venv/bin/python3"
+152:         r = _sh([str(venv), "-c", "import linuxcnc, fastapi, uvicorn"], ctx)
+153:         r2 = _sh([str(venv), str(src / "lcnc-gateway/venv_check.py")], ctx)
+154:         rows.append(ic.row("install-venv", "PASS" if r.returncode == 0 and r2.returncode == 0 else "FAIL",
+155:                            "the venv imports linuxcnc, fastapi, uvicorn; numpy is the system's"
+156:                            if r.returncode == 0 and r2.returncode == 0 else (r.stderr + r2.stdout + r2.stderr).strip()[-300:]))
+157:         # the installed binding against the interface the code needs — by name and
+158:         # constant value (package 2, Codex R352/R353 Q352-4): mandatory here, a
+159:         # missing or broken binding fails (lcnc_iface_check.py: no channel, no poll)
+160:         r3 = _sh([str(venv), "-I", str(src / "lcnc-gateway/lcnc_iface_check.py")], ctx)
+161:         bound = r3.returncode == 0 and r3.stdout.strip() == "ok"
+162:         rows.append(ic.row("install-binding", "PASS" if bound else "FAIL",
+163:                            "the installed modules hold every claim of the stubs (names, members, values, bases)"
+164:                            if bound else (r3.stdout + r3.stderr).strip()[-300:]))
+165:         index = src / "lcnc-webui/dist/index.html"
+166:         rows.append(ic.row("install-build", "PASS" if index.is_file() else "FAIL",
+167:                            "lcnc-webui/dist/index.html built" if index.is_file() else "no dist/index.html"))
+168:         rows.append(ic.eval_profiles(config, src / "examples/sim_config/profiles.json"))
+169:         r = _sh(["python3", str(src / "scripts/config_sync_check.py"), "--repo", str(src / "examples/sim_config"),
+170:                  "--deployed", str(config)], ctx)
+171:         rows.append(ic.row("install-config-sync", "PASS" if r.returncode == 0 else "FAIL",
+
+/home/cnc/lcnc-suite-upg/scripts/install_probe.py sha256=4ccfa32b10c906a38713ee5f73ddfb68029d8b39276d35a17e69fa4d2036f4cb
+178:         path = lt.linuxcnc_path(env["PATH"], home=home)
+179:         which = lambda n: shutil.which(n, path=path)  # noqa: E731
+180:         saved = os.environ.get("HOME")
+181:         os.environ["HOME"] = str(home)
+182:         try:
+183:             try:
+184:                 lt.check_copy(str(ctx["ini"]), str(src / "examples/sim_config"), which)
+185:                 target = []
+186:             except ValueError as e:
+187:                 target = [str(e)]
+188:             confined = lt.confinement_problems(ctx["ini"], run, src)
+189:         finally:
+190:             os.environ["HOME"] = saved or ""
+191:         rows.append(ic.row("install-target", "FAIL" if target else "PASS",
+192:                            target[0] if target else "the installed profile is the shipped simulator; every program "
+193:                                                     "its HAL starts by name resolves into the clone"))
+194:         rows.append(ic.row("install-confinement", "FAIL" if confined else "PASS",
+195:                            "; ".join(confined) if confined else "every mutable path of the profile lies in the run"))
+196:         if any(r["status"] != "PASS" for r in rows):
+197:             raise StepFailed(rows, "the installed result does not hold — not started")
+198:         return rows
+199:     return ("install", step)
+200: 
+201: 
+202: def start(abort_at=None):
+203:     def step(ctx):
+204:         from test_support.system_host import SystemHost
+205:         run, ini = ctx["run"], ctx["ini"]
+206:         env = {**ctx["env"], "LCNC_WEBUI_BROWSER": "0", "LCNC_WEBUI_DEV": "0", "LCNC_WEBUI_HOST": "127.0.0.1"}
+207:         unit = f"{UNIT}-{run.name}"
+208:         ctx["state"].update(test_unit_intent=unit, test_unit_wd=str(ctx["config"]), test_ini=str(ini))
+209:         save_state(ctx)
+210:         subprocess.run(["systemd-run", "--user", f"--unit={unit}", "-p", f"WorkingDirectory={ctx['config']}"]
+211:                        + [f"-E{k}={v}" for k, v in env.items()] + ["linuxcnc", str(ini)], check=True, capture_output=True)
+212:         sh = SystemHost()
+213:         invocation = sh.unit_status(unit)["invocation"]
+214:         if not invocation:
+215:             raise Refused(f"{unit} started without an InvocationID — its ownership is not proven")
+216:         ctx["state"].update(test_unit=unit, test_unit_invocation=invocation)
+217:         save_state(ctx)

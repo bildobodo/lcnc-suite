@@ -1,0 +1,433 @@
+{
+  "source": "/home/cnc/lcnc-suite-gates/runlogs/trace.ndjson.1",
+  "counts": {
+    "wd.tick_summary": 497,
+    "loop.tick": 211,
+    "reader.tick_summary": 215,
+    "hal.send_summary": 140,
+    "proc.status": 218,
+    "ws.connect.accept": 3,
+    "ws.conn.lcnc_restored": 3,
+    "ws.conn.gcode_ping_sent": 3,
+    "ws.conn.ready": 3,
+    "viewer_init.cache_hit": 3,
+    "ws.conn.viewer_init": 3,
+    "device.unbound": 3,
+    "safety.explicit_armed": 2,
+    "wd.trip_reset": 2,
+    "coord.booked": 13,
+    "lag.window": 5,
+    "estop.reset_outcome": 2,
+    "nml.error": 3,
+    "stop_lane.job_created": 2,
+    "wd.hb_edge": 6,
+    "errsrc.stall": 1,
+    "errsrc.cut_requested": 1,
+    "action.ended": 2,
+    "stop_lane.job_written": 2,
+    "ws.reply_outbox_undelivered": 1,
+    "ws.reply_sender_ended": 1,
+    "ws.connection_ended": 1,
+    "jog.stop_for_client_noop": 1,
+    "safety.hb_stall_disarmed": 1,
+    "ws.disconnect": 3,
+    "errsrc.released": 1,
+    "safety.tripped": 2,
+    "reader.admitted": 1,
+    "reader.client_admitted": 1,
+    "reader.connected": 1,
+    "reader.rpc": 2,
+    "safety.trip_snapshot_done": 2,
+    "source.claim_released": 2,
+    "reader.tick_slow": 1,
+    "safety.trip_acknowledged": 1,
+    "session.resume_hold_registered": 1,
+    "safety.explicit_disarmed": 1
+  },
+  "events": [
+    {
+      "t_wall_ns": 1796485380676838515,
+      "t_mono_ms": 6884531.438,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "lag.window",
+      "level": "warn",
+      "drift_ms": 121.6,
+      "window_ms": 126.6,
+      "dominant_phase": "ws_send_measured.send_done peer=127.0.0.1:60940",
+      "last_phase": "reader_recv.readline",
+      "last_phase_age_ms": 0.1,
+      "phases": [
+        {
+          "start_ms": 0.0,
+          "dur_ms": 126.54,
+          "name": "ws_send_measured.send_done peer=127.0.0.1:60940"
+        },
+        {
+          "start_ms": 126.54,
+          "dur_ms": 0.02,
+          "name": "reader_recv.process_line"
+        },
+        {
+          "start_ms": 126.56,
+          "dur_ms": 0.0,
+          "name": "reader_recv.readline"
+        },
+        {
+          "start_ms": 126.56,
+          "dur_ms": 0.01,
+          "name": "reader_recv.process_line"
+        },
+        {
+          "start_ms": 126.57,
+          "dur_ms": 0.0,
+          "name": "reader_recv.readline"
+        },
+        {
+          "start_ms": 126.57,
+          "dur_ms": 0.0,
+          "name": "reader_recv.process_line"
+        },
+        {
+          "start_ms": 126.57,
+          "dur_ms": 0.0,
+          "name": "reader_recv.readline"
+        },
+        {
+          "start_ms": 126.57,
+          "dur_ms": 0.0,
+          "name": "reader_recv.process_line"
+        },
+        {
+          "start_ms": 126.57,
+          "dur_ms": 0.05,
+          "name": "reader_recv.readline"
+        }
+      ],
+      "local": "2026-12-05T16:43:00.676838+01:00"
+    },
+    {
+      "t_wall_ns": 1796485396531227575,
+      "t_mono_ms": 6900385.828,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "stop_lane.job_created",
+      "level": "info",
+      "job_id": 7,
+      "kind": "estop",
+      "client_id": 14,
+      "pending": 1,
+      "local": "2026-12-05T16:43:16.531228+01:00"
+    },
+    {
+      "t_wall_ns": 1796485401532703505,
+      "t_mono_ms": 6905387.303,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "lag.window",
+      "level": "warn",
+      "drift_ms": 4956.5,
+      "window_ms": 4961.5,
+      "dominant_phase": "ws.receive client#14",
+      "last_phase": "status_poller.build_clients_list",
+      "last_phase_age_ms": 0.1,
+      "phases": [
+        {
+          "start_ms": 0.0,
+          "dur_ms": 4961.32,
+          "name": "ws.receive client#14"
+        },
+        {
+          "start_ms": 4961.32,
+          "dur_ms": 0.05,
+          "name": "status_poller.read_errors"
+        },
+        {
+          "start_ms": 4961.37,
+          "dur_ms": 0.03,
+          "name": "status_poller.post_poll"
+        },
+        {
+          "start_ms": 4961.4,
+          "dur_ms": 0.09,
+          "name": "status_poller.build_clients_list"
+        }
+      ],
+      "local": "2026-12-05T16:43:21.532703+01:00"
+    },
+    {
+      "t_wall_ns": 1796485401535185719,
+      "t_mono_ms": 6905389.786,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "action.ended",
+      "level": "info",
+      "what": "mdi",
+      "outcome": "aborted",
+      "handler": "ok",
+      "writes": 2,
+      "held_ms": 11007,
+      "local": "2026-12-05T16:43:21.535186+01:00"
+    },
+    {
+      "t_wall_ns": 1796485401535267344,
+      "t_mono_ms": 6905389.868,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "stop_lane.job_written",
+      "level": "info",
+      "job_id": 7,
+      "kind": "estop",
+      "origins": 1,
+      "unreplied": 0,
+      "ms": 5004,
+      "why": null,
+      "local": "2026-12-05T16:43:21.535267+01:00"
+    },
+    {
+      "t_wall_ns": 1796485401536426514,
+      "t_mono_ms": 6905391.027,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "safety.tripped",
+      "level": "error",
+      "trip_id": "897794a3-2",
+      "local": "2026-12-05T16:43:21.536427+01:00"
+    },
+    {
+      "t_wall_ns": 1796485407858753397,
+      "t_mono_ms": 6911713.353,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "safety.trip_snapshot_done",
+      "level": "info",
+      "out_dir": "/home/cnc/lcnc-suite-gates/runlogs/trips/1796485401536451431/",
+      "rc": 0,
+      "local": "2026-12-05T16:43:27.858753+01:00"
+    },
+    {
+      "t_wall_ns": 1796485481994299214,
+      "t_mono_ms": 6985848.899,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "lag.window",
+      "level": "warn",
+      "drift_ms": 56.9,
+      "window_ms": 61.9,
+      "dominant_phase": "reader_recv.readline",
+      "last_phase": "reader_recv.readline",
+      "last_phase_age_ms": 8.9,
+      "phases": [
+        {
+          "start_ms": 0.0,
+          "dur_ms": 53.0,
+          "name": "reader_recv.readline"
+        },
+        {
+          "start_ms": 53.0,
+          "dur_ms": 0.03,
+          "name": "reader_recv.process_line"
+        },
+        {
+          "start_ms": 53.03,
+          "dur_ms": 8.92,
+          "name": "reader_recv.readline"
+        }
+      ],
+      "local": "2026-12-05T16:44:41.994299+01:00"
+    },
+    {
+      "t_wall_ns": 1796485488135871815,
+      "t_mono_ms": 6991990.472,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "safety.trip_acknowledged",
+      "level": "info",
+      "client_id": 16,
+      "trip_id": "897794a3-2",
+      "local": "2026-12-05T16:44:48.135872+01:00"
+    },
+    {
+      "t_wall_ns": 1796485489772882728,
+      "t_mono_ms": 6993627.483,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "lag.window",
+      "level": "warn",
+      "drift_ms": 72.9,
+      "window_ms": 77.9,
+      "dominant_phase": "ws_send_measured.send_done peer=127.0.0.1:48230",
+      "last_phase": "status_poller.poll_and_serialize",
+      "last_phase_age_ms": 0.0,
+      "phases": [
+        {
+          "start_ms": 0.0,
+          "dur_ms": 77.92,
+          "name": "ws_send_measured.send_done peer=127.0.0.1:48230"
+        },
+        {
+          "start_ms": 77.92,
+          "dur_ms": 0.03,
+          "name": "status_poller.poll_and_serialize"
+        }
+      ],
+      "local": "2026-12-05T16:44:49.772883+01:00"
+    },
+    {
+      "t_wall_ns": 1796485505642431730,
+      "t_mono_ms": 7009497.032,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "stop_lane.job_created",
+      "level": "info",
+      "job_id": 8,
+      "kind": "estop",
+      "client_id": 16,
+      "pending": 1,
+      "local": "2026-12-05T16:45:05.642432+01:00"
+    },
+    {
+      "t_wall_ns": 1796485510646059300,
+      "t_mono_ms": 7014500.659,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "lag.window",
+      "level": "warn",
+      "drift_ms": 4999.0,
+      "window_ms": 5004.0,
+      "dominant_phase": "ws_send_measured.send_done peer=127.0.0.1:48230",
+      "last_phase": "ws_send_measured.send_done peer=127.0.0.1:48230",
+      "last_phase_age_ms": 5002.5,
+      "phases": [
+        {
+          "start_ms": 0.0,
+          "dur_ms": 0.36,
+          "name": "reader_recv.readline"
+        },
+        {
+          "start_ms": 0.36,
+          "dur_ms": 0.05,
+          "name": "status_poller.poll_and_serialize"
+        },
+        {
+          "start_ms": 0.41,
+          "dur_ms": 0.47,
+          "name": "handle_msg cmd=estop client#16"
+        },
+        {
+          "start_ms": 0.88,
+          "dur_ms": 0.15,
+          "name": "ws.receive client#16"
+        },
+        {
+          "start_ms": 1.03,
+          "dur_ms": 0.04,
+          "name": "status_poller.read_errors"
+        },
+        {
+          "start_ms": 1.06,
+          "dur_ms": 0.02,
+          "name": "status_poller.post_poll"
+        },
+        {
+          "start_ms": 1.08,
+          "dur_ms": 0.13,
+          "name": "status_poller.build_clients_list"
+        },
+        {
+          "start_ms": 1.21,
+          "dur_ms": 0.03,
+          "name": "status_loop.build"
+        },
+        {
+          "start_ms": 1.24,
+          "dur_ms": 0.06,
+          "name": "ws_send_measured.encode"
+        },
+        {
+          "start_ms": 1.3,
+          "dur_ms": 0.08,
+          "name": "ws_send.msgpack peer=127.0.0.1:48222 bytes=596"
+        },
+        {
+          "start_ms": 1.38,
+          "dur_ms": 0.02,
+          "name": "ws_send_measured.send_done peer=127.0.0.1:48222"
+        },
+        {
+          "start_ms": 1.4,
+          "dur_ms": 0.03,
+          "name": "status_loop.build"
+        },
+        {
+          "start_ms": 1.43,
+          "dur_ms": 0.01,
+          "name": "ws_send_measured.encode"
+        },
+        {
+          "start_ms": 1.43,
+          "dur_ms": 0.12,
+          "name": "ws_send.msgpack peer=127.0.0.1:48230 bytes=596"
+        },
+        {
+          "start_ms": 1.56,
+          "dur_ms": 5002.48,
+          "name": "ws_send_measured.send_done peer=127.0.0.1:48230"
+        }
+      ],
+      "local": "2026-12-05T16:45:10.646059+01:00"
+    },
+    {
+      "t_wall_ns": 1796485510648071597,
+      "t_mono_ms": 7014502.672,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "action.ended",
+      "level": "info",
+      "what": "mdi",
+      "outcome": "aborted",
+      "handler": "ok",
+      "writes": 2,
+      "held_ms": 11007,
+      "local": "2026-12-05T16:45:10.648072+01:00"
+    },
+    {
+      "t_wall_ns": 1796485510648384139,
+      "t_mono_ms": 7014502.984,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "stop_lane.job_written",
+      "level": "info",
+      "job_id": 8,
+      "kind": "estop",
+      "origins": 1,
+      "unreplied": 0,
+      "ms": 5005,
+      "why": null,
+      "local": "2026-12-05T16:45:10.648384+01:00"
+    },
+    {
+      "t_wall_ns": 1796485510648726848,
+      "t_mono_ms": 7014503.327,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "safety.tripped",
+      "level": "error",
+      "trip_id": "897794a3-3",
+      "local": "2026-12-05T16:45:10.648727+01:00"
+    },
+    {
+      "t_wall_ns": 1796485515824398609,
+      "t_mono_ms": 7019678.999,
+      "proc": "gateway",
+      "pid": 97465,
+      "tag": "safety.trip_snapshot_done",
+      "level": "info",
+      "out_dir": "/home/cnc/lcnc-suite-gates/runlogs/trips/1796485510648751973/",
+      "rc": 0,
+      "local": "2026-12-05T16:45:15.824399+01:00"
+    }
+  ],
+  "sha256": "163e82e18929c2012a7ec7223febfdb9ae2708eafda0b659fcdc662df2306463",
+  "method": "Existing trace, selected by wall timestamp for 2026-12-05 16:42:40..16:46:20 Europe/Zurich; gateway PID 97465. job_written measures handler return, not task acknowledgement."
+}

@@ -1,0 +1,229 @@
+{
+  "method": "Offline recalculation; row time precedes seven sequential halcmd reads, not an atomic sample or a servo-cycle timing measurement. SIGSTOP/SIGCONT instants are the request author's record; this reviewer did not execute or independently record the signal operations.",
+  "runs": {
+    "without": {
+      "source": "docs/reviews/maschinentag.r580.fault-without-motion-enable.txt",
+      "sha256": "f128ae949d73811c1e1c0b3f070ed1f375838de232e1402cd56add556cdf6ea1",
+      "rows": 677,
+      "first": {
+        "fault-out": "FALSE",
+        "emc-enable-in": "FALSE",
+        "enable": "TRUE",
+        "motion-enabled": "FALSE",
+        "amp-enable-out": "FALSE",
+        "pos-fb": "0",
+        "vel-cmd": "0",
+        "time": "16:42:57.476",
+        "line": 1
+      },
+      "last": {
+        "fault-out": "TRUE",
+        "emc-enable-in": "FALSE",
+        "enable": "TRUE",
+        "motion-enabled": "FALSE",
+        "amp-enable-out": "FALSE",
+        "pos-fb": "179.4649",
+        "vel-cmd": "0",
+        "time": "16:44:11.948",
+        "line": 677
+      },
+      "flag_transitions": [
+        {
+          "fault-out": "FALSE",
+          "emc-enable-in": "FALSE",
+          "enable": "TRUE",
+          "motion-enabled": "FALSE",
+          "amp-enable-out": "FALSE",
+          "pos-fb": "0",
+          "vel-cmd": "0",
+          "time": "16:42:57.476",
+          "line": 1
+        },
+        {
+          "fault-out": "FALSE",
+          "emc-enable-in": "TRUE",
+          "enable": "TRUE",
+          "motion-enabled": "FALSE",
+          "amp-enable-out": "FALSE",
+          "pos-fb": "0",
+          "vel-cmd": "0",
+          "time": "16:43:00.761",
+          "line": 31
+        },
+        {
+          "fault-out": "FALSE",
+          "emc-enable-in": "TRUE",
+          "enable": "TRUE",
+          "motion-enabled": "TRUE",
+          "amp-enable-out": "TRUE",
+          "pos-fb": "0",
+          "vel-cmd": "0",
+          "time": "16:43:02.536",
+          "line": 47
+        },
+        {
+          "fault-out": "TRUE",
+          "emc-enable-in": "FALSE",
+          "enable": "TRUE",
+          "motion-enabled": "TRUE",
+          "amp-enable-out": "TRUE",
+          "pos-fb": "64.94662",
+          "vel-cmd": "10",
+          "time": "16:43:17.096",
+          "line": 179
+        },
+        {
+          "fault-out": "TRUE",
+          "emc-enable-in": "FALSE",
+          "enable": "TRUE",
+          "motion-enabled": "FALSE",
+          "amp-enable-out": "FALSE",
+          "pos-fb": "179.4649",
+          "vel-cmd": "0",
+          "time": "16:43:28.580",
+          "line": 282
+        }
+      ],
+      "first_trip_row": {
+        "fault-out": "TRUE",
+        "emc-enable-in": "FALSE",
+        "enable": "TRUE",
+        "motion-enabled": "TRUE",
+        "amp-enable-out": "TRUE",
+        "pos-fb": "64.94662",
+        "vel-cmd": "10",
+        "time": "16:43:17.096",
+        "line": 179
+      },
+      "first_stopped_row": {
+        "fault-out": "TRUE",
+        "emc-enable-in": "FALSE",
+        "enable": "TRUE",
+        "motion-enabled": "FALSE",
+        "amp-enable-out": "FALSE",
+        "pos-fb": "179.4649",
+        "vel-cmd": "0",
+        "time": "16:43:28.580",
+        "line": 282
+      },
+      "observed_trip_to_stop_s": 11.484,
+      "position_delta_after_first_trip_row": 114.51828,
+      "stable_after_stop": true,
+      "stable_tail_duration_s": 43.368,
+      "stable_tail_rows": 396,
+      "maximum_row_interval_s": 0.141
+    },
+    "with": {
+      "source": "docs/reviews/maschinentag.r580.fault-with-motion-enable.txt",
+      "sha256": "7a8f6c239caa9ddbb51531b1ccbffc485a6439e73afa6d502d58ea6583c73d5e",
+      "rows": 686,
+      "first": {
+        "fault-out": "TRUE",
+        "emc-enable-in": "FALSE",
+        "enable": "FALSE",
+        "motion-enabled": "FALSE",
+        "amp-enable-out": "FALSE",
+        "pos-fb": "179.4649",
+        "vel-cmd": "0",
+        "time": "16:44:48.079",
+        "line": 1
+      },
+      "last": {
+        "fault-out": "TRUE",
+        "emc-enable-in": "FALSE",
+        "enable": "FALSE",
+        "motion-enabled": "FALSE",
+        "amp-enable-out": "FALSE",
+        "pos-fb": "243.5915",
+        "vel-cmd": "0",
+        "time": "16:46:02.915",
+        "line": 686
+      },
+      "flag_transitions": [
+        {
+          "fault-out": "TRUE",
+          "emc-enable-in": "FALSE",
+          "enable": "FALSE",
+          "motion-enabled": "FALSE",
+          "amp-enable-out": "FALSE",
+          "pos-fb": "179.4649",
+          "vel-cmd": "0",
+          "time": "16:44:48.079",
+          "line": 1
+        },
+        {
+          "fault-out": "FALSE",
+          "emc-enable-in": "FALSE",
+          "enable": "FALSE",
+          "motion-enabled": "FALSE",
+          "amp-enable-out": "FALSE",
+          "pos-fb": "179.4649",
+          "vel-cmd": "0",
+          "time": "16:44:49.713",
+          "line": 16
+        },
+        {
+          "fault-out": "FALSE",
+          "emc-enable-in": "TRUE",
+          "enable": "TRUE",
+          "motion-enabled": "FALSE",
+          "amp-enable-out": "FALSE",
+          "pos-fb": "179.4649",
+          "vel-cmd": "0",
+          "time": "16:44:49.823",
+          "line": 17
+        },
+        {
+          "fault-out": "FALSE",
+          "emc-enable-in": "TRUE",
+          "enable": "TRUE",
+          "motion-enabled": "TRUE",
+          "amp-enable-out": "TRUE",
+          "pos-fb": "179.4649",
+          "vel-cmd": "0",
+          "time": "16:44:51.682",
+          "line": 34
+        },
+        {
+          "fault-out": "TRUE",
+          "emc-enable-in": "FALSE",
+          "enable": "FALSE",
+          "motion-enabled": "FALSE",
+          "amp-enable-out": "FALSE",
+          "pos-fb": "243.5915",
+          "vel-cmd": "0",
+          "time": "16:45:06.194",
+          "line": 167
+        }
+      ],
+      "first_trip_row": {
+        "fault-out": "TRUE",
+        "emc-enable-in": "FALSE",
+        "enable": "FALSE",
+        "motion-enabled": "FALSE",
+        "amp-enable-out": "FALSE",
+        "pos-fb": "243.5915",
+        "vel-cmd": "0",
+        "time": "16:45:06.194",
+        "line": 167
+      },
+      "first_stopped_row": {
+        "fault-out": "TRUE",
+        "emc-enable-in": "FALSE",
+        "enable": "FALSE",
+        "motion-enabled": "FALSE",
+        "amp-enable-out": "FALSE",
+        "pos-fb": "243.5915",
+        "vel-cmd": "0",
+        "time": "16:45:06.194",
+        "line": 167
+      },
+      "observed_trip_to_stop_s": 0.0,
+      "position_delta_after_first_trip_row": 0.0,
+      "stable_after_stop": true,
+      "stable_tail_duration_s": 56.721,
+      "stable_tail_rows": 520,
+      "maximum_row_interval_s": 0.121
+    }
+  }
+}

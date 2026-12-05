@@ -1,0 +1,16 @@
+{
+  "review": "R580",
+  "candidate": "4f094cb4608b674fd04c54451a72c2b9266588bb",
+  "base": "87be1a16",
+  "verdict": "agreement",
+  "Q-M5": "MT578-02 closed for promotion readiness: task-independent motion-disable path now present and red/green effect corroborated. Historical task failure cause remains open as M9.",
+  "Q-M6": "Equivalent for the functional signal-to-input connection and fault response; runtime net does not prove clean startup of the installed configuration. Merge gate/install probe at the candidate remains due.",
+  "test_summary": "2/2 standalone HAL tests green; remove the added net in a temporary copy and both fail.",
+  "limits": [
+    "Only existing native evidence read; no new native run, signal, motion, service, HAL write, heavy lock or merge by Codex.",
+    "HAL rows contain sequential reads; they do not prove simultaneous switching, 1 ms response, or a mechanical stopping distance.",
+    "The historical fault cause and the real machine physical E-Stop-button test remain as stated in the request; no such proof claimed.",
+    "Product code of the fault-probe base was reported as f294c77d/c995436a; only the additional HAL net was applied live. Full candidate startup is left to the agreed merge gate."
+  ],
+  "next": "Merge gate on 4f094cb4, then the stated development/operator-go/main sequence; this review performs no promotion."
+}

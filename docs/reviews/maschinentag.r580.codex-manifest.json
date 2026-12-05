@@ -1,0 +1,50 @@
+{
+  "review": "R580",
+  "files": [
+    {
+      "path": "docs/reviews/maschinentag.r580.codex-audit.json",
+      "bytes": 1373,
+      "sha256": "4c69fd634056dfd7fec0c326622a1ac83306499e560061f6cd346a58348e4ea9"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r580.codex-probe.json",
+      "bytes": 6623,
+      "sha256": "2fc7258aa8e2cf9601fc3e7877827576afdd735ecab2b7559709d4511e7be441"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r580.codex-source.txt",
+      "bytes": 16250,
+      "sha256": "e8fe7d6539d22eb893ed8c8f283f76e69da6ed07b38744029c0c1fc0e1415b67"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r580.codex-tests.json",
+      "bytes": 2467,
+      "sha256": "c25de724181acc0a2e9af45947300c6d791a232760f0a95a6f146a70f582a312"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r580.codex-trace.json",
+      "bytes": 11563,
+      "sha256": "dc280bd5600089164807146df930d07575115e823072bda104aa12f4540a3afe"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r580.fault-with-motion-enable.txt",
+      "bytes": 88824,
+      "sha256": "7a8f6c239caa9ddbb51531b1ccbffc485a6439e73afa6d502d58ea6583c73d5e"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r580.fault-without-motion-enable.txt",
+      "bytes": 86222,
+      "sha256": "f128ae949d73811c1e1c0b3f070ed1f375838de232e1402cd56add556cdf6ea1"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r580.faulttest.py",
+      "bytes": 1788,
+      "sha256": "c6d3333aef30a751a3c26071510dee0385c616d1ce69a07601455c7c30e0c302"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r580.halmon.sh",
+      "bytes": 445,
+      "sha256": "b7ba8a334446e74d27c8c1e9dfd369fad095cae599dfa872374ab9b2be3d4d15"
+    }
+  ]
+}
