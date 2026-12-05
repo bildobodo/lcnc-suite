@@ -705,6 +705,21 @@ input[type="range"]:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 4px;
 }
+/* The ring only after a keyboard NAVIGATION (machine day 2026-12-05, M3,
+   focusModality.ts): Chromium shows it on a TAPPED control as soon as any
+   key is pressed. While the last focus move was a pointer press
+   (`html.pointer-focus`) no control draws it; a navigation key (Tab, the
+   arrows, Home / End, Page Up / Down) clears the class. Fields keep theirs. */
+html.pointer-focus button:focus-visible,
+html.pointer-focus select:focus-visible,
+html.pointer-focus [role="button"]:focus-visible,
+html.pointer-focus input[type="checkbox"]:focus-visible,
+html.pointer-focus input[type="radio"]:focus-visible,
+html.pointer-focus input[type="range"]:focus-visible,
+html.pointer-focus .btnTip:focus-visible,
+html.pointer-focus .helpIcon:focus-visible {
+  outline: none;
+}
 
 /* ── Tab navigation (TabNav.vue, design wave D3) ──
    main: equal columns on a baseline the selected tab opens into; sub: a

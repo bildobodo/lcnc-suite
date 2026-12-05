@@ -135,6 +135,25 @@ test("arrows move focus, Enter selects; every navigation key stays in the list â
   expect(await cmds(), "selecting a tab is no machine action").toEqual([]);
 });
 
+test("a TAPPED tab draws no ring after a key; a navigation key brings the ring (machine day M3)", async ({ page }) => {
+  await ready(page);
+  const side = page.getByRole("tablist", { name: "Side panel", exact: true });
+  const tab = (name: string) => side.getByRole("tab", { name, exact: true });
+  const ring = (l: Locator) => l.evaluate(b => getComputedStyle(b).outlineStyle);
+  await tab("MDI").click();
+  await expect(tab("MDI")).toBeFocused();
+  await page.keyboard.press("F2");   // a key that moves no focus â€” the operator pressed one for a shortcut
+  await expect(tab("MDI")).toBeFocused();
+  expect(await tab("MDI").evaluate(b => b.matches(":focus-visible")),
+    "the scenario: the browser now counts the tapped tab as keyboard focus").toBe(true);
+  expect(await ring(tab("MDI")), "no ring on a tapped tab").toBe("none");
+  await page.keyboard.press("ArrowRight");
+  await expect(tab("Probing")).toBeFocused();
+  expect(await ring(tab("Probing")), "focus moved by the keyboard: the ring").toBe("solid");
+  await tab("Program").click();
+  expect(await ring(tab("Program")), "a press takes it away again").toBe("none");
+});
+
 test("a navigation key with a modifier on a focused tab never reaches the jog map (UI-DI06)", async ({ page }) => {
   // The list used to return BEFORE consuming a key with Ctrl / Alt / Meta:
   // the global map matches `e.key` alone, so Ctrl+ArrowRight on the
