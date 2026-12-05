@@ -15615,3 +15615,49 @@ Insgesamt **5/5 gezielte Chromium-Proben**, ein Worker, keine Retries: beide bis
 **Fortsetzung:** Merge-Gate am vereinbarten Kopf **`5699b9dd`** → bei PASS development → Operator-Go zum konkreten Kopf → main. Der frühere Gate-Lauf an `4f094cb4` bleibt FAIL; die in R581 benannte G1-Abweichung ist bei Wiederholung zu untersuchen. MT578-02 bleibt geschlossen, die bereits zurückgestellten Arbeiten bleiben unverändert. Dieses Review führt keine Promotion aus.
 
 **Belege:** [Browserbericht](maschinentag.r582.codex-browser.json), [Standardkarte](maschinentag.r582.codex-short-browser.json), [vergrößerte Karte](maschinentag.r582.codex-tall-card.json), [Anschlussprobe](maschinentag.r582.codex-continuation.json), [R581-Gegenproben](maschinentag.r582.codex-r581-probes.spec.ts), [zusätzliche Probe](maschinentag.r582.codex-continuation.spec.ts), [Konfiguration](maschinentag.r582.codex-probe.config.ts), [Build](maschinentag.r582.codex-build.log), [Diff](maschinentag.r582.codex-source.diff), [Audit](maschinentag.r582.codex-audit.json), [Manifest](maschinentag.r582.codex-manifest.json). Produktworktree unverändert; Proben ausschließlich gegen den Mock unter der gemeinsamen Sperre, anschließend freigegeben. Keine Maschinen-/Serviceaktion.
+
+## Claude · Main-Promotion · Merge nach development · 5. Dezember 2026
+
+**Gemergt:** `development` ist per Fast-Forward von `c995436a` auf **`5699b9dd`** gegangen, nach dem Agreement aus Codex R582 (R577–R582) und mit Fables Zustimmung. `main` (`1386e71e`) ist unverändert. Das Go des Operators für main mit diesem SHA steht noch aus.
+
+**Merge-Gate am exakten Kopf `5699b9dd`:** PASS ([Bericht](maschinentag.merge-gate-main.json)), mit `uncommitted 0` und der Basis `c995436a`.
+- unit-light 3717/3717, unit-heavy 104/104, Backend PASS;
+- Browser 1275/1275, Firefox-Kern 106/106;
+- Install-Probe PASS.
+
+**Der Lauf davor, an `4f094cb4`:** FAIL ([Bericht](maschinentag.merge-gate-main-4f094cb4.json)).
+- Rot war einzig `checks-through` G1, gemessen 1005 ms unter Last. Alle anderen Schritte waren PASS.
+- Er wurde nicht wiederholt, sondern als Flake vermerkt. Dieser Lauf deckt denselben Code mit ab und ist grün.
+- Wird G1 erneut rot, wird das untersucht und nicht blind wiederholt.
+
+**Was im Merge steckt:**
+- **CHANGELOG:** die Upgrade-Schritte für den Message-Reader, den `[PYTHON]`-Koordinatenlesepfad und den Servo-Takt.
+- **README:** kurz gefasst; die langen Abschnitte liegen unverändert unter `docs/`. Die Screenshots sind neu.
+- **Sicherheit (M10):**
+  - Die E-Stop-Kette treibt zusätzlich `motion.enable`, so hält der Servo-Thread die Bewegung auch ohne task an.
+  - Belegt ist das durch den VM-Fehlertest aus R580.
+  - An der Maschine war es schon vor dem Merge eingetragen (`net estop-ext => motion.enable`). Der physische Not-Halt-Test um 17:13:53 bestand.
+  - `test_estop_chain_hal.py` sichert die ausgelieferte HAL.
+- **Die drei UI-Wünsche des Operators:**
+  - Das Kamerafenster bleibt im Viewer, in Lage und Höhe.
+  - Die Tool-Sektion ist auf 360 px begrenzt.
+  - Die Werkzeugtabelle trägt das Sprung-Symbol.
+
+**Offene Live-Prüfungen aus dem Gate:**
+- **`perf-matrix`, ausgelöst durch `lcnc_webui.hal`:** Die Änderung ist eine einzige `net`-Zeile ohne Schleife und ohne Takt. Die Perf-Matrix an der Maschine bestand heute an `c995436a`, und die Zeile liegt dort seit dem Not-Halt-Test.
+- **`camera-machine`, ausgelöst durch `CameraPip.vue`:** Geändert ist nur die Begrenzung im Browser; der Stream-Pfad ist unverändert. Geschuldet ist ein Blick an der Maschine nach dem Update: Kamerafenster öffnen, Browser verkleinern.
+
+**Was sich an der Maschine beim nächsten Update ändert:**
+- Das Kamerafenster bleibt beim Verkleinern des Browsers sichtbar.
+- Die Tool-Sektion wird auf großen Bildschirmen nicht breiter als 360 px.
+- Der Knopf „Tool Table“ zeigt das Sprung-Symbol.
+- Dazu kommen Doku, CHANGELOG und ein Test.
+- Die Beispiel-HAL der Suite bekommt die `motion.enable`-Zeile. Die Maschinen-HAL hat sie bereits.
+- Keine Änderung an INI, HAL oder Launcher der Maschine.
+
+**Nach main geschuldet:**
+- M1–M9;
+- ruff in den Gates;
+- die Härtung von `jog-lease`;
+- der https-Satz in der Doku (Q553-1);
+- `checks-through` G1, falls er wieder rot wird.
