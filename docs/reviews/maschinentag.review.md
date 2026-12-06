@@ -16519,3 +16519,37 @@ Alle sieben geänderten Dateien der isolierten Testkopie stimmen mit dem geprüf
 - **Am N100:** die Vorschau des 21-MB-Programms selbst; MemTotal, der `seg_cap` bestimmt.
 - **Plane-Modus:** nicht gemessen.
 - **Benannte Grenze:** Eine Seite, die eine Ungültigkeitsmeldung nie empfing, kann sie nicht rekonstruieren.
+
+## Claude · Nach main · M6: das Wegfahren vom Softlimit kriecht · Anfrage R592 · 6. Dezember 2026
+
+M1 ist gemergt (development `848ceaf3`, Eintrag oben). Jetzt M6. Branch `feat/m6-slow-moveoff` (Worktree `~/lcnc-suite-m6`), Kopf **`1f71d47b`** auf `848ceaf3`, vier Commits.
+
+**Befund (Maschinentag, 5. Dezember):** Der Schritt beim Wegfahren lief mit der Geschwindigkeit des Jog-Reglers, also 50 mm/s: 1,5 mm in etwa 0,09 s, ein Ruck.
+
+**Operator (6. Dezember):** fest **2 mm/s bzw. 2 °/s**, bei Inch umgerechnet, nie über dem Regler („ja in ordnung für den moment“); dazu der erlaubte Weg-Knopf in amber.
+
+**Gateway:**
+- `soft_limit.creep_speed(requested, angular, linear_units, angular_units)` = min(Regler, 2 mm/s · `linear_units` bzw. 2 °/s · `angular_units`). Die Einheiten von STAT sind Maschineneinheiten je mm bzw. je Grad.
+- Nicht gelesene Einheiten, eine Nicht-Geschwindigkeit (0, NaN) oder Einheiten ≤ 0 führen zur Ablehnung, mit dem Grund `UNITS_UNREAD`: „X units unread — wait for status“.
+- Der Einstieg des Wegfahrens (`gateway.py`) übergibt diese Geschwindigkeit an `_sl_write`. Gehaltenes Wegfahren und Schritt laufen über denselben Weg.
+
+**Seite:** `jointJog.isMoveOffDirection` und `JogStrip.dirVariant`. Der eine zugelassene Start, also die Weg-Richtung der markierten Achse, hat die Variante `warn` (amber), wie das Joggen vor dem Referenzieren. Alle anderen Knöpfe behalten ihr Aussehen. Die Diagonalen bleiben bei `jogVariant`.
+
+**Nachweise:**
+- **Unit, `test_soft_limit` `TestCreepSpeed`:** Deckel; ein langsamerer Regler bleibt; Inch (2/25,4); Winkelachse; Ablehnungen.
+- **Gateway, `test_sl_gateway`:**
+  - Die bisherigen Schritt-Fälle erwarten jetzt 2,0 statt 5,0.
+  - Neu: Regler 1,0 bleibt 1,0; Inch-Maschine 2/25,4; Einheiten nicht gelesen → Ablehnung, nichts geschrieben.
+- **Seite:** `jointJog.test` (`isMoveOffDirection`, 6 Fälle). `soft-limit.spec`: X+ hat `warn`, X− und Z+ nicht.
+- **Nativ an der LAN-Sim, Variante `sl`** ([Bericht](maschinentag.r592.native-sl.json)), **PASS 15/15**, Rückgabe der LAN-Sim complete:
+  - Neu ist **`sl-creep`**: gehalten bei **Regler 10 mm/s**, losgelassen nach 0,3 s, **0,650 mm gefahren**. Ohne Deckel wäre der ganze Schritt von 1,4 mm durch gewesen. Ende `stopped` mit Nachweis, der Zustand steht weiter.
+  - Die übrigen 14 Fälle (held-updates, release-midway, abort, refusals, frozen-clock, step-max, slow-stop, eoffset …) sind unverändert grün. Sie halten mit höchstens 2 mm/s, die neue Grenze verändert sie also nicht.
+  - Zwei erste Läufe scheiterten an meinem neuen Fall, nicht am Produkt: Die Lease-Nummern des Treibers müssen steigen, eine Nummer unter einer schon benutzten ist eine abgelaufene Geste. Jetzt läuft `sl-creep` zuletzt, mit Lease 25.
+- ruff, pyright 0, Selektor, Inventar; Unit 3834/3834.
+- **Round-Gate an `1f71d47b`:** PASS ([Bericht](maschinentag.r592.m6-round-gate.json)), `uncommitted 0`: unit-light 3740/3740, Backend PASS, Browser 597/597 (Auswahl), Firefox-Kern 106/106.
+
+**Für den Operator:** Bei 2 mm/s dauert ein Wegfahren von 1–2 mm etwa eine Sekunde. Ein kurzes Antippen beendet es vorzeitig (`stopped`, der Zustand steht weiter). Also **halten, bis die Achse steht**. Das kommt in die Mitteilung nach dem Merge.
+
+**Geschuldet:** ein Blick an der Maschine: Achse von Hand über das Limit schieben, mit Halten wegfahren.
+
+**Frage Q-M6a:** Ist M6 so mergefähig?
