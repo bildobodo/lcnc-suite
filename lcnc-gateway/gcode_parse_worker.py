@@ -100,6 +100,12 @@ def progress(k: int = 1) -> None:
     _PROG[1] += k
 
 
+# the long limit checks in gateway_util witness through the same count
+# (R585 MT-I93: the world / TRSRN inverse-kinematics samples)
+import gateway_util as _gateway_util  # noqa: E402
+_gateway_util.PROGRESS_HOOK = progress
+
+
 def _report(stop: threading.Event, interval: float) -> None:
     last = _PROG[1]
     while not stop.wait(interval):

@@ -19,6 +19,19 @@ import hmac
 from urllib.parse import urlsplit
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+#: M1 (machine day 2026-12-05, Codex R585 MT-I93): a progress witness the
+#: preview worker installs (gcode_parse_worker.progress) so its long
+#: limit checks — the world / TRSRN inverse-kinematics samples — prove they
+#: compute. None everywhere else: _progress does nothing.
+PROGRESS_HOOK: Optional[Callable[[int], None]] = None
+
+
+def _progress(k: int = 1) -> None:
+    hook = PROGRESS_HOOK
+    if hook is not None:
+        hook(k)
+
+
 
 # File-upload allow-list. Lives here (not gateway.py) so validate_extension is
 # self-contained and testable.
@@ -3974,6 +3987,7 @@ def check_limit_violations_world(segments, limits, kins_cfg, unit_scale=1.0,
     jmin = [0.0] * 5
     jmax = [0.0] * 5
     for sg in segments:
+        _progress()
         lineno, start, end, tlo = sg[0], sg[1], sg[2], sg[3]
         seq = _segment_seq(sg, 4)
         scope = scope_of(seq) if scope_of is not None and seq is not None else None
@@ -4077,6 +4091,7 @@ def _check_limit_violations_trsrn_scalar(segments, limits, kins_cfg, unit_scale=
     jmin = [0.0] * 6
     jmax = [0.0] * 6
     for sg in segments:
+        _progress()
         lineno, start, end, tlo, ktype, frame = sg[0], sg[1], sg[2], sg[3], sg[4], sg[5]
         seq = _segment_seq(sg, 6)
         scope = scope_of(seq) if scope_of is not None and seq is not None else None
@@ -4333,12 +4348,31 @@ def check_limit_violations_trsrn(segments, limits, kins_cfg, unit_scale=1.0,
     records, total = _limit_records(worst, hits, max_report)
     return records, total, unchecked
 
+_TRSRN_CHUNK = 20_000
+
+
 def _trsrn_joint_extremes(keep, params0, unit_scale, rot_step_deg):
     """Per trsrn non-identity segment (type 1/2 with a frame where type 2):
     the (n, 6) joint minima and maxima over its rotary-subdivided samples
     (the trt/client 4-degree rule, cap 256) through the vectorized inverse
     twin, plus the (n, 6) unknown-start mask. Shared by the per-line
-    checker and the per-segment outside flags (2026-09-12)."""
+    checker and the per-segment outside flags (2026-09-12). In pieces of
+    _TRSRN_CHUNK segments, each a progress witness (M1, R585 MT-I93): one
+    numpy block over every sample of a large program was a long silence;
+    the pieces are independent, so the result is the same."""
+    import numpy as np
+    if len(keep) <= _TRSRN_CHUNK:
+        out = _trsrn_joint_extremes_piece(keep, params0, unit_scale, rot_step_deg)
+        _progress()
+        return out
+    parts = []
+    for i in range(0, len(keep), _TRSRN_CHUNK):
+        parts.append(_trsrn_joint_extremes_piece(keep[i:i + _TRSRN_CHUNK], params0, unit_scale, rot_step_deg))
+        _progress()
+    return tuple(np.concatenate([p[k] for p in parts]) for k in range(3))
+
+
+def _trsrn_joint_extremes_piece(keep, params0, unit_scale, rot_step_deg):
     import numpy as np
     n = len(keep)
     end, start, unknown, tlo = _segment_arrays(keep, 6)
@@ -4433,6 +4467,7 @@ def world_segment_outside_flags(segments, limits, kins_cfg, unit_scale=1.0,
     if not bounds:
         return out
     for k, (_lineno, start, end, tlo) in enumerate(segments):
+        _progress()
         start, _unknown = _fill_unknown_start(start, end)
         rotd = max(abs(end[i] - start[i]) for i in (3, 4, 5))
         steps = min(256, max(1, math.ceil(rotd / rot_step_deg)))
@@ -6564,6 +6599,7 @@ def _check_limit_violations_scalar(segments, limits, unit_scale: float = 1.0,
     worst = {}  # (line, axis, scope) -> [value, limit, kind]
     hits = {}   # (line, axis, scope) -> the violating segments' seqs
     for sg in segments:
+        _progress()
         lineno, start, end, tlo = sg[0], sg[1], sg[2], sg[3]
         seq = _segment_seq(sg, 4)
         scope = scope_of(seq) if scope_of is not None and seq is not None else None

@@ -89,6 +89,28 @@ class TestRunWitnessed(unittest.TestCase):
         """), b"c" * (4 << 20), stall_s=5.0, poll_s=0.05)
         self.assertEqual((rc, len(out), len(err)), (0, 8 << 20, 1 << 20))
 
+    def test_a_closed_witness_end_is_no_end_of_the_worker(self):
+        # R585 MT-I94 A: the child closes its witness end and keeps running —
+        # its deadline stays; the process decides
+        t0 = time.monotonic()
+        with self.assertRaises(ParseStalled):
+            run_witnessed(_fake("""
+                w("PHASE\\tread")
+                os.close(fd)
+                time.sleep(30)
+            """), b"ctx", stall_s=0.3, poll_s=0.05)
+        self.assertLess(time.monotonic() - t0, 5.0)
+
+    def test_a_failed_spawn_leaves_no_descriptor(self):
+        # R585 MT-I94 B: every descriptor from pipe() on is the runner's
+        def fds():
+            return len(os.listdir("/proc/self/fd"))
+        before = fds()
+        for _ in range(8):
+            with self.assertRaises(OSError):
+                run_witnessed(["/nonexistent/worker"], b"", stall_s=1.0)
+        self.assertEqual(fds(), before)
+
     def test_the_work_bounds_ride_the_environment(self):
         rc, out, _err, _tr = run_witnessed(_fake("""
             sys.stdout.write(os.environ["LCNC_PREVIEW_WORK_BOUNDS"])
@@ -97,26 +119,79 @@ class TestRunWitnessed(unittest.TestCase):
 
 
 class TestSegCapForRam(unittest.TestCase):
-    def test_half_the_memory_at_the_measured_bytes_per_segment_never_below_the_floor(self):
+    def test_half_the_memory_at_the_measured_bytes_per_segment_never_above_it(self):
         import tempfile
-        from bulk_pipeline import SEG_CAP_FLOOR, SEG_BYTES, seg_cap_for_ram
+        from bulk_pipeline import SEG_BYTES, SEG_CAP_UNKNOWN_MEM, seg_cap_for_ram
         with tempfile.NamedTemporaryFile("w", suffix=".meminfo", delete=False) as f:
             f.write("MemFree: 1 kB\nMemTotal:       16000000 kB\n")
         self.assertEqual(seg_cap_for_ram(f.name), int(16000000 * 1024 * 0.5 / SEG_BYTES))
-        with open(f.name, "w") as g:
-            g.write("MemTotal: 2000000 kB\n")
-        self.assertEqual(seg_cap_for_ram(f.name), SEG_CAP_FLOOR, "a small machine: the floor")
+        for kb in (2 * 1024 * 1024, 4 * 1024 * 1024):          # 2 GiB, 4 GiB (Codex R585 MT-I96)
+            with open(f.name, "w") as g:
+                g.write(f"MemTotal: {kb} kB\n")
+            cap = seg_cap_for_ram(f.name)
+            self.assertLessEqual(cap * SEG_BYTES, kb * 1024 * 0.5, f"{kb} kB: within half the memory")
         os.unlink(f.name)
-        self.assertEqual(seg_cap_for_ram("/nonexistent/meminfo"), SEG_CAP_FLOOR)
+        self.assertEqual(seg_cap_for_ram("/nonexistent/meminfo"), SEG_CAP_UNKNOWN_MEM, "unknown memory: named, small")
+
+
+class TestLimitCheckWitnesses(unittest.TestCase):
+    """R585 MT-I93: the world / TRSRN limit checks prove they compute — a
+    witness per segment of their Python loops, per piece of the vectorized
+    TRSRN extremes; the pieces give the block's result."""
+
+    TRT = {"type": "xyzac-trt", "identity_first": True, "params": {"y_offset": 20.0, "z_offset": 10.0}}
+    TRSRN = {"type": "xyzacb-trsrn", "identity_first": False,
+             "params": {"nut_angle": 55.0, "y_pivot": 50.0, "z_pivot": 120.0, "x_offset": 0.0, "y_offset": 0.0,
+                        "y_rot_axis": -1000.0, "z_rot_axis": -2000.0}}
+
+    def setUp(self):
+        import gateway_util
+        self.gu = gateway_util
+        self.ticks = 0
+
+        def hook(k):
+            self.ticks += k
+        gateway_util.PROGRESS_HOOK = hook
+
+    def tearDown(self):
+        self.gu.PROGRESS_HOOK = None
+
+    def test_the_world_check_and_its_flags_witness_each_segment(self):
+        nine = lambda x, c: (x, 10.0, 30.0, 0.0, 0.0, c, 0.0, 0.0, 0.0)  # noqa: E731
+        segs = [(i, nine(20.0, 0.0), nine(20.0, 90.0), None) for i in range(7)]
+        self.gu.check_limit_violations_world(segs, {"X": (-21.0, 21.0)}, self.TRT)
+        self.assertEqual(self.ticks, 7)
+        self.ticks = 0
+        self.gu.world_segment_outside_flags(segs, {"X": (-21.0, 21.0)}, self.TRT)
+        self.assertEqual(self.ticks, 7)
+
+    def test_the_trsrn_extremes_in_pieces_equal_the_block(self):
+        import numpy as np
+        start = (1300.0, -200.0, -1300.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        segs = []
+        for i in range(25):
+            end = (1300.0 + i, -200.0, -1300.0, 0.0, -40.855 + i, 130.245 - i, 0.0, 0.0, 0.0)
+            segs.append((i, start, end, (0.0, 0.0, 100.0), 1, None))
+        params0 = {k: float(v) for k, v in self.TRSRN["params"].items()}
+        whole = self.gu._trsrn_joint_extremes_piece(segs, params0, 1.0, 4.0)
+        old = self.gu._TRSRN_CHUNK
+        self.gu._TRSRN_CHUNK = 4
+        try:
+            pieces = self.gu._trsrn_joint_extremes(segs, params0, 1.0, 4.0)
+        finally:
+            self.gu._TRSRN_CHUNK = old
+        for a, b in zip(whole, pieces):
+            np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+        self.assertEqual(self.ticks, 7, "one witness per piece of four (25 segments)")
 
 
 class TestParseCapOf(unittest.TestCase):
     def test_the_bound_in_words_never_a_diagnosis(self):
         self.assertIsNone(parse_cap_of(None))
         self.assertIsNone(parse_cap_of(b"parse failed: x\n"))
-        self.assertEqual(parse_cap_of(b"x\n__CAP__\tsegs\t20000000\n"), "path over 20000000 segments")
+        self.assertEqual(parse_cap_of(b"x\n__CAP__\tsegs\t20000000\n"), "path over 20000000 segments (this machine's preview memory)")
         self.assertEqual(parse_cap_of(b"__CAP__\tquiet\t120\t241337\n"), "no new path in 120 read checks (241 s)")
-        for msg in ("path over 20000000 segments", "no new path in 120 read checks (241 s)"):
+        for msg in ("path over 20000000 segments (this machine's preview memory)", "no new path in 120 read checks (241 s)"):
             self.assertNotIn("loop", msg)
 
 
@@ -285,7 +360,17 @@ class TestFailedAttempt(unittest.TestCase):
         self.rc, self.err = 3, b"__CAP__\tsegs\t20000000\nparse failed: ParseCapReached: x\n"
         self.refresh()
         self.assertEqual((self.b.failed_attempt["why"], self.b.failed_attempt["detail"]),
-                         ("cap", "path over 20000000 segments"))
+                         ("cap", "path over 20000000 segments (this machine's preview memory)"))
+
+    def test_a_worker_that_did_not_run_is_a_failure_too(self):
+        # R585 MT-I94 B: a start / pipe error is the attempt's failure — the
+        # same automatic start is not tried again
+        self.rc = OSError("spawn failed")
+        for reason in ("file", "file", "wcsoff:G54:z"):
+            self.refresh(reason)
+        self.assertEqual(self.calls, 1)
+        self.assertEqual((self.b.failed_attempt["why"], self.b.failed_attempt["detail"]),
+                         ("failed", "the parse worker did not run (OSError)"))
 
     def test_a_publication_or_an_unload_clears_it(self):
         self.refresh()

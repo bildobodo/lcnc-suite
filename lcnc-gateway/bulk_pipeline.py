@@ -110,6 +110,9 @@ def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optio
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, pass_fds=(w,), env=env)
+    except BaseException:
+        os.close(r)                   # every descriptor from pipe() on is ours (R585 MT-I94 B)
+        raise
     finally:
         os.close(w)
     if on_spawn is not None:
@@ -142,18 +145,30 @@ def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optio
     t0 = last = clock()
     buf = b""
     stalled: Optional[float] = None
+    open_r = True
     try:
         while True:
-            ready, _, _ = select.select([r], [], [], poll_s)
-            if ready:
-                chunk = os.read(r, 4096)
-                if not chunk:
-                    break                      # every write end closed: the worker ended
-                buf += chunk
-                *lines, buf = buf.split(b"\n")
-                for ln in lines:
-                    if tracker.feed(ln.decode(errors="replace")):
-                        last = clock()
+            if open_r:
+                ready, _, _ = select.select([r], [], [], poll_s)
+                if ready:
+                    chunk = os.read(r, 4096)
+                    if not chunk:
+                        # the witness end closed — no proof the worker ended
+                        # (R585 MT-I94 A): its deadline stays, the process decides
+                        open_r = False
+                    else:
+                        buf += chunk
+                        *lines, buf = buf.split(b"\n")
+                        for ln in lines:
+                            if tracker.feed(ln.decode(errors="replace")):
+                                last = clock()
+            else:
+                try:
+                    proc.wait(timeout=poll_s)
+                except subprocess.TimeoutExpired:
+                    pass
+            if proc.poll() is not None and not open_r:
+                break                          # ended, and its witnesses read to the end
             now = clock()
             if now - last > stall_s:
                 stalled = now - last
@@ -161,9 +176,7 @@ def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optio
                 break
     finally:
         os.close(r)
-    proc.wait()
-    for t in threads:
-        t.join()
+    _reap(proc, threads)
     stderr = b"".join(err)
     if stalled is not None:
         raise ParseStalled(tracker.phase, stalled, clock() - t0, stderr)
@@ -175,24 +188,34 @@ def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optio
 #: segments (super_heavy, 33 MB), 1.88 GB at 1.18 M (perfmatrix-big, 40 MB)
 #: — about 1.6 KB each.
 SEG_BYTES = 1600
-#: never below this many segments (the largest measured program: 1.35 M)
-SEG_CAP_FLOOR = 1_500_000
+#: the bound when this machine's memory cannot be read: named, and small
+SEG_CAP_UNKNOWN_MEM = 500_000
 
 
 def seg_cap_for_ram(meminfo: str = "/proc/meminfo") -> int:
-    """The stored-segment bound for THIS machine (M1): half its memory at
-    SEG_BYTES per segment, never below SEG_CAP_FLOOR. Unreadable memory: the
-    floor (said in the trace)."""
+    """The stored-segment bound for THIS machine (M1, R585 MT-I96): half its
+    memory at SEG_BYTES per segment — never above that budget, so a small
+    machine gets a small bound (its message names the bound). Memory not
+    readable (MemTotal, then sysconf): SEG_CAP_UNKNOWN_MEM, said in the trace
+    — never a large bound taken as proven."""
+    total: Optional[int] = None
     try:
         with open(meminfo) as f:
             for ln in f:
                 if ln.startswith("MemTotal:"):
                     total = int(ln.split()[1]) * 1024
-                    return max(SEG_CAP_FLOOR, int(total * 0.5 / SEG_BYTES))
+                    break
     except (OSError, ValueError, IndexError):
-        pass
-    _trace.emit("gcode.seg_cap_floor", level="warn", why="MemTotal not readable")
-    return SEG_CAP_FLOOR
+        total = None
+    if total is None and meminfo == "/proc/meminfo":
+        try:
+            total = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, ValueError, AttributeError):
+            total = None
+    if not total:
+        _trace.emit("gcode.seg_cap_memory_unknown", level="warn", seg_cap=SEG_CAP_UNKNOWN_MEM)
+        return SEG_CAP_UNKNOWN_MEM
+    return int(total * 0.5 / SEG_BYTES)
 
 
 def parse_cap_of(stderr: Optional[bytes]) -> Optional[str]:
@@ -205,7 +228,7 @@ def parse_cap_of(stderr: Optional[bytes]) -> Optional[str]:
         if ln.startswith("__CAP__\t"):
             f = ln.split("\t")
             if len(f) >= 3 and f[1] == "segs":
-                return f"path over {f[2]} segments"
+                return f"path over {f[2]} segments (this machine's preview memory)"
             if len(f) >= 4 and f[1] == "quiet":
                 try:
                     secs = round(int(f[3]) / 1000)
@@ -214,6 +237,21 @@ def parse_cap_of(stderr: Optional[bytes]) -> Optional[str]:
                 return (f"no new path in {f[2]} read checks"
                         + (f" ({secs} s)" if secs is not None else ""))
     return None
+
+
+def _reap(proc, threads, bound_s: float = 10.0) -> None:
+    """End a worker run in bounded time (R585 MT-I94 A): wait for the
+    process, kill it when it outlives the bound, and join the pipe threads
+    with a bound — a descendant holding a pipe is traced, never waited for."""
+    try:
+        proc.wait(timeout=bound_s)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=bound_s)
+    for t in threads:
+        t.join(timeout=bound_s)
+        if t.is_alive():
+            _trace.emit("gcode.worker_pipe_held", level="warn", thread=t.name)
 
 
 def ctx_digest(ctx: Optional[dict]) -> Optional[str]:
@@ -1383,6 +1421,15 @@ class BulkPipeline:
                             ran_s=round(e.ran_s, 1), expected_ms=expected_ms,
                             stderr_tail=e.stderr.decode(errors="replace")[-240:])
                 _failed("stalled", f"no progress for {round(e.silent_s)} s ({e.phase or 'start'})")
+                return
+            except Exception as e:
+                # the worker did not start or its pipes failed (R585 MT-I94
+                # B): the same attempt is no new start for any edge
+                if self.cancel_reason is not None:
+                    return
+                _trace.emit("gcode.parse_worker_unrun", level="warn", job=_job, file=filepath,
+                            exc=type(e).__name__, msg=str(e)[:200])
+                _failed("failed", f"the parse worker did not run ({type(e).__name__})")
                 return
             t_communicated = time.monotonic()
             # the parse call's own bounds, whatever became of it (a cancelled
