@@ -1,0 +1,72 @@
+
+Running 10 tests using 1 worker
+
+[1A[2K(node:1826758) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1826758) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/10] [e2e] › e2e/preview-failed.spec.ts:11:1 › a failed preview: the banner names the bound and the way out, the protocol has it once
+[1A[2K[2/10] [e2e] › e2e/preview-failed.spec.ts:31:1 › a running re-parse outranks the standing failure line
+[1A[2K[3/10] [e2e] › e2e/preview-failed.viewer.spec.ts:12:1 › a failed re-parse keeps the old path stale and the simulation closed
+[1A[2K[4/10] [e2e] › e2e/preview-failed.viewer.spec.ts:53:1 › a failure ends a running simulation of the old publication (R586 MT-I95 A)
+[1A[2K[5/10] [e2e] › e2e/preview-failed.viewer.spec.ts:81:1 › old bytes still on screen stay invalid while the replacement fetches, and when its download fails (Codex R587)
+[1A[2K[6/10] [e2e] › e2e/preview-failed.viewer.spec.ts:127:1 › a verify-same bound to the shown version makes it current again (Codex R587)
+[1A[2K[7/10] [e2e] › e2e/r588-review.spec.ts:34:1 › R588: a failed refresh stops a simulation already playing
+[1A[2K[8/10] [e2e] › e2e/r588-review.spec.ts:51:1 › R588: allowing a retry does not validate the old publication
+[1A[2K[9/10] [e2e] › e2e/r588-review.spec.ts:69:1 › R588: a new server publication cannot validate old bytes still on screen
+[1A[2K[10/10] [e2e] › e2e/r588-review.spec.ts:106:1 › R588: a replacement adopted before the next status is not poisoned by the previous failure
+[1A[2K  1) [e2e] › e2e/r588-review.spec.ts:106:1 › R588: a replacement adopted before the next status is not poisoned by the previous failure 
+
+    Error: successful replacement 587 must be current after the old error clears
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      121 |   const after={basis:await f.basis(),disabled:await f.sim.isDisabled()};
+      122 |   await info.attach('replacement-after-clean-status',{body:JSON.stringify(after),contentType:'application/json'});
+    > 123 |   expect.soft(after.basis?.stale,'successful replacement 587 must be current after the old error clears').toBe(false);
+          |                                                                                                           ^
+      124 |   expect.soft(after.disabled,'the old failure must not permanently close simulation of a successful replacement').toBe(false);
+      125 | });
+      126 |
+        at /tmp/r588-review/tree/lcnc-webui/e2e/r588-review.spec.ts:123:107
+
+    Error: the old failure must not permanently close simulation of a successful replacement
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      122 |   await info.attach('replacement-after-clean-status',{body:JSON.stringify(after),contentType:'application/json'});
+      123 |   expect.soft(after.basis?.stale,'successful replacement 587 must be current after the old error clears').toBe(false);
+    > 124 |   expect.soft(after.disabled,'the old failure must not permanently close simulation of a successful replacement').toBe(false);
+          |                                                                                                                   ^
+      125 | });
+      126 |
+        at /tmp/r588-review/tree/lcnc-webui/e2e/r588-review.spec.ts:124:115
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r588-review-R588-a-replace-b6baf-ned-by-the-previous-failure-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r588-review-R588-a-replace-b6baf-ned-by-the-previous-failure-e2e/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r588-review-R588-a-replace-b6baf-ned-by-the-previous-failure-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r588-review-R588-a-replace-b6baf-ned-by-the-previous-failure-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r588-review.spec.ts:106:1 › R588: a replacement adopted before the next status is not poisoned by the previous failure 
+  9 passed (21.7s)

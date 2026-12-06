@@ -1,0 +1,73 @@
+{
+  "request": "R588",
+  "date": "2026-12-06",
+  "verdict": "findings",
+  "base": "06a653b3e83c447cc5211de052ae5d34cb6f6d03",
+  "head": "d3b21fbf9903f2d68d3b667beeda36dd720337d0",
+  "document_head_at_request": "7d5ebf07800c39fe24066a9e42780eb9a5a0ba73",
+  "candidate_worktree": "/home/cnc/lcnc-suite-m1",
+  "isolated_tree": "/tmp/r588-review/tree",
+  "setup": "git archive d3b21fbf; candidate node_modules symlink and Python venv; pytest -p conftest -p no:cacheprovider; no product edits",
+  "backend": {
+    "tests": 162,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "unit": {
+    "numTotalTests": 75,
+    "numPassedTests": 75,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser": {
+    "startTime": "2026-12-06T11:11:11.625Z",
+    "duration": 21707.238,
+    "expected": 9,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "browser_meaning": "Six candidate cases and the three independent R587 cases pass; one new ordering case fails on two behavioral assertions. No setup failure or retry.",
+  "probe_changes_from_R587": "Paths/round/file label updated; previous failure, retry and held/failed-download probes unchanged in behavior. Added publication 587 adopted before status clears failure of 586, then clean status with fully bound origin 587.",
+  "ordering_evidence": {
+    "gateway.py": "status envelope samples failure fields at 18162ff; await ws_send_measured at 18302; newest bulk version and origin read for viewer_gcode_ready at 18387ff",
+    "scope": "Code-supported interleaving tested with explicit browser frames; not a measured occurrence on the live controller"
+  },
+  "gate_read": {
+    "file": "maschinentag.r588.m1-round-gate.json",
+    "head": "d3b21fbf9903f2d68d3b667beeda36dd720337d0",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "sha256": "43907068d1d681fe46c033d7552695712e540e950be53626426a7c3c359ba70f"
+  },
+  "heavy_lock": {
+    "path": "/home/cnc/claude-work/live-tier/heavy.lock",
+    "owners": [
+      "codex-r588-python",
+      "codex-r588-browser"
+    ],
+    "all_runs_ended": true
+  },
+  "limits": [
+    "No machine commands, service changes, merge or full gate rerun",
+    "No new native/Plane/N100 measurement",
+    "No claim of machine-side Start authorization bypass"
+  ],
+  "changed_source_sha256_all_match_candidate": {
+    "docs/architecture/scrub-and-run.md": "04d8cd8c7b35cc76b5dabd5b68473957f5ec3e24f08462e3ac4e5505541ad9df",
+    "docs/inventory/funktionen.md": "ccbbd3a8ccadf78e1c92fa5b75c16663e419935facc83bec08dc3b6158d713db",
+    "lcnc-gateway/bulk_pipeline.py": "8f94fc1a3864d6fdc86ea61d5ab88be04d4e0e47d17cff5e66238b2caeeff296",
+    "lcnc-gateway/gateway.py": "b7c2f829abac8672f5462a29e50c8c19621068c055f46f4f6853ae387a70714d",
+    "lcnc-gateway/test_bulk_pipeline.py": "6e835956097a2104d59f0b5b97309f5484a8a46f4ce7b0a7f0ab214ed6b2de99",
+    "lcnc-gateway/ws_fanout.py": "5842f7ee993a048170e303960f98372473c4f7d33597b5a93fa127bda0e6dece",
+    "lcnc-webui/e2e/preview-failed.viewer.spec.ts": "92e6699773685f3d489967ee4e52fab5efa08a4d787c3d824b1955ab95cc1468",
+    "lcnc-webui/src/lcncWs.exports.test.ts": "137cde4611e98a2dbbfcf5b0cd2e43e870b91ae4af1bf6cdc3f67b09e7953f4a",
+    "lcnc-webui/src/lcncWs.ts": "26b286ef21477ffb931751a6b91d99a98cc5542428de051a77979d7aadc99b6e",
+    "lcnc-webui/src/previewValidity.test.ts": "e804c112e35940074fad40598ee331f5277c904142f571d22ae12162f411d921",
+    "lcnc-webui/src/previewValidity.ts": "af30463fb98876bbf3afc9bde280402368dcce2cd686ceebbc18da5835e5ca12",
+    "lcnc-webui/src/ws/statusStore.ts": "02fbf8edfc18151cfbf9196ff72229ca3b35ba1881e72d119f8b8a2e2fedb5d9",
+    "scripts/inventory/atoms.py.json": "ef31d500c71af1d6cd402960dab2d60a7c53338bff25565cb81a21854c9dd2a8",
+    "scripts/inventory/functions.json": "05d3ffae1e3d3b222a022656dc07ca31d402aa0f56ce88a7fe0ba190a0f56a9c"
+  }
+}

@@ -1,0 +1,116 @@
+[
+  {
+    "test": "R588: a failed refresh stops a simulation already playing",
+    "attachment": "running-after-failure",
+    "state": {
+      "first": 0.2005,
+      "last": 0.2005,
+      "checked": false,
+      "pauseShown": 0,
+      "basis": {
+        "drawn": "[\"/r588.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      }
+    }
+  },
+  {
+    "test": "R588: allowing a retry does not validate the old publication",
+    "attachment": "retry-before-publication",
+    "state": {
+      "state": {
+        "drawn": "[\"/r588.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R588: a new server publication cannot validate old bytes still on screen",
+    "attachment": "replacement-pending",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r588.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R588: a new server publication cannot validate old bytes still on screen",
+    "attachment": "replacement-failed",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r588.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R588: a replacement adopted before the next status is not poisoned by the previous failure",
+    "attachment": "replacement-before-status",
+    "state": {
+      "drawn": "[\"/r588.ngc\",587,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+      "want": null,
+      "behind": false,
+      "stale": true,
+      "hold": "free",
+      "held": false,
+      "checkHeld": false,
+      "mode": "programmed",
+      "wantMode": "programmed",
+      "admission": "no parse"
+    }
+  },
+  {
+    "test": "R588: a replacement adopted before the next status is not poisoned by the previous failure",
+    "attachment": "replacement-after-clean-status",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r588.ngc\",587,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  }
+]
