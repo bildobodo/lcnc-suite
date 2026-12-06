@@ -2476,7 +2476,7 @@ def preview_hold_reasons(*, unloading: bool, skip_quiet: bool, busy: List[str], 
 
 
 def preview_file_edge_action(file_changed, reparse_pending, refresh_running, inflight,
-                             active_file, cur_mtime):
+                             active_file, cur_mtime, failed_hold=False):
     """What the poll loop's file/reparse edge does this tick (pure).
 
     Returns "schedule" (start a parse now), "cancel:file" (the running
@@ -2492,6 +2492,12 @@ def preview_file_edge_action(file_changed, reparse_pending, refresh_running, inf
     delivered a preview on the acceptance run."""
     if not active_file:
         return None
+    if failed_hold:
+        # M1 (MT583-02 / R584 rest A): a failed attempt of this program at
+        # this file time still stands on the LIVE inputs — the file edge is
+        # no new attempt (one failure, one attempt); an operator Reparse
+        # (reparse_pending) still asks
+        file_changed = False
     if not (file_changed or reparse_pending):
         return None
     if not refresh_running:

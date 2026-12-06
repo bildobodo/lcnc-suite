@@ -104,7 +104,9 @@ class TheIdentityEdge(unittest.TestCase):
         src = inspect.getsource(gateway._status_poller)
         self.assertIn("preview_file_changed(st.active_file, _cur_mtime, _bulk.last_file, _bulk.last_mtime,\n"
                       "                                                _pid, _bulk.published_program)", src)
-        self.assertIn("_bulk.inflight, st.active_file if st.program_id else None, _cur_mtime)", src)
+        # (the failed-attempt hold follows as its own keyword — M1)
+        self.assertIn("_bulk.inflight, st.active_file if st.program_id else None, _cur_mtime,\n"
+                      "                failed_hold=", src)
 
 
 def _pipeline(tmp: str, admit=None):

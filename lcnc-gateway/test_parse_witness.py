@@ -185,6 +185,15 @@ class TestLimitCheckWitnesses(unittest.TestCase):
         self.assertEqual(self.ticks, 7, "one witness per piece of four (25 segments)")
 
 
+class TestFileEdgeHold(unittest.TestCase):
+    def test_a_standing_failure_holds_the_file_edge_never_an_operator_reparse(self):
+        from gateway_util import preview_file_edge_action as act
+        self.assertEqual(act(True, False, False, None, "/p.ngc", 1.0), "schedule")
+        self.assertIsNone(act(True, False, False, None, "/p.ngc", 1.0, failed_hold=True))
+        self.assertEqual(act(True, True, False, None, "/p.ngc", 1.0, failed_hold=True), "schedule",
+                         "an operator Reparse still asks")
+
+
 class TestParseCapOf(unittest.TestCase):
     def test_the_bound_in_words_never_a_diagnosis(self):
         self.assertIsNone(parse_cap_of(None))
