@@ -68,4 +68,44 @@ describe("the shown publication's validity (M1, Codex R585–R590): a bound per 
       { ...none, active: "e.2", shown: v(1, "e.2") },
     ])).toEqual([true, false]);
   });
+  it("a frame without an active load keeps the memory (Fable on R590)", () => {
+    expect(verdicts([
+      { ...none, shown: v(586), failed: failedOn(586), invalid: v(586) },
+      { ...none, active: null, shown: v(586) },
+      { ...none, shown: v(586) },
+    ])).toEqual([true, false, true]);
+  });
+  it("another load's path while the active load's first parse failed is not current (the machine day's case)", () => {
+    expect(verdicts([
+      { ...none, active: "e.2", shown: v(9, "e.1") },
+      { ...none, active: "e.2", shown: v(9, "e.1"), failed: failedOn(null, "e.2") },
+      { ...none, active: "e.2", shown: v(1, "e.2") },
+    ])).toEqual([false, true, false]);
+  });
+  it("metamorphic: no inserted no-op frame flips a version at or below the bound to current", () => {
+    const seqs: ValidityInputs[][] = [
+      [{ ...none, shown: v(586), failed: failedOn(586), invalid: v(586) }, { ...none, shown: v(586) }],
+      [{ ...none, shown: v(586), failed: failedOn(587), invalid: v(587) }, { ...none, shown: v(587) }],
+      [{ ...none, failed: failedOn(587), invalid: v(587) }, { ...none, shown: v(587) }],
+    ];
+    const noops = (last: ValidityInputs): ValidityInputs[] => [
+      { ...none, shown: last.shown },                                   // a clean status
+      { ...none, active: null, shown: last.shown },                     // no active load
+      { ...none, shown: null },                                         // nothing shown
+      ...[585, 586, 587].map(n => ({ ...none, shown: v(n) })),           // any version at or below the bound
+    ];
+    for (const seq of seqs) {
+      const bound = Math.max(...seq.flatMap(i => [i.failed?.version ?? -1, i.invalid?.version ?? -1]));
+      for (const noop of noops(seq[seq.length - 1]!)) {
+        const steps = [...seq, noop, { ...none, shown: seq[seq.length - 1]!.shown }];
+        const out = run(steps);
+        out.forEach(([, bad], k) => {
+          const s = steps[k]!.shown;
+          if (steps[k]!.active && s && s.programId === "e.1" && s.version <= bound)
+            expect(bad, `${JSON.stringify(steps.map(x => [x.active, x.shown?.version]))} step ${k}`).toBe(true);
+        });
+      }
+    }
+  });
 });
+

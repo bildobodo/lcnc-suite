@@ -1044,7 +1044,15 @@ dropping its markers proves nothing on the page; the one other release is
 version at the bound — current again until a later report covers it anew.
 A load's first failed parse (version null) sets no bound: nothing shown is
 no current preview, its later first success is current; another load starts
-afresh. `shownPreviewInvalid` is the ONE rule: nothing shown while the active
+afresh — only another NON-null one (a frame without an active load keeps
+the memory); another load's path still on screen while the active load's
+attempt failed is not current either (the viewer clears it at the load
+change anyway). The gateway's level edges — the idle drift edges and the
+mid-run table edge — ask the failure marker BEFORE they schedule (the
+job-start check came after the schedule and the source hash: the file was
+hashed and `preview_refresh` flipped every debounce period); a pinned
+marker compares its own run context and seeds with the live table and
+window, so a new table change is a new attempt. `shownPreviewInvalid` is the ONE rule: nothing shown while the active
 load's attempt failed, or the shown version at or below its bound — the
 drawn path is stale, its check not current, a running simulation ends
 (playback with it) and none starts ("Preview stopped — reload to retry"),

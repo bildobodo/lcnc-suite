@@ -1110,7 +1110,8 @@ class BulkPipeline:
                 "table": table}
         return hashlib.sha256(json.dumps(body, sort_keys=True, default=repr).encode()).hexdigest()
 
-    def failed_holds(self, program_id: Optional[str], filepath: Optional[str], mtime: Optional[float]) -> bool:
+    def failed_holds(self, program_id: Optional[str], filepath: Optional[str], mtime: Optional[float],
+                     pinned: bool = False) -> bool:
         """The poller's observer (R584 rest A): does the failed attempt still
         stand for the active program as it is NOW — the same identity, file
         time and attempt key, read from the live inputs (no publication
@@ -1121,15 +1122,21 @@ class BulkPipeline:
             return False
         if fa.get("program_id") != program_id or fa.get("file") != filepath or fa.get("mtime") != mtime:
             return False
-        if fa.get("pinned"):
-            return True       # a pinned attempt's own job compares (its run's context)
+        if bool(fa.get("pinned")) != pinned:
+            return False      # another kind of attempt: its own edges decide
         now = time.monotonic()
         chk = self._failed_checked
         if chk is not None and chk[1] is fa and now - chk[0] < 1.0:
             return True       # compared within the last second (the poll runs at up to 30 Hz)
         stat = self._get_stat()
         try:
-            key = self.attempt_key(self.live_ctx(filepath, stat), self.live_seeds(stat), stat)
+            if pinned:
+                # the pinned attempt's own context and seeds (its run's), the
+                # live table and window: a new table change is a new attempt
+                pin = fa.get("pin_basis")
+                key = self.attempt_key(pin[0], tuple(pin[1]), stat) if pin is not None else None
+            else:
+                key = self.attempt_key(self.live_ctx(filepath, stat), self.live_seeds(stat), stat)
         except Exception as e:      # an input not readable: no proof of sameness
             _trace.emit("gcode.failed_attempt_unread", level="warn", exc=type(e).__name__, msg=str(e)[:200])
             key = None
@@ -1498,6 +1505,10 @@ class BulkPipeline:
                                  key=_attempt, why=why, detail=detail, job=_job, pinned=pinned)
                 if self.failed_attempt is not None:
                     self.failed_attempt["source"] = _source_at_parse
+                    if pinned:
+                        self.failed_attempt["pin_basis"] = (
+                            {k: v for k, v in ctx.items() if k not in ("verify_against", "nice")},
+                            (_seed_rot, _seed_wcs, _tlo_seed))
                 _gen_published["why"] = f"failed:{why}"
             try:
                 returncode, stdout, stderr = await asyncio.to_thread(

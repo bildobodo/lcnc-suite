@@ -7,7 +7,7 @@ import { test, expect } from "./test";
 import { encode } from "@msgpack/msgpack";
 import { ctl } from "./ctl";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
-import { fulfillPreview, publishFile, routeText, loadOf } from "./programFixture";
+import { fulfillPreview, publishFile, routeText, loadOf, loadStatus } from "./programFixture";
 
 test("a failed re-parse keeps the old path stale and the simulation closed", async ({ page, context }) => {
   const file = "/r585.ngc";
@@ -309,4 +309,30 @@ for (const showInitial of [true, false]) {
     } finally { release(); }
   });
 }
+
+test("another program's path while the new load's first parse fails is not current (the machine day's case)", async ({ page, context }) => {
+  const fileA = "/r593a.ngc", fileB = "/r593b.ngc";
+  const body = Buffer.from(encode({ file: fileA, preview_schema: 11, feed: [[0, 0, -1], [30, 0, -1]], feed_lines: [1, 2],
+    feed_seq: [1, 2], feed_tcum: new Uint8Array(new Float32Array([0, 2]).buffer), rapid: [], violations: [], violations_total: 0 }));
+  await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body }));
+  await routeText(context, "G1 X0 Y0 Z-1 F1000\nG1 X30\nM2\n");
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  await ctl({ op: "status_delta", data: { active_file: fileA, is_enabled: false, enabled: false,
+    g5x_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], g92_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
+  await publishFile(fileA, 800);
+  const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+  await expect.poll(async () => !!(await basis())?.drawn).toBe(true);
+  await expect.poll(async () => (await basis())?.stale).toBe(false);
+  const sim = page.locator(".viewerPane .scrubBar").getByRole("checkbox", { name: "Sim", exact: true });
+  // B is loaded; its first parse fails — nothing of B was ever published
+  const b = loadOf(fileB);
+  await ctl({ op: "status_delta", data: loadStatus(b), envelope: { preview_failed: { program_id: b.id,
+    file: "r593b.ngc", why: "stalled", detail: "no progress for 61 s (read)", job: 1, version: null } } });
+  await expect(page.locator(".statusBanner .bannerContent")).toContainText("Preview stopped");
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  if ((await basis())?.drawn) expect((await basis())?.stale, "A's path is not B's preview").toBe(true);
+  // no simulation of A: the bar is gone with B, or its switch closed
+  expect(await sim.count() === 0 || await sim.isDisabled(), "no simulation of another program's path").toBe(true);
+});
 

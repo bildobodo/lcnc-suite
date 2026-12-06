@@ -2374,7 +2374,10 @@ async def _status_poller():
                     _bulk.pin_unsupported)
                 # (an action only with a drift — midrun_table_action — and a
                 # "stale" one always with its reason: said for the type check)
-                if _mact == "pinned" and _mdrift:
+                if (_mact == "pinned" and _mdrift and _bulk.failed_attempt is not None
+                        and _bulk.failed_holds(st.program_id, st.active_file, _cur_mtime, pinned=True)):
+                    pass    # the pinned attempt failed on this table: no new one (M1, Fable on R590)
+                elif _mact == "pinned" and _mdrift:
                     _trace.emit("gcode.reparse_table_midrun", reason=_mdrift,
                                 tool=st.tool_number)
                     _bulk.schedule_refresh(st.active_file, "midrun:" + _mdrift,
@@ -2512,8 +2515,11 @@ async def _status_poller():
                     _drift = _ts_reason
                     _trace.emit("gcode.reparse_toolsetter", version=_ts_basis_version)
                 if _drift:
-                    if _drift_edge(st, st.active_file, _drift, _ts_reason) == "scheduled":
+                    _de = _drift_edge(st, st.active_file, _drift, _ts_reason)
+                    if _de == "scheduled":
                         _dd_decide("parse", _bulk.last_scheduled_job)
+                    elif _de == "failed":
+                        _dd_decide("none")   # no parse comes: the attempt failed on these inputs (M1)
                 elif not _dd_unsettled and _ts_hold_reason(st) is None:
                     _dd_decide("none")   # a complete evaluation: no edge (P2b-2)
             elif not st.active_file and (_bulk.last_file is not None
@@ -10282,6 +10288,18 @@ def _drift_edge(st, active_file: str, drift: str, ts_reason: Optional[str]) -> s
     if drift != "toolsetter" and _ts_hold_reason(st) is not None:
         _ts_hold_note(_ts_attempt_key(), "edge_held", drift)
         return "held"
+    # M1 (Fable on R590): a failed attempt of this program on the same live
+    # inputs still stands — the drift against the publication is that
+    # failure's, no new attempt. Asked BEFORE scheduling: the job-start check
+    # comes after the schedule and the source hash, so a level edge would
+    # hash the file and flip `preview_refresh` every debounce period.
+    if _bulk.failed_attempt is not None:
+        try:
+            _mt: Optional[float] = os.path.getmtime(active_file)
+        except OSError:
+            _mt = None
+        if _bulk.failed_holds(getattr(st, "program_id", None), active_file, _mt):
+            return "failed"
     # The specific edge ("wcsoff:G54:x", "rotary:A", "kins:type", "tlo:…") is
     # the reason the trace and the operator's banner carry — not the bare
     # "drift" it used to be.

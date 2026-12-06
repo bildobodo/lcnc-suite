@@ -16,7 +16,12 @@
 // (`preview_revalidated`) at the bound: that version is current again until
 // a later report covers it anew. A load's FIRST failed parse (version null)
 // sets no bound: while nothing is shown there is no current preview, its
-// later first success is current. Another load starts afresh.
+// later first success is current. Another load starts afresh — only
+// another NON-null one: a frame without an active load (a closed
+// connection, the load window) keeps the memory. The path of ANOTHER load
+// still on screen while the active load's attempt failed is not current
+// either: the machine day's case (the previous program drawn, the 21 MB
+// load's first parse failing).
 import { computed, ref, watch } from "vue";
 import { activeProgramId, previewFailed, previewInvalid, previewRevalidated, viewerGcode } from "./lcncWs";
 
@@ -43,7 +48,7 @@ export interface Memory {
 /** The page's memory after one status / view change. Pure. */
 export function stepMemory(prev: Memory | null, i: ValidityInputs): Memory | null {
   const active = i.active;
-  if (!active) return null;
+  if (!active) return prev;                                   // no load named: keep what is known
   const m: Memory = prev && prev.programId === active ? { ...prev } : { programId: active, bound: null, revalidated: null };
   const report = (v: number) => {
     if (m.bound === null || v > m.bound) m.bound = v;
@@ -62,9 +67,11 @@ export function stepMemory(prev: Memory | null, i: ValidityInputs): Memory | nul
 /** Is the shown publication not current? Pure. */
 export function shownInvalidNow(m: Memory | null, i: ValidityInputs): boolean {
   if (!i.active) return false;
-  if (!i.shown) return i.failed?.programId === i.active;     // nothing shown: no current preview while it failed
+  // nothing of the active load shown (nothing, or another load's path):
+  // no current preview while the active load's attempt failed
+  if (!i.shown || i.shown.programId !== i.active) return i.failed?.programId === i.active;
   const s = i.shown;
-  if (s.programId !== i.active || !m || m.programId !== i.active || m.bound === null) return false;
+  if (!m || m.programId !== i.active || m.bound === null) return false;
   if (s.version > m.bound) return false;                      // a later replacement: current
   return !(m.revalidated !== null && s.version === m.revalidated);
 }

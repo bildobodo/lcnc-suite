@@ -262,6 +262,67 @@ class TestFileEdgeHold(unittest.TestCase):
                          "an operator Reparse still asks")
 
 
+class TestEdgesAskTheMarkerFirst(unittest.TestCase):
+    """Fable on R590: the level drift edges and the mid-run table edge ask
+    the failure marker BEFORE scheduling — the job-start check came after
+    the schedule and the source hash: the file hashed and `preview_refresh`
+    flipped every debounce period after a failed drift re-parse."""
+
+    def test_a_standing_failure_holds_the_drift_edge_and_schedules_nothing(self):
+        import gateway
+        from unittest import mock
+        st = type("St", (), {"program_id": "e.5"})
+        b = mock.Mock()
+        b.failed_attempt = {"program_id": "e.5"}
+        b.failed_holds = mock.Mock(return_value=True)
+        with mock.patch.object(gateway, "_bulk", b), \
+             mock.patch.object(gateway, "_ts_hold_reason", return_value=None), \
+             mock.patch.object(gateway, "_schedule_drift_refresh", return_value=True) as sched:
+            for _ in range(5):        # five debounce periods
+                self.assertEqual(gateway._drift_edge(st, __file__, "wcsoff:G54:x", None), "failed")
+            sched.assert_not_called()
+            b.failed_holds.return_value = False      # an input changed: the marker went
+            self.assertEqual(gateway._drift_edge(st, __file__, "wcsoff:G54:x", None), "scheduled")
+            sched.assert_called_once()
+
+    def test_a_pinned_failure_holds_its_own_table_only(self):
+        import types
+        from bulk_pipeline import BulkPipeline
+        tool = types.SimpleNamespace
+        stat = types.SimpleNamespace(ini_filename=None, axis_mask=7, actual_position=[0.0] * 9, g5x_index=1,
+                                     tool_offset=[0.0] * 9, gcodes=(490,), tool_in_spindle=1,
+                                     tool_table=[tool(id=1, zoffset=10.0, diameter=6.0)], joint=None)
+        b = BulkPipeline(get_stat=lambda: stat, get_machine_units=lambda: "mm", build_wcs_rotation_patches=lambda: {})
+        ctx, seeds = {"file": "/p.ngc", "g5x_index": 1}, (None, None, None)
+        b.failed_attempt = {"program_id": "e.5", "file": "/p.ngc", "mtime": 1.0, "pinned": True, "job": 3,
+                            "key": BulkPipeline.attempt_key(ctx, seeds, stat), "pin_basis": (ctx, seeds)}
+        self.assertTrue(b.failed_holds("e.5", "/p.ngc", 1.0, pinned=True), "the same table: held")
+        self.assertFalse(b.failed_holds("e.5", "/p.ngc", 1.0), "an unpinned edge is another attempt")
+        self.assertIsNotNone(b.failed_attempt)
+        b._failed_checked = None
+        stat.tool_table = [tool(id=1, zoffset=11.0, diameter=6.0)]           # the program measured again
+        self.assertFalse(b.failed_holds("e.5", "/p.ngc", 1.0, pinned=True), "a new table: a new attempt")
+        self.assertIsNone(b.failed_attempt)
+
+
+class TestOrphanedWorker(unittest.TestCase):
+    def test_a_witness_without_a_reader_ends_the_worker(self):
+        # the worker runs in its own session (start_new_session): a gateway
+        # gone closes the read end — the next witness raises and the worker
+        # ends instead of computing on as an orphan (Fable on R590)
+        import gcode_canon
+        r, w = os.pipe()
+        os.close(r)
+        old = gcode_canon._witness_fd
+        gcode_canon.set_witness_fd(w)
+        try:
+            with self.assertRaises(BrokenPipeError):
+                gcode_canon.witness("TICK\t1\t0")
+        finally:
+            gcode_canon.set_witness_fd(old)
+            os.close(w)
+
+
 class TestParseCapOf(unittest.TestCase):
     def test_the_bound_in_words_never_a_diagnosis(self):
         self.assertIsNone(parse_cap_of(None))
