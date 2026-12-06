@@ -51,6 +51,7 @@ LATCH_BOUND_S = 0.5
 
 # ── texts (reasons ≤ 60 characters, said at the control) ─────────────────────
 UNITS_UNREAD = "{L} units unread — wait for status"
+NO_SPEED = "{L} move-off needs a jog speed — set one"
 LIMITS_UNREAD = "{L} limits unread — wait for status"
 NO_ROOM = "{L} joint and axis limits leave no room — check INI"
 TOWARD = "{L} past its {side} limit — jog {L}{away} to move off"
