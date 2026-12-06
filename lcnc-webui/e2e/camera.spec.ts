@@ -43,6 +43,8 @@ async function showCamera(page: Page) {
   await expect(show.or(hide)).toBeVisible();
   if (await show.isVisible()) await show.click();
   await expect(pip(page)).toBeVisible();
+  // the server's settings are in: a layout dragged before them would be lost
+  await expect(pip(page)).toHaveAttribute("data-settings-ready", "");
 }
 
 /** Showing: this open's first picture decoded, no cover. */
@@ -352,3 +354,46 @@ for (const c of [
     await expect.poll(async () => Math.round((await cardInside(page)).content)).toBe(Math.round(saved));
   });
 }
+
+// The stored layout is taken only when it is NEW and never during a gesture
+// (found 2026-12-06, the M6 merge gate's run 1: this spec's card stood where
+// the test had not left it). A settings bump of any section re-applied the
+// stored layout — mid-resize, and on a late echo of the card's own earlier
+// save — and put the card back.
+test("camera window: a late echo of its own earlier save and a bump mid-resize never put the card back", async ({ page }) => {
+  await openApp(page);
+  await showCamera(page);
+  const savedLayouts = async () => ((await ctl({ op: "lastCmds" }) as { cmds?: { cmd?: string; section?: string; data?: Record<string, unknown> }[] }).cmds ?? [])
+    .filter(c => c.cmd === "save_settings" && c.section === "camera").map(c => c.data!);
+  const grip = async () => { const g = (await page.locator(".cameraPip .pipResize").boundingBox())!; return { x: g.x + g.width / 2, y: g.y + g.height / 2 }; };
+  const height = async () => Math.round((await cardInside(page)).content);
+  // save A: a first resize
+  await ctl({ op: "clearCmds" });
+  let g = await grip();
+  await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.y - 40, { steps: 4 }); await page.mouse.up();
+  await expect.poll(async () => (await savedLayouts()).length).toBe(1);
+  const a = (await savedLayouts())[0]!;
+  const aHeight = await height();
+  // save B: a second resize, taller
+  g = await grip();
+  await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.y + 60, { steps: 4 }); await page.mouse.up();
+  await expect.poll(async () => (await savedLayouts()).length).toBe(2);
+  const bHeight = await height();
+  expect(bHeight, "the second resize took").toBeGreaterThan(aHeight + 50);
+  // a late echo of A (its own earlier save) and an unrelated section's bump: B stays
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: a, display: { theme: "light" } } } });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  expect(await height(), "a late echo of its own earlier save never puts the card back").toBe(bHeight);
+  // a bump mid-resize with nothing moved after it: the gesture's size stays
+  g = await grip();
+  await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.y + 30, { steps: 3 });
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: a, display: { theme: "dark" } } } });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.mouse.up();
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  expect(await height(), "a bump during the resize never takes the card back").toBeGreaterThan(bHeight + 20);
+  // another client's NEW layout is still taken
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: { ...a, pipHeight: 150 }, display: { theme: "dark" } } } });
+  await expect.poll(height, { message: "a new layout from another client is taken" }).toBe(150);
+});
