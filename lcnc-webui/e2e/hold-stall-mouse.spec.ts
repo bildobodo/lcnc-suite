@@ -247,10 +247,12 @@ test("mouse: the fill starts at the press — a page busy before the first frame
         while (performance.now() - press < 100) { /* busy */ }
         w.__f13.blockEnd = performance.now() - press;
       });
-      requestAnimationFrame(() => requestAnimationFrame(() => {
+      // read on the animations' own clock: the frame's timeline time (the
+      // rAF stamp), so a loaded runner cannot open a gap between the two
+      requestAnimationFrame(() => requestAnimationFrame(frame => {
         const a = document.querySelector<HTMLElement>("button.holding")?.getAnimations({ subtree: true })
-          .find(x => (x as CSSAnimation).animationName === "hold-fill");
-        w.__f13.since = performance.now() - press;
+          .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));   // scoped: hold-fill-<hash>
+        w.__f13.since = frame - press;
         w.__f13.current = a && a.currentTime !== null ? Number(a.currentTime) : null;
         w.__f13.startOffset = a && a.startTime !== null ? Number(a.startTime) - press : null;
       }));
@@ -264,6 +266,6 @@ test("mouse: the fill starts at the press — a page busy before the first frame
   expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(f)}`).toBeGreaterThanOrEqual(100);
   expect(f.current, `the fill is running: ${JSON.stringify(f)}`).not.toBeNull();
   expect(Math.abs(f.startOffset!), `the fill's start is the press: ${JSON.stringify(f)}`).toBeLessThan(10);
-  expect(f.current!, `the fill shows the time since the press, not since the first frame: ${JSON.stringify(f)}`)
-    .toBeGreaterThan(f.since! - 20);
+  expect(Math.abs(f.current! - f.since!), `the fill shows the time since the press, not since the first frame: ${JSON.stringify(f)}`)
+    .toBeLessThan(10);
 });
