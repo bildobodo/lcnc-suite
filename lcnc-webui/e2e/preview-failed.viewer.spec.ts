@@ -256,3 +256,57 @@ test("a failed refresh also invalidates a page still behind the affected publica
   } finally { release(); }
 });
 
+for (const showInitial of [true, false]) {
+  test(`an affected version arriving late stays invalid after the clean status; its replacement is current (Codex R590, initial ${showInitial ? "586" : "none"})`, async ({ page, context }) => {
+    const file = `/r592${showInitial ? "a" : "b"}.ngc`;
+    const body = Buffer.from(encode({ file, preview_schema: 11, feed: [[0, 0, -1], [30, 0, -1], [30, 30, -1]],
+      feed_lines: [1, 2, 3], feed_seq: [1, 2, 3], feed_tcum: new Uint8Array(new Float32Array([0, 200, 400]).buffer),
+      rapid: [], violations: [], violations_total: 0 }));
+    await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body }));
+    await routeText(context, "G1 X0 Y0 Z-1 F1000\nG1 X30\nG1 Y30\nM2\n");
+    await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+    await ctl({ op: "status_delta", data: { active_file: file, is_enabled: false, enabled: false,
+      g5x_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], g92_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+      rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
+    const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+    const drawnVersion = async () => JSON.parse((await basis())?.drawn ?? "[]")[1];
+    if (showInitial) {
+      await publishFile(file, 586);
+      await expect.poll(async () => !!(await basis())?.drawn).toBe(true);
+      await expect.poll(async () => (await basis())?.stale).toBe(false);
+    }
+    const program_id = loadOf(file).id;
+    const sim = page.locator(".viewerPane .scrubBar").getByRole("checkbox", { name: "Sim", exact: true });
+    let release!: () => void;
+    let gotRequest!: () => void;
+    const arrived = new Promise<void>(r => { gotRequest = r; });
+    const held = new Promise<void>(r => { release = r; });
+    await context.route(/\/preview\?v=587&/, async r => {
+      gotRequest(); await held;
+      await fulfillPreview(r, { contentType: "application/octet-stream", body });   // correct 587 bytes, late
+    });
+    try {
+      await publishFile(file, 587);
+      await arrived;
+      // a refresh fails replacing 587 while this page's 587 is still pending
+      await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: null, preview_failed: { program_id,
+        file: "r592.ngc", why: "failed", detail: "the parse worker ended with 3", job: 8, version: 587 },
+        preview_invalid: { program_id, version: 587 } } });
+      await expect(page.locator(".statusBanner .bannerContent")).toContainText("Preview stopped");
+      if (showInitial) await expect.poll(async () => (await basis())?.stale).toBe(true);
+      // 588 published on the server: its markers gone, its announcement not here yet
+      await ctl({ op: "status_delta", data: {}, envelope: { preview_failed: null, preview_invalid: null } });
+      release();
+      await expect.poll(drawnVersion).toBe(587);
+      await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+      expect((await basis())?.stale, "587 was reported invalid; arriving late revalidates nothing").toBe(true);
+      await expect(sim).toBeDisabled();
+      // the replacement adopted: current
+      await publishFile(file, 588);
+      await expect.poll(drawnVersion).toBe(588);
+      await expect.poll(async () => (await basis())?.stale).toBe(false);
+      await expect(sim).toBeEnabled();
+    } finally { release(); }
+  });
+}
+

@@ -1,58 +1,71 @@
 import "./testGlobals";
 import { describe, expect, it } from "vitest";
-import { shownInvalidNow, stepKnownInvalid, type Shown, type ValidityInputs } from "./previewValidity";
+import { shownInvalidNow, stepMemory, type Memory, type Shown, type ValidityInputs } from "./previewValidity";
 
 const v = (version: number, programId = "e.1"): Shown => ({ programId, version });
-const base: ValidityInputs = { active: "e.1", shown: v(586), failed: null, invalid: null, revalidated: null };
-const failedOn = (version: number | null) => ({ programId: "e.1", version });
+const none: ValidityInputs = { active: "e.1", shown: null, failed: null, invalid: null, revalidated: null };
+const failedOn = (version: number | null, programId = "e.1") => ({ programId, version });
 
-describe("the shown publication's validity (M1, Codex R585–R589)", () => {
-  it("a failure naming the shown version, or the invalid record, marks it", () => {
-    expect(stepKnownInvalid(null, { ...base, failed: failedOn(586) })).toEqual(v(586));
-    expect(stepKnownInvalid(null, { ...base, invalid: v(586) })).toEqual(v(586));
-    expect(stepKnownInvalid(null, { ...base, invalid: v(585) }), "another version's record").toBeNull();
+/** Run a sequence of inputs; return [memory, invalid?] after each step. */
+function run(steps: ValidityInputs[]): Array<[Memory | null, boolean]> {
+  let m: Memory | null = null;
+  return steps.map(i => { m = stepMemory(m, i); return [m, shownInvalidNow(m, i)]; });
+}
+const verdicts = (steps: ValidityInputs[]) => run(steps).map(([, bad]) => bad);
+
+describe("the shown publication's validity (M1, Codex R585–R590): a bound per load", () => {
+  it("a failure covers its version and every older one, never a newer one", () => {
+    expect(verdicts([
+      { ...none, shown: v(586), failed: failedOn(586), invalid: v(586) },    // the very version
+      { ...none, shown: v(586) },                                            // markers gone, nothing replaced
+      { ...none, shown: v(587) },                                            // a replacement adopted
+    ])).toEqual([true, true, false]);
   });
-  it("the gateway's marker gone is no release while the old bytes are on screen (fetching, or the download failed)", () => {
-    const k = v(586);
-    expect(stepKnownInvalid(k, base)).toEqual(k);
-    expect(shownInvalidNow(k, base)).toBe(true);
+  it("R588: a replacement adopted before the status that still names the old failure is current", () => {
+    expect(verdicts([
+      { ...none, shown: v(586), failed: failedOn(586), invalid: v(586) },
+      { ...none, shown: v(587), failed: failedOn(586), invalid: v(586) },
+      { ...none, shown: v(587) },
+    ])).toEqual([true, false, false]);
   });
-  it("released when another version is shown, or a verify-same names exactly it", () => {
-    expect(stepKnownInvalid(v(586), { ...base, shown: v(587) })).toBeNull();
-    expect(stepKnownInvalid(v(586), { ...base, shown: v(3, "e.2"), active: "e.2" })).toBeNull();
-    expect(stepKnownInvalid(v(586), { ...base, revalidated: v(586) })).toBeNull();
-    expect(stepKnownInvalid(v(586), { ...base, revalidated: v(585) })).toEqual(v(586));
-    expect(stepKnownInvalid(v(586), { ...base, revalidated: v(586), invalid: v(586) }), "still named invalid").toEqual(v(586));
+  it("R589: a page behind the server stays invalid after the markers and a failed download", () => {
+    expect(verdicts([
+      { ...none, shown: v(586) },
+      { ...none, shown: v(586), failed: failedOn(587), invalid: v(587) },
+      { ...none, shown: v(586) },
+    ])).toEqual([false, true, true]);
   });
-  it("a replacement adopted while the status still names the old failure is not that failure's (R588)", () => {
-    // 587 adopted, the status still says: failed replacing 586, invalid 586
-    const i = { ...base, shown: v(587), failed: failedOn(586), invalid: v(586) };
-    const k = stepKnownInvalid(v(586), i);
-    expect(k).toBeNull();
-    expect(shownInvalidNow(k, i)).toBe(false);
-    // then the clean status: still current
-    expect(shownInvalidNow(stepKnownInvalid(k, { ...base, shown: v(587) }), { ...base, shown: v(587) })).toBe(false);
+  it("R590: the bound is kept with nothing shown and across a change of the shown version", () => {
+    for (const first of [v(586), null]) {
+      expect(verdicts([
+        { ...none, shown: first, failed: failedOn(587), invalid: v(587) },   // the failure, 587 not adopted yet
+        { ...none, shown: first },                                           // 588 published: markers gone
+        { ...none, shown: v(587) },                                          // 587 arrives late
+        { ...none, shown: v(588) },                                          // 588 adopted
+      ]), `initial ${first?.version ?? "none"}`).toEqual([true, first !== null, true, false]);
+    }
   });
-  it("a load's first failed parse marks nothing shown; its later first success is current", () => {
-    expect(shownInvalidNow(null, { ...base, shown: null, failed: failedOn(null) }), "nothing current").toBe(true);
-    const i = { ...base, shown: v(1), failed: failedOn(null) };
-    expect(stepKnownInvalid(null, i)).toBeNull();
-    expect(shownInvalidNow(null, i)).toBe(false);
+  it("a load's first failed parse sets no bound: nothing shown is no current preview, its first success is current", () => {
+    expect(verdicts([
+      { ...none, failed: failedOn(null) },
+      { ...none, shown: v(1), failed: failedOn(null) },
+      { ...none, shown: v(1) },
+    ])).toEqual([true, false, false]);
   });
-  it("a failure covers the version it names AND older ones of the load, never a newer one (R589)", () => {
-    // the server published 587; this page still shows 586; the next refresh fails replacing 587
-    const behind = { ...base, shown: v(586), failed: failedOn(587), invalid: v(587) };
-    const k = stepKnownInvalid(null, behind);
-    expect(k, "586 is not current either").toEqual(v(586));
-    expect(shownInvalidNow(k, behind)).toBe(true);
-    // the lock gone, no replacement yet: still invalid on the page
-    expect(shownInvalidNow(stepKnownInvalid(k, base), base)).toBe(true);
-    // a successful 588 adopted while the status still names 587's failure: current
-    const ahead = { ...base, shown: v(588), failed: failedOn(587), invalid: v(587) };
-    const k2 = stepKnownInvalid(k, ahead);
-    expect(k2).toBeNull();
-    expect(shownInvalidNow(k2, ahead)).toBe(false);
-    // another load's record covers nothing here
-    expect(stepKnownInvalid(null, { ...base, invalid: v(900, "e.2") })).toBeNull();
+  it("a verify-same names exactly the version at the bound current again — until a later report covers it", () => {
+    expect(verdicts([
+      { ...none, shown: v(600), failed: failedOn(600), invalid: v(600) },
+      { ...none, shown: v(600), revalidated: v(599) },                       // another version: no
+      { ...none, shown: v(600), revalidated: v(600) },                       // exactly: yes
+      { ...none, shown: v(600) },                                            // the signal gone: still held
+      { ...none, shown: v(600), failed: failedOn(600), invalid: v(600) },    // reported again
+      { ...none, shown: v(600) },
+    ])).toEqual([true, true, false, false, true, true]);
+  });
+  it("another load starts afresh", () => {
+    expect(verdicts([
+      { ...none, shown: v(586), failed: failedOn(586), invalid: v(586) },
+      { ...none, active: "e.2", shown: v(1, "e.2") },
+    ])).toEqual([true, false]);
   });
 });
