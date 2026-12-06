@@ -1,0 +1,30 @@
+
+Running 18 tests using 1 worker
+
+[1A[2K(node:2500913) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2500913) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/18] [e2e] › e2e/joint-jog.spec.ts:58:1 › before homing: the gantry axis is dimmed with its reason, the head states the joint jog and its cap (BG-07)
+[1A[2K[2/18] [e2e] › e2e/joint-jog.spec.ts:94:1 › before homing the keyboard refuses the closed axis like the button, and jogs an open one
+[1A[2K[3/18] [e2e] › e2e/joint-jog.spec.ts:107:1 › before homing every open axis jogs in amber, the diagonals are closed with their reason; homed both are back (package F)
+[1A[2K[4/18] [e2e] › e2e/joint-jog.spec.ts:127:1 › homed: the axis letters as before, no note, every axis open
+[1A[2K[5/18] [e2e] › e2e/joint-jog.spec.ts:142:1 › the diagonal jog buttons are named for their move; before homing the head line's "?" says the whole note
+[1A[2K[6/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 X away -1: exactly that direction amber, clears with state
+[1A[2K[7/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 X away 1: exactly that direction amber, clears with state
+[1A[2K[8/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Y away -1: exactly that direction amber, clears with state
+[1A[2K[9/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Y away 1: exactly that direction amber, clears with state
+[1A[2K[10/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Z away -1: exactly that direction amber, clears with state
+[1A[2K[11/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Z away 1: exactly that direction amber, clears with state
+[1A[2K[12/18] [e2e] › e2e/soft-limit.spec.ts:47:1 › an axis past its soft limit: only its away direction is open, every other start says why; the banner names it
+[1A[2K[13/18] [e2e] › e2e/soft-limit.spec.ts:69:1 › a living move-off record closes every start — the state already cleared too
+[1A[2K[14/18] [e2e] › e2e/soft-limit.spec.ts:77:1 › unknown limits (null) close every homed jog; none ([]) opens them all
+[1A[2K[15/18] [e2e] › e2e/soft-limit.spec.ts:85:1 › the keyboard follows the same rule: the toward key sends nothing, the away key jogs
+[1A[2K[16/18] [e2e] › e2e/soft-limit.spec.ts:99:1 › a held stick after the move-off record appeared: its reversal STOP and its release still go out, no new start (Codex R542 (c))
+[1A[2K[17/18] [e2e] › e2e/soft-limit.spec.ts:137:3 › a held X+ keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75)
+[1A[2K[18/18] [e2e] › e2e/soft-limit.spec.ts:137:3 › a held Z- keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75)
+[1A[2K  18 passed (34.9s)

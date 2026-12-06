@@ -1,0 +1,461 @@
+{
+  "report": "/home/cnc/lcnc-suite/docs/reviews/maschinentag.r592.native-sl.json",
+  "report_sha256": "f297e33d5143cfe0af4d2886159cbc63f9cf8ffb4ed476868ef6a4a67cfe5ebc",
+  "source_trace": "/home/cnc/claude-work/live-tier/20261206T163858/logs/trace.ndjson",
+  "trace_sha256": "6222801e2860f0f4240bcf7a3abce45a912f39b173af482e1e9620e7b73157ad",
+  "commit": "1f71d47b758c02eb9e8f5b7b0bcba2622d26bb7d",
+  "verdict": "PASS",
+  "rows": [
+    {
+      "case": "home-all",
+      "status": "PASS",
+      "detail": "as expected"
+    },
+    {
+      "case": "home-joint-0",
+      "status": "PASS",
+      "detail": "as expected"
+    },
+    {
+      "case": "home-joint-1",
+      "status": "PASS",
+      "detail": "as expected"
+    },
+    {
+      "case": "home-joint-2",
+      "status": "PASS",
+      "detail": "as expected"
+    },
+    {
+      "case": "sl-held-updates",
+      "status": "PASS",
+      "detail": "X 11.399999323065053 (target 11.4); motion writes 1; absorbed 5; ends ['done']"
+    },
+    {
+      "case": "sl-narrow-joint",
+      "status": "PASS",
+      "detail": "X 10.349999323065052 (target 10.35, inside the joint window)"
+    },
+    {
+      "case": "sl-release-midway",
+      "status": "PASS",
+      "detail": "X 10.211500000000257; ends ['stopped']"
+    },
+    {
+      "case": "sl-new-try",
+      "status": "PASS",
+      "detail": "X 11.399999996897137 (target 11.4)"
+    },
+    {
+      "case": "sl-abort",
+      "status": "PASS",
+      "detail": "ends ['aborted']; X 10.21450000000026"
+    },
+    {
+      "case": "sl-refusals",
+      "status": "PASS",
+      "detail": "toward 'jog_cont refused: X past its min limit — jog X+ to move off'; other 'jog_cont refused: Move X off its limit first'; lease-less 'jog_cont refused: Move-off needs a held jog from the page'"
+    },
+    {
+      "case": "sl-frozen-clock",
+      "status": "PASS",
+      "detail": "refusal 'jog_cont refused: Servo clock not read — wait for the HAL reader'"
+    },
+    {
+      "case": "sl-step-max",
+      "status": "PASS",
+      "detail": "ends ['done']; X 9.000000676934945 (target 9.0)"
+    },
+    {
+      "case": "sl-slow-stop",
+      "status": "PASS",
+      "detail": "ends ['stopped']; braking under the record True; first frame without it in position True; latch timeouts 1; PROOF pos 10.536648000000003 vel 0.0 inpos True; X 10.536648000000003"
+    },
+    {
+      "case": "sl-eoffset",
+      "status": "PASS",
+      "detail": "ends ['done']; Z after the move-off -8.399999323066458 (target -8.4); teleop return: -8.399999323066458 → -8.499999141075726 (teleop True)"
+    },
+    {
+      "case": "sl-creep",
+      "status": "PASS",
+      "detail": "moved 0.650 mm in 0.3 s at slider 10; ends ['stopped']"
+    }
+  ],
+  "creep_row": {
+    "case": "sl-creep",
+    "status": "PASS",
+    "detail": "moved 0.650 mm in 0.3 s at slider 10; ends ['stopped']",
+    "moved": 0.6500000000002153,
+    "evidence": {
+      "kind": "stop",
+      "serial": 91,
+      "t0": 3398372.794494953,
+      "period": 0.001,
+      "base": {
+        "r0": 3398372.992559507,
+        "clock_a": 45.00699999998581,
+        "clock_b": 45.007999999985806,
+        "r1": 3398372.992581841,
+        "pos": 10.650000000000217,
+        "vel": 0.0,
+        "inpos": true
+      },
+      "proof": {
+        "r0": 3398373.162324042,
+        "clock_a": 45.17699999998541,
+        "clock_b": 45.17699999998541,
+        "r1": 3398373.162342292,
+        "pos": 10.650000000000217,
+        "vel": 0.0,
+        "inpos": true
+      }
+    }
+  },
+  "creep_window": [
+    {
+      "t_wall_ns": 1796571606166775101,
+      "t_mono_ms": 44004.454,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "client.diag",
+      "level": "info",
+      "client_id": 0,
+      "native_mark": "sl-creep.46460f9eafd2477985f18fb682d1e3fc",
+      "edge": "start"
+    },
+    {
+      "t_wall_ns": 1796571606167130728,
+      "t_mono_ms": 44004.811,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "jog.lease_begin",
+      "level": "info",
+      "lease": 25,
+      "cmd": "jog_cont"
+    },
+    {
+      "t_wall_ns": 1796571606461916485,
+      "t_mono_ms": 45054.171,
+      "proc": "hal_watchdog",
+      "pid": 2389370,
+      "tag": "wd.tick_summary",
+      "level": "info",
+      "ticks": 10,
+      "avg_select_ms": 47.612,
+      "max_select_ms": 100.125,
+      "msgs": 10,
+      "client_inq": 0,
+      "pending": 0,
+      "reset_out": false,
+      "hb_ok": true,
+      "seq": 124,
+      "boot": "2389370:3398327396751450",
+      "t0_ns": 3398371968551230,
+      "t1_ns": 3398372445037958,
+      "true_n": 5,
+      "gap_max_ms": 102,
+      "last_true_ns": 3398372294456813,
+      "open_gap_ms": 151
+    },
+    {
+      "t_wall_ns": 1796571606463846287,
+      "t_mono_ms": 44301.526,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "lag.window",
+      "level": "warn",
+      "drift_ms": 52.0,
+      "window_ms": 57.0,
+      "dominant_phase": "status_poller.poll_and_serialize",
+      "last_phase": "reader_recv.readline",
+      "last_phase_age_ms": 0.0,
+      "phases": [
+        {
+          "start_ms": 0.0,
+          "dur_ms": 56.88,
+          "name": "status_poller.poll_and_serialize"
+        },
+        {
+          "start_ms": 56.88,
+          "dur_ms": 0.04,
+          "name": "status_poller.read_errors"
+        },
+        {
+          "start_ms": 56.92,
+          "dur_ms": 0.02,
+          "name": "status_poller.post_poll"
+        },
+        {
+          "start_ms": 56.95,
+          "dur_ms": 0.03,
+          "name": "status_poller.build_clients_list"
+        },
+        {
+          "start_ms": 56.97,
+          "dur_ms": 0.01,
+          "name": "reader_recv.process_line"
+        },
+        {
+          "start_ms": 56.99,
+          "dur_ms": 0.0,
+          "name": "reader_recv.readline"
+        },
+        {
+          "start_ms": 56.99,
+          "dur_ms": 0.01,
+          "name": "reader_recv.process_line"
+        },
+        {
+          "start_ms": 56.99,
+          "dur_ms": 0.0,
+          "name": "reader_recv.readline"
+        },
+        {
+          "start_ms": 56.99,
+          "dur_ms": 0.0,
+          "name": "reader_recv.process_line"
+        },
+        {
+          "start_ms": 57.0,
+          "dur_ms": 0.04,
+          "name": "reader_recv.readline"
+        }
+      ]
+    },
+    {
+      "t_wall_ns": 1796571606464065121,
+      "t_mono_ms": 44301.745,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "jog.joint_mode_beyond_limit",
+      "level": "warn",
+      "msg": "soft-limit move-off — joint mode",
+      "joints": [
+        "X"
+      ],
+      "rc": 1
+    },
+    {
+      "t_wall_ns": 1796571606485318730,
+      "t_mono_ms": 44322.999,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "jog.cmd",
+      "level": "info",
+      "cmd": "move_off",
+      "axis": 0,
+      "jf": 1,
+      "arg": 0,
+      "task_mode": 1,
+      "motion_mode": 1,
+      "interp": 1,
+      "vel": 2.0,
+      "dist": 1.4000000000000004,
+      "rc": 0,
+      "target": 11.4,
+      "p0": 10.0,
+      "kind": "held",
+      "serial": 90
+    },
+    {
+      "t_wall_ns": 1796571606702155880,
+      "t_mono_ms": 44539.836,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "hal.send_summary",
+      "level": "info",
+      "count": 30,
+      "avg_ms": 0.031,
+      "max_ms": 0.262,
+      "slow_count": 0,
+      "tcp_outq": 0,
+      "state": "admitted"
+    },
+    {
+      "t_wall_ns": 1796571606769873476,
+      "t_mono_ms": 45362.128,
+      "proc": "hal_watchdog",
+      "pid": 2389370,
+      "tag": "wd.tick_summary",
+      "level": "info",
+      "ticks": 10,
+      "avg_select_ms": 30.77,
+      "max_select_ms": 34.298,
+      "msgs": 9,
+      "client_inq": 40,
+      "pending": 0,
+      "reset_out": false,
+      "hb_ok": true,
+      "seq": 125,
+      "boot": "2389370:3398327396751450",
+      "t0_ns": 3398372445037958,
+      "t1_ns": 3398372752995782,
+      "true_n": 5,
+      "gap_max_ms": 153,
+      "last_true_ns": 3398372719373402,
+      "open_gap_ms": 34
+    },
+    {
+      "t_wall_ns": 1796571606811027228,
+      "t_mono_ms": 44648.707,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "jog.lease_end",
+      "level": "info",
+      "lease": 25,
+      "stopped": [
+        0
+      ],
+      "failed": [],
+      "renewals": 3,
+      "age_ms": 644
+    },
+    {
+      "t_wall_ns": 1796571606961372414,
+      "t_mono_ms": 44799.052,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "loop.tick",
+      "level": "info",
+      "pending_tasks": 20,
+      "executor_qsize": 0,
+      "gc_counts": [
+        585,
+        4,
+        5
+      ],
+      "rss_kb": 109748,
+      "clients": 1,
+      "steal_ms": 0.0,
+      "iowait_ms": 0.0,
+      "user_ms": 150.0,
+      "system_ms": 50.0,
+      "idle_ms": 5690.0,
+      "total_ms": 5890.0,
+      "dt_s": 1.011
+    },
+    {
+      "t_wall_ns": 1796571607042895706,
+      "t_mono_ms": 45612.919,
+      "proc": "hal_reader",
+      "pid": 2389371,
+      "tag": "reader.tick_summary",
+      "level": "info",
+      "count": 30,
+      "avg_pin_ms": 0.057,
+      "max_pin_ms": 0.14,
+      "avg_send_ms": 0.021,
+      "max_send_ms": 0.059
+    },
+    {
+      "t_wall_ns": 1796571607061174091,
+      "t_mono_ms": 0,
+      "proc": "launcher",
+      "pid": 2389405,
+      "tag": "proc.status",
+      "level": "info",
+      "gw_pid": 2389472,
+      "vm_rss_kb": 109748,
+      "threads": 9,
+      "voluntary_ctxt": 5851,
+      "nonvoluntary_ctxt": 67,
+      "rq_wait_ns": 9517366
+    },
+    {
+      "t_wall_ns": 1796571607116490624,
+      "t_mono_ms": 45708.745,
+      "proc": "hal_watchdog",
+      "pid": 2389370,
+      "tag": "wd.tick_summary",
+      "level": "info",
+      "ticks": 10,
+      "avg_select_ms": 34.64,
+      "max_select_ms": 40.989,
+      "msgs": 10,
+      "client_inq": 40,
+      "pending": 0,
+      "reset_out": false,
+      "hb_ok": true,
+      "seq": 126,
+      "boot": "2389370:3398327396751450",
+      "t0_ns": 3398372752995782,
+      "t1_ns": 3398373099612680,
+      "true_n": 5,
+      "gap_max_ms": 75,
+      "last_true_ns": 3398373065453172,
+      "open_gap_ms": 35
+    },
+    {
+      "t_wall_ns": 1796571607212588240,
+      "t_mono_ms": 45050.268,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "sl.move_off_end",
+      "level": "info",
+      "axis": 0,
+      "result": "stopped",
+      "gesture_end": "lease ended",
+      "kind": "held",
+      "trail": [
+        "finished"
+      ],
+      "evidence": {
+        "kind": "stop",
+        "serial": 91,
+        "t0": 3398372.794494953,
+        "period": 0.001,
+        "base": {
+          "r0": 3398372.992559507,
+          "clock_a": 45.00699999998581,
+          "clock_b": 45.007999999985806,
+          "r1": 3398372.992581841,
+          "pos": 10.650000000000217,
+          "vel": 0.0,
+          "inpos": true
+        },
+        "proof": {
+          "r0": 3398373.162324042,
+          "clock_a": 45.17699999998541,
+          "clock_b": 45.17699999998541,
+          "r1": 3398373.162342292,
+          "pos": 10.650000000000217,
+          "vel": 0.0,
+          "inpos": true
+        }
+      },
+      "p0": 10.0,
+      "target": 11.4,
+      "jog_serial": 90,
+      "instance": [
+        2389352,
+        339832673
+      ]
+    },
+    {
+      "t_wall_ns": 1796571607422189395,
+      "t_mono_ms": 45259.869,
+      "proc": "gateway",
+      "pid": 2389472,
+      "tag": "client.diag",
+      "level": "info",
+      "client_id": 0,
+      "native_mark": "sl-creep.46460f9eafd2477985f18fb682d1e3fc",
+      "edge": "end"
+    }
+  ],
+  "proof_matches_report": true,
+  "restore": {
+    "outcome": "complete",
+    "instance": [
+      "linuxcncsvr",
+      2390968,
+      339838377
+    ],
+    "isolation": [],
+    "cleanup": [],
+    "serving": "dev"
+  },
+  "servo_unload_note": "RuntimeError: halcmd unloadrt sampler: <commandline>:0: exit value: 255\n<commandline>:0: rmmod failed, returned -1\n<commandline>:0: unloadrt failed",
+  "scope": "Read existing native artifacts only; no independent live motion run."
+}

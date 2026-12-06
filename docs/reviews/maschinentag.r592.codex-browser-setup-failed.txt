@@ -1,0 +1,634 @@
+
+Running 18 tests using 1 worker
+
+[1A[2K(node:2498914) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2498914) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/18] [e2e] › e2e/joint-jog.spec.ts:58:1 › before homing: the gantry axis is dimmed with its reason, the head states the joint jog and its cap (BG-07)
+[1A[2K  1) [e2e] › e2e/joint-jog.spec.ts:58:1 › before homing: the gantry axis is dimmed with its reason, the head states the joint jog and its cap (BG-07) 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/joint-jog-before-homing-th-9bbc1-oint-jog-and-its-cap-BG-07--e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/joint-jog-before-homing-th-9bbc1-oint-jog-and-its-cap-BG-07--e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2498984) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2498984) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[2/18] [e2e] › e2e/joint-jog.spec.ts:94:1 › before homing the keyboard refuses the closed axis like the button, and jogs an open one
+[1A[2K  2) [e2e] › e2e/joint-jog.spec.ts:94:1 › before homing the keyboard refuses the closed axis like the button, and jogs an open one 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/joint-jog-before-homing-th-8df62-button-and-jogs-an-open-one-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/joint-jog-before-homing-th-8df62-button-and-jogs-an-open-one-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499034) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499034) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[3/18] [e2e] › e2e/joint-jog.spec.ts:107:1 › before homing every open axis jogs in amber, the diagonals are closed with their reason; homed both are back (package F)
+[1A[2K  3) [e2e] › e2e/joint-jog.spec.ts:107:1 › before homing every open axis jogs in amber, the diagonals are closed with their reason; homed both are back (package F) 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/joint-jog-before-homing-ev-6c8fb-ed-both-are-back-package-F--e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/joint-jog-before-homing-ev-6c8fb-ed-both-are-back-package-F--e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499099) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499099) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[4/18] [e2e] › e2e/joint-jog.spec.ts:127:1 › homed: the axis letters as before, no note, every axis open
+[1A[2K  4) [e2e] › e2e/joint-jog.spec.ts:127:1 › homed: the axis letters as before, no note, every axis open 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/joint-jog-homed-the-axis-l-cc13d-ore-no-note-every-axis-open-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/joint-jog-homed-the-axis-l-cc13d-ore-no-note-every-axis-open-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499152) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499152) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[5/18] [e2e] › e2e/joint-jog.spec.ts:142:1 › the diagonal jog buttons are named for their move; before homing the head line's "?" says the whole note
+[1A[2K  5) [e2e] › e2e/joint-jog.spec.ts:142:1 › the diagonal jog buttons are named for their move; before homing the head line's "?" says the whole note 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/joint-jog-the-diagonal-jog-c7dc3--line-s-says-the-whole-note-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/joint-jog-the-diagonal-jog-c7dc3--line-s-says-the-whole-note-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499201) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499201) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[6/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 X away -1: exactly that direction amber, clears with state
+[1A[2K  6) [e2e] › e2e/r592-review.spec.ts:50:5 › R592 X away -1: exactly that direction amber, clears with state 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r592-review-R592-X-away--1-0f1c2-ion-amber-clears-with-state-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r592-review-R592-X-away--1-0f1c2-ion-amber-clears-with-state-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499275) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499275) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[7/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 X away 1: exactly that direction amber, clears with state
+[1A[2K  7) [e2e] › e2e/r592-review.spec.ts:50:5 › R592 X away 1: exactly that direction amber, clears with state 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r592-review-R592-X-away-1--52c90-ion-amber-clears-with-state-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r592-review-R592-X-away-1--52c90-ion-amber-clears-with-state-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499330) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499330) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[8/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Y away -1: exactly that direction amber, clears with state
+[1A[2K  8) [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Y away -1: exactly that direction amber, clears with state 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r592-review-R592-Y-away--1-9c92f-ion-amber-clears-with-state-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r592-review-R592-Y-away--1-9c92f-ion-amber-clears-with-state-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[9/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Y away 1: exactly that direction amber, clears with state
+[1A[2K  9) [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Y away 1: exactly that direction amber, clears with state 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r592-review-R592-Y-away-1--f641a-ion-amber-clears-with-state-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r592-review-R592-Y-away-1--f641a-ion-amber-clears-with-state-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499451) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499451) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[10/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Z away -1: exactly that direction amber, clears with state
+[1A[2K  10) [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Z away -1: exactly that direction amber, clears with state 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r592-review-R592-Z-away--1-e091c-ion-amber-clears-with-state-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r592-review-R592-Z-away--1-e091c-ion-amber-clears-with-state-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499514) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499514) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[11/18] [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Z away 1: exactly that direction amber, clears with state
+[1A[2K  11) [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Z away 1: exactly that direction amber, clears with state 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r592-review-R592-Z-away-1--63702-ion-amber-clears-with-state-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r592-review-R592-Z-away-1--63702-ion-amber-clears-with-state-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499568) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499568) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[12/18] [e2e] › e2e/soft-limit.spec.ts:47:1 › an axis past its soft limit: only its away direction is open, every other start says why; the banner names it
+[1A[2K  12) [e2e] › e2e/soft-limit.spec.ts:47:1 › an axis past its soft limit: only its away direction is open, every other start says why; the banner names it 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/soft-limit-an-axis-past-it-a54a1-ays-why-the-banner-names-it-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/soft-limit-an-axis-past-it-a54a1-ays-why-the-banner-names-it-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499624) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499624) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[13/18] [e2e] › e2e/soft-limit.spec.ts:69:1 › a living move-off record closes every start — the state already cleared too
+[1A[2K  13) [e2e] › e2e/soft-limit.spec.ts:69:1 › a living move-off record closes every start — the state already cleared too 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/soft-limit-a-living-move-o-fcc7c-e-state-already-cleared-too-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/soft-limit-a-living-move-o-fcc7c-e-state-already-cleared-too-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499733) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499733) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[14/18] [e2e] › e2e/soft-limit.spec.ts:77:1 › unknown limits (null) close every homed jog; none ([]) opens them all
+[1A[2K  14) [e2e] › e2e/soft-limit.spec.ts:77:1 › unknown limits (null) close every homed jog; none ([]) opens them all 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/soft-limit-unknown-limits--9e2d0-med-jog-none-opens-them-all-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/soft-limit-unknown-limits--9e2d0-med-jog-none-opens-them-all-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499779) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499779) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[15/18] [e2e] › e2e/soft-limit.spec.ts:85:1 › the keyboard follows the same rule: the toward key sends nothing, the away key jogs
+[1A[2K  15) [e2e] › e2e/soft-limit.spec.ts:85:1 › the keyboard follows the same rule: the toward key sends nothing, the away key jogs 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/soft-limit-the-keyboard-fo-46fc3-s-nothing-the-away-key-jogs-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/soft-limit-the-keyboard-fo-46fc3-s-nothing-the-away-key-jogs-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499859) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499859) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[16/18] [e2e] › e2e/soft-limit.spec.ts:99:1 › a held stick after the move-off record appeared: its reversal STOP and its release still go out, no new start (Codex R542 (c))
+[1A[2K  16) [e2e] › e2e/soft-limit.spec.ts:99:1 › a held stick after the move-off record appeared: its reversal STOP and its release still go out, no new start (Codex R542 (c)) 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/soft-limit-a-held-stick-af-f55ea--no-new-start-Codex-R542-c--e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/soft-limit-a-held-stick-af-f55ea--no-new-start-Codex-R542-c--e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499916) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499916) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[17/18] [e2e] › e2e/soft-limit.spec.ts:137:3 › a held X+ keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75)
+[1A[2K  17) [e2e] › e2e/soft-limit.spec.ts:137:3 › a held X+ keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75) 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/soft-limit-a-held-X-keeps--759ce-ts-lease-Codex-R545-MT-I75--e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/soft-limit-a-held-X-keeps--759ce-ts-lease-Codex-R545-MT-I75--e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2499987) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2499987) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[18/18] [e2e] › e2e/soft-limit.spec.ts:137:3 › a held Z- keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75)
+[1A[2K  18) [e2e] › e2e/soft-limit.spec.ts:137:3 › a held Z- keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75) 
+
+    Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'
+
+       at mockFixture.ts:36
+
+      34 | export function logEvent(e: MockEvent): void {
+      35 |   if (!EVENTS) return;
+    > 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + "\n");
+         |   ^
+      37 | }
+      38 |
+      39 | export interface MockHandle {
+        at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)
+        at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/soft-limit-a-held-Z--keeps-8d0f0-ts-lease-Codex-R545-MT-I75--e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/soft-limit-a-held-Z--keeps-8d0f0-ts-lease-Codex-R545-MT-I75--e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  18 failed
+    [e2e] › e2e/joint-jog.spec.ts:58:1 › before homing: the gantry axis is dimmed with its reason, the head states the joint jog and its cap (BG-07) 
+    [e2e] › e2e/joint-jog.spec.ts:94:1 › before homing the keyboard refuses the closed axis like the button, and jogs an open one 
+    [e2e] › e2e/joint-jog.spec.ts:107:1 › before homing every open axis jogs in amber, the diagonals are closed with their reason; homed both are back (package F) 
+    [e2e] › e2e/joint-jog.spec.ts:127:1 › homed: the axis letters as before, no note, every axis open 
+    [e2e] › e2e/joint-jog.spec.ts:142:1 › the diagonal jog buttons are named for their move; before homing the head line's "?" says the whole note 
+    [e2e] › e2e/r592-review.spec.ts:50:5 › R592 X away -1: exactly that direction amber, clears with state 
+    [e2e] › e2e/r592-review.spec.ts:50:5 › R592 X away 1: exactly that direction amber, clears with state 
+    [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Y away -1: exactly that direction amber, clears with state 
+    [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Y away 1: exactly that direction amber, clears with state 
+    [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Z away -1: exactly that direction amber, clears with state 
+    [e2e] › e2e/r592-review.spec.ts:50:5 › R592 Z away 1: exactly that direction amber, clears with state 
+    [e2e] › e2e/soft-limit.spec.ts:47:1 › an axis past its soft limit: only its away direction is open, every other start says why; the banner names it 
+    [e2e] › e2e/soft-limit.spec.ts:69:1 › a living move-off record closes every start — the state already cleared too 
+    [e2e] › e2e/soft-limit.spec.ts:77:1 › unknown limits (null) close every homed jog; none ([]) opens them all 
+    [e2e] › e2e/soft-limit.spec.ts:85:1 › the keyboard follows the same rule: the toward key sends nothing, the away key jogs 
+    [e2e] › e2e/soft-limit.spec.ts:99:1 › a held stick after the move-off record appeared: its reversal STOP and its release still go out, no new start (Codex R542 (c)) 
+    [e2e] › e2e/soft-limit.spec.ts:137:3 › a held X+ keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75) 
+    [e2e] › e2e/soft-limit.spec.ts:137:3 › a held Z- keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75) 

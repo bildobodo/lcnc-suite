@@ -1,0 +1,179 @@
+{
+  "request": "R592",
+  "date": "2026-12-06",
+  "verdict": "agreement",
+  "base": "848ceaf3983db8ef07eb54401e5f6563a132b110",
+  "head": "1f71d47b758c02eb9e8f5b7b0bcba2622d26bb7d",
+  "document_head_at_request": "bf56a7e3",
+  "setup": "git archive candidate into /tmp/r592-review/tree; candidate dependencies; pytest -p conftest -p no:cacheprovider; fake controller only",
+  "backend": {
+    "name": "pytest",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "144",
+    "time": "9.431",
+    "timestamp": "2026-12-06T17:23:50.535534+01:00",
+    "hostname": "debian"
+  },
+  "independent_backend_cases": 31,
+  "backend_coverage": "Actual handlers and recording write thread: held/step, both signs, mm/inch, slower requested speed; missing/zero/negative/nonfinite/bool units refuse before every write; XYA mapping with degrees/radians or unread angular units; ordinary jog remains 50.",
+  "unit": {
+    "numTotalTests": 13,
+    "numPassedTests": 13,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser": {
+    "startTime": "2026-12-06T16:25:03.498Z",
+    "duration": 34866.955,
+    "expected": 18,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "independent_browser_cases": 6,
+  "browser_coverage": "Seven soft-limit cases, five before-homing joint-jog cases, six independent amber checks for both directions of X/Y/Z including state clearance.",
+  "initial_browser_setup_failure": "All 18 cases failed in the fixture before their test body: my isolated copy lacked test-results for mock-events.jsonl after outputDir was moved. Both failed report and log retained; created directory, reran same tests against unchanged source/build, 18/18 pass.",
+  "submitted_gate": {
+    "kind": "round",
+    "base": "848ceaf3983db8ef07eb54401e5f6563a132b110",
+    "head": "1f71d47b758c02eb9e8f5b7b0bcba2622d26bb7d",
+    "uncommitted": 0,
+    "verdict": "PASS"
+  },
+  "gate_sha256": "b100dbcd509ef199bce50cd07070c788ac2c7a42ad12aea540867a255df62fdc",
+  "gate_checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "lint",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "build",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "exit": 0,
+      "passed": 3740,
+      "failed": 0,
+      "listed": 3740
+    },
+    {
+      "name": "backend",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-listing",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-selected",
+      "status": "PASS",
+      "exit": 0,
+      "passed": 597,
+      "failed": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "exit": 0,
+      "passed": 106,
+      "failed": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS"
+    }
+  ],
+  "units_reference": "https://www.linuxcnc.org/docs/2.9/html/config/python-interface.html",
+  "units_reference_meaning": "linear_units is machine units per mm; angular_units is machine units per degree; multiplied by 2 for the fixed physical speed.",
+  "native": "Existing 15/15 report at exact candidate and sl-creep trace read; 2.0 velocity, serial 90 -> stop 91, 0.650 mm moved, matching HAL proof, restore complete; unloadrt sampler error retained in readback note.",
+  "heavy_lock_owners": [
+    "codex-r592-python",
+    "codex-r592-browser",
+    "codex-r592-browser-confirm"
+  ],
+  "all_own_runs_ended": true,
+  "candidate_clean": true,
+  "changed_source_sha256_all_match_candidate": {
+    "CLAUDE.md": "34801115e54ab8e29bfd5cc9d27894bc0ccd514b2d3a9fe6c8274e090dc89a15",
+    "docs/architecture/safety-and-permissions.md": "f0393f30cabbf47e4dcad5905ba7b695a2ee47231b904a3d9ef802f0b9c0099c",
+    "docs/decisions.md": "3c36af90592f9a67d3081a7b48db4cde752d30d5bda31975634ffea26b9d419f",
+    "lcnc-gateway/gateway.py": "ea7da9a07fcea04c668b5d82c40117a0f54e42b46adbb78625eac4b03641ccd3",
+    "lcnc-gateway/soft_limit.py": "591599a1cbb13a5ca105924682998dc19e803aa79a59fcb94604418c557349d1",
+    "lcnc-gateway/test_sl_gateway.py": "8b1b5c2608d7b0ea6feb614a391817d4e256139e6d57971b349f542f92e59abf",
+    "lcnc-gateway/test_soft_limit.py": "2c55beed1671fb436337d0e1f119d0665e91f272a730c368791e688890f27954",
+    "lcnc-webui/e2e/soft-limit.spec.ts": "836796a8c53a61856ae5f2abf265b908ae0fbe76f35f292f1442016cb6b6edfd",
+    "lcnc-webui/src/JogStrip.vue": "f4a56a47e52c7bb81414e2b3963cfcc32aaafd29d16889e732db7cb3d4b849ba",
+    "lcnc-webui/src/jointJog.test.ts": "e998d583d841de42f84ae38a227ef7483c5786343c1b130153fcdf8522c1b497",
+    "lcnc-webui/src/jointJog.ts": "c3213e09bebccb2124df85fa1e4f4fefe8609327f428876e285dcca98c4f7073",
+    "scripts/native_run.py": "39d059c47200a1d696ccb014098e5e4e22da52e005de21b2ee19b25095e58cca"
+  },
+  "limits": [
+    "Full merge gate still required at the agreed head",
+    "No independent native run or machine/service actions",
+    "The operator machine check remains owed; live checks before main remain per docs/testing.md"
+  ]
+}

@@ -1,0 +1,1249 @@
+{
+  "config": {
+    "configFile": "/tmp/r592-review/tree/lcnc-webui/r592.config.ts",
+    "rootDir": "/tmp/r592-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "2498899-1796574269699",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r592-review/browser-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "2498899-1796574269699",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r592-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/(soft-limit|joint-jog|r592-review)\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r592-review/browser.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "joint-jog.spec.ts",
+      "file": "joint-jog.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "before homing: the gantry axis is dimmed with its reason, the head states the joint jog and its cap (BG-07)",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:30.312Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/joint-jog-before-homing-th-9bbc1-oint-jog-and-its-cap-BG-07--e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d2a44d82b9402c23a7d8-cee564b422572722d26d",
+          "file": "joint-jog.spec.ts",
+          "line": 58,
+          "column": 1
+        },
+        {
+          "title": "before homing the keyboard refuses the closed axis like the button, and jogs an open one",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:30.788Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/joint-jog-before-homing-th-8df62-button-and-jogs-an-open-one-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d2a44d82b9402c23a7d8-e73a5d3ac75c75af5238",
+          "file": "joint-jog.spec.ts",
+          "line": 94,
+          "column": 1
+        },
+        {
+          "title": "before homing every open axis jogs in amber, the diagonals are closed with their reason; homed both are back (package F)",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:31.196Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/joint-jog-before-homing-ev-6c8fb-ed-both-are-back-package-F--e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d2a44d82b9402c23a7d8-02485540ed32d14d04ad",
+          "file": "joint-jog.spec.ts",
+          "line": 107,
+          "column": 1
+        },
+        {
+          "title": "homed: the axis letters as before, no note, every axis open",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:31.618Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/joint-jog-homed-the-axis-l-cc13d-ore-no-note-every-axis-open-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d2a44d82b9402c23a7d8-7fd6ea53e3c8d016c870",
+          "file": "joint-jog.spec.ts",
+          "line": 127,
+          "column": 1
+        },
+        {
+          "title": "the diagonal jog buttons are named for their move; before homing the head line's \"?\" says the whole note",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:32.070Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/joint-jog-the-diagonal-jog-c7dc3--line-s-says-the-whole-note-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d2a44d82b9402c23a7d8-024075a8637395ffe250",
+          "file": "joint-jog.spec.ts",
+          "line": 142,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "r592-review.spec.ts",
+      "file": "r592-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R592 X away -1: exactly that direction amber, clears with state",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:32.478Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/r592-review-R592-X-away--1-0f1c2-ion-amber-clears-with-state-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "713fa319f0301fcbff34-05d0f2f343aef32cbc5d",
+          "file": "r592-review.spec.ts",
+          "line": 50,
+          "column": 5
+        },
+        {
+          "title": "R592 X away 1: exactly that direction amber, clears with state",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:32.949Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/r592-review-R592-X-away-1--52c90-ion-amber-clears-with-state-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "713fa319f0301fcbff34-941cfde7741b890d55fe",
+          "file": "r592-review.spec.ts",
+          "line": 50,
+          "column": 5
+        },
+        {
+          "title": "R592 Y away -1: exactly that direction amber, clears with state",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 7,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:33.377Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/r592-review-R592-Y-away--1-9c92f-ion-amber-clears-with-state-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "713fa319f0301fcbff34-c654ff2dec27fc86167b",
+          "file": "r592-review.spec.ts",
+          "line": 50,
+          "column": 5
+        },
+        {
+          "title": "R592 Y away 1: exactly that direction amber, clears with state",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:33.792Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/r592-review-R592-Y-away-1--f641a-ion-amber-clears-with-state-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "713fa319f0301fcbff34-9b8e911ad491c2328ea5",
+          "file": "r592-review.spec.ts",
+          "line": 50,
+          "column": 5
+        },
+        {
+          "title": "R592 Z away -1: exactly that direction amber, clears with state",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:34.202Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/r592-review-R592-Z-away--1-e091c-ion-amber-clears-with-state-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "713fa319f0301fcbff34-243dc39ea72a2e688933",
+          "file": "r592-review.spec.ts",
+          "line": 50,
+          "column": 5
+        },
+        {
+          "title": "R592 Z away 1: exactly that direction amber, clears with state",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 10,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:34.633Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/r592-review-R592-Z-away-1--63702-ion-amber-clears-with-state-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "713fa319f0301fcbff34-7840e593adfac0e0ef7f",
+          "file": "r592-review.spec.ts",
+          "line": 50,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "soft-limit.spec.ts",
+      "file": "soft-limit.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "an axis past its soft limit: only its away direction is open, every other start says why; the banner names it",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 11,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:35.059Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/soft-limit-an-axis-past-it-a54a1-ays-why-the-banner-names-it-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "c70e1932d7a2952c470f-79f79be4ae3647fafc65",
+          "file": "soft-limit.spec.ts",
+          "line": 47,
+          "column": 1
+        },
+        {
+          "title": "a living move-off record closes every start — the state already cleared too",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 12,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:35.531Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/soft-limit-a-living-move-o-fcc7c-e-state-already-cleared-too-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "c70e1932d7a2952c470f-c82f87acc06155e8a27d",
+          "file": "soft-limit.spec.ts",
+          "line": 69,
+          "column": 1
+        },
+        {
+          "title": "unknown limits (null) close every homed jog; none ([]) opens them all",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 13,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:36.028Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/soft-limit-unknown-limits--9e2d0-med-jog-none-opens-them-all-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "c70e1932d7a2952c470f-b5f48c542ef49ae44859",
+          "file": "soft-limit.spec.ts",
+          "line": 77,
+          "column": 1
+        },
+        {
+          "title": "the keyboard follows the same rule: the toward key sends nothing, the away key jogs",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 14,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:36.458Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/soft-limit-the-keyboard-fo-46fc3-s-nothing-the-away-key-jogs-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "c70e1932d7a2952c470f-3dcc9f87960b15b3e842",
+          "file": "soft-limit.spec.ts",
+          "line": 85,
+          "column": 1
+        },
+        {
+          "title": "a held stick after the move-off record appeared: its reversal STOP and its release still go out, no new start (Codex R542 (c))",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 15,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:36.907Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/soft-limit-a-held-stick-af-f55ea--no-new-start-Codex-R542-c--e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "c70e1932d7a2952c470f-21cf60fff85ca5b9cf14",
+          "file": "soft-limit.spec.ts",
+          "line": 99,
+          "column": 1
+        },
+        {
+          "title": "a held X+ keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75)",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 16,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:37.339Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/soft-limit-a-held-X-keeps--759ce-ts-lease-Codex-R545-MT-I75--e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "c70e1932d7a2952c470f-6623c57c1917561e0ef0",
+          "file": "soft-limit.spec.ts",
+          "line": 137,
+          "column": 3
+        },
+        {
+          "title": "a held Z- keeps its element when the move-off record appears: sliding off ends its lease (Codex R545 MT-I75)",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 17,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r592-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r592-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T16:24:37.754Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r592-review/browser-results/soft-limit-a-held-Z--keeps-8d0f0-ts-lease-Codex-R545-MT-I75--e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r592-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "c70e1932d7a2952c470f-9432b5044f2acd12f4fd",
+          "file": "soft-limit.spec.ts",
+          "line": 137,
+          "column": 3
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-06T16:24:29.702Z",
+    "duration": 8135.386,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 18,
+    "flaky": 0
+  }
+}

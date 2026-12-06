@@ -1,0 +1,8 @@
+........................................................................ [ 50%]
+........................................................................ [100%]
+[GC] +9139ms gen=2 duration=15.0ms collected=8337 uncollectable=0
+[GC] +9148ms gen=2 duration=9.0ms collected=0 uncollectable=0
+[GC] +9157ms gen=2 duration=8.8ms collected=0 uncollectable=0
+[GC] +9166ms gen=2 duration=8.6ms collected=0 uncollectable=0
+[GC] +9175ms gen=2 duration=9.0ms collected=0 uncollectable=0
+[GC] +9183ms gen=2 duration=8.3ms collected=0 uncollectable=0

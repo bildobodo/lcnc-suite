@@ -1,0 +1,20 @@
+{
+  "maschinentag.r592.codex-audit.json": "7e36ff61e8bd7e5b24634e9b16159aeaaa3e6b72f3c7f524648c283437300269",
+  "maschinentag.r592.codex-backend-probe.py": "01f1222a53cf40a702f9da65e4281f783c529c57f0c99c873971b87e03e0e777",
+  "maschinentag.r592.codex-backend.txt": "06b8780feb23157764e094373c93ad55ce5f9a8cdf9f9721168b3a1435678ab9",
+  "maschinentag.r592.codex-backend.xml": "2837ccd8a493e97bb8ecadaea95a4dcce31c9a9e572aa89e673e23a46dd52a6b",
+  "maschinentag.r592.codex-browser-setup-failed.json": "c7b57f00afd7f4d2684e4c054faab6e6b2c5ab42bd8610c971da13bec9752dee",
+  "maschinentag.r592.codex-browser-setup-failed.txt": "02a666c7c339b0fec378b3a101897b692a33edae721f88996a13a23be7678c1f",
+  "maschinentag.r592.codex-browser.json": "0a88dabab61e1d378dea22943e3ee53da2ef0418a83f2d9d1fdb5d3e59deb531",
+  "maschinentag.r592.codex-browser.txt": "daa121036ef1a18bea2b92caa9400468ab5212db3e9dd2a3df07122824ba0876",
+  "maschinentag.r592.codex-build.txt": "dd0e1142a5413ddf2f50a457775855319e643e4d063b56f8af5f6781343543ae",
+  "maschinentag.r592.codex-native-readback.json": "f05640850c5bb0345d598c3f7b76f586c2c83ac0a64fdb65569fa7f14da9bc28",
+  "maschinentag.r592.codex-package-evidence.py": "0f905090609eab48032b45b78a134ff65de682bceeed38d9085e6e374609867c",
+  "maschinentag.r592.codex-probe.config.ts": "3cf386a954ff475ced6f1e68261502e0192a703994a375b7187253131db3e2c7",
+  "maschinentag.r592.codex-probe.spec.ts": "6bf041257439f087d13a2fee4ae2d04193168ce0768877bbbdc53977689b8fca",
+  "maschinentag.r592.codex-run-browser-confirm.sh": "b9b5ba5625c21476117c13584e4014b74cfd9ba61a1b2a5336a8d1bbeae6f74f",
+  "maschinentag.r592.codex-run-browser.sh": "f65a851eb7fb9d93754314ea7bd43e6077b9405816b5340d74d17782d8a5ee13",
+  "maschinentag.r592.codex-run-python.sh": "ba67f9432d9963336102a49523b6cfa1583b068153fe8478e75f7bf57469c0aa",
+  "maschinentag.r592.codex-unit.json": "652ba8929dcfc4fa4c61e2b57171b348e733f1426e840c26d43db58b4071ced3",
+  "maschinentag.r592.codex-unit.txt": "8ee4da463752539714f84440c815b01dff53945aef3e1f609bb048e7a09c3872"
+}
