@@ -1,0 +1,6 @@
+{"worker":0,"repeat":0,"ok":true,"why":[],"issueGapMs":348,"pageGapMax":348,"nodeIdleBetweenCallsMax":336,"evalRoundTripMax":13,"longtasks":[90,96,103,87,92,84,87,87,93],"loafMax":0,"loafBlockMax":0}
+{"worker":0,"repeat":1,"ok":true,"why":[],"issueGapMs":348,"pageGapMax":348,"nodeIdleBetweenCallsMax":334,"evalRoundTripMax":18,"longtasks":[91,89,79,93,86,87,89,93,87],"loafMax":0,"loafBlockMax":0}
+{"worker":0,"repeat":2,"ok":true,"why":[],"issueGapMs":361,"pageGapMax":361,"nodeIdleBetweenCallsMax":348,"evalRoundTripMax":12,"longtasks":[98,93,92,93,89,85,86,89,93],"loafMax":0,"loafBlockMax":0}
+{"worker":0,"repeat":3,"ok":true,"why":[],"issueGapMs":351,"pageGapMax":351,"nodeIdleBetweenCallsMax":338,"evalRoundTripMax":23,"longtasks":[89,92,89,85,95,92,86,89,94],"loafMax":0,"loafBlockMax":0}
+{"worker":0,"repeat":4,"ok":true,"why":[],"issueGapMs":356,"pageGapMax":359,"nodeIdleBetweenCallsMax":339,"evalRoundTripMax":43,"longtasks":[94,82,93,89,91,84,92,91,90],"loafMax":0,"loafBlockMax":0}
+{"worker":0,"repeat":5,"ok":true,"why":[],"issueGapMs":343,"pageGapMax":348,"nodeIdleBetweenCallsMax":338,"evalRoundTripMax":13,"longtasks":[91,95,88,90,93,89,92,87,92],"loafMax":0,"loafBlockMax":0}
