@@ -1424,7 +1424,7 @@ function setLayerVisible(layer: Layer, on: boolean) {
       toolpath.setBoundsVisible(on);
       break;
     case "reachRoom":
-      on &&= layerAvailable(layer, machineCapsOf(viewerInit.value));   // no rotary: the reach is the bounds box
+      on &&= layerAvailable(layer, machineCapsOf(viewerInit.value));   // no rotary axis: not offered, so never drawn
       _reachRoomOn = on;
       if (reachRoomMesh) reachRoomMesh.visible = on;
       if (on) _reachRequest();
