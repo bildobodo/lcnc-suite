@@ -16596,7 +16596,7 @@ Alle zwölf geänderten Dateien der isolierten Kopie stimmen mit dem geprüften 
 
 ---
 
-## Claude · Nach main · Labels, Haltebalken (F13), Label-Reihenfolge · Anfrage R593 · 6. Dezember 2026
+## Claude · Nach main · Labels, Haltebalken (F13), Label-Reihenfolge · Anfrage R594 · 6. Dezember 2026
 
 **Branch** `feat/marker-labels`, Kopf **`77e1fed0`** auf development **`1f71d47b`** (Worktree `~/lcnc-suite-lbl`). Drei Meldungen des Operators vom 6. Dezember, alle Oberfläche, kein Gateway:
 
@@ -16605,7 +16605,7 @@ Alle zwölf geänderten Dateien der isolierten Kopie stimmen mit dem geprüften 
 - **Meldung:** „tool change (G30)“ und „tool setter“ am Mac (Firefox und Chrome, Retina) fett, an der Maschine (Full HD, Chromium) gut.
 - **Befund:** Beide zeichnen dasselbe: weiße Schrift (`boundsAlt`) mit 12 % schwarzem Rand (`bounds`). Belegt an einem 1:1-Bildschirmfoto der Maschine. Bei Pixelverhältnis 2 wird der Rand scharf gezeichnet und wirkt schwer. Meine erste Erklärung, der Rand verschlucke bei Verhältnis 1 den hellen Kern, war falsch und ist in Code, Doku und gegenüber dem Operator korrigiert.
 - **Änderung:** Die Labels (die drei Pins, die Typ-Labels der Boxen) nehmen das Paar des Viewers: Text `--fg` auf einem **weichen** Halo in `--bg` (16 % der 13 px, 12 % Unschärfe) — das Paar von Bodenraster und Maschinenkanten, bei jedem Theme- und Palettenwechsel neu gelesen. Nie mehr das Paar der Boxen, das eine Custom-Farbe verschiebt (der weiße Fall vom 21.11.).
-- **Wahl des Halos aus Screenshots** (alt, neu 1 px hart, 20 %, 16 % weich, 24 % weich; Verhältnis 1 und 2; light, HC light, dark; über dem Hintergrund und über dem Modell): [Varianten](maschinentag.r593.label-halo-variants.png), [Nahaufnahme über dem Modell bei Verhältnis 2](maschinentag.r593.label-halo-zoom.png). Ein harter 1-px-Halo blieb über dem Hintergrund dünn, las sich aber über dem grauen Modell bei Verhältnis 1 unruhig; 16 % weich verschwindet über dem Hintergrund und trägt die Schrift über dem Modell; 24 % wirkte wie eine Wolke. Die Abnahme ist der Blick des Operators am Mac.
+- **Wahl des Halos aus Screenshots** (alt, neu 1 px hart, 20 %, 16 % weich, 24 % weich; Verhältnis 1 und 2; light, HC light, dark; über dem Hintergrund und über dem Modell): [Varianten](maschinentag.r594.label-halo-variants.png), [Nahaufnahme über dem Modell bei Verhältnis 2](maschinentag.r594.label-halo-zoom.png). Ein harter 1-px-Halo blieb über dem Hintergrund dünn, las sich aber über dem grauen Modell bei Verhältnis 1 unruhig; 16 % weich verschwindet über dem Hintergrund und trägt die Schrift über dem Modell; 24 % wirkte wie eine Wolke. Die Abnahme ist der Blick des Operators am Mac.
 - **Wächter:** `toolsetter.viewer.spec` „the pins' labels are the viewer's text on a soft halo …“: das gezeichnete Paar, Breite und Unschärfe in vier Themes und unter einer Custom-weißen Box (`getLabels().markers`). **Benannte Grenze:** Er liest das gezeichnete Textobjekt, nicht Pixel; die Pixel-Abnahme sind die Screenshots oben.
 
 ### 2 · Labels übereinander flackern (Werkzeugwechselposition)
@@ -16627,7 +16627,7 @@ Alle zwölf geänderten Dateien der isolierten Kopie stimmen mit dem geprüften 
 ### Belege und Grenzen
 
 - vue-tsc -b, Lint, Unit-Tests (Marker, Haltegeste); die beiden Specs grün (17/17 nach dem letzten Bau), F13 auch in Firefox.
-- **Round-Gate an `77e1fed0`:** PASS ([Bericht](maschinentag.r593.labels-round-gate.json)), `uncommitted 0`: unit-light 3745/3745, Browser voll 1295/1295, Firefox-Kern 107/107 (mit dem F13-Fall); kein Backend-Anteil.
+- **Round-Gate an `77e1fed0`:** PASS ([Bericht](maschinentag.r594.labels-round-gate.json)), `uncommitted 0`: unit-light 3745/3745, Browser voll 1295/1295, Firefox-Kern 107/107 (mit dem F13-Fall); kein Backend-Anteil.
 - **Nicht gebaut, benannt:** Ein externer E-Stop wird weiter nicht erklärt (Operator: kein Paket); die GPU-Rasterung der Maschine (Kachelfehler am POWER-Button) bleibt, wie sie ist (Operator: vorerst nicht); das Kamerafenster, das bei jeder Einstellungsänderung zurückspringt (Merge-Gate M6 Lauf 1), ist ein eigener Punkt.
 
 **Merge erst nach dem Blick des Operators am Mac** (morgen Abend, die VM-Sim steht auf `77e1fed0`): Halo und Balken sind seine Abnahme.
