@@ -1218,6 +1218,38 @@ class TestVerifyAtTheActualOffset(unittest.TestCase):
         self.b.published_ctx = dict(self.b.published_ctx, file=self.ngc)
         self.assertEqual(self.b.pinned_ctx(self.ngc)["seed_tool"]["applied_tlo"], [0.0, 0.0, 65.0562])
 
+    def test_a_verify_same_revalidates_the_publication_a_failure_could_not_replace(self):
+        # M1 (Codex R587): the page releases its memory of an invalid shown
+        # version only for a publication it adopts or a verify-same bound to
+        # exactly that version — the gateway names the latter
+        class Gen:
+            def snapshot(self):
+                return (5, 0)
+
+            def publish_if(self, snap, apply):
+                apply()
+                return True, (5, 0), None
+        self.b.generation = Gen()
+        self._parse("file")
+        pid, version = f"{self.b.epoch}.5", self.b.preview_version
+        self.live.tool_offset = (0.0, 0.0, 65.0562) + (0.0,) * 6
+        self.reply = lambda meta: (3, b"", b"parse failed: x\n")
+        self._parse("tool_offset")
+        self.assertEqual(self.b.preview_invalid_status(), {"program_id": pid, "version": version})
+        self.assertIsNone(self.b.preview_revalidated_status())
+        self.live.tool_offset = (0.0, 0.0, 65.0572) + (0.0,) * 6
+        self.reply = lambda meta: (0, b"", b"__SCHEMA__\t9\n" + meta
+                                   + b'__VERIFY__\t{"same": true, "why": "same"}\n__SAME__\n')
+        self._parse("tool_offset")
+        self.assertEqual(self.b.preview_version, version, "nothing published")
+        self.assertIsNone(self.b.preview_invalid_status())
+        self.assertEqual(self.b.preview_revalidated_status(), {"program_id": pid, "version": version})
+        # a failure again takes the signal back
+        self.live.tool_offset = (0.0, 0.0, 65.0582) + (0.0,) * 6
+        self.reply = lambda meta: (3, b"", b"parse failed: y\n")
+        self._parse("tool_offset")
+        self.assertIsNone(self.b.preview_revalidated_status())
+
     def test_a_difference_publishes_the_verify_parse_itself(self):
         self._parse("file")
         version = self.b.preview_version

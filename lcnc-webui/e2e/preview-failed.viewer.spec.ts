@@ -77,3 +77,76 @@ test("a failure ends a running simulation of the old publication (R586 MT-I95 A)
   await expect(sim, "the simulation of the old publication ended").not.toBeChecked();
   await expect(bar.getByRole("button", { name: "Pause playback" })).toHaveCount(0);
 });
+
+test("old bytes still on screen stay invalid while the replacement fetches, and when its download fails (Codex R587)", async ({ page, context }) => {
+  const file = "/r587.ngc";
+  const body = Buffer.from(encode({ file, preview_schema: 11, feed: [[0, 0, -1], [30, 0, -1], [30, 30, -1]],
+    feed_lines: [1, 2, 3], feed_seq: [1, 2, 3], feed_tcum: new Uint8Array(new Float32Array([0, 200, 400]).buffer),
+    rapid: [], violations: [], violations_total: 0 }));
+  await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body }));
+  await routeText(context, "G1 X0 Y0 Z-1 F1000\nG1 X30\nG1 Y30\nM2\n");
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  await ctl({ op: "status_delta", data: { active_file: file, is_enabled: false, enabled: false,
+    g5x_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], g92_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
+  await publishFile(file, 586);
+  const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+  await expect.poll(async () => (await basis())?.stale).toBe(false);
+  const program_id = loadOf(file).id;
+  const sim = page.locator(".viewerPane .scrubBar").getByRole("checkbox", { name: "Sim", exact: true });
+  await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: null, preview_failed: { program_id,
+    file: "r587.ngc", why: "cap", detail: "path over 2000 segments", job: 7 }, preview_invalid: { program_id, version: 586 } } });
+  await expect.poll(async () => (await basis())?.stale).toBe(true);
+  await expect(sim).toBeDisabled();
+  let release!: () => void;
+  let gotRequest!: () => void;
+  const arrived = new Promise<void>(r => { gotRequest = r; });
+  const held = new Promise<void>(r => { release = r; });
+  await context.route(/\/preview\?v=587&/, async r => {
+    gotRequest();
+    await held;
+    await r.fulfill({ status: 503, contentType: "text/plain", body: "replacement unavailable" });
+  });
+  try {
+    // the server published 587 and dropped its markers; this page still shows 586
+    await ctl({ op: "status_delta", data: {}, envelope: { preview_failed: null, preview_invalid: null } });
+    await publishFile(file, 587);
+    await arrived;
+    await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    expect((await basis())?.stale, "586 stays invalid while 587 is fetched").toBe(true);
+    await expect(sim).toBeDisabled();
+    const error = page.waitForEvent("console", m => m.type() === "error" && m.text().includes("preview load failed"));
+    release();
+    await error;
+    await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    expect((await basis())?.stale, "a failed download validates nothing").toBe(true);
+    await expect(sim).toBeDisabled();
+  } finally { release(); }
+});
+
+test("a verify-same bound to the shown version makes it current again (Codex R587)", async ({ page, context }) => {
+  const file = "/r588.ngc";
+  const body = Buffer.from(encode({ file, preview_schema: 11, feed: [[0, 0, -1], [30, 0, -1]], feed_lines: [1, 2],
+    feed_seq: [1, 2], feed_tcum: new Uint8Array(new Float32Array([0, 2]).buffer), rapid: [], violations: [], violations_total: 0 }));
+  await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body }));
+  await routeText(context, "G1 X0 Y0 Z-1 F1000\nG1 X30\nM2\n");
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  await ctl({ op: "status_delta", data: { active_file: file, is_enabled: false, enabled: false,
+    g5x_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], g92_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
+  await publishFile(file, 600);
+  const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+  await expect.poll(async () => (await basis())?.stale).toBe(false);
+  const program_id = loadOf(file).id;
+  await ctl({ op: "status_delta", data: {}, envelope: { preview_failed: { program_id, file: "r588.ngc", why: "failed",
+    detail: "the parse worker ended with 3", job: 3 }, preview_invalid: { program_id, version: 600 } } });
+  await expect.poll(async () => (await basis())?.stale).toBe(true);
+  // a verify-same for ANOTHER version releases nothing
+  await ctl({ op: "status_delta", data: {}, envelope: { preview_failed: null, preview_invalid: null,
+    preview_revalidated: { program_id, version: 599 } } });
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  expect((await basis())?.stale).toBe(true);
+  await ctl({ op: "status_delta", data: {}, envelope: { preview_revalidated: { program_id, version: 600 } } });
+  await expect.poll(async () => (await basis())?.stale).toBe(false);
+});
+

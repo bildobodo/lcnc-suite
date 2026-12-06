@@ -268,6 +268,7 @@ def build_status_envelope(
     preview_refresh: Optional[dict] = None,
     preview_failed: Optional[dict] = None,
     preview_invalid: Optional[dict] = None,
+    preview_revalidated: Optional[dict] = None,
     preview_table_stale: Optional[dict] = None,
     preview_tool_basis: Optional[dict] = None,
     preview_origin: Optional[dict] = None,
@@ -337,6 +338,9 @@ def build_status_envelope(
         # M1 (R586): the shown publication an attempt failed to replace — not
         # current until a publication / verify-same / unload
         msg["preview_invalid"] = preview_invalid
+    if preview_revalidated is not None:
+        # M1 (R587): a verify-same proved that version current again
+        msg["preview_revalidated"] = preview_revalidated
     if preview_tool_basis is not None:
         # The verified tool basis of the published payload (VP-I20): present
         # only after a verify confirmed it at another start offset than the

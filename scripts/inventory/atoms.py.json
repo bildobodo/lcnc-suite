@@ -863,6 +863,9 @@
      "id": "status:preview_refresh"
     },
     {
+     "id": "status:preview_revalidated"
+    },
+    {
      "id": "status:preview_table_stale"
     },
     {

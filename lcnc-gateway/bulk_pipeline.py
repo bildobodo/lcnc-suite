@@ -530,6 +530,11 @@ class BulkPipeline:
         # attempt or a changed input does not make it current again; only a
         # publication, a verify-same or an unload do.
         self.invalid_publication: Optional[dict] = None
+        # M1 (Codex R587): a verify-same proved THIS publication current again
+        # — {program_id, version}; the page releases the invalidity it holds
+        # for exactly that version (a new version needs no signal: the page
+        # sees it adopted). Cleared by a publication, a failure, an unload.
+        self.revalidated: Optional[dict] = None
         self.WORK_BOUNDS = {"seg_cap": seg_cap_for_ram(), "quiet_ticks": 120}
         self._failed_checked: Optional[tuple] = None
         # the last run's witnesses (tick, phase, stored segments) — a trace aid
@@ -754,6 +759,7 @@ class BulkPipeline:
         version so every client's status loop sends an empty viewer_gcode."""
         self.failed_attempt = None
         self.invalid_publication = None
+        self.revalidated = None
         self.preview_pending = None
         self.preview_bytes = None
         self.preview_bytes_gz = None
@@ -1141,6 +1147,7 @@ class BulkPipeline:
                                "why": why, "detail": detail, "job": job, "pinned": pinned}
         if program_id is not None and program_id == self.published_program and self.preview_available():
             self.invalid_publication = {"program_id": program_id, "version": self.preview_version}
+        self.revalidated = None
         self.failed_skips = 0
         _trace.emit("gcode.parse_failed_attempt", level="warn", job=job, why=why, detail=detail,
                     file=os.path.basename(filepath), **(_PINNED if pinned else {}))
@@ -1166,6 +1173,17 @@ class BulkPipeline:
         if inv is None or not program_id or inv.get("program_id") != program_id:
             return None
         return dict(inv)
+
+    def preview_revalidated_status(self) -> Optional[dict]:
+        """The status wire's `preview_revalidated` (M1, Codex R587): a
+        verify-same proved the current program's publication {version}
+        current again — the page releases the invalidity it holds for exactly
+        that version. None: none."""
+        rv = self.revalidated
+        program_id = self.program_id_of(self.generation.snapshot()) if self.generation is not None else None
+        if rv is None or not program_id or rv.get("program_id") != program_id:
+            return None
+        return dict(rv)
 
     def parse_stall_s(self, niced: bool) -> float:
         """The worker's stall time (M1): PARSE_STALL_S without a witness; a
@@ -1685,6 +1703,8 @@ class BulkPipeline:
                         return
                     _gen_published["why"] = "verified_same"   # nothing new to adopt
                     self.failed_attempt = None
+                    if self.invalid_publication is not None:
+                        self.revalidated = dict(self.invalid_publication)
                     self.invalid_publication = None
                     _trace.emit("gcode.reparse_verified_same", job=_job, file=os.path.basename(filepath),
                                 basis=self.tool_basis, version=self.preview_version,
@@ -1790,6 +1810,7 @@ class BulkPipeline:
             _gen_published["version"] = self.preview_version
             self.failed_attempt = None      # a publication: nothing failed stands (M1)
             self.invalid_publication = None
+            self.revalidated = None
             for_run = _binding["for_run"]
             if _binding["lost"] is not None:
                 _trace.emit("gcode.run_binding_lost", level="warn", file=filepath,

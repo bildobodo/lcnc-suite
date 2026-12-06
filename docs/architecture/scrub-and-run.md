@@ -1030,8 +1030,15 @@ re-parse) and the protocol logs each failed attempt once. The gateway also keeps
 could not replace — APART from the attempt lock: a Reparse or a changed
 input allows a new attempt, but only a publication, a verify-same or an
 unload make the shown publication current again (Codex R586 MT-I95 B).
-`previewValidity.ts` (`shownPreviewInvalid`) is the ONE rule: the active
-load's failed attempt, or its shown version being the invalid one — the
+The PAGE holds what it learned about the version it shows (`previewValidity.ts`,
+`stepKnownInvalid`): once known invalid, that version stays invalid on the
+page until the page SHOWS another version (a replacement actually adopted,
+another load) or `preview_revalidated` {program_id, version} — a verify-same
+bound to exactly it — names it; the gateway dropping its marker at a new
+publication proves nothing about the bytes still on screen (the new version
+may still be fetching, or its download fail — Codex R587).
+`shownPreviewInvalid` is the ONE rule: the active load's failed attempt, or
+its shown version being the one known invalid — the
 drawn path is stale, its check not current, a running simulation ends
 (playback with it) and none starts ("Preview stopped — reload to retry"),
 the start's page check is "not checked" (R585/R586 MT-I95). The runner

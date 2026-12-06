@@ -249,6 +249,10 @@ export const previewFailed = ref<PreviewFailed | null>(null);
  *  meanwhile. Absent: none. */
 export interface PreviewInvalid { programId: string; version: number }
 export const previewInvalid = ref<PreviewInvalid | null>(null);
+/** M1 (Codex R587): a verify-same proved this version current again
+ *  (`preview_revalidated`); the page releases its own memory of the shown
+ *  version's invalidity for exactly that version. Absent: none. */
+export const previewRevalidated = ref<PreviewInvalid | null>(null);
 // Elapsed ms of the running re-parse, ticked here (one timer, shared by the
 // banner and the viewer HUD); 0 when nothing runs.
 export const previewRefreshElapsedMs = ref(0);
@@ -739,6 +743,12 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   const curPi = previewInvalid.value;
   if ((pi === null) !== (curPi === null) || (pi && curPi && (pi.programId !== curPi.programId || pi.version !== curPi.version)))
     previewInvalid.value = pi;
+  const rvWire = msg.preview_revalidated;
+  const rv: PreviewInvalid | null = rvWire && typeof rvWire === "object" && typeof rvWire.program_id === "string"
+    && typeof rvWire.version === "number" ? { programId: rvWire.program_id, version: rvWire.version } : null;
+  const curRv = previewRevalidated.value;
+  if ((rv === null) !== (curRv === null) || (rv && curRv && (rv.programId !== curRv.programId || rv.version !== curRv.version)))
+    previewRevalidated.value = rv;
   const prWire = msg.preview_refresh;
   _frameHadRefresh = !!(prWire && typeof prWire === "object");
   _noteParseSeen(_frameHadRefresh ? prWire : null, rx);
