@@ -25,6 +25,7 @@ import { useProgramMarks, useRunDisplay } from "./viewer/runDisplay";
 import { simShown } from "./simShown";
 import { featureShown } from "./features";
 import { applyOnTop, ON_TOP_ORDER } from "./viewer/onTop";
+import { layerAvailable, machineCapsOf } from "./viewerLayerGroups";
 import { confirmedToolsetter } from "./toolsetterVars";
 import { toolChangePlacement, toolsetterPlacement } from "./viewer/toolsetterMarker";
 import { toolOffsetState } from "./viewer/toolOffsetState";
@@ -1423,11 +1424,13 @@ function setLayerVisible(layer: Layer, on: boolean) {
       toolpath.setBoundsVisible(on);
       break;
     case "reachRoom":
+      on &&= layerAvailable(layer, machineCapsOf(viewerInit.value));   // no rotary: the reach is the bounds box
       _reachRoomOn = on;
       if (reachRoomMesh) reachRoomMesh.visible = on;
       if (on) _reachRequest();
       break;
     case "reachPart":
+      on &&= layerAvailable(layer, machineCapsOf(viewerInit.value));
       _reachPartOn = on;
       if (reachPartMesh) reachPartMesh.visible = on;
       if (on) _reachRequest();

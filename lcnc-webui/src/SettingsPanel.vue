@@ -25,7 +25,8 @@ import {
 } from "./defaults";
 import { featureShown, featureHeldNote, FEATURE_LABELS } from "./features";
 import { resolveViewerPalette, userColorsOf, USER_ROLES, type UserRole, type ViewerRole } from "./viewer/viewerPalette";
-import { LAYER_COLUMNS, HUD_LAYER } from "./viewerLayerGroups";
+import { HUD_LAYER, layerColumnsFor, machineCapsOf } from "./viewerLayerGroups";
+import { viewerInit } from "./lcncWs";
 import { saveStatus, saveStatusText } from "./settingsSaveStatus";
 import { fmtNum, fmtPct, fmtRatio } from "./format";
 import { customContrastRows, customPairRows } from "./viewer/customContrast";
@@ -379,6 +380,11 @@ function resetKeyboard() {
 // The Gamepad section leaves with the gamepad switched off (package 3) — the
 // one in use holds until it is left, with a note.
 const gamepadHeld = ref(false);
+/** What this machine can use (operator 2026-11-20): the reach and the rotary
+ *  preview mode only with a rotary axis, the work plane only with a Plane
+ *  mode — read from viewer_init (machineCapsOf). */
+const machineCaps = computed(() => machineCapsOf(viewerInit.value));
+const layerColumns = computed(() => layerColumnsFor(machineCaps.value));
 const subTabs = computed(() => [
   { id: "viewer", label: "3D Viewer" },
   { id: "machine", label: "Machine" },
@@ -521,7 +527,7 @@ function resetMachineColor(id: string) {
                inside the scrolling Settings page (KeyboardTab). The four row
                groups (viewerLayerGroups.ts) in two tables, one per column. -->
           <div class="sectionColumns" data-layer-legend>
-            <div v-for="(col, ci) in LAYER_COLUMNS" :key="ci" class="dataTable layerTable">
+            <div v-for="(col, ci) in layerColumns" :key="ci" class="dataTable layerTable">
               <table>
                 <tbody>
                   <tr>
@@ -602,7 +608,7 @@ function resetMachineColor(id: string) {
                 <label><MachineRadio gate="viewerSetting" name="tracking" :modelValue="trackingMode" value="wcs" @update:modelValue="onTrackModeChange('wcs')" /> WCS</label>
               </div>
             </div>
-            <div class="stack-controls">
+            <div v-if="machineCaps.rotary" class="stack-controls">
               <div class="settingDesc">Toolpath preview on rotary-axis machines — the path relative to the rotating workpiece (matches the backplot) or the programmed XYZ coordinates.</div>
               <div class="radioGroup inline">
                 <label><MachineRadio gate="viewerSetting" name="previewMode" :modelValue="previewMode" value="part" @update:modelValue="onPreviewModeChange('part')" /> Path on part</label>
