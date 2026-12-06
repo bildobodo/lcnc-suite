@@ -16593,3 +16593,43 @@ Alle zwölf geänderten Dateien der isolierten Kopie stimmen mit dem geprüften 
 - Zoll und Drehachsen sind nur durch Unit-Tests belegt.
 - Ein Blick an der Maschine: Achse von Hand über das Limit schieben, mit Halten wegfahren.
 - Fables Hinweis: `creep_speed` antwortet bei einer angeforderten Geschwindigkeit ≤ 0 mit „units unread“; ob eine Null dort ankommen kann, wird nachgeprüft.
+
+---
+
+## Claude · Nach main · Labels, Haltebalken (F13), Label-Reihenfolge · Anfrage R593 · 6. Dezember 2026
+
+**Branch** `feat/marker-labels`, Kopf **`77e1fed0`** auf development **`1f71d47b`** (Worktree `~/lcnc-suite-lbl`). Drei Meldungen des Operators vom 6. Dezember, alle Oberfläche, kein Gateway:
+
+### 1 · Marker-Labels zu fett am Mac
+
+- **Meldung:** „tool change (G30)“ und „tool setter“ am Mac (Firefox und Chrome, Retina) fett, an der Maschine (Full HD, Chromium) gut.
+- **Befund:** Beide zeichnen dasselbe: weiße Schrift (`boundsAlt`) mit 12 % schwarzem Rand (`bounds`). Belegt an einem 1:1-Bildschirmfoto der Maschine. Bei Pixelverhältnis 2 wird der Rand scharf gezeichnet und wirkt schwer. Meine erste Erklärung, der Rand verschlucke bei Verhältnis 1 den hellen Kern, war falsch und ist in Code, Doku und gegenüber dem Operator korrigiert.
+- **Änderung:** Die Labels (die drei Pins, die Typ-Labels der Boxen) nehmen das Paar des Viewers: Text `--fg` auf einem **weichen** Halo in `--bg` (16 % der 13 px, 12 % Unschärfe) — das Paar von Bodenraster und Maschinenkanten, bei jedem Theme- und Palettenwechsel neu gelesen. Nie mehr das Paar der Boxen, das eine Custom-Farbe verschiebt (der weiße Fall vom 21.11.).
+- **Wahl des Halos aus Screenshots** (alt, neu 1 px hart, 20 %, 16 % weich, 24 % weich; Verhältnis 1 und 2; light, HC light, dark; über dem Hintergrund und über dem Modell): [Varianten](maschinentag.r593.label-halo-variants.png), [Nahaufnahme über dem Modell bei Verhältnis 2](maschinentag.r593.label-halo-zoom.png). Ein harter 1-px-Halo blieb über dem Hintergrund dünn, las sich aber über dem grauen Modell bei Verhältnis 1 unruhig; 16 % weich verschwindet über dem Hintergrund und trägt die Schrift über dem Modell; 24 % wirkte wie eine Wolke. Die Abnahme ist der Blick des Operators am Mac.
+- **Wächter:** `toolsetter.viewer.spec` „the pins' labels are the viewer's text on a soft halo …“: das gezeichnete Paar, Breite und Unschärfe in vier Themes und unter einer Custom-weißen Box (`getLabels().markers`). **Benannte Grenze:** Er liest das gezeichnete Textobjekt, nicht Pixel; die Pixel-Abnahme sind die Screenshots oben.
+
+### 2 · Labels übereinander flackern (Werkzeugwechselposition)
+
+- **Meldung:** Beim automatischen Fotografieren lagen an der G30-Position zwei Labels übereinander und flackerten. Der Operator meint „tool change (G30)“ und „control point · G49“, sicher sah er es nicht.
+- **Ursache, nachgestellt:** Unter G49 ist der Kontrollpunkt die Spindelnase; in der G30-Position steht sein Pin auf dem G30-Pin. Jedes Label hatte renderOrder 0 (on top 20, wie die Volllinie der Pins), three sortierte die beiden nach Tiefe, und das Rauschen der Live-Position kippt das mit jedem Status. Test: ±0,001 mm **entlang der Blickrichtung** → alter Code **2 verschiedene Bilder in 8 Status**, neu 1. (Ein erster Versuch mit Zittern in Z, quer zur Blickrichtung, blieb stabil — die Tiefe änderte sich nicht.)
+- **Änderung A — feste Reihenfolge:** jedes 3D-Label hat seinen Platz (`viewer/onTop.ts` `LABEL_RANK`, gebaut bei 2 + Rang/10): on top über jeder Pin-Linie, untereinander nach Rang, nie nach Tiefe; der höhere Rang wird zuletzt gezeichnet. Mutation „Zeilen aus“ (nur Rang): weiter **1 Bild** — der Rang allein stoppt das Flackern.
+- **Änderung B — Zeilen:** ein Pin, dessen Label das eines früheren Pins verdecken würde, rückt eine Zeile hoch (`viewer/pointMarker.ts` `labelRows`), nur unter den drei Pins, mit Hysterese: ein gestapeltes Paar bleibt gestapelt, bis es 6 px auseinander ist — das Rauschen schaltet die Zeile nie hin und her. Mutation „Zeilen aus“ ist **rot** an der Bildschirmprüfung (beide Label-Mitten auf derselben Höhe).
+- **Wächter:** `toolsetter.viewer.spec` „labels over each other never flicker …“ (8 Bilder des Label-Bands, Zeilen, Bildschirmabstand ≥ eine Zeile, Reihenfolge); Unit-Tests in `toolsetterMarker.test.ts` (eindeutige Ränge über den Pin-Linien, Stapeln, Hysterese, Zeilenversatz).
+
+### 3 · F13 — der Haltebalken springt (vom Maschinentag 21.11., damals nur diagnostiziert)
+
+- **Meldung:** Beim langen Druck fährt der Balken bis zur Hälfte und springt auf 100 %. F13 war in P4-8 diagnostiziert, der Fix nie eingeplant — er ging verloren (jetzt auf einer festen Liste mit F4, F21 und zwei Notizen vom 20.11.).
+- **Ursache, gemessen am gezeichneten Balken** (der `::after`-Transform je Bild über ein ganzes Halten, Chromium, ohne Last, je 3 Läufe): alter Code **0 % in den ersten drei Bildern** (etwa 40–60 ms), im letzten Bild vor dem Auslösen **87 %** — ein Sprung von 13 % schon ohne Last. Neu: ab dem ersten Bild, im letzten Bild **99–100 %**. Die CSS-Animation startet mit dem ersten gezeichneten Bild nach dem Druck, der Auslöse-Timer am Druck.
+- **An der Maschine nicht bewiesen:** Ihr Trace (Ruhezeilen, nicht während eines Haltens) zeigt einen ruhigen Hauptthread (mt p95 ≈ 6 ms) und eine GPU 3–4 Bilder im Rückstand (gpu_done p95 50–67 ms). Das kann den späten Start auf die vom Operator gesehene Hälfte (≈ 250 ms) verlängern, belegt ist es nicht. Wo und an welchem Button er es sah, ist gefragt; die Abnahme ist sein Blick.
+- **Änderung:** `MachineBtn` setzt nach dem Render, der `.holding` anlegt, die Startzeit der Füllanimation auf den Druck (`HoldGesture.startedAt`; die Dokument-Timeline teilt den Ursprung von `performance.now()`). Der Timer bleibt die Quelle der Wahrheit. Fables Fund: `Btn.vue` ist scoped, die Keyframes heißen `hold-fill-<hash>` — der exakte Namensvergleich griff nie; jetzt `startsWith("hold-fill")`.
+- **Wächter:** `hold-stall-mouse.spec` „the fill starts at the press …“: 100 ms Block nach dem Druck vor dem ersten Bild; Startzeit = Druck (±10 ms), Fortschritt = Zeit seit dem Druck auf der Timeline-Uhr (±10 ms). **Rot gegen den alten Code in Chromium** (nach 110 ms Fortschritt 0, keine Startzeit) **und Firefox 160** (Start 90 ms zu spät), grün mit dem Fix. Der Fall ist jetzt im Firefox-Kern. Eine Lücke im eigenen Test (`Math.abs(null)` = 0) ist geschlossen.
+
+### Belege und Grenzen
+
+- vue-tsc -b, Lint, Unit-Tests (Marker, Haltegeste); die beiden Specs grün (17/17 nach dem letzten Bau), F13 auch in Firefox.
+- **Round-Gate an `77e1fed0`:** PASS ([Bericht](maschinentag.r593.labels-round-gate.json)), `uncommitted 0`: unit-light 3745/3745, Browser voll 1295/1295, Firefox-Kern 107/107 (mit dem F13-Fall); kein Backend-Anteil.
+- **Nicht gebaut, benannt:** Ein externer E-Stop wird weiter nicht erklärt (Operator: kein Paket); die GPU-Rasterung der Maschine (Kachelfehler am POWER-Button) bleibt, wie sie ist (Operator: vorerst nicht); das Kamerafenster, das bei jeder Einstellungsänderung zurückspringt (Merge-Gate M6 Lauf 1), ist ein eigener Punkt.
+
+**Merge erst nach dem Blick des Operators am Mac** (morgen Abend, die VM-Sim steht auf `77e1fed0`): Halo und Balken sind seine Abnahme.
+
+**Frage Q-L1:** Ist das Paket aus Reviewsicht mergefähig?
