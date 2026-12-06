@@ -66,11 +66,46 @@ const _up = new THREE.Vector3();
  *  and its label UP ON SCREEN from the point (`cameraUp` = the camera's up
  *  in world coordinates) — seen from above the stem points at the eye, and a
  *  label up the stem covered the cross. */
-export function posePointMarker(m: THREE.Object3D, worldPerPx: number, cameraUp: THREE.Vector3): void {
+export function posePointMarker(m: THREE.Object3D, worldPerPx: number, cameraUp: THREE.Vector3, row = 0): void {
   if (Number.isFinite(worldPerPx) && worldPerPx > 0) m.scale.setScalar(worldPerPx);
   const label = m.children.find(c => !(c as THREE.Group).isGroup);
   if (!label) return;
   m.getWorldQuaternion(_q).invert();
   _up.copy(cameraUp).applyQuaternion(_q).normalize();
-  label.position.copy(_up).multiplyScalar(POINT_MARKER.stemPx + POINT_MARKER.labelGapPx + POINT_MARKER.labelPx / 2);
+  label.position.copy(_up).multiplyScalar(POINT_MARKER.stemPx + POINT_MARKER.labelGapPx + POINT_MARKER.labelPx / 2 + row * LABEL_ROW_PX);
+}
+
+/** One label row: the label's height and a small gap (CSS px). */
+export const LABEL_ROW_PX = POINT_MARKER.labelPx + 3;
+/** A pair stacked last frame stays stacked until its labels are this far
+ *  apart (CSS px) — the live point's jitter never toggles a row. */
+export const LABEL_UNSTACK_PX = 6;
+/** A pin as its label needs it: its point on screen and its label's width (CSS px). */
+export interface LabelBox { x: number; y: number; w: number }
+
+/** Rows for the pins' labels (operator 2026-12-06: two labels over each
+ *  other at the tool-change position — the control point under G49 parked
+ *  on the stored G30 — were unreadable and flickered). `boxes` in draw rank
+ *  (the later drawn on top; null = not shown): a pin whose label would cover
+ *  an earlier pin's goes one row above it, so both stay readable. `held` =
+ *  the pairs (`i:j`) stacked last frame: they stay stacked until their
+ *  labels are LABEL_UNSTACK_PX apart. Pure. */
+export function labelRows(boxes: readonly (LabelBox | null)[], held: ReadonlySet<string>): { rows: number[]; stacked: Set<string> } {
+  const rows = boxes.map(() => 0);
+  const stacked = new Set<string>();
+  for (let j = 0; j < boxes.length; j++) {
+    const b = boxes[j];
+    if (!b) continue;
+    for (let i = 0; i < j; i++) {
+      const a = boxes[i];
+      if (!a) continue;
+      const key = `${i}:${j}`;
+      const m = held.has(key) ? LABEL_UNSTACK_PX : 0;
+      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + m && Math.abs(a.y - b.y) < LABEL_ROW_PX + m) {
+        stacked.add(key);
+        rows[j] = Math.max(rows[j]!, rows[i]! + 1);
+      }
+    }
+  }
+  return { rows, stacked };
 }

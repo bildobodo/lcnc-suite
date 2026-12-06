@@ -9,6 +9,7 @@ declare module 'troika-three-text' {
     font: string | null;
     outlineWidth: number | string;
     outlineColor: number | string;
+    outlineBlur: number | string;
     depthWrite: boolean;
     sync(callback?: () => void): void;
     dispose(): void;
@@ -20,6 +21,8 @@ declare module 'troika-three-text' {
 // Top-level `interface Window` in a script-mode .d.ts augments the global
 // Window without making this file a module (which would break the troika
 // ambient declaration above).
+/** A pin in the 3D view (viewer diag). */
+interface PinDiag { visible: boolean; top: number[]; screen: { x: number; y: number } | null; onTop: boolean; row: number; renderOrder: number | null; labelScreen: { x: number; y: number } | null }
 /** One request's contact tables as the viewer holds them (round B2). */
 interface ContactsDiag {
   id: number; generation: number; shards: number; pairs: number; deltas: number;
@@ -102,7 +105,7 @@ interface ViewerDiag {
   getCollisionActivity?: () => { starts: number; busy: boolean; resumable: boolean; result: boolean; progress: number };
   getCollisionRange?: () => { fromCum: number; fromLine: number; empty?: true; boundary: number } | null;
   /** Every troika label and how many laid out; the marker labels' drawn colours (operator 2026-12-06). */
-  getLabels?: () => { total: number; laidOut: number; markers: { text: string; color: string; outline: string; width: string }[] };
+  getLabels?: () => { total: number; laidOut: number; markers: { text: string; color: string; outline: string; width: string; blur: string }[] };
   // Viewer contrast plan (R1/R2): each role's drawn material kind (the form
   // cue), width and opacity; the longest visible segment of a role on screen.
   getRoleMaterials?: () => { role: string; kind: string; widthPx: number | null; dashed: boolean; opacity: number; transparent: boolean }[];
@@ -138,10 +141,11 @@ interface ViewerDiag {
   // draw a simulated plane (null = none, undefined = back to live).
   getToolTip?: () => number[] | null;
   getBackplot?: () => { points: number; segments: number };
-  getToolsetter?: () => { visible: boolean; top: number[]; screen: { x: number; y: number } | null; onTop: boolean } | null;
-  getToolChange?: () => { visible: boolean; top: number[]; screen: { x: number; y: number } | null; onTop: boolean } | null;
+  /** A pin: shown, its point, on screen, on top; its label's row (stacked over a covered pin) and fixed draw order (operator 2026-12-06). */
+  getToolsetter?: () => PinDiag | null;
+  getToolChange?: () => PinDiag | null;
   /** The control-point pin (operator 2026-10-01): world = the machine frame. */
-  getControlPoint?: () => { visible: boolean; world: number[]; label: string | null } | null;
+  getControlPoint?: () => (Partial<PinDiag> & { visible: boolean; world: number[]; label: string | null }) | null;
   /** The bounds' geometry-anchored pattern (package 4, boxLines.patternDiag). */
   getBoundsPattern?: (role: "bounds" | "toolpathBounds" | "reachRoom" | "reachPart") =>
     { cells: number[]; segments: { unit: number; a: number[]; b: number[]; ta: number; tb: number }[] } | null;
