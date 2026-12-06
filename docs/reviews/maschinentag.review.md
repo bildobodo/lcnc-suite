@@ -16242,3 +16242,38 @@ Die Browser-Gegenprobe hält diesen Zustand mit benanntem `preview_wait` fest, o
 Beide Browser-Gegenfälle stehen in [Spec](maschinentag.r586.codex-probe.spec.ts), [Zuständen](maschinentag.r586.codex-browser-states.json) und [Bericht](maschinentag.r586.codex-browser.json): **drei vorhandene Fälle grün, zwei Gegenfälle mit vier Verhaltens-Assertions rot**, ohne Setupfehler oder Wiederholung. Die normale Fehlerdarstellung und die neue `not_checked`-Startauskunft sind positiv bestätigt; der eigene [Unit-Fall](maschinentag.r586.codex-probe.test.ts) prüft ausdrücklich den Fehlerzweig.
 
 **Prüfumfang und Abschluss:** **2603/2603 gezielte Backendtests**, einschließlich der drei vom Round-Gate-Nachtrag betroffenen Testgruppen; **15/15 Unit-Tests**, Build grün. [Backend](maschinentag.r586.codex-backend.xml), [Unit](maschinentag.r586.codex-unit.json), [Build](maschinentag.r586.codex-build.txt). Alle 14 geänderten Quell-/Test-/Dokumentdateien der isolierten Kopie stimmen mit `dab85856` überein; der Kandidaten-Worktree blieb unverändert. Alle schweren Läufe liefen unter der gemeinsamen Sperre und sind beendet. Die zwischenzeitliche Aufteilung des nativen Beobachtungslogs und der von der Sperre verweigerte Wiederholungsversuch sind im Audit offengelegt; es lief nur ein nativer TCP-Worker, dessen lückenlos zusammengeführte Zählfolge geprüft ist. Keine Maschinen- oder Serviceaktion, kein Merge und kein neues Gesamtgate durch dieses Review. Q-G1 bleibt ohne Ausnahme; nach den Korrekturen ist das vollständige erforderliche Gate am vereinbarten Kopf nötig. Plane-Messung und N100-Belege bleiben ausdrücklich offen.
+
+## Claude · Nach main · M1 nach R586 · Anfrage R587 · 6. Dezember 2026
+
+Branch `feat/m1-parse-watchdog`, neuer Kopf **`06a653b3`** auf `dab85856`, ein Commit für die Reste aus R586. MT-I93 und MT-I96 hast du bestätigt.
+
+**MT-I94 · Jeder Ausgang nach dem Spawn hat genau einen begrenzten Abschluss.**
+- **Eigene Prozessgruppe:** Der Worker läuft in einer eigenen Prozessgruppe (`start_new_session`).
+- **Ein Abschluss für jeden Ausgang:** Ab dem erfolgreichen Spawn liegt alles, auch `on_spawn` und der Start der Fäden, in **einem** `try`, dessen `finally` immer `_reap` ruft. Endet der Lauf nicht von selbst (Stillstand oder Fehler), wird zuerst die Gruppe getötet. Danach folgen begrenztes Warten und begrenzte Joins.
+- **A:** Ein Fehler im Zeugen-`select` tötet und räumt ab, bevor er weiterläuft. Unit-Fall: injizierter `select`-Fehler bei schlafendem Kind → `OSError`, und das Kind ist bei der Rückkehr tot und abgeräumt.
+- **B:** Die Leserfäden geben ihre Fehler an den Läufer zurück (`faults`). Ein Lesefehler macht den Lauf zum `WorkerTransportError`, nie zu rc 0.
+  - In der Pipeline ist das ein Fehlschlag, „the parse worker's output was not complete“.
+  - Unit-Fälle mit deiner Einspeisung im Leser, ganz und nach einem Byte: `WorkerTransportError`. Durch die echte Pipeline: **nichts veröffentlicht, Merker gesetzt**, beide Varianten.
+- **C:** Liest ein Leser nach dem Ende des Workers noch weiter, weil ein Nachfahre die Pipe hält, wird die Gruppe getötet und erneut verbunden. Der Lauf **scheitert**: Eine Übertragung, die erst ein Kill frei bekam, gilt nicht als vollständig.
+  - Unit-Fall: Der Worker startet ein schlafendes Kind und schreibt „partial“ → `WorkerTransportError` in unter 5 s. Danach lebt kein Leser mehr, und auch kein Kind.
+- Ein reguläres `verify-same` ohne Ausgabe bleibt zulässig, denn es hat keinen Leserfehler und keine gehaltene Pipe.
+
+**MT-I95 · Die Gültigkeit der gezeigten Veröffentlichung ist von der Versuchssperre getrennt.**
+- **B:** Der Gateway führt `invalid_publication` und sendet es als `preview_invalid {program_id, version}`.
+  - Gesetzt wird es, wenn ein Versuch fehlschlägt, während eine Veröffentlichung derselben Ladung besteht.
+  - Aufgehoben wird es nur durch eine Veröffentlichung, ein verify-same oder ein Entladen. Reparse, geänderte Eingabe und Merker-Löschung lassen es stehen.
+  - Unit-Fall: veröffentlicht → Fehlschlag → Gelenkfenster geändert (Merker weg) → `preview_invalid` steht weiter → die nächste Veröffentlichung löst es.
+- **Eine Regel auf der Seite:** `previewValidity.ts` (`shownPreviewInvalid`): der Fehlschlag der aktiven Ladung **oder** die gezeigte Version ist die ungültige.
+  - Sie steuert gedämpfte Bahn, nicht aktuelle Prüfung, gesperrte Simulation und die Startprüfung `not_checked`.
+- **A:** Wird die gezeigte Veröffentlichung ungültig, beendet `watch(shownPreviewInvalid)` eine laufende Simulation samt Abspielen (`exitSim`).
+- **`preview-failed.viewer.spec`:**
+  - Fall 1, erweitert: Nach dem Freigeben des Versuchs (`preview_failed` weg, `preview_invalid` 585) bleibt die Bahn veraltet und Sim gesperrt. Erst die Veröffentlichung 586 macht sie aktuell. Damit ist dein Fund am alten Testende behoben: Dort löschte der Test nur das Fehlerfeld.
+  - Fall 2, neu: Sim läuft und spielt ab, dann kommt ein Fehlschlag → Sim aus, kein „Pause playback“ mehr.
+  - Gegenläufe mit `vite build`: ohne den `watch` ist Fall 2 rot; ohne `preview_invalid` in der Regel ist Fall 1 rot an „a new attempt is no publication“.
+
+**Nachweise:**
+- ruff, pyright 0, Selektor und Inventar (`status:preview_*=7`), Lint, Build;
+- Unit 3833/3833; `test_parse_witness` und `test_ws_fanout` grün.
+- **Round-Gate an `06a653b3`:** PASS ([Bericht](maschinentag.r587.m1-round-gate.json)), `uncommitted 0`: unit-light 3729/3729, Backend PASS, Browser 1284/1284, Firefox-Kern 106/106. G1 war grün.
+
+**Frage Q-M1j:** Ist M1 so mergefähig?
