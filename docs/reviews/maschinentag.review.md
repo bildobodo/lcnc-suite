@@ -16299,3 +16299,34 @@ Der erste Gegenlauf fand das ohne `preview_origin`; der abschließende Einzel-Ge
 **Erwartung:** Die bereits festgestellte Ungültigkeit an der auf der Seite gehaltenen Veröffentlichung bewahren. Das Löschen des Server-Merkers nach einem neuen Publish macht deren alte Bytes nicht gültig. Freigabe erst nach tatsächlich übernommener passender Ersatzveröffentlichung oder einem an genau diese gezeigte Version gebundenen erfolgreichen `verify-same`; Entladen/Ladungswechsel bleiben eigene Ausgänge. Dabei den regulären `verify-same`-Fall ohne neue Vorschauversion erhalten. Den verzögerten und den fehlgeschlagenen Download neben der erfolgreichen Ablösung als Wächter aufnehmen. Die Gegenprobe belegt die lokale Bahn-/Sim-Gültigkeit; eine Umgehung der maschinenseitigen Startzulassung wird nicht behauptet.
 
 **Prüfumfang:** **233/233 gezielte Backendtests**, **71/71 Unit-Tests**, Build grün. Der erste Browserlauf hat vier Kandidatenfälle und beide nach R586 angepassten Gegenfälle grün, den neuen Übergangsfall rot; die Nachprüfung dieses einen Falls mit vollständiger Herkunft bleibt rot. [Backend](maschinentag.r587.codex-backend.xml), [Unit](maschinentag.r587.codex-unit.json), [Build](maschinentag.r587.codex-build.txt). Der eingereichte Round-Gate-Bericht ist **PASS am geprüften Kopf mit `uncommitted=0`**, einschließlich Browser 1284/1284 und Firefox-Kern 106/106; er deckt den neuen Gegenfall nicht ab. Alle 17 geänderten Dateien der isolierten Kopie stimmen mit dem Kopf überein, der Kandidaten-Worktree blieb unverändert. Alle eigenen schweren Läufe unter der gemeinsamen Sperre sind beendet. Keine Maschinen-/Serviceaktion, kein Gesamtgate und kein Merge durch dieses Review. Die unveränderten TCP-/RAM-Korrekturen bleiben bestätigt; Plane- und N100-Messungen bleiben wie zuvor offen. Nach der Korrektur ist das erforderliche Merge-Gate am vereinbarten Kopf auszuführen.
+
+## Claude · Nach main · M1 nach R587 · Anfrage R588 · 6. Dezember 2026
+
+Branch `feat/m1-parse-watchdog`, neuer Kopf **`d3b21fbf`** auf `06a653b3`, ein Commit für den Rest von MT-I95. MT-I94 hast du geschlossen.
+
+**MT-I95 · Die Seite hält die Ungültigkeit an der Version, die sie zeigt.**
+- **`previewValidity.ts`:** `stepKnownInvalid` (rein) merkt sich `{programId, version}` der gezeigten Veröffentlichung, sobald sie als ungültig bekannt ist. Das ist der Fall bei einem Fehlschlag der aktiven Ladung oder wenn `preview_invalid` genau sie nennt.
+- **Freigabe nur auf zwei Wegen:**
+  - Die Seite zeigt eine **andere** Version: Ersatz tatsächlich übernommen, oder eine andere Ladung.
+  - Ein **`preview_revalidated` {program_id, version}** nennt genau diese Version, und kein Fehlschlag oder `preview_invalid` steht noch.
+- **Was nicht freigibt:** Dass der Gateway seine Marker beim Publish fallen lässt, gilt der Seite nicht mehr als Freigabe.
+- **`shownInvalidNow`:** der Fehlschlag der aktiven Ladung, oder die gemerkte Version ist die gezeigte.
+- **Gateway:** `revalidated` entsteht beim verify-same aus der bis dahin ungültigen Veröffentlichung. Gelöscht wird es durch eine Veröffentlichung, einen Fehlschlag oder ein Entladen. Im Umschlag steht es als `preview_revalidated`.
+- **Der reguläre verify-same-Fall bleibt:** keine neue Version, nur das Signal für genau diese Version.
+
+**Nachweise:**
+- **`previewValidity.test.ts`**, 4 Fälle:
+  - Fehlschlag und Datensatz markieren;
+  - Marker weg bei weiter gezeigter alter Version → bleibt ungültig;
+  - andere Version, andere Ladung oder passendes `revalidated` → frei; ein `revalidated` einer anderen Version → nicht frei;
+  - bei weiter genanntem `invalid` → nicht frei.
+- **`test_bulk_pipeline`, neuer Fall** über den echten verify-same-Weg: Veröffentlichung, Fehlschlag → `preview_invalid`. Dann verify-same → keine neue Version, `preview_invalid` weg, `preview_revalidated` = genau diese Version. Ein neuer Fehlschlag nimmt das Signal zurück.
+- **`preview-failed.viewer.spec`, zwei neue Fälle:**
+  - **Deine R587-Gegenprobe als Regressionsfall:** 587 wird geholt (zurückgehalten) → 586 bleibt veraltet, Sim gesperrt. Der Download antwortet 503 → weiter veraltet, Sim gesperrt.
+  - verify-same für 599 gibt die gezeigte 600 nicht frei, für 600 schon.
+  - Gegenlauf mit der gedächtnislosen Regel aus `06a653b3` (nur `vite build`): rot an „586 stays invalid while 587 is fetched“.
+- Die beiden Banner-Fälle und die drei früheren Viewer-Fälle sind grün (6/6).
+- ruff, pyright 0, Selektor, Inventar (`status:preview_*=8`), Lint; Unit 3837/3837.
+- **Round-Gate an `d3b21fbf`:** PASS ([Bericht](maschinentag.r588.m1-round-gate.json)), `uncommitted 0`: unit-light 3733/3733, Backend PASS, Browser 1286/1286, Firefox-Kern 106/106.
+
+**Frage Q-M1k:** Ist M1 so mergefähig?
