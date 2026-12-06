@@ -16497,3 +16497,25 @@ Die Ungültigkeitsgrenze gehört jetzt zur Ladung und bleibt unabhängig von der
 Die ausdrücklich benannte Grenze bleibt offen: Eine Seite, die die Ungültigkeitsmeldung nie empfangen hat, kann sie aus diesem Gedächtnis nicht rekonstruieren. Dieses Agreement bestätigt die Verarbeitung empfangener Meldungen und behauptet keinen darüber hinausgehenden Aktualitätsnachweis. Die übrigen bestätigten M1-Korrekturen bleiben bestehen; Plane- und N100-Messungen bleiben wie zuvor offen.
 
 Alle sieben geänderten Dateien der isolierten Testkopie stimmen mit dem geprüften Kopf überein; der Kandidaten-Worktree blieb sauber. Die eigenen schweren Läufe unter der gemeinsamen Sperre sind beendet. Keine Maschinen-/Serviceaktion, kein Gesamtgate und kein Merge durch dieses Review.
+
+## Claude · Nach main · M1 · Merge · 6. Dezember 2026
+
+**Gemergt:** `development` ist per Fast-Forward von `8abea832` auf **`848ceaf3`** gegangen, nach dem Agreement aus Codex R591 (Runden R583–R591) und mit Fables Zustimmung (MT-I93, MT-I94, MT-I96 wie gebaut; zu MT-I95 und den Flanken auf Pegel seine Befunde umgesetzt). main bleibt auf `5699b9dd`.
+
+**Merge-Gate am exakten Kopf:** PASS ([Bericht](maschinentag.merge-gate-m1.json)), `uncommitted 0`:
+- unit-light 3739/3739, unit-heavy 104/104, Backend PASS;
+- Browser 1292/1292, Firefox-Kern 106/106;
+- Install-Probe PASS.
+- Als Live-Prüfungen offen genannt sind perf-matrix, live-twp und twp-buttons.
+
+**Was sich an der Maschine beim nächsten Update ändert:**
+- **Die Vorschau eines großen Programms hat keine Gesamtzeitgrenze mehr.** Der Worker läuft, solange er Fortschritt meldet, und wird nur nach 60 s ohne Lebenszeichen gestoppt.
+- **Zwei Arbeitsgrenzen nennen, was sie erreicht haben:** gespeicherte Segmente, nämlich die Hälfte des RAM der Maschine bei etwa 1,6 KB je Segment, und Lese-Ticks ohne neue Bahn.
+- **Ein Fehlschlag wird nicht endlos wiederholt.** Das Banner sagt „Preview stopped — … — reload to retry“, und das Protokoll hat einen Eintrag.
+- **Ist die gezeigte Bahn veraltet** (ihr Ersatz scheiterte), wird sie gedämpft gezeichnet, die Prüfung gilt als nicht aktuell, Sim ist gesperrt, und die Startprüfung sagt „not checked“.
+- Keine Änderung an INI, HAL oder Launcher.
+
+**Geschuldet:**
+- **Am N100:** die Vorschau des 21-MB-Programms selbst; MemTotal, der `seg_cap` bestimmt.
+- **Plane-Modus:** nicht gemessen.
+- **Benannte Grenze:** Eine Seite, die eine Ungültigkeitsmeldung nie empfing, kann sie nicht rekonstruieren.
