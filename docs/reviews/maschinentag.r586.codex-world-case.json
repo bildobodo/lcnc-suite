@@ -1,0 +1,1 @@
+["G21 G90\nG0 X0 Y0 Z0 A0\n(WEBUI_KINSTYPE=1)\no100 repeat [80000]\nG1 X1 A1440 F1000\nG1 X0 A0\no100 endrepeat\nM2\n", "mm", 0, [490], {"rotary": true, "ini": "[KINS]\nKINEMATICS = xyzac-trt-kins sparm=identityfirst\n"}]

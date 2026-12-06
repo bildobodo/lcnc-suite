@@ -1,0 +1,11 @@
+{
+  "reap_join_bound_s": 0.05,
+  "returned": 0,
+  "out": "",
+  "elapsed_s": 0.1170502919703722,
+  "reader_threads_alive_at_return": [
+    "Thread-1 (pump)",
+    "Thread-2 (pump)"
+  ],
+  "reader_threads_alive_after_cleanup": []
+}

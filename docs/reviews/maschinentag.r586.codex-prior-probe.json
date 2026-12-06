@@ -1,0 +1,70 @@
+{
+  "head": "dab85856",
+  "live_controller": false,
+  "silent_control": {
+    "raised": "ParseStalled",
+    "silent_s": 0.2188316499814391,
+    "elapsed_s": 0.22125995298847556,
+    "stall_s": 0.2
+  },
+  "witness_eof": {
+    "raised": "ParseStalled",
+    "silent_s": 0.20985423494130373,
+    "elapsed_s": 0.21237720362842083,
+    "stall_s": 0.2
+  },
+  "failed_spawn_fds": {
+    "before": 5,
+    "after": 5,
+    "attempts": 8
+  },
+  "memory": [
+    {
+      "gib": 2,
+      "cap": 671088,
+      "modeled_peak_bytes": 1073740800,
+      "half_ram_bytes": 1073741824,
+      "fits_budget": true,
+      "fits_all_ram": true
+    },
+    {
+      "gib": 4,
+      "cap": 1342177,
+      "modeled_peak_bytes": 2147483200,
+      "half_ram_bytes": 2147483648,
+      "fits_budget": true,
+      "fits_all_ram": true
+    },
+    {
+      "gib": 8,
+      "cap": 2684354,
+      "modeled_peak_bytes": 4294966400,
+      "half_ram_bytes": 4294967296,
+      "fits_budget": true,
+      "fits_all_ram": true
+    },
+    {
+      "gib": 20,
+      "cap": 6710886,
+      "modeled_peak_bytes": 10737417600,
+      "half_ram_bytes": 10737418240,
+      "fits_budget": true,
+      "fits_all_ram": true
+    }
+  ],
+  "spawn_failure_cache": {
+    "attempts": 1,
+    "failed_attempt": {
+      "program_id": ".5",
+      "file": "/tmp/tmpb3so478y/big.ngc",
+      "mtime": 1796520199.0568924,
+      "key": "bc7565f33c14b1f92063d9456f4a56036155b99561f4f307b2e0b360c40e14d8",
+      "why": "failed",
+      "detail": "the parse worker did not run (OSError)",
+      "job": 1,
+      "pinned": false,
+      "source": "7acf07fba2d182b26c6e01030afa2b172841fd9141c1e52256c04b6d6790629b"
+    },
+    "trace": []
+  }
+}

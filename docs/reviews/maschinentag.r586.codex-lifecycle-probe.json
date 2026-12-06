@@ -1,0 +1,16 @@
+{
+  "head": "dab85856",
+  "live_controller": false,
+  "witness_read_error": {
+    "raised": "OSError",
+    "child_alive_at_return": true,
+    "child_alive_after_300ms": true
+  },
+  "stdout_read_error": {
+    "returned": 0,
+    "out": "",
+    "thread_errors": [
+      "injected stdout read failure"
+    ]
+  }
+}

@@ -1,0 +1,125 @@
+
+Running 5 tests using 1 worker
+
+[1A[2K(node:1462579) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1462579) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/5] [e2e] › e2e/preview-failed.spec.ts:11:1 › a failed preview: the banner names the bound and the way out, the protocol has it once
+[1A[2K[2/5] [e2e] › e2e/preview-failed.spec.ts:31:1 › a running re-parse outranks the standing failure line
+[1A[2K[3/5] [e2e] › e2e/preview-failed.viewer.spec.ts:12:1 › a failed re-parse keeps the old path stale and the simulation closed
+[1A[2K[4/5] [e2e] › e2e/r586-review.spec.ts:34:1 › R586: a failed refresh stops a simulation already playing
+[1A[2K  1) [e2e] › e2e/r586-review.spec.ts:34:1 › R586: a failed refresh stops a simulation already playing 
+
+    Error: no simulation of a known failed publication
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      45 |   const pauseShown=await f.bar.getByTitle('Pause playback',{exact:true}).count();
+      46 |   await info.attach('running-after-failure',{body:JSON.stringify({first,last,checked,pauseShown,basis:await f.basis()}),contentType:'application/json'});
+    > 47 |   expect.soft(checked,'no simulation of a known failed publication').toBe(false);
+         |                                                                      ^
+      48 |   expect.soft(last,'the old playback must stop').toBeLessThanOrEqual(first);
+      49 | });
+      50 |
+        at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:47:70
+
+    Error: the old playback must stop
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBeLessThanOrEqual[2m([22m[32mexpected[39m[2m)[22m
+
+    Expected: <= [32m0.401[39m
+    Received:    [31m1.203[39m
+
+      46 |   await info.attach('running-after-failure',{body:JSON.stringify({first,last,checked,pauseShown,basis:await f.basis()}),contentType:'application/json'});
+      47 |   expect.soft(checked,'no simulation of a known failed publication').toBe(false);
+    > 48 |   expect.soft(last,'the old playback must stop').toBeLessThanOrEqual(first);
+         |                                                  ^
+      49 | });
+      50 |
+      51 | test('R586: allowing a retry does not validate the old publication',async({page,context},info)=>{
+        at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:48:50
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:1463214) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1463214) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[5/5] [e2e] › e2e/r586-review.spec.ts:51:1 › R586: allowing a retry does not validate the old publication
+[1A[2K  2) [e2e] › e2e/r586-review.spec.ts:51:1 › R586: allowing a retry does not validate the old publication 
+
+    Error: retry permission is no replacement publication
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      63 |   const disabled=await f.sim.isDisabled();
+      64 |   await info.attach('retry-before-publication',{body:JSON.stringify({state,disabled}),contentType:'application/json'});
+    > 65 |   expect.soft(state?.stale,'retry permission is no replacement publication').toBe(true);
+         |                                                                              ^
+      66 |   expect.soft(disabled,'no simulation until a matching successful result').toBe(true);
+      67 | });
+      68 |
+        at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:65:78
+
+    Error: no simulation until a matching successful result
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      64 |   await info.attach('retry-before-publication',{body:JSON.stringify({state,disabled}),contentType:'application/json'});
+      65 |   expect.soft(state?.stale,'retry permission is no replacement publication').toBe(true);
+    > 66 |   expect.soft(disabled,'no simulation until a matching successful result').toBe(true);
+         |                                                                            ^
+      67 | });
+      68 |
+        at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:66:76
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  2 failed
+    [e2e] › e2e/r586-review.spec.ts:34:1 › R586: a failed refresh stops a simulation already playing 
+    [e2e] › e2e/r586-review.spec.ts:51:1 › R586: allowing a retry does not validate the old publication 
+  3 passed (31.2s)

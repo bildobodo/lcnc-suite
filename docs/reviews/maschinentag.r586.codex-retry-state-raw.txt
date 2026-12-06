@@ -1,0 +1,26 @@
+[VINIT] Loaded machine config: 3-Axis Mill
+{
+  "before": {
+    "failed": {
+      "program_id": ".5",
+      "file": "big.ngc",
+      "why": "failed",
+      "detail": "the parse worker ended with 3",
+      "job": 2
+    },
+    "refresh": null,
+    "version": 1796520337
+  },
+  "reply": {
+    "ok": true
+  },
+  "after": {
+    "failed": null,
+    "refresh": null,
+    "version": 1796520337,
+    "reparse_pending": true
+  },
+  "old_version": 1796520337,
+  "machine_commands": false
+}
+[GC] +101ms gen=2 duration=15.1ms collected=0 uncollectable=0

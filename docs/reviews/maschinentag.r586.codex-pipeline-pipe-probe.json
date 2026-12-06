@@ -1,0 +1,36 @@
+{
+  "head": "dab85856",
+  "live_controller": false,
+  "cases": [
+    {
+      "partial": false,
+      "thread_errors": [
+        "injected stdout read failure"
+      ],
+      "before_version": 1796520699,
+      "after_version": 1796520699,
+      "published_bytes_hex": "",
+      "failed_attempt": null,
+      "refresh_failed": [
+        {
+          "level": "warn",
+          "job": 1,
+          "file": "/tmp/tmp93sgaupq/big.ngc",
+          "exc": "EmptyOutput",
+          "msg": "worker emitted no bytes"
+        }
+      ]
+    },
+    {
+      "partial": true,
+      "thread_errors": [
+        "injected stdout read failure"
+      ],
+      "before_version": 1796520699,
+      "after_version": 1796520700,
+      "published_bytes_hex": "81",
+      "failed_attempt": null,
+      "refresh_failed": []
+    }
+  ]
+}

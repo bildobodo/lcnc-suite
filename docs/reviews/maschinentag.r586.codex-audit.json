@@ -1,0 +1,156 @@
+{
+  "request": "R586",
+  "date": "2026-12-06",
+  "base": "d0a71a85055e8d13982387b84a48b8eefb8b16c3",
+  "head": "dab858565b5e6ff08f019e17fae301ea2745f869",
+  "request_document_head": "370db1f24843e617df25b615d869482f5ac5eeb2",
+  "candidate_worktree": "/home/cnc/lcnc-suite-m1",
+  "isolated_copy": "/tmp/r586-review/tree",
+  "setup": "git archive dab85856 extracted under /tmp; node_modules symlink to candidate; candidate Python venv; fake LinuxCNC in Python probes; pytest -p conftest; no product edits",
+  "backend": {
+    "tests": 2603,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "unit": {
+    "numTotalTests": 15,
+    "numPassedTests": 15,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser": {
+    "startTime": "2026-12-06T01:25:53.475Z",
+    "duration": 31192.333,
+    "expected": 3,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  },
+  "browser_meaning": "Three existing specs pass; two independent counterexamples fail on four behavioral assertions; no setup failure or retry.",
+  "pipe_failure": {
+    "head": "dab85856",
+    "live_controller": false,
+    "cases": [
+      {
+        "partial": false,
+        "thread_errors": [
+          "injected stdout read failure"
+        ],
+        "before_version": 1796520699,
+        "after_version": 1796520699,
+        "published_bytes_hex": "",
+        "failed_attempt": null,
+        "refresh_failed": [
+          {
+            "level": "warn",
+            "job": 1,
+            "file": "/tmp/tmp93sgaupq/big.ngc",
+            "exc": "EmptyOutput",
+            "msg": "worker emitted no bytes"
+          }
+        ]
+      },
+      {
+        "partial": true,
+        "thread_errors": [
+          "injected stdout read failure"
+        ],
+        "before_version": 1796520699,
+        "after_version": 1796520700,
+        "published_bytes_hex": "81",
+        "failed_attempt": null,
+        "refresh_failed": []
+      }
+    ]
+  },
+  "native": {
+    "rc": 0,
+    "elapsed_s": 206.86834883596748,
+    "phase": "result",
+    "out_bytes": 7715558,
+    "stderr": "",
+    "parse_error": null,
+    "feed_points": 160000
+  },
+  "native_observer": {
+    "rows": 822,
+    "first": {
+      "samples": 100000,
+      "monotonic": 3372247.469094352,
+      "phase": "outside-flags"
+    },
+    "last": {
+      "samples": 82200000,
+      "monotonic": 3372450.56751496,
+      "phase": "outside-flags"
+    },
+    "continuous_sample_sequence": true,
+    "additional_progress_injection": false
+  },
+  "native_harness_note": "One native run. Its processes were invisible in the sandbox ps view; the append-only observer log was renamed while it was still running. A proposed repeat was refused by the shared lock; no second native worker started. Both original log parts and their checked concatenation are retained. The original run then finished rc 0.",
+  "retry_state_note": "retry-state-raw.txt preserves startup/GC text; retry-state.json extracts only the JSON object. The real reparse handler is called on a synthetic BulkPipeline, with no machine commands.",
+  "held_pipe_note": "Only _reap join bound changed from 10 s to 0.05 s in the probe; the real descendant self-ends after 1.5 s. Both leftover readers were joined by the probe after observation.",
+  "heavy_lock": {
+    "path": "/home/cnc/claude-work/live-tier/heavy.lock",
+    "native_owner": "codex-r586-native",
+    "final_probe_owner": "codex-r586-pipe-consumer",
+    "all_started_runs_ended": true,
+    "repeat_refused_while_original_owned_lock": true
+  },
+  "scope_limits": [
+    "No machine commands or running-service changes",
+    "No full round/merge gate rerun",
+    "No Plane-mode acceptance measurement",
+    "No N100 memory or 21 MB measurement",
+    "No claim or test of machine-side Cycle Start authorization bypass"
+  ],
+  "local_browser_artifacts": [
+    {
+      "path": "/tmp/r586-review/browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/test-failed-1.png",
+      "bytes": 166418,
+      "sha256": "1a2d3e147b0c5aac9f6144b2b37f15472743a3fca23c25d9937da52f092455ae"
+    },
+    {
+      "path": "/tmp/r586-review/browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/error-context.md",
+      "bytes": 22660,
+      "sha256": "d8b307628614f68ff7503959de0f6d82ded43e0808f1a8a9773c21a5c775579a"
+    },
+    {
+      "path": "/tmp/r586-review/browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/trace.zip",
+      "bytes": 7376931,
+      "sha256": "9bece76ec3da541121804f151169fd659201539b9b9d71e911eef0c5ad0dc331"
+    },
+    {
+      "path": "/tmp/r586-review/browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/test-failed-1.png",
+      "bytes": 160519,
+      "sha256": "d46058cc6b1bcf1439572204a0052a50cd97c6cc4194b9a391ddbe567ca3d38f"
+    },
+    {
+      "path": "/tmp/r586-review/browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/error-context.md",
+      "bytes": 19495,
+      "sha256": "80db3cb5f0120f1c651455c82921130452a370dc05ea0d7ecf692a586eae8d50"
+    },
+    {
+      "path": "/tmp/r586-review/browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/trace.zip",
+      "bytes": 4820590,
+      "sha256": "70891712d31a8ad09c1ce14899fd0a49b6f6e8908777feb86596f14b2bf7b5fe"
+    }
+  ],
+  "changed_source_sha256_all_match_candidate": {
+    "docs/architecture/scrub-and-run.md": "7e4b3e55027969bee38b8744d8b312bdeb4b6e8de8b23f92ed280864feb66c72",
+    "lcnc-gateway/bulk_pipeline.py": "702218cfef6a2fac43ff6a2c52ba503d4d2831c90446b0da2bdde699712a618b",
+    "lcnc-gateway/gateway.py": "dcfd9dc74fcacf22c54a4a1c8de42646910390c8df2d1f33d162740a2bc96d10",
+    "lcnc-gateway/gateway_util.py": "b59bb9f12eacd943965e290c2bfd54d563565da89c235b07cbce93b3da1b9eb5",
+    "lcnc-gateway/gcode_parse_worker.py": "137e95edf3e6ae79898f95995e1b4498533ecee327b74f69ca4cdbcdad573e3c",
+    "lcnc-gateway/test_parse_witness.py": "52a92f6fef71a4bce03e31ceac4234de18f8bbcde5165bbe8b623316dabde3ef",
+    "lcnc-gateway/test_program_identity.py": "bb5c67b69fb37e956e900ed7b9d04f7d236f9fca5e5de3b9182271272a50bd7e",
+    "lcnc-webui/e2e/preview-failed.viewer.spec.ts": "ddb813ed6e397b7883c0aaf17a2ae44b961272b3b0f43028fb371bedae5c6b51",
+    "lcnc-webui/src/App.vue": "723412a8a727a7562e10dc05eee0024e3133f1c905f3597817756aca0ac7f075",
+    "lcnc-webui/src/ScrubBar.vue": "e8ce873f1531db8606655f4e92f4ac66e6e46bbfaa4ee65a48216882d593f7a9",
+    "lcnc-webui/src/ThreeViewer.vue": "0adb21717a7546cf16b41b89b147703cd77eb54a3becddf70089bbd9c05e6317",
+    "lcnc-webui/src/startCheck.test.ts": "efdc9697839d46a1928368d1116533e27c3b947c078fec0f012d3b29270717f8",
+    "lcnc-webui/src/startCheck.ts": "528ee9f0700ff9c61d454c797a7586b251732c473a214a9e115fa1a61bba7e6d",
+    "scripts/test_select/rules.py": "7409eb619be39eb75593cfbbaf57beea9375c08a9b3c09f740600438ba42f35e"
+  }
+}

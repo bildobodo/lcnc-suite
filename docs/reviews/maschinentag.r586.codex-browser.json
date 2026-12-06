@@ -1,0 +1,373 @@
+{
+  "config": {
+    "configFile": "/tmp/r586-review/tree/lcnc-webui/r586.config.ts",
+    "rootDir": "/tmp/r586-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "1462524-1796520353466",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r586-review/browser-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "1462524-1796520353466",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r586-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/(r586-review|preview-failed|preview-failed\\.viewer)\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r586-review/browser.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "preview-failed.spec.ts",
+      "file": "preview-failed.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a failed preview: the banner names the bound and the way out, the protocol has it once",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4237,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T01:25:54.569Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-39a92df91e63ade47c9f",
+          "file": "preview-failed.spec.ts",
+          "line": 11,
+          "column": 1
+        },
+        {
+          "title": "a running re-parse outranks the standing failure line",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3398,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T01:25:59.122Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-75920898b72d9b9cba74",
+          "file": "preview-failed.spec.ts",
+          "line": 31,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "preview-failed.viewer.spec.ts",
+      "file": "preview-failed.viewer.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a failed re-parse keeps the old path stale and the simulation closed",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5329,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T01:26:02.636Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-f4ffd5d69b1c753ef584",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 12,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "r586-review.spec.ts",
+      "file": "r586-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R586: a failed refresh stops a simulation already playing",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 7756,
+                  "error": {
+                    "message": "Error: no simulation of a known failed publication\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mfalse\u001b[39m\nReceived: \u001b[31mtrue\u001b[39m",
+                    "stack": "Error: no simulation of a known failed publication\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mfalse\u001b[39m\nReceived: \u001b[31mtrue\u001b[39m\n    at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:47:70",
+                    "location": {
+                      "file": "/tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts",
+                      "column": 70,
+                      "line": 47
+                    },
+                    "snippet": "  45 |   const pauseShown=await f.bar.getByTitle('Pause playback',{exact:true}).count();\n  46 |   await info.attach('running-after-failure',{body:JSON.stringify({first,last,checked,pauseShown,basis:await f.basis()}),contentType:'application/json'});\n> 47 |   expect.soft(checked,'no simulation of a known failed publication').toBe(false);\n     |                                                                      ^\n  48 |   expect.soft(last,'the old playback must stop').toBeLessThanOrEqual(first);\n  49 | });\n  50 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts",
+                        "column": 70,
+                        "line": 47
+                      },
+                      "message": "Error: no simulation of a known failed publication\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mfalse\u001b[39m\nReceived: \u001b[31mtrue\u001b[39m\n\n  45 |   const pauseShown=await f.bar.getByTitle('Pause playback',{exact:true}).count();\n  46 |   await info.attach('running-after-failure',{body:JSON.stringify({first,last,checked,pauseShown,basis:await f.basis()}),contentType:'application/json'});\n> 47 |   expect.soft(checked,'no simulation of a known failed publication').toBe(false);\n     |                                                                      ^\n  48 |   expect.soft(last,'the old playback must stop').toBeLessThanOrEqual(first);\n  49 | });\n  50 |\n    at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:47:70"
+                    },
+                    {
+                      "location": {
+                        "file": "/tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts",
+                        "column": 50,
+                        "line": 48
+                      },
+                      "message": "Error: the old playback must stop\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: <= \u001b[32m0.401\u001b[39m\nReceived:    \u001b[31m1.203\u001b[39m\n\n  46 |   await info.attach('running-after-failure',{body:JSON.stringify({first,last,checked,pauseShown,basis:await f.basis()}),contentType:'application/json'});\n  47 |   expect.soft(checked,'no simulation of a known failed publication').toBe(false);\n> 48 |   expect.soft(last,'the old playback must stop').toBeLessThanOrEqual(first);\n     |                                                  ^\n  49 | });\n  50 |\n  51 | test('R586: allowing a retry does not validate the old publication',async({page,context},info)=>{\n    at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:48:50"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T01:26:07.992Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "running-after-failure",
+                      "contentType": "application/json",
+                      "body": "eyJmaXJzdCI6MC40MDEsImxhc3QiOjEuMjAzLCJjaGVja2VkIjp0cnVlLCJwYXVzZVNob3duIjoxLCJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTg2Lm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifX0="
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r586-review/browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r586-review/browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r586-review/browser-results/r586-review-R586-a-failed--bbcfb--simulation-already-playing-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts",
+                    "column": 70,
+                    "line": 47
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9ae927084f10c6532775-bb3e724cb908a415240f",
+          "file": "r586-review.spec.ts",
+          "line": 34,
+          "column": 1
+        },
+        {
+          "title": "R586: allowing a retry does not validate the old publication",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 6485,
+                  "error": {
+                    "message": "Error: retry permission is no replacement publication\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                    "stack": "Error: retry permission is no replacement publication\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:65:78",
+                    "location": {
+                      "file": "/tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts",
+                      "column": 78,
+                      "line": 65
+                    },
+                    "snippet": "  63 |   const disabled=await f.sim.isDisabled();\n  64 |   await info.attach('retry-before-publication',{body:JSON.stringify({state,disabled}),contentType:'application/json'});\n> 65 |   expect.soft(state?.stale,'retry permission is no replacement publication').toBe(true);\n     |                                                                              ^\n  66 |   expect.soft(disabled,'no simulation until a matching successful result').toBe(true);\n  67 | });\n  68 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts",
+                        "column": 78,
+                        "line": 65
+                      },
+                      "message": "Error: retry permission is no replacement publication\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  63 |   const disabled=await f.sim.isDisabled();\n  64 |   await info.attach('retry-before-publication',{body:JSON.stringify({state,disabled}),contentType:'application/json'});\n> 65 |   expect.soft(state?.stale,'retry permission is no replacement publication').toBe(true);\n     |                                                                              ^\n  66 |   expect.soft(disabled,'no simulation until a matching successful result').toBe(true);\n  67 | });\n  68 |\n    at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:65:78"
+                    },
+                    {
+                      "location": {
+                        "file": "/tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts",
+                        "column": 76,
+                        "line": 66
+                      },
+                      "message": "Error: no simulation until a matching successful result\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  64 |   await info.attach('retry-before-publication',{body:JSON.stringify({state,disabled}),contentType:'application/json'});\n  65 |   expect.soft(state?.stale,'retry permission is no replacement publication').toBe(true);\n> 66 |   expect.soft(disabled,'no simulation until a matching successful result').toBe(true);\n     |                                                                            ^\n  67 | });\n  68 |\n    at /tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts:66:76"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T01:26:17.300Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "retry-before-publication",
+                      "contentType": "application/json",
+                      "body": "eyJzdGF0ZSI6eyJkcmF3biI6IltcIi9yNTg2Lm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r586-review/browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r586-review/browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r586-review/browser-results/r586-review-R586-allowing--2bb2d-alidate-the-old-publication-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r586-review/tree/lcnc-webui/e2e/r586-review.spec.ts",
+                    "column": 78,
+                    "line": 65
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9ae927084f10c6532775-3cbf41006aebb4ebb792",
+          "file": "r586-review.spec.ts",
+          "line": 51,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-06T01:25:53.475Z",
+    "duration": 31192.333,
+    "expected": 3,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}
