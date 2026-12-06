@@ -1,0 +1,277 @@
+{
+  "config": {
+    "configFile": "/tmp/r594-review/tree/lcnc-webui/r594-firefox.config.ts",
+    "rootDir": "/tmp/r594-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "2987196-1796591490663",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r594-review/firefox-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "2987196-1796591490663",
+          "actualWorkers": 1
+        },
+        "id": "firefox-core",
+        "name": "firefox-core",
+        "testDir": "/tmp/r594-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/hold-stall-mouse\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r594-review/firefox.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "hold-stall-mouse.spec.ts",
+      "file": "hold-stall-mouse.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "mouse: a tap sends nothing, a hold on a smooth page sends once",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "firefox-core",
+              "projectName": "firefox-core",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3136,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse smooth: {\"taps\":[{\"delivered\":149,\"fired\":0,\"hints\":[\"Hold to activate\"]}],\"holds\":[{\"delivered\":813,\"fired\":1,\"hints\":[]}]}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:30.961Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-51450b9e6aa7cc04ebcd",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 104,
+          "column": 1
+        },
+        {
+          "title": "mouse: a tap or a hold across a blocked page never fires",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "firefox-core",
+              "projectName": "firefox-core",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5723,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse block 0→540 ms, press 120 ms: [{\"delivered\":685,\"block\":{\"from\":11,\"to\":540},\"hints\":[\"Page delayed — hold again\"]}]\n"
+                    },
+                    {
+                      "text": "hold-stall-mouse block 100→700 ms, press 250 ms: [{\"delivered\":706,\"block\":{\"from\":100,\"to\":700},\"hints\":[\"Page delayed — hold again\"]}]\n"
+                    },
+                    {
+                      "text": "hold-stall-mouse block 100→700 ms, press 800 ms: [{\"delivered\":811,\"block\":{\"from\":100,\"to\":700},\"hints\":[\"Page delayed — hold again\"]}]\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:34.991Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-1a0fd387a5d361be925c",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 139,
+          "column": 1
+        },
+        {
+          "title": "mouse: an ended press's step never fires a new short press (an abort, then a new press)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "firefox-core",
+              "projectName": "firefox-core",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2440,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse abort, then a new press: {\"downs\":[1490,1940],\"ups\":[1590,2054],\"block\":null,\"hints\":[\"Hold to activate\"]}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:40.720Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-a115e0eb6b35f6188989",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 168,
+          "column": 1
+        },
+        {
+          "title": "mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "firefox-core",
+              "projectName": "firefox-core",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1566,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse stale hint: {\"delivered\":800,\"fired\":0,\"hints\":[]}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:43.164Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-61f77b96a464874d1dee",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 200,
+          "column": 1
+        },
+        {
+          "title": "mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "firefox-core",
+              "projectName": "firefox-core",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 958,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse F13: {\"press\":396,\"blockEnd\":100,\"since\":129.60000000000002,\"current\":130.6,\"startOffset\":-1}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:44.736Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-c1eba0f02b76dcd3cf2e",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 236,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-06T21:11:30.667Z",
+    "duration": 15285.707,
+    "expected": 5,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

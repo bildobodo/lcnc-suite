@@ -1,0 +1,521 @@
+{
+  "config": {
+    "configFile": "/tmp/r594-review/tree/lcnc-webui/r594.config.ts",
+    "rootDir": "/tmp/r594-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "2985277-1796591440480",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r594-review/browser-focused-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "2985277-1796591440480",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r594-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/(toolsetter.viewer|hold-stall-mouse|r594-review)\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r594-review/browser-focused.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "hold-stall-mouse.spec.ts",
+      "file": "hold-stall-mouse.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "mouse: a tap sends nothing, a hold on a smooth page sends once",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4371,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse smooth: {\"taps\":[{\"delivered\":129.7000002861023,\"fired\":0,\"hints\":[\"Hold to activate\"]}],\"holds\":[{\"delivered\":839.3000001907349,\"fired\":1,\"hints\":[]}]}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:10:40.830Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-3b040ebf6c766ab0242c",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 104,
+          "column": 1
+        },
+        {
+          "title": "mouse: a tap or a hold across a blocked page never fires",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6417,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse block 0→540 ms, press 120 ms: [{\"delivered\":673.6000003814697,\"block\":{\"from\":17.700000286102295,\"to\":540.0999999046326},\"hints\":[\"Page delayed — hold again\"]}]\n"
+                    },
+                    {
+                      "text": "hold-stall-mouse block 100→700 ms, press 250 ms: [{\"delivered\":710.1999998092651,\"block\":{\"from\":105.2000002861023,\"to\":700},\"hints\":[\"Page delayed — hold again\"]}]\n"
+                    },
+                    {
+                      "text": "hold-stall-mouse block 100→700 ms, press 800 ms: [{\"delivered\":808.0999999046326,\"block\":{\"from\":101.90000009536743,\"to\":700},\"hints\":[\"Page delayed — hold again\"]}]\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:10:45.303Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-a76b50f0fd0933d5120d",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 139,
+          "column": 1
+        },
+        {
+          "title": "mouse: an ended press's step never fires a new short press (an abort, then a new press)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4028,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse abort, then a new press: {\"downs\":[2334,2784],\"ups\":[2434,2898],\"block\":null,\"hints\":[\"Hold to activate\"]}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:10:51.731Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-db6d9f4d1cbeb98026ba",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 168,
+          "column": 1
+        },
+        {
+          "title": "mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2777,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse stale hint: {\"delivered\":800,\"fired\":0,\"hints\":[]}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:10:55.766Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-4adf87c995e9a99d9f94",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 200,
+          "column": 1
+        },
+        {
+          "title": "mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1668,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "hold-stall-mouse F13: {\"press\":1354,\"blockEnd\":100,\"since\":117.90000000000009,\"current\":119.20000019073495,\"startOffset\":-1.3000001907348633}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:10:58.547Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "12afa980e4da56872210-ca2ba16e0511b7ebc4df",
+          "file": "hold-stall-mouse.spec.ts",
+          "line": 236,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "r594-review.spec.ts",
+      "file": "r594-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R594: later label below earlier stays readable",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 4932,
+                  "error": {
+                    "message": "Error: rendered text centers must leave room for their 13px text\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m13\u001b[39m\nReceived:    \u001b[31m1.0000000000002274\u001b[39m",
+                    "stack": "Error: rendered text centers must leave room for their 13px text\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m13\u001b[39m\nReceived:    \u001b[31m1.0000000000002274\u001b[39m\n    at /tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts:61:81",
+                    "location": {
+                      "file": "/tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts",
+                      "column": 81,
+                      "line": 61
+                    },
+                    "snippet": "  59 |  const rect=await page.locator('canvas').first().boundingBox();\n  60 |  if(rect) await page.screenshot({path:`/tmp/r594-review/${three?'third':'below'}.png`,clip:rect});\n> 61 |  expect(separation,'rendered text centers must leave room for their 13px text').toBeGreaterThanOrEqual(13);\n     |                                                                                 ^\n  62 | });\n  63 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts",
+                        "column": 81,
+                        "line": 61
+                      },
+                      "message": "Error: rendered text centers must leave room for their 13px text\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m13\u001b[39m\nReceived:    \u001b[31m1.0000000000002274\u001b[39m\n\n  59 |  const rect=await page.locator('canvas').first().boundingBox();\n  60 |  if(rect) await page.screenshot({path:`/tmp/r594-review/${three?'third':'below'}.png`,clip:rect});\n> 61 |  expect(separation,'rendered text centers must leave room for their 13px text').toBeGreaterThanOrEqual(13);\n     |                                                                                 ^\n  62 | });\n  63 |\n    at /tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts:61:81"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "R594_STATE {\"three\":false,\"delta\":15,\"pxPerMm\":0.10840707964601962,\"separation\":1.0000000000002274,\"ts\":{\"visible\":false,\"top\":[150,0,-235],\"screen\":{\"x\":489.141592920354,\"y\":383.72013274336285},\"onTop\":true,\"row\":0,\"renderOrder\":22.5,\"labelScreen\":{\"x\":489.141592920354,\"y\":377.3783185840708}},\"tc\":{\"visible\":true,\"top\":[150,0,-235],\"screen\":{\"x\":489.141592920354,\"y\":383.72013274336285},\"onTop\":true,\"row\":0,\"renderOrder\":22.6,\"labelScreen\":{\"x\":489.141592920354,\"y\":325.22013274336285}},\"cp\":{\"visible\":true,\"top\":[0,0,0],\"screen\":{\"x\":489.141592920354,\"y\":398.72013274336257},\"onTop\":true,\"row\":1,\"renderOrder\":22.7,\"labelScreen\":{\"x\":489.141592920354,\"y\":324.2201327433626},\"world\":[150,0,-373.36734693877304],\"label\":\"control point · G49\"}}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:00.262Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r594-review/browser-focused-results/r594-review-R594-later-label-below-earlier-stays-readable-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r594-review/browser-focused-results/r594-review-R594-later-label-below-earlier-stays-readable-e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r594-review/browser-focused-results/r594-review-R594-later-label-below-earlier-stays-readable-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts",
+                    "column": 81,
+                    "line": 61
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "b1c82846f71e86472dae-070c23a4101e8f829c6a",
+          "file": "r594-review.spec.ts",
+          "line": 31,
+          "column": 35
+        },
+        {
+          "title": "R594: third label after displacement stays readable",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 4989,
+                  "error": {
+                    "message": "Error: rendered text centers must leave room for their 13px text\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m13\u001b[39m\nReceived:    \u001b[31m0.9999999999996589\u001b[39m",
+                    "stack": "Error: rendered text centers must leave room for their 13px text\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m13\u001b[39m\nReceived:    \u001b[31m0.9999999999996589\u001b[39m\n    at /tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts:61:81",
+                    "location": {
+                      "file": "/tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts",
+                      "column": 81,
+                      "line": 61
+                    },
+                    "snippet": "  59 |  const rect=await page.locator('canvas').first().boundingBox();\n  60 |  if(rect) await page.screenshot({path:`/tmp/r594-review/${three?'third':'below'}.png`,clip:rect});\n> 61 |  expect(separation,'rendered text centers must leave room for their 13px text').toBeGreaterThanOrEqual(13);\n     |                                                                                 ^\n  62 | });\n  63 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts",
+                        "column": 81,
+                        "line": 61
+                      },
+                      "message": "Error: rendered text centers must leave room for their 13px text\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m13\u001b[39m\nReceived:    \u001b[31m0.9999999999996589\u001b[39m\n\n  59 |  const rect=await page.locator('canvas').first().boundingBox();\n  60 |  if(rect) await page.screenshot({path:`/tmp/r594-review/${three?'third':'below'}.png`,clip:rect});\n> 61 |  expect(separation,'rendered text centers must leave room for their 13px text').toBeGreaterThanOrEqual(13);\n     |                                                                                 ^\n  62 | });\n  63 |\n    at /tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts:61:81"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "R594_STATE {\"three\":true,\"delta\":-17,\"pxPerMm\":0.10840707964601962,\"separation\":0.9999999999996589,\"ts\":{\"visible\":true,\"top\":[150,0,-235],\"screen\":{\"x\":489.141592920354,\"y\":383.72013274336285},\"onTop\":true,\"row\":0,\"renderOrder\":22.5,\"labelScreen\":{\"x\":489.141592920354,\"y\":325.22013274336285}},\"tc\":{\"visible\":true,\"top\":[150,0,-235],\"screen\":{\"x\":489.141592920354,\"y\":383.72013274336285},\"onTop\":true,\"row\":1,\"renderOrder\":22.6,\"labelScreen\":{\"x\":489.141592920354,\"y\":309.22013274336285}},\"cp\":{\"visible\":true,\"top\":[0,0,0],\"screen\":{\"x\":489.141592920354,\"y\":366.7201327433632},\"onTop\":true,\"row\":0,\"renderOrder\":22.7,\"labelScreen\":{\"x\":489.141592920354,\"y\":308.2201327433632},\"world\":[150,0,-78.18367346939056],\"label\":\"control point · G49\"}}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:06.215Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r594-review/browser-focused-results/r594-review-R594-third-lab-85712-displacement-stays-readable-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r594-review/browser-focused-results/r594-review-R594-third-lab-85712-displacement-stays-readable-e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r594-review/browser-focused-results/r594-review-R594-third-lab-85712-displacement-stays-readable-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts",
+                    "column": 81,
+                    "line": 61
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "b1c82846f71e86472dae-fb65b3cc5e5d386af915",
+          "file": "r594-review.spec.ts",
+          "line": 31,
+          "column": 35
+        }
+      ]
+    },
+    {
+      "title": "toolsetter.viewer.spec.ts",
+      "file": "toolsetter.viewer.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "the pins' labels are the viewer's text on a soft halo of its background in every theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4064,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:12.331Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d281a366f7d5b630cf5f-937172be084f04456d81",
+          "file": "toolsetter.viewer.spec.ts",
+          "line": 431,
+          "column": 1
+        },
+        {
+          "title": "labels over each other never flicker: the control point parked on G30 — a fixed order, its label a row up",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5243,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "labels-flicker: 1 distinct pictures over 8 jitter statuses; rows [0,1]\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T21:11:16.503Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d281a366f7d5b630cf5f-18a3f1573be6d4eb6426",
+          "file": "toolsetter.viewer.spec.ts",
+          "line": 472,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-06T21:10:40.482Z",
+    "duration": 41308.485,
+    "expected": 7,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

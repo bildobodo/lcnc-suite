@@ -1,0 +1,162 @@
+{
+  "request": "R594",
+  "date": "2026-12-06",
+  "verdict": "findings",
+  "base": "1f71d47b758c02eb9e8f5b7b0bcba2622d26bb7d",
+  "head": "77e1fed05def44b8944dae462eaed7f8d182b70c",
+  "document_head_at_start": "29652fa4",
+  "request_heading_note": "The supplied heading says R593; this is handshake R594, separate from the servo brainstorm R593. Author artifacts were renamed to r594 during review.",
+  "finding": "MT-I97: label placement compares original positions, but final displaced labels can overlap (two or three pins).",
+  "unit": {
+    "numTotalTests": 39,
+    "numPassedTests": 35,
+    "numFailedTests": 4,
+    "success": false
+  },
+  "unit_split": "34 candidate tests pass; independent coincidence control passes; 4 independent spacing cases fail.",
+  "browser": {
+    "startTime": "2026-12-06T21:10:40.482Z",
+    "duration": 41308.485,
+    "expected": 7,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  },
+  "browser_split": "5 candidate hold tests and 2 candidate label tests pass; 2 independent viewer placement cases fail at final text separation 1 px.",
+  "firefox": {
+    "startTime": "2026-12-06T21:11:30.667Z",
+    "duration": 15285.707,
+    "expected": 5,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "firefox_browser_records": [
+    {
+      "t": 1796591491780,
+      "run": "2987196-1796591490663",
+      "pid": 2987227,
+      "event": "browser",
+      "name": "firefox",
+      "version": "160.0",
+      "pinned": "160.0",
+      "workerIndex": 0,
+      "webgl": false
+    }
+  ],
+  "initial_browser_run": {
+    "exit": 143,
+    "completed_report": false,
+    "note": "terminated by SIGTERM before completing the 19-case run; sender/cause not established; partial text log retained; not counted as a complete suite result. Focused 9-case run repeated against unchanged build and source."
+  },
+  "build": "PASS: vite build --configLoader runner",
+  "submitted_gate": {
+    "kind": "round",
+    "base": "1f71d47b758c02eb9e8f5b7b0bcba2622d26bb7d",
+    "head": "77e1fed05def44b8944dae462eaed7f8d182b70c",
+    "uncommitted": 0,
+    "verdict": "PASS"
+  },
+  "gate_sha256": "cee0d38cf85d32d53d7569d08ad5da4cd7840485056acd2c0cb6981c215ff956",
+  "gate_checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS"
+    },
+    {
+      "name": "lint",
+      "status": "PASS"
+    },
+    {
+      "name": "build",
+      "status": "PASS"
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "passed": 3745,
+      "failed": 0
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "status": "PASS",
+      "passed": 1295,
+      "failed": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "passed": 107,
+      "failed": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS"
+    }
+  ],
+  "heavy_lock_owners": [
+    "codex-r594-review",
+    "codex-r594-focused",
+    "codex-r594-firefox"
+  ],
+  "all_own_runs_ended": true,
+  "candidate_clean": true,
+  "all_changed_files_match_head": true,
+  "limits": [
+    "Mac appearance acceptance remains explicitly required by operator before merge.",
+    "No machine/service/native actions; no merge or whole gate by review.",
+    "No claim about GPU frame delivery on the real machine; F13 verified on timeline in Chromium and pinned Firefox."
+  ]
+}

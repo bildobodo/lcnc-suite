@@ -1,0 +1,59 @@
+{
+  "base": "1f71d47b758c02eb9e8f5b7b0bcba2622d26bb7d",
+  "head": "77e1fed05def44b8944dae462eaed7f8d182b70c",
+  "isolation": "git archive into /tmp/r594-review/tree; actual node_modules copy, no shared dependency cache writes",
+  "files": [
+    {
+      "path": "docs/architecture/ui-patterns.md",
+      "sha256": "278db96c1a7c262044f157c56681ea63cef226518a4923a9bcb0a91d723539d9"
+    },
+    {
+      "path": "docs/decisions.md",
+      "sha256": "c7fa423182e497b477084d8482f70686a0b61e1ca75e6477a73f222c0fd11b0c"
+    },
+    {
+      "path": "lcnc-webui/e2e/firefox-core.json",
+      "sha256": "9861cb0fbbfda1ebf5b729a7009e263c5d557f99b8c4fc958cd0368756dbfebc"
+    },
+    {
+      "path": "lcnc-webui/e2e/hold-stall-mouse.spec.ts",
+      "sha256": "148284d19e867735fdef414619bb5c6ba5d78393dbcc1580d729f633513accfa"
+    },
+    {
+      "path": "lcnc-webui/e2e/toolsetter.viewer.spec.ts",
+      "sha256": "4bb0c917012372a7aabd4398872091aebf9aa584abd3f1e0fe0710982238ed38"
+    },
+    {
+      "path": "lcnc-webui/src/MachineBtn.vue",
+      "sha256": "460a05977edf316a179c763bd944b1b0caf6c0d5a5ddf2b83fba9d97300975f6"
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "sha256": "48c2a9c89d28dc5549d320291ed936eeb3c56a6745f205c186fab20a19af2241"
+    },
+    {
+      "path": "lcnc-webui/src/holdGesture.test.ts",
+      "sha256": "a1430c0349ee9c3ffee0f30d729840976f807241afe1904f9f750bc5a486d3ba"
+    },
+    {
+      "path": "lcnc-webui/src/holdGesture.ts",
+      "sha256": "219b69a4e448160f472e37528ed23c93eb32e98b0632139809bc65c2423621d3"
+    },
+    {
+      "path": "lcnc-webui/src/shims.d.ts",
+      "sha256": "5c6cb4489e6abda3bdd9df223e04ec7ae42f3af8c309fe597c7064d8e1fe9025"
+    },
+    {
+      "path": "lcnc-webui/src/viewer/onTop.ts",
+      "sha256": "2ceb284bd21ef2c2603663e96b06e9cbe8b727b12e290b77497d9537f60b94f0"
+    },
+    {
+      "path": "lcnc-webui/src/viewer/pointMarker.ts",
+      "sha256": "ba7ce839c87ff7bea1e8655f83f64d0947ea0355069b4a3201a4e667fe964ad5"
+    },
+    {
+      "path": "lcnc-webui/src/viewer/toolsetterMarker.test.ts",
+      "sha256": "0abecebc213ed440f4e1350d16b186a4c32faf7fd327c3e56f92248402a4e18d"
+    }
+  ]
+}

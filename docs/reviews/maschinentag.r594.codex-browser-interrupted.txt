@@ -1,0 +1,133 @@
+
+Running 19 tests using 1 worker
+
+[1A[2K(node:2981260) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2981260) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/19] [e2e] › e2e/hold-stall-mouse.spec.ts:104:1 › mouse: a tap sends nothing, a hold on a smooth page sends once
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:104:1 › mouse: a tap sends nothing, a hold on a smooth page sends once
+hold-stall-mouse smooth: {"taps":[{"delivered":154.5,"fired":0,"hints":["Hold to activate"]}],"holds":[{"delivered":829.8000001907349,"fired":1,"hints":[]}]}
+
+[1A[2K[2/19] [e2e] › e2e/hold-stall-mouse.spec.ts:139:1 › mouse: a tap or a hold across a blocked page never fires
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:139:1 › mouse: a tap or a hold across a blocked page never fires
+hold-stall-mouse block 0→540 ms, press 120 ms: [{"delivered":671.7000002861023,"block":{"from":23,"to":540},"hints":["Page delayed — hold again"]}]
+
+[1A[2Khold-stall-mouse block 100→700 ms, press 250 ms: [{"delivered":708.5999999046326,"block":{"from":104.90000009536743,"to":700},"hints":["Page delayed — hold again"]}]
+
+[1A[2Khold-stall-mouse block 100→700 ms, press 800 ms: [{"delivered":805.8999996185303,"block":{"from":101.2999997138977,"to":700},"hints":["Page delayed — hold again"]}]
+
+[1A[2K[3/19] [e2e] › e2e/hold-stall-mouse.spec.ts:168:1 › mouse: an ended press's step never fires a new short press (an abort, then a new press)
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:168:1 › mouse: an ended press's step never fires a new short press (an abort, then a new press)
+hold-stall-mouse abort, then a new press: {"downs":[2196,2646],"ups":[2296,2760],"block":null,"hints":["Hold to activate"]}
+
+[1A[2K[4/19] [e2e] › e2e/hold-stall-mouse.spec.ts:200:1 › mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:200:1 › mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused
+hold-stall-mouse stale hint: {"delivered":800,"fired":0,"hints":[]}
+
+[1A[2K[5/19] [e2e] › e2e/hold-stall-mouse.spec.ts:236:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:236:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+hold-stall-mouse F13: {"press":1218.8000001907349,"blockEnd":100,"since":107.19999980926514,"current":108.2999997138978,"startOffset":-1.0999999046325684}
+
+[1A[2K[6/19] [e2e] › e2e/r594-review.spec.ts:31:35 › R594: later label below earlier stays readable
+[1A[2K[e2e] › e2e/r594-review.spec.ts:31:35 › R594: later label below earlier stays readable
+R594_STATE {"three":false,"delta":15,"pxPerMm":0.10840707964601962,"separation":1.0000000000002274,"ts":{"visible":false,"top":[150,0,-235],"screen":{"x":489.141592920354,"y":383.72013274336285},"onTop":true,"row":0,"renderOrder":22.5,"labelScreen":{"x":489.141592920354,"y":377.3783185840708}},"tc":{"visible":true,"top":[150,0,-235],"screen":{"x":489.141592920354,"y":383.72013274336285},"onTop":true,"row":0,"renderOrder":22.6,"labelScreen":{"x":489.141592920354,"y":325.22013274336285}},"cp":{"visible":true,"top":[0,0,0],"screen":{"x":489.141592920354,"y":398.72013274336257},"onTop":true,"row":1,"renderOrder":22.7,"labelScreen":{"x":489.141592920354,"y":324.2201327433626},"world":[150,0,-373.36734693877304],"label":"control point · G49"}}
+
+[1A[2K  1) [e2e] › e2e/r594-review.spec.ts:31:35 › R594: later label below earlier stays readable ────────
+
+    Error: rendered text centers must leave room for their 13px text
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBeGreaterThanOrEqual[2m([22m[32mexpected[39m[2m)[22m
+
+    Expected: >= [32m13[39m
+    Received:    [31m1.0000000000002274[39m
+
+      59 |  const rect=await page.locator('canvas').first().boundingBox();
+      60 |  if(rect) await page.screenshot({path:`/tmp/r594-review/${three?'third':'below'}.png`,clip:rect});
+    > 61 |  expect(separation,'rendered text centers must leave room for their 13px text').toBeGreaterThanOrEqual(13);
+         |                                                                                 ^
+      62 | });
+      63 |
+        at /tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts:61:81
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r594-review-R594-later-label-below-earlier-stays-readable-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r594-review-R594-later-label-below-earlier-stays-readable-e2e/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r594-review-R594-later-label-below-earlier-stays-readable-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r594-review-R594-later-label-below-earlier-stays-readable-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2982098) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2982098) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[7/19] [e2e] › e2e/r594-review.spec.ts:31:35 › R594: third label after displacement stays readable
+[1A[2K[e2e] › e2e/r594-review.spec.ts:31:35 › R594: third label after displacement stays readable
+R594_STATE {"three":true,"delta":-17,"pxPerMm":0.10840707964601962,"separation":0.9999999999996589,"ts":{"visible":true,"top":[150,0,-235],"screen":{"x":489.141592920354,"y":383.72013274336285},"onTop":true,"row":0,"renderOrder":22.5,"labelScreen":{"x":489.141592920354,"y":325.22013274336285}},"tc":{"visible":true,"top":[150,0,-235],"screen":{"x":489.141592920354,"y":383.72013274336285},"onTop":true,"row":1,"renderOrder":22.6,"labelScreen":{"x":489.141592920354,"y":309.22013274336285}},"cp":{"visible":true,"top":[0,0,0],"screen":{"x":489.141592920354,"y":366.7201327433632},"onTop":true,"row":0,"renderOrder":22.7,"labelScreen":{"x":489.141592920354,"y":308.2201327433632},"world":[150,0,-78.18367346939056],"label":"control point · G49"}}
+
+[1A[2K  2) [e2e] › e2e/r594-review.spec.ts:31:35 › R594: third label after displacement stays readable ───
+
+    Error: rendered text centers must leave room for their 13px text
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBeGreaterThanOrEqual[2m([22m[32mexpected[39m[2m)[22m
+
+    Expected: >= [32m13[39m
+    Received:    [31m0.9999999999996589[39m
+
+      59 |  const rect=await page.locator('canvas').first().boundingBox();
+      60 |  if(rect) await page.screenshot({path:`/tmp/r594-review/${three?'third':'below'}.png`,clip:rect});
+    > 61 |  expect(separation,'rendered text centers must leave room for their 13px text').toBeGreaterThanOrEqual(13);
+         |                                                                                 ^
+      62 | });
+      63 |
+        at /tmp/r594-review/tree/lcnc-webui/e2e/r594-review.spec.ts:61:81
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r594-review-R594-third-lab-85712-displacement-stays-readable-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r594-review-R594-third-lab-85712-displacement-stays-readable-e2e/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r594-review-R594-third-lab-85712-displacement-stays-readable-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r594-review-R594-third-lab-85712-displacement-stays-readable-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2982339) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2982339) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[8/19] [e2e] › e2e/toolsetter.viewer.spec.ts:36:1 › the tool setter shows where it is set up, and only there
+[1A[2K[9/19] [e2e] › e2e/toolsetter.viewer.spec.ts:71:1 › G49 never moves the drawn tool; a table write moves its tip with the backplot's pen up (Codex R44 ST-I03)
+[1A[2K[10/19] [e2e] › e2e/toolsetter.viewer.spec.ts:111:1 › G49 with a tool in the spindle: the Tool strip says Off, a pin marks the control point at the nose (operator 2026-10-01)
+[1A[2K[11/19] [e2e] › e2e/toolsetter.viewer.spec.ts:161:1 › the drawn tip keeps the table offset's sign; without a table row it follows the active offset (Codex R45 ST-I04)
+[1A[2K[12/19] [e2e] › e2e/toolsetter.viewer.spec.ts:209:1 › the tool setter is a pin drawn over the machine while on top, hidden by the head when not
+[1A[2K[13/19] [e2e] › e2e/toolsetter.viewer.spec.ts:251:1 › the tool-change pin stands at the stored G30; without a read there is none
+[1A[2K[14/19] [e2e] › e2e/toolsetter.viewer.spec.ts:272:1 › a late G30 read never puts the pin back on an older position (Codex R50 VP-I19)
+[1A[2K[15/19] [e2e] › e2e/toolsetter.viewer.spec.ts:305:1 › a confirmed Save G30 moves the tool-change pin without an idle edge (Codex R50 VP-I18)
+[1A[2K[16/19] [e2e] › e2e/toolsetter.viewer.spec.ts:342:1 › Settings › Layers: an On top column for lines and markers, saved per layer
+[1A[2K[17/19] [e2e] › e2e/toolsetter.viewer.spec.ts:374:1 › the three pins are cyan over their dark carrier in every theme, after a switch and a rebuild
