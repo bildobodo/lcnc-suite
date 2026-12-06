@@ -1,0 +1,103 @@
+{
+  "request": "R587",
+  "date": "2026-12-06",
+  "verdict": "findings",
+  "base": "dab858565b5e6ff08f019e17fae301ea2745f869",
+  "head": "06a653b3e83c447cc5211de052ae5d34cb6f6d03",
+  "document_head_at_request": "47337021f476f4721e2bf95059c4d755c70b6474",
+  "candidate_worktree": "/home/cnc/lcnc-suite-m1",
+  "isolated_tree": "/tmp/r587-review/tree",
+  "setup": "git archive 06a653b3; node_modules symlink to candidate; candidate Python venv; fake_linuxcnc in own Python probes; pytest -p conftest; no product modifications",
+  "backend": {
+    "tests": 233,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "unit": {
+    "numTotalTests": 71,
+    "numPassedTests": 71,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser_initial": {
+    "startTime": "2026-12-06T09:53:06.133Z",
+    "duration": 16573.458,
+    "expected": 6,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "browser_final": {
+    "startTime": "2026-12-06T09:55:32.393Z",
+    "duration": 2944.2,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "browser_note": "Initial run: four candidate cases and both R586 counterexamples pass; one new case fails on four assertions. Final focused run adds complete preview_origin of server publication 587 and fails on the same four assertions. Both reports and both source revisions retained; no setup errors/retries. HTTP 503 is deliberately injected after the held request has been observed.",
+  "repeat_command": "node node_modules/@playwright/test/cli.js test --config r587.config.ts --grep \"new server publication\"",
+  "old_probe_adaptations": [
+    "Paths/head updated to R587; original witness and pipe-error injections unchanged",
+    "Browser failure includes new preview_invalid {program_id,version:586}; it persists across retry via mock envelope",
+    "Backend reparse probe records preview_invalid before and after the actual handler",
+    "Held-pipe probe accepts the new kill_first argument and expects WorkerTransportError; join bound only shortened to 0.05 s"
+  ],
+  "finish_probe": {
+    "head": "06a653b3",
+    "live_controller": false,
+    "held_pipe": {
+      "raised": "WorkerTransportError",
+      "detail": "stdout: held; stderr: held",
+      "elapsed_s": 0.11194408405572176,
+      "readers_alive_at_return": [],
+      "descendant_state": "gone"
+    },
+    "spawn_callback": {
+      "raised": "RuntimeError",
+      "child_alive_at_return": false
+    }
+  },
+  "gate_read": {
+    "file": "maschinentag.r587.m1-round-gate.json",
+    "head": "06a653b3e83c447cc5211de052ae5d34cb6f6d03",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "sha256": "b74271070500db2fd5a1fb97f0fe70576e0570f2fcda03d6d72105ae90f9ffa6"
+  },
+  "heavy_lock": {
+    "path": "/home/cnc/claude-work/live-tier/heavy.lock",
+    "owners": [
+      "codex-r587-python",
+      "codex-r587-browser",
+      "codex-r587-finish",
+      "codex-r587-publication-origin"
+    ],
+    "all_runs_ended": true
+  },
+  "limits": [
+    "No machine command, service change, merge or full gate rerun",
+    "No new native TCP/Plane or N100 measurement; unchanged R586 computation code",
+    "Counterexample proves local path/simulation state, not machine-side Cycle Start authorization"
+  ],
+  "changed_source_sha256_all_match_candidate": {
+    "docs/architecture/scrub-and-run.md": "65cef83a3f8eb72a0b5e3d089b34e1723474bf4c9ae180c917de96601bae14df",
+    "docs/inventory/funktionen.md": "af7a8bef058a51978baabc9dc35b5e77938444b14640aed124304c4397cb2fc2",
+    "lcnc-gateway/bulk_pipeline.py": "9199125a47fac3851bb744161bb271ebf532f1c97a4b065860f70b4493ba4e46",
+    "lcnc-gateway/gateway.py": "e8f9a8a3b3e507b5d086a7cc5c3f5e06aec2e724484f0adb10578df3ec0750f0",
+    "lcnc-gateway/test_parse_witness.py": "cfe2ceb33a0b9b84cce53dcd46fc71778c938a0ee610b308d2cf6515436bcd2d",
+    "lcnc-gateway/ws_fanout.py": "e864616acbb7664ac7f58ebe367ea17ade9911aaf23067856b6575a15a84fbf0",
+    "lcnc-webui/e2e/preview-failed.viewer.spec.ts": "f245473d99d3cb8d112b9353e6541a169ea3d6ddd75a926f1eb847b04c49cb35",
+    "lcnc-webui/src/App.vue": "b26d776dfec5954fdc6db003e7e3a9652c9988920078356e89f7b0d4cffccbad",
+    "lcnc-webui/src/ScrubBar.vue": "57dc535c17b3fb816d689f78ed94851c81a95c1eecb617d0e585ecb23d40e954",
+    "lcnc-webui/src/ThreeViewer.vue": "c4e83de1dbecd02c3ef7110ea47d964bdfa25db1c7bba65275592634e2773b49",
+    "lcnc-webui/src/lcncWs.exports.test.ts": "eea6b07844197b69121063c0a715d7585f221013ac017aba12b45ed379431057",
+    "lcnc-webui/src/lcncWs.ts": "b26aee46891c07658e36137f8887133351a7b2ae53c0146dd9b6ff874c284a69",
+    "lcnc-webui/src/previewValidity.ts": "7cf8d0bedd428092662a13dbe9b4844c0d393bd30ee8bfff67a38d44ebcb9658",
+    "lcnc-webui/src/ws/statusStore.ts": "4e202005bac56af5121ca3ff93bba6b8594fe6998a341f26af33f4cbec30846e",
+    "scripts/inventory/atoms.py.json": "403315a5b4a67b7e17a57040a835d26a8293ba07681d2dbe277d84c43d487788",
+    "scripts/inventory/functions.json": "a21be225addc3e83098113fc38c9b207ce50f2621ae79118135e3ead1d347c87",
+    "scripts/test_select/rules.py": "3b14dba3cc446b376820d2f75c67e75e14a3c072c1acaafa91fda9a87e4a85b3"
+  }
+}

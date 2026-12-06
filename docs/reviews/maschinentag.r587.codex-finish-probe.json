@@ -1,0 +1,15 @@
+{
+  "head": "06a653b3",
+  "live_controller": false,
+  "held_pipe": {
+    "raised": "WorkerTransportError",
+    "detail": "stdout: held; stderr: held",
+    "elapsed_s": 0.11194408405572176,
+    "readers_alive_at_return": [],
+    "descendant_state": "gone"
+  },
+  "spawn_callback": {
+    "raised": "RuntimeError",
+    "child_alive_at_return": false
+  }
+}

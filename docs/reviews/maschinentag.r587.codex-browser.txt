@@ -1,0 +1,95 @@
+
+Running 1 test using 1 worker
+
+[1A[2K(node:1661987) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1661987) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/1] [e2e] › e2e/r587-review.spec.ts:69:1 › R587: a new server publication cannot validate old bytes still on screen
+[1A[2K  1) [e2e] › e2e/r587-review.spec.ts:69:1 › R587: a new server publication cannot validate old bytes still on screen 
+
+    Error: failed publication 586 remains stale until replacement is adopted
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      91 |     const pending={basis:await f.basis(),disabled:await f.sim.isDisabled()};
+      92 |     await info.attach('replacement-pending',{body:JSON.stringify(pending),contentType:'application/json'});
+    > 93 |     expect.soft(pending.basis?.stale,'failed publication 586 remains stale until replacement is adopted').toBe(true);
+         |                                                                                                           ^
+      94 |     expect.soft(pending.disabled,'old bytes are not allowed for simulation while replacement is fetched').toBe(true);
+      95 |     const error=page.waitForEvent('console',m=>m.type()==='error'&&m.text().includes('preview load failed'));
+      96 |     release();
+        at /tmp/r587-review/tree/lcnc-webui/e2e/r587-review.spec.ts:93:107
+
+    Error: old bytes are not allowed for simulation while replacement is fetched
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      92 |     await info.attach('replacement-pending',{body:JSON.stringify(pending),contentType:'application/json'});
+      93 |     expect.soft(pending.basis?.stale,'failed publication 586 remains stale until replacement is adopted').toBe(true);
+    > 94 |     expect.soft(pending.disabled,'old bytes are not allowed for simulation while replacement is fetched').toBe(true);
+         |                                                                                                           ^
+      95 |     const error=page.waitForEvent('console',m=>m.type()==='error'&&m.text().includes('preview load failed'));
+      96 |     release();
+      97 |     await error;
+        at /tmp/r587-review/tree/lcnc-webui/e2e/r587-review.spec.ts:94:107
+
+    Error: failed download cannot validate the old publication
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       99 |     const failed={basis:await f.basis(),disabled:await f.sim.isDisabled()};
+      100 |     await info.attach('replacement-failed',{body:JSON.stringify(failed),contentType:'application/json'});
+    > 101 |     expect.soft(failed.basis?.stale,'failed download cannot validate the old publication').toBe(true);
+          |                                                                                            ^
+      102 |     expect.soft(failed.disabled,'failed replacement download keeps old simulation closed').toBe(true);
+      103 |   } finally { release(); }
+      104 | });
+        at /tmp/r587-review/tree/lcnc-webui/e2e/r587-review.spec.ts:101:92
+
+    Error: failed replacement download keeps old simulation closed
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      100 |     await info.attach('replacement-failed',{body:JSON.stringify(failed),contentType:'application/json'});
+      101 |     expect.soft(failed.basis?.stale,'failed download cannot validate the old publication').toBe(true);
+    > 102 |     expect.soft(failed.disabled,'failed replacement download keeps old simulation closed').toBe(true);
+          |                                                                                            ^
+      103 |   } finally { release(); }
+      104 | });
+      105 |
+        at /tmp/r587-review/tree/lcnc-webui/e2e/r587-review.spec.ts:102:92
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r587-review-R587-a-new-ser-c8d8a-e-old-bytes-still-on-screen-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r587-review-R587-a-new-ser-c8d8a-e-old-bytes-still-on-screen-e2e/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r587-review-R587-a-new-ser-c8d8a-e-old-bytes-still-on-screen-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r587-review-R587-a-new-ser-c8d8a-e-old-bytes-still-on-screen-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r587-review.spec.ts:69:1 › R587: a new server publication cannot validate old bytes still on screen 

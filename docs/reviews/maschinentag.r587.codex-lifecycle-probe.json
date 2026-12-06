@@ -1,0 +1,13 @@
+{
+  "head": "06a653b3",
+  "live_controller": false,
+  "witness_read_error": {
+    "raised": "OSError",
+    "child_alive_at_return": false,
+    "child_alive_after_300ms": false
+  },
+  "stdout_read_error": {
+    "raised": "WorkerTransportError",
+    "thread_errors": []
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "head": "06a653b3",
+  "live_controller": false,
+  "cases": [
+    {
+      "partial": false,
+      "thread_errors": [],
+      "before_version": 1796550725,
+      "after_version": 1796550725,
+      "published_bytes_hex": "",
+      "failed_attempt": {
+        "program_id": ".5",
+        "file": "/tmp/tmpgtf46hrt/big.ngc",
+        "mtime": 1796550725.0614576,
+        "key": "2e7db18173fd860c0e45af43d93e1e9376c2117bb6f9224dd8bf0404d1afc712",
+        "why": "failed",
+        "detail": "the parse worker's output was not complete",
+        "job": 1,
+        "pinned": false,
+        "source": "7acf07fba2d182b26c6e01030afa2b172841fd9141c1e52256c04b6d6790629b"
+      },
+      "refresh_failed": []
+    },
+    {
+      "partial": true,
+      "thread_errors": [],
+      "before_version": 1796550725,
+      "after_version": 1796550725,
+      "published_bytes_hex": "",
+      "failed_attempt": {
+        "program_id": ".5",
+        "file": "/tmp/tmphochoghq/big.ngc",
+        "mtime": 1796550725.0694575,
+        "key": "31ced5569ca585a3605d2b85084291a46882d9425f325381edcde22a7cc8f13f",
+        "why": "failed",
+        "detail": "the parse worker's output was not complete",
+        "job": 1,
+        "pinned": false,
+        "source": "7acf07fba2d182b26c6e01030afa2b172841fd9141c1e52256c04b6d6790629b"
+      },
+      "refresh_failed": []
+    }
+  ]
+}

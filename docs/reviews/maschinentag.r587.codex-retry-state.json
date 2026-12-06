@@ -1,0 +1,32 @@
+{
+  "before": {
+    "failed": {
+      "program_id": ".5",
+      "file": "big.ngc",
+      "why": "failed",
+      "detail": "the parse worker ended with 3",
+      "job": 2
+    },
+    "invalid": {
+      "program_id": ".5",
+      "version": 1796550726
+    },
+    "refresh": null,
+    "version": 1796550726
+  },
+  "reply": {
+    "ok": true
+  },
+  "after": {
+    "failed": null,
+    "invalid": {
+      "program_id": ".5",
+      "version": 1796550726
+    },
+    "refresh": null,
+    "version": 1796550726,
+    "reparse_pending": true
+  },
+  "old_version": 1796550726,
+  "machine_commands": false
+}
