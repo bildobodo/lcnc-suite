@@ -1021,28 +1021,6 @@ def sl_cases():
             row("sl-new-try", abs(x() - target) <= SL_TOL, f"X {x()} (target {target})", x=x())
             restore()
 
-            # 3c. M6 (machine day 2026-12-05): the move-off CREEPS — at most
-            #    2 mm/s whatever the slider says. Held at 10 mm/s and released
-            #    after 0.3 s, it moved at most ~0.6 mm (the slider's speed
-            #    would have finished the 1.4 mm step); its record ends
-            #    stopped with its proof, the state stands
-            to_place()
-            setp("ini.0.min_limit", SL_X + 0.4)
-            setp("ini.x.min_limit", SL_X + 0.4)
-            state()
-            x0 = x()
-
-            def run3c():
-                held(31, 0, 10.0, 3.0, release_after=0.3)   # its own lease (15 is sl-abort's)
-                no_record()
-            _v, win = _framed(ctx, c, "sl-creep", run3c)
-            moved = x() - x0
-            e3c = ends(win.get("events", []))
-            row("sl-creep", 0.0 < moved <= 0.3 * 2.0 + 0.15 and [e.get("result") for e in e3c] == ["stopped"]
-                and bool(e3c and (e3c[0].get("evidence") or {}).get("proof")),
-                f"moved {moved:.3f} mm in 0.3 s at slider 10; ends {[e.get('result') for e in e3c]}", moved=moved,
-                evidence=e3c[0].get("evidence") if e3c else None)
-            restore()
 
             # 4. an Abort during a move-off: aborted (its own DONE + a witnessed rest)
             to_place()
@@ -1181,6 +1159,7 @@ def sl_cases():
             _v, win = _framed(ctx, c, "sl-eoffset", run7)
             z_after = _pos(c.status or {}, 2)
             restore()
+
             before = _pos(c.status or {}, 2)
             # the next ordinary jog returns to teleop (a 0.1 step down): its
             # END is the moved position at rest — never the rest before it
@@ -1199,6 +1178,29 @@ def sl_cases():
                 f"ends {res}; Z after the move-off {z_after} (target -8.4); teleop return: {before} → {after} "
                 f"(teleop {teleop})", z=z_after, before=before, after=after, teleop=teleop)
             gate("setp", "axis.z.eoffset-counts", "0")
+
+            # 8. M6 (machine day 2026-12-05): the move-off CREEPS — at most
+            #    2 mm/s whatever the slider says. Held at 10 mm/s and released
+            #    after 0.3 s, it moved at most ~0.6 mm (the slider's speed
+            #    would have finished the 1.4 mm step); its record ends
+            #    stopped with its proof, the state stands
+            to_place()
+            setp("ini.0.min_limit", SL_X + 0.4)
+            setp("ini.x.min_limit", SL_X + 0.4)
+            state()
+            x0 = x()
+
+            def run3c():
+                held(25, 0, 10.0, 3.0, release_after=0.3)   # lease 25: the ids rise (21 before, 31 after)
+                no_record()
+            _v, win = _framed(ctx, c, "sl-creep", run3c)
+            moved = x() - x0
+            e3c = ends(win.get("events", []))
+            row("sl-creep", 0.0 < moved <= 0.3 * 2.0 + 0.15 and [e.get("result") for e in e3c] == ["stopped"]
+                and bool(e3c and (e3c[0].get("evidence") or {}).get("proof")),
+                f"moved {moved:.3f} mm in 0.3 s at slider 10; ends {[e.get('result') for e in e3c]}", moved=moved,
+                evidence=e3c[0].get("evidence") if e3c else None)
+            restore()
         finally:
             try:
                 restore()
