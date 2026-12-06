@@ -2000,7 +2000,9 @@ test('Settings: as wide as the tool editor, the 3D Viewer sections stacked with 
     { id: 'program', rows: ['toolpath', 'rapids', 'backplot'] },
     { id: 'bounds', rows: ['toolpathBounds', 'bounds', 'reachRoom', 'reachPart'] },
     { id: 'machine', rows: ['machine', 'tool', 'groundGrid'] },
-    { id: 'references', rows: ['workzero', 'workplane', 'toolsetter', 'toolChange', 'surface'] },
+    // XYZAC (PROFILES[1]) has rotary axes but no Plane mode: the reach rows
+    // are offered, the Work Plane is not (operator 2026-11-20, machineCapsOf)
+    { id: 'references', rows: ['workzero', 'toolsetter', 'toolChange', 'surface'] },
   ];
   for (const { vp, zoom, side } of [{ vp: 'desktop', zoom: 1, side: true }, { vp: 'touch-landscape', zoom: 1, side: true },
     { vp: 'touch-portrait', zoom: 1.5, side: false }]) {
