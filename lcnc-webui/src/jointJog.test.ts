@@ -4,7 +4,7 @@
 import "./testGlobals";
 import { describe, it, expect } from "vitest";
 import { AXIS_NOT_DECLARED, DIAGONAL_BEFORE_HOMING, jogAxisJoint, jogAxisRefusal, jogDiagonalRefusal, jointJogActive, jointJogNote, type JointJog } from "./jointJog";
-import { jogDirectionRefusal, jogDiagonalRefusalSl, softLimitBanner, softLimitRefusal,
+import { isMoveOffDirection, jogDirectionRefusal, jogDiagonalRefusalSl, softLimitBanner, softLimitRefusal,
   LIMITS_UNREAD_ALL, type LimitStateEntry, type MoveOffState } from "./jointJog";
 
 const GANTRY = "Gantry axis — jog it after Home All";
@@ -98,5 +98,17 @@ describe("softLimitBanner", () => {
   it("names the axis, the amount and the open direction", () => {
     expect(softLimitBanner([X_PAST_MIN], "mm")).toBe("X 0.40 mm past its min limit — jog X+");
     expect(softLimitBanner([], "mm")).toBeNull();
+  });
+});
+
+describe("the move-off's one direction (M6: amber)", () => {
+  const past = { axis: 0, letter: "X", joint: 0, kind: "past", side: "min" as const, away: 1 as const, reason: "X past its min limit — jog X+ to move off" };
+  it("is the flagged axis's away direction only", () => {
+    expect(isMoveOffDirection([past], 0, 1)).toBe(true);
+    expect(isMoveOffDirection([past], 0, -1)).toBe(false);
+    expect(isMoveOffDirection([past], 1, 1)).toBe(false);
+    expect(isMoveOffDirection([{ ...past, kind: "no_room" }], 0, 1)).toBe(false);
+    expect(isMoveOffDirection([], 0, 1)).toBe(false);
+    expect(isMoveOffDirection(null, 0, 1)).toBe(false);
   });
 });

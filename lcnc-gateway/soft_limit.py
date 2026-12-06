@@ -32,6 +32,12 @@ JOINT_EPS = 1e-12
 #: one — capped at half the interval's width
 MOVE_OFF_MARGIN_MM = 1.0
 MOVE_OFF_MARGIN_DEG = 1.0
+#: the move-off's speed at most (machine day 2026-12-05 M6, operator
+#: 2026-12-06 "ja in ordnung für den moment"): the jog slider's speed made the
+#: step a jerk (50 mm/s: 1.5 mm in ~0.09 s). 2 mm/s for a linear joint, 2°/s
+#: for an angular one, converted to machine units; never above the slider
+MOVE_OFF_CREEP_MM_S = 2.0
+MOVE_OFF_CREEP_DEG_S = 2.0
 ANGULAR_LETTERS = frozenset("ABC")
 #: the clock must have advanced by at least this many servo periods between
 #: the base read (after t0) and the proof read; 1.5 periods = two increments
@@ -44,6 +50,7 @@ FENCE_TRIGGER_S = 0.1
 LATCH_BOUND_S = 0.5
 
 # ── texts (reasons ≤ 60 characters, said at the control) ─────────────────────
+UNITS_UNREAD = "{L} units unread — wait for status"
 LIMITS_UNREAD = "{L} limits unread — wait for status"
 NO_ROOM = "{L} joint and axis limits leave no room — check INI"
 TOWARD = "{L} past its {side} limit — jog {L}{away} to move off"
@@ -86,6 +93,20 @@ class Bounds:
     def interval(self) -> Tuple[float, float]:
         """The common interval (L, U) — meaningful only when known()."""
         return max(self.j_min, self.a_min), min(self.j_max, self.a_max)
+
+
+def creep_speed(requested: float, angular: bool, linear_units: Optional[float],
+                angular_units: Optional[float]) -> Optional[float]:
+    """The move-off's speed in machine units per second (M6): the slider's
+    `requested` speed, never above the creep (MOVE_OFF_CREEP_MM_S /
+    MOVE_OFF_CREEP_DEG_S in machine units — STAT's linear_units /
+    angular_units are machine units per mm / per degree). None: the units
+    are unread or the request is no speed — the caller refuses, no guess."""
+    units = angular_units if angular else linear_units
+    if not _finite(requested, units) or units is None or units <= 0 or requested <= 0:
+        return None
+    creep = (MOVE_OFF_CREEP_DEG_S if angular else MOVE_OFF_CREEP_MM_S) * units
+    return min(requested, creep)
 
 
 def margin(lo: float, hi: float, angular: bool, linear_units: Optional[float]) -> Optional[float]:

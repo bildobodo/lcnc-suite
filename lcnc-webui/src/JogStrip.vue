@@ -16,7 +16,7 @@ import ChoiceGroup from "./ChoiceGroup.vue";
 import type { ChoiceOption } from "./choiceGroup";
 import HelpIcon from "./HelpIcon.vue";
 import { TASK_MODE_MANUAL, TASK_MODE_AUTO, TASK_MODE_MDI } from "./lcnc";
-import { jointJogActive, jogAxisJoint, jogDirectionRefusal, jogDiagonalRefusalSl, jointJogHelp, jointJogNote,
+import { jointJogActive, jogAxisJoint, jogDirectionRefusal, jogDiagonalRefusalSl, jointJogHelp, jointJogNote, isMoveOffDirection,
   type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
 import {
   ArrowUp, ArrowDown, ArrowLeft, ArrowRight,
@@ -360,6 +360,11 @@ function padRefusal(btn: JogDef): string | undefined {
       : undefined);
 }
 const jogVariant = computed(() => (jointOn.value ? "warn" as const : undefined));
+// The move-off's one admitted direction jogs in amber too (M6): the button
+// that moves the axis back inside its limits while a soft-limit state stands
+function dirVariant(axis: number, sign: number): "warn" | undefined {
+  return jointOn.value || isMoveOffDirection(props.limitState, axis, sign) ? "warn" : undefined;
+}
 function jointMark(index: number | undefined): number | null {
   return index == null || index < 0 ? null : jogAxisJoint(props.jointJog, !!props.homed, index);
 }
@@ -564,7 +569,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
               :aria-label="btn.shortLabel ? undefined : jogName(btn)"
               class="jogBtn"
               :data-press-owned="btn.axis < 0 ? undefined : ''"
-              :variant="btn.axis < 0 ? 'danger' : jogVariant"
+              :variant="btn.axis < 0 ? 'danger' : btn.axis2 == null ? dirVariant(btn.axis, btn.dir) : jogVariant"
               :active="activeJogKeys.has(btn.label)"
               @pointerdown.prevent="startJog(btn, $event)"
               @pointerup.prevent="stopJog(btn, $event)"
@@ -584,7 +589,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
             :disabled="!!heldAxisRefusal(zAxis.index, 1)"
             :reason="heldAxisRefusal(zAxis.index, 1)"
             :aria-description="jointDescription(zAxis.index)"
-            :variant="jogVariant"
+            :variant="dirVariant(zAxis.index, 1)"
             class="jogBtn"
             data-press-owned
             :active="activeJogKeys.has('Z+')"
@@ -600,7 +605,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
             :disabled="!!heldAxisRefusal(zAxis.index, -1)"
             :reason="heldAxisRefusal(zAxis.index, -1)"
             :aria-description="jointDescription(zAxis.index)"
-            :variant="jogVariant"
+            :variant="dirVariant(zAxis.index, -1)"
             class="jogBtn"
             data-press-owned
             :active="activeJogKeys.has('Z-')"
@@ -621,7 +626,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
               :disabled="!!heldAxisRefusal(ra.index, 1)"
               :reason="heldAxisRefusal(ra.index, 1)"
               :aria-description="jointDescription(ra.index)"
-              :variant="jogVariant"
+              :variant="dirVariant(ra.index, 1)"
               class="jogBtn"
               data-press-owned
               :active="activeJogKeys.has(ra.letter + '+')"
@@ -637,7 +642,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
               :disabled="!!heldAxisRefusal(ra.index, -1)"
               :reason="heldAxisRefusal(ra.index, -1)"
               :aria-description="jointDescription(ra.index)"
-              :variant="jogVariant"
+              :variant="dirVariant(ra.index, -1)"
               class="jogBtn"
               data-press-owned
               :active="activeJogKeys.has(ra.letter + '-')"
@@ -659,7 +664,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
               :disabled="!!heldAxisRefusal(ra.index, 1)"
               :reason="heldAxisRefusal(ra.index, 1)"
               :aria-description="jointDescription(ra.index)"
-              :variant="jogVariant"
+              :variant="dirVariant(ra.index, 1)"
               class="jogBtn"
               data-press-owned
               :active="activeJogKeys.has(ra.letter + '+')"
@@ -675,7 +680,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
               :disabled="!!heldAxisRefusal(ra.index, -1)"
               :reason="heldAxisRefusal(ra.index, -1)"
               :aria-description="jointDescription(ra.index)"
-              :variant="jogVariant"
+              :variant="dirVariant(ra.index, -1)"
               class="jogBtn"
               data-press-owned
               :active="activeJogKeys.has(ra.letter + '-')"

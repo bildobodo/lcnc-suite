@@ -305,5 +305,23 @@ class Record(unittest.TestCase):
         self.assertTrue(r.ended)
 
 
+
+
+class TestCreepSpeed(unittest.TestCase):
+    """M6 (machine day 2026-12-05, operator 2026-12-06): the move-off
+    creeps — 2 mm/s or 2°/s in machine units, never above the slider."""
+
+    def test_the_creep_in_machine_units_never_above_the_slider(self):
+        self.assertEqual(sl.creep_speed(50.0, False, 1.0, 1.0), 2.0)
+        self.assertEqual(sl.creep_speed(1.0, False, 1.0, 1.0), 1.0)
+        self.assertAlmostEqual(sl.creep_speed(5.0, False, 1 / 25.4, 1.0), 2.0 / 25.4)
+        self.assertEqual(sl.creep_speed(30.0, True, 1.0, 1.0), 2.0)
+
+    def test_unread_units_or_no_speed_are_refused(self):
+        for args in ((5.0, False, None, 1.0), (5.0, True, 1.0, None), (5.0, False, 0.0, 1.0),
+                     (0.0, False, 1.0, 1.0), (float("nan"), False, 1.0, 1.0)):
+            self.assertIsNone(sl.creep_speed(*args), args)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -49,6 +49,10 @@ test("an axis past its soft limit: only its away direction is open, every other 
   await expect(btn(page, "X+")).toBeEnabled();
   await expect(btn(page, "X-")).toBeDisabled();
   await expect(tipOf(page, "X-")).toHaveAttribute("title", X_PAST_MIN.reason);
+  // the one admitted start is amber (M6) — the others keep their look
+  await expect(btn(page, "X+")).toHaveClass(/\bwarn\b/);
+  await expect(btn(page, "X-")).not.toHaveClass(/\bwarn\b/);
+  await expect(btn(page, "Z+")).not.toHaveClass(/\bwarn\b/);
   for (const name of ["Y+", "Y-", "Z+", "Z-"]) {
     await expect(btn(page, name), name).toBeDisabled();
     await expect(tipOf(page, name), name).toHaveAttribute("title", "Move X off its limit first");

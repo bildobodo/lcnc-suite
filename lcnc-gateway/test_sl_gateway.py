@@ -259,7 +259,7 @@ class TheHeldMoveOff(_SL):
         self.assertEqual(self.jog(1, axis=0, vel=5.0), {"ok": True})
         self.assertIn(("teleop_enable", (0,), {}), self.cmd.calls)
         [w] = self.incr_writes()
-        self.assertEqual(w[:4], (JI, 1, 0, 5.0))
+        self.assertEqual(w[:4], (JI, 1, 0, sl.MOVE_OFF_CREEP_MM_S), "at most the creep (M6), not the slider's 5")
         self.assertAlmostEqual(w[4], 1.4)                 # -0.5 → T = -0.1 + 1.0
         rec = gateway._move_off
         self.assertEqual((rec.phase, rec.jog_serial, rec.kind), ("running", self.cmd.serial, "held"))
@@ -662,7 +662,7 @@ class TheStepMoveOff(_SL):
     def test_a_step_is_a_one_shot_and_ends_without_a_packet(self):
         self.assertEqual(self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0}), {"ok": True})
         [w] = self.incr_writes()
-        self.assertEqual(w, (JI, 1, 0, 5.0, 1.0))
+        self.assertEqual(w, (JI, 1, 0, sl.MOVE_OFF_CREEP_MM_S, 1.0))
         rec = gateway._move_off
         self.assertFalse(rec.gesture_alive, "its gesture is spent at acceptance")
         self.at(0.5, 0.0, -1.0)
@@ -679,9 +679,25 @@ class TheStepMoveOff(_SL):
         self.warm()
         self.assertEqual(self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": -1.0}), {"ok": True})
         [w] = self.incr_writes()
-        self.assertEqual(w, (JI, 1, 0, -5.0, 1.0))
+        self.assertEqual(w, (JI, 1, 0, -sl.MOVE_OFF_CREEP_MM_S, 1.0))
         r = self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0})
         self.assertFalse(r["ok"])
+
+    def test_the_move_off_creeps_never_faster_than_the_slider_in_machine_units(self):
+        # M6 (operator 2026-12-06): 2 mm/s, converted to machine units, never above the slider
+        self.assertEqual(self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 1.0, "distance": 1.0}), {"ok": True})
+        self.assertEqual(self.incr_writes()[0][3], 1.0, "a slower slider is kept")
+
+    def test_an_inch_machine_creeps_at_2_mm_in_inches(self):
+        current().stat.linear_units = 1 / 25.4
+        self.assertEqual(self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0}), {"ok": True})
+        self.assertAlmostEqual(self.incr_writes()[0][3], sl.MOVE_OFF_CREEP_MM_S / 25.4)
+
+    def test_unread_units_refuse_the_move_off(self):
+        current().stat.linear_units = None
+        r = self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0})
+        self.assertEqual(r, {"ok": False, "error": sl.UNITS_UNREAD.format(L="X")})
+        self.assertEqual(self.incr_writes(), [])
 
     def test_a_short_step_is_refused(self):
         r = self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 0.2})

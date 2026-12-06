@@ -126,6 +126,16 @@ export function softLimitRefusal(limitState: LimitStateEntry[] | null | undefine
   return null;
 }
 
+/** Is this the ONE start a standing soft-limit state admits — the flagged
+ *  axis's away direction (machine day 2026-12-05 M6, operator: the allowed
+ *  away button in amber, like a jog before homing)? */
+export function isMoveOffDirection(limitState: LimitStateEntry[] | null | undefined,
+                                   axis: number, sign: number): boolean {
+  if (!limitState || limitState.length === 0) return false;
+  const mine = limitState.find(s => s.axis === axis);
+  return !!mine && mine.kind === "past" && mine.away === Math.sign(sign);
+}
+
 /** ONE rule per button (direction included): before homing package E's axis
  *  rule, homed the soft-limit rule. */
 export function jogDirectionRefusal(jj: JointJog | null | undefined, homed: boolean,

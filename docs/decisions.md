@@ -12641,3 +12641,8 @@ The operator's camera bridge (`<bridge-host>`, MJPEG over HTTP, 8 fps) loses pow
 **Why.** Machine day 2026-12-05: a 21 MB program on the N100 ran past its size-based timeout (`max(60 s, 3× expected)`, 76.9 s), published nothing, and the file edge — true until a publication — scheduled the same parse with the same timeout forever: one core busy, nothing on the page. The operator asked why there is a total limit at all. Codex R583: a canon callback is no read counter (assignments between moves call nothing) and stdout bytes witness no encode; the failure key needs every input an edge follows. R584: only a new STORED segment resets the quiet count (an endless F100/F101 calls the canon millions of times), and the first parse's failure needs a check without any publication (the drift edges need one) and the joint window in the key.
 
 **Owed.** The 21 MB program's preview on the N100 itself; the VM with a CPU quota is the stand-in. The `seg_cap` value from the worker's RSS per segment (the measurement in the build request).
+## 2026-12-06 — The soft-limit move-off creeps (M6)
+
+**Decision.** The move-off step runs at most 2 mm/s on a linear joint and 2°/s on an angular one, converted to machine units (an inch machine: 2/25.4 in/s), never above the slider's speed; unread units refuse it. Its one admitted direction's button is amber (`warn`) while the state stands.
+
+**Why.** Machine day 2026-12-05: the step ran at the jog slider's 50 mm/s — 1.5 mm in about 0.09 s, a jerk. The operator chose the fixed creep ("ja in ordnung für den moment") over 10 % of MAX_VELOCITY or the slider, and asked for the allowed away button in amber.

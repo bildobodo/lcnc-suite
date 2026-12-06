@@ -8037,7 +8037,12 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
         return {"ok": False, "error": _sl.SEQ_UNREAD}
     if sync:
         return {"ok": False, "error": _sl.SYNC.format(L=letter)}
-    return await _sl_write(axis, joint, letter, sign, abs(vel), dist, lease_key, admit)
+    # M6: at most the creep speed — the slider's speed made the step a jerk
+    speed = _sl.creep_speed(abs(vel), letter in _sl.ANGULAR_LETTERS,
+                            safe_get("linear_units", None), safe_get("angular_units", None))
+    if speed is None:
+        return {"ok": False, "error": _sl.UNITS_UNREAD.format(L=letter)}
+    return await _sl_write(axis, joint, letter, sign, speed, dist, lease_key, admit)
 
 
 def _sl_pair_now(axis: int) -> Tuple[Optional[float], Optional[_sl.Bounds], bool]:
