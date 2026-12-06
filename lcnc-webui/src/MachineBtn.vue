@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, useAttrs, useSlots, watch, type ComputedRef, type Ref, type StyleValue } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, ref, useAttrs, useSlots, watch, type ComputedRef, type Ref, type StyleValue } from 'vue';
 import Btn from './Btn.vue';
 import { Square } from 'lucide-vue-next';
 import { usePermissions } from './permissions';
@@ -261,6 +261,25 @@ function onHoldPointerDown(e: PointerEvent) {
     },
   });
   gesture = g;
+  void nextTick(() => alignHoldFill(g));
+}
+
+/** F13 (machine day 2026-11-21, again on the Mac 2026-12-06: "der Ladebalken
+ *  springt beim langen Knopfdruck"): the fill and the fire share ONE clock.
+ *  The fill's CSS animation starts with the first frame that styles
+ *  `.holding`, the fire's timer at the press — a page busy between the two
+ *  (up to HOLD_STALL_MS, a longer gap ends the hold) started the bar late and
+ *  the fire cut it short. Its start time is set to the gesture's own start
+ *  (the document timeline shares `performance.now()`'s origin), right after
+ *  the render that added the class: the first frame shows the hold's true
+ *  progress and the bar is full at the fire. Visual only — the timer stays
+ *  the source of truth; no animation (reduced motion) = nothing to align. */
+function alignHoldFill(g: HoldGesture) {
+  if (gesture !== g) return;
+  const el = btnRef.value?.$el as HTMLElement | undefined;
+  const fill = el?.getAnimations?.({ subtree: true })
+    .find(a => (a as CSSAnimation).animationName === "hold-fill");
+  if (fill) fill.startTime = g.startedAt;
 }
 
 // A hold is bound to its target and its gate for its whole duration: the

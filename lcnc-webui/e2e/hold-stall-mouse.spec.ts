@@ -225,3 +225,45 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
   expect(a.hints, "no hint of this press").not.toContain(STALL_HINT);
   expect(() => judgeHold(a, [a]), "the silent whole press is rejected").toThrow();
 });
+
+// F13 (machine day 2026-11-21; on the Mac again 2026-12-06: "der Ladebalken
+// springt beim langen Knopfdruck"): the fill shares the fire's clock. A page
+// busy between the press and the first frame — here 100 ms, under
+// HOLD_STALL_MS, so the hold lives — started the CSS fill late while the
+// timer fired on time, and the bar jumped to full. Now the first frames
+// after the block show the hold's true progress: the fill's start is the
+// press, its current time the time since the press. In Chromium and Firefox.
+test("mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)", async ({ page }) => {
+  await open(page);
+  type F13 = { press?: number; blockEnd?: number; since?: number; current?: number | null; startOffset?: number | null };
+  await page.evaluate(() => {
+    const w = window as unknown as { __f13: F13 };
+    w.__f13 = {};
+    window.addEventListener("pointerdown", () => {
+      const press = performance.now();             // after the button's own handler (bubble, on the window)
+      w.__f13.press = press;
+      // after the render that added `.holding`, before the first frame
+      queueMicrotask(() => {
+        while (performance.now() - press < 100) { /* busy */ }
+        w.__f13.blockEnd = performance.now() - press;
+      });
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const a = document.querySelector<HTMLElement>("button.holding")?.getAnimations({ subtree: true })
+          .find(x => (x as CSSAnimation).animationName === "hold-fill");
+        w.__f13.since = performance.now() - press;
+        w.__f13.current = a && a.currentTime !== null ? Number(a.currentTime) : null;
+        w.__f13.startOffset = a && a.startTime !== null ? Number(a.startTime) - press : null;
+      }));
+    }, { once: true });
+  });
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __f13: F13 }).__f13.since ?? null)).not.toBeNull();
+  await page.mouse.up();
+  const f = await page.evaluate(() => (window as unknown as { __f13: F13 }).__f13);
+  console.log(`hold-stall-mouse F13: ${JSON.stringify(f)}`);
+  expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(f)}`).toBeGreaterThanOrEqual(100);
+  expect(f.current, `the fill is running: ${JSON.stringify(f)}`).not.toBeNull();
+  expect(Math.abs(f.startOffset!), `the fill's start is the press: ${JSON.stringify(f)}`).toBeLessThan(10);
+  expect(f.current!, `the fill shows the time since the press, not since the first frame: ${JSON.stringify(f)}`)
+    .toBeGreaterThan(f.since! - 20);
+});
