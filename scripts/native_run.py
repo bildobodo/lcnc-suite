@@ -1033,7 +1033,7 @@ def sl_cases():
             x0 = x()
 
             def run3c():
-                held(15, 0, 10.0, 3.0, release_after=0.3)
+                held(31, 0, 10.0, 3.0, release_after=0.3)   # its own lease (15 is sl-abort's)
                 no_record()
             _v, win = _framed(ctx, c, "sl-creep", run3c)
             moved = x() - x0
