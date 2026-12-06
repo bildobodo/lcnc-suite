@@ -422,3 +422,41 @@ test("the three pins are cyan over their dark carrier in every theme, after a sw
     expect(await cyanNear(PINS[pin].diag), `after a rebuild, ${pin}: cyan`).toBeGreaterThan(6);
   }
 });
+
+// The pins' labels are the viewer's text on a thin halo of its background
+// (operator 2026-12-06: "tool change" / "tool setter" bold on a Retina Mac,
+// fine on the machine's Full HD — light text on a 12 % dark rim resolves to a
+// heavy rim at device-pixel ratio 2). In every theme, and a Custom bounds
+// colour (the machine's stored white, 2026-11-21) never moves them.
+test("the pins' labels are the viewer's text on a thin halo of its background in every theme", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await xyzacScene(page, context, () => ({ ok: true, values: { X: -100, Y: 50, Z: -20, A: 0, C: 0 }, mtime_ms: 1, units: "mm" }));
+  const labels = () => page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement);
+    const hex = (v: string) => { const c = document.createElement("canvas").getContext("2d")!; c.fillStyle = v.trim(); return c.fillStyle.toLowerCase(); };
+    const want = { color: hex(css.getPropertyValue("--fg")), outline: hex(css.getPropertyValue("--bg")) };
+    const got = (window.__viewerDiag?.getLabels?.().markers ?? []).filter(m => m.text === "tool setter" || m.text === "tool change (G30)")
+      .map(m => ({ text: m.text, color: m.color.toLowerCase(), outline: m.outline.toLowerCase(), width: m.width }));
+    return { want, got };
+  });
+  const show = async (theme: string, viewer: object = {}) => {
+    await ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: SET_UP, display: { theme },
+      viewer: { layers: { toolsetter: true, toolChange: true }, ...viewer } } } });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  };
+  const expectFollows = async (where: string) => {
+    await expect.poll(async () => {
+      const { want, got } = await labels();
+      const bad = got.filter(m => m.color !== want.color || m.outline !== want.outline || m.width !== "8%");
+      return got.length === 2 && bad.length === 0 ? "follows" : JSON.stringify({ want, got });
+    }, { message: `${where}: the labels are --fg on a thin --bg halo` }).toBe("follows");
+  };
+  for (const theme of ["light", "dark", "hc-light", "hc-dark"]) {
+    await show(theme);
+    await expectFollows(theme);
+  }
+  // the machine's case: a Custom white for the bounds moves the box, never the labels
+  await show("hc-light", { paletteMode: "custom", colors: { bounds: "#ffffff" } });
+  await expect.poll(async () => (await page.evaluate(() => window.__viewerDiag!.getPalette!())).resolved.bounds).toBe("#ffffff");
+  await expectFollows("hc-light with a Custom white bounds");
+});

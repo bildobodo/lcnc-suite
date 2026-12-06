@@ -661,12 +661,24 @@ watch(g30Confirmed, c => {
   _g30 = { ok: true, values: { ...c.values } };
   applyToolChangeMarker();
 });
-/** A marker's label: the 3D labels' look, light text on a dark outline — it
- *  reads on either background, like the pin's two tones. */
+/** A marker's label (tool setter, G30, control point, the bounds' type
+ *  labels): the viewer's text colour (`--fg`) on a thin halo of its
+ *  background (`--bg`) — the pair the ground grid and the machine edges
+ *  take, never the bounds' two tones, which a Custom colour moves. Light
+ *  text on a 12 % dark rim looked thin on the machine's Full HD (the rim
+ *  swallowed the light core) and heavy on a Retina Mac, where both resolve
+ *  (operator 2026-12-06); a halo of about one CSS px reads the same at every
+ *  pixel density, on the background and over the model. */
+const MARKER_LABEL_HALO = "8%";             // of the 13 px label: ~1 CSS px
+function styleMarkerLabel(t: Text) {
+  t.color = "#" + sceneForegroundFromTheme().getHexString();
+  t.outlineColor = "#" + sceneBgFromTheme().getHexString();
+  t.outlineWidth = MARKER_LABEL_HALO;
+}
 function mkMarkerLabel(text: string): Text {
-  const t = mkTextLabel(text, palette.boundsAlt, POINT_MARKER.labelPx);
-  t.outlineColor = palette.bounds;
-  t.outlineWidth = "12%";
+  const t = mkTextLabel(text, "#" + sceneForegroundFromTheme().getHexString(), POINT_MARKER.labelPx);
+  styleMarkerLabel(t);
+  t.userData.markerLabel = true;
   _billboardLabels.push(t);
   return t;
 }
@@ -2313,10 +2325,13 @@ async function buildFromInit(init: ViewerInit) {
         simulatePlane: (plane: number[] | null | undefined) => { _diagSimulatedPlane = plane; _twpSig = ""; _twpRefresh(); },
         getLabels: () => {
           let total = 0, laidOut = 0;
+          const markers: { text: string; color: string; outline: string; width: string }[] = [];
           scene?.traverse(o => {
-            if (o instanceof Text) { total++; if ((o as any).textRenderInfo) laidOut++; }
+            if (!(o instanceof Text)) return;
+            total++; if ((o as any).textRenderInfo) laidOut++;
+            if (o.userData.markerLabel) markers.push({ text: String(o.text), color: String(o.color), outline: String(o.outlineColor), width: String(o.outlineWidth) });
           });
-          return { total, laidOut };
+          return { total, laidOut, markers };
         },
         tintPart: (id: string, on: boolean) => { for (const m of _clashMeshes(id)) _tintMesh(m, on); requestRender(); },
         // Collision findings on the swept track without a model that collides
@@ -6430,12 +6445,12 @@ function refreshPalette() {
   for (const m of [toolsetterMarker, toolChangeMarker, controlPointMarker]) {
     m?.setColors(palette.bounds, palette.pin);
     const label = m?.children.find(c => c instanceof Text) as Text | undefined;
-    if (label) { label.color = palette.boundsAlt; label.outlineColor = palette.bounds; label.sync(requestRender); }
+    if (label) { styleMarkerLabel(label); label.sync(requestRender); }
   }
   for (const g of [reachRoomMesh, reachPartMesh]) g?.setColors(palette.reach, palette.boundsAlt);
   for (const g of [_machineTypeLabel, _programTypeLabel]) {
     const label = g?.children[0] as Text | undefined;
-    if (label) { label.color = palette.boundsAlt; label.outlineColor = palette.bounds; label.sync(requestRender); }
+    if (label) { styleMarkerLabel(label); label.sync(requestRender); }
   }
   MAT.tool.color.set(palette.tool);
   MAT.cutter.color.set(palette.cutter);
