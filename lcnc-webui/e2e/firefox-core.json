@@ -53,7 +53,8 @@
         "mouse: a tap sends nothing, a hold on a smooth page sends once",
         "mouse: a tap or a hold across a blocked page never fires",
         "mouse: an ended press's step never fires a new short press (an abort, then a new press)",
-        "mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused"
+        "mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused",
+        "mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)"
       ]
     },
     {
