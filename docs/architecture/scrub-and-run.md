@@ -1036,7 +1036,12 @@ page until the page SHOWS another version (a replacement actually adopted,
 another load) or `preview_revalidated` {program_id, version} — a verify-same
 bound to exactly it — names it; the gateway dropping its marker at a new
 publication proves nothing about the bytes still on screen (the new version
-may still be fetching, or its download fail — Codex R587).
+may still be fetching, or its download fail — Codex R587). A failure is
+bound to the version it failed to replace (`preview_failed.version`; null:
+the load's first parse, nothing shown), never to the load alone: a
+replacement adopted before the status that still names the old failure is
+current, and so is a load's first success after its first failure (Codex
+R588).
 `shownPreviewInvalid` is the ONE rule: the active load's failed attempt, or
 its shown version being the one known invalid — the
 drawn path is stale, its check not current, a running simulation ends

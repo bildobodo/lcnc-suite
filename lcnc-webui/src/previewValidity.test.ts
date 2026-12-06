@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { shownInvalidNow, stepKnownInvalid, type Shown, type ValidityInputs } from "./previewValidity";
 
 const v = (version: number, programId = "e.1"): Shown => ({ programId, version });
-const base: ValidityInputs = { active: "e.1", shown: v(586), failedFor: null, invalid: null, revalidated: null };
+const base: ValidityInputs = { active: "e.1", shown: v(586), failed: null, invalid: null, revalidated: null };
+const failedOn = (version: number | null) => ({ programId: "e.1", version });
 
-describe("the shown publication's validity (M1, Codex R585–R587)", () => {
-  it("a failure or the invalid record marks the version on screen", () => {
-    expect(stepKnownInvalid(null, { ...base, failedFor: "e.1" })).toEqual(v(586));
+describe("the shown publication's validity (M1, Codex R585–R588)", () => {
+  it("a failure naming the shown version, or the invalid record, marks it", () => {
+    expect(stepKnownInvalid(null, { ...base, failed: failedOn(586) })).toEqual(v(586));
     expect(stepKnownInvalid(null, { ...base, invalid: v(586) })).toEqual(v(586));
     expect(stepKnownInvalid(null, { ...base, invalid: v(585) }), "another version's record").toBeNull();
   });
@@ -23,8 +24,19 @@ describe("the shown publication's validity (M1, Codex R585–R587)", () => {
     expect(stepKnownInvalid(v(586), { ...base, revalidated: v(585) })).toEqual(v(586));
     expect(stepKnownInvalid(v(586), { ...base, revalidated: v(586), invalid: v(586) }), "still named invalid").toEqual(v(586));
   });
-  it("a failure of the active load is invalid even with nothing shown", () => {
-    expect(shownInvalidNow(null, { ...base, shown: null, failedFor: "e.1" })).toBe(true);
-    expect(shownInvalidNow(null, base)).toBe(false);
+  it("a replacement adopted while the status still names the old failure is not that failure's (R588)", () => {
+    // 587 adopted, the status still says: failed replacing 586, invalid 586
+    const i = { ...base, shown: v(587), failed: failedOn(586), invalid: v(586) };
+    const k = stepKnownInvalid(v(586), i);
+    expect(k).toBeNull();
+    expect(shownInvalidNow(k, i)).toBe(false);
+    // then the clean status: still current
+    expect(shownInvalidNow(stepKnownInvalid(k, { ...base, shown: v(587) }), { ...base, shown: v(587) })).toBe(false);
+  });
+  it("a load's first failed parse marks nothing shown; its later first success is current", () => {
+    expect(shownInvalidNow(null, { ...base, shown: null, failed: failedOn(null) }), "nothing current").toBe(true);
+    const i = { ...base, shown: v(1), failed: failedOn(null) };
+    expect(stepKnownInvalid(null, i)).toBeNull();
+    expect(shownInvalidNow(null, i)).toBe(false);
   });
 });

@@ -1143,10 +1143,16 @@ class BulkPipeline:
 
     def note_failed(self, *, program_id: Optional[str], filepath: str, mtime: Optional[float], key: Optional[str],
                     why: str, detail: str, job: Optional[int], pinned: bool) -> None:
+        # the publication this attempt failed to replace — None: none of this
+        # load existed (its first parse failed). The page binds the failure
+        # to exactly that version (Codex R588: by the identity alone a later
+        # successful version was taken for the failed one).
+        shown = (self.preview_version if program_id is not None and program_id == self.published_program
+                 and self.preview_available() else None)
         self.failed_attempt = {"program_id": program_id, "file": filepath, "mtime": mtime, "key": key,
-                               "why": why, "detail": detail, "job": job, "pinned": pinned}
-        if program_id is not None and program_id == self.published_program and self.preview_available():
-            self.invalid_publication = {"program_id": program_id, "version": self.preview_version}
+                               "why": why, "detail": detail, "job": job, "pinned": pinned, "version": shown}
+        if shown is not None:
+            self.invalid_publication = {"program_id": program_id, "version": shown}
         self.revalidated = None
         self.failed_skips = 0
         _trace.emit("gcode.parse_failed_attempt", level="warn", job=job, why=why, detail=detail,
@@ -1161,7 +1167,7 @@ class BulkPipeline:
         if fa is None or not program_id or fa.get("program_id") != program_id:
             return None
         return {"program_id": fa["program_id"], "file": os.path.basename(fa.get("file") or ""),
-                "why": fa["why"], "detail": fa["detail"], "job": fa.get("job")}
+                "why": fa["why"], "detail": fa["detail"], "job": fa.get("job"), "version": fa.get("version")}
 
     def preview_invalid_status(self) -> Optional[dict]:
         """The status wire's `preview_invalid` (M1, R586 MT-I95 B): the

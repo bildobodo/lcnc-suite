@@ -386,7 +386,8 @@ class TestFailedAttempt(unittest.TestCase):
         self.assertEqual(len(self.tags("gcode.parse_skipped_failed")), 1, "the skip is said once")
         self.assertEqual(self.b.preview_failed_status(),
                          {"program_id": f"{self.b.epoch}.5", "file": "big.ngc", "why": "failed",
-                          "detail": "the parse worker ended with 3", "job": 1})
+                          "detail": "the parse worker ended with 3", "job": 1, "version": None},
+                         "the first parse failed: no publication it failed to replace")
 
     def test_each_changed_input_allows_one_new_attempt_without_a_file_change(self):
         import types
@@ -474,6 +475,7 @@ class TestFailedAttempt(unittest.TestCase):
         self.refresh()
         pid = f"{self.b.epoch}.5"
         self.assertEqual(self.b.preview_invalid_status(), {"program_id": pid, "version": shown})
+        self.assertEqual(self.b.preview_failed_status()["version"], shown, "the failure names the version it failed to replace")
         # an input changes: the attempt lock goes, the shown version stays invalid
         self.b._failed_checked = None
         self.stat.joint = [{"min_position_limit": -400.0, "max_position_limit": 500.0}] * 3

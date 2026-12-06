@@ -241,7 +241,9 @@ export const previewRefresh = ref<PreviewRefresh | null>(null);
  *  FAILED — no progress for the stall time, a work bound reached, or the
  *  worker failed — and is not tried again until an input changes or the
  *  program is reloaded (`preview_failed`; absent: nothing failed). */
-export interface PreviewFailed { programId: string; file: string; why: string; detail: string; job: number | null }
+export interface PreviewFailed { programId: string; file: string; why: string; detail: string; job: number | null;
+  /** The publication the attempt failed to replace; null: none existed (its first parse). */
+  version: number | null }
 export const previewFailed = ref<PreviewFailed | null>(null);
 /** M1 (Codex R586 MT-I95 B): the current program's publication a parse
  *  attempt failed to replace (`preview_invalid`): not current until a
@@ -732,11 +734,12 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   const pf: PreviewFailed | null = pfWire && typeof pfWire === "object" && typeof pfWire.detail === "string"
     && typeof pfWire.program_id === "string"
     ? { programId: pfWire.program_id, file: String(pfWire.file ?? ""), why: String(pfWire.why ?? ""),
-        detail: pfWire.detail, job: typeof pfWire.job === "number" ? pfWire.job : null }
+        detail: pfWire.detail, job: typeof pfWire.job === "number" ? pfWire.job : null,
+        version: typeof pfWire.version === "number" ? pfWire.version : null }
     : null;
   const curPf = previewFailed.value;
   if ((pf === null) !== (curPf === null) || (pf && curPf && (pf.job !== curPf.job || pf.programId !== curPf.programId
-      || pf.detail !== curPf.detail))) previewFailed.value = pf;
+      || pf.detail !== curPf.detail || pf.version !== curPf.version))) previewFailed.value = pf;
   const piWire = msg.preview_invalid;
   const pi: PreviewInvalid | null = piWire && typeof piWire === "object" && typeof piWire.program_id === "string"
     && typeof piWire.version === "number" ? { programId: piWire.program_id, version: piWire.version } : null;
