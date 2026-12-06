@@ -1986,6 +1986,7 @@ const startPage = computed(() => {
     previewWords: previewWaitView.value.hud,
     refresh: pr && pr.programId === activeProgramId.value
       ? { first: !!pr.first, label: previewRefreshLabel(pr.reason), pct: previewRefreshPct.value } : null,
+    failed: previewFailed.value && previewFailed.value.programId === activeProgramId.value ? previewFailed.value.detail : null,
     decoding: previewDecoding.value, basisPending: previewBasisPending.value,
     sweep,
   });

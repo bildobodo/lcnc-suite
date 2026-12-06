@@ -998,10 +998,19 @@ thread only when the count moved — a stuck loop falls silent). The gateway
 (`run_witnessed`, `WitnessTracker`) reads stdin/stdout/stderr on their own
 threads and kills — and reaps — the worker only after `PARSE_STALL_S`
 (60 s; ×3 niced) without a witness, from the spawn; a repeated line is no
-witness. Two work bounds in the worker (`WORK_BOUNDS`, passed in
+witness; the witness pipe's EOF is no end of the worker (its deadline stays
+until the process ends), reaping and the pipe threads are bounded, and a
+failed spawn closes every descriptor (Codex R585 MT-I94). The long limit
+checks witness through `gateway_util.PROGRESS_HOOK` (the worker installs
+its count): a witness per segment in the world / TRSRN Python loops, per
+piece of `_TRSRN_CHUNK` segments of the vectorized TRSRN extremes (R585
+MT-I93: a finite TCP program of 160 000 segments computed 61 s in
+`outside-flags` without a witness; now it publishes, and a check step that
+really stands still ends as `stalled`). Two work bounds in the worker (`WORK_BOUNDS`, passed in
 `LCNC_PREVIEW_WORK_BOUNDS`, never the context — the parse's identity):
 `seg_cap` stored segments (checked before the segment is stored, arc pieces
-count) and `quiet_ticks` read checks in a row without a new stored segment
+count; half this machine's memory at the measured 1.6 KB per segment —
+never above that budget, memory unknown: 500 000, named — R585 MT-I96) and `quiet_ticks` read checks in a row without a new stored segment
 (a feed word, an offset or any other callback resets nothing — Codex R584's
 endless F100/F101). The words name the bound (`__CAP__` → "path over N
 segments", "no new path in N read checks (S s)"), never an endless loop.
@@ -1013,10 +1022,14 @@ WCS offsets, the start tool state, the live joint window and the tool table
 observer `failed_holds` (the same `live_ctx` / `live_seeds` the job reads,
 no publication needed), before the file edge; a changed input clears it,
 the operator's Reparse or a reload starts a new attempt, a supersede is no
-failure. The envelope carries `preview_failed` {program_id, file, why,
-detail, job}; the banner says "Preview stopped — <detail> — reload to
-retry" (below a running re-parse) and the protocol logs each failed attempt
-once. `expected_ms` (the last measured publish, else 1.2 ms/byte) is the
+failure. A worker that did not start is the attempt's failure too. The envelope
+carries `preview_failed` {program_id, file, why, detail, job}; the banner
+says "Preview stopped — <detail> — reload to retry" (below a running
+re-parse) and the protocol logs each failed attempt once. For the ACTIVE
+load it also makes the shown path (an older publication) stale and its
+check not current, closes entering the simulation ("Preview stopped —
+reload to retry") and turns the start's page check into "not checked"
+(Codex R585 MT-I95). `expected_ms` (the last measured publish, else 1.2 ms/byte) is the
 progress display only. While a parse runs the status envelope
 carries `preview_refresh` {reason, file, expected_ms, started_ms,
 queued, superseded}: App.vue shows a warn banner with the reason in

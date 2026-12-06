@@ -35,6 +35,9 @@ export interface PageCheckInputs {
   previewWords: string | null;
   /** `preview_refresh` of the active load: a first parse or a re-parse. */
   refresh: { first: boolean; label: string; pct: number } | null;
+  /** `preview_failed` of the active load (M1): its last parse attempt
+   *  failed — the words; null: none stands. */
+  failed: string | null;
   /** The shown payload is still decoding / waits for a verified tool basis. */
   decoding: boolean;
   basisPending: boolean;
@@ -64,6 +67,13 @@ const TONE: Record<SimSweepView["tone"], StartLineTone> = { ok: "ok", warn: "war
 export function pageCheck(i: PageCheckInputs): PageCheck {
   if (!i.simulationOn) return { calc: "none", result: null, version: null, lines: [] };
   const own = !!i.activeId && i.shownProgramId === i.activeId && i.shownVersion != null;
+  if (i.failed && !i.refresh) {
+    // the active load's preview attempt failed (M1, Codex R585 MT-I95): an
+    // older publication shown is no current check — not checked, said so
+    return { calc: "not_checked", result: null, version: own ? i.shownVersion : null, lines: [
+      { text: `Preview stopped — ${i.failed}`, tone: "warn" },
+      { text: "No collision check until it parses — reload to retry", tone: "muted" }] };
+  }
   if (!own) {
     const lines: StartLine[] = i.refresh?.first
       ? [{ text: "Preview loading", tone: "muted", frac: Math.max(0, Math.min(1, i.refresh.pct / 100)) }]

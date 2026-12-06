@@ -161,6 +161,8 @@ FULL_ONLY = {
                     "freshness (nostatus), the mock's withholdStatus — central",
     "preview-failed": "a failed preview attempt (M1): App's banner line and protocol entry, statusStore's "
                       "preview_failed — central",
+    "preview-failed.viewer": "a failed re-parse keeps the old path stale and the simulation closed (M1, "
+                             "R585 MT-I95): statusStore's preview_failed, ThreeViewer, ScrubBar — central",
 }
 
 # ── Spec groups ──────────────────────────────────────────────────────────

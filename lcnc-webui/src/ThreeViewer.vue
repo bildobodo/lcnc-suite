@@ -16,7 +16,7 @@ import {
   failedParts, loadMachineAssets, getCachedGeometry, getCollisionGeometry, getToolMeta, setToolMeta, machineReady,
 } from "./viewer/machineAssetCache";
 
-import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
+import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewFailed, activeProgramId, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
 import { droLine } from "./coordBasisView";
 import { driftVerdict, type DriftWait } from "./viewer/driftWait";
 import { loadViewerDefaults, loadCameraDefaults, saveCameraDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, type OnTopLayer, type Vec3, type Layer } from "./defaults";
@@ -753,7 +753,10 @@ const toolpath = createToolpathController({
 // reply is still out, leave the drawn path behind — muted until it is not.
 const drawnKey = ref<string | null>(null);
 const wantKey = ref<string | null>(null);
-const pathStaleNow = computed(() => !!previewRefresh.value || previewWcsStale.value || !!previewTloStale.value
+// M1 (Codex R585 MT-I95): the active load's parse attempt failed — the path
+// on screen is an older publication: drawn muted, its check not current
+const previewFailedHere = computed(() => !!previewFailed.value && previewFailed.value.programId === activeProgramId.value);
+const pathStaleNow = computed(() => !!previewRefresh.value || previewFailedHere.value || previewWcsStale.value || !!previewTloStale.value
   || !!previewTableStale.value || pathBehind(drawnKey.value, wantKey.value));
 watch(pathStaleNow, (stale) => { toolpath.setStale(stale); requestRender(); }, { immediate: true });
 // Machine bounds from the LIVE joint limits (status `joint_limits`, joint
@@ -3341,7 +3344,7 @@ const collisionContextStale = computed(() => {
   // reactive pass — the revision is bumped where _pv takes a check input.
   void _colInputsRev.value;
   const c = collisionContext.value;
-  return !!c && !sameCheckInputs(c.basis, _liveCheckBasis());
+  return !!c && (previewFailedHere.value || !sameCheckInputs(c.basis, _liveCheckBasis()));
 });
 // The exact track the current result was swept on — hit cums are only
 // meaningful against it (shallowRef: tracks hold Maps + typed arrays).

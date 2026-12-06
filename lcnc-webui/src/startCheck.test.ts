@@ -14,7 +14,7 @@ const sweep = (klass: SimSweepView["klass"], over: Partial<SimSweepView> = {}): 
   result: "Clear", coverage: "checked in full", coverageShort: "in full", short: "Clear", klass, ...over });
 const base = (over: Partial<PageCheckInputs> = {}): PageCheckInputs => ({
   simulationOn: true, activeId: "E.1", shownProgramId: "E.1", shownVersion: 10, originProgramId: "E.1", originVersion: 10,
-  previewWords: null, refresh: null, decoding: false, basisPending: false, sweep: sweep("full-clear"), ...over });
+  previewWords: null, refresh: null, failed: null, decoding: false, basisPending: false, sweep: sweep("full-clear"), ...over });
 const ask = (over: Partial<StartAsk> = {}): StartAsk => ({ ask_id: 9, attempt: 4, program_id: "E.1", version: 10, verified: true,
   why: null, reason: "check_running", action: "start", start_line: 0, offers: ["continue", "unchecked"], at: "entry", ...over });
 

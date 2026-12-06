@@ -10,7 +10,7 @@
 // (program run start, program change, machine powered on elsewhere, real
 // joint motion as a backstop). ThreeViewer shows the .simBanner while active.
 import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from "vue";
-import { status, viewerGcode, viewerInit, gcodeContent, coordBasis } from "./lcncWs";
+import { status, viewerGcode, viewerInit, gcodeContent, coordBasis, previewFailed, activeProgramId } from "./lcncWs";
 import { clearWithheld } from "./coordBasisView";
 import { INTERP_IDLE } from "./lcnc";
 import { simMode } from "./simMode";
@@ -189,6 +189,10 @@ const SIM_OFF_REASON = "Machine on — power off to simulate";
  *  press (simShown): its controls that would START the mode are closed —
  *  same place, same size — until the bar leaves (Codex R340). */
 const DEVICE_SIM_OFF = "Simulation off on this device";
+// M1 (Codex R585 MT-I95): the active load's parse attempt failed — what the
+// view shows is an older publication; no simulation of it until it parses
+const PREVIEW_STOPPED = "Preview stopped — reload to retry";
+const previewFailedHere = computed(() => !!previewFailed.value && previewFailed.value.programId === activeProgramId.value);
 const hitNavReason = computed(() => (!simulationOn.value ? DEVICE_SIM_OFF
   : !simMode.value && !machineOff.value ? SIM_OFF_REASON : undefined));
 // Visible whenever a track exists — during a real run the bar is a
@@ -378,6 +382,7 @@ function enterSim(): boolean {
   // after the switch went off starts nothing (Codex R340)
   if (!simulationOn.value) return false;
   if (simMode.value) return true;
+  if (previewFailedHere.value) return false;
   if (!baseTrack.value || running.value || !machineOff.value) return false;
   simMode.value = true;
   const jp = st.value.joint_pos;
@@ -1440,21 +1445,21 @@ onUnmounted(releaseSim);
       <!-- Sim mode toggle — same switch as settings/coolant toggles. The
            parent-authoritative model snaps it back if entry is refused. -->
       <MachineToggle gate="simToggle" v-model="simToggleModel" label="Sim"
-                     :disabled="!simulationOn || (!simMode && !machineOff)"
+                     :disabled="!simulationOn || (!simMode && (!machineOff || previewFailedHere))"
                      help="Poses the 3D model along the program. Machine must be OFF; machine controls lock until you exit." />
 
       <!-- Back to start (P6-b F10): its own fixed slot LEFT of Play (a
            player's skip back; the speed stays directly beside Play — operator
            2026-10-29/31), Play's gate and reason — the simulation's
            position 0, the program's top in the code view. -->
-      <MachineBtn type="scrub" class="iconBtn" :disabled="!simulationOn || (!simMode && !machineOff)"
-                  :reason="!simulationOn ? DEVICE_SIM_OFF : undefined"
+      <MachineBtn type="scrub" class="iconBtn" :disabled="!simulationOn || (!simMode && (!machineOff || previewFailedHere))"
+                  :reason="!simulationOn ? DEVICE_SIM_OFF : (!simMode && previewFailedHere ? PREVIEW_STOPPED : undefined)"
                   aria-label="Back to start" title="Back to start"
                   @click="backToStart">
         <SkipBack :size="14" />
       </MachineBtn>
-      <MachineBtn type="scrub" class="iconBtn" :disabled="!simulationOn || (!simMode && !machineOff)"
-                  :reason="!simulationOn ? DEVICE_SIM_OFF : undefined"
+      <MachineBtn type="scrub" class="iconBtn" :disabled="!simulationOn || (!simMode && (!machineOff || previewFailedHere))"
+                  :reason="!simulationOn ? DEVICE_SIM_OFF : (!simMode && previewFailedHere ? PREVIEW_STOPPED : undefined)"
                   :title="playing ? 'Pause playback' : 'Play the program through the machine model'"
                   @click="togglePlay">
         <Pause v-if="playing" :size="14" />
