@@ -243,6 +243,12 @@ export const previewRefresh = ref<PreviewRefresh | null>(null);
  *  program is reloaded (`preview_failed`; absent: nothing failed). */
 export interface PreviewFailed { programId: string; file: string; why: string; detail: string; job: number | null }
 export const previewFailed = ref<PreviewFailed | null>(null);
+/** M1 (Codex R586 MT-I95 B): the current program's publication a parse
+ *  attempt failed to replace (`preview_invalid`): not current until a
+ *  publication, a verify-same or an unload — whatever the attempt lock does
+ *  meanwhile. Absent: none. */
+export interface PreviewInvalid { programId: string; version: number }
+export const previewInvalid = ref<PreviewInvalid | null>(null);
 // Elapsed ms of the running re-parse, ticked here (one timer, shared by the
 // banner and the viewer HUD); 0 when nothing runs.
 export const previewRefreshElapsedMs = ref(0);
@@ -727,6 +733,12 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   const curPf = previewFailed.value;
   if ((pf === null) !== (curPf === null) || (pf && curPf && (pf.job !== curPf.job || pf.programId !== curPf.programId
       || pf.detail !== curPf.detail))) previewFailed.value = pf;
+  const piWire = msg.preview_invalid;
+  const pi: PreviewInvalid | null = piWire && typeof piWire === "object" && typeof piWire.program_id === "string"
+    && typeof piWire.version === "number" ? { programId: piWire.program_id, version: piWire.version } : null;
+  const curPi = previewInvalid.value;
+  if ((pi === null) !== (curPi === null) || (pi && curPi && (pi.programId !== curPi.programId || pi.version !== curPi.version)))
+    previewInvalid.value = pi;
   const prWire = msg.preview_refresh;
   _frameHadRefresh = !!(prWire && typeof prWire === "object");
   _noteParseSeen(_frameHadRefresh ? prWire : null, rx);

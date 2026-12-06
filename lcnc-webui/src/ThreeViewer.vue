@@ -16,7 +16,8 @@ import {
   failedParts, loadMachineAssets, getCachedGeometry, getCollisionGeometry, getToolMeta, setToolMeta, machineReady,
 } from "./viewer/machineAssetCache";
 
-import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewFailed, activeProgramId, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
+import { shownPreviewInvalid } from "./previewValidity";
+import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
 import { droLine } from "./coordBasisView";
 import { driftVerdict, type DriftWait } from "./viewer/driftWait";
 import { loadViewerDefaults, loadCameraDefaults, saveCameraDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, type OnTopLayer, type Vec3, type Layer } from "./defaults";
@@ -753,9 +754,9 @@ const toolpath = createToolpathController({
 // reply is still out, leave the drawn path behind — muted until it is not.
 const drawnKey = ref<string | null>(null);
 const wantKey = ref<string | null>(null);
-// M1 (Codex R585 MT-I95): the active load's parse attempt failed — the path
-// on screen is an older publication: drawn muted, its check not current
-const previewFailedHere = computed(() => !!previewFailed.value && previewFailed.value.programId === activeProgramId.value);
+// M1 (Codex R585/R586 MT-I95): the publication on screen is not current for
+// the active load (previewValidity.ts) — drawn muted, its check not current
+const previewFailedHere = shownPreviewInvalid;
 const pathStaleNow = computed(() => !!previewRefresh.value || previewFailedHere.value || previewWcsStale.value || !!previewTloStale.value
   || !!previewTableStale.value || pathBehind(drawnKey.value, wantKey.value));
 watch(pathStaleNow, (stale) => { toolpath.setStale(stale); requestRender(); }, { immediate: true });

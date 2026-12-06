@@ -95,6 +95,7 @@ import {
   OPERATOR_ERROR,
   cooldownFor, isNeverDebounced, viaGamepad, type WsCommand,
 } from "./lcnc";
+import { shownPreviewInvalid } from "./previewValidity";
 
 const _vd = loadViewerDefaults();
 const needsRefresh = ref(false);
@@ -1986,7 +1987,9 @@ const startPage = computed(() => {
     previewWords: previewWaitView.value.hud,
     refresh: pr && pr.programId === activeProgramId.value
       ? { first: !!pr.first, label: previewRefreshLabel(pr.reason), pct: previewRefreshPct.value } : null,
-    failed: previewFailed.value && previewFailed.value.programId === activeProgramId.value ? previewFailed.value.detail : null,
+    failed: shownPreviewInvalid.value
+      ? (previewFailed.value?.programId === activeProgramId.value ? previewFailed.value.detail : "the last parse attempt failed")
+      : null,
     decoding: previewDecoding.value, basisPending: previewBasisPending.value,
     sweep,
   });

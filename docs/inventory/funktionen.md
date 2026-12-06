@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1238 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1239 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -263,7 +263,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Startfrage: Start vor fertiger Kollisionsprüfung bestätigen (Start, Einzelschritt, Start ab Zeile)** `F-STARTASK` | Startfrage (Start, Einzelschritt, Start ab Zeile) | 2 | 5 | 5 | 0 |
 | **Satz ausblenden und optionaler Halt** `F-OPTSTOP` | Tab „Program“ | 6 | 1 | 1 | 0 |
 | **G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik** `F-GCODEVIEW` | G-Code-Referenz, Kopfzeile, Leiste › Sicherheit, Tab „Program“ | 13 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Vorschau des Werkzeugwegs** `F-PREVIEW` | Einstellungen | 11 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Vorschau des Werkzeugwegs** `F-PREVIEW` | Einstellungen | 12 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Programm laden, neu laden, entladen
 

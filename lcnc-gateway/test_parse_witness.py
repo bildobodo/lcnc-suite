@@ -111,6 +111,74 @@ class TestRunWitnessed(unittest.TestCase):
                 run_witnessed(["/nonexistent/worker"], b"", stall_s=1.0)
         self.assertEqual(fds(), before)
 
+    def test_a_witness_read_error_still_kills_and_reaps_the_worker(self):
+        # R586 MT-I94 A: an error in the watch loop leaves no live worker
+        import bulk_pipeline as bp
+        from unittest.mock import patch
+        procs = []
+        real_select = bp.select.select
+        calls = [0]
+
+        def broken_select(*a, **kw):
+            calls[0] += 1
+            if calls[0] > 1:
+                raise OSError("injected witness read failure")
+            return real_select(*a, **kw)
+        with patch.object(bp.select, "select", broken_select), self.assertRaises(OSError):
+            run_witnessed(_fake("time.sleep(30)\n"), b"", stall_s=5.0, poll_s=0.05, on_spawn=procs.append)
+        self.assertIsNotNone(procs[0].poll(), "the worker is dead and reaped on return")
+
+    def _broken_stdout(self, partial):
+        import bulk_pipeline as bp
+        from unittest.mock import patch
+        real_popen = bp.subprocess.Popen
+
+        class Broken:
+            def __init__(self, stream):
+                self.stream, self.first = stream, True
+
+            def read(self, size):
+                if partial and self.first:
+                    self.first = False
+                    return self.stream.read(1)
+                raise OSError("injected stdout read failure")
+
+        def start(*a, **kw):
+            proc = real_popen(*a, **kw)
+            proc._real_stdout, proc.stdout = proc.stdout, Broken(proc.stdout)
+            return proc
+        return patch.object(bp.subprocess, "Popen", start)
+
+    def test_a_stdout_reader_error_is_no_success(self):
+        # R586 MT-I94 B: never rc 0 with a short payload
+        from bulk_pipeline import WorkerTransportError
+        for partial in (False, True):
+            with self._broken_stdout(partial), self.assertRaises(WorkerTransportError, msg=f"partial={partial}"):
+                run_witnessed(_fake('sys.stdout.buffer.write(b"\\x81\\xa4file\\xc0")\n'), b"", stall_s=5.0, poll_s=0.05)
+
+    def test_a_descendant_holding_the_output_is_ended_with_the_group(self):
+        # R586 MT-I94 C: the worker exits, a child of it keeps stdout open —
+        # the group is killed, the run fails, no reader outlives it
+        import threading
+        from unittest import mock
+        import bulk_pipeline as bp
+        from bulk_pipeline import WorkerTransportError
+        before = {t.ident for t in threading.enumerate()}
+        orig = bp._reap
+        with mock.patch.object(bp, "_reap", lambda proc, threads, kill_first=False, bound_s=10.0:
+                               orig(proc, threads, kill_first, bound_s=0.3)):
+            t0 = time.monotonic()
+            with self.assertRaises(WorkerTransportError):
+                run_witnessed(_fake("""
+                    import subprocess
+                    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+                    sys.stdout.write("partial")
+                """), b"", stall_s=5.0, poll_s=0.05)
+        self.assertLess(time.monotonic() - t0, 5.0)
+        time.sleep(0.2)
+        left = [t for t in threading.enumerate() if t.ident not in before and t.name in ("stdout", "stderr")]
+        self.assertEqual(left, [], "no reader outlives the run")
+
     def test_the_work_bounds_ride_the_environment(self):
         rc, out, _err, _tr = run_witnessed(_fake("""
             sys.stdout.write(os.environ["LCNC_PREVIEW_WORK_BOUNDS"])
@@ -380,6 +448,43 @@ class TestFailedAttempt(unittest.TestCase):
         self.assertEqual(self.calls, 1)
         self.assertEqual((self.b.failed_attempt["why"], self.b.failed_attempt["detail"]),
                          ("failed", "the parse worker did not run (OSError)"))
+
+    def test_a_broken_output_is_a_failure_and_publishes_nothing(self):
+        # R586 MT-I94 B through the pipeline: neither an empty nor a one-byte payload
+        import bulk_pipeline as bp
+        for partial in (False, True):
+            self.b.failed_attempt = None
+            before = self.b.preview_version
+            with TestRunWitnessed._broken_stdout(self, partial):
+                self.b._run_gcode_worker_blocking = lambda ctx_bytes, stall_s: bp.run_witnessed(
+                    _fake('sys.stdout.buffer.write(b"\\x81\\xa4file\\xc0"); sys.stderr.write("__SCHEMA__\\t8\\n")\n'),
+                    b"", stall_s=5.0, poll_s=0.05)[:3]
+                self.refresh()
+            self.assertEqual(self.b.preview_version, before, f"partial={partial}: nothing published")
+            self.assertEqual((self.b.failed_attempt or {}).get("detail"), "the parse worker's output was not complete")
+
+    def test_a_failed_refresh_leaves_the_shown_publication_invalid_until_a_publication(self):
+        # R586 MT-I95 B: the attempt lock and the shown publication's validity
+        # are apart — a new attempt or a changed input is no publication
+        self.rc, self.err = 0, b"__SCHEMA__\t8\n"
+        self.refresh()
+        shown = self.b.preview_version
+        self.rc, self.err = 3, b""
+        os.utime(self.ngc, (time.time() + 5, time.time() + 5))
+        self.refresh()
+        pid = f"{self.b.epoch}.5"
+        self.assertEqual(self.b.preview_invalid_status(), {"program_id": pid, "version": shown})
+        # an input changes: the attempt lock goes, the shown version stays invalid
+        self.b._failed_checked = None
+        self.stat.joint = [{"min_position_limit": -400.0, "max_position_limit": 500.0}] * 3
+        self.assertFalse(self.b.failed_holds(pid, self.ngc, os.path.getmtime(self.ngc)))
+        self.assertIsNone(self.b.failed_attempt)
+        self.assertEqual(self.b.preview_invalid_status(), {"program_id": pid, "version": shown})
+        # the next attempt publishes: current again
+        self.rc, self.err = 0, b"__SCHEMA__\t8\n"
+        self.refresh()
+        self.assertGreater(self.b.preview_version, shown)
+        self.assertIsNone(self.b.preview_invalid_status())
 
     def test_a_publication_or_an_unload_clears_it(self):
         self.refresh()

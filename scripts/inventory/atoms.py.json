@@ -854,6 +854,9 @@
      "id": "status:preview_failed"
     },
     {
+     "id": "status:preview_invalid"
+    },
+    {
      "id": "status:preview_origin"
     },
     {

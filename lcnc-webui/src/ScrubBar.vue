@@ -10,7 +10,8 @@
 // (program run start, program change, machine powered on elsewhere, real
 // joint motion as a backstop). ThreeViewer shows the .simBanner while active.
 import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from "vue";
-import { status, viewerGcode, viewerInit, gcodeContent, coordBasis, previewFailed, activeProgramId } from "./lcncWs";
+import { status, viewerGcode, viewerInit, gcodeContent, coordBasis } from "./lcncWs";
+import { shownPreviewInvalid } from "./previewValidity";
 import { clearWithheld } from "./coordBasisView";
 import { INTERP_IDLE } from "./lcnc";
 import { simMode } from "./simMode";
@@ -189,10 +190,11 @@ const SIM_OFF_REASON = "Machine on — power off to simulate";
  *  press (simShown): its controls that would START the mode are closed —
  *  same place, same size — until the bar leaves (Codex R340). */
 const DEVICE_SIM_OFF = "Simulation off on this device";
-// M1 (Codex R585 MT-I95): the active load's parse attempt failed — what the
-// view shows is an older publication; no simulation of it until it parses
+// M1 (Codex R585/R586 MT-I95): what the view shows of the active load is
+// not current (its parse attempt failed, or it is the publication an attempt
+// failed to replace) — no simulation of it (previewValidity.ts)
 const PREVIEW_STOPPED = "Preview stopped — reload to retry";
-const previewFailedHere = computed(() => !!previewFailed.value && previewFailed.value.programId === activeProgramId.value);
+const previewFailedHere = shownPreviewInvalid;
 const hitNavReason = computed(() => (!simulationOn.value ? DEVICE_SIM_OFF
   : !simMode.value && !machineOff.value ? SIM_OFF_REASON : undefined));
 // Visible whenever a track exists — during a real run the bar is a
@@ -468,6 +470,9 @@ watch(machineOff, (off) => { if (!off) exitSim(); });
 // The device's simulation switched off: the mode and the playback end NOW —
 // the bar itself leaves once no press is moved by it (simShown).
 watch(simulationOn, on => { if (!on) exitSim(); });
+// the shown publication stopped being current (M1, R586 MT-I95 A): a running
+// simulation of it ends — the playback with it
+watch(shownPreviewInvalid, bad => { if (bad) exitSim(); });
 // Outside sim a kept entry track built from ANOTHER pose is stale: once the
 // machine has held its new pose this long, rebuild the entry move from it and
 // re-check the segment (milliseconds — ThreeViewer's side sweep). Not per

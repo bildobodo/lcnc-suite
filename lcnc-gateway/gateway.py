@@ -18171,6 +18171,7 @@ async def ws_endpoint(ws: WebSocket):
                         safety_chain=_safety_chain_reason(),
                         preview_refresh=_bulk.preview_refresh_status(),
                         preview_failed=_bulk.preview_failed_status(),
+                        preview_invalid=_bulk.preview_invalid_status(),
                         preview_table_stale=_bulk.table_stale,
                         preview_tool_basis=_bulk.tool_basis_status(),
                         preview_origin=_bulk.preview_origin_status(),

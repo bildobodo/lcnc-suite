@@ -95,34 +95,46 @@ class ParseStalled(Exception):
         self.phase, self.silent_s, self.ran_s, self.stderr = phase, silent_s, ran_s, stderr
 
 
+class WorkerTransportError(Exception):
+    """A pipe of the parse worker failed, or stayed held after the worker's
+    end (M1, Codex R586 MT-I94): the run is no success — never a short
+    payload taken for a whole one."""
+
+
 def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optional[dict] = None,
                   on_spawn: Optional[Callable[[Any], None]] = None,
                   clock: Callable[[], float] = time.monotonic, poll_s: float = 0.25):
     """Run a parse worker to its end with NO total time limit (M1): stdin is
     written and stdout/stderr read by their own threads (a large stdout can
     never deadlock the pipes); the worker's witness pipe is read here, and
-    the worker is killed — and reaped — only when no witness came for
-    `stall_s`, counted from the spawn on the monotonic clock. Returns
+    the worker is killed only when no witness came for `stall_s`, counted
+    from the spawn on the monotonic clock. The worker runs in its own
+    process group: EVERY exit from here — an end, a stall, an error — ends
+    in ONE bounded finish (_reap: the group killed where it still runs, the
+    pipe threads joined). A reader's error or a pipe still held makes the
+    run a WorkerTransportError, never a success (R586). Returns
     (returncode, stdout, stderr, tracker); raises ParseStalled."""
     import threading
     r, w = os.pipe()
     env = {**os.environ, **(env_extra or {}), "LCNC_PREVIEW_WITNESS_FD": str(w)}
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, pass_fds=(w,), env=env)
+                                stderr=subprocess.PIPE, pass_fds=(w,), env=env, start_new_session=True)
     except BaseException:
         os.close(r)                   # every descriptor from pipe() on is ours (R585 MT-I94 B)
         raise
     finally:
         os.close(w)
-    if on_spawn is not None:
-        on_spawn(proc)
     out: list = []
     err: list = []
+    faults: list = []
 
-    def pump(stream, sink):
-        for chunk in iter(lambda: stream.read(65536), b""):
-            sink.append(chunk)
+    def pump(stream, sink, name):
+        try:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                sink.append(chunk)
+        except BaseException as e:    # handed to the caller (R586 MT-I94 B)
+            faults.append(f"{name}: {type(e).__name__}")
 
     def feed_stdin():
         stdin = proc.stdin
@@ -130,23 +142,27 @@ def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optio
         try:
             stdin.write(ctx_bytes)
         except (BrokenPipeError, OSError):
-            pass
+            pass                      # the worker ended without reading: its exit code says why
         finally:
             try:
                 stdin.close()
             except OSError:
                 pass
-    threads = [threading.Thread(target=pump, args=(proc.stdout, out), daemon=True),
-               threading.Thread(target=pump, args=(proc.stderr, err), daemon=True),
-               threading.Thread(target=feed_stdin, daemon=True)]
-    for t in threads:
-        t.start()
+    threads = [threading.Thread(target=pump, args=(proc.stdout, out, "stdout"), daemon=True, name="stdout"),
+               threading.Thread(target=pump, args=(proc.stderr, err, "stderr"), daemon=True, name="stderr"),
+               threading.Thread(target=feed_stdin, daemon=True, name="stdin")]
     tracker = WitnessTracker()
-    t0 = last = clock()
-    buf = b""
     stalled: Optional[float] = None
-    open_r = True
+    ended = False
+    held: list = []
+    t0 = last = clock()                       # the stall time counts from the spawn
     try:
+        if on_spawn is not None:
+            on_spawn(proc)
+        for t in threads:
+            t.start()
+        buf = b""
+        open_r = True
         while True:
             if open_r:
                 ready, _, _ = select.select([r], [], [], poll_s)
@@ -168,18 +184,20 @@ def run_witnessed(argv: list, ctx_bytes: bytes, stall_s: float, env_extra: Optio
                 except subprocess.TimeoutExpired:
                     pass
             if proc.poll() is not None and not open_r:
-                break                          # ended, and its witnesses read to the end
+                ended = True                   # ended, and its witnesses read to the end
+                break
             now = clock()
             if now - last > stall_s:
                 stalled = now - last
-                proc.kill()
                 break
     finally:
         os.close(r)
-    _reap(proc, threads)
+        held = _reap(proc, threads, kill_first=not ended)
     stderr = b"".join(err)
     if stalled is not None:
         raise ParseStalled(tracker.phase, stalled, clock() - t0, stderr)
+    if faults or held:
+        raise WorkerTransportError("; ".join(faults + [f"{n}: held" for n in held]))
     return proc.returncode, b"".join(out), stderr, tracker
 
 
@@ -239,19 +257,47 @@ def parse_cap_of(stderr: Optional[bytes]) -> Optional[str]:
     return None
 
 
-def _reap(proc, threads, bound_s: float = 10.0) -> None:
-    """End a worker run in bounded time (R585 MT-I94 A): wait for the
-    process, kill it when it outlives the bound, and join the pipe threads
-    with a bound — a descendant holding a pipe is traced, never waited for."""
+def _kill_group(proc) -> None:
+    """SIGKILL the worker's process group (its own session: run_witnessed),
+    so a descendant holding a pipe ends with it; the worker alone where
+    the group is gone."""
+    import signal
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def _reap(proc, threads, kill_first: bool = False, bound_s: float = 10.0) -> list:
+    """End a worker run in bounded time (R585/R586 MT-I94): kill its group
+    first when the run did not end by itself (a stall, an error), wait for
+    the process, kill the group when it outlives the bound; join the pipe
+    threads with a bound — a reader still alive (a descendant holding the
+    pipe) gets the group killed and one more bounded join. Returns the
+    threads that outlived the bound (traced): the caller fails the run."""
+    if kill_first:
+        _kill_group(proc)
     try:
         proc.wait(timeout=bound_s)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        _kill_group(proc)
         proc.wait(timeout=bound_s)
     for t in threads:
-        t.join(timeout=bound_s)
-        if t.is_alive():
-            _trace.emit("gcode.worker_pipe_held", level="warn", thread=t.name)
+        if t.ident is not None:
+            t.join(timeout=bound_s)
+    held = [t for t in threads if t.is_alive()]
+    if held:
+        # a pipe outlived the worker (a descendant holds it): the transfer is
+        # not provably complete — the group is ended and the run fails
+        _kill_group(proc)
+        for t in held:
+            t.join(timeout=bound_s)
+        _trace.emit("gcode.worker_pipe_held", level="warn", threads=[t.name for t in held],
+                    still_alive=[t.name for t in held if t.is_alive()])
+    return [t.name for t in held]
 
 
 def ctx_digest(ctx: Optional[dict]) -> Optional[str]:
@@ -479,6 +525,11 @@ class BulkPipeline:
         # clear it; a supersede never sets it. None: nothing failed.
         self.failed_attempt: Optional[dict] = None
         self.failed_skips = 0
+        # M1 (Codex R586 MT-I95 B): the publication an attempt failed to
+        # replace — {program_id, version}. Not the attempt lock: a new
+        # attempt or a changed input does not make it current again; only a
+        # publication, a verify-same or an unload do.
+        self.invalid_publication: Optional[dict] = None
         self.WORK_BOUNDS = {"seg_cap": seg_cap_for_ram(), "quiet_ticks": 120}
         self._failed_checked: Optional[tuple] = None
         # the last run's witnesses (tick, phase, stored segments) — a trace aid
@@ -702,6 +753,7 @@ class BulkPipeline:
         """Unload contract: drop all preview payloads together, THEN bump the
         version so every client's status loop sends an empty viewer_gcode."""
         self.failed_attempt = None
+        self.invalid_publication = None
         self.preview_pending = None
         self.preview_bytes = None
         self.preview_bytes_gz = None
@@ -1087,6 +1139,8 @@ class BulkPipeline:
                     why: str, detail: str, job: Optional[int], pinned: bool) -> None:
         self.failed_attempt = {"program_id": program_id, "file": filepath, "mtime": mtime, "key": key,
                                "why": why, "detail": detail, "job": job, "pinned": pinned}
+        if program_id is not None and program_id == self.published_program and self.preview_available():
+            self.invalid_publication = {"program_id": program_id, "version": self.preview_version}
         self.failed_skips = 0
         _trace.emit("gcode.parse_failed_attempt", level="warn", job=job, why=why, detail=detail,
                     file=os.path.basename(filepath), **(_PINNED if pinned else {}))
@@ -1101,6 +1155,17 @@ class BulkPipeline:
             return None
         return {"program_id": fa["program_id"], "file": os.path.basename(fa.get("file") or ""),
                 "why": fa["why"], "detail": fa["detail"], "job": fa.get("job")}
+
+    def preview_invalid_status(self) -> Optional[dict]:
+        """The status wire's `preview_invalid` (M1, R586 MT-I95 B): the
+        current program's shown publication that a parse attempt failed to
+        replace — it stays NOT current until a publication, a verify-same or
+        an unload, whatever the attempt lock does meanwhile. None: none."""
+        inv = self.invalid_publication
+        program_id = self.program_id_of(self.generation.snapshot()) if self.generation is not None else None
+        if inv is None or not program_id or inv.get("program_id") != program_id:
+            return None
+        return dict(inv)
 
     def parse_stall_s(self, niced: bool) -> float:
         """The worker's stall time (M1): PARSE_STALL_S without a witness; a
@@ -1422,6 +1487,13 @@ class BulkPipeline:
                             stderr_tail=e.stderr.decode(errors="replace")[-240:])
                 _failed("stalled", f"no progress for {round(e.silent_s)} s ({e.phase or 'start'})")
                 return
+            except WorkerTransportError as e:
+                # a pipe failed or stayed held (R586 MT-I94): no payload, a failure
+                if self.cancel_reason is not None:
+                    return
+                _trace.emit("gcode.parse_worker_transport", level="warn", job=_job, file=filepath, why=str(e)[:200])
+                _failed("failed", "the parse worker's output was not complete")
+                return
             except Exception as e:
                 # the worker did not start or its pipes failed (R585 MT-I94
                 # B): the same attempt is no new start for any edge
@@ -1613,6 +1685,7 @@ class BulkPipeline:
                         return
                     _gen_published["why"] = "verified_same"   # nothing new to adopt
                     self.failed_attempt = None
+                    self.invalid_publication = None
                     _trace.emit("gcode.reparse_verified_same", job=_job, file=os.path.basename(filepath),
                                 basis=self.tool_basis, version=self.preview_version,
                                 total_ms=round((time.monotonic() - t_start) * 1000, 1))
@@ -1716,6 +1789,7 @@ class BulkPipeline:
                 return
             _gen_published["version"] = self.preview_version
             self.failed_attempt = None      # a publication: nothing failed stands (M1)
+            self.invalid_publication = None
             for_run = _binding["for_run"]
             if _binding["lost"] is not None:
                 _trace.emit("gcode.run_binding_lost", level="warn", file=filepath,

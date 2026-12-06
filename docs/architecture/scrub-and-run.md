@@ -1025,11 +1025,21 @@ the operator's Reparse or a reload starts a new attempt, a supersede is no
 failure. A worker that did not start is the attempt's failure too. The envelope
 carries `preview_failed` {program_id, file, why, detail, job}; the banner
 says "Preview stopped — <detail> — reload to retry" (below a running
-re-parse) and the protocol logs each failed attempt once. For the ACTIVE
-load it also makes the shown path (an older publication) stale and its
-check not current, closes entering the simulation ("Preview stopped —
-reload to retry") and turns the start's page check into "not checked"
-(Codex R585 MT-I95). `expected_ms` (the last measured publish, else 1.2 ms/byte) is the
+re-parse) and the protocol logs each failed attempt once. The gateway also keeps
+`preview_invalid` {program_id, version}: the publication a failed attempt
+could not replace — APART from the attempt lock: a Reparse or a changed
+input allows a new attempt, but only a publication, a verify-same or an
+unload make the shown publication current again (Codex R586 MT-I95 B).
+`previewValidity.ts` (`shownPreviewInvalid`) is the ONE rule: the active
+load's failed attempt, or its shown version being the invalid one — the
+drawn path is stale, its check not current, a running simulation ends
+(playback with it) and none starts ("Preview stopped — reload to retry"),
+the start's page check is "not checked" (R585/R586 MT-I95). The runner
+gives every exit after the spawn ONE bounded finish in the worker's own
+process group (`start_new_session`): an error in the watch loop still kills
+and reaps, a reader's error or a pipe held past the worker's end (a
+descendant: the group is killed) is a `WorkerTransportError` — a failure,
+never a short payload published (R586 MT-I94). `expected_ms` (the last measured publish, else 1.2 ms/byte) is the
 progress display only. While a parse runs the status envelope
 carries `preview_refresh` {reason, file, expected_ms, started_ms,
 queued, superseded}: App.vue shows a warn banner with the reason in
