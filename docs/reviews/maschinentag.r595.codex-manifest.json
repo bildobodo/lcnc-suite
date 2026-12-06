@@ -1,0 +1,31 @@
+{
+  "base": "77e1fed05def44b8944dae462eaed7f8d182b70c",
+  "head": "893ba1b3bd23f99ef9b0cf6113b46ca756505ed0",
+  "source": "git archive into /tmp/r595-review/tree; own dependency copy",
+  "files": [
+    {
+      "path": "docs/architecture/ui-patterns.md",
+      "sha256": "9875ed1bdf5f93751da864de7d1907fb07bbb170a2864284586223e0ddbf09c7"
+    },
+    {
+      "path": "docs/decisions.md",
+      "sha256": "372833b334cc1d2589b387fe92a9f789dd8df9b084342f8f67cdb891a03c9a8e"
+    },
+    {
+      "path": "lcnc-webui/e2e/toolsetter.viewer.spec.ts",
+      "sha256": "aaf208faf4dc35f01dd95d398597b178e220492c79a7db9b58db02d64b5a8d19"
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "sha256": "ea973865a86333770aba9ed02c5f749dfcba728ef9fb0343c5732f7e76ea515f"
+    },
+    {
+      "path": "lcnc-webui/src/viewer/pointMarker.ts",
+      "sha256": "230aea7c83a40efc5644897f5a91d022c3e84fe989edb7bf3d3605599a68c682"
+    },
+    {
+      "path": "lcnc-webui/src/viewer/toolsetterMarker.test.ts",
+      "sha256": "5384fb365d8ee6b8966de23f5d1fea6f603ffeba160dbb4c7f3a2064aa738935"
+    }
+  ]
+}

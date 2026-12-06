@@ -1,0 +1,140 @@
+{
+  "request": "R595",
+  "date": "2026-12-06",
+  "verdict": "agreement",
+  "base": "77e1fed05def44b8944dae462eaed7f8d182b70c",
+  "head": "893ba1b3bd23f99ef9b0cf6113b46ca756505ed0",
+  "document_head_at_start": "8a2442fc",
+  "closed": "MT-I97",
+  "unit": {
+    "numTotalTests": 18,
+    "numPassedTests": 18,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "unit_split": "12 candidate tests + 6 independent tests: all previous cases with API wrapper adapted to row arrays, plus 2400 moving-history steps checking actual pairwise placement.",
+  "browser": {
+    "startTime": "2026-12-06T22:08:11.192Z",
+    "duration": 90106.47200000001,
+    "expected": 16,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "browser_split": "14 candidate marker tests + 2 independent R594 cases, unchanged behavior; only round names/output paths changed.",
+  "independent_browser_gap_px": [
+    17.000000000000227,
+    16.99999999999966
+  ],
+  "build": "PASS: vite build --configLoader runner",
+  "submitted_gate": {
+    "kind": "round",
+    "base": "1f71d47b758c02eb9e8f5b7b0bcba2622d26bb7d",
+    "head": "893ba1b3bd23f99ef9b0cf6113b46ca756505ed0",
+    "uncommitted": 0,
+    "verdict": "PASS"
+  },
+  "gate_sha256": "cecd1fce9926f312ae07d46de3283269a4c91626c916b7baad65540376e065ba",
+  "gate_checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS"
+    },
+    {
+      "name": "lint",
+      "status": "PASS"
+    },
+    {
+      "name": "build",
+      "status": "PASS"
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "passed": 3747,
+      "failed": 0
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "status": "PASS",
+      "passed": 1297,
+      "failed": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "passed": 107,
+      "failed": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS"
+    }
+  ],
+  "heavy_lock_owners": [
+    "codex-r595-build",
+    "codex-r595-browser"
+  ],
+  "all_own_runs_ended": true,
+  "candidate_clean": true,
+  "all_changed_source_matches_head": true,
+  "note": "An unnecessary read-only Python SequenceMatcher document comparison was explicitly terminated by reviewer; no test was terminated or repeated in this round.",
+  "limits": [
+    "Operator Mac appearance check still required before merge.",
+    "Full merge gate at agreed head remains required.",
+    "No machine/service/native actions or merge by review.",
+    "Hold animation, theme styling and fixed draw-order source unchanged from R594; previous agreement retained, no independent Firefox rerun."
+  ]
+}
