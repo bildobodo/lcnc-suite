@@ -972,10 +972,11 @@ test("an injected reach soup survives the layer's own worker reply in flight", a
   const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   await ctl({ op: "reset" });
+  // the reach means something only with a rotary axis (machineCapsOf, operator 2026-11-20) — set
+  // before the page loads, so no viewer_init re-ship rebuilds the scene under the test
+  await ctl({ op: "setAxes", axes: ["X", "Y", "Z", "A", "C"] });
   await page.goto(MOCK);
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready)).toBe(true);
-  // the reach means something only with a rotary axis (machineCapsOf, operator 2026-11-20)
-  await ctl({ op: "setAxes", axes: ["X", "Y", "Z", "A", "C"] });
   await ctl({ op: "status_delta", data: { joint_limits: [[-250, 250], [-200, 200], [-400, 0]] } });
   await ctl({ op: "raw", frame: { type: "settings_changed", settings: { viewer: { layers: { reachRoom: true } } } } });
   const soup = [0, 0, 0, 100, 0, 0, 100, 0, 0, 100, 100, 0];
@@ -994,11 +995,12 @@ test("a reach chain with two visible pieces shows both tones in each (plan Fassu
   const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   await ctl({ op: "reset" });
+  // the reach means something only with a rotary axis (machineCapsOf, operator 2026-11-20) — set
+  // before the page loads, so no viewer_init re-ship rebuilds the scene under the test
+  await ctl({ op: "setAxes", axes: ["X", "Y", "Z", "A", "C"] });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(MOCK);
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready)).toBe(true);
-  // the reach means something only with a rotary axis (machineCapsOf, operator 2026-11-20)
-  await ctl({ op: "setAxes", axes: ["X", "Y", "Z", "A", "C"] });
   await ctl({ op: "status_delta", data: { joint_limits: [[-250, 250], [-200, 200], [-400, 0]] } });
   for (const theme of ["light", "hc-light"] as const) {
     await ctl({ op: "raw", frame: { type: "settings_changed", settings: { display: { theme }, viewer: { projection: "parallel", layers: {
