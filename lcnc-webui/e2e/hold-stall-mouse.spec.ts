@@ -265,6 +265,7 @@ test("mouse: the fill starts at the press — a page busy before the first frame
   console.log(`hold-stall-mouse F13: ${JSON.stringify(f)}`);
   expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(f)}`).toBeGreaterThanOrEqual(100);
   expect(f.current, `the fill is running: ${JSON.stringify(f)}`).not.toBeNull();
+  expect(f.startOffset, `the fill has a start time by now: ${JSON.stringify(f)}`).not.toBeNull();
   expect(Math.abs(f.startOffset!), `the fill's start is the press: ${JSON.stringify(f)}`).toBeLessThan(10);
   expect(Math.abs(f.current! - f.since!), `the fill shows the time since the press, not since the first frame: ${JSON.stringify(f)}`)
     .toBeLessThan(10);
