@@ -1,0 +1,145 @@
+{
+  "review": "R593",
+  "date": "2026-12-06",
+  "kind": "independent brainstorm/source inspection, no implementation or machine experiment",
+  "input_sha256": "b07eff23a701ce002c2212a14369b99891468bf11c04cb959017f49e0ce24109",
+  "scope": {
+    "axes": [
+      "X",
+      "Y",
+      "Z"
+    ],
+    "machine_access": false,
+    "hardware_commands": false,
+    "tests_run": false,
+    "other_reviewer_answer_read": false
+  },
+  "sources": [
+    {
+      "id": "machine/cia402.comp",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "af1530710747ddd7372ccd9e3521dfe0dca97636",
+      "path": "cia402.comp",
+      "sha256": "9b01d055efdd58c019a88423d7e376aaee4689a95e05a2da9ebc11929257315e"
+    },
+    {
+      "id": "machine/cia402.hal",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "af1530710747ddd7372ccd9e3521dfe0dca97636",
+      "path": "cia402.hal",
+      "sha256": "5b557c9f9d8163e5876f654f1b938c7f7e51613de14d2621b72bf356ef5a9415"
+    },
+    {
+      "id": "machine/milling_machine.ini",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "af1530710747ddd7372ccd9e3521dfe0dca97636",
+      "path": "milling_machine.ini",
+      "sha256": "78b4f1f64a0fef9255c255deea3a59e213c79a7c4877cb78a3bbb5e45bd9aaa6"
+    },
+    {
+      "id": "machine/ethercat-conf.xml",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "af1530710747ddd7372ccd9e3521dfe0dca97636",
+      "path": "ethercat-conf.xml",
+      "sha256": "30afe56f6c5853318f0ccacc3706c2e00ae8486182678f08ca2e11e3c688baca"
+    },
+    {
+      "id": "linuxcnc/control.c",
+      "path": "/home/cnc/claude-work/lcnc-src-2.9.4/control.c",
+      "declared_version": "2.9.4",
+      "sha256": "4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e"
+    },
+    {
+      "id": "linuxcnc/command.c",
+      "path": "/home/cnc/claude-work/lcnc-src-2.9.4/command.c",
+      "declared_version": "2.9.4",
+      "sha256": "5169c0fd2e7ea59cda233cf42e83facd56b578e95ec0771be49711f42ff6c15a"
+    },
+    {
+      "id": "orient-sim",
+      "path": "/home/cnc/claude-work/orient-sim/sim_spindle_drive.comp",
+      "sha256": "711bc7e46a61e4d7a1641c08ee1243f24b8a19a52bab344cea2bc77261cb4c82"
+    },
+    {
+      "id": "launcher",
+      "path": "lcnc-suite",
+      "commit": "28e061d4ad347b04cfaf118b67f6eef267493add",
+      "sha256": "749284ecafb753e027adf8b385b753406229826bd43f387766286063040174e1"
+    },
+    {
+      "id": "linuxcnc/pid.c",
+      "url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.4/src/hal/components/pid.c",
+      "version": "v2.9.4",
+      "access": "read with web tool; supplement to the named LinuxCNC source excerpt"
+    },
+    {
+      "id": "linuxcnc/sampler.c",
+      "url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.4/src/hal/components/sampler.c",
+      "version": "v2.9.4",
+      "access": "read with web tool; supplement to the named LinuxCNC source excerpt"
+    }
+  ],
+  "observations": [
+    {
+      "source": "machine/cia402.hal",
+      "lines": "43-52,77-83",
+      "fact": "Motion runs before bus/axis reads; axis PID runs afterwards."
+    },
+    {
+      "source": "machine/cia402.hal",
+      "lines": "269-271,319-321,370-372",
+      "fact": "CSV configured for XYZ; both Y and Z have negative position and velocity scaling."
+    },
+    {
+      "source": "machine/milling_machine.ini",
+      "lines": "131-150,160-179,189-207",
+      "fact": "Linear joints; X/Y velocity limit 100, Z 80; PID max output 250; FERROR and MIN_FERROR both 1."
+    },
+    {
+      "source": "machine/cia402.comp",
+      "lines": "244-248,255-274,288-291",
+      "fact": "drv_fault masked when disabled or during autoreset delay; mode latched on initialization; Quick Stop unsupported by this implementation; velocity command converted directly."
+    },
+    {
+      "source": "machine/ethercat-conf.xml",
+      "lines": "109-129,148-168,187-207",
+      "fact": "XYZ PDOs include 6064 position, 606C velocity and 6077 torque; mapping does not prove signal bandwidth or physical units."
+    },
+    {
+      "source": "linuxcnc/control.c",
+      "lines": "445-486,785-865,1477-1506",
+      "fact": "Following-error calculation before new command generation; velocity-dependent limit floored by min_ferror; soft-limit check uses commanded position."
+    },
+    {
+      "source": "linuxcnc/pid.c",
+      "lines": "474-487,508-541,601-624",
+      "fact": "error_previous_target affects P/I input, not merely the exported error; output is clamped only by PID maxoutput here."
+    },
+    {
+      "source": "linuxcnc/sampler.c",
+      "lines": "138-190,200-241",
+      "fact": "RT pin sampling and FIFO overrun accounting; physical acquisition timestamps/freshness are not established by this code."
+    },
+    {
+      "source": "orient-sim",
+      "fact": "Existing model includes acceleration-limited speed and friction/coasting; not a complete compliant multi-mass axis or gravity/brake model."
+    },
+    {
+      "source": "launcher",
+      "lines": "455-499",
+      "fact": "Optional halsampler capture exists; this is not an autotuning lifecycle."
+    }
+  ],
+  "deductions_not_measurements": [
+    "(1.05 - 1) / 50 = 0.001 s is an idealized constant-speed equivalent, not measured loop delay.",
+    "PID output cap / planner velocity limit = 2.5 for X/Y and 3.125 for Z; planner speed limits alone do not cap corrective velocity.",
+    "At 1000 samples/s the Nyquist frequency is 500 Hz; absence of a sampled peak is not absence of higher-frequency resonance."
+  ],
+  "not_independently_verified": [
+    "LC-E V3.10 manual: only supplied summary available, no original file, no actual drive parameter reads.",
+    "Actual machine running state/version, controller binary, wiring, brake, stop distance, scale, quantization and drive internal filters.",
+    "Machine reportedly uses LinuxCNC 2.9.10; inspected LinuxCNC source is 2.9.4.",
+    "EtherCAT mailbox concurrency with lcec and actual drive firmware parameter behavior.",
+    "A raw torque PDO is not by itself a calibrated force or wideband resonance measurement."
+  ]
+}
