@@ -24,11 +24,11 @@ import { loadViewerDefaults, loadCameraDefaults, saveCameraDefaults, ALL_LAYERS,
 import { useProgramMarks, useRunDisplay } from "./viewer/runDisplay";
 import { simShown } from "./simShown";
 import { featureShown } from "./features";
-import { applyOnTop, ON_TOP_ORDER } from "./viewer/onTop";
+import { applyOnTop, labelOrder, ON_TOP_ORDER, type LabelKind } from "./viewer/onTop";
 import { confirmedToolsetter } from "./toolsetterVars";
 import { toolChangePlacement, toolsetterPlacement } from "./viewer/toolsetterMarker";
 import { toolOffsetState } from "./viewer/toolOffsetState";
-import { buildPointMarker, posePointMarker, POINT_MARKER, type PointMarker } from "./viewer/pointMarker";
+import { buildPointMarker, labelRows, posePointMarker, POINT_MARKER, type LabelBox, type PointMarker } from "./viewer/pointMarker";
 import { fetchG30, type G30Response } from "./lcncApi";
 import { g30Confirmed } from "./g30Shared";
 import { INTERP_IDLE, TASK_MODE_AUTO } from "./lcnc";
@@ -665,19 +665,23 @@ watch(g30Confirmed, c => {
  *  labels): the viewer's text colour (`--fg`) on a thin halo of its
  *  background (`--bg`) — the pair the ground grid and the machine edges
  *  take, never the bounds' two tones, which a Custom colour moves. Light
- *  text on a 12 % dark rim looked thin on the machine's Full HD (the rim
- *  swallowed the light core) and heavy on a Retina Mac, where both resolve
- *  (operator 2026-12-06); a halo of about one CSS px reads the same at every
- *  pixel density, on the background and over the model. */
-const MARKER_LABEL_HALO = "8%";             // of the 13 px label: ~1 CSS px
+ *  text on a 12 % dark rim read heavy on a Retina Mac (operator
+ *  2026-12-06; the same look on the machine's Full HD read fine). The halo
+ *  is SOFT (screenshots at ratio 1 and 2, light / HC light / dark): over the
+ *  background it vanishes and the text stays thin; over the grey model it
+ *  carries the text — a 1 px hard halo read noisy there at ratio 1. */
+const MARKER_LABEL_HALO = "16%";            // of the 13 px label: ~2 CSS px …
+const MARKER_LABEL_HALO_BLUR = "12%";       // … softened: a glow over the model, nothing over the background
 function styleMarkerLabel(t: Text) {
   t.color = "#" + sceneForegroundFromTheme().getHexString();
   t.outlineColor = "#" + sceneBgFromTheme().getHexString();
   t.outlineWidth = MARKER_LABEL_HALO;
+  t.outlineBlur = MARKER_LABEL_HALO_BLUR;
 }
-function mkMarkerLabel(text: string): Text {
+function mkMarkerLabel(text: string, kind: LabelKind): Text {
   const t = mkTextLabel(text, "#" + sceneForegroundFromTheme().getHexString(), POINT_MARKER.labelPx);
   styleMarkerLabel(t);
+  t.renderOrder = labelOrder(kind);   // a fixed place, never by depth (viewer/onTop.ts)
   t.userData.markerLabel = true;
   _billboardLabels.push(t);
   return t;
@@ -696,10 +700,10 @@ let _programTypeLabel: THREE.Group | null = null;
 let _boxTypeLabelsOn = true;
 const _typeOff = new THREE.Vector3(), _typeUp = new THREE.Vector3();
 const _machineCorner = new THREE.Vector3(), _programCorner = new THREE.Vector3();
-function _mkTypeLabel(text: string, name: string): THREE.Group {
+function _mkTypeLabel(text: string, name: string, kind: LabelKind): THREE.Group {
   const g = new THREE.Group();
   g.name = name;
-  const t = mkMarkerLabel(text);
+  const t = mkMarkerLabel(text, kind);
   t.anchorX = "left";
   t.anchorY = "bottom";
   g.add(t);
@@ -721,6 +725,20 @@ function _poseTypeLabel(g: THREE.Group | null, at: THREE.Vector3 | null, hPx: nu
 const _billboardLabels: Text[] = [];
 const _bbQ = new THREE.Quaternion();  // reused for billboard parent compensation
 const _markerUp = new THREE.Vector3();   // the camera's up in world, per frame (posePointMarker)
+/** The pins' label rows last frame and the pairs stacked (labelRows' hysteresis). */
+let _labelsStacked: Set<string> = new Set();
+let _labelRows: number[] = [0, 0, 0];
+const _pinPos = new THREE.Vector3();
+/** A shown pin's point on screen and its label's width, CSS px (null: not shown, behind the eye). */
+function _pinLabelBox(m: PointMarker | null, el: HTMLCanvasElement): LabelBox | null {
+  if (!m || !camera) return null;
+  for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) return null;
+  m.getWorldPosition(_pinPos).project(camera);
+  if (_pinPos.z > 1) return null;
+  const label = m.children.find(c => c instanceof Text) as Text | undefined;
+  const bb = (label as unknown as { textRenderInfo?: { blockBounds: number[] } } | undefined)?.textRenderInfo?.blockBounds;
+  return { x: (_pinPos.x + 1) / 2 * el.clientWidth, y: (1 - _pinPos.y) / 2 * el.clientHeight, w: bb ? bb[2]! - bb[0]! : 0 };
+}
 const boundsClipPlanes: THREE.Plane[] = [];
 const insideBoundsClipPlanes: THREE.Plane[] = [];
 const _localBoundsPlanes: THREE.Plane[] = [];
@@ -941,7 +959,16 @@ function _markerDiag(m: PointMarker | null) {
   }
   let onTop = true;
   m.traverse(o => { const mat = (o as THREE.Mesh).material as THREE.Material | undefined; if (mat && !Array.isArray(mat)) onTop &&= !mat.depthTest; });
-  return { visible: shown, top: m.position.toArray(), screen, onTop };
+  const k = [toolsetterMarker, toolChangeMarker, controlPointMarker].indexOf(m);
+  const label = m.children.find(c => c instanceof Text);
+  let labelScreen: { x: number; y: number } | null = null;
+  if (label && camera && renderer) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const w = label.getWorldPosition(new THREE.Vector3()).project(camera);
+    labelScreen = { x: rect.left + (w.x + 1) / 2 * rect.width, y: rect.top + (1 - w.y) / 2 * rect.height };
+  }
+  return { visible: shown, top: m.position.toArray(), screen, onTop, row: k >= 0 ? _labelRows[k] ?? 0 : 0,
+           renderOrder: label?.renderOrder ?? null, labelScreen };
 }
 
 /** World AABB per non-stock part — the e2e camera gate's "outside every
@@ -1750,6 +1777,7 @@ function ensureCoreGroups(init: ViewerInit) {
   workAxesGroup.add(workAxes);
   workAxesLabel = mkTextLabel("", "#" + AXIS_HEX.z.toString(16).padStart(6, "0"), _al * 0.28);
   workAxesLabel.position.set(0, 0, _al * 1.35);
+  workAxesLabel.renderOrder = labelOrder("workZero");
   workAxesGroup.add(workAxesLabel);
   _billboardLabels.push(workAxesLabel);
   _workGrp.add(workAxesGroup);
@@ -1769,6 +1797,7 @@ function ensureCoreGroups(init: ViewerInit) {
   ghostLabel = mkTextLabel("program zero (machine)", "#" + AXIS_HEX.z.toString(16).padStart(6, "0"), _dl * 0.35);
   (ghostLabel as unknown as { fillOpacity: number }).fillOpacity = 0.6;
   ghostLabel.position.set(0, 0, _dl * 1.4);
+  ghostLabel.renderOrder = labelOrder("programZeroGhost");
   ghostAxes.add(ghostLabel);
   _billboardLabels.push(ghostLabel);
   ghostGroup = new THREE.Group();
@@ -1825,6 +1854,7 @@ function ensureCoreGroups(init: ViewerInit) {
     twpPlaneGroup.add(twpNormalArrow);
     twpPlaneLabel = mkTextLabel("Plane", palette.planeActive, _tl * 0.45);
     twpPlaneLabel.position.set(0, 0, _tl * 1.5);
+    twpPlaneLabel.renderOrder = labelOrder("workPlane");
     twpPlaneGroup.add(twpPlaneLabel);
     _billboardLabels.push(twpPlaneLabel);
     // _workGrp local frame = machine coordinates (see header comment) — and
@@ -1865,23 +1895,23 @@ function ensureCoreGroups(init: ViewerInit) {
   // The tool setter and the tool-change position (operator 2026-09-29/30):
   // pins with a label in the MACHINE frame.
   toolsetterMarker = buildPointMarker({ color: palette.bounds, alt: palette.pin,
-    label: mkMarkerLabel("tool setter"), name: "toolsetter" });
+    label: mkMarkerLabel("tool setter", "toolsetter"), name: "toolsetter" });
   (machineFrameGrp ?? _workGrp)!.add(toolsetterMarker);
   applyToolsetterMarker();
   toolChangeMarker = buildPointMarker({ color: palette.bounds, alt: palette.pin,
-    label: mkMarkerLabel("tool change (G30)"), name: "toolChange" });
+    label: mkMarkerLabel("tool change (G30)", "toolChange"), name: "toolChange" });
   (machineFrameGrp ?? _workGrp)!.add(toolChangeMarker);
   applyToolChangeMarker();
   // the control point hangs where the tool group's position is expressed
   // (its parent): the tip and the pin are one offset apart in that frame
-  _controlPointLabel = mkMarkerLabel("control point · G49");
+  _controlPointLabel = mkMarkerLabel("control point · G49", "controlPoint");
   controlPointMarker = buildPointMarker({ color: palette.bounds, alt: palette.pin,
     label: _controlPointLabel, name: "controlPoint" });
   controlPointMarker.visible = false;
   (_toolGrp?.parent ?? _toolGrp ?? _workGrp)!.add(controlPointMarker);
   applyOnTop(controlPointMarker, true, ON_TOP_ORDER.marker);
-  _machineTypeLabel = _mkTypeLabel("Machine bounds", "machineTypeLabel");
-  _programTypeLabel = _mkTypeLabel("Program bounds", "programTypeLabel");
+  _machineTypeLabel = _mkTypeLabel("Machine bounds", "machineTypeLabel", "machineBounds");
+  _programTypeLabel = _mkTypeLabel("Program bounds", "programTypeLabel", "programBounds");
   scene!.add(_machineTypeLabel, _programTypeLabel);
   refreshG30();
   // Reach envelope layer (2026-09-12): the cached solids re-hang under the
@@ -2325,11 +2355,11 @@ async function buildFromInit(init: ViewerInit) {
         simulatePlane: (plane: number[] | null | undefined) => { _diagSimulatedPlane = plane; _twpSig = ""; _twpRefresh(); },
         getLabels: () => {
           let total = 0, laidOut = 0;
-          const markers: { text: string; color: string; outline: string; width: string }[] = [];
+          const markers: { text: string; color: string; outline: string; width: string; blur: string }[] = [];
           scene?.traverse(o => {
             if (!(o instanceof Text)) return;
             total++; if ((o as any).textRenderInfo) laidOut++;
-            if (o.userData.markerLabel) markers.push({ text: String(o.text), color: String(o.color), outline: String(o.outlineColor), width: String(o.outlineWidth) });
+            if (o.userData.markerLabel) markers.push({ text: String(o.text), color: String(o.color), outline: String(o.outlineColor), width: String(o.outlineWidth), blur: String(o.outlineBlur) });
           });
           return { total, laidOut, markers };
         },
@@ -5760,7 +5790,13 @@ function animate() {
   if (camera && renderer) {
     const hPx = renderer.domElement.clientHeight;
     _markerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    for (const m of [toolsetterMarker, toolChangeMarker, controlPointMarker]) if (m?.visible) posePointMarker(m, worldPerPixel(camera, m, hPx), _markerUp);
+    // the pins in draw rank (viewer/onTop.ts LABEL_RANK): a label that would
+    // cover an earlier pin's goes a row up (labelRows, with hysteresis)
+    const pins = [toolsetterMarker, toolChangeMarker, controlPointMarker];
+    const { rows, stacked } = labelRows(pins.map(m => _pinLabelBox(m, renderer!.domElement)), _labelsStacked);
+    _labelsStacked = stacked;
+    pins.forEach((m, k) => { if (m?.visible) posePointMarker(m, worldPerPixel(camera!, m, hPx), _markerUp, rows[k]); });
+    _labelRows = rows;
     _updateBoundsPattern();
   }
   // Per-chunk overlay gate + frustum count (viewer/lineChunks.ts): decides

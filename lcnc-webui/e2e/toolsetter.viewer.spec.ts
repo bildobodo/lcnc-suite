@@ -2,6 +2,7 @@ import { test, expect, type Page } from "./test";
 import { readFileSync } from "node:fs";
 import { ctl } from "./ctl";
 import { framesDrawn, topViewStands } from "./viewerSettle";
+import { LABEL_ROW_PX } from "../src/viewer/pointMarker";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
 
 // The tool setter in the 3D view (operator 2026-09-29): a puck in the machine
@@ -423,12 +424,11 @@ test("the three pins are cyan over their dark carrier in every theme, after a sw
   }
 });
 
-// The pins' labels are the viewer's text on a thin halo of its background
-// (operator 2026-12-06: "tool change" / "tool setter" bold on a Retina Mac,
-// fine on the machine's Full HD — light text on a 12 % dark rim resolves to a
-// heavy rim at device-pixel ratio 2). In every theme, and a Custom bounds
+// The pins' labels are the viewer's text on a soft halo of its background
+// (operator 2026-12-06: "tool change" / "tool setter" bold on a Retina Mac —
+// light text on a 12 % dark rim reads heavy at device-pixel ratio 2). In every theme, and a Custom bounds
 // colour (the machine's stored white, 2026-11-21) never moves them.
-test("the pins' labels are the viewer's text on a thin halo of its background in every theme", async ({ page, context }) => {
+test("the pins' labels are the viewer's text on a soft halo of its background in every theme", async ({ page, context }) => {
   test.setTimeout(90_000);
   await xyzacScene(page, context, () => ({ ok: true, values: { X: -100, Y: 50, Z: -20, A: 0, C: 0 }, mtime_ms: 1, units: "mm" }));
   const labels = () => page.evaluate(() => {
@@ -436,7 +436,7 @@ test("the pins' labels are the viewer's text on a thin halo of its background in
     const hex = (v: string) => { const c = document.createElement("canvas").getContext("2d")!; c.fillStyle = v.trim(); return c.fillStyle.toLowerCase(); };
     const want = { color: hex(css.getPropertyValue("--fg")), outline: hex(css.getPropertyValue("--bg")) };
     const got = (window.__viewerDiag?.getLabels?.().markers ?? []).filter(m => m.text === "tool setter" || m.text === "tool change (G30)")
-      .map(m => ({ text: m.text, color: m.color.toLowerCase(), outline: m.outline.toLowerCase(), width: m.width }));
+      .map(m => ({ text: m.text, color: m.color.toLowerCase(), outline: m.outline.toLowerCase(), width: m.width, blur: m.blur }));
     return { want, got };
   });
   const show = async (theme: string, viewer: object = {}) => {
@@ -447,9 +447,9 @@ test("the pins' labels are the viewer's text on a thin halo of its background in
   const expectFollows = async (where: string) => {
     await expect.poll(async () => {
       const { want, got } = await labels();
-      const bad = got.filter(m => m.color !== want.color || m.outline !== want.outline || m.width !== "8%");
+      const bad = got.filter(m => m.color !== want.color || m.outline !== want.outline || m.width !== "16%" || m.blur !== "12%");
       return got.length === 2 && bad.length === 0 ? "follows" : JSON.stringify({ want, got });
-    }, { message: `${where}: the labels are --fg on a thin --bg halo` }).toBe("follows");
+    }, { message: `${where}: the labels are --fg on a soft --bg halo` }).toBe("follows");
   };
   for (const theme of ["light", "dark", "hc-light", "hc-dark"]) {
     await show(theme);
@@ -459,4 +459,57 @@ test("the pins' labels are the viewer's text on a thin halo of its background in
   await show("hc-light", { paletteMode: "custom", colors: { bounds: "#ffffff" } });
   await expect.poll(async () => (await page.evaluate(() => window.__viewerDiag!.getPalette!())).resolved.bounds).toBe("#ffffff");
   await expectFollows("hc-light with a Custom white bounds");
+});
+
+// Two labels over each other (operator 2026-12-06: at the tool-change position
+// two labels lay over each other while a program took photos, and flickered).
+// Under G49 the control point is the spindle nose: parked at the stored G30
+// its pin stands on the G30 pin. Every label had one draw order, so three
+// sorted the two by depth — and the live position's jitter (±0.001 mm) flips
+// that with every status. Now each label has a fixed order and a label that
+// would cover an earlier pin's goes a row up: the picture of the labels does
+// not change with the jitter, and both are readable.
+test("labels over each other never flicker: the control point parked on G30 — a fixed order, its label a row up", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await xyzacScene(page, context, () => ({ ok: true, values: { X: 150, Y: 0, Z: -235, A: 0, C: 0 }, mtime_ms: 1, units: "mm" }));
+  const nine = (z: number) => [0, 0, z, 0, 0, 0, 0, 0, 0];
+  const pose = (z: number) => [150, 0, z, 0, 0];
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: SET_UP, display: { theme: "light" },
+    viewer: { machineEdges: false, layers: { ...QUIET, toolsetter: false, toolChange: true, tool: true } } } } });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  // G49, parked at G30: the control point at the nose = the stored G30
+  await ctl({ op: "status_delta", data: { tool_offset: nine(0), gcodes: [-1, 0, 170, 400, 490, 540, 800, 900, 940, 210],
+    joint_pos: pose(-235), actual_position: pose(-235) } });
+  await page.evaluate(() => window.__viewerDiag!.setView!("x+"));
+  const cp = () => page.evaluate(() => window.__viewerDiag!.getControlPoint!());
+  const tc = () => page.evaluate(() => window.__viewerDiag!.getToolChange!());
+  await expect.poll(async () => !!(await cp())?.visible && !!(await tc())?.visible, { message: "both pins shown" }).toBe(true);
+  await expect.poll(async () => {
+    const a = (await cp())?.screen, b = (await tc())?.screen;
+    return a && b ? Math.round(Math.hypot(a.x - b.x, a.y - b.y) * 10) / 10 : null;
+  }, { message: "the two pins on one point on screen" }).toBeLessThan(1);
+  await expect.poll(async () => {
+    const l = await page.evaluate(() => window.__viewerDiag?.getLabels?.());
+    return l && l.laidOut === l.total ? "laid out" : JSON.stringify(l);
+  }).toBe("laid out");
+  // the labels' band over the stems (40 px) — both rows, never the pins' own lines
+  const at = (await tc())!.screen!;
+  const clip = { x: Math.round(at.x - 110), y: Math.round(at.y - 92), width: 220, height: 46 };
+  const pics = new Set<string>();
+  // the jitter along the view direction (x+ looks along X): the depth to the eye
+  const at3 = (x: number) => [x, 0, -235, 0, 0];
+  for (let k = 0; k < 8; k++) {
+    const x = 150 + (k % 2 ? 0.001 : -0.001);
+    await ctl({ op: "status_delta", data: { joint_pos: at3(x), actual_position: at3(x) } });
+    await expect.poll(async () => Math.abs((await cp())!.world[0]! - x) < 1e-4, { message: `jitter ${k} applied` }).toBe(true);
+    await framesDrawn(page);
+    pics.add((await page.screenshot({ clip })).toString("base64"));
+  }
+  console.log(`labels-flicker: ${pics.size} distinct pictures over 8 jitter statuses; rows ${JSON.stringify([(await tc())!.row, (await cp())!.row])}`);
+  expect(pics.size, "the labels' picture never changes with the live position's jitter").toBe(1);
+  expect([(await tc())!.row, (await cp())!.row], "the later pin's label a row up: both readable").toEqual([0, 1]);
+  // and drawn there: the control point's label a whole row above G30's on screen
+  const [lt, lc] = [(await tc())!.labelScreen!, (await cp())!.labelScreen!];
+  expect(lt.y - lc.y, `the labels apart on screen: ${JSON.stringify({ lt, lc })}`).toBeGreaterThanOrEqual(LABEL_ROW_PX - 1);
+  expect((await cp())!.renderOrder!, "the control point's label drawn after G30's").toBeGreaterThan((await tc())!.renderOrder!);
 });

@@ -4,7 +4,8 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { toolChangePlacement, toolsetterPlacement } from "./toolsetterMarker";
-import { buildPointMarker, pointMarkerSegments, posePointMarker, POINT_MARKER } from "./pointMarker";
+import { buildPointMarker, labelRows, LABEL_ROW_PX, LABEL_UNSTACK_PX, pointMarkerSegments, posePointMarker, POINT_MARKER } from "./pointMarker";
+import { LABEL_RANK, labelOrder } from "./onTop";
 import { toolsetterSetup, TOOLSETTER_FALLBACK } from "../toolsetterSetup";
 
 const SET_UP = { ...TOOLSETTER_FALLBACK, touchX: 150, touchY: 0, touchZ: -300, fastFeed: 2000, slowFeed: 200,
@@ -61,5 +62,43 @@ describe("buildPointMarker", () => {
     expect(label.position.y).toBeGreaterThan(POINT_MARKER.stemPx);
     posePointMarker(m, 0, new THREE.Vector3(0, 1, 0));   // a degenerate read keeps the last size
     expect(m.scale.x).toBe(0.5);
+  });
+});
+
+// Labels over each other (operator 2026-12-06: at the tool-change position
+// two labels lay over each other and flickered).
+describe("the labels' order and rows", () => {
+  it("every label has its own fixed draw order, the pins' labels over every pin line (0 solid, 1 dashes)", () => {
+    const orders = (Object.keys(LABEL_RANK) as (keyof typeof LABEL_RANK)[]).map(labelOrder);
+    expect(new Set(orders).size, "no two labels share an order").toBe(orders.length);
+    for (const o of orders) expect(o).toBeGreaterThan(1);
+    expect(labelOrder("controlPoint")).toBeGreaterThan(labelOrder("toolChange"));
+    expect(labelOrder("toolChange")).toBeGreaterThan(labelOrder("toolsetter"));
+  });
+  const box = (x: number, y: number, w = 100) => ({ x, y, w });
+  it("pins on one point stack their labels one row each, in draw rank; apart, none moves", () => {
+    expect(labelRows([box(100, 100), box(100, 100), box(100.3, 99.8)], new Set()).rows).toEqual([0, 1, 2]);
+    expect(labelRows([box(100, 100), box(300, 100), box(100, 200)], new Set()).rows).toEqual([0, 0, 0]);
+    expect(labelRows([null, box(100, 100), box(100, 100)], new Set()).rows, "a hidden pin moves nothing").toEqual([0, 0, 1]);
+  });
+  it("a stacked pair stays stacked until it is LABEL_UNSTACK_PX apart — jitter never toggles a row", () => {
+    const first = labelRows([null, box(100, 100), box(100, 100)], new Set());
+    expect(first.stacked).toEqual(new Set(["1:2"]));
+    // the live pin drifts to just past the plain overlap: still stacked (held)
+    const edge = 100 + LABEL_ROW_PX + LABEL_UNSTACK_PX / 2;
+    const held = labelRows([null, box(100, 100), box(100, edge)], first.stacked);
+    expect(held.rows).toEqual([0, 0, 1]);
+    // the same place without the history: not stacked — the margin is the hysteresis
+    expect(labelRows([null, box(100, 100), box(100, edge)], new Set()).rows).toEqual([0, 0, 0]);
+    // clearly apart: unstacked
+    expect(labelRows([null, box(100, 100), box(100, 100 + LABEL_ROW_PX + LABEL_UNSTACK_PX + 1)], held.stacked).rows).toEqual([0, 0, 0]);
+  });
+  it("a row puts the label one row higher up on screen", () => {
+    const label = new THREE.Object3D();
+    const m = buildPointMarker({ color: "#15181c", alt: "#f0f2f4", label, name: "controlPoint" });
+    posePointMarker(m, 1, new THREE.Vector3(0, 0, 1));
+    const z0 = label.position.z;
+    posePointMarker(m, 1, new THREE.Vector3(0, 0, 1), 1);
+    expect(label.position.z - z0).toBeCloseTo(LABEL_ROW_PX, 9);
   });
 });

@@ -33,3 +33,20 @@ export function applyOnTop(root: THREE.Object3D | null | undefined, on: boolean,
     }
   });
 }
+
+/** Every 3D label's FIXED place in the draw order (operator 2026-12-06: two
+ *  labels over each other at the tool-change position flickered). Every
+ *  label was built at renderOrder 0 — on top 20, the pins' own lines' solid
+ *  pass too — so three sorted overlapping labels by their depth to the
+ *  camera, and a label riding the live position (the control point) flipped
+ *  that order with every status. Built at LABEL_BASE + rank / 10: on top
+ *  over every pin line (built 0 solid, 1 dashes) and among themselves by
+ *  rank, never by depth; the higher rank is drawn last, so it is the one on
+ *  top. */
+export const LABEL_BASE = 2;
+export const LABEL_RANK = {
+  machineBounds: 0, programBounds: 1, programZeroGhost: 2, workZero: 3, workPlane: 4,
+  toolsetter: 5, toolChange: 6, controlPoint: 7,
+} as const;
+export type LabelKind = keyof typeof LABEL_RANK;
+export const labelOrder = (k: LabelKind): number => LABEL_BASE + LABEL_RANK[k] / 10;
