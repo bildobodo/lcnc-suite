@@ -2,7 +2,7 @@ import { test, expect, type Page } from "./test";
 import { readFileSync } from "node:fs";
 import { ctl } from "./ctl";
 import { framesDrawn, topViewStands } from "./viewerSettle";
-import { LABEL_ROW_PX } from "../src/viewer/pointMarker";
+import { LABEL_HOLD_PX, LABEL_ROW_PX } from "../src/viewer/pointMarker";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
 
 // The tool setter in the 3D view (operator 2026-09-29): a puck in the machine
@@ -513,3 +513,43 @@ test("labels over each other never flicker: the control point parked on G30 — 
   expect(lt.y - lc.y, `the labels apart on screen: ${JSON.stringify({ lt, lc })}`).toBeGreaterThanOrEqual(LABEL_ROW_PX - 1);
   expect((await cp())!.renderOrder!, "the control point's label drawn after G30's").toBeGreaterThan((await tc())!.renderOrder!);
 });
+
+// Codex R594 MT-I97: the rows are placed against the labels as DRAWN — a
+// control point 15 px below G30 (with the history of a coincidence) and a
+// third label 17 px above a lifted one each stood 1 px from another text.
+// Every two shown labels side by side keep the text's height (13 px) apart.
+for (const third of [false, true]) {
+  test(`labels stay readable: ${third ? "a third label beside a lifted one" : "a pin moved just below another"} (Codex R594 MT-I97)`, async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await xyzacScene(page, context, () => ({ ok: true, values: { X: 150, Y: 0, Z: -235, A: 0, C: 0 }, mtime_ms: 1, units: "mm" }));
+    await ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: { ...SET_UP, touchZ: -235 }, display: { theme: "light" },
+      viewer: { machineEdges: false, layers: { ...QUIET, toolsetter: third, toolChange: true, tool: true } } } } });
+    const pose = async (z: number) => {
+      await ctl({ op: "status_delta", data: { tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], gcodes: [-1, 0, 170, 400, 490, 540, 800, 900, 940, 210],
+        joint_pos: [150, 0, z, 0, 0], actual_position: [150, 0, z, 0, 0] } });
+      await expect.poll(() => page.evaluate(() => window.__viewerDiag?.getControlPoint?.()?.world[2])).toBeCloseTo(z, 4);
+      await framesDrawn(page);
+    };
+    await pose(-235);
+    await page.evaluate(() => window.__viewerDiag!.setView!("x+"));
+    await expect.poll(() => page.evaluate(() => { const l = window.__viewerDiag?.getLabels?.(); return !!l && l.laidOut === l.total; })).toBe(true);
+    await framesDrawn(page);
+    const diag = () => page.evaluate(() => ({ ts: window.__viewerDiag!.getToolsetter!(), tc: window.__viewerDiag!.getToolChange!(), cp: window.__viewerDiag!.getControlPoint!() }));
+    await expect.poll(async () => { const v = await diag(); return Math.abs(v.cp!.screen!.y - v.tc!.screen!.y); }).toBeLessThan(1);
+    await pose(-245);
+    const d0 = await diag();
+    const pxPerMm = (d0.cp!.screen!.y - d0.tc!.screen!.y) / 10;
+    expect(pxPerMm).toBeGreaterThan(0);
+    if (third) await pose(-235 + 100 / pxPerMm);     // far away first: no history for the third's arrival
+    else await pose(-235);                           // the history of a coincidence
+    await pose(-235 - (third ? -17 : 15) / pxPerMm);
+    const d = await diag();
+    type Pin = { labelScreen?: { x: number; y: number } | null } | null;
+    const shown: Array<[string, Pin]> = [["tc", d.tc], ["cp", d.cp], ...(third ? [["ts", d.ts] as [string, Pin]] : [])];
+    for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
+      const [na, a] = shown[i]!, [nb, b] = shown[j]!;
+      const gap = Math.abs(a!.labelScreen!.y - b!.labelScreen!.y);
+      expect(gap, `${na}–${nb}: the drawn labels keep the 13 px text apart: ${JSON.stringify(d)}`).toBeGreaterThanOrEqual(LABEL_HOLD_PX - 0.5);
+    }
+  });
+}
