@@ -58,7 +58,8 @@ export class HoldGesture {
   private readonly s: HoldScheduler;
   private readonly cb: HoldCallbacks;
   private readonly stallMs: number;
-  private readonly startedAt: number;
+  /** The press, on the page's clock (`performance.now()`) — the fill's start too (MachineBtn, F13). */
+  readonly startedAt: number;
   private lastSeen: number;
 
   constructor(s: HoldScheduler, holdMs: number, cb: HoldCallbacks, stallMs = HOLD_STALL_MS) {
