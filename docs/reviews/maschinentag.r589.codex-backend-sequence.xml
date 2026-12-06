@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="0.055" timestamp="2026-12-06T12:32:53.165476+01:00" hostname="debian"><testcase classname="test_r589_review" name="test_two_publications_then_failure_names_latest_server_version" time="0.003" /></testsuite></testsuites>

@@ -1,0 +1,89 @@
+{
+  "request": "R589",
+  "date": "2026-12-06",
+  "verdict": "findings",
+  "base": "d3b21fbf9903f2d68d3b667beeda36dd720337d0",
+  "head": "661c60af6fca2551a5c49533aaa96a3ac9f12d52",
+  "document_head_at_request": "caa3fa360caf7f13e3294bcd62c269543420cc0f",
+  "candidate_worktree": "/home/cnc/lcnc-suite-m1",
+  "isolated_tree": "/tmp/r589-review/tree",
+  "setup": "git archive 661c60af; candidate node_modules symlink and Python venv; pytest -p conftest -p no:cacheprovider",
+  "backend": {
+    "tests": 162,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "backend_sequence": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "unit": {
+    "numTotalTests": 76,
+    "numPassedTests": 76,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser": {
+    "browser.json": {
+      "startTime": "2026-12-06T11:31:30.638Z",
+      "duration": 29109.748,
+      "expected": 12,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0
+    },
+    "browser-final.json": {
+      "startTime": "2026-12-06T11:32:53.589Z",
+      "duration": 2916.761,
+      "expected": 0,
+      "skipped": 0,
+      "unexpected": 1,
+      "flaky": 0
+    },
+    "browser-control.json": {
+      "startTime": "2026-12-06T11:33:02.272Z",
+      "duration": 2694.56,
+      "expected": 1,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    }
+  },
+  "browser_meaning": "Eight candidate cases and four prior independent cases pass; the new older-client ordering fails with four behavioral assertions. The final isolated rerun adds complete origin 587 and a positive stale-during-refresh precondition; it also fails with four assertions. No setup failure, retry or skipped test.",
+  "probe_changes_from_R588": "Round/path labels updated; shared failure frame now explicitly has version:586. Previous four cases otherwise unchanged. Added server publication 587 held in client download, then failure replacing 587 while client still shows 586.",
+  "control": {
+    "description": "Same final test passes when ONLY previewValidity.ts is replaced by its d3b21fbf version and the isolated UI is rebuilt.",
+    "source_sha256": "af30463fb98876bbf3afc9bde280402368dcce2cd686ceebbc18da5835e5ca12",
+    "candidate_source_restored": true,
+    "isolated_dist_last_build": "control, not candidate"
+  },
+  "backend_sequence_meaning": "Real BulkPipeline with fake worker: two successful publications, changed input, third attempt fails; both status markers name the latest server version, not the older one a client can still hold.",
+  "gate": "No new round gate submitted for R589; full merge gate explicitly deferred until review agreement. Previous round gate is not claimed as a gate of this head.",
+  "heavy_lock": {
+    "path": "/home/cnc/claude-work/live-tier/heavy.lock",
+    "owners": [
+      "codex-r589-python",
+      "codex-r589-browser",
+      "codex-r589-confirm"
+    ],
+    "all_runs_ended": true
+  },
+  "limits": [
+    "No machine commands, service changes, merge or full gate rerun",
+    "No new native/Plane/N100 measurement",
+    "No claim of machine-side Start authorization bypass",
+    "Controlled browser ordering plus real pipeline with fake worker, not a measured live-controller occurrence"
+  ],
+  "changed_source_sha256_all_match_candidate": {
+    "docs/architecture/scrub-and-run.md": "a74a5bdba27582276a0a8c727b61e3863e06198b79e6e57f45fa40305a1de86a",
+    "lcnc-gateway/bulk_pipeline.py": "a35a154e80deb8b498cae74b00d8dd2744586ca1de1b9804e322b4dddb72d1ba",
+    "lcnc-gateway/test_parse_witness.py": "be4b24fb2662de36860c8d27ef397d3d940858981ecd28253fdc007827d2f5c3",
+    "lcnc-webui/e2e/preview-failed.viewer.spec.ts": "673edc3dc0486169a856b032a86547714d492123ecfe32feea8254d94333464e",
+    "lcnc-webui/src/previewValidity.test.ts": "96363a36fc1d05dc145ac452e60982cc8237ae3ebb06af83f2b268ccddfbc40c",
+    "lcnc-webui/src/previewValidity.ts": "95f7341104349aea40e7f595c13f9a168daeeb1ade22fabcfaa4616ecb3507d3",
+    "lcnc-webui/src/ws/statusStore.ts": "039ea6a7b899c5910bf430280391c636e7037df0352f68eb8abeef5c81b3d45c"
+  }
+}

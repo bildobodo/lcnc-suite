@@ -1,0 +1,108 @@
+
+Running 13 tests using 1 worker
+
+[1A[2K(node:1863734) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1863734) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/13] [e2e] › e2e/preview-failed.spec.ts:11:1 › a failed preview: the banner names the bound and the way out, the protocol has it once
+[1A[2K[2/13] [e2e] › e2e/preview-failed.spec.ts:31:1 › a running re-parse outranks the standing failure line
+[1A[2K[3/13] [e2e] › e2e/preview-failed.viewer.spec.ts:12:1 › a failed re-parse keeps the old path stale and the simulation closed
+[1A[2K[4/13] [e2e] › e2e/preview-failed.viewer.spec.ts:53:1 › a failure ends a running simulation of the old publication (R586 MT-I95 A)
+[1A[2K[5/13] [e2e] › e2e/preview-failed.viewer.spec.ts:81:1 › old bytes still on screen stay invalid while the replacement fetches, and when its download fails (Codex R587)
+[1A[2K[6/13] [e2e] › e2e/preview-failed.viewer.spec.ts:127:1 › a verify-same bound to the shown version makes it current again (Codex R587)
+[1A[2K[7/13] [e2e] › e2e/preview-failed.viewer.spec.ts:153:1 › a replacement adopted before the status that still names the old failure is current (Codex R588)
+[1A[2K[8/13] [e2e] › e2e/preview-failed.viewer.spec.ts:182:1 › a load's first failed parse marks nothing; its later first success is current (Codex R588)
+[1A[2K[9/13] [e2e] › e2e/r589-review.spec.ts:34:1 › R589: a failed refresh stops a simulation already playing
+[1A[2K[10/13] [e2e] › e2e/r589-review.spec.ts:51:1 › R589: allowing a retry does not validate the old publication
+[1A[2K[11/13] [e2e] › e2e/r589-review.spec.ts:69:1 › R589: a new server publication cannot validate old bytes still on screen
+[1A[2K[12/13] [e2e] › e2e/r589-review.spec.ts:106:1 › R589: a replacement adopted before the next status is not poisoned by the previous failure
+[1A[2K[13/13] [e2e] › e2e/r589-review.spec.ts:128:1 › R589: a failed refresh also invalidates a page still behind the affected publication
+[1A[2K  1) [e2e] › e2e/r589-review.spec.ts:128:1 › R589: a failed refresh also invalidates a page still behind the affected publication 
+
+    Error: an even older publication is not current for the failed refresh
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      150 |     const before={basis:await f.basis(),disabled:await f.sim.isDisabled()};
+      151 |     await info.attach('older-page-after-later-failure',{body:JSON.stringify(before),contentType:'application/json'});
+    > 152 |     expect.soft(before.basis?.stale,'an even older publication is not current for the failed refresh').toBe(true);
+          |                                                                                                        ^
+      153 |     expect.soft(before.disabled,'simulation of the even older publication remains closed').toBe(true);
+      154 |     const error=page.waitForEvent('console',m=>m.type()==='error'&&m.text().includes('preview load failed'));
+      155 |     release(); await error;
+        at /tmp/r589-review/tree/lcnc-webui/e2e/r589-review.spec.ts:152:104
+
+    Error: simulation of the even older publication remains closed
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      151 |     await info.attach('older-page-after-later-failure',{body:JSON.stringify(before),contentType:'application/json'});
+      152 |     expect.soft(before.basis?.stale,'an even older publication is not current for the failed refresh').toBe(true);
+    > 153 |     expect.soft(before.disabled,'simulation of the even older publication remains closed').toBe(true);
+          |                                                                                            ^
+      154 |     const error=page.waitForEvent('console',m=>m.type()==='error'&&m.text().includes('preview load failed'));
+      155 |     release(); await error;
+      156 |     await page.evaluate(()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+        at /tmp/r589-review/tree/lcnc-webui/e2e/r589-review.spec.ts:153:92
+
+    Error: failure of the download does not validate old bytes
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      157 |     const after={basis:await f.basis(),disabled:await f.sim.isDisabled()};
+      158 |     await info.attach('older-page-after-later-download-failure',{body:JSON.stringify(after),contentType:'application/json'});
+    > 159 |     expect.soft(after.basis?.stale,'failure of the download does not validate old bytes').toBe(true);
+          |                                                                                           ^
+      160 |     expect.soft(after.disabled,'no simulation of obsolete bytes after both failures').toBe(true);
+      161 |   } finally {release();}
+      162 | });
+        at /tmp/r589-review/tree/lcnc-webui/e2e/r589-review.spec.ts:159:91
+
+    Error: no simulation of obsolete bytes after both failures
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      158 |     await info.attach('older-page-after-later-download-failure',{body:JSON.stringify(after),contentType:'application/json'});
+      159 |     expect.soft(after.basis?.stale,'failure of the download does not validate old bytes').toBe(true);
+    > 160 |     expect.soft(after.disabled,'no simulation of obsolete bytes after both failures').toBe(true);
+          |                                                                                       ^
+      161 |   } finally {release();}
+      162 | });
+      163 |
+        at /tmp/r589-review/tree/lcnc-webui/e2e/r589-review.spec.ts:160:87
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r589-review-R589-a-failed--45e69-nd-the-affected-publication-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r589-review-R589-a-failed--45e69-nd-the-affected-publication-e2e/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r589-review-R589-a-failed--45e69-nd-the-affected-publication-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r589-review-R589-a-failed--45e69-nd-the-affected-publication-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r589-review.spec.ts:128:1 › R589: a failed refresh also invalidates a page still behind the affected publication 
+  12 passed (29.1s)

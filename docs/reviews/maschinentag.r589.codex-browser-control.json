@@ -1,0 +1,131 @@
+{
+  "config": {
+    "configFile": "/tmp/r589-review/tree/lcnc-webui/r589-control.config.ts",
+    "rootDir": "/tmp/r589-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "1866240-1796556782269",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r589-review/browser-results-control",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "1866240-1796556782269",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r589-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/(r589-review|preview-failed|preview-failed\\.viewer)\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r589-review/browser-control.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "r589-review.spec.ts",
+      "file": "r589-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R589: a failed refresh also invalidates a page still behind the affected publication",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2188,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T11:33:02.635Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "older-page-during-later-refresh",
+                      "contentType": "application/json",
+                      "body": "eyJkcmF3biI6IltcIi9yNTg5Lm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoiYW5vdGhlciBwcm9ncmFtJ3MgcGFyc2UifQ=="
+                    },
+                    {
+                      "name": "older-page-after-later-failure",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTg5Lm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    },
+                    {
+                      "name": "older-page-after-later-download-failure",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTg5Lm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c8bedfdadb9a92bc6a6b-72d69ce7d232b7983605",
+          "file": "r589-review.spec.ts",
+          "line": 128,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-06T11:33:02.272Z",
+    "duration": 2694.56,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}
