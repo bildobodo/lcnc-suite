@@ -1,0 +1,20 @@
+{
+  "maschinentag.r591.codex-audit.json": "da123af517481da35ea89cc672f0b892e6e1ae4ef84574f47df22898f8546fde",
+  "maschinentag.r591.codex-backend-probe.py": "8d0b6bd99a136397ff01a218fd09e64ce849ee251ee415215a0e9e13c189de3f",
+  "maschinentag.r591.codex-backend.txt": "333ed35d8bc9a1dc0bffd509d7ca3f46efc59fa1cae1649734f0cc1e4b06b9a7",
+  "maschinentag.r591.codex-backend.xml": "ffca7d2d86820a3048f5d50bfb3940c2acf6913c3ad629ec43ceb292fd8dd25a",
+  "maschinentag.r591.codex-browser-states.json": "16e8bd8bdc9de80831a0032a8f9ec7116a69f3a25da04c6253914dc70747ba92",
+  "maschinentag.r591.codex-browser.json": "b0737633338929a5bdd22646d72af5bfa90d24e21a1113ffadcb956b976cf39b",
+  "maschinentag.r591.codex-browser.txt": "9cd82ef4ae50b956924cfd53eeccaaba1573af29211aceea9d5991328f2f6af9",
+  "maschinentag.r591.codex-build.txt": "c1a478fb72d5fbb7253461b705f015bfdacecd0ebd2763f940e3111ffd6c81ed",
+  "maschinentag.r591.codex-idle-edge.json": "81b839182295113c391e30ae5ffa26bc02fca92884451989e2cd95c5f468f3e7",
+  "maschinentag.r591.codex-package-evidence.py": "afb8a96c863af6c7b3f8de6f7f0ae2bf942e14b6f890a9777e9c0d1110dd9b1c",
+  "maschinentag.r591.codex-pinned-edge.json": "d9980eb3185cce1edf83b35a48d7963079041a00248722b026e352a395c2ebb4",
+  "maschinentag.r591.codex-probe.config.ts": "225910411ff6b40edb64456975b6420660ceabdf4d0761dbab50dcc099a846ac",
+  "maschinentag.r591.codex-probe.spec.ts": "675b4fdf90a70bdb9e38f081398e0d1cc1fb335eab662995c69e6ef7801e31a2",
+  "maschinentag.r591.codex-probe.test.ts": "92e66f78c82c5f383fa31b162203c09dcd58c65d416e2739549477313c4c7d48",
+  "maschinentag.r591.codex-run-browser.sh": "44cc511c417e7a7bd3b6b7d6eb66a2fdb2d181a7264c282eecfee277fc4d30c0",
+  "maschinentag.r591.codex-run-python.sh": "7b9d36b1e42e93865819c1d25a8b54fb1425e63effd350baf6199500aed31923",
+  "maschinentag.r591.codex-unit.json": "98cc90cfdd805bcb65fee3c65ace0b39c62b87e2266508a69952d3cd79f24ee6",
+  "maschinentag.r591.codex-unit.txt": "1af5dc151e1f7d34edbc2e1f2ed2edf2123dd85886e3844ffa5e37d103499f25"
+}

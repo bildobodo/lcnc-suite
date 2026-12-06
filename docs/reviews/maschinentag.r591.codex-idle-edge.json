@@ -1,0 +1,31 @@
+[
+  {
+    "period": 0,
+    "edge": "failed",
+    "scheduled": 0
+  },
+  {
+    "period": 1,
+    "edge": "failed",
+    "scheduled": 0
+  },
+  {
+    "period": 2,
+    "edge": "failed",
+    "scheduled": 0
+  },
+  {
+    "period": 3,
+    "edge": "failed",
+    "scheduled": 0
+  },
+  {
+    "period": 4,
+    "edge": "failed",
+    "scheduled": 0
+  },
+  {
+    "changed_table": 12.0,
+    "scheduled": 1
+  }
+]

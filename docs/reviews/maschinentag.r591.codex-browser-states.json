@@ -1,0 +1,284 @@
+[
+  {
+    "test": "R591: a failed refresh stops a simulation already playing",
+    "attachment": "running-after-failure",
+    "state": {
+      "first": 0.2005,
+      "last": 0.2005,
+      "checked": false,
+      "pauseShown": 0,
+      "basis": {
+        "drawn": "[\"/r591.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      }
+    }
+  },
+  {
+    "test": "R591: allowing a retry does not validate the old publication",
+    "attachment": "retry-before-publication",
+    "state": {
+      "state": {
+        "drawn": "[\"/r591.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R591: a new server publication cannot validate old bytes still on screen",
+    "attachment": "replacement-pending",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R591: a new server publication cannot validate old bytes still on screen",
+    "attachment": "replacement-failed",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R591: a replacement adopted before the next status is not poisoned by the previous failure",
+    "attachment": "replacement-before-status",
+    "state": {
+      "drawn": "[\"/r591.ngc\",587,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+      "want": null,
+      "behind": false,
+      "stale": false,
+      "hold": "free",
+      "held": false,
+      "checkHeld": false,
+      "mode": "programmed",
+      "wantMode": "programmed",
+      "admission": "no parse"
+    }
+  },
+  {
+    "test": "R591: a replacement adopted before the next status is not poisoned by the previous failure",
+    "attachment": "replacement-after-clean-status",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",587,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": false,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": false
+    }
+  },
+  {
+    "test": "R591: a failed refresh also invalidates a page still behind the affected publication",
+    "attachment": "older-page-during-later-refresh",
+    "state": {
+      "drawn": "[\"/r591.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+      "want": null,
+      "behind": false,
+      "stale": true,
+      "hold": "free",
+      "held": false,
+      "checkHeld": false,
+      "mode": "programmed",
+      "wantMode": "programmed",
+      "admission": "another program's parse"
+    }
+  },
+  {
+    "test": "R591: a failed refresh also invalidates a page still behind the affected publication",
+    "attachment": "older-page-after-later-failure",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R591: a failed refresh also invalidates a page still behind the affected publication",
+    "attachment": "older-page-after-later-download-failure",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R591: a late affected payload stays invalid after the clean status (initial=586)",
+    "attachment": "affected-version-observed",
+    "state": {
+      "initial": true,
+      "basis": {
+        "drawn": "[\"/r591.ngc\",586,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      }
+    }
+  },
+  {
+    "test": "R591: a late affected payload stays invalid after the clean status (initial=586)",
+    "attachment": "affected-version-adopted-after-clean-status",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",587,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R591: a late affected payload stays invalid after the clean status (initial=586)",
+    "attachment": "successful-replacement-adopted",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",588,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": false,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": false
+    }
+  },
+  {
+    "test": "R591: a late affected payload stays invalid after the clean status (initial=none)",
+    "attachment": "affected-version-observed",
+    "state": {
+      "initial": false,
+      "basis": {
+        "drawn": null,
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": null,
+        "wantMode": null,
+        "admission": "no parse"
+      }
+    }
+  },
+  {
+    "test": "R591: a late affected payload stays invalid after the clean status (initial=none)",
+    "attachment": "affected-version-adopted-after-clean-status",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",587,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": true,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": true
+    }
+  },
+  {
+    "test": "R591: a late affected payload stays invalid after the clean status (initial=none)",
+    "attachment": "successful-replacement-adopted",
+    "state": {
+      "basis": {
+        "drawn": "[\"/r591.ngc\",588,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+        "want": null,
+        "behind": false,
+        "stale": false,
+        "hold": "free",
+        "held": false,
+        "checkHeld": false,
+        "mode": "programmed",
+        "wantMode": "programmed",
+        "admission": "no parse"
+      },
+      "disabled": false
+    }
+  }
+]

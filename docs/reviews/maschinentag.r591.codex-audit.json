@@ -1,0 +1,164 @@
+{
+  "request": "R591",
+  "date": "2026-12-06",
+  "verdict": "agreement",
+  "base": "8986b579b4c6d7035cc908ad2d0a3e41e9c3e283",
+  "head": "848ceaf3983db8ef07eb54401e5f6563a132b110",
+  "document_head_at_request": "a35b94957522ce6fe77598570d2f726b6347a181",
+  "candidate_worktree": "/home/cnc/lcnc-suite-m1",
+  "isolated_tree": "/tmp/r591-review/tree",
+  "setup": "git archive 848ceaf3; candidate node_modules symlink and Python venv; pytest -p conftest -p no:cacheprovider; no product source edits",
+  "backend": {
+    "tests": 206,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "backend_meaning": "parse-witness, bulk-pipeline, ws-fanout and calculation-lifetime tests plus two independent real-pipeline failure probes with fake workers. The idle probe forces key recomparison five times and forbids source hashing; the changed table causes exactly one scheduling call. The pinned probe captures pin_basis from an actual failed refresh and confirms same-input hold and changed-table release.",
+  "unit": {
+    "numTotalTests": 81,
+    "numPassedTests": 81,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser": {
+    "startTime": "2026-12-06T14:21:36.698Z",
+    "duration": 39036.444,
+    "expected": 19,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "browser_meaning": "All twelve candidate cases and all seven independent prior cases pass. The R590 late-adoption cases keep 587 invalid after clean status, initially showing 586 or nothing; actual adoption of 588 releases both. No setup failures, retries or skipped tests.",
+  "probe_changes_from_R590": "Only round/path labels changed in the seven previous independent browser probes; no behavioral changes.",
+  "gate_read": {
+    "file": "maschinentag.r591.m1-round-gate.json",
+    "head": "848ceaf3983db8ef07eb54401e5f6563a132b110",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "sha256": "d62e9d7bba348f14f1cc8fc2f80743b483ec7c31b6cec79370f672d1e1106e41",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "lint",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "build",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "exit": 0,
+        "passed": 3739,
+        "failed": 0,
+        "listed": 3739
+      },
+      {
+        "name": "backend",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "exit": 0,
+        "passed": 1292,
+        "failed": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "exit": 0,
+        "passed": 106,
+        "failed": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      }
+    ]
+  },
+  "heavy_lock": {
+    "path": "/home/cnc/claude-work/live-tier/heavy.lock",
+    "owners": [
+      "codex-r591-python",
+      "codex-r591-browser"
+    ],
+    "all_runs_ended": true
+  },
+  "limits": [
+    "A client that never received the invalidity report cannot reconstruct it from this memory; this stated boundary remains open.",
+    "No machine commands, service changes, merge or full merge gate run",
+    "No new native/Plane/N100 measurement; previous scope and outstanding measurements unchanged",
+    "Agreement is for reviewed code, with the agreed full merge gate still required at this head"
+  ],
+  "changed_source_sha256_all_match_candidate": {
+    "docs/architecture/scrub-and-run.md": "174cee83bcb44cb4e4418401352afd677141f1d890aaad0360507d44a8d259ab",
+    "lcnc-gateway/bulk_pipeline.py": "e548b76855bbe5e3e708ff2a67f92cf5979a9bb4e3163a8f7b21567caab93708",
+    "lcnc-gateway/gateway.py": "98239b27d57dc1e1e4a81d7411cedb0f838addfa2e6991f9d36e301cf8389797",
+    "lcnc-gateway/test_parse_witness.py": "ab426bc37697ffa210ca7b9ba4e478aad730f3453a71a8f6d1cf456801c82e45",
+    "lcnc-webui/e2e/preview-failed.viewer.spec.ts": "a245f1a04b96ded6d2d93ca1a782580d386b8302ca1f549b25e0636492e666fa",
+    "lcnc-webui/src/previewValidity.test.ts": "38182e3a00b229af0e5b4755edab259db3a61261df95ef8753eb1a72d35e0a32",
+    "lcnc-webui/src/previewValidity.ts": "b2d65b31651b8a77379fdd67bd1e26674c68fce482c888805847430c308cc2df"
+  }
+}

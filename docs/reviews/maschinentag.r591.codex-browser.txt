@@ -1,0 +1,31 @@
+
+Running 19 tests using 1 worker
+
+[1A[2K(node:2218396) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2218396) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/19] [e2e] › e2e/preview-failed.spec.ts:11:1 › a failed preview: the banner names the bound and the way out, the protocol has it once
+[1A[2K[2/19] [e2e] › e2e/preview-failed.spec.ts:31:1 › a running re-parse outranks the standing failure line
+[1A[2K[3/19] [e2e] › e2e/preview-failed.viewer.spec.ts:12:1 › a failed re-parse keeps the old path stale and the simulation closed
+[1A[2K[4/19] [e2e] › e2e/preview-failed.viewer.spec.ts:53:1 › a failure ends a running simulation of the old publication (R586 MT-I95 A)
+[1A[2K[5/19] [e2e] › e2e/preview-failed.viewer.spec.ts:82:1 › old bytes still on screen stay invalid while the replacement fetches, and when its download fails (Codex R587)
+[1A[2K[6/19] [e2e] › e2e/preview-failed.viewer.spec.ts:129:1 › a verify-same bound to the shown version makes it current again (Codex R587)
+[1A[2K[7/19] [e2e] › e2e/preview-failed.viewer.spec.ts:156:1 › a replacement adopted before the status that still names the old failure is current (Codex R588)
+[1A[2K[8/19] [e2e] › e2e/preview-failed.viewer.spec.ts:186:1 › a load's first failed parse marks nothing; its later first success is current (Codex R588)
+[1A[2K[9/19] [e2e] › e2e/preview-failed.viewer.spec.ts:211:1 › a failed refresh also invalidates a page still behind the affected publication (Codex R589)
+[1A[2K[10/19] [e2e] › e2e/preview-failed.viewer.spec.ts:260:3 › an affected version arriving late stays invalid after the clean status; its replacement is current (Codex R590, initial 586)
+[1A[2K[11/19] [e2e] › e2e/preview-failed.viewer.spec.ts:260:3 › an affected version arriving late stays invalid after the clean status; its replacement is current (Codex R590, initial none)
+[1A[2K[12/19] [e2e] › e2e/preview-failed.viewer.spec.ts:313:1 › another program's path while the new load's first parse fails is not current (the machine day's case)
+[1A[2K[13/19] [e2e] › e2e/r591-review.spec.ts:36:1 › R591: a failed refresh stops a simulation already playing
+[1A[2K[14/19] [e2e] › e2e/r591-review.spec.ts:53:1 › R591: allowing a retry does not validate the old publication
+[1A[2K[15/19] [e2e] › e2e/r591-review.spec.ts:71:1 › R591: a new server publication cannot validate old bytes still on screen
+[1A[2K[16/19] [e2e] › e2e/r591-review.spec.ts:108:1 › R591: a replacement adopted before the next status is not poisoned by the previous failure
+[1A[2K[17/19] [e2e] › e2e/r591-review.spec.ts:130:1 › R591: a failed refresh also invalidates a page still behind the affected publication
+[1A[2K[18/19] [e2e] › e2e/r591-review.spec.ts:177:3 › R591: a late affected payload stays invalid after the clean status (initial=586)
+[1A[2K[19/19] [e2e] › e2e/r591-review.spec.ts:177:3 › R591: a late affected payload stays invalid after the clean status (initial=none)
+[1A[2K  19 passed (39.0s)

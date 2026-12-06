@@ -1,0 +1,825 @@
+{
+  "config": {
+    "configFile": "/tmp/r591-review/tree/lcnc-webui/r591.config.ts",
+    "rootDir": "/tmp/r591-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "2218382-1796566896695",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r591-review/browser-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "2218382-1796566896695",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r591-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/(r591-review|preview-failed|preview-failed\\.viewer)\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r591-review/browser.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "preview-failed.spec.ts",
+      "file": "preview-failed.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a failed preview: the banner names the bound and the way out, the protocol has it once",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2261,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:37.185Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-39a92df91e63ade47c9f",
+          "file": "preview-failed.spec.ts",
+          "line": 11,
+          "column": 1
+        },
+        {
+          "title": "a running re-parse outranks the standing failure line",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1389,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:39.580Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-75920898b72d9b9cba74",
+          "file": "preview-failed.spec.ts",
+          "line": 31,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "preview-failed.viewer.spec.ts",
+      "file": "preview-failed.viewer.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a failed re-parse keeps the old path stale and the simulation closed",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2011,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:41.017Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-f4ffd5d69b1c753ef584",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 12,
+          "column": 1
+        },
+        {
+          "title": "a failure ends a running simulation of the old publication (R586 MT-I95 A)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2030,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:43.033Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-7c0e7fd75fc41d4ef3fc",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "old bytes still on screen stay invalid while the replacement fetches, and when its download fails (Codex R587)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1926,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:45.067Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-5552e2311274ea795471",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 82,
+          "column": 1
+        },
+        {
+          "title": "a verify-same bound to the shown version makes it current again (Codex R587)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1844,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:46.998Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-56b94b4f2fa16c318c35",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 129,
+          "column": 1
+        },
+        {
+          "title": "a replacement adopted before the status that still names the old failure is current (Codex R588)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1912,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:48.848Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-994dee0465ebcb3b9e09",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 156,
+          "column": 1
+        },
+        {
+          "title": "a load's first failed parse marks nothing; its later first success is current (Codex R588)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1914,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:50.765Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-3bf2bfa6a78802e4a5fc",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 186,
+          "column": 1
+        },
+        {
+          "title": "a failed refresh also invalidates a page still behind the affected publication (Codex R589)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2276,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:52.683Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-1cdf37f4e555c48ff89e",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 211,
+          "column": 1
+        },
+        {
+          "title": "an affected version arriving late stays invalid after the clean status; its replacement is current (Codex R590, initial 586)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1935,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:54.963Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-65aff8146b9027f0b9e8",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 260,
+          "column": 3
+        },
+        {
+          "title": "an affected version arriving late stays invalid after the clean status; its replacement is current (Codex R590, initial none)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1893,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:56.903Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-d7711ee5d1406711e77d",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 260,
+          "column": 3
+        },
+        {
+          "title": "another program's path while the new load's first parse fails is not current (the machine day's case)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1909,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:21:58.800Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-b24b3133597c6963623d",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 313,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "r591-review.spec.ts",
+      "file": "r591-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R591: a failed refresh stops a simulation already playing",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2810,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:22:00.719Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "running-after-failure",
+                      "contentType": "application/json",
+                      "body": "eyJmaXJzdCI6MC4yMDA1LCJsYXN0IjowLjIwMDUsImNoZWNrZWQiOmZhbHNlLCJwYXVzZVNob3duIjowLCJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifX0="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f23094c806a3bc82b137-7fb769d9f22094f8b56f",
+          "file": "r591-review.spec.ts",
+          "line": 36,
+          "column": 1
+        },
+        {
+          "title": "R591: allowing a retry does not validate the old publication",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2017,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:22:03.533Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "retry-before-publication",
+                      "contentType": "application/json",
+                      "body": "eyJzdGF0ZSI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f23094c806a3bc82b137-a1830a9eb6c4049ed519",
+          "file": "r591-review.spec.ts",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "R591: a new server publication cannot validate old bytes still on screen",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1976,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:22:05.555Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "replacement-pending",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    },
+                    {
+                      "name": "replacement-failed",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f23094c806a3bc82b137-60bfe4aaa18323c97e48",
+          "file": "r591-review.spec.ts",
+          "line": 71,
+          "column": 1
+        },
+        {
+          "title": "R591: a replacement adopted before the next status is not poisoned by the previous failure",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1991,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:22:07.535Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "replacement-before-status",
+                      "contentType": "application/json",
+                      "body": "eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NyxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0="
+                    },
+                    {
+                      "name": "replacement-after-clean-status",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NyxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f23094c806a3bc82b137-cad163abe31828198151",
+          "file": "r591-review.spec.ts",
+          "line": 108,
+          "column": 1
+        },
+        {
+          "title": "R591: a failed refresh also invalidates a page still behind the affected publication",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1963,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:22:09.530Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "older-page-during-later-refresh",
+                      "contentType": "application/json",
+                      "body": "eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoiYW5vdGhlciBwcm9ncmFtJ3MgcGFyc2UifQ=="
+                    },
+                    {
+                      "name": "older-page-after-later-failure",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    },
+                    {
+                      "name": "older-page-after-later-download-failure",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f23094c806a3bc82b137-a0a05fa3f5ff4f085d6b",
+          "file": "r591-review.spec.ts",
+          "line": 130,
+          "column": 1
+        },
+        {
+          "title": "R591: a late affected payload stays invalid after the clean status (initial=586)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2164,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:22:11.498Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "affected-version-observed",
+                      "contentType": "application/json",
+                      "body": "eyJpbml0aWFsIjp0cnVlLCJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifX0="
+                    },
+                    {
+                      "name": "affected-version-adopted-after-clean-status",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NyxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    },
+                    {
+                      "name": "successful-replacement-adopted",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4OCxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f23094c806a3bc82b137-d5a1643ea974b7ab090d",
+          "file": "r591-review.spec.ts",
+          "line": 177,
+          "column": 3
+        },
+        {
+          "title": "R591: a late affected payload stays invalid after the clean status (initial=none)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2010,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T14:22:13.666Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "affected-version-observed",
+                      "contentType": "application/json",
+                      "body": "eyJpbml0aWFsIjpmYWxzZSwiYmFzaXMiOnsiZHJhd24iOm51bGwsIndhbnQiOm51bGwsImJlaGluZCI6ZmFsc2UsInN0YWxlIjp0cnVlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjpudWxsLCJ3YW50TW9kZSI6bnVsbCwiYWRtaXNzaW9uIjoibm8gcGFyc2UifX0="
+                    },
+                    {
+                      "name": "affected-version-adopted-after-clean-status",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4NyxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    },
+                    {
+                      "name": "successful-replacement-adopted",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkxLm5nY1wiLDU4OCxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f23094c806a3bc82b137-0620d03f00cb8bbdc114",
+          "file": "r591-review.spec.ts",
+          "line": 177,
+          "column": 3
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-06T14:21:36.698Z",
+    "duration": 39036.444,
+    "expected": 19,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}
