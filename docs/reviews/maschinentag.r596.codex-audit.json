@@ -1,0 +1,210 @@
+{
+  "review": "R596",
+  "type": "plan review; source and submitted evidence audit only",
+  "time": "2026-12-06T23:24:31.492847+00:00",
+  "document_head": "a87cd23af8db0821a55c864c77c690a202c503e1",
+  "candidate": "893ba1b3bd23f99ef9b0cf6113b46ca756505ed0",
+  "verdict": "agreement",
+  "sources": [
+    {
+      "file": "lcnc-webui/playwright.config.ts",
+      "sha256": "d12530458fa5900a1f3ae151946ee04a50c586b42aa1850acf6ee787d89c8a5e",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "lcnc-webui/playwright.select.config.ts",
+      "sha256": "8b537f9156f15b977f4c08fe2437cb8ac74add6b26164a31aa4fcc220ccd7424",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "lcnc-webui/playwright.gate.config.ts",
+      "sha256": "194b421da5c914d2fdf354e86c5f5f3cea2cc964f8c465880ad8bbbb2b33d73f",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "lcnc-webui/playwright.firefox.config.ts",
+      "sha256": "f14f7969154c0fae9a717ffe9c228ca997f8c2c926c1a9c160274d37260a54fd",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "lcnc-webui/src/playwrightProjects.test.ts",
+      "sha256": "f2a01249a442a6211dcf3fd3b27ccdafa50887e5f3f58c289d7bbc4c57aa17e6",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "lcnc-webui/e2e/checks-through.viewer.spec.ts",
+      "sha256": "792e15c24e1ce57def5c1de31327bde47170900508ce79fef96de540e22828e2",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "lcnc-webui/e2e/phaseProof.ts",
+      "sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "lcnc-webui/e2e/test.ts",
+      "sha256": "ca013254c523788b3d2f4e3112145f9a41cbf84fe43104883f91d281718bef61",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "scripts/test_select/proof.py",
+      "sha256": "6efc160d180d51d20bf63465eb52067575141f336517d6208cebba09d011543b",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "scripts/test_select/round_gate.py",
+      "sha256": "5112cea65b5468a3ab475aa048c617bf79291f01b6e779f1122dab6833e26ca8",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "scripts/test_select/test_selector.py",
+      "sha256": "6b9f9a0c632b4b7af4865ff9f6dc1eb390f5ad6b15641e31c52ca97001aef5bb",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": ".github/workflows/ci.yml",
+      "sha256": "7342e43bced4d03ffda0a9ca8e16e2283024624d9ed042926ae02b54140f9815",
+      "worktree_matches_reviewed_commit": true
+    },
+    {
+      "file": "lcnc-webui/package.json",
+      "sha256": "f0344b00ef428aa19cf0dc21b1228620c2a4a3afed9ea2173bcffbd240f812e9",
+      "worktree_matches_reviewed_commit": true
+    }
+  ],
+  "evidence": [
+    {
+      "file": "docs/reviews/maschinentag.r596.g1-probe-serial.ndjson",
+      "sha256": "5923347fc3a417431890bebd3d573e32176076e179aaad908889a198d3ad054d"
+    },
+    {
+      "file": "docs/reviews/maschinentag.r596.g1-probe-parallel3.ndjson",
+      "sha256": "2f8d0f548aace455d187b97ca7234d1d1f619a2ab51879f051654fb6bd9c6c74"
+    },
+    {
+      "file": "docs/reviews/maschinentag.r596.g1-probe.spec.ts",
+      "sha256": "126a3f64780674fdac1ac315d9792da6fa335c7524efc0e49ae3aaf3d301f07a"
+    },
+    {
+      "file": "docs/reviews/maschinentag.merge-gate-labels-run1-fail.json",
+      "sha256": "12d0cfd9401c53a79bd11691ebfe2c270bc6142d2b41db339579d0a14097a19a"
+    }
+  ],
+  "recomputed_probe_statistics": {
+    "serial": {
+      "runs": 6,
+      "phase_ok": 6,
+      "why": [],
+      "maxima_ranges_ms": {
+        "issueGapMs": [
+          343,
+          361
+        ],
+        "pageGapMax": [
+          348,
+          361
+        ],
+        "nodeIdleBetweenCallsMax": [
+          334,
+          348
+        ],
+        "evalRoundTripMax": [
+          12,
+          43
+        ]
+      },
+      "longtasks_per_phase": [
+        9,
+        9,
+        9,
+        9,
+        9,
+        9
+      ],
+      "longtask_duration_range_ms": [
+        79,
+        103
+      ],
+      "loaf_all_zero": true
+    },
+    "parallel3": {
+      "runs": 9,
+      "phase_ok": 9,
+      "why": [],
+      "maxima_ranges_ms": {
+        "issueGapMs": [
+          461,
+          714
+        ],
+        "pageGapMax": [
+          517,
+          825
+        ],
+        "nodeIdleBetweenCallsMax": [
+          476,
+          771
+        ],
+        "evalRoundTripMax": [
+          67,
+          116
+        ]
+      },
+      "longtasks_per_phase": [
+        6,
+        6,
+        7,
+        6,
+        7,
+        6,
+        7,
+        7,
+        6
+      ],
+      "longtask_duration_range_ms": [
+        50,
+        392
+      ],
+      "loaf_all_zero": true
+    }
+  },
+  "gate": {
+    "head": "893ba1b3bd23f99ef9b0cf6113b46ca756505ed0",
+    "verdict": "FAIL",
+    "failed_checks": [
+      {
+        "name": "browser-full",
+        "command": "npx playwright test -c playwright.gate.config.ts --forbid-only --trace off --reporter=line,json",
+        "status": "FAIL",
+        "exit": 1,
+        "seconds": 2367,
+        "tests": 1297,
+        "passed": 1296,
+        "failed": 1,
+        "flaky": 0,
+        "skipped": 0,
+        "why": [
+          "1 failed"
+        ]
+      }
+    ]
+  },
+  "installed_playwright": {
+    "version": "1.60.0",
+    "runner_sha256": "c7cb914ada6fcd32be125522c7524aad3359e521090b7020259f9862be70b87f",
+    "phase_execution_lines": "6027-6112; dependencies form phases, dispatcher.run then dispatcher.stop before next phase"
+  },
+  "limits": [
+    "The probe ends with expect(true), not the original camera movement and no-hold assertions; counts above refer to recorded PhaseVerdict.ok.",
+    "No per-call raw node timestamps, witness words or long-task start times persisted in the submitted NDJSON.",
+    "Full-gate failure did not record these diagnostic timings; full-gate >1s long tasks and their cause are unproven.",
+    "No new runtime, browser, full-gate or native test run by this review.",
+    "No product or candidate-worktree edits; implementation and final gate are still owed."
+  ],
+  "implementation_acceptance": [
+    "Full listing preserves old cases exactly once under e2e or e2e-alone.",
+    "Regular-only, tail-only and mixed selected listings preserve exact selection and project ownership.",
+    "Tail begins after normal project teardown; one active worker and own mock; failing dependency never yields overall PASS.",
+    "Unchanged G1 camera/no-hold/phase assertions; existing bounds, viewport, all ticks and red controls retained.",
+    "Full gate at agreed integrated head includes discovery/execution, worker lifecycle and replay proofs for both projects."
+  ]
+}
