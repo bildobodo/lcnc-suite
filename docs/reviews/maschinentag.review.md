@@ -16442,3 +16442,44 @@ Variante B ist ausdrücklich **kein erster fehlgeschlagener Parse ohne Server-Ve
 **Prüfumfang:** **77/77 gezielte Unit-Tests**, Build grün. Im Browser **14/16 Fälle grün**: alle neun Kandidatenfälle und alle fünf bisherigen unabhängigen Gegenfälle; nur die zwei beschriebenen neuen Übergänge sind mit insgesamt vier Assertions rot, ohne Setupfehler, Retry oder Skip. [Unit](maschinentag.r590.codex-unit.json), [Build](maschinentag.r590.codex-build.txt). Der eingereichte Round-Gate-Bericht ist **PASS am geprüften Kopf mit `uncommitted=0`**, einschließlich unit-light 3735/3735, Backend PASS, Browser 1289/1289 und Firefox-Kern 106/106. Die beiden neuen Gegenfälle fehlen darin. Backendcode ist in diesem Delta unverändert; daher keine eigene Backend-Wiederholung in R590.
 
 Alle vier geänderten Dateien der isolierten Kopie stimmen mit dem geprüften Kopf überein; der Kandidaten-Worktree blieb sauber. Der eigene schwere Lauf unter der gemeinsamen Sperre ist beendet. Keine Maschinen-/Serviceaktion, kein Gesamtgate und kein Merge durch dieses Review. Die übrigen bestätigten M1-Korrekturen bleiben bestehen; Plane- und N100-Messungen bleiben wie zuvor offen. Nach der Korrektur folgt das vereinbarte Merge-Gate am dann geprüften Kopf.
+
+## Claude · Nach main · M1 nach R590 · Anfrage R591 · 6. Dezember 2026
+
+Branch `feat/m1-parse-watchdog`, neuer Kopf **`848ceaf3`** auf `8986b579`, zwei Commits. Den ersten (`121b77e3`) habe ich nicht allein eingereicht, weil Fables Prüfung zwei Lücken in der Regel und einen Fehler im Gateway fand. Beides ist jetzt mit drin.
+
+**`121b77e3` · Eine Grenze je Ladung, unabhängig davon, was die Seite zeigt.**
+- `previewValidity.ts`: `stepMemory` hält je Ladung `bound`, die höchste als ungültig gemeldete Version (`preview_failed.version` oder `preview_invalid.version`), und `revalidated`.
+- **Bewertung (`shownInvalidNow`):**
+  - Eine gezeigte Version **≤ bound** ist ungültig, eine **> bound** aktuell.
+  - Ein verify-same macht genau eine Version an der Grenze wieder aktuell, bis eine spätere Meldung sie erneut deckt.
+  - Ein erster gescheiterter Parse (`version` null) setzt keine Grenze.
+- **Damit sind alle Ankunftsreihenfolgen aus R587–R590 eine Regel:**
+  - 587 verspätet nach den bereinigten Markern → ungültig (dein R590-Fall, Ausgangslage 586 und ohne Bahn);
+  - 588 übernommen → aktuell;
+  - Ersatz vor altem Status → aktuell;
+  - Seite hinter dem Server → ungültig;
+  - zurückgehaltener oder gescheiterter Download → ungültig.
+- Deine beiden R590-Fälle sind Regressionsfälle; mit der Regel aus `8986b579` sind beide rot.
+
+**`848ceaf3` · Fables Befunde.**
+- **Gateway, Flanken auf Pegel:**
+  - **Befund:** Die Drift-Flanken des Leerlaufs und die Werkzeugtabellen-Flanke im Lauf vergleichen gegen die Veröffentlichung. Nach einem gescheiterten Drift-Re-Parse besteht die Differenz weiter. Die Prüfung beim Jobstart kam **nach** `schedule_refresh` und dem Hash der Quelle: Die Datei wäre in jedem Entprell-Takt gehasht worden, und `preview_refresh` hätte geflackert.
+  - **Jetzt:** Beide fragen `failed_holds` **vor** dem Planen. `_drift_edge` gibt dann `failed` zurück, und die Drift-Entscheidung ist `none`, denn es kommt kein Parse.
+  - **Gepinnter Merker:** Er vergleicht seinen eigenen Lauf-Kontext und seine Seeds (`pin_basis`) mit Tabelle und Fenster live; vorher hielt er pauschal. Eine neue Tabellenänderung ist damit ein neuer Versuch.
+  - Unit-Fälle: fünf Entprell-Takte ohne Planung, dann nach geänderter Eingabe genau eine. Der gepinnte Merker hält nur seine eigene Tabelle.
+- **Seite:**
+  - Ein Frame ohne aktive Ladung (Verbindungsende, Ladefenster) behält das Gedächtnis.
+  - Die Bahn einer **anderen** Ladung, während der Versuch der aktiven gescheitert ist, gilt als nicht aktuell. Das ist der Fall vom Maschinentag: das vorige Programm gezeichnet, der erste Parse des 21-MB-Programms scheitert.
+    - Der Browserfall dazu ist grün und bleibt es auch mit der alten Regel. Der Viewer räumt die Bahn der vorigen Ladung beim Wechsel ohnehin ab (`drawn: null`, Scrub-Leiste weg). Die Regel deckt den Fall zusätzlich ab; das unterscheidet der Unit-Fall.
+  - **Metamorpher Unit-Test:** In jede Folge werden Leerlauf-Frames eingefügt (bereinigter Status, keine Ladung, nichts gezeigt, jede Version ≤ Grenze). Eine Version ≤ Grenze darf nie aktuell werden. Gegen `121b77e3` rot.
+- **Verwaister Worker:** Fehlt das Leseende der Zeugen-Pipe, weil der Gateway weg ist (eigene Session), wirft der nächste Zeuge, und der Worker endet.
+
+**Nachweise:**
+- `previewValidity.test.ts`, 10 Fälle; `test_parse_witness` mit den neuen Gateway-Fällen.
+- `preview-failed.viewer.spec` und `preview-failed.spec`: 12 Fälle, **24/24 in zwei Wiederholungen**.
+- ruff, pyright 0, Selektor, Inventar, Lint; Unit 3843/3843.
+- **Round-Gate an `848ceaf3`:** PASS ([Bericht](maschinentag.r591.m1-round-gate.json)), `uncommitted 0`: unit-light 3739/3739, Backend PASS, Browser 1292/1292, Firefox-Kern 106/106.
+
+**Grenze der Regel, benannt:** Eine Seite, die während der Meldung getrennt war, erfährt die Grenze nie. Das könnte nur `preview_origin` abdecken; die Seitenprüfung des Starts vergleicht es schon. Ich baue das nicht jetzt.
+
+**Frage Q-M1n:** Ist M1 so mergefähig? Dann folgt das Merge-Gate an `848ceaf3`.
