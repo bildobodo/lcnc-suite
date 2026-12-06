@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { loadCameraDefaults, saveCameraDefaults, settingsVersion } from "./defaults";
+import { loadCameraDefaults, saveCameraDefaults, serverSettingsReady, settingsVersion } from "./defaults";
 import { cameraStreamUrl, fetchCameraStatus } from "./lcncApi";
 import {
   decideCamera, nextRetry, pageNonce, parseCameraStatus, POLL_MS, POLL_TIMEOUT_MS, RETRY_START_MS,
@@ -22,6 +22,19 @@ const gridSpacing = ref(cd.gridSpacing);
 const overlayOpacity = ref(cd.overlayOpacity);
 const overlayColor = ref(cd.overlayColor);
 
+// The card's place and size as stored: a key of the four values. A settings
+// bump of ANY section re-ran this watcher and put the card back on the
+// stored layout — during a drag or resize, and on the echo of its own
+// earlier save (found 2026-12-06: the M6 merge gate's camera.spec run, the
+// card left where the test had dragged it). The stored layout is taken only
+// when it is NEW — neither what this card last took or wrote nor one of its
+// own recent saves — and never while a gesture is under way.
+const layoutKey = (u: { pipWidth: number; pipHeight: number; pipX: number; pipY: number }) =>
+  `${u.pipWidth}|${u.pipHeight}|${u.pipX}|${u.pipY}`;
+let layoutTaken = layoutKey(cd);
+const ownLayouts: string[] = [];   // the last saves of this card (their echoes are no news)
+let layoutGesture = false;          // a drag or a resize under way
+
 // Re-read when another client changes camera settings
 watch(settingsVersion, () => {
   const u = loadCameraDefaults();
@@ -32,7 +45,10 @@ watch(settingsVersion, () => {
   gridSpacing.value = u.gridSpacing;
   overlayOpacity.value = u.overlayOpacity;
   overlayColor.value = u.overlayColor;
-  // Sync position/size from server
+  // Sync position/size from server: only a NEW layout, never during a gesture
+  const key = layoutKey(u);
+  if (layoutGesture || key === layoutTaken || ownLayouts.includes(key)) return;
+  layoutTaken = key;
   pipW.value = u.pipWidth;
   pipH.value = u.pipHeight;
   if (u.pipX >= 0) pipX.value = u.pipX;
@@ -318,6 +334,7 @@ function onDragStart(e: PointerEvent) {
   dragStartY = e.clientY;
   dragOriginX = shownX.value;   // the place the operator sees, never an off-screen saved one
   dragOriginY = shownY.value;
+  layoutGesture = true;
   target.addEventListener("pointermove", onDragMove);
   target.addEventListener("pointerup", onDragEnd);
   // pointercancel (palm rejection, browser gesture takeover) must run the
@@ -345,6 +362,7 @@ function onDragEnd(e: PointerEvent) {
   target.removeEventListener("pointermove", onDragMove);
   target.removeEventListener("pointerup", onDragEnd);
   target.removeEventListener("pointercancel", onDragEnd);
+  layoutGesture = false;
   savePipLayout();
 }
 
@@ -365,6 +383,7 @@ function onResizeStart(e: PointerEvent) {
   resizeOriginH = shownH.value;
   pipX.value = shownX.value;   // a resize keeps the card where it is shown
   pipY.value = shownY.value;
+  layoutGesture = true;
   target.addEventListener("pointermove", onResizeMove);
   target.addEventListener("pointerup", onResizeEnd);
   target.addEventListener("pointercancel", onResizeEnd);
@@ -392,19 +411,17 @@ function onResizeEnd(e: PointerEvent) {
   target.removeEventListener("pointermove", onResizeMove);
   target.removeEventListener("pointerup", onResizeEnd);
   target.removeEventListener("pointercancel", onResizeEnd);
+  layoutGesture = false;
   savePipLayout();
 }
 
 // ─── Persist layout ──────────────────────────────────────────
 function savePipLayout() {
-  const cur = loadCameraDefaults();
-  saveCameraDefaults({
-    ...cur,
-    pipX: pipX.value,
-    pipY: pipY.value,
-    pipWidth: pipW.value,
-    pipHeight: pipH.value,
-  });
+  const next = { ...loadCameraDefaults(), pipX: pipX.value, pipY: pipY.value, pipWidth: pipW.value, pipHeight: pipH.value };
+  layoutTaken = layoutKey(next);
+  ownLayouts.push(layoutTaken);
+  if (ownLayouts.length > 8) ownLayouts.shift();
+  saveCameraDefaults(next);
 }
 
 function close() {
@@ -437,6 +454,7 @@ onBeforeUnmount(() => {
   <div
     v-show="visible"
     ref="containerRef"
+    :data-settings-ready="serverSettingsReady ? '' : undefined"
     class="cameraPip overlay-card"
     :style="{
       left: shownX + 'px',
