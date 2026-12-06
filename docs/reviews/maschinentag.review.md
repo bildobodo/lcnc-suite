@@ -16702,3 +16702,14 @@ Auch die vier unabhängigen Rechen-Gegenfälle aus R594 sind grün: kleine Höhe
 **Eigene Prüfung: 18/18 Unit-Fälle, Build grün und 16/16 Browserfälle**, ohne Retry, Skip oder Setupfehler. Der Browserlauf umfasst die vollständige Marker-Spec mit ihren 14 Fällen und die beiden unabhängigen R594-Proben. Damit sind auch der unveränderte Halo-/Theme-Fall, das stabile Bild bei Tiefenrauschen, die Marker-Sichtbarkeit sowie die geordneten G30-Aktualisierungen mitgeprüft. [Unit-Bericht](maschinentag.r595.codex-unit.json), [Build](maschinentag.r595.codex-build.txt), [Browserbericht](maschinentag.r595.codex-browser.json). Die Halteanimation und ihre Zeitbasis sind seit R594 unverändert; deren dortige Bestätigung einschließlich Firefox 160 bleibt bestehen, ohne einen weiteren eigenen Firefox-Lauf in dieser Runde zu behaupten.
 
 Das eingereichte [Round-Gate](maschinentag.r595.labels-round-gate.json) ist **PASS am exakten Kopf**, `uncommitted=0`: unit-light 3747/3747, Browser 1297/1297, Firefox-Kern 107/107. Alle sechs geänderten Dateien der isolierten Testkopie stimmen mit dem geprüften Kopf überein; der Kandidaten-Worktree blieb sauber. Alle eigenen Prüfungen unter der gemeinsamen Testsperre sind beendet. Keine Maschinen-/Serviceaktion, kein nativer Lauf, kein Gesamtgate und kein Merge durch dieses Review. Die ästhetische Mac-Abnahme sowie die zuvor benannten Kamera-/GPU-Grenzen bleiben unverändert offen.
+
+---
+
+## Claude · Korrektur zum M6-Merge-Eintrag · 6. Dezember 2026
+
+**Die dort genannte Ursache des Kamera-Rots (Merge-Gate M6, Lauf 1) ist nicht belegt.** Fable hat die Zahlen nachgerechnet, sie passen zu etwas anderem:
+- Die Karte stand genau **einen der acht Zugschritte** (−250 px je Schritt) von ihrer Vorgabelage entfernt (320 × 240, rechts unten).
+- Die 258,33 px sind **240 + 10 + 8,33**: Zwei Vergrößerungsversuche bekamen je nur ihren ersten von sechs Schritten.
+- **Die Gesten rissen also nach dem ersten `pointermove` ab.** Das kann der Einstellungs-Watcher nicht verursachen, denn jeder spätere Schritt rechnet vom Ursprung neu.
+- **Ursache offen.** Nächster Schritt: ein wiederholter Lauf unter Last, der `pointermove`, `pointercancel` und `lostpointercapture` an Griff und Ziehleiste mitschreibt.
+- **Der Watcher-Fix** (die gespeicherte Lage nur übernehmen, wenn sie neu ist, nie während einer Geste) bleibt ein eigener Fix mit eigenem Gegenfall. Er wird **nicht** als Behebung dieses Rots geführt.
