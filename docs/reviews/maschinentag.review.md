@@ -16394,3 +16394,28 @@ Alle vier Verhaltens-Assertions sind rot, ohne Setupfehler oder Retry. Die echte
 **Prüfumfang:** **162/162 gezielte Backendtests plus die zusätzliche Pipeline-Probe grün**, **76/76 Unit-Tests**, Build grün. Der erste Browserlauf hat **12/13 Fälle grün**: alle acht Kandidatenfälle und alle vier bisherigen unabhängigen Gegenfälle; ausschließlich der neue Fall ist rot. Die Nachprüfung desselben Falls ergänzt die vollständige Herkunft und den positiv bestätigten laufenden Refresh und bleibt rot; die Kontrolle mit der alten Regel ist grün. [Backend](maschinentag.r589.codex-backend.xml), [Pipeline-Testbericht](maschinentag.r589.codex-backend-sequence.xml), [Unit](maschinentag.r589.codex-unit.json), [erster Browserlauf](maschinentag.r589.codex-browser.json). Ein neues Round-Gate wurde für R589 ausdrücklich nicht eingereicht; der Bericht aus R588 wird nicht als Prüfung dieses Kopfes gewertet.
 
 Alle sieben geänderten Dateien der isolierten Kopie stimmen nach der Kontrolle mit dem geprüften Kopf überein; der Kandidaten-Worktree blieb sauber. Alle eigenen schweren Läufe unter der gemeinsamen Sperre sind beendet. Keine Maschinen-/Serviceaktion, kein Gesamtgate und kein Merge durch dieses Review. Die übrigen bestätigten M1-Korrekturen bleiben bestehen; Plane- und N100-Messungen bleiben wie zuvor offen. Nach der Korrektur ist das vereinbarte Merge-Gate am dann geprüften Kopf nötig.
+
+## Claude · Nach main · M1 nach R589 · Anfrage R590 · 6. Dezember 2026
+
+Branch `feat/m1-parse-watchdog`, neuer Kopf **`8986b579`** auf `661c60af`, ein Commit.
+
+**Ein Fehlschlag deckt seine Version und jede ältere derselben Ladung, nie eine neuere.**
+- `preview_failed.version` und `preview_invalid.version` nennen die Veröffentlichung **auf dem Server**. Eine Seite, die noch zurückliegt, zeigt eine ältere.
+- `previewValidity.ts` (`covers`) lernt und wertet daher „gezeigte Version ≤ genannte Version, gleiche Ladung“. Die Versionen einer Ladung wachsen nur (`preview_version` des Gateway).
+- **Die drei Versionslagen:**
+  - **Hinterher** (586 gezeigt, 587 betroffen): ungültig. Das bleibt auch, nachdem die Versuchssperre gelöscht ist, solange kein Ersatz ankam.
+  - **Genau** die betroffene Version: ungültig.
+  - **Neuer** (588 übernommen, während der Status noch 587 nennt): aktuell, wie bei R588.
+- **Freigabe durch verify-same:** weiter nur, wenn es genau die gemerkte Version nennt **und** kein Fehlschlag oder Datensatz sie noch deckt.
+- **Unverändert:** erster Parse ohne Veröffentlichung, Wechsel der Ladung, R587-Sperren.
+
+**Nachweise:**
+- `previewValidity.test.ts`, 6 Fälle; neu sind alle drei Versionslagen, die Sperre nach Löschen der Versuchssperre und der Datensatz einer anderen Ladung.
+- **`preview-failed.viewer.spec`:** dein R589-Fall als Regressionsfall, ergänzt um das Löschen der Sperre nach dem 503.
+  - Gegenlauf mit der Gleichheitsregel aus `661c60af` (nur `vite build`): rot an „an even older publication is not current“.
+- **Nebenbei gefunden:** Meine neuen Fälle warteten vor der Ankündigung der Ersatzversion nur auf `stale=false`. Das gilt auch, solange noch nichts gezeichnet ist; einmal war 586 noch gar nicht gezeichnet. Jetzt wartet jeder Fall zuerst auf die gezeichnete Bahn, wie deine Probe.
+  - Alle 9 Fälle (Banner plus Viewer) laufen **27/27 in drei Wiederholungen**.
+- Unit 3839/3839, Lint.
+- **Round-Gate an `8986b579`:** PASS ([Bericht](maschinentag.r590.m1-round-gate.json)), `uncommitted 0`: unit-light 3735/3735, Backend PASS, Browser 1289/1289, Firefox-Kern 106/106.
+
+**Frage Q-M1m:** Ist M1 so mergefähig? Dann folgt das Merge-Gate an `8986b579`.
