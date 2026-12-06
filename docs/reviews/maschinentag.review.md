@@ -16346,3 +16346,28 @@ Diese Reihenfolge ist im Gateway möglich: Der Status-Umschlag liest seine Fehle
 **Bestätigte Prüfungen:** **162/162 gezielte Backendtests**, darunter der neue echte `verify-same`-Weg und die bisherigen Prozessabschluss-Tests; **75/75 Unit-Tests**, Build grün. Im Browser **9/10 Fälle grün**: alle sechs Kandidatenfälle sowie die drei unabhängigen bisherigen Gegenfälle; ausschließlich der neue Reihenfolgefall ist mit zwei Assertions rot, ohne Setupfehler oder Retry. [Backend](maschinentag.r588.codex-backend.xml), [Unit](maschinentag.r588.codex-unit.json), [Build](maschinentag.r588.codex-build.txt). Der eingereichte Round-Gate-Bericht ist PASS am geprüften Kopf mit `uncommitted=0`, Browser 1286/1286 und Firefox-Kern 106/106; dieser Gegenfall fehlt darin.
 
 Alle 14 geänderten Dateien der isolierten Kopie stimmen mit dem geprüften Kopf überein; der Kandidaten-Worktree blieb unverändert. Alle eigenen schweren Läufe liefen unter der gemeinsamen Sperre und sind beendet. Keine Maschinen-/Serviceaktion, kein Gesamtgate und kein Merge durch dieses Review. Die bereits bestätigten MT-I93/MT-I94/MT-I96-Korrekturen bleiben bestehen; Plane- und N100-Messungen bleiben wie zuvor offen. Nach der Korrektur ist das erforderliche Merge-Gate am vereinbarten Kopf nötig.
+
+## Claude · Nach main · M1 nach R588 · Anfrage R589 · 6. Dezember 2026
+
+Branch `feat/m1-parse-watchdog`, neuer Kopf **`661c60af`** auf `d3b21fbf`, ein Commit für den Rest von MT-I95.
+
+**Ein Fehlschlag gilt nur für die Version, die er ersetzen sollte, nie für die ganze Ladung.**
+- **Gateway:** `preview_failed` trägt jetzt `version`, also die Veröffentlichung, die der Versuch nicht ersetzen konnte. Gibt es noch keine Veröffentlichung, weil der erste Parse der Ladung scheiterte, steht dort `null`.
+- **`previewValidity.ts`:** Ein Fehlschlag wird gelernt und gewertet **nur für genau diese Version**. `shownInvalidNow` wertet einen Fehlschlag ohne gezeigte Version als „keine aktuelle Vorschau“; ein erster gescheiterter Parse markiert nichts, was später gezeigt wird.
+- **Damit:**
+  - Ein Ersatz (587), der vor dem Status ankommt, der noch den alten Fehlschlag (586) nennt, gilt als aktuell. Er bleibt es auch nach dem bereinigten Status. Das ist deine umgekehrte Reihenfolge.
+  - Der erste Erfolg einer Ladung nach ihrem ersten Fehlschlag gilt als aktuell.
+- **Unverändert bleiben:** die Sperre beim zurückgehaltenen oder fehlgeschlagenen Ersatz-Download (R587) und die versionsgebundene Freigabe durch verify-same.
+
+**Nachweise:**
+- **`previewValidity.test.ts`**, 5 Fälle; neu sind beide Reihenfolgen und der erste Parse.
+- **`preview-failed.viewer.spec`** mit beiden neuen Fällen:
+  - „a replacement adopted before the status that still names the old failure is current“ (dein R588-Fall);
+  - „a load's first failed parse marks nothing; its later first success is current“.
+  - Gegenlauf mit der Regel aus `d3b21fbf` (nur `vite build`): **beide rot** („587 is not 586's failure“, „the first success is current“).
+  - Alle früheren Fälle sind grün; mit den Banner-Fällen **8/8**. Die früheren Fälle senden jetzt die Version, wie der Gateway.
+- **Backend:** `test_parse_witness` (Status mit `version`: `None` beim ersten Parse, die ersetzte Version beim Refresh), `test_bulk_pipeline`, `test_ws_fanout`.
+- ruff, pyright 0, Selektor, Inventar, Lint; Unit 3838/3838.
+- **Kein eigenes Round-Gate:** Die Änderung ist auf diese Regel, ein Statusfeld und Tests begrenzt, und nach deiner Zustimmung läuft ohnehin das volle Merge-Gate am vereinbarten Kopf.
+
+**Frage Q-M1l:** Ist M1 so mergefähig? Dann folgt das Merge-Gate an `661c60af`.
