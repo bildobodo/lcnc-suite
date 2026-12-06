@@ -64,6 +64,7 @@ test("a failure ends a running simulation of the old publication (R586 MT-I95 A)
     rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
   await publishFile(file, 600);
   const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+  await expect.poll(async () => !!(await basis())?.drawn).toBe(true);   // drawn first: "not stale" holds with nothing drawn too
   await expect.poll(async () => (await basis())?.stale).toBe(false);
   const bar = page.locator(".viewerPane .scrubBar");
   const sim = bar.getByRole("checkbox", { name: "Sim", exact: true });
@@ -91,6 +92,7 @@ test("old bytes still on screen stay invalid while the replacement fetches, and 
     rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
   await publishFile(file, 586);
   const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+  await expect.poll(async () => !!(await basis())?.drawn).toBe(true);   // drawn first: "not stale" holds with nothing drawn too
   await expect.poll(async () => (await basis())?.stale).toBe(false);
   const program_id = loadOf(file).id;
   const sim = page.locator(".viewerPane .scrubBar").getByRole("checkbox", { name: "Sim", exact: true });
@@ -136,6 +138,7 @@ test("a verify-same bound to the shown version makes it current again (Codex R58
     rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
   await publishFile(file, 600);
   const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+  await expect.poll(async () => !!(await basis())?.drawn).toBe(true);   // drawn first: "not stale" holds with nothing drawn too
   await expect.poll(async () => (await basis())?.stale).toBe(false);
   const program_id = loadOf(file).id;
   await ctl({ op: "status_delta", data: {}, envelope: { preview_failed: { program_id, file: "r588.ngc", why: "failed",
@@ -163,6 +166,7 @@ test("a replacement adopted before the status that still names the old failure i
     rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
   await publishFile(file, 586);
   const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+  await expect.poll(async () => !!(await basis())?.drawn).toBe(true);   // drawn first: "not stale" holds with nothing drawn too
   await expect.poll(async () => (await basis())?.stale).toBe(false);
   const program_id = loadOf(file).id;
   const sim = page.locator(".viewerPane .scrubBar").getByRole("checkbox", { name: "Sim", exact: true });
@@ -202,5 +206,53 @@ test("a load's first failed parse marks nothing; its later first success is curr
   await ctl({ op: "status_delta", data: {}, envelope: { preview_failed: null } });
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   expect((await basis())?.stale).toBe(false);
+});
+
+test("a failed refresh also invalidates a page still behind the affected publication (Codex R589)", async ({ page, context }) => {
+  const file = "/r591.ngc";
+  const body = Buffer.from(encode({ file, preview_schema: 11, feed: [[0, 0, -1], [30, 0, -1], [30, 30, -1]],
+    feed_lines: [1, 2, 3], feed_seq: [1, 2, 3], feed_tcum: new Uint8Array(new Float32Array([0, 200, 400]).buffer),
+    rapid: [], violations: [], violations_total: 0 }));
+  await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body }));
+  await routeText(context, "G1 X0 Y0 Z-1 F1000\nG1 X30\nG1 Y30\nM2\n");
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  await ctl({ op: "status_delta", data: { active_file: file, is_enabled: false, enabled: false,
+    g5x_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], g92_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    rotation_xy: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0] } });
+  await publishFile(file, 586);
+  const basis = () => page.evaluate(() => window.__viewerDiag?.getPathBasis?.());
+  await expect.poll(async () => !!(await basis())?.drawn).toBe(true);   // drawn first: "not stale" holds with nothing drawn too
+  await expect.poll(async () => (await basis())?.stale).toBe(false);
+  const program_id = loadOf(file).id;
+  const sim = page.locator(".viewerPane .scrubBar").getByRole("checkbox", { name: "Sim", exact: true });
+  let release!: () => void;
+  let gotRequest!: () => void;
+  const arrived = new Promise<void>(r => { gotRequest = r; });
+  const held = new Promise<void>(r => { release = r; });
+  await context.route(/\/preview\?v=587&/, async r => {
+    gotRequest(); await held;
+    await r.fulfill({ status: 503, contentType: "text/plain", body: "replacement unavailable" });
+  });
+  try {
+    // 587 published on the server; this page's download of it is held: 586 drawn
+    await publishFile(file, 587);
+    await arrived;
+    await expect.poll(async () => JSON.parse((await basis())?.drawn ?? "[]")[1]).toBe(586);
+    // the next refresh fails replacing SERVER publication 587
+    await ctl({ op: "status_delta", data: {}, envelope: { preview_refresh: null, preview_failed: { program_id,
+      file: "r591.ngc", why: "stalled", detail: "no progress for 61 s (read)", job: 8, version: 587 },
+      preview_invalid: { program_id, version: 587 } } });
+    await expect(page.locator(".statusBanner .bannerContent")).toContainText("Preview stopped");
+    await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    expect((await basis())?.stale, "an even older publication is not current").toBe(true);
+    await expect(sim).toBeDisabled();
+    const error = page.waitForEvent("console", m => m.type() === "error" && m.text().includes("preview load failed"));
+    release(); await error;
+    // the lock gone too: no replacement on this page, 586 stays invalid
+    await ctl({ op: "status_delta", data: {}, envelope: { preview_failed: null, preview_invalid: null } });
+    await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    expect((await basis())?.stale, "obsolete bytes stay invalid").toBe(true);
+    await expect(sim).toBeDisabled();
+  } finally { release(); }
 });
 

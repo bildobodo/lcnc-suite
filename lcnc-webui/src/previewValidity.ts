@@ -12,10 +12,13 @@
 // The gateway clearing its own marker at a new publication proves nothing
 // about the bytes still on screen: the new version may still be fetching,
 // or its download may fail (Codex R587). A failure is bound to the version
-// it failed to replace, never to the load alone: a replacement adopted
-// before the status that still names the old failure is not that failure's
-// (Codex R588); a load's FIRST failed parse (version null) marks nothing
-// shown — only "no current preview" while nothing is shown.
+// it failed to replace, never to the load alone: it covers that version AND
+// every older one of the same load (a page still behind the server shows
+// an older one — Codex R589), never a NEWER one — a replacement adopted
+// before the status that still names the old failure is current (Codex
+// R588). A load's versions only grow (the gateway's preview_version). A
+// load's FIRST failed parse (version null) marks nothing shown — only "no
+// current preview" while nothing is shown.
 import { computed, ref, watch } from "vue";
 import { activeProgramId, previewFailed, previewInvalid, previewRevalidated, viewerGcode } from "./lcncWs";
 
@@ -31,6 +34,9 @@ export interface ValidityInputs {
 }
 
 const same = (a: Shown | null, b: Shown | null) => !!a && !!b && a.programId === b.programId && a.version === b.version;
+/** Does the record `a` (a failure's or the invalid version) cover the shown
+ *  `s`: the same load, `s` that version or an older one? */
+const covers = (a: Shown | null, s: Shown | null) => !!a && !!s && a.programId === s.programId && s.version <= a.version;
 
 /** The page's memory of an invalid shown version after one step. Pure. */
 /** The failure as a Shown — only where it names a version. */
@@ -41,9 +47,9 @@ export function stepKnownInvalid(prev: Shown | null, i: ValidityInputs): Shown |
   let k = prev;
   // released: the page shows another version, or a verify-same names it
   if (k && !same(k, i.shown)) k = null;
-  if (k && same(k, i.revalidated) && !same(i.invalid, k) && !same(failedShown(i), k)) k = null;
-  // learned: a failure or the invalid record naming exactly what is shown
-  if (i.shown && i.shown.programId === i.active && (same(failedShown(i), i.shown) || same(i.invalid, i.shown)))
+  if (k && same(k, i.revalidated) && !covers(i.invalid, k) && !covers(failedShown(i), k)) k = null;
+  // learned: a failure or the invalid record covering what is shown
+  if (i.shown && i.shown.programId === i.active && (covers(failedShown(i), i.shown) || covers(i.invalid, i.shown)))
     k = { ...i.shown };
   return k;
 }
@@ -51,7 +57,7 @@ export function stepKnownInvalid(prev: Shown | null, i: ValidityInputs): Shown |
 /** Is the shown publication not current? Pure. */
 export function shownInvalidNow(known: Shown | null, i: ValidityInputs): boolean {
   if (!i.active) return false;
-  if (i.failed?.programId === i.active && (!i.shown || same(failedShown(i), i.shown))) return true;
+  if (i.failed?.programId === i.active && (!i.shown || covers(failedShown(i), i.shown))) return true;
   return same(known, i.shown) && i.shown!.programId === i.active;
 }
 

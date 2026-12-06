@@ -1038,7 +1038,9 @@ bound to exactly it — names it; the gateway dropping its marker at a new
 publication proves nothing about the bytes still on screen (the new version
 may still be fetching, or its download fail — Codex R587). A failure is
 bound to the version it failed to replace (`preview_failed.version`; null:
-the load's first parse, nothing shown), never to the load alone: a
+the load's first parse, nothing shown), never to the load alone: it covers
+that version AND every older one of the same load (a page still behind the
+server — Codex R589; a load's versions only grow), never a newer one: a
 replacement adopted before the status that still names the old failure is
 current, and so is a load's first success after its first failure (Codex
 R588).
