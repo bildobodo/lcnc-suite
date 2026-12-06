@@ -699,6 +699,12 @@ class TheStepMoveOff(_SL):
         self.assertEqual(r, {"ok": False, "error": sl.UNITS_UNREAD.format(L="X")})
         self.assertEqual(self.incr_writes(), [])
 
+    def test_a_zero_speed_names_itself(self):
+        # Fable on M6: a zero jog speed was refused as "units unread"
+        r = self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 0.0, "distance": 1.0})
+        self.assertEqual(r, {"ok": False, "error": sl.NO_SPEED.format(L="X")})
+        self.assertEqual(self.incr_writes(), [])
+
     def test_a_short_step_is_refused(self):
         r = self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 0.2})
         self.assertIn("within the 0.40 overshoot", r["error"])

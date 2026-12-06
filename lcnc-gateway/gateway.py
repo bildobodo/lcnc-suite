@@ -8037,6 +8037,10 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
         return {"ok": False, "error": _sl.SEQ_UNREAD}
     if sync:
         return {"ok": False, "error": _sl.SYNC.format(L=letter)}
+    # a zero speed is its own reason, never "units unread" (Fable on M6; the
+    # page never sends one — its slider starts at 0.1 — a raw client could)
+    if not abs(vel) > 0:
+        return {"ok": False, "error": _sl.NO_SPEED.format(L=letter)}
     # M6: at most the creep speed — the slider's speed made the step a jerk
     speed = _sl.creep_speed(abs(vel), letter in _sl.ANGULAR_LETTERS,
                             safe_get("linear_units", None), safe_get("angular_units", None))
