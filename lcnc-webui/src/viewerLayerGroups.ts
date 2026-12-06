@@ -71,8 +71,8 @@ export const HUD_LAYER: Layer = "hud";
  *  can use (operator 2026-11-20, lost until 2026-12-06: "eine 3-Achs-Maschine
  *  sieht Einstellungen, die sie nicht nutzen kann" — Machine / Part Reach,
  *  Work Plane, the rotary preview mode on every machine). `rotary`: a rotary
- *  letter in the axis set — without one the reach is the travel box itself,
- *  the Machine Bounds; `plane`: a kinematics family with a Plane mode
+ *  letter in the axis set — the reach envelope is a rotary machine's
+ *  question (the operator's rule); `plane`: a kinematics family with a Plane mode
  *  (viewer/kins.ts kinsHasPlane). Read from viewer_init, never a profile name. */
 export interface MachineCaps { rotary: boolean; plane: boolean }
 
