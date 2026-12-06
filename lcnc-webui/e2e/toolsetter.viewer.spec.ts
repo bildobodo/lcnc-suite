@@ -347,9 +347,11 @@ test("Settings › Layers: an On top column for lines and markers, saved per lay
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   await dialog.getByRole("tab", { name: "3D Viewer", exact: true }).click();
   const table = dialog.locator("[data-layer-legend]");
-  for (const l of ["toolpath", "rapids", "backplot", "workzero", "workplane", "toolsetter", "toolChange", "toolpathBounds", "bounds", "reachRoom", "reachPart"]) {
+  for (const l of ["toolpath", "rapids", "backplot", "workzero", "toolsetter", "toolChange", "toolpathBounds", "bounds", "reachRoom", "reachPart"]) {
     await expect(table.locator(`[data-layer="${l}"] [data-on-top]`), `${l}: offered`).toHaveCount(1);
   }
+  // XYZAC has no Plane mode: the Work Plane row is not offered at all (operator 2026-11-20)
+  await expect(table.locator(`[data-layer="workplane"]`), "workplane: not on this machine").toHaveCount(0);
   for (const l of ["machine", "groundGrid", "tool", "hud", "surface"]) {
     await expect(table.locator(`[data-layer="${l}"] [data-on-top]`), `${l}: a body, never on top`).toHaveCount(0);
   }

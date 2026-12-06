@@ -689,10 +689,17 @@ export type KinsFamilyWire = { type?: string; identity_first?: boolean } | null 
  *  the TWP stack and on a trt loaded with `sparm=identityfirst`. Client twin
  *  of command_policy.semantic_kins; the inverse (frame → command) is the
  *  gateway's, resolved from the machine's own remaps. */
+/** Does this kins family have a Plane (TOOL) mode? Only the TWP stack's
+ *  xyzacb-trsrn — the one place that decides it (semanticKinsMode and the
+ *  Work Plane layer, viewerLayerGroups.ts). */
+export function kinsHasPlane(kins: KinsFamilyWire): boolean {
+  return kins?.type === "xyzacb-trsrn";
+}
+
 export function semanticKinsMode(raw: number | null | undefined, kins: KinsFamilyWire): number | null {
   if (raw == null || !Number.isFinite(raw)) return null;
   const t = Math.round(raw);
-  if (kins?.type === "xyzacb-trsrn") return t === 0 || t === 1 || t === 2 ? t : null;
+  if (kinsHasPlane(kins)) return t === 0 || t === 1 || t === 2 ? t : null;
   if (t !== 0 && t !== 1) return null;   // userk / unknown on a two-mode family
   return worldModeForType(t, !!kins?.identity_first) ? 1 : 0;
 }
