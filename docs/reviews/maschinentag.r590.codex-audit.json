@@ -1,0 +1,159 @@
+{
+  "request": "R590",
+  "date": "2026-12-06",
+  "verdict": "findings",
+  "base": "661c60af6fca2551a5c49533aaa96a3ac9f12d52",
+  "head": "8986b579b4c6d7035cc908ad2d0a3e41e9c3e283",
+  "document_head_at_request": "c090c5f92f203e9f852311cc77bfeb0560be0221",
+  "candidate_worktree": "/home/cnc/lcnc-suite-m1",
+  "isolated_tree": "/tmp/r590-review/tree",
+  "setup": "git archive 8986b579; candidate node_modules symlink; no product source edits",
+  "unit": {
+    "numTotalTests": 77,
+    "numPassedTests": 77,
+    "numFailedTests": 0,
+    "success": true
+  },
+  "browser": {
+    "startTime": "2026-12-06T12:45:04.660Z",
+    "duration": 34474.359,
+    "expected": 14,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  },
+  "browser_meaning": "All nine candidate cases and five prior independent cases pass. Two new cases fail two behavioral assertions each: a successful HTTP payload of affected version 587 is adopted after the server clears markers at publication 588, before its next announcement. Both cases confirm that actual adoption of 588 releases the page. No setup failures, retries or skipped tests.",
+  "probe_changes_from_R589": "Round/path labels changed; prepare has optional showInitial flag (default true) and returns body; previous five cases keep their behavior. Added two late-adoption cases, initially showing 586 versus initially showing nothing.",
+  "ordering_evidence": {
+    "http": "gateway.py:16684ff snapshots preview_served and serves immutable bytes with pair headers; an already chosen response may arrive/decode after a subsequent publication.",
+    "websocket": "gateway.py:18302 awaits status send; viewer_gcode_ready is a separate later frame at 18387ff.",
+    "browser": "bulkData.ts:1024ff accepts the pending version while it is still the last announced version; preview_origin alone does not change that requested version.",
+    "scope": "Explicit browser frames and delayed HTTP delivery model this possible interleaving; not a measured live-controller occurrence."
+  },
+  "gate_read": {
+    "file": "maschinentag.r590.m1-round-gate.json",
+    "head": "8986b579b4c6d7035cc908ad2d0a3e41e9c3e283",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "sha256": "1281b34b86ddda456481ff81b1933ff1ac5b9e90f34d4dba18cc50e366335d63",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "lint",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "build",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "exit": 0,
+        "passed": 3735,
+        "failed": 0,
+        "listed": 3735
+      },
+      {
+        "name": "backend",
+        "status": "PASS",
+        "exit": 0
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "exit": 0,
+        "passed": 1289,
+        "failed": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "exit": 0,
+        "passed": 106,
+        "failed": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      }
+    ]
+  },
+  "heavy_lock": {
+    "path": "/home/cnc/claude-work/live-tier/heavy.lock",
+    "owners": [
+      "codex-r590-browser"
+    ],
+    "all_runs_ended": true
+  },
+  "limits": [
+    "Backend unchanged in this diff; no independent backend rerun in R590",
+    "No machine commands, service changes, merge or full gate rerun",
+    "No new native/Plane/N100 measurement",
+    "No claim of machine-side Start authorization bypass"
+  ],
+  "changed_source_sha256_all_match_candidate": {
+    "docs/architecture/scrub-and-run.md": "519f42d5f77d5f29417d6bf7cd02bbfa0b81792cfc886c17e6aec88e47b2a139",
+    "lcnc-webui/e2e/preview-failed.viewer.spec.ts": "d6ddbf240d7b252b631d72fc720c6ad08a508c4b58e8a68bfacdf14f398d4fcd",
+    "lcnc-webui/src/previewValidity.test.ts": "baa4207b8aedc10882bf6cfd09fdfcd6d0d6c4835c4e42efa1731b44616ace82",
+    "lcnc-webui/src/previewValidity.ts": "3b3f9245407048adc287fe7c40ca1caedf168a1635b15795b9ebacd9564a0d98"
+  }
+}

@@ -1,0 +1,137 @@
+
+Running 16 tests using 1 worker
+
+[1A[2K(node:2024404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2024404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/16] [e2e] › e2e/preview-failed.spec.ts:11:1 › a failed preview: the banner names the bound and the way out, the protocol has it once
+[1A[2K[2/16] [e2e] › e2e/preview-failed.spec.ts:31:1 › a running re-parse outranks the standing failure line
+[1A[2K[3/16] [e2e] › e2e/preview-failed.viewer.spec.ts:12:1 › a failed re-parse keeps the old path stale and the simulation closed
+[1A[2K[4/16] [e2e] › e2e/preview-failed.viewer.spec.ts:53:1 › a failure ends a running simulation of the old publication (R586 MT-I95 A)
+[1A[2K[5/16] [e2e] › e2e/preview-failed.viewer.spec.ts:82:1 › old bytes still on screen stay invalid while the replacement fetches, and when its download fails (Codex R587)
+[1A[2K[6/16] [e2e] › e2e/preview-failed.viewer.spec.ts:129:1 › a verify-same bound to the shown version makes it current again (Codex R587)
+[1A[2K[7/16] [e2e] › e2e/preview-failed.viewer.spec.ts:156:1 › a replacement adopted before the status that still names the old failure is current (Codex R588)
+[1A[2K[8/16] [e2e] › e2e/preview-failed.viewer.spec.ts:186:1 › a load's first failed parse marks nothing; its later first success is current (Codex R588)
+[1A[2K[9/16] [e2e] › e2e/preview-failed.viewer.spec.ts:211:1 › a failed refresh also invalidates a page still behind the affected publication (Codex R589)
+[1A[2K[10/16] [e2e] › e2e/r590-review.spec.ts:36:1 › R590: a failed refresh stops a simulation already playing
+[1A[2K[11/16] [e2e] › e2e/r590-review.spec.ts:53:1 › R590: allowing a retry does not validate the old publication
+[1A[2K[12/16] [e2e] › e2e/r590-review.spec.ts:71:1 › R590: a new server publication cannot validate old bytes still on screen
+[1A[2K[13/16] [e2e] › e2e/r590-review.spec.ts:108:1 › R590: a replacement adopted before the next status is not poisoned by the previous failure
+[1A[2K[14/16] [e2e] › e2e/r590-review.spec.ts:130:1 › R590: a failed refresh also invalidates a page still behind the affected publication
+[1A[2K[15/16] [e2e] › e2e/r590-review.spec.ts:177:3 › R590: a late affected payload stays invalid after the clean status (initial=586)
+[1A[2K  1) [e2e] › e2e/r590-review.spec.ts:177:3 › R590: a late affected payload stays invalid after the clean status (initial=586) 
+
+    Error: 587 was explicitly invalid, merely arriving later does not revalidate it
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      214 |       const late={basis:await f.basis(),disabled:await f.sim.isDisabled()};
+      215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});
+    > 216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);
+          |                                                                                                                 ^
+      217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);
+      218 |       // Positive exit: actual adoption of 588 is a successful replacement.
+      219 |       await publishFile(f.file,588);
+        at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:216:113
+
+    Error: no simulation of 587 until a valid replacement or exact revalidation
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});
+      216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);
+    > 217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);
+          |                                                                                                         ^
+      218 |       // Positive exit: actual adoption of 588 is a successful replacement.
+      219 |       await publishFile(f.file,588);
+      220 |       await expect.poll(async()=>JSON.parse((await f.basis())?.drawn??'[]')[1]).toBe(588);
+        at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:217:105
+
+    attachment #4: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r590-review-R590-a-late-af-2da09-e-clean-status-initial-586--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r590-review-R590-a-late-af-2da09-e-clean-status-initial-586--e2e/error-context.md
+
+    attachment #6: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r590-review-R590-a-late-af-2da09-e-clean-status-initial-586--e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r590-review-R590-a-late-af-2da09-e-clean-status-initial-586--e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K(node:2025506) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2025506) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[16/16] [e2e] › e2e/r590-review.spec.ts:177:3 › R590: a late affected payload stays invalid after the clean status (initial=none)
+[1A[2K  2) [e2e] › e2e/r590-review.spec.ts:177:3 › R590: a late affected payload stays invalid after the clean status (initial=none) 
+
+    Error: 587 was explicitly invalid, merely arriving later does not revalidate it
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      214 |       const late={basis:await f.basis(),disabled:await f.sim.isDisabled()};
+      215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});
+    > 216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);
+          |                                                                                                                 ^
+      217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);
+      218 |       // Positive exit: actual adoption of 588 is a successful replacement.
+      219 |       await publishFile(f.file,588);
+        at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:216:113
+
+    Error: no simulation of 587 until a valid replacement or exact revalidation
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});
+      216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);
+    > 217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);
+          |                                                                                                         ^
+      218 |       // Positive exit: actual adoption of 588 is a successful replacement.
+      219 |       await publishFile(f.file,588);
+      220 |       await expect.poll(async()=>JSON.parse((await f.basis())?.drawn??'[]')[1]).toBe(588);
+        at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:217:105
+
+    attachment #4: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r590-review-R590-a-late-af-a1e71--clean-status-initial-none--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r590-review-R590-a-late-af-a1e71--clean-status-initial-none--e2e/error-context.md
+
+    attachment #6: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r590-review-R590-a-late-af-a1e71--clean-status-initial-none--e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r590-review-R590-a-late-af-a1e71--clean-status-initial-none--e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  2 failed
+    [e2e] › e2e/r590-review.spec.ts:177:3 › R590: a late affected payload stays invalid after the clean status (initial=586) 
+    [e2e] › e2e/r590-review.spec.ts:177:3 › R590: a late affected payload stays invalid after the clean status (initial=none) 
+  14 passed (34.5s)

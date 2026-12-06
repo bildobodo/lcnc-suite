@@ -1,0 +1,817 @@
+{
+  "config": {
+    "configFile": "/tmp/r590-review/tree/lcnc-webui/r590.config.ts",
+    "rootDir": "/tmp/r590-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "2024371-1796561104656",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r590-review/browser-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "2024371-1796561104656",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r590-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/(r590-review|preview-failed|preview-failed\\.viewer)\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r590-review/browser.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "preview-failed.spec.ts",
+      "file": "preview-failed.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a failed preview: the banner names the bound and the way out, the protocol has it once",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2283,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:05.146Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-39a92df91e63ade47c9f",
+          "file": "preview-failed.spec.ts",
+          "line": 11,
+          "column": 1
+        },
+        {
+          "title": "a running re-parse outranks the standing failure line",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1392,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:07.541Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-75920898b72d9b9cba74",
+          "file": "preview-failed.spec.ts",
+          "line": 31,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "preview-failed.viewer.spec.ts",
+      "file": "preview-failed.viewer.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a failed re-parse keeps the old path stale and the simulation closed",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1929,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:08.982Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-f4ffd5d69b1c753ef584",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 12,
+          "column": 1
+        },
+        {
+          "title": "a failure ends a running simulation of the old publication (R586 MT-I95 A)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2080,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:10.915Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-7c0e7fd75fc41d4ef3fc",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "old bytes still on screen stay invalid while the replacement fetches, and when its download fails (Codex R587)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1960,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:12.999Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-5552e2311274ea795471",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 82,
+          "column": 1
+        },
+        {
+          "title": "a verify-same bound to the shown version makes it current again (Codex R587)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1912,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:14.964Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-56b94b4f2fa16c318c35",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 129,
+          "column": 1
+        },
+        {
+          "title": "a replacement adopted before the status that still names the old failure is current (Codex R588)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2012,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:16.881Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-994dee0465ebcb3b9e09",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 156,
+          "column": 1
+        },
+        {
+          "title": "a load's first failed parse marks nothing; its later first success is current (Codex R588)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1946,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:18.897Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-3bf2bfa6a78802e4a5fc",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 186,
+          "column": 1
+        },
+        {
+          "title": "a failed refresh also invalidates a page still behind the affected publication (Codex R589)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2045,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:20.847Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a86791c4ab0df7d38e43-1cdf37f4e555c48ff89e",
+          "file": "preview-failed.viewer.spec.ts",
+          "line": 211,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "r590-review.spec.ts",
+      "file": "r590-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R590: a failed refresh stops a simulation already playing",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2786,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:22.907Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "running-after-failure",
+                      "contentType": "application/json",
+                      "body": "eyJmaXJzdCI6MC4yMDA1LCJsYXN0IjowLjIwMDUsImNoZWNrZWQiOmZhbHNlLCJwYXVzZVNob3duIjowLCJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifX0="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "da8f53f8e062d4ec54c9-4a5ce7264555c34c1285",
+          "file": "r590-review.spec.ts",
+          "line": 36,
+          "column": 1
+        },
+        {
+          "title": "R590: allowing a retry does not validate the old publication",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1865,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:25.697Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "retry-before-publication",
+                      "contentType": "application/json",
+                      "body": "eyJzdGF0ZSI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "da8f53f8e062d4ec54c9-c49f150c717c654729fc",
+          "file": "r590-review.spec.ts",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "R590: a new server publication cannot validate old bytes still on screen",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1994,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:27.567Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "replacement-pending",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    },
+                    {
+                      "name": "replacement-failed",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "da8f53f8e062d4ec54c9-c84a71f48d112b1c1829",
+          "file": "r590-review.spec.ts",
+          "line": 71,
+          "column": 1
+        },
+        {
+          "title": "R590: a replacement adopted before the next status is not poisoned by the previous failure",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2060,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:29.566Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "replacement-before-status",
+                      "contentType": "application/json",
+                      "body": "eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NyxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0="
+                    },
+                    {
+                      "name": "replacement-after-clean-status",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NyxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "da8f53f8e062d4ec54c9-e025f6b9332c2e7eeb9f",
+          "file": "r590-review.spec.ts",
+          "line": 108,
+          "column": 1
+        },
+        {
+          "title": "R590: a failed refresh also invalidates a page still behind the affected publication",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2078,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:31.631Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "older-page-during-later-refresh",
+                      "contentType": "application/json",
+                      "body": "eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoiYW5vdGhlciBwcm9ncmFtJ3MgcGFyc2UifQ=="
+                    },
+                    {
+                      "name": "older-page-after-later-failure",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    },
+                    {
+                      "name": "older-page-after-later-download-failure",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifSwiZGlzYWJsZWQiOnRydWV9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "da8f53f8e062d4ec54c9-a804690683d0e42d18fe",
+          "file": "r590-review.spec.ts",
+          "line": 130,
+          "column": 1
+        },
+        {
+          "title": "R590: a late affected payload stays invalid after the clean status (initial=586)",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 2356,
+                  "error": {
+                    "message": "Error: 587 was explicitly invalid, merely arriving later does not revalidate it\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                    "stack": "Error: 587 was explicitly invalid, merely arriving later does not revalidate it\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:216:113",
+                    "location": {
+                      "file": "/tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts",
+                      "column": 113,
+                      "line": 216
+                    },
+                    "snippet": "  214 |       const late={basis:await f.basis(),disabled:await f.sim.isDisabled()};\n  215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});\n> 216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);\n      |                                                                                                                 ^\n  217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);\n  218 |       // Positive exit: actual adoption of 588 is a successful replacement.\n  219 |       await publishFile(f.file,588);"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts",
+                        "column": 113,
+                        "line": 216
+                      },
+                      "message": "Error: 587 was explicitly invalid, merely arriving later does not revalidate it\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  214 |       const late={basis:await f.basis(),disabled:await f.sim.isDisabled()};\n  215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});\n> 216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);\n      |                                                                                                                 ^\n  217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);\n  218 |       // Positive exit: actual adoption of 588 is a successful replacement.\n  219 |       await publishFile(f.file,588);\n    at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:216:113"
+                    },
+                    {
+                      "location": {
+                        "file": "/tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts",
+                        "column": 105,
+                        "line": 217
+                      },
+                      "message": "Error: no simulation of 587 until a valid replacement or exact revalidation\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});\n  216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);\n> 217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);\n      |                                                                                                         ^\n  218 |       // Positive exit: actual adoption of 588 is a successful replacement.\n  219 |       await publishFile(f.file,588);\n  220 |       await expect.poll(async()=>JSON.parse((await f.basis())?.drawn??'[]')[1]).toBe(588);\n    at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:217:105"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:33.714Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "affected-version-observed",
+                      "contentType": "application/json",
+                      "body": "eyJpbml0aWFsIjp0cnVlLCJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NixcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOnRydWUsImhvbGQiOiJmcmVlIiwiaGVsZCI6ZmFsc2UsImNoZWNrSGVsZCI6ZmFsc2UsIm1vZGUiOiJwcm9ncmFtbWVkIiwid2FudE1vZGUiOiJwcm9ncmFtbWVkIiwiYWRtaXNzaW9uIjoibm8gcGFyc2UifX0="
+                    },
+                    {
+                      "name": "affected-version-adopted-after-clean-status",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NyxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    },
+                    {
+                      "name": "successful-replacement-adopted",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4OCxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r590-review/browser-results/r590-review-R590-a-late-af-2da09-e-clean-status-initial-586--e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r590-review/browser-results/r590-review-R590-a-late-af-2da09-e-clean-status-initial-586--e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r590-review/browser-results/r590-review-R590-a-late-af-2da09-e-clean-status-initial-586--e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts",
+                    "column": 113,
+                    "line": 216
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "da8f53f8e062d4ec54c9-b3cff124fcc89e88d9d7",
+          "file": "r590-review.spec.ts",
+          "line": 177,
+          "column": 3
+        },
+        {
+          "title": "R590: a late affected payload stays invalid after the clean status (initial=none)",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 2208,
+                  "error": {
+                    "message": "Error: 587 was explicitly invalid, merely arriving later does not revalidate it\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                    "stack": "Error: 587 was explicitly invalid, merely arriving later does not revalidate it\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:216:113",
+                    "location": {
+                      "file": "/tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts",
+                      "column": 113,
+                      "line": 216
+                    },
+                    "snippet": "  214 |       const late={basis:await f.basis(),disabled:await f.sim.isDisabled()};\n  215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});\n> 216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);\n      |                                                                                                                 ^\n  217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);\n  218 |       // Positive exit: actual adoption of 588 is a successful replacement.\n  219 |       await publishFile(f.file,588);"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts",
+                        "column": 113,
+                        "line": 216
+                      },
+                      "message": "Error: 587 was explicitly invalid, merely arriving later does not revalidate it\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  214 |       const late={basis:await f.basis(),disabled:await f.sim.isDisabled()};\n  215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});\n> 216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);\n      |                                                                                                                 ^\n  217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);\n  218 |       // Positive exit: actual adoption of 588 is a successful replacement.\n  219 |       await publishFile(f.file,588);\n    at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:216:113"
+                    },
+                    {
+                      "location": {
+                        "file": "/tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts",
+                        "column": 105,
+                        "line": 217
+                      },
+                      "message": "Error: no simulation of 587 until a valid replacement or exact revalidation\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  215 |       await info.attach('affected-version-adopted-after-clean-status',{body:JSON.stringify(late),contentType:'application/json'});\n  216 |       expect.soft(late.basis?.stale,'587 was explicitly invalid, merely arriving later does not revalidate it').toBe(true);\n> 217 |       expect.soft(late.disabled,'no simulation of 587 until a valid replacement or exact revalidation').toBe(true);\n      |                                                                                                         ^\n  218 |       // Positive exit: actual adoption of 588 is a successful replacement.\n  219 |       await publishFile(f.file,588);\n  220 |       await expect.poll(async()=>JSON.parse((await f.basis())?.drawn??'[]')[1]).toBe(588);\n    at /tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts:217:105"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-06T12:45:36.621Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "affected-version-observed",
+                      "contentType": "application/json",
+                      "body": "eyJpbml0aWFsIjpmYWxzZSwiYmFzaXMiOnsiZHJhd24iOm51bGwsIndhbnQiOm51bGwsImJlaGluZCI6ZmFsc2UsInN0YWxlIjp0cnVlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjpudWxsLCJ3YW50TW9kZSI6bnVsbCwiYWRtaXNzaW9uIjoibm8gcGFyc2UifX0="
+                    },
+                    {
+                      "name": "affected-version-adopted-after-clean-status",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4NyxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    },
+                    {
+                      "name": "successful-replacement-adopted",
+                      "contentType": "application/json",
+                      "body": "eyJiYXNpcyI6eyJkcmF3biI6IltcIi9yNTkwLm5nY1wiLDU4OCxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwid2FudCI6bnVsbCwiYmVoaW5kIjpmYWxzZSwic3RhbGUiOmZhbHNlLCJob2xkIjoiZnJlZSIsImhlbGQiOmZhbHNlLCJjaGVja0hlbGQiOmZhbHNlLCJtb2RlIjoicHJvZ3JhbW1lZCIsIndhbnRNb2RlIjoicHJvZ3JhbW1lZCIsImFkbWlzc2lvbiI6Im5vIHBhcnNlIn0sImRpc2FibGVkIjpmYWxzZX0="
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r590-review/browser-results/r590-review-R590-a-late-af-a1e71--clean-status-initial-none--e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r590-review/browser-results/r590-review-R590-a-late-af-a1e71--clean-status-initial-none--e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r590-review/browser-results/r590-review-R590-a-late-af-a1e71--clean-status-initial-none--e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r590-review/tree/lcnc-webui/e2e/r590-review.spec.ts",
+                    "column": 113,
+                    "line": 216
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "da8f53f8e062d4ec54c9-6be91a3712459912fd85",
+          "file": "r590-review.spec.ts",
+          "line": 177,
+          "column": 3
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-06T12:45:04.660Z",
+    "duration": 34474.359,
+    "expected": 14,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

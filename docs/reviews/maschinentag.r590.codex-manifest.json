@@ -1,0 +1,14 @@
+{
+  "maschinentag.r590.codex-audit.json": "18e73f9c2d860a50a9663c78a0b80bc89df2b24b82996d16779b8eca4f16994f",
+  "maschinentag.r590.codex-browser-states.json": "aab080b657ee5a4e86909b3d9b7319006f55c161c43770ff1377caf1ea25a36d",
+  "maschinentag.r590.codex-browser.json": "1f3c48363753e79ad17088c2310530d16c09bc1d9cc0b3ea4359e1caa38e4d19",
+  "maschinentag.r590.codex-browser.txt": "5b5c7cd2493bec7500f55f9d966cc77e9fb25ff76a7beea0f9c2bfb103580118",
+  "maschinentag.r590.codex-build.txt": "a215489c42e45e9789705e224f42611ebd22cc0048c0a1cfe4e5153c6d8b8393",
+  "maschinentag.r590.codex-package-evidence.py": "1b00b2fe6d3df249419eb1523b6bd0d2883a8d4d8fafd2871675149ea97d6cd5",
+  "maschinentag.r590.codex-probe.config.ts": "ae4894c160d51797f3444bf363c69d4414ee6d693ebef22f659cc56d3f67c79d",
+  "maschinentag.r590.codex-probe.spec.ts": "000f4b68909b09ac729e579c050b0c4d6aafd562a271471b1ebfd89d8275de6c",
+  "maschinentag.r590.codex-probe.test.ts": "46bdcd2f3540c0fd77a352bdd23fdb277c322363e2f20bb4cfe20b9b64a50588",
+  "maschinentag.r590.codex-run-browser.sh": "d3c3a2bb6100e8d9da3be5904a269b0b6bd5632ac5ab033512572fcb7cee9b51",
+  "maschinentag.r590.codex-unit.json": "bdbe41497dd57568b5b30d283042ebcfb72208bdf1fec70b0f67399d67bdf6a4",
+  "maschinentag.r590.codex-unit.txt": "e4c1f15a2c6bcd3b4b436c6ef2e98ccb6889dc438d4c53f7c06d706fb3d4c890"
+}
