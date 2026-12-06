@@ -37,6 +37,12 @@ function press(s: HoldScheduler, holdMs = 500) {
 }
 
 describe("a hold gesture (Codex R397, operator Q397-1)", () => {
+  it("keeps its press time on the scheduler's clock — the fill's start (F13)", () => {
+    const s = new FakeScheduler(); s.t = 1234.5;
+    const { g } = press(s);
+    s.runUntil(1400);
+    expect(g.startedAt).toBe(1234.5);
+  });
   it("fires once at the hold time on a smooth page — the normal hold unchanged", () => {
     const s = new FakeScheduler(); const { log } = press(s);
     s.runUntil(499); expect(log.fired).toBe(0);
