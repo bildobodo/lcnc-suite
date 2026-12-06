@@ -725,8 +725,7 @@ function _poseTypeLabel(g: THREE.Group | null, at: THREE.Vector3 | null, hPx: nu
 const _billboardLabels: Text[] = [];
 const _bbQ = new THREE.Quaternion();  // reused for billboard parent compensation
 const _markerUp = new THREE.Vector3();   // the camera's up in world, per frame (posePointMarker)
-/** The pins' label rows last frame and the pairs stacked (labelRows' hysteresis). */
-let _labelsStacked: Set<string> = new Set();
+/** The pins' label rows last frame (labelRows' hysteresis and the diag). */
 let _labelRows: number[] = [0, 0, 0];
 const _pinPos = new THREE.Vector3();
 /** A shown pin's point on screen and its label's width, CSS px (null: not shown, behind the eye). */
@@ -5793,8 +5792,7 @@ function animate() {
     // the pins in draw rank (viewer/onTop.ts LABEL_RANK): a label that would
     // cover an earlier pin's goes a row up (labelRows, with hysteresis)
     const pins = [toolsetterMarker, toolChangeMarker, controlPointMarker];
-    const { rows, stacked } = labelRows(pins.map(m => _pinLabelBox(m, renderer!.domElement)), _labelsStacked);
-    _labelsStacked = stacked;
+    const rows = labelRows(pins.map(m => _pinLabelBox(m, renderer!.domElement)), _labelRows);
     pins.forEach((m, k) => { if (m?.visible) posePointMarker(m, worldPerPixel(camera!, m, hPx), _markerUp, rows[k]); });
     _labelRows = rows;
     _updateBoundsPattern();

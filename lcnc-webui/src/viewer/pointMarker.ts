@@ -77,35 +77,48 @@ export function posePointMarker(m: THREE.Object3D, worldPerPx: number, cameraUp:
 
 /** One label row: the label's height and a small gap (CSS px). */
 export const LABEL_ROW_PX = POINT_MARKER.labelPx + 3;
-/** A pair stacked last frame stays stacked until its labels are this far
- *  apart (CSS px) — the live point's jitter never toggles a row. */
+/** A label may move DOWN to a lower row only when that row is clear by this
+ *  much more than a row (CSS px, also sideways) — no row flips with jitter. */
 export const LABEL_UNSTACK_PX = 6;
+/** A label keeps its row while it stays this far from every placed label
+ *  (CSS px): the 13 px text and a pixel — no text ever overlaps, and the
+ *  jitter around a row's edge never moves it. */
+export const LABEL_HOLD_PX = POINT_MARKER.labelPx + 1;
+/** Room kept between two labels side by side (CSS px). */
+export const LABEL_GAP_X_PX = 4;
 /** A pin as its label needs it: its point on screen and its label's width (CSS px). */
 export interface LabelBox { x: number; y: number; w: number }
 
 /** Rows for the pins' labels (operator 2026-12-06: two labels over each
  *  other at the tool-change position — the control point under G49 parked
  *  on the stored G30 — were unreadable and flickered). `boxes` in draw rank
- *  (the later drawn on top; null = not shown): a pin whose label would cover
- *  an earlier pin's goes one row above it, so both stay readable. `held` =
- *  the pairs (`i:j`) stacked last frame: they stay stacked until their
- *  labels are LABEL_UNSTACK_PX apart. Pure. */
-export function labelRows(boxes: readonly (LabelBox | null)[], held: ReadonlySet<string>): { rows: number[]; stacked: Set<string> } {
+ *  (null = not shown). Each label is PLACED in turn against EVERY label
+ *  placed before it — the placed rectangles, never the pins' first positions
+ *  (Codex R594 MT-I97: a pin 15 px below another, lifted one row, stood 1 px
+ *  from it; a third label beside an already lifted one was not checked).
+ *  `prev` = the rows of the last frame. In order: a row below the previous
+ *  one that is clear by LABEL_UNSTACK_PX more than a row; else the previous
+ *  row while it keeps LABEL_HOLD_PX; else the lowest row clear by a row.
+ *  So every two labels side by side stay ≥ LABEL_HOLD_PX apart, and a row
+ *  changes only across a band of several px — never with jitter. Pure. */
+export function labelRows(boxes: readonly (LabelBox | null)[], prev: readonly number[]): number[] {
   const rows = boxes.map(() => 0);
-  const stacked = new Set<string>();
+  const placed: LabelBox[] = [];
+  const cap = 3 * boxes.length + 1;   // each placed label blocks at most three rows
   for (let j = 0; j < boxes.length; j++) {
     const b = boxes[j];
     if (!b) continue;
-    for (let i = 0; i < j; i++) {
-      const a = boxes[i];
-      if (!a) continue;
-      const key = `${i}:${j}`;
-      const m = held.has(key) ? LABEL_UNSTACK_PX : 0;
-      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + m && Math.abs(a.y - b.y) < LABEL_ROW_PX + m) {
-        stacked.add(key);
-        rows[j] = Math.max(rows[j]!, rows[i]! + 1);
-      }
-    }
+    const was = prev[j] ?? 0;
+    const clear = (r: number, needY: number, padX: number) => placed.every(p =>
+      Math.abs(p.x - b.x) >= (p.w + b.w) / 2 + LABEL_GAP_X_PX + padX
+      || Math.abs(p.y - (b.y - r * LABEL_ROW_PX)) >= needY);
+    let row = -1;
+    for (let r = 0; r < was && row < 0; r++)
+      if (clear(r, LABEL_ROW_PX + LABEL_UNSTACK_PX, LABEL_UNSTACK_PX)) row = r;
+    if (row < 0 && clear(was, LABEL_HOLD_PX, 0)) row = was;
+    if (row < 0) { row = 0; while (row < cap && !clear(row, LABEL_ROW_PX, 0)) row++; }
+    rows[j] = row;
+    placed.push({ x: b.x, y: b.y - row * LABEL_ROW_PX, w: b.w });
   }
-  return { rows, stacked };
+  return rows;
 }
