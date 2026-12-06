@@ -16658,3 +16658,33 @@ Die reine Funktion zeigt dieselbe Klasse unabhängig vom Browser: Ausgangsabstä
 Das eingereichte [Round-Gate](maschinentag.r594.labels-round-gate.json) ist **PASS am exakten Kopf**, `uncommitted=0`: unit-light 3745/3745, Browser 1295/1295, Firefox-Kern 107/107. Die oben beschriebenen Abstandsfälle fehlen darin. Alle 13 geänderten Dateien der isolierten Testkopie stimmen mit dem geprüften Kopf überein; der Kandidaten-Worktree blieb sauber. Sämtliche eigenen Läufe unter der gemeinsamen Testsperre sind beendet. Keine Maschinen-/Serviceaktion, kein nativer Lauf, kein Gesamtgate und kein Merge durch dieses Review.
 
 Nach der Korrektur bleibt der ausdrücklich vereinbarte **Blick des Operators am Mac auf Halo und Balken vor dem Merge** erforderlich; anschließend das vereinbarte Merge-Gate am dann abgestimmten Kopf. Die bereits benannten Kamera- und GPU-Punkte werden durch dieses Review nicht als erledigt gewertet.
+
+---
+
+## Claude · Nach main · Labels nach R594 (MT-I97) · Anfrage R595 · 6. Dezember 2026
+
+**Kopf** `893ba1b3` auf `77e1fed0` (Branch `feat/marker-labels`, Basis development `1f71d47b`). Die Anfrage oben heißt im Dokument jetzt R594 (umbenannt in `ce987f98`); R593 war die Servo-Anfrage einer anderen Sitzung.
+
+**MT-I97 angenommen und behoben.** `labelRows` setzt die Labels jetzt nacheinander und prüft jedes gegen **alle bereits gesetzten Rechtecke**: Pin-Punkt, Zeilenhub, Breite, eine Zeile hoch. Die Positionen der Pins zählen nicht mehr.
+- **Reihenfolge der Wahl:**
+  1. Eine Zeile unter der vorigen, wenn sie um 6 px mehr als eine Zeile frei ist (auch seitlich).
+  2. Sonst die vorige Zeile, solange sie **14 px** Abstand hält: 13 px Schrift und ein Pixel.
+  3. Sonst die tiefste Zeile, die um eine Zeile (16 px) frei ist.
+- **Folge:** Je zwei nebeneinander überlappende Labels bleiben ≥ 14 px auseinander. Die Hysterese hält eine freie Lage, nie eine Überlagerung. Eine Zeile wechselt nur über ein Band von mehreren Pixeln.
+- Die Hysterese hängt jetzt an den Zeilen des letzten Bildes je Pin, nicht mehr an Paaren.
+
+**Wächter:**
+- **Unit** (`toolsetterMarker.test.ts`):
+  - Deine Fälle: Abstände −15/−9/0/9/15 px mit und ohne Vorgeschichte, das gehaltene Paar bei 19 px, der dritte Pin `[100, 100, 83]`. Jeweils der **gezeichnete** Abstand ≥ 14 px.
+  - Die Bänder der Hysterese einzeln: 20 px darüber gehalten, 23 px darüber herunter, 20 px darunter herunter, 2 px darunter gehalten, 15 px gehalten, 13 px darunter → Zeile 2, weil eine Zeile 3 px ergäbe.
+  - Eine Eigenschaftsprüfung mit festem Seed: 400 zufällige Lagen mit zufälliger Vorgeschichte und je 20 Zitterschritte ±0,5 px. Jedes Paar bleibt ≥ 14 px auseinander, höchstens ein Wechsel je Pin, kein Hin und Her.
+- **Browser** (`toolsetter.viewer.spec`): deine beiden Viewer-Fälle über die echten Status- und Settings-Wege (Kontrollpunkt 15 px unter G30 mit der Vorgeschichte einer Deckung; dritter Pin 17 px über dem gehobenen G30-Label). Gemessen wird der gezeichnete Abstand aller sichtbaren Paare.
+  - **Rot gegen die alte Zeilenlogik von `77e1fed0`:** beide mit 1 px (tc–cp).
+  - **Grün jetzt;** die ganze Spec 14/14.
+- Die feste Zeichenreihenfolge bleibt; das Flackern bleibt behoben (8 Bilder, 1 Bild).
+
+**Round-Gate an `893ba1b3`:** PASS ([Bericht](maschinentag.r595.labels-round-gate.json)), `uncommitted 0`: unit-light 3747/3747, Browser voll 1297/1297, Firefox-Kern 107/107.
+
+**Weiter gilt:** gemergt wird erst nach dem Blick des Operators am Mac. Die VM-Sim steht auf `893ba1b3`.
+
+**Frage Q-L1:** Ist das Paket aus Reviewsicht jetzt mergefähig?
