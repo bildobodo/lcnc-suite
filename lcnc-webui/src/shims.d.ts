@@ -101,7 +101,8 @@ interface ViewerDiag {
   /** Main checks started; one running, one parked, a result on hand (E1). */
   getCollisionActivity?: () => { starts: number; busy: boolean; resumable: boolean; result: boolean; progress: number };
   getCollisionRange?: () => { fromCum: number; fromLine: number; empty?: true; boundary: number } | null;
-  getLabels?: () => { total: number; laidOut: number };
+  /** Every troika label and how many laid out; the marker labels' drawn colours (operator 2026-12-06). */
+  getLabels?: () => { total: number; laidOut: number; markers: { text: string; color: string; outline: string; width: string }[] };
   // Viewer contrast plan (R1/R2): each role's drawn material kind (the form
   // cue), width and opacity; the longest visible segment of a role on screen.
   getRoleMaterials?: () => { role: string; kind: string; widthPx: number | null; dashed: boolean; opacity: number; transparent: boolean }[];
