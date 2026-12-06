@@ -277,8 +277,9 @@ function onHoldPointerDown(e: PointerEvent) {
 function alignHoldFill(g: HoldGesture) {
   if (gesture !== g) return;
   const el = btnRef.value?.$el as HTMLElement | undefined;
+  // Btn.vue's style is scoped: the keyframes are `hold-fill-<scope hash>`
   const fill = el?.getAnimations?.({ subtree: true })
-    .find(a => (a as CSSAnimation).animationName === "hold-fill");
+    .find(a => (a as CSSAnimation).animationName?.startsWith("hold-fill"));
   if (fill) fill.startTime = g.startedAt;
 }
 
