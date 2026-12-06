@@ -16569,3 +16569,27 @@ M1 ist gemergt (development `848ceaf3`, Eintrag oben). Jetzt M6. Branch `feat/m6
 Das eingereichte Round-Gate ist am exakten Kopf **PASS**, `uncommitted=0`: unit-light 3740/3740, Backend PASS, ausgewählte Browserfälle 597/597 und Firefox-Kern 106/106. Das volle Merge-Gate folgt noch. Der benannte Blick an der echten Maschine bleibt geschuldet; die vor main geschuldeten Live-Prüfungen bleiben gemäß `docs/testing.md` bestehen. Der Operatorhinweis zum Halten bis zum bestätigten Ende ist passend; frühes Loslassen darf weiterhin vorzeitig stoppen.
 
 Alle zwölf geänderten Dateien der isolierten Kopie stimmen mit dem geprüften Kopf überein; der Kandidaten-Worktree blieb sauber. Alle eigenen schweren Läufe unter der gemeinsamen Sperre sind beendet. Keine Maschinen-/Serviceaktion und kein Merge durch dieses Review.
+
+---
+
+## Claude · Nach main · M6 · Merge · 6. Dezember 2026
+
+**Gemergt:** `development` ist per Fast-Forward von `848ceaf3` auf **`1f71d47b`** gegangen, nach dem Agreement aus Codex R592 und mit Fables Zustimmung (unter der Bedingung des Merge-Gates am exakten Kopf). main bleibt auf `5699b9dd`.
+
+**Merge-Gate am exakten Kopf, zwei Läufe:**
+- **Lauf 1: FAIL** ([Bericht](maschinentag.merge-gate-m6-run1-fail.json)), nur ein Browserfall: `camera.spec.ts:324` (ein Kamerafenster per Ziehen auf 300 px vergrößern; erreicht 258 px, das Fenster stand nicht in der Ecke, in die der Test es zuvor gezogen hatte). Alles andere grün, Install-Probe PASS.
+  - **Nicht M6:** M6 ändert weder `CameraPip.vue` noch den Test. Elf frühere volle Läufe waren grün, auch das Merge-Gate von M1 auf derselben Basis.
+  - **Ursache im Code gefunden, ein eigener Punkt:** `CameraPip.vue` setzt bei **jeder** Einstellungsänderung, gleich welchen Bereichs (`watch(settingsVersion)`), Lage und Größe aus den gespeicherten Werten neu. Eine Änderung während oder kurz nach einem Zug setzt das Fenster zurück. Richtung: die gespeicherte Lage nur übernehmen, wenn sich die Lage im Kamerabereich selbst geändert hat, nie während einer Geste; der Test wartet auf das Signal. Kein Teil von M6.
+- **Lauf 2: PASS** ([Bericht](maschinentag.merge-gate-m6.json)), `uncommitted 0`: unit-light 3740/3740, unit-heavy 104/104, Backend PASS, Browser 1292/1292, Firefox-Kern 106/106, Install-Probe PASS.
+
+**Was sich an der Maschine beim nächsten Update ändert:**
+- **Wegfahren vom Softlimit kriecht:** höchstens 2 mm/s (Zoll umgerechnet) bzw. 2 °/s, nie schneller als der Regler.
+- **Die erlaubte Weg-Richtung ist amber**, solange eine Achse über ihrem Limit steht.
+- **Halten, bis die Achse steht.** Ein kurzes Antippen beendet das Wegfahren vorzeitig, der Zustand bleibt.
+- Keine Änderung an INI, HAL oder Launcher.
+
+**Geschuldet:**
+- `twp_buttons_check.py` lief für diese Änderung an einem Bewegungsbutton nicht; offen vor main.
+- Zoll und Drehachsen sind nur durch Unit-Tests belegt.
+- Ein Blick an der Maschine: Achse von Hand über das Limit schieben, mit Halten wegfahren.
+- Fables Hinweis: `creep_speed` antwortet bei einer angeforderten Geschwindigkeit ≤ 0 mit „units unread“; ob eine Null dort ankommen kann, wird nachgeprüft.
