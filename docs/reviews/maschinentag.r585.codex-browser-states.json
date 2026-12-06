@@ -1,0 +1,40 @@
+{
+  "before": {
+    "drawn": "[\"/r585.ngc\",585,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+    "want": null,
+    "behind": false,
+    "stale": false,
+    "hold": "free",
+    "held": false,
+    "checkHeld": false,
+    "mode": "programmed",
+    "wantMode": "programmed",
+    "admission": "no parse"
+  },
+  "during": {
+    "drawn": "[\"/r585.ngc\",585,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+    "want": null,
+    "behind": false,
+    "stale": true,
+    "hold": "parsing",
+    "held": false,
+    "checkHeld": false,
+    "mode": "programmed",
+    "wantMode": "programmed",
+    "admission": null
+  },
+  "after": {
+    "drawn": "[\"/r585.ngc\",585,\"programmed\",[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0],0,[0,0,0,0,0,0,0,0,0],null]",
+    "want": null,
+    "behind": false,
+    "stale": false,
+    "hold": "after_parse",
+    "held": false,
+    "checkHeld": false,
+    "mode": "programmed",
+    "wantMode": "programmed",
+    "admission": "no parse"
+  },
+  "disabled": false,
+  "simChecked": true
+}

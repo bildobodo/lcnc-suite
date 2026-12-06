@@ -1,0 +1,65 @@
+
+Running 3 tests using 1 worker
+
+[1A[2K(node:1274828) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1274828) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/3] [e2e] › e2e/preview-failed.spec.ts:11:1 › a failed preview: the banner names the bound and the way out, the protocol has it once
+[1A[2K[2/3] [e2e] › e2e/preview-failed.spec.ts:31:1 › a running re-parse outranks the standing failure line
+[1A[2K[3/3] [e2e] › e2e/r585-review.spec.ts:7:1 › R585: failed refresh keeps old path stale and blocks simulation
+[1A[2K  1) [e2e] › e2e/r585-review.spec.ts:7:1 › R585: failed refresh keeps old path stale and blocks simulation 
+
+    Error: the failed refresh must not restore the old path as current
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      39 |   const simChecked = await sim.isChecked();
+      40 |   await info.attach('states',{body:JSON.stringify({before,during,after,disabled,simChecked},null,2),contentType:'application/json'});
+    > 41 |   expect.soft(after?.stale, 'the failed refresh must not restore the old path as current').toBe(true);
+         |                                                                                            ^
+      42 |   expect.soft(simChecked, 'the failure banner promises no preview or simulation').toBe(false);
+      43 | });
+      44 |
+        at /tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts:41:92
+
+    Error: the failure banner promises no preview or simulation
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      40 |   await info.attach('states',{body:JSON.stringify({before,during,after,disabled,simChecked},null,2),contentType:'application/json'});
+      41 |   expect.soft(after?.stale, 'the failed refresh must not restore the old path as current').toBe(true);
+    > 42 |   expect.soft(simChecked, 'the failure banner promises no preview or simulation').toBe(false);
+         |                                                                                   ^
+      43 | });
+      44 |
+        at /tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts:42:83
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../browser-results/r585-review-R585-failed-re-5b82f-stale-and-blocks-simulation-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../browser-results/r585-review-R585-failed-re-5b82f-stale-and-blocks-simulation-e2e/error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../browser-results/r585-review-R585-failed-re-5b82f-stale-and-blocks-simulation-e2e/trace.zip
+    Usage:
+
+        npx playwright show-trace ../../browser-results/r585-review-R585-failed-re-5b82f-stale-and-blocks-simulation-e2e/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r585-review.spec.ts:7:1 › R585: failed refresh keeps old path stale and blocks simulation 
+  2 passed (6.3s)

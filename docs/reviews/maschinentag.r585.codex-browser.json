@@ -1,0 +1,244 @@
+{
+  "config": {
+    "configFile": "/tmp/r585-review/tree/lcnc-webui/r585.config.ts",
+    "rootDir": "/tmp/r585-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "1274797-1796514986880",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r585-review/browser-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "1274797-1796514986880",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r585-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/(r585-review|preview-failed)\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r585-review/browser.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "preview-failed.spec.ts",
+      "file": "preview-failed.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a failed preview: the banner names the bound and the way out, the protocol has it once",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1723,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T23:56:27.263Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-39a92df91e63ade47c9f",
+          "file": "preview-failed.spec.ts",
+          "line": 11,
+          "column": 1
+        },
+        {
+          "title": "a running re-parse outranks the standing failure line",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1493,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T23:56:29.088Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-75920898b72d9b9cba74",
+          "file": "preview-failed.spec.ts",
+          "line": 31,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "r585-review.spec.ts",
+      "file": "r585-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R585: failed refresh keeps old path stale and blocks simulation",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 2330,
+                  "error": {
+                    "message": "Error: the failed refresh must not restore the old path as current\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                    "stack": "Error: the failed refresh must not restore the old path as current\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at /tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts:41:92",
+                    "location": {
+                      "file": "/tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts",
+                      "column": 92,
+                      "line": 41
+                    },
+                    "snippet": "  39 |   const simChecked = await sim.isChecked();\n  40 |   await info.attach('states',{body:JSON.stringify({before,during,after,disabled,simChecked},null,2),contentType:'application/json'});\n> 41 |   expect.soft(after?.stale, 'the failed refresh must not restore the old path as current').toBe(true);\n     |                                                                                            ^\n  42 |   expect.soft(simChecked, 'the failure banner promises no preview or simulation').toBe(false);\n  43 | });\n  44 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts",
+                        "column": 92,
+                        "line": 41
+                      },
+                      "message": "Error: the failed refresh must not restore the old path as current\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  39 |   const simChecked = await sim.isChecked();\n  40 |   await info.attach('states',{body:JSON.stringify({before,during,after,disabled,simChecked},null,2),contentType:'application/json'});\n> 41 |   expect.soft(after?.stale, 'the failed refresh must not restore the old path as current').toBe(true);\n     |                                                                                            ^\n  42 |   expect.soft(simChecked, 'the failure banner promises no preview or simulation').toBe(false);\n  43 | });\n  44 |\n    at /tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts:41:92"
+                    },
+                    {
+                      "location": {
+                        "file": "/tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts",
+                        "column": 83,
+                        "line": 42
+                      },
+                      "message": "Error: the failure banner promises no preview or simulation\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mfalse\u001b[39m\nReceived: \u001b[31mtrue\u001b[39m\n\n  40 |   await info.attach('states',{body:JSON.stringify({before,during,after,disabled,simChecked},null,2),contentType:'application/json'});\n  41 |   expect.soft(after?.stale, 'the failed refresh must not restore the old path as current').toBe(true);\n> 42 |   expect.soft(simChecked, 'the failure banner promises no preview or simulation').toBe(false);\n     |                                                                                   ^\n  43 | });\n  44 |\n    at /tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts:42:83"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T23:56:30.625Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "states",
+                      "contentType": "application/json",
+                      "body": "ewogICJiZWZvcmUiOiB7CiAgICAiZHJhd24iOiAiW1wiL3I1ODUubmdjXCIsNTg1LFwicHJvZ3JhbW1lZFwiLFswLDAsMCwwLDAsMCwwLDAsMF0sWzAsMCwwLDAsMCwwLDAsMCwwXSwwLFswLDAsMCwwLDAsMCwwLDAsMF0sbnVsbF0iLAogICAgIndhbnQiOiBudWxsLAogICAgImJlaGluZCI6IGZhbHNlLAogICAgInN0YWxlIjogZmFsc2UsCiAgICAiaG9sZCI6ICJmcmVlIiwKICAgICJoZWxkIjogZmFsc2UsCiAgICAiY2hlY2tIZWxkIjogZmFsc2UsCiAgICAibW9kZSI6ICJwcm9ncmFtbWVkIiwKICAgICJ3YW50TW9kZSI6ICJwcm9ncmFtbWVkIiwKICAgICJhZG1pc3Npb24iOiAibm8gcGFyc2UiCiAgfSwKICAiZHVyaW5nIjogewogICAgImRyYXduIjogIltcIi9yNTg1Lm5nY1wiLDU4NSxcInByb2dyYW1tZWRcIixbMCwwLDAsMCwwLDAsMCwwLDBdLFswLDAsMCwwLDAsMCwwLDAsMF0sMCxbMCwwLDAsMCwwLDAsMCwwLDBdLG51bGxdIiwKICAgICJ3YW50IjogbnVsbCwKICAgICJiZWhpbmQiOiBmYWxzZSwKICAgICJzdGFsZSI6IHRydWUsCiAgICAiaG9sZCI6ICJwYXJzaW5nIiwKICAgICJoZWxkIjogZmFsc2UsCiAgICAiY2hlY2tIZWxkIjogZmFsc2UsCiAgICAibW9kZSI6ICJwcm9ncmFtbWVkIiwKICAgICJ3YW50TW9kZSI6ICJwcm9ncmFtbWVkIiwKICAgICJhZG1pc3Npb24iOiBudWxsCiAgfSwKICAiYWZ0ZXIiOiB7CiAgICAiZHJhd24iOiAiW1wiL3I1ODUubmdjXCIsNTg1LFwicHJvZ3JhbW1lZFwiLFswLDAsMCwwLDAsMCwwLDAsMF0sWzAsMCwwLDAsMCwwLDAsMCwwXSwwLFswLDAsMCwwLDAsMCwwLDAsMF0sbnVsbF0iLAogICAgIndhbnQiOiBudWxsLAogICAgImJlaGluZCI6IGZhbHNlLAogICAgInN0YWxlIjogZmFsc2UsCiAgICAiaG9sZCI6ICJhZnRlcl9wYXJzZSIsCiAgICAiaGVsZCI6IGZhbHNlLAogICAgImNoZWNrSGVsZCI6IGZhbHNlLAogICAgIm1vZGUiOiAicHJvZ3JhbW1lZCIsCiAgICAid2FudE1vZGUiOiAicHJvZ3JhbW1lZCIsCiAgICAiYWRtaXNzaW9uIjogIm5vIHBhcnNlIgogIH0sCiAgImRpc2FibGVkIjogZmFsc2UsCiAgInNpbUNoZWNrZWQiOiB0cnVlCn0="
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/tmp/r585-review/browser-results/r585-review-R585-failed-re-5b82f-stale-and-blocks-simulation-e2e/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/tmp/r585-review/browser-results/r585-review-R585-failed-re-5b82f-stale-and-blocks-simulation-e2e/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r585-review/browser-results/r585-review-R585-failed-re-5b82f-stale-and-blocks-simulation-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r585-review/tree/lcnc-webui/e2e/r585-review.spec.ts",
+                    "column": 92,
+                    "line": 41
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "79ab2a10e70cb3e60d0e-50d6e20aa044f51ec4b5",
+          "file": "r585-review.spec.ts",
+          "line": 7,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-05T23:56:26.882Z",
+    "duration": 6296.1759999999995,
+    "expected": 2,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

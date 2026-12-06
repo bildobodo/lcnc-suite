@@ -1,0 +1,150 @@
+{
+  "request": "R585",
+  "base": "8abea8321cc6e2bf8fef373551c50d4f1fe209f5",
+  "head": "d0a71a85055e8d13982387b84a48b8eefb8b16c3",
+  "review_document_head_at_start": "ea0da035dcb53af864bcd4157826e90758720484",
+  "verdict": "findings",
+  "findings": [
+    "MT-I93",
+    "MT-I94",
+    "MT-I95",
+    "MT-I96"
+  ],
+  "checked_files": [
+    {
+      "path": "CLAUDE.md",
+      "sha256": "0035550cec6ae80ec170447b010c714f70d3457e80d17f457a3820b35d09f727",
+      "copy_matches_head": true
+    },
+    {
+      "path": "docs/architecture/scrub-and-run.md",
+      "sha256": "a7e3ef411ffc535e96a5ea53a67db423b02ba366c882a3d99b944e40a878b062",
+      "copy_matches_head": true
+    },
+    {
+      "path": "docs/decisions.md",
+      "sha256": "ca411da97550f9e5c69539703cea18ef0808699280e3e27549a40efff4e6a6fc",
+      "copy_matches_head": true
+    },
+    {
+      "path": "docs/inventory/funktionen.md",
+      "sha256": "c7ff2d9401c37e34913c39eaf9c0f2077fba6b43603c7046f883c30b665f555d",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-gateway/bulk_pipeline.py",
+      "sha256": "fbf653426aa1d2a46099177e0aec66462f189ef26922638045951484b65ca0bd",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "sha256": "a4837575c7e6ab8b2a113380aa2b9822e9764f66249e859b93ebe59f37cc0c5f",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-gateway/gcode_canon.py",
+      "sha256": "177349d4a89b4d429431d4b3f11b9309a841af04528460b3f1a8135ba34505bc",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-gateway/gcode_parse_worker.py",
+      "sha256": "ee3927ff6e7742d326e3b586da20bfc85bfde162416b54d6daacdd9bccc79b2c",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-gateway/native_start_probe.py",
+      "sha256": "119f1683fa92b99236cc19dbc20d82c5c76827ce4dae2b3583950a5891a5268d",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-gateway/test_bulk_pipeline.py",
+      "sha256": "b66fb1a0e633cb2ca115ae379db42ed5ee81f0b43a0ad57d0c5f6ea65a527277",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-gateway/test_parse_witness.py",
+      "sha256": "679519cafc39fe59e9551190583db046db5f00c185e755151b1dfcb8a8d1c806",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-gateway/ws_fanout.py",
+      "sha256": "9adec64e908891ab8527e71e481717f7dd1f713df9b6df9e9da092597ba4d89c",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-webui/e2e/preview-failed.spec.ts",
+      "sha256": "a992f095ab8dbdb3d801ade1d8b8a1602094f3d9242acc1fee76436c24dfe775",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-webui/src/App.vue",
+      "sha256": "357311c8aa176daddda860203209003534ec2c85d21bcd5dbeefe86205ced014",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-webui/src/lcncWs.exports.test.ts",
+      "sha256": "d52927c6f6e82ecc26a09db274fbc25e4702e6d1e6d7718f753b770fdf4fa517",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-webui/src/lcncWs.ts",
+      "sha256": "143860450a730297a521dc7f840c1f6967cba77380e60cf5d1526c5cf4342ea9",
+      "copy_matches_head": true
+    },
+    {
+      "path": "lcnc-webui/src/ws/statusStore.ts",
+      "sha256": "412fcc4a099fe3ab9ece2923ef3251503a8bbb60dc621d39caf6bac00b2f832d",
+      "copy_matches_head": true
+    },
+    {
+      "path": "scripts/inventory/atoms.py.json",
+      "sha256": "663fc158ae803059e31a465c7f0d9176fc031b2515a8c4a50c67ab577da54e9d",
+      "copy_matches_head": true
+    },
+    {
+      "path": "scripts/inventory/functions.json",
+      "sha256": "d2230a31ec3a2ff798c18afb7548dd603fb35eaca338a24425d2ee9f4029f86b",
+      "copy_matches_head": true
+    },
+    {
+      "path": "scripts/test_select/rules.py",
+      "sha256": "2c409a534885da4f32d5c2a60ee58602bf2ee5e2f419efa35102c4d11abd4578",
+      "copy_matches_head": true
+    }
+  ],
+  "backend": {
+    "name": "pytest",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "130",
+    "time": "24.470",
+    "timestamp": "2026-12-06T00:50:13.400405+01:00",
+    "hostname": "debian"
+  },
+  "browser": {
+    "startTime": "2026-12-05T23:56:26.882Z",
+    "duration": 6296.1759999999995,
+    "expected": 2,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "browser_harness_corrections": [
+    "First launch had no mock-events parent directory: three setup errors, not product verdicts; directory added.",
+    "First product probe used full path in preview_refresh.file; corrected to gateway basename, added hold=parsing assertion; both behavioral failures remain."
+  ],
+  "world_probe": {
+    "scope": "Native OFFLINE interpreter with native_start_probe fake STAT, private tool/INI/var files and linuxcnc.command refusal. No live STAT/NML or machine commands.",
+    "negative": "Actual candidate run_witnessed, phase reporter and parse; observer merely logs real inverse-kinematics sample counts. Standard stall_s=60, seg_cap=1500000, quiet_ticks=120.",
+    "positive": "Same 160000-segment finite program, same watchdog: R585_WITNESS_SAMPLES=1 additionally increments the existing progress counter every 100000 actual inverse samples. No heartbeat or altered deadline.",
+    "plane": "Not measured; TCP case is not a Plane-mode acceptance."
+  },
+  "gate": {
+    "claude_round_gate": "FAIL at b5e8991e; no waiver granted for G1",
+    "codex_full_gate": false,
+    "merge": false
+  },
+  "heavy_work": "All builds, browser, offline tests and probes held repository heavy_lock; sessions ended.",
+  "remaining": "Four findings, worst post-phase/Plane coverage, exact final gate; N100 measurement remains explicitly owed."
+}

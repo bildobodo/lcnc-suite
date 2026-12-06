@@ -1,0 +1,281 @@
+{
+  "config": {
+    "configFile": "/tmp/r585-review/tree/lcnc-webui/r585.config.ts",
+    "rootDir": "/tmp/r585-review/tree/lcnc-webui/e2e",
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "1267593-1796514682094",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r585-review/browser-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "1267593-1796514682094",
+          "actualWorkers": 1
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/tmp/r585-review/tree/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/(r585-review|preview-failed)\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/tmp/r585-review/browser.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "preview-failed.spec.ts",
+      "file": "preview-failed.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a failed preview: the banner names the bound and the way out, the protocol has it once",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r585-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r585-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T23:51:22.557Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r585-review/browser-results/preview-failed-a-failed-pr-f1799-ut-the-protocol-has-it-once-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-39a92df91e63ade47c9f",
+          "file": "preview-failed.spec.ts",
+          "line": 11,
+          "column": 1
+        },
+        {
+          "title": "a running re-parse outranks the standing failure line",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r585-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r585-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T23:51:22.863Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r585-review/browser-results/preview-failed-a-running-r-ef3dc-s-the-standing-failure-line-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "935dee0029c006f06dff-75920898b72d9b9cba74",
+          "file": "preview-failed.spec.ts",
+          "line": 31,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "r585-review.spec.ts",
+      "file": "r585-review.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "R585: failed refresh keeps old path stale and blocks simulation",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e",
+              "projectName": "e2e",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'",
+                    "stack": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n    at logEvent (/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r585-review/tree/lcnc-webui/e2e/test.ts:224:5)",
+                    "location": {
+                      "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                      "column": 3,
+                      "line": 36
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mmockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                        "column": 3,
+                        "line": 36
+                      },
+                      "message": "Error: ENOENT: no such file or directory, open '/tmp/r585-review/tree/lcnc-webui/test-results/mock-events.jsonl'\n\n   at mockFixture.ts:36\n\n  34 | export function logEvent(e: MockEvent): void {\n  35 |   if (!EVENTS) return;\n> 36 |   appendFileSync(EVENTS, JSON.stringify({ t: Date.now(), run: RUN, pid: process.pid, ...e }) + \"\\n\");\n     |   ^\n  37 | }\n  38 |\n  39 | export interface MockHandle {\n    at logEvent (/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts:36:3)\n    at Object.base.extend.browserPin.scope (/tmp/r585-review/tree/lcnc-webui/e2e/test.ts:224:5)"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-05T23:51:23.216Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/tmp/r585-review/browser-results/r585-review-R585-failed-re-5b82f-stale-and-blocks-simulation-e2e/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/tmp/r585-review/tree/lcnc-webui/e2e/mockFixture.ts",
+                    "column": 3,
+                    "line": 36
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "79ab2a10e70cb3e60d0e-50d6e20aa044f51ec4b5",
+          "file": "r585-review.spec.ts",
+          "line": 7,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-05T23:51:22.097Z",
+    "duration": 1184.637,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 3,
+    "flaky": 0
+  }
+}

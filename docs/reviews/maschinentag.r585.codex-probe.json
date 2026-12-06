@@ -1,0 +1,81 @@
+{
+  "head": "d0a71a85",
+  "live_controller": false,
+  "silent_control": {
+    "raised": "ParseStalled",
+    "silent_s": 0.20173704298213124,
+    "elapsed_s": 0.20315238228067756,
+    "stall_s": 0.2
+  },
+  "witness_eof": {
+    "returned": 0,
+    "elapsed_s": 1.5083613977767527,
+    "stall_s": 0.2
+  },
+  "failed_spawn_fds": {
+    "before": 5,
+    "after": 13,
+    "attempts": 8
+  },
+  "memory": [
+    {
+      "gib": 2,
+      "cap": 1500000,
+      "modeled_peak_bytes": 2400000000,
+      "half_ram_bytes": 1073741824,
+      "fits_budget": false,
+      "fits_all_ram": false
+    },
+    {
+      "gib": 4,
+      "cap": 1500000,
+      "modeled_peak_bytes": 2400000000,
+      "half_ram_bytes": 2147483648,
+      "fits_budget": false,
+      "fits_all_ram": true
+    },
+    {
+      "gib": 8,
+      "cap": 2684354,
+      "modeled_peak_bytes": 4294966400,
+      "half_ram_bytes": 4294967296,
+      "fits_budget": true,
+      "fits_all_ram": true
+    },
+    {
+      "gib": 20,
+      "cap": 6710886,
+      "modeled_peak_bytes": 10737417600,
+      "half_ram_bytes": 10737418240,
+      "fits_budget": true,
+      "fits_all_ram": true
+    }
+  ],
+  "spawn_failure_cache": {
+    "attempts": 3,
+    "failed_attempt": null,
+    "trace": [
+      {
+        "level": "warn",
+        "job": 1,
+        "file": "/tmp/tmpf5me1qbe/big.ngc",
+        "exc": "OSError",
+        "msg": "synthetic spawn/resource error"
+      },
+      {
+        "level": "warn",
+        "job": 2,
+        "file": "/tmp/tmpf5me1qbe/big.ngc",
+        "exc": "OSError",
+        "msg": "synthetic spawn/resource error"
+      },
+      {
+        "level": "warn",
+        "job": 3,
+        "file": "/tmp/tmpf5me1qbe/big.ngc",
+        "exc": "OSError",
+        "msg": "synthetic spawn/resource error"
+      }
+    ]
+  }
+}
