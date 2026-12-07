@@ -1,0 +1,342 @@
+{
+  "review": "R604",
+  "dataset": "/home/cnc/claude-work/atb/s1/analysis-82ae423.json",
+  "dataset_sha256": "389340f6695978cbcb7904584168a5103edb61fbd4544a5c6557474e84c58602",
+  "dataset_code_commit": "82ae423",
+  "dataset_code_dirty": false,
+  "source_checks": {
+    "analyze.py": {
+      "sha256": "adb08037ecba3f618741cfce52a7f23b5a2fc50114a5aa4f0af84c0ccd9044c6",
+      "matches": true
+    },
+    "reanalyze.py": {
+      "sha256": "d7b71aa24d2b47142f9b44f48313fa968ff6df924e0be71a38178f61fe42f9c1",
+      "matches": true
+    },
+    "bench.py": {
+      "sha256": "bfa844a4d46b11379801146e40768cfc991187149398e846a2bbad9804cf078b",
+      "matches": true
+    },
+    "loopmodel.py": {
+      "sha256": "9227e3dfe6deee86c7a2697c6a316f9491349514af642547f40d464509738692",
+      "matches": true
+    },
+    "metrics.py": {
+      "sha256": "8880eddf56fe973f15ffa096cf7368066f0b0e72ab0f30e29e5b2d2416453338",
+      "matches": true
+    }
+  },
+  "session_sha_matches": true,
+  "raw_inputs_sha256": {
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/result.json": "0ac8dd7be76411a8ac74c5e96663ec38db9fb5758b8e441a9ef0a29b72532d87",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/columns.json": "d52835754db506b125a0ca42e36ec8abfdf9b187e009fe8f0b030dc52d23741b",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/00_x_standard.txt": "14211931e77fe17d8c6c9703ccd47efba2a4f6f0fd7d8a1a18f2d02f951a21d1",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/01_x_standard.txt": "87ba5eb91efa5651bd61bc05b19db6f923323fa34d67201669545b2797829ce6",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/02_x_standard.txt": "4eb942988d914b8361e8007e448e63704704d8ed38f0199f123c19d0583130af",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/03_x_check.txt": "8fbbbcd2dbb8341c16e3dfc7bc376507bd41e63c2667e1ff56aa9d58eb05f712",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/result.json": "60eca223f113f569b5eacb466871c1e1d4edb848626f1149d0dc9dcaaee5c8cf",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/columns.json": "d52835754db506b125a0ca42e36ec8abfdf9b187e009fe8f0b030dc52d23741b",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/00_x_standard.txt": "125c04c7c525c5803cc979071f678f19824bb3e818dc2a2c5d7864e8674a7b0c",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/01_x_standard.txt": "8de82f21374f16a8a090fe7d4e7bf63a209bba455bb0fd73fd9eba19b26128cf",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/02_x_standard.txt": "449916004af87b17df5dbeb3c28951c5dcb44a9fbf1a606ba4287ca910c84704",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/03_x_check.txt": "c538b3e859cccd542fe6fff78b90b2a8a15cc5765d31e08897f2b12b7fb99386"
+  },
+  "worlds": {
+    "multiplier": {
+      "A5_recomputed": {
+        "model": {
+          "ntaps": 120,
+          "fit_on": [
+            "x_standard.ngc",
+            "x_standard.ngc",
+            "x_standard.ngc"
+          ]
+        },
+        "dc_gain": 0.9996752267265371,
+        "dead_cycles": 1,
+        "rise_10_90_ms": 4.0,
+        "overshoot_pct": 7.9105930163557465,
+        "bandwidth_hz": 78.7009252313078,
+        "check": {
+          "speed_rms_mm_s": 27.95590846210318,
+          "pred_err_rms_mm_s": 0.08725069694698726,
+          "pred_err_max_mm_s": 0.7173583617288444,
+          "pred_err_ratio": 0.003121010968585179
+        },
+        "repetitions": {
+          "bandwidth_hz": [
+            79.19504876219054,
+            78.45386346586645,
+            78.45386346586645
+          ],
+          "overshoot_pct": [
+            8.06868758571598,
+            7.831668323933327,
+            7.8315643554586645
+          ]
+        },
+        "taps_sensitivity": {
+          "60": {
+            "bandwidth_hz": 82.15978994748686,
+            "overshoot_pct": 13.178547218590703
+          },
+          "200": {
+            "bandwidth_hz": 76.84796199049761,
+            "overshoot_pct": 8.169433625589766
+          }
+        },
+        "ripple": {
+          "stand": {
+            "rms_pct": 0.1103111950664973,
+            "peak_pct": 0.6427270314159294,
+            "segments": 26,
+            "samples": 14236,
+            "window": "stand: from 0.1 s after the stop; const: from 50 ms after the acceleration",
+            "resolution_pct": 0.1
+          },
+          "const": {
+            "rms_pct": 0.005174099407801833,
+            "peak_pct": 0.1006360156732896,
+            "segments": 22,
+            "samples": 36488,
+            "window": "stand: from 0.1 s after the stop; const: from 50 ms after the acceleration",
+            "resolution_pct": 0.1
+          }
+        }
+      },
+      "equals_dataset": true,
+      "input_quality": [
+        {
+          "samples": 16721,
+          "gaps": 0,
+          "overrun_lines": 0,
+          "leading_overrun_lines": 0,
+          "sampler_overruns": 0,
+          "tags": [
+            0,
+            16720
+          ],
+          "valid": true
+        },
+        {
+          "samples": 16698,
+          "gaps": 0,
+          "overrun_lines": 0,
+          "leading_overrun_lines": 1,
+          "sampler_overruns": 0,
+          "tags": [
+            16721,
+            33418
+          ],
+          "valid": true
+        },
+        {
+          "samples": 16729,
+          "gaps": 0,
+          "overrun_lines": 0,
+          "leading_overrun_lines": 1,
+          "sampler_overruns": 0,
+          "tags": [
+            33419,
+            50147
+          ],
+          "valid": true
+        },
+        {
+          "samples": 8300,
+          "gaps": 0,
+          "overrun_lines": 0,
+          "leading_overrun_lines": 1,
+          "sampler_overruns": 0,
+          "tags": [
+            50148,
+            58447
+          ],
+          "valid": true
+        }
+      ],
+      "FIR_illustration_not_physical_claim": {
+        "fitted": {
+          "properties": {
+            "dc_gain": 0.9996752267265371,
+            "dead_cycles": 1,
+            "rise_10_90_ms": 4.0,
+            "overshoot_pct": 7.9105930163557465,
+            "bandwidth_hz": 78.7009252313078
+          },
+          "check_speed_rms_mm_s": 27.95590846210318,
+          "check_residual_rms_mm_s": 0.08725069694698726,
+          "check_residual_ratio": 0.003121010968585179,
+          "check_residual_peak_mm_s": 0.7173583617288444
+        },
+        "illustrative_perturbation": {
+          "properties": {
+            "dc_gain": 0.9996752267265375,
+            "dead_cycles": 1,
+            "rise_10_90_ms": 0.0,
+            "overshoot_pct": 32.124838853544404,
+            "bandwidth_hz": 76.35383845961489
+          },
+          "check_speed_rms_mm_s": 27.95590846210318,
+          "check_residual_rms_mm_s": 0.09589643518350013,
+          "check_residual_ratio": 0.003430274330505003,
+          "check_residual_peak_mm_s": 1.05789513827286
+        }
+      }
+    },
+    "true_ratio": {
+      "A5_recomputed": {
+        "model": {
+          "ntaps": 120,
+          "fit_on": [
+            "x_standard.ngc",
+            "x_standard.ngc",
+            "x_standard.ngc"
+          ]
+        },
+        "dc_gain": 0.9999290024441073,
+        "dead_cycles": 1,
+        "rise_10_90_ms": 14.0,
+        "overshoot_pct": 14.938630102228764,
+        "bandwidth_hz": 25.335583895973993,
+        "check": {
+          "speed_rms_mm_s": 28.085430250984633,
+          "pred_err_rms_mm_s": 0.45014187588627647,
+          "pred_err_max_mm_s": 4.332415819790291,
+          "pred_err_ratio": 0.01602759408930526
+        },
+        "repetitions": {
+          "bandwidth_hz": [
+            26.076769192298073,
+            24.964991247811952,
+            24.964991247811952
+          ],
+          "overshoot_pct": [
+            14.689385466417622,
+            15.063466737141903,
+            15.072229012463396
+          ]
+        },
+        "taps_sensitivity": {
+          "60": {
+            "bandwidth_hz": 29.16504126031508,
+            "overshoot_pct": 55.370358562806935
+          },
+          "200": {
+            "bandwidth_hz": 25.459114778694673,
+            "overshoot_pct": 14.155422221743866
+          }
+        },
+        "ripple": {
+          "stand": {
+            "rms_pct": 0.6907212898611212,
+            "peak_pct": 3.197826091251519,
+            "segments": 26,
+            "samples": 14220,
+            "window": "stand: from 0.1 s after the stop; const: from 50 ms after the acceleration",
+            "resolution_pct": 0.1
+          },
+          "const": {
+            "rms_pct": 0.03153958397924664,
+            "peak_pct": 0.36208238503937057,
+            "segments": 22,
+            "samples": 36488,
+            "window": "stand: from 0.1 s after the stop; const: from 50 ms after the acceleration",
+            "resolution_pct": 0.1
+          }
+        }
+      },
+      "equals_dataset": true,
+      "input_quality": [
+        {
+          "samples": 16693,
+          "gaps": 0,
+          "overrun_lines": 0,
+          "leading_overrun_lines": 0,
+          "sampler_overruns": 0,
+          "tags": [
+            0,
+            16692
+          ],
+          "valid": true
+        },
+        {
+          "samples": 16730,
+          "gaps": 0,
+          "overrun_lines": 0,
+          "leading_overrun_lines": 1,
+          "sampler_overruns": 0,
+          "tags": [
+            16693,
+            33422
+          ],
+          "valid": true
+        },
+        {
+          "samples": 16705,
+          "gaps": 0,
+          "overrun_lines": 0,
+          "leading_overrun_lines": 1,
+          "sampler_overruns": 0,
+          "tags": [
+            33423,
+            50127
+          ],
+          "valid": true
+        },
+        {
+          "samples": 8304,
+          "gaps": 0,
+          "overrun_lines": 0,
+          "leading_overrun_lines": 1,
+          "sampler_overruns": 0,
+          "tags": [
+            50128,
+            58431
+          ],
+          "valid": true
+        }
+      ],
+      "FIR_illustration_not_physical_claim": {
+        "fitted": {
+          "properties": {
+            "dc_gain": 0.9999290024441073,
+            "dead_cycles": 1,
+            "rise_10_90_ms": 14.0,
+            "overshoot_pct": 14.938630102228764,
+            "bandwidth_hz": 25.335583895973993
+          },
+          "check_speed_rms_mm_s": 28.085430250984633,
+          "check_residual_rms_mm_s": 0.45014187588627647,
+          "check_residual_ratio": 0.01602759408930526,
+          "check_residual_peak_mm_s": 4.332415819790291
+        },
+        "illustrative_perturbation": {
+          "properties": {
+            "dc_gain": 0.9999290024441073,
+            "dead_cycles": 1,
+            "rise_10_90_ms": 0.0,
+            "overshoot_pct": 27.62723775928451,
+            "bandwidth_hz": 25.088522130532635
+          },
+          "check_speed_rms_mm_s": 28.085430250984633,
+          "check_residual_rms_mm_s": 0.4507340816413652,
+          "check_residual_ratio": 0.016048679960157033,
+          "check_residual_peak_mm_s": 4.330716319790292
+        }
+      }
+    }
+  },
+  "synthetic_Q_AT_7_counterexample": {
+    "samples": 1000,
+    "phase_duration_s": 1,
+    "measured_rms_um": 1.5811388300841898,
+    "residual_rms_um": 1.5811388300841898,
+    "measured_peak_um": 50.0,
+    "residual_peak_um": 50.0,
+    "rms_below_2_um": true,
+    "relative_rms_pass": false,
+    "relative_peak_pass": false,
+    "required_outcome": "reject; low RMS must not waive peak check"
+  }
+}

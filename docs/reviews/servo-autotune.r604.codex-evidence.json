@@ -1,0 +1,36 @@
+{
+  "review": "R604",
+  "verdict": "findings",
+  "scope": {
+    "base": "3ffead61",
+    "head": "f3544fc02f50d8808cd2959ec667bd8bc952a15b",
+    "file": "docs/reviews/servo-autotune.plan.md",
+    "reviewed_plan_sha256": "2af4feb575b9185e57a6efcefa5b9e6884fd490bae2ec7fc26f5cf5a2cb2e2df"
+  },
+  "sources": {
+    "analysis_code": "82ae423",
+    "report": "bc0f658",
+    "authorized_cleanup_FF1_change": "46ed0a078508e41e9eacea0bdff8efbf63bd46cd"
+  },
+  "checks": {
+    "mode": "read-only offline; no machine/HAL/NML/VM; no heavy lock",
+    "dataset_sources_and_session_hashes": "all match",
+    "A5_X_both_worlds": "reproduced exactly",
+    "Q_AT_7_spike": "synthetic counterexample: 50 um peak, 1.581 um RMS",
+    "FIR_perturbation": "sensitivity illustration only; not a validated alternative physical plant"
+  },
+  "conclusions": {
+    "AT603-02": "closed",
+    "AT603-01": "remaining: positive admission must establish excited/supported frequency range and uncertainty",
+    "AT604-01": "RMS floor cannot waive independent peak limit; explicit AND contract required",
+    "A3": "agreed as operator-authorized combined cleanup transition and prediction test, not independent causal separation",
+    "B": "direction supported; active stage needs its own review"
+  },
+  "sha256": {
+    "/home/cnc/lcnc-suite/docs/reviews/servo-autotune.r604.codex-probe.py": "98e0fec02381d4be9b5b253c64a6c25c533805b035dc304dff2c4798ad5de7f7",
+    "/home/cnc/lcnc-suite/docs/reviews/servo-autotune.r604.codex-probe.json": "5eaf401bc66879a85632ab1978e9d04facda23d332a427fe35b098b12bb54ee5",
+    "/home/cnc/claude-work/atb/s1/analysis-82ae423.json": "389340f6695978cbcb7904584168a5103edb61fbd4544a5c6557474e84c58602",
+    "/home/cnc/claude-work/machine-config/milling-machine/tuning/bench/ERGEBNISSE-2026-12-07.md": "40583dae552c3ec28600b5b1474c869b8b3b04a4b572e83ac8b5e54d0908f723",
+    "/home/cnc/claude-work/machine-config/milling-machine/tuning/bench/reanalyze.py": "d7b71aa24d2b47142f9b44f48313fa968ff6df924e0be71a38178f61fe42f9c1"
+  }
+}
