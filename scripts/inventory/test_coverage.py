@@ -374,6 +374,26 @@ def test_the_listing_bounds_the_results_and_every_record_is_this_runs(tmp_path):
     assert not [e for e in errs("g", **ran("e2e", T1)) if any(w in e for w in IDENTITY)]
 
 
+def test_the_chromium_run_groups_e2e_and_its_serial_tail_and_nothing_else(tmp_path):
+    """G1 (Codex R596/R597): the collision check's phase proofs run in the tail
+    project "e2e-alone" — in the SAME listing, report and replay as "e2e". Its
+    tests are the Chromium run's; any other project stays an error."""
+    def tail(project: str) -> dict:
+        lst, rep = pw("e2e", T1, listing=True), pw("e2e", T1)
+        for d in (lst, rep):
+            d["suites"][0]["specs"][0]["tests"][0]["projectName"] = project
+        return {"list-run.json": lst, "playwright.json": rep}
+    def sent(c: dict):
+        return _fn(c, "F-TOUCHOFF")["triggered"]["commands"]["touchoff"]["e2e"]
+    sends = {"per_attempt": {ATT: {"touchoff": 1}}}
+    c = _run_with(tmp_path / "tail", **tail("e2e-alone"), **{"replay.json": replay("e2e", att("e2e-alone"), **sends)})
+    assert _identity_errors(c) == [] and not [e for e in c["errors"] if "is no listed test" in e]
+    assert sent(c) == {"touchoff": 1}                     # a tail attempt counts as the Chromium run's
+    c = _run_with(tmp_path / "other", **tail("e2e-other"), **{"replay.json": replay("e2e", att("e2e-other"), **sends)})
+    assert any("is of project 'e2e-other', not e2e / e2e-alone" in e for e in c["errors"])
+    assert sent(c) == "not sent"
+
+
 def test_without_the_gate_s_ids_each_listing_s_own_run_is_the_reference(tmp_path):
     """A run judged after the fact (coverage_of without `runs`): the listing's
     run id is the reference, the JUnit is not compared — and the report says so."""

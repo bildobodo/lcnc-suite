@@ -47,6 +47,11 @@ import live_drivers  # noqa: E402
 ROOT = HERE.parents[1]
 PARAM = re.compile(r"\$\{[^}]+\}|\$[A-Za-z_][\w.]*|%[sdifjoO]|\{[A-Za-z_]\w*\}")
 PROJECTS = (("e2e", "list-run.json", "playwright.json"), ("firefox-core", "firefox-list.json", "firefox.json"))
+# The Playwright projects each listing groups: the Chromium run is "e2e" plus
+# its serial tail "e2e-alone" (G1, Codex R596 — the collision check's phase
+# proofs after every other spec, alone on one worker); any other project in
+# a listing stays an error.
+GROUP_PROJECTS: dict[str, tuple[str, ...]] = {"e2e": ("e2e", "e2e-alone"), "firefox-core": ("firefox-core",)}
 EVIDENCE = frozenset({"served", "fetched"})
 
 
@@ -285,7 +290,7 @@ def replay_attempts(project: str, r: dict | None, listed: dict[tuple, dict], ref
                 or ident[(r.get("run"), a.get("test"), a.get("project"), a.get("retry"))] != 1):
             continue
         t = listed.get((a.get("test"), a.get("project")))
-        if a.get("project") != project or t is None:
+        if a.get("project") not in GROUP_PROJECTS[project] or t is None:
             errors.append(f"{label}: {str(a.get('name'))[:80]} — test {a.get('test')} [{a.get('project')}] "
                           "is no listed test of this run")
             continue
@@ -444,8 +449,9 @@ def coverage_of(logs: Path, head: str, kind: str, native_paths: list[Path], live
         listed = playwright_index(lst if lst is not None and listing not in foreign else {}, listing, errors)
         ran = playwright_index(rep if rep is not None and report not in foreign else {}, report, errors)
         for key, x in listed.items():
-            if key[1] != project:
-                errors.append(f"{listing}: {x['file']} › {x['path'][:80]} is of project {key[1]!r}, not {project}")
+            if key[1] not in GROUP_PROJECTS[project]:
+                errors.append(f"{listing}: {x['file']} › {x['path'][:80]} is of project {key[1]!r}, "
+                              f"not {' / '.join(GROUP_PROJECTS[project])}")
         for key, x in ran.items():
             have = listed.get(key)
             if have is None:
@@ -455,7 +461,7 @@ def coverage_of(logs: Path, head: str, kind: str, native_paths: list[Path], live
                 errors.append(f"{report}: test {key[0]} is {x['file']} › {x['path'][:60]}, the listing's "
                               f"{have['file']} › {have['path'][:60]}")
                 ran[key] = {**x, "status": "contradictory (the report names another test)", "results": {}}
-        tests[project] = {k: _join(v, ran.get(k)) for k, v in listed.items() if k[1] == project}
+        tests[project] = {k: _join(v, ran.get(k)) for k, v in listed.items() if k[1] in GROUP_PROJECTS[project]}
         refs[project] = ref
     unit: dict[tuple, str] = {}
     unit_fails: dict[tuple, str] = {}
