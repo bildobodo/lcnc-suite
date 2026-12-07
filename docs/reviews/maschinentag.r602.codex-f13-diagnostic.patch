@@ -1,0 +1,19 @@
+--- e2e/hold-stall-mouse.spec.ts
++++ e2e/r602-f13.spec.ts
+@@ -235,6 +235,8 @@
+ // press, its current time the time since the press. In Chromium and Firefox.
+ test("mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)", async ({ page }) => {
+   await open(page);
++  page.on("console", m => { if (m.text().includes("[hold]")) console.log("R602_HOLD", m.text()); });
++  await resetHints(page);
+   type F13 = { press?: number; blockEnd?: number; since?: number; current?: number | null; startOffset?: number | null; duration?: number | null };
+   await page.evaluate(() => {
+     const w = window as unknown as { __f13: F13 };
+@@ -265,6 +267,7 @@
+   await page.mouse.up();
+   const f = await page.evaluate(() => (window as unknown as { __f13: F13 }).__f13);
+   console.log(`hold-stall-mouse F13: ${JSON.stringify(f)}`);
++  console.log("R602_HINTS", JSON.stringify(await readHints(page)));
+   expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(f)}`).toBeGreaterThanOrEqual(100);
+   expect(f.current, `the fill is running: ${JSON.stringify(f)}`).not.toBeNull();
+   expect(f.startOffset, `the fill has a start time by now: ${JSON.stringify(f)}`).not.toBeNull();

@@ -1,0 +1,484 @@
+{
+  "request": "R602",
+  "request_section_label": "R600 (the small package, not the servo plan)",
+  "date": "2026-12-07",
+  "document_head_at_entry": "fdb2d78b",
+  "base": "d51ed88ed71a7177607061d1e8df04830d335642",
+  "head": "ac2f95c86f35cca9c54cc2d5e47d967f1be56919",
+  "verdict": "findings",
+  "findings": [
+    "MT-I98",
+    "MT-I99"
+  ],
+  "environment": {
+    "source": "git archive ac2f95c8 into /tmp/r602-review",
+    "dependencies": "separate reflink/copy of candidate node_modules",
+    "lock": "scripts/test_support/heavy_lock.py; default shared lock; all executed runs completed",
+    "backend": "fake_linuxcnc via -p conftest, no NML",
+    "browsers": "one Chromium worker against the worker mock, no live gateway"
+  },
+  "manifest": [
+    {
+      "path": "CLAUDE.md",
+      "git_blob": "880e946d7dcbbb332ed5309a5186872a1e1c842d",
+      "isolated_blob": "880e946d7dcbbb332ed5309a5186872a1e1c842d",
+      "matches": true
+    },
+    {
+      "path": "docs/architecture/frontend-modules.md",
+      "git_blob": "30a6fa09a51b650cb81f0226a3afa307205f9bb1",
+      "isolated_blob": "30a6fa09a51b650cb81f0226a3afa307205f9bb1",
+      "matches": true
+    },
+    {
+      "path": "docs/decisions.md",
+      "git_blob": "cf1b4abdfe068a355d4f1ceed8829e8c8827645a",
+      "isolated_blob": "cf1b4abdfe068a355d4f1ceed8829e8c8827645a",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "git_blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "isolated_blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/soft_limit.py",
+      "git_blob": "6841fb1ac730e6ebe88721ee3fa9ade42832e7a2",
+      "isolated_blob": "6841fb1ac730e6ebe88721ee3fa9ade42832e7a2",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/test_sl_gateway.py",
+      "git_blob": "5dbad5d468d6ca78061a88fefb0e3a4456418c6c",
+      "isolated_blob": "5dbad5d468d6ca78061a88fefb0e3a4456418c6c",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/camera.spec.ts",
+      "git_blob": "e79a7e6f6e8fd56df3a01671f8626d52ad3186b2",
+      "isolated_blob": "e79a7e6f6e8fd56df3a01671f8626d52ad3186b2",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/ctl.ts",
+      "git_blob": "9d1bdf57b24f077f953aa49aa3348bb7882f9b3b",
+      "isolated_blob": "9d1bdf57b24f077f953aa49aa3348bb7882f9b3b",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/hold-stall-mouse.spec.ts",
+      "git_blob": "8a8dc6d3d4d0f9cefb605a55e22621a7ec52ce40",
+      "isolated_blob": "8a8dc6d3d4d0f9cefb605a55e22621a7ec52ce40",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/joint-jog.spec.ts",
+      "git_blob": "94d1e281e334633c2caf851e99be6f5d36509844",
+      "isolated_blob": "94d1e281e334633c2caf851e99be6f5d36509844",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/layout.spec.ts",
+      "git_blob": "13ff59fdf8b7436cfeb0d13d3ea55b1a25995a5d",
+      "isolated_blob": "13ff59fdf8b7436cfeb0d13d3ea55b1a25995a5d",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/press-release.spec.ts",
+      "git_blob": "c32735b11ef23da387daa689953cde1ebfba271b",
+      "isolated_blob": "c32735b11ef23da387daa689953cde1ebfba271b",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/scenes.viewer.spec.ts",
+      "git_blob": "7d40061845896e013d25ced306c1798f3713cff8",
+      "isolated_blob": "7d40061845896e013d25ced306c1798f3713cff8",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/soft-limit.spec.ts",
+      "git_blob": "fa5544f31d23f9af1844d708c50aa806f5227d3e",
+      "isolated_blob": "fa5544f31d23f9af1844d708c50aa806f5227d3e",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/toolsetter.viewer.spec.ts",
+      "git_blob": "ff87d146ef9c2af9e2fe675b516f644d76016b38",
+      "isolated_blob": "ff87d146ef9c2af9e2fe675b516f644d76016b38",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/CameraPip.vue",
+      "git_blob": "abba8f740e7f7a03d4afd8478f9e5f59d097a934",
+      "isolated_blob": "abba8f740e7f7a03d4afd8478f9e5f59d097a934",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/SettingsPanel.vue",
+      "git_blob": "e1f09efbe7dc2ea5ef496475f2c1fa074229e7b6",
+      "isolated_blob": "e1f09efbe7dc2ea5ef496475f2c1fa074229e7b6",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "git_blob": "9ccfecab3560d5c735d007dab51bda5ca185bdcd",
+      "isolated_blob": "9ccfecab3560d5c735d007dab51bda5ca185bdcd",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewer/kins.ts",
+      "git_blob": "85ec77223ce0c4bd80946892fb6ffd6888bd62a8",
+      "isolated_blob": "85ec77223ce0c4bd80946892fb6ffd6888bd62a8",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewerLayerGroups.test.ts",
+      "git_blob": "70ceba086442b72f780a1e1118f18923b77699df",
+      "isolated_blob": "70ceba086442b72f780a1e1118f18923b77699df",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewerLayerGroups.ts",
+      "git_blob": "3bc63a011ba7ce4958be767ef2c25ed6359c459b",
+      "isolated_blob": "3bc63a011ba7ce4958be767ef2c25ed6359c459b",
+      "matches": true
+    },
+    {
+      "path": "scripts/inventory/atoms.web.json",
+      "git_blob": "85f40093ec65f65e936c6e570e7cd0e936f515b0",
+      "isolated_blob": "85f40093ec65f65e936c6e570e7cd0e936f515b0",
+      "matches": true
+    },
+    {
+      "path": "scripts/test_select/rules.py",
+      "git_blob": "e67f4fde92af2293a5092b29603cd1b1fde55375",
+      "isolated_blob": "e67f4fde92af2293a5092b29603cd1b1fde55375",
+      "matches": true
+    }
+  ],
+  "submitted_round_gate": {
+    "kind": "round",
+    "base": "d51ed88ed71a7177607061d1e8df04830d335642",
+    "head": "ac2f95c86f35cca9c54cc2d5e47d967f1be56919",
+    "uncommitted": 0,
+    "verdict": "PASS"
+  },
+  "checks": [
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 16.55
+    },
+    {
+      "name": "unit",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/viewerLayerGroups.test.ts",
+        "src/viewer/kins.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.47
+    },
+    {
+      "name": "backend",
+      "command": [
+        "/home/cnc/lcnc-suite-cam2/lcnc-gateway/.venv/bin/python",
+        "-B",
+        "-m",
+        "pytest",
+        "-p",
+        "conftest",
+        "-p",
+        "no:cacheprovider",
+        "-q",
+        "test_sl_gateway.py"
+      ],
+      "exit": 0,
+      "seconds": 0.6
+    },
+    {
+      "name": "camera",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/camera.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 0,
+      "seconds": 69.48
+    },
+    {
+      "name": "changed-browser",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/hold-stall-mouse.spec.ts",
+        "e2e/press-release.spec.ts",
+        "e2e/joint-jog.spec.ts",
+        "e2e/soft-limit.spec.ts",
+        "e2e/layout.spec.ts",
+        "e2e/toolsetter.viewer.spec.ts",
+        "e2e/scenes.viewer.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off",
+        "-g",
+        "fill starts at the press|jog pad.s Stop acts on its release|before homing the keyboard refuses|keyboard follows the same rule|Settings: as wide as|Settings › Layers: an On top column|injected reach soup|reach chain with two visible"
+      ],
+      "exit": 1,
+      "seconds": 25.67
+    },
+    {
+      "name": "codex-camera",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r602-codex.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 1,
+      "seconds": 6.97
+    }
+  ],
+  "followup": [
+    {
+      "name": "soft-limit-unit",
+      "command": [
+        "/home/cnc/lcnc-suite-cam2/lcnc-gateway/.venv/bin/python",
+        "-B",
+        "-m",
+        "pytest",
+        "-p",
+        "conftest",
+        "-p",
+        "no:cacheprovider",
+        "-o",
+        "addopts=",
+        "-q",
+        "test_soft_limit.py"
+      ],
+      "exit": 0,
+      "seconds": 0.13
+    },
+    {
+      "name": "f13-observe",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r602-f13.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off",
+        "--repeat-each=3",
+        "-g",
+        "fill starts at the press"
+      ],
+      "exit": 1,
+      "seconds": 7.46
+    },
+    {
+      "name": "control-build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 16.53
+    },
+    {
+      "name": "camera-control",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r602-codex.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 0,
+      "seconds": 6.86
+    }
+  ],
+  "counts": {
+    "unit": {
+      "passed": 35
+    },
+    "backend_gateway": {
+      "passed": 37
+    },
+    "backend_soft_limit": {
+      "passed": 29
+    },
+    "camera_existing": {
+      "passed": 17
+    },
+    "changed_browser": {
+      "passed": 7,
+      "failed": 1
+    },
+    "f13_diagnostic": {
+      "passed": 2,
+      "failed": 1
+    }
+  },
+  "camera_candidate": {
+    "a": {
+      "rev": 2,
+      "camera": {
+        "showCrosshair": true,
+        "showCircle": true,
+        "showGrid": false,
+        "circleRadius": 50,
+        "gridSpacing": 50,
+        "overlayOpacity": 0.8,
+        "overlayColor": "#00ff00",
+        "pipX": 0,
+        "pipY": 0,
+        "pipWidth": 320,
+        "pipHeight": 200,
+        "pipVisible": true
+      }
+    },
+    "b": {
+      "rev": 3,
+      "camera": {
+        "showCrosshair": true,
+        "showCircle": true,
+        "showGrid": false,
+        "circleRadius": 50,
+        "gridSpacing": 50,
+        "overlayOpacity": 0.8,
+        "overlayColor": "#00ff00",
+        "pipX": 0,
+        "pipY": 0,
+        "pipWidth": 320,
+        "pipHeight": 260,
+        "pipVisible": true
+      }
+    },
+    "backToA": {
+      "rev": 4,
+      "camera": {
+        "showCrosshair": true,
+        "showCircle": true,
+        "showGrid": false,
+        "circleRadius": 50,
+        "gridSpacing": 50,
+        "overlayOpacity": 0.8,
+        "overlayColor": "#00ff00",
+        "pipX": 0,
+        "pipY": 0,
+        "pipWidth": 320,
+        "pipHeight": 200,
+        "pipVisible": true
+      }
+    },
+    "aHeight": 200,
+    "bHeight": 260,
+    "returnedHeight": 260,
+    "novelHeight": 180
+  },
+  "camera_control": {
+    "a": {
+      "rev": 2,
+      "camera": {
+        "showCrosshair": true,
+        "showCircle": true,
+        "showGrid": false,
+        "circleRadius": 50,
+        "gridSpacing": 50,
+        "overlayOpacity": 0.8,
+        "overlayColor": "#00ff00",
+        "pipX": 0,
+        "pipY": 0,
+        "pipWidth": 320,
+        "pipHeight": 200,
+        "pipVisible": true
+      }
+    },
+    "b": {
+      "rev": 3,
+      "camera": {
+        "showCrosshair": true,
+        "showCircle": true,
+        "showGrid": false,
+        "circleRadius": 50,
+        "gridSpacing": 50,
+        "overlayOpacity": 0.8,
+        "overlayColor": "#00ff00",
+        "pipX": 0,
+        "pipY": 0,
+        "pipWidth": 320,
+        "pipHeight": 260,
+        "pipVisible": true
+      }
+    },
+    "backToA": {
+      "rev": 4,
+      "camera": {
+        "showCrosshair": true,
+        "showCircle": true,
+        "showGrid": false,
+        "circleRadius": 50,
+        "gridSpacing": 50,
+        "overlayOpacity": 0.8,
+        "overlayColor": "#00ff00",
+        "pipX": 0,
+        "pipY": 0,
+        "pipWidth": 320,
+        "pipHeight": 200,
+        "pipVisible": true
+      }
+    },
+    "aHeight": 200,
+    "bHeight": 260,
+    "returnedHeight": 200,
+    "novelHeight": 180
+  },
+  "camera_control_change": "Remove only || ownLayouts.includes(key) in CameraPip.vue:50; rebuild; identical probe. Not a proposed fix: this alone would lose the old-echo protection. Source restored afterwards.",
+  "f13": {
+    "original_read": {
+      "blockEnd": 100,
+      "since": 351.40000009536743,
+      "current": null,
+      "startOffset": null,
+      "duration": null
+    },
+    "diagnostic": {
+      "changes": "console listener for [hold], resetHints, readHints; no product, schedule or assertion changed",
+      "failed_read_since_ms": 433.00000028610225,
+      "hold_cancelled_after_ms": 433,
+      "hint": "Page delayed — hold again",
+      "result": "1 fail, 2 pass on three separate serial attempts; first original failure remains FAIL"
+    }
+  },
+  "limits": [
+    "No full merge gate run by Codex.",
+    "No Firefox rerun by Codex; submitted round gate contains Firefox 107/107.",
+    "No machine access, service action or merge.",
+    "Operator Mac review still required."
+  ]
+}
