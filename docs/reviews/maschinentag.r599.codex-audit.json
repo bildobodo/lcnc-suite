@@ -1,0 +1,496 @@
+{
+  "review": "R599",
+  "verdict": "agreement",
+  "commits": {
+    "common_base": "1f71d47b758c02eb9e8f5b7b0bcba2622d26bb7d",
+    "labels_reviewed": "893ba1b3bd23f99ef9b0cf6113b46ca756505ed0",
+    "g1_reviewed": "0e7fdd9276c99a0538492aa5c9bbb5d1b07f9f69",
+    "candidate": "d51ed88ed71a7177607061d1e8df04830d335642"
+  },
+  "method": "Compare every tracked path, mode and blob against the union of both reviewed deltas; shared document reconstructed from exact appended bytes.",
+  "tracked_paths": 7699,
+  "labels_paths": [
+    "docs/architecture/ui-patterns.md",
+    "docs/decisions.md",
+    "lcnc-webui/e2e/firefox-core.json",
+    "lcnc-webui/e2e/hold-stall-mouse.spec.ts",
+    "lcnc-webui/e2e/toolsetter.viewer.spec.ts",
+    "lcnc-webui/src/MachineBtn.vue",
+    "lcnc-webui/src/ThreeViewer.vue",
+    "lcnc-webui/src/holdGesture.test.ts",
+    "lcnc-webui/src/holdGesture.ts",
+    "lcnc-webui/src/shims.d.ts",
+    "lcnc-webui/src/viewer/onTop.ts",
+    "lcnc-webui/src/viewer/pointMarker.ts",
+    "lcnc-webui/src/viewer/toolsetterMarker.test.ts"
+  ],
+  "g1_paths": [
+    "CLAUDE.md",
+    "docs/decisions.md",
+    "docs/testing.md",
+    "lcnc-webui/playwright.config.ts",
+    "lcnc-webui/src/playwrightProjects.test.ts",
+    "scripts/inventory/coverage.py",
+    "scripts/inventory/test_coverage.py"
+  ],
+  "shared_paths": [
+    "docs/decisions.md"
+  ],
+  "unexplained_tree_differences": [],
+  "shared_document_exact_combination": true,
+  "manifest": [
+    {
+      "file": "CLAUDE.md",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "f228fcd13026ce971c2f7413979e91779e5a9404"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "a289d9eeab1060fa40e5e8e02a03731592a4bd65"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "f228fcd13026ce971c2f7413979e91779e5a9404"
+      }
+    },
+    {
+      "file": "docs/architecture/ui-patterns.md",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "374e90f2e829d7f3f3dc3e5b9585b549d71f45b1"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "374e90f2e829d7f3f3dc3e5b9585b549d71f45b1"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "4d6efbc85070dc920cecf0535100c7b3e41ac5c6"
+      }
+    },
+    {
+      "file": "docs/decisions.md",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "4880fa37aa13c0a9c5fb22688abceb78a4a0d53d"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "e8ca03820d0742f19b71e10d306ecd2e890a659d"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "22a3367a7a2093e77ed9ea9092fc8ad074516655"
+      }
+    },
+    {
+      "file": "docs/testing.md",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "03c7e1d5492c5fa82be9958bec28c5d3e51b9766"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "adf02fdf1795611148f4ea387a8d0f18aa4098a0"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "03c7e1d5492c5fa82be9958bec28c5d3e51b9766"
+      }
+    },
+    {
+      "file": "lcnc-webui/e2e/firefox-core.json",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "a0c9f5cba081499ff494268bdd100231c75b5eef"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "a0c9f5cba081499ff494268bdd100231c75b5eef"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "d9fcc134ff8c0bb0b9e7821a1adf44d2fd913845"
+      }
+    },
+    {
+      "file": "lcnc-webui/e2e/hold-stall-mouse.spec.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "a03942994a9354e67bf2599fec664307aad1d962"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "a03942994a9354e67bf2599fec664307aad1d962"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "633ffddc7c420191c9a44ae2a333e0d0f7a5835b"
+      }
+    },
+    {
+      "file": "lcnc-webui/e2e/toolsetter.viewer.spec.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "83d17755b30641d1ebbd629daf5e4cfd518223d7"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "83d17755b30641d1ebbd629daf5e4cfd518223d7"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "eabe4f4aeb3f88ab050ca89440a806ab8a23c6e5"
+      }
+    },
+    {
+      "file": "lcnc-webui/playwright.config.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "71ad059d14ddef6f85a67e92fa119b88e317d66c"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "42065754d3cbba9185a01adf06dee40ccc0b33f5"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "71ad059d14ddef6f85a67e92fa119b88e317d66c"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/MachineBtn.vue",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "1882760b289fc6096641e97604fc8c4fda4545fb"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "1882760b289fc6096641e97604fc8c4fda4545fb"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "74bf061cfafbd00bacaa62099c33446af28bbb30"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/ThreeViewer.vue",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "c2c415012e0fc15ac5c2d8929006604e29daecf0"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "c2c415012e0fc15ac5c2d8929006604e29daecf0"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "cdda405cee54810a5fbf195ea3d9586694cd82fc"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/holdGesture.test.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "760d79da92f9912b7402ea43b3f3e4162578dcf0"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "760d79da92f9912b7402ea43b3f3e4162578dcf0"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "3834a72c00dcdb848a075a60402ee14046920e8a"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/holdGesture.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "53f3aaba9e2981835a958bbd67652ea6ea351df2"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "53f3aaba9e2981835a958bbd67652ea6ea351df2"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "2c0d4f508f0b45e9dad7725545de71bef9e627ce"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/playwrightProjects.test.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "0f6e97bdfeec19b52e7837de29ec349a1857b804"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "ae10e12be4a1b6a601dcc6fb6a7bf2d8241729b3"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "0f6e97bdfeec19b52e7837de29ec349a1857b804"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/shims.d.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "1eea9b9948c2cab1dae23cf3d6710bc3bc13f7eb"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "1eea9b9948c2cab1dae23cf3d6710bc3bc13f7eb"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "f6761b85219361b79a43be194f942667dcf45c49"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/viewer/onTop.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "6f98dbdfde0193d8b7f3ec2cd02dea2d2c1f6186"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "6f98dbdfde0193d8b7f3ec2cd02dea2d2c1f6186"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "ab56d9d96a4e463dddd28ca2ea67904d66f3210e"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/viewer/pointMarker.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "f9e401ff560003ebd8bb681f77d7b2390317cbf4"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "f9e401ff560003ebd8bb681f77d7b2390317cbf4"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "8a7baea5734dbaac7d20356aec0c20f488a8a796"
+      }
+    },
+    {
+      "file": "lcnc-webui/src/viewer/toolsetterMarker.test.ts",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "193d3b00fb590faaa4c2ffb4a26b3b35cf506826"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "193d3b00fb590faaa4c2ffb4a26b3b35cf506826"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "c7fd5823073e6687c1f81425fe4dc03b204c315e"
+      }
+    },
+    {
+      "file": "scripts/inventory/coverage.py",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "03d75aa24e2a8b6c2fc59779f423162c147737dd"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "0dea2b8b6d419c2dd6ad872469fdfc7cc97d5869"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "03d75aa24e2a8b6c2fc59779f423162c147737dd"
+      }
+    },
+    {
+      "file": "scripts/inventory/test_coverage.py",
+      "candidate": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "24a770b7cb1d476c3178cae380e4f4e0d06e8276"
+      },
+      "labels": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "31ab69c5479c828485ab0716fe04c05bab23631e"
+      },
+      "g1": {
+        "mode": "100644",
+        "kind": "blob",
+        "oid": "24a770b7cb1d476c3178cae380e4f4e0d06e8276"
+      }
+    }
+  ],
+  "submitted_range_diff_identical": true,
+  "range_diff_sha256": "d841f04e68488b2d267d0f112d62783e6c97f14d2eaa6d3289c2db50d14b29b5",
+  "g1_merge_gate": {
+    "path": "/home/cnc/lcnc-suite/docs/reviews/maschinentag.merge-gate-g1.json",
+    "sha256": "15e15c260bf064b8527b3dcbf733d1a1a15b7a5237bc5237928224487cd16fdd",
+    "head": "0e7fdd9276c99a0538492aa5c9bbb5d1b07f9f69",
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS"
+      },
+      {
+        "name": "lint",
+        "status": "PASS"
+      },
+      {
+        "name": "build",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-heavy",
+        "status": "PASS"
+      },
+      {
+        "name": "backend",
+        "status": "PASS"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "install-probe",
+        "status": "PASS"
+      },
+      {
+        "name": "coverage",
+        "status": "PASS"
+      }
+    ]
+  },
+  "limits": [
+    "No new runtime tests: reviewed product, browser specifications and G1 tools are unchanged.",
+    "Full merge gate at d51ed88e is still owed.",
+    "Operator visual acceptance on the Mac is still required before merge."
+  ]
+}

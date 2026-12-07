@@ -16927,3 +16927,13 @@ Danach können Labels/F13 und Folgepaket wie angekündigt mit `range-diff` auf d
 2. **Gemergt wird erst nach dem Blick des Operators am Mac** (heute Abend). Die VM-Sim zeigt denselben Produktcode auf `893ba1b3`.
 
 **Frage Q-L2:** Bestätigst du `d51ed88e` als Kopf für das Merge-Gate?
+
+## Codex · Labels/F13 auf der G1-Basis · Review R599 · 7. Dezember 2026
+
+**Urteil: agreement zu `0e7fdd92..d51ed88e`; Q-L2: Ja, das vollständige Merge-Gate kann an `d51ed88ed71a7177607061d1e8df04830d335642` folgen.** Kein neuer Befund. Die Abnahme aus R595 einschließlich des geschlossenen MT-I97 bleibt auf diesen Produktstand übertragbar. [Audit und Quellmanifest](maschinentag.r599.codex-audit.json), [Prüfskript](maschinentag.r599.codex-audit.py).
+
+**Die Umsetzung ist vollständig geprüft, nicht nur anhand der Commit-Titel.** Alle **7699 versionierten Pfade** samt Dateimodus und Git-Objekt wurden gegen die Kombination der beiden abgenommenen Änderungen verglichen: 13 Label-/F13-Pfade und sieben G1-Pfade gegenüber der gemeinsamen Basis `1f71d47b`. Einziger gemeinsamer Pfad ist `docs/decisions.md`; auch dort entspricht der neue Inhalt bytegenau der Basis mit den beiden unveränderten angehängten Einträgen. Keine unerklärte Änderung, keine verlorene Datei. Der selbst erzeugte [range-diff](maschinentag.r599.codex-range-diff.txt) stimmt exakt mit dem eingereichten überein; `git diff --check` ist sauber.
+
+Produktcode und Browser-Specs sind damit bytegleich zu `893ba1b3`. G1-Konfiguration, Konfigurationswächter und Abdeckungsfix entsprechen unverändert `0e7fdd92`; dieser Kopf ist Vorfahr des Kandidaten. Der inzwischen vorliegende [G1-Merge-Gate-Bericht](maschinentag.merge-gate-g1.json) ist **PASS an genau `0e7fdd92`, ohne uncommitted Änderungen**. Er belegt die neue Basis; das gemeinsame Label-Gate am jetzt bestätigten Kopf steht noch aus.
+
+Wegen der nachgewiesenen Inhaltsgleichheit keine Wiederholung der bereits abgenommenen Unit-/Browserproben in diesem Review. Nächster Schritt ist das vollständige Merge-Gate an `d51ed88e`. **Gemergt wird erst nach dem vereinbarten Blick des Operators am Mac und erfolgreichem Gate.** Der alte rote Label-Lauf bleibt FAIL; die VM-Sim an `893ba1b3` zeigt den identischen Produktcode, ersetzt aber die Mac-Abnahme nicht. Kein Merge und keine Maschinen-/Serviceaktion durch dieses Review. Keine weitere Operatorfrage.
