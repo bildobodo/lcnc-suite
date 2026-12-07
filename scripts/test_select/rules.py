@@ -355,6 +355,8 @@ RULES: tuple[Rule, ...] = (
     # ── Modules several areas render through (graph.py names them) ───────
     Rule(src("axisColors.ts", "viewer/labelFont.ts"), "axis colours and the label font: probing glyphs and the viewer",
          browser=PROBING + VIEWER),
+    Rule(src("viewerLayerGroups.ts"), "the layers a machine can use: Settings → Layers and what the viewer draws "
+         "(machineCapsOf / layerAvailable)", browser=SETTINGS + VIEWER + ("layout",)),
     Rule(src("codeGlide.ts", "trackHighlight.ts", "limitMarks.ts", "toolMarks.ts"),
          "the running line and the marks: the code panel and the Sim tab", browser=PROGRAM + VIEWER),
     Rule(src("download.ts"), "a file saved: programs, macros, tool tables", browser=PROGRAM + MACROS + TOOLS),
