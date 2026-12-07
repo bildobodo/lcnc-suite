@@ -227,52 +227,77 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
 });
 
 // F13 (machine day 2026-11-21; on the Mac again 2026-12-06: "der Ladebalken
-// springt beim langen Knopfdruck"): the fill shares the fire's clock. A page
-// busy between the press and the first frame — here 100 ms, under
-// HOLD_STALL_MS, so the hold lives — started the CSS fill late while the
-// timer fired on time, and the bar jumped to full. Now the first frames
-// after the block show the hold's true progress: the fill's start is the
-// press, its current time the time since the press. In Chromium and Firefox.
+// springt beim langen Knopfdruck"; on the machine at every hold button,
+// 2026-12-07): the fill shares the fire's clock. A page busy between the
+// press and the first frame — here 100 ms, under HOLD_STALL_MS, so the hold
+// lives — started the CSS fill late while the timer fired on time, and the
+// bar jumped to full. Now the first frames after the block show the hold's
+// true progress: the fill's start is the press, its current time the time
+// since the press. In Chromium and Firefox.
+// The measurement's own setting is proven AT ITS READ (Codex R602 MT-I99): the
+// hold still running there (`button.holding`). A loaded runner can keep the
+// page past the stall limit — the hold then ends as stalled, rightly — or
+// read after the fire: an attempt whose hold was gone at the read is named
+// and taken again (at most three, like the real-time cases above) only when
+// its end is PROVEN (this press's stall hint, or the fire sent at its time
+// before the read); a hold gone without that is red. A valid read is judged
+// in full — a stall hint after it excuses nothing.
 test("mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)", async ({ page }) => {
-  await open(page);
-  type F13 = { press?: number; blockEnd?: number; since?: number; current?: number | null; startOffset?: number | null; duration?: number | null };
-  await page.evaluate(() => {
-    const w = window as unknown as { __f13: F13 };
-    w.__f13 = {};
-    window.addEventListener("pointerdown", () => {
-      const press = performance.now();             // after the button's own handler (bubble, on the window)
-      w.__f13.press = press;
-      // after the render that added `.holding`, before the first frame
-      queueMicrotask(() => {
-        while (performance.now() - press < 100) { /* busy */ }
-        w.__f13.blockEnd = performance.now() - press;
-      });
-      // read on the animations' own clock: the frame's timeline time (the
-      // rAF stamp), so a loaded runner cannot open a gap between the two
-      requestAnimationFrame(() => requestAnimationFrame(frame => {
-        const a = document.querySelector<HTMLElement>("button.holding")?.getAnimations({ subtree: true })
-          .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));   // scoped: hold-fill-<hash>
-        w.__f13.since = frame - press;
-        w.__f13.current = a && a.currentTime !== null ? Number(a.currentTime) : null;
-        w.__f13.startOffset = a && a.startTime !== null ? Number(a.startTime) - press : null;
-        const d = a?.effect?.getComputedTiming().duration;
-        w.__f13.duration = typeof d === "number" ? d : null;
-      }));
-    }, { once: true });
-  });
-  await page.mouse.down();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __f13: F13 }).__f13.since ?? null)).not.toBeNull();
-  await page.mouse.up();
-  const f = await page.evaluate(() => (window as unknown as { __f13: F13 }).__f13);
-  console.log(`hold-stall-mouse F13: ${JSON.stringify(f)}`);
-  expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(f)}`).toBeGreaterThanOrEqual(100);
-  expect(f.current, `the fill is running: ${JSON.stringify(f)}`).not.toBeNull();
-  expect(f.startOffset, `the fill has a start time by now: ${JSON.stringify(f)}`).not.toBeNull();
-  expect(Math.abs(f.startOffset!), `the fill's start is the press: ${JSON.stringify(f)}`).toBeLessThan(10);
+  type F13 = { press?: number; blockEnd?: number; since?: number; holding?: boolean; current?: number | null;
+               startOffset?: number | null; duration?: number | null };
+  const tried: (F13 & { hints: string[]; fired: number })[] = [];
+  let f: F13;                                         // the valid read (the loop ends only with one)
+  for (let attempt = 1; ; attempt++) {
+    await open(page);
+    await record(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { __f13: F13 };
+      w.__f13 = {};
+      window.addEventListener("pointerdown", () => {
+        const press = performance.now();             // after the button's own handler (bubble, on the window)
+        w.__f13.press = press;
+        // after the render that added `.holding`, before the first frame
+        queueMicrotask(() => {
+          while (performance.now() - press < 100) { /* busy */ }
+          w.__f13.blockEnd = performance.now() - press;
+        });
+        // read on the animations' own clock: the frame's timeline time (the
+        // rAF stamp), so a loaded runner cannot open a gap between the two
+        requestAnimationFrame(() => requestAnimationFrame(frame => {
+          const btn = document.querySelector<HTMLElement>("button.holding");
+          const a = btn?.getAnimations({ subtree: true })
+            .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));   // scoped: hold-fill-<hash>
+          w.__f13.since = frame - press;
+          w.__f13.holding = btn !== null && btn !== undefined;   // the setting, at the read itself
+          w.__f13.current = a && a.currentTime !== null ? Number(a.currentTime) : null;
+          w.__f13.startOffset = a && a.startTime !== null ? Number(a.startTime) - press : null;
+          const d = a?.effect?.getComputedTiming().duration;
+          w.__f13.duration = typeof d === "number" ? d : null;
+        }));
+      }, { once: true });
+    });
+    await page.mouse.down();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __f13: F13 }).__f13.since ?? null)).not.toBeNull();
+    await page.mouse.up();
+    await sleep(300);                                // the hold's own end (a stall's hint) is in by now
+    const r = await page.evaluate(() => (window as unknown as { __f13: F13 }).__f13);
+    const a = { ...r, hints: (await seen(page)).hints, fired: await unhomes() };
+    tried.push(a);
+    if (r.holding === true) { f = r; break; }
+    const stalled = a.hints.includes(STALL_HINT);
+    const firedBefore = a.fired === 1 && (r.since ?? 0) >= HOLD_FIRE_MS;
+    expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
+    expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
+  }
+  console.log(`hold-stall-mouse F13: ${JSON.stringify(tried)}`);
+  expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(tried)}`).toBeGreaterThanOrEqual(100);
+  expect(f.current, `the fill is running: ${JSON.stringify(tried)}`).not.toBeNull();
+  expect(f.startOffset, `the fill has a start time by now: ${JSON.stringify(tried)}`).not.toBeNull();
+  expect(Math.abs(f.startOffset!), `the fill's start is the press: ${JSON.stringify(tried)}`).toBeLessThan(10);
   // a loaded runner may read after the hold's time: the fill stands full at
   // its end then (forwards) — the time since the press, capped at the
   // duration (merge gate 2026-12-07 run 3 read at 587 ms: current 500)
-  expect(f.duration, `the fill's duration: ${JSON.stringify(f)}`).toBeGreaterThan(0);
-  expect(Math.abs(f.current! - Math.min(f.since!, f.duration!)), `the fill shows the time since the press, not since the first frame: ${JSON.stringify(f)}`)
+  expect(f.duration, `the fill's duration: ${JSON.stringify(tried)}`).toBeGreaterThan(0);
+  expect(Math.abs(f.current! - Math.min(f.since!, f.duration!)), `the fill shows the time since the press, not since the first frame: ${JSON.stringify(tried)}`)
     .toBeLessThan(10);
 });
