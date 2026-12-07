@@ -73,7 +73,10 @@ export async function publishToolTable(tools: unknown[], base: string = MOCK): P
  *  armed fieldset used to say all three (`fieldset[data-gate="armed"]` not
  *  disabled); button gates package C removed it: the ARMED pill says the
  *  arm, the Overrides section's `override` Gate (machine on + armed) says
- *  the permissions arrived. */
+ *  the permissions arrived. The pill alone proves only the arm: `armed` is
+ *  taken when its frame arrives, the frame's data at the next animation
+ *  frame — a test that acts at once (a key, a pad) on state from that same
+ *  frame first waits for a sign of that state (soft-limit.spec, 2026-12-07). */
 export async function expectArmed(page: Page, timeout?: number): Promise<void> {
   await expect(page.locator(".pill.armed")).toBeVisible(timeout ? { timeout } : undefined);
   // the attribute: toBeDisabled ignores a <fieldset disabled> (native controls only)

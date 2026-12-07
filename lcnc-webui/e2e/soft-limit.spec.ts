@@ -84,6 +84,10 @@ test("unknown limits (null) close every homed jog; none ([]) opens them all", as
 
 test("the keyboard follows the same rule: the toward key sends nothing, the away key jogs", async ({ page }) => {
   await open(page, { limit_state: [X_PAST_MIN] });
+  // the data's own sign first: the pill is the arm (taken on arrival), the
+  // limit state comes with the next frame — a key pressed between the two
+  // acted on the older status (merge gate 2026-12-07 run 2: X- and Y+ jogged)
+  await expect(btn(page, "X-")).toBeDisabled();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   await page.keyboard.down("ArrowLeft");    // X-: toward the violated limit
   await page.keyboard.up("ArrowLeft");

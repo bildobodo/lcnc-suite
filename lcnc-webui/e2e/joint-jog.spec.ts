@@ -93,6 +93,9 @@ test("before homing: the gantry axis is dimmed with its reason, the head states 
 
 test("before homing the keyboard refuses the closed axis like the button, and jogs an open one", async ({ page }) => {
   await open(page, false);
+  // the data's own sign first (the pill is the arm, the unhomed state comes a
+  // frame later — the homed baseline would let Y+ jog; see soft-limit.spec)
+  await expect(page.locator('[data-strip="jog"]').getByRole("button", { name: "Y+", exact: true })).toBeDisabled();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   await ctl({ op: "clearCmds" });
   await page.keyboard.down("ArrowUp");      // Y+: the gantry axis
