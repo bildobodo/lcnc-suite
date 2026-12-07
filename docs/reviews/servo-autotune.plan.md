@@ -10,7 +10,7 @@ Grundlage: [servo-autotune.brainstorm.md](servo-autotune.brainstorm.md) (Codex R
 
 **Operator 2026-12-07 (Reihenfolge innen vor außen):** Der Lagekreis in LinuxCNC sitzt auf dem Drehzahlkreis des Antriebs; ein PID, auf einen Antriebsstand abgestimmt, der danach geändert wird, gilt nicht mehr. Deshalb wird der Drehzahlkreis **zuerst bewertet**, und zwar passiv aus den Aufzeichnungen der Stufe A (neu: A5). Erst mit diesem Befund wird entschieden, ob Stufe B auf dem vorhandenen Antriebsstand läuft oder ob vorher ein eigener Antriebsschritt nötig ist. Antriebsparameter werden in diesem Plan weiterhin **nur gelesen**; ein Schreiben wäre ein eigener Plan (§3, Kopf). Operator: „ja nimm das in den plan“.
 
-**Z bei Not-Halt (Operator 2026-12-07):** „er bleibt stehen. er ist gut balanciert“; zwei Gasdruckfedern, etwa 300 N und 250 N, gegen ~580 N Gewicht des Kopfes. Eingang für Q-AT-6, kein Nachweis.
+**Z bei Not-Halt (Operator 2026-12-07):** „er bleibt stehen. er ist gut balanciert“; zwei Gasdruckfedern, etwa 300 N und 250 N, gegen ~580 N Gewicht des Kopfes. Nachgereicht: „wir brauchen uns wirklich keine sorgen um z zu machen. das ding ist balanciert und die reibung macht den rest“ — Operatorentscheidung zu Q-AT-6 (§2 A1, §6).
 
 **Mechanik und Antriebe** (Operatorangaben, Modell `lcnc-gateway/machine/*.stl`, Lichuan-Katalog; Notizen in `~/claude-work/autotune/masses-2026-12-07.md`):
 
@@ -53,10 +53,10 @@ Stufe A ändert keinen Gain, schreibt keinen Antriebsparameter und keine Datei d
 
 **A1 · Aufzeichnungs-Overlay** (Fassung nach R600). Nur **zusätzliche Leser** an bestehenden Signalen; kein vorhandener Schreiber wird übernommen, keine Leitung aufgetrennt. Bestandskomponenten: ein `integ` als Zykluszähler, drei `sampler`.
 
-*Z vor jedem Freigabeverlust gesichert (AT600-01, Rest aus R601).* Der Einbau braucht den verrasteten Not-Halt, und der nimmt Z die Haltekraft, auch aus dem Stillstand. Deshalb gilt vor **jedem** Freigabeverlust der Vorbereitung — Einbau A1, Abschalten und Neustart in A3 — dieselbe Voraussetzung:
-- **Lastsicherung:** Z steht ohne Werkzeug knapp über einer festen Unterlage (Holzklotz auf dem Tisch unter der Spindelnase, Spalt höchstens 2 mm). Sinkt Z, legt es sich auf die Unterlage, statt zu fallen. Hingefahren wird im Normalbetrieb aus der Suite; erst danach wird die Freigabe weggenommen.
-- **Haltenachweis ohne Freigabe:** Direkt nach dem Einbau, solange der Not-Halt noch verrastet ist, zeichnet S1 die Z-Position (6064 meldet auch bei abgeschaltetem Antrieb) mindestens 5 Minuten auf. Das Ergebnis ist die gemessene Drift von Z ohne Haltekraft an dieser Höhe. Zusammen mit der Angabe des Operators ist das der Eingang zu Q-AT-6.
-- Liegt Z nicht so gesichert, wird der Einbau zurückgestellt. A0 und die Auswertung warten darauf nicht.
+*Z bei Freigabeverlust (AT600-01, Rest aus R601) — Operatorentscheidung 2026-12-07.* Der Einbau braucht den verrasteten Not-Halt, und der nimmt Z die aktive Haltekraft. Der Operator entscheidet: keine zusätzliche Lastsicherung — „wir brauchen uns wirklich keine sorgen um z zu machen. das ding ist balanciert und die reibung macht den rest“. Belege:
+- **Täglicher Betrieb:** Derselbe Zustand liegt bei jedem Einschalten bis Maschine-Ein, bei jedem Ausschalten und bei jedem bisherigen Not-Halt vor; Z bleibt stehen (Operator).
+- **Kräfte:** Gasfedern ~300 N + ~250 N gegen ~580 N Gewicht, Rest etwa 30 N abwärts. Allein ein Reibmoment von 0,1–0,15 Nm an der Mutter entspricht bei 5 mm Steigung 125–190 N an der Last, dazu kommen die Führungswagen. Die Reibwerte sind Schätzungen, nicht gemessen.
+- **Mitgeschrieben, kein eigener Schritt:** Während des Einbaus und seiner Prüfung zeichnet S1 die Z-Position ohnehin auf; 6064 meldet auch bei abgeschaltetem Antrieb. Die Drift in dieser Zeit wird mit ausgewertet und dokumentiert die Entscheidung. Eine Wartezeit kommt dafür nicht hinzu.
 
 *Einbau (AT600-03).* Der Not-Halt ist während des **gesamten** Einbaus gedrückt und verrastet; damit ist Maschine-Ein physisch ausgeschlossen, nicht nur einmal geprüft. `record.py` lädt mit `halcmd -f`, verbindet alle Eingänge, hängt erst dann die Funktionen ein (`addf` an Positionen aus `halcmd show thread servo-thread`) und schaltet die Sampler-`enable` erst nach der Prüfung. Prüfung: die **gesamte** Thread-Liste gegen die erwartete Folge, jede Verbindung der neuen Pins, Periode, Freigaben. Bei Teilfehler oder unklarer Rücklesung bleibt der Not-Halt verrastet; Rückgabe durch bestätigten LinuxCNC-Neustart, keine Fortsetzung eines halben Overlays. Entfernen ebenso durch Neustart (Normal-Konfiguration unverändert, keine Kopie der INI). Vorher auf der VM bewiesen: Abbruch nach jedem einzelnen Einbauschritt, gleichzeitiger Maschine-Ein-Versuch.
 
@@ -86,12 +86,12 @@ Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung
 
 **A2 · Baseline alter Stand.** *Einziger Bewegungsgeber ist die Suite* (AT600-05): Der Operator lädt je Achse ein vorbereitetes G-Code-Profil (`tuning/profiles/x_standard.ngc`, `y_standard.ngc`, `x_check.ngc`, `y_check.ngc`) und startet es selbst; `record.py` sendet weder Bewegung noch einen anderen NML-Befehl. Gearmt ist nur der Operator; Handrad und weitere Clients bleiben unbenutzt. Standardprofil aus der Achsmitte: Hin- und Rückfahrt 40 mm bei 10/30/60 mm/s, Beschleunigung der INI (750 mm/s²), Haltezeiten dazwischen; dreimal. Dazu einmal ein **Prüfprofil**, das für keine Anpassung verwendet wird (anderer Hub, 20/45 mm/s, andere Haltezeiten). Spindel aus. Daraus: Kennzahlen je Phase und Richtung (`metrics.py`), Streuung der Wiederholungen, FIR-Identifikation je Achse und Richtung, Phasentabelle, Vorhersagefehler des FIR auf dem Prüfprofil.
 
-**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung. Abschalten und Neustart erst, wenn Z wie in A1 über der Unterlage steht; nach dem Neustart wird A1 wieder im Startzustand geladen, vor dem ersten Maschine-Ein.
+**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung. Nach dem Neustart wird A1 wieder im Startzustand geladen, vor dem ersten Maschine-Ein.
 
 **A4 · Stoppen und Halten** (Fassung nach R600).
-- *Auslauf X/Y:* **nicht am Maschinentag** (AT600-01). Ein Not-Halt während einer X/Y-Fahrt schaltet über die globale Motion-Freigabe auch Z ab; was Z ohne Haltekraft tut, ist offen (Q-AT-6). Die Auslaufmessung folgt erst, wenn Z bei globalem Freigabeverlust mechanisch gesichert oder ihr Halten genau in diesem Zustand belastbar nachgewiesen ist. Sie weist dann den Weg vom Auslöser bis zum Stillstand und den Anteil ab Freigabeabfall getrennt aus (Auslöser, Motion-Freigabe in S2, Abschaltwort, Ist-Position in S1, je mit Zählerstand) und deckt die in Stufe B tatsächlich zulässige Geschwindigkeit ab, nicht nur die Versuchsgeschwindigkeit.
+- *Auslauf X/Y:* **nicht am Maschinentag**: Stufe A bleibt passiv, deshalb kein absichtlicher Not-Halt während einer Fahrt. Z ist dafür kein Hindernis mehr (Operatorentscheidung zu Q-AT-6). Die Auslaufmessung kommt mit Stufe B. Sie weist dann den Weg vom Auslöser bis zum Stillstand und den Anteil ab Freigabeabfall getrennt aus (Auslöser, Motion-Freigabe in S2, Abschaltwort, Ist-Position in S1, je mit Zählerstand) und deckt die in Stufe B tatsächlich zulässige Geschwindigkeit ab, nicht nur die Versuchsgeschwindigkeit.
 - *Haltemoment Z:* Z steht freigegeben an drei Höhen, je 2 s `actual-torque` (S1); die kleinen Fahrten auf und ab zur Zuordnung des Vorzeichens kommen als Profil aus der Suite (Y und Z haben negative Skalierung). Ergebnis ist ein **Momentenverlauf in Antriebseinheiten** (0,1 % Nennmoment) bei eingeschaltetem Regler — keine kalibrierte Federkraftkurve und kein Nachweis des Haltens ohne Freigabe.
-- *Vorhandenes Wissen, kein Versuch:* Der Operator hat beschrieben, was Z bei bisherigen Not-Halten tut: „er bleibt stehen. er ist gut balanciert“ (§0). Das ist Eingang für Q-AT-6, kein Nachweis; gemessen wird die Drift ohne Freigabe in A1.
+- *Vorhandenes Wissen, kein Versuch:* Der Operator hat beschrieben, was Z bei bisherigen Not-Halten tut: „er bleibt stehen. er ist gut balanciert“ (§0); daraus die Operatorentscheidung zu Q-AT-6. Die Z-Drift während des A1-Einbaus wird mit aufgezeichnet.
 
 **A5 · Befund Drehzahlkreis** (neu, passiv, aus denselben Aufzeichnungen; operatorentschieden 2026-12-07: innen vor außen). Kein zusätzlicher Versuch, kein Schreibvorgang. S1 enthält je Achse schon die Ist-Drehzahl (606C) und das Ist-Moment (6077), S3 die Soll-Drehzahl (`pid.N.output` → 60FF). Ausgewertet wird je Achse, nur aus gültigen Versuchen (A1):
 - **Folgen der Soll-Drehzahl:** FIR von Soll- auf Ist-Drehzahl (wie `identify`, Ausgang Drehzahl statt Positionszuwachs). Daraus Totzeit, Bandbreite (−3 dB) und Überschwingen der Sprungantwort.
@@ -120,7 +120,7 @@ Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung
 - **Gain-Übernahme (AT600-06):** genau ein ausstehender Auftrag; Bindung an Sitzung, Achse, Ausgangssatz und Grenzen; Ablehnung von Doppel-, Alt-, Teil- und nicht-endlichen Sätzen; Bestätigung mit dem aktiven Satz; Übernahme nur bei frischer Messbasis, Ist- und Soll-Stillstand ohne wartenden Auftrag; danach Beobachtungsphase; Ausgangssatz vor dem ersten Umschalten gesichert und beim Wiederanlauf geprüft; ein neu gestarteter Runner übernimmt nie die alte Sitzung.
 - **B6 (Relais) entfällt** in diesem Plan und wird ein eigener späterer Plan (AT600-07/-08).
 - **Modellzulassung vor FF-Kandidaten (AT600-08):** unabhängige Wiederholungen, Vorhersagefehler je Phase und Richtung auf dem Prüfprofil, ausreichende Anregung, Umgang mit Sättigung; Grenzen vor der Kandidatenmessung eingefroren; bei unzureichender Aussagekraft keine Kandidaten.
-- **Voraussetzung Q-AT-6:** Z bei globalem Freigabeverlust gesichert, bevor ein Wächterversuch eine Abschaltung auslösen kann.
+- **Q-AT-6:** durch Operatorentscheidung erledigt (Gasfedern + Reibung, keine zusätzliche Sicherung). Ein Wächterversuch darf damit auch Z abschalten; die in A1 mitgeschriebene Z-Drift ist der dokumentierte Beleg.
 
 Die folgende Fassung (Stand `cdb25c0f`) bleibt als Ausgangspunkt stehen; wo sie den Punkten oben widerspricht, gelten die Punkte oben.
 
@@ -173,14 +173,13 @@ Die folgende Fassung (Stand `cdb25c0f`) bleibt als Ausgangspunkt stehen; wo sie 
 
 1. A0 Lesen → Baseline-Datei (zuerst: wer trägt 12–14, P08.15 oder P09.01; P09.00; P0C.13).
 2. `halcmd show pin lcec` (nur lesen) → Frischemerkmal festhalten (A1); dazu, ob `motion.servo.last-period-ns` vorhanden ist.
-3. Z im Normalbetrieb ohne Werkzeug knapp über die Unterlage fahren (Spalt ≤ 2 mm), dann Not-Halt verrasten.
-4. A1 Overlay laden, vollständige Prüfung; Z-Drift ohne Freigabe ≥ 5 min aufzeichnen; dann Not-Halt lösen.
-5. A2 Baseline alter Stand aus der Suite: X und Y Standardprofil je dreimal, Prüfprofil je einmal.
-6. A4 Haltemoment Z an drei Höhen.
-7. A3: Z wieder über die Unterlage, Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Schritte 4–6 erneut.
-8. Auswertung offline (Phasentabellen, FIR mit Prüfprofil, Drehzahlkreis-Befund A5, Grenzwertvorschlag) → Einstufung *tragfähig* oder *knapp/unklar* → Grundlage der Stufe-B-Runde bzw. des Antriebsplans.
+3. A1 Overlay laden im Startzustand bei verrastetem Not-Halt, vollständige Prüfung (Z-Position läuft dabei mit), dann Not-Halt lösen.
+4. A2 Baseline alter Stand aus der Suite: X und Y Standardprofil je dreimal, Prüfprofil je einmal.
+5. A4 Haltemoment Z an drei Höhen.
+6. A3 Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Schritte 3–5 erneut.
+7. Auswertung offline (Phasentabellen, FIR mit Prüfprofil, Drehzahlkreis-Befund A5, Grenzwertvorschlag) → Einstufung *tragfähig* oder *knapp/unklar* → Grundlage der Stufe-B-Runde bzw. des Antriebsplans.
 
-Kein absichtlich ausgelöster Not-Halt während einer Fahrt (AT600-01); die X/Y-Auslaufmessung wartet auf Q-AT-6.
+Kein absichtlich ausgelöster Not-Halt während einer Fahrt (Stufe A bleibt passiv); die X/Y-Auslaufmessung kommt mit Stufe B.
 
 ## 6. Offene Fragen
 
@@ -188,9 +187,9 @@ Kein absichtlich ausgelöster Not-Halt während einer Fahrt (AT600-01); die X/Y-
 |---|---|---|
 | Q-PLAN-1 | ~~Exklusivität über „kein gearmter Client“~~ | **Nein** (R600 AT600-05). Ersetzt: die Suite ist in A und B der einzige Bewegungsgeber, der Runner sendet nie Bewegung. |
 | Q-PLAN-2 | ~~Bremse am Z-Motor~~ | **Erledigt:** keine Bremse (Operator); das CAD enthält einen 750-W-Platzhalter ohne Bremse (Operator-STEP vom 2026-12-07). |
-| Q-PLAN-3 | Auslaufmessung über den Not-Halt-Knopf | **Zurückgestellt** bis Q-AT-6; danach stufenweise mit bestätigtem Messkorridor. |
+| Q-PLAN-3 | Auslaufmessung über den Not-Halt-Knopf | **Mit Stufe B**, stufenweise mit bestätigtem Messkorridor (Q-AT-6 erledigt). |
 | Q-PLAN-4 | Laufzeitladen des Overlays | **Als Richtung zugestimmt** (R600) unter AT600-03 und mit VM-Nachweis. |
-| Q-AT-6 | Was sichert Z bei globalem Freigabeverlust (Gasfedern, keine Bremse)? | **Teilweise beantwortet:** Operator: „er bleibt stehen. er ist gut balanciert“, Federn ~300 + ~250 N gegen ~580 N. Für die Vorbereitung (A1, A3): Unterlage unter der Spindelnase (Spalt ≤ 2 mm) vor jedem Freigabeverlust, dazu die gemessene Drift ohne Freigabe (A1). Für Auslauf- und Wächterversuche (B, A4-Auslauf) bleibt offen, ob das reicht; das entscheidet die B-Runde mit der gemessenen Drift. |
+| Q-AT-6 | Was sichert Z bei globalem Freigabeverlust (Gasfedern, keine Bremse)? | **Operatorentscheidung 2026-12-07:** Ausgleich durch die Gasfedern, Rest hält die Reibung; keine zusätzliche Sicherung („wir brauchen uns wirklich keine sorgen um z zu machen“). Beleg ist der tägliche Betrieb (Einschalten, Ausschalten, bisherige Not-Halte); die Z-Drift während des A1-Einbaus wird mit aufgezeichnet. Die X/Y-Auslaufmessung bleibt trotzdem außerhalb des Maschinentags (Stufe A bleibt passiv) und kommt mit B. |
 | Q-AT-7 | Kriterien für den Drehzahlkreis-Befund (A5) | Vorschlag aus dem VM-Prüfstand (beide Welten), vor der Auswertung der Maschinenaufzeichnungen eingefroren; Codex prüft die Kriterien vor dem Maschinentag. |
 
 ## 7. Bitte an Codex
@@ -328,7 +327,7 @@ Beide Reste der Stufe A und alle Bauhinweise übernommen; dazu eine neue Operato
 
 | Befund | Umsetzung |
 |---|---|
-| AT600-01 Rest — Z vor dem ersten Freigabeverlust | §2 A1 neuer Absatz „Z vor jedem Freigabeverlust gesichert“: Unterlage unter der Spindelnase (Spalt ≤ 2 mm, ohne Werkzeug, im Normalbetrieb hingefahren) **vor** dem Not-Halt für den Einbau und vor Abschalten/Neustart in A3; ohne diese Lastsicherung wird der Einbau zurückgestellt. Gemessener Haltenachweis: Z-Position ohne Freigabe ≥ 5 min direkt nach dem Einbau. §5 Schritte 3, 4 und 7, Q-AT-6 aktualisiert (Operatorangabe eingetragen). |
+| AT600-01 Rest — Z vor dem ersten Freigabeverlust | **Operatorentscheidung** (§2 A1): keine zusätzliche Lastsicherung — Z ist über die Gasfedern ausgeglichen, die Reibung hält den Rest; derselbe Zustand liegt bei jedem Einschalten, Ausschalten und bisherigen Not-Halt vor, Z bleibt stehen. Die Z-Position läuft während des Einbaus ohnehin in S1 mit; die Drift wird ausgewertet und dokumentiert die Entscheidung (kein eigener Schritt). Q-AT-6 damit erledigt; §3 und §5 angepasst. |
 | AT600-02 Rest — Versuch ungültig statt Zyklen verwerfen | §2 A1 „Gültigkeit eines Profilversuchs“: nur Rand-Zyklen am Anfang/Ende abschneidbar, wenn das Profil samt Vor-/Nachlauf vollständig bleibt; innere Lücke, `overrun` oder Periodenabweichung → ganzer Versuch ungültig für Vergleich, Modellzulassung, A5 und Grenzwerte; Rohdaten bleiben; kein Umnummerieren/Füllen; segmentweise Auswertung wäre ein eigener Vertrag; Qualitätseinstufung an jeder Kennzahl und jedem FIR. |
 | Erste HAL-Position ist 1 | `integ` mit `addf … servo-thread 1`. |
 | `servo-thread.time` gehört zum Vorzyklus | Zuordnung zu k−1, ein Zyklus Nachlauf je Aufzeichnung. |
