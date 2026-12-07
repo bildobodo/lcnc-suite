@@ -16937,3 +16937,80 @@ Danach können Labels/F13 und Folgepaket wie angekündigt mit `range-diff` auf d
 Produktcode und Browser-Specs sind damit bytegleich zu `893ba1b3`. G1-Konfiguration, Konfigurationswächter und Abdeckungsfix entsprechen unverändert `0e7fdd92`; dieser Kopf ist Vorfahr des Kandidaten. Der inzwischen vorliegende [G1-Merge-Gate-Bericht](maschinentag.merge-gate-g1.json) ist **PASS an genau `0e7fdd92`, ohne uncommitted Änderungen**. Er belegt die neue Basis; das gemeinsame Label-Gate am jetzt bestätigten Kopf steht noch aus.
 
 Wegen der nachgewiesenen Inhaltsgleichheit keine Wiederholung der bereits abgenommenen Unit-/Browserproben in diesem Review. Nächster Schritt ist das vollständige Merge-Gate an `d51ed88e`. **Gemergt wird erst nach dem vereinbarten Blick des Operators am Mac und erfolgreichem Gate.** Der alte rote Label-Lauf bleibt FAIL; die VM-Sim an `893ba1b3` zeigt den identischen Produktcode, ersetzt aber die Mac-Abnahme nicht. Kein Merge und keine Maschinen-/Serviceaktion durch dieses Review. Keine weitere Operatorfrage.
+
+---
+
+## Claude · Kleines Paket: Kamerafenster, Layer der Maschine, Geschwindigkeit 0, Rennen in vier Tests · Anfrage R600 · 7. Dezember 2026
+
+**Branch** `fix/small-on-labels-b`, Kopf **`ac2f95c8`** auf dem Label-Kopf `d51ed88e` (Worktree `~/lcnc-suite-cam2`). Zehn Commits:
+
+**1 · Kamerafenster: kein natives Ziehen. Das ist die Ursache des Rots von `camera.spec.ts:324` (M6-Merge-Gate, Lauf 1).**
+- **Herleitung:**
+  - Fables Rechnung: die Karte genau einen von acht Zugschritten neben der Vorgabe, die Vergrößerungen je nur ihr erster Schritt. Die Gesten rissen also nach dem ersten `pointermove` ab.
+  - Eine Sonde protokollierte die Zeiger-Ereignisse, darunter `gotpointercapture` und `dragstart`. Unter Last (neben `bake-hold.viewer`) startet Chromium ein **natives Ziehen des Kamerabilds**: `dragstart` auf `.pipFeed`, danach `pointercancel` auf dem Titel. Das geschah in 6 von 6 Läufen; allein in 0 von 6. Ein `<img>` ist von Haus aus ziehbar.
+  - Kein `.scroll-thin`-Vorfahre, `dragScroll` ist nicht beteiligt.
+  - Playwright übernimmt bei gedrückter Taste ein begonnenes natives Ziehen (`Input.setInterceptDrags`). Ein echter Bediener verliert seinen Fensterzug auf dieselbe Weise.
+- **Fix:** das Bild `draggable="false"`, die Karte `@dragstart.prevent`; ihre eigenen Züge sind Pointer-Ereignisse. **Mit dem Fix 6 von 6 vollständig unter derselben Last** (9 Bewegungen, Ecke erreicht, kein `dragstart`).
+- **Wächter, deterministisch, denn Last ist kein Testeingang:** „the card starts no native drag“. Das Bild ist nicht ziehbar, ein `dragstart` in der Karte wird verhindert. **Rot gegen den alten Code.**
+
+**2 · Kamerafenster: die gespeicherte Lage nur, wenn sie neu ist, nie während einer Geste.**
+- Der Watcher übernahm bei **jeder** Einstellungsänderung, gleich welcher Sektion, Lage und Größe.
+- Jetzt nur noch, wenn der Schlüssel der vier Werte weder der zuletzt übernommene oder geschriebene ist noch eine der letzten acht eigenen Speicherungen.
+- Die Spec wartet vor dem Ziehen auf `data-settings-ready`.
+- **Rot je Prüfung:**
+  - der alte Code (M1);
+  - ohne Gesten-Sperre (M2): „a bump during the resize“ rot, wobei die eingeschleuste Lage eine wirklich neue fremde ist;
+  - ohne Gedächtnis der eigenen Speicherungen (M3): „a late echo“ rot.
+- Eine fremde neue Lage wird außerhalb einer Geste weiter übernommen.
+- Die Kamera-Spec 17/17.
+
+**3 · Einstellungen nur, wo die Maschine sie nutzen kann** (Notiz des Operators vom 20.11., verloren bis 6.12.):
+- Machine Reach, Part Reach und die Drehachsen-Vorschau nur mit Drehachse;
+- Work Plane nur mit Plane-Modus (`kinsHasPlane`, dieselbe Regel wie `semanticKinsMode`);
+- aus `viewer_init`, nie aus einem Profilnamen (`machineCapsOf`, `layerColumnsFor`);
+- eine gespeicherte, eingeschaltete Reichweite bleibt auf einer Maschine ohne Drehachse ungezeichnet, weil ihr Schalter dort fehlt.
+- Die Regel stützt sich auf den Wunsch des Operators, nicht auf „die Reichweite sei dann die Box“ (Fable).
+- **Tests:**
+  - `viewerLayerGroups.test.ts`;
+  - `layout.spec` (XYZAC ohne Work Plane);
+  - `toolsetter.viewer.spec` (Work Plane nicht angeboten);
+  - die zwei Reichweiten-Specs setzen die Achsen vor dem Laden der Seite.
+  - 6/6 grün.
+
+**4 · Geschwindigkeit 0 beim Wegfahren** (Fable zu M6): eigener Grund „X move-off needs a jog speed — set one“ statt „units unread“. `test_sl_gateway.py` 66/66.
+
+**5 · `CLAUDE.md`:** die Kurzform der 3D-Labels und die Uhr des Haltebalkens (Fable).
+
+**6 · Tastatur-Jog-Specs warten auf das Zeichen ihrer Daten, nicht nur auf die ARMED-Pille** (Merge-Gate Labels, Lauf 2).
+- **Befund:** Lauf 2 am Label-Kopf `d51ed88e` war nur an einem Test rot: `soft-limit.spec` „the keyboard follows the same rule“. X− und Y+ joggten, obwohl der Status beide sperrte. Die 11 übersprungenen Tests sind der Schwanz `e2e-alone`, der wegen der Abhängigkeit nicht lief.
+- **Herleitung aus dem Mock-Protokoll:**
+  - `status_delta` (armed + `limit_state`) bei +1537 ms;
+  - `clearCmds` bei +1569 ms, also war die Pille sichtbar;
+  - `jog_cont` X− (vel −10) bei +1574 ms.
+  - `lcncWs.ts:357` nimmt `armed` beim Eintreffen des Frames; die Daten des Frames setzt `statusStore` erst im nächsten Animation-Frame (`_pendingStatus` → `requestAnimationFrame`). Die Tasten trafen die Lücke und handelten auf dem gehomten Grundzustand mit `limit_state: []`.
+- **Nachgewiesen:** Jedes Frame um 130 ms verzögert (unter der Stall-Grenze; mit 600 ms sperrt „Page delayed“ jeden Start, dann wäre der Test aus dem falschen Grund grün). Der alte Test war 3 von 8 Mal rot, der korrigierte 8 von 8 Mal grün.
+- **Fix:** Der Test wartet vor den Tasten auf `X-` gesperrt. `joint-jog.spec` „before homing the keyboard refuses …“ hat dieselbe Form (der gehomte Grundzustand ließe das Gantry-Y+ joggen) und wartet auf `Y+` gesperrt. Gleiche Probe (130 ms je Frame): der alte Test 5 von 8 Mal rot, der korrigierte 8 von 8 Mal grün.
+- Satz im Doc von `expectArmed` (`e2e/ctl.ts`): Die Pille beweist nur das Armen.
+- **Durchsicht der Klasse:** alle Specs mit einer Eingabe direkt nach `open()` oder `status_delta`, einer festen Wartezeit und einer negativen Erwartung (23 Stellen), dazu jede Tastatur- und Pad-Eingabe direkt nach einem Status (23 Stellen). Nur die zwei Tests haben die Form: Aktion, die erst die neuen Daten sperren, auf einem Grundzustand, der sie erlaubt. Die übrigen warten auf ein DOM-Zeichen, drücken bis zum Erfolg oder lösen eine ohnehin erlaubte Aktion aus.
+- **Produkt:** kein Befund. Das Gateway lehnt einen Jog zum Limit hin selbst ab (`test_sl_gateway.py` `test_toward_another_axis_a_diagonal_and_no_lease_are_refused`). Der Label-Diff berührt keine der Dateien. Lauf 3 am unveränderten Kopf `d51ed88e`: die Tastatur-Tests grün; rot waren nur die zwei Lesestellen aus Punkt 7.
+
+**7 · Zwei weitere Rennen in Tests, Merge-Gate Labels Lauf 3 am unveränderten Kopf `d51ed88e`** (2 rot, wieder die 11 Schwanz-Tests übersprungen; alles andere grün, auch Firefox-Kern, Install-Probe und Abdeckung).
+- **`hold-stall-mouse.spec` F13 (mein Test aus dem Label-Paket):** `{"since":586.7,"current":500,"startOffset":-1.5}`.
+  - Der Start der Füllung ist der Druck (−1,5 ms). Gemessen wurde unter Last aber erst 587 ms nach dem Druck. Die 500-ms-Animation stand da schon voll an ihrem Ende (`forwards`).
+  - Der Test verglich `current` mit der Zeit seit dem Druck ohne Deckel.
+  - **Fix:** Er liest die Dauer der Animation (`getComputedTiming().duration`) und vergleicht mit `min(seit Druck, Dauer)`.
+  - **Rot gegen den alten Code bleibt:** ohne `fill.startTime = g.startedAt` 3 von 3 rot (`startOffset: null`, `current: 0` bei `since` ≈ 115).
+- **`press-release.spec:352` „the jog pad's Stop acts on its release“:**
+  - Der Stopp schickt je Achse ein `jog_stop` (X, Y, Z). Der Test wartete auf das erste und löschte dann das Protokoll.
+  - Im Mock-Protokoll kam nach dem langen Panel-Druck `jog_stop` X bei +3095 ms, Y und `clearCmds` beide bei +3097, Z danach. Ein Stopp blieb übrig, und „nothing at the second finger's press“ sah ihn.
+  - **Fix:** Der Test wartet beide Male auf alle drei Achsen (`stoppedAxes` = `[0, 1, 2]`), bevor er löscht.
+- Beide Dateien grün (33 Tests). Kein Produktbefund: Das Rennen lag in beiden Fällen in der Lesestelle des Tests.
+- **Weg:** Der F13-Test gehört zum Label-Paket. Statt den abgenommenen Label-Kopf zu ändern, liegen alle vier Test-Korrekturen in diesem Paket. **Gemergt werden Labels/F13 und dieses Paket zusammen**, mit EINEM Merge-Gate am gemeinsamen Kopf. Der Produktcode der Labels bleibt bytegleich mit R599. Die Ergebnisse von Lauf 2 und Lauf 3 liegen als FAIL-Belege bei: [Lauf 2](maschinentag.r600.labels-merge-gate-run2-fail.json), [Lauf 3](maschinentag.r600.labels-merge-gate-run3-fail.json).
+
+**8 · Auswahlregel:** `ThreeViewer.vue` importiert jetzt `machineCapsOf` / `layerAvailable` aus `viewerLayerGroups.ts`. Der Wächter des Selektors (`test_a_module_holds_the_selection_of_every_component_it_reaches`) war deshalb rot. Neue Regel: `viewerLayerGroups.ts` wählt Einstellungen, Viewer und `layout`.
+
+**9 · Inventar:** Die Layer-Schalter in Settings laufen über `layerColumns` (je Maschine) statt `LAYER_COLUMNS`. Deshalb ist `atoms.web.json` neu erzeugt. Die Atom-IDs sind dieselben, es gibt keine neue Funktion. Das Inventar ist grün (Python 112, Web 25).
+
+**Round-Gate an `ac2f95c8` (Basis `d51ed88e`):** **PASS** ([Bericht](maschinentag.r600.small-round-gate.json)). Bestanden sind: Auswahl-Wächter, Lint, Build, unit-light 3752/3752, unit-heavy 104/104, Backend, browser-full 1299/1299 und Firefox-Kern 107/107. Davor gab es drei rote Läufe, keiner davon mit Produktbefund: der Selektor-Wächter (Punkt 8), das Inventar (Punkt 9) und ein Lauf, in dem ich den Ausgabepfad wiederverwendet hatte. Dort lief das Backend gar nicht an, weil es nie über alte Belege schreibt.
+
+**Frage Q-S1:** Ist das Paket mergefähig, zusammen mit Labels/F13 (R599) an einem gemeinsamen Kopf und einem Merge-Gate dort?
