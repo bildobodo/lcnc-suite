@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { loadCameraDefaults, saveCameraDefaults, serverSettingsReady, settingsVersion } from "./defaults";
+import {
+  bindingGeneration, loadCameraDefaults, ownSaveReplies, ownSaveState, saveCameraDefaults, sectionServerRev,
+  serverSettingsReady, settingsVersion,
+} from "./defaults";
 import { cameraStreamUrl, fetchCameraStatus } from "./lcncApi";
 import {
   decideCamera, nextRetry, pageNonce, parseCameraStatus, POLL_MS, POLL_TIMEOUT_MS, RETRY_START_MS,
@@ -22,21 +25,28 @@ const gridSpacing = ref(cd.gridSpacing);
 const overlayOpacity = ref(cd.overlayOpacity);
 const overlayColor = ref(cd.overlayColor);
 
-// The card's place and size as stored: a key of the four values. A settings
-// bump of ANY section re-ran this watcher and put the card back on the
-// stored layout — during a drag or resize, and on the echo of its own
-// earlier save (found 2026-12-06: the M6 merge gate's camera.spec run, the
-// card left where the test had dragged it). The stored layout is taken only
-// when it is NEW — neither what this card last took or wrote nor one of its
-// own recent saves — and never while a gesture is under way.
-const layoutKey = (u: { pipWidth: number; pipHeight: number; pipX: number; pipY: number }) =>
-  `${u.pipWidth}|${u.pipHeight}|${u.pipX}|${u.pipY}`;
-let layoutTaken = layoutKey(cd);
-const ownLayouts: string[] = [];   // the last saves of this card (their echoes are no news)
+// The card's place and size as stored. A settings bump of ANY section re-ran
+// this watcher and put the card back on the stored layout — during a drag or
+// resize, and on the echo of its own earlier save (found 2026-12-06: the M6
+// merge gate's camera.spec run). The stored layout is taken only when the
+// server's camera section is NEWER than what the card holds — told by the
+// section's REVISION, never by its values (R602 MT-I98: another tab of the
+// same device may return to an earlier layout on purpose; a list of the
+// card's own earlier values refused that newer state as an "echo"):
+//  - never during a gesture;
+//  - never while this tab's own camera save is on its way — what arrives
+//    meanwhile is its echo or a state it overwrites (a stale refusal brings
+//    the server's state with a bump of its own, taken then);
+//  - only a revision above the one the card last took and above every one
+//    its own saves got (an echo of an earlier own save lies below);
+//  - a new binding (another device profile, a reconnect) inherits nothing.
+let takenRev = serverSettingsReady.value ? sectionServerRev("camera") : -1;
+let takenGen = bindingGeneration();
 let layoutGesture = false;          // a drag or a resize under way
 
-// Re-read when another client changes camera settings
-watch(settingsVersion, () => {
+// Re-read when another client changes camera settings — and after a reply to
+// this tab's own save (a newer state may have come while it was on its way)
+watch([settingsVersion, ownSaveReplies], () => {
   const u = loadCameraDefaults();
   showCrosshair.value = u.showCrosshair;
   showCircle.value = u.showCircle;
@@ -45,10 +55,16 @@ watch(settingsVersion, () => {
   gridSpacing.value = u.gridSpacing;
   overlayOpacity.value = u.overlayOpacity;
   overlayColor.value = u.overlayColor;
-  // Sync position/size from server: only a NEW layout, never during a gesture
-  const key = layoutKey(u);
-  if (layoutGesture || key === layoutTaken || ownLayouts.includes(key)) return;
-  layoutTaken = key;
+  // Sync position/size from server: only a NEWER revision, never during a gesture
+  const gen = bindingGeneration();
+  if (gen !== takenGen) { takenGen = gen; takenRev = -1; }
+  if (!serverSettingsReady.value || layoutGesture) return;
+  const own = ownSaveState("camera");
+  if (own.inFlight) return;
+  takenRev = Math.max(takenRev, own.rev);
+  const rev = sectionServerRev("camera");
+  if (rev <= takenRev) return;
+  takenRev = rev;
   pipW.value = u.pipWidth;
   pipH.value = u.pipHeight;
   if (u.pipX >= 0) pipX.value = u.pipX;
@@ -424,9 +440,6 @@ function onResizeEnd(e: PointerEvent) {
 // ─── Persist layout ──────────────────────────────────────────
 function savePipLayout() {
   const next = { ...loadCameraDefaults(), pipX: pipX.value, pipY: pipY.value, pipWidth: pipW.value, pipHeight: pipH.value };
-  layoutTaken = layoutKey(next);
-  ownLayouts.push(layoutTaken);
-  if (ownLayouts.length > 8) ownLayouts.shift();
   saveCameraDefaults(next);
 }
 

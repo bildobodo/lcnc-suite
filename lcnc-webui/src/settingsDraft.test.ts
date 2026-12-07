@@ -13,6 +13,7 @@ import {
   saveDisplayDefaults, loadDisplayDefaults, savedSection, isProtectedSection, FREE_SECTIONS,
   saveSimulationDefaults, loadSimulationDefaults, loadSimulationDraft, noteOwnSaveReply,
   dropPendingSaves, actsWhenConfirmed, deviceInfo, invalidateServerSettings, simulationOn, serverSettingsReady,
+  saveCameraDefaults, loadCameraDefaults, ownSaveState, ownSaveReplies,
   type KeyboardDefaults,
 } from "./defaults";
 import { noteSaveReply, resetSaveStatusForTests, sectionSaveState } from "./settingsSaveStatus";
@@ -262,5 +263,35 @@ describe("device profiles (settings split, R335–R337)", () => {
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyD");   // the form's value until the next blob
     updateServerCache({ keyboard: SERVER_KB }, { keyboard: 4 }, { id: "dev-other", name: "" });
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("ArrowRight");
+  });
+});
+
+// The camera card tells news from its own saves by REVISION (Codex R602
+// MT-I98): a save is on its way from the change to its reply, and the highest
+// revision its replies named is the tab's own — per binding.
+describe("a tab's own saves of a section (R602 MT-I98)", () => {
+  it("are on their way from the change to the reply; the highest answered revision is the tab's", () => {
+    expect(ownSaveState("camera")).toEqual({ inFlight: false, rev: -1 });
+    saveCameraDefaults({ ...loadCameraDefaults(), pipWidth: 300 });
+    expect(ownSaveState("camera").inFlight, "debounced").toBe(true);
+    const s = flush();
+    expect(ownSaveState("camera").inFlight, "sent, unanswered").toBe(true);
+    const replies = ownSaveReplies.value;
+    noteOwnSaveReply(s.reqId, { ok: true, rev: 7 });
+    expect(ownSaveState("camera")).toEqual({ inFlight: false, rev: 7 });
+    expect(ownSaveReplies.value, "a reply wakes the readers that waited for it").toBe(replies + 1);
+    saveCameraDefaults({ ...loadCameraDefaults(), pipWidth: 310 });
+    noteOwnSaveReply(flush().reqId, { ok: true, rev: 5 });
+    expect(ownSaveState("camera").rev, "an older reply never lowers it").toBe(7);
+    expect(ownSaveState("display"), "another section's save is not this one's").toEqual({ inFlight: false, rev: -1 });
+  });
+
+  it("a new binding inherits nothing — neither the revision nor a save on its way", () => {
+    saveCameraDefaults({ ...loadCameraDefaults(), pipWidth: 300 });
+    noteOwnSaveReply(flush().reqId, { ok: true, rev: 3 });
+    saveCameraDefaults({ ...loadCameraDefaults(), pipWidth: 320 });
+    flush();
+    invalidateServerSettings();
+    expect(ownSaveState("camera")).toEqual({ inFlight: false, rev: -1 });
   });
 });

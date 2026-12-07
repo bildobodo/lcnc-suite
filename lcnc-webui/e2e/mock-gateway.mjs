@@ -791,7 +791,9 @@ wss.on("connection", (ws, req) => {
 // spec can sequence assert-before -> broadcast -> assert-after without races.
 //   {op: "status_delta", data: {...}}  fold into state.data + broadcast delta
 //                                      (visEpoch: a number or "stale" — the frame's own vis_epoch)
-//   {op: "raw", frame: {...}}          broadcast any frame verbatim
+//   {op: "raw", frame: {...}}          broadcast any frame verbatim (a settings frame: revsOffset
+//                                      {section: n} names the revisions moved by n — a late frame)
+//   {op: "foreignSave", section, data} another client's save: a new revision, sent to every client
 //   {op: "hb_answer"}                  answer each client's latest heartbeat (quiet mode)
 //   {op: "renewals"}                   the jog lease's renewals and the heartbeats, timed (P1b)
 //   {op: "clearRenewals"}              forget them
@@ -934,10 +936,23 @@ ctlWss.on("connection", (ws) => {
         lastPub = { version: frame.version, program_id: frame.program_id ?? null };
       }
       if (frame?.type === "settings_init" || frame?.type === "settings_changed") {
+        // `revsOffset` {section: n}: the frame names the mock's revisions
+        // moved by n — a LATE frame of an earlier state (n < 0), R602
+        if (m.revsOffset && typeof m.revsOffset === "object" && !frame.revs) {
+          const revs = { ...settingsRevs };
+          for (const [k, n] of Object.entries(m.revsOffset)) revs[k] = (revs[k] ?? 0) + Number(n);
+          frame = { ...frame, revs };
+        }
         frame = withDevice(frame);
         settingsStore = structuredClone(frame.settings);
       }
       broadcast(frame);
+    } else if (m.op === "foreignSave") {
+      // ANOTHER client's save of a section (R602): stored at a NEW revision
+      // and sent to every client, like the gateway after any writer's save
+      settingsStore = { ...settingsStore, [m.section]: m.data };
+      settingsRevs[m.section] = (settingsRevs[m.section] ?? 0) + 1;
+      broadcast(withDevice({ type: "settings_changed", settings: settingsStore }));
     } else if (m.op === "settingsOnHello") {
       settingsOnHello = m.on !== false;
     } else if (m.op === "devices") {

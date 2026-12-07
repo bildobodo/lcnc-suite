@@ -203,6 +203,11 @@ function takeServerMeta(revs: unknown, device: unknown): void {
  *  through request() — answered with that profile's revision and state, and
  *  the generic reply path wrote them into this tab's own). */
 const _ownSaves = new Map<string, { section: string; ledgerRev: number; gen: number }>();
+/** The highest revision this tab's OWN saves of a section got, in the current
+ *  binding (none: −1) — a state at or below it is one this tab already holds
+ *  or overtook, never news (R602 MT-I98: the camera card told an echo by its
+ *  values and refused a NEWER state that returned to an earlier layout). */
+const _ownRevs: Record<string, number> = {};
 /** The binding this tab's settings belong to: a renewed binding (another
  *  device profile, R336) starts a new generation — nothing of the old one
  *  applies after it (R338 SS-I02). */
@@ -216,6 +221,7 @@ export function bindingGeneration(): number { return _bindingGen; }
 export function invalidateServerSettings(): void {
   _bindingGen++;
   _ownSaves.clear();
+  for (const k of Object.keys(_ownRevs)) delete _ownRevs[k];
   serverSettingsReady.value = false;
   deviceInfo.value = { id: null, name: "" };
   settingsVersion.value++;
@@ -231,9 +237,29 @@ export function noteOwnSaveReply(reqId: string, reply: { ok?: unknown; rev?: unk
   _ownSaves.delete(reqId);
   noteFieldsReply(reqId, reply);      // the fields this save carried (P5, fieldState.ts)
   if (own.gen !== _bindingGen) return false;
-  if (reply.ok !== false) noteSectionRev(own.section, reply.rev);
+  if (reply.ok !== false) {
+    noteSectionRev(own.section, reply.rev);
+    const rev = reply.rev;
+    if (typeof rev === "number" && Number.isInteger(rev) && rev > (_ownRevs[own.section] ?? -1)) _ownRevs[own.section] = rev;
+  }
   else if (reply.stale === true) applyStale(own.section, reply.data, reply.rev, own.ledgerRev);
+  ownSaveReplies.value++;
   return true;
+}
+
+/** Bumped by every reply to this tab's own save: a reader that waits while
+ *  its own save is on its way looks again then — a newer state of another
+ *  writer may have come before the reply (ownSaveState). */
+export const ownSaveReplies = ref(0);
+
+/** This tab's own saves of a section: one still on its way (debounced, or
+ *  sent and unanswered — what arrives meanwhile is its echo or a state it
+ *  answers for: it overwrites it, or a stale refusal brings it) and the
+ *  highest revision one got. */
+export function ownSaveState(section: string): { inFlight: boolean; rev: number } {
+  let inFlight = _pendingSaves.has(section);
+  for (const o of _ownSaves.values()) if (o.section === section && o.gen === _bindingGen) inFlight = true;
+  return { inFlight, rev: _ownRevs[section] ?? -1 };
 }
 
 /** A save's reply named the section's new revision. */
@@ -390,6 +416,7 @@ export function resetSettingsForTests(): void {
   _cache = null;
   _confirmed = {};
   _ownSaves.clear();
+  for (const k of Object.keys(_ownRevs)) delete _ownRevs[k];
   for (const k of Object.keys(_revs)) delete _revs[k];
   deviceInfo.value = { id: null, name: "" };
   serverSettingsReady.value = false;

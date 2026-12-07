@@ -361,6 +361,11 @@ for (const c of [
 // stored layout — mid-resize, and on a late echo of the card's own earlier
 // save — and put the card back.
 test("camera window: a late echo of its own earlier save and a bump mid-resize never put the card back", async ({ page }) => {
+  const seen: Record<string, unknown>[] = [];   // every camera state the page received
+  page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
+    const f = JSON.parse(String(payload));
+    if (f.type === "settings_changed" && f.settings?.camera) seen.push(f.settings.camera);
+  }));
   await openApp(page);
   await showCamera(page);
   const savedLayouts = async () => ((await ctl({ op: "lastCmds" }) as { cmds?: { cmd?: string; section?: string; data?: Record<string, unknown> }[] }).cmds ?? [])
@@ -389,23 +394,136 @@ test("camera window: a late echo of its own earlier save and a bump mid-resize n
   await expect.poll(async () => (await savedLayouts()).length).toBe(2);
   const bHeight = await height();
   expect(bHeight, "the second resize took").toBeGreaterThan(aHeight + 50);
-  // a late echo of A (its own earlier save) and an unrelated section's bump: B stays
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: a, display: { theme: "light" } } } });
+  // a late echo of A (its own earlier save: one revision below B's) and an
+  // unrelated section's bump: B stays
+  await ctl({ op: "raw", revsOffset: { camera: -1 }, frame: { type: "settings_changed", settings: { camera: a, display: { theme: "light" } } } });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   expect(await height(), "a late echo of its own earlier save never puts the card back").toBe(bHeight);
-  // another client's NEW layout arriving mid-resize, nothing moved after it:
-  // never taken during the gesture — the gesture's size stays (its save wins)
+  // another client's NEW layout (a save at a newer revision) arriving
+  // mid-resize, nothing moved after it: never taken during the gesture — the
+  // gesture's size stays (its save wins)
   g = await grip();
   await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.y + 30, { steps: 3 });
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: { ...a, pipX: Number(a.pipX) + 7 }, display: { theme: "dark" } } } });
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const midX = Number(a.pipX) + 7;
+  await ctl({ op: "foreignSave", section: "camera", data: { ...a, pipX: midX } });
+  await expect.poll(() => seen.some(c => c.pipX === midX), { message: "the page received it mid-resize" }).toBe(true);
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await page.mouse.up();
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   expect(await height(), "a bump during the resize never takes the card back").toBeGreaterThan(bHeight + 20);
-  // another client's NEW layout is still taken
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: { ...a, pipHeight: 150 }, display: { theme: "dark" } } } });
+  // another client's NEW layout (a save at a newer revision) is still taken —
+  // and so is one that returns to the card's own earlier layout A (R602
+  // MT-I98: a list of its own values refused that newer state as an echo)
+  await expect.poll(async () => (await savedLayouts()).length, { message: "the resize saved" }).toBe(3);
+  await ctl({ op: "foreignSave", section: "camera", data: { ...a, pipHeight: 150 } });
   await expect.poll(height, { message: "a new layout from another client is taken" }).toBe(150);
+  await ctl({ op: "foreignSave", section: "camera", data: a });
+  await expect.poll(height, { message: "a newer state that returns to A is taken" }).toBe(aHeight);
+});
+
+// An OLDER state arriving between the card's save and its reply (R602): the
+// reply raises the section's revision, and the cache still holds that older
+// frame's layout — the card counts its own save's revision as held, so it
+// keeps its own layout. The test answers the save itself (settingsEcho off).
+test("camera window: an older state between the card's save and its reply never puts the card back", async ({ page }) => {
+  const states: { rev: number; camera: Record<string, unknown> }[] = [];
+  page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
+    const f = JSON.parse(String(payload));
+    if (f.type === "settings_changed" && f.settings?.camera) states.push({ rev: f.revs.camera, camera: f.settings.camera });
+  }));
+  await openApp(page);
+  await showCamera(page);
+  const height = () => page.locator(".cameraPip .pipContent").evaluate(el => Math.round(el.getBoundingClientRect().height));
+  const resize = async (dy: number) => {
+    const g = (await page.locator(".cameraPip .pipResize").boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  // to the top-left corner, then save A through the mock (its echo and reply)
+  const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
+  await page.mouse.move(h.x + 20, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x - 2000, h.y - 2000, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => states.length).toBe(1);
+  const a = states[0]!;
+  // save B: the test holds its reply
+  await ctl({ op: "settingsEcho", on: false });
+  await ctl({ op: "clearCmds" });
+  await resize(60);
+  const bHeight = await height();
+  const saveReq = async () => (((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string; section?: string; req_id?: string }[] }).cmds ?? [])
+    .find(c => c.cmd === "save_settings" && c.section === "camera")?.req_id ?? null;
+  await expect.poll(saveReq, { message: "save B was sent" }).not.toBeNull();
+  // the older state A arrives while B is on its way, then B's reply at the next revision
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: a.camera } } });
+  await expect.poll(() => states.length).toBe(2);
+  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: true, section: "camera", rev: a.rev + 1, req_id: await saveReq() } });
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  expect(await height(), "the card keeps its own save B").toBe(bHeight);
+});
+
+// Two real tabs of one device (Codex R602 MT-I98, its probe made a guard): the
+// first saves A, then B; the second loads B and returns to A — a NEWER save
+// (a higher revision), not a late echo of the first tab's own A. Both tabs
+// show A; a value neither used before reaches the first tab too.
+test("camera window: a later save from a second tab may return to the first tab's earlier layout", async ({ page, context }) => {
+  const states: { rev: number; camera: Record<string, unknown> }[] = [];
+  page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
+    const f = JSON.parse(String(payload));
+    if (f.type === "settings_changed" && f.settings?.camera) states.push({ rev: f.revs.camera, camera: f.settings.camera });
+  }));
+  await openApp(page);
+  await showCamera(page);
+  const height = (p: Page) => p.locator(".cameraPip .pipContent").evaluate(el => Math.round(el.getBoundingClientRect().height));
+  const resize = async (p: Page, dy: number) => {
+    const g = (await p.locator(".cameraPip .pipResize").boundingBox())!;
+    await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + dy, { steps: 4 });
+    await p.mouse.up();
+  };
+  // to the top-left corner first, so both sizes fit unchanged
+  const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
+  await page.mouse.move(h.x + 20, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x - 2000, h.y - 2000, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => states.length).toBe(1);
+  await resize(page, -40);
+  await expect.poll(() => states.length).toBe(2);
+  const a = states[1]!;
+  const aHeight = await height(page);
+  await resize(page, 60);
+  await expect.poll(() => states.length).toBe(3);
+  const b = states[2]!;
+  const bHeight = await height(page);
+  expect(bHeight).toBe(aHeight + 60);
+
+  const other = await context.newPage();
+  try {
+    await other.setViewportSize({ width: 1600, height: 1000 });
+    await other.goto(MOCK);
+    await expect(other.locator("input.setupInput").first()).toBeVisible();
+    await showCamera(other);
+    await expect.poll(() => height(other)).toBe(bHeight);
+    await resize(other, -60);
+    await expect.poll(() => states.length).toBe(4);
+    const backToA = states[3]!;
+    expect(backToA.camera, "the second tab's save returns to A").toEqual(a.camera);
+    expect(backToA.rev, "at a newer revision than B").toBeGreaterThan(b.rev);
+    await expect.poll(() => height(other)).toBe(aHeight);
+    await expect.poll(() => height(page), { message: "a newer revision chose A, no echo: the first tab shows A too" }).toBe(aHeight);
+    // a value neither tab used before reaches the first tab as well
+    await resize(other, -20);
+    await expect.poll(() => states.length).toBe(5);
+    await expect.poll(() => height(page)).toBe(aHeight - 20);
+  } finally {
+    await other.close();
+  }
 });
 
 // No native drag from the card (2026-12-06, the cause of this spec's red in the
