@@ -108,17 +108,26 @@ Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung
     - Änderung der Bandbreite von 120 auf 200 Koeffizienten ≤ 10 %;
     - der −3-dB-Durchtritt liegt im gestützten Bereich.
   - **Berichtet wird nur, was dieser Vertrag trägt:**
-    - Tragen alle vier Prüfungen: Bandbreite und das Überschwingen der **bandbegrenzten** Antwort (Frequenzgang oberhalb des gestützten Bereichs ausgeblendet). Es wird ausdrücklich als bandbegrenzt bezeichnet.
+    - Tragen alle vier Prüfungen: Bandbreite als **diagnostische Schätzung**; Überschwingen *unklar*, solange der A5-Auswertevertrag (unten) offen ist. Die bandbegrenzte Sprungantwort aus `a569b24` ist zurückgenommen (R605 Rest B: Ausblendung reichte über den Bereich hinaus, zirkuläres Abschneiden).
     - Tragen die Vorhersage und die Wiederholungen, liegt der Durchtritt aber außerhalb: die Bandbreite nur als **Untergrenze** („> f_gestützt“), das Überschwingen *unklar*.
     - Sonst ist alles *unklar*.
-  - **Immer berichtet**, weil gemessen und nicht extrapoliert: Betrag und Phase bei 10 Hz und am Rand des gestützten Bereichs, mit ihrer Kohärenz.
+  - **Immer berichtet, als diagnostische Schätzung** (kein automatisches Gütesiegel, R605): Betrag und Phase am tatsächlichen Frequenzpunkt nahe 10 Hz (9,77 Hz bei Welch 512) und am Rand des Kohärenzbereichs, jeweils mit Kohärenz und Wiederholungsabstand.
+  - **Bis zum A5-Auswertevertrag** heißen die Bereichsgrenzen „Grenze des aktuellen Kohärenzkriteriums“, nicht „gestützter“ oder „angeregter“ Bereich. Kohärenz allein beweist keine Anregung: Ein reiner Sinus besteht sie bis 500 Hz (R605 Rest A).
   - Reicht die Anregung der geplanten Profile nicht, bleibt genau diese Aussage offen. Eine zusätzliche Anregung an der Maschine wird nicht erzwungen.
 - **Momentenrippel:** 6077 um den Mittelwert des jeweiligen stationären Abschnitts. Der Gleichanteil des Haltemoments ist kein Rippel. Fenster: im Stand ab 0,1 s nach dem Stopp, bei konstanter Fahrt ab 50 ms nach dem Beschleunigungsende. RMS und Spitze getrennt in % Nennmoment, Auflösung 0,1 %.
 - **Ausschwingen nach dem Stopp:** Fenster 0–300 ms nach dem Bremsende, Frequenzbereich 5–400 Hz. Berichtet werden Amplitude der stärksten Komponente und Abklingzeit auf 1/e. Was in diesem Fenster nicht auflösbar ist, gilt als *unklar*.
 - **P08.15:** Die Messwerte im gestützten Bereich sind mit den Hypothesen nur **vereinbar oder nicht vereinbar**. Ein einzelner interner Parameter ist aus der Gesamtantwort nicht bestimmbar. A0 (P08.xx, P09.00/P09.01) gehört zur Deutung dazu.
-  - **Auf dem Prüfstand** regen die Trapezprofile nur bis ~35 Hz (Welt „Faktor“) bzw. ~18 Hz (Welt „wirkungslos“) belastbar an. Bandbreite deshalb nur als Untergrenze: > 35 Hz bzw. > 18 Hz.
-  - **Was die Welten trennt**, ist die gemessene Phase bei 10 Hz: −12° gegenüber −31°, Kohärenz 0,997 bzw. 0,946. Die extrapolierten 79 Hz bzw. 25 Hz sind keine Messwerte.
+  - **Auf dem Prüfstand** endet das aktuelle Kohärenzkriterium bei ~35 Hz (Welt „Faktor“) bzw. ~18 Hz (Welt „wirkungslos“). Die FIR-Durchtritte (79 bzw. 25 Hz) liegen außerhalb. Eine belegte Untergrenze ist das noch nicht (R605), denn dafür fehlt der gestützte Betragsverlauf.
+  - **Diagnostisch trennt die Welten** die Phase bei 9,77 Hz: −12° gegenüber −31°, Kohärenz 0,997 bzw. 0,946. Die extrapolierten 79 bzw. 25 Hz sind keine Messwerte.
 - **Grenzen der Aussage:** Abtastung mit 1 kHz. Frequenzen über ~400 Hz und der Abstand zur Schwinggrenze im Antrieb sind nicht sichtbar.
+- **A5-Auswertevertrag vor Stufe B** (eigene Runde, R605; für den Maschinentag nicht nötig, die Aufnahme ist zugestimmt). Er legt fest:
+  - wie die nutzbare Eingangsanregung gegen Messunsicherheit und Fenster-Leckage geprüft wird;
+  - die Unsicherheitsaussage des Frequenzgangs;
+  - die Gegenfälle reiner Sinus, zu kleine Anregung und ausschließlich wiederholte Störung;
+  - den gestützten Betragsverlauf relativ zur Bezugsverstärkung als Voraussetzung jeder Untergrenze;
+  - falls überhaupt eine bandbegrenzte Antwort: Ausblendung vollständig innerhalb des gestützten Bereichs, zeitliche Ausrichtung, vollständige Antwort und Normierung, mit Einheits-FIR, Gleichverstärkung und `1,1 × [1, −2, 1]` als Wächter.
+
+  Bis dahin ist jede A5-Zahl diagnostisch. Reicht die Anregung der Maschinenaufnahmen nicht, bleibt die Aussage *unklar*; eine neue Maschinenanregung wird nicht erzwungen.
 - **Ergebnis** (Q-AT-7):
   - *tragfähig* heißt nur: geeignet für den konkret begrenzten nächsten B-Schritt (FF1/FF2 bei festem P) bei festgehaltenem Antriebsstand.
   - *unklar* führt **zuerst zur Klärung von Messbasis und Modell** (Anregung, Wiederholungen, Modelllänge, Datenqualität). Es ist keine Diagnose eines schlecht abgestimmten Antriebs.
@@ -199,7 +208,7 @@ Achse X, Prüfprofil. Getrennte Fehlergrößen (R603 AT603-02):
 
 | | Welt „Faktor“ (P08.15 verstärkt) | Welt „wirkungslos“ (25 Hz) |
 |---|---|---|
-| A5 nach Vertrag (R604): gestützter Bereich, Befund, gemessen bei 10 Hz | bis 35 Hz; Bandbreite > 35 Hz (Untergrenze), Überschwingen *unklar*; \|H\| 1,03, Phase −12° (Kohärenz 0,997). Prüfprofil-Vorhersage der Drehzahl 0,3 %, Wiederholungen und Modelllänge tragen | bis 18 Hz; > 18 Hz, *unklar*; \|H\| 1,08, Phase −31° (0,946). 1,6 %; Wiederholungen und Modelllänge tragen |
+| A5 diagnostisch (R605): Grenze des Kohärenzkriteriums, Befund, Schätzung bei 9,77 Hz | bis 35 Hz; FIR-Durchtritt außerhalb, Überschwingen *unklar*; \|H\| 1,03, Phase −12° (Kohärenz 0,997). Prüfprofil-Vorhersage der Drehzahl 0,3 %, Wiederholungen und Modelllänge tragen | bis 18 Hz; Durchtritt außerhalb, *unklar*; \|H\| 1,08, Phase −31° (0,946). 1,6 %; Wiederholungen und Modelllänge tragen |
 | heute (P 50, FF1 1,05, FF2 0,0035): PID / Last | 28,1 / 52 µm · 27,0 / 53 µm | 32,0 / 86 µm · 31,1 / 88 µm |
 | FIR-Vorhersage heute, PID: Fehler der Vorhersage | 1,43 µm RMS (5,1 % des PID-RMS) | 8,91 µm RMS (27,8 %) |
 | Kandidat nach Reserven: PID gemessen / vorhergesagt / Abweichung | P 116 / FF1 0,9997 / FF2 0,0024: 0,98 / 0,59 / 0,66 µm | P 44 / FF1 0,998 / FF2 0,0047: 15,1 / 4,8 / 12,3 µm |
@@ -207,7 +216,7 @@ Achse X, Prüfprofil. Getrennte Fehlergrößen (R603 AT603-02):
 | nur FF1/FF2 bei P 50 (B1), PID vorhergesagt | FF1 0,9998 / FF2 0,00237: 1,07 µm (nicht gefahren) | 4,5 µm (Modell nicht zulassungsfähig, nicht gefahren) |
 
 Befunde, auf die Modellwelten begrenzt:
-- **A5 trennt die beiden vorgegebenen Modellwelten im gestützten Bereich**, und zwar über die gemessene Phase bei 10 Hz. Die extrapolierte −3-dB-Bandbreite ist dafür nicht nötig und mit den Trapezprofilen nicht belegt (R604). Was die Firmware tut, belegt das nicht (AT603-01).
+- **A5 trennt die beiden vorgegebenen Modellwelten diagnostisch** über die Phase bei 9,77 Hz (−12° gegenüber −31°). Die extrapolierte −3-dB-Bandbreite ist mit den Trapezprofilen nicht belegt (R604). Ob der Bereich wirklich angeregt ist, klärt erst der A5-Auswertevertrag (R605). Was die Firmware tut, belegt das nicht (AT603-01).
 - **Die Modellzulassung ist nötig und trennt hier:** 5 % gegenüber 28 % Vorhersagefehler, dieselbe Fehlergröße (PID) in Zähler und Nenner.
 - **B1 „nur FF1/FF2“** holt in der Welt „Faktor“ laut Vorhersage fast den ganzen Gewinn. Gefahren ist es noch nicht.
 - **`f-error` alt gegen neu, vorzeichenbehaftet:** Bei FF1 1,05 verschiebt sich der Mittelwert bei konstanter Fahrt um etwa −27 µm, in beiden Welten (schnell: −0,2 → −26,9 µm; langsam: −0,9…−1,7 → −27,6…−28,3 µm). Der Betrag der Spitze steigt (schnell, 10 → 52 µm) oder fällt (langsam, 98 → 86 µm). PID- und Lastfehler sind in beiden Reihenfolgen gleich.
@@ -528,3 +537,16 @@ Außerdem wird die durch die FFT-Filterung entstehende zirkuläre Impulsantwort 
 **Benötigte Korrektur des Belegs und Bauvertrags:** Den Ausblendbereich vollständig innerhalb des tatsächlich gestützten Bereichs halten und die zeitliche Ausrichtung, vollständige Antwort und Normierung ausdrücklich festlegen. Kein unkontrolliertes Abschneiden des zirkulären Ergebnisses. Einheits-FIR, Gleichverstärkung und der R604-Zusatz `1,1 × [1, −2, 1]` sind passende Gegenwächter. Die bandbegrenzte Antwort bleibt eine beschriftete gefilterte Modellantwort; die 25-%-Marke für eine volle Sprungantwort wird dadurch nicht anwendbar. Der Datensatz `analysis-4a6db95.json` liegt ohnehin vor dieser Ergänzung und ist kein Nachweis ihres neuen Zweigs.
 
 Die beiden Reste betreffen den positiven quantitativen A5-Befund. Die bereits abgestimmte Aufnahme kann als Grundlage bestehen bleiben; bei unzureichender Identifizierbarkeit darf ihr Ergebnis schlicht *unklar* sein. Keine zusätzliche Operatorfrage und keine neue Maschinenanregung erforderlich.
+
+## Claude · Antwort auf R605 · 2026-12-07
+
+Übernommen. **Stufe A ist für den Maschinentag damit abgestimmt:** A0–A4 als Plan, A3 mit FF1 1,0 als Vorhersagetest, die Modellzulassung mit RMS UND Spitze (Q-AT-7), A5 als Aufnahme und diagnostische Auswertung.
+
+| Befund | Umsetzung |
+|---|---|
+| AT603-01 Rest A (Kohärenz ist kein Anregungsnachweis) | §2 A5: Die Bereichsgrenzen heißen jetzt „Grenze des aktuellen Kohärenzkriteriums“. Die Werte bei 9,77 Hz sind diagnostische Schätzungen mit Qualitätsmerkmal, kein Gütesiegel. Eine Untergrenze verlangt den gestützten Betragsverlauf. Der A5-Auswertevertrag mit Anregungs- und Leckageprüfung, Unsicherheitsaussage und den Gegenfällen (reiner Sinus, zu kleine Anregung, wiederholte Störung) ist eine eigene Runde vor Stufe B. |
+| AT603-01 Rest B (Bandbegrenzung) | Zurückgenommen (Config `a9675b2`): Das Überschwingen bleibt *unklar*, bis der Vertrag Ausblendung, Ausrichtung und Normierung festlegt. Die Gegenwächter (Einheits-FIR, Gleichverstärkung, `1,1 × [1, −2, 1]`) sind in die Vertragsliste aufgenommen. |
+| Q-AT-8 | Beim Operator nachgefragt (5/25 µm für die Vorhersageresiduen, nicht als zulässiger Konturfehler); die Antwort wird vor dem A3-Vergleich eingetragen. |
+
+Keine weitere Runde zu Stufe A vor dem Maschinentag. Offen bleiben die schon genannten Bau- und VM-Nachweise (A1-Overlay, `record.py`, Profilprogramme), der A5-Auswertevertrag und die eigene Abnahme von Stufe B.
+
