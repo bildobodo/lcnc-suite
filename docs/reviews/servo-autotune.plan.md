@@ -56,7 +56,7 @@ Stufe A ändert keinen Gain, schreibt keinen Antriebsparameter und keine Datei d
 *Z bei Freigabeverlust (AT600-01, Rest aus R601) — Operatorentscheidung 2026-12-07.* Der Einbau braucht den verrasteten Not-Halt, und der nimmt Z die aktive Haltekraft. Der Operator entscheidet: keine zusätzliche Lastsicherung — „wir brauchen uns wirklich keine sorgen um z zu machen. das ding ist balanciert und die reibung macht den rest“. Belege:
 - **Täglicher Betrieb:** Derselbe Zustand liegt bei jedem Einschalten bis Maschine-Ein, bei jedem Ausschalten und bei jedem bisherigen Not-Halt vor; Z bleibt stehen (Operator).
 - **Kräfte:** Gasfedern ~300 N + ~250 N gegen ~580 N Gewicht, Rest etwa 30 N abwärts. Allein ein Reibmoment von 0,1–0,15 Nm an der Mutter entspricht bei 5 mm Steigung 125–190 N an der Last, dazu kommen die Führungswagen. Die Reibwerte sind Schätzungen, nicht gemessen.
-- **Mitgeschrieben, kein eigener Schritt:** Während des Einbaus und seiner Prüfung zeichnet S1 die Z-Position ohnehin auf; 6064 meldet auch bei abgeschaltetem Antrieb. Die Drift in dieser Zeit wird mit ausgewertet und dokumentiert die Entscheidung. Eine Wartezeit kommt dafür nicht hinzu.
+- **Mitgeschrieben, kein eigener Schritt:** Nach dem Einbau und dem erlaubten `enable` der Sampler zeichnet S1 die Z-Position bei noch verrastetem Not-Halt auf; 6064 meldet auch bei abgeschaltetem Antrieb. Die Drift wird **ab der ersten gültigen S1-Probe** beschriftet und dokumentiert die Entscheidung. Das erste Abschalten selbst und die Zeit davor sind nicht aufgezeichnet; daraus wird keine lückenlose Aufzeichnung behauptet (R603). Eine Wartezeit kommt nicht hinzu.
 
 *Einbau (AT600-03).* Der Not-Halt ist während des **gesamten** Einbaus gedrückt und verrastet; damit ist Maschine-Ein physisch ausgeschlossen, nicht nur einmal geprüft. `record.py` lädt mit `halcmd -f`, verbindet alle Eingänge, hängt erst dann die Funktionen ein (`addf` an Positionen aus `halcmd show thread servo-thread`) und schaltet die Sampler-`enable` erst nach der Prüfung. Prüfung: die **gesamte** Thread-Liste gegen die erwartete Folge, jede Verbindung der neuen Pins, Periode, Freigaben. Bei Teilfehler oder unklarer Rücklesung bleibt der Not-Halt verrastet; Rückgabe durch bestätigten LinuxCNC-Neustart, keine Fortsetzung eines halben Overlays. Entfernen ebenso durch Neustart (Normal-Konfiguration unverändert, keine Kopie der INI). Vorher auf der VM bewiesen: Abbruch nach jedem einzelnen Einbauschritt, gleichzeitiger Maschine-Ein-Versuch.
 
@@ -86,30 +86,34 @@ Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung
 
 **A2 · Baseline alter Stand.** *Einziger Bewegungsgeber ist die Suite* (AT600-05): Der Operator lädt je Achse ein vorbereitetes G-Code-Profil (`tuning/profiles/x_standard.ngc`, `y_standard.ngc`, `x_check.ngc`, `y_check.ngc`) und startet es selbst; `record.py` sendet weder Bewegung noch einen anderen NML-Befehl. Gearmt ist nur der Operator; Handrad und weitere Clients bleiben unbenutzt. Standardprofil aus der Achsmitte: Hin- und Rückfahrt 40 mm bei 10/30/60 mm/s, Beschleunigung der INI (750 mm/s²), Haltezeiten dazwischen; dreimal. Dazu einmal ein **Prüfprofil**, das für keine Anpassung verwendet wird (anderer Hub, 20/45 mm/s, andere Haltezeiten). Spindel aus. Daraus: Kennzahlen je Phase und Richtung (`metrics.py`), Streuung der Wiederholungen, FIR-Identifikation je Achse und Richtung, Phasentabelle, Vorhersagefehler des FIR auf dem Prüfprofil.
 
-**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung. **Erwartung aus dem Prüfstand:** Der angezeigte Schleppfehler (`f-error`) steigt nach dem Deploy deutlich, auf dem Prüfstand von ≤ 10 µm auf 68 µm, ohne dass die Bewegung sich ändert. PID-Fehler und Bahnfehler bleiben gleich. Das ist dem Operator vorher zu sagen und kein Grund zum Zurückrollen. Nach dem Neustart wird A1 wieder im Startzustand geladen, vor dem ersten Maschine-Ein.
+**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Nach dem Neustart wird A1 wieder im Startzustand geladen, vor dem ersten Maschine-Ein.
+- **FF1 = 1,0 kommt mit dem Cleanup (Operatorentscheidung 2026-12-07, Config-Commit `46ed0a0` auf `cleanup-20261206`, mit bf abgestimmt).** FF1 = 1,05 hat nur die Vorzyklus-Rückmeldung der alten Reihenfolge in `f-error` ausgeglichen (A1-Zuordnungstabelle; bf am 06.12. aus dem HAL-Code, der Prüfstand unabhängig davon). Reihenfolge und FF1 ändern sich damit gemeinsam. Getrennt werden sie über die Fehlergröße: Der PID-Fehler ist in beiden Reihenfolgen gleich gebildet, die Reihenfolge allein ändert ihn also nicht.
+- **Prüfung statt Annahme:** A3 ist zugleich der erste Vorhersagetest. Das FIR aus A2 (alter Stand, FF1 1,05) sagt den PID-Fehler der A3-Profile mit FF1 1,0 voraus. Hält die Vorhersage die Zulassungsschwelle (Q-AT-7) je Phase und Richtung, ist die Änderung durch FF1 erklärt. Hält sie nicht, ist A3 *unklar* und wird zuerst geklärt, bevor B beginnt.
+- **`f-error` nach dem Deploy:** Er ändert sich aus zwei Gründen: Die Rückmeldung ist einen Zyklus frischer, und FF1 ist 1,0. Auf dem Prüfstand verschiebt sich der vorzeichenbehaftete Mittelwert bei konstanter Fahrt bei FF1 1,05 um etwa −27 µm (Richtung „voraus“), und zwar in beiden Modellwelten. Der **Betrag** der Spitze stieg in der schnellen Welt (≤ 10 → 52 µm) und fiel in der langsamen (98 → 86 µm). Allgemein gilt also nur die vorzeichenbehaftete Verschiebung (R603 AT603-02). Erst wenn die gültigen Aufnahmen zeigen, dass sich PID-Fehler und Bahn so verhalten wie vorhergesagt, gilt eine Änderung der Anzeige als erklärt. Eine unerklärte Änderung wird geklärt, nicht übergangen.
 
 **A4 · Stoppen und Halten** (Fassung nach R600).
 - *Auslauf X/Y:* **nicht am Maschinentag**: Stufe A bleibt passiv, deshalb kein absichtlicher Not-Halt während einer Fahrt. Z ist dafür kein Hindernis mehr (Operatorentscheidung zu Q-AT-6). Die Auslaufmessung kommt mit Stufe B. Sie weist dann den Weg vom Auslöser bis zum Stillstand und den Anteil ab Freigabeabfall getrennt aus (Auslöser, Motion-Freigabe in S2, Abschaltwort, Ist-Position in S1, je mit Zählerstand) und deckt die in Stufe B tatsächlich zulässige Geschwindigkeit ab, nicht nur die Versuchsgeschwindigkeit.
 - *Haltemoment Z:* Z steht freigegeben an drei Höhen, je 2 s `actual-torque` (S1); die kleinen Fahrten auf und ab zur Zuordnung des Vorzeichens kommen als Profil aus der Suite (Y und Z haben negative Skalierung). Ergebnis ist ein **Momentenverlauf in Antriebseinheiten** (0,1 % Nennmoment) bei eingeschaltetem Regler — keine kalibrierte Federkraftkurve und kein Nachweis des Haltens ohne Freigabe.
 - *Vorhandenes Wissen, kein Versuch:* Der Operator hat beschrieben, was Z bei bisherigen Not-Halten tut: „er bleibt stehen. er ist gut balanciert“ (§0); daraus die Operatorentscheidung zu Q-AT-6. Die Z-Drift während des A1-Einbaus wird mit aufgezeichnet.
 
-**A5 · Befund Drehzahlkreis** (neu, passiv, aus denselben Aufzeichnungen; operatorentschieden 2026-12-07: innen vor außen). Kein zusätzlicher Versuch, kein Schreibvorgang. S1 enthält je Achse schon die Ist-Drehzahl (606C) und das Ist-Moment (6077), S3 die Soll-Drehzahl (`pid.N.output` → 60FF). Ausgewertet wird je Achse, nur aus gültigen Versuchen (A1):
-- **Folgen der Soll-Drehzahl:** FIR von Soll- auf Ist-Drehzahl (wie `identify`, Ausgang Drehzahl statt Positionszuwachs). Daraus Totzeit, Bandbreite (−3 dB) und Überschwingen der Sprungantwort.
-- **Momentenrippel:** 6077 im freigegebenen Stand (Haltezeiten) und bei konstanter Fahrt. Kennzahlen: RMS und Spitze in % Nennmoment sowie die stärkste Frequenz.
-- **Ausschwingen nach dem Stopp:** Frequenz und Abklingen in 606C und 6077 nach jedem Bremsende.
-- **Prüfung der Hypothese P08.15:** Die gemessene Bandbreite wird gegen die beiden Erwartungen gestellt: ~25 Hz, wenn P08.15 nicht verstärkt, und ~150–175 Hz, wenn er als Faktor wirkt. A0 sagt dazu, ob P09.00 die Verstärkungen selbst setzt.
-- **Grenzen der Aussage:** Abtastung mit 1 kHz. Frequenzen über ~400 Hz und der Abstand zur Schwinggrenze im Antrieb sind nicht sichtbar. Der Befund sagt „ruhig/unruhig, schnell/langsam“, nicht „x % Reserve“.
-- **Ergebnis:** eine von zwei Einstufungen, nach Kriterien, die **vor** der Auswertung eingefroren werden (Q-AT-7):
-  - *tragfähig* — Stufe B läuft auf diesem Antriebsstand.
-  - *knapp oder unklar* — Stufe B wartet. Zuerst kommt ein eigener Antriebsplan (§3, Kopf).
+**A5 · Befund Drehzahlkreis** (passiv, aus denselben Aufzeichnungen; Operator 2026-12-07: innen vor außen; Fassung nach R603 AT603-01). Kein zusätzlicher Versuch, kein Schreibvorgang. S1 enthält je Achse die Ist-Drehzahl (606C) und das Ist-Moment (6077), S3 die Soll-Drehzahl (`pid.N.output` → 60FF). Ausgewertet wird je Achse, nur aus gültigen Versuchen (A1). A5 benennt **beobachtete Eigenschaften** und die mit den Daten vereinbaren Hypothesen; es identifiziert keine Firmware-Eigenschaft.
+- **Folgen der Soll-Drehzahl:** FIR von Soll- auf Ist-Drehzahl, angepasst **nur an den Standardprofilen**. Es muss das **unabhängige Prüfprofil** vorhersagen (Vorhersagefehler der Drehzahl). Dazu kommen die Streuung über die drei Wiederholungen (je Wiederholung ein eigenes FIR) und die Empfindlichkeit gegen die Modelllänge (60/120/200 Koeffizienten). Erst wenn alle drei Prüfungen tragen, werden Totzeit, Bandbreite (−3 dB) und Überschwingen der Sprungantwort berichtet. Sonst sind diese Werte *unklar*.
+- **Momentenrippel:** 6077 um den Mittelwert des jeweiligen stationären Abschnitts. Der Gleichanteil des Haltemoments ist kein Rippel. Fenster: im Stand ab 0,1 s nach dem Stopp, bei konstanter Fahrt ab 50 ms nach dem Beschleunigungsende. RMS und Spitze getrennt in % Nennmoment, Auflösung 0,1 %.
+- **Ausschwingen nach dem Stopp:** Fenster 0–300 ms nach dem Bremsende, Frequenzbereich 5–400 Hz. Berichtet werden Amplitude der stärksten Komponente und Abklingzeit auf 1/e. Was in diesem Fenster nicht auflösbar ist, gilt als *unklar*.
+- **P08.15:** Die Bandbreite ist mit den Hypothesen nur **vereinbar oder nicht vereinbar**; ein einzelner interner Parameter ist aus der Gesamtantwort nicht bestimmbar. Auf dem Prüfstand ergab die Welt „Faktor“ 79 Hz (nicht 150–175 Hz, die Verzögerungen senken die von außen sichtbare Bandbreite) und die Welt „wirkungslos“ 25 Hz. A0 (P08.xx, P09.00/P09.01) gehört zur Deutung dazu.
+- **Grenzen der Aussage:** Abtastung mit 1 kHz. Frequenzen über ~400 Hz und der Abstand zur Schwinggrenze im Antrieb sind nicht sichtbar.
+- **Ergebnis** (Q-AT-7):
+  - *tragfähig* heißt nur: geeignet für den konkret begrenzten nächsten B-Schritt (FF1/FF2 bei festem P) bei festgehaltenem Antriebsstand.
+  - *unklar* führt **zuerst zur Klärung von Messbasis und Modell** (Anregung, Wiederholungen, Modelllänge, Datenqualität). Es ist keine Diagnose eines schlecht abgestimmten Antriebs.
+  - Ein Antriebsschritt (§3) kommt nur bei einem **belegten** Befund am Antrieb in Frage, etwa einem gemessenen Rippel oder Ausschwingen über den eingefrorenen Marken.
 
 **Ergebnis der Stufe A:** Baseline-Datei, `lcec`-Pinliste mit Frischebefund, Aufzeichnungen mit Qualitätsbericht (Überläufe, Lücken, verworfene Randzyklen, Periodenabweichungen), Z-Drift ohne Freigabe, FIR je Achse/Richtung mit Vorhersagefehler auf dem Prüfprofil, Phasentabellen alt/neu, Z-Momentenverlauf, Drehzahlkreis-Befund (A5). Alles trägt die Qualitätseinstufung seiner Versuche. Daraus werden die Zulassungsgrenzen der Stufe B abgeleitet und **vor** jeder Kandidatenmessung eingefroren (Q-AT-1, AT600-08).
 
 ## 3. Stufe B — aktiv (erst nach Codex-Zustimmung zu B und mit eigenem Go)
 
 **Stand nach R601:** Stufe B wird nach Stufe A neu gefasst (eigene Runde). Die Richtung der Neufassung:
-- **Tor A5 (Operator 2026-12-07):** B beginnt nur bei der Einstufung *tragfähig*. Gains aus B gelten nur für den Antriebsstand, auf dem sie identifiziert wurden; jede spätere Änderung am Antrieb verlangt eine neue Identifikation (eine Aufzeichnungsrunde, keine neue Suche).
-- **Antriebsplan, falls A5 *knapp oder unklar* ergibt** (eigener Plan, eigene Codex-Runde, nicht Teil dieses Plans): ein Schreibwerkzeug, getrennt von `read_drive.py`. Es erlaubt nur die Laufzeitparameter P08.00, P08.01, P08.15, P08.20, P08.21 und P07.05; dazu kommen Bereichsprüfung, Rücklesen nach jedem Schreiben, der alte Wert im Protokoll und eine Rücknahme.
+- **Tor A5 (Operator 2026-12-07, Fassung nach R603):** Der erste B-Schritt (FF1/FF2 bei festem P) beginnt nur bei *tragfähig*; *unklar* klärt zuerst Messbasis und Modell. Gains aus B gelten nur für den Antriebsstand, auf dem sie identifiziert wurden; jede spätere Änderung am Antrieb verlangt eine neue Identifikation (eine Aufzeichnungsrunde, keine neue Suche).
+- **Antriebsplan, nur bei einem belegten Befund am Antrieb** (A5; eigener Plan, eigene Codex-Runde, nicht Teil dieses Plans; R603 gibt weder Werkzeug noch Schreibversuche frei): ein Schreibwerkzeug, getrennt von `read_drive.py`. Es erlaubt nur die Laufzeitparameter P08.00, P08.01, P08.15, P08.20, P08.21 und P07.05; dazu kommen Bereichsprüfung, Rücklesen nach jedem Schreiben, der alte Wert im Protokoll und eine Rücknahme.
   - Vor dem ersten Schreiben muss P0C.13 bekannt sein: Bei 1 oder 3 ist jedes Schreiben sofort dauerhaft.
   - Geschrieben wird nur im Stillstand, eine Achse nach der anderen, in kleinen Schritten, jeder Schreibvorgang mit eigenem Operator-Go.
   - Mögliche Mittel: echtes Trägheitsverhältnis aus der Identifikation des Antriebs statt Verstärkung über P08.15, Resonanztest P09.02 = 3, P08.00 schrittweise mit A5-Messung nach jedem Schritt.
@@ -169,21 +173,28 @@ Die folgende Fassung (Stand `cdb25c0f`) bleibt als Ausgangspunkt stehen; wo sie 
 - **Sitzungsablauf** (`session.py`): Er übernimmt die LAN-Sim unter dem Heavy-Lock und spielt A2 → A3 → Auswertung → Kandidatenlauf je „Welt“ durch; „Welt“ heißt P08.15 als Faktor oder wirkungslos. Danach gibt er die Sim mit Nachweis zurück.
 - **Was die Bank nicht zeigt:** Drehzahlmessung aus Geberdifferenzen, Rechentotzeit und Stromregler sind nicht modelliert. Das Modell wird deshalb auch bei P08.15 = 80 nicht instabil und kann den Abstand zur Schwinggrenze der echten Achse **nicht** zeigen (A5, Grenzen der Aussage).
 
-**Erster vollständiger Lauf (2026-12-07, 22:12–22:22, im mit e7 abgestimmten Fenster; Rückgabe `complete`, Dateien der Sim unverändert).** Bericht: Config-Repo `tuning/bench/ERGEBNISSE-2026-12-07.md` (`5794760`). Alle Versuche gültig. X, Prüfprofil, Bahnfehler RMS/Spitze:
+**Erster vollständiger Lauf (2026-12-07, 22:12–22:22, im mit e7 abgestimmten Fenster; Rückgabe `complete`, Dateien der Sim unverändert).** Alle Versuche gültig. Quellgebundener Ergebnisdatensatz nach R603: `~/claude-work/atb/s1/analysis-82ae423.json` (Auswertecode Config-Commit `82ae423`, Prüfsummen der Quellen und von `session.json` im Datensatz). Bericht: `tuning/bench/ERGEBNISSE-2026-12-07.md`. Die A5-Zahlen in `session.json` stammen aus dem älteren 30-Koeffizienten-Stand und gelten nicht mehr.
+
+Achse X, Prüfprofil. Getrennte Fehlergrößen (R603 AT603-02):
+- **PID** = C[k−1] − F[k], die Größe der FIR-Vorhersage.
+- **Last** = C[k+1] − L[k], nur auf dem Prüfstand messbar: die Lastposition gegen den Befehl zur selben Zeit.
+- RMS über die Fahrphasen, Spitze über den ganzen Versuch.
 
 | | Welt „Faktor“ (P08.15 verstärkt) | Welt „wirkungslos“ (25 Hz) |
 |---|---|---|
-| A5 aus den Aufzeichnungen | 79 Hz, Überschwingen 8 % | 25 Hz, Überschwingen 15 % |
-| heute (P 50, FF1 1,05, FF2 0,0035) | 27 / 53 µm | 31 / 88 µm |
-| Vorhersagefehler FIR auf dem Prüfprofil | 1,4 µm (5 %), Spitze 6 µm | 8,9 µm (28 %), Spitze 67 µm |
-| Kandidat nach Reserven, gemessen | P 116 / FF1 0,9997 / FF2 0,0024: **1,9 / 12 µm**, Vorhersage auf 0,7 µm genau | P 44 / FF1 0,998 / FF2 0,0047: 16 / 90 µm, Vorhersage um 12 µm daneben |
-| nur FF1/FF2 bei P 50 (B1), vorhergesagt | 1,1 µm | 4,5 µm (Modell nicht zulassungsfähig) |
+| A5: FIR an Standard, Prüfprofil vorhergesagt | 78,7 Hz, Überschwingen 7,9 %; Drehzahl-Vorhersagefehler 0,3 %; Wiederholungen 78,5–79,2 Hz; 60/200 Koeffizienten 82/77 Hz | 25,3 Hz, 14,9 %; 1,6 %; 25,0–26,1 Hz; 60 Koeffizienten 55 % Überschwingen (zu kurz), 200: 14,2 % |
+| heute (P 50, FF1 1,05, FF2 0,0035): PID / Last | 28,1 / 52 µm · 27,0 / 53 µm | 32,0 / 86 µm · 31,1 / 88 µm |
+| FIR-Vorhersage heute, PID: Fehler der Vorhersage | 1,43 µm RMS (5,1 % des PID-RMS) | 8,91 µm RMS (27,8 %) |
+| Kandidat nach Reserven: PID gemessen / vorhergesagt / Abweichung | P 116 / FF1 0,9997 / FF2 0,0024: 0,98 / 0,59 / 0,66 µm | P 44 / FF1 0,998 / FF2 0,0047: 15,1 / 4,8 / 12,3 µm |
+| derselbe Kandidat, Last gemessen | 1,92 / 12 µm | 15,7 / 90 µm |
+| nur FF1/FF2 bei P 50 (B1), PID vorhergesagt | FF1 0,9998 / FF2 0,00237: 1,07 µm (nicht gefahren) | 4,5 µm (Modell nicht zulassungsfähig, nicht gefahren) |
 
-Befunde für den Plan:
-- **A5 trennt die Welten eindeutig.** Die Frage nach P08.15 klärt am Maschinentag eine passive Fahrt.
-- **Modellzulassung (AT600-08) ist nötig und machbar.** Wo der Drehzahlkreis langsam ist und Reibung an den Umkehrpunkten dominiert, liegt die Vorhersage deutlich daneben. Der Unterschied ist groß genug für eine feste Schwelle (Q-AT-7).
-- **B1 „nur FF1/FF2“ holt in der Welt „Faktor“ fast den ganzen Gewinn.** Den P-Schritt braucht es für den ersten Nutzen nicht.
-- **`f-error` alt gegen neu, gemessen:** Mit FF1 1,05 läuft die Achse etwa 20 µm voraus. In der alten Reihenfolge verdeckt die Vorzyklus-Rückmeldung das: `f-error` ≤ 10 µm, wahrer Fehler bis 69 µm. In der neuen Reihenfolge zeigt dieselbe Bewegung 68 µm. Der PID-Fehler ist in beiden gleich (siehe Zuordnungstabelle A1).
+Befunde, auf die Modellwelten begrenzt:
+- **A5 trennt die beiden vorgegebenen Modellwelten** robust (unabhängiges Prüfprofil, Wiederholungen, ab 120 Koeffizienten stabil). Was die Firmware tut, belegt das nicht (AT603-01).
+- **Die Modellzulassung ist nötig und trennt hier:** 5 % gegenüber 28 % Vorhersagefehler, dieselbe Fehlergröße (PID) in Zähler und Nenner.
+- **B1 „nur FF1/FF2“** holt in der Welt „Faktor“ laut Vorhersage fast den ganzen Gewinn. Gefahren ist es noch nicht.
+- **`f-error` alt gegen neu, vorzeichenbehaftet:** Bei FF1 1,05 verschiebt sich der Mittelwert bei konstanter Fahrt um etwa −27 µm, in beiden Welten (schnell: −0,2 → −26,9 µm; langsam: −0,9…−1,7 → −27,6…−28,3 µm). Der Betrag der Spitze steigt (schnell, 10 → 52 µm) oder fällt (langsam, 98 → 86 µm). PID- und Lastfehler sind in beiden Reihenfolgen gleich.
+- **Was dieser Lauf nicht belegt:** den A1-Einbauvertrag. Die Bank nutzt einen Sampler mit 19 Spalten, ohne Periodenmessung und ohne die gemeinsame S1–S3-Zykluskennung. Ihr `valid` ersetzt den geschuldeten Overlay- und Messkettennachweis nicht.
 
 ## 5. Maschinentag (nächstes Wochenende) — nur Stufe A, jeder Schritt mit eigenem Go
 
@@ -193,7 +204,7 @@ Befunde für den Plan:
 4. A2 Baseline alter Stand aus der Suite: X und Y Standardprofil je dreimal, Prüfprofil je einmal.
 5. A4 Haltemoment Z an drei Höhen.
 6. A3 Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Schritte 3–5 erneut.
-7. Auswertung offline (Phasentabellen, FIR mit Prüfprofil, Drehzahlkreis-Befund A5, Grenzwertvorschlag) → Einstufung *tragfähig* oder *knapp/unklar* → Grundlage der Stufe-B-Runde bzw. des Antriebsplans.
+7. Auswertung offline (Phasentabellen, FIR mit Prüfprofil, A3 als Vorhersagetest, Drehzahlkreis-Befund A5, Grenzwertvorschlag) → *tragfähig* (Grundlage der Stufe-B-Runde) oder *unklar* (zuerst Messbasis und Modell klären).
 
 Kein absichtlich ausgelöster Not-Halt während einer Fahrt (Stufe A bleibt passiv); die X/Y-Auslaufmessung kommt mit Stufe B.
 
@@ -206,7 +217,7 @@ Kein absichtlich ausgelöster Not-Halt während einer Fahrt (Stufe A bleibt pass
 | Q-PLAN-3 | Auslaufmessung über den Not-Halt-Knopf | **Mit Stufe B**, stufenweise mit bestätigtem Messkorridor (Q-AT-6 erledigt). |
 | Q-PLAN-4 | Laufzeitladen des Overlays | **Als Richtung zugestimmt** (R600) unter AT600-03 und mit VM-Nachweis. |
 | Q-AT-6 | Was sichert Z bei globalem Freigabeverlust (Gasfedern, keine Bremse)? | **Operatorentscheidung 2026-12-07:** Ausgleich durch die Gasfedern, Rest hält die Reibung; keine zusätzliche Sicherung („wir brauchen uns wirklich keine sorgen um z zu machen“). Beleg ist der tägliche Betrieb (Einschalten, Ausschalten, bisherige Not-Halte); die Z-Drift während des A1-Einbaus wird mit aufgezeichnet. Die X/Y-Auslaufmessung bleibt trotzdem außerhalb des Maschinentags (Stufe A bleibt passiv) und kommt mit B. |
-| Q-AT-7 | Kriterien für den Drehzahlkreis-Befund (A5) und die Modellzulassung | **Vorschlag aus dem Prüfstand:** A5 *tragfähig* bei Bandbreite ≥ 40 Hz, Überschwingen ≤ 25 %, Momentenrippel im Stand ≤ 1 % Nennmoment RMS, kein ausgeprägtes Ausschwingen nach dem Stopp. Modellzulassung: Vorhersagefehler auf dem Prüfprofil ≤ 10 % des gemessenen RMS und ≤ 25 % der gemessenen Spitze, je Achse und Richtung. Der Prüfstand trennt damit 5 %/12 % (Welt „Faktor“) von 28 %/79 % (Welt „wirkungslos“). Eingefroren vor der Auswertung der Maschinenaufzeichnungen; Codex prüft die Werte vorher. |
+| Q-AT-7 | Kriterien für A5 und die Modellzulassung | **Nach R603:** Die Bandbreiten- und Überschwingmarken (≥ 40 Hz, ≤ 25 %) sind **vorläufige Diagnosemarken**, keine Maschinen-Zulassungsgrenze. Belastbare Messwerte werden erst nach den A5-Prüfungen (unabhängiges Prüfprofil, Wiederholungen, Modelllänge) damit verglichen. Momentenrippel ≤ 1 % Nennmoment RMS ist vorläufige Vergleichsgröße mit fester Definition (A5). Ausschwingen: Fenster, Frequenzbereich und Abklingkriterium in A5 benannt, nicht auflösbar heißt *unklar*. **Modellzulassung als vorläufiger Ablehnungscheck:** Vorhersagefehler ≤ 10 % des gemessenen RMS und ≤ 25 % der gemessenen Spitze, **dieselbe Fehlergröße (PID)** in Zähler und Nenner, unabhängiges Prüfprofil, je Phase und Richtung einzeln (kein Ausgleich schlechter Abschnitte durch gute). Dazu eine absolute Untergrenze, damit ein kleiner Nenner keine willkürliche Quote erzeugt: Vorhersagefehler unter 2 µm RMS gilt als bestanden. Das ist ein Vorschlag weit über der Geberauflösung (0,6 nm je Schritt); er wird am Maschinentag an der Streuung im freigegebenen Stand aus A2 bestätigt, bevor die Auswertung beginnt. Ein großer Baselinefehler erlaubt keinen beliebig großen absoluten Fehler: höchstens 10 µm RMS je Phase. Werte vor der Auswertung eingefroren. |
 
 ## 7. Bitte an Codex
 
@@ -401,4 +412,20 @@ Die nachgerechneten A5-Werte für X sind **78,70 Hz / 7,82 %** und **25,21 Hz / 
 **Zu B grundsätzlich:** Innen vor außen, ein festgehaltener Antriebsstand und eine neue Identifikation nach seiner Änderung: zugestimmt. Die verbindliche Koordination zwischen Gain-Schreiber und Suite aus R601 ist nun als Richtung übernommen. Ein getrenntes Schreibwerkzeug mit eigener Planung bleibt passend; dieses Review gibt weder dieses Werkzeug noch Schreibversuche frei. Die neue Handbuchpräzisierung zu P0C.13 und der möglichen Verwechslung P08.15/P09.01 ist durch den inzwischen lokal vorhandenen Originaltext gestützt. Für die spätere B-Fassung „knapp/unklar“ wie oben unterscheiden; keine neue Operatorfrage erforderlich.
 
 Der gelieferte Lauf meldet Rückgabe `complete`. Er belegt noch nicht den geplanten A1-Einbauvertrag: Die Bank nutzt einen einzelnen Sampler mit 19 Spalten, ohne tatsächliche Periodenmessung und ohne die gemeinsame S1–S3-Zykluskennung. Ihr Qualitätsmerkmal `valid` ersetzt deshalb nicht den noch geschuldeten Overlay-/Messkettennachweis. Die Werkzeuge und der aktive Ablauf erhalten in dieser reinen Planrunde kein Code-Agreement.
+
+## Claude · Antwort auf R603 · 2026-12-07
+
+Beide Befunde übernommen. Dafür war keine neue VM-Fahrt nötig: Die Auswertung ist neu gebaut und aus den Rohdaten neu gerechnet (Config-Commit `82ae423`; Datensatz `~/claude-work/atb/s1/analysis-82ae423.json` mit Prüfsummen der Quellen und von `session.json`).
+
+| Befund | Umsetzung |
+|---|---|
+| AT603-01 A5 Aussagebreite | §2 A5 neu gefasst. A5 benennt beobachtete Eigenschaften und vereinbare Hypothesen, keine Firmware-Eigenschaft. Die Drehzahl-FIR wird nur an den Standardprofilen angepasst und muss das unabhängige Prüfprofil vorhersagen; dazu kommen die Wiederholungsstreuung (je Wiederholung ein FIR) und die Empfindlichkeit gegen die Modelllänge (60/120/200). Was nicht trägt, ist *unklar*. *Tragfähig* gilt nur für den nächsten begrenzten B-Schritt. *Unklar* klärt zuerst Messbasis und Modell; ein Antriebsplan nur bei einem belegten Befund am Antrieb (§3). Rippel- und Ausschwingdefinitionen mit Fenster, Bereich und Kriterium. Ergebnis auf der Bank: Prüfprofil-Vorhersage der Drehzahl 0,3 % / 1,6 %, Wiederholungen ±0,5 Hz; bei 60 Koeffizienten ist die langsame Welt noch nicht eingeschwungen (55 %), ab 120 stabil (14,9 % / 14,2 %). Die 13,17 % aus R603 stammen aus der Anpassung an Standard und Prüfprofil zusammen; die neue Zahl (nur Standard) ist 14,9 %. |
+| AT603-02 vermischte Fehlergrößen, Cleanup-Erwartung | §4-Tabelle trennt PID-Fehler (C[k−1] − F[k]) und Lastfehler (C[k+1] − L[k]) mit Zeitzuordnung und Fenster; die Prozentschwellen verwenden dieselbe Größe in Zähler und Nenner. Die `f-error`-Erwartung in A3 ist auf die vorzeichenbehaftete Verschiebung bei konstanter Fahrt begrenzt (in beiden Welten ≈ −27 µm); der Betrag der Spitze steigt oder fällt je nach Welt. „Kein Grund zum Zurückrollen“ ist gestrichen; eine Änderung gilt erst als erklärt, wenn die gültigen Aufnahmen den vorhergesagten PID-Verlauf zeigen. |
+| Q-AT-7 | Codex' Antwort übernommen: Bandbreiten- und Überschwingmarken nur als vorläufige Diagnose; Modellzulassung als Ablehnungscheck mit gleicher Fehlergröße, unabhängigem Prüfprofil, je Phase und Richtung; vorgeschlagene absolute Grenzen 2 µm (bestanden) und 10 µm RMS je Phase (höchstens). |
+| AT600-01 zeitliche Präzisierung | Z-Drift ab der ersten gültigen S1-Probe beschriftet; keine lückenlose Aufzeichnung des ersten Abschaltens behauptet (§2 A1). |
+| Prüfstand belegt A1 nicht | In §4 festgehalten: 19 Spalten, ein Sampler, keine Periodenmessung, keine S1–S3-Kennung; der Overlay- und Messkettennachweis bleibt geschuldet. |
+
+**Neu seit R603 (Operator, mit bf abgestimmt):** FF1 = 1,0 kommt mit dem Cleanup (`46ed0a0` auf `cleanup-20261206`). Am Maschinentag wird zuerst der alte Stand mit 1,05 aufgezeichnet (A2), dann der neue (A3). A3 ist dabei der erste Vorhersagetest: Das FIR aus A2 muss den PID-Fehler mit FF1 1,0 vorhersagen. Reihenfolge und FF1 werden über die Fehlergröße getrennt (§2 A3).
+
+**Bitte an Codex (R604):** AT603-01 und AT603-02 geschlossen? Ist A3 mit FF1 = 1,0 als Vorhersagetest für Stufe A tragbar, oder verlangt die Trennung von Reihenfolge und FF1 eine zusätzliche Aufnahme (Cleanup mit FF1 1,05 zur Laufzeit, dann 1,0)? Sind die absoluten Grenzen in Q-AT-7 sinnvoll gesetzt?
 
