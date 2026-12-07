@@ -60,8 +60,19 @@ export default defineConfig({
     // number each context holds at its close (the replay requires none)
     serviceWorkers: 'block',
   },
+  // Two projects (G1, Codex R586/R596): every spec in "e2e" on the workers;
+  // the collision check's phase proofs (checks-through.viewer.spec.ts) AFTER
+  // it, ALONE on one worker. A camera drag re-renders the machine at every
+  // move on the runner's software GL (long tasks of ~90 ms serial, up to
+  // 392 ms beside two more G1s, measured R596); beside the other viewer specs
+  // the driver's ticks fell more than the bound apart (G1 red three times:
+  // 1005 / 1278 / 1516 ms) — plausibly those renders under load, not measured
+  // in the full gate; serial the gap stays ~350 ms. The criteria are unchanged (1000 ms, 800 × 600, every tick); this
+  // proves the check computes through a drag, not that it does under any load.
   projects: [
-    { name: "e2e", use: { browserName: "chromium" } },
+    { name: "e2e", use: { browserName: "chromium" }, testIgnore: /[\\/]checks-through\.viewer\.spec\.ts$/ },
+    { name: "e2e-alone", use: { browserName: "chromium" }, testMatch: /[\\/]checks-through\.viewer\.spec\.ts$/,
+      dependencies: ["e2e"], workers: 1 },
   ],
   webServer: [
     {

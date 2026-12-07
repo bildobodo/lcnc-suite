@@ -918,8 +918,35 @@ full `playwright test` — the other spec's program and axes reached its rendere
 — so the serial projects ran their files on one worker; with a mock per worker
 that broadcast is gone, and the leak probe was repeated beside the heavy viewer
 specs before the switch (per-worker mock R263). `src/playwrightProjects.test.ts`
-pins the one project. The offline gate's single `playwright test` is the
+pins the projects. The offline gate's single `playwright test` is the
 arbiter — a per-file loop is no substitute.
+
+**The serial tail project `e2e-alone` (G1, Codex R586/R596).** Every spec runs
+in `e2e` on the workers except `checks-through.viewer.spec.ts`, the collision
+check's phase proofs: its project depends on `e2e` and has `workers: 1`, so
+the file runs AFTER every other spec, alone, on one worker with its own mock.
+G1 (the check computes through a camera drag) was red three times in full
+runs (issue gaps 1005 / 1278 / 1516 ms against the unchanged 1000 ms bound):
+each drag step re-renders the machine on the runner's software GL, measured
+~90 ms serial and up to 392 ms beside two more G1s
+(`docs/reviews/maschinentag.r596.g1-probe*`); beside the other viewer specs
+the driver could not issue its ticks — plausibly those renders under load.
+Serial the gap stays ~350 ms. The criteria are unchanged (1000 ms, 800 × 600,
+every tick); the tail proves the check computes through a drag, not that it
+does under any load (that is the Mac / VM measurement's). Two mutants are red
+in the tail: a silent pause on the camera's start/end, and the hold seam
+during the drag. A selection (`playwright.select.config.ts`) narrows both
+projects to the selected files and chains them; a red `e2e` test skips the
+tail, which the gate's `judge` fails as skipped.
+
+**Running the tail file by hand: add `--no-deps`** — a CLI file filter does
+NOT narrow a dependency project: `npx playwright test
+e2e/checks-through.viewer.spec.ts` runs all of `e2e` first (found the hard
+way: 1282 specs and a full /tmp). Use
+`npx playwright test e2e/checks-through.viewer.spec.ts --project=e2e-alone --no-deps`.
+(`npm run test:layout` / `test:visual` below still name the old serial
+projects, gone since R263 — they fail with "project not found"; run the spec
+files directly.)
 
 ```sh
 cd lcnc-webui
