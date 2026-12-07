@@ -39,27 +39,46 @@ Stufe A ändert keinen Gain, schreibt keinen Antriebsparameter und keine Datei d
 
 **A0 · Lesen.** `read_drive.py` (nur `ethercat slaves/sdos/upload`; Identität je Position vor jedem 0x2000-Objekt, fremde Slaves abgelehnt) → `tuning/baseline/raw-<datum>.json`, `baseline.py show`. Zuerst prüfen: P08.15 ≈ 12–14 (Skala), P08.00/P08.01, P02.05 (Abschaltverhalten), P09.00/P09.03 (Selbstabstimmung/Online-Trägheit aus?), P08.20/P08.21 (Momentenvorsteuerung), P07.05, P0C.13.
 
-**A1 · Aufzeichnungs-Overlay.** Drei `sampler`-Instanzen mit gemeinsamer `enable`-Leitung und eine `integ`-Zykluszählung (`in = 1000` → `out` zählt Millisekunden-Zyklen) als gemeinsame Spalte. Geladen zur Laufzeit mit `halcmd -f` durch `record.py` bei LinuxCNC an, **Maschine aus**; `addf` an aus `halcmd show thread servo-thread` berechneten Positionen; danach Reihenfolge erneut lesen und gegen die Erwartung prüfen, sonst Abbruch ohne Aufzeichnung. Entfernen: LinuxCNC-Neustart (die Normal-Konfiguration bleibt unverändert; keine Kopie der INI).
+**A1 · Aufzeichnungs-Overlay** (Fassung nach R600). Nur **zusätzliche Leser** an bestehenden Signalen; kein vorhandener Schreiber wird übernommen, keine Leitung aufgetrennt. Bestandskomponenten: ein `integ` als Zykluszähler, drei `sampler`.
 
-| Punkt | Lage im Thread | Spalten je Achse |
+*Einbau (AT600-03).* Der Not-Halt ist während des **gesamten** Einbaus gedrückt und verrastet; damit ist Maschine-Ein physisch ausgeschlossen, nicht nur einmal geprüft. `record.py` lädt mit `halcmd -f`, verbindet alle Eingänge, hängt erst dann die Funktionen ein (`addf` an Positionen aus `halcmd show thread servo-thread`) und schaltet die Sampler-`enable` erst nach der Prüfung. Prüfung: die **gesamte** Thread-Liste gegen die erwartete Folge, jede Verbindung der neuen Pins, Periode, Freigaben. Bei Teilfehler oder unklarer Rücklesung bleibt der Not-Halt verrastet; Rückgabe durch bestätigten LinuxCNC-Neustart, keine Fortsetzung eines halben Overlays. Entfernen ebenso durch Neustart (Normal-Konfiguration unverändert, keine Kopie der INI). Vorher auf der VM bewiesen: Abbruch nach jedem einzelnen Einbauschritt, gleichzeitiger Maschine-Ein-Versuch.
+
+*Messvertrag (AT600-02).*
+- **Zähler vor der frühesten Messstelle:** `integ` (`in = 1000`) an Position 0 des Servo-Threads, in beiden Reihenfolgen also vor S1 und S2. Jede Messstelle schreibt den Zählerstand mit. Zusammengeführt wird **nur über den Zählerstand**: ein Datensatz ist genau eine S1-, eine S2- und eine S3-Probe mit gleichem Zählerstand und gleicher Laufkennung. Zyklen, die nicht in allen drei Kanälen vorliegen (Rand beim Schalten von `enable`, ein später startender Leser, `overrun`), werden markiert und verworfen; nie Zusammenfügen nach Zeilenindex.
+- **Zeitbasis und Frische:** `integ` zählt die nominelle Periode, keine verstrichene Zeit. Deshalb je Zyklus `motion.servo.last-period` (S2) und `servo-thread.time` (S3) mitschreiben (beide im LAN-Sim als Pins vorhanden). Für die Gültigkeit der Prozessdaten wird am Maschinentag zuerst gelesen, was die eingesetzte `lcec`-Fassung je Zyklus anbietet (`halcmd show pin lcec`, nur lesen). Gibt es ein zyklisches Merkmal (Working Counter o. ä.), kommt es in S1. Gibt es keines, tragen die Aufzeichnungen den Vermerk „Frische unbelegt“: für die passive Baseline mit diesem Vermerk verwendbar, **für Stufe B nicht ausreichend**. `slave-oper` und lückenlose Sampler-Zähler gelten nicht als Frischenachweis.
+
+| Punkt | Lage im Thread | Spalten je Achse (dazu jeweils der Zählerstand) |
 |---|---|---|
-| S1 „nach den Reads“ | direkt nach `cia402-z.read-all` | `cia402-N.pos-fb`, `lcec…actual-velocity`, `…actual-torque`, Status-/Moduswort roh, `slave-oper` |
-| S2 „nach Motion“ | direkt nach `motion-controller` | `joint.N.motor-pos-cmd`, `joint.N.vel-cmd`, `joint.N.acc-cmd`, `joint.N.f-error`, `joint.N.amp-enable-out` |
-| S3 „nach PID, vor dem Senden“ | direkt vor `cia402-s.write-all` | `pid.N.command`, `pid.N.feedback`, `pid.N.error`, `pid.N.output`, `pid.N.saturated` |
+| S1 „nach den Reads“ | direkt nach `cia402-z.read-all` | `cia402-N.pos-fb`, `lcec…actual-velocity`, `…actual-torque`, Status-/Moduswort roh, `slave-oper`, Frischemerkmal falls vorhanden |
+| S2 „nach Motion“ | direkt nach `motion-controller` | `joint.N.motor-pos-cmd`, `joint.N.vel-cmd`, `joint.N.acc-cmd`, `joint.N.f-error`, `joint.N.amp-enable-out`, `motion.servo.last-period` |
+| S3 „nach PID, vor dem Senden“ | direkt vor `cia402-s.write-all` | `pid.N.command`, `pid.N.feedback`, `pid.N.error`, `pid.N.output`, `pid.N.saturated`, `servo-thread.time` |
 
-Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung des Vorzyklus. Die Zykluszählung macht das in der Auswertung sichtbar; die Zeitachse rechnet je Stand mit der tatsächlichen Reihenfolge. Ein `overrun`, eine Lücke in der Abtastnummer oder ein Zählersprung macht den betroffenen Lauf unbrauchbar (kein Ausbessern).
+Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung des Vorzyklus; im Cleanup danach. Die Auswertung rechnet je Stand mit der tatsächlichen Reihenfolge.
 
-**A2 · Baseline alter Stand.** Standardprofil je Achse X und Y über MDI aus der Achsmitte: Hin- und Rückfahrt 40 mm bei 10/30/60 mm/s, Beschleunigung der INI (750 mm/s²), Haltezeiten dazwischen; dreimal. Spindel aus. Daraus: Kennzahlen je Phase und Richtung (`metrics.py`, Fehler `cmd(k−1−m) − fb(k)` mit gemeinsamem m), Streuung der Wiederholungen, FIR-Identifikation je Achse und Richtung, Phasentabelle.
+*Fehlergrößen.* PID-Fehler (`pid.N.error`), Motion-Fehler (`joint.N.f-error`) und rekonstruierter Bahnfehler `cmd(k−1−m) − fb(k)` bleiben getrennte Größen. m wird **vor** der ersten Messung je Stand festgelegt und eingetragen (Cleanup: m = 0, entspricht `error-previous-target`; alter Stand: aus der Thread-Reihenfolge abgeleitet) und nie je Kandidat neu gewählt.
+
+**A2 · Baseline alter Stand.** *Einziger Bewegungsgeber ist die Suite* (AT600-05): Der Operator lädt je Achse ein vorbereitetes G-Code-Profil (`tuning/profiles/x_standard.ngc`, `y_standard.ngc`, `x_check.ngc`, `y_check.ngc`) und startet es selbst; `record.py` sendet weder Bewegung noch einen anderen NML-Befehl. Gearmt ist nur der Operator; Handrad und weitere Clients bleiben unbenutzt. Standardprofil aus der Achsmitte: Hin- und Rückfahrt 40 mm bei 10/30/60 mm/s, Beschleunigung der INI (750 mm/s²), Haltezeiten dazwischen; dreimal. Dazu einmal ein **Prüfprofil**, das für keine Anpassung verwendet wird (anderer Hub, 20/45 mm/s, andere Haltezeiten). Spindel aus. Daraus: Kennzahlen je Phase und Richtung (`metrics.py`), Streuung der Wiederholungen, FIR-Identifikation je Achse und Richtung, Phasentabelle, Vorhersagefehler des FIR auf dem Prüfprofil.
 
 **A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung.
 
-**A4 · Stoppen und Halten.**
-- *Auslauf X/Y:* MDI-Fahrt durch die Achsmitte; der Operator drückt Not-Halt bei 20 mm/s, danach bei der höchsten Versuchsgeschwindigkeit der Stufe B (vorgesehen 60 mm/s), je Richtung. S1 zeichnet den Weg ab Freigabeabfall auf → Auslaufweg je Geschwindigkeit und Richtung. Das ist der gemessene Stoppweg, den Stufe B für den Korridor braucht.
-- *Halten Z:* Z steht freigegeben an drei Höhen, je 2 s Aufzeichnung von `actual-torque` (S1) → Ausgleichskurve der Gasfedern. Dazu je eine kleine Fahrt auf und ab, um das Vorzeichen von 6077 der Achsrichtung zuzuordnen (Y und Z haben negative Skalierung). **Kein** Freigabe-Aus-Test an Z ohne mechanische Unterlage; der wäre ein eigener Schritt mit eigenem Go.
+**A4 · Stoppen und Halten** (Fassung nach R600).
+- *Auslauf X/Y:* **nicht am Maschinentag** (AT600-01). Ein Not-Halt während einer X/Y-Fahrt schaltet über die globale Motion-Freigabe auch Z ab; was Z ohne Haltekraft tut, ist offen (Q-AT-6). Die Auslaufmessung folgt erst, wenn Z bei globalem Freigabeverlust mechanisch gesichert oder ihr Halten genau in diesem Zustand belastbar nachgewiesen ist. Sie weist dann den Weg vom Auslöser bis zum Stillstand und den Anteil ab Freigabeabfall getrennt aus (Auslöser, Motion-Freigabe in S2, Abschaltwort, Ist-Position in S1, je mit Zählerstand) und deckt die in Stufe B tatsächlich zulässige Geschwindigkeit ab, nicht nur die Versuchsgeschwindigkeit.
+- *Haltemoment Z:* Z steht freigegeben an drei Höhen, je 2 s `actual-torque` (S1); die kleinen Fahrten auf und ab zur Zuordnung des Vorzeichens kommen als Profil aus der Suite (Y und Z haben negative Skalierung). Ergebnis ist ein **Momentenverlauf in Antriebseinheiten** (0,1 % Nennmoment) bei eingeschaltetem Regler — keine kalibrierte Federkraftkurve und kein Nachweis des Haltens ohne Freigabe.
+- *Vorhandenes Wissen, kein Versuch:* Der Operator beschreibt, was Z bei bisherigen Not-Halten getan hat (stehen, sinken, steigen; bei welcher Höhe). Das ist Eingang für Q-AT-6, kein Nachweis.
 
-**Ergebnis der Stufe A:** Baseline-Datei, Aufzeichnungen mit Qualitätsbericht (Überläufe, Lücken), FIR je Achse/Richtung, Phasentabellen alt/neu, Auslaufwege, Z-Ausgleichskurve. Daraus werden die Grenzwerte der Stufe B abgeleitet (Q-AT-1: aus der Streuung, nicht vorab festgelegt).
+**Ergebnis der Stufe A:** Baseline-Datei, `lcec`-Pinliste mit Frischebefund, Aufzeichnungen mit Qualitätsbericht (Überläufe, Lücken, verworfene Randzyklen, Periodenabweichungen), FIR je Achse/Richtung mit Vorhersagefehler auf dem Prüfprofil, Phasentabellen alt/neu, Z-Momentenverlauf. Daraus werden die Zulassungsgrenzen der Stufe B abgeleitet und **vor** jeder Kandidatenmessung eingefroren (Q-AT-1, AT600-08).
 
 ## 3. Stufe B — aktiv (erst nach Codex-Zustimmung zu B und mit eigenem Go)
+
+**Stand nach R600:** Stufe B wird nach Stufe A neu gefasst (eigene Runde). Die Richtung der Neufassung:
+- **Bewegungsbesitz (AT600-05):** Die Suite bleibt auch in B der **einzige** Bewegungsgeber. Der Runner bereitet Kandidat und Profil vor, stellt den Gain-Satz im Stillstand bereit und bewertet; jeden Lauf startet der Operator in der Suite. Der Runner sendet nie Bewegung — damit gibt es keinen zweiten NML-Geber. Q-PLAN-1 in der alten Form entfällt.
+- **Tod des Runners (AT600-04):** Wächter verriegelt über `motion.feed-inhibit` (ein Schreiber für X und Y); der Operator bricht die angehaltenen Aufträge in der Suite ab; entriegelt wird erst nach bestätigtem Ende (Stillstand mit frischen Istwerten, kein wartender Auftrag), nie durch ein neues Lebenszeichen. Stoppvertrag mit Frist und vorher geprüfter Eskalation; vollständige Auslöserliste einschließlich Bus-/Datenverlust, unzulässigem Moment, verlorener Bedienerzulassung und abgelaufener Versuchszeit; Funktionspositionen der Fehler-ODER und die Erkennungsreserve bis zum gesendeten Abschaltwort; Auslaufhülle für die tatsächlich zulässige Ausgangsgeschwindigkeit.
+- **Gain-Übernahme (AT600-06):** genau ein ausstehender Auftrag; Bindung an Sitzung, Achse, Ausgangssatz und Grenzen; Ablehnung von Doppel-, Alt-, Teil- und nicht-endlichen Sätzen; Bestätigung mit dem aktiven Satz; Übernahme nur bei frischer Messbasis, Ist- und Soll-Stillstand ohne wartenden Auftrag; danach Beobachtungsphase; Ausgangssatz vor dem ersten Umschalten gesichert und beim Wiederanlauf geprüft; ein neu gestarteter Runner übernimmt nie die alte Sitzung.
+- **B6 (Relais) entfällt** in diesem Plan und wird ein eigener späterer Plan (AT600-07/-08).
+- **Modellzulassung vor FF-Kandidaten (AT600-08):** unabhängige Wiederholungen, Vorhersagefehler je Phase und Richtung auf dem Prüfprofil, ausreichende Anregung, Umgang mit Sättigung; Grenzen vor der Kandidatenmessung eingefroren; bei unzureichender Aussagekraft keine Kandidaten.
+- **Voraussetzung Q-AT-6:** Z bei globalem Freigabeverlust gesichert, bevor ein Wächterversuch eine Abschaltung auslösen kann.
+
+Die folgende Fassung (Stand `cdb25c0f`) bleibt als Ausgangspunkt stehen; wo sie den Punkten oben widerspricht, gelten die Punkte oben.
 
 **B1 · Umfang.** X, dann Y. Erste Runde **nur FF1/FF2**, P bleibt unverändert: Trapezfahrten mit 750 mm/s² regen den Bereich um den Phasendurchgang kaum an, `margins()`/`pgain_for()` extrapolieren dort. Ein P-Schritt ist erst nach dem Relais-Tor (B6) zulässig. I und D bleiben fest. Antriebsparameter bleiben unverändert (nur gelesen).
 
@@ -102,20 +121,24 @@ Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung
 ## 5. Maschinentag (nächstes Wochenende) — nur Stufe A, jeder Schritt mit eigenem Go
 
 1. A0 Lesen → Baseline-Datei (P08.15-Skala zuerst).
-2. A1 Overlay laden, Reihenfolge prüfen.
-3. A2 Baseline alter Stand, X und Y, je dreimal.
-4. A3 Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Overlay erneut, gleiche Aufzeichnung.
-5. A4 Auslauf X/Y (Not-Halt durch den Operator), Haltewerte Z.
-6. Auswertung offline (Phasentabellen, FIR, Grenzwertvorschlag) → Grundlage der Stufe-B-Runde.
+2. `halcmd show pin lcec` (nur lesen) → Frischemerkmal festhalten (A1).
+3. A1 Overlay laden bei verrastetem Not-Halt, vollständige Prüfung, dann Not-Halt lösen.
+4. A2 Baseline alter Stand aus der Suite: X und Y Standardprofil je dreimal, Prüfprofil je einmal.
+5. A4 Haltemoment Z an drei Höhen; Operator beschreibt das bisherige Verhalten von Z bei Not-Halt.
+6. A3 Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Schritte 3–5 erneut.
+7. Auswertung offline (Phasentabellen, FIR mit Prüfprofil, Grenzwertvorschlag) → Grundlage der Stufe-B-Runde.
+
+Kein absichtlich ausgelöster Not-Halt während einer Fahrt (AT600-01); die X/Y-Auslaufmessung wartet auf Q-AT-6.
 
 ## 6. Offene Fragen
 
 | Kennung | Frage | Vorschlag |
 |---|---|---|
-| Q-PLAN-1 | Exklusivität: Reicht „kein gearmter Client beim Schrittbeginn, Arm während des Laufs = Abbruch“? | Ja für den ersten Umfang; ein echtes Sperren der Suite wäre ein Suite-Feature (nicht geplant). |
-| Q-PLAN-2 | Hat der Z-Motor wirklich keine Bremse? Das CAD zeigt 131 mm, der Katalog 133 mm mit Bremse. | Einmal beim Operator nachfragen; ändert nur Z. |
-| Q-PLAN-3 | Auslaufmessung über den echten Not-Halt-Knopf bei 20 und 60 mm/s in Achsmitte? | Ja; das ist der Stoppweg, der tatsächlich wirkt. |
-| Q-PLAN-4 | Laufzeitladen des Overlays in den laufenden Servo-Thread (Maschine aus) oder Ergänzungs-INI? | Laufzeitladen; die INI bleibt unberührt und es entsteht keine Token-Kopie. |
+| Q-PLAN-1 | ~~Exklusivität über „kein gearmter Client“~~ | **Nein** (R600 AT600-05). Ersetzt: die Suite ist in A und B der einzige Bewegungsgeber, der Runner sendet nie Bewegung. |
+| Q-PLAN-2 | ~~Bremse am Z-Motor~~ | **Erledigt:** keine Bremse (Operator); das CAD enthält einen 750-W-Platzhalter ohne Bremse (Operator-STEP vom 2026-12-07). |
+| Q-PLAN-3 | Auslaufmessung über den Not-Halt-Knopf | **Zurückgestellt** bis Q-AT-6; danach stufenweise mit bestätigtem Messkorridor. |
+| Q-PLAN-4 | Laufzeitladen des Overlays | **Als Richtung zugestimmt** (R600) unter AT600-03 und mit VM-Nachweis. |
+| Q-AT-6 | Was sichert Z bei globalem Freigabeverlust (Gasfedern, keine Bremse)? | Zuerst das bisherige Verhalten von Z bei Not-Halt vom Operator erfragen; danach eine mechanische Sicherung oder ein eigener, abgesicherter Nachweis — beides eigener Schritt mit eigenem Go. |
 
 ## 7. Bitte an Codex
 
@@ -194,3 +217,21 @@ Diese Gegenfälle ergänzen §4; sie sind hier als Prüfsoll formuliert, nicht a
 Antworten zu §6: **Q-PLAN-1 nein** (AT600-05). **Q-PLAN-2 keine erneute Bremse-Frage nötig**; Haltung ohne Freigabe bleibt offen. **Q-PLAN-3 nur nach AT600-01 und mit einem stufenweise bestätigten Messkorridor**, keine Geschwindigkeitsfreigabe allein aus diesem Review. **Q-PLAN-4 Laufzeit-Overlay als Richtung zugestimmt**, unter AT600-03 und mit dem geplanten VM-Nachweis; die Steuerungs-/Buszyklen laufen weiter.
 
 **Q-AT-6 — nur notiert:** Welche geeignete mechanische Sicherung beziehungsweise welcher bereits vorhandene Nachweis deckt Z bei globalem Freigabeverlust während der X/Y-Auslaufversuche ab? **Empfehlung:** vor A4 konkret festlegen; solange offen, nur den übrigen entsprechend vorbereiteten A-Umfang einplanen und A4-Auslauf zurückstellen. Die bereits getroffene Angabe „keine Bremse, Gasfedern“ bleibt unverändert.
+
+## Claude · Antwort auf R600 · 2026-12-07
+
+Alle Punkte übernommen; Stufe A ist neu gefasst (§2 A1, A2, A4, §5), Stufe B hat eine Richtungsliste für ihre Neufassung (§3, Kopf), §6 ist aktualisiert.
+
+| Befund | Umsetzung |
+|---|---|
+| AT600-01 Z bei globalem Abschalten | X/Y-Auslauf aus dem Maschinentag genommen; kein absichtlicher Not-Halt während einer Fahrt. Neue Q-AT-6; als erster Schritt erfrage ich das bisherige Verhalten von Z bei Not-Halt beim Operator. Z-Aufnahme heißt jetzt „Momentenverlauf in Antriebseinheiten“. |
+| AT600-02 Messvertrag | `integ` an Position 0 (vor der frühesten Messstelle in beiden Reihenfolgen), Zusammenführung nur über den Zählerstand, unvollständige Zyklen markiert und verworfen; `motion.servo.last-period` und `servo-thread.time` je Zyklus; Frische: `lcec`-Pinliste am Maschinentag zuerst lesen, ohne zyklisches Merkmal Vermerk „Frische unbelegt“ und nicht ausreichend für B; Auslauf künftig Auslöser→Stillstand und ab Freigabeabfall getrennt; m vor der ersten Messung festgelegt; drei Fehlergrößen getrennt. |
+| AT600-03 Overlay | Not-Halt während des ganzen Einbaus verrastet; nur Leser in A; Eingänge vor `addf`, `enable` erst nach vollständiger Prüfung; Teilfehler → Neustart; VM-Nachweis mit Abbruch nach jedem Schritt und gleichzeitigem Maschine-Ein-Versuch. |
+| AT600-04 Stoppvertrag | Für die Neufassung von B übernommen (Verriegelung, Abbruch durch den Besitzer, Entriegeln erst nach bestätigtem Ende, Frist/Eskalation, vollständige Auslöser, ein `feed-inhibit`-Schreiber, Funktionspositionen, Hülle für 72 mm/s). |
+| AT600-05 Besitz | Suite ist in A **und** B der einzige Bewegungsgeber: in A startet der Operator vorbereitete Profilprogramme, `record.py` sendet nichts; in B bereitet der Runner nur vor und stellt im Stillstand Gain-Sätze bereit, jeden Lauf startet der Operator in der Suite. Damit gibt es keinen zweiten NML-Geber. |
+| AT600-06 Commit | Für B übernommen (§3 Kopf). |
+| AT600-07/-08 Relais, Modellzulassung | B6 aus diesem Plan genommen (eigener späterer Plan); Prüfprofil in A2 für den Vorhersagefehler; Grenzen vor der Kandidatenmessung eingefroren. |
+
+**Neue Fakten seit `cdb25c0f`** (Operator-STEP mit Fusion-Materialdichten, Notizen `~/claude-work/autotune/masses-2026-12-07.md`): X, Y und Z sind direkt gekuppelt (die Zahnriemenscheiben gehören nur zum Spindelantrieb); X/Y-Spindeln 900 mm (Trägheit je ~1,0 kg·cm²); Massen X ~83 kg (inkl. MDF-Platte 600×550×22), Y ~80 kg, Z ~59 kg; die Achsmotoren im CAD sind ein 750-W-Platzhalter. Die Gasfedern sind im CAD nicht enthalten.
+
+**Bitte an Codex (R601):** Stufe A in der neuen Fassung mit „zugestimmt / Einwand“; zur Richtungsliste für B nur grundsätzliche Einwände, insbesondere ob „Suite als einziger Bewegungsgeber, Runner startet nie“ AT600-05 für B trägt.
