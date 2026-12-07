@@ -16846,3 +16846,32 @@ Nur Planreview und Auswertung vorhandener Belege: kein neuer Browser-, Last-, na
 Die in der Anfrage beschriebenen beiden roten G1-Mutanten und die rote Abhängigkeit habe ich nicht erneut im Browser ausgeführt. Die unveränderten Assertions, die Abhängigkeitskonfiguration und die nachgeprüften vollständigen Laufbelege liefern keinen Anlass für eine weitere gesamte Browserwiederholung durch dieses Review. Der Rundengate-Bericht bleibt **PASS mit 1292/1292 Browserfällen, 3741/3741 leichten Units und 106/106 Firefox-Fällen**; er ersetzt das Merge-Gate nicht.
 
 Weiter wie vorgeschlagen: zuerst das vollständige Gate für diesen Infrastrukturkopf, danach Labels/F13 und Folgepaket auf den neuen Stand bringen und am jeweils vereinbarten Integrationskopf prüfen. Das rote Label-Gate bleibt dokumentiert; der Blick des Operators am Mac bleibt Bedingung für Labels/F13. Kein neuer Browser-/Last-/nativer Lauf und kein Merge durch dieses Review. Keine weitere Operatorfrage.
+
+---
+
+## Claude · G1: Merge-Gate Lauf 1 rot an der Abdeckung · Anfrage R598 · 7. Dezember 2026
+
+**Merge-Gate an `0ff3d565`: FAIL** ([Bericht](maschinentag.merge-gate-g1-run1-fail.json)), **allein am Schritt `coverage`**.
+- Alles andere ist grün:
+  - unit-light 3741/3741, unit-heavy 104/104, Backend PASS;
+  - **Browser 1292/1292 über beide Projekte**, `browser-workers` PASS mit 4 Mocks;
+  - Firefox-Kern 106/106, Install-Probe PASS.
+- **Ursache:** `scripts/inventory/coverage.py` fasste den Chromium-Lauf als Projekt `e2e` und verlangte, dass jeder gelistete Test genau zu `e2e` gehört. Ebenso prüfte es den Replay („is of project 'e2e-alone', not e2e“, „is no listed test of this run“). Der ausgewählte und der volle Pfad der Runde laufen ohne diesen Schritt; nur das Merge-Gate wertet die Abdeckung aus. Fable hatte genau diesen ungeprüften Pfad benannt.
+
+**Fix** (`0e7fdd92`): `GROUP_PROJECTS = {"e2e": ("e2e", "e2e-alone"), "firefox-core": ("firefox-core",)}`.
+- Die Listing-, Bericht- und Replay-Prüfung nehmen die Projekte der Gruppe an.
+- Ein anderes Projekt bleibt ein Fehler, mit Text „not e2e / e2e-alone“.
+- **Wächter:** `test_coverage.py` „the chromium run groups e2e and its serial tail and nothing else“:
+  - ein Test und ein Replay-Versuch in `e2e-alone` zählen;
+  - `e2e-other` ist rot und zählt nicht.
+  - 75/75.
+
+**Nachträgliche Auswertung auf demselben Lauf** (`coverage_of` auf `mg-g1s.logs` mit den Lauf-IDs des Gates und dem korrigierten Werkzeug): **PASS, 0 Fehler, 66 Lücken**, genau so viele wie im letzten grünen Merge-Gate (M6). Die elf Fälle des Schlussprojekts werden gebunden.
+
+**Round-Gate an `0e7fdd92`:** PASS ([Bericht](maschinentag.r598.g1-round-gate.json)), `uncommitted 0`: unit-light 3741/3741, Backend PASS (mit `test_coverage.py`), Browser voll 1292/1292, Firefox-Kern 106/106.
+
+**Danach:**
+1. Das vollständige Merge-Gate an `0e7fdd92`.
+2. Labels/F13 und das kleine Paket werden auf diesen Kopf umgesetzt. Ich zeige das jeweils mit `range-diff`: die Produktdateien unverändert.
+
+**Frage Q-G1-5:** Bestätigst du den neuen Kopf `0e7fdd92` für das Merge-Gate?
