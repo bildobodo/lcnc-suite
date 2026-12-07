@@ -351,6 +351,9 @@ test("a long press on a disabled control gives it no click (MT-I05)", async ({ p
 
 test("the jog pad's Stop acts on its release — a long press and a second finger (MT-I06)", async ({ page }) => {
   await open(page);
+  const ALL_AXES = [0, 1, 2];                       // the mock's XYZ
+  const stoppedAxes = async () => [...new Set((await sent()).filter(c => c.cmd === "jog_stop")
+    .map(c => Number((c as { axis?: number }).axis)))].sort((a, b) => a - b);
   const stop = page.locator('[data-strip="jog"] [data-control="jogStop"]');
   const cdp = await page.context().newCDPSession(page);
   // a long touch: nothing at the press, the stop at the release
@@ -359,11 +362,14 @@ test("the jog pad's Stop acts on its release — a long press and a second finge
   await page.waitForTimeout(300);
   expect((await sent()).filter(c => c.cmd === "jog_stop")).toHaveLength(0);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_stop").length, { timeout: 2000 }).toBeGreaterThan(0);
+  // the Stop stops every axis, one jog_stop each: wait for ALL of them before
+  // clearing — a clear between them left one to the next step (merge gate
+  // 2026-12-07 run 3: the second finger's "nothing at the press" saw it)
+  await expect.poll(stoppedAxes, { timeout: 2000 }).toEqual(ALL_AXES);
   // the panel's long press: the release acts
   await ctl({ op: "clearCmds" });
   await panelLongPress(stop);
-  await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_stop").length, { timeout: 2000 }).toBeGreaterThan(0);
+  await expect.poll(stoppedAxes, { timeout: 2000 }).toEqual(ALL_AXES);
   // a second finger while the first holds a jog: the stop at its release
   await ctl({ op: "clearCmds" });
   const jog = page.locator('[data-strip="jog"] .jogBtn:not([data-control="jogStop"])').first();

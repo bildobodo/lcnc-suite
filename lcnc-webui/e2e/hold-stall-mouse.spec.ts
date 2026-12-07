@@ -235,7 +235,7 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
 // press, its current time the time since the press. In Chromium and Firefox.
 test("mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)", async ({ page }) => {
   await open(page);
-  type F13 = { press?: number; blockEnd?: number; since?: number; current?: number | null; startOffset?: number | null };
+  type F13 = { press?: number; blockEnd?: number; since?: number; current?: number | null; startOffset?: number | null; duration?: number | null };
   await page.evaluate(() => {
     const w = window as unknown as { __f13: F13 };
     w.__f13 = {};
@@ -255,6 +255,8 @@ test("mouse: the fill starts at the press — a page busy before the first frame
         w.__f13.since = frame - press;
         w.__f13.current = a && a.currentTime !== null ? Number(a.currentTime) : null;
         w.__f13.startOffset = a && a.startTime !== null ? Number(a.startTime) - press : null;
+        const d = a?.effect?.getComputedTiming().duration;
+        w.__f13.duration = typeof d === "number" ? d : null;
       }));
     }, { once: true });
   });
@@ -267,6 +269,10 @@ test("mouse: the fill starts at the press — a page busy before the first frame
   expect(f.current, `the fill is running: ${JSON.stringify(f)}`).not.toBeNull();
   expect(f.startOffset, `the fill has a start time by now: ${JSON.stringify(f)}`).not.toBeNull();
   expect(Math.abs(f.startOffset!), `the fill's start is the press: ${JSON.stringify(f)}`).toBeLessThan(10);
-  expect(Math.abs(f.current! - f.since!), `the fill shows the time since the press, not since the first frame: ${JSON.stringify(f)}`)
+  // a loaded runner may read after the hold's time: the fill stands full at
+  // its end then (forwards) — the time since the press, capped at the
+  // duration (merge gate 2026-12-07 run 3 read at 587 ms: current 500)
+  expect(f.duration, `the fill's duration: ${JSON.stringify(f)}`).toBeGreaterThan(0);
+  expect(Math.abs(f.current! - Math.min(f.since!, f.duration!)), `the fill shows the time since the press, not since the first frame: ${JSON.stringify(f)}`)
     .toBeLessThan(10);
 });
