@@ -1267,7 +1267,7 @@
     {
      "id": "control:SettingsPanel.vue|MachineToggle:viewerSetting|@update:modelValue=onLayerChange(lf.key, $event!)",
      "family": [
-      "(col, ci) in LAYER_COLUMNS",
+      "(col, ci) in layerColumns",
       "g in col",
       "lf in g.rows"
      ]
@@ -1275,7 +1275,7 @@
     {
      "id": "control:SettingsPanel.vue|MachineToggle:viewerSetting|@update:modelValue=onLayerOnTopChange(lf.key as OnTopLayer, $event!)",
      "family": [
-      "(col, ci) in LAYER_COLUMNS",
+      "(col, ci) in layerColumns",
       "g in col",
       "lf in g.rows"
      ]
