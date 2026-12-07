@@ -1,0 +1,154 @@
+{
+  "review": "R603",
+  "kind": "plan review and read-only offline arithmetic; no build",
+  "reviewed_plan_commit": "a4ab6663f02e828edc169b700f0a584ca0379aa5",
+  "scope": "Only docs/reviews/servo-autotune.plan.md; fdb2d78b/f865d1d8 excluded from subject",
+  "config_commit": "57947600b4d9dd8a7983427f5d77f9226876458b",
+  "sources": [
+    {
+      "path": "/home/cnc/lcnc-suite/docs/reviews/servo-autotune.plan.md",
+      "sha256": "747e465b89393e57a0f249af5169487345d16b0f1ef5d01d010e2a4ed88114c3"
+    },
+    {
+      "path": "/home/cnc/claude-work/machine-config/milling-machine/tuning/bench/ERGEBNISSE-2026-12-07.md",
+      "sha256": "35077d6eb79f2ae951dd86f493633c2e92e99a394928a5d704c176d944bd679b"
+    },
+    {
+      "path": "/home/cnc/claude-work/machine-config/milling-machine/tuning/bench/analyze.py",
+      "sha256": "d0b4e37e6663c7c1686ac4edbb8332680acde93dfe8328d49a2899cecaab9e40"
+    },
+    {
+      "path": "/home/cnc/claude-work/machine-config/milling-machine/tuning/bench/session.py",
+      "sha256": "07aa3ea8008e704985dd945aff8e9e93e71e99194fe2a396ac88c829d88d41c6"
+    },
+    {
+      "path": "/home/cnc/claude-work/machine-config/milling-machine/tuning/bench/bench.py",
+      "sha256": "bfa844a4d46b11379801146e40768cfc991187149398e846a2bbad9804cf078b"
+    },
+    {
+      "path": "/home/cnc/claude-work/machine-config/milling-machine/tuning/bench/sim_lce_axis.comp",
+      "sha256": "2a57b427daa234f95224cf9c14c132a45216e6a745ed61348b1f933554d51321"
+    },
+    {
+      "path": "/home/cnc/claude-work/machine-config/milling-machine/tuning/loopmodel.py",
+      "sha256": "9227e3dfe6deee86c7a2697c6a316f9491349514af642547f40d464509738692"
+    },
+    {
+      "path": "/home/cnc/claude-work/machine-config/milling-machine/tuning/metrics.py",
+      "sha256": "8880eddf56fe973f15ffa096cf7368066f0b0e72ab0f30e29e5b2d2416453338"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/session.json",
+      "sha256": "610521985e4525159fb545c49d7931766ee8db56a133fa5a10bd7857c66277cc"
+    },
+    {
+      "path": "/home/cnc/claude-work/autotune/manuals-from-chat/LC-E Series Servo User Manual (detailed version)20240411 .pdf",
+      "sha256": "027fa8b01e2b57758e08289ea18919b314cee4527a4bfde9fb7987b1d0b1200f"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/multiplier/A3/result.json",
+      "sha256": "0ac8dd7be76411a8ac74c5e96663ec38db9fb5758b8e441a9ef0a29b72532d87"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/multiplier/A3/columns.json",
+      "sha256": "d52835754db506b125a0ca42e36ec8abfdf9b187e009fe8f0b030dc52d23741b"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/multiplier/A3/bench.hal",
+      "sha256": "f95acff69ae8f8480687bb74667425f378a3f42d302b12aa5b2ba1b5d49dbbb9"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/00_x_standard.txt",
+      "sha256": "14211931e77fe17d8c6c9703ccd47efba2a4f6f0fd7d8a1a18f2d02f951a21d1"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/01_x_standard.txt",
+      "sha256": "87ba5eb91efa5651bd61bc05b19db6f923323fa34d67201669545b2797829ce6"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/02_x_standard.txt",
+      "sha256": "4eb942988d914b8361e8007e448e63704704d8ed38f0199f123c19d0583130af"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/03_x_check.txt",
+      "sha256": "8fbbbcd2dbb8341c16e3dfc7bc376507bd41e63c2667e1ff56aa9d58eb05f712"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/true_ratio/A3/result.json",
+      "sha256": "60eca223f113f569b5eacb466871c1e1d4edb848626f1149d0dc9dcaaee5c8cf"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/true_ratio/A3/columns.json",
+      "sha256": "d52835754db506b125a0ca42e36ec8abfdf9b187e009fe8f0b030dc52d23741b"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/true_ratio/A3/bench.hal",
+      "sha256": "358464b188679694f5b5bf8c8a64e8056eb2b72133f411446630643b9048b496"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/00_x_standard.txt",
+      "sha256": "125c04c7c525c5803cc979071f678f19824bb3e818dc2a2c5d7864e8674a7b0c"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/01_x_standard.txt",
+      "sha256": "8de82f21374f16a8a090fe7d4e7bf63a209bba455bb0fd73fd9eba19b26128cf"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/02_x_standard.txt",
+      "sha256": "449916004af87b17df5dbeb3c28951c5dcb44a9fbf1a606ba4287ca910c84704"
+    },
+    {
+      "path": "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/03_x_check.txt",
+      "sha256": "c538b3e859cccd542fe6fff78b90b2a8a15cc5765d31e08897f2b12b7fb99386"
+    }
+  ],
+  "web_source": {
+    "url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.4/src/emc/motion/control.c",
+    "checked": "process_inputs before get_pos_cmds; not a sign/magnitude guarantee for following error"
+  },
+  "operations": {
+    "machine_access": false,
+    "vm_run": false,
+    "heavy_lock_acquired": false,
+    "hardware_commands": false,
+    "build": false,
+    "parameter_writes": false,
+    "offline_arithmetic_only": true,
+    "numpy_threads": 1
+  },
+  "operator_decision_Z": "Accepted as the explicitly recorded decision for the A preparation; no fresh approval question.",
+  "closed_plan_rests": [
+    "AT600-01 for A preparation via recorded operator decision",
+    "AT600-02 inner-gap/overrun rejection; correct addf 1; prior-thread timing; m=0 phase table"
+  ],
+  "findings": [
+    {
+      "id": "AT603-01",
+      "subject": "A5 admission and P08.15 inference",
+      "evidence": "Two assumed models are distinguishable; a single observed response does not identify the internal meaning of P08.15. Current speed FIR is fit to all standard and check records with no held-out speed-response validation; changed horizon changes overshoot from 170.5% to 13.17% for the slow world.",
+      "needed": "Separate observed band and hypothesis from firmware identification; validate the speed model and uncertainty before any threshold-based B admission; unknown first calls for measurement/model clarification."
+    },
+    {
+      "id": "AT603-02",
+      "subject": "Reported candidate and cleanup conclusions mix observables/worlds",
+      "evidence": "1.92 um is load-position error; 0.5876 um prediction and 0.6584 um prediction residual are for PID/encoder error whose measured RMS is 0.9840 um. Old/new f-error at slow-world x_check is 97.77 -> 85.53 um, not an inevitable increase.",
+      "needed": "Name and compare the same signal, time alignment and selection; qualify the cleanup expectation by the demonstrated world and independently check actual tracking."
+    }
+  ],
+  "thresholds_Q_AT_7": {
+    "A5_40Hz_25percent_1percent": "Not approved as machine B admission thresholds from two deterministic assumed model points; provisional diagnostic hypotheses only, with validated observable ranges.",
+    "model_10percent_25percent": "Reasonable provisional rejection check on the same defined error and held-out phase/direction; specify absolute accuracy/noise treatment and no compensation between phases.",
+    "ringdown": "No ausgepraegt is not executable: require frequency band, observation window, amplitude/decay or settling condition; not observable -> unclear."
+  },
+  "bench_limits": [
+    "A5 recomputation at 120 taps is in companion probe JSON; original session contains 30-tap values.",
+    "Benchmark records a single 19-column sampler, no actual-period column and no S1/S2/S3 common-counter installation proof; does not close planned A1 overlay acceptance.",
+    "P-varying candidates are benchmark examples, not approval for B1 or machine gains."
+  ],
+  "restore_reported_outcome": "complete",
+  "verdict": {
+    "A0_A4": "zugestimmt as plan, preserving required implementation/VM proof and stepwise operator Go",
+    "A5_Q_AT_7": "Einwand as quantitative B admission until AT603-01/02 addressed",
+    "B": "Direction supported; no code/build/active-trial agreement"
+  }
+}
