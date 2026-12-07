@@ -36,15 +36,28 @@ async function openApp(page: Page) {
   await expect(page.locator("input.setupInput").first()).toBeVisible();
 }
 
-/** The PiP visible (the toggle may already show it: the setting is shared). */
-async function showCamera(page: Page) {
+/** The PiP visible (the toggle may already show it: the setting is shared).
+ *  Whether it clicked: Show saves the camera section (`pipVisible`). */
+async function showCamera(page: Page): Promise<boolean> {
   const show = page.getByRole("button", { name: "Show camera", exact: true });
   const hide = page.getByRole("button", { name: "Hide camera", exact: true });
   await expect(show.or(hide)).toBeVisible();
-  if (await show.isVisible()) await show.click();
+  const clicked = await show.isVisible();
+  if (clicked) await show.click();
   await expect(pip(page)).toBeVisible();
   // the server's settings are in: a layout dragged before them would be lost
   await expect(pip(page)).toHaveAttribute("data-settings-ready", "");
+  return clicked;
+}
+
+/** The layout specs: the Show's own save is out before a gesture — under
+ *  load a gesture ends past the save's 300 ms debounce and its save comes
+ *  SEPARATELY, after the Show's (round gate 2026-12-07: the corner drag's
+ *  save, still to come at the test's clear, was taken for A). */
+async function shownAndSaved(page: Page) {
+  if (!(await showCamera(page))) return;
+  await expect.poll(async () => (((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string; section?: string; data?: { pipVisible?: unknown } }[] }).cmds ?? [])
+    .some(c => c.cmd === "save_settings" && c.section === "camera" && c.data?.pipVisible === true), { message: "the Show saved" }).toBe(true);
 }
 
 /** Showing: this open's first picture decoded, no cover. */
@@ -367,7 +380,8 @@ test("camera window: a late echo of its own earlier save and a bump mid-resize n
     if (f.type === "settings_changed" && f.settings?.camera) seen.push(f.settings.camera);
   }));
   await openApp(page);
-  await showCamera(page);
+  await shownAndSaved(page);
+  await ctl({ op: "clearCmds" });                       // the corner drag's own save is the next
   const savedLayouts = async () => ((await ctl({ op: "lastCmds" }) as { cmds?: { cmd?: string; section?: string; data?: Record<string, unknown> }[] }).cmds ?? [])
     .filter(c => c.cmd === "save_settings" && c.section === "camera").map(c => c.data!);
   const grip = async () => { const g = (await page.locator(".cameraPip .pipResize").boundingBox())!; return { x: g.x + g.width / 2, y: g.y + g.height / 2 }; };
@@ -385,14 +399,18 @@ test("camera window: a late echo of its own earlier save and a bump mid-resize n
   await ctl({ op: "clearCmds" });
   let g = await grip();
   await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.y - 40, { steps: 4 }); await page.mouse.up();
-  await expect.poll(async () => (await savedLayouts()).length).toBe(1);
-  const a = (await savedLayouts())[0]!;
+  // each save known by the card's own height, never by its place in the log:
+  // under load the corner drag's debounced save came after the clear and was
+  // taken for A (round gate 2026-12-07: A's height 240, the card's 200)
+  const lastSaved = async () => (await savedLayouts()).at(-1);
   const aHeight = await height();
+  await expect.poll(async () => Math.round(Number((await lastSaved())?.pipHeight)), { message: "A saved" }).toBe(aHeight);
+  const a = (await lastSaved())!;
   // save B: a second resize, taller
   g = await grip();
   await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.y + 60, { steps: 4 }); await page.mouse.up();
-  await expect.poll(async () => (await savedLayouts()).length).toBe(2);
   const bHeight = await height();
+  await expect.poll(async () => Math.round(Number((await lastSaved())?.pipHeight)), { message: "B saved" }).toBe(bHeight);
   expect(bHeight, "the second resize took").toBeGreaterThan(aHeight + 50);
   // a late echo of A (its own earlier save: one revision below B's) and an
   // unrelated section's bump: B stays
@@ -415,7 +433,8 @@ test("camera window: a late echo of its own earlier save and a bump mid-resize n
   // another client's NEW layout (a save at a newer revision) is still taken —
   // and so is one that returns to the card's own earlier layout A (R602
   // MT-I98: a list of its own values refused that newer state as an echo)
-  await expect.poll(async () => (await savedLayouts()).length, { message: "the resize saved" }).toBe(3);
+  const midHeight = await height();
+  await expect.poll(async () => Math.round(Number((await lastSaved())?.pipHeight)), { message: "the resize saved" }).toBe(midHeight);
   await ctl({ op: "foreignSave", section: "camera", data: { ...a, pipHeight: 150 } });
   await expect.poll(height, { message: "a new layout from another client is taken" }).toBe(150);
   await ctl({ op: "foreignSave", section: "camera", data: a });
@@ -433,7 +452,9 @@ test("camera window: an older state between the card's save and its reply never 
     if (f.type === "settings_changed" && f.settings?.camera) states.push({ rev: f.revs.camera, camera: f.settings.camera });
   }));
   await openApp(page);
-  await showCamera(page);
+  await shownAndSaved(page);
+  await expect.poll(() => states.some(s => s.camera.pipVisible === true), { message: "the Show's state came back" }).toBe(true);
+  states.length = 0;
   const height = () => page.locator(".cameraPip .pipContent").evaluate(el => Math.round(el.getBoundingClientRect().height));
   const resize = async (dy: number) => {
     const g = (await page.locator(".cameraPip .pipResize").boundingBox())!;
@@ -477,7 +498,9 @@ test("camera window: a later save from a second tab may return to the first tab'
     if (f.type === "settings_changed" && f.settings?.camera) states.push({ rev: f.revs.camera, camera: f.settings.camera });
   }));
   await openApp(page);
-  await showCamera(page);
+  await shownAndSaved(page);
+  await expect.poll(() => states.some(s => s.camera.pipVisible === true), { message: "the Show's state came back" }).toBe(true);
+  states.length = 0;
   const height = (p: Page) => p.locator(".cameraPip .pipContent").evaluate(el => Math.round(el.getBoundingClientRect().height));
   const resize = async (p: Page, dy: number) => {
     const g = (await p.locator(".cameraPip .pipResize").boundingBox())!;
@@ -503,27 +526,26 @@ test("camera window: a later save from a second tab may return to the first tab'
   const bHeight = await height(page);
   expect(bHeight).toBe(aHeight + 60);
 
+  // the second page goes with its context: closed on its own it sends its
+  // page-hide telemetry without the record's id (browser-replay; see
+  // probe-calibration.spec)
   const other = await context.newPage();
-  try {
-    await other.setViewportSize({ width: 1600, height: 1000 });
-    await other.goto(MOCK);
-    await expect(other.locator("input.setupInput").first()).toBeVisible();
-    await showCamera(other);
-    await expect.poll(() => height(other)).toBe(bHeight);
-    await resize(other, -60);
-    await expect.poll(() => states.length).toBe(4);
-    const backToA = states[3]!;
-    expect(backToA.camera, "the second tab's save returns to A").toEqual(a.camera);
-    expect(backToA.rev, "at a newer revision than B").toBeGreaterThan(b.rev);
-    await expect.poll(() => height(other)).toBe(aHeight);
-    await expect.poll(() => height(page), { message: "a newer revision chose A, no echo: the first tab shows A too" }).toBe(aHeight);
-    // a value neither tab used before reaches the first tab as well
-    await resize(other, -20);
-    await expect.poll(() => states.length).toBe(5);
-    await expect.poll(() => height(page)).toBe(aHeight - 20);
-  } finally {
-    await other.close();
-  }
+  await other.setViewportSize({ width: 1600, height: 1000 });
+  await other.goto(MOCK);
+  await expect(other.locator("input.setupInput").first()).toBeVisible();
+  await showCamera(other);
+  await expect.poll(() => height(other)).toBe(bHeight);
+  await resize(other, -60);
+  await expect.poll(() => states.length).toBe(4);
+  const backToA = states[3]!;
+  expect(backToA.camera, "the second tab's save returns to A").toEqual(a.camera);
+  expect(backToA.rev, "at a newer revision than B").toBeGreaterThan(b.rev);
+  await expect.poll(() => height(other)).toBe(aHeight);
+  await expect.poll(() => height(page), { message: "a newer revision chose A, no echo: the first tab shows A too" }).toBe(aHeight);
+  // a value neither tab used before reaches the first tab as well
+  await resize(other, -20);
+  await expect.poll(() => states.length).toBe(5);
+  await expect.poll(() => height(page)).toBe(aHeight - 20);
 });
 
 // No native drag from the card (2026-12-06, the cause of this spec's red in the
