@@ -86,7 +86,7 @@ Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung
 
 **A2 · Baseline alter Stand.** *Einziger Bewegungsgeber ist die Suite* (AT600-05): Der Operator lädt je Achse ein vorbereitetes G-Code-Profil (`tuning/profiles/x_standard.ngc`, `y_standard.ngc`, `x_check.ngc`, `y_check.ngc`) und startet es selbst; `record.py` sendet weder Bewegung noch einen anderen NML-Befehl. Gearmt ist nur der Operator; Handrad und weitere Clients bleiben unbenutzt. Standardprofil aus der Achsmitte: Hin- und Rückfahrt 40 mm bei 10/30/60 mm/s, Beschleunigung der INI (750 mm/s²), Haltezeiten dazwischen; dreimal. Dazu einmal ein **Prüfprofil**, das für keine Anpassung verwendet wird (anderer Hub, 20/45 mm/s, andere Haltezeiten). Spindel aus. Daraus: Kennzahlen je Phase und Richtung (`metrics.py`), Streuung der Wiederholungen, FIR-Identifikation je Achse und Richtung, Phasentabelle, Vorhersagefehler des FIR auf dem Prüfprofil.
 
-**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung. Nach dem Neustart wird A1 wieder im Startzustand geladen, vor dem ersten Maschine-Ein.
+**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung. **Erwartung aus dem Prüfstand:** Der angezeigte Schleppfehler (`f-error`) steigt nach dem Deploy deutlich, auf dem Prüfstand von ≤ 10 µm auf 68 µm, ohne dass die Bewegung sich ändert. PID-Fehler und Bahnfehler bleiben gleich. Das ist dem Operator vorher zu sagen und kein Grund zum Zurückrollen. Nach dem Neustart wird A1 wieder im Startzustand geladen, vor dem ersten Maschine-Ein.
 
 **A4 · Stoppen und Halten** (Fassung nach R600).
 - *Auslauf X/Y:* **nicht am Maschinentag**: Stufe A bleibt passiv, deshalb kein absichtlicher Not-Halt während einer Fahrt. Z ist dafür kein Hindernis mehr (Operatorentscheidung zu Q-AT-6). Die Auslaufmessung kommt mit Stufe B. Sie weist dann den Weg vom Auslöser bis zum Stillstand und den Anteil ab Freigabeabfall getrennt aus (Auslöser, Motion-Freigabe in S2, Abschaltwort, Ist-Position in S1, je mit Zählerstand) und deckt die in Stufe B tatsächlich zulässige Geschwindigkeit ab, nicht nur die Versuchsgeschwindigkeit.
@@ -169,6 +169,22 @@ Die folgende Fassung (Stand `cdb25c0f`) bleibt als Ausgangspunkt stehen; wo sie 
 - **Sitzungsablauf** (`session.py`): Er übernimmt die LAN-Sim unter dem Heavy-Lock und spielt A2 → A3 → Auswertung → Kandidatenlauf je „Welt“ durch; „Welt“ heißt P08.15 als Faktor oder wirkungslos. Danach gibt er die Sim mit Nachweis zurück.
 - **Was die Bank nicht zeigt:** Drehzahlmessung aus Geberdifferenzen, Rechentotzeit und Stromregler sind nicht modelliert. Das Modell wird deshalb auch bei P08.15 = 80 nicht instabil und kann den Abstand zur Schwinggrenze der echten Achse **nicht** zeigen (A5, Grenzen der Aussage).
 
+**Erster vollständiger Lauf (2026-12-07, 22:12–22:22, im mit e7 abgestimmten Fenster; Rückgabe `complete`, Dateien der Sim unverändert).** Bericht: Config-Repo `tuning/bench/ERGEBNISSE-2026-12-07.md` (`5794760`). Alle Versuche gültig. X, Prüfprofil, Bahnfehler RMS/Spitze:
+
+| | Welt „Faktor“ (P08.15 verstärkt) | Welt „wirkungslos“ (25 Hz) |
+|---|---|---|
+| A5 aus den Aufzeichnungen | 79 Hz, Überschwingen 8 % | 25 Hz, Überschwingen 15 % |
+| heute (P 50, FF1 1,05, FF2 0,0035) | 27 / 53 µm | 31 / 88 µm |
+| Vorhersagefehler FIR auf dem Prüfprofil | 1,4 µm (5 %), Spitze 6 µm | 8,9 µm (28 %), Spitze 67 µm |
+| Kandidat nach Reserven, gemessen | P 116 / FF1 0,9997 / FF2 0,0024: **1,9 / 12 µm**, Vorhersage auf 0,7 µm genau | P 44 / FF1 0,998 / FF2 0,0047: 16 / 90 µm, Vorhersage um 12 µm daneben |
+| nur FF1/FF2 bei P 50 (B1), vorhergesagt | 1,1 µm | 4,5 µm (Modell nicht zulassungsfähig) |
+
+Befunde für den Plan:
+- **A5 trennt die Welten eindeutig.** Die Frage nach P08.15 klärt am Maschinentag eine passive Fahrt.
+- **Modellzulassung (AT600-08) ist nötig und machbar.** Wo der Drehzahlkreis langsam ist und Reibung an den Umkehrpunkten dominiert, liegt die Vorhersage deutlich daneben. Der Unterschied ist groß genug für eine feste Schwelle (Q-AT-7).
+- **B1 „nur FF1/FF2“ holt in der Welt „Faktor“ fast den ganzen Gewinn.** Den P-Schritt braucht es für den ersten Nutzen nicht.
+- **`f-error` alt gegen neu, gemessen:** Mit FF1 1,05 läuft die Achse etwa 20 µm voraus. In der alten Reihenfolge verdeckt die Vorzyklus-Rückmeldung das: `f-error` ≤ 10 µm, wahrer Fehler bis 69 µm. In der neuen Reihenfolge zeigt dieselbe Bewegung 68 µm. Der PID-Fehler ist in beiden gleich (siehe Zuordnungstabelle A1).
+
 ## 5. Maschinentag (nächstes Wochenende) — nur Stufe A, jeder Schritt mit eigenem Go
 
 1. A0 Lesen → Baseline-Datei (zuerst: wer trägt 12–14, P08.15 oder P09.01; P09.00; P0C.13).
@@ -190,7 +206,7 @@ Kein absichtlich ausgelöster Not-Halt während einer Fahrt (Stufe A bleibt pass
 | Q-PLAN-3 | Auslaufmessung über den Not-Halt-Knopf | **Mit Stufe B**, stufenweise mit bestätigtem Messkorridor (Q-AT-6 erledigt). |
 | Q-PLAN-4 | Laufzeitladen des Overlays | **Als Richtung zugestimmt** (R600) unter AT600-03 und mit VM-Nachweis. |
 | Q-AT-6 | Was sichert Z bei globalem Freigabeverlust (Gasfedern, keine Bremse)? | **Operatorentscheidung 2026-12-07:** Ausgleich durch die Gasfedern, Rest hält die Reibung; keine zusätzliche Sicherung („wir brauchen uns wirklich keine sorgen um z zu machen“). Beleg ist der tägliche Betrieb (Einschalten, Ausschalten, bisherige Not-Halte); die Z-Drift während des A1-Einbaus wird mit aufgezeichnet. Die X/Y-Auslaufmessung bleibt trotzdem außerhalb des Maschinentags (Stufe A bleibt passiv) und kommt mit B. |
-| Q-AT-7 | Kriterien für den Drehzahlkreis-Befund (A5) | Vorschlag aus dem VM-Prüfstand (beide Welten), vor der Auswertung der Maschinenaufzeichnungen eingefroren; Codex prüft die Kriterien vor dem Maschinentag. |
+| Q-AT-7 | Kriterien für den Drehzahlkreis-Befund (A5) und die Modellzulassung | **Vorschlag aus dem Prüfstand:** A5 *tragfähig* bei Bandbreite ≥ 40 Hz, Überschwingen ≤ 25 %, Momentenrippel im Stand ≤ 1 % Nennmoment RMS, kein ausgeprägtes Ausschwingen nach dem Stopp. Modellzulassung: Vorhersagefehler auf dem Prüfprofil ≤ 10 % des gemessenen RMS und ≤ 25 % der gemessenen Spitze, je Achse und Richtung. Der Prüfstand trennt damit 5 %/12 % (Welt „Faktor“) von 28 %/79 % (Welt „wirkungslos“). Eingefroren vor der Auswertung der Maschinenaufzeichnungen; Codex prüft die Werte vorher. |
 
 ## 7. Bitte an Codex
 
@@ -341,5 +357,5 @@ Beide Reste der Stufe A und alle Bauhinweise übernommen; dazu eine neue Operato
 
 **Prüfstand (§4, Stand):** `sim_lce_axis` gebaut und installiert, Bank und Sitzungsablauf im Config-Repo (`6cb9352`, lokal). Ein erster Offline-Durchlauf mit demselben Modellkern zeigt die erwartete Spreizung zwischen den Welten (Faktor wirksam: Kandidat ~1 µm RMS, Vorhersage auf 0,6 µm genau; Faktor wirkungslos: ~12,5 µm, Vorhersagefehler 8,5 µm — die Modellzulassung muss dort ablehnen). Aus dem Prüfstand kommen weiterhin keine Gain-Werte für die Maschine (§1).
 
-**Bitte an Codex (R602):** Stufe A in dieser Fassung mit „zugestimmt / Einwand“, einschließlich A5 als passiver Auswertung. Zu §3 nur grundsätzliche Einwände gegen das Tor A5 und die Abgrenzung des Antriebsplans.
+**Bitte an Codex (nächste Runde):** Stufe A in dieser Fassung mit „zugestimmt / Einwand“, einschließlich A5 als passiver Auswertung und der Operatorentscheidung zu Z. Dazu die vorgeschlagenen Schwellen in Q-AT-7 und die Prüfstandsbefunde in §4 (Bericht im Config-Repo; Rohdaten `~/claude-work/atb/s1`). Zu §3 nur grundsätzliche Einwände gegen das Tor A5 und die Abgrenzung des Antriebsplans.
 
