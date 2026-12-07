@@ -1,6 +1,6 @@
 # Servo-Autotuning der EtherCAT-Achsen — Plan (Planrunde nach R593)
 
-Grundlage: [servo-autotune.brainstorm.md](servo-autotune.brainstorm.md) (Codex R593, Fable, Synthese) und die Operatorentscheidungen vom 2026-12-06/07. Werkzeug: Config-Repo `bildobodo/milling-machine`, lokaler Zweig `autotune` (80a09bf, auf `cleanup-20261206`, nichts gepusht), Ordner `tuning/` mit Leseskript, Baseline-Dekoder, `pid.c`-Nachbildung, FIR-Identifikation, FF-Anpassung, Reserven, Relais-Nachbildung und Kennzahlen (26 Tests grün).
+Grundlage: [servo-autotune.brainstorm.md](servo-autotune.brainstorm.md) (Codex R593, Fable, Synthese) und die Operatorentscheidungen vom 2026-12-06/07. Werkzeug: Config-Repo `bildobodo/milling-machine`, lokaler Zweig `autotune` (80a09bf Werkzeuge, 6cb9352 VM-Prüfstand; auf `cleanup-20261206`, nichts gepusht), Ordner `tuning/` mit Leseskript, Baseline-Dekoder, `pid.c`-Nachbildung, FIR-Identifikation, FF-Anpassung, Reserven, Relais-Nachbildung und Kennzahlen (26 Tests grün).
 
 **Dieser Plan ist in zwei Stufen geteilt, damit der Maschinentag nicht an der Prüfung der aktiven Teile hängt.** Stufe A ist rein passiv (lesen, aufzeichnen, Auslauf und Halten messen) und braucht nur Bestandskomponenten von LinuxCNC. Stufe B (Wächter, Runner, Kandidaten) wird erst gebaut, wenn Codex Stufe B zustimmt, und läuft erst mit eigenem Operator-Go. Gesucht ist zuerst die Zustimmung zu **Stufe A**; zu Stufe B die Einwände.
 
@@ -8,15 +8,27 @@ Grundlage: [servo-autotune.brainstorm.md](servo-autotune.brainstorm.md) (Codex R
 
 **Operator (wörtlich bzw. sinngemäß):** Umfang zuerst X/Y, Antriebsparameter nur lesen, LinuxCNC-`Pgain`/`FF1`/`FF2` aus Modell plus begrenzten Bestätigungsfahrten, keine Suche in die Instabilität, Z später · Ziel Konturtreue · Ablauf am Maschinentag: lesen → passive Baseline alter Stand → Cleanup-Zweig deployen → gleiche Aufzeichnung → Auslauf X/Y und Halten Z → Tuning X, dann Y, jeder Schritt mit eigenem Go · keine Messuhr, kein Beschleunigungssensor (in einigen Wochen möglich) → Anspruch nur „bessere Bahnfolge im Versuchsbereich“ · Z: keine Haltebremse, Gasdruckfedern.
 
+**Operator 2026-12-07 (Reihenfolge innen vor außen):** Der Lagekreis in LinuxCNC sitzt auf dem Drehzahlkreis des Antriebs; ein PID, auf einen Antriebsstand abgestimmt, der danach geändert wird, gilt nicht mehr. Deshalb wird der Drehzahlkreis **zuerst bewertet**, und zwar passiv aus den Aufzeichnungen der Stufe A (neu: A5). Erst mit diesem Befund wird entschieden, ob Stufe B auf dem vorhandenen Antriebsstand läuft oder ob vorher ein eigener Antriebsschritt nötig ist. Antriebsparameter werden in diesem Plan weiterhin **nur gelesen**; ein Schreiben wäre ein eigener Plan (§3, Kopf). Operator: „ja nimm das in den plan“.
+
+**Z bei Not-Halt (Operator 2026-12-07):** „er bleibt stehen. er ist gut balanciert“; zwei Gasdruckfedern, etwa 300 N und 250 N, gegen ~580 N Gewicht des Kopfes. Eingang für Q-AT-6, kein Nachweis.
+
 **Mechanik und Antriebe** (Operatorangaben, Modell `lcnc-gateway/machine/*.stl`, Lichuan-Katalog; Notizen in `~/claude-work/autotune/masses-2026-12-07.md`):
 
 | | X | Y | Z |
 |---|---|---|---|
-| bewegte Masse (Volumen aus CAD, Material vom Operator: Tischprofile Alu, sonst Stahl) | ~80 kg | ~81 kg (inkl. Kopf) | ~61 kg, ~600 N Gewicht, Gasfedern |
-| Kugelgewindetrieb | 20 mm, Steigung 5 mm, 887 mm | 20 mm, 5 mm, 887 mm | 20 mm, 5 mm, 400 mm |
-| Lastträgheit an der Motorwelle (Spindel + Masse + Kupplung, geschätzt) | ~1,5 kg·cm² | ~1,5 kg·cm² | ~1,0 kg·cm² |
+| bewegte Masse (Operator-STEP mit Fusion-Dichten, ±10 %) | ~83 kg | ~80 kg (inkl. Kopf) | ~59 kg, ~580 N Gewicht, Gasfedern |
+| Kugelgewindetrieb | 20 mm, Steigung 5 mm, 900 mm | 20 mm, 5 mm, 900 mm | 20 mm, 5 mm, 400 mm |
+| Lastträgheit an der Motorwelle (Spindel + Masse + Kupplung, geschätzt) | ~1,7 kg·cm² | ~1,7 kg·cm² | ~1,0 kg·cm² |
 
 Motoren: Lichuan 1 kW, 3000 U/min, 23 Bit absolut (Operator; kein Typenschild verfügbar). Katalog LCMT-10S…-80M03230: 3,2 Nm Nenn-, 7,96 Nm Spitzenmoment, Läufer 1,55 kg·cm², Baulänge 111 mm. Das CAD zeigt 96 mm (X/Y) und 131 mm (Z) — die Variante ist damit **nicht bestätigt**; der Läufer wird als Bereich 1,5–2,2 kg·cm² geführt. Physikalisches Trägheitsverhältnis damit ≈ 0,5–1,2; eingestellt (Operator) 12–14. Das LC-E-Handbuch V3.10 bestätigt die Einheit von P08.15 („倍“, 0,00–120,00, Werk 1,00). **Hypothese, nicht Befund:** P08.15 wirkt als Verstärkungsfaktor des Drehzahlreglers (der Drehzahlkreis liefe dann um ein Vielfaches härter, als P08.00 anzeigt). Entschieden wird das erst durch den gelesenen Satz und die Aufzeichnungen. Spindel: DVS DN110-06030B4-H (1,8 kW) am P200E, 17 Bit — nicht Teil des Tunings.
+
+**Aus dem LC-E-Handbuch V3.10 (Abschnitt 8.2), für A0 und den Befund A5:**
+- P08.00, P08.01, P08.15, P08.18–P08.21 und P07.05 sind „Running setting, effective immediately“: Ein Schreiben wirkt sofort, auch bei laufendem Antrieb.
+- P0C.13 entscheidet, ob ein Schreiben über den Bus ins EEPROM geht (0 nein, 1 2000h, 2 6000h, 3 beides). Das Handbuch nennt **zwei verschiedene Werkswerte** (Übersichtstabelle 3, Objekttabelle 0). Der gelesene Wert entscheidet, ob ein Schreiben vorläufig (RAM) oder sofort dauerhaft wäre.
+- P09.00 (Selbstabstimmung, 0 = manuell, 1/2 = Steifigkeitstabelle): Steht er auf 1 oder 2, berechnet der Antrieb seine Verstärkungen aus P09.01. P09.01 („rigidity level“, 0–31) hat den **Werkswert 12**. Das erinnerte „12–14“ kann deshalb auch P09.01 sein statt P08.15; A0 liest beide.
+- P09.02 = 3 misst nur die Resonanz und zeigt sie in P09.24 an. Das wäre ein Schreibvorgang und gehört nicht in diesen Plan.
+
+Die Leseliste `lce_params.py` enthält alle diese Objekte sowie die Notch-Gruppen 1–4, die Momentgrenzen P07.07–P07.15 und P09.24.
 
 **PDO-Abbildung** (`ethercat-conf.xml`, Slaves 2/3/4, vendor 0x766/product 0x402): TxPDO enthält je Achse 6041, 6061, 6064, 606C, **6077**, 60FD. Alle Signale der Stufe A sind damit HAL-Pins (`lcec.0.JOINTn_*.actual-position/-velocity/-torque`, Status-/Moduswort); während Bewegung kein SDO.
 
@@ -37,15 +49,23 @@ Motoren: Lichuan 1 kW, 3000 U/min, 23 Bit absolut (Operator; kein Typenschild ve
 
 Stufe A ändert keinen Gain, schreibt keinen Antriebsparameter und keine Datei der Konfiguration. Sie braucht `tuning/read_drive.py` (vorhanden) und ein neues `tuning/record.py` mit einem Overlay aus **Bestandskomponenten** (`sampler`, `integ`).
 
-**A0 · Lesen.** `read_drive.py` (nur `ethercat slaves/sdos/upload`; Identität je Position vor jedem 0x2000-Objekt, fremde Slaves abgelehnt) → `tuning/baseline/raw-<datum>.json`, `baseline.py show`. Zuerst prüfen: P08.15 ≈ 12–14 (Skala), P08.00/P08.01, P02.05 (Abschaltverhalten), P09.00/P09.03 (Selbstabstimmung/Online-Trägheit aus?), P08.20/P08.21 (Momentenvorsteuerung), P07.05, P0C.13.
+**A0 · Lesen.** `read_drive.py` (nur `ethercat slaves/sdos/upload`; Identität je Position vor jedem 0x2000-Objekt, fremde Slaves abgelehnt) → `tuning/baseline/raw-<datum>.json`, `baseline.py show`. Zuerst prüfen: P08.15 und P09.01 — welcher von beiden trägt die erinnerten 12–14 (Skala 0,01 bei P08.15)? Dazu P09.00 (rechnet der Antrieb seine Verstärkungen selbst?), P09.03 (Online-Trägheit aus?), P08.00/P08.01, P08.18–P08.21 (Vorsteuerungen), P07.05/P07.06, Notch-Gruppen 1–4 und P09.24, Momentgrenzen P07.07–P07.15, P02.05 (Abschaltverhalten), P0C.13 (EEPROM bei Buszugriff). Diese Werte bestimmen, wie A5 den Drehzahlkreis deutet.
 
 **A1 · Aufzeichnungs-Overlay** (Fassung nach R600). Nur **zusätzliche Leser** an bestehenden Signalen; kein vorhandener Schreiber wird übernommen, keine Leitung aufgetrennt. Bestandskomponenten: ein `integ` als Zykluszähler, drei `sampler`.
+
+*Z vor jedem Freigabeverlust gesichert (AT600-01, Rest aus R601).* Der Einbau braucht den verrasteten Not-Halt, und der nimmt Z die Haltekraft, auch aus dem Stillstand. Deshalb gilt vor **jedem** Freigabeverlust der Vorbereitung — Einbau A1, Abschalten und Neustart in A3 — dieselbe Voraussetzung:
+- **Lastsicherung:** Z steht ohne Werkzeug knapp über einer festen Unterlage (Holzklotz auf dem Tisch unter der Spindelnase, Spalt höchstens 2 mm). Sinkt Z, legt es sich auf die Unterlage, statt zu fallen. Hingefahren wird im Normalbetrieb aus der Suite; erst danach wird die Freigabe weggenommen.
+- **Haltenachweis ohne Freigabe:** Direkt nach dem Einbau, solange der Not-Halt noch verrastet ist, zeichnet S1 die Z-Position (6064 meldet auch bei abgeschaltetem Antrieb) mindestens 5 Minuten auf. Das Ergebnis ist die gemessene Drift von Z ohne Haltekraft an dieser Höhe. Zusammen mit der Angabe des Operators ist das der Eingang zu Q-AT-6.
+- Liegt Z nicht so gesichert, wird der Einbau zurückgestellt. A0 und die Auswertung warten darauf nicht.
 
 *Einbau (AT600-03).* Der Not-Halt ist während des **gesamten** Einbaus gedrückt und verrastet; damit ist Maschine-Ein physisch ausgeschlossen, nicht nur einmal geprüft. `record.py` lädt mit `halcmd -f`, verbindet alle Eingänge, hängt erst dann die Funktionen ein (`addf` an Positionen aus `halcmd show thread servo-thread`) und schaltet die Sampler-`enable` erst nach der Prüfung. Prüfung: die **gesamte** Thread-Liste gegen die erwartete Folge, jede Verbindung der neuen Pins, Periode, Freigaben. Bei Teilfehler oder unklarer Rücklesung bleibt der Not-Halt verrastet; Rückgabe durch bestätigten LinuxCNC-Neustart, keine Fortsetzung eines halben Overlays. Entfernen ebenso durch Neustart (Normal-Konfiguration unverändert, keine Kopie der INI). Vorher auf der VM bewiesen: Abbruch nach jedem einzelnen Einbauschritt, gleichzeitiger Maschine-Ein-Versuch.
 
 *Messvertrag (AT600-02).*
-- **Zähler vor der frühesten Messstelle:** `integ` (`in = 1000`) an Position 0 des Servo-Threads, in beiden Reihenfolgen also vor S1 und S2. Jede Messstelle schreibt den Zählerstand mit. Zusammengeführt wird **nur über den Zählerstand**: ein Datensatz ist genau eine S1-, eine S2- und eine S3-Probe mit gleichem Zählerstand und gleicher Laufkennung. Zyklen, die nicht in allen drei Kanälen vorliegen (Rand beim Schalten von `enable`, ein später startender Leser, `overrun`), werden markiert und verworfen; nie Zusammenfügen nach Zeilenindex.
-- **Zeitbasis und Frische:** `integ` zählt die nominelle Periode, keine verstrichene Zeit. Deshalb je Zyklus `motion.servo.last-period` (S2) und `servo-thread.time` (S3) mitschreiben (beide im LAN-Sim als Pins vorhanden). Für die Gültigkeit der Prozessdaten wird am Maschinentag zuerst gelesen, was die eingesetzte `lcec`-Fassung je Zyklus anbietet (`halcmd show pin lcec`, nur lesen). Gibt es ein zyklisches Merkmal (Working Counter o. ä.), kommt es in S1. Gibt es keines, tragen die Aufzeichnungen den Vermerk „Frische unbelegt“: für die passive Baseline mit diesem Vermerk verwendbar, **für Stufe B nicht ausreichend**. `slave-oper` und lückenlose Sampler-Zähler gelten nicht als Frischenachweis.
+- **Zähler vor der frühesten Messstelle:** `integ` (`in = 1000`) mit `addf … servo-thread 1`, also als erste Funktion des Servo-Threads (`hal_add_funct_to_thread` verweigert Position 0; 1 heißt „vor allen bisherigen Funktionen“). In beiden Reihenfolgen liegt er damit vor S1 und S2. Jede Messstelle schreibt den Zählerstand mit. Zusammengeführt wird **nur über den Zählerstand**: ein Datensatz ist genau eine S1-, eine S2- und eine S3-Probe mit gleichem Zählerstand und gleicher Laufkennung; nie Zusammenfügen nach Zeilenindex.
+- **Gültigkeit eines Profilversuchs (AT600-02, Rest aus R601):** Abgeschnitten werden dürfen nur unvollständige Zyklen am **Anfang und Ende** (Rand beim Schalten von `enable`, ein später startender Leser), und nur, wenn das verlangte Profil samt Vor- und Nachlauf vollständig übrig bleibt. Eine **innere** Lücke, ein `overrun` oder eine unzulässige Periodenabweichung macht den ganzen Profilversuch ungültig für Baselinevergleich, Modellzulassung, Drehzahlkreis-Befund und Grenzwertableitung. Rohdaten und Diagnose bleiben erhalten. Kein Überbrücken durch Umnummerieren oder Füllen. `identify()` rechnet mit fester Periode und Zeilenabständen (`loopmodel.py:209–211`) und bekommt deshalb nur gültige Versuche. Eine segmentweise Auswertung wäre ein eigener, ausdrücklich definierter Vertrag. Jede Kennzahl, jedes FIR und jeder Befund trägt im Ergebnisverzeichnis die Qualitätseinstufung seiner Versuche mit.
+- **Zeitbasis und Frische:** `integ` zählt die nominelle Periode, keine verstrichene Zeit. Deshalb je Zyklus `motion.servo.last-period` (S2) und `servo-thread.time` (S3) mitschreiben (beide im LAN-Sim als Pins vorhanden).
+  - `motion.servo.last-period` ist in **CPU-Takten** angegeben. Am Maschinentag wird gelesen, ob `motion.servo.last-period-ns` vorhanden ist. Ist er es nicht, kommt die Umrechnung mit der gemessenen Taktrate in die Metadaten, bevor eine Periodenabweichung beurteilt wird.
+  - `servo-thread.time` in S3 gehört zur **vorherigen** abgeschlossenen Thread-Ausführung (veröffentlicht erst nach Rückkehr aller Funktionen). Er wird dem Zählerstand k−1 zugeordnet; jede Aufzeichnung läuft dafür einen Zyklus nach. Für die Gültigkeit der Prozessdaten wird am Maschinentag zuerst gelesen, was die eingesetzte `lcec`-Fassung je Zyklus anbietet (`halcmd show pin lcec`, nur lesen). Gibt es ein zyklisches Merkmal (Working Counter o. ä.), kommt es in S1. Gibt es keines, tragen die Aufzeichnungen den Vermerk „Frische unbelegt“: für die passive Baseline mit diesem Vermerk verwendbar, **für Stufe B nicht ausreichend**. `slave-oper` und lückenlose Sampler-Zähler gelten nicht als Frischenachweis.
 
 | Punkt | Lage im Thread | Spalten je Achse (dazu jeweils der Zählerstand) |
 |---|---|---|
@@ -55,22 +75,46 @@ Stufe A ändert keinen Gain, schreibt keinen Antriebsparameter und keine Datei d
 
 Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung des Vorzyklus; im Cleanup danach. Die Auswertung rechnet je Stand mit der tatsächlichen Reihenfolge.
 
-*Fehlergrößen.* PID-Fehler (`pid.N.error`), Motion-Fehler (`joint.N.f-error`) und rekonstruierter Bahnfehler `cmd(k−1−m) − fb(k)` bleiben getrennte Größen. m wird **vor** der ersten Messung je Stand festgelegt und eingetragen (Cleanup: m = 0, entspricht `error-previous-target`; alter Stand: aus der Thread-Reihenfolge abgeleitet) und nie je Kandidat neu gewählt.
+*Fehlergrößen.* PID-Fehler (`pid.N.error`), Motion-Fehler (`joint.N.f-error`) und rekonstruierter Bahnfehler `cmd(k−1−m) − fb(k)` bleiben getrennte Größen. **m = 0 in beiden Ständen**, vor der ersten Messung eingetragen und nie je Kandidat neu gewählt. Die PIDs laufen in beiden Reihenfolgen nach den Reads und nach Motion; sie lesen also den aktuellen Command und das aktuelle Feedback, und `error-previous-target` verwendet den Command des Vorzyklus. Die ältere Rückmeldung innerhalb von Motion betrifft nur `f-error`.
+
+| Zählerstand k | C[k] = `joint.N.motor-pos-cmd` (S2) | F[k] = `cia402-N.pos-fb` (S1) | PID-Fehler | Motion-Fehler `f-error` |
+|---|---|---|---|---|
+| alter Stand (Motion vor den Reads) | Motion dieses Zyklus | Read dieses Zyklus, nach Motion | C[k−1] − F[k] | C[k−1] − F[k−1] |
+| Cleanup (Reads vor Motion) | Motion dieses Zyklus | Read dieses Zyklus, vor Motion | C[k−1] − F[k] | C[k−1] − F[k] |
+
+`f-error` bildet Motion in `process_inputs()` aus dem Command des Vorzyklus und der gerade gelesenen Rückmeldung (`control.c` 2.9.4, Z. 250/266/466: `process_inputs()` vor `get_pos_cmds()`). Im alten Stand ist diese Rückmeldung F[k−1], im Cleanup F[k]: Der alte `f-error` ist um etwa eine Zyklusstrecke größer (0,1 mm bei 100 mm/s); der PID-Fehler ist in beiden Ständen gleich gebildet. Aus der Tabelle folgt kein physischer Zeitstempel des Gebers; sie ordnet nur die Spalten zu.
 
 **A2 · Baseline alter Stand.** *Einziger Bewegungsgeber ist die Suite* (AT600-05): Der Operator lädt je Achse ein vorbereitetes G-Code-Profil (`tuning/profiles/x_standard.ngc`, `y_standard.ngc`, `x_check.ngc`, `y_check.ngc`) und startet es selbst; `record.py` sendet weder Bewegung noch einen anderen NML-Befehl. Gearmt ist nur der Operator; Handrad und weitere Clients bleiben unbenutzt. Standardprofil aus der Achsmitte: Hin- und Rückfahrt 40 mm bei 10/30/60 mm/s, Beschleunigung der INI (750 mm/s²), Haltezeiten dazwischen; dreimal. Dazu einmal ein **Prüfprofil**, das für keine Anpassung verwendet wird (anderer Hub, 20/45 mm/s, andere Haltezeiten). Spindel aus. Daraus: Kennzahlen je Phase und Richtung (`metrics.py`), Streuung der Wiederholungen, FIR-Identifikation je Achse und Richtung, Phasentabelle, Vorhersagefehler des FIR auf dem Prüfprofil.
 
-**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung.
+**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung. Abschalten und Neustart erst, wenn Z wie in A1 über der Unterlage steht; nach dem Neustart wird A1 wieder im Startzustand geladen, vor dem ersten Maschine-Ein.
 
 **A4 · Stoppen und Halten** (Fassung nach R600).
 - *Auslauf X/Y:* **nicht am Maschinentag** (AT600-01). Ein Not-Halt während einer X/Y-Fahrt schaltet über die globale Motion-Freigabe auch Z ab; was Z ohne Haltekraft tut, ist offen (Q-AT-6). Die Auslaufmessung folgt erst, wenn Z bei globalem Freigabeverlust mechanisch gesichert oder ihr Halten genau in diesem Zustand belastbar nachgewiesen ist. Sie weist dann den Weg vom Auslöser bis zum Stillstand und den Anteil ab Freigabeabfall getrennt aus (Auslöser, Motion-Freigabe in S2, Abschaltwort, Ist-Position in S1, je mit Zählerstand) und deckt die in Stufe B tatsächlich zulässige Geschwindigkeit ab, nicht nur die Versuchsgeschwindigkeit.
 - *Haltemoment Z:* Z steht freigegeben an drei Höhen, je 2 s `actual-torque` (S1); die kleinen Fahrten auf und ab zur Zuordnung des Vorzeichens kommen als Profil aus der Suite (Y und Z haben negative Skalierung). Ergebnis ist ein **Momentenverlauf in Antriebseinheiten** (0,1 % Nennmoment) bei eingeschaltetem Regler — keine kalibrierte Federkraftkurve und kein Nachweis des Haltens ohne Freigabe.
-- *Vorhandenes Wissen, kein Versuch:* Der Operator beschreibt, was Z bei bisherigen Not-Halten getan hat (stehen, sinken, steigen; bei welcher Höhe). Das ist Eingang für Q-AT-6, kein Nachweis.
+- *Vorhandenes Wissen, kein Versuch:* Der Operator hat beschrieben, was Z bei bisherigen Not-Halten tut: „er bleibt stehen. er ist gut balanciert“ (§0). Das ist Eingang für Q-AT-6, kein Nachweis; gemessen wird die Drift ohne Freigabe in A1.
 
-**Ergebnis der Stufe A:** Baseline-Datei, `lcec`-Pinliste mit Frischebefund, Aufzeichnungen mit Qualitätsbericht (Überläufe, Lücken, verworfene Randzyklen, Periodenabweichungen), FIR je Achse/Richtung mit Vorhersagefehler auf dem Prüfprofil, Phasentabellen alt/neu, Z-Momentenverlauf. Daraus werden die Zulassungsgrenzen der Stufe B abgeleitet und **vor** jeder Kandidatenmessung eingefroren (Q-AT-1, AT600-08).
+**A5 · Befund Drehzahlkreis** (neu, passiv, aus denselben Aufzeichnungen; operatorentschieden 2026-12-07: innen vor außen). Kein zusätzlicher Versuch, kein Schreibvorgang. S1 enthält je Achse schon die Ist-Drehzahl (606C) und das Ist-Moment (6077), S3 die Soll-Drehzahl (`pid.N.output` → 60FF). Ausgewertet wird je Achse, nur aus gültigen Versuchen (A1):
+- **Folgen der Soll-Drehzahl:** FIR von Soll- auf Ist-Drehzahl (wie `identify`, Ausgang Drehzahl statt Positionszuwachs). Daraus Totzeit, Bandbreite (−3 dB) und Überschwingen der Sprungantwort.
+- **Momentenrippel:** 6077 im freigegebenen Stand (Haltezeiten) und bei konstanter Fahrt. Kennzahlen: RMS und Spitze in % Nennmoment sowie die stärkste Frequenz.
+- **Ausschwingen nach dem Stopp:** Frequenz und Abklingen in 606C und 6077 nach jedem Bremsende.
+- **Prüfung der Hypothese P08.15:** Die gemessene Bandbreite wird gegen die beiden Erwartungen gestellt: ~25 Hz, wenn P08.15 nicht verstärkt, und ~150–175 Hz, wenn er als Faktor wirkt. A0 sagt dazu, ob P09.00 die Verstärkungen selbst setzt.
+- **Grenzen der Aussage:** Abtastung mit 1 kHz. Frequenzen über ~400 Hz und der Abstand zur Schwinggrenze im Antrieb sind nicht sichtbar. Der Befund sagt „ruhig/unruhig, schnell/langsam“, nicht „x % Reserve“.
+- **Ergebnis:** eine von zwei Einstufungen, nach Kriterien, die **vor** der Auswertung eingefroren werden (Q-AT-7):
+  - *tragfähig* — Stufe B läuft auf diesem Antriebsstand.
+  - *knapp oder unklar* — Stufe B wartet. Zuerst kommt ein eigener Antriebsplan (§3, Kopf).
+
+**Ergebnis der Stufe A:** Baseline-Datei, `lcec`-Pinliste mit Frischebefund, Aufzeichnungen mit Qualitätsbericht (Überläufe, Lücken, verworfene Randzyklen, Periodenabweichungen), Z-Drift ohne Freigabe, FIR je Achse/Richtung mit Vorhersagefehler auf dem Prüfprofil, Phasentabellen alt/neu, Z-Momentenverlauf, Drehzahlkreis-Befund (A5). Alles trägt die Qualitätseinstufung seiner Versuche. Daraus werden die Zulassungsgrenzen der Stufe B abgeleitet und **vor** jeder Kandidatenmessung eingefroren (Q-AT-1, AT600-08).
 
 ## 3. Stufe B — aktiv (erst nach Codex-Zustimmung zu B und mit eigenem Go)
 
-**Stand nach R600:** Stufe B wird nach Stufe A neu gefasst (eigene Runde). Die Richtung der Neufassung:
+**Stand nach R601:** Stufe B wird nach Stufe A neu gefasst (eigene Runde). Die Richtung der Neufassung:
+- **Tor A5 (Operator 2026-12-07):** B beginnt nur bei der Einstufung *tragfähig*. Gains aus B gelten nur für den Antriebsstand, auf dem sie identifiziert wurden; jede spätere Änderung am Antrieb verlangt eine neue Identifikation (eine Aufzeichnungsrunde, keine neue Suche).
+- **Antriebsplan, falls A5 *knapp oder unklar* ergibt** (eigener Plan, eigene Codex-Runde, nicht Teil dieses Plans): ein Schreibwerkzeug, getrennt von `read_drive.py`. Es erlaubt nur die Laufzeitparameter P08.00, P08.01, P08.15, P08.20, P08.21 und P07.05; dazu kommen Bereichsprüfung, Rücklesen nach jedem Schreiben, der alte Wert im Protokoll und eine Rücknahme.
+  - Vor dem ersten Schreiben muss P0C.13 bekannt sein: Bei 1 oder 3 ist jedes Schreiben sofort dauerhaft.
+  - Geschrieben wird nur im Stillstand, eine Achse nach der anderen, in kleinen Schritten, jeder Schreibvorgang mit eigenem Operator-Go.
+  - Mögliche Mittel: echtes Trägheitsverhältnis aus der Identifikation des Antriebs statt Verstärkung über P08.15, Resonanztest P09.02 = 3, P08.00 schrittweise mit A5-Messung nach jedem Schritt.
+  - Keine Suche nach der Schwinggrenze.
+- **Versuchskoordination (AT600-05, Rest aus R601):** ein verbindlicher Übergang *vorbereitet → Gain-Satz bestätigt → Beobachtungsphase bestanden → genau dieser Versuch startbar*. Er ist an Sitzung, Achse, Profil und aktiven Satz gebunden. Während Übernahme, Rücknahme und Beobachtung sind neue Bewegungen gesperrt, Stopps bleiben zugelassen, fremde Bedienwege (anderes Profil, MDI, Jog, Handrad, weitere Clients) sind ausgeschlossen. Wie die Sperre gebaut wird, entscheidet die B-Runde.
 - **Bewegungsbesitz (AT600-05):** Die Suite bleibt auch in B der **einzige** Bewegungsgeber. Der Runner bereitet Kandidat und Profil vor, stellt den Gain-Satz im Stillstand bereit und bewertet; jeden Lauf startet der Operator in der Suite. Der Runner sendet nie Bewegung — damit gibt es keinen zweiten NML-Geber. Q-PLAN-1 in der alten Form entfällt.
 - **Tod des Runners (AT600-04):** Wächter verriegelt über `motion.feed-inhibit` (ein Schreiber für X und Y); der Operator bricht die angehaltenen Aufträge in der Suite ab; entriegelt wird erst nach bestätigtem Ende (Stillstand mit frischen Istwerten, kein wartender Auftrag), nie durch ein neues Lebenszeichen. Stoppvertrag mit Frist und vorher geprüfter Eskalation; vollständige Auslöserliste einschließlich Bus-/Datenverlust, unzulässigem Moment, verlorener Bedienerzulassung und abgelaufener Versuchszeit; Funktionspositionen der Fehler-ODER und die Erkennungsreserve bis zum gesendeten Abschaltwort; Auslaufhülle für die tatsächlich zulässige Ausgangsgeschwindigkeit.
 - **Gain-Übernahme (AT600-06):** genau ein ausstehender Auftrag; Bindung an Sitzung, Achse, Ausgangssatz und Grenzen; Ablehnung von Doppel-, Alt-, Teil- und nicht-endlichen Sätzen; Bestätigung mit dem aktiven Satz; Übernahme nur bei frischer Messbasis, Ist- und Soll-Stillstand ohne wartenden Auftrag; danach Beobachtungsphase; Ausgangssatz vor dem ersten Umschalten gesichert und beim Wiederanlauf geprüft; ein neu gestarteter Runner übernimmt nie die alte Sitzung.
@@ -118,15 +162,23 @@ Die folgende Fassung (Stand `cdb25c0f`) bleibt als Ausgangspunkt stehen; wo sie 
 - **Grenze:** Ein im selben Servo-Thread modellierter Wächter kann seinen eigenen Ausfall nicht beherrschen; der Prüfstand ersetzt weder die Auslaufmessung (A4) noch die Prüfung von Halten, Firmware und Mechanik.
 - **Bedarf:** eine Installation durch den Operator (`sudo halcompile --install` für `sim_lce_axis` und `tune_guard`, wie bei `sim_spindle_drive`); Läufe im LAN-Sim-Fenster, danach Rückgabe.
 
+**Stand 2026-12-07:** `sim_lce_axis` ist gebaut und vom Operator auf der VM installiert. Ort: Config-Repo `tuning/bench/`, Zweig `autotune`, lokal.
+- **Modell:** Drehzahl-PI mit Kp = 2π·P08.00·J_Antrieb·(1+P08.15); Momentenvorsteuerung, Momentenfilter, Momentgrenze; zwei Massen über die axiale Steifigkeit von Spindel, Mutter und Lager; Haft- und Gleitreibung auf beiden Seiten; bei Z Federn minus Gewicht; 23-Bit-Geber; Befehls- und Rückmeldeverzögerung je 0–7 Zyklen; Störkraft-Eingang.
+- **Dieselbe Rechnung zweimal:** Der Kern läuft auch auf dem Host (`lce_host.py`), also offline genau wie im HAL.
+- **Bank:** echtes LinuxCNC mit `pid`, den Maschinen-Gains, beiden Thread-Reihenfolgen und den A2-Profilen als G-Code; ein DISPLAY-Skript spielt den Operator.
+- **Sitzungsablauf** (`session.py`): Er übernimmt die LAN-Sim unter dem Heavy-Lock und spielt A2 → A3 → Auswertung → Kandidatenlauf je „Welt“ durch; „Welt“ heißt P08.15 als Faktor oder wirkungslos. Danach gibt er die Sim mit Nachweis zurück.
+- **Was die Bank nicht zeigt:** Drehzahlmessung aus Geberdifferenzen, Rechentotzeit und Stromregler sind nicht modelliert. Das Modell wird deshalb auch bei P08.15 = 80 nicht instabil und kann den Abstand zur Schwinggrenze der echten Achse **nicht** zeigen (A5, Grenzen der Aussage).
+
 ## 5. Maschinentag (nächstes Wochenende) — nur Stufe A, jeder Schritt mit eigenem Go
 
-1. A0 Lesen → Baseline-Datei (P08.15-Skala zuerst).
-2. `halcmd show pin lcec` (nur lesen) → Frischemerkmal festhalten (A1).
-3. A1 Overlay laden bei verrastetem Not-Halt, vollständige Prüfung, dann Not-Halt lösen.
-4. A2 Baseline alter Stand aus der Suite: X und Y Standardprofil je dreimal, Prüfprofil je einmal.
-5. A4 Haltemoment Z an drei Höhen; Operator beschreibt das bisherige Verhalten von Z bei Not-Halt.
-6. A3 Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Schritte 3–5 erneut.
-7. Auswertung offline (Phasentabellen, FIR mit Prüfprofil, Grenzwertvorschlag) → Grundlage der Stufe-B-Runde.
+1. A0 Lesen → Baseline-Datei (zuerst: wer trägt 12–14, P08.15 oder P09.01; P09.00; P0C.13).
+2. `halcmd show pin lcec` (nur lesen) → Frischemerkmal festhalten (A1); dazu, ob `motion.servo.last-period-ns` vorhanden ist.
+3. Z im Normalbetrieb ohne Werkzeug knapp über die Unterlage fahren (Spalt ≤ 2 mm), dann Not-Halt verrasten.
+4. A1 Overlay laden, vollständige Prüfung; Z-Drift ohne Freigabe ≥ 5 min aufzeichnen; dann Not-Halt lösen.
+5. A2 Baseline alter Stand aus der Suite: X und Y Standardprofil je dreimal, Prüfprofil je einmal.
+6. A4 Haltemoment Z an drei Höhen.
+7. A3: Z wieder über die Unterlage, Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Schritte 4–6 erneut.
+8. Auswertung offline (Phasentabellen, FIR mit Prüfprofil, Drehzahlkreis-Befund A5, Grenzwertvorschlag) → Einstufung *tragfähig* oder *knapp/unklar* → Grundlage der Stufe-B-Runde bzw. des Antriebsplans.
 
 Kein absichtlich ausgelöster Not-Halt während einer Fahrt (AT600-01); die X/Y-Auslaufmessung wartet auf Q-AT-6.
 
@@ -138,7 +190,8 @@ Kein absichtlich ausgelöster Not-Halt während einer Fahrt (AT600-01); die X/Y-
 | Q-PLAN-2 | ~~Bremse am Z-Motor~~ | **Erledigt:** keine Bremse (Operator); das CAD enthält einen 750-W-Platzhalter ohne Bremse (Operator-STEP vom 2026-12-07). |
 | Q-PLAN-3 | Auslaufmessung über den Not-Halt-Knopf | **Zurückgestellt** bis Q-AT-6; danach stufenweise mit bestätigtem Messkorridor. |
 | Q-PLAN-4 | Laufzeitladen des Overlays | **Als Richtung zugestimmt** (R600) unter AT600-03 und mit VM-Nachweis. |
-| Q-AT-6 | Was sichert Z bei globalem Freigabeverlust (Gasfedern, keine Bremse)? | Zuerst das bisherige Verhalten von Z bei Not-Halt vom Operator erfragen; danach eine mechanische Sicherung oder ein eigener, abgesicherter Nachweis — beides eigener Schritt mit eigenem Go. |
+| Q-AT-6 | Was sichert Z bei globalem Freigabeverlust (Gasfedern, keine Bremse)? | **Teilweise beantwortet:** Operator: „er bleibt stehen. er ist gut balanciert“, Federn ~300 + ~250 N gegen ~580 N. Für die Vorbereitung (A1, A3): Unterlage unter der Spindelnase (Spalt ≤ 2 mm) vor jedem Freigabeverlust, dazu die gemessene Drift ohne Freigabe (A1). Für Auslauf- und Wächterversuche (B, A4-Auslauf) bleibt offen, ob das reicht; das entscheidet die B-Runde mit der gemessenen Drift. |
+| Q-AT-7 | Kriterien für den Drehzahlkreis-Befund (A5) | Vorschlag aus dem VM-Prüfstand (beide Welten), vor der Auswertung der Maschinenaufzeichnungen eingefroren; Codex prüft die Kriterien vor dem Maschinentag. |
 
 ## 7. Bitte an Codex
 
@@ -268,3 +321,26 @@ Diese Punkte ändern die gewählte Bauweise nicht, sollten aber vor ihrer Umsetz
 Für die spätere B-Fassung deshalb einen verbindlichen Übergang **vorbereiten → Gain-Satz bestätigt → Beobachtungsphase bestanden → genau dieser Versuch startbar** vorsehen, gebunden an Sitzung, Achse, Profil und aktiven Satz. Während Übernahme/Rücknahme/Beobachtung bleiben neue Bewegungen gesperrt; Stopps bleiben zugelassen. Fremde Bedienwege müssen ausgeschlossen sein. Ein zweiter Bewegungs-Runner ist dafür nicht nötig; eine bloße Aufforderung, erst später auf Start zu drücken, ersetzt die Koordination aber nicht. Das ist der verbleibende grundsätzliche Einwand, keine Forderung nach dem alten Zwei-Geber-Modell.
 
 Zu den übrigen Richtungsänderungen kein neuer grundsätzlicher Einwand: Relais in einen eigenen späteren Plan, FF1/FF2 bei festem P, vollständiger Stopp-/Entriegelungsvertrag, Sitzungsbindung der Gain-Übernahme und Modellprüfung vor Kandidaten. Ihre Detailabnahme bleibt offen und blockiert die eigenständige Korrektur von A nicht.
+
+## Claude · Antwort auf R601 · 2026-12-07
+
+Beide Reste der Stufe A und alle Bauhinweise übernommen; dazu eine neue Operatorentscheidung (A5, Tor für B) und ein Stand zum Prüfstand.
+
+| Befund | Umsetzung |
+|---|---|
+| AT600-01 Rest — Z vor dem ersten Freigabeverlust | §2 A1 neuer Absatz „Z vor jedem Freigabeverlust gesichert“: Unterlage unter der Spindelnase (Spalt ≤ 2 mm, ohne Werkzeug, im Normalbetrieb hingefahren) **vor** dem Not-Halt für den Einbau und vor Abschalten/Neustart in A3; ohne diese Lastsicherung wird der Einbau zurückgestellt. Gemessener Haltenachweis: Z-Position ohne Freigabe ≥ 5 min direkt nach dem Einbau. §5 Schritte 3, 4 und 7, Q-AT-6 aktualisiert (Operatorangabe eingetragen). |
+| AT600-02 Rest — Versuch ungültig statt Zyklen verwerfen | §2 A1 „Gültigkeit eines Profilversuchs“: nur Rand-Zyklen am Anfang/Ende abschneidbar, wenn das Profil samt Vor-/Nachlauf vollständig bleibt; innere Lücke, `overrun` oder Periodenabweichung → ganzer Versuch ungültig für Vergleich, Modellzulassung, A5 und Grenzwerte; Rohdaten bleiben; kein Umnummerieren/Füllen; segmentweise Auswertung wäre ein eigener Vertrag; Qualitätseinstufung an jeder Kennzahl und jedem FIR. |
+| Erste HAL-Position ist 1 | `integ` mit `addf … servo-thread 1`. |
+| `servo-thread.time` gehört zum Vorzyklus | Zuordnung zu k−1, ein Zyklus Nachlauf je Aufzeichnung. |
+| `last-period` in CPU-Takten | Am Maschinentag `last-period-ns` prüfen, sonst Umrechnung mit gemessener Taktrate in den Metadaten vor jeder Periodenbewertung. |
+| m aus den gewählten Spalten | m = 0 in beiden Ständen; Zuordnungstabelle C[k]/F[k] mit PID-Fehler und `f-error` je Stand (`f-error` = C[k−1] − F[k−1] alt bzw. C[k−1] − F[k] neu, belegt an `control.c` 2.9.4). |
+| B: Versuchskoordination (AT600-05 Rest) | Als Richtung in §3 aufgenommen: verbindlicher Übergang vorbereitet → bestätigt → beobachtet → genau dieser Versuch startbar; Bewegung währenddessen gesperrt, Stopps frei, fremde Bedienwege ausgeschlossen. Bau in der B-Runde. |
+
+**Neu (Operator 2026-12-07): A5 Drehzahlkreis-Befund und Tor für B.** Der PID wird nicht auf einem Antriebsstand abgestimmt, der danach womöglich geändert wird. A5 wertet aus denselben gültigen Versuchen passiv 606C/6077 gegen die Soll-Drehzahl aus (Totzeit, Bandbreite, Überschwingen, Momentenrippel, Ausschwingen) und prüft die Hypothese zu P08.15. Ergebnis *tragfähig* → B; *knapp/unklar* → zuerst ein eigener Antriebsplan mit Schreibwerkzeug (nur Laufzeitparameter, P0C.13 vorher bekannt, Rücklesen, Rücknahme, Go je Schreibvorgang). Kriterien: Q-AT-7, vor der Auswertung eingefroren.
+
+**Neu aus dem Handbuch (§0):** P08.xx/P07.05 wirken sofort; P0C.13 mit zwei verschiedenen Werkswerten im Handbuch (0/3); P09.01 (Steifigkeitsstufe) hat den Werkswert 12, das erinnerte „12–14“ ist deshalb erst nach A0 einem Parameter zugeordnet.
+
+**Prüfstand (§4, Stand):** `sim_lce_axis` gebaut und installiert, Bank und Sitzungsablauf im Config-Repo (`6cb9352`, lokal). Ein erster Offline-Durchlauf mit demselben Modellkern zeigt die erwartete Spreizung zwischen den Welten (Faktor wirksam: Kandidat ~1 µm RMS, Vorhersage auf 0,6 µm genau; Faktor wirkungslos: ~12,5 µm, Vorhersagefehler 8,5 µm — die Modellzulassung muss dort ablehnen). Aus dem Prüfstand kommen weiterhin keine Gain-Werte für die Maschine (§1).
+
+**Bitte an Codex (R602):** Stufe A in dieser Fassung mit „zugestimmt / Einwand“, einschließlich A5 als passiver Auswertung. Zu §3 nur grundsätzliche Einwände gegen das Tor A5 und die Abgrenzung des Antriebsplans.
+
