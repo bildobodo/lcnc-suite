@@ -1,0 +1,122 @@
+# Servo-Autotuning der EtherCAT-Achsen — Plan (Planrunde nach R593)
+
+Grundlage: [servo-autotune.brainstorm.md](servo-autotune.brainstorm.md) (Codex R593, Fable, Synthese) und die Operatorentscheidungen vom 2026-12-06/07. Werkzeug: Config-Repo `bildobodo/milling-machine`, lokaler Zweig `autotune` (80a09bf, auf `cleanup-20261206`, nichts gepusht), Ordner `tuning/` mit Leseskript, Baseline-Dekoder, `pid.c`-Nachbildung, FIR-Identifikation, FF-Anpassung, Reserven, Relais-Nachbildung und Kennzahlen (26 Tests grün).
+
+**Dieser Plan ist in zwei Stufen geteilt, damit der Maschinentag nicht an der Prüfung der aktiven Teile hängt.** Stufe A ist rein passiv (lesen, aufzeichnen, Auslauf und Halten messen) und braucht nur Bestandskomponenten von LinuxCNC. Stufe B (Wächter, Runner, Kandidaten) wird erst gebaut, wenn Codex Stufe B zustimmt, und läuft erst mit eigenem Operator-Go. Gesucht ist zuerst die Zustimmung zu **Stufe A**; zu Stufe B die Einwände.
+
+## 0. Was seit R593 feststeht
+
+**Operator (wörtlich bzw. sinngemäß):** Umfang zuerst X/Y, Antriebsparameter nur lesen, LinuxCNC-`Pgain`/`FF1`/`FF2` aus Modell plus begrenzten Bestätigungsfahrten, keine Suche in die Instabilität, Z später · Ziel Konturtreue · Ablauf am Maschinentag: lesen → passive Baseline alter Stand → Cleanup-Zweig deployen → gleiche Aufzeichnung → Auslauf X/Y und Halten Z → Tuning X, dann Y, jeder Schritt mit eigenem Go · keine Messuhr, kein Beschleunigungssensor (in einigen Wochen möglich) → Anspruch nur „bessere Bahnfolge im Versuchsbereich“ · Z: keine Haltebremse, Gasdruckfedern.
+
+**Mechanik und Antriebe** (Operatorangaben, Modell `lcnc-gateway/machine/*.stl`, Lichuan-Katalog; Notizen in `~/claude-work/autotune/masses-2026-12-07.md`):
+
+| | X | Y | Z |
+|---|---|---|---|
+| bewegte Masse (Volumen aus CAD, Material vom Operator: Tischprofile Alu, sonst Stahl) | ~80 kg | ~81 kg (inkl. Kopf) | ~61 kg, ~600 N Gewicht, Gasfedern |
+| Kugelgewindetrieb | 20 mm, Steigung 5 mm, 887 mm | 20 mm, 5 mm, 887 mm | 20 mm, 5 mm, 400 mm |
+| Lastträgheit an der Motorwelle (Spindel + Masse + Kupplung, geschätzt) | ~1,5 kg·cm² | ~1,5 kg·cm² | ~1,0 kg·cm² |
+
+Motoren: Lichuan 1 kW, 3000 U/min, 23 Bit absolut (Operator; kein Typenschild verfügbar). Katalog LCMT-10S…-80M03230: 3,2 Nm Nenn-, 7,96 Nm Spitzenmoment, Läufer 1,55 kg·cm², Baulänge 111 mm. Das CAD zeigt 96 mm (X/Y) und 131 mm (Z) — die Variante ist damit **nicht bestätigt**; der Läufer wird als Bereich 1,5–2,2 kg·cm² geführt. Physikalisches Trägheitsverhältnis damit ≈ 0,5–1,2; eingestellt (Operator) 12–14. Das LC-E-Handbuch V3.10 bestätigt die Einheit von P08.15 („倍“, 0,00–120,00, Werk 1,00). **Hypothese, nicht Befund:** P08.15 wirkt als Verstärkungsfaktor des Drehzahlreglers (der Drehzahlkreis liefe dann um ein Vielfaches härter, als P08.00 anzeigt). Entschieden wird das erst durch den gelesenen Satz und die Aufzeichnungen. Spindel: DVS DN110-06030B4-H (1,8 kW) am P200E, 17 Bit — nicht Teil des Tunings.
+
+**PDO-Abbildung** (`ethercat-conf.xml`, Slaves 2/3/4, vendor 0x766/product 0x402): TxPDO enthält je Achse 6041, 6061, 6064, 606C, **6077**, 60FD. Alle Signale der Stufe A sind damit HAL-Pins (`lcec.0.JOINTn_*.actual-position/-velocity/-torque`, Status-/Moduswort); während Bewegung kein SDO.
+
+**Auf der VM geprüft** (LinuxCNC 2.9.4; `pid.c` byte-identisch mit 2.9.10, `~/claude-work/lcnc-src-2.9.{4,10}-hal`):
+- Die Gain-Pins von `pid` (`Pgain`, `FF0`–`FF3`, `maxoutput` …) sind `HAL_IN`; `tune-effort`/`-cycles`/`-type` sind `HAL_IO`, `tune-mode` ist `HAL_IN`.
+- `ini.N.ferror` und `ini.N.min_ferror` existieren als Laufzeit-Pins (inihal; im LAN-Sim gelesen: `ini.0.ferror 0.05`).
+- `halsampler`: eine Zeile je Abtastung, mit `-t` die Abtastnummer zuerst; jede Lücke im FIFO erscheint als eigene Zeile `overrun` (`man halsampler`).
+- Maschinen-HAL (`cleanup-20261206`): `motion.feed-inhibit` hat keinen Schreiber; `joint.0/1/2.amp-fault-in` werden von `cia402-*.drv-fault` beschrieben; `halui.abort` ist schon belegt (`spindle-sync-guard`).
+
+**Thread-Reihenfolge:** alter Stand (`af15307`, deployt): `motion-command-handler`, `motion-controller` → `lcec.read-all`, `cia402-*.read-all` → … → `pid.*.do-pid-calcs` → `cia402-*.write-all`, `lcec.write-all`. Cleanup: `lcec.read-all`, `cia402-*.read-all` → … → Motion → … → PID → Writes.
+
+## 1. Zwei Modelle, zwei Rollen
+
+1. **Das aus Maschinenaufzeichnungen identifizierte FIR-Modell** (PID-Ausgang → Positionszuwachs, `loopmodel.identify`) ist das **einzige** Tor für Maschinenkandidaten: Jeder Kandidat wird zuerst darauf simuliert; nur was dort in allen Phasen und Richtungen nicht schlechter ist und die Reservegrenzen hält, darf auf die Maschine.
+2. **Der Physik-Simulator auf der VM** (Abschnitt 4) ist ein Prüfstand für Runner, Wächter, Overlay und Auswertung. Aus ihm kommen nie Gain-Werte. Seine Parameter laufen über **Bereiche** (Totzeit 1–4 Zyklen, Resonanz durchgestimmt, P08.15 einmal als Verstärkungsfaktor, einmal wirkungslos), nicht über die Punktwerte aus Abschnitt 0.
+
+## 2. Stufe A — passiv (Maschinentag Teil 1)
+
+Stufe A ändert keinen Gain, schreibt keinen Antriebsparameter und keine Datei der Konfiguration. Sie braucht `tuning/read_drive.py` (vorhanden) und ein neues `tuning/record.py` mit einem Overlay aus **Bestandskomponenten** (`sampler`, `integ`).
+
+**A0 · Lesen.** `read_drive.py` (nur `ethercat slaves/sdos/upload`; Identität je Position vor jedem 0x2000-Objekt, fremde Slaves abgelehnt) → `tuning/baseline/raw-<datum>.json`, `baseline.py show`. Zuerst prüfen: P08.15 ≈ 12–14 (Skala), P08.00/P08.01, P02.05 (Abschaltverhalten), P09.00/P09.03 (Selbstabstimmung/Online-Trägheit aus?), P08.20/P08.21 (Momentenvorsteuerung), P07.05, P0C.13.
+
+**A1 · Aufzeichnungs-Overlay.** Drei `sampler`-Instanzen mit gemeinsamer `enable`-Leitung und eine `integ`-Zykluszählung (`in = 1000` → `out` zählt Millisekunden-Zyklen) als gemeinsame Spalte. Geladen zur Laufzeit mit `halcmd -f` durch `record.py` bei LinuxCNC an, **Maschine aus**; `addf` an aus `halcmd show thread servo-thread` berechneten Positionen; danach Reihenfolge erneut lesen und gegen die Erwartung prüfen, sonst Abbruch ohne Aufzeichnung. Entfernen: LinuxCNC-Neustart (die Normal-Konfiguration bleibt unverändert; keine Kopie der INI).
+
+| Punkt | Lage im Thread | Spalten je Achse |
+|---|---|---|
+| S1 „nach den Reads“ | direkt nach `cia402-z.read-all` | `cia402-N.pos-fb`, `lcec…actual-velocity`, `…actual-torque`, Status-/Moduswort roh, `slave-oper` |
+| S2 „nach Motion“ | direkt nach `motion-controller` | `joint.N.motor-pos-cmd`, `joint.N.vel-cmd`, `joint.N.acc-cmd`, `joint.N.f-error`, `joint.N.amp-enable-out` |
+| S3 „nach PID, vor dem Senden“ | direkt vor `cia402-s.write-all` | `pid.N.command`, `pid.N.feedback`, `pid.N.error`, `pid.N.output`, `pid.N.saturated` |
+
+Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung des Vorzyklus. Die Zykluszählung macht das in der Auswertung sichtbar; die Zeitachse rechnet je Stand mit der tatsächlichen Reihenfolge. Ein `overrun`, eine Lücke in der Abtastnummer oder ein Zählersprung macht den betroffenen Lauf unbrauchbar (kein Ausbessern).
+
+**A2 · Baseline alter Stand.** Standardprofil je Achse X und Y über MDI aus der Achsmitte: Hin- und Rückfahrt 40 mm bei 10/30/60 mm/s, Beschleunigung der INI (750 mm/s²), Haltezeiten dazwischen; dreimal. Spindel aus. Daraus: Kennzahlen je Phase und Richtung (`metrics.py`, Fehler `cmd(k−1−m) − fb(k)` mit gemeinsamem m), Streuung der Wiederholungen, FIR-Identifikation je Achse und Richtung, Phasentabelle.
+
+**A3 · Cleanup deployen** (eigenes Go, eigener Schritt) → dieselbe Aufzeichnung → Phasentabelle. Prüft die Deutung von FF1 = 1,05 (Vorzyklus-Rückmeldung) — als eigene Baseline-Änderung, nie zusammen mit einer Gain-Änderung.
+
+**A4 · Stoppen und Halten.**
+- *Auslauf X/Y:* MDI-Fahrt durch die Achsmitte; der Operator drückt Not-Halt bei 20 mm/s, danach bei der höchsten Versuchsgeschwindigkeit der Stufe B (vorgesehen 60 mm/s), je Richtung. S1 zeichnet den Weg ab Freigabeabfall auf → Auslaufweg je Geschwindigkeit und Richtung. Das ist der gemessene Stoppweg, den Stufe B für den Korridor braucht.
+- *Halten Z:* Z steht freigegeben an drei Höhen, je 2 s Aufzeichnung von `actual-torque` (S1) → Ausgleichskurve der Gasfedern. Dazu je eine kleine Fahrt auf und ab, um das Vorzeichen von 6077 der Achsrichtung zuzuordnen (Y und Z haben negative Skalierung). **Kein** Freigabe-Aus-Test an Z ohne mechanische Unterlage; der wäre ein eigener Schritt mit eigenem Go.
+
+**Ergebnis der Stufe A:** Baseline-Datei, Aufzeichnungen mit Qualitätsbericht (Überläufe, Lücken), FIR je Achse/Richtung, Phasentabellen alt/neu, Auslaufwege, Z-Ausgleichskurve. Daraus werden die Grenzwerte der Stufe B abgeleitet (Q-AT-1: aus der Streuung, nicht vorab festgelegt).
+
+## 3. Stufe B — aktiv (erst nach Codex-Zustimmung zu B und mit eigenem Go)
+
+**B1 · Umfang.** X, dann Y. Erste Runde **nur FF1/FF2**, P bleibt unverändert: Trapezfahrten mit 750 mm/s² regen den Bereich um den Phasendurchgang kaum an, `margins()`/`pgain_for()` extrapolieren dort. Ein P-Schritt ist erst nach dem Relais-Tor (B6) zulässig. I und D bleiben fest. Antriebsparameter bleiben unverändert (nur gelesen).
+
+**B2 · Wächter `tune_guard`** (RT-Komponente, eine Instanz je Achse, `addf` unmittelbar vor `pid.N.do-pid-calcs`, Position beim Start des Runners aus `show thread` geprüft):
+- *Gain-Hoheit:* Ausgänge `Pgain/FF1/FF2-out` (OUT) treiben die `HAL_IN`-Pins von `pid.N` über Signale. Der Runner schreibt einen **bereitgestellten** Satz (Eingänge `*-staged`) und danach `commit-seq = n`. Der Wächter übernimmt den Satz in **einem** Zyklus, nur im Stillstand (|v| < ε über N Zyklen) und nur unverriegelt, und meldet `active-seq = n` zurück. Mehrere `setp` sind damit kein Zwischenstand, der je gerechnet wird.
+- *Lebenszeichen:* Eingang `hb` (vom Runner hochgezählt); bleibt er länger als T_hb gleich, gilt der Runner als tot.
+- *Auslöseklassen* (Codex §6; Rücknahme der Gains ist **nie** der Stopp):
+
+| Klasse | Auslöser | Reaktion |
+|---|---|---|
+| Qualitätsabbruch | Runner bewertet einen Lauf als unzulässig | Runner: NML-Abort, Planer bremst; Gains bleiben bis zum Stillstand, danach Rücknahme auf den Ausgangssatz |
+| Tod des Runners | `hb` steht länger als T_hb | Wächter: `motion.feed-inhibit` (RT, Planer bremst mit seiner Beschleunigungsgrenze), Verriegelung; Rücknahme erst im Stillstand |
+| Sicherheitsauslösung | Ist-Position außerhalb des Korridors, zeitrichtiger Fehler > E_max, |v| > V_max, `pid.saturated` länger als N Zyklen, Schwingungsindex über Grenze, Modus ≠ 9, rohes Fehlerbit/Statuswort, Freigabe verloren | Wächter: über `or2` auf `joint.N.amp-fault-in` → Motion schaltet ab → Antriebe laufen nach P02.05 aus; Verriegelung |
+
+  Korridor = Erkennungsweg + gemessener Auslauf (A4) bei der Versuchsgeschwindigkeit + Reserve.
+- *Umverdrahtung durch das Overlay (vollständige Liste):* `joint.0/1.amp-fault-in` (`unlinkp`, neues Signal über `or2` mit `cia402-N.drv-fault` und Wächter), `pid.x/y.FF1/FF2` (und erst nach B6 `Pgain`) von INI-`setp` auf Wächter-Signale, `motion.feed-inhibit` (neuer Schreiber), dazu die Sampler aus A1.
+
+**B3 · Laden des Overlays.** Wie A1 zur Laufzeit mit `halcmd -f` durch den Runner, Maschine aus; danach Thread-Reihenfolge und jede Umverdrahtung zurücklesen, erst dann ist Maschine-Ein zulässig. Entfernen durch LinuxCNC-Neustart. Alternative (falls Codex das Laden in einen laufenden Thread ablehnt): eine zweite INI, die die normale nur ergänzt — dann aber mit dem Problem, dass die Maschinen-INI das Token enthält und keine lokale Kopie existieren darf. Der gewählte Weg wird auf der VM bewiesen (Abschnitt 4).
+
+**B4 · Grenzen während der Versuche.** `pid.N.maxoutput` = 1,2 × höchste Versuchsgeschwindigkeit statt 250 mm/s; `ini.N.ferror`/`min_ferror` aus der Baseline abgeleitet (Vielfaches des wiederholten Maximums, nicht unter der Messauflösung); der Runner setzt beides vor dem ersten Lauf, liest es zurück und stellt es am Ende wieder her (bei Absturz: Neustart stellt die INI-Werte her).
+
+**B5 · Runner (Zustandsautomat, Userspace, Config-Repo).**
+`IDLE` → `PRECHECK` (Slave-Identitäten, Modus 9, referenziert, Maschine ein, Overlay geprüft, Grenzen gesetzt, **kein gearmter Client** laut Gateway-Status) → `POSITION` (MDI zur Startposition, Operator-Go) → `STAGE` (Kandidat bereitstellen, Commit im Stillstand, `active-seq` zurücklesen) → `RUN` (Profil per MDI, Lebenszeichen) → `EVAL` (Kennzahlen gegen Zulassungsgrenzen) → nächster Kandidat / `ACCEPT` / `ABORTED`. `ABORTED` ist verriegelt; weiter nur nach Operator-Prüfung im Stillstand. Ein Neustart des Runners beginnt in jedem Zustand mit `IDLE` und findet den Wächter verriegelt oder nicht geladen vor; es gibt keine automatische Rückkehr zur Startposition.
+*Kandidaten:* FF1/FF2 aus der exakten Kleinste-Quadrate-Anpassung am FIR (`fit_feedforward`), dazu ein enges Gitter darum; jeder Kandidat zuerst im FIR-Modell. *Zulassung:* in keiner Phase und Richtung schlechter (RMS, p95, Maximum, Überschwingen, Einschwingzeit, Restbewegung), Verbesserung über der Wiederholstreuung; der Gewinner wiederholt und auf **nicht zur Anpassung benutzten** Profilen bestätigt.
+
+**B6 · Relais-Tor für P** (optional, eigenes Go, nach einer abgeschlossenen B5-Runde). `pid.N.tune-mode` im Stillstand, `tune-effort` klein (Start 1 mm/s), `tune-cycles` 20. Abbruch, wenn innerhalb T kein Grenzzyklus entsteht, die Halbwellen asymmetrisch sind oder die Amplitude die Schranke (≤ 0,02 mm) überschreitet. Ein P-Schritt ist nur zulässig, wenn Ku aus dem Relais und Ku aus dem FIR-Modell um höchstens 20 % abweichen; dann P ≤ `pgain_for(Ms ≤ 1,5, GM ≥ 6 dB, PM ≥ 45°)` und höchstens +20 % je Schritt. Beim Ende von `tune-mode` schreibt `pid.c` Ziegler-Nichols-Werte in seine Gain-Pins; weil diese an Wächter-Signalen hängen und der Wächter vor `pid` läuft, überschreibt er sie im nächsten Zyklus. **Zu beweisen im Simulator:** in keinem Zyklus wird `pid.output` mit den ZN-Werten gerechnet.
+
+**B7 · Exklusivität.** Die Suite muss laufen (ihr Lebenszeichen-Latch liegt in der Not-Halt-Kette; null Clients lösen sie aus). Der Runner ist damit ein zweiter NML-Kommandogeber. Vorschlag: Jeder Schritt startet nur, wenn laut Gateway-Status kein Client gearmt ist; der Operator beobachtet ungearmt; ein Arm während eines Laufs wird vom Runner als Qualitätsabbruch behandelt. → Q-PLAN-1.
+
+**B8 · Übernahme.** Angenommene Werte in die INI des Config-Repos (Operator-Go, Commit), Antriebsparameter unverändert.
+
+## 4. Prüfstand auf der VM
+
+- **Antriebsmodell `sim_lce_axis`** (RT-Komponente, Vorbild `sim_spindle_drive` aus `~/claude-work/orient-sim`): ersetzt `lcec` + `cia402` je Achse in einer Kopie der Maschinen-HAL im Cleanup-Stand; getrennte Funktionen `read`/`write` wie am Bus. Inhalt: Totzeit 1–4 Zyklen; Drehzahl-PI aus P08.00/P08.01 mit angenommener Trägheit J_m·(1+P08.15) gegen die wahre (zwei Varianten: Faktor wirksam / wirkungslos); Momentenfilter P07.05; Momentengrenze; Zwei-Massen-Mechanik (Spindelnachgiebigkeit, Resonanz 80–400 Hz durchgestimmt); Haft- und Gleitreibung; bei Z Schwerkraft und höhenabhängige Gasfederkraft; 23-Bit-Quantisierung; Ist-Moment, Status- und Moduswort für die vorhandenen Prüfungen.
+- **Gegenfälle** (Codex §10): Modelle ohne möglichen Gewinn; reine Phasenverschiebung; Abbruch beim Schreiben; teilweise bereitgestellter Satz; verlorenes Lebenszeichen; voller Messpuffer; alter Datensatz mit neuer Kennung; falscher Modus; Wechsel der Achsidentität; Neustart des Runners in jedem Zustand; verweigerte Rücknahme.
+- **Zu beweisen:** Laden/Entfernen des Overlays samt Thread-Positionen; Wächter vor `pid`; ZN-Überschreiben (B6); `feed-inhibit`-Stopp bei Tod des Runners; `amp-fault`-Auslösung; Qualitätsabbruch per NML.
+- **Grenze:** Ein im selben Servo-Thread modellierter Wächter kann seinen eigenen Ausfall nicht beherrschen; der Prüfstand ersetzt weder die Auslaufmessung (A4) noch die Prüfung von Halten, Firmware und Mechanik.
+- **Bedarf:** eine Installation durch den Operator (`sudo halcompile --install` für `sim_lce_axis` und `tune_guard`, wie bei `sim_spindle_drive`); Läufe im LAN-Sim-Fenster, danach Rückgabe.
+
+## 5. Maschinentag (nächstes Wochenende) — nur Stufe A, jeder Schritt mit eigenem Go
+
+1. A0 Lesen → Baseline-Datei (P08.15-Skala zuerst).
+2. A1 Overlay laden, Reihenfolge prüfen.
+3. A2 Baseline alter Stand, X und Y, je dreimal.
+4. A3 Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Overlay erneut, gleiche Aufzeichnung.
+5. A4 Auslauf X/Y (Not-Halt durch den Operator), Haltewerte Z.
+6. Auswertung offline (Phasentabellen, FIR, Grenzwertvorschlag) → Grundlage der Stufe-B-Runde.
+
+## 6. Offene Fragen
+
+| Kennung | Frage | Vorschlag |
+|---|---|---|
+| Q-PLAN-1 | Exklusivität: Reicht „kein gearmter Client beim Schrittbeginn, Arm während des Laufs = Abbruch“? | Ja für den ersten Umfang; ein echtes Sperren der Suite wäre ein Suite-Feature (nicht geplant). |
+| Q-PLAN-2 | Hat der Z-Motor wirklich keine Bremse? Das CAD zeigt 131 mm, der Katalog 133 mm mit Bremse. | Einmal beim Operator nachfragen; ändert nur Z. |
+| Q-PLAN-3 | Auslaufmessung über den echten Not-Halt-Knopf bei 20 und 60 mm/s in Achsmitte? | Ja; das ist der Stoppweg, der tatsächlich wirkt. |
+| Q-PLAN-4 | Laufzeitladen des Overlays in den laufenden Servo-Thread (Maschine aus) oder Ergänzungs-INI? | Laufzeitladen; die INI bleibt unberührt und es entsteht keine Token-Kopie. |
+
+## 7. Bitte an Codex
+
+Bitte prüfen: (1) Reicht Stufe A für den Maschinentag, und sind S1–S3 für beide Thread-Reihenfolgen richtig gesetzt? (2) Ist das Laufzeitladen von `sampler`/`integ` (A1) und später `tune_guard` (B3) in den laufenden Servo-Thread bei ausgeschalteter Maschine vertretbar? (3) Auslöseklassen und Umverdrahtung in B2 — fehlt eine Klasse oder ein Signal; ist `motion.feed-inhibit` im MDI-Betrieb der richtige RT-Stopp für den Tod des Runners? (4) Commit-Protokoll für Gain-Sätze. (5) Relais-Tor: Ist 20 % Ku-Übereinstimmung als Voraussetzung für einen P-Schritt sinnvoll? (6) Fehlt ein Gegenfall im Prüfstand? Stufe A bitte mit „zugestimmt / Einwand“ beantworten, Stufe B mit Einwänden.
