@@ -1,0 +1,331 @@
+{
+  "review": "R606",
+  "verdict": "findings",
+  "base": "d51ed88ed71a7177607061d1e8df04830d335642",
+  "head": "83960bd3e37da215c10bec072af3a2422c0a5e47",
+  "followup_delta": "ac2f95c8..83960bd3",
+  "source_manifest": [
+    {
+      "path": "CLAUDE.md",
+      "git_blob": "880e946d7dcbbb332ed5309a5186872a1e1c842d",
+      "isolated_blob": "880e946d7dcbbb332ed5309a5186872a1e1c842d",
+      "matches": true
+    },
+    {
+      "path": "docs/architecture/frontend-modules.md",
+      "git_blob": "4a0f497cfd0f4b4273a153168fb2c3c900d90d70",
+      "isolated_blob": "4a0f497cfd0f4b4273a153168fb2c3c900d90d70",
+      "matches": true
+    },
+    {
+      "path": "docs/architecture/ui-patterns.md",
+      "git_blob": "6f8bd9d082474dd1ebc85018051f30045ae63135",
+      "isolated_blob": "6f8bd9d082474dd1ebc85018051f30045ae63135",
+      "matches": true
+    },
+    {
+      "path": "docs/decisions.md",
+      "git_blob": "64703bd37b7f29def38c018c3132b7f5849fad5c",
+      "isolated_blob": "64703bd37b7f29def38c018c3132b7f5849fad5c",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "git_blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "isolated_blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/soft_limit.py",
+      "git_blob": "6841fb1ac730e6ebe88721ee3fa9ade42832e7a2",
+      "isolated_blob": "6841fb1ac730e6ebe88721ee3fa9ade42832e7a2",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/test_sl_gateway.py",
+      "git_blob": "5dbad5d468d6ca78061a88fefb0e3a4456418c6c",
+      "isolated_blob": "5dbad5d468d6ca78061a88fefb0e3a4456418c6c",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/camera.spec.ts",
+      "git_blob": "6d0fb9b6b024b0bd3eb8464dce7f1b73620af2e2",
+      "isolated_blob": "6d0fb9b6b024b0bd3eb8464dce7f1b73620af2e2",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/ctl.ts",
+      "git_blob": "9d1bdf57b24f077f953aa49aa3348bb7882f9b3b",
+      "isolated_blob": "9d1bdf57b24f077f953aa49aa3348bb7882f9b3b",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/hold-stall-mouse.spec.ts",
+      "git_blob": "8131eaf4e916aa3a756ba24983fb605c6211aaf9",
+      "isolated_blob": "8131eaf4e916aa3a756ba24983fb605c6211aaf9",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/joint-jog.spec.ts",
+      "git_blob": "94d1e281e334633c2caf851e99be6f5d36509844",
+      "isolated_blob": "94d1e281e334633c2caf851e99be6f5d36509844",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/layout.spec.ts",
+      "git_blob": "13ff59fdf8b7436cfeb0d13d3ea55b1a25995a5d",
+      "isolated_blob": "13ff59fdf8b7436cfeb0d13d3ea55b1a25995a5d",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/mock-gateway.mjs",
+      "git_blob": "d34a2bc2ba80005c8c30272848a0c07ff980a27d",
+      "isolated_blob": "d34a2bc2ba80005c8c30272848a0c07ff980a27d",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/press-release.spec.ts",
+      "git_blob": "c32735b11ef23da387daa689953cde1ebfba271b",
+      "isolated_blob": "c32735b11ef23da387daa689953cde1ebfba271b",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/scenes.viewer.spec.ts",
+      "git_blob": "7d40061845896e013d25ced306c1798f3713cff8",
+      "isolated_blob": "7d40061845896e013d25ced306c1798f3713cff8",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/soft-limit.spec.ts",
+      "git_blob": "fa5544f31d23f9af1844d708c50aa806f5227d3e",
+      "isolated_blob": "fa5544f31d23f9af1844d708c50aa806f5227d3e",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/toolsetter.viewer.spec.ts",
+      "git_blob": "ff87d146ef9c2af9e2fe675b516f644d76016b38",
+      "isolated_blob": "ff87d146ef9c2af9e2fe675b516f644d76016b38",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/CameraPip.vue",
+      "git_blob": "72b07c3feb4591af80e88bc24b0c0d290768c651",
+      "isolated_blob": "72b07c3feb4591af80e88bc24b0c0d290768c651",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/SettingsPanel.vue",
+      "git_blob": "e1f09efbe7dc2ea5ef496475f2c1fa074229e7b6",
+      "isolated_blob": "e1f09efbe7dc2ea5ef496475f2c1fa074229e7b6",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "git_blob": "9ccfecab3560d5c735d007dab51bda5ca185bdcd",
+      "isolated_blob": "9ccfecab3560d5c735d007dab51bda5ca185bdcd",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "git_blob": "7e25a02b5697bea3a9f0e702928c41e40c94ae9b",
+      "isolated_blob": "7e25a02b5697bea3a9f0e702928c41e40c94ae9b",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/settingsDraft.test.ts",
+      "git_blob": "9a8315ebba199a5fedfc16a14d5a93df469036a2",
+      "isolated_blob": "9a8315ebba199a5fedfc16a14d5a93df469036a2",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewer/kins.ts",
+      "git_blob": "85ec77223ce0c4bd80946892fb6ffd6888bd62a8",
+      "isolated_blob": "85ec77223ce0c4bd80946892fb6ffd6888bd62a8",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewerLayerGroups.test.ts",
+      "git_blob": "70ceba086442b72f780a1e1118f18923b77699df",
+      "isolated_blob": "70ceba086442b72f780a1e1118f18923b77699df",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewerLayerGroups.ts",
+      "git_blob": "3bc63a011ba7ce4958be767ef2c25ed6359c459b",
+      "isolated_blob": "3bc63a011ba7ce4958be767ef2c25ed6359c459b",
+      "matches": true
+    },
+    {
+      "path": "scripts/inventory/atoms.web.json",
+      "git_blob": "85f40093ec65f65e936c6e570e7cd0e936f515b0",
+      "isolated_blob": "85f40093ec65f65e936c6e570e7cd0e936f515b0",
+      "matches": true
+    },
+    {
+      "path": "scripts/test_select/rules.py",
+      "git_blob": "e67f4fde92af2293a5092b29603cd1b1fde55375",
+      "isolated_blob": "e67f4fde92af2293a5092b29603cd1b1fde55375",
+      "matches": true
+    }
+  ],
+  "submitted_round_gate": {
+    "kind": "round",
+    "base": "d51ed88ed71a7177607061d1e8df04830d335642",
+    "head": "83960bd3e37da215c10bec072af3a2422c0a5e47",
+    "uncommitted": 0,
+    "verdict": "PASS"
+  },
+  "checks": [
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 16.53
+    },
+    {
+      "name": "settings-unit",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/settingsDraft.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.49
+    },
+    {
+      "name": "camera-and-hold",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/camera.spec.ts",
+        "e2e/hold-stall-mouse.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 0,
+      "seconds": 93.93
+    }
+  ],
+  "probes": [
+    {
+      "name": "two-tabs",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r606-two-tabs.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 0,
+      "seconds": 7.46
+    },
+    {
+      "name": "late-hint",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r606-late-hint.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off",
+        "-g",
+        "fill starts at the press"
+      ],
+      "exit": 0,
+      "seconds": 6.21
+    },
+    {
+      "name": "no-late-hint",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r606-no-late-hint.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off",
+        "-g",
+        "fill starts at the press"
+      ],
+      "exit": 0,
+      "seconds": 7.92
+    }
+  ],
+  "additional_probes": {
+    "camera_order": {
+      "exit": 1,
+      "passed": 1,
+      "failed": 1,
+      "control_height": 180,
+      "counterexample_height": 300,
+      "expected_height": 180,
+      "sequence": "A rev2; own B pending for rev3; foreign C rev4; late A rev2; own B reply rev3"
+    },
+    "temporal_control_first": {
+      "exit": 1,
+      "interpretation": "inconclusive: a natural stall before the read violated the probe precondition"
+    },
+    "temporal_control_settled": {
+      "exit": 1,
+      "interpretation": "expected red: same defective read and later real stall, but hint sampled at the read cannot excuse it",
+      "read_ms_after_press": 101.50000009536734,
+      "hints_at_read": []
+    }
+  },
+  "counts": {
+    "settings_unit": 19,
+    "original_camera_and_hold": 24,
+    "R602_original_two_tabs": 1
+  },
+  "findings": {
+    "MT-I98": "remaining: newest foreign revision lost while own save pending when an older frame intervenes",
+    "MT-I99": "remaining: post-read stall hint excuses defective read; fire branch similarly lacks send timestamp"
+  },
+  "late_hint_probe": {
+    "read_ms_after_press": 113.90000000000009,
+    "hints_before_forced_stall": [],
+    "fires_before_forced_stall": 0,
+    "read_absolute_ms": 1527.4,
+    "later_hint_observed_absolute_ms": 1952.0999999046326,
+    "test_exit": 0,
+    "first_attempt_retaken": true
+  },
+  "limits": [
+    "Only isolated /tmp copies edited for probes; candidate product files unchanged.",
+    "Build and browser runs serialized by shared heavy_lock helper.",
+    "No machine/service actions or merge; no full merge-gate run.",
+    "Firefox not rerun independently; submitted round gate contains Firefox.",
+    "The no-late-hint exploratory variant also saw a natural stall and passed; not used as a negative control."
+  ],
+  "evidence_sha256": {
+    "maschinentag.r606.codex-at-read-control-inconclusive.txt": "ba7bc81a77bfda2fa7923b9ed79910998a52f00fb450c1695e9c4f0fcbfc1dca",
+    "maschinentag.r606.codex-at-read-control.spec.ts": "bd4ce7b53371c31d3416f88d7dba8c97ba70b1189cf1dc0d9edc2467a5f4dfd8",
+    "maschinentag.r606.codex-at-read-control.txt": "fe181c155a1742e70eab12f1a6cd153cf952cc4337ba43fe873baaf6c3e0e020",
+    "maschinentag.r606.codex-build.txt": "5451d27dda5cfff8153137ee2c2c98d9f8dfa4c884919d4831ae872ef71210e7",
+    "maschinentag.r606.codex-camera-and-hold.txt": "ede2f63d2f85f54ee728df625e6f5b38fb35f77e3e848c256667fa974d77ef7f",
+    "maschinentag.r606.codex-camera-order-control.spec.ts": "33132b7d80225cdd9a855489d8f8fbdf77a10bb806de7ba3526dee93eabdf701",
+    "maschinentag.r606.codex-camera-order.spec.ts": "636339d2ac3eb2154acd40a2218d3d1ef33dcf9db5692ae2ea09167d6b8d1716",
+    "maschinentag.r606.codex-camera-order.txt": "27605fe7b711ddee82727901e7849a15d5f00b63bf7d548a3344c21ab297658c",
+    "maschinentag.r606.codex-late-hint.spec.ts": "daf3844668929b6f2fe625c59035f66a39aa2ca23262cd7cbccbee894b1af1ef",
+    "maschinentag.r606.codex-late-hint.txt": "b7dad55c8bf885591d002d72f7e4a41cfc347a238ad866a208e814e56445c9d4",
+    "maschinentag.r606.codex-no-late-hint.txt": "7ef435cb84a58a0a623362691dc6afa81c1c5f10a98cb5ea0832a8b588891ee7",
+    "maschinentag.r606.codex-run-probes.py": "a5d4c13a59777effb4ba6126d68f70c6e8985e8e6681ca1ffe0e3daa69f41c65",
+    "maschinentag.r606.codex-run-review.py": "7c771a19b39323457b198a560cbc359c982db1c55772896af513b06afcdb2627",
+    "maschinentag.r606.codex-settings-unit.txt": "8be3a7bd5dc71d68fd45ec1a93071cf311a828e594d4a110ca2b9432103a09bd",
+    "maschinentag.r606.codex-two-tabs.txt": "66f86b2fd0b115d2a732556dbcfa5d8f897cc860a504627a991988da831a66e7"
+  }
+}

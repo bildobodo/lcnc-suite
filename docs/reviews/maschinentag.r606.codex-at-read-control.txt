@@ -1,0 +1,47 @@
+[1A[2K[WebServer] (node:1668402) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 1 test using 1 worker
+
+[1A[2K(node:1668423) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1668423) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/1] [e2e] › e2e/r606-at-read-control.spec.ts:245:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[1A[2K[e2e] › e2e/r606-at-read-control.spec.ts:245:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+R606 before late stall {"read":{"press":2400.0999999046326,"blockEnd":100,"hintsAtRead":[],"since":101.50000009536734,"holding":false,"current":null,"startOffset":null,"duration":null},"hints":[],"fired":0}
+
+[1A[2KR606 late stall hint {"at":2823.199999809265,"hint":"Page delayed — hold again"}
+
+[1A[2K  1) [e2e] › e2e/r606-at-read-control.spec.ts:245:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+
+    Error: the hold was gone at the read without a proven end (stalled or fired): [{"press":2400.0999999046326,"blockEnd":100,"hintsAtRead":[],"since":101.50000009536734,"holding":false,"current":null,"startOffset":null,"duration":null,"hints":[],"fired":0}]
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      301 |     const stalled = a.hints.includes(STALL_HINT);
+      302 |     const firedBefore = a.fired === 1 && (r.since ?? 0) >= HOLD_FIRE_MS;
+    > 303 |     expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
+          |                                                                                                                                       ^
+      304 |     expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
+      305 |   }
+      306 |   console.log(`hold-stall-mouse F13: ${JSON.stringify(tried)}`);
+        at /tmp/r606-review/lcnc-webui/e2e/r606-at-read-control.spec.ts:303:135
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r606-at-read-control-mouse-841ee-e-hold-s-true-progress-F13--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r606-at-read-control-mouse-841ee-e-hold-s-true-progress-F13--e2e/error-context.md
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r606-at-read-control.spec.ts:245:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 

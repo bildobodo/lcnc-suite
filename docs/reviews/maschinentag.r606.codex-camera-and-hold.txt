@@ -1,0 +1,58 @@
+[1A[2K[WebServer] (node:1662497) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 24 tests using 1 worker
+
+[1A[2K(node:1662536) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1662536) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/24] [e2e] › e2e/camera.spec.ts:88:1 › closing the camera ends its request; opening it again is a new request
+[1A[2K[2/24] [e2e] › e2e/camera.spec.ts:108:1 › minimizing ends the stream; expanding opens a new request
+[1A[2K[3/24] [e2e] › e2e/camera.spec.ts:123:1 › a source outage shows the one line; frames again clear it
+[1A[2K[4/24] [e2e] › e2e/camera.spec.ts:135:1 › an image error retries with back-off, the local error before a streaming source
+[1A[2K[5/24] [e2e] › e2e/camera.spec.ts:154:1 › a duplicate open id is refused (409) and opened again with a new id
+[1A[2K[6/24] [e2e] › e2e/camera.spec.ts:165:1 › the server ends the stream after four pictures, no error: covered and opened again
+[1A[2K[7/24] [e2e] › e2e/camera.spec.ts:181:1 › a status asked before the booking says gone: no reopen once the picture shows
+[1A[2K[8/24] [e2e] › e2e/camera.spec.ts:197:1 › only the status hangs: the line says the status is unknown, the stream goes on
+[1A[2K[9/24] [e2e] › e2e/camera.spec.ts:210:1 › a late status answer after close and reopen is ignored
+[1A[2K[10/24] [e2e] › e2e/camera.spec.ts:228:1 › one viewer held: only it opens again, the other streams on; two pages never share an id
+[1A[2K[11/24] [e2e] › e2e/camera.spec.ts:259:1 › pagehide ends the request; a pageshow from the back-forward cache opens a new one
+[1A[2K[12/24] [e2e] › e2e/camera.spec.ts:273:1 › final states show their line and retry nothing; a stuck source that recovers opens afresh
+[1A[2K[13/24] [e2e] › e2e/camera.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[1A[2K[14/24] [e2e] › e2e/camera.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[1A[2K[15/24] [e2e] › e2e/camera.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[1A[2K[16/24] [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[1A[2K[17/24] [e2e] › e2e/camera.spec.ts:448:1 › camera window: an older state between the card's save and its reply never puts the card back
+[1A[2K[18/24] [e2e] › e2e/camera.spec.ts:494:1 › camera window: a later save from a second tab may return to the first tab's earlier layout
+[1A[2K[19/24] [e2e] › e2e/camera.spec.ts:557:1 › camera window: the card starts no native drag — the feed is not draggable, a dragstart is prevented
+[1A[2K[20/24] [e2e] › e2e/hold-stall-mouse.spec.ts:104:1 › mouse: a tap sends nothing, a hold on a smooth page sends once
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:104:1 › mouse: a tap sends nothing, a hold on a smooth page sends once
+hold-stall-mouse smooth: {"taps":[{"delivered":349.3999996185303,"fired":0,"hints":["Hold to activate"]}],"holds":[{"delivered":801.3000001907349,"fired":1,"hints":[]}]}
+
+[1A[2K[21/24] [e2e] › e2e/hold-stall-mouse.spec.ts:139:1 › mouse: a tap or a hold across a blocked page never fires
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:139:1 › mouse: a tap or a hold across a blocked page never fires
+hold-stall-mouse block 0→540 ms, press 120 ms: [{"delivered":542.0999999046326,"block":{"from":12.099999904632568,"to":540},"hints":["Hold to activate"]}]
+
+[1A[2Khold-stall-mouse block 100→700 ms, press 250 ms: [{"delivered":700.5999999046326,"block":{"from":108.7999997138977,"to":700},"hints":["Hold to activate"]}]
+
+[1A[2Khold-stall-mouse block 100→700 ms, press 800 ms: [{"delivered":802.2000002861023,"block":{"from":102,"to":700},"hints":["Page delayed — hold again"]}]
+
+[1A[2K[22/24] [e2e] › e2e/hold-stall-mouse.spec.ts:168:1 › mouse: an ended press's step never fires a new short press (an abort, then a new press)
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:168:1 › mouse: an ended press's step never fires a new short press (an abort, then a new press)
+hold-stall-mouse abort, then a new press: {"downs":[1989,2439],"ups":[2089,2553],"block":null,"hints":["Hold to activate"]}
+
+[1A[2K[23/24] [e2e] › e2e/hold-stall-mouse.spec.ts:200:1 › mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:200:1 › mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused
+hold-stall-mouse stale hint: {"delivered":800,"fired":0,"hints":[]}
+
+[1A[2K[24/24] [e2e] › e2e/hold-stall-mouse.spec.ts:245:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[1A[2K[e2e] › e2e/hold-stall-mouse.spec.ts:245:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+hold-stall-mouse F13: [{"press":797,"blockEnd":100,"since":117.60000000000002,"holding":true,"current":119.09999999999998,"startOffset":-1.5,"duration":500,"hints":["Hold to activate"],"fired":0}]
+
+[1A[2K  24 passed (1.6m)

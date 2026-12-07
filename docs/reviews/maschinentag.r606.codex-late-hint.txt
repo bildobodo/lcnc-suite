@@ -1,0 +1,23 @@
+[1A[2K[WebServer] (node:1665485) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 1 test using 1 worker
+
+[1A[2K(node:1665534) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1665534) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/1] [e2e] › e2e/r606-late-hint.spec.ts:245:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[1A[2K[e2e] › e2e/r606-late-hint.spec.ts:245:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+R606 before late stall {"read":{"press":1413.5,"blockEnd":100,"since":113.90000000000009,"holding":false,"current":null,"startOffset":null,"duration":null},"hints":[],"fired":0}
+
+[1A[2KR606 late stall hint {"at":1952.0999999046326,"hint":"Page delayed — hold again"}
+
+[1A[2Khold-stall-mouse F13: [{"press":1413.5,"blockEnd":100,"since":113.90000000000009,"holding":false,"current":null,"startOffset":null,"duration":null,"hints":["Page delayed — hold again"],"fired":0},{"press":815.8000001907349,"blockEnd":100,"since":113.49999980926509,"holding":true,"current":115.6000001907349,"startOffset":-2.1000003814697266,"duration":500,"hints":["Page delayed — hold again"],"fired":0}]
+
+[1A[2K  1 passed (5.8s)

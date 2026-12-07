@@ -1,0 +1,55 @@
+[1A[2K[WebServer] (node:1666580) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 2 tests using 1 worker
+
+[1A[2K(node:1666627) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:1666627) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/2] [e2e] › e2e/r606-camera-order-control.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame
+[1A[2K[e2e] › e2e/r606-camera-order-control.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame
+R606_CAMERA_ORDER {"states":[{"rev":2,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":240,"pipVisible":true}},{"rev":4,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":180,"pipVisible":true}}],"bHeight":300,"finalHeight":180,"expectedForeign":180}
+
+[1A[2K[2/2] [e2e] › e2e/r606-camera-order.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame
+[1A[2K[e2e] › e2e/r606-camera-order.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame
+R606_CAMERA_ORDER {"states":[{"rev":2,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":240,"pipVisible":true}},{"rev":4,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":180,"pipVisible":true}},{"rev":2,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":240,"pipVisible":true}}],"bHeight":300,"finalHeight":300,"expectedForeign":180}
+
+[1A[2K  1) [e2e] › e2e/r606-camera-order.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame 
+
+    Error: newest foreign C must be taken after own B replies
+
+    newest foreign C must be taken after own B replies
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m180[39m
+    Received: [31m300[39m
+
+    Call Log:
+    - Timeout 10000ms exceeded while waiting on the predicate
+
+      488 |   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+      489 |   console.log("R606_CAMERA_ORDER", JSON.stringify({states, bHeight, finalHeight: await height(), expectedForeign: 180}));
+    > 490 |   await expect.poll(height, {message: "newest foreign C must be taken after own B replies"}).toBe(180);
+          |                                                                                              ^
+      491 | });
+      492 |
+      493 |
+        at /tmp/r606-review/lcnc-webui/e2e/r606-camera-order.spec.ts:490:94
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r606-camera-order-R606-new-735fe-urvives-a-later-older-frame-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r606-camera-order-R606-new-735fe-urvives-a-later-older-frame-e2e/error-context.md
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r606-camera-order.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame 
+  1 passed (17.4s)
