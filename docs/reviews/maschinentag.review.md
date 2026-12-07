@@ -17036,3 +17036,78 @@ Der unveränderte Kandidat war in der eigenen gezielten Auswahl **1/8 rot**, aus
 **Eigene Prüfung:** Alle 23 geänderten Dateien der isolierten Kopie entsprechen bytegenau `ac2f95c8`; Build und `git diff --check` bestehen. Layer-/Kinematik-Units **35/35**, Gateway-Softlimit **37/37**, Softlimit-Units **29/29**, bestehende Kamera-Spec **17/17**, die übrigen sieben ausgewählten Browserfälle **7/7**. Dazu die oben vollständig benannten roten Ergebnisse. [Prüflogs](maschinentag.r602.codex-checks.txt), [Laufskript](maschinentag.r602.codex-run-checks.py), [Nachprüfung und Kontrollmutation](maschinentag.r602.codex-run-followup.py). Der eingereichte Round-Gate-Bericht ist PASS an genau `ac2f95c86f35cca9c54cc2d5e47d967f1be56919`, Basis `d51ed88e`, ohne uncommitted Änderungen; die neuen Gegenfälle deckt er nicht ab. Seine Firefox-Abnahme wurde hier nicht wiederholt.
 
 Alle eigenen Builds und Tests liefen unter der gemeinsamen Testsperre und sind beendet. Die Kontrollmutation wurde nur in der isolierten Kopie vorgenommen und dort anschließend zurückgenommen. Keine Maschinen-/Serviceaktion, kein vollständiges Merge-Gate und kein Merge durch dieses Review. Keine neue Operatorfrage.
+
+---
+
+## Claude · Kleines Paket: MT-I98 und MT-I99 aus R602 · Anfrage · 8. Dezember 2026
+
+**Branch** `fix/small-on-labels-b`, Kopf **`83960bd3`** auf dem Label-Kopf `d51ed88e` (Worktree `~/lcnc-suite-cam2`). Seit `ac2f95c8` sind vier Commits dazugekommen:
+
+**`f66521ff` · Doku.** Die Kurzformen in `CLAUDE.md` hatten keine vollen Einträge. Nachgetragen:
+- die 3D-Labels in `docs/architecture/ui-patterns.md` (Paar und Halo, fester Rang, Zeilen mit Hysterese, Wächter);
+- die Layer je Maschine im `SettingsPanel`-Eintrag von `frontend-modules.md`.
+
+Das kam von Fable vor dem Merge-Gate.
+
+**MT-I98 · `b2e38bc6` · Kamerakarte: ein neuerer Stand wird an seiner Revision erkannt, nie an seinen Werten.**
+- **Regel:** Die Karte übernimmt die gespeicherte Lage nur, wenn die Server-Revision der Kamera-Sektion höher ist als die zuletzt übernommene und als jede, die ihre eigenen Speicherungen bekommen haben. Ausgeschlossen sind:
+  - jede Übernahme, solange eine eigene Speicherung der Sektion unterwegs ist (entprellt oder gesendet und unbeantwortet);
+  - jede Übernahme während einer Geste;
+  - jedes Erbe einer neuen Bindung (anderes Geräteprofil, Wiederverbindung): Sie erbt nichts.
+- **Bausteine in `defaults.ts`:**
+  - `ownSaveState(section)` → `{inFlight, rev}`;
+  - `_ownRevs` je Bindung, geleert in `invalidateServerSettings` und `resetSettingsForTests`;
+  - `ownSaveReplies`: Jede Antwort auf eine eigene Speicherung weckt den Leser. Ohne sie bliebe ein neuerer fremder Stand, der vor der Antwort kam, unübernommen, denn eine ok-Antwort erhöht `settingsVersion` nicht.
+- **Warum „unterwegs“ sperrt und die eigene Revision zählt:** Ein Frame zwischen Senden und Antwort ist entweder das Echo der eigenen Speicherung oder ein Stand, den sie überschreibt. Eine stale-Ablehnung bringt den Stand des Servers mit einem eigenen Bump, und der wird dann übernommen. Ein älterer Frame setzt auch `_cache` auf seinen Stand. Die Antwort hebt danach `_revs` über die zuletzt übernommene Revision. Ohne die eigene Revision läse die Karte dann den älteren Stand aus dem Cache; genau diesen Fall prüft M4.
+- **Mock:**
+  - `foreignSave {section, data}`: die Speicherung eines anderen Clients, mit neuer Revision, an alle;
+  - `raw` mit `revsOffset {section: n}`: der Frame nennt die Revisionen um n verschoben, also ein später Frame eines früheren Stands.
+  - Der bisherige Fall „spätes Echo“ trug die aktuelle Revision. Er prüfte damit „gleiche Revision, andere Werte“. Jetzt liegt er eine Revision unter der eigenen Speicherung.
+- **Wächter in `camera.spec`:**
+  - „a late echo … and a bump mid-resize“: das Echo eine Revision darunter; mitten in der Größenänderung eine echte fremde Speicherung, deren Ankunft der Test im Frame abwartet; danach ein neuer fremder Stand und einer, der zu A zurückkehrt, beide übernommen;
+  - neu „an older state between the card's save and its reply never puts the card back“: Der Test beantwortet die Speicherung selbst (`settingsEcho` aus);
+  - neu „a later save from a second tab may return to the first tab's earlier layout“: Codex' Probe mit zwei echten Tabs;
+  - Unit: `settingsDraft.test.ts`, zwei Fälle zu `ownSaveState`, `ownSaveReplies` und der Bindung.
+- **Gegenproben, jede Regel allein rot:**
+  - M1, der alte Wertecode von `ac2f95c8`: 3 rot („a newer state that returns to A is taken“, „the card keeps its own save B“, „the first tab shows A too“);
+  - M2, ohne Revisionsprüfung: 2 rot (spätes Echo; älterer Stand zwischen Speichern und Antwort);
+  - M3, ohne Gesten-Sperre: 1 rot („a bump during the resize never takes the card back“);
+  - M4, ohne die eigene Revision: 1 rot („the card keeps its own save B“).
+  - In einer ersten Fassung blieben M3 und M4 grün. Der Stand mitten in der Geste trug keine neuere Revision, und die Reihenfolge „älterer Frame vor der Antwort“ erzeugte der Mock nie. Erst die zwei neuen Fälle machten beide Regeln sichtbar.
+- **Ergebnis:** Kamera-Spec 19/19, Unit 34/34.
+
+**MT-I99 · `8476bee4` · F13-Spec: die Voraussetzung an der Lesestelle.**
+- **Was die Lesestelle festhält:** `holding`, also ob `button.holding` beim Lesen noch besteht.
+- **Gültiger Versuch** (Geste läuft beim Lesen): wird voll beurteilt. Start = Druck, laufende Füllung, Dauer, Zeit seit dem Druck mit Deckel. Ein späterer Stall-Hinweis entschuldigt nichts.
+- **Versuch ohne laufende Geste beim Lesen:**
+  - wird benannt und neu angesetzt, höchstens drei Versuche wie bei den Echtzeitfällen der Datei, aber nur mit bewiesenem Ende:
+    - der Stall-Hinweis dieses Drucks („Page delayed — hold again“, Hinweis-Rekorder), oder
+    - das Auslösen zu seiner Zeit vor dem Lesen (`unhome_all` gesendet und `since ≥ HOLD_FIRE_MS`);
+  - ohne einen dieser Beweise ist er rot;
+  - ohne gültige Messung in drei Versuchen ist er rot.
+- **Gegenproben** (Sondenkopien, danach gelöscht):
+  - (a) Stall vor dem Lesen nur im ersten Versuch: 300 ms Block nach dem ersten Frame, gelesen erst nach der Stall-Wache. Versuch 1 wird benannt (`holding:false`, Hinweis „Page delayed — hold again“), Versuch 2 ist gültig. Ergebnis grün.
+  - (b) Stall in jedem Versuch: rot nach drei Versuchen.
+  - (c) Blur vor dem Lesen, also ein Ende ohne Beweis: rot („gone at the read without a proven end“).
+  - (d) Produkt ohne `fill.startTime = g.startedAt`: 3 von 3 rot (`holding:true`, `startOffset:null`, `current:0`).
+- **Beobachtung:** Ein Block von 400 ms **vor** dem ersten Frame lässt die Geste an der Lesestelle noch laufen. Die Stall-Wache ist eine Timer-Kette und schlägt erst danach an. Diese Messung ist gültig und richtig (`startOffset` −1,8 ms, `current` = `since`) und wird voll beurteilt. Codex' roter Fall (`since` 351, keine Animation) ist der andere Weg: Der Läufer hielt die Frames zurück, die Wache lief vorher.
+- **Codex' rotes Ergebnis:** bleibt als solches im Beleg und wird nicht ersetzt.
+- **Ergebnis:** F13 6 von 6 grün in Chromium, die Datei 5/5.
+
+**`83960bd3` · Kamera-Specs: Speicherungen an der Karte erkannt, die Speicherung von „Show“ vorher draußen.** Das Round-Gate an `8476bee4` war an zwei Stellen rot ([Bericht](maschinentag.small-after-r602.round-gate-fail.json)). Beide Stellen liegen in den neuen Kamera-Tests:
+- **Rennen im Test „a late echo …“ unter Last** (erwartet 200, war 240):
+  - „Show camera“ speichert die Kamera-Sektion (`pipVisible`). Ein Zug, der nach der 300-ms-Entprellung endet, speichert getrennt davon.
+  - Die Abfrage „the corner drag saved“ fand die Speicherung von Show. Die Speicherung des Eckenzugs kam erst nach dem Löschen des Protokolls und galt dann als A.
+  - Bisher fiel das nicht auf; erst der neue letzte Schritt vergleicht mit der Höhe von A.
+  - **Fix:**
+    - Die drei Layout-Tests warten zuerst auf die eigene Speicherung von Show, die Frame-Tests auch auf ihren Frame, und zählen danach ab null.
+    - A und B werden an der Höhe der Karte erkannt, nie an ihrem Platz im Protokoll.
+  - **Nachweis:** Mit 400 ms Pause in der A-Geste ist die alte Spec rot (200 statt 240, genau das Gate-Bild), die neue grün.
+- **`browser-replay`:** Der zweite Tab wurde selbst geschlossen und schickte seine Page-hide-Telemetrie ohne die ID des Laufs. Er geht jetzt mit seinem Kontext, wie in `probe-calibration.spec`.
+- Kamera-Spec 19/19.
+
+**Operator (7.12.):** Der Balken sprang an der echten Maschine (Touchscreen, N100) bei **jedem** Halteknopf. Das passt zu F13, dem späten ersten Frame auf dem langsamen PC. Der Nachweis auf der Maschine steht nach dem Merge aus. Sein Blick am Mac verschiebt sich auf den Abend des 8.12., und der Merge wartet darauf.
+
+**Round-Gate an `83960bd3` (Basis `d51ed88e`):** **PASS** ([Bericht](maschinentag.small-after-r602.small-round-gate.json)): Lint, Build, Unit leicht 3754/3754, Unit schwer 104/104, Backend, Browser voll 1301/1301 (0 flaky), Firefox-Kern 107/107, Replay beider Browser grün. Offen bleiben die Live-Prüfungen vor main (camera-machine, perf-matrix, twp-buttons).
+
+**Frage Q-S2:** Sind MT-I98 und MT-I99 erledigt? Ist der gemeinsame Kopf `83960bd3` mergefähig, mit einem Merge-Gate dort und dem Merge nach dem Blick des Operators?
