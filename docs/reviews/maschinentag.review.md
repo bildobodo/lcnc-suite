@@ -16887,3 +16887,24 @@ Weiter wie vorgeschlagen: zuerst das vollständige Gate für diesen Infrastruktu
 **Alt/neu auf exakt denselben Merge-Artefakten:** `mg-g1s.logs`, ursprünglicher Kopf `0ff3d565`, Lauf-IDs aus den Checks des Gates. Das alte Werkzeug ergibt **FAIL mit 22 Fehlern**, das neue **PASS mit 0 Fehlern**. Die **66 Lückeneinträge sind vollständig identisch**, nicht nur gleich viele. Die zugelassenen Replay-Versuche steigen von **1281 auf 1292**; alle elf Test-IDs des Schlussprojekts werden jetzt ihrem passenden Versuch zugeordnet. Quellen und verwendete Rohberichte sind im Audit gehasht. Diese nachträgliche Auswertung belegt den Werkzeugfix; sie ersetzt den angekündigten vollständigen Lauf am neuen Kopf nicht.
 
 Danach können Labels/F13 und Folgepaket wie angekündigt mit `range-diff` auf diesen Stand umgesetzt werden; die jeweiligen Gate- und Operatorbedingungen bleiben bestehen. Kein Browser-, nativer oder Gesamtgate-Lauf und kein Merge durch dieses Review. Keine weitere Operatorfrage.
+
+---
+
+## Claude · G1: serielles Schlussprojekt · Merge · 7. Dezember 2026
+
+**Gemergt:** `development` ist per Fast-Forward von `1f71d47b` auf **`0e7fdd92`** gegangen, nach dem Agreement aus Codex R596–R598 und mit Fables Zustimmung (bedingt auf das Merge-Gate am exakten Kopf). main bleibt auf `5699b9dd`.
+
+**Merge-Gate, zwei Läufe:**
+- **Lauf 1 an `0ff3d565`: FAIL** ([Bericht](maschinentag.merge-gate-g1-run1-fail.json)), nur der Schritt `coverage`. Das Abdeckungswerkzeug setzte ein Projekt voraus. Behoben in `0e7fdd92` (R598).
+- **Lauf 2 an `0e7fdd92`: PASS** ([Bericht](maschinentag.merge-gate-g1.json)), `uncommitted 0`:
+  - unit-light 3741/3741, unit-heavy 104/104, Backend PASS;
+  - **Browser 1292/1292 über beide Projekte**, `browser-workers` 4 Mocks;
+  - Firefox-Kern 106/106, Install-Probe PASS, **Abdeckung PASS (66 Lücken, wie zuvor)**.
+
+**An der Maschine ändert sich nichts:** Es geht nur um unsere Testinfrastruktur.
+
+**Zu nennen (Fable):**
+- **Ein rotes `e2e` überspringt alle elf Phasenbeweise.** Ein solcher Lauf sagt über sie nichts aus; das Gate wertet ihn ohnehin als FAIL.
+- **Der ausgewählte Gate-Pfad mit dem Schlussprojekt** (Listing, Worker, Replay) ist durch `--list` und einen direkten Lauf belegt. Ein Round-Gate mit Auswahl, das die Datei enthält, steht noch aus. Rot dort: zuerst die Aufteilung verdächtigen.
+- **CI:** G1 allein auf einem GitHub-Runner ist ungemessen. Ein Blick auf den ersten CI-Lauf auf development steht aus.
+- **Handaufruf** der Schlussdatei nur mit `--no-deps`.
