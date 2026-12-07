@@ -1,0 +1,74 @@
+{
+  "config": {
+    "configFile": "/tmp/r597-review/base.config.ts",
+    "rootDir": "/home/cnc/lcnc-suite-g1s/lcnc-webui/e2e",
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "run": "codex-r597-discovery"
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/tmp/r597-review/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "run": "codex-r597-discovery"
+        },
+        "id": "e2e",
+        "name": "e2e",
+        "testDir": "/home/cnc/lcnc-suite-g1s/lcnc-webui/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "none",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 3,
+    "webServer": null
+  },
+  "suites": [],
+  "errors": [
+    {
+      "message": "Error: spawnSync python3 EPERM",
+      "stack": "Error: spawnSync python3 EPERM\n    at /home/cnc/lcnc-suite-g1s/lcnc-webui/e2e/example-tool-library.spec.ts:11:26",
+      "location": {
+        "file": "/home/cnc/lcnc-suite-g1s/lcnc-webui/e2e/example-tool-library.spec.ts",
+        "column": 26,
+        "line": 11
+      },
+      "snippet": "\u001b[90m   at \u001b[39mexample-tool-library.spec.ts:11\n\n   9 |\n  10 | const raw = readFileSync(new URL(\"../../examples/sim_config/tool-libraries/fusion-freecad.json\", import.meta.url));\n> 11 | const tools = JSON.parse(execFileSync(\"python3\", [\"-c\", `\n     |                          ^\n  12 | import json\n  13 | from pathlib import Path\n  14 | from tool_import import decode_tool_blob, initial_z_offset"
+    }
+  ],
+  "stats": {
+    "startTime": "2026-12-07T01:23:00.912Z",
+    "duration": 736.578,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

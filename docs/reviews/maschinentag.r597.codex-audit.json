@@ -1,0 +1,446 @@
+{
+  "review": "R597",
+  "head": "0ff3d56509caad38059849cbb291b6f2b7b6ff31",
+  "base": "1f71d47b",
+  "verdict": "agreement",
+  "time": "2026-12-07T01:24:48.777209+00:00",
+  "independent_discovery": {
+    "before": 1292,
+    "after": 1292,
+    "counts": {
+      "e2e": 1281,
+      "e2e-alone": 11
+    },
+    "moved": [
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "G1: the check computes through a camera drag (phase proof)",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "G2: the check computes through a hidden tab (synthetic; phase proof)",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "G3: the check computes through an open dialog (phase proof)",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "G3: the check computes through the start question's dialog (phase proof)",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "G6: the worker boundary sees no pause or resume through a drag, a dialog, a hidden tab, a re-parse and a rotary park; the seam's hold does",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "S4c: a re-check refused while hidden starts ONCE at the first fresh status after the show — never on the show itself",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "S4a: hidden idle, the machine starts a run, the tab shows: a due re-check, a payload and a settings adoption start nothing until the fresh status — which shows the run",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "S4d: hidden again before the fresh status drops the release; a frame of an older epoch opens nothing",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "S7: the model lost while hidden — the OWNED check re-posts through the closed admission and finishes hidden",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "S8: a late needBodies after a cancel or with the simulation off re-posts nothing",
+        "from": "e2e",
+        "to": "e2e-alone"
+      },
+      {
+        "file": "checks-through.viewer.spec.ts",
+        "title": "S9: the measurement's maxSamples seam is off by default, rides only the main requests built while it is set, and a reload clears it",
+        "from": "e2e",
+        "to": "e2e-alone"
+      }
+    ],
+    "selected": {
+      "regular": {
+        "counts": {
+          "e2e": 3
+        },
+        "problems": []
+      },
+      "tail": {
+        "counts": {
+          "e2e-alone": 11
+        },
+        "problems": []
+      },
+      "mixed": {
+        "counts": {
+          "e2e": 3,
+          "e2e-alone": 11
+        },
+        "problems": []
+      }
+    },
+    "method": "Config copies; only testDir made absolute to the unchanged candidate e2e tree. No server or browser started."
+  },
+  "unit": {
+    "success": true,
+    "numTotalTests": 3,
+    "numPassedTests": 3,
+    "numFailedTests": 0
+  },
+  "submitted_run_rechecked": {
+    "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+    "checks": {
+      "executed": [],
+      "run": [],
+      "workers": []
+    },
+    "stats": {
+      "startTime": "2026-12-07T00:37:22.807Z",
+      "duration": 2429685.1119999997,
+      "expected": 1292,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "tail_mock_bound_after_last_normal_mock_stopped_ms": 549,
+    "tail_test_start_after_last_normal_mock_stopped_ms": 575,
+    "lifecycle": [
+      {
+        "t": 1796603845351,
+        "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+        "pid": 3406170,
+        "event": "bound",
+        "slot": 1,
+        "port": 4501,
+        "workerIndex": 1,
+        "instance": "03f23261-751d-4eb4-a2d8-2c18aba90616",
+        "endpoint": "http://localhost:4501/",
+        "replay": "/home/cnc/gate-tmp/rg-g1s.logs/replay/gate-f7c64919-60a1-40dc-9ee8-97b276656593-03f23261-751d-4eb4-a2d8-2c18aba90616.jsonl"
+      },
+      {
+        "t": 1796603845359,
+        "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+        "pid": 3406163,
+        "event": "bound",
+        "slot": 0,
+        "port": 4500,
+        "workerIndex": 0,
+        "instance": "667a103e-ffd8-47ef-94cf-982dee6dd818",
+        "endpoint": "http://localhost:4500/",
+        "replay": "/home/cnc/gate-tmp/rg-g1s.logs/replay/gate-f7c64919-60a1-40dc-9ee8-97b276656593-667a103e-ffd8-47ef-94cf-982dee6dd818.jsonl"
+      },
+      {
+        "t": 1796603845454,
+        "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+        "pid": 3406164,
+        "event": "bound",
+        "slot": 2,
+        "port": 4502,
+        "workerIndex": 2,
+        "instance": "f8c36a91-0f71-452a-85d9-a03d778f9838",
+        "endpoint": "http://localhost:4502/",
+        "replay": "/home/cnc/gate-tmp/rg-g1s.logs/replay/gate-f7c64919-60a1-40dc-9ee8-97b276656593-f8c36a91-0f71-452a-85d9-a03d778f9838.jsonl"
+      },
+      {
+        "t": 1796606078613,
+        "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+        "pid": 3406163,
+        "event": "stopped",
+        "slot": 0,
+        "workerIndex": 0,
+        "instance": "667a103e-ffd8-47ef-94cf-982dee6dd818"
+      },
+      {
+        "t": 1796606083125,
+        "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+        "pid": 3406170,
+        "event": "stopped",
+        "slot": 1,
+        "workerIndex": 1,
+        "instance": "03f23261-751d-4eb4-a2d8-2c18aba90616"
+      },
+      {
+        "t": 1796606155412,
+        "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+        "pid": 3406164,
+        "event": "stopped",
+        "slot": 2,
+        "workerIndex": 2,
+        "instance": "f8c36a91-0f71-452a-85d9-a03d778f9838"
+      },
+      {
+        "t": 1796606155961,
+        "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+        "pid": 3480457,
+        "event": "bound",
+        "slot": 0,
+        "port": 4500,
+        "workerIndex": 3,
+        "instance": "471a305d-f907-4de8-a0c1-9d18f49c1d74",
+        "endpoint": "http://localhost:4500/",
+        "replay": "/home/cnc/gate-tmp/rg-g1s.logs/replay/gate-f7c64919-60a1-40dc-9ee8-97b276656593-471a305d-f907-4de8-a0c1-9d18f49c1d74.jsonl"
+      },
+      {
+        "t": 1796606272457,
+        "run": "gate-f7c64919-60a1-40dc-9ee8-97b276656593",
+        "pid": 3480457,
+        "event": "stopped",
+        "slot": 0,
+        "workerIndex": 3,
+        "instance": "471a305d-f907-4de8-a0c1-9d18f49c1d74"
+      }
+    ],
+    "tail_results": [
+      {
+        "title": "G1: the check computes through a camera drag (phase proof)",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": [
+          {
+            "type": "phase camera",
+            "description": "{\"ok\":true,\"why\":[],\"issueGapMs\":341.30000019073486,\"shards\":[{\"key\":\"2/-/0/znckrt5i\",\"ok\":true,\"n\":13,\"leftAt\":\"exit\",\"atExit\":true}]}"
+          }
+        ]
+      },
+      {
+        "title": "G2: the check computes through a hidden tab (synthetic; phase proof)",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": [
+          {
+            "type": "phase hidden",
+            "description": "{\"ok\":true,\"why\":[],\"issueGapMs\":204.30000019073486,\"shards\":[{\"key\":\"2/-/0/qgd7c83n\",\"ok\":true,\"n\":15,\"leftAt\":\"exit\",\"atExit\":true}]}"
+          }
+        ]
+      },
+      {
+        "title": "G3: the check computes through an open dialog (phase proof)",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": [
+          {
+            "type": "phase dialog",
+            "description": "{\"ok\":true,\"why\":[],\"issueGapMs\":205.30000019073486,\"shards\":[{\"key\":\"2/-/0/6kxddazp\",\"ok\":true,\"n\":17,\"leftAt\":\"exit\",\"atExit\":true}]}"
+          }
+        ]
+      },
+      {
+        "title": "G3: the check computes through the start question's dialog (phase proof)",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": [
+          {
+            "type": "phase start dialog",
+            "description": "{\"ok\":true,\"why\":[],\"issueGapMs\":204.69999980926514,\"shards\":[{\"key\":\"2/-/0/nms1rwu6\",\"ok\":true,\"n\":18,\"leftAt\":\"exit\",\"atExit\":true}]}"
+          }
+        ]
+      },
+      {
+        "title": "G6: the worker boundary sees no pause or resume through a drag, a dialog, a hidden tab, a re-parse and a rotary park; the seam's hold does",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": []
+      },
+      {
+        "title": "S4c: a re-check refused while hidden starts ONCE at the first fresh status after the show — never on the show itself",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": []
+      },
+      {
+        "title": "S4a: hidden idle, the machine starts a run, the tab shows: a due re-check, a payload and a settings adoption start nothing until the fresh status — which shows the run",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": []
+      },
+      {
+        "title": "S4d: hidden again before the fresh status drops the release; a frame of an older epoch opens nothing",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": []
+      },
+      {
+        "title": "S7: the model lost while hidden — the OWNED check re-posts through the closed admission and finishes hidden",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": []
+      },
+      {
+        "title": "S8: a late needBodies after a cancel or with the simulation off re-posts nothing",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": []
+      },
+      {
+        "title": "S9: the measurement's maxSamples seam is off by default, rides only the main requests built while it is set, and a reload clears it",
+        "status": "expected",
+        "results": [
+          {
+            "status": "passed",
+            "worker": 3,
+            "slot": 0
+          }
+        ],
+        "phase": []
+      }
+    ],
+    "replay_attempts_by_project": {
+      "e2e": 1281,
+      "e2e-alone": 11
+    }
+  },
+  "source": [
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/CLAUDE.md",
+      "sha256": "9f1b13abd2f6e6c71b42c2973b421a3f936053e8dce0c874f7b7e32c8b89aa13"
+    },
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/docs/decisions.md",
+      "sha256": "2fc6574830c6a5b9b0b9ce7300dc34890222be4459d54198c939e11f92466f66"
+    },
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/docs/testing.md",
+      "sha256": "66807c1c027cc1d87c67bcee5459b2ccdc93c32236760bf67293201073d5fd76"
+    },
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/lcnc-webui/playwright.config.ts",
+      "sha256": "59977986045c248fadb109071e8d088d200fbb5abe2b38495550dc0b431bbe7d"
+    },
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/lcnc-webui/src/playwrightProjects.test.ts",
+      "sha256": "0ce65cb0ca7438acd407462b37a4137ca40b44c9ba608f0498aa678d1c2cd077"
+    },
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/lcnc-webui/e2e/checks-through.viewer.spec.ts",
+      "sha256": "792e15c24e1ce57def5c1de31327bde47170900508ce79fef96de540e22828e2"
+    },
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/lcnc-webui/e2e/phaseProof.ts",
+      "sha256": "1f71bb820d230e70668bf746767fd120ff3fd37271ff7cb8bdc203752c540300"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "/tmp/r597-review/base.json",
+      "sha256": "343b7eab6e9e68a9e29b46590c3d53d6ace67a660c5774dc5eb207200dfe6416"
+    },
+    {
+      "path": "/tmp/r597-review/full.json",
+      "sha256": "53a13684c575fdb12fcc93f2f5329dd4158f43a7b62e40735d0341322f0b1046"
+    },
+    {
+      "path": "/tmp/r597-review/regular.json",
+      "sha256": "51345888f1919a3e8dea9c65260d3267b7112bd6e41ce7f847753cbf838f6521"
+    },
+    {
+      "path": "/tmp/r597-review/tail.json",
+      "sha256": "2bf0f80f56ff7f43fc5e06033dafd63019d7be0507e8f630ebee1562ed8a6743"
+    },
+    {
+      "path": "/tmp/r597-review/mixed.json",
+      "sha256": "65748d611b4c8032d35ccb72cf8b07c6d4260bf3f7297d2a555a59ec34d57b61"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/rg-g1s.logs/playwright.json",
+      "sha256": "d9c56577b839891ca26c85ed5b8a31ac73c566a936bc205b72e8d481a470784c"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/rg-g1s.logs/mock-events.jsonl",
+      "sha256": "49d7cdeb2db90e03c8252905ab6f1215d704dd04c4a26385d821ac7fedec7871"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/rg-g1s.logs/replay.json",
+      "sha256": "7a1623141a7143c75521bd1eb0856b857c3d060d356ae84850bda4caa172ca7a"
+    },
+    {
+      "path": "/home/cnc/lcnc-suite/docs/reviews/maschinentag.r597.g1-round-gate.json",
+      "sha256": "0e6dfa4325664015d1647717440d0c8efb4d7cd198d4f0104e395492dea1c2a6"
+    }
+  ],
+  "limits": [
+    "Initial sandboxed discovery failed at an existing Python parser spawn (EPERM); recorded separately, then rerun with permission.",
+    "Existing mutation runs are described by the author; not rerun in this review.",
+    "No new browser, native or full-gate run. Merge gate is still owed at the agreed head."
+  ]
+}
