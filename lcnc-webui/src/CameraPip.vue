@@ -326,6 +326,12 @@ let dragStartY = 0;
 let dragOriginX = 0;
 let dragOriginY = 0;
 
+// No NATIVE drag from the card (2026-12-06, camera.spec.ts:324's red): an
+// <img> is draggable by default, and under load Chromium started a native
+// drag of the feed image during a move of the card — `dragstart` on
+// .pipFeed, then `pointercancel`: the card stopped after its first step
+// (probe: 6 of 6 under load, 0 alone). The feed is `draggable="false"` and
+// the card prevents `dragstart`; its own drags are pointer events.
 function onDragStart(e: PointerEvent) {
   if (e.button !== 0) return;
   const target = e.target as HTMLElement;
@@ -456,6 +462,7 @@ onBeforeUnmount(() => {
     ref="containerRef"
     :data-settings-ready="serverSettingsReady ? '' : undefined"
     class="cameraPip overlay-card"
+    @dragstart.prevent
     :style="{
       left: shownX + 'px',
       top: shownY + 'px',
@@ -475,7 +482,7 @@ onBeforeUnmount(() => {
 
     <!-- Content area -->
     <div v-show="!minimized" class="pipContent" :style="{ height: shownH + 'px' }">
-      <img ref="feedRef" class="pipFeed" :class="{ covered: line !== null }" alt="" @load="onLoad" @error="onError" />
+      <img ref="feedRef" class="pipFeed" :class="{ covered: line !== null }" alt="" draggable="false" @load="onLoad" @error="onError" />
       <div v-if="line !== null" class="pipPlaceholder emptyState" data-camera-line>{{ line }}</div>
 
       <!-- SVG Overlay -->

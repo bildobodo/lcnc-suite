@@ -367,7 +367,16 @@ test("camera window: a late echo of its own earlier save and a bump mid-resize n
     .filter(c => c.cmd === "save_settings" && c.section === "camera").map(c => c.data!);
   const grip = async () => { const g = (await page.locator(".cameraPip .pipResize").boundingBox())!; return { x: g.x + g.width / 2, y: g.y + g.height / 2 }; };
   const height = async () => Math.round((await cardInside(page)).content);
-  // save A: a first resize
+  // to the top-left corner first: from its default place (bottom right) the
+  // card hits the viewer's bottom edge when it grows
+  const handle = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
+  await page.mouse.move(handle.x + 20, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 2000, handle.y - 2000, { steps: 8 });
+  await page.mouse.up();
+  // save A: a first resize (the corner drag's own save is cleared first)
+  await expect.poll(async () => ((await ctl({ op: "lastCmds" }) as { cmds?: { cmd?: string; section?: string }[] }).cmds ?? [])
+    .some(c => c.cmd === "save_settings" && c.section === "camera"), { message: "the corner drag saved" }).toBe(true);
   await ctl({ op: "clearCmds" });
   let g = await grip();
   await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.y - 40, { steps: 4 }); await page.mouse.up();
@@ -385,10 +394,11 @@ test("camera window: a late echo of its own earlier save and a bump mid-resize n
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   expect(await height(), "a late echo of its own earlier save never puts the card back").toBe(bHeight);
-  // a bump mid-resize with nothing moved after it: the gesture's size stays
+  // another client's NEW layout arriving mid-resize, nothing moved after it:
+  // never taken during the gesture — the gesture's size stays (its save wins)
   g = await grip();
   await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.y + 30, { steps: 3 });
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: a, display: { theme: "dark" } } } });
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: { ...a, pipX: Number(a.pipX) + 7 }, display: { theme: "dark" } } } });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.mouse.up();
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
@@ -396,4 +406,24 @@ test("camera window: a late echo of its own earlier save and a bump mid-resize n
   // another client's NEW layout is still taken
   await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: { ...a, pipHeight: 150 }, display: { theme: "dark" } } } });
   await expect.poll(height, { message: "a new layout from another client is taken" }).toBe(150);
+});
+
+// No native drag from the card (2026-12-06, the cause of this spec's red in the
+// M6 merge gate): under load Chromium started a native drag of the feed <img>
+// (draggable by default) during a move of the card — `dragstart` on .pipFeed,
+// then `pointercancel` — and the card stopped after its first step (a probe:
+// 6 of 6 under load, 0 alone; 0 of 6 with the fix). Load is no test input, so
+// the guard is the two properties that make the native drag impossible.
+test("camera window: the card starts no native drag — the feed is not draggable, a dragstart is prevented", async ({ page }) => {
+  await openApp(page);
+  await showCamera(page);
+  const r = await page.evaluate(() => {
+    const card = document.querySelector(".cameraPip") as HTMLElement;
+    const feed = card.querySelector(".pipFeed") as HTMLImageElement;
+    const ev = new DragEvent("dragstart", { bubbles: true, cancelable: true });
+    feed.dispatchEvent(ev);
+    return { feedDraggable: feed.draggable, prevented: ev.defaultPrevented };
+  });
+  expect(r.feedDraggable, "the feed image is not draggable").toBe(false);
+  expect(r.prevented, "a dragstart inside the card is prevented").toBe(true);
 });
