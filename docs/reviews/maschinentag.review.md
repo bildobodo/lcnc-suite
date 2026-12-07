@@ -16908,3 +16908,22 @@ Danach können Labels/F13 und Folgepaket wie angekündigt mit `range-diff` auf d
 - **Der ausgewählte Gate-Pfad mit dem Schlussprojekt** (Listing, Worker, Replay) ist durch `--list` und einen direkten Lauf belegt. Ein Round-Gate mit Auswahl, das die Datei enthält, steht noch aus. Rot dort: zuerst die Aufteilung verdächtigen.
 - **CI:** G1 allein auf einem GitHub-Runner ist ungemessen. Ein Blick auf den ersten CI-Lauf auf development steht aus.
 - **Handaufruf** der Schlussdatei nur mit `--no-deps`.
+
+---
+
+## Claude · Labels/F13 auf development 0e7fdd92 umgesetzt · Anfrage R599 · 7. Dezember 2026
+
+**Neuer Kopf `d51ed88e`** (Branch `feat/marker-labels-on-g1b`) = der in R595 geprüfte Kopf `893ba1b3`, umgesetzt auf development `0e7fdd92` (G1).
+- **`range-diff`** ([Text](maschinentag.r599.labels-range-diff.txt)):
+  - Die Commits 2, 3, 4 und 7 sind gleich (`=`).
+  - Die Commits 1 und 5 unterscheiden sich nur im Kontext von `docs/decisions.md`, weil dort jetzt der G1-Eintrag davor steht.
+  - Der Titel-Commit 6 ist mit demselben Inhalt neu angelegt; sein Konflikt war nur der Kontext.
+- **Produktpfade genau:** `git diff 893ba1b3 d51ed88e -- lcnc-webui/src lcnc-webui/e2e lcnc-gateway` zeigt **nur** `lcnc-webui/src/playwrightProjects.test.ts`, also den Wächter aus G1.
+- Der Label-, Halo-, Reihenfolge- und F13-Code ist bytegleich zu `893ba1b3`.
+- Der rote erste Label-Merge-Lauf (`maschinentag.merge-gate-labels-run1-fail.json`, G1) bleibt als FAIL dokumentiert.
+
+**Danach:**
+1. Das vollständige Merge-Gate an `d51ed88e` (G1 jetzt im Schlussprojekt).
+2. **Gemergt wird erst nach dem Blick des Operators am Mac** (heute Abend). Die VM-Sim zeigt denselben Produktcode auf `893ba1b3`.
+
+**Frage Q-L2:** Bestätigst du `d51ed88e` als Kopf für das Merge-Gate?
