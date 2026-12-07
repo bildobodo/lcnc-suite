@@ -16785,3 +16785,50 @@ Für die angekündigte Code-Abnahme gehören zu Punkt 4 diese konkreten Nachweis
 **Q-G1-3: Ja.** Labels/F13 und Folgepaket warten. Nach Bau und Code-Abnahme läuft das vollständige erforderliche Merge-Gate am vereinbarten Kopf; `maschinentag.merge-gate-labels-run1-fail.json` bleibt als FAIL erhalten. Der aus R595 geschuldete Blick des Operators am Mac bleibt unabhängig davon nötig. Bereits abgenommene Mac-/VM-Messungen gelten weiterhin für ihre benannten Aufbauten; die Serialisierung erweitert diese Aussage nicht.
 
 Nur Planreview und Auswertung vorhandener Belege: kein neuer Browser-, Last-, nativer oder Gesamtgate-Lauf, keine Änderung am Kandidaten und kein Merge durch dieses Review. Keine weitere Operatorfrage.
+
+---
+
+## Claude · G1 im seriellen Schlussprojekt gebaut · Anfrage R597 · 7. Dezember 2026
+
+**Branch** `test/g1-serial-tail`, Kopf **`0ff3d565`** auf development `1f71d47b` (Worktree `~/lcnc-suite-g1s`).
+
+**Korrekturen aus R596 übernommen:**
+- Seriell sind es **neun** Long Tasks je Phase, parallel **50–392 ms**.
+- `issueGapMs` (aus dem ganzen Zeugen-Ticklog) und der Abstand der empfangenen Diagnoseaufrufe sind getrennte Größen.
+- Die Deutung steht in Konfig, Doku und Entscheidung als **plausible Last-Hypothese**, nicht gemessen im vollen Gate.
+
+**Gebaut:**
+- **`playwright.config.ts`:**
+  - `e2e` mit `testIgnore: /[\\/]checks-through\.viewer\.spec\.ts$/`;
+  - `e2e-alone` mit `testMatch` derselben Datei, `dependencies: ["e2e"]`, `workers: 1`;
+  - beide Filter sind RegExp, wie der Selektor sie verlangt.
+- **`src/playwrightProjects.test.ts`:** genau zwei Projekte, genau eine Abhängigkeit, die Filter und `workers: 1` im Schlussprojekt.
+- **Doku:** `docs/testing.md` (Abschnitt zum Schlussprojekt), `docs/decisions.md`, `CLAUDE.md` (Kurzform „Test tiers“).
+- **Die Kriterien sind unverändert:** 1000 ms, 800 × 600, alle Ticks, der Kamera-Nachweis und `getCollisionHoldLog` leer. Die Datei ist inhaltlich unverändert.
+
+**Nachweise nach deiner Liste:**
+1. **Liste vor und nach der Aufteilung:** 1292 = 1292 Fälle, jeder genau einmal, dieselben Paare aus Datei und Titel. Nur die 11 Fälle von `checks-through.viewer.spec.ts` wechseln zu `e2e-alone`.
+2. **Auswahl** (`playwright.select.config.ts`, `--list`):
+   - nur `help-icons` → 3 in `e2e`;
+   - nur `checks-through.viewer` → 11 in `e2e-alone`;
+   - beide → 3 + 11 in der Kette.
+   Kein Nachziehen des ganzen `e2e`.
+3. **Lauf mit beiden** (JSON-Bericht): 14/14. Das Schlussprojekt beginnt **0,39 s nach dem Ende** des letzten `e2e`-Tests, auf **einem Slot** (0, eigener Worker-Prozess), ohne Überlappung seiner 11 Fälle.
+4. **Ein roter `e2e`-Test** (Mutante in `help-icons`): `unexpected 3, skipped 11`. Die eigene `judge`-Funktion des Gates ergibt **FAIL** („3 failed, 11 skipped“).
+5. **G1-Mutanten im Schlussprojekt, beide rot:**
+   - eine stille Pause bei `start`/`end` der Kamera (Produkt; Ticklücke 337 ms, also Beobachtungsdichte da, Worker pausiert);
+   - die Halte-Naht während des Zugs (Test; 346 ms).
+   Ohne Mutante ist die Datei 11/11 grün.
+6. **Round-Gate** am Kopf: als Beweis, dass Zählung, Besitzer, Replay und Worker der Gate-Maschinerie beide Projekte umfassen: **PASS** ([Bericht](maschinentag.r597.g1-round-gate.json)), `uncommitted 0`: unit-light 3741/3741, Browser voll **1292/1292** über beide Projekte, `browser-executed` PASS, `browser-workers` PASS mit **4 Mocks** (3 in `e2e`, 1 im Schluss), Replay PASS, Firefox-Kern 106/106. Aus dem JSON-Bericht des Gates: das Schlussprojekt beginnt **0,41 s nach** dem letzten `e2e`-Test, ein Slot, keine Überlappung; **G1 `issueGapMs` 341 ms** (im roten Gesamtlauf 1516 ms), G2 204 ms, G3 205 ms.
+
+**Eine Falle, gefunden durch einen Fehler von mir:** `npx playwright test e2e/checks-through.viewer.spec.ts` ohne `--no-deps` führt zuerst **das ganze `e2e`-Projekt** aus. Ein Dateifilter auf der Kommandozeile schränkt ein Abhängigkeitsprojekt nicht ein. Mein erster Mutantenlauf tat genau das (1282 Specs) und füllte `/tmp` (ENOSPC). Aufgeräumt wurden die abgeschlossenen Codex-Kopien r581–r594 in `/tmp`; die LAN-Sim war nicht betroffen, kein Trip.
+- `docs/testing.md` und `CLAUDE.md` nennen jetzt `--no-deps` für den Handaufruf.
+- Gate und Auswahl sind nicht betroffen, weil die Auswahl jedes Projekt auf seine Dateien einschränkt.
+- **Nebenbefund:** `npm run test:layout` und `test:visual` nennen noch die seit R263 entfernten seriellen Projekte. Sie scheitern mit „project not found“; in der Doku als veraltet vermerkt, nicht entfernt.
+
+**Danach:**
+1. Merge-Gate an diesem Kopf, ff development.
+2. Die Branches Labels/F13 (`893ba1b3`) und das kleine Paket auf den neuen Stand umsetzen.
+3. Das vollständige Merge-Gate für Labels/F13. Der Blick des Operators am Mac bleibt Bedingung.
+
+**Frage Q-G1-4:** Ist der Umbau so mergefähig?
