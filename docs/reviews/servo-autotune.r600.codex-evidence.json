@@ -1,0 +1,187 @@
+{
+  "review": "R600",
+  "date": "2026-12-07",
+  "kind": "plan/source review only",
+  "input_commit": "cdb25c0f48b51e6eda25970ceb482247347b3b8f",
+  "input_sha256": "5957efac661fd09e51b4068035a1a13ac1cdf50f1237c6d73664e13931acb58b",
+  "scope": {
+    "machine_access": false,
+    "hardware_commands": false,
+    "build": false,
+    "tests_run": false,
+    "vm_experiment": false
+  },
+  "sources": [
+    {
+      "id": "af15307/cia402.hal",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "af1530710747ddd7372ccd9e3521dfe0dca97636",
+      "path": "cia402.hal",
+      "sha256": "5b557c9f9d8163e5876f654f1b938c7f7e51613de14d2621b72bf356ef5a9415"
+    },
+    {
+      "id": "af15307/cia402.comp",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "af1530710747ddd7372ccd9e3521dfe0dca97636",
+      "path": "cia402.comp",
+      "sha256": "9b01d055efdd58c019a88423d7e376aaee4689a95e05a2da9ebc11929257315e"
+    },
+    {
+      "id": "80a09bf/cia402.hal",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "80a09bf37dea2421e5eb3382b0861790bf18933a",
+      "path": "cia402.hal",
+      "sha256": "6ac875f47fbaf498ebaae7ba7a4e991f4f63557fbbef4d0bd5fb7f86e8db3eff"
+    },
+    {
+      "id": "80a09bf/cia402.comp",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "80a09bf37dea2421e5eb3382b0861790bf18933a",
+      "path": "cia402.comp",
+      "sha256": "9b01d055efdd58c019a88423d7e376aaee4689a95e05a2da9ebc11929257315e"
+    },
+    {
+      "id": "tuning/metrics.py",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "80a09bf37dea2421e5eb3382b0861790bf18933a",
+      "path": "tuning/metrics.py",
+      "sha256": "8880eddf56fe973f15ffa096cf7368066f0b0e72ab0f30e29e5b2d2416453338"
+    },
+    {
+      "id": "tuning/loopmodel.py",
+      "repository": "/home/cnc/claude-work/machine-config/milling-machine",
+      "commit": "80a09bf37dea2421e5eb3382b0861790bf18933a",
+      "path": "tuning/loopmodel.py",
+      "sha256": "9227e3dfe6deee86c7a2697c6a316f9491349514af642547f40d464509738692"
+    },
+    {
+      "id": "/home/cnc/claude-work/lcnc-src-2.9.4-hal/pid.c",
+      "sha256": "e07523479e2c39fbccc3fb1e30b578553d2a5e83fdf773a2e1b605835917f1ac"
+    },
+    {
+      "id": "/home/cnc/claude-work/lcnc-src-2.9.10-hal/pid.c",
+      "sha256": "e07523479e2c39fbccc3fb1e30b578553d2a5e83fdf773a2e1b605835917f1ac"
+    },
+    {
+      "id": "/home/cnc/claude-work/lcnc-src-2.9.10-hal/sampler.c",
+      "sha256": "4b9e7a8884edbf8387e7dbbae5a75332366accf0ba0f04fd7c1591dd750c1aaa"
+    },
+    {
+      "id": "/home/cnc/claude-work/lcnc-src-2.9.4/control.c",
+      "sha256": "4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e"
+    },
+    {
+      "id": "hal_add_funct_to_thread",
+      "url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.10/src/hal/hal_lib.c",
+      "access": "primary source read with web tool; no machine connection"
+    },
+    {
+      "id": "feed-inhibit",
+      "url": "https://linuxcnc.org/docs/2.9/html/man/man9/motion.9.html",
+      "access": "primary source read with web tool; no machine connection"
+    },
+    {
+      "id": "integ",
+      "url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.10/src/hal/components/integ.comp",
+      "access": "primary source read with web tool; no machine connection"
+    },
+    {
+      "id": "motion disable",
+      "url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.10/src/emc/motion/control.c",
+      "access": "primary source read with web tool; no machine connection"
+    },
+    {
+      "id": "relay autotune",
+      "url": "https://raw.githubusercontent.com/LinuxCNC/linuxcnc/v2.9.10/src/hal/components/pid.c",
+      "access": "primary source read with web tool; no machine connection"
+    }
+  ],
+  "observations": [
+    {
+      "id": "AT600-01",
+      "kind": "source-backed consequence",
+      "evidence": [
+        "Operator says Z has gas springs and no brake (R593 synthesis, R600 section 0).",
+        "control.c 2.9.4:825-832 and 863-879: one enabled joint amplifier fault disables all active joints; confirmed in v2.9.10 check_for_faults and set_operating_mode.",
+        "80a09bf/cia402.hal:406-408: joint.2.amp-enable-out drives cia402-z.enable and pid.z.enable."
+      ],
+      "conclusion": "A4 global E-stop and B2 joint fault can remove Z holding torque; the Z exception must cover X/Y tests too. Actual drop/runout is unmeasured."
+    },
+    {
+      "id": "AT600-02",
+      "kind": "measurement contract gap",
+      "evidence": [
+        "af15307/cia402.hal: Motion at 43-44, reads through 52, pid.x at 77.",
+        "80a09bf/cia402.hal: reads through 55, Motion 83-84, pid.x 104, cia402-s.write 136.",
+        "integ output adds gain*in*fperiod, not measured wall time.",
+        "R600 S1 lacks an enable/stop-trigger column; S2 carries amp-enable-out."
+      ],
+      "conclusion": "Three observation points are suitable, but frame-counter placement, full cycle join, transport freshness and stop-edge timing must be specified."
+    },
+    {
+      "id": "AT600-03",
+      "kind": "build condition",
+      "evidence": [
+        "hal_add_funct_to_thread v2.9.10 checks HAL_LOCK_CONFIG, names, position and function ownership; it has no threads_running rejection.",
+        "R600 runtime script changes multiple HAL connections separately."
+      ],
+      "conclusion": "Do not claim runtime addf is forbidden. Require disabled state throughout setup, final verification, and no re-enable after partial failure until restart."
+    },
+    {
+      "id": "AT600-04",
+      "kind": "stop/rearm contract gap",
+      "evidence": [
+        "motion man page: feed-inhibit decelerates nonsynchronized G-code, excludes jogs, and resumes on FALSE.",
+        "R600 places guard before PID, after motion-controller in cleanup thread.",
+        "R600 maxoutput is 1.2 times 60 mm/s, while A4 maximum measured stopping speed is 60 mm/s."
+      ],
+      "conclusion": "Hold is not queue cancellation; define post-death drain/rearm and complete reaction latency. A 60 mm/s coast measurement does not alone cover 72 mm/s permitted PID output."
+    },
+    {
+      "id": "AT600-05",
+      "kind": "ordering counterexample, not executed",
+      "trace": [
+        "runner observes unarmed",
+        "client arms",
+        "client sends motion before next runner poll",
+        "runner notices Arm and sends abort"
+      ],
+      "conclusion": "Reactive polling is not exclusive command admission."
+    },
+    {
+      "id": "AT600-06",
+      "kind": "protocol counterexample, not executed",
+      "trace": [
+        "runner commits n",
+        "runner mutates staging for n+1 before active n acknowledgement",
+        "guard reads commit n with some newer staged fields"
+      ],
+      "conclusion": "The protocol must freeze one outstanding tuple through acknowledgment and bind it to a fresh session; epoch/restart and failure policy remain to be built."
+    },
+    {
+      "id": "AT600-07",
+      "kind": "source-backed relay contradiction",
+      "evidence": [
+        "pid.c local 2.9.4 and 2.9.10 sha256 identical.",
+        "Pid_AutoTune lines 409,428,441 writes bias +/- effort directly.",
+        "Lines 452-468 write FF0, FF2, Pgain, Igain, Dgain and FF1.",
+        "calc_pid lines 499-503 returns from autotune before ordinary controller and maxoutput limiting."
+      ],
+      "conclusion": "Guarding only Pgain/FF1/FF2 leaves I/D/FF0 modified. feed-inhibit does not cancel relay output; ordinary maxoutput/saturation handling is bypassed. Defer B6 or design it separately."
+    },
+    {
+      "id": "AT600-08",
+      "kind": "model-admission gap",
+      "evidence": [
+        "R600 B1 explicitly states trapezoid data underexcites phase crossover.",
+        "tuning/loopmodel.py:195-234 fits closed-loop FIR and returns training residual/R2.",
+        "R600 B5 has held-out winner confirmation, but no pre-candidate model-validity threshold."
+      ],
+      "conclusion": "Define model validity on independent baseline runs and freeze phase alignment. Ku agreement at one relay condition alone does not validate full gain/phase reserves."
+    }
+  ],
+  "verdict": {
+    "A": "Einwand: global Z disable consequence and measurement contract",
+    "B": "Einwaende: stop/rearm, exclusivity, commit protocol, relay and model admission"
+  }
+}
