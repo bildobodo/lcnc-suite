@@ -1,0 +1,36 @@
+{
+  "review": "R605",
+  "verdict": "findings",
+  "scope": {
+    "base": "7e8686bb",
+    "head": "2b64b843597b1d4919ef195dba3fd9a8431c2503",
+    "file": "docs/reviews/servo-autotune.plan.md",
+    "reviewed_plan_sha256": "87e9ac8800b8c4dd18342da694c675cfa61981ef2565b27971b195a8762c4b73"
+  },
+  "sources": {
+    "dataset_code": "4a6db95",
+    "supplementary_code": "a569b24"
+  },
+  "checks": {
+    "mode": "read-only offline, no HAL/NML or machine/VM connection",
+    "dataset_source_hashes": "matched against git blobs at 4a6db95",
+    "session_hash": "matched",
+    "Welch_X_both_worlds": "reproduced exactly",
+    "synthetic_single_tone": "2 Hz input falsely reported supported to 500 Hz",
+    "band_limit": "nonzero weights beyond declared support; circular crop changes unit-FIR DC gain",
+    "Q_AT_7": "R604 spike rejected; both absolute caps enforced; small-error control admitted"
+  },
+  "conclusions": {
+    "A0_A4": "plan agreed, including authorized A3 deployment prediction test",
+    "AT604-01": "closed; Q-AT-8 values remain proposed/operator decision before comparison",
+    "AT603-01_rest_A": "coherence and repeatability do not establish usable broadband excitation",
+    "AT603-01_rest_B": "supplementary band-limited response does not implement stated support boundary and full response",
+    "B": "separate active-stage review remains required"
+  },
+  "sha256": {
+    "/home/cnc/lcnc-suite/docs/reviews/servo-autotune.r605.codex-probe.py": "6facea681576f5375aa6d325de00ed1f788b360c2291e214bf77c25279fef429",
+    "/home/cnc/lcnc-suite/docs/reviews/servo-autotune.r605.codex-probe.json": "58c1196ec26eed1c9b39cb30273c747104e088add3607f9bdcae0f7c74cebc43",
+    "/home/cnc/claude-work/atb/s1/analysis-4a6db95.json": "b6658a66801c28b92fb4b7848cd1aa307d689cf587d602a95eaea7bdd366058b",
+    "/home/cnc/claude-work/machine-config/milling-machine/tuning/bench/analyze.py": "5f93362450bbacb14a910386132808dd4bfb683b7a79bd0c411f106784b4c53c"
+  }
+}

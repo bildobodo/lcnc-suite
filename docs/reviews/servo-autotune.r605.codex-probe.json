@@ -1,0 +1,123 @@
+{
+  "review": "R605",
+  "dataset_sha256": "b6658a66801c28b92fb4b7848cd1aa307d689cf587d602a95eaea7bdd366058b",
+  "current_analyze_sha256": "5f93362450bbacb14a910386132808dd4bfb683b7a79bd0c411f106784b4c53c",
+  "dataset_source_checks": {
+    "analyze.py": {
+      "sha256": "551933b02b002f9be3b7753d836457be1a795f37c71701c326fdc935e7c42375",
+      "matches": true
+    },
+    "reanalyze.py": {
+      "sha256": "d7b71aa24d2b47142f9b44f48313fa968ff6df924e0be71a38178f61fe42f9c1",
+      "matches": true
+    },
+    "bench.py": {
+      "sha256": "bfa844a4d46b11379801146e40768cfc991187149398e846a2bbad9804cf078b",
+      "matches": true
+    },
+    "loopmodel.py": {
+      "sha256": "9227e3dfe6deee86c7a2697c6a316f9491349514af642547f40d464509738692",
+      "matches": true
+    },
+    "metrics.py": {
+      "sha256": "8880eddf56fe973f15ffa096cf7368066f0b0e72ab0f30e29e5b2d2416453338",
+      "matches": true
+    }
+  },
+  "session_hash_matches": true,
+  "raw_sha256": {
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/result.json": "0ac8dd7be76411a8ac74c5e96663ec38db9fb5758b8e441a9ef0a29b72532d87",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/columns.json": "d52835754db506b125a0ca42e36ec8abfdf9b187e009fe8f0b030dc52d23741b",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/00_x_standard.txt": "14211931e77fe17d8c6c9703ccd47efba2a4f6f0fd7d8a1a18f2d02f951a21d1",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/01_x_standard.txt": "87ba5eb91efa5651bd61bc05b19db6f923323fa34d67201669545b2797829ce6",
+    "/home/cnc/claude-work/atb/s1/multiplier/A3/samples/02_x_standard.txt": "4eb942988d914b8361e8007e448e63704704d8ed38f0199f123c19d0583130af",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/result.json": "60eca223f113f569b5eacb466871c1e1d4edb848626f1149d0dc9dcaaee5c8cf",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/columns.json": "d52835754db506b125a0ca42e36ec8abfdf9b187e009fe8f0b030dc52d23741b",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/00_x_standard.txt": "125c04c7c525c5803cc979071f678f19824bb3e818dc2a2c5d7864e8674a7b0c",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/01_x_standard.txt": "8de82f21374f16a8a090fe7d4e7bf63a209bba455bb0fd73fd9eba19b26128cf",
+    "/home/cnc/claude-work/atb/s1/true_ratio/A3/samples/02_x_standard.txt": "449916004af87b17df5dbeb3c28951c5dcb44a9fbf1a606ba4287ca910c84704"
+  },
+  "recomputed_support": {
+    "multiplier": {
+      "band_hz": 35.15625,
+      "at_10hz": {
+        "freq_hz": 9.765625,
+        "mag": 1.0290205480956682,
+        "phase_deg": -11.65725671279878,
+        "coherence": 0.9967296058583922,
+        "supported": true
+      },
+      "equals_dataset": true
+    },
+    "true_ratio": {
+      "band_hz": 17.578125,
+      "at_10hz": {
+        "freq_hz": 9.765625,
+        "mag": 1.082262785466358,
+        "phase_deg": -30.82212051270709,
+        "coherence": 0.9459914285808096,
+        "supported": true
+      },
+      "equals_dataset": true
+    }
+  },
+  "synthetic_single_tone": [
+    {
+      "excited_frequency_hz": 2.0,
+      "amplitude": 1.0,
+      "reported_supported_band_hz": 500.0,
+      "at_10hz": {
+        "freq_hz": 9.765625,
+        "mag": 0.8000000000000032,
+        "phase_deg": -3.112969046855079e-13,
+        "coherence": 1.0000000000000002,
+        "supported": true
+      },
+      "at_band_edge": {
+        "freq_hz": 500.0,
+        "mag": 0.7999999946040527,
+        "phase_deg": 0.0,
+        "coherence": 0.9999999999999871,
+        "supported": true
+      },
+      "required_outcome": "no broadband support; known single-tone excitation"
+    },
+    {
+      "excited_frequency_hz": 2.0,
+      "amplitude": 1e-09,
+      "reported_supported_band_hz": 500.0,
+      "at_10hz": {
+        "freq_hz": 9.765625,
+        "mag": 0.7999999999999984,
+        "phase_deg": -6.082244270877385e-14,
+        "coherence": 0.9999999999999997,
+        "supported": true
+      },
+      "at_band_edge": {
+        "freq_hz": 500.0,
+        "mag": 0.8000000017485508,
+        "phase_deg": 0.0,
+        "coherence": 0.9999999999999893,
+        "supported": true
+      },
+      "required_outcome": "no broadband support; known single-tone excitation"
+    }
+  ],
+  "synthetic_band_limit": {
+    "declared_supported_limit_hz": 35.15625,
+    "last_nonzero_weight_hz": 41.9921875,
+    "outside_probe_hz": 38.0859375,
+    "outside_weight": 0.5833333333333334,
+    "unit_FIR_original_dc_gain": 1.0,
+    "filtered_full_dc_gain": 0.9999999999999998,
+    "cropped_dc_gain": 0.5384372356317596,
+    "cropped_gain_at_100hz": 0.13161879471279583,
+    "required_outcome": "zero weight outside declared support; preserve full time-aligned filtered response"
+  },
+  "Q_AT_7": {
+    "R604_50um_spike_admitted": false,
+    "absolute_floor_control_admitted": true,
+    "large_baseline_RMS_cap_admitted": false,
+    "large_baseline_peak_cap_admitted": false
+  }
+}
