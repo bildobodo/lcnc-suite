@@ -16875,3 +16875,15 @@ Weiter wie vorgeschlagen: zuerst das vollständige Gate für diesen Infrastruktu
 2. Labels/F13 und das kleine Paket werden auf diesen Kopf umgesetzt. Ich zeige das jeweils mit `range-diff`: die Produktdateien unverändert.
 
 **Frage Q-G1-5:** Bestätigst du den neuen Kopf `0e7fdd92` für das Merge-Gate?
+
+## Codex · G1: Abdeckung beider Chromium-Projekte · Review R598 · 7. Dezember 2026
+
+**Urteil: agreement zu `0ff3d565..0e7fdd92`; Q-G1-5: Ja, das vollständige Merge-Gate kann an `0e7fdd9276c99a0538492aa5c9bbb5d1b07f9f69` folgen.** Kein blockierender Befund. Der in R597 nicht geprüfte, ausschließlich im Merge-Gate ausgeführte Abdeckungspfad ist damit nachgeprüft. Das damalige Agreement hatte diesen Anschluss übersehen; der rote Merge-Lauf bleibt als solcher erhalten. [Audit](maschinentag.r598.codex-audit.json), [Auswerter](maschinentag.r598.codex-audit.py).
+
+**Die Gruppierung erhält die Identitäten.** Die drei geänderten Zulassungsstellen nehmen für den Chromium-Lauf genau `e2e` und `e2e-alone` an; Firefox bleibt eine eigene Gruppe. Listing und Ergebnis werden weiterhin über **Test-ID und tatsächlichen Projektnamen** verbunden. Der Replay muss zusätzlich die bekannte Lauf-ID und das erfolgreiche Ergebnis dieses Versuchs bei seinem Retry treffen. Ein anderes Mitglied derselben Gruppe kann daher weder einen fehlenden Test noch dessen fehlgeschlagenes Ergebnis ersetzen. Das Delta betrifft nur `coverage.py` und seinen Test.
+
+**Eigene Prüfung: 75/75 vorhandene Tests sowie 10/10 ergänzende Fälle grün.** Die Gegenfälle prüfen vertauschte Projekte in Ergebnis oder Replay, eine fremde Test-ID, fremde Lauf-ID, doppelte Versuche, Fehlschlag und fehlendes Ergebnis: jeweils keine angerechnete Auslösung. Zwei gleich benannte Test-IDs in unterschiedlichen Projekten behalten ihre jeweiligen Ergebnisse. Beide zulässigen Chromium-Projekte können gemeinsam beitragen; ein `e2e-alone`-Versuch im Firefox-Lauf wird verweigert. [Vorhandene Tests](maschinentag.r598.codex-tests.xml), [eigene Probe](maschinentag.r598.codex-probe.py), [Ergebnis](maschinentag.r598.codex-probe.xml). Der erste Aufruf der eigenen Probe scheiterte nur an der Sammlung ihres punktierten Dateinamens; mit `--import-mode=importlib` lief sie vollständig.
+
+**Alt/neu auf exakt denselben Merge-Artefakten:** `mg-g1s.logs`, ursprünglicher Kopf `0ff3d565`, Lauf-IDs aus den Checks des Gates. Das alte Werkzeug ergibt **FAIL mit 22 Fehlern**, das neue **PASS mit 0 Fehlern**. Die **66 Lückeneinträge sind vollständig identisch**, nicht nur gleich viele. Die zugelassenen Replay-Versuche steigen von **1281 auf 1292**; alle elf Test-IDs des Schlussprojekts werden jetzt ihrem passenden Versuch zugeordnet. Quellen und verwendete Rohberichte sind im Audit gehasht. Diese nachträgliche Auswertung belegt den Werkzeugfix; sie ersetzt den angekündigten vollständigen Lauf am neuen Kopf nicht.
+
+Danach können Labels/F13 und Folgepaket wie angekündigt mit `range-diff` auf diesen Stand umgesetzt werden; die jeweiligen Gate- und Operatorbedingungen bleiben bestehen. Kein Browser-, nativer oder Gesamtgate-Lauf und kein Merge durch dieses Review. Keine weitere Operatorfrage.

@@ -1,0 +1,940 @@
+{
+  "review": "R598",
+  "candidate": "0e7fdd9276c99a0538492aa5c9bbb5d1b07f9f69",
+  "base": "0ff3d56509caad38059849cbb291b6f2b7b6ff31",
+  "verdict": "agreement",
+  "time": "2026-12-07T03:31:43.692437+00:00",
+  "method": "Both versions executed against identical existing merge logs, original head and gate-supplied run IDs; current helpers/inventory unchanged by this delta.",
+  "evaluations": {
+    "before": {
+      "verdict": "FAIL",
+      "errors": [
+        "list-run.json: checks-through.viewer.spec.ts › G1: the check computes through a camera drag (phase proof) is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › G2: the check computes through a hidden tab (synthetic; phase proof) is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › G3: the check computes through an open dialog (phase proof) is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › G3: the check computes through the start question's dialog (phase proof) is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › G6: the worker boundary sees no pause or resume through a drag, a dialog, a hidd is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › S4c: a re-check refused while hidden starts ONCE at the first fresh status after is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › S4a: hidden idle, the machine starts a run, the tab shows: a due re-check, a pay is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › S4d: hidden again before the fresh status drops the release; a frame of an older is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › S7: the model lost while hidden — the OWNED check re-posts through the closed ad is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › S8: a late needBodies after a cancel or with the simulation off re-posts nothing is of project 'e2e-alone', not e2e",
+        "list-run.json: checks-through.viewer.spec.ts › S9: the measurement's maxSamples seam is off by default, rides only the main req is of project 'e2e-alone', not e2e",
+        "replay.json: checks-through.viewer.spec.ts › G1: the check computes through a camera drag (ph — test 1e95b414176f3606b639-b2c6a310b8a4cd3f6034 [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › G2: the check computes through a hidden tab (syn — test 1e95b414176f3606b639-c9e7ddf0770c97cf5f9f [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › G3: the check computes through an open dialog (p — test 1e95b414176f3606b639-36124a5979760cdf2238 [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › G3: the check computes through the start questio — test 1e95b414176f3606b639-5fb77fd454f4b8aa1286 [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › G6: the worker boundary sees no pause or resume  — test 1e95b414176f3606b639-491a71a45c093cb7c85a [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › S4a: hidden idle, the machine starts a run, the  — test 1e95b414176f3606b639-7463ca88706ace31735f [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › S4c: a re-check refused while hidden starts ONCE — test 1e95b414176f3606b639-5a074417cca12d1b358b [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › S4d: hidden again before the fresh status drops  — test 1e95b414176f3606b639-b8c62b6a28127fcc5906 [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › S7: the model lost while hidden — the OWNED chec — test 1e95b414176f3606b639-5b0bee13b901f7862517 [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › S8: a late needBodies after a cancel or with the — test 1e95b414176f3606b639-90d3b22f9982a43f7a19 [e2e-alone] is no listed test of this run",
+        "replay.json: checks-through.viewer.spec.ts › S9: the measurement's maxSamples seam is off by  — test 1e95b414176f3606b639-b3fcef6d1614ff532274 [e2e-alone] is no listed test of this run"
+      ],
+      "gaps": [
+        {
+          "function": "F-ESTOP",
+          "kind": "checked",
+          "item": "S4",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-ESTOP",
+          "kind": "checked",
+          "item": "S4b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-POWER",
+          "kind": "triggered",
+          "item": "cmd:machine_on",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-SHUTDOWN",
+          "kind": "triggered",
+          "item": "cmd:shutdown",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-SIMTRIP",
+          "kind": "triggered",
+          "item": "cmd:simulate_probe_trip",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-SIMTRIP",
+          "kind": "checked",
+          "item": "S2b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-HOME",
+          "kind": "checked",
+          "item": "S2c",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-JOG",
+          "kind": "triggered",
+          "item": "cmd:jog_incr_multi",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-JOG",
+          "kind": "triggered",
+          "item": "cmd:jog_stop_multi",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-JOG",
+          "kind": "checked",
+          "item": "S5",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "triggered",
+          "item": "cmd:go_to_zero",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S1",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S1b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S1c",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S1d",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-OVERRIDE",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-OVERRIDE",
+          "kind": "checked",
+          "item": "S2b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-OVERRIDE",
+          "kind": "checked",
+          "item": "S2c",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-COOLANT",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOUCHOFF",
+          "kind": "checked",
+          "item": "S3b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-WCS",
+          "kind": "triggered",
+          "item": "cmd:get_wcs_table",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-TWP",
+          "kind": "triggered",
+          "item": "cmd:twp_capture",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-TWP",
+          "kind": "checked",
+          "item": "S3",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-LOAD",
+          "kind": "triggered",
+          "item": "cmd:unload_file",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-LOAD",
+          "kind": "triggered",
+          "item": "http:GET /files",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-LOAD",
+          "kind": "triggered",
+          "item": "http:GET /gcode",
+          "why": "never answered by a server (fallback, held, replaced)"
+        },
+        {
+          "function": "F-LOAD",
+          "kind": "triggered",
+          "item": "http:GET /subfile",
+          "why": "never answered by a server (fallback, replaced)"
+        },
+        {
+          "function": "F-UPLOAD",
+          "kind": "triggered",
+          "item": "http:POST /upload",
+          "why": "never answered by a server (replaced, rewritten)"
+        },
+        {
+          "function": "F-EDIT",
+          "kind": "triggered",
+          "item": "http:PUT /save",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-RFL",
+          "kind": "checked",
+          "item": "S3",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-PREVIEW",
+          "kind": "triggered",
+          "item": "cmd:reparse_preview",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-TOOLTABLE",
+          "kind": "triggered",
+          "item": "http:GET /tool-table",
+          "why": "never answered by a server (held, replaced)"
+        },
+        {
+          "function": "F-TOOLEDIT",
+          "kind": "checked",
+          "item": "S4b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:GET /tool-library-file",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:GET /tool-library-files",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:POST /import-tool-library",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:POST /import-tool-library/apply",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:POST /import-tool-library/refresh",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLCHANGE",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOOLMEASURE",
+          "kind": "checked",
+          "item": "S5",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOOLMEASURE",
+          "kind": "checked",
+          "item": "S6b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOOLSETTER",
+          "kind": "checked",
+          "item": "S2c",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-G30",
+          "kind": "triggered",
+          "item": "http:GET /g30",
+          "why": "never answered by a server (aborted-early, closing, fallback, fetch-fallback, replaced, rewritten)"
+        },
+        {
+          "function": "F-PROBE",
+          "kind": "triggered",
+          "item": "cmd:list_probe_macros",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-PROBE",
+          "kind": "checked",
+          "item": "S3",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-PROBECAL",
+          "kind": "checked",
+          "item": "S2b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-SURFACE",
+          "kind": "triggered",
+          "item": "http:GET /surface_points",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-SURFACE",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-COMP",
+          "kind": "triggered",
+          "item": "cmd:set_compensation",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-COMP",
+          "kind": "triggered",
+          "item": "http:GET /comp_grid",
+          "why": "not requested"
+        },
+        {
+          "function": "F-COMP",
+          "kind": "checked",
+          "item": "S4",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-MACROFILES",
+          "kind": "triggered",
+          "item": "http:DELETE /macro",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-MACROFILES",
+          "kind": "triggered",
+          "item": "http:GET /macro",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-MACROFILES",
+          "kind": "triggered",
+          "item": "http:POST /macro-upload",
+          "why": "not requested"
+        },
+        {
+          "function": "F-MACROFILES",
+          "kind": "triggered",
+          "item": "http:PUT /macro",
+          "why": "never answered by a server (replaced, rewritten)"
+        },
+        {
+          "function": "F-SETTINGS",
+          "kind": "triggered",
+          "item": "http:POST /settings/{section}",
+          "why": "never answered by a server (aborted, fallback, replaced)"
+        },
+        {
+          "function": "F-SETTINGS",
+          "kind": "triggered",
+          "item": "http:PUT /settings/{section}",
+          "why": "not requested"
+        },
+        {
+          "function": "F-DEVICES",
+          "kind": "triggered",
+          "item": "cmd:device_reset",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-DIAG",
+          "kind": "triggered",
+          "item": "cmd:timing_log",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-DIAG",
+          "kind": "triggered",
+          "item": "http:GET /health",
+          "why": "not requested"
+        },
+        {
+          "function": "F-DIAG",
+          "kind": "triggered",
+          "item": "http:POST /telemetry",
+          "why": "never answered by a server (aborted-early, closing, fallback, replaced)"
+        },
+        {
+          "function": "SYS-CONN",
+          "kind": "triggered",
+          "item": "http:GET /index.html",
+          "why": "not requested"
+        },
+        {
+          "function": "SYS-CONN",
+          "kind": "triggered",
+          "item": "http:GET /ready",
+          "why": "never answered by a server (fallback)"
+        },
+        {
+          "function": "SYS-CONN",
+          "kind": "checked",
+          "item": "S1",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "SYS-CONN",
+          "kind": "checked",
+          "item": "S4",
+          "why": "no gate evidence"
+        }
+      ],
+      "runs": {
+        "e2e": "gate-0325dbd0-66c3-487f-878c-279a70eca858",
+        "firefox-core": "firefox-49bcaa35-0213-4730-961b-bc5c4fcaf677",
+        "backend": "backend-b8da8add-f4a4-46e7-bf20-8d9445670c5f"
+      },
+      "tail_statements": [],
+      "admitted_replay_attempts": 1281,
+      "tail_admitted": []
+    },
+    "after": {
+      "verdict": "PASS",
+      "errors": [],
+      "gaps": [
+        {
+          "function": "F-ESTOP",
+          "kind": "checked",
+          "item": "S4",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-ESTOP",
+          "kind": "checked",
+          "item": "S4b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-POWER",
+          "kind": "triggered",
+          "item": "cmd:machine_on",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-SHUTDOWN",
+          "kind": "triggered",
+          "item": "cmd:shutdown",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-SIMTRIP",
+          "kind": "triggered",
+          "item": "cmd:simulate_probe_trip",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-SIMTRIP",
+          "kind": "checked",
+          "item": "S2b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-HOME",
+          "kind": "checked",
+          "item": "S2c",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-JOG",
+          "kind": "triggered",
+          "item": "cmd:jog_incr_multi",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-JOG",
+          "kind": "triggered",
+          "item": "cmd:jog_stop_multi",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-JOG",
+          "kind": "checked",
+          "item": "S5",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "triggered",
+          "item": "cmd:go_to_zero",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S1",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S1b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S1c",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S1d",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-GOTO",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-OVERRIDE",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-OVERRIDE",
+          "kind": "checked",
+          "item": "S2b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-OVERRIDE",
+          "kind": "checked",
+          "item": "S2c",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-COOLANT",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOUCHOFF",
+          "kind": "checked",
+          "item": "S3b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-WCS",
+          "kind": "triggered",
+          "item": "cmd:get_wcs_table",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-TWP",
+          "kind": "triggered",
+          "item": "cmd:twp_capture",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-TWP",
+          "kind": "checked",
+          "item": "S3",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-LOAD",
+          "kind": "triggered",
+          "item": "cmd:unload_file",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-LOAD",
+          "kind": "triggered",
+          "item": "http:GET /files",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-LOAD",
+          "kind": "triggered",
+          "item": "http:GET /gcode",
+          "why": "never answered by a server (fallback, held, replaced)"
+        },
+        {
+          "function": "F-LOAD",
+          "kind": "triggered",
+          "item": "http:GET /subfile",
+          "why": "never answered by a server (fallback, replaced)"
+        },
+        {
+          "function": "F-UPLOAD",
+          "kind": "triggered",
+          "item": "http:POST /upload",
+          "why": "never answered by a server (replaced, rewritten)"
+        },
+        {
+          "function": "F-EDIT",
+          "kind": "triggered",
+          "item": "http:PUT /save",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-RFL",
+          "kind": "checked",
+          "item": "S3",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-PREVIEW",
+          "kind": "triggered",
+          "item": "cmd:reparse_preview",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-TOOLTABLE",
+          "kind": "triggered",
+          "item": "http:GET /tool-table",
+          "why": "never answered by a server (held, replaced)"
+        },
+        {
+          "function": "F-TOOLEDIT",
+          "kind": "checked",
+          "item": "S4b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:GET /tool-library-file",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:GET /tool-library-files",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:POST /import-tool-library",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:POST /import-tool-library/apply",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLIMPORT",
+          "kind": "triggered",
+          "item": "http:POST /import-tool-library/refresh",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-TOOLCHANGE",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOOLMEASURE",
+          "kind": "checked",
+          "item": "S5",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOOLMEASURE",
+          "kind": "checked",
+          "item": "S6b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-TOOLSETTER",
+          "kind": "checked",
+          "item": "S2c",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-G30",
+          "kind": "triggered",
+          "item": "http:GET /g30",
+          "why": "never answered by a server (aborted-early, closing, fallback, fetch-fallback, replaced, rewritten)"
+        },
+        {
+          "function": "F-PROBE",
+          "kind": "triggered",
+          "item": "cmd:list_probe_macros",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-PROBE",
+          "kind": "checked",
+          "item": "S3",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-PROBECAL",
+          "kind": "checked",
+          "item": "S2b",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-SURFACE",
+          "kind": "triggered",
+          "item": "http:GET /surface_points",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-SURFACE",
+          "kind": "checked",
+          "item": "S2",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-COMP",
+          "kind": "triggered",
+          "item": "cmd:set_compensation",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-COMP",
+          "kind": "triggered",
+          "item": "http:GET /comp_grid",
+          "why": "not requested"
+        },
+        {
+          "function": "F-COMP",
+          "kind": "checked",
+          "item": "S4",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "F-MACROFILES",
+          "kind": "triggered",
+          "item": "http:DELETE /macro",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-MACROFILES",
+          "kind": "triggered",
+          "item": "http:GET /macro",
+          "why": "never answered by a server (replaced)"
+        },
+        {
+          "function": "F-MACROFILES",
+          "kind": "triggered",
+          "item": "http:POST /macro-upload",
+          "why": "not requested"
+        },
+        {
+          "function": "F-MACROFILES",
+          "kind": "triggered",
+          "item": "http:PUT /macro",
+          "why": "never answered by a server (replaced, rewritten)"
+        },
+        {
+          "function": "F-SETTINGS",
+          "kind": "triggered",
+          "item": "http:POST /settings/{section}",
+          "why": "never answered by a server (aborted, fallback, replaced)"
+        },
+        {
+          "function": "F-SETTINGS",
+          "kind": "triggered",
+          "item": "http:PUT /settings/{section}",
+          "why": "not requested"
+        },
+        {
+          "function": "F-DEVICES",
+          "kind": "triggered",
+          "item": "cmd:device_reset",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-DIAG",
+          "kind": "triggered",
+          "item": "cmd:timing_log",
+          "why": "not sent in a passed Chromium attempt"
+        },
+        {
+          "function": "F-DIAG",
+          "kind": "triggered",
+          "item": "http:GET /health",
+          "why": "not requested"
+        },
+        {
+          "function": "F-DIAG",
+          "kind": "triggered",
+          "item": "http:POST /telemetry",
+          "why": "never answered by a server (aborted-early, closing, fallback, replaced)"
+        },
+        {
+          "function": "SYS-CONN",
+          "kind": "triggered",
+          "item": "http:GET /index.html",
+          "why": "not requested"
+        },
+        {
+          "function": "SYS-CONN",
+          "kind": "triggered",
+          "item": "http:GET /ready",
+          "why": "never answered by a server (fallback)"
+        },
+        {
+          "function": "SYS-CONN",
+          "kind": "checked",
+          "item": "S1",
+          "why": "no gate evidence"
+        },
+        {
+          "function": "SYS-CONN",
+          "kind": "checked",
+          "item": "S4",
+          "why": "no gate evidence"
+        }
+      ],
+      "runs": {
+        "e2e": "gate-0325dbd0-66c3-487f-878c-279a70eca858",
+        "firefox-core": "firefox-49bcaa35-0213-4730-961b-bc5c4fcaf677",
+        "backend": "backend-b8da8add-f4a4-46e7-bf20-8d9445670c5f"
+      },
+      "tail_statements": [],
+      "admitted_replay_attempts": 1292,
+      "tail_admitted": [
+        "1e95b414176f3606b639-b2c6a310b8a4cd3f6034",
+        "1e95b414176f3606b639-c9e7ddf0770c97cf5f9f",
+        "1e95b414176f3606b639-36124a5979760cdf2238",
+        "1e95b414176f3606b639-5fb77fd454f4b8aa1286",
+        "1e95b414176f3606b639-491a71a45c093cb7c85a",
+        "1e95b414176f3606b639-7463ca88706ace31735f",
+        "1e95b414176f3606b639-5a074417cca12d1b358b",
+        "1e95b414176f3606b639-b8c62b6a28127fcc5906",
+        "1e95b414176f3606b639-5b0bee13b901f7862517",
+        "1e95b414176f3606b639-90d3b22f9982a43f7a19",
+        "1e95b414176f3606b639-b3fcef6d1614ff532274"
+      ]
+    }
+  },
+  "tests": {
+    "submitted": [
+      {
+        "name": "pytest",
+        "errors": "0",
+        "failures": "0",
+        "skipped": "0",
+        "tests": "75",
+        "time": "18.097",
+        "timestamp": "2026-12-07T04:29:35.634778+01:00",
+        "hostname": "debian"
+      }
+    ],
+    "probe-importlib": [
+      {
+        "name": "pytest",
+        "errors": "0",
+        "failures": "0",
+        "skipped": "0",
+        "tests": "10",
+        "time": "1.884",
+        "timestamp": "2026-12-07T04:30:20.486141+01:00",
+        "hostname": "debian"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/scripts/inventory/coverage.py",
+      "sha256": "5d69a5ebf8cdc4e10743e974bb26c6fc5374f8a1332a0317ef6dde3516e378f6"
+    },
+    {
+      "path": "/home/cnc/lcnc-suite-g1s/scripts/inventory/test_coverage.py",
+      "sha256": "f251ef103d7712d83194154ff5b214fc04f02cb83802a77a3653a351b41353d4"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "/home/cnc/lcnc-suite/docs/reviews/maschinentag.merge-gate-g1-run1-fail.json",
+      "sha256": "03383de7992dddb070a836609ff9fbc478b4b53b68f6b8d0eb730d547b34c9e5"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-g1s.logs/list-run.json",
+      "sha256": "74c85087c198e652671aa9419ce63c21457e1c7fd3b9b387cce9c5bdcda22479"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-g1s.logs/playwright.json",
+      "sha256": "02973003ffb11b2359dfe3622f138a4995f9e69b2916143da8b19f5be83f1823"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-g1s.logs/replay.json",
+      "sha256": "137203ff8669cb709c6691b1598e40de18dc05fb042e7d63987530e6f41385a0"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-g1s.logs/firefox-list.json",
+      "sha256": "4fb9c6de92e5391767509a25a0306d786b2de56937a5675eef6f9db1f43fba4f"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-g1s.logs/firefox.json",
+      "sha256": "eb3d63e8645f59610d4bc3df7058a2c615dfe0e9b6c5ed14e8652051609c71f5"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-g1s.logs/firefox-replay.json",
+      "sha256": "e56551ac301940614dc0a1d6aa2a2ed0d9dd05bc45a8d781d3eb847abc8773fe"
+    },
+    {
+      "path": "/home/cnc/gate-tmp/mg-g1s.logs/backend/backend.junit.xml",
+      "sha256": "0e951408b44262ce63499eb560f81a648691c98bb8db9407b4cbf2bb94e6ca92"
+    }
+  ],
+  "limits": [
+    "Offline re-evaluation does not turn the original failed merge gate into PASS.",
+    "No new browser, native or full-gate run; full merge gate at the candidate still owed.",
+    "Initial custom-test collection failed on the dotted evidence filename; importlib mode corrected the invocation."
+  ]
+}

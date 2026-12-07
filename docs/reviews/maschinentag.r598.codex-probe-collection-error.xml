@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="1" time="0.256" timestamp="2026-12-07T04:30:11.347833+01:00" hostname="debian"><testcase classname="" name="lcnc-suite.docs.reviews.maschinentag.r598.codex-probe" time="0.000"><error message="collection failure">ImportError while importing test module '/home/cnc/lcnc-suite/docs/reviews/maschinentag.r598.codex-probe.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.13/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   ModuleNotFoundError: No module named 'maschinentag'</error></testcase></testsuite></testsuites>
