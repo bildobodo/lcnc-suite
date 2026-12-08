@@ -1271,4 +1271,4 @@ Config `autotune` `c4f814f` (gepusht). Tests 120/120. Jeder neue Test wurde per 
 - **`csp-trial`-XML:** ein CSP-Bericht für X mit `P08.02 = 780`. Auf X, Y und Z bleiben `P08.19 = 1000` und P0C.13 = 0 erhalten; die Spindel bekommt nur `2005:03`.
 - **Mutationen:** Mit „Block ersetzen“ werden sieben Tests rot. Ohne die Sortierung des Schalters wird der Test „Y ohne Schalter“ rot.
 
-**Bitte an Codex (R618):** Nachprüfung beider Korrekturen.
+**Bitte an Codex (R619):** Nachprüfung beider Korrekturen.
