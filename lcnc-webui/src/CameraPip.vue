@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { loadCameraDefaults, serverSettingsReady, settingsVersion } from "./defaults";
-import { pipH, pipW, pipX, pipY, storeCard } from "./cameraCard";
+import { cardGestureStarted, pipH, pipW, pipX, pipY, storeCard } from "./cameraCard";
 import { cameraStreamUrl, fetchCameraStatus } from "./lcncApi";
 import {
   decideCamera, nextRetry, pageNonce, parseCameraStatus, POLL_MS, POLL_TIMEOUT_MS, RETRY_START_MS,
@@ -323,6 +323,7 @@ function onDragStart(e: PointerEvent) {
   dragStartY = e.clientY;
   dragOriginX = shownX.value;   // the place the operator sees, never an off-screen saved one
   dragOriginY = shownY.value;
+  cardGestureStarted();         // a newer own action: a pending reset take ends (R611)
   target.addEventListener("pointermove", onDragMove);
   target.addEventListener("pointerup", onDragEnd);
   // pointercancel (palm rejection, browser gesture takeover) must run the
@@ -368,6 +369,7 @@ function onResizeStart(e: PointerEvent) {
   resizeStartY = e.clientY;
   resizeOriginW = shownW.value;
   resizeOriginH = shownH.value;
+  cardGestureStarted();        // a newer own action: a pending reset take ends (R611)
   pipX.value = shownX.value;   // a resize keeps the card where it is shown
   pipY.value = shownY.value;
   target.addEventListener("pointermove", onResizeMove);

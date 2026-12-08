@@ -17,7 +17,12 @@
 // The one exception is the tab's OWN "Reset This Device": its own action, so
 // the card takes the stored state again — once the reset's new camera
 // revision is there (the reset's reply carries none; the new state comes as a
-// settings change, before or after the reply).
+// settings change, before or after the reply). A NEWER action of the tab on
+// its card ends that pending take: a drag or resize at its START, Show / Hide
+// / Close at the action — the operator closed Settings and used the card
+// before the reset's state came (Codex R611 MT-I100: the late state closed a
+// card under a held resize and replaced a finished change). No take lands
+// while a gesture is under way.
 //
 // Module state, not component state: CameraPip mounts and unmounts with the
 // camera function, ThreeViewer owns the Show/Hide toggle — both read these.
@@ -40,6 +45,8 @@ let taken = false;
 /** "Reset This Device" sent from this tab: the camera revision before it,
  *  and whether the gateway confirmed it. */
 let reset: { from: number; ok: boolean } | null = null;
+/** A drag or resize of the card is under way. */
+let gesture = false;
 
 function takeStored(): void {
   const c = loadCameraDefaults();
@@ -61,10 +68,21 @@ function takeOnce(): void {
 watch(serverSettingsReady, takeOnce);
 takeOnce();
 
-/** The tab changed its card (a drag, a resize, Show/Hide): it is the tab's
- *  own from now on, and its whole state is stored for the next page load. */
-export function storeCard(): void {
+/** A drag or resize of the card begins: a newer own action — a reset whose
+ *  state has not come yet takes nothing (R611 MT-I100). */
+export function cardGestureStarted(): void {
+  gesture = true;
   taken = true;
+  reset = null;
+}
+
+/** The tab changed its card (a drag or resize ended, Show / Hide / Close): it
+ *  is the tab's own from now on, a pending reset take ends, and its whole
+ *  state is stored for the next page load. */
+export function storeCard(): void {
+  gesture = false;
+  taken = true;
+  reset = null;
   saveCameraDefaults({
     ...loadCameraDefaults(),
     pipVisible: pipVisible.value,
@@ -90,7 +108,7 @@ export function ownResetDone(ok: boolean): void {
 }
 
 function takeAfterReset(): void {
-  if (!reset?.ok || !serverSettingsReady.value || sectionServerRev("camera") <= reset.from) return;
+  if (!reset?.ok || gesture || !serverSettingsReady.value || sectionServerRev("camera") <= reset.from) return;
   reset = null;
   takeStored();
 }
@@ -101,6 +119,7 @@ watch(settingsVersion, takeAfterReset);
 export function resetCameraCardForTests(): void {
   taken = false;
   reset = null;
+  gesture = false;
   const c = loadCameraDefaults();
   pipVisible.value = c.pipVisible;
   pipX.value = c.pipX;

@@ -632,6 +632,55 @@ test("camera window: this tab's Reset This Device returns its card to the reset 
   await expect(page.getByRole("button", { name: "Show camera", exact: true })).toHaveCount(1);
 });
 
+// The reset's confirmed reply may come before its state (Codex R611 MT-I100,
+// its probe made a guard): the dialog closes, the operator closes Settings and
+// resizes the card. The late state must not close or replace the held resize —
+// a newer own action ends the pending take at the gesture's START. Its control:
+// the state came before the gesture — taken (closed), then shown again and
+// resized like any card.
+for (const timing of ["before the gesture", "during a held resize"] as const) {
+  test(`camera window: the own reset's late state ${timing} never replaces a newer resize`, async ({ page }) => {
+    await openApp(page);
+    await shownAndSaved(page);
+    await page.getByTitle("Settings", { exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+    await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+    await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(settings.getByText("Device reset")).toBeVisible();
+    await settings.getByRole("button", { name: "Close settings", exact: true }).click();
+    await expect(settings).toBeHidden();
+    const deliver = async () => {
+      // the reset's state at the next revision; the grid is the receipt (the overlay follows)
+      await ctl({ op: "raw", revsOffset: { camera: 1 }, frame: { type: "settings_changed", settings: { camera: { ...CAM, showGrid: true } } } });
+      await expect.poll(() => overlayLines(page), { message: "the reset's state came" }).toBeGreaterThan(2);
+      await frames(page);
+    };
+    if (timing === "before the gesture") {
+      await deliver();
+      await expect(pip(page), "taken: the template's card is closed").toBeHidden();
+      await showCamera(page);
+    }
+    const before = await cardBox(page);
+    const g = (await page.locator(".cameraPip .pipResize").boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 - 30, { steps: 4 });
+      await expect.poll(async () => (await cardBox(page)).h, { message: "the resize is under way" }).toBe(before.h - 30);
+      const held = await cardBox(page);
+      if (timing === "during a held resize") await deliver();
+      await expect(pip(page), "a late reset never closes a card under a held resize").toBeVisible();
+      expect(await cardBox(page), "nor replaces the held resize").toEqual(held);
+    } finally {
+      await page.mouse.up();
+    }
+    await frames(page);
+    await expect(pip(page)).toBeVisible();
+    expect((await cardBox(page)).h, "the resize stands after the release").toBe(before.h - 30);
+  });
+}
+
 test("camera window: a second tab's change never moves the first tab's card; a reload takes the stored one", async ({ page, context }) => {
   await openApp(page);
   await shownAndSaved(page);

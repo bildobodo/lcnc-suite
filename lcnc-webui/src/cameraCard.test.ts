@@ -11,7 +11,7 @@ import {
   type CameraDefaults,
 } from "./defaults";
 import {
-  ownResetDone, ownResetSent, pipH, pipVisible, pipW, pipX, pipY, resetCameraCardForTests, storeCard,
+  cardGestureStarted, ownResetDone, ownResetSent, pipH, pipVisible, pipW, pipX, pipY, resetCameraCardForTests, storeCard,
 } from "./cameraCard";
 
 const sent: { section: string; data: any; base: number }[] = [];
@@ -122,6 +122,53 @@ describe("this tab's own Reset This Device", () => {
       await nextTick();
       expect(card().h, `${order}: once`).toBe(240);
     }
+  });
+
+  // Codex R611 MT-I100: the confirmed reply may come before the reset's state;
+  // the dialog closes then and the operator can use the card. A NEWER own
+  // action ends the pending take — a finished change, a gesture at its start.
+  it("a newer own change after the confirmed reply keeps the card — finished, or a gesture still held", async () => {
+    for (const how of ["finished change", "held gesture", "change before the reply"] as const) {
+      await pageLoad();
+      initServerDefaults({ camera: cam(100, 300) }, true, { camera: 3 }, DEVICE);
+      await nextTick();
+      ownResetSent();
+      if (how !== "change before the reply") ownResetDone(true);
+      if (how === "held gesture") {
+        cardGestureStarted();
+        pipH.value = 270;                  // the resize under way
+      } else {
+        pipX.value = 120; pipH.value = 330; pipVisible.value = true;
+        storeCard();
+      }
+      if (how === "change before the reply") ownResetDone(true);
+      updateServerCache({ camera: reset }, { camera: 4 }, DEVICE);   // the reset's state, late
+      await nextTick();
+      expect(card(), how).toEqual(how === "held gesture"
+        ? { x: 100, y: 20, w: 400, h: 270, visible: true }
+        : { x: 120, y: 20, w: 400, h: 330, visible: true });
+      if (how === "held gesture") {
+        storeCard();                       // the gesture ends: still the tab's own
+        updateServerCache({ camera: cam(300, 180) }, { camera: 5 }, DEVICE);
+        await nextTick();
+        expect(card().h, "held gesture: nothing taken after its end").toBe(270);
+      }
+    }
+  });
+
+  it("a gesture held since before the reset: no take under it, and its end is the newer action", async () => {
+    initServerDefaults({ camera: cam(100, 300) }, true, { camera: 3 }, DEVICE);
+    await nextTick();
+    cardGestureStarted();                  // a drag held (another finger confirms the reset)
+    pipX.value = 140;
+    ownResetSent();
+    ownResetDone(true);
+    updateServerCache({ camera: reset }, { camera: 4 }, DEVICE);
+    await nextTick();
+    expect(card(), "nothing taken under the held gesture").toEqual({ x: 140, y: 20, w: 400, h: 300, visible: true });
+    storeCard();
+    await nextTick();
+    expect(card(), "its end keeps the tab's card").toEqual({ x: 140, y: 20, w: 400, h: 300, visible: true });
   });
 
   it("a refused reset takes nothing, even when another tab's change came meanwhile", async () => {
