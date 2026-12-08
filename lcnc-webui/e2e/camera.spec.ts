@@ -772,7 +772,9 @@ test("camera window: a lost pointer capture ends a held drag like a release; a l
 // (the grip, or the same head) starts nothing, never moves, ends or replaces
 // the gesture; after every pointer is up nothing follows a mouse with no
 // button down. Real touch input through CDP (Input.dispatchTouchEvent): the
-// browser makes every pointer event (trusted).
+// browser makes every pointer event (trusted). A `touchEnd` lists the points
+// it RELEASES (an empty list: every point left) — as in Codex's R618 probe,
+// whose event log shows the listed point's pointerup first.
 type Touch = { id: number; x: number; y: number; radiusX: number; radiusY: number; force: number };
 const touchAt = (id: number, x: number, y: number): Touch => ({ id, x, y, radiusX: 1, radiusY: 1, force: 1 });
 async function hoverMoves(page: Page): Promise<boolean> {
@@ -804,13 +806,13 @@ for (const order of ["the grip's touch ends first", "the head's touch ends first
     await expect.poll(async () => (await cardBox(page)).left, { message: "the head's drag moves the card" }).toBe(start.left - 40);
     expect((await cardBox(page)).h, "the second touch resizes nothing").toBe(start.h);
     if (order === "the grip's touch ends first") {
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [head] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [grip] });
       head = touchAt(10, head.x - 20, head.y);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [head] });
       await expect.poll(async () => (await cardBox(page)).left, { message: "the grip's end did not end the drag" }).toBe(start.left - 60);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     } else {
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [grip] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [head] });
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     }
     await expect.poll(async () => (await savedCamera()).length, { message: "the drag's end stored the card" }).toBeGreaterThan(0);
@@ -823,9 +825,21 @@ test("camera window: a second touch on the same head neither moves nor ends the 
   await shownAndSaved(page);
   await ownSaveLanded(page, c => c.pipVisible === true, "dark");
   const cdp = await context.newCDPSession(page);
-  const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
-  let a = touchAt(10, h.x + 60, h.y + h.height / 2);
-  let b = touchAt(20, h.x + 160, h.y + h.height / 2);
+  // both touches on the SAME element (the head's free area): the first
+  // gesture's listeners sit on the element its press began on — a second
+  // touch elsewhere would never reach them and prove nothing about the
+  // pointer filter
+  const spots = await page.evaluate(() => {
+    const head = document.querySelector(".cameraPip .pipDragHandle") as HTMLElement;
+    const r = head.getBoundingClientRect(), y = r.top + r.height / 2, out: number[] = [];
+    for (let x = r.left + 4; x < r.right - 4; x += 4) if (document.elementFromPoint(x, y) === head) out.push(x);
+    return { y, xs: out };
+  });
+  expect(spots.xs.length, "the head has a free area").toBeGreaterThan(20);
+  const ax = spots.xs[Math.floor(spots.xs.length / 4)]!, bx = spots.xs[Math.floor(spots.xs.length * 3 / 4)]!;
+  expect(bx - ax, "two touches apart on the same element").toBeGreaterThan(30);
+  let a = touchAt(10, ax, spots.y);
+  let b = touchAt(20, bx, spots.y);
   const start = await cardBox(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [a] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [a, b] });
@@ -833,7 +847,7 @@ test("camera window: a second touch on the same head neither moves nor ends the 
   await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [a, b] });
   await frames(page);
   expect(await cardBox(page), "the second touch moves nothing").toEqual(start);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [a] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [b] });
   a = touchAt(10, a.x - 50, a.y - 30);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [a] });
   await expect.poll(async () => (await cardBox(page)).left, { message: "the first drag still runs after the second ended" }).toBe(start.left - 50);
