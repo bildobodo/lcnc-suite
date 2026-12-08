@@ -1,0 +1,22 @@
+[23.18s] before: A {"open":true,"x":199,"y":102,"h":317} B {"open":true,"x":399,"y":109,"h":317} revs.camera 18
+[28.15s] A shows: Device reset
+[30.81s] after: A {"open":false} B {"open":true,"x":399,"y":109,"h":317} revs.camera 19
+[30.82s] OK   the reply came ok
+[30.82s] OK   a settings frame after it with a higher camera revision
+[30.82s] OK   A's card took the reset state (closed)
+[30.82s] OK   B keeps its own card
+
+WIRE A:
+   {"t":1664,"type":"settings_init","revCamera":17,"camera":{"pipX":390.5,"pipY":7,"pipHeight":317,"pipVisible":true}}
+   {"t":18297,"type":"sent save_settings camera","base_rev":17,"pipVisible":true,"pipX":190.5}
+   {"t":18300,"type":"reply save_settings","ok":true,"rev":18}
+   {"t":18410,"type":"settings_changed","revCamera":18,"camera":{"pipX":190.5,"pipY":0,"pipHeight":317,"pipVisible":true}}
+   {"t":23595,"type":"sent device_reset","device":"(own)"}
+   {"t":23600,"type":"reply device_reset","ok":true}
+   {"t":23636,"type":"settings_changed","revCamera":19,"camera":{"pipX":390.5,"pipY":7,"pipHeight":317,"pipVisible":false}}
+
+WIRE B:
+   {"t":3807,"type":"settings_init","revCamera":17,"camera":{"pipX":390.5,"pipY":7,"pipHeight":317,"pipVisible":true}}
+   {"t":18409,"type":"settings_changed","revCamera":18,"camera":{"pipX":190.5,"pipY":0,"pipHeight":317,"pipVisible":true}}
+   {"t":23635,"type":"settings_changed","revCamera":19,"camera":{"pipX":390.5,"pipY":7,"pipHeight":317,"pipVisible":false}}
+VERDICT: PASS

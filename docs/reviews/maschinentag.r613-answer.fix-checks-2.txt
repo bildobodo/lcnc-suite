@@ -1,0 +1,12 @@
+good: unit exit 0 ::  Tests 9 passed (9)
+good: e2e exit 0 ::  57 passed (2.8m) 
+R0-f7804b9d: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 8 passed (9)
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a reset held back under a gesture that began before it is dropped when the card goes away — never lef
+R0-f7804b9d: e2e exit 1 ::  1 failed  2 passed (9.8s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:734:1 › camera window: a lost pointer capture ends a held drag like a release; a later own reset still works 
+M1-owner-loss-keeps-reset: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 8 passed (9)
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a reset held back under a gesture that began before it is dropped when the card goes away — never lef
+M1-owner-loss-keeps-reset: e2e exit 0 ::  3 passed (10.7s) 
+final build 0

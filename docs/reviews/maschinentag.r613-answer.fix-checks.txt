@@ -1,0 +1,16 @@
+good: unit exit 0 ::  Tests 8 passed (8)
+good: e2e exit 0 ::  56 passed (2.8m) 
+R0-bce63be0: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 7 passed (8)
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a gesture whose card went away no longer blocks a later own reset; nothing of it is stored
+R0-bce63be0: e2e exit 1 ::  1 failed  1 passed (18.8s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:692:3 › camera window: a resize released after the unmount, focus lost leaves a later own reset working 
+M1-ended-does-nothing: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 7 passed (8)
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a gesture whose card went away no longer blocks a later own reset; nothing of it is stored
+M1-ended-does-nothing: e2e exit 1 ::  1 failed  1 passed (18.2s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:692:3 › camera window: a resize released after the unmount, focus lost leaves a later own reset working 
+final build 0
+ M src/CameraPip.vue
+ M src/cameraCard.test.ts
+ M src/cameraCard.ts
