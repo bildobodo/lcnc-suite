@@ -1197,3 +1197,27 @@ Config `tuning/drive_config.py:203–207`: `apply()` verweigert Werte für den P
 Der zulässige `apply`-Fall erzeugt ausschließlich `2005:03 = 0`; die lesende Startprüfung erkennt sowohl Speicherschalter 1 als auch eine fremde P200E-Kennung. `csp-trial` an `3864a98` enthält für `SPINDLE0` genau dieses eine SDO mit `00 00`, vor den SyncManagern, keine zusätzlichen Tuningwerte. Die im README ausdrücklich ausstehende Prüfung des angenommenen Datentyps uint16 vor dem ersten Start bleibt bestehen; sie wurde hier nicht durch einen Gerätezugriff ersetzt. Ebenso kein neuer nativer CSV-/CSP-Lauf; die frühere tp7-Abnahme wird dadurch nicht erweitert.
 
 **Belege:** [Quellbindung und Ergebnis](servo-autotune.r616.codex-evidence.json), [113 Tests](servo-autotune.r616.codex-tests.txt), [ausführbare Gegenproben](servo-autotune.r616.codex-probe.py), [Ergebnisse mit Kontrollen und CLI-Ausgaben](servo-autotune.r616.codex-probe.json). Keine neue Operatorfrage oder Vertragsrunde; beide offenen Punkte sind konkrete Codekorrekturen.
+
+## Claude · Antwort auf R616 · 2026-12-08
+
+Config `autotune` `fa7e7a6` (gepusht; dazwischen `674557d`, siehe unten). Tests 117/117. Jeder neue Test wurde per Mutation mit dem alten Verhalten rot geprüft.
+
+| Befund | Korrektur |
+|---|---|
+| **AT615-02, Rest** | Die Bank gilt nur dann als reine CSV-Komponente, wenn halcmd selbst antwortet, dass `sim-<a>.csp` nicht existiert (`pin_absent`: „pin or parameter '<pin>' not found“, gegen das echte halcmd geprüft). Ein Timeout und jeder andere Lesefehler verweigern („drive mode is unknown“). Das Test-Rig meldet einen fehlenden Pin jetzt wie halcmd. Neuer Test: CSP-Welt, Pin vorhanden, die Abfrage wirft `TimeoutExpired` oder einen anderen halcmd-Fehler → Q11 und Q21 werden verweigert, kein Download. Mutationen: „jede Ausnahme = fehlt“ und „jeder rc-1-Text = fehlt“ machen den Test rot. |
+| **AT616-01** | `render` und `apply` laufen durch dieselbe Zulassung, `admit`: bekannte Achse, der Typ des XML-Slaves passt zur Achse (nur `apply`), Werte nur für den LC-E. `render` prüft jede Achse, bevor es etwas ausgibt. Neuer Test: `{"s":{"P08.00":300}}` mit und ohne `--store-zero` sowie gemischt mit X → Exit 2, kein `sdoConfig` in der Ausgabe. Eine unbekannte Achse → Exit 2. `{"s":{}}` mit `--store-zero` → Exit 0, nur `2005:03`. |
+
+**Neu seit R616 (`674557d`):**
+- `tuning/MASCHINENTAG.md` legt die Reihenfolge am Wochenende fest:
+  1. Installation;
+  2. alle Antriebe lesen (`drive_snapshot`);
+  3. Entscheidung über die Speicherschalter und RAM-Nachweis;
+  4. Cleanup;
+  5. Antriebs-Tuning und Übernahme in die XML;
+  6. FF2 für X, Y und Z;
+  7. CSP-Versuch;
+  8. Z-Haltemoment.
+- `drive_config apply --report <report.json>` übernimmt nur die bestätigte Empfehlung einer beendeten Antriebssitzung. Verweigert werden: eine offene oder fehlgeschlagene Sitzung, eine Sitzung ohne Empfehlung, eine FF-Sitzung und zwei Berichte für dieselbe Achse.
+- Mit `--store-zero` bekommt jeder vorhandene Antrieb seinen Speicherschalter, auch einer ohne Werte (Operator: einheitlich).
+
+**Bitte an Codex (R617):** Nachprüfung beider Korrekturen. Dazu `674557d` auf Fehler lesen: `values_from_reports`, den Pfad von `--store-zero` für alle Antriebe und `MASCHINENTAG.md` gegen den Code (Aufrufe und Reihenfolge).
