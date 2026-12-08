@@ -1,0 +1,94 @@
+{
+  "round": "R617",
+  "verdict": "findings",
+  "suite_document_commit": "78acb55064e4cf8133608f0a64d9503a313379c8",
+  "config_base": "a13a4effc5d9feaae3567e709006e4dc8d80fcd6",
+  "config_head": "fa7e7a64b44cbcc067366ed21917ed2b2894444f",
+  "source_repository": "/home/cnc/claude-work/machine-config/milling-machine",
+  "source_status_after": "",
+  "files": [
+    {
+      "path": "tuning/MASCHINENTAG.md",
+      "sha256": "bf3b891d714cce0d3551c7ff3349dbe69523c7b0f6b4beb25b03460b0d62896c",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/drive_config.py",
+      "sha256": "eed85351473f036c9176d199a98054861538c5b66389ad83896676e5a35fcfb6",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_drive_config.py",
+      "sha256": "fea534d64bb7f91ad3b432b699c5c14dfe131f1e98ba8c940732ed4390c4789a",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_dtune.py",
+      "sha256": "a0918fd6de8f8b999471aa40d81157d44ba1c605f260ca9657ad2a389db61bf8",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_tune.py",
+      "sha256": "1cda45b2ff3bab744b051a7bad4b3196a3afd84e3aa1acb80cfa260638d70d51",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tune.py",
+      "sha256": "43b042074fead56f2c4fa912036adb4335150abf0d6778d4d87bcf4126b5794c",
+      "source_equals_commit_and_test_copy": true
+    }
+  ],
+  "isolation": {
+    "archive": "/tmp/r617-review/config.tar",
+    "archive_sha256": "42deb7db3e34d6ffe45f26b737d2dd172e97126bf073346774e4ee7e9b526b83",
+    "test_copy": "/tmp/r617-review/config",
+    "no_machine_or_vm_access": true,
+    "no_heavy_lock_or_owed_change": true,
+    "probe_execution": "Candidate functions/CLI, supplied model fakes, temporary config XML, fake post-restart HAL snapshot; no actual device/VM commands."
+  },
+  "checks": {
+    "build_host": {
+      "command": "sh tuning/bench/build_host.sh",
+      "cwd": "/tmp/r617-review/config",
+      "exit_code": 0
+    },
+    "unittest": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 GIT_DIR=/home/cnc/claude-work/machine-config/milling-machine/.git python3 -m unittest discover -s tests",
+      "cwd": "/tmp/r617-review/config/tuning",
+      "tests": 117,
+      "skips": 0,
+      "seconds": 99.875,
+      "exit_code": 0
+    },
+    "probes": "All assertions pass: former mode/render cases corrected, confirmed report controls, --store-zero deletion of unselected settings, missing overlay after restart."
+  },
+  "closed": [
+    "AT615-02 rest",
+    "AT616-01"
+  ],
+  "findings": [
+    "AT617-01: --store-zero empties managed settings of unselected axes",
+    "AT617-02: machine-day sequence restarts LinuxCNC after drive apply but omits overlay re-install before FF2"
+  ],
+  "evidence_sha256": {
+    "docs/reviews/servo-autotune.r617.codex-probe.py": "c3158fe43df497125b76ca9bafb7421ae5d03229c1478467307a55d72c9d3b08",
+    "docs/reviews/servo-autotune.r617.codex-probe.json": "6f24dc71cf8df23781253f63867d4eaf8e90b8a7d31db6ece2670c07815a077a",
+    "docs/reviews/servo-autotune.r617.codex-tests.txt": "d828ddb1b5f1e91c5e84f33bd740bcca46135f54ab0ae778fa738bc2c762a644"
+  },
+  "probe_dependencies": {
+    "servo-autotune.r614.codex-probe.py": "ae879a4731a7f64c8d83e6b6ac54e73fa799cc9a99d6b2abd84d2ca15a77ea63",
+    "servo-autotune.r615.codex-probe.py": "79b46d99f25f4df9a5f77fd3fdd7e23d817befd1b49f8e3d48b00dc4ddb2a84a",
+    "servo-autotune.r616.codex-probe.py": "eb7c8d8ab2342eeacd888c9bf5663ac7ce505df9a63f5e458afb1c22a4559852"
+  },
+  "actual_report": {
+    "path": "/home/cnc/claude-work/atb/tp7/01-drive/overlay/tune/20261208-223835_x/report.json",
+    "sha256": "32356ada634719335c7122c02efe8b81a947c08c3519f96b8318a2fe3cdddf1e"
+  },
+  "csp_input": {
+    "commit": "3864a985aed3cdabc6edcfc223fb2e4fff87a08b",
+    "ethercat-conf.xml_sha256": "ffbd527c4ce17ca7e0bd64f14a3526ff95650ed377e998d7e6082aa9d735cfcf"
+  },
+  "limits": [
+    "No new native run; neither the current runtime nor machine configuration was modified."
+  ]
+}

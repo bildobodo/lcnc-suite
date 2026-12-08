@@ -1,0 +1,478 @@
+{
+  "r616_bank_timeout": [
+    {
+      "model": "CSV",
+      "pin_present": true,
+      "actual_pin": "FALSE",
+      "timeout": false,
+      "program_Q": 21,
+      "admitted": false,
+      "refusal": "axis x runs CSV, this program tunes CSP",
+      "messages": [],
+      "downloads": []
+    },
+    {
+      "model": "CSV",
+      "pin_present": true,
+      "actual_pin": "FALSE",
+      "timeout": true,
+      "program_Q": 21,
+      "admitted": false,
+      "refusal": "sim-x.csp not readable (Command '['halcmd', 'getp', 'sim-x.csp']' timed out after 10 seconds): the drive mode is unknown",
+      "messages": [],
+      "downloads": []
+    },
+    {
+      "model": "CSP",
+      "pin_present": true,
+      "actual_pin": "TRUE",
+      "timeout": false,
+      "program_Q": 11,
+      "admitted": false,
+      "refusal": "axis x runs CSP, this program tunes CSV",
+      "messages": [],
+      "downloads": []
+    },
+    {
+      "model": "CSP",
+      "pin_present": true,
+      "actual_pin": "TRUE",
+      "timeout": true,
+      "program_Q": 11,
+      "admitted": false,
+      "refusal": "sim-x.csp not readable (Command '['halcmd', 'getp', 'sim-x.csp']' timed out after 10 seconds): the drive mode is unknown",
+      "messages": [],
+      "downloads": []
+    }
+  ],
+  "r616_config": {
+    "cli": [
+      {
+        "command": "render",
+        "values": {
+          "s": {}
+        },
+        "store_zero": false,
+        "exit": 0,
+        "output": [
+          "S (SPINDLE0):",
+          "      <!-- autotune drive values (tuning/drive_config.py) -->",
+          "      <!-- /autotune drive values -->"
+        ],
+        "xml_changed": false,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "apply",
+        "values": {
+          "s": {}
+        },
+        "store_zero": false,
+        "exit": 0,
+        "output": [
+          "wrote the start-up SDOs of S into /tmp/r616-config-l95motlh/ethercat-conf.xml"
+        ],
+        "xml_changed": true,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "render",
+        "values": {
+          "s": {}
+        },
+        "store_zero": true,
+        "exit": 0,
+        "output": [
+          "S (SPINDLE0):",
+          "      <!-- autotune drive values (tuning/drive_config.py) -->",
+          "      <sdoConfig idx=\"2005\" subIdx=\"03\"><sdoDataRaw data=\"00 00\"/></sdoConfig><!-- P200E 2005:03 store = 0 -->",
+          "      <!-- /autotune drive values -->"
+        ],
+        "xml_changed": false,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "apply",
+        "values": {
+          "s": {}
+        },
+        "store_zero": true,
+        "exit": 0,
+        "output": [
+          "wrote the start-up SDOs of S, X, Y, Z into /tmp/r616-config-l95motlh/ethercat-conf.xml"
+        ],
+        "xml_changed": true,
+        "expected_xml": "{(8197, 3): 0}"
+      },
+      {
+        "command": "render",
+        "values": {
+          "s": {
+            "P08.00": 300
+          }
+        },
+        "store_zero": false,
+        "exit": 2,
+        "output": [
+          "refused: slave SPINDLE0 (p200e) takes no values here, only its store switch"
+        ],
+        "xml_changed": false,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "apply",
+        "values": {
+          "s": {
+            "P08.00": 300
+          }
+        },
+        "store_zero": false,
+        "exit": 2,
+        "output": [
+          "refused: slave SPINDLE0 (p200e) takes no values here, only its store switch"
+        ],
+        "xml_changed": false,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "render",
+        "values": {
+          "s": {
+            "P08.00": 300
+          }
+        },
+        "store_zero": true,
+        "exit": 2,
+        "output": [
+          "refused: slave SPINDLE0 (p200e) takes no values here, only its store switch"
+        ],
+        "xml_changed": false,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "apply",
+        "values": {
+          "s": {
+            "P08.00": 300
+          }
+        },
+        "store_zero": true,
+        "exit": 2,
+        "output": [
+          "refused: slave SPINDLE0 (p200e) takes no values here, only its store switch"
+        ],
+        "xml_changed": false,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "render",
+        "values": {
+          "x": {
+            "P08.00": 300
+          }
+        },
+        "store_zero": false,
+        "exit": 0,
+        "output": [
+          "X (JOINT0_X):",
+          "      <!-- autotune drive values (tuning/drive_config.py) -->",
+          "      <sdoConfig idx=\"2008\" subIdx=\"01\"><sdoDataRaw data=\"2C 01\"/></sdoConfig><!-- P08.00 = 300 -->",
+          "      <!-- /autotune drive values -->"
+        ],
+        "xml_changed": false,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "apply",
+        "values": {
+          "x": {
+            "P08.00": 300
+          }
+        },
+        "store_zero": false,
+        "exit": 0,
+        "output": [
+          "wrote the start-up SDOs of X into /tmp/r616-config-l95motlh/ethercat-conf.xml"
+        ],
+        "xml_changed": true,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "render",
+        "values": {
+          "x": {
+            "P08.00": 300
+          }
+        },
+        "store_zero": true,
+        "exit": 0,
+        "output": [
+          "X (JOINT0_X):",
+          "      <!-- autotune drive values (tuning/drive_config.py) -->",
+          "      <sdoConfig idx=\"200C\" subIdx=\"0E\"><sdoDataRaw data=\"00 00\"/></sdoConfig><!-- P0C.13 = 0 -->",
+          "      <sdoConfig idx=\"2008\" subIdx=\"01\"><sdoDataRaw data=\"2C 01\"/></sdoConfig><!-- P08.00 = 300 -->",
+          "      <!-- /autotune drive values -->"
+        ],
+        "xml_changed": false,
+        "expected_xml": "{}"
+      },
+      {
+        "command": "apply",
+        "values": {
+          "x": {
+            "P08.00": 300
+          }
+        },
+        "store_zero": true,
+        "exit": 0,
+        "output": [
+          "wrote the start-up SDOs of X, Y, Z, S into /tmp/r616-config-l95motlh/ethercat-conf.xml"
+        ],
+        "xml_changed": true,
+        "expected_xml": "{(8197, 3): 0}"
+      }
+    ],
+    "check_control": [],
+    "check_store_one": [
+      "SPINDLE0: P200E 2005:03 store reads 1 — every start would store the values in EEPROM",
+      "SPINDLE0: ? 0x2005:03 reads 1, the XML gives 0"
+    ],
+    "check_foreign_device": [
+      "SPINDLE0 (position 1): not the spindle drive P200E"
+    ],
+    "csp_trial_spindle_sdos": [
+      {
+        "idx": "2005",
+        "sub": "03",
+        "data": "00 00"
+      }
+    ]
+  },
+  "store_zero_all": [
+    {
+      "source": "fa7e7a6",
+      "store_zero": false,
+      "input": "X values",
+      "exit": 0,
+      "before": {
+        "SPINDLE0": {},
+        "JOINT0_X": {},
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "after": {
+        "SPINDLE0": {},
+        "JOINT0_X": {
+          "2008:16": 500
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "removed_from_unselected": {
+        "SPINDLE0": {},
+        "JOINT1_Y": {},
+        "JOINT2_Z": {}
+      },
+      "messages": [
+        "wrote the start-up SDOs of X into /tmp/r617-config-ptqltma3/ethercat-conf.xml"
+      ]
+    },
+    {
+      "source": "fa7e7a6",
+      "store_zero": true,
+      "input": "X values",
+      "exit": 0,
+      "before": {
+        "SPINDLE0": {},
+        "JOINT0_X": {},
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "after": {
+        "SPINDLE0": {
+          "2005:03": 0
+        },
+        "JOINT0_X": {
+          "200C:0E": 0,
+          "2008:16": 500
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0
+        },
+        "JOINT2_Z": {
+          "200C:0E": 0
+        }
+      },
+      "removed_from_unselected": {
+        "SPINDLE0": {},
+        "JOINT1_Y": {
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "messages": [
+        "wrote the start-up SDOs of X, Y, Z, S into /tmp/r617-config-2ywstgj0/ethercat-conf.xml"
+      ]
+    },
+    {
+      "source": "fa7e7a6",
+      "store_zero": true,
+      "input": "actual tp7 report",
+      "exit": 0,
+      "before": {
+        "SPINDLE0": {},
+        "JOINT0_X": {},
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "after": {
+        "SPINDLE0": {
+          "2005:03": 0
+        },
+        "JOINT0_X": {
+          "200C:0E": 0,
+          "2008:01": 1872,
+          "2008:02": 3183,
+          "2008:10": 87,
+          "2008:15": 150,
+          "2008:16": 1000
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0
+        },
+        "JOINT2_Z": {
+          "200C:0E": 0
+        }
+      },
+      "removed_from_unselected": {
+        "SPINDLE0": {},
+        "JOINT1_Y": {
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "messages": [
+        "wrote the start-up SDOs of X, Y, Z, S into /tmp/r617-config-gu3j2aci/ethercat-conf.xml"
+      ]
+    },
+    {
+      "source": "3864a98",
+      "store_zero": true,
+      "input": "X values",
+      "exit": 0,
+      "before": {
+        "SPINDLE0": {
+          "2005:03": 0
+        },
+        "JOINT0_X": {
+          "200C:0E": 0,
+          "2008:14": 1000
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:14": 1000
+        },
+        "JOINT2_Z": {
+          "200C:0E": 0,
+          "2008:14": 1000
+        }
+      },
+      "after": {
+        "SPINDLE0": {
+          "2005:03": 0
+        },
+        "JOINT0_X": {
+          "200C:0E": 0,
+          "2008:16": 500
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0
+        },
+        "JOINT2_Z": {
+          "200C:0E": 0
+        }
+      },
+      "removed_from_unselected": {
+        "SPINDLE0": {},
+        "JOINT1_Y": {
+          "2008:14": 1000
+        },
+        "JOINT2_Z": {
+          "2008:14": 1000
+        }
+      },
+      "messages": [
+        "wrote the start-up SDOs of X, Y, Z, S into /tmp/r617-config-dmsf7u4_/ethercat-conf.xml"
+      ]
+    }
+  ],
+  "report_admission": [
+    {
+      "case": "valid",
+      "values": {
+        "x": {
+          "P08.00": 1872,
+          "P08.01": 3183,
+          "P08.15": 87,
+          "P08.20": 150,
+          "P08.21": 1000
+        }
+      },
+      "refusal": null
+    },
+    {
+      "case": "failed",
+      "values": null,
+      "refusal": "/tmp/r617-reports-g1223i5_/report.json is no finished drive tuning session"
+    },
+    {
+      "case": "running",
+      "values": null,
+      "refusal": "/tmp/r617-reports-g1223i5_/report.json is no finished drive tuning session"
+    },
+    {
+      "case": "no recommendation",
+      "values": null,
+      "refusal": "/tmp/r617-reports-g1223i5_/report.json has no confirmed set (nothing to enter)"
+    },
+    {
+      "case": "ff",
+      "values": null,
+      "refusal": "/tmp/r617-reports-g1223i5_/report.json is no finished drive tuning session"
+    },
+    {
+      "case": "duplicate",
+      "values": null,
+      "refusal": "two reports for axis x"
+    }
+  ],
+  "recipe_restart": {
+    "old_state_reports_installed": true,
+    "new_recording_refused": "servo thread changed since the install",
+    "note": "Plain post-restart thread vs previous overlay state; no actual HAL queried or changed."
+  }
+}

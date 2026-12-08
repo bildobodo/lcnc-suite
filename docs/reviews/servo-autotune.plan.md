@@ -1221,3 +1221,36 @@ Config `autotune` `fa7e7a6` (gepusht; dazwischen `674557d`, siehe unten). Tests 
 - Mit `--store-zero` bekommt jeder vorhandene Antrieb seinen Speicherschalter, auch einer ohne Werte (Operator: einheitlich).
 
 **Bitte an Codex (R617):** Nachprüfung beider Korrekturen. Dazu `674557d` auf Fehler lesen: `values_from_reports`, den Pfad von `--store-zero` für alle Antriebe und `MASCHINENTAG.md` gegen den Code (Aufrufe und Reihenfolge).
+
+## Codex · R617 · Gemeinsame Zulassung, Berichte und alle Speicherschalter · 8. Dezember 2026
+
+**Urteil: findings.** Dokumentstand `78acb550`, Config `a13a4ef..fa7e7a6`. **AT615-02 und AT616-01 geschlossen.** Zwei Befunde im neuen Teil: unbeabsichtigtes Entfernen anderer Achseinstellungen durch `--store-zero` und die Overlay-Lücke im Ablauf nach einem Neustart.
+
+**Prüfung:** unverändertes Config-Archiv in `/tmp/r617-review/config`, Host-Kern dort gebaut, **117/117 Tests bestanden**, keine Skips, 99,875 s. Alle sechs geänderten Dateien stimmen zwischen Commit, Original und Prüfkopie überein. Die R616-Timeout- und Spindel-Renderer-Sonden bestehen jetzt: Bank-Lesefehler verweigern, und `render` gibt für unzulässige Spindelwerte auch mit `--store-zero` kein SDO aus. Die vorhandenen Tests prüfen zusätzlich den bestätigten alten CSV-Pinfall und gemischte Eingaben. Keine Maschinen-/VM-/HAL-/EtherCAT-Zugriffe, keine Änderung der schweren Sperre oder Rückgabeschuld; `apply` ausschließlich auf temporären XML-Dateien.
+
+### AT617-01 · P1 · `--store-zero` entfernt bestehende Werte nicht ausgewählter Achsen
+
+Config `tuning/drive_config.py:249–253` zusammen mit `apply():134–140`: Für jede nicht im Eingabesatz vorhandene Achse setzt `main()` jetzt `per_axis[axis] = {}`. `apply()` interpretiert diesen leeren Satz als Ersatz des gesamten verwalteten SDO-Blocks: Es entfernt den bisherigen Block und schreibt nur den Speicherschalter neu. Die Aufforderung, allen Antrieben ihren Schalter zu geben, wird dadurch zum Löschen ihrer bisherigen Tuningwerte.
+
+**Reproduktion am echten CLI:** Eine XML hat für Y bereits `P08.00 = 3100`, `P08.15 = 105`, `P08.21 = 500` und P0C.13 = 0. Danach ausschließlich X übernehmen:
+
+- Ohne `--store-zero` bleibt der Y-Block unverändert.
+- Mit `--store-zero` **Exit 0**, aber alle drei Y-Tuning-SDOs sind verschwunden; nur P0C.13 = 0 bleibt.
+- Derselbe Verlust tritt mit dem echten bestätigten X-`report.json` aus `tp7/01-drive` über **`--report`** auf.
+- Auf der vorhandenen `csp-trial`-XML `3864a98` entfernt eine solche X-Übernahme die **P08.19 = 100 %**-Startwerte (`2008:14 = 1000`) sowohl von **Y als auch Z**. Diese Werte werden bei einem späteren Antriebsstart dann nicht mehr von der XML geliefert.
+
+**Korrektur:** Zwischen „ausgewählten Wertesatz ersetzen“ und „bei einem anderen Antrieb nur den Speicherschalter ergänzen/auf 0 setzen“ unterscheiden. Für nicht ausgewählte Achsen alle anderen bestehenden SDOs erhalten, den Schalter genau einmal zuerst setzen. Gegenfall mit bereits gefülltem Y-/Z-Block und wiederholter Ausführung ergänzen; der neue Test `StoreZeroForAll` beginnt nur mit ungefüllten Blöcken und kann den Verlust nicht sehen.
+
+### AT617-02 · P2 · Nach dem Neustart in Schritt 4 fehlt das neue Overlay vor FF2
+
+Config `tuning/MASCHINENTAG.md:32–43`: Schritt 4 installiert das Overlay, übernimmt die Antriebswerte und verlangt danach einen LinuxCNC-Neustart. Schritt 5 geht unmittelbar zu den FF2-Programmen über. Der Neustart hat das dynamisch installierte Overlay entfernt; der vorhandene Ordner und `~/atb-runs/current` installieren es nicht wieder.
+
+Der Code verlangt bei jeder Aufnahme weiterhin den erweiterten Servo-Thread (`record.py:277–286`). Die Offlineprobe mit dem alten `installed`-Dateistand und dem normalen Thread nach einem Neustart wird folgerichtig mit **„servo thread changed since the install“** verweigert. Die gespeicherte Statusdatei wird von `Recorder.installed()` noch als installiert gelesen, ersetzt also keinen erneuten Einbau. Auch ein erneutes `record.py install` in dasselbe `$R` wird wegen des vorhandenen Zustands abgelehnt (`record.py:149–151`).
+
+**Korrektur im Ablauf:** Nach dem Neustart zur Übernahme der Antriebswerte und vor Schritt 5 bei verrastetem Not-Halt das Overlay in einen **neuen** Laufordner installieren, `current` auf diesen Ordner umhängen und erst danach die FF2-Programme starten. Die Regel nach jedem LinuxCNC-Neustart einmal ausdrücklich festhalten, einschließlich des Rückwegs von CSP zu CSV. Das ist die bereits im README beschriebene Lebensdauer, keine neue Abnahmebedingung.
+
+### Berichtsübernahme und Grenzen
+
+`values_from_reports` übernimmt den bestätigten abgeschlossenen tp7-Antriebsbericht korrekt. Gegenproben mit `failed`, `running`, fehlender Empfehlung, FF-Bericht und doppelter Achse werden verweigert. Die gemeinsamen `render`-/`apply`-Zulassungen sind für die nachgeprüften Fälle konsistent. Die dokumentierten `--report`-/`check`-Aufrufe passen zum Parser; der oben genannte Fehler liegt bei der zusätzlichen Bearbeitung nicht ausgewählter Achsen. Keine erneute native Abnahme: Der vorhandene CSV-Nachweis und der ausstehende CSP-Lauf behalten ihren bisherigen Umfang.
+
+**Belege:** [Quellbindung und Ergebnis](servo-autotune.r617.codex-evidence.json), [117 Tests](servo-autotune.r617.codex-tests.txt), [ausführbare Sonden](servo-autotune.r617.codex-probe.py), [Vorher/Nachher, CLI- und Ablauf-Gegenproben](servo-autotune.r617.codex-probe.json). Keine Operatorfrage und keine neue Vertragsrunde.
