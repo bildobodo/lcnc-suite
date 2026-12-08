@@ -1,0 +1,25 @@
+
+Running 21 tests using 1 worker
+
+[1/21] [e2e] › e2e/camera.spec.ts:88:1 › closing the camera ends its request; opening it again is a new request
+[2/21] [e2e] › e2e/camera.spec.ts:108:1 › minimizing ends the stream; expanding opens a new request
+[3/21] [e2e] › e2e/camera.spec.ts:123:1 › a source outage shows the one line; frames again clear it
+[4/21] [e2e] › e2e/camera.spec.ts:135:1 › an image error retries with back-off, the local error before a streaming source
+[5/21] [e2e] › e2e/camera.spec.ts:154:1 › a duplicate open id is refused (409) and opened again with a new id
+[6/21] [e2e] › e2e/camera.spec.ts:165:1 › the server ends the stream after four pictures, no error: covered and opened again
+[7/21] [e2e] › e2e/camera.spec.ts:181:1 › a status asked before the booking says gone: no reopen once the picture shows
+[8/21] [e2e] › e2e/camera.spec.ts:197:1 › only the status hangs: the line says the status is unknown, the stream goes on
+[9/21] [e2e] › e2e/camera.spec.ts:210:1 › a late status answer after close and reopen is ignored
+[10/21] [e2e] › e2e/camera.spec.ts:228:1 › one viewer held: only it opens again, the other streams on; two pages never share an id
+[11/21] [e2e] › e2e/camera.spec.ts:259:1 › pagehide ends the request; a pageshow from the back-forward cache opens a new one
+[12/21] [e2e] › e2e/camera.spec.ts:273:1 › final states show their line and retry nothing; a stuck source that recovers opens afresh
+[13/21] [e2e] › e2e/camera.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[14/21] [e2e] › e2e/camera.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[15/21] [e2e] › e2e/camera.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[16/21] [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[17/21] [e2e] › e2e/camera.spec.ts:448:1 › camera window: an older state between the card's save and its reply never puts the card back
+[18/21] [e2e] › e2e/camera.spec.ts:496:1 › camera window: a newer state that came while the card's save was on its way survives an older frame after it
+[19/21] [e2e] › e2e/camera.spec.ts:551:1 › camera window: another writer's state below the card's own save never takes the card back
+[20/21] [e2e] › e2e/camera.spec.ts:606:1 › camera window: a later save from a second tab may return to the first tab's earlier layout
+[21/21] [e2e] › e2e/camera.spec.ts:669:1 › camera window: the card starts no native drag — the feed is not draggable, a dragstart is prevented
+  21 passed (1.4m)

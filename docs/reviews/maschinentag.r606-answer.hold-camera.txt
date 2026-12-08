@@ -1,0 +1,49 @@
+
+Running 26 tests using 1 worker
+
+[1/26] [e2e] › e2e/camera.spec.ts:88:1 › closing the camera ends its request; opening it again is a new request
+[2/26] [e2e] › e2e/camera.spec.ts:108:1 › minimizing ends the stream; expanding opens a new request
+[3/26] [e2e] › e2e/camera.spec.ts:123:1 › a source outage shows the one line; frames again clear it
+[4/26] [e2e] › e2e/camera.spec.ts:135:1 › an image error retries with back-off, the local error before a streaming source
+[5/26] [e2e] › e2e/camera.spec.ts:154:1 › a duplicate open id is refused (409) and opened again with a new id
+[6/26] [e2e] › e2e/camera.spec.ts:165:1 › the server ends the stream after four pictures, no error: covered and opened again
+[7/26] [e2e] › e2e/camera.spec.ts:181:1 › a status asked before the booking says gone: no reopen once the picture shows
+[8/26] [e2e] › e2e/camera.spec.ts:197:1 › only the status hangs: the line says the status is unknown, the stream goes on
+[9/26] [e2e] › e2e/camera.spec.ts:210:1 › a late status answer after close and reopen is ignored
+[10/26] [e2e] › e2e/camera.spec.ts:228:1 › one viewer held: only it opens again, the other streams on; two pages never share an id
+[11/26] [e2e] › e2e/camera.spec.ts:259:1 › pagehide ends the request; a pageshow from the back-forward cache opens a new one
+[12/26] [e2e] › e2e/camera.spec.ts:273:1 › final states show their line and retry nothing; a stuck source that recovers opens afresh
+[13/26] [e2e] › e2e/camera.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[14/26] [e2e] › e2e/camera.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[15/26] [e2e] › e2e/camera.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[16/26] [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[17/26] [e2e] › e2e/camera.spec.ts:448:1 › camera window: an older state between the card's save and its reply never puts the card back
+[18/26] [e2e] › e2e/camera.spec.ts:496:1 › camera window: a newer state that came while the card's save was on its way survives an older frame after it
+[19/26] [e2e] › e2e/camera.spec.ts:551:1 › camera window: another writer's state below the card's own save never takes the card back
+[20/26] [e2e] › e2e/camera.spec.ts:606:1 › camera window: a later save from a second tab may return to the first tab's earlier layout
+[21/26] [e2e] › e2e/camera.spec.ts:669:1 › camera window: the card starts no native drag — the feed is not draggable, a dragstart is prevented
+[22/26] [e2e] › e2e/hold-stall-mouse.spec.ts:104:1 › mouse: a tap sends nothing, a hold on a smooth page sends once
+[e2e] › e2e/hold-stall-mouse.spec.ts:104:1 › mouse: a tap sends nothing, a hold on a smooth page sends once
+hold-stall-mouse smooth: {"taps":[{"delivered":350.2000002861023,"fired":0,"hints":["Hold to activate"]}],"holds":[{"delivered":802.3000001907349,"fired":1,"hints":[]}]}
+
+[23/26] [e2e] › e2e/hold-stall-mouse.spec.ts:139:1 › mouse: a tap or a hold across a blocked page never fires
+[e2e] › e2e/hold-stall-mouse.spec.ts:139:1 › mouse: a tap or a hold across a blocked page never fires
+hold-stall-mouse block 0→540 ms, press 120 ms: [{"delivered":542.3999996185303,"block":{"from":21.299999713897705,"to":540},"hints":["Hold to activate"]}]
+
+hold-stall-mouse block 100→700 ms, press 250 ms: [{"delivered":700.8000001907349,"block":{"from":106.59999990463257,"to":700},"hints":["Hold to activate"]}]
+
+hold-stall-mouse block 100→700 ms, press 800 ms: [{"delivered":806.5,"block":{"from":108.09999990463257,"to":700},"hints":["Page delayed — hold again"]}]
+
+[24/26] [e2e] › e2e/hold-stall-mouse.spec.ts:168:1 › mouse: an ended press's step never fires a new short press (an abort, then a new press)
+[e2e] › e2e/hold-stall-mouse.spec.ts:168:1 › mouse: an ended press's step never fires a new short press (an abort, then a new press)
+hold-stall-mouse abort, then a new press: {"downs":[1831,2281],"ups":[1931,2395],"block":null,"hints":["Hold to activate"]}
+
+[25/26] [e2e] › e2e/hold-stall-mouse.spec.ts:200:1 › mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused
+[e2e] › e2e/hold-stall-mouse.spec.ts:200:1 › mouse: a hint already on screen is not the next press's — a silent whole press stays unexcused
+hold-stall-mouse stale hint: {"delivered":800,"fired":0,"hints":[]}
+
+[26/26] [e2e] › e2e/hold-stall-mouse.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/hold-stall-mouse.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+hold-stall-mouse F13: [{"press":1174.1000003814697,"blockEnd":100,"since":107.59999961853032,"holding":true,"hintsAtRead":[],"sentAtRead":[],"current":109.19999999999996,"startOffset":-1.6000003814697266,"duration":500,"hintsAfter":["Hold to activate"],"firedAfter":0}]
+
+  26 passed (1.7m)

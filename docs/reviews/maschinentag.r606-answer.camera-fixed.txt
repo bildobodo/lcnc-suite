@@ -1,0 +1,64 @@
+
+Running 54 tests using 1 worker
+
+[1/54] [e2e] › e2e/camera.spec.ts:88:1 › closing the camera ends its request; opening it again is a new request
+[2/54] [e2e] › e2e/camera.spec.ts:108:1 › minimizing ends the stream; expanding opens a new request
+[3/54] [e2e] › e2e/camera.spec.ts:123:1 › a source outage shows the one line; frames again clear it
+[4/54] [e2e] › e2e/camera.spec.ts:135:1 › an image error retries with back-off, the local error before a streaming source
+[5/54] [e2e] › e2e/camera.spec.ts:154:1 › a duplicate open id is refused (409) and opened again with a new id
+[6/54] [e2e] › e2e/camera.spec.ts:165:1 › the server ends the stream after four pictures, no error: covered and opened again
+[7/54] [e2e] › e2e/camera.spec.ts:181:1 › a status asked before the booking says gone: no reopen once the picture shows
+[8/54] [e2e] › e2e/camera.spec.ts:197:1 › only the status hangs: the line says the status is unknown, the stream goes on
+[9/54] [e2e] › e2e/camera.spec.ts:210:1 › a late status answer after close and reopen is ignored
+[10/54] [e2e] › e2e/camera.spec.ts:228:1 › one viewer held: only it opens again, the other streams on; two pages never share an id
+[11/54] [e2e] › e2e/camera.spec.ts:259:1 › pagehide ends the request; a pageshow from the back-forward cache opens a new one
+[12/54] [e2e] › e2e/camera.spec.ts:273:1 › final states show their line and retry nothing; a stuck source that recovers opens afresh
+[13/54] [e2e] › e2e/camera.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[14/54] [e2e] › e2e/camera.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[15/54] [e2e] › e2e/camera.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[16/54] [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[17/54] [e2e] › e2e/camera.spec.ts:448:1 › camera window: an older state between the card's save and its reply never puts the card back
+[18/54] [e2e] › e2e/camera.spec.ts:496:1 › camera window: a newer state that came while the card's save was on its way survives an older frame after it
+[19/54] [e2e] › e2e/camera.spec.ts:547:1 › camera window: a later save from a second tab may return to the first tab's earlier layout
+[20/54] [e2e] › e2e/camera.spec.ts:610:1 › camera window: the card starts no native drag — the feed is not draggable, a dragstart is prevented
+[21/54] [e2e] › e2e/r606-camera-order-control.spec.ts:88:1 › closing the camera ends its request; opening it again is a new request
+[22/54] [e2e] › e2e/r606-camera-order-control.spec.ts:108:1 › minimizing ends the stream; expanding opens a new request
+[23/54] [e2e] › e2e/r606-camera-order-control.spec.ts:123:1 › a source outage shows the one line; frames again clear it
+[24/54] [e2e] › e2e/r606-camera-order-control.spec.ts:135:1 › an image error retries with back-off, the local error before a streaming source
+[25/54] [e2e] › e2e/r606-camera-order-control.spec.ts:154:1 › a duplicate open id is refused (409) and opened again with a new id
+[26/54] [e2e] › e2e/r606-camera-order-control.spec.ts:165:1 › the server ends the stream after four pictures, no error: covered and opened again
+[27/54] [e2e] › e2e/r606-camera-order-control.spec.ts:181:1 › a status asked before the booking says gone: no reopen once the picture shows
+[28/54] [e2e] › e2e/r606-camera-order-control.spec.ts:197:1 › only the status hangs: the line says the status is unknown, the stream goes on
+[29/54] [e2e] › e2e/r606-camera-order-control.spec.ts:210:1 › a late status answer after close and reopen is ignored
+[30/54] [e2e] › e2e/r606-camera-order-control.spec.ts:228:1 › one viewer held: only it opens again, the other streams on; two pages never share an id
+[31/54] [e2e] › e2e/r606-camera-order-control.spec.ts:259:1 › pagehide ends the request; a pageshow from the back-forward cache opens a new one
+[32/54] [e2e] › e2e/r606-camera-order-control.spec.ts:273:1 › final states show their line and retry nothing; a stuck source that recovers opens afresh
+[33/54] [e2e] › e2e/r606-camera-order-control.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[34/54] [e2e] › e2e/r606-camera-order-control.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[35/54] [e2e] › e2e/r606-camera-order-control.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[36/54] [e2e] › e2e/r606-camera-order-control.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[37/54] [e2e] › e2e/r606-camera-order-control.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame
+[e2e] › e2e/r606-camera-order-control.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame
+R606_CAMERA_ORDER {"states":[{"rev":2,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":240,"pipVisible":true}},{"rev":4,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":180,"pipVisible":true}}],"bHeight":300,"finalHeight":180,"expectedForeign":180}
+
+[38/54] [e2e] › e2e/r606-camera-order.spec.ts:88:1 › closing the camera ends its request; opening it again is a new request
+[39/54] [e2e] › e2e/r606-camera-order.spec.ts:108:1 › minimizing ends the stream; expanding opens a new request
+[40/54] [e2e] › e2e/r606-camera-order.spec.ts:123:1 › a source outage shows the one line; frames again clear it
+[41/54] [e2e] › e2e/r606-camera-order.spec.ts:135:1 › an image error retries with back-off, the local error before a streaming source
+[42/54] [e2e] › e2e/r606-camera-order.spec.ts:154:1 › a duplicate open id is refused (409) and opened again with a new id
+[43/54] [e2e] › e2e/r606-camera-order.spec.ts:165:1 › the server ends the stream after four pictures, no error: covered and opened again
+[44/54] [e2e] › e2e/r606-camera-order.spec.ts:181:1 › a status asked before the booking says gone: no reopen once the picture shows
+[45/54] [e2e] › e2e/r606-camera-order.spec.ts:197:1 › only the status hangs: the line says the status is unknown, the stream goes on
+[46/54] [e2e] › e2e/r606-camera-order.spec.ts:210:1 › a late status answer after close and reopen is ignored
+[47/54] [e2e] › e2e/r606-camera-order.spec.ts:228:1 › one viewer held: only it opens again, the other streams on; two pages never share an id
+[48/54] [e2e] › e2e/r606-camera-order.spec.ts:259:1 › pagehide ends the request; a pageshow from the back-forward cache opens a new one
+[49/54] [e2e] › e2e/r606-camera-order.spec.ts:273:1 › final states show their line and retry nothing; a stuck source that recovers opens afresh
+[50/54] [e2e] › e2e/r606-camera-order.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[51/54] [e2e] › e2e/r606-camera-order.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[52/54] [e2e] › e2e/r606-camera-order.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[53/54] [e2e] › e2e/r606-camera-order.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[54/54] [e2e] › e2e/r606-camera-order.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame
+[e2e] › e2e/r606-camera-order.spec.ts:448:1 › R606: newer foreign state before own reply survives a later older frame
+R606_CAMERA_ORDER {"states":[{"rev":2,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":240,"pipVisible":true}},{"rev":4,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":180,"pipVisible":true}},{"rev":2,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":240,"pipVisible":true}}],"bHeight":300,"finalHeight":180,"expectedForeign":180}
+
+  54 passed (3.6m)

@@ -1,0 +1,75 @@
+
+Running 3 tests using 1 worker
+
+[1/3] [e2e] › e2e/r606p-latefire.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/r606p-latefire.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE attempt 1 sends [713.5]
+
+  1) [e2e] › e2e/r606p-latefire.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+
+    Error: the hold was gone at the read without a proven end (stalled or fired): [{"press":2404.3999996185303,"blockEnd":100,"since":535.5000003814698,"holding":false,"hintsAtRead":[],"sentAtRead":0,"current":null,"startOffset":null,"duration":null,"hintsAfter":[],"firedAfter":1}]
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      321 |     const stalled = (r.hintsAtRead ?? []).includes(STALL_HINT);
+      322 |     const firedBefore = r.sentAtRead === 1 && (r.since ?? 0) >= HOLD_FIRE_MS;
+    > 323 |     expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
+          |                                                                                                                                       ^
+      324 |     expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
+      325 |   }
+      326 |   console.log(`hold-stall-mouse F13: ${JSON.stringify(tried)}`);
+        at /home/cnc/lcnc-suite-cam2/lcnc-webui/e2e/r606p-latefire.spec.ts:323:135
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r606p-latefire-mouse-the-f-1badc-e-hold-s-true-progress-F13--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r606p-latefire-mouse-the-f-1badc-e-hold-s-true-progress-F13--e2e/error-context.md
+
+
+[2/3] [e2e] › e2e/r606p-latefirectl.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/r606p-latefirectl.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE attempt 1 sends [499.90000009536743]
+
+PROBE attempt 2 sends []
+
+hold-stall-mouse F13: [{"press":2493,"blockEnd":100,"since":528.0999999999999,"holding":false,"hintsAtRead":[],"sentAtRead":1,"current":null,"startOffset":null,"duration":null,"hintsAfter":[],"firedAfter":1},{"press":676.6000003814697,"blockEnd":100,"since":103.9999996185303,"holding":true,"hintsAtRead":[],"sentAtRead":0,"current":105.19999990463258,"startOffset":-1.200000286102295,"duration":500,"hintsAfter":["Hold to activate"],"firedAfter":0}]
+
+[3/3] [e2e] › e2e/r606p-latehint.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/r606p-latehint.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE late stall shown after the read
+
+PROBE attempt 1 sends []
+
+  2) [e2e] › e2e/r606p-latehint.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+
+    Error: the hold was gone at the read without a proven end (stalled or fired): [{"press":2309.4000000953674,"blockEnd":100,"since":107.39999990463275,"holding":false,"hintsAtRead":[],"sentAtRead":0,"current":null,"startOffset":null,"duration":null,"hintsAfter":["Page delayed — hold again"],"firedAfter":0}]
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      314 |     const stalled = (r.hintsAtRead ?? []).includes(STALL_HINT);
+      315 |     const firedBefore = r.sentAtRead === 1 && (r.since ?? 0) >= HOLD_FIRE_MS;
+    > 316 |     expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
+          |                                                                                                                                       ^
+      317 |     expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
+      318 |   }
+      319 |   console.log(`hold-stall-mouse F13: ${JSON.stringify(tried)}`);
+        at /home/cnc/lcnc-suite-cam2/lcnc-webui/e2e/r606p-latehint.spec.ts:316:135
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r606p-latehint-mouse-the-f-e745f-e-hold-s-true-progress-F13--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r606p-latehint-mouse-the-f-e745f-e-hold-s-true-progress-F13--e2e/error-context.md
+
+
+  2 failed
+    [e2e] › e2e/r606p-latefire.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+    [e2e] › e2e/r606p-latehint.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+  1 passed (14.4s)

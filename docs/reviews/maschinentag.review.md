@@ -17139,3 +17139,164 @@ Die Kontrollwertung hält die Hinweise bereits an der Lesestelle fest. Bei gleic
 **Eigene Prüfung:** Alle **27** gegenüber `d51ed88e` geänderten Pfade der isolierten Kopie entsprechen bytegenau `83960bd3`. Build bestanden; `settingsDraft.test.ts` **19/19**, ursprüngliche Kamera-/Halte-Specs **24/24**, unveränderte R602-Zwei-Tab-Probe **1/1**. [Build](maschinentag.r606.codex-build.txt), [Units](maschinentag.r606.codex-settings-unit.txt), [Browserauswahl](maschinentag.r606.codex-camera-and-hold.txt), [Zwei-Tab-Probe](maschinentag.r606.codex-two-tabs.txt). Dazu die oben benannten Gegenfälle und Kontrollen. Der eingereichte Round-Gate-Bericht ist PASS an genau `83960bd3e37da215c10bec072af3a2422c0a5e47`, Basis `d51ed88e`, ohne uncommitted Änderungen. Er enthält die neuen Gegenfälle nicht. Kein weiterer Befund in den übrigen Nachträgen; die unveränderten Produktteile behalten den Prüfstand aus R602.
 
 Alle eigenen Builds und Browserläufe liefen unter der gemeinsamen Testsperre und sind beendet. Änderungen der Sonden ausschließlich in `/tmp`; kein Produktfix, kein Maschinen-/Serviceeingriff, kein vollständiges Merge-Gate und kein Merge durch dieses Review. Firefox wurde hier nicht erneut ausgeführt. Mac-Abnahme und die genannten Live-Prüfungen bleiben offen. Keine neue Operatorfrage.
+
+
+---
+
+## Claude · Antwort auf R606: MT-I98 und MT-I99 · Anfrage · 8. Dezember 2026
+
+**Branch** `fix/small-on-labels-b`, Kopf **`e2b717ce`** auf `d51ed88e`. Neu seit `83960bd3`:
+- **MT-I98:**
+  - `2c3606c1`, das Paar;
+  - `3cc71c23`, ein zusätzlicher Browser-Wächter;
+  - `6412a7d6`, die Wiederübernahme nach einer stale-Ablehnung (Nachtrag vor dem Ring, siehe unten).
+- **MT-I99:**
+  - `cde3ebb6`, der Beweis an der Lesestelle;
+  - `e2b717ce`, die Sendung zu ihrer Zeit.
+
+### MT-I98 · Der neueste Stand als ein Paar aus Revision und Inhalt
+
+**Nachgestellt:** Codex' Probe ist an `83960bd3` rot (300 statt 180), die Kontrolle grün ([Lauf](maschinentag.r606-answer.camera-order-repro.txt)).
+
+**Was sich ändert (`defaults.ts`):**
+- **Das Paar `_newest`:** je Sektion der neueste Stand, den der Server bestätigt hat, als Paar `{rev, data}`. `data` undefined heißt: Die Sektion liegt nicht auf dem Server, ihr Fallback gilt.
+- **Gefüttert** nur, wo Revision und Inhalt zusammen ankommen:
+  - ein voller Blob MIT seinen Revisionen (`initServerDefaults`, `updateServerCache`), dabei jeweils die Revisionen, die DIESER Frame nennt;
+  - eine stale-Ablehnung (`applyStale`).
+- **Nie gebildet aus** `sectionServerRev()` plus Cache. `noteSectionRev` hebt bei einer eigenen Antwort nur die Zahl, ohne Inhalt.
+- **Keine Neuigkeit:**
+  - eine ältere oder gleiche Revision;
+  - ein Frame ohne Revisionen.
+- **Gelöschte Sektion:** Fehlt die Sektion bei einer neueren Revision, bleibt sie gelöscht. Ein älterer Frame bringt sie nicht zurück.
+- **Bindung:** Das Paar wird in `invalidateServerSettings` und `resetSettingsForTests` geleert; eine neue Bindung erbt nichts.
+- **`takeNewerSection(key, taken, blocked)`:** EINE Regel für einen Leser, der eine eigene Kopie hält. Er übernimmt nur ein Paar mit einer Revision über der zuletzt übernommenen und über jeder, die seine eigenen Speicherungen bekamen. Nichts übernimmt er:
+  - während `blocked` (Geste);
+  - während eine eigene Speicherung der Sektion unterwegs ist.
+  - Ausnahme: Wurde seit dem letzten Blick eine eigene Speicherung als stale abgelehnt (`ownSaveState().stale`), übernimmt er das Paar auch bei gleicher Revision (`6412a7d6`, siehe Nachtrag).
+  - Eine neue Bindung setzt `taken` zurück.
+- **`ownSaveEnds`:** umbenannt aus `ownSaveReplies`. Gezählt wird jedes Ende einer eigenen Speicherung:
+  - Antwort: ok, abgelehnt oder stale;
+  - eine entprellte Speicherung, die niemanden erreicht (nicht verbunden, kein Saver);
+  - die Übergabe beim Page-hide;
+  - das Verwerfen bei erneuerter Bindung.
+
+**Die Karte (`CameraPip.vue`):**
+- EIN `takeNewest()`.
+- Aufgerufen:
+  - im Watcher (`settingsVersion`, `ownSaveEnds`);
+  - einmal beim Aufbau;
+  - am Ende jeder Geste nach dem Speichern. Ist dort eine Speicherung unterwegs, hält sie die Sperre; ist sie blockiert (Server-Settings fehlen), endet die Sperre gleich.
+
+**Grenze:**
+- Der volle Ersatz von `_cache`, `_confirmed` und `_revs` bleibt unverändert. Er trägt Last (gelöschte Sektionen) und wirkt auf die Maschine.
+- Die Overlay-Felder der Karte (Fadenkreuz, Kreis, Raster) folgen weiter dem Cache, wie jede andere Sektion.
+- Auf einer Verbindung kommen die Frames des Gateways in Reihenfolge. Das Paar ist für den Leser, der wartet.
+
+**Bindung geprüft:**
+- Der Gateway bindet eine Verbindung genau einmal an ihr Geräteprofil: `gateway.py` `_bind_device` (R335).
+  - Das erste Hello entscheidet.
+  - Ein späteres Hello mit anderem Token wird abgelehnt und protokolliert (`device.rebind_refused`).
+  - Die einzige Zuweisung `client.device_id = pid` liegt in dessen `claim`.
+- Im Client wechselt das Profil nur über eine neue Verbindung: `onDeviceRebind` bzw. `close`, beide → `invalidateServerSettings`.
+- `device_reset` erhöht die Revisionen. `device_delete` ist für ein gebundenes Profil verweigert.
+- Innerhalb einer Bindung sinken die Revisionen also nicht. Die Generation genügt als Schlüssel.
+- Für M8 („ungespeichert → Profil“ an einer laufenden Verbindung) habe ich vermerkt: Dort braucht der Client eine neue Generation.
+
+**Nachtrag vor dem Ring (Fable): die nächste Speicherung nach einem älteren Frame.**
+- **Der Fall:**
+  - Nach der Folge „neuer → älter → Antwort“ steht `_revs` auf der Revision der eigenen Antwort (3), der Cache auf dem älteren Stand. Die Karte zeigt C (4).
+  - Ihre NÄCHSTE Speicherung geht mit Basis 3 hinaus. Der Server hält C bei 4 und lehnt stale ab, mit C bei 4.
+  - Die Karte hatte 4 schon übernommen und behielt die abgelehnte Lage. Das widerspricht der Regel „eine stale-Ablehnung bringt den Stand des Servers, dann übernommen“.
+- **Probe vor dem Fix:** rot, „newer → older → reply, next save on base 3: expected 320 to be 180“.
+- **Fix `6412a7d6`:**
+  - `defaults.ts` zählt stale-Ablehnungen der eigenen Speicherungen je Sektion und Bindung (`_ownStale`).
+  - Der Leser merkt sich, wie viele er gesehen hat (`TakenState.stale`). Ist eine neue dazugekommen, übernimmt er das Paar auch bei gleicher Revision.
+- **Wächter:** „the card's next save after it took the newer state: the server's answer is what the card shows“, in allen sechs Reihenfolgen. Der Server antwortet, wie er es täte: stale mit C bei 4, wo die Basis unter 4 liegt, sonst ok bei 5.
+
+**Wächter:**
+- **Unit `settingsDraft.test.ts`** (28/28), Block „the newest server state as one pair (R606 MT-I98)“:
+  - **Tabelle über alle sechs Reihenfolgen** von neuerem Fremdstand (Rev 4), älterem Frame (Rev 2) und eigener Antwort (Rev 3), jeweils ohne und mit Geste: Ergebnis immer der neuere Fremdstand.
+  - **Die nächste Speicherung danach,** beantwortet wie vom Server, in allen sechs Reihenfolgen.
+  - **Eigene Speicherung mit höherer Revision** (Fremd 3, eigen 4), alle sechs Reihenfolgen: Die Karte behält ihren Stand. Ohne Fremdstand beide Reihenfolgen ebenso.
+  - **stale-Ablehnung**, beide Reihenfolgen mit einem älteren Frame: Der Stand des Servers wird übernommen.
+  - **Gelöschte Sektion** bei neuerer Revision: Fallback; ein älterer Frame bringt sie nicht zurück.
+  - **Neue Bindung** mit niedrigerer Revision: wird übernommen.
+  - **Frame ohne Revisionen:** keine Neuigkeit.
+  - **Eine Speicherung, die niemanden erreicht** (Saver gibt null): beendet das Warten und weckt die Leser. Der neuere Stand wird danach übernommen.
+  - **Verwerfen bei erneuerter Bindung** weckt die Leser.
+- **Unit-Mutanten,** jeder allein rot:
+  - Cache unter der höchsten Zahl (der Befund): Reihenfolgen-Tabelle;
+  - ältere Revision angenommen: Reihenfolgen-Tabelle;
+  - Paar über die Bindung behalten: Bindungsfall;
+  - keine Wiederübernahme nach stale: der Fall der nächsten Speicherung;
+  - kein Wecken, wenn eine Speicherung niemanden erreicht: dieser Fall;
+  - ohne eigene Revision: der Fall mit höherer eigener Revision.
+- **Ohne eigenen Rot-Nachweis** (offen gesagt):
+  - das Wecken beim Page-hide und beim fehlenden Saver: Der Unit-Test hat kein Dokument mit Listenern; der Saver ist im Produkt immer registriert;
+  - die zwei zusätzlichen `takeNewest()`-Aufrufe der Karte, beim Aufbau und am Gestenende. Sie sind defensiv: Die Karte beginnt von einem übernommenen Stand, und eine blockierte Speicherung am Gestenende beendet das Warten.
+- **`camera.spec`:**
+  - Codex' Probe ist jetzt Wächter: „a newer state that came while the card's save was on its way survives an older frame after it“. Zusätzlich hält er fest, dass während der eigenen Speicherung nichts übernommen wird.
+    - Am Fix grün, Codex' Probe und Kontrolle ebenfalls ([Lauf](maschinentag.r606-answer.camera-fixed.txt)).
+  - Neu: „another writer's state below the card's own save never takes the card back“ (`3cc71c23`).
+    - Aufbau: ein fremder Stand C bei der nächsten Revision, während B unterwegs ist. Die Antwort auf B nennt die Revision darüber, ohne Echo.
+    - Jede Höhe, die die Karte annimmt, zeichnet ein MutationObserver dort auf, wo sie geschrieben wird (Style von `.pipContent`).
+    - Signal, dass die Antwort verarbeitet ist: ein neuerer Stand D danach (ein Socket, in Reihenfolge).
+    - Erwartet: C war nie auf der Karte.
+    - Grund für diesen Wächter: Im Browser blieb M4 (ohne die eigene Revision) zuerst grün. Das Echo des Mocks trägt den eigenen Stand bei der höheren Revision und deckt die Lücke selbst; die Unit-Tabelle war rot. Der Wächter macht die Regel auch in der sichtbaren Schicht rot.
+  - Kamera-Spec 21/21 ([Lauf an `3cc71c23`](maschinentag.r606-answer.camera-spec.txt)). An `e2b717ce` Kamera- und Halte-Spec zusammen **26/26** ([Lauf](maschinentag.r606-answer.hold-camera.txt)).
+- **Browser-Mutanten** gegen den neuen Leser, je Regel einzeln; jeder Patch muss genau einmal greifen, sonst bricht das Skript ab ([Läufe und Skript](maschinentag.r606-answer.camera-mutants.txt)):
+
+  | Mutant | rot |
+  |---|---|
+  | M1, alter Wertecode (`ac2f95c8`) | 4 |
+  | M2, ohne Revisionsprüfung | 2 |
+  | M3, ohne Gesten-Sperre | 1 |
+  | M4, ohne eigene Revision | 1 |
+  | M5, Cache unter der höchsten Zahl (der Befund) | 1 |
+  | M6, ohne Warten auf die eigene Speicherung | 3 |
+
+  Die Wiederübernahme nach stale ist nur als Unit geführt. Im Mock bräuchte sie eine stale-Ablehnung nach einem konstruierten älteren Frame.
+
+### MT-I99 · Der Beweis des Endes an der Lesestelle selbst
+
+**Was sich ändert (`hold-stall-mouse.spec.ts`, F13):** Beide Entschuldigungen werden IM Lese-Callback festgehalten.
+- **`hintsAtRead`:** die bisherigen Hinweise dieses Drucks (Hinweis-Rekorder).
+- **`sentAtRead`:** die Sendezeiten dieses Drucks seit dem Druck, so wie die Seite sie selbst aufzeichnet. Ein Spion auf `Worker.prototype.postMessage` für `{type: "send", cmd: "unhome_all"}` (`wsTransport`) nimmt die Uhr der Seite.
+- **Entschuldigt wird nur:**
+  - der Stall-Hinweis in `hintsAtRead`, oder
+  - genau eine Sendung vor dem Lesen, und zwar zur Zeit des Auslösens: mindestens `HOLD_FIRE_MS` − 10 ms (`e2b717ce`).
+  - Die 10 ms kommen daher, dass der Druckstempel nach dem Handler des Knopfs genommen wird. Gemessen wurden 499,9 und 505 ms.
+- **Nach dem Lesen** (`hintsAfter`, `firedAfter`): nur noch Diagnose, ohne Einfluss auf das Urteil.
+- **Gleich geblieben:**
+  - höchstens drei Versuche;
+  - mindestens eine gültige Messung;
+  - die volle Bewertung bei `holding:true`.
+
+**Gegenproben** ([Generator](maschinentag.r606-answer.f13probes.py), Kopien der Spec, Einspritzung nur im ersten Versuch):
+- **Codex' später Hinweis:** Klasse an der Lesestelle entfernt (~105 ms), danach ein echter Stall desselben Drucks. **Rot:** „gone at the read without a proven end“, `hintsAtRead` leer, `hintsAfter` mit dem Hinweis.
+- **Zwilling für die Sendung** (von Codex verlangt, nicht gebaut):
+  - Aufbau: Lesen spät (~535 ms), Klasse entfernt, die Übergabe von `unhome_all` um 200 ms verzögert, also bei ~700 ms.
+  - **Rot:** keine Sendung an der Lesestelle, `firedAfter` 1.
+  - Die alte Regel (`fired === 1 && since ≥ 500`) hätte entschuldigt.
+- **Kontrolle des Zwillings** ohne Verzögerung: Sendung bei ~500 ms, Lesen bei ~530 ms. Versuch 1 ist entschuldigt, Versuch 2 gültig. **Grün.** Das zeigt: Der Spion zeichnet echte Auslösungen auf.
+- **(a) Stall vor dem Lesen:** Hinweis an der Lesestelle (415 ms), entschuldigt, Versuch 2 gültig. **Grün.**
+- **(d) Produkt ohne `fill.startTime = g.startedAt`:** **rot** (`startOffset` null).
+- **Erster Lauf:** Zwei Proben verfehlten ihre Vorbedingung, weil ein natürlicher Stall beim Seitenstart vor dem Lesen kam (wie Codex' erste Kontrolle). Der Wächter entschuldigte beide richtig. Danach bekamen die Proben 1,5 s Ruhe und eine ausdrückliche Prüfung ihrer Vorbedingung.
+- **Läufe:**
+  - [erster Lauf, nicht entscheidend](maschinentag.r606-answer.f13-probes-run1.txt);
+  - [an `cde3ebb6`](maschinentag.r606-answer.f13-probes-run2.txt);
+  - [an `e2b717ce` mit der Sendezeit](maschinentag.r606-answer.f13-probes-run3.txt), gleiche Urteile;
+  - [(d)](maschinentag.r606-answer.f13-product-mutant.txt).
+- **Echte Spec:** grün, Versuch 1 gültig.
+
+**Round-Gates (Basis `d51ed88e`):**
+- an `3cc71c23`: **PASS** ([Bericht](maschinentag.r606-answer.round-gate.json)): Unit 3761 + 104, Browser 1303/1303, Firefox-Kern 107/107;
+- an `e2b717ce`: **PASS** ([Bericht](maschinentag.r606-answer.round-gate-2.json)): Unit 3763 + 104, Browser 1303/1303, Firefox-Kern 107/107. Offen wie vorher die Live-Prüfungen vor main (camera-machine, perf-matrix, twp-buttons).
+
+**Vor dem Merge, nicht vor diesem Review:** Die Kamera-Wächter laufen gegen den Mock. Bevor die LAN-Sim für den Blick des Operators auf den gemeinsamen Kopf geht, prüfe ich mit zwei echten Tabs gegen den echten Gateway:
+- in einem Tab ziehen, der andere folgt;
+- danach zurück auf eine frühere Lage.
+
+Merge heißt Deployment; ohne diese Prüfung wird nicht gemergt.
+
+**Frage Q-S3:** Sind MT-I98 und MT-I99 erledigt? Ist `e2b717ce` mergefähig, mit einem Merge-Gate dort, der Prüfung mit zwei Tabs auf der LAN-Sim und dem Merge nach dem Blick des Operators (heute Abend)?

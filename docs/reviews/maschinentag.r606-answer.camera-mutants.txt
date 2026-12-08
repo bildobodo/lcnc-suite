@@ -1,0 +1,60 @@
+# R606 answer: camera mutants against the new reader (mut-cam2.sh below), each rebuilt, camera.spec layout guards
+M1-old-values: exit 1 ::  4 failed  1 passed (40.7s) 
+   red: [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back 
+   red: [e2e] › e2e/camera.spec.ts:496:1 › camera window: a newer state that came while the card's save was on its way survives an older frame after it 
+   red: [e2e] › e2e/camera.spec.ts:551:1 › camera window: another writer's state below the card's own save never takes the card back 
+   red: [e2e] › e2e/camera.spec.ts:606:1 › camera window: a later save from a second tab may return to the first tab's earlier layout 
+M2-no-rev-check: exit 1 ::  2 failed  3 passed (21.1s) 
+   red: [e2e] › e2e/camera.spec.ts:448:1 › camera window: an older state between the card's save and its reply never puts the card back 
+   red: [e2e] › e2e/camera.spec.ts:551:1 › camera window: another writer's state below the card's own save never takes the card back 
+M3-no-gesture: exit 1 ::  1 failed  4 passed (20.6s) 
+   red: [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back 
+M4-no-own-rev: exit 1 ::  1 failed  4 passed (20.1s) 
+   red: [e2e] › e2e/camera.spec.ts:551:1 › camera window: another writer's state below the card's own save never takes the card back 
+M5-cache-highest-number: exit 1 ::  1 failed  4 passed (29.5s) 
+   red: [e2e] › e2e/camera.spec.ts:496:1 › camera window: a newer state that came while the card's save was on its way survives an older frame after it 
+M6-no-inflight: exit 1 ::  3 failed  2 passed (20.1s) 
+   red: [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back 
+   red: [e2e] › e2e/camera.spec.ts:496:1 › camera window: a newer state that came while the card's save was on its way survives an older frame after it 
+   red: [e2e] › e2e/camera.spec.ts:551:1 › camera window: another writer's state below the card's own save never takes the card back 
+final build exit 0
+
+# --- the script ---
+#!/bin/bash
+# R606 camera mutants: each removes one rule of takeNewerSection / the card,
+# rebuilds, runs the layout guards of camera.spec. A patch that does not apply
+# stops the script (never a silently unmutated "mutant").
+cd /home/cnc/lcnc-suite-cam2/lcnc-webui || exit 9
+SP=/tmp/claude-1000/-home-cnc-lcnc-suite/43040f88-3607-41a3-a5fe-dc80019b2257/scratchpad
+D=src/defaults.ts; C=src/CameraPip.vue
+cp "$D" "$SP/defaults.ts.m2good"; cp "$C" "$SP/CameraPip.vue.m2good"
+restore() { cp "$SP/defaults.ts.m2good" "$D"; cp "$SP/CameraPip.vue.m2good" "$C"; }
+patch() {  # file, old, new — exactly one occurrence or stop
+  python3 -I -c 'import sys; p,o,n=sys.argv[1:4]; s=open(p).read(); c=s.count(o)
+if c!=1: sys.exit("PATCH DID NOT APPLY (%d): %s" % (c, o[:60]))
+open(p,"w").write(s.replace(o,n))' "$1" "$2" "$3" || { restore; echo "STOP"; exit 8; }
+}
+run() {
+  name=$1
+  npm run build > "$SP/mut2-$name.build.txt" 2>&1 || { echo "$name: BUILD FAIL"; restore; return; }
+  CI=1 LCNC_E2E_WORKERS=1 npx playwright test e2e/camera.spec.ts --project=e2e --workers=1 --reporter=line --trace=off \
+    -g "camera window: a l|camera window: an older|camera window: a newer|camera window: another writer" > "$SP/mut2-$name.txt" 2>&1
+  echo "$name: exit $? :: $(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "$SP/mut2-$name.txt" | grep -E '^ +[0-9]+ (passed|failed)' | tr -s ' ' | tr '\n' ' ')"
+  sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "$SP/mut2-$name.txt" | grep -E "^ +\[e2e\] › .*camera window" | sed 's/^ */   red: /' | cut -c1-160
+  restore
+}
+# M1: the old value rule (the package head before R602)
+git show ac2f95c8:lcnc-webui/src/CameraPip.vue > "$C"; run M1-old-values
+# M2: no revision check
+patch "$D" "  if (!n || n.rev <= taken.rev) return null;" "  if (!n) return null;"; run M2-no-rev-check
+# M3: no gesture check
+patch "$D" "  if (!serverSettingsReady.value || blocked) return null;" "  if (!serverSettingsReady.value || (blocked && false)) return null;"; run M3-no-gesture
+# M4: the own saves' revisions not counted
+patch "$D" "  taken.rev = Math.max(taken.rev, own.rev);" "  void own.rev;"; run M4-no-own-rev
+# M5: the cache under the highest number (R606 MT-I98)
+patch "$D" "  const n = _newest.get(key);" "  const n = { rev: _revs[key] ?? 0, data: readAll()[key] };"; run M5-cache-highest-number
+# M6: no wait while the own save is on its way
+patch "$D" "  if (own.inFlight) return null;" "  void own.inFlight;"; run M6-no-inflight
+restore
+npm run build > "$SP/mut2-final.build.txt" 2>&1; echo "final build exit $?"
+git status --short src/

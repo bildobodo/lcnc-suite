@@ -1,0 +1,60 @@
+
+Running 5 tests using 1 worker
+
+[1/5] [e2e] › e2e/hold-stall-mouse.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/hold-stall-mouse.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+hold-stall-mouse F13: [{"press":857.7000002861023,"blockEnd":100,"since":114.2999997138977,"holding":true,"hintsAtRead":[],"sentAtRead":0,"current":117.2999997138977,"startOffset":-3,"duration":500,"hintsAfter":["Page delayed — hold again"],"firedAfter":0}]
+
+[2/5] [e2e] › e2e/r606p-latefire.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/r606p-latefire.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE attempt 1 sends []
+
+PROBE attempt 2 sends []
+
+hold-stall-mouse F13: [{"press":825.9000000953674,"blockEnd":100,"since":542.9999999046327,"holding":false,"hintsAtRead":["Page delayed — hold again"],"sentAtRead":0,"current":null,"startOffset":null,"duration":null,"hintsAfter":["Page delayed — hold again"],"firedAfter":0},{"press":983.8000001907349,"blockEnd":100,"since":387.5999998092652,"holding":true,"hintsAtRead":[],"sentAtRead":0,"current":388.8000000953674,"startOffset":-1.200000286102295,"duration":500,"hintsAfter":["Page delayed — hold again"],"firedAfter":0}]
+
+[3/5] [e2e] › e2e/r606p-latefirectl.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/r606p-latefirectl.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE attempt 1 sends [505.09999990463257]
+
+PROBE attempt 2 sends []
+
+hold-stall-mouse F13: [{"press":1125.7000002861023,"blockEnd":100,"since":533.1999997138978,"holding":false,"hintsAtRead":[],"sentAtRead":1,"current":null,"startOffset":null,"duration":null,"hintsAfter":[],"firedAfter":1},{"press":932.0999999046326,"blockEnd":100,"since":106.30000009536752,"holding":true,"hintsAtRead":[],"sentAtRead":0,"current":107.89999999999999,"startOffset":-1.5999999046325684,"duration":500,"hintsAfter":["Hold to activate"],"firedAfter":0}]
+
+[4/5] [e2e] › e2e/r606p-latehint.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+  1) [e2e] › e2e/r606p-latehint.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+
+    Error: PROBE: no stall hint before the later stall
+
+    expect(received).not.toContain(expected) // indexOf
+
+    Expected value: not "Page delayed — hold again"
+    Received array:     ["Page delayed — hold again"]
+
+      299 |     await expect.poll(() => page.evaluate(() => (window as unknown as { __f13: F13 }).__f13.since ?? null)).not.toBeNull();
+      300 |     if (attempt === 1) {
+    > 301 |       expect(await readHints(page), "PROBE: no stall hint before the later stall").not.toContain(STALL_HINT);
+          |                                                                                        ^
+      302 |       expect(await page.evaluate(() => (window as unknown as { __f13Sends: number[] }).__f13Sends.length), "PROBE: nothing sent before").toBe(0);
+      303 |       await page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 300) { /* probe */ } });
+      304 |       await expect(page.locator("[data-btn-hint]")).toHaveText(STALL_HINT);
+        at /home/cnc/lcnc-suite-cam2/lcnc-webui/e2e/r606p-latehint.spec.ts:301:88
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r606p-latehint-mouse-the-f-e745f-e-hold-s-true-progress-F13--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r606p-latehint-mouse-the-f-e745f-e-hold-s-true-progress-F13--e2e/error-context.md
+
+
+[5/5] [e2e] › e2e/r606p-stallfirst.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/r606p-stallfirst.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE attempt 1 sends []
+
+PROBE attempt 2 sends []
+
+hold-stall-mouse F13: [{"press":875.3999996185303,"blockEnd":100,"since":415.0000003814698,"holding":false,"hintsAtRead":["Page delayed — hold again"],"sentAtRead":0,"current":null,"startOffset":null,"duration":null,"hintsAfter":["Page delayed — hold again"],"firedAfter":0},{"press":973.3000001907349,"blockEnd":100,"since":115.19999980926514,"holding":true,"hintsAtRead":[],"sentAtRead":0,"current":116.69999980926515,"startOffset":-1.5,"duration":500,"hintsAfter":["Hold to activate"],"firedAfter":0}]
+
+  1 failed
+    [e2e] › e2e/r606p-latehint.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+  4 passed (16.4s)

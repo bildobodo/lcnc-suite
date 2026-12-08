@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+[1/1] [e2e] › e2e/hold-stall-mouse.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[e2e] › e2e/hold-stall-mouse.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+hold-stall-mouse F13: [{"press":1234.5,"blockEnd":100,"since":120.29999999999995,"holding":true,"hintsAtRead":[],"sentAtRead":0,"current":0,"startOffset":null,"duration":500,"hintsAfter":["Hold to activate"],"firedAfter":0}]
+
+  1) [e2e] › e2e/hold-stall-mouse.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+
+    Error: the fill has a start time by now: [{"press":1234.5,"blockEnd":100,"since":120.29999999999995,"holding":true,"hintsAtRead":[],"sentAtRead":0,"current":0,"startOffset":null,"duration":500,"hintsAfter":["Hold to activate"],"firedAfter":0}]
+
+    expect(received).not.toBeNull()
+
+    Received: null
+
+      309 |   expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(tried)}`).toBeGreaterThanOrEqual(100);
+      310 |   expect(f.current, `the fill is running: ${JSON.stringify(tried)}`).not.toBeNull();
+    > 311 |   expect(f.startOffset, `the fill has a start time by now: ${JSON.stringify(tried)}`).not.toBeNull();
+          |                                                                                           ^
+      312 |   expect(Math.abs(f.startOffset!), `the fill's start is the press: ${JSON.stringify(tried)}`).toBeLessThan(10);
+      313 |   // a loaded runner may read after the hold's time: the fill stands full at
+      314 |   // its end then (forwards) — the time since the press, capped at the
+        at /home/cnc/lcnc-suite-cam2/lcnc-webui/e2e/hold-stall-mouse.spec.ts:311:91
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/hold-stall-mouse-mouse-the-20f3f-e-hold-s-true-progress-F13--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/hold-stall-mouse-mouse-the-20f3f-e-hold-s-true-progress-F13--e2e/error-context.md
+
+
+  1 failed
+    [e2e] › e2e/hold-stall-mouse.spec.ts:247:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
