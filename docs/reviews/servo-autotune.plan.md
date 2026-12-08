@@ -61,7 +61,7 @@ Stufe A ändert keinen Gain, schreibt keinen Antriebsparameter und keine Datei d
 *Einbau (AT600-03).* Der Not-Halt ist während des **gesamten** Einbaus gedrückt und verrastet; damit ist Maschine-Ein physisch ausgeschlossen, nicht nur einmal geprüft. `record.py` lädt mit `halcmd -f`, verbindet alle Eingänge, hängt erst dann die Funktionen ein (`addf` an Positionen aus `halcmd show thread servo-thread`) und schaltet die Sampler-`enable` erst nach der Prüfung. Prüfung: die **gesamte** Thread-Liste gegen die erwartete Folge, jede Verbindung der neuen Pins, Periode, Freigaben. Bei Teilfehler oder unklarer Rücklesung bleibt der Not-Halt verrastet; Rückgabe durch bestätigten LinuxCNC-Neustart, keine Fortsetzung eines halben Overlays. Entfernen ebenso durch Neustart (Normal-Konfiguration unverändert, keine Kopie der INI). Vorher auf der VM bewiesen: Abbruch nach jedem einzelnen Einbauschritt, gleichzeitiger Maschine-Ein-Versuch.
 
 *Messvertrag (AT600-02).*
-- **Zähler vor der frühesten Messstelle:** `integ` (`in = 1000`) mit `addf … servo-thread 1`, also als erste Funktion des Servo-Threads (`hal_add_funct_to_thread` verweigert Position 0; 1 heißt „vor allen bisherigen Funktionen“). In beiden Reihenfolgen liegt er damit vor S1 und S2. Jede Messstelle schreibt den Zählerstand mit. Zusammengeführt wird **nur über den Zählerstand**: ein Datensatz ist genau eine S1-, eine S2- und eine S3-Probe mit gleichem Zählerstand und gleicher Laufkennung; nie Zusammenfügen nach Zeilenindex.
+- **Zähler vor der frühesten Messstelle:** ~~`integ` (`in = 1000`)~~ **`sum2` mit rückgeführtem Ausgang** (`out = out(k−1) + 1`, exakte Ganzzahlen; Änderung 2026-12-08, siehe „Bau und VM-Nachweis“ unten) mit `addf … servo-thread 1`, also als erste Funktion des Servo-Threads (`hal_add_funct_to_thread` verweigert Position 0; 1 heißt „vor allen bisherigen Funktionen“). In beiden Reihenfolgen liegt er damit vor S1 und S2. Jede Messstelle schreibt den Zählerstand mit. Zusammengeführt wird **nur über den Zählerstand**: ein Datensatz ist genau eine S1-, eine S2- und eine S3-Probe mit gleichem Zählerstand und gleicher Laufkennung; nie Zusammenfügen nach Zeilenindex.
 - **Gültigkeit eines Profilversuchs (AT600-02, Rest aus R601):** Abgeschnitten werden dürfen nur unvollständige Zyklen am **Anfang und Ende** (Rand beim Schalten von `enable`, ein später startender Leser), und nur, wenn das verlangte Profil samt Vor- und Nachlauf vollständig übrig bleibt. Eine **innere** Lücke, ein `overrun` oder eine unzulässige Periodenabweichung macht den ganzen Profilversuch ungültig für Baselinevergleich, Modellzulassung, Drehzahlkreis-Befund und Grenzwertableitung. Rohdaten und Diagnose bleiben erhalten. Kein Überbrücken durch Umnummerieren oder Füllen. `identify()` rechnet mit fester Periode und Zeilenabständen (`loopmodel.py:209–211`) und bekommt deshalb nur gültige Versuche. Eine segmentweise Auswertung wäre ein eigener, ausdrücklich definierter Vertrag. Jede Kennzahl, jedes FIR und jeder Befund trägt im Ergebnisverzeichnis die Qualitätseinstufung seiner Versuche mit.
 - **Zeitbasis und Frische:** `integ` zählt die nominelle Periode, keine verstrichene Zeit. Deshalb je Zyklus `motion.servo.last-period` (S2) und `servo-thread.time` (S3) mitschreiben (beide im LAN-Sim als Pins vorhanden).
   - `motion.servo.last-period` ist in **CPU-Takten** angegeben. Am Maschinentag wird gelesen, ob `motion.servo.last-period-ns` vorhanden ist. Ist er es nicht, kommt die Umrechnung mit der gemessenen Taktrate in die Metadaten, bevor eine Periodenabweichung beurteilt wird.
@@ -83,6 +83,34 @@ Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung
 | Cleanup (Reads vor Motion) | Motion dieses Zyklus | Read dieses Zyklus, vor Motion | C[k−1] − F[k] | C[k−1] − F[k] |
 
 `f-error` bildet Motion in `process_inputs()` aus dem Command des Vorzyklus und der gerade gelesenen Rückmeldung (`control.c` 2.9.4, Z. 250/266/466: `process_inputs()` vor `get_pos_cmds()`). Im alten Stand ist diese Rückmeldung F[k−1], im Cleanup F[k]: Der alte `f-error` ist um etwa eine Zyklusstrecke größer (0,1 mm bei 100 mm/s); der PID-Fehler ist in beiden Ständen gleich gebildet. Aus der Tabelle folgt kein physischer Zeitstempel des Gebers; sie ordnet nur die Spalten zu.
+
+*Bau und VM-Nachweis (2026-12-08).* Config-Repo, Zweig `autotune` (lokal), `7a564ba`…`a23b009`: `tuning/record.py` (Befehle `check`, `install`, `start`, `stop`, `quality`), dazu `record_plan.py`, `halsnap.py`, `recording.py` und `tuning/profiles/`.
+- **Abweichung vom abgestimmten Text: der Zähler.** Beide Maschinenstände laden `integ` bereits (`webui-servo-clock`, `lcnc_webui.hal` an `af15307` und im Cleanup). Ein zweites `loadrt integ` verweigert `rtapi_app` („already exists“). Der Zähler ist deshalb eine eigene `sum2`-Instanz `atb-cnt` mit `gain0 0`, `gain1 1`, `offset 1` und `out` → `in1`. Position (1), Rolle und Zusammenführung bleiben wie vereinbart. Vorteil: exakte Ganzzahlschritte statt `1000 × 0,001`.
+- **Planer ohne HAL-Zugriff:** Er rechnet aus einem Abbild von `halcmd -s show` die Stufen und die Thread-Liste nach jedem `addf`. Offline läuft derselbe Planer gegen beide Maschinenstände, gebaut aus `cia402.hal`, `lcnc_webui.hal`, `cia402.comp` und den `halType` aus `ethercat-conf.xml`. Ergebnis: S1/S2/S3 mit 20/19/18 Spalten (Grenze 21), in beiden Ständen ohne Einwand. Eine Spalte hängt sich an das Signal ihres Pins. Ein Ausgangspin ohne Signal bekommt ein neues `atb-…`-Signal. Ein Eingangspin ohne Signal wird abgelehnt.
+- **Einbau:**
+  - Vor **und** nach jeder Stufe muss das Tastersignal `estop-button-ext` FALSE (gedrückt) und `motion.motion-enabled` FALSE sein.
+  - Jede Stufe ist ein `halcmd -f`, ohne `-k`.
+  - Nach jedem `addf` wird der Thread neu gelesen und mit der geplanten Liste verglichen.
+  - Die Freigaben liegen auf `atb-rec` und stehen vor dem ersten `addf` auf FALSE (`sampler.N.enable` ist laut sampler(9) im Werk TRUE).
+  - Zum Schluss werden geprüft: die ganze Thread-Liste, jedes Signal und der Zähler gegen die Monotonuhr (Mittelperiode ±1 %).
+  - Aufnahme: `sets atb-run <id>`, dann `sets atb-rec TRUE`.
+- **Gültigkeit, hier festgelegt** (bisher offen gelassen, vorgeschlagen zur Prüfung):
+  - Jede Periode `motion.servo.last-period` liegt innerhalb von **0,5–1,5 × Mittelwert des Laufs**, ohne Taktumrechnung. Der Mittelwert selbst wird beim Einbau gegen die Monotonuhr geprüft.
+  - Die Ränder werden nur abgeschnitten, wenn an **beiden** Enden mindestens **0,2 s Stillstand** (`vel-cmd` aller Joints 0) übrig bleibt.
+  - `overrun`-Zeilen vor der ersten Datenzeile sind ein Hinweis, kein Grund zur Ungültigkeit.
+  - Wächst ein Sampler-`overruns` zwischen Start und Stopp, ist der Lauf ungültig.
+- **VM-Nachweis** (`tuning/bench/RECORD-NACHWEIS-2026-12-08.md`, Lauf `rp3` im Fenster mit e7; LAN-Rückgabe `complete`): Die Bank in der Variante `machine_like` bildet nach: kein eigener Sampler, `integ` vorgeladen, die Not-Halt-Kette mit Tasterstellvertreter, beide Reihenfolgen, je Fall ein frisches LinuxCNC.
+  - **Abbruch nach jeder der 8 Stufen** bei gleichzeitigem Maschine-Ein-Versuch alle ~20 ms: Die Maschine war nie ein. Das halbe Overlay zeichnet nichts auf, ein zweiter Einbau wird verweigert. Die nächste Instanz startet sauber, also gibt der Neustart den Normalzustand zurück.
+  - **Not-Halt gelöst:** Vor dem Einbau wird abgelehnt. Mitten im Einbau stoppt `record.py` vor der nächsten Stufe.
+  - **Gestauter Leser:** ungültig über den Zählersprung. `halsampler` selbst schreibt dabei keine `overrun`-Zeile.
+  - **Messkette, gemessen bei `x_check.ngc`:**
+    - S2-Command = S3 `pid.command` und S1-Feedback = S3 `pid.feedback`, exakt;
+    - `pid.error` = C[k−1] − F[k] auf 1 nm (m = 0);
+    - `f-error` = C[k−1] − F[k−1] im alten und C[k−1] − F[k] im neuen Stand, auf 1 nm; die jeweils andere Zuordnung weicht um eine Zyklusstrecke (46 µm) ab.
+
+    Die A1-Tabelle ist damit gemessen, nicht nur aus dem Quelltext abgeleitet.
+  - **Noch nicht gezeigt:** dass die Periodenregel auf einem Echtzeitrechner besteht. Die VM ist keiner; sie holt nach Verspätungen von 2–5 ms die Zyklen in µs-Abständen nach, und die Regel erkennt das. Die zwei Drift-Aufnahmen scheiterten nur daran. Gezeigt wird das erst an der Maschine durch `verify` und die ersten Aufnahmen.
+- **Am Maschinentag zusätzlich:** `record.py check` (nur lesen) vor dem Einbau. Dieser Schritt vergleicht die laufende HAL mit den HAL-Dateien und zeigt den Plan; ein Frischemerkmal kommt über `--fresh <pin>` als S1-Spalte dazu. Die Aufnahmen liegen außerhalb des Config-Checkouts (`~/tuning-runs/…`). Für `tuning/` auf der Maschine braucht es Push und Pull des Config-Zweigs, beides mit Operator-Go.
 
 **A2 · Baseline alter Stand.** *Einziger Bewegungsgeber ist die Suite* (AT600-05): Der Operator lädt je Achse ein vorbereitetes G-Code-Profil (`tuning/profiles/x_standard.ngc`, `y_standard.ngc`, `x_check.ngc`, `y_check.ngc`) und startet es selbst; `record.py` sendet weder Bewegung noch einen anderen NML-Befehl. Gearmt ist nur der Operator; Handrad und weitere Clients bleiben unbenutzt. Standardprofil aus der Achsmitte: Hin- und Rückfahrt 40 mm bei 10/30/60 mm/s, Beschleunigung der INI (750 mm/s²), Haltezeiten dazwischen; dreimal. Dazu einmal ein **Prüfprofil**, das für keine Anpassung verwendet wird (anderer Hub, 20/45 mm/s, andere Haltezeiten). Spindel aus. Daraus: Kennzahlen je Phase und Richtung (`metrics.py`), Streuung der Wiederholungen, FIR-Identifikation je Achse und Richtung, Phasentabelle, Vorhersagefehler des FIR auf dem Prüfprofil.
 
@@ -550,3 +578,19 @@ Die beiden Reste betreffen den positiven quantitativen A5-Befund. Die bereits ab
 
 Keine weitere Runde zu Stufe A vor dem Maschinentag. Offen bleiben die schon genannten Bau- und VM-Nachweise (A1-Overlay, `record.py`, Profilprogramme), der A5-Auswertevertrag und die eigene Abnahme von Stufe B.
 
+
+## Claude · Bau A1 und Bitte an Codex (R607) · 2026-12-08
+
+Gebaut und auf der VM nachgewiesen ist der A1-Einbau, siehe §2 A1 „Bau und VM-Nachweis“. Dazu kommen die Profilprogramme A2 in `tuning/profiles/`, mit Test auf Gleichheit mit den Programmen der Bank. Config-Repo, Zweig `autotune`, lokal: `7a564ba`, `ddd198d`, `e1ccc64`, `2e3c6a2`, `484ee35`, `a23b009`. Tests: `python3 -m unittest discover -s tests` in `tuning/`, 46 grün. Rohdaten des Nachweises: `~/claude-work/atb/rp3/` (je Fall `result.json`, die Aufnahmen unter `overlay/runs/`).
+
+**Bitte an Codex (R607):**
+1. **Code-Abnahme von `record.py`, `record_plan.py`, `halsnap.py` und `recording.py` gegen den A1-Vertrag.** Insbesondere:
+   - die Einbauprüfung vor und nach jeder Stufe;
+   - die Freigaben vor dem ersten `addf`;
+   - die Ablehnung eines Eingangspins ohne Signal;
+   - Zusammenführung und Gültigkeit nur über Zählerstand und Laufkennung.
+2. **Die Abweichung `sum2` statt `integ` als Zähler:** zugestimmt oder Einwand.
+3. **Die neu festgelegten Gültigkeitszahlen:** Periodenband 0,5–1,5 × Mittelwert des Laufs und mindestens 0,2 s Stillstand an beiden Enden. Reichen sie, oder fehlt eine Regel?
+4. **Der VM-Nachweis:** Deckt er AT600-03 ab, also Abbruch nach jeder Stufe, gleichzeitigen Maschine-Ein-Versuch und Neustart als Rückweg? Ist die Grenze „Periodenregel auf einem Echtzeitrechner noch nicht gezeigt“ richtig benannt?
+
+Ein neuer VM-Lauf ist nicht verlangt. Falls Codex einen will, dann nur in einem mit e7 abgestimmten Fenster.
