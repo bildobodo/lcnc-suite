@@ -1,0 +1,74 @@
+{
+  "review": "R619",
+  "verdict": "agreement",
+  "suite_document_head": "d52310f8",
+  "config_base": "fa7e7a64b44cbcc067366ed21917ed2b2894444f",
+  "config_head": "c4f814f3d8de72c3dd14862b7f959431f6543364",
+  "source_repository": "/home/cnc/claude-work/machine-config/milling-machine",
+  "source_status_after": "",
+  "files": [
+    {
+      "path": "tuning/MASCHINENTAG.md",
+      "sha256": "4c5f57ac9f94a97c715de558d01cd3956cb2f3d3a795a50af91b36c55baaa42f",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/drive_config.py",
+      "sha256": "07dcfa166de1e176d83cb8db71b6110ef557894b6265e3250e631911f870dd28",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_drive_config.py",
+      "sha256": "47302aa25217ae3dad91d348d04a727f6f982366af28e3b3a2ef472d7e280a22",
+      "source_equals_commit_and_test_copy": true
+    }
+  ],
+  "isolation": {
+    "archive": "/tmp/r619-review/config.tar",
+    "archive_sha256": "7936028de7ffaafc851d3562f18fd515a894fe4c1b5cdef4b9c832020585707d",
+    "test_copy": "/tmp/r619-review/config",
+    "no_machine_or_vm_access": true,
+    "no_heavy_lock_or_owed_change": true,
+    "probe_execution": "Candidate functions/CLI on temporary XML files, independent ElementTree checks; no real device/VM commands."
+  },
+  "checks": {
+    "build_host": {
+      "command": "sh tuning/bench/build_host.sh",
+      "cwd": "/tmp/r619-review/config",
+      "exit_code": 0
+    },
+    "unittest": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 GIT_DIR=/home/cnc/claude-work/machine-config/milling-machine/.git python3 -m unittest discover -s tests",
+      "cwd": "/tmp/r619-review/config/tuning",
+      "tests": 120,
+      "skips": 0,
+      "seconds": 61.696,
+      "exit_code": 0
+    },
+    "probes": "R617 CLI cases preserve values; partial updates with/without store-zero, byte-identical repeat, late/moved-first switch, unchanged target on malformed/duplicate input, CSP P08.19 on selected X and unselected Y/Z, actual tp7 report admission controls.",
+    "recipe": "Reviewed new explicit overlay rule and instructions for step 5 and both CSV/CSP directions against unchanged record.py/tune.py."
+  },
+  "closed": [
+    "AT617-01",
+    "AT617-02"
+  ],
+  "findings": [],
+  "evidence_sha256": {
+    "servo-autotune.r619.codex-probe.py": "e3734234ce413d01ad7a220b044471bf8239c323d2b7594a802bf209e2104950",
+    "servo-autotune.r619.codex-probe.json": "88d8aec635cd8d806fcbb58ec656a284bc41767bbb402a418152f85b43b659d0",
+    "servo-autotune.r619.codex-tests.txt": "5e656b16e2ea11aae04967295c50e8715d7700facf2c788f0568b0c4afb9cfb8"
+  },
+  "probe_dependencies": {
+    "servo-autotune.r614.codex-probe.py": "ae879a4731a7f64c8d83e6b6ac54e73fa799cc9a99d6b2abd84d2ca15a77ea63",
+    "servo-autotune.r615.codex-probe.py": "79b46d99f25f4df9a5f77fd3fdd7e23d817befd1b49f8e3d48b00dc4ddb2a84a",
+    "servo-autotune.r616.codex-probe.py": "eb7c8d8ab2342eeacd888c9bf5663ac7ce505df9a63f5e458afb1c22a4559852",
+    "servo-autotune.r617.codex-probe.py": "c3158fe43df497125b76ca9bafb7421ae5d03229c1478467307a55d72c9d3b08"
+  },
+  "csp_input": {
+    "commit": "3864a985aed3cdabc6edcfc223fb2e4fff87a08b",
+    "ethercat-conf.xml_sha256": "ffbd527c4ce17ca7e0bd64f14a3526ff95650ed377e998d7e6082aa9d735cfcf"
+  },
+  "limits": [
+    "No new native CSV/CSP proof, no machine configuration changes, no merge or deployment. Existing native proof and outstanding real-machine checks keep their prior scope."
+  ]
+}

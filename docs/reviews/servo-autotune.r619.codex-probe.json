@@ -1,0 +1,578 @@
+{
+  "repeated_R617_cases": [
+    {
+      "source": "fa7e7a6",
+      "store_zero": false,
+      "input": "X values",
+      "exit": 0,
+      "before": {
+        "SPINDLE0": {},
+        "JOINT0_X": {},
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "after": {
+        "SPINDLE0": {},
+        "JOINT0_X": {
+          "2008:16": 500
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "removed_from_unselected": {
+        "SPINDLE0": {},
+        "JOINT1_Y": {},
+        "JOINT2_Z": {}
+      },
+      "messages": [
+        "wrote the start-up SDOs of X into /tmp/r617-config-n1ii3u2p/ethercat-conf.xml"
+      ]
+    },
+    {
+      "source": "fa7e7a6",
+      "store_zero": true,
+      "input": "X values",
+      "exit": 0,
+      "before": {
+        "SPINDLE0": {},
+        "JOINT0_X": {},
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "after": {
+        "SPINDLE0": {
+          "2005:03": 0
+        },
+        "JOINT0_X": {
+          "200C:0E": 0,
+          "2008:16": 500
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {
+          "200C:0E": 0
+        }
+      },
+      "removed_from_unselected": {
+        "SPINDLE0": {},
+        "JOINT1_Y": {},
+        "JOINT2_Z": {}
+      },
+      "messages": [
+        "wrote the start-up SDOs of X, Y, Z, S into /tmp/r617-config-nccz_zq0/ethercat-conf.xml"
+      ]
+    },
+    {
+      "source": "fa7e7a6",
+      "store_zero": true,
+      "input": "actual tp7 report",
+      "exit": 0,
+      "before": {
+        "SPINDLE0": {},
+        "JOINT0_X": {},
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {}
+      },
+      "after": {
+        "SPINDLE0": {
+          "2005:03": 0
+        },
+        "JOINT0_X": {
+          "200C:0E": 0,
+          "2008:01": 1872,
+          "2008:02": 3183,
+          "2008:10": 87,
+          "2008:15": 150,
+          "2008:16": 1000
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:01": 3100,
+          "2008:10": 105,
+          "2008:16": 500
+        },
+        "JOINT2_Z": {
+          "200C:0E": 0
+        }
+      },
+      "removed_from_unselected": {
+        "SPINDLE0": {},
+        "JOINT1_Y": {},
+        "JOINT2_Z": {}
+      },
+      "messages": [
+        "wrote the start-up SDOs of X, Y, Z, S into /tmp/r617-config-cod26lcw/ethercat-conf.xml"
+      ]
+    },
+    {
+      "source": "3864a98",
+      "store_zero": true,
+      "input": "X values",
+      "exit": 0,
+      "before": {
+        "SPINDLE0": {
+          "2005:03": 0
+        },
+        "JOINT0_X": {
+          "200C:0E": 0,
+          "2008:14": 1000
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:14": 1000
+        },
+        "JOINT2_Z": {
+          "200C:0E": 0,
+          "2008:14": 1000
+        }
+      },
+      "after": {
+        "SPINDLE0": {
+          "2005:03": 0
+        },
+        "JOINT0_X": {
+          "200C:0E": 0,
+          "2008:14": 1000,
+          "2008:16": 500
+        },
+        "JOINT1_Y": {
+          "200C:0E": 0,
+          "2008:14": 1000
+        },
+        "JOINT2_Z": {
+          "200C:0E": 0,
+          "2008:14": 1000
+        }
+      },
+      "removed_from_unselected": {
+        "SPINDLE0": {},
+        "JOINT1_Y": {},
+        "JOINT2_Z": {}
+      },
+      "messages": [
+        "wrote the start-up SDOs of X, Y, Z, S into /tmp/r617-config-9iqjx6w7/ethercat-conf.xml"
+      ]
+    }
+  ],
+  "partial_updates": [
+    {
+      "store_zero": false,
+      "before": {
+        "SPINDLE0": [],
+        "JOINT0_X": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3100
+          },
+          {
+            "address": "2008:10",
+            "value": 105
+          },
+          {
+            "address": "2008:16",
+            "value": 500
+          }
+        ],
+        "JOINT1_Y": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3200
+          },
+          {
+            "address": "2008:10",
+            "value": 110
+          },
+          {
+            "address": "2008:16",
+            "value": 600
+          }
+        ],
+        "JOINT2_Z": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3300
+          },
+          {
+            "address": "2008:10",
+            "value": 115
+          },
+          {
+            "address": "2008:16",
+            "value": 700
+          }
+        ]
+      },
+      "after": {
+        "SPINDLE0": [],
+        "JOINT0_X": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3100
+          },
+          {
+            "address": "2008:10",
+            "value": 120
+          },
+          {
+            "address": "2008:16",
+            "value": 500
+          }
+        ],
+        "JOINT1_Y": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3200
+          },
+          {
+            "address": "2008:10",
+            "value": 110
+          },
+          {
+            "address": "2008:16",
+            "value": 600
+          }
+        ],
+        "JOINT2_Z": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3300
+          },
+          {
+            "address": "2008:10",
+            "value": 115
+          },
+          {
+            "address": "2008:16",
+            "value": 700
+          }
+        ]
+      },
+      "repeat_byte_identical": true
+    },
+    {
+      "store_zero": true,
+      "before": {
+        "SPINDLE0": [],
+        "JOINT0_X": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3100
+          },
+          {
+            "address": "2008:10",
+            "value": 105
+          },
+          {
+            "address": "2008:16",
+            "value": 500
+          }
+        ],
+        "JOINT1_Y": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3200
+          },
+          {
+            "address": "2008:10",
+            "value": 110
+          },
+          {
+            "address": "2008:16",
+            "value": 600
+          }
+        ],
+        "JOINT2_Z": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3300
+          },
+          {
+            "address": "2008:10",
+            "value": 115
+          },
+          {
+            "address": "2008:16",
+            "value": 700
+          }
+        ]
+      },
+      "after": {
+        "SPINDLE0": [
+          {
+            "address": "2005:03",
+            "value": 0
+          }
+        ],
+        "JOINT0_X": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3100
+          },
+          {
+            "address": "2008:10",
+            "value": 120
+          },
+          {
+            "address": "2008:16",
+            "value": 500
+          }
+        ],
+        "JOINT1_Y": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3200
+          },
+          {
+            "address": "2008:10",
+            "value": 110
+          },
+          {
+            "address": "2008:16",
+            "value": 600
+          }
+        ],
+        "JOINT2_Z": [
+          {
+            "address": "200C:0E",
+            "value": 0
+          },
+          {
+            "address": "2008:01",
+            "value": 3300
+          },
+          {
+            "address": "2008:10",
+            "value": 115
+          },
+          {
+            "address": "2008:16",
+            "value": 700
+          }
+        ]
+      },
+      "repeat_byte_identical": true
+    }
+  ],
+  "late_switch_added_first": {
+    "SPINDLE0": [
+      {
+        "address": "2005:03",
+        "value": 0
+      }
+    ],
+    "JOINT0_X": [
+      {
+        "address": "200C:0E",
+        "value": 0
+      },
+      {
+        "address": "2008:16",
+        "value": 500
+      }
+    ],
+    "JOINT1_Y": [
+      {
+        "address": "200C:0E",
+        "value": 0
+      },
+      {
+        "address": "2008:01",
+        "value": 3100
+      },
+      {
+        "address": "2008:10",
+        "value": 105
+      }
+    ],
+    "JOINT2_Z": [
+      {
+        "address": "200C:0E",
+        "value": 0
+      }
+    ]
+  },
+  "existing_switch_moved_first": {
+    "SPINDLE0": [],
+    "JOINT0_X": [],
+    "JOINT1_Y": [
+      {
+        "address": "200C:0E",
+        "value": 0
+      },
+      {
+        "address": "2008:01",
+        "value": 3100
+      },
+      {
+        "address": "2008:10",
+        "value": 120
+      }
+    ],
+    "JOINT2_Z": []
+  },
+  "refused_input_is_unchanged": [
+    {
+      "case": "duplicate",
+      "exit": 2,
+      "unchanged": true,
+      "message": "refused: slave JOINT0_X: 2008:01 twice in the autotune block"
+    },
+    {
+      "case": "unreadable",
+      "exit": 2,
+      "unchanged": true,
+      "message": "refused: slave JOINT0_X: a line in the autotune block is no start-up SDO: <foo/>"
+    }
+  ],
+  "csp_partial_update": {
+    "SPINDLE0": [
+      {
+        "address": "2005:03",
+        "value": 0
+      }
+    ],
+    "JOINT0_X": [
+      {
+        "address": "200C:0E",
+        "value": 0
+      },
+      {
+        "address": "2008:14",
+        "value": 1000
+      },
+      {
+        "address": "2008:03",
+        "value": 780
+      }
+    ],
+    "JOINT1_Y": [
+      {
+        "address": "200C:0E",
+        "value": 0
+      },
+      {
+        "address": "2008:14",
+        "value": 1000
+      }
+    ],
+    "JOINT2_Z": [
+      {
+        "address": "200C:0E",
+        "value": 0
+      },
+      {
+        "address": "2008:14",
+        "value": 1000
+      }
+    ]
+  },
+  "report_admission": [
+    {
+      "case": "valid",
+      "values": {
+        "x": {
+          "P08.00": 1872,
+          "P08.01": 3183,
+          "P08.15": 87,
+          "P08.20": 150,
+          "P08.21": 1000
+        }
+      },
+      "refusal": null
+    },
+    {
+      "case": "failed",
+      "values": null,
+      "refusal": "/tmp/r617-reports-mhjju0zy/report.json is no finished drive tuning session"
+    },
+    {
+      "case": "running",
+      "values": null,
+      "refusal": "/tmp/r617-reports-mhjju0zy/report.json is no finished drive tuning session"
+    },
+    {
+      "case": "no recommendation",
+      "values": null,
+      "refusal": "/tmp/r617-reports-mhjju0zy/report.json has no confirmed set (nothing to enter)"
+    },
+    {
+      "case": "ff",
+      "values": null,
+      "refusal": "/tmp/r617-reports-mhjju0zy/report.json is no finished drive tuning session"
+    },
+    {
+      "case": "duplicate",
+      "values": null,
+      "refusal": "two reports for axis x"
+    }
+  ],
+  "restart_rule": "Explicit after every LinuxCNC start, before FF2 and on both CSV/CSP directions; new run folder and current updated. Read against record.py, no live invocation."
+}

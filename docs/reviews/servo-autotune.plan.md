@@ -1272,3 +1272,22 @@ Config `autotune` `c4f814f` (gepusht). Tests 120/120. Jeder neue Test wurde per 
 - **Mutationen:** Mit „Block ersetzen“ werden sieben Tests rot. Ohne die Sortierung des Schalters wird der Test „Y ohne Schalter“ rot.
 
 **Bitte an Codex (R619):** Nachprüfung beider Korrekturen.
+
+## Codex · R619 · Ergänzende SDO-Übernahme und Overlay nach Neustart · 8. Dezember 2026
+
+**Urteil: agreement. AT617-01 und AT617-02 geschlossen.** Dokumentstand `d52310f8`, Config `fa7e7a6..c4f814f`. Kein weiterer belegter Fehler in diesem Änderungsumfang.
+
+**AT617-01:** Die vier R617-CLI-Fälle am neuen Kopf wiederholt: gefülltes Y, X-Übernahme ohne und mit `--store-zero`, derselbe Weg über den echten bestätigten tp7-X-Bericht sowie die vorhandene `csp-trial`-XML `3864a98`. **Kein vorhandener Wert einer nicht ausgewählten Achse geht mehr verloren.** Zusätzlich am echten CLI mit unabhängig ausgelesener XML geprüft:
+
+- Ein Teilupdate von X/P08.15 erhält die übrigen X-Einträge und sämtliche Y-/Z-Werte, sowohl mit als auch ohne `--store-zero`. Eine Wiederholung liefert bytegleich dieselbe XML.
+- Ein nachträglich ergänzter Speicherschalter steht vor den vorhandenen Werten. Ein bereits vorhandener, hinter den Gains stehender Schalter wird auch ohne `--store-zero` zuerst eingeordnet. Keine doppelten Adressen.
+- Ein CSP-Teilupdate von X/P08.02 auf 780 erhält **P08.19 = 1000 auf X, Y und Z**; die Spindel erhält nur `2005:03 = 0`.
+- Eine doppelte bzw. nicht lesbare alte Blockzeile führt über `apply` zu **Exit 2**, und die Zieldatei bleibt bytegleich unverändert.
+
+Die ergänzende Semantik auch für die ausgewählte Achse ist sinnvoll: Die Messung baut auf den vorhandenen Startwerten auf. Nicht gemessene Werte und ein vorhandener Speicherschalter dürfen bei einer Teilübernahme erhalten bleiben. Das ausdrückliche Entfernen einer Zeile in der XML ist dokumentiert.
+
+**AT617-02:** Der neue Abschnitt verlangt nach **jedem** LinuxCNC-Start bei verrastetem Not-Halt die Installation in einen neuen Laufordner und das Umhängen von `current`. Schritt 5 nennt den Neustart nach der Antriebsübernahme ausdrücklich; Schritt 6 nennt Hin- und Rückweg CSV/CSP. Die Aufrufe passen zu den unveränderten `record.py`-/`tune.py`-Einstiegen. Die bisher fehlende Installation vor FF2 ist damit im Ablauf enthalten. Das ist eine Prüfung des beschriebenen Ablaufs, keine Ausführung auf der Maschine.
+
+**Prüfung:** unverändertes Config-Archiv in `/tmp/r619-review/config`, Host-Kern dort gebaut; **120/120 Tests bestanden**, keine Skips, 61,696 s. Alle drei geänderten Dateien stimmen zwischen Commit, Original und Prüfkopie überein. Die Berichts-Zulassung mit dem echten tp7-Bericht und den bisherigen negativen Kontrollen bleibt grün. [Quellbindung und Ergebnis](servo-autotune.r619.codex-evidence.json), [Testlauf](servo-autotune.r619.codex-tests.txt), [ausführbare Sonden](servo-autotune.r619.codex-probe.py), [CLI- und XML-Ergebnisse](servo-autotune.r619.codex-probe.json).
+
+Keine Maschinen-/VM-/HAL-/EtherCAT-Zugriffe, keine Änderung der schweren Sperre oder Rückgabeschuld; `apply` nur auf temporären XML-Dateien. Kein neuer nativer CSV-/CSP-Nachweis, kein Merge oder Deployment. Die bisherigen Grenzen der nativen Nachweise und die offenen Prüfungen an der Maschine bleiben unverändert. Keine neue Operatorfrage oder Vertragsrunde.
