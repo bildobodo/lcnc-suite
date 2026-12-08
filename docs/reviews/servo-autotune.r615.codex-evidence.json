@@ -1,0 +1,131 @@
+{
+  "round": "R615",
+  "verdict": "findings",
+  "suite_document_commit": "194c345a4411ea4b83a625654053bc0c94da2112",
+  "config_base": "1ba9bf107165a64b064119cc65d8692e54b4a280",
+  "config_head": "ea82c3861652da01a1f2feaa77d23ae699c06a69",
+  "source_repository": "/home/cnc/claude-work/machine-config/milling-machine",
+  "source_status_after": "",
+  "files": [
+    {
+      "path": "tuning/bench/bench.py",
+      "sha256": "5015f6dc9b684c8fe734ccca79c4304d90e557d95d69159e0ed6afdcd8ed7580",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/bench/fakebin/ethercat",
+      "sha256": "defd6bf85b3372353b75ca6ac79afacaddbc9a5a21c103141620c7cd666116cf",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/bench/tune_proof.py",
+      "sha256": "b7d04d4071379c7bbedd5078c4570c20e10768e4fe8c5ba8720a9c3df7232730",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/bench/tune_proof_display.py",
+      "sha256": "b45f8324e539e191b47d5505fe3ca7ba81959160b96b1392fa23f2566493043a",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/drive_snapshot.py",
+      "sha256": "a6cf04cbab9c1b81666a97d0644e4d4a8216833900b12a2961d72f85f92e926d",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/drive_write.py",
+      "sha256": "eea547810f567997c885806f126ef4d6889b1a77e3f43fc9f5b2626b181c9eea",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/dtune.py",
+      "sha256": "1852a0f3823a23c65489623fe77f4bcf6a00890d653cbcb139c9440fc7c3dd8b",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_drive_snapshot.py",
+      "sha256": "4981731c2c6e93d2906a4832884c21b107a6eaece11af167274a82a67222d403",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_drive_write.py",
+      "sha256": "a0b42c74fdbda11cdb62b786466499031fb867366164d7a4c11ac53d0ef3f6c1",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_dtune.py",
+      "sha256": "fc3ab933764a0e4542d349713ad5c32e7358c7145159668ff59cc937ca8608ea",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_fake_ethercat.py",
+      "sha256": "c495725148b8c11dfbe13b8f902873b3b0c54322a649e98aea14648cd493d086",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tune.py",
+      "sha256": "d4ade01405376805c9b113149960abe2f3e0b6dc9efc8f5f34db7e5b338cf462",
+      "source_equals_commit_and_test_copy": true
+    }
+  ],
+  "isolation": {
+    "archive": "/tmp/r615-review/config.tar",
+    "archive_sha256": "d00bff64f80815c2fcf9839ed38d66567bc67e34a2a415011426dcdb141084d0",
+    "test_copy": "/tmp/r615-review/config",
+    "no_machine_or_vm_access": true,
+    "no_heavy_lock_or_owed_change": true,
+    "probe_execution": "Candidate code with supplied FakeLCE/Runner/DriveRig and temporary files; real HAL and ethercat never called."
+  },
+  "checks": {
+    "build_host": {
+      "command": "sh tuning/bench/build_host.sh",
+      "cwd": "/tmp/r615-review/config",
+      "exit_code": 0
+    },
+    "unittest": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 GIT_DIR=/home/cnc/claude-work/machine-config/milling-machine/.git python3 -m unittest discover -s tests",
+      "cwd": "/tmp/r615-review/config/tuning",
+      "exit_code": 0,
+      "tests": 110,
+      "skips": 0,
+      "seconds": 93.891,
+      "note": "Request states 109; recorded runner output says 110."
+    },
+    "probes": "All assertions passed; R614 original cases corrected, plus one residual and two new failure classes reproduced.",
+    "tp7": {
+      "source_reported": "e92e2d1",
+      "offline_re_evaluation_at": "ea82c38",
+      "all_pass": true,
+      "passes": {
+        "00-full": 8,
+        "01-drive": 11
+      },
+      "return": "complete",
+      "owed": "settled"
+    }
+  },
+  "findings": [
+    "AT614-01 rest: persistence guard is evaluated once per position, not per subsequent restore download",
+    "AT615-01: missing snapshot values / refused positions can be reported as recorded",
+    "AT615-02: failed or unknown mode read admits opposite tuning program"
+  ],
+  "closed": [
+    "AT614-02",
+    "AT614-03",
+    "AT614-04"
+  ],
+  "evidence_sha256": {
+    "docs/reviews/servo-autotune.r615.codex-probe.py": "79b46d99f25f4df9a5f77fd3fdd7e23d817befd1b49f8e3d48b00dc4ddb2a84a",
+    "docs/reviews/servo-autotune.r615.codex-probe.json": "056bd7599383e2a46d14ab3f57f7f2fa24a3b6aa79abd157f10b2ee8ef9a0f98",
+    "docs/reviews/servo-autotune.r615.codex-tp7.py": "6a4f5e6fbca8e033d72c962915518c8485eb70fa0069d4cb57796fc171acd642",
+    "docs/reviews/servo-autotune.r615.codex-tp7.json": "d554e2503726009683ede6db279d9fa5e92fea47007f91beb647d7c72871c3f4",
+    "docs/reviews/servo-autotune.r615.codex-tests.txt": "4c35d04bd6c77aaf67492519eeb5bf016507ec2b3631f5bc5f1835568192f18c"
+  },
+  "probe_dependency": {
+    "docs/reviews/servo-autotune.r614.codex-probe.py": "ae879a4731a7f64c8d83e6b6ac54e73fa799cc9a99d6b2abd84d2ca15a77ea63"
+  },
+  "limits": [
+    "No new native run; existing tp7 full and drive re-evaluated offline.",
+    "CSP native proof is still pending operator installation, as stated in the request."
+  ]
+}

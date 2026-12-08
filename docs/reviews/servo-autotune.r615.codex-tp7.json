@@ -1,0 +1,343 @@
+{
+  "all_pass": true,
+  "cases": [
+    {
+      "name": "00-full",
+      "passes": [
+        {
+          "name": "std_1",
+          "rms_sf_um": 1.4538978346148341,
+          "lag_ms": -1.0131834183027344,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 6.00) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "std_2",
+          "rms_sf_um": 1.492581226616204,
+          "lag_ms": -1.01382013199065,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 6.54) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "std_3",
+          "rms_sf_um": 1.4923275862784677,
+          "lag_ms": -1.0138138312866993,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 5.11) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "check_0",
+          "rms_sf_um": 2.1019953566566127,
+          "lag_ms": -1.0264987012588815,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": []
+        },
+        {
+          "name": "cand_1",
+          "rms_sf_um": 1.397110480214178,
+          "lag_ms": -1.0127775318342165,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.19) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "cand_2",
+          "rms_sf_um": 1.4355225283774133,
+          "lag_ms": -1.0133003741103217,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 4.00) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "confirm",
+          "rms_sf_um": 2.1019953566566127,
+          "lag_ms": -1.0264987012588815,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": []
+        },
+        {
+          "name": "std_end",
+          "rms_sf_um": 1.4926786465411013,
+          "lag_ms": -1.0138197175596761,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.01) (VM latency, accepted on the bench site only)"
+          ]
+        }
+      ],
+      "verdict": {
+        "tuned": false,
+        "confirmed": false,
+        "check_before_um": 2.1019953566566127,
+        "check_after_um": 2.1019953566566127,
+        "check_tol_um": 0.2841297930157853,
+        "effect": 0.0,
+        "drift_um": 0.013076430704599185,
+        "beats_closing_pass": false,
+        "check_peak_before_um": 9.440195788603077,
+        "check_peak_after_um": 9.440195788603077,
+        "lag_ms": [
+          -1.0131834183027344,
+          -1.01382013199065,
+          -1.0138138312866993,
+          -1.0264987012588815,
+          -1.0127775318342165,
+          -1.0133003741103217,
+          -1.0264987012588815,
+          -1.0138197175596761
+        ],
+        "recommend": null
+      },
+      "checks": {
+        "clean_start": true,
+        "installed": true,
+        "session_done": true,
+        "all_passes": true,
+        "phase_a_and_closing_original_gains": true,
+        "ff1_never_changed": true,
+        "lag_steady_over_the_passes": true,
+        "model_usable": true,
+        "candidates_written": true,
+        "recorded_gains_match": true,
+        "verdict": true,
+        "full_gains_back": true,
+        "full_no_open_session": true,
+        "full_no_open_recording": true
+      }
+    },
+    {
+      "name": "01-drive",
+      "passes": [
+        {
+          "name": "base_1",
+          "rms_sf_um": 1.4537542149128928,
+          "lag_ms": -1.0131831589362887,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 4.15) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "base_2",
+          "rms_sf_um": 1.4924567987353679,
+          "lag_ms": -1.0138165396167742,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 4.30) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "base_3",
+          "rms_sf_um": 1.4925451671106447,
+          "lag_ms": -1.013819483770079,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.93) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "check_0",
+          "rms_sf_um": 2.1019953566566127,
+          "lag_ms": -1.0264987012588815,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": []
+        },
+        {
+          "name": "renorm",
+          "rms_sf_um": 1.4877349461324834,
+          "lag_ms": -1.0137673249120422,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.01) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "ti",
+          "rms_sf_um": 1.3675658457582838,
+          "lag_ms": -1.0088241434884964,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.00) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "tff_1",
+          "rms_sf_um": 1.3288872979308273,
+          "lag_ms": -1.010033227766948,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.07) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "tff_2",
+          "rms_sf_um": 1.2557104887089292,
+          "lag_ms": -1.0067592660931128,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 2.99) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "gain_1",
+          "rms_sf_um": 1.2557104887089292,
+          "lag_ms": -1.0067592660931128,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.50 .. 1.50) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "confirm",
+          "rms_sf_um": 1.6513390989089831,
+          "lag_ms": -1.0133154000962366,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.02) (VM latency, accepted on the bench site only)"
+          ]
+        },
+        {
+          "name": "closing",
+          "rms_sf_um": 1.4920326601301068,
+          "lag_ms": -1.013805858701639,
+          "max_difference_from_stored_measures": 0.0,
+          "quality_notes": [
+            "bench: period outside (0.5, 1.5) x nominal (0.00 .. 5.00) (VM latency, accepted on the bench site only)"
+          ]
+        }
+      ],
+      "verdict": {
+        "changed": true,
+        "confirmed": true,
+        "effect": 0.21439450678161034,
+        "drift_um": 0.012447266543805124,
+        "check_before_um": 2.1019953566566127,
+        "check_after_um": 1.6513390989089831,
+        "check_tol_um": 0.28413302344945146,
+        "gain_law": "confirmed",
+        "recommend": {
+          "P08.00": 1872,
+          "P08.01": 3183,
+          "P08.15": 87,
+          "P08.20": 150,
+          "P08.21": 1000
+        }
+      },
+      "checks": {
+        "clean_start": true,
+        "installed": true,
+        "drive_session_done": true,
+        "drive_all_passes": true,
+        "drive_gain_law": true,
+        "drive_read_back_each_pass": true,
+        "drive_closing_on_the_originals": true,
+        "drive_drive_back": true,
+        "drive_no_eeprom_write": true,
+        "drive_no_open_session": true
+      },
+      "eeprom_writes": 0,
+      "sdo_log_entries": 60,
+      "closing_active_and_last_downloads_are_originals": true,
+      "verdict_reproduced": true
+    }
+  ],
+  "raw_sha256": {
+    "/home/cnc/claude-work/atb/tp7/proof.json": "276a42336ff2e7fb2e21b3182b9b8cfc4ec8425f7bb39c0a66854db54d92005f",
+    "/home/cnc/claude-work/atb/tp7/00-full/result.json": "1000d81eb3ef08008f8b0ee5c2719d26e79e0db663aa47671a5df02c00c378cc",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/tune/20261208-223624_x/state.json": "73c08169e960119e0c88fe86c08b638b7c1cd103cee79535c7bcf7ec8e0d6c0b",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/01_x_std_1/run.json": "f6b3cba06a1625a3174714460e952c33a4022fdabc9c1067850540a3e9b832b3",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/01_x_std_1/S1.txt": "721f2b90b20faf4ad2ceaa3fade85041ea0a2ad118045e1ca217a2cdfe629725",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/01_x_std_1/S2.txt": "c1a9ec82a17aefbb4fb6e1e03f169a5f528c4bf05aec89d9ceaab1b1cd3c0a1c",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/01_x_std_1/S3.txt": "143809c3f913527a0757e828e37f20245258fb960bc18bfcfd1595f098352427",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/02_x_std_2/run.json": "99d90cf461d4741bc47fc0ec5a79b0343578a0c3a639f76ad31d1944b3a2cc0e",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/02_x_std_2/S1.txt": "08fb3e30616a935e818f373ec18ec104da7cc4dfd7dc3b6a8966e1368a6071f1",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/02_x_std_2/S2.txt": "087fe64b876c1349b038c7560ec17c9730931d68a94b3bed62e73083966707ba",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/02_x_std_2/S3.txt": "3b4bce6a4d9b6d80c815f5aab06d99ca3ca16f2b90c60c4aa7c7d55920341935",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/03_x_std_3/run.json": "bd13405394f33a88a24cfc7febc8c934f57a2395b9ba93971cf2c8235809dd64",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/03_x_std_3/S1.txt": "3294136ebddf3c67cb5d9b99b9e182e59bcc9e8fab567592b238b1692e315341",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/03_x_std_3/S2.txt": "acf87464f7c36af17f67343d0f54516cd042e0739214e22e88f1e87a5b011e89",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/03_x_std_3/S3.txt": "9f82afede20221f54f44436b413074ab130873e2daa23576358fc1bad55836b8",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/04_x_check_0/run.json": "d175416dd79a93ddb06d1d62c8c6b9c5acc7cf989773b99e82a5f1e4e78ab5de",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/04_x_check_0/S1.txt": "f0acd47d87961efde002dc586d44c6b0ed835d3031d6806d12d3c396771bd171",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/04_x_check_0/S2.txt": "fd7d96eeada8e79e970c6b79a3c3807ffdc8d2e0c7b1fa09f844e68d8f343b36",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/04_x_check_0/S3.txt": "013df9cf4dbd0992ec32e0ada4878d5dacd12c7836505c8f106cd97089b438b0",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/05_x_cand_1/run.json": "fdefde9836f2450866b84f18349434919f298e233521c85d4dd220bdbea3aa0b",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/05_x_cand_1/S1.txt": "387fa017e81cdb5653331b04781b03d3db552a7ee87fd8809b06da8560877a92",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/05_x_cand_1/S2.txt": "56a63b5071b14ecf78a9c6bfc861c13e2a331b3d3e00a08e90aaa43885f079c6",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/05_x_cand_1/S3.txt": "5b4b8dee663a45cd4184eace32038205403570739c71dd04ef22166637820c74",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/06_x_cand_2/run.json": "b33982036fc5ee3cd1fa1af98b4594e803bbdbcc631add7bd36ef81f233b2907",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/06_x_cand_2/S1.txt": "b2c2a8f4b6a4600563cbb2d1ac070e8c2d4a61d7d343b2c7d2135c93440e9eb4",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/06_x_cand_2/S2.txt": "68767c9e4d70e16339b6c12cea75536ddaee452e1650cbbd9393839922a913aa",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/06_x_cand_2/S3.txt": "634ed9326a8ce4097821002911e93e166ad094e7b0e6d54bebde1be60de2e4a1",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/07_x_confirm/run.json": "bb6c116fb6a66c26a13fe78ccfca10cb2a0be39e4dd37efe81602b82a4fc4479",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/07_x_confirm/S1.txt": "ae0be9b2b85ae83f7372890aff7d27038216bc0935dc7d092f83ba80a00c957e",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/07_x_confirm/S2.txt": "dc17e8ec857eafb3c9685444eb2cc3d669a1802174895a7c296ad521c879ff08",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/07_x_confirm/S3.txt": "b83c1f27cfb93ad6b252727c83c0fef920f839e88a1486ba15f9409f9c0b517b",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/08_x_std_end/run.json": "d3fd2b48dd50cd193fb93c09534494e6e78c0d07efd7cc583e2d4df14a461cbc",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/08_x_std_end/S1.txt": "162ab0b4af5044cc44a74b96b99dbb502a591b1c46a8231b3403904dd551732f",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/08_x_std_end/S2.txt": "9875d717e8db4f588e2ce7d6857f53f9f940de925d70b38d64a3cea310c0f152",
+    "/home/cnc/claude-work/atb/tp7/00-full/overlay/runs/08_x_std_end/S3.txt": "e8204ef315247a2cb12440151f67be6ff68a35063b0e9f8c3ea3f28a23f7f5a2",
+    "/home/cnc/claude-work/atb/tp7/01-drive/result.json": "67585b615833e329382182431a75961b1386b425a7751d82c7edc7d79bb26d21",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/tune/20261208-223835_x/state.json": "32356ada634719335c7122c02efe8b81a947c08c3519f96b8318a2fe3cdddf1e",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/01_x_drive_base_1/run.json": "a1903f3f0154b1ab408999d52fc75bf737442832c9fbac26e4e2c2fff1822f59",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/01_x_drive_base_1/S1.txt": "20957a329640057a16181fc58de7d926bd518169e16c2de214e09f2e651ef96a",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/01_x_drive_base_1/S2.txt": "677cb4e71eb55db1d4875bdfe53ecd831fe3fc23a434d7d167e1da8fde96fe30",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/01_x_drive_base_1/S3.txt": "38d219163cfcf330c5d44c831f27fb6110fc01def1b191775c13181fae90d5aa",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/02_x_drive_base_2/run.json": "9120a52151c80bf4c75c5dbad83746b048658caf506110d1a09231fb872b4e49",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/02_x_drive_base_2/S1.txt": "eb94ac62ebbacce707f92ed02ee2a89a2fce23e600963f7bd9398a606f2577d1",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/02_x_drive_base_2/S2.txt": "7dad28b5de4ce2a98f329ceede0e3e8f38141d727d897c5ef1be2a829cc71e45",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/02_x_drive_base_2/S3.txt": "ca677f0ac64b6da024932af7a054ef5409f005e7d85499d5411650eaeac4d3ab",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/03_x_drive_base_3/run.json": "1528cff4d36f6d9a95536ea09f891d848d1f8d72af58e6c72fba54a1cce062f4",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/03_x_drive_base_3/S1.txt": "67a1e69982af62968d5f8f52ffe20461c7fba26366eb0cac90e479f4f281c2fd",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/03_x_drive_base_3/S2.txt": "0ed21a3ca16ffcfcaf817028d5320add94ed8510186f9230cd254aae2cceb020",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/03_x_drive_base_3/S3.txt": "3e169bb94e5ae7e0d2749512dedc5357ba281dc7c3169f32339cf3e9958637a8",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/04_x_drive_check_0/run.json": "03e81b1a60f9fa6f146f829bec6257910cc68dc88da1dd159677159abc344216",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/04_x_drive_check_0/S1.txt": "26702b68b6bc2610f530aab41089f383cbf86ea11ff6961ef2be1ad13a5129f3",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/04_x_drive_check_0/S2.txt": "c166986e36018bc5126c11552a5831ea3b8ff21412578e9f7317a42d84b7c3db",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/04_x_drive_check_0/S3.txt": "fb6c13bcab53b8939a20de3811541d6a9cae15e0494240567ef6d3b4bfc25fc2",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/05_x_drive_renorm/run.json": "061f79a488502bdd8b3cddf90aebe35cfec2135211c0030cbda23eaef5ffeedf",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/05_x_drive_renorm/S1.txt": "ebb9c90cea7afe35ff83e1768a0b3e305b213c0b2c4d34a23e9ac33783c8b968",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/05_x_drive_renorm/S2.txt": "92222399c0d99aac1b969911e354760726f4e96b95e9fb83c125f34a8e8032a9",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/05_x_drive_renorm/S3.txt": "c6ff07a12ffcda2d65d4d822a4e9b1ba5a7b4501802479daf713e9f1e001fbfb",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/06_x_drive_ti/run.json": "b082c1d5a5a0c1fbfb1ff482220912760f88e05a94e4749fb55b3f9d56f84335",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/06_x_drive_ti/S1.txt": "bda49695f1d6403123380b622cf212db07e9d968e3e52521c3d70accaec9d303",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/06_x_drive_ti/S2.txt": "ee3cf73a080c1ad4f5d4939cf01aa4a8a0c78e767195798fbe7da585fc206944",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/06_x_drive_ti/S3.txt": "854f7a193fa9ab81750a6c4ed713075eda13052de5770ccecb646b7a6d28b4f6",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/07_x_drive_tff_1/run.json": "4b2add133de2d17034d76ef78ddfc47045bb1c7fbc7909958c07d9ff6957f123",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/07_x_drive_tff_1/S1.txt": "fe3f3b19d16182e55d46b03e0c9adad8311754b8b77c086e2442b6f8eed5494e",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/07_x_drive_tff_1/S2.txt": "8863ac950112a2d863da124aecd393fcdf1d230a9fc8a9bd9282df674f55a385",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/07_x_drive_tff_1/S3.txt": "829b0dd485c589286c5012629175ccb123683b6ed272efe72605307259734c93",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/08_x_drive_tff_2/run.json": "68c332aa04dff8cbed28bb3453760c0c7be9bbf45e76c33456c16f2bd8efa1b6",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/08_x_drive_tff_2/S1.txt": "ae54dac6faabdb63275d8c9407978d5ed7eb55e5c0c18feed878dee80568a082",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/08_x_drive_tff_2/S2.txt": "2d18f8272fe0d523935f2dfbbec6257d382a323a87feabe693aa018d31d5e9ad",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/08_x_drive_tff_2/S3.txt": "f198f77b24e29ff7e638a7b00d0029c37a175795a812523cb581ac05ef119e66",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/09_x_drive_gain_1/run.json": "6c4bf0a7a786a858c119b3bde05e426388d301461c84ed98edf0522a71df7bc5",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/09_x_drive_gain_1/S1.txt": "df063520b5b5cafb90c7bf8d0a1ff9db27f7e971d39412d0480bf188f03f7eec",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/09_x_drive_gain_1/S2.txt": "c24d56cfb148c840be20bdeed4c7cfcd1aaea461a42c6fffa277f20ea316a737",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/09_x_drive_gain_1/S3.txt": "9d3bc630e11c00246a02470c4376c07e3491401bfb363cdb14f94e2b9639c479",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/10_x_drive_confirm/run.json": "9f0e71ea58347b1ca25128864af2d86a8db68e36b3247ae993fa1f218fc25cce",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/10_x_drive_confirm/S1.txt": "be463027848184b094f816b9694063dfd829ea9f7452faea144fca471f2cc1ed",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/10_x_drive_confirm/S2.txt": "a29b061722a1cec913407c2471a14a2570c421a770171a88eb349ccc91ad26f8",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/10_x_drive_confirm/S3.txt": "1ba2518306d0980421e2c0370326b33e0b55d1d07d060bb126951dd976c1ec24",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/11_x_drive_closing/run.json": "c0c3a27841d10e7376253eb1e6b735ed938f0ba469555b50a837acbc97d7113f",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/11_x_drive_closing/S1.txt": "37349414a1cdfab718dea20d1602ca2fcbf4873861e0814df46d9eefbdbe3715",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/11_x_drive_closing/S2.txt": "308d22f299afa02a64e745a4c557d8a3c69fc772b682f50fbffba73062515a3a",
+    "/home/cnc/claude-work/atb/tp7/01-drive/overlay/runs/11_x_drive_closing/S3.txt": "b9d92412b928f9a5a8df1bb987f4fd52531b65e1bfd560f1958f3ebcde1d46e8",
+    "/home/cnc/claude-work/atb/tp7/01-drive/fake_ethercat.json": "1b7de8a7c3a23dd20d689b0a7c4c81bd5553a4bec9330573ba746714c818f78a"
+  },
+  "return": "complete",
+  "owed": "settled",
+  "limits": [
+    "Existing recordings re-evaluated offline; no fresh native run.",
+    "tp7 covers full and CSV drive, not CSP.",
+    "Native source e92e2d1 is the submitted provenance; current re-evaluation code ea82c38."
+  ]
+}

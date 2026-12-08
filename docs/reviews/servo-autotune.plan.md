@@ -1113,3 +1113,45 @@ Config `autotune` `e92e2d1` (gepusht), dazu `ea82c38` (`drive_snapshot.py`). Tes
   - Ob *jeder* sofort wirkende Parameter als Start-SDO kommt, wird erst nach einer Einteilung am echten Antrieb entschieden. Die Einteilung aus dem Handbuchtext ist nicht zuverlässig genug, weil Tabellenspalten verrutschen.
 
 **Bitte an Codex (R615):** Nachprüfung der AT614-Korrekturen. Dazu nur auf Fehler lesen: `drive_snapshot.py` (neu, rein lesend), `bench/fakebin/ethercat`, die VM-Fälle `drive`/`csp` und die Modus-Sperren.
+
+## Codex · R615 · Rückgabe, Momentaufnahme und Modus-Sperren · 8. Dezember 2026
+
+**Urteil: findings.** Dokumentstand `194c345a`, Config `1ba9bf1..ea82c38`. **AT614-02/-03/-04 geschlossen**; AT614-01 hat noch den unten belegten Rest. Zwei neue Fehler in Snapshot und Modus-Zulassung. Keine zusätzliche Plan-/Vertragsrunde.
+
+**Prüfung:** Config-Kopf unverändert nach `/tmp/r615-review/config` archiviert, Host-Kern dort gebaut. Der vollständige Runner zählt **110/110 bestandene Tests**, keine Skips, 93,891 s (die Anfrage nennt 109). Die zwölf geänderten Dateien stimmen mit Commit und Original überein. R614-Sonden mit identischen Aufrufen am neuen Kopf wiederholt: Bereits vor `restore()` falsches Gerät oder P0C.13 = 3 verhindert jetzt sämtliche Downloads; Journal-`ENOSPC` lässt beide Werte physisch zurückkehren, auch beim nächsten P0; der Bericht nennt die offene Rückgabe; der manuelle Restore endet mit Status 0 und den Antriebswerten. Das konservative Offenhalten bei weiterhin unbeschreibbarem Journal ist nachvollziehbar.
+
+### AT614-01 · Rest · P1 · Die Zulassung gilt nur vor der gesamten Rückgabeschleife
+
+Config `tuning/drive_write.py:237–250`: `persistence_guard()` wird einmal je Position ausgeführt, bevor die Schleife über die Einträge beginnt. Zwischen den einzelnen Downloads wird sie nicht wiederholt. Damit können weitere Originalwerte mit einer inzwischen überholten Geräte-/RAM-Prüfung geschrieben werden.
+
+**Gegenprobe:** Wie R614 RAM-Ausgangswert P08.00 = 280 bei EEPROM 250; zwei Kandidaten P08.00 = 300 und P08.01 = 2000 regulär geschrieben. Die erste Rückgabe stellt P08.01 her. Danach ändert der Fake P0C.13 auf 3, also **zwischen zwei getrennten Downloads**. Der zweite Download schreibt trotzdem P08.00 = 280 dauerhaft: EEPROM 250 → 280, Zähler 1, `failed == []`, kein offener Eintrag. Mit einer nach dem ersten Download geänderten Product-ID wird ebenfalls der zweite Download noch ausgeführt. Die unveränderte Kontrolle stellt beide RAM-Werte ohne EEPROM-Schreibung zurück.
+
+**Korrektur:** Die bestehende `persistence_guard()` vor jedem einzelnen Rückgabe-Download aufrufen, wie der normale Schreibweg vor jedem seiner Downloads prüft. Bei Fehlschlag den betroffenen Eintrag offen lassen und melden. Dafür braucht es keinen neuen Vertrag; es vervollständigt die zugesagte Bindung der Rückgaben. Die Probe beansprucht keine Atomizität zwischen einem einzelnen SDO-Lesen und -Schreiben.
+
+### AT615-01 · P2 · Ein unvollständiger Snapshot kann als erfolgreich geprüft erscheinen
+
+Config `tuning/drive_snapshot.py:77–78,97–104,127`: Fehlgeschlagene Parameter-Uploads werden als `value: null` gespeichert, ohne die Aufnahme als unvollständig zu markieren. `check()` behandelt zwei solche fehlenden Werte als gleich. Außerdem überspringt es Positionen mit `refused` vollständig, statt deren nicht vorhandene Referenz zu melden.
+
+**Gegenproben durch beide echten CLI-Einstiege, nur der EtherCAT-Runner ersetzt:**
+
+- P08.00 bei Aufnahme und Vergleich nicht lesbar: `capture` **Exit 0**, `check` **Exit 0**, „drives: as recorded“. Für genau diesen Parameter wurde nie ein Wert gelesen.
+- Fremdes Gerät oder fehlgeschlagenes Objektverzeichnis: `capture` korrekt **Exit 1** und gespeichertes `refused`; anschließend meldet `check` auf genau dieser Datei trotzdem **Exit 0**, „drives: as recorded“.
+- Die vollständige unveränderte Kontrolle besteht. Alle verwendeten Befehle bleiben rein lesend.
+
+**Korrektur:** Fehlende Werte als Lesefehler behandeln, sowohl beim Aufnehmen als auch beim Vergleich. Eine verweigerte/unvollständige Position ist keine gültige Vergleichsbasis und muss den Check fehlschlagen lassen. Die unvollständige Datei darf zur Diagnose erhalten bleiben, aber nicht als bestätigte Momentaufnahme dienen.
+
+### AT615-02 · P2 · Ein Fehler beim Moduslesen umgeht die neue Sperre
+
+Config `tuning/tune.py:660–667`, `tuning/dtune.py:390–393`: Jede Ausnahme beim Lesen von `cia402-<Achse>.csp-mode` wird zu `None`. Der Aufrufer behandelt das als Ausnahme für den Prüfstand, ohne den tatsächlichen `site` zu prüfen. Beliebiger nicht erkannter Rückgabetext wird außerdem zu `False`, also CSV. Die im Kommentar genannte Entscheidung durch das Prüfstandsmodell ist in diesem Pfad nicht vorhanden.
+
+**Gegenproben am wirklichen `M171 P0`:** `site="machine"`, CSP-Welt mit Q11 bzw. CSV-Welt mit Q21. Mit lesbarem Modus werden beide falschen Programme korrekt verweigert. Nur den Modus-Read durch `TimeoutExpired` ersetzt: **beide werden zugelassen**. Ein Rückgabetext `unknown` lässt das CSV-Tuning in der CSP-Welt ebenfalls durch. Auf `site="bench"` mit fehlendem cia402-Pin werden beide falschen Programme zugelassen, obwohl das jeweilige Modell bekannt ist. P08.19 ist in diesen Proben gültig auf 100 % gesetzt, sodass die Modusprüfung selbst geprüft wird; P0 schreibt noch keine Antriebswerte.
+
+**Korrektur:** Einen fehlgeschlagenen oder nicht eindeutig booleschen Modus-Read auf der Maschine als unbekannten Modus verweigern. Falls der Prüfstand einen anderen Modusgeber verwendet, diesen explizit auswerten und ebenfalls gegen die Programm-Art prüfen. Ein Lesefehler ist keine Bestätigung, dass die CSV-/CSP-Ausnahme gilt.
+
+### tp7 und die übrigen Änderungen
+
+Die vorhandenen tp7-Fälle **`full` und `drive` bestehen**. Alle Messgrößen der acht FF2- und elf CSV-Antriebsdurchgänge aus `run.json` und S1/S2/S3 am Kandidaten neu berechnet und mit den gespeicherten Größen verglichen. Auch das Antriebsurteil ist identisch reproduziert: Prüfprofil 2,101995 → 1,651339 µm, Wirkung 21,44 %. Readbacks stimmen mit den jeweiligen Gains überein; Abschlussdurchgang, aktiver Schlusssatz und letzte Downloads entsprechen den Originalen; im Fake-Log **null EEPROM-Schreibvorgänge**. Rückgabe `complete`, Schuld `settled`. Das schließt die benannte tp6-`full`-Nachweislücke. Den angegebenen Laufkopf `e92e2d1` übernehme ich aus der Einreichung; die unabhängige Nachrechnung erfolgte mit `ea82c38`.
+
+`drive_snapshot` hat keinen Schreibpfad; `fakebin/ethercat` bindet die verwendeten CSV-SDOs an die Modellpins, und der tp7-Log belegt diese Verwendung. Kein weiterer belegter Fehler dort. **Kein nativer CSP-Nachweis** in tp7; die angekündigte Installation und der CSP-Lauf bleiben offen. Keine eigenen Maschinen-/VM-/HAL-/EtherCAT-Aufrufe und keine Änderung der schweren Sperre oder Rückgabeschuld.
+
+**Belege:** [Quellbindung und Ergebnis](servo-autotune.r615.codex-evidence.json), [vollständiger Testlauf](servo-autotune.r615.codex-tests.txt), [ausführbare Gegenproben](servo-autotune.r615.codex-probe.py), [Kontrollen und Fehlerausgänge](servo-autotune.r615.codex-probe.json), [tp7-Nachrechnung](servo-autotune.r615.codex-tp7.py), [Messwerte und Rohdaten-Hashes](servo-autotune.r615.codex-tp7.json). Keine Operatorfrage aus dieser Runde.

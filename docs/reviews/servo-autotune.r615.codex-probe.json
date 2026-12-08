@@ -1,0 +1,585 @@
+{
+  "r614_repeated": {
+    "guards": [
+      {
+        "change": "unchanged control",
+        "normal_write_refused": null,
+        "restore_failed": [],
+        "restore_warnings": [],
+        "restore_downloads": [
+          [
+            2,
+            8200,
+            1,
+            280
+          ]
+        ],
+        "eeprom_writes": 0,
+        "original_ram": 280,
+        "eeprom_before": 250,
+        "eeprom_after": 250,
+        "remaining_open_entries": [],
+        "after": {
+          "P08.00": 280,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        }
+      },
+      {
+        "change": "EEPROM mode",
+        "normal_write_refused": "position 2: P0C.13 reads 3, a write needs 0 (writes would be stored in EEPROM)",
+        "restore_failed": [
+          "2: not restored: position 2: P0C.13 reads 3 — a download would be stored in EEPROM; not written (a drive power cycle brings the EEPROM values back)"
+        ],
+        "restore_warnings": [],
+        "restore_downloads": [],
+        "eeprom_writes": 0,
+        "original_ram": 280,
+        "eeprom_before": 250,
+        "eeprom_after": 250,
+        "remaining_open_entries": [
+          {
+            "pos": 2,
+            "name": "P08.00",
+            "original": 280,
+            "written": 300,
+            "pending": null
+          }
+        ],
+        "after": {
+          "P08.00": 300,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        }
+      },
+      {
+        "change": "wrong identity",
+        "normal_write_refused": "position 2 is 0x00000001/0x00000002, not the LC-E",
+        "restore_failed": [
+          "2: not restored: position 2 is 0x00000001/0x00000002, not the LC-E"
+        ],
+        "restore_warnings": [],
+        "restore_downloads": [],
+        "eeprom_writes": 0,
+        "original_ram": 280,
+        "eeprom_before": 250,
+        "eeprom_after": 250,
+        "remaining_open_entries": [
+          {
+            "pos": 2,
+            "name": "P08.00",
+            "original": 280,
+            "written": 300,
+            "pending": null
+          }
+        ],
+        "after": {
+          "P08.00": 300,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        }
+      }
+    ],
+    "disk": [
+      {
+        "journal_ENOSPC": false,
+        "original": {
+          "P08.00": 250,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        },
+        "after_abort": {
+          "P08.00": 250,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        },
+        "marker_after_abort": false,
+        "after_next_P0": {
+          "P08.00": 250,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        },
+        "next_P0_error": null,
+        "marker_after_P0": false,
+        "restore_downloads": [
+          [
+            2,
+            8200,
+            2,
+            3183
+          ],
+          [
+            2,
+            8200,
+            1,
+            250
+          ]
+        ],
+        "recording": false,
+        "state_restored_after_abort": true,
+        "report_last_line_after_abort": "Die ursprünglichen Antriebswerte sind wieder im RAM.",
+        "log": [
+          "22:46:18 drive set: {'P08.00': 300, 'P08.01': 2000, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}",
+          "22:46:18 STOP: aborted (probe: signal 2)",
+          "22:46:18 open recording stopped",
+          "M171 P0 Q11: drive tuning start admitted"
+        ]
+      },
+      {
+        "journal_ENOSPC": true,
+        "original": {
+          "P08.00": 250,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        },
+        "after_abort": {
+          "P08.00": 250,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        },
+        "marker_after_abort": true,
+        "after_next_P0": {
+          "P08.00": 250,
+          "P08.01": 3183,
+          "P08.15": 1300,
+          "P08.20": 50,
+          "P08.21": 0
+        },
+        "next_P0_error": "Stop: drive values not all restored: journal /tmp/r614-disk-yj600f11/tune/20261208-224618_x/drive-journal.json not saved ([Errno 28] probe: no journal space): the values above are back, the journal still lists them open — the next restore writes them again",
+        "marker_after_P0": true,
+        "restore_downloads": [
+          [
+            2,
+            8200,
+            2,
+            3183
+          ],
+          [
+            2,
+            8200,
+            1,
+            250
+          ],
+          [
+            2,
+            8200,
+            2,
+            3183
+          ],
+          [
+            2,
+            8200,
+            1,
+            250
+          ]
+        ],
+        "recording": false,
+        "state_restored_after_abort": false,
+        "report_last_line_after_abort": "**Die ursprünglichen Antriebswerte sind NICHT alle zurück** (drive values not all restored: journal /tmp/r614-disk-yj600f11/tune/20261208-224618_x/drive-journal.json not saved ([Errno 28] probe: no journal space): the values above are back, the journal still lists them open — the next restore writes them again). `python3 tuning/tune.py restore` versucht es erneut; ein Aus- und Einschalten des Antriebs bringt die EEPROM-Werte, der nächste LinuxCNC-Start die Werte der ethercat-conf.xml.",
+        "log": [
+          "22:46:18 drive set: {'P08.00': 300, 'P08.01': 2000, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}",
+          "22:46:18 STOP: aborted (probe: signal 2)",
+          "22:46:18 RESTORE FAILED: drive values not all restored: journal /tmp/r614-disk-yj600f11/tune/20261208-224618_x/drive-journal.json not saved ([Errno 28] probe: no journal space): the values above are back, the journal still lists them open — the next restore writes them again — the session stays open, run tune.py restore",
+          "22:46:18 open recording stopped"
+        ]
+      }
+    ],
+    "manual": {
+      "exit_return": 0,
+      "exception": null,
+      "original": {
+        "P08.00": 250,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      },
+      "after": {
+        "P08.00": 250,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      },
+      "marker": false,
+      "recording": false,
+      "log": [
+        "22:46:18 drive set: {'P08.00': 300, 'P08.01': 2000, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}",
+        "restored: P08.00 250, P08.01 3183, P08.15 1300, P08.20 50, P08.21 0"
+      ],
+      "report_last_line": "Die ursprünglichen Antriebswerte sind wieder im RAM."
+    }
+  },
+  "restore_interval": [
+    {
+      "change_after_first_restore_download": "unchanged",
+      "failed": [],
+      "downloads": [
+        [
+          2,
+          8200,
+          2,
+          3183
+        ],
+        [
+          2,
+          8200,
+          1,
+          280
+        ]
+      ],
+      "eeprom_writes": 0,
+      "eeprom_before": 250,
+      "eeprom_after": 250,
+      "ram_after": 280,
+      "open_entries": []
+    },
+    {
+      "change_after_first_restore_download": "p0c13",
+      "failed": [],
+      "downloads": [
+        [
+          2,
+          8200,
+          2,
+          3183
+        ],
+        [
+          2,
+          8200,
+          1,
+          280
+        ]
+      ],
+      "eeprom_writes": 1,
+      "eeprom_before": 250,
+      "eeprom_after": 280,
+      "ram_after": 280,
+      "open_entries": []
+    },
+    {
+      "change_after_first_restore_download": "identity",
+      "failed": [],
+      "downloads": [
+        [
+          2,
+          8200,
+          2,
+          3183
+        ],
+        [
+          2,
+          8200,
+          1,
+          280
+        ]
+      ],
+      "eeprom_writes": 0,
+      "eeprom_before": 250,
+      "eeprom_after": 250,
+      "ram_after": 280,
+      "open_entries": []
+    }
+  ],
+  "snapshots": [
+    {
+      "case": "control",
+      "capture_exit": 0,
+      "check_exit": 0,
+      "snapshot": {
+        "kind": "drive-snapshot",
+        "schema": 1,
+        "at": "2026-12-08T22:46:18+01:00",
+        "host": "debian",
+        "slaves": {
+          "ok": true,
+          "text": "0 0:0 OP + CATIO"
+        },
+        "positions": {
+          "2": {
+            "position": 2,
+            "vendor": 1894,
+            "product": 1026,
+            "type": "lce",
+            "params": [
+              {
+                "index": 8200,
+                "sub": 1,
+                "access": "rwrwrw",
+                "type": "uint16",
+                "bits": 16,
+                "name": "Speed loop gain",
+                "value": 250
+              },
+              {
+                "index": 8200,
+                "sub": 16,
+                "access": "rwrwrw",
+                "type": "uint16",
+                "bits": 16,
+                "name": "Load inertia ratio",
+                "value": 1300
+              },
+              {
+                "index": 8204,
+                "sub": 14,
+                "access": "rwrwrw",
+                "type": "uint16",
+                "bits": 16,
+                "name": "Communication write stored in EEPROM",
+                "value": 0
+              }
+            ],
+            "store_switch": 0
+          }
+        }
+      },
+      "messages": [
+        "position 2: Lichuan LC-E, 3 parameters, store switch 0",
+        "drives: as recorded"
+      ],
+      "commands": [
+        "sdos",
+        "slaves",
+        "upload"
+      ]
+    },
+    {
+      "case": "unreadable value",
+      "capture_exit": 0,
+      "check_exit": 0,
+      "snapshot": {
+        "kind": "drive-snapshot",
+        "schema": 1,
+        "at": "2026-12-08T22:46:18+01:00",
+        "host": "debian",
+        "slaves": {
+          "ok": true,
+          "text": "0 0:0 OP + CATIO"
+        },
+        "positions": {
+          "2": {
+            "position": 2,
+            "vendor": 1894,
+            "product": 1026,
+            "type": "lce",
+            "params": [
+              {
+                "index": 8200,
+                "sub": 1,
+                "access": "rwrwrw",
+                "type": "uint16",
+                "bits": 16,
+                "name": "Speed loop gain",
+                "value": null
+              },
+              {
+                "index": 8200,
+                "sub": 16,
+                "access": "rwrwrw",
+                "type": "uint16",
+                "bits": 16,
+                "name": "Load inertia ratio",
+                "value": 1300
+              },
+              {
+                "index": 8204,
+                "sub": 14,
+                "access": "rwrwrw",
+                "type": "uint16",
+                "bits": 16,
+                "name": "Communication write stored in EEPROM",
+                "value": 0
+              }
+            ],
+            "store_switch": 0
+          }
+        }
+      },
+      "messages": [
+        "position 2: Lichuan LC-E, 3 parameters, store switch 0",
+        "drives: as recorded"
+      ],
+      "commands": [
+        "sdos",
+        "slaves",
+        "upload"
+      ]
+    },
+    {
+      "case": "wrong device",
+      "capture_exit": 1,
+      "check_exit": 0,
+      "snapshot": {
+        "kind": "drive-snapshot",
+        "schema": 1,
+        "at": "2026-12-08T22:46:18+01:00",
+        "host": "debian",
+        "slaves": {
+          "ok": true,
+          "text": "0 0:0 OP + CATIO"
+        },
+        "positions": {
+          "2": {
+            "position": 2,
+            "vendor": 1894,
+            "product": 39321,
+            "type": null,
+            "params": [],
+            "refused": "identity 1894/39321 is neither the LC-E nor the P200E"
+          }
+        }
+      },
+      "messages": [
+        "position 2: ?, 0 parameters, store switch None — REFUSED: identity 1894/39321 is neither the LC-E nor the P200E",
+        "drives: as recorded"
+      ],
+      "commands": [
+        "slaves",
+        "upload"
+      ]
+    },
+    {
+      "case": "dictionary lost",
+      "capture_exit": 1,
+      "check_exit": 0,
+      "snapshot": {
+        "kind": "drive-snapshot",
+        "schema": 1,
+        "at": "2026-12-08T22:46:18+01:00",
+        "host": "debian",
+        "slaves": {
+          "ok": true,
+          "text": "0 0:0 OP + CATIO"
+        },
+        "positions": {
+          "2": {
+            "position": 2,
+            "vendor": 1894,
+            "product": 1026,
+            "type": "lce",
+            "params": [],
+            "refused": "no object dictionary from `ethercat sdos -p 2` (timeout)"
+          }
+        }
+      },
+      "messages": [
+        "position 2: Lichuan LC-E, 0 parameters, store switch None — REFUSED: no object dictionary from `ethercat sdos -p 2` (timeout)",
+        "drives: as recorded"
+      ],
+      "commands": [
+        "sdos",
+        "slaves",
+        "upload"
+      ]
+    }
+  ],
+  "modes": [
+    {
+      "actual_model": "CSV",
+      "site": "machine",
+      "mode_read": "valid",
+      "opposite_program_Q": 21,
+      "admitted": false,
+      "refusal": "axis x runs CSV, this program tunes CSP",
+      "messages": [],
+      "downloads": []
+    },
+    {
+      "actual_model": "CSV",
+      "site": "machine",
+      "mode_read": "timeout",
+      "opposite_program_Q": 21,
+      "admitted": true,
+      "refusal": null,
+      "messages": [
+        "M171 P0 Q21: csp tuning start admitted"
+      ],
+      "downloads": []
+    },
+    {
+      "actual_model": "CSV",
+      "site": "machine",
+      "mode_read": "unknown text",
+      "opposite_program_Q": 21,
+      "admitted": false,
+      "refusal": "axis x runs CSV, this program tunes CSP",
+      "messages": [],
+      "downloads": []
+    },
+    {
+      "actual_model": "CSV",
+      "site": "bench",
+      "mode_read": "missing",
+      "opposite_program_Q": 21,
+      "admitted": true,
+      "refusal": null,
+      "messages": [
+        "M171 P0 Q21: csp tuning start admitted"
+      ],
+      "downloads": []
+    },
+    {
+      "actual_model": "CSP",
+      "site": "machine",
+      "mode_read": "valid",
+      "opposite_program_Q": 11,
+      "admitted": false,
+      "refusal": "axis x runs CSP, this program tunes CSV",
+      "messages": [],
+      "downloads": []
+    },
+    {
+      "actual_model": "CSP",
+      "site": "machine",
+      "mode_read": "timeout",
+      "opposite_program_Q": 11,
+      "admitted": true,
+      "refusal": null,
+      "messages": [
+        "M171 P0 Q11: drive tuning start admitted"
+      ],
+      "downloads": []
+    },
+    {
+      "actual_model": "CSP",
+      "site": "machine",
+      "mode_read": "unknown text",
+      "opposite_program_Q": 11,
+      "admitted": true,
+      "refusal": null,
+      "messages": [
+        "M171 P0 Q11: drive tuning start admitted"
+      ],
+      "downloads": []
+    },
+    {
+      "actual_model": "CSP",
+      "site": "bench",
+      "mode_read": "missing",
+      "opposite_program_Q": 11,
+      "admitted": true,
+      "refusal": null,
+      "messages": [
+        "M171 P0 Q11: drive tuning start admitted"
+      ],
+      "downloads": []
+    }
+  ]
+}
