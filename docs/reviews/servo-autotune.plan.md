@@ -147,7 +147,7 @@ Im alten Stand liegt S2 im Thread **vor** S1: Motion sieht dort die Rückmeldung
 
 **A4 · Stoppen und Halten** (Fassung nach R600).
 - *Auslauf X/Y:* **nicht am Maschinentag**: Stufe A bleibt passiv, deshalb kein absichtlicher Not-Halt während einer Fahrt. Z ist dafür kein Hindernis mehr (Operatorentscheidung zu Q-AT-6). Die Auslaufmessung kommt mit Stufe B. Sie weist dann den Weg vom Auslöser bis zum Stillstand und den Anteil ab Freigabeabfall getrennt aus (Auslöser, Motion-Freigabe in S2, Abschaltwort, Ist-Position in S1, je mit Zählerstand) und deckt die in Stufe B tatsächlich zulässige Geschwindigkeit ab, nicht nur die Versuchsgeschwindigkeit.
-- *Haltemoment Z:* Z steht freigegeben an drei Höhen, je 2 s `actual-torque` (S1); die kleinen Fahrten auf und ab zur Zuordnung des Vorzeichens kommen als Profil aus der Suite (Y und Z haben negative Skalierung). Ergebnis ist ein **Momentenverlauf in Antriebseinheiten** (0,1 % Nennmoment) bei eingeschaltetem Regler — keine kalibrierte Federkraftkurve und kein Nachweis des Haltens ohne Freigabe.
+- *Haltemoment Z:* Z steht freigegeben an drei Höhen, je 2 s `actual-torque` (S1); die kleinen Fahrten auf und ab zur Zuordnung des Vorzeichens kommen als Profil aus der Suite (Y und Z haben negative Skalierung). Das Profil ist `tuning/profiles/z_hold.ngc` (Config `c1db49f`): Höhen G53 Z −20/−70/−120, an jeder 5 mm hinauf und zurück mit 5 mm/s, jede Haltephase 3 s; jede Höhe hält damit einmal von unten und zweimal von oben angefahren (Haftreibung als Unterschied). Tiefster Punkt Z −120, das Programm endet wieder auf −20. Es wird wie die A2-Profile mit `--program` aufgezeichnet und auf Vollständigkeit geprüft. Ergebnis ist ein **Momentenverlauf in Antriebseinheiten** (0,1 % Nennmoment) bei eingeschaltetem Regler — keine kalibrierte Federkraftkurve und kein Nachweis des Haltens ohne Freigabe.
 - *Vorhandenes Wissen, kein Versuch:* Der Operator hat beschrieben, was Z bei bisherigen Not-Halten tut: „er bleibt stehen. er ist gut balanciert“ (§0); daraus die Operatorentscheidung zu Q-AT-6. Die Z-Drift während des A1-Einbaus wird mit aufgezeichnet.
 
 **A5 · Befund Drehzahlkreis** (passiv, aus denselben Aufzeichnungen; Operator 2026-12-07: innen vor außen; Fassung nach R603 AT603-01). Kein zusätzlicher Versuch, kein Schreibvorgang. S1 enthält je Achse die Ist-Drehzahl (606C) und das Ist-Moment (6077), S3 die Soll-Drehzahl (`pid.N.output` → 60FF). Ausgewertet wird je Achse, nur aus gültigen Versuchen (A1). A5 benennt **beobachtete Eigenschaften** und die mit den Daten vereinbaren Hypothesen; es identifiziert keine Firmware-Eigenschaft.
@@ -278,7 +278,7 @@ Befunde, auf die Modellwelten begrenzt:
 2. `halcmd show pin lcec` (nur lesen) → Frischemerkmal festhalten (A1); dazu, ob `motion.servo.last-period-ns` vorhanden ist.
 3. A1 Overlay laden im Startzustand bei verrastetem Not-Halt, vollständige Prüfung (Z-Position läuft dabei mit), dann Not-Halt lösen.
 4. A2 Baseline alter Stand aus der Suite: X und Y Standardprofil je dreimal, Prüfprofil je einmal.
-5. A4 Haltemoment Z an drei Höhen.
+5. A4 Haltemoment Z an drei Höhen (`z_hold.ngc`; unter der Spindel frei bis Maschinen-Z −120).
 6. A3 Cleanup deployen (eigener Merge/Pull mit Go), Neustart, Schritte 3–5 erneut.
 7. Auswertung offline (Phasentabellen, FIR mit Prüfprofil, A3 als Vorhersagetest, Drehzahlkreis-Befund A5, Grenzwertvorschlag) → *tragfähig* (Grundlage der Stufe-B-Runde) oder *unklar* (zuerst Messbasis und Modell klären).
 
