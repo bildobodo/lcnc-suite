@@ -239,20 +239,35 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
 // page past the stall limit — the hold then ends as stalled, rightly — or
 // read after the fire: an attempt whose hold was gone at the read is named
 // and taken again (at most three, like the real-time cases above) only when
-// its end is PROVEN (this press's stall hint, or the fire sent at its time
-// before the read); a hold gone without that is red. A valid read is judged
-// in full — a stall hint after it excuses nothing.
+// its end is PROVEN AT THE READ (Codex R606 MT-I99): this press's stall hint
+// already recorded there, or this press's `unhome_all` already handed to the
+// socket worker there (the page's own record, its clock) at the fire's time.
+// What comes after the read — a hint, a send — excuses nothing; a hold gone
+// without that proof is red. A valid read is judged in full.
 test("mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)", async ({ page }) => {
   type F13 = { press?: number; blockEnd?: number; since?: number; holding?: boolean; current?: number | null;
-               startOffset?: number | null; duration?: number | null };
-  const tried: (F13 & { hints: string[]; fired: number })[] = [];
+               startOffset?: number | null; duration?: number | null;
+               hintsAtRead?: string[]; sentAtRead?: number };     // the end's proof, AT the read
+  const tried: (F13 & { hintsAfter: string[]; firedAfter: number })[] = [];   // after: diagnostics only
   let f: F13;                                         // the valid read (the loop ends only with one)
   for (let attempt = 1; ; attempt++) {
     await open(page);
     await record(page);
     await page.evaluate(() => {
-      const w = window as unknown as { __f13: F13 };
+      const w = window as unknown as { __f13: F13; __f13Sends: number[]; __f13Spy?: boolean; __hints: string[] };
       w.__f13 = {};
+      w.__f13Sends = [];
+      // this page's own record of the fire: `unhome_all` handed to the socket
+      // worker (wsTransport), at its time
+      if (!w.__f13Spy) {
+        w.__f13Spy = true;
+        const real = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (this: Worker, m: unknown, t?: Transferable[] | StructuredSerializeOptions) {
+          const msg = m as { type?: string; cmd?: string } | null;
+          if (msg && msg.type === "send" && msg.cmd === "unhome_all") w.__f13Sends.push(performance.now());
+          return real.call(this, m, t as StructuredSerializeOptions | undefined);
+        } as typeof Worker.prototype.postMessage;
+      }
       window.addEventListener("pointerdown", () => {
         const press = performance.now();             // after the button's own handler (bubble, on the window)
         w.__f13.press = press;
@@ -269,6 +284,8 @@ test("mouse: the fill starts at the press — a page busy before the first frame
             .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));   // scoped: hold-fill-<hash>
           w.__f13.since = frame - press;
           w.__f13.holding = btn !== null && btn !== undefined;   // the setting, at the read itself
+          w.__f13.hintsAtRead = [...w.__hints];                  // this press's hints so far (hintRecorder)
+          w.__f13.sentAtRead = w.__f13Sends.length;              // this press's fire so far
           w.__f13.current = a && a.currentTime !== null ? Number(a.currentTime) : null;
           w.__f13.startOffset = a && a.startTime !== null ? Number(a.startTime) - press : null;
           const d = a?.effect?.getComputedTiming().duration;
@@ -281,11 +298,10 @@ test("mouse: the fill starts at the press — a page busy before the first frame
     await page.mouse.up();
     await sleep(300);                                // the hold's own end (a stall's hint) is in by now
     const r = await page.evaluate(() => (window as unknown as { __f13: F13 }).__f13);
-    const a = { ...r, hints: (await seen(page)).hints, fired: await unhomes() };
-    tried.push(a);
+    tried.push({ ...r, hintsAfter: (await seen(page)).hints, firedAfter: await unhomes() });
     if (r.holding === true) { f = r; break; }
-    const stalled = a.hints.includes(STALL_HINT);
-    const firedBefore = a.fired === 1 && (r.since ?? 0) >= HOLD_FIRE_MS;
+    const stalled = (r.hintsAtRead ?? []).includes(STALL_HINT);
+    const firedBefore = r.sentAtRead === 1 && (r.since ?? 0) >= HOLD_FIRE_MS;
     expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
     expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
   }
