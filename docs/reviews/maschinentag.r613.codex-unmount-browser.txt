@@ -1,0 +1,50 @@
+[1A[2K[WebServer] (node:3681402) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 2 tests using 1 worker
+
+[1A[2K(node:3681448) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3681448) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/2] [e2e] › e2e/r613-unmount.spec.ts:112:3 › R613 resize released before unmount: a later own reset still works
+[1A[2K[e2e] › e2e/r613-unmount.spec.ts:112:3 › R613 resize released before unmount: a later own reset still works
+R613_UNMOUNT {"release":"before unmount","remounted":{"left":704,"top":298,"w":320,"h":210},"visible":false,"events":[{"type":"pointerdown","target":"pipResize","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected","trusted":true,"hidden":false},{"type":"pointerup","target":"pipResize","trusted":true,"hidden":false},{"type":"lostpointercapture","target":"pipResize","trusted":true,"hidden":false},{"type":"pointerdown","target":{},"trusted":true,"hidden":false},{"type":"pointerup","target":{},"trusted":true,"hidden":false},{"type":"blur","target":"b-icon md","trusted":true,"hidden":false},{"type":"pointerdown","target":"b sm default muted tab-sub","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected muted tab-sub","trusted":true,"hidden":false},{"type":"pointerup","target":"b sm default muted tab-sub","trusted":true,"hidden":false},{"type":"pointerdown","target":"b md default","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected muted tab-sub","trusted":true,"hidden":false},{"type":"pointerup","target":"b md default","trusted":true,"hidden":false},{"type":"blur","target":"b md default","trusted":true,"hidden":false},{"type":"pointerdown","target":"b md danger","trusted":true,"hidden":false},{"type":"blur","target":"b md default","trusted":true,"hidden":false},{"type":"pointerup","target":"b md danger","trusted":true,"hidden":false},{"type":"blur","target":"b md danger","trusted":true,"hidden":false}]}
+
+[1A[2K[2/2] [e2e] › e2e/r613-unmount.spec.ts:112:3 › R613 resize released outside page: a later own reset still works
+[1A[2K[e2e] › e2e/r613-unmount.spec.ts:112:3 › R613 resize released outside page: a later own reset still works
+R613_UNMOUNT {"release":"outside page","remounted":{"left":704,"top":298,"w":320,"h":210},"visible":true,"events":[{"type":"pointerdown","target":"pipResize","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected","trusted":true,"hidden":false},{"type":"blur","trusted":false,"hidden":false},{"type":"lostpointercapture","trusted":true,"hidden":false},{"type":"pointerup","target":"","trusted":true,"hidden":false},{"type":"pointerdown","target":{},"trusted":true,"hidden":false},{"type":"pointerup","target":{},"trusted":true,"hidden":false},{"type":"blur","target":"b-icon md","trusted":true,"hidden":false},{"type":"pointerdown","target":"b sm default muted tab-sub","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected muted tab-sub","trusted":true,"hidden":false},{"type":"pointerup","target":"b sm default muted tab-sub","trusted":true,"hidden":false},{"type":"pointerdown","target":"b md default","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected muted tab-sub","trusted":true,"hidden":false},{"type":"pointerup","target":"b md default","trusted":true,"hidden":false},{"type":"blur","target":"b md default","trusted":true,"hidden":false},{"type":"pointerdown","target":"b md danger","trusted":true,"hidden":false},{"type":"blur","target":"b md default","trusted":true,"hidden":false},{"type":"pointerup","target":"b md danger","trusted":true,"hidden":false},{"type":"blur","target":"b md danger","trusted":true,"hidden":false}]}
+
+[1A[2K  1) [e2e] › e2e/r613-unmount.spec.ts:112:3 › R613 resize released outside page: a later own reset still works 
+
+    Error: the ended resize must not block this later own reset
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      153 |     const visible = await pip(page).isVisible();
+      154 |     console.log("R613_UNMOUNT", JSON.stringify({release, remounted, visible, events: await page.evaluate(() => (window as any).__events)}));
+    > 155 |     expect(visible, "the ended resize must not block this later own reset").toBe(false);
+          |                                                                             ^
+      156 |   });
+      157 | }
+      158 |
+        at /tmp/r613-review/lcnc-webui/e2e/r613-unmount.spec.ts:155:77
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r613-unmount-R613-resize-r-46c8d-later-own-reset-still-works-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r613-unmount-R613-resize-r-46c8d-later-own-reset-still-works-e2e/error-context.md
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r613-unmount.spec.ts:112:3 › R613 resize released outside page: a later own reset still works 
+  1 passed (7.8s)

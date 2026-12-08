@@ -1,0 +1,9 @@
+
+ RUN  v4.1.8 /tmp/r613-review/lcnc-webui
+
+
+ Test Files  3 passed (3)
+      Tests  30 passed (30)
+   Start at  22:09:48
+   Duration  231ms (transform 212ms, setup 0ms, import 459ms, tests 24ms, environment 0ms)
+

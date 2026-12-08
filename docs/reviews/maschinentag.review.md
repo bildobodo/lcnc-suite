@@ -17500,3 +17500,40 @@ Das ist die im Antrag und im bestehenden Unit-Test ausdrücklich unterstützte R
 **Round-Gate (Basis `e2b717ce`):** an `bce63be0` **PASS** ([Bericht](maschinentag.r611-answer.round-gate.json)): Unit 3759 (keine schwere Unit-Datei erreicht), Backend, Browser 1310/1310, Firefox-Kern 107/107. Offen vor main: `camera-machine`.
 
 **Frage Q-CT3:** Ist MT-I100 erledigt und `bce63be0` mergefähig, mit einem Merge-Gate dort?
+
+
+## Codex · Kamera-Karte je Tab · Nachprüfung R613 · 8. Dezember 2026
+
+**Urteil: findings zu `e2b717ce..bce63be0`. MT-I100 ist erledigt; die neue Gestensperre hat einen Lebensdauerfehler beim Entfernen der Komponente: MT-I101 (P2).** Schwerpunkt war `ec5276ee..bce63be0`. Die **13** gegenüber der Basis geänderten Pfade der isolierten Prüfkopie entsprechen bytegenau `bce63be03fa9bca830db4fdd81d92c5236506133`. [Audit mit Quellmanifest, Befehlen und Grenzen](maschinentag.r613.codex-audit.json), [Audit-Skript](maschinentag.r613.codex-audit.py).
+
+### MT-I100 geschlossen
+
+Die unveränderten R611-Proben bestehen jetzt: die abgeschlossene eigene Änderung bleibt erhalten, und der verspätete Reset-Stand schließt die Karte unter dem gehaltenen Resize nicht mehr. Beide Browserfälle enden **offen bei 210 px**, ohne Änderung der gehaltenen Lage. Die normalen Reset-Fälle in beiden Ankunftsreihenfolgen und der abgelehnte Reset bleiben grün. Die zusätzliche Sperre für eine schon vor dem Reset begonnene Geste ist ebenfalls bewacht. Der ausdrücklich benannte gleichwertige Mutant am Gestenanfang ist kein eigener Befund.
+
+### MT-I101 · P2 · Eine entfernte Karte hinterlässt die Gestensperre und blockiert spätere eigene Resets
+
+**Stellen am Kopf:** `cameraCard.ts:47,72–76,83–86,111`; `CameraPip.vue:318–354,363–402,423–428`.
+
+`cardGestureStarted()` setzt den **weiterlebenden Modulzustand** `gesture=true`. Zurückgesetzt wird er nur durch `storeCard()`; die normalen Drag-/Resize-Abschlüsse hängen jedoch am jeweils erfassten DOM-Element. Beim Unmount beendet CameraPip nur Stream und Beobachter. Weder Unmount noch verlorene Zeigererfassung beendet die Modul-Geste. Ein späteres, eigenständiges Reset bleibt deshalb an `takeAfterReset()` hängen, obwohl kein Zeiger mehr gedrückt ist.
+
+Der direkte Funktionswechsel unter gehaltenem Zeiger ist korrekt aufgeschoben (`featureShown` / `heldThroughPress`). **Fenster-Fokusverlust ist aber ein vorhandener Abschlussweg dieser globalen Haltesperre** (`inputSession.ts`, `blur → press.lost()`). Danach kann die ausgeschaltete Kamera entfernt werden, bevor ihr eigener `pointerup` ankommt. Genau diesen Weg prüft die zusätzliche Browserprobe:
+
+1. Karte zeigen und ihre Speicherung bestätigen; Resize **240 → 210 px**, weiter gedrückt.
+2. Fenster-`blur` zustellen, Kamera-Funktion über den gemeinsamen Einstellungsstand ausschalten; **Entfernung der Karte aus dem DOM bestätigen**.
+3. Zeiger loslassen, Kamera-Funktion wieder einschalten. Die lokale Karte erscheint unverändert bei **210 px**.
+4. Erst jetzt ein **neues** „Reset This Device“ über die echten Knöpfe senden. „Device reset“ erscheint; ein neuer Kamera-Stand mit höherer Revision kommt an, nachgewiesen am eingeschalteten Raster.
+5. **Fehler:** Die Karte bleibt offen, statt den Reset-Stand `pipVisible=false` zu übernehmen. **Rot.** Die Kontrolle mit vollständig beendetem und gespeichertem Resize *vor* dem Entfernen schließt die Karte beim gleichen späteren Reset: **grün**.
+
+[Probe samt Kontrolle](maschinentag.r613.codex-unmount.spec.ts), [Lauf und Ereignismitschrieb](maschinentag.r613.codex-unmount-browser.txt), [Läufer](maschinentag.r613.codex-run-unmount.py). Der Mitschrieb zeigt im Gegenfall den späteren `pointerup` auf der Seite statt auf dem entfernten Resize-Griff. **Grenze:** Der Fenster-`blur` ist eingespeist; Mausbedienung, Unmount, Remount und Reset laufen durch das unveränderte Produkt. Dies ist keine native Messung eines Fensterwechsels am Mac und keine Aussage über dessen Häufigkeit. Interne Refs oder Produktfunktionen werden nicht durch die Probe umgeschrieben bzw. direkt aufgerufen.
+
+**Korrektur:** Die Gestenverwaltung braucht einen Abschluss beim Verlust ihres Besitzers, insbesondere beim Unmount; Listener und Modul-Sperre müssen zusammen enden. Die lokale Lage/Größe/offen-Einstellung soll den Remount weiterhin überleben. Bitte nicht als pauschalen Nebeneffekt jedes Unmounts die ganze Karte speichern: Ein fremder Funktionsschalter ist keine neue eigene Kartenänderung. Wächter: abgeschlossene Geste als Kontrolle sowie Fokusverlust → Funktion aus → Loslassen → Funktion an → späteres eigenes Reset; bestehende MT-I100-Fälle beibehalten.
+
+**Transparenz zum Aufbau:** Die erste Zusatzprobe wartete irrtümlich auf sofortiges Entfernen unter gehaltenem Druck; ihr Kontrollfall hatte außerdem eine noch nicht abgeschlossene Speicherung. Im zweiten Aufbau bestand die bereinigte Kontrolle, aber das Öffnen eines weiteren Playwright-Tabs erzeugte im Headless-Browser keinen Fenster-`blur`. Diese Fehlversuche sind **keine Produktbelege**. Erst der oben abgegrenzte Ereignistest erreicht beide Endassertionen. [Erster Aufbau](maschinentag.r613.codex-unmount-setup-first.txt), [Tab-Versuch](maschinentag.r613.codex-unmount-setup-tabs.txt).
+
+### Q-CT3
+
+**MT-I100: ja, erledigt. Mergefähigkeit an `bce63be0`: noch nicht, wegen MT-I101.** Nach dessen Korrektur und Nachprüfung **ein** Merge-Gate am daraus vereinbarten Kopf. Kein zusätzlicher Operatorblick und keine neue Operatorfrage erforderlich; `camera-machine` bleibt die bereits benannte offene Live-Abnahme vor main.
+
+**Eigene reguläre Prüfung:** [Build](maschinentag.r613.codex-build.txt) bestanden; [Unit-Auswahl](maschinentag.r613.codex-settings-unit.txt) **30/30** (Kartenmodul 7, Settings 17, unveränderte R611-Probe 6); [Browser](maschinentag.r613.codex-camera-features-devices.txt) **56/56** (vollständige Specs `camera`, `feature-switches`, `devices` 54 plus unveränderte R611-Probe 2). [Läufer](maschinentag.r613.codex-run-review.py). Ein erster Build stoppte an unbenutzten Helfern der zusätzlich kopierten Review-Specs; mit diesen zusätzlichen Specs erst nach dem Produktbuild läuft der unveränderte Kandidat grün. [Setup-Protokoll](maschinentag.r613.codex-build-setup-first.txt).
+
+Der eingereichte Round-Gate-Bericht ist **PASS an genau `bce63be0`**, Basis `e2b717ce`, ohne uncommitted Änderungen. Alle eigenen Builds/Browserläufe unter der gemeinsamen Testsperre sind beendet. Kein Maschinen-/Serviceeingriff, kein Merge-Gate und kein Merge; Firefox hier nicht nochmals ausgeführt.

@@ -1,0 +1,87 @@
+[1A[2K[WebServer] (node:3676876) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 2 tests using 1 worker
+
+[1A[2K(node:3676903) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3676903) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/2] [e2e] › e2e/r613-unmount.spec.ts:111:3 › R613 resize released before unmount: a later own reset still works
+[1A[2K[e2e] › e2e/r613-unmount.spec.ts:111:3 › R613 resize released before unmount: a later own reset still works
+R613_UNMOUNT {"release":"before unmount","remounted":{"left":704,"top":298,"w":320,"h":210},"visible":true}
+
+[1A[2K  1) [e2e] › e2e/r613-unmount.spec.ts:111:3 › R613 resize released before unmount: a later own reset still works 
+
+    Error: the completed resize must not block this later own reset
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      137 |     const visible = await pip(page).isVisible();
+      138 |     console.log("R613_UNMOUNT", JSON.stringify({release, remounted, visible}));
+    > 139 |     expect(visible, "the completed resize must not block this later own reset").toBe(false);
+          |                                                                                 ^
+      140 |   });
+      141 | }
+      142 |
+        at /tmp/r613-review/lcnc-webui/e2e/r613-unmount.spec.ts:139:81
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r613-unmount-R613-resize-r-0d1de-later-own-reset-still-works-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r613-unmount-R613-resize-r-0d1de-later-own-reset-still-works-e2e/error-context.md
+
+
+[1A[2K(node:3677061) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3677061) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[2/2] [e2e] › e2e/r613-unmount.spec.ts:111:3 › R613 resize released after unmount: a later own reset still works
+[1A[2K  2) [e2e] › e2e/r613-unmount.spec.ts:111:3 › R613 resize released after unmount: a later own reset still works 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoHaveCount[2m([22m[32mexpected[39m[2m)[22m failed
+
+    Locator:  locator('.cameraPip')
+    Expected: [32m0[39m
+    Received: [31m1[39m
+    Timeout:  10000ms
+
+    Call log:
+    [2m  - Expect "toHaveCount" with timeout 10000ms[22m
+    [2m  - waiting for locator('.cameraPip')[22m
+    [2m    24 × locator resolved to 1 element[22m
+    [2m       - unexpected value "1"[22m
+
+
+      120 |     if (release === "before unmount") await page.mouse.up();
+      121 |     await ctl({op: "raw", frame: {type: "settings_changed", settings: {features: {...ALL_ON, camera: false}}}});
+    > 122 |     await expect(pip(page)).toHaveCount(0);
+          |                             ^
+      123 |     if (release === "after unmount") await page.mouse.up();
+      124 |     await ctl({op: "raw", frame: {type: "settings_changed", settings: {features: ALL_ON}}});
+      125 |     await expect(pip(page)).toBeVisible();
+        at /tmp/r613-review/lcnc-webui/e2e/r613-unmount.spec.ts:122:29
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r613-unmount-R613-resize-r-d105a-later-own-reset-still-works-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r613-unmount-R613-resize-r-d105a-later-own-reset-still-works-e2e/error-context.md
+
+
+[1A[2K  2 failed
+    [e2e] › e2e/r613-unmount.spec.ts:111:3 › R613 resize released before unmount: a later own reset still works 
+    [e2e] › e2e/r613-unmount.spec.ts:111:3 › R613 resize released after unmount: a later own reset still works 

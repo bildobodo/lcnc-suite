@@ -1,0 +1,511 @@
+{
+  "review": "R613",
+  "verdict": "findings",
+  "base": "e2b717ce196d0d88a3765bf141b01412e85d2ce7",
+  "head": "bce63be03fa9bca830db4fdd81d92c5236506133",
+  "source_manifest": [
+    {
+      "path": "CLAUDE.md",
+      "git_blob": "9a9ab67fcc669a7795889301ccea3f4928a3c8be",
+      "isolated_blob": "9a9ab67fcc669a7795889301ccea3f4928a3c8be",
+      "matches": true
+    },
+    {
+      "path": "docs/architecture/frontend-modules.md",
+      "git_blob": "8246f91292f1f66fda915c643c842a69b3a1ac3b",
+      "isolated_blob": "8246f91292f1f66fda915c643c842a69b3a1ac3b",
+      "matches": true
+    },
+    {
+      "path": "docs/decisions.md",
+      "git_blob": "4dcd5739e881465c2bc41d16843d36f30309170a",
+      "isolated_blob": "4dcd5739e881465c2bc41d16843d36f30309170a",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/camera.spec.ts",
+      "git_blob": "8e7ac5029359ecd15afc9c8762531823517bd802",
+      "isolated_blob": "8e7ac5029359ecd15afc9c8762531823517bd802",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/CameraPip.vue",
+      "git_blob": "1eb3be4e3987b803901362053cca07166b03b6d0",
+      "isolated_blob": "1eb3be4e3987b803901362053cca07166b03b6d0",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/DevicesSettings.vue",
+      "git_blob": "047259cbfdcbbe7a08a805afe0cd4e2296b45659",
+      "isolated_blob": "047259cbfdcbbe7a08a805afe0cd4e2296b45659",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "git_blob": "864ac18826b25088217637db4e917408c3aa6fe9",
+      "isolated_blob": "864ac18826b25088217637db4e917408c3aa6fe9",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/cameraCard.test.ts",
+      "git_blob": "9389dc17635eb586e113e482bca97888930aa6c8",
+      "isolated_blob": "9389dc17635eb586e113e482bca97888930aa6c8",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/cameraCard.ts",
+      "git_blob": "88395682c72c00ff2349aa74990799d489776ccb",
+      "isolated_blob": "88395682c72c00ff2349aa74990799d489776ccb",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/controlInventory.ts",
+      "git_blob": "89c48cfd3aae596f4e7d0eeb884fc8359b798368",
+      "isolated_blob": "89c48cfd3aae596f4e7d0eeb884fc8359b798368",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "git_blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "isolated_blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/settingsDraft.test.ts",
+      "git_blob": "b7e020276bfffe3ac97059050e1dd10e6287193b",
+      "isolated_blob": "b7e020276bfffe3ac97059050e1dd10e6287193b",
+      "matches": true
+    },
+    {
+      "path": "scripts/test_select/rules.py",
+      "git_blob": "bc3174a601a3a6dc2213314f2f4473a1794f6914",
+      "isolated_blob": "bc3174a601a3a6dc2213314f2f4473a1794f6914",
+      "matches": true
+    }
+  ],
+  "submitted_round_gate": {
+    "kind": "round",
+    "base": "e2b717ce196d0d88a3765bf141b01412e85d2ce7",
+    "head": "bce63be03fa9bca830db4fdd81d92c5236506133",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "pending": [
+      {
+        "check": "camera-machine",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/CameraPip.vue",
+          "lcnc-webui/src/cameraCard.ts"
+        ]
+      }
+    ]
+  },
+  "own_checks": [
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 16.42
+    },
+    {
+      "name": "settings-unit",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/cameraCard.test.ts",
+        "src/settingsDraft.test.ts",
+        "src/r613-reset-order.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.52
+    },
+    {
+      "name": "camera-features-devices",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/camera.spec.ts",
+        "e2e/feature-switches.spec.ts",
+        "e2e/devices.spec.ts",
+        "e2e/r613-reset-order.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 0,
+      "seconds": 146.84
+    }
+  ],
+  "own_probes": [
+    {
+      "name": "unmount-probe",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r613-unmount.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 1,
+      "seconds": 8.33
+    }
+  ],
+  "counts": {
+    "camera_card_unit": 7,
+    "settings_unit": 17,
+    "unchanged_R611_unit": 6,
+    "camera_features_devices_browser": 54,
+    "unchanged_R611_browser": 2,
+    "unmount_control_green": 1,
+    "unmount_counterexample_red": 1
+  },
+  "unchanged_original_probe_sha256": {
+    "maschinentag.r611.codex-reset-order.spec.ts": "c04fd905219f2dc69294b7ef418b29ccd86d43d6e4b95a5849292caa5b9af43f",
+    "maschinentag.r611.codex-reset-order.test.ts": "09d748eaa385e189c88b194023e1709839f80b0aaf7fdaf5564ad8c561e5a9fc"
+  },
+  "closed": {
+    "id": "MT-I100",
+    "browser_observations": [
+      {
+        "timing": "before gesture",
+        "before": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "held": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "after": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "visible": true
+      },
+      {
+        "timing": "during gesture",
+        "before": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "held": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "after": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "visible": true
+      }
+    ]
+  },
+  "finding": {
+    "id": "MT-I101",
+    "priority": "P2",
+    "description": "The module gesture latch survives CameraPip unmount after window focus loss; a later successful own reset is ignored even after remount and release.",
+    "browser_observations": [
+      {
+        "release": "before unmount",
+        "remounted": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "visible": false,
+        "events": [
+          {
+            "type": "pointerdown",
+            "target": "pipResize",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b sm default selected",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": "pipResize",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "lostpointercapture",
+            "target": "pipResize",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerdown",
+            "target": {},
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": {},
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b-icon md",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerdown",
+            "target": "b sm default muted tab-sub",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b sm default selected muted tab-sub",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": "b sm default muted tab-sub",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerdown",
+            "target": "b md default",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b sm default selected muted tab-sub",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": "b md default",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b md default",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerdown",
+            "target": "b md danger",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b md default",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": "b md danger",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b md danger",
+            "trusted": true,
+            "hidden": false
+          }
+        ]
+      },
+      {
+        "release": "outside page",
+        "remounted": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "visible": true,
+        "events": [
+          {
+            "type": "pointerdown",
+            "target": "pipResize",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b sm default selected",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "trusted": false,
+            "hidden": false
+          },
+          {
+            "type": "lostpointercapture",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": "",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerdown",
+            "target": {},
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": {},
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b-icon md",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerdown",
+            "target": "b sm default muted tab-sub",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b sm default selected muted tab-sub",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": "b sm default muted tab-sub",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerdown",
+            "target": "b md default",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b sm default selected muted tab-sub",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": "b md default",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b md default",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerdown",
+            "target": "b md danger",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b md default",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "pointerup",
+            "target": "b md danger",
+            "trusted": true,
+            "hidden": false
+          },
+          {
+            "type": "blur",
+            "target": "b md danger",
+            "trusted": true,
+            "hidden": false
+          }
+        ]
+      }
+    ],
+    "source": [
+      "lcnc-webui/src/cameraCard.ts:47",
+      "lcnc-webui/src/cameraCard.ts:72",
+      "lcnc-webui/src/cameraCard.ts:111",
+      "lcnc-webui/src/CameraPip.vue:423"
+    ]
+  },
+  "probe_setup": [
+    "Isolated git archive bce63be0; dependencies copied from submitted worktree; no candidate source mutations.",
+    "The initial build included copied probes with unused helpers, causing TS6133. Moved the extra browser probes aside during build; candidate build passes. First log retained.",
+    "Initial unmount attempt failed its setup: featureShown correctly defers feature-off while a trusted pointer is held; the control also had an unsettled own save. These failures are not used as product evidence.",
+    "Second setup waits for saves plus a subsequent theme frame; its control passes. Opening another Playwright page in headless Chromium did not cause window blur, so unmount still did not occur; no product finding from that failure.",
+    "Final probe injects window Event(blur) to exercise the actual inputSession window-focus-loss handler. It does not change internal refs or call product functions. Real Playwright mouse events start and release the resize.",
+    "The shared features section is switched off via foreignSave (full blob, incremented revision); disappearance is asserted before mouse release. Feature on remounts the same local card.",
+    "A new reset is sent through real UI controls after remount; successful reply is observed. foreignSave supplies a full new settings blob and incremented camera revision; the grid change witnesses receipt. Control hides the card; counterexample retains it.",
+    "The final event log shows pointerup on the page instead of the removed resize grip, and lostpointercapture with no component handler."
+  ],
+  "limits": [
+    "Every own build/browser run used the shared heavy lock; all runs ended.",
+    "Focus loss is injected, not a native OS window-switch acceptance measurement; no claim about its frequency on Mac or machine.",
+    "No machine/service actions, deployment, merge or full merge gate; Firefox not independently rerun.",
+    "One merge gate at the resulting reviewed head after correction; camera-machine remains pending before main."
+  ],
+  "evidence_sha256": {
+    "maschinentag.r613.codex-audit.py": "0755ca2cac14d006eaaa0395c5e072118f6406b3f13b362bc3623faf6cfb3058",
+    "maschinentag.r613.codex-build-setup-first.txt": "2c17da8e1b5ef3bb054ebfaf55967960bcc4b00353ac96ad374921665d3eaf22",
+    "maschinentag.r613.codex-build.txt": "e621b825c83019d8b75f4cfec295994c46b078e3b00eadfaefc28f44e9caaf5c",
+    "maschinentag.r613.codex-camera-features-devices.txt": "eeba70c8760d93f3644e409cbddf14db504d63df3220efbda85bff0d0b4c4375",
+    "maschinentag.r613.codex-run-review.py": "8392e1666f4a9668b96eea3b9d1aa3242dec37270fd6fad8838a042e71c96661",
+    "maschinentag.r613.codex-run-unmount.py": "cec2a0c0a0fcffd6b82d9a1847409ab5fe947af4b2ebd5a8b01c246b2cf379bc",
+    "maschinentag.r613.codex-settings-unit.txt": "f97c65dae1c41be945b09961dd45ffeee73cae14f78ba3bb73c5b43ee5e8bf51",
+    "maschinentag.r613.codex-unmount-browser.txt": "0ef8be3444ab5f0793116a6a6bd6100aed9f804bcdfd0d30393468d7cc0317f3",
+    "maschinentag.r613.codex-unmount-setup-first.txt": "27abdc52a2620d6eaf7d72ef5ebcf02b0ced37b51ee90dcec0c92004ec8763be",
+    "maschinentag.r613.codex-unmount-setup-tabs.txt": "498a102f14ffd57b0e9e7f79be4bc8c6c77b5e4bd0e333567dca207edadb4487",
+    "maschinentag.r613.codex-unmount.spec.ts": "adbfb4a1bbf6297c1822ce67396de55f5e2cb82e6fb15b49654c9b5319609fb2"
+  }
+}

@@ -1,0 +1,13 @@
+
+> lcnc-webui@0.0.0 build
+> vue-tsc -b && vite build
+
+e2e/r613-reset-order.spec.ts(1,24): error TS6133: 'unloadOwnPage' is declared but its value is never read.
+e2e/r613-reset-order.spec.ts(17,7): error TS6133: 'ledger' is declared but its value is never read.
+e2e/r613-reset-order.spec.ts(18,7): error TS6133: 'open' is declared but its value is never read.
+e2e/r613-reset-order.spec.ts(21,7): error TS6133: 'line' is declared but its value is never read.
+e2e/r613-reset-order.spec.ts(22,7): error TS6133: 'feed' is declared but its value is never read.
+e2e/r613-reset-order.spec.ts(23,7): error TS6133: 'LINES' is declared but its value is never read.
+e2e/r613-reset-order.spec.ts(75,7): error TS6133: 'ALL_ON' is declared but its value is never read.
+e2e/r613-reset-order.spec.ts(87,16): error TS6133: 'dragBy' is declared but its value is never read.
+e2e/r613-reset-order.spec.ts(101,16): error TS6133: 'ownSaveLanded' is declared but its value is never read.
