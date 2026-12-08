@@ -241,13 +241,15 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
 // and taken again (at most three, like the real-time cases above) only when
 // its end is PROVEN AT THE READ (Codex R606 MT-I99): this press's stall hint
 // already recorded there, or this press's `unhome_all` already handed to the
-// socket worker there (the page's own record, its clock) at the fire's time.
+// socket worker there (the page's own record, its clock) at the fire's time —
+// its send time since the press at least HOLD_FIRE_MS (10 ms for the press's
+// own stamp, taken after the button's handler).
 // What comes after the read — a hint, a send — excuses nothing; a hold gone
 // without that proof is red. A valid read is judged in full.
 test("mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)", async ({ page }) => {
   type F13 = { press?: number; blockEnd?: number; since?: number; holding?: boolean; current?: number | null;
                startOffset?: number | null; duration?: number | null;
-               hintsAtRead?: string[]; sentAtRead?: number };     // the end's proof, AT the read
+               hintsAtRead?: string[]; sentAtRead?: number[] };   // the end's proof, AT the read (sends: ms since the press)
   const tried: (F13 & { hintsAfter: string[]; firedAfter: number })[] = [];   // after: diagnostics only
   let f: F13;                                         // the valid read (the loop ends only with one)
   for (let attempt = 1; ; attempt++) {
@@ -285,7 +287,7 @@ test("mouse: the fill starts at the press — a page busy before the first frame
           w.__f13.since = frame - press;
           w.__f13.holding = btn !== null && btn !== undefined;   // the setting, at the read itself
           w.__f13.hintsAtRead = [...w.__hints];                  // this press's hints so far (hintRecorder)
-          w.__f13.sentAtRead = w.__f13Sends.length;              // this press's fire so far
+          w.__f13.sentAtRead = w.__f13Sends.map(t => t - press);  // this press's fire so far, at its times
           w.__f13.current = a && a.currentTime !== null ? Number(a.currentTime) : null;
           w.__f13.startOffset = a && a.startTime !== null ? Number(a.startTime) - press : null;
           const d = a?.effect?.getComputedTiming().duration;
@@ -301,7 +303,8 @@ test("mouse: the fill starts at the press — a page busy before the first frame
     tried.push({ ...r, hintsAfter: (await seen(page)).hints, firedAfter: await unhomes() });
     if (r.holding === true) { f = r; break; }
     const stalled = (r.hintsAtRead ?? []).includes(STALL_HINT);
-    const firedBefore = r.sentAtRead === 1 && (r.since ?? 0) >= HOLD_FIRE_MS;
+    const sends = r.sentAtRead ?? [];
+    const firedBefore = sends.length === 1 && sends[0]! >= HOLD_FIRE_MS - 10;
     expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
     expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
   }
