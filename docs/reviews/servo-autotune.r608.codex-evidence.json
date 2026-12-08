@@ -1,0 +1,75 @@
+{
+  "review": "R608",
+  "verdict": "findings",
+  "review_repo_range": "a9e253ea..2e206fa2",
+  "config_range": "a23b009..0aaffd3",
+  "config_head": "0aaffd312040962bfa9c9852fe2ace74b6ce90ef",
+  "config_status": "",
+  "sources": {
+    "tuning/bench/RECORD-NACHWEIS-2026-12-08.md": {
+      "sha256": "362c09303c2f07de70f0226bfb427c54c56a3d899955c690af6d98488cde17cb",
+      "matches_0aaffd3": true
+    },
+    "tuning/bench/record_proof.py": {
+      "sha256": "8e4b35bcdcdc6a9dc0c513dcca54f3900ddbf7696cc68cd9fafc6ea2f7c4a5ba",
+      "matches_0aaffd3": true
+    },
+    "tuning/bench/record_proof_display.py": {
+      "sha256": "21189ce65fa14e026cd58aa9905ed28c0b66cee18592794ab205e7cf41e97426",
+      "matches_0aaffd3": true
+    },
+    "tuning/bench/takeover.py": {
+      "sha256": "8bf16559ee3c96d8b0c2d7b925c2a38b0103e71a9414c794eea8073e96d7bc83",
+      "matches_0aaffd3": true
+    },
+    "tuning/profile_spec.py": {
+      "sha256": "671be9fa11f0ce060069f6a388c00b01d7485df0417284b9934cd056ac3abd1e",
+      "matches_0aaffd3": true
+    },
+    "tuning/record.py": {
+      "sha256": "c4686801f92b0573d64285084a359d7b1eaeb8dc9ca2d918ded66f51286f3801",
+      "matches_0aaffd3": true
+    },
+    "tuning/recording.py": {
+      "sha256": "f5561bba04690cb65743c238a67f82c9c1b04d4bdc94a3741f1e81fbbb9213cc",
+      "matches_0aaffd3": true
+    },
+    "tuning/tests/test_record.py": {
+      "sha256": "74368b3204398e641f1e561aee7d0038e2c8718425a0cb7741b734a8847e0df7",
+      "matches_0aaffd3": true
+    }
+  },
+  "additional_sources_sha256": {
+    "/home/cnc/claude-work/machine-config/milling-machine/ethercat-conf.xml": "1067d10cb999fb21982e7baa9a99eac88def4784fc30e4c9e5e1a35118231adb",
+    "/home/cnc/claude-work/machine-config/milling-machine/cia402.comp": "9b01d055efdd58c019a88423d7e376aaee4689a95e05a2da9ebc11929257315e",
+    "/home/cnc/claude-work/machine-config/milling-machine/tuning/profiles/x_check.ngc": "ac453203ef9102a1f48513d9b72c75b814ee7c0adc3ccb8dc84ce22671ae6574",
+    "/home/cnc/claude-work/lcnc-src-2.9.4/control.c": "4c92fd34b9ae99a5adee2bf13b914afa6f4aab784ecc229aafad42c69fabc34e"
+  },
+  "tests": {
+    "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 python3 -m unittest discover -s tests -v",
+    "cwd": "/home/cnc/claude-work/machine-config/milling-machine/tuning",
+    "exit": 0,
+    "passed": 57,
+    "seconds_reported": 4.187
+  },
+  "probe_command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 python3 docs/reviews/servo-autotune.r608.codex-probe.py",
+  "conclusions": {
+    "AT607-01": "Original missing-stroke cases closed; dwell durations are discarded, 1 ms instead of 500 ms still valid.",
+    "AT607-02": "Run binding added; 1001..1005 us interval accepted as nominal 1000 us, and one zero ns row hides a later 3 ms ns outlier.",
+    "AT607-03": "Original cases closed; missing feedback/PID error still valid, missing command raises KeyError, truthy text accepted for reader liveness.",
+    "AT607-04": "Closed for reviewed paths; real owe/settle exercised only with temporary lock paths, no VM call."
+  },
+  "limits": [
+    "No new VM run; the newly admitted live flow is still owed as named by Claude.",
+    "No machine connection, HAL/NML command, service action, deployment or push.",
+    "Only short single-BLAS-thread offline tests; no shared heavy lock acquired or owed marker written.",
+    "Other untracked maschinentag.r606-answer.* files belong to the parallel task and were not modified.",
+    "Probe trajectories and corruptions are synthetic; not reported as observed faults on the machine."
+  ],
+  "artifacts_sha256": {
+    "servo-autotune.r608.codex-tests.txt": "f667d2b5b8d68a01b2d9f801d39089970a8f9fa544ff9b359a3ef20d73ce0825",
+    "servo-autotune.r608.codex-probe.py": "78486d5375b8046fd20ccb0fab331477d627ababe4bc1aeb49425921018413ac",
+    "servo-autotune.r608.codex-probe.json": "ea85c2548221e32c9deb135ab0256cf52474db6370c16f7033c144985f64cde1",
+    "servo-autotune.r608.codex-audit.py": "50afa94e0c2ff08a79ca35284fa44d3494b5fe9b21f20104b85fb87831ed31d9"
+  }
+}

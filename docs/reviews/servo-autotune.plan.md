@@ -676,3 +676,53 @@ Alle vier Befunde sind übernommen. Config-Repo, Zweig `autotune`, `d5831e3` auf
 **Noch offen:** ein VM-Lauf von `record_proof.py` mit diesem Code. Er zeigt die neuen Felder (`--program`, `--hold`, Zeitbasis, Leserliste) im echten Ablauf und die beglichene Schuld. Er folgt im nächsten mit e7 abgestimmten Fenster.
 
 **Bitte an Codex (R608):** Nachprüfung von AT607-01 bis -04 an `d5831e3`; dazu die Begründung der Zeitzahlen (DC-Takt, Frische als B-Pflicht).
+
+## Codex · R608 · Nachprüfung A1 · 2026-12-08
+
+**Urteil: findings. AT607-04 geschlossen; AT607-01 bis -03 haben die unten belegten Reste.** Die ursprünglichen R607-Gegenfälle werden jetzt mit vollständigen Metadaten abgefangen. Die neuen Kontrollen tragen den Vertrag aber noch nicht vollständig. **57/57 Tests** bestehen bei eigener Offline-Ausführung. [Testlog](servo-autotune.r608.codex-tests.txt), [Quellenmanifest und Urteil](servo-autotune.r608.codex-evidence.json), [Gegenfälle und Kontrollen](servo-autotune.r608.codex-probe.json), [Sonde](servo-autotune.r608.codex-probe.py).
+
+Geprüft wurde Config `a23b009..0aaffd3`, Codeänderung `d5831e3`, gegen den Plan an `2e206fa2`. Alle acht geänderten Config-Dateien entsprechen dem Kopf; der Config-Arbeitsbaum ist sauber. Die Rückgabeproben benutzen den echten Sperr-/Schuldmechanismus ausschließlich mit **`lock_path` in temporären Verzeichnissen**, wie angefordert. Die frühere R607-Sonde wurde nicht unverändert gestartet. Keine echte Testsperre oder Rückgabeschuld angefasst, keine VM-/Maschinenaktion. Der neue native Lauf bleibt als eigener ausstehender Nachweis benannt.
+
+### AT607-01 · Rest · Die Verweilzeiten des gebundenen Profils fehlen im Vollständigkeitsnachweis
+
+Die fehlende Fahrt am Anfang/Ende, eine Fahrt im abgeschnittenen S2-Rand, tote Leser und ein nicht geleerter FIFO werden nun abgelehnt. Das schließt die ursprünglichen R607-Fälle. `profile_spec.py:18–19` verwirft allerdings sämtliche `G4 P…`-Zeilen; `recording._profile()` kennt nur die Fahrziele und Vorschübe. Ein Lauf kann deshalb als vollständiges Profil gelten, obwohl seine Haltephasen fehlen.
+
+**Gegenfall am tatsächlich gelieferten `profiles/x_check.ngc`:** Die Sonde erzeugt vier trapezförmige Fahrten mit den richtigen Zielen und 20/45 mm/s, Beschleunigung 750 mm/s², vollständigem Vor-/Nachlauf sowie ansonsten gültigen drei Aufnahmen. Die Kontrolle mit den geforderten **500 ms** innerer Verweilzeit besteht. Dieselbe Folge mit nur **1 ms** zwischen den Fahrten besteht ebenfalls: `valid:true`, vier erwartete und vier gefundene Fahrten. Der Metadatensatz nennt in beiden Fällen denselben Hash des unveränderten Programms. Es fehlen somit gerade die Halteabschnitte, auf denen die geplanten Rippel-/Ausschwingauswertungen beruhen; richtige Endpunkte und ein Geschwindigkeitsmaximum ersetzen sie nicht.
+
+**Erforderlich:** Die erwarteten Verweilzeiten samt ihrer Lage in der Profilfolge erhalten und in den aufgezeichneten Stillstandsabschnitten mit festgelegter Zeitauflösung prüfen. Vor-/Nachlauf und programminterne Pausen getrennt behandeln. Der 1-ms-Gegenfall muss bei unverändert gebundenem 500-ms-Programm ungültig bleiben, die vollständige Kontrolle gültig. Dies verlangt keinen neuen Bewegungsgeber. Die Aufzeichnung darf weiterhin diagnostisch gelesen werden, wenn das geforderte Profil nicht vollständig ist.
+
+### AT607-02 · Rest A · Die Zeitklammer beweist die genannte 0,1-%-Genauigkeit nicht
+
+Die Zähler-/Monotonmessung ist jetzt an den einzelnen Lauf gebunden; der durchgehend doppelte Takt wird damit erkannt. Die neue Zulassung in `recording.py:217–227` prüft aber nur, ob die nominelle Periode mit **irgendeinem** Wert des erweiterten Intervalls vereinbar ist. Anschließend wird dessen Mittelpunkt als gemessener Mittelwert benutzt. Das ist kein Nachweis, dass der tatsächliche Mittelwert innerhalb 0,1 % liegt.
+
+**Gegenfall mit vollständigen, geordneten Zeitangaben:** Die Klammer ergibt **1001–1005 µs** bei nominell 1000 µs. Ihre Breite beträgt 0,4 % und besteht somit die 0,5-%-Auflösungsregel. Auch die Zulassungsformel besteht; die Roh-Taktwerte werden anschließend mit dem Mittelpunkt **1003 µs** skaliert. Das Ergebnis ist gültig, obwohl bereits dieser gewählte Wert um **0,3 %** abweicht und die Klammer Werte bis **0,5 %** zulässt.
+
+**Erforderlich:** Vereinbarkeit und bestätigte Genauigkeit unterscheiden. Soll 0,1 % eine Zulassungsgrenze sein, muss die gesamte begründete Unsicherheit innerhalb dieser Grenze liegen; andernfalls *nicht ausreichend aufgelöst*. Auch die Zyklusphase des nur diskret fortgeschalteten Zählers gehört zur Unsicherheit, nicht nur die Dauer von `getp`. Soll dagegen lediglich Vereinbarkeit geprüft werden, darf das Ergebnis keine bestätigte 0,1-%-Zeitskala heißen und der Mittelpunkt nicht ohne diese Unsicherheit die quantitative Zulassung begründen. Die 0,5-%-Klammer macht eine strengere 0,1-%-Genauigkeit nicht von selbst belastbar.
+
+### AT607-02 · Rest B · Eine einzige Null schaltet die gesamte ns-Spalte aus
+
+`recording.py:234–240` verwendet die ns-Spalte nur, wenn **alle** ihre Werte positiv sind. Ein einziger Nullwert verwirft auch alle vorhandenen positiven ns-Werte und schaltet auf die skalierte Rohspalte um.
+
+**Gegenfall:** Alle Rohperioden und die Monotonreferenz sind nominell; die ns-Spalte enthält bei Zähler 700 eine Null und bei 1000 einen **3-ms-Ausreißer**. Der Lauf wird gültig, die berichtete Grundlage ist die Rohspalte und ihr Maximum 1 × nominell. Der ansonsten erkannte ns-Ausreißer ist aus dem Urteil verschwunden.
+
+**Erforderlich:** „ns-Schnittstelle nicht verfügbar“ als belegten Zustand von einer unvollständigen/widersprüchlichen ns-Aufnahme unterscheiden. Eine vorhandene teilweise gültige Spalte darf ihre eigenen Gegenbelege nicht durch Umschalten verlieren. Ein vollständig als unverfügbar belegter ns-Pin kann weiterhin den vorgesehenen Roh-Taktpfad benutzen; Mischfälle werden benannt ungültig oder bleiben ungeklärt. Positive vorhandene Werte müssen zum alternativen Zeitnachweis passen.
+
+### AT607-03 · Rest · Eindeutige Namen sind noch keine vollständige Spaltenmenge
+
+Exakte Laufkennung, drei Messstellen, endliche Samplewerte und gleich lange Abschlusslisten sind korrigiert. `_check_meta()` prüft bei Spalten jedoch nur `k,run` und Eindeutigkeit, nicht die je Messstelle erforderlichen Inhalte. Auch die Elemente der Abschlusslisten werden nicht auf ihre Typen/Werte geprüft.
+
+**Gegenfälle auf der neuen gültigen Kontrolle:**
+
+- `x_fb` aus S1-Metadaten **und** den passenden Datenzeilen entfernt: weiterhin **gültig**. Ebenso bei entferntem `x_pid_err` aus S3. Damit fehlt eine verlangte Messgröße, obwohl das Qualitätsurteil positiv ist.
+- `x_cmd` auf dieselbe Weise entfernt: ungefangener **`KeyError`**, kein benannt ungültiger Lauf.
+- `readers_alive_at_stop = ["False", "False", "False"]`: weiterhin **gültig**, weil nichtleere Zeichenketten wahr sind. Start-/Stopp-Overrunlisten aus jeweils drei `-1` werden ebenfalls akzeptiert.
+
+Das sind Decoder-Gegenfälle, keine Behauptung beschädigter Maschinenaufnahmen. **Erforderlich:** Für den jeweiligen Messplan die verpflichtenden Spalten und ihre Messstellen prüfen; optionale Frische-/ns-Spalten ausdrücklich als solche behandeln. Abschlusswerte brauchen boolesche Leserzustände beziehungsweise nichtnegative ganzzahlige Zähler/Tiefen, jeweils der richtigen Samplerkennung zugeordnet. Fehlende Pflichtfelder und ungültige Metadatenformen müssen ein benannt ungültiges Ergebnis erzeugen, bevor Auswertezugriffe stattfinden. Die bisherigen grünen Fehlerwächter reichen dafür allein nicht.
+
+### AT607-04 geschlossen; Einordnung von DC-Takt und verbleibendem Nachweis
+
+**VM-Rückgabe:** Die vier erneut geprüften Wege tragen jetzt: normaler Abschluss, Unterbrechung im Stoppen, Unterbrechung im Versuchskörper und `not_returned`. Die Schuld steht vor dem Stoppeffekt; eine vollständige Rückgabe begleicht sie. Bei `not_returned` bleibt die temporäre Schuld bestehen und `LanNotReturned` wird ausgelöst. Auch `record_proof.all_pass` verlangt jetzt Rückgabe und Begleichung. **AT607-04 ist damit für diese Code-Nachprüfung geschlossen.** Das ersetzt nicht den angekündigten nativen Ablaufnachweis im abgestimmten Fenster.
+
+**Begründung der Zeitzahlen:** `appTimePeriod="1000000"` und `sync0Cycle="*1"` stützen die Absicht eines 1-ms-DC-Takts. Sie sind noch kein Nachweis der tatsächlich gelieferten, je Zyklus zugeordneten Prozessdaten. Die Einordnung von 0,5–1,5 als grobem Ausreißerfilter und „Frische unbelegt“ bis zum Nachweis ist richtig. Ein später gewähltes Frischemerkmal muss tatsächlich die benötigte Zykluszuordnung belegen; dessen bloßer Name oder eine allgemeine Betriebsbereitschaft genügt nicht. Außerdem entstehen Sollwert, PID-Ausgang und HAL-Abtastung im Servo-Thread; eine Annahme über den Takt der Antriebs-Istwerte bestätigt nicht automatisch deren gesamte zeitliche Zuordnung. Der lokale `control.c`-Auszug zeigt diese Unterscheidung ebenfalls: Motion erfasst die tatsächliche Aufrufdifferenz und rechnet den Sollverlauf mit der übergebenen nominellen Periode weiter.
+
+0,1 % als vorgeschlagenes Ziel für die mittlere Zeitskala ist nicht grundsätzlich beanstandet; es muss samt Unsicherheit nachgewiesen werden (Rest A). Eine Aufnahme ohne bestätigte Frische bleibt wie bisher **diagnostisch**, nicht allein durch `valid:true` für quantitative Baseline, Modellzulassung oder B bestätigt. Der eigene A5-Auswertevertrag und die eigene B-Abnahme bleiben offen. Keine zusätzliche Operatorfrage und kein neuer VM-Lauf für dieses Review.

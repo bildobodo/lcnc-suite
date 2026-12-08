@@ -1,0 +1,663 @@
+{
+  "complete_control": {
+    "valid": true,
+    "reasons": [],
+    "notes": [],
+    "run_id": 1,
+    "freshness": "unbelegt",
+    "kind": "profile",
+    "k_range": [
+      0,
+      2999
+    ],
+    "edge_cut": {
+      "S1": [
+        0,
+        0
+      ],
+      "S2": [
+        0,
+        0
+      ],
+      "S3": [
+        0,
+        0
+      ]
+    },
+    "timebase": {
+      "mean_ns_low": 999374.9999999995,
+      "mean_ns_high": 1000625.0,
+      "resolution": 0.0012500000000004656,
+      "tolerance": 0.001
+    },
+    "period": {
+      "basis": "motion.servo.last-period-ns",
+      "rel_min": 1.0,
+      "rel_max": 1.0,
+      "p99_abs_dev_us": 0.0,
+      "band": [
+        0.5,
+        1.5
+      ]
+    },
+    "moving_cycles": 2000,
+    "profile": {
+      "axis": "x",
+      "moves_expected": 2,
+      "moves_found": 2
+    }
+  },
+  "R607_early_reader": {
+    "valid": false,
+    "reasons": [
+      "a cut edge holds motion (x_vcmd)",
+      "profile incomplete: 1 of 2 moves in the joined cycles"
+    ],
+    "notes": [],
+    "run_id": 1,
+    "freshness": "unbelegt",
+    "kind": "profile",
+    "k_range": [
+      0,
+      1499
+    ],
+    "edge_cut": {
+      "S1": [
+        0,
+        1500
+      ],
+      "S2": [
+        0,
+        1500
+      ],
+      "S3": [
+        0,
+        0
+      ]
+    },
+    "timebase": {
+      "mean_ns_low": 999374.9999999995,
+      "mean_ns_high": 1000625.0,
+      "resolution": 0.0012500000000004656,
+      "tolerance": 0.001
+    },
+    "period": {
+      "basis": "motion.servo.last-period-ns",
+      "rel_min": 1.0,
+      "rel_max": 1.0,
+      "p99_abs_dev_us": 0.0,
+      "band": [
+        0.5,
+        1.5
+      ]
+    },
+    "moving_cycles": 1000,
+    "profile": {
+      "axis": "x",
+      "moves_expected": 2,
+      "moves_found": 1
+    }
+  },
+  "R607_late_reader": {
+    "valid": false,
+    "reasons": [
+      "a cut edge holds motion (x_vcmd)",
+      "profile incomplete: 1 of 3 moves in the joined cycles"
+    ],
+    "notes": [],
+    "run_id": 1,
+    "freshness": "unbelegt",
+    "kind": "profile",
+    "k_range": [
+      1450,
+      2999
+    ],
+    "edge_cut": {
+      "S1": [
+        1450,
+        0
+      ],
+      "S2": [
+        1450,
+        0
+      ],
+      "S3": [
+        0,
+        0
+      ]
+    },
+    "timebase": {
+      "mean_ns_low": 999374.9999999995,
+      "mean_ns_high": 1000625.0,
+      "resolution": 0.0012500000000004656,
+      "tolerance": 0.001
+    },
+    "period": {
+      "basis": "motion.servo.last-period-ns",
+      "rel_min": 1.0,
+      "rel_max": 1.0,
+      "p99_abs_dev_us": 0.0,
+      "band": [
+        0.5,
+        1.5
+      ]
+    },
+    "moving_cycles": 1000,
+    "profile": {
+      "axis": "x",
+      "moves_expected": 3,
+      "moves_found": 1
+    }
+  },
+  "actual_program_dwells_control": {
+    "quality": {
+      "valid": true,
+      "reasons": [],
+      "notes": [],
+      "run_id": 1,
+      "freshness": "unbelegt",
+      "kind": "profile",
+      "k_range": [
+        0,
+        8285
+      ],
+      "edge_cut": {
+        "S1": [
+          0,
+          0
+        ],
+        "S2": [
+          0,
+          0
+        ],
+        "S3": [
+          0,
+          0
+        ]
+      },
+      "timebase": {
+        "mean_ns_low": 999882.1588498704,
+        "mean_ns_high": 1000117.8411501298,
+        "resolution": 0.00023568230025935918,
+        "tolerance": 0.001
+      },
+      "period": {
+        "basis": "motion.servo.last-period-ns",
+        "rel_min": 1.0,
+        "rel_max": 1.0,
+        "p99_abs_dev_us": 0.0,
+        "band": [
+          0.5,
+          1.5
+        ]
+      },
+      "moving_cycles": 3786,
+      "profile": {
+        "axis": "x",
+        "moves_expected": 4,
+        "moves_found": 4
+      }
+    },
+    "program_sha256": "ac453203ef9102a1f48513d9b72c75b814ee7c0adc3ccb8dc84ce22671ae6574",
+    "program_inner_dwell_s": 0.5,
+    "observed_inner_dwell_s": 0.5
+  },
+  "actual_program_dwells_reduced_to_1ms": {
+    "quality": {
+      "valid": true,
+      "reasons": [],
+      "notes": [],
+      "run_id": 1,
+      "freshness": "unbelegt",
+      "kind": "profile",
+      "k_range": [
+        0,
+        6289
+      ],
+      "edge_cut": {
+        "S1": [
+          0,
+          0
+        ],
+        "S2": [
+          0,
+          0
+        ],
+        "S3": [
+          0,
+          0
+        ]
+      },
+      "timebase": {
+        "mean_ns_low": 999845.9167950698,
+        "mean_ns_high": 1000154.0832049311,
+        "resolution": 0.0003081664098612964,
+        "tolerance": 0.001
+      },
+      "period": {
+        "basis": "motion.servo.last-period-ns",
+        "rel_min": 1.0,
+        "rel_max": 1.0,
+        "p99_abs_dev_us": 0.0,
+        "band": [
+          0.5,
+          1.5
+        ]
+      },
+      "moving_cycles": 3786,
+      "profile": {
+        "axis": "x",
+        "moves_expected": 4,
+        "moves_found": 4
+      }
+    },
+    "program_sha256": "ac453203ef9102a1f48513d9b72c75b814ee7c0adc3ccb8dc84ce22671ae6574",
+    "program_inner_dwell_s": 0.5,
+    "observed_inner_dwell_s": 0.001
+  },
+  "mean_interval_1001_to_1005_us": {
+    "valid": true,
+    "reasons": [],
+    "notes": [],
+    "run_id": 1,
+    "freshness": "unbelegt",
+    "kind": "profile",
+    "k_range": [
+      0,
+      2999
+    ],
+    "edge_cut": {
+      "S1": [
+        0,
+        0
+      ],
+      "S2": [
+        0,
+        0
+      ],
+      "S3": [
+        0,
+        0
+      ]
+    },
+    "timebase": {
+      "mean_ns_low": 1001000.0000000001,
+      "mean_ns_high": 1004999.9999999999,
+      "resolution": 0.003999999999999767,
+      "tolerance": 0.001
+    },
+    "period": {
+      "basis": "last-period x run mean (counter/clock)",
+      "rel_min": 1.003,
+      "rel_max": 1.003,
+      "p99_abs_dev_us": 3.0,
+      "band": [
+        0.5,
+        1.5
+      ]
+    },
+    "moving_cycles": 2000,
+    "profile": {
+      "axis": "x",
+      "moves_expected": 2,
+      "moves_found": 2
+    }
+  },
+  "one_zero_ns_masks_3ms_outlier": {
+    "valid": true,
+    "reasons": [],
+    "notes": [],
+    "run_id": 1,
+    "freshness": "unbelegt",
+    "kind": "profile",
+    "k_range": [
+      0,
+      2999
+    ],
+    "edge_cut": {
+      "S1": [
+        0,
+        0
+      ],
+      "S2": [
+        0,
+        0
+      ],
+      "S3": [
+        0,
+        0
+      ]
+    },
+    "timebase": {
+      "mean_ns_low": 999374.9999999995,
+      "mean_ns_high": 1000625.0,
+      "resolution": 0.0012500000000004656,
+      "tolerance": 0.001
+    },
+    "period": {
+      "basis": "last-period x run mean (counter/clock)",
+      "rel_min": 0.9999999999999998,
+      "rel_max": 0.9999999999999998,
+      "p99_abs_dev_us": 2.3283064365386963e-13,
+      "band": [
+        0.5,
+        1.5
+      ]
+    },
+    "moving_cycles": 2000,
+    "profile": {
+      "axis": "x",
+      "moves_expected": 2,
+      "moves_found": 2
+    }
+  },
+  "missing_x_fb": {
+    "quality": {
+      "valid": true,
+      "reasons": [],
+      "notes": [],
+      "run_id": 1,
+      "freshness": "unbelegt",
+      "kind": "profile",
+      "k_range": [
+        0,
+        2999
+      ],
+      "edge_cut": {
+        "S1": [
+          0,
+          0
+        ],
+        "S2": [
+          0,
+          0
+        ],
+        "S3": [
+          0,
+          0
+        ]
+      },
+      "timebase": {
+        "mean_ns_low": 999374.9999999995,
+        "mean_ns_high": 1000625.0,
+        "resolution": 0.0012500000000004656,
+        "tolerance": 0.001
+      },
+      "period": {
+        "basis": "motion.servo.last-period-ns",
+        "rel_min": 1.0,
+        "rel_max": 1.0,
+        "p99_abs_dev_us": 0.0,
+        "band": [
+          0.5,
+          1.5
+        ]
+      },
+      "moving_cycles": 2000,
+      "profile": {
+        "axis": "x",
+        "moves_expected": 2,
+        "moves_found": 2
+      }
+    }
+  },
+  "missing_x_pid_err": {
+    "quality": {
+      "valid": true,
+      "reasons": [],
+      "notes": [],
+      "run_id": 1,
+      "freshness": "unbelegt",
+      "kind": "profile",
+      "k_range": [
+        0,
+        2999
+      ],
+      "edge_cut": {
+        "S1": [
+          0,
+          0
+        ],
+        "S2": [
+          0,
+          0
+        ],
+        "S3": [
+          0,
+          0
+        ]
+      },
+      "timebase": {
+        "mean_ns_low": 999374.9999999995,
+        "mean_ns_high": 1000625.0,
+        "resolution": 0.0012500000000004656,
+        "tolerance": 0.001
+      },
+      "period": {
+        "basis": "motion.servo.last-period-ns",
+        "rel_min": 1.0,
+        "rel_max": 1.0,
+        "p99_abs_dev_us": 0.0,
+        "band": [
+          0.5,
+          1.5
+        ]
+      },
+      "moving_cycles": 2000,
+      "profile": {
+        "axis": "x",
+        "moves_expected": 2,
+        "moves_found": 2
+      }
+    }
+  },
+  "missing_x_cmd": {
+    "exception": "KeyError",
+    "message": "'x_cmd'"
+  },
+  "reader_false_as_text": {
+    "valid": true,
+    "reasons": [],
+    "notes": [],
+    "run_id": 1,
+    "freshness": "unbelegt",
+    "kind": "profile",
+    "k_range": [
+      0,
+      2999
+    ],
+    "edge_cut": {
+      "S1": [
+        0,
+        0
+      ],
+      "S2": [
+        0,
+        0
+      ],
+      "S3": [
+        0,
+        0
+      ]
+    },
+    "timebase": {
+      "mean_ns_low": 999374.9999999995,
+      "mean_ns_high": 1000625.0,
+      "resolution": 0.0012500000000004656,
+      "tolerance": 0.001
+    },
+    "period": {
+      "basis": "motion.servo.last-period-ns",
+      "rel_min": 1.0,
+      "rel_max": 1.0,
+      "p99_abs_dev_us": 0.0,
+      "band": [
+        0.5,
+        1.5
+      ]
+    },
+    "moving_cycles": 2000,
+    "profile": {
+      "axis": "x",
+      "moves_expected": 2,
+      "moves_found": 2
+    }
+  },
+  "negative_overruns": {
+    "valid": true,
+    "reasons": [],
+    "notes": [],
+    "run_id": 1,
+    "freshness": "unbelegt",
+    "kind": "profile",
+    "k_range": [
+      0,
+      2999
+    ],
+    "edge_cut": {
+      "S1": [
+        0,
+        0
+      ],
+      "S2": [
+        0,
+        0
+      ],
+      "S3": [
+        0,
+        0
+      ]
+    },
+    "timebase": {
+      "mean_ns_low": 999374.9999999995,
+      "mean_ns_high": 1000625.0,
+      "resolution": 0.0012500000000004656,
+      "tolerance": 0.001
+    },
+    "period": {
+      "basis": "motion.servo.last-period-ns",
+      "rel_min": 1.0,
+      "rel_max": 1.0,
+      "p99_abs_dev_us": 0.0,
+      "band": [
+        0.5,
+        1.5
+      ]
+    },
+    "moving_cycles": 2000,
+    "profile": {
+      "axis": "x",
+      "moves_expected": 2,
+      "moves_found": 2
+    }
+  },
+  "hold_with_motion": {
+    "valid": true,
+    "reasons": [],
+    "notes": [],
+    "run_id": 1,
+    "freshness": "unbelegt",
+    "kind": "hold",
+    "k_range": [
+      0,
+      2999
+    ],
+    "edge_cut": {
+      "S1": [
+        0,
+        0
+      ],
+      "S2": [
+        0,
+        0
+      ],
+      "S3": [
+        0,
+        0
+      ]
+    },
+    "timebase": {
+      "mean_ns_low": 999374.9999999995,
+      "mean_ns_high": 1000625.0,
+      "resolution": 0.0012500000000004656,
+      "tolerance": 0.001
+    },
+    "period": {
+      "basis": "motion.servo.last-period-ns",
+      "rel_min": 1.0,
+      "rel_max": 1.0,
+      "p99_abs_dev_us": 0.0,
+      "band": [
+        0.5,
+        1.5
+      ]
+    },
+    "moving_cycles": 2000,
+    "usable_for": "hold/drift only"
+  },
+  "takeover_temp_lock_only": {
+    "normal": {
+      "events": [
+        "stopped",
+        "marker in body: True",
+        "restore"
+      ],
+      "result": {
+        "owed": "settled",
+        "restore": {
+          "outcome": "complete",
+          "reasons": []
+        }
+      },
+      "exception": null,
+      "temporary_marker_remains": false
+    },
+    "interrupt_in_stop": {
+      "events": [
+        "stopped",
+        "restore"
+      ],
+      "result": {
+        "owed": "settled",
+        "restore": {
+          "outcome": "complete",
+          "reasons": []
+        }
+      },
+      "exception": "KeyboardInterrupt",
+      "temporary_marker_remains": false
+    },
+    "interrupt_in_body": {
+      "events": [
+        "stopped",
+        "marker in body: True",
+        "restore"
+      ],
+      "result": {
+        "owed": "settled",
+        "restore": {
+          "outcome": "complete",
+          "reasons": []
+        }
+      },
+      "exception": "KeyboardInterrupt",
+      "temporary_marker_remains": false
+    },
+    "restore_failed": {
+      "events": [
+        "stopped",
+        "marker in body: True",
+        "restore"
+      ],
+      "result": {
+        "owed": "kept: not_returned",
+        "restore": {
+          "outcome": "not_returned",
+          "reasons": []
+        }
+      },
+      "exception": "LanNotReturned",
+      "temporary_marker_remains": true
+    }
+  }
+}
