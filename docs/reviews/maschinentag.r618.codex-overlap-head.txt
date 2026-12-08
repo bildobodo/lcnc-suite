@@ -1,0 +1,58 @@
+[1A[2K[WebServer] (node:3889592) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 2 tests using 1 worker
+
+[1A[2K(node:3889639) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3889639) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/2] [e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize false: no movement after every pointer released
+[1A[2K[e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize false: no movement after every pointer released
+R618_OVERLAP {"overlap":false,"before":{"left":704,"top":298,"w":320,"h":240},"after":{"left":704,"top":298,"w":320,"h":240},"events":[{"type":"pointerdown","target":"dialogHeader compact pipDragHandle","id":2,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":1,"buttons":0,"pointerType":"mouse","trusted":true}]}
+
+[1A[2K[2/2] [e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize true: no movement after every pointer released
+[1A[2K[e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize true: no movement after every pointer released
+R618_OVERLAP {"overlap":true,"before":{"left":704,"top":298,"w":320,"h":240},"after":{"left":716,"top":298,"w":320,"h":240},"events":[{"type":"pointerdown","target":"dialogHeader compact pipDragHandle","id":2,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerdown","target":"pipResize","id":3,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"pipResize","id":3,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"pipResize","id":3,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":1,"buttons":0,"pointerType":"mouse","trusted":true}]}
+
+[1A[2K  1) [e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize true: no movement after every pointer released 
+
+    Error: all pointers released: hovering must not move the camera
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoEqual[2m([22m[32mexpected[39m[2m) // deep equality[22m
+
+    [32m- Expected  - 1[39m
+    [31m+ Received  + 1[39m
+
+    [2m  Object {[22m
+    [2m    "h": 240,[22m
+    [32m-   "left": 704,[39m
+    [31m+   "left": 716,[39m
+    [2m    "top": 298,[22m
+    [2m    "w": 320,[22m
+    [2m  }[22m
+
+      140 |     const after = await cardBox(page);
+      141 |     console.log("R618_OVERLAP " + JSON.stringify({overlap,before,after,events:await page.evaluate(()=>(window as any).__events)}));
+    > 142 |     expect(after, "all pointers released: hovering must not move the camera").toEqual(before);
+          |                                                                               ^
+      143 |   });
+      144 | }
+      145 |
+        at /tmp/r618-review/lcnc-webui/e2e/r618-overlap.spec.ts:142:79
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r618-overlap-R618-overlapp-6ead0-fter-every-pointer-released-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r618-overlap-R618-overlapp-6ead0-fter-every-pointer-released-e2e/error-context.md
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize true: no movement after every pointer released 
+  1 passed (5.6s)

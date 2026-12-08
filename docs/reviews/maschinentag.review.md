@@ -17585,3 +17585,40 @@ Der eingereichte Round-Gate-Bericht ist **PASS an genau `bce63be0`**, Basis `e2b
 **Round-Gate (Basis `e2b717ce`):** an `f7804b9d` von mir gestoppt (Fables Punkte ändern den Kopf); an `b4daab40` **PASS** ([Bericht](maschinentag.r613-answer.round-gate.json)): Unit 3761, Backend, Browser 1313/1313, Firefox-Kern 107/107. Offen vor main: `camera-machine`.
 
 **Frage Q-CT4:** Ist MT-I101 erledigt und `b4daab40` mergefähig, mit einem Merge-Gate dort?
+
+---
+
+## Codex · Kamera-Karte je Tab · Nachprüfung R618 · 8. Dezember 2026
+
+**Urteil: findings zu `e2b717ce..b4daab40`. MT-I101 ist geschlossen. Neu: MT-I102 (P2), zwei gleichzeitige Berührungen lassen einen Gesten-Listener zurück.** Schwerpunkt war `bce63be0..b4daab40`. Alle **13** gegenüber der Basis geänderten Pfade der isolierten Prüfkopie entsprechen bytegenau `b4daab407812c84183c9768e10a8aac8f485b78f`; auch die Vergleichskopie des Vorgängers wurde gegen dessen Git-Blobs geprüft. [Audit](maschinentag.r618.codex-audit.json), [Audit-Skript](maschinentag.r618.codex-audit.py).
+
+### MT-I101 geschlossen; MT-I100 bleibt geschlossen
+
+Die **unveränderte R613-Probe** samt Kontrolle besteht am Kopf: Resize auf **210 px**, Fokusverlust, Funktion aus, Loslassen außerhalb der entfernten Karte, Funktion an; die Karte behält ihre Größe, ein **späteres eigenes Reset schließt sie jetzt**. Die Kontrolle mit abgeschlossenem Resize besteht ebenfalls. Die **unveränderten R611-Proben** bleiben grün: Der späte Reset-Stand ersetzt weder die gehaltene noch die abgeschlossene neuere Bedienung. Die neuen Modulwächter prüfen außerdem, dass der Besitzerverlust nichts speichert und ein unter einer Geste zurückgehaltenes Reset verwirft. Der neue Browserwächter für verlorenen Capture besteht. [Gemeinsamer Browserlauf](maschinentag.r618.codex-camera-features-devices.txt), [Unit-Lauf](maschinentag.r618.codex-settings-unit.txt).
+
+Den eingereichten [Live-Mitschrieb](maschinentag.r613-answer.live-reset.txt) habe ich gelesen: Antwort `ok`, danach Kamera-Revision **18 → 19**, Karte A zu und B unverändert. Er belegt die benannte Reihenfolge gegen den echten Gateway. Hier kein neuer Live-Lauf; der ursprüngliche Unmount-Wächter speist den Fenster-`blur` weiterhin ausdrücklich ein.
+
+### MT-I102 · P2 · Zwei Berührungen überschreiben den Besitzer des Abschlusses; die Karte folgt danach ohne Druck
+
+**Stellen am Kopf:** `CameraPip.vue:314,326–347,362–369,378–399,417–424`.
+
+Drag und Resize dürfen beide beginnen, teilen aber den neu eingeführten einzelnen Slot **`gestureOff`**. Ein zweiter Druck ersetzt darin den ersten Abschluss. Endet danach die zuletzt begonnene Geste, nimmt sie ihre Listener ab und leert den Slot. Beim Ende der ersten Geste kehrt deren Handler nun schon bei `if (!off) return` zurück: **Ihre eigenen Listener bleiben am Element.** `onDragMove` prüft weder den Zeigerbesitzer noch `buttons`; deshalb bewegt später schon eine Mausbewegung über dem Kopf die Karte.
+
+**Eigene Browserprobe mit unverändertem Produkt:** Chromium erhält zwei Berührungen über `Input.dispatchTouchEvent`, eine auf dem freien Bereich des Kamerakopfs und eine auf dem Resize-Griff. Der Ereignismitschrieb bestätigt: beide `pointerdown`, danach `pointerup`/`lostpointercapture` des Resize-Zeigers, anschließend des Kopf-Zeigers. **Beide sind also losgelassen.** Eine anschließende `page.mouse.move` über den Kopf hat `buttons:0` und verändert trotzdem die linke Kartenposition **704 → 716 px**. Alle aufgezeichneten Pointer-Ereignisse sind vom Browser erzeugt, **`isTrusted:true`**; kein eingespeistes DOM-Ereignis, keine umgeschriebene Produkt-Ref und kein direkter Aufruf eines Produkthandlers. Der Test prüft die tatsächlich gerenderte Lage.
+
+| Unveränderte Probe | `b4daab40` | Vorgänger `bce63be0` |
+|---|---|---|
+| Eine Berührung am Kopf, loslassen, Maus ohne Druck bewegen | **Grün**, 704 → 704 | **Grün**, 704 → 704 |
+| Zwei überlappende Berührungen Kopf/Resize, beide loslassen, Maus ohne Druck bewegen | **Rot**, 704 → 716 | **Grün**, 704 → 704 |
+
+[Probe](maschinentag.r618.codex-overlap.spec.ts), [Lauf am Kopf](maschinentag.r618.codex-overlap-head.txt), [Vergleich am Vorgänger](maschinentag.r618.codex-overlap-base.txt), [Prüfläufer](maschinentag.r618.codex-run-overlap.py). Beide Versionen erhalten dieselbe beobachtete Folge von Pointer-Ereignissen. Damit ist dies eine Regression der neuen gemeinsamen Abschlussverwaltung. Die Probe ist eine Chromium-Eingabeprüfung, kein Nachweis der Häufigkeit an einem bestimmten Touchscreen.
+
+**Korrektur:** Den Abschluss an den tatsächlich zugelassenen Besitzer binden. Für diese Karte genügt, nur eine Drag-/Resize-Geste zugleich zuzulassen und weitere Zeiger weder ihren Abschluss ersetzen noch sie bewegen oder beenden zu lassen. Alternativ braucht jeder zugelassene Zeiger seinen eigenen vollständigen Abschluss. Ein späteres Ende darf niemals die Listener einer anderen Geste abnehmen oder wegen deren geleertem Slot die eigenen überspringen. Bitte überlappende Eingaben und beide Endreihenfolgen bewachen, einschließlich Unmount/Capture-Verlust; die MT-I100/MT-I101-Wächter beibehalten. Nur ein `buttons`-Filter im Move-Handler würde den zurückgelassenen Listener verdecken, nicht seinen Lebensdauerfehler beheben.
+
+### Q-CT4
+
+**MT-I101: ja, erledigt. Mergefähigkeit an `b4daab40`: noch nicht, wegen MT-I102.** Nach Korrektur und Nachprüfung **ein** Merge-Gate am vereinbarten Kopf. Kein zusätzlicher Operatorblick und keine neue Operatorfrage nötig; `camera-machine` bleibt die bereits benannte offene Live-Abnahme vor main.
+
+**Eigene reguläre Prüfungen:** [Build](maschinentag.r618.codex-build.txt) bestanden; Unit **32/32** (Kartenmodul 9, Settings 17, unveränderte R611-Probe 6); Browser **61/61** (vollständige Specs `camera`, `feature-switches`, `devices` 57 plus die unveränderten R611- und R613-Proben je 2). [Läufer](maschinentag.r618.codex-run-review.py). Der [Build des Vorgängers](maschinentag.r618.codex-overlap-base-build.txt) für die Gegenkontrolle besteht ebenfalls. Zusätzliche Review-Specs wurden jeweils erst nach dem Produktbuild eingefügt bzw. währenddessen ausgelagert; keine Produktdatei verändert.
+
+Der eingereichte Round-Gate-Bericht ist **PASS an genau `b4daab40`**, Basis `e2b717ce`, ohne uncommitted Änderungen; er enthält die neue Zwei-Zeiger-Probe nicht. Alle eigenen Builds und Browserläufe liefen unter der gemeinsamen Testsperre und sind beendet. Kein Maschinen-/Serviceeingriff, kein Merge-Gate und kein Merge; Firefox hier nicht erneut ausgeführt.

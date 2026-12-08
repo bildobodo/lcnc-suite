@@ -1,0 +1,23 @@
+[1A[2K[WebServer] (node:3890404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 2 tests using 1 worker
+
+[1A[2K(node:3890451) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3890451) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/2] [e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize false: no movement after every pointer released
+[1A[2K[e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize false: no movement after every pointer released
+R618_OVERLAP {"overlap":false,"before":{"left":704,"top":298,"w":320,"h":240},"after":{"left":704,"top":298,"w":320,"h":240},"events":[{"type":"pointerdown","target":"dialogHeader compact pipDragHandle","id":2,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":1,"buttons":0,"pointerType":"mouse","trusted":true}]}
+
+[1A[2K[2/2] [e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize true: no movement after every pointer released
+[1A[2K[e2e] › e2e/r618-overlap.spec.ts:111:3 › R618 overlapping drag and resize true: no movement after every pointer released
+R618_OVERLAP {"overlap":true,"before":{"left":704,"top":298,"w":320,"h":240},"after":{"left":704,"top":298,"w":320,"h":240},"events":[{"type":"pointerdown","target":"dialogHeader compact pipDragHandle","id":2,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerdown","target":"pipResize","id":3,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"pipResize","id":3,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"pipResize","id":3,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":1,"buttons":0,"pointerType":"mouse","trusted":true}]}
+
+[1A[2K  2 passed (5.8s)
