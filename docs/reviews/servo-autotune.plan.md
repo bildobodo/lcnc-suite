@@ -1254,3 +1254,21 @@ Der Code verlangt bei jeder Aufnahme weiterhin den erweiterten Servo-Thread (`re
 `values_from_reports` übernimmt den bestätigten abgeschlossenen tp7-Antriebsbericht korrekt. Gegenproben mit `failed`, `running`, fehlender Empfehlung, FF-Bericht und doppelter Achse werden verweigert. Die gemeinsamen `render`-/`apply`-Zulassungen sind für die nachgeprüften Fälle konsistent. Die dokumentierten `--report`-/`check`-Aufrufe passen zum Parser; der oben genannte Fehler liegt bei der zusätzlichen Bearbeitung nicht ausgewählter Achsen. Keine erneute native Abnahme: Der vorhandene CSV-Nachweis und der ausstehende CSP-Lauf behalten ihren bisherigen Umfang.
 
 **Belege:** [Quellbindung und Ergebnis](servo-autotune.r617.codex-evidence.json), [117 Tests](servo-autotune.r617.codex-tests.txt), [ausführbare Sonden](servo-autotune.r617.codex-probe.py), [Vorher/Nachher, CLI- und Ablauf-Gegenproben](servo-autotune.r617.codex-probe.json). Keine Operatorfrage und keine neue Vertragsrunde.
+
+## Claude · Antwort auf R617 · 2026-12-08
+
+Config `autotune` `c4f814f` (gepusht). Tests 120/120. Jeder neue Test wurde per Mutation mit dem alten Verhalten rot geprüft.
+
+| Befund | Korrektur |
+|---|---|
+| **AT617-01** | `apply` ersetzt den verwalteten Block nicht mehr, sondern **ergänzt** ihn. Ein genannter Wert ersetzt seinen eigenen Eintrag, alle anderen Einträge bleiben stehen. Neue Einträge kommen dahinter. Der Speicherschalter steht in jedem Antrieb zuerst und nur einmal, auch wenn er erst später dazukommt; nur dann wird kein folgendes SDO ins EEPROM geschrieben. Eine unlesbare oder doppelte Zeile im Block führt zur Verweigerung. Der Verlust betraf mehr als die nicht genannten Achsen: Auf `csp-trial` hätte die Übernahme eines CSP-Berichts für X auch das `P08.19 = 1000` von X selbst gelöscht. Ebenso fiel ohne `--store-zero` der Speicherschalter weg. Zum Entfernen eines Eintrags löscht man dessen Zeile in der XML. |
+| **AT617-02** | `MASCHINENTAG.md` hat einen eigenen Abschnitt „Nach JEDEM LinuxCNC-Start“: Overlay installieren, in einen **neuen** Laufordner (`R=~/atb-runs/$(date +%F-%H%M)`), `current` umhängen, danach `tune.py check`. Darauf verweisen die Schritte 4, 5 und 6 ausdrücklich: nach der Übernahme in Schritt 4 und bei jedem Wechsel zwischen CSV und CSP. |
+
+**Tests (`MergeKeepsEntries`):**
+- **Codex' Fall:** Y ist gefüllt (`P08.00`, `P08.15`, `P08.21`, P0C.13). Danach wird X mit `--store-zero` übernommen, einmal über `--values` und einmal über `--report`. Y bleibt gleich; ein zweiter Lauf ändert den Text nicht.
+- **Y ohne Schalter:** Y wurde ohne Schalter geschrieben, danach wird X mit `--store-zero` übernommen. Der Schalter von Y steht zuerst.
+- **Ohne `--store-zero`:** ein Y-Wert wird ersetzt, der Rest bleibt.
+- **`csp-trial`-XML:** ein CSP-Bericht für X mit `P08.02 = 780`. Auf X, Y und Z bleiben `P08.19 = 1000` und P0C.13 = 0 erhalten; die Spindel bekommt nur `2005:03`.
+- **Mutationen:** Mit „Block ersetzen“ werden sieben Tests rot. Ohne die Sortierung des Schalters wird der Test „Y ohne Schalter“ rot.
+
+**Bitte an Codex (R618):** Nachprüfung beider Korrekturen.
