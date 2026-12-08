@@ -1,0 +1,391 @@
+{
+  "tp6_original_verdict": {
+    "all_pass": false,
+    "cases": [
+      {
+        "name": "full",
+        "ok": false,
+        "failed": [
+          "recorded_gains_match"
+        ]
+      },
+      {
+        "name": "raise",
+        "ok": true,
+        "failed": []
+      },
+      {
+        "name": "abort_script",
+        "ok": true,
+        "failed": []
+      },
+      {
+        "name": "abort_move",
+        "ok": true,
+        "failed": []
+      }
+    ],
+    "return": "complete",
+    "owed": "settled"
+  },
+  "full_recomputed": [
+    {
+      "name": "std_1",
+      "measures": {
+        "rms_um": 24.20026703791864,
+        "peak_um": 68.017,
+        "rms_same_um": 1.482060002882751,
+        "rms_sf_um": 1.453550445307987,
+        "peak_sf_um": 9.647231040127458,
+        "lag_ms": -1.0131839603441888,
+        "friction_um": 0.15827121470471633,
+        "peak_all_um": 68.017,
+        "saturated": false,
+        "active_cycles": 13148,
+        "torque_peak_pm": 152.440749
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 6.78) (VM latency, accepted on the bench site only)"
+      ],
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "gain_abs_errors": {
+        "FF1": 0.0,
+        "FF2": 0.0
+      }
+    },
+    {
+      "name": "std_2",
+      "measures": {
+        "rms_um": 24.195038444156115,
+        "peak_um": 68.017,
+        "rms_same_um": 1.5239093153413845,
+        "rms_sf_um": 1.4926712578185666,
+        "peak_sf_um": 9.617314790942459,
+        "lag_ms": -1.0138116309738334,
+        "friction_um": 0.1866179335953877,
+        "peak_all_um": 68.017,
+        "saturated": false,
+        "active_cycles": 13148,
+        "torque_peak_pm": 146.1796
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 5.74) (VM latency, accepted on the bench site only)"
+      ],
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "gain_abs_errors": {
+        "FF1": 0.0,
+        "FF2": 0.0
+      }
+    },
+    {
+      "name": "std_3",
+      "measures": {
+        "rms_um": 24.195141665601223,
+        "peak_um": 68.017,
+        "rms_same_um": 1.5235856598096527,
+        "rms_sf_um": 1.492323804859157,
+        "peak_sf_um": 9.61717293919441,
+        "lag_ms": -1.0138154819710952,
+        "friction_um": 0.1867006734321734,
+        "peak_all_um": 68.017,
+        "saturated": false,
+        "active_cycles": 13148,
+        "torque_peak_pm": 146.176795
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.71) (VM latency, accepted on the bench site only)"
+      ],
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "gain_abs_errors": {
+        "FF1": 0.0,
+        "FF2": 0.0
+      }
+    },
+    {
+      "name": "check_0",
+      "measures": {
+        "rms_um": 26.816528348616664,
+        "peak_um": 52.291,
+        "rms_same_um": 2.1833119883683887,
+        "rms_sf_um": 2.1019953566566127,
+        "peak_sf_um": 9.440195788603077,
+        "lag_ms": -1.0264987012588815,
+        "friction_um": 0.46146354739057543,
+        "peak_all_um": 52.291,
+        "saturated": false,
+        "active_cycles": 4368,
+        "torque_peak_pm": 133.7968
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.39) (VM latency, accepted on the bench site only)"
+      ],
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "gain_abs_errors": {
+        "FF1": 0.0,
+        "FF2": 0.0
+      }
+    },
+    {
+      "name": "cand_1",
+      "measures": {
+        "rms_um": 24.18773960987672,
+        "peak_um": 67.123,
+        "rms_same_um": 1.4232488769836136,
+        "rms_sf_um": 1.3964224131494525,
+        "peak_sf_um": 10.311759416110606,
+        "lag_ms": -1.012783164802538,
+        "friction_um": 0.15794534972787552,
+        "peak_all_um": 67.123,
+        "saturated": false,
+        "active_cycles": 13148,
+        "torque_peak_pm": 155.852417
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.72) (VM latency, accepted on the bench site only)"
+      ],
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.00336454268
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.003364543
+      },
+      "gain_abs_errors": {
+        "FF1": 0.0,
+        "FF2": 3.1999999958870484e-10
+      }
+    },
+    {
+      "name": "cand_2",
+      "measures": {
+        "rms_um": 24.19063210762125,
+        "peak_um": 67.55,
+        "rms_same_um": 1.4648978109467525,
+        "rms_sf_um": 1.4356867818133077,
+        "peak_sf_um": 9.964752552411177,
+        "lag_ms": -1.0133008107157189,
+        "friction_um": 0.17249564121090563,
+        "peak_all_um": 67.55,
+        "saturated": false,
+        "active_cycles": 13148,
+        "torque_peak_pm": 153.357211
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 5.80) (VM latency, accepted on the bench site only)"
+      ],
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.00343227134
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.003432271
+      },
+      "gain_abs_errors": {
+        "FF1": 0.0,
+        "FF2": 3.3999999994246966e-10
+      }
+    },
+    {
+      "name": "confirm",
+      "measures": {
+        "rms_um": 26.816528348616664,
+        "peak_um": 52.291,
+        "rms_same_um": 2.1833119883683887,
+        "rms_sf_um": 2.1019953566566127,
+        "peak_sf_um": 9.440195788603077,
+        "lag_ms": -1.0264987012588815,
+        "friction_um": 0.46146354739057543,
+        "peak_all_um": 52.291,
+        "saturated": false,
+        "active_cycles": 4368,
+        "torque_peak_pm": 133.7968
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.01 .. 2.78) (VM latency, accepted on the bench site only)"
+      ],
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "gain_abs_errors": {
+        "FF1": 0.0,
+        "FF2": 0.0
+      }
+    },
+    {
+      "name": "std_end",
+      "measures": {
+        "rms_um": 24.195089813590155,
+        "peak_um": 68.017,
+        "rms_same_um": 1.5239588822719257,
+        "rms_sf_um": 1.4926826186611313,
+        "peak_sf_um": 9.615936917043582,
+        "lag_ms": -1.013818907352402,
+        "friction_um": 0.18687231722821876,
+        "peak_all_um": 68.017,
+        "saturated": false,
+        "active_cycles": 13148,
+        "torque_peak_pm": 146.178419
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 5.57) (VM latency, accepted on the bench site only)"
+      ],
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "gain_abs_errors": {
+        "FF1": 0.0,
+        "FF2": 0.0
+      }
+    }
+  ],
+  "full_verdict": {
+    "tuned": false,
+    "confirmed": false,
+    "check_before_um": 2.1019953566566127,
+    "check_after_um": 2.1019953566566127,
+    "check_tol_um": 0.28414650964485005,
+    "effect": 0.0,
+    "drift_um": 0.013167449332561088,
+    "beats_closing_pass": false,
+    "check_peak_before_um": 9.440195788603077,
+    "check_peak_after_um": 9.440195788603077,
+    "lag_ms": [
+      -1.0131839603441888,
+      -1.0138116309738334,
+      -1.0138154819710952,
+      -1.0264987012588815,
+      -1.012783164802538,
+      -1.0133008107157189,
+      -1.0264987012588815,
+      -1.013818907352402
+    ],
+    "recommend": null
+  },
+  "pure_shift_invariance": [
+    {
+      "profile": "standard",
+      "lag_before_ms": 1.3000000000000507,
+      "lag_after_ms": 2.3000000000001477,
+      "max_residual_difference_mm": 7.341349750333848e-15,
+      "step_before": {
+        "FF1": 0.0,
+        "FF2": -0.0009999999999999883
+      },
+      "step_after": {
+        "FF1": 0.0,
+        "FF2": -0.0009999999999999855
+      }
+    },
+    {
+      "profile": "check",
+      "lag_before_ms": 1.3000000000000878,
+      "lag_after_ms": 2.3000000000001117,
+      "max_residual_difference_mm": 1.2004286453759505e-15,
+      "step_before": {
+        "FF1": 0.0,
+        "FF2": -0.0009999999999999996
+      },
+      "step_after": {
+        "FF1": 0.0,
+        "FF2": -0.0009999999999999994
+      }
+    }
+  ],
+  "csp_steady_ramp": [
+    {
+      "vff_pct": 0.0,
+      "velocity_mm_s": 60,
+      "kpp": 40.0,
+      "same_cycle_error_mm": 1.6762499998043066,
+      "feedback_velocity_mm_s": 60.00000000028632
+    },
+    {
+      "vff_pct": 100.0,
+      "velocity_mm_s": 60,
+      "kpp": 40.0,
+      "same_cycle_error_mm": 0.17625000016229242,
+      "feedback_velocity_mm_s": 60.00000000026758
+    }
+  ],
+  "csp_outer_pid_change_max_feedback_delta_mm": 0.0,
+  "raw_sha256": {
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/tune/20261208-220041_x/state.json": "e82d6837164822b1a34cb39524c395c489df71daef4d83389a1ac91400bb7082",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/01_x_std_1/run.json": "d504ab59b601f27454d50d8c2b49a3d6c592446cfd474a890eadd9f5c0db2531",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/01_x_std_1/S1.txt": "4ddcef6791913339f0f0cb4069c8df9b3014c44b63ee38329bdfec80c09fd44c",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/01_x_std_1/S2.txt": "af953ccaa94fbeabfbad9e522df244060522d5b782f6849416b989e92ff0835f",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/01_x_std_1/S3.txt": "45544f4b6fcc309c5224d1d0b2dd1732aac879343371bb37e6a5fb57f7326d0d",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/02_x_std_2/run.json": "33fff37252541ecee5e87e916545ea73bb6971e4c5a00e5d45c405ff43f62132",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/02_x_std_2/S1.txt": "219f1dedb9338a1fdeda10cc4162e39a7c4279eac8c3f4fd5b2c0a7853b7cc07",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/02_x_std_2/S2.txt": "caa4150659162fd9c68c663f1f1ae2c42201f493a1d8ed91ff00f46dc5be289e",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/02_x_std_2/S3.txt": "5eb18787c9847c01cd8f0eed23d672fa7b4cef7daff312a647d27b7fb6e3bf69",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/03_x_std_3/run.json": "e9f9073b30960e8cb425ed830ea9c2c9ab4a92544e505cea6b20b59541d5bbfc",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/03_x_std_3/S1.txt": "19b8eea4bfd8d1dbd2dc03349616c19854e13951cf6ebffebb8aad1f72a357d8",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/03_x_std_3/S2.txt": "15e2e01af32085c3a708216265b05d05a184bf7ba3a4c97e3c2250ea747b1fad",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/03_x_std_3/S3.txt": "088949b9767267e8bdf2ff46d65b0c4092af610625989b74e18e9fac42377d5c",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/04_x_check_0/run.json": "5f54a8ff38a36ed8ceab156ffa6bdbc5a55c0743f908cca4ece418335ca27e6c",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/04_x_check_0/S1.txt": "fb23931e116066be5681e1e37428d2474cb21290542e82982cb14ea3a87a931b",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/04_x_check_0/S2.txt": "ee21b1ed6520663b71d00b1c8cab48e784b712b2dd2238ec99aafdb65ac2e8c1",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/04_x_check_0/S3.txt": "3821c47c8e82efd5209b2f1d54f622d0c41423209f1f83f848dd1094d345b35d",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/05_x_cand_1/run.json": "442705871e15414e091dcfff92449465d34d46310255dd213d6f6a6e19273b8d",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/05_x_cand_1/S1.txt": "8a553f0b04d343fc273850a5ed13c3acc54871c8806f1c3b6c81d516754d194d",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/05_x_cand_1/S2.txt": "9c07ffd2e171b154d6f9f82a9e0b38f72a833b83914b0ef8397f7eab77154348",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/05_x_cand_1/S3.txt": "363825d5d4dfebccab40b912797174560570ff63adcccb0589e32db82c458b28",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/06_x_cand_2/run.json": "fb86f39251b621d6dd2b67930e16642df9789b0549849cb611589b400da69eb1",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/06_x_cand_2/S1.txt": "43fee128369f51c8da2733a17254decaa0b5d6b00ff35b65796a4668ef6b6397",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/06_x_cand_2/S2.txt": "5642344d28e9cc5a71ee541ab84144d015f130678005578ef6a6f701f7d93e56",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/06_x_cand_2/S3.txt": "d5b18bb158ed9e23a49eaa3c1fef43ded5e763182d77616d5ade15493538d01f",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/07_x_confirm/run.json": "41e41a114a419cb1a206d646d48250714c5668cf7c2fb327c0c65a98ab64ddea",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/07_x_confirm/S1.txt": "557244a5b9d5d7a9b40e86a320008421d02618fa2aff46029cb88dbcf27bfd06",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/07_x_confirm/S2.txt": "010178b3a2489f892f8ba644b4c759bfb9d28d8a45d836d1a511314d658d0f13",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/07_x_confirm/S3.txt": "99b476fa3fdbbc6df4cbe0bda35989df3d6c7e54c6eb76478c7d4aba192d29fb",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/08_x_std_end/run.json": "8616d7a4ad6a324541bac2a40b79f78499b6c38df98db0b6087f8cfe6406b926",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/08_x_std_end/S1.txt": "d7beed5f6430ae82e1b9a68c42651a103fb5553f3fc814f88e4e4c6905bc458b",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/08_x_std_end/S2.txt": "afef305f0e984265cee05c6f3914ef7e08a224cc54ebd1ffaff6d4d11f3567f6",
+    "/home/cnc/claude-work/atb/tp6/00-full/overlay/runs/08_x_std_end/S3.txt": "b4b0f4b394e3d7aa559b978e922272a22268dc2fdbdf6f821006fc9e8d49cdd8"
+  },
+  "limits": [
+    "Pure-shift invariance is algebraic, not proof that finite transient tails cannot enter the cruise fit.",
+    "CSP results validate the stated core model, not the physical LC-E or the unbuilt CSP config.",
+    "tp6 is re-evaluated offline; its original 3/4 result is not relabeled as a fresh 4/4 native PASS."
+  ]
+}

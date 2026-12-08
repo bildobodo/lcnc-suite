@@ -1,0 +1,210 @@
+{
+  "guards": [
+    {
+      "change": "unchanged control",
+      "normal_write_refused": null,
+      "restore_failed": [],
+      "restore_warnings": [],
+      "restore_downloads": [
+        [
+          2,
+          8200,
+          1,
+          280
+        ]
+      ],
+      "eeprom_writes": 0,
+      "original_ram": 280,
+      "eeprom_before": 250,
+      "eeprom_after": 250,
+      "remaining_open_entries": [],
+      "after": {
+        "P08.00": 280,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      }
+    },
+    {
+      "change": "EEPROM mode",
+      "normal_write_refused": "position 2: P0C.13 reads 3, a write needs 0 (writes would be stored in EEPROM)",
+      "restore_failed": [],
+      "restore_warnings": [
+        "2: P0C.13 reads 3 now \u2014 the originals are stored in EEPROM by this restore (one write cycle each, same content)"
+      ],
+      "restore_downloads": [
+        [
+          2,
+          8200,
+          1,
+          280
+        ]
+      ],
+      "eeprom_writes": 1,
+      "original_ram": 280,
+      "eeprom_before": 250,
+      "eeprom_after": 280,
+      "remaining_open_entries": [],
+      "after": {
+        "P08.00": 280,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      }
+    },
+    {
+      "change": "wrong identity",
+      "normal_write_refused": "position 2 is 0x00000001/0x00000002, not the LC-E",
+      "restore_failed": [],
+      "restore_warnings": [],
+      "restore_downloads": [
+        [
+          2,
+          8200,
+          1,
+          280
+        ]
+      ],
+      "eeprom_writes": 0,
+      "original_ram": 280,
+      "eeprom_before": 250,
+      "eeprom_after": 250,
+      "remaining_open_entries": [],
+      "after": {
+        "P08.00": 280,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      }
+    }
+  ],
+  "disk": [
+    {
+      "journal_ENOSPC": false,
+      "original": {
+        "P08.00": 250,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      },
+      "after_abort": {
+        "P08.00": 250,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      },
+      "marker_after_abort": false,
+      "after_next_P0": {
+        "P08.00": 250,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      },
+      "next_P0_error": null,
+      "marker_after_P0": false,
+      "restore_downloads": [
+        [
+          2,
+          8200,
+          2,
+          3183
+        ],
+        [
+          2,
+          8200,
+          1,
+          250
+        ]
+      ],
+      "recording": false,
+      "state_restored_after_abort": true,
+      "report_last_line_after_abort": "Am Ende sind die urspr\u00fcnglichen Antriebswerte wieder im RAM.",
+      "log": [
+        "22:28:26 drive set: {'P08.00': 300, 'P08.01': 2000, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}",
+        "22:28:26 STOP: aborted (probe: signal 2)",
+        "22:28:26 open recording stopped",
+        "M171 P0 Q11: drive tuning start admitted"
+      ]
+    },
+    {
+      "journal_ENOSPC": true,
+      "original": {
+        "P08.00": 250,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      },
+      "after_abort": {
+        "P08.00": 300,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      },
+      "marker_after_abort": true,
+      "after_next_P0": {
+        "P08.00": 300,
+        "P08.01": 3183,
+        "P08.15": 1300,
+        "P08.20": 50,
+        "P08.21": 0
+      },
+      "next_P0_error": "OSError: [Errno 28] probe: no journal space",
+      "marker_after_P0": true,
+      "restore_downloads": [
+        [
+          2,
+          8200,
+          2,
+          3183
+        ],
+        [
+          2,
+          8200,
+          2,
+          3183
+        ]
+      ],
+      "recording": false,
+      "state_restored_after_abort": false,
+      "report_last_line_after_abort": "Am Ende sind die urspr\u00fcnglichen Antriebswerte wieder im RAM.",
+      "log": [
+        "22:28:26 drive set: {'P08.00': 300, 'P08.01': 2000, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}",
+        "22:28:26 STOP: aborted (probe: signal 2)",
+        "22:28:26 RESTORE FAILED: [Errno 28] probe: no journal space \u2014 the session stays open, run tune.py restore",
+        "22:28:26 open recording stopped"
+      ]
+    }
+  ],
+  "manual_restore": {
+    "exit_return": null,
+    "exception": "KeyError: 'FF1'",
+    "original": {
+      "P08.00": 250,
+      "P08.01": 3183,
+      "P08.15": 1300,
+      "P08.20": 50,
+      "P08.21": 0
+    },
+    "after": {
+      "P08.00": 250,
+      "P08.01": 3183,
+      "P08.15": 1300,
+      "P08.20": 50,
+      "P08.21": 0
+    },
+    "marker": false,
+    "recording": false,
+    "log": [
+      "22:28:26 drive set: {'P08.00': 300, 'P08.01': 2000, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}"
+    ],
+    "report_last_line": "Am Ende sind die urspr\u00fcnglichen Antriebswerte wieder im RAM."
+  }
+}

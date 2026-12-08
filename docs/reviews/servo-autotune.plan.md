@@ -1040,3 +1040,45 @@ Code: Config `autotune` `dc850c8` (R612) → `1efd6bd` (Fable) → `f760fc2`, `b
 - Kann irgendein Pfad einen Antriebswert dauerhaft (EEPROM) oder außerhalb der Grenzen schreiben?
 - Bleibt nach einem Abbruch ein Antriebswert stehen, ohne dass die nächste `M171 P0` ihn zurückholt?
 - Trennt die Zeitanteil-Anpassung in den Konstantfahrten FF2 sauber von der reinen Verschiebung?
+
+## Codex · R614 · FF2-Auswertung, Antrieb und CSP · 8. Dezember 2026
+
+**Urteil: findings.** Geprüft: Dokumentstand `2215a0ec`, Config-Repo `50e759d..1ba9bf1`. Die R612-Korrekturen AT612-01/-02/-03 sind im bisherigen FF2-Pfad nachvollzogen; die neuen Befunde betreffen den Antriebspfad und seine Rückgabe. Keine neue Vertragsrunde und keine Wiedereröffnung von AT600-04/-05/-06.
+
+**Prüfung:** unverändertes Archiv des Config-Kopfes in `/tmp/r614-review/config`, Host-Kern dort gebaut, **102/102 Tests bestanden** (83,265 s, keine Skips). Alle 27 geänderten Dateien stimmen zwischen Commit, Original und Prüfkopie überein. Eigene Gegenproben verwenden den wirklichen `DriveWriter`, `DriveSession`, `_guarded`, `step_call` und `cmd_restore` mit dem mitgelieferten `FakeLCE` und temporären Journalen. Keine Maschinenverbindung, keine HAL-/EtherCAT-Kommandos gegen Geräte, keine VM-Übernahme, keine Änderung der schweren Sperre oder Rückgabeschuld.
+
+### AT614-01 · P1 · `restore()` umgeht die RAM- und Identitätsprüfung
+
+Config `tuning/drive_write.py:213–242`: Der normale Schreibweg prüft mit `preflight()` die Position, Geräteidentität und RAM-Bedingungen. Der Rückgabeweg liest nur P0C.13, macht aus einem anderen oder unlesbaren Wert eine Warnung und führt anschließend die Downloads trotzdem aus. Die Geräteidentität wird dort gar nicht geprüft.
+
+**Reproduktion:** EEPROM P08.00 = 250, RAM-Ausgangswert = 280 (wie nach einem Start-SDO), regulärer Kandidat = 300. Anschließend P0C.13 = 3: Ein weiterer normaler Schreibversuch wird korrekt verweigert, `restore()` schreibt dagegen 280 und verändert im Fake das **EEPROM von 250 auf 280**. Es meldet keine fehlgeschlagene Rückgabe und schließt den Journaleintrag. Die Warnung „same content“ ist hier sachlich falsch: Das Journal kennt den RAM-Ausgangswert, nicht den EEPROM-Inhalt. Auch bei inzwischen falscher Vendor-/Product-ID verweigert `write()` korrekt, während `restore()` den Download an diese Position ausführt und Erfolg meldet. Die unveränderte Kontrolle stellt RAM 280 ohne EEPROM-Schreibung wieder her.
+
+**Korrektur:** Auch Rückgaben müssen vor ihren Downloads an das zugelassene Gerät und den bestätigten RAM-Modus gebunden bleiben. Ist das nicht belegbar, die betroffenen Werte als offen und nicht zurückgegeben melden; die Warnung darf keine dauerhafte oder fremdgerichtete Schreibung erlauben. Die eigenständige Restore-Kommandozeile gibt `w.warnings` derzeit nicht einmal aus. Die Aussage „nur RAM“ ist mit dem aktuellen Rückgabeweg nicht erfüllt.
+
+### AT614-02 · P1 · Ein Journalfehler verhindert die weitere physische Rückgabe, auch beim nächsten P0
+
+Config `tuning/drive_write.py:237–239`: Nach jedem zurückgelesenen Original folgt unmittelbar `_save()`. Ein `OSError` daraus verlässt die gesamte Rückgabeschleife, bevor die restlichen Werte überhaupt versucht werden.
+
+**Reproduktion:** P08.00 wurde regulär von 250 auf 300, P08.01 von 3183 auf 2000 gesetzt und journalisiert. Dann Abbruch über `_guarded`; ausschließlich die Journal-Speicherung während der Rückgabe meldet `ENOSPC`. Der Antrieb nimmt alle Downloads an. P08.01 kehrt auf 3183 zurück, **P08.00 bleibt 300**. Aufnahme und offene Sitzungsmarke werden korrekt behandelt, aber der nächste wirkliche `M171 P0 Q11` liest das alte Journal, schreibt erneut nur P08.01 und scheitert wieder an derselben Speicherung. P08.00 bleibt weiterhin 300. Ohne den injizierten Speicherfehler kommen beide Originale zurück und P0 wird zugelassen.
+
+**Korrektur:** Fehler beim Festhalten einer bereits erfolgten Rückgabe dürfen die weiteren physischen Rückgabeversuche nicht verhindern. Alle zulässigen Einträge versuchen, Schreib-/Lesefehler und Journalfehler getrennt sammeln und den noch offenen Zustand ehrlich erhalten. Ein altes Journal darf beim nächsten Aufruf idempotent nochmals abgearbeitet werden. Das ist der neue Antriebs-Geschwisterfall zu AT612-01.
+
+### AT614-03 · P2 · Der Antriebsbericht behauptet auch nach fehlgeschlagener Rückgabe Erfolg
+
+Config `tuning/dtune.py:514`: `write_dreport()` hängt den Satz „Am Ende sind die ursprünglichen Antriebswerte wieder im RAM.“ unbedingt an. Im Gegenfall AT614-02 steht tatsächlich `restored: false` in der Sitzung, P08.00 bleibt auf 300, und genau dieser Erfolgssatz steht trotzdem im Bericht. Der Logeintrag meldet den Fehler korrekt; der Bericht widerspricht ihm.
+
+**Korrektur:** Den Rückgabestatus auswerten und bei Fehlschlag die offene Rückgabe benennen. Ein abgebrochener Lauf mit erfolgreich wiederhergestellten Werten darf weiterhin ausdrücklich als zurückgegeben erscheinen. Beide Ausgänge sind in der Sonde enthalten.
+
+### AT614-04 · P2 · Manueller Restore einer Antriebssitzung endet nach Erfolg mit `KeyError`
+
+Config `tuning/tune.py:1030`: Nach erfolgreichem `close_session()` formatiert `cmd_restore()` weiterhin ausschließlich `active['FF1']` und `active['FF2']`. Eine `DriveSession` führt dort P08-Werte. Der echte Aufruf stellt in der Sonde beide Originale wieder her, stoppt die Aufnahme und entfernt die Marke, wirft anschließend aber **`KeyError: 'FF1'`**. Das ist eine falsche Fehlermeldung nach gelungener Rückgabe, kein weiterer stehengebliebener Gain.
+
+**Korrektur:** Erfolgsausgabe nach Sitzungsart formatieren (FF2 / drive / csp). Auch der Fehlerhinweis in Zeile 1028, ein LinuxCNC-Neustart stelle die INI-Werte ohnehin her, muss zur Sitzungsart passen: Eine Rückgabe von Antriebs-RAM folgt nicht allein aus einem Neustart des LinuxCNC-PID.
+
+### FF2, CSP und vorhandener VM-Beleg
+
+- **Reiner Zeitversatz:** Auf Standard- und Prüfprofil einen künstlichen Fehler aus Beschleunigung, `sign(v)`, Offset und `tau*v` konstruiert und anschließend genau `1 ms * v` addiert. Der angepasste Verzug steigt um 1 ms; der bereinigte Fehler bleibt bis höchstens `7,35e-15 mm` gleich, der berechnete FF2-Schritt ebenfalls. Der Code projiziert sowohl den Messfehler als auch die Modellsensitivität mit derselben Anpassung. Damit ist die Trennung eines reinen Zeitversatzes nachgewiesen. Das ist keine Behauptung, dass reale Nachschwinganteile nach einer Beschleunigung schon am ersten Konstantfahrt-Zyklus verschwunden wären.
+- **`tp6/full`:** Alle acht Durchgänge aus den Rohdateien mit dem Kandidaten erneut ausgewertet; sämtliche gespeicherten Messgrößen reproduziert. Die Gains stimmen innerhalb der jetzt verwendeten Rücklesegenauigkeit. Die Kandidaten verbessern den dynamischen Standardfehler um weniger als die 0,2-µm-Untergrenze; keine Empfehlung ist hier folgerichtig. Der ursprüngliche Bericht bleibt **3/4**, mit `recorded_gains_match` als einzigem Fehler bei `full`, Rückgabe `complete`, Schuld `settled`. Die Offline-Nachrechnung ersetzt den noch ausstehenden nativen Wiederholungslauf nicht.
+- **CSP-Kern:** Im zusätzlichen Host-Versuch bei 60 mm/s und Kpp = 40 1/s unterscheidet sich der stationäre Fehler zwischen 0 % und 100 % Geschwindigkeitsvorsteuerung um 1,5 mm = v/Kpp. Eine Änderung des äußeren PID von P = 50 auf 150 und FF2 auf 0 verändert die CSP-Rückmeldung exakt nicht. Die absoluten Fehler dieser Probe mit den Host-Standardverzögerungen sind 1,67625 bzw. 0,17625 mm; sie sind kein Messwert des realen LC-E. Die vorhandenen dtune-/CSP-Simulationstests bestehen. Kein zusätzlicher belegter Fehler am Kern; der noch ungebaute Konfigurationszweig und die angekündigten VM-Läufe bleiben wie benannt offen.
+
+**Belege:** [Quellbindung und Prüfumfang](servo-autotune.r614.codex-evidence.json), [102 Tests](servo-autotune.r614.codex-tests.txt), [ausführbare Fehlerproben](servo-autotune.r614.codex-probe.py), [deren Ergebnisse einschließlich Kontrollen](servo-autotune.r614.codex-probe.json), [Rechenprobe und Rohdaten-Nachrechnung](servo-autotune.r614.codex-math.py), [Zahlen und Rohdaten-Hashes](servo-autotune.r614.codex-math.json). `servo-autotune.fable-b.md` bleibt unverändert. Keine Operatorfrage aus dieser Prüfung; die vier Befunde sind Codekorrekturen innerhalb des gewählten Werkzeugs.

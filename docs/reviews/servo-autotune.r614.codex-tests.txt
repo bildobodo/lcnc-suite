@@ -1,0 +1,396 @@
+................M171 P0 Q21: csp tuning start admitted
+22:21:49 drive session /tmp/atb-dtune-u83glvht/tune/20261208-222149_x, axis x, position 2, drive {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0, 'P08.02': 400, 'P08.19': 1000, 'P08.18': 50}, Pgain 50
+22:21:49 pass 0 base_1 started (/tmp/atb-dtune-u83glvht/runs/01_x_drive_base_1)
+22:21:49 pass 0 base_1: dyn 1.59 um, lag 1.924 ms, stand tq 41.0 pm, delay — cycles
+22:21:49 pass 1 base_2 started (/tmp/atb-dtune-u83glvht/runs/02_x_drive_base_2)
+22:21:50 pass 1 base_2: dyn 1.59 um, lag 1.924 ms, stand tq 41.0 pm, delay — cycles
+22:21:50 pass 2 base_3 started (/tmp/atb-dtune-u83glvht/runs/03_x_drive_base_3)
+22:21:50 pass 2 base_3: dyn 1.59 um, lag 1.924 ms, stand tq 41.0 pm, delay — cycles
+22:21:50 pass 3 check_0 started (/tmp/atb-dtune-u83glvht/runs/04_x_drive_check_0)
+22:21:50 pass 3 check_0: dyn 2.40 um, lag 1.912 ms, stand tq 43.1 pm, delay — cycles
+22:21:50 mechanics: J 2.965 kg cm2 (rotor assumed 1.55) -> ratio 0.91 (P08.15 now 13.00); renorm trial {'P08.00': 1832, 'P08.01': 3183, 'P08.15': 91, 'P08.20': 50, 'P08.21': 0, 'P08.02': 400, 'P08.19': 1000, 'P08.18': 50}
+22:21:50 drive set: {'P08.00': 1832, 'P08.01': 3183, 'P08.15': 91, 'P08.20': 50, 'P08.21': 0, 'P08.02': 400, 'P08.19': 1000, 'P08.18': 50}
+22:21:50 pass 4 renorm started (/tmp/atb-dtune-u83glvht/runs/05_x_drive_renorm)
+22:21:51 pass 4 renorm: dyn 1.59 um, lag 1.924 ms, stand tq 41.0 pm, delay — cycles
+22:21:51 drive set: {'P08.00': 1832, 'P08.01': 3183, 'P08.15': 91, 'P08.20': 50, 'P08.21': 0, 'P08.02': 500, 'P08.19': 1000, 'P08.18': 50}
+22:21:51 pass 5 kpp_1 started (/tmp/atb-dtune-u83glvht/runs/06_x_drive_kpp_1)
+22:21:51 pass 5 kpp_1: dyn 1.32 um, lag 1.926 ms, stand tq 41.0 pm, delay — cycles
+22:21:51 pass kpp_1 ACCEPTED (1.32 um vs 1.59 um accepted)
+22:21:51 drive set: {'P08.00': 1832, 'P08.01': 3183, 'P08.15': 91, 'P08.20': 50, 'P08.21': 0, 'P08.02': 625, 'P08.19': 1000, 'P08.18': 50}
+22:21:51 pass 6 kpp_2 started (/tmp/atb-dtune-u83glvht/runs/07_x_drive_kpp_2)
+22:21:51 pass 6 kpp_2: dyn 1.07 um, lag 1.928 ms, stand tq 41.0 pm, delay — cycles
+22:21:51 pass kpp_2 ACCEPTED (1.07 um vs 1.32 um accepted)
+22:21:51 drive set: {'P08.00': 1832, 'P08.01': 3183, 'P08.15': 91, 'P08.20': 50, 'P08.21': 0, 'P08.02': 781, 'P08.19': 1000, 'P08.18': 50}
+22:21:51 pass 7 kpp_3 started (/tmp/atb-dtune-u83glvht/runs/08_x_drive_kpp_3)
+22:21:52 pass 7 kpp_3: dyn 0.86 um, lag 1.930 ms, stand tq 41.0 pm, delay — cycles
+22:21:52 pass kpp_3 ACCEPTED (0.86 um vs 1.07 um accepted)
+22:21:52 drive set: {'P08.00': 1832, 'P08.01': 3183, 'P08.15': 91, 'P08.20': 150, 'P08.21': 500, 'P08.02': 781, 'P08.19': 1000, 'P08.18': 50}
+22:21:52 pass 8 tff_1 started (/tmp/atb-dtune-u83glvht/runs/09_x_drive_tff_1)
+22:21:52 pass 8 tff_1: dyn 0.61 um, lag 1.933 ms, stand tq 41.0 pm, delay — cycles
+22:21:52 pass tff_1 ACCEPTED (0.61 um vs 0.86 um accepted)
+22:21:52 pass 9 confirm started (/tmp/atb-dtune-u83glvht/runs/10_x_drive_confirm)
+22:21:52 pass 9 confirm: dyn 0.91 um, lag 1.929 ms, stand tq 43.1 pm, delay — cycles
+22:21:52 pass confirm not taken (0.91 um vs 0.61 um accepted)
+22:21:52 drive set: {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0, 'P08.02': 400, 'P08.19': 1000, 'P08.18': 50}
+22:21:52 pass 10 closing started (/tmp/atb-dtune-u83glvht/runs/11_x_drive_closing)
+22:21:53 pass 10 closing: dyn 1.59 um, lag 1.924 ms, stand tq 41.0 pm, delay — cycles
+22:21:53 done: {'P08.00': 1832, 'P08.01': 3183, 'P08.15': 91, 'P08.20': 150, 'P08.21': 500, 'P08.02': 781, 'P08.19': 1000, 'P08.18': 50}
+..csp: {'P08.00': 1832, 'P08.01': 3183, 'P08.15': 91, 'P08.20': 150, 'P08.21': 500, 'P08.02': 781, 'P08.19': 1000, 'P08.18': 50} [('base_1', 1.59, None), ('base_2', 1.59, None), ('base_3', 1.59, None), ('check_0', 2.4, None), ('renorm', 1.59, None), ('kpp_1', 1.32, True), ('kpp_2', 1.07, True), ('kpp_3', 0.86, True), ('tff_1', 0.61, True), ('confirm', 0.91, False), ('closing', 1.59, None)]
+M171 P0 Q11: drive tuning start admitted
+22:21:53 drive session /tmp/atb-dtune-y9n4fulv/tune/20261208-222153_x, axis x, position 2, drive {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}, Pgain 50
+22:21:53 pass 0 base_1 started (/tmp/atb-dtune-y9n4fulv/runs/01_x_drive_base_1)
+22:21:53 pass 0 base_1: dyn 1.81 um, lag -1.017 ms, stand tq 37.1 pm, delay 3.30 cycles
+22:21:53 pass 1 base_2 started (/tmp/atb-dtune-y9n4fulv/runs/02_x_drive_base_2)
+22:21:54 pass 1 base_2: dyn 1.81 um, lag -1.017 ms, stand tq 37.1 pm, delay 3.30 cycles
+22:21:54 pass 2 base_3 started (/tmp/atb-dtune-y9n4fulv/runs/03_x_drive_base_3)
+22:21:54 pass 2 base_3: dyn 1.81 um, lag -1.017 ms, stand tq 37.1 pm, delay 3.30 cycles
+22:21:54 pass 3 check_0 started (/tmp/atb-dtune-y9n4fulv/runs/04_x_drive_check_0)
+22:21:54 pass 3 check_0: dyn 2.57 um, lag -1.032 ms, stand tq 43.1 pm, delay 3.39 cycles
+22:21:54 mechanics: J 2.915 kg cm2 (rotor assumed 1.55) -> ratio 0.88 (P08.15 now 13.00); renorm trial {'P08.00': 1862, 'P08.01': 3183, 'P08.15': 88, 'P08.20': 50, 'P08.21': 0}
+22:21:54 drive set: {'P08.00': 1862, 'P08.01': 3183, 'P08.15': 88, 'P08.20': 50, 'P08.21': 0}
+22:21:54 pass 4 renorm started (/tmp/atb-dtune-y9n4fulv/runs/05_x_drive_renorm)
+22:21:55 pass 4 renorm: dyn 1.81 um, lag -1.017 ms, stand tq 37.1 pm, delay 3.30 cycles
+22:21:55 drive set: {'P08.00': 1862, 'P08.01': 1592, 'P08.15': 88, 'P08.20': 50, 'P08.21': 0}
+22:21:55 pass 5 ti started (/tmp/atb-dtune-y9n4fulv/runs/06_x_drive_ti)
+22:21:55 pass 5 ti: dyn 1.85 um, lag -1.015 ms, stand tq 41.0 pm, delay 3.05 cycles
+22:21:55 pass ti not taken (1.85 um vs 1.81 um accepted)
+22:21:55 drive set: {'P08.00': 1862, 'P08.01': 3183, 'P08.15': 88, 'P08.20': 150, 'P08.21': 500}
+22:21:55 pass 6 tff_1 started (/tmp/atb-dtune-y9n4fulv/runs/07_x_drive_tff_1)
+22:21:55 pass 6 tff_1: dyn 1.56 um, lag -1.013 ms, stand tq 41.0 pm, delay 3.24 cycles
+22:21:55 pass tff_1 ACCEPTED (1.56 um vs 1.81 um accepted)
+22:21:55 drive set: {'P08.00': 1862, 'P08.01': 3183, 'P08.15': 88, 'P08.20': 150, 'P08.21': 1000}
+22:21:55 pass 7 tff_2 started (/tmp/atb-dtune-y9n4fulv/runs/08_x_drive_tff_2)
+22:21:56 pass 7 tff_2: dyn 1.45 um, lag -1.007 ms, stand tq 41.0 pm, delay 3.15 cycles
+22:21:56 pass tff_2 not taken (1.45 um vs 1.56 um accepted)
+22:21:56 drive set: {'P08.00': 1862, 'P08.01': 3183, 'P08.15': 88, 'P08.20': 150, 'P08.21': 500}
+22:21:56 pass 8 gain_1 started (/tmp/atb-dtune-y9n4fulv/runs/09_x_drive_gain_1)
+22:21:56 pass 8 gain_1: dyn 1.56 um, lag -1.013 ms, stand tq 41.0 pm, delay 3.24 cycles
+22:21:56 pass gain_1 not taken (1.56 um vs 1.56 um accepted)
+22:21:56 pass 9 confirm started (/tmp/atb-dtune-y9n4fulv/runs/10_x_drive_confirm)
+22:21:56 pass 9 confirm: dyn 2.09 um, lag -1.022 ms, stand tq 43.1 pm, delay 3.26 cycles
+22:21:56 pass confirm not taken (2.09 um vs 1.56 um accepted)
+22:21:56 drive set: {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}
+22:21:56 pass 10 closing started (/tmp/atb-dtune-y9n4fulv/runs/11_x_drive_closing)
+22:21:57 pass 10 closing: dyn 1.81 um, lag -1.017 ms, stand tq 37.1 pm, delay 3.30 cycles
+22:21:57 done: {'P08.00': 1862, 'P08.01': 3183, 'P08.15': 88, 'P08.20': 150, 'P08.21': 500}
+.multiplier: {'changed': True, 'confirmed': True, 'effect': 0.18334129053805773, 'drift_um': 0.0, 'check_before_um': 2.5651918153447264, 'check_after_um': 2.094886237441761, 'check_tol_um': 0.2827479416811104, 'gain_law': 'confirmed', 'recommend': {'P08.00': 1862, 'P08.01': 3183, 'P08.15': 88, 'P08.20': 150, 'P08.21': 500}} [('base_1', 1.81, None), ('base_2', 1.81, None), ('base_3', 1.81, None), ('check_0', 2.57, None), ('renorm', 1.81, None), ('ti', 1.85, False), ('tff_1', 1.56, True), ('tff_2', 1.45, False), ('gain_1', 1.56, False), ('confirm', 2.09, False), ('closing', 1.81, None)]
+M171 P0 Q11: drive tuning start admitted
+22:21:57 drive session /tmp/atb-dtune-9dukx28u/tune/20261208-222157_x, axis x, position 2, drive {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}, Pgain 50
+22:21:57 pass 0 base_1 started (/tmp/atb-dtune-9dukx28u/runs/01_x_drive_base_1)
+22:21:57 pass 0 base_1: dyn 1.77 um, lag -1.018 ms, stand tq 37.0 pm, delay 3.28 cycles
+22:21:57 pass 1 base_2 started (/tmp/atb-dtune-9dukx28u/runs/02_x_drive_base_2)
+22:21:57 pass 1 base_2: dyn 1.77 um, lag -1.018 ms, stand tq 37.0 pm, delay 3.28 cycles
+22:21:57 pass 2 base_3 started (/tmp/atb-dtune-9dukx28u/runs/03_x_drive_base_3)
+22:21:58 pass 2 base_3: dyn 1.77 um, lag -1.018 ms, stand tq 37.0 pm, delay 3.28 cycles
+22:21:58 pass 3 check_0 started (/tmp/atb-dtune-9dukx28u/runs/04_x_drive_check_0)
+22:21:58 pass 3 check_0: dyn 2.50 um, lag -1.032 ms, stand tq 41.0 pm, delay 3.38 cycles
+22:21:58 mechanics: J 2.949 kg cm2 (rotor assumed 1.55) -> ratio 0.90 (P08.15 now 13.00); renorm trial {'P08.00': 1842, 'P08.01': 3183, 'P08.15': 90, 'P08.20': 50, 'P08.21': 0}
+22:21:58 drive set: {'P08.00': 1842, 'P08.01': 3183, 'P08.15': 90, 'P08.20': 50, 'P08.21': 0}
+22:21:58 pass 4 renorm started (/tmp/atb-dtune-9dukx28u/runs/05_x_drive_renorm)
+22:21:59 pass 4 renorm: dyn 1.77 um, lag -1.018 ms, stand tq 37.0 pm, delay 3.28 cycles
+22:21:59 drive set: {'P08.00': 1842, 'P08.01': 1592, 'P08.15': 90, 'P08.20': 50, 'P08.21': 0}
+22:21:59 pass 5 ti started (/tmp/atb-dtune-9dukx28u/runs/06_x_drive_ti)
+22:21:59 pass 5 ti: dyn 1.83 um, lag -1.015 ms, stand tq 40.8 pm, delay 3.05 cycles
+22:21:59 pass ti not taken (1.83 um vs 1.77 um accepted)
+22:21:59 drive set: {'P08.00': 1842, 'P08.01': 3183, 'P08.15': 90, 'P08.20': 150, 'P08.21': 500}
+22:21:59 pass 6 tff_1 started (/tmp/atb-dtune-9dukx28u/runs/07_x_drive_tff_1)
+22:22:00 pass 6 tff_1: dyn 1.52 um, lag -1.012 ms, stand tq 41.0 pm, delay 3.24 cycles
+22:22:00 pass tff_1 ACCEPTED (1.52 um vs 1.77 um accepted)
+22:22:00 drive set: {'P08.00': 1842, 'P08.01': 3183, 'P08.15': 90, 'P08.20': 150, 'P08.21': 1000}
+22:22:00 pass 7 tff_2 started (/tmp/atb-dtune-9dukx28u/runs/08_x_drive_tff_2)
+22:22:00 pass 7 tff_2: dyn 1.44 um, lag -1.007 ms, stand tq 41.0 pm, delay 3.14 cycles
+22:22:00 pass tff_2 not taken (1.44 um vs 1.52 um accepted)
+22:22:00 drive set: {'P08.00': 1842, 'P08.01': 3183, 'P08.15': 90, 'P08.20': 150, 'P08.21': 500}
+22:22:00 pass 8 gain_1 started (/tmp/atb-dtune-9dukx28u/runs/09_x_drive_gain_1)
+22:22:01 pass 8 gain_1: dyn 1.52 um, lag -1.012 ms, stand tq 41.0 pm, delay 3.24 cycles
+22:22:01 pass gain_1 not taken (1.52 um vs 1.52 um accepted)
+22:22:01 pass 9 confirm started (/tmp/atb-dtune-9dukx28u/runs/10_x_drive_confirm)
+22:22:01 pass 9 confirm: dyn 2.03 um, lag -1.022 ms, stand tq 42.5 pm, delay 3.27 cycles
+22:22:01 pass confirm not taken (2.03 um vs 1.52 um accepted)
+22:22:01 drive set: {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}
+22:22:01 pass 10 closing started (/tmp/atb-dtune-9dukx28u/runs/11_x_drive_closing)
+22:22:01 pass 10 closing: dyn 1.77 um, lag -1.018 ms, stand tq 37.0 pm, delay 3.28 cycles
+22:22:01 done: {'P08.00': 1842, 'P08.01': 3183, 'P08.15': 90, 'P08.20': 150, 'P08.21': 500}
+low_resonance None {'changed': True, 'confirmed': True, 'effect': 0.18563995689848958, 'drift_um': 0.0, 'check_before_um': 2.4970933828770523, 'check_after_um': 2.0335330749082527, 'check_tol_um': 0.282175842887415, 'gain_law': 'confirmed', 'recommend': {'P08.00': 1842, 'P08.01': 3183, 'P08.15': 90, 'P08.20': 150, 'P08.21': 500}} [('base_1', 1.77, None), ('base_2', 1.77, None), ('base_3', 1.77, None), ('check_0', 2.5, None), ('renorm', 1.77, None), ('ti', 1.83, False), ('tff_1', 1.52, True), ('tff_2', 1.44, False), ('gain_1', 1.52, False), ('confirm', 2.03, False), ('closing', 1.77, None)]
+M171 P0 Q11: drive tuning start admitted
+22:22:01 drive session /tmp/atb-dtune-sqwe5ods/tune/20261208-222201_x, axis x, position 2, drive {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}, Pgain 50
+22:22:01 pass 0 base_1 started (/tmp/atb-dtune-sqwe5ods/runs/01_x_drive_base_1)
+22:22:02 pass 0 base_1: dyn 2.61 um, lag -1.013 ms, stand tq 104.1 pm, delay 3.67 cycles
+22:22:02 pass 1 base_2 started (/tmp/atb-dtune-sqwe5ods/runs/02_x_drive_base_2)
+22:22:02 pass 1 base_2: dyn 2.61 um, lag -1.013 ms, stand tq 104.1 pm, delay 3.67 cycles
+22:22:02 pass 2 base_3 started (/tmp/atb-dtune-sqwe5ods/runs/03_x_drive_base_3)
+22:22:03 pass 2 base_3: dyn 2.61 um, lag -1.013 ms, stand tq 104.1 pm, delay 3.67 cycles
+22:22:03 pass 3 check_0 started (/tmp/atb-dtune-sqwe5ods/runs/04_x_drive_check_0)
+22:22:03 pass 3 check_0: dyn 3.36 um, lag -1.025 ms, stand tq 99.6 pm, delay 3.78 cycles
+22:22:03 mechanics: J 2.881 kg cm2 (rotor assumed 1.55) -> ratio 0.86 (P08.15 now 13.00); renorm trial {'P08.00': 1882, 'P08.01': 3183, 'P08.15': 86, 'P08.20': 50, 'P08.21': 0}
+22:22:03 drive set: {'P08.00': 1882, 'P08.01': 3183, 'P08.15': 86, 'P08.20': 50, 'P08.21': 0}
+22:22:03 pass 4 renorm started (/tmp/atb-dtune-sqwe5ods/runs/05_x_drive_renorm)
+22:22:03 pass 4 renorm: dyn 2.61 um, lag -1.013 ms, stand tq 104.1 pm, delay 3.67 cycles
+22:22:03 drive set: {'P08.00': 1882, 'P08.01': 1592, 'P08.15': 86, 'P08.20': 50, 'P08.21': 0}
+22:22:03 pass 5 ti started (/tmp/atb-dtune-sqwe5ods/runs/06_x_drive_ti)
+22:22:03 pass 5 ti: dyn 2.12 um, lag -1.014 ms, stand tq 108.1 pm, delay 3.22 cycles
+22:22:03 pass ti ACCEPTED (2.12 um vs 2.61 um accepted)
+22:22:03 drive set: {'P08.00': 1882, 'P08.01': 1592, 'P08.15': 86, 'P08.20': 150, 'P08.21': 500}
+22:22:03 pass 6 tff_1 started (/tmp/atb-dtune-sqwe5ods/runs/07_x_drive_tff_1)
+22:22:04 pass 6 tff_1: dyn 1.89 um, lag -1.012 ms, stand tq 101.2 pm, delay 3.21 cycles
+22:22:04 pass tff_1 ACCEPTED (1.89 um vs 2.12 um accepted)
+22:22:04 drive set: {'P08.00': 1882, 'P08.01': 1592, 'P08.15': 86, 'P08.20': 150, 'P08.21': 1000}
+22:22:04 pass 7 tff_2 started (/tmp/atb-dtune-sqwe5ods/runs/08_x_drive_tff_2)
+22:22:04 pass 7 tff_2: dyn 1.85 um, lag -1.009 ms, stand tq 110.9 pm, delay 3.23 cycles
+22:22:04 pass tff_2 not taken (1.85 um vs 1.89 um accepted)
+22:22:04 drive set: {'P08.00': 1882, 'P08.01': 1592, 'P08.15': 86, 'P08.20': 150, 'P08.21': 500}
+22:22:04 pass 8 gain_1 started (/tmp/atb-dtune-sqwe5ods/runs/09_x_drive_gain_1)
+22:22:05 pass 8 gain_1: dyn 1.89 um, lag -1.012 ms, stand tq 101.2 pm, delay 3.21 cycles
+22:22:05 pass gain_1 not taken (1.89 um vs 1.89 um accepted)
+22:22:05 pass 9 confirm started (/tmp/atb-dtune-sqwe5ods/runs/10_x_drive_confirm)
+22:22:05 pass 9 confirm: dyn 2.74 um, lag -1.023 ms, stand tq 117.4 pm, delay 3.30 cycles
+22:22:05 pass confirm not taken (2.74 um vs 1.89 um accepted)
+22:22:05 drive set: {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}
+22:22:05 pass 10 closing started (/tmp/atb-dtune-sqwe5ods/runs/11_x_drive_closing)
+22:22:05 pass 10 closing: dyn 2.61 um, lag -1.013 ms, stand tq 104.1 pm, delay 3.67 cycles
+22:22:05 done: {'P08.00': 1882, 'P08.01': 1592, 'P08.15': 86, 'P08.20': 150, 'P08.21': 500}
+.high_friction None {'changed': True, 'confirmed': True, 'effect': 0.18404146066155705, 'drift_um': 0.0, 'check_before_um': 3.3555624548740064, 'check_after_um': 2.737999839337914, 'check_tol_um': 0.2571897149376289, 'gain_law': 'confirmed', 'recommend': {'P08.00': 1882, 'P08.01': 1592, 'P08.15': 86, 'P08.20': 150, 'P08.21': 500}} [('base_1', 2.61, None), ('base_2', 2.61, None), ('base_3', 2.61, None), ('check_0', 3.36, None), ('renorm', 2.61, None), ('ti', 2.12, True), ('tff_1', 1.89, True), ('tff_2', 1.85, False), ('gain_1', 1.89, False), ('confirm', 2.74, False), ('closing', 2.61, None)]
+M171 P0 Q11: drive tuning start admitted
+22:22:05 drive session /tmp/atb-dtune-87_bj5e1/tune/20261208-222205_x, axis x, position 2, drive {'P08.00': 250, 'P08.01': 3183, 'P08.15': 1300, 'P08.20': 50, 'P08.21': 0}, Pgain 50
+22:22:05 pass 0 base_1 started (/tmp/atb-dtune-87_bj5e1/runs/01_x_drive_base_1)
+22:22:06 pass 0 base_1: dyn 10.67 um, lag -1.100 ms, stand tq 40.3 pm, delay 5.46 cycles
+22:22:06 pass 1 base_2 started (/tmp/atb-dtune-87_bj5e1/runs/02_x_drive_base_2)
+22:22:06 pass 1 base_2: dyn 10.67 um, lag -1.100 ms, stand tq 40.3 pm, delay 5.46 cycles
+22:22:06 pass 2 base_3 started (/tmp/atb-dtune-87_bj5e1/runs/03_x_drive_base_3)
+22:22:06 pass 2 base_3: dyn 10.67 um, lag -1.100 ms, stand tq 40.3 pm, delay 5.46 cycles
+22:22:06 pass 3 check_0 started (/tmp/atb-dtune-87_bj5e1/runs/04_x_drive_check_0)
+22:22:07 pass 3 check_0: dyn 16.22 um, lag -1.199 ms, stand tq 43.1 pm, delay 6.06 cycles
+22:22:07 mechanics: J 3.273 kg cm2 (rotor assumed 1.55) -> ratio 1.11 (P08.15 now 13.00); renorm trial {'P08.00': 1659, 'P08.01': 3183, 'P08.15': 111, 'P08.20': 50, 'P08.21': 0}
+22:22:07 drive set: {'P08.00': 1659, 'P08.01': 3183, 'P08.15': 111, 'P08.20': 50, 'P08.21': 0}
+22:22:07 pass 4 renorm started (/tmp/atb-dtune-87_bj5e1/runs/05_x_drive_renorm)
+22:22:07 pass 4 renorm: dyn 1.88 um, lag -1.018 ms, stand tq 38.0 pm, delay 3.31 cycles
+22:22:07 STOP: the gain-neutral ratio correction changed the loop (10.67 -> 1.88 um, delay 5.46 -> 3.31 cycles): the assumed gain law P08.00*(1+P08.15) does not hold — values back
+....................................................................22:22:15 session /tmp/atb-tune-dh85zvpw/tune/20261208-222215_x, axis x, originals FF1 1.05 FF2 0 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:15 pass 0 std_1 started (/tmp/atb-tune-dh85zvpw/runs/01_x_std_1)
+22:22:16 pass 0 std_1: rms 28.58 um, peak 136.40 um
+22:22:16 pass 1 std_2 started (/tmp/atb-tune-dh85zvpw/runs/02_x_std_2)
+22:22:16 pass 1 std_2: rms 28.58 um, peak 136.40 um
+22:22:16 pass 2 std_3 started (/tmp/atb-tune-dh85zvpw/runs/03_x_std_3)
+22:22:17 pass 2 std_3: rms 28.58 um, peak 136.40 um
+22:22:17 pass 3 check_0 started (/tmp/atb-tune-dh85zvpw/runs/04_x_check_0)
+22:22:17 pass 3 check_0: rms 35.32 um, peak 122.89 um
+22:22:19 phase A: J0 20.11 um (noise 0.40), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.004}
+22:22:19 gains set: FF1 1.05 FF2 0.004
+22:22:19 pass 4 cand_1 started (/tmp/atb-tune-dh85zvpw/runs/05_x_cand_1)
+22:22:19 pass 4 cand_1: rms 23.58 um, peak 86.75 um
+22:22:19 gains set: FF1 1.05 FF2 0.00744488
+22:22:19 pass 5 cand_2 started (/tmp/atb-tune-dh85zvpw/runs/06_x_cand_2)
+22:22:20 pass 5 cand_2: rms 22.70 um, peak 76.05 um
+22:22:20 pass 6 confirm started (/tmp/atb-tune-dh85zvpw/runs/07_x_confirm)
+22:22:20 pass 6 confirm: rms 25.80 um, peak 62.46 um
+22:22:20 gains set: FF1 1.05 FF2 0
+22:22:20 pass 7 std_end started (/tmp/atb-tune-dh85zvpw/runs/08_x_std_end)
+22:22:21 pass 7 std_end: rms 28.58 um, peak 136.40 um
+22:22:21 gains set: FF1 1.05 FF2 0
+22:22:21 done: recommend FF2 0.00744488 (FF1 stays)
+22:22:21 session /tmp/atb-tune-dh85zvpw/tune/20261208-222221_x, axis x, originals FF1 1.05 FF2 0.00744488 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:21 pass 0 std_1 started (/tmp/atb-tune-dh85zvpw/runs/01_x_std_1)
+22:22:21 pass 0 std_1: rms 22.70 um, peak 76.05 um
+22:22:21 pass 1 std_2 started (/tmp/atb-tune-dh85zvpw/runs/02_x_std_2)
+22:22:22 pass 1 std_2: rms 22.70 um, peak 76.05 um
+22:22:22 pass 2 std_3 started (/tmp/atb-tune-dh85zvpw/runs/03_x_std_3)
+22:22:22 pass 2 std_3: rms 22.70 um, peak 76.05 um
+22:22:22 pass 3 check_0 started (/tmp/atb-tune-dh85zvpw/runs/04_x_check_0)
+22:22:22 pass 3 check_0: rms 25.80 um, peak 62.46 um
+22:22:24 phase A: J0 3.36 um (noise 0.20), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.0074452519}
+22:22:24 gains set: FF1 1.05 FF2 0.00744525
+22:22:24 pass 4 cand_1 started (/tmp/atb-tune-dh85zvpw/runs/05_x_cand_1)
+22:22:24 pass 4 cand_1: rms 22.70 um, peak 76.05 um
+22:22:24 gains set: FF1 1.05 FF2 0.00744507
+22:22:24 pass 5 cand_2 started (/tmp/atb-tune-dh85zvpw/runs/06_x_cand_2)
+22:22:25 pass 5 cand_2: rms 22.70 um, peak 76.05 um
+22:22:25 gains set: FF1 1.05 FF2 0.00744488
+22:22:25 pass 6 confirm started (/tmp/atb-tune-dh85zvpw/runs/07_x_confirm)
+22:22:25 pass 6 confirm: rms 25.80 um, peak 62.46 um
+22:22:25 pass 7 std_end started (/tmp/atb-tune-dh85zvpw/runs/08_x_std_end)
+22:22:26 pass 7 std_end: rms 22.70 um, peak 76.05 um
+22:22:26 gains set: FF1 1.05 FF2 0.00744488
+22:22:26 done: no change recommended
+.22:22:26 session /tmp/atb-tune-n2jq2s7_/tune/20261208-222226_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:26 pass 0 std_1 started (/tmp/atb-tune-n2jq2s7_/runs/01_x_std_1)
+22:22:26 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:22:26 pass 1 std_2 started (/tmp/atb-tune-n2jq2s7_/runs/02_x_std_2)
+22:22:27 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:22:27 pass 2 std_3 started (/tmp/atb-tune-n2jq2s7_/runs/03_x_std_3)
+22:22:27 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:22:27 pass 3 check_0 started (/tmp/atb-tune-n2jq2s7_/runs/04_x_check_0)
+22:22:27 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:22:29 phase A: J0 11.03 um (noise 0.22), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.00744479815}
+22:22:29 gains set: FF1 1.05 FF2 0.0074448
+22:22:29 pass 4 cand_1 started (/tmp/atb-tune-n2jq2s7_/runs/05_x_cand_1)
+22:22:29 gains set: FF1 1.05 FF2 0.0035
+22:22:29 STOP: aborted (signal 2)
+22:22:29 stopping the recording failed: signal 2
+....22:22:29 session /tmp/atb-tune-o_6tn65h/tune/20261208-222229_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:29 pass 0 std_1 started (/tmp/atb-tune-o_6tn65h/runs/01_x_std_1)
+22:22:29 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:22:29 pass 1 std_2 started (/tmp/atb-tune-o_6tn65h/runs/02_x_std_2)
+22:22:30 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:22:30 pass 2 std_3 started (/tmp/atb-tune-o_6tn65h/runs/03_x_std_3)
+22:22:30 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:22:30 pass 3 check_0 started (/tmp/atb-tune-o_6tn65h/runs/04_x_check_0)
+22:22:31 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:22:32 phase A: J0 11.03 um (noise 0.22), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.00744479815}
+22:22:32 gains set: FF1 1.05 FF2 0.0074448
+22:22:32 pass 4 cand_1 started (/tmp/atb-tune-o_6tn65h/runs/05_x_cand_1)
+22:22:33 gains set: FF1 1.05 FF2 0.0035
+22:22:33 STOP: recording 05_x_cand_1 invalid: move to 382.5000 cruised at 9.000 mm/s, program 10.000; move to 342.5000 cruised at 9.000 mm/s, program 10.000; move to 382.5000 cruised at 27.000 mm/s, program 30.000; move to 342.5000 cruised at 27.000 mm/s, program 30.000; move to 382.5000 cruised at 54.000 mm/s, program 60.000; move to 342.5000 cruised at 54.000 mm/s, program 60.000
+22:22:33 session /tmp/atb-tune-vry3_a0m/tune/20261208-222233_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:33 pass 0 std_1 started (/tmp/atb-tune-vry3_a0m/runs/01_x_std_1)
+22:22:33 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:22:33 pass 1 std_2 started (/tmp/atb-tune-vry3_a0m/runs/02_x_std_2)
+22:22:34 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:22:34 pass 2 std_3 started (/tmp/atb-tune-vry3_a0m/runs/03_x_std_3)
+22:22:35 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:22:35 pass 3 check_0 started (/tmp/atb-tune-vry3_a0m/runs/04_x_check_0)
+22:22:35 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:22:37 phase A: J0 11.03 um (noise 0.22), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.00744479815}
+22:22:37 gains set: FF1 1.05 FF2 0.0074448
+22:22:37 pass 4 cand_1 started (/tmp/atb-tune-vry3_a0m/runs/05_x_cand_1)
+22:22:37 gains set: FF1 1.05 FF2 0.0035
+22:22:37 STOP: aborted (signal 2)
+22:22:37 open recording stopped
+22:22:37 session /tmp/atb-tune-h6bt3rxh/tune/20261208-222237_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:37 pass 0 std_1 started (/tmp/atb-tune-h6bt3rxh/runs/01_x_std_1)
+22:22:38 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:22:38 pass 1 std_2 started (/tmp/atb-tune-h6bt3rxh/runs/02_x_std_2)
+22:22:38 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:22:38 pass 2 std_3 started (/tmp/atb-tune-h6bt3rxh/runs/03_x_std_3)
+22:22:39 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:22:39 pass 3 check_0 started (/tmp/atb-tune-h6bt3rxh/runs/04_x_check_0)
+22:22:39 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:22:41 phase A: J0 11.03 um (noise 0.22), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.00744479815}
+22:22:41 gains set: FF1 1.05 FF2 0.0074448
+22:22:41 pass 4 cand_1 started (/tmp/atb-tune-h6bt3rxh/runs/05_x_cand_1)
+22:22:41 gains set: FF1 1.05 FF2 0.0035
+22:22:41 STOP: recording 05_x_cand_1 invalid: move to 382.5000 cruised at 9.000 mm/s, program 10.000; move to 342.5000 cruised at 9.000 mm/s, program 10.000; move to 382.5000 cruised at 27.000 mm/s, program 30.000; move to 342.5000 cruised at 27.000 mm/s, program 30.000; move to 382.5000 cruised at 54.000 mm/s, program 60.000; move to 342.5000 cruised at 54.000 mm/s, program 60.000
+22:22:41 writing the session files failed: [Errno 21] Is a directory: '/tmp/atb-tune-h6bt3rxh/tune/20261208-222237_x/state.json.tmp'
+22:22:41 session /tmp/atb-tune-zbp1ylzg/tune/20261208-222241_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:41 pass 0 std_1 started (/tmp/atb-tune-zbp1ylzg/runs/01_x_std_1)
+22:22:42 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:22:42 pass 1 std_2 started (/tmp/atb-tune-zbp1ylzg/runs/02_x_std_2)
+22:22:42 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:22:42 pass 2 std_3 started (/tmp/atb-tune-zbp1ylzg/runs/03_x_std_3)
+22:22:43 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:22:43 pass 3 check_0 started (/tmp/atb-tune-zbp1ylzg/runs/04_x_check_0)
+22:22:43 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:22:45 phase A: J0 11.03 um (noise 0.22), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.00744479815}
+22:22:45 gains set: FF1 1.05 FF2 0.0074448
+22:22:45 pass 4 cand_1 started (/tmp/atb-tune-zbp1ylzg/runs/05_x_cand_1)
+22:22:45 gains set: FF1 1.05 FF2 0.0035
+22:22:45 STOP: aborted (signal 2)
+22:22:45 open recording stopped
+22:22:45 writing the session files failed: [Errno 21] Is a directory: '/tmp/atb-tune-zbp1ylzg/tune/20261208-222241_x/state.json.tmp'
+.22:22:45 session /tmp/atb-tune-glgleiqq/tune/20261208-222245_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; gains equal the INI [JOINT_0]
+22:22:45 pass 0 std_1 started (/tmp/atb-tune-glgleiqq/runs/01_x_std_1)
+.22:22:45 session /tmp/atb-tune-tlz4wlnw/tune/20261208-222245_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:45 pass 0 std_1 started (/tmp/atb-tune-tlz4wlnw/runs/01_x_std_1)
+22:22:46 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:22:46 pass 1 std_2 started (/tmp/atb-tune-tlz4wlnw/runs/02_x_std_2)
+22:22:47 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:22:47 pass 2 std_3 started (/tmp/atb-tune-tlz4wlnw/runs/03_x_std_3)
+22:22:47 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:22:47 pass 3 check_0 started (/tmp/atb-tune-tlz4wlnw/runs/04_x_check_0)
+22:22:47 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:22:49 phase A: J0 11.03 um (noise 0.22), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.00744479815}
+22:22:49 gains set: FF1 1.05 FF2 0.0074448
+22:22:49 pass 4 cand_1 started (/tmp/atb-tune-tlz4wlnw/runs/05_x_cand_1)
+22:22:50 gains set: FF1 1.05 FF2 0.0035
+22:22:50 STOP: recording 05_x_cand_1 invalid: move to 382.5000 cruised at 9.000 mm/s, program 10.000; move to 342.5000 cruised at 9.000 mm/s, program 10.000; move to 382.5000 cruised at 27.000 mm/s, program 30.000; move to 342.5000 cruised at 27.000 mm/s, program 30.000; move to 382.5000 cruised at 54.000 mm/s, program 60.000; move to 342.5000 cruised at 54.000 mm/s, program 60.000
+.22:22:50 session /tmp/atb-tune-zpxe3yo8/tune/20261208-222250_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:50 pass 0 std_1 started (/tmp/atb-tune-zpxe3yo8/runs/01_x_std_1)
+22:22:50 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:22:50 pass 1 std_2 started (/tmp/atb-tune-zpxe3yo8/runs/02_x_std_2)
+22:22:51 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:22:51 pass 2 std_3 started (/tmp/atb-tune-zpxe3yo8/runs/03_x_std_3)
+22:22:51 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:22:51 pass 3 check_0 started (/tmp/atb-tune-zpxe3yo8/runs/04_x_check_0)
+22:22:52 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:22:53 phase A: J0 11.03 um (noise 0.22), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.00744479815}
+22:22:53 gains set: FF1 1.05 FF2 0.0074448
+22:22:53 pass 4 cand_1 started (/tmp/atb-tune-zpxe3yo8/runs/05_x_cand_1)
+22:22:54 pass 4 cand_1: rms 22.70 um, peak 76.04 um
+22:22:54 gains set: FF1 1.05 FF2 0.00744524
+22:22:54 pass 5 cand_2 started (/tmp/atb-tune-zpxe3yo8/runs/06_x_cand_2)
+22:22:54 gains set: FF1 1.05 FF2 0.0035
+restored: FF1 1.05 FF2 0.0035
+22:22:54 session /tmp/atb-tune-zpxe3yo8/tune/20261208-222254_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:54 pass 0 std_1 started (/tmp/atb-tune-zpxe3yo8/runs/07_x_std_1)
+.M171 P0 Q1: start admitted
+22:22:54 session /tmp/atb-tune-pw9oaf9z/tune/20261208-222254_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:54 pass 0 std_1 started (/tmp/atb-tune-pw9oaf9z/runs/01_x_std_1)
+22:22:55 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:22:55 pass 1 std_2 started (/tmp/atb-tune-pw9oaf9z/runs/02_x_std_2)
+22:22:55 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:22:55 pass 2 std_3 started (/tmp/atb-tune-pw9oaf9z/runs/03_x_std_3)
+22:22:56 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:22:56 pass 3 check_0 started (/tmp/atb-tune-pw9oaf9z/runs/04_x_check_0)
+22:22:56 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:22:58 phase A: J0 11.03 um (noise 0.22), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.00744479815}
+22:22:58 gains set: FF1 1.05 FF2 0.0074448
+22:22:58 pass 4 cand_1 started (/tmp/atb-tune-pw9oaf9z/runs/05_x_cand_1)
+22:22:58 pass 4 cand_1: rms 22.70 um, peak 76.04 um
+22:22:58 gains set: FF1 1.05 FF2 0.00744524
+22:22:58 pass 5 cand_2 started (/tmp/atb-tune-pw9oaf9z/runs/06_x_cand_2)
+22:22:58 gains set: FF1 1.05 FF2 0.0035
+M171 P0 Q1: the open session /tmp/atb-tune-pw9oaf9z/tune/20261208-222254_x was closed, original gains back
+M171 P0 Q1: start admitted
+22:22:59 session /tmp/atb-tune-pw9oaf9z/tune/20261208-222259_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:59 pass 0 std_1 started (/tmp/atb-tune-pw9oaf9z/runs/07_x_std_1)
+.22:22:59 session /tmp/atb-tune-s4ss695o/tune/20261208-222259_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:59 pass 0 std_1 started (/tmp/atb-tune-s4ss695o/runs/01_x_std_1)
+22:22:59 gains set: FF1 1.05 FF2 0.0035
+22:22:59 STOP: M171 P3, expected P2 (run from line or a second start?)
+22:22:59 open recording stopped
+.22:22:59 session /tmp/atb-tune-a5ng_9sp/tune/20261208-222259_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:22:59 pass 0 std_1 started (/tmp/atb-tune-a5ng_9sp/runs/01_x_std_1)
+22:23:00 pass 0 std_1: rms 24.00 um, peak 91.85 um
+22:23:00 pass 1 std_2 started (/tmp/atb-tune-a5ng_9sp/runs/02_x_std_2)
+22:23:00 pass 1 std_2: rms 24.00 um, peak 91.85 um
+22:23:00 pass 2 std_3 started (/tmp/atb-tune-a5ng_9sp/runs/03_x_std_3)
+22:23:01 pass 2 std_3: rms 24.00 um, peak 91.85 um
+22:23:01 pass 3 check_0 started (/tmp/atb-tune-a5ng_9sp/runs/04_x_check_0)
+22:23:01 pass 3 check_0: rms 27.96 um, peak 78.34 um
+22:23:03 pass 4 cand_1 started (/tmp/atb-tune-a5ng_9sp/runs/05_x_cand_1)
+22:23:03 pass 4 cand_1: rms 24.00 um, peak 91.85 um
+22:23:03 pass 5 cand_2 started (/tmp/atb-tune-a5ng_9sp/runs/06_x_cand_2)
+22:23:04 pass 5 cand_2: rms 24.00 um, peak 91.85 um
+22:23:04 pass 6 confirm started (/tmp/atb-tune-a5ng_9sp/runs/07_x_confirm)
+22:23:04 pass 6 confirm: rms 27.96 um, peak 78.34 um
+22:23:04 pass 7 std_end started (/tmp/atb-tune-a5ng_9sp/runs/08_x_std_end)
+22:23:05 pass 7 std_end: rms 24.00 um, peak 91.85 um
+22:23:05 gains set: FF1 1.05 FF2 0.0035
+22:23:05 done: no change recommended
+.22:23:05 session /tmp/atb-tune-pli8wtxd/tune/20261208-222305_x, axis x, originals FF1 1.05 FF2 0 Pgain 50; bench: gains set in its HAL, no INI comparison
+22:23:05 pass 0 std_1 started (/tmp/atb-tune-pli8wtxd/runs/01_x_std_1)
+22:23:06 pass 0 std_1: rms 28.58 um, peak 136.40 um
+22:23:06 pass 1 std_2 started (/tmp/atb-tune-pli8wtxd/runs/02_x_std_2)
+22:23:06 pass 1 std_2: rms 28.58 um, peak 136.40 um
+22:23:06 pass 2 std_3 started (/tmp/atb-tune-pli8wtxd/runs/03_x_std_3)
+22:23:07 pass 2 std_3: rms 28.58 um, peak 136.40 um
+22:23:07 pass 3 check_0 started (/tmp/atb-tune-pli8wtxd/runs/04_x_check_0)
+22:23:07 pass 3 check_0: rms 35.32 um, peak 122.89 um
+22:23:09 phase A: J0 20.11 um (noise 0.40), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.05, 'FF2': 0.004}
+22:23:09 gains set: FF1 1.05 FF2 0.004
+22:23:09 pass 4 cand_1 started (/tmp/atb-tune-pli8wtxd/runs/05_x_cand_1)
+22:23:09 pass 4 cand_1: rms 23.58 um, peak 86.75 um
+22:23:10 gains set: FF1 1.05 FF2 0.00744488
+22:23:10 pass 5 cand_2 started (/tmp/atb-tune-pli8wtxd/runs/06_x_cand_2)
+22:23:10 pass 5 cand_2: rms 22.70 um, peak 76.05 um
+22:23:10 pass 6 confirm started (/tmp/atb-tune-pli8wtxd/runs/07_x_confirm)
+22:23:10 pass 6 confirm: rms 25.80 um, peak 62.46 um
+22:23:10 gains set: FF1 1.05 FF2 0
+22:23:10 pass 7 std_end started (/tmp/atb-tune-pli8wtxd/runs/08_x_std_end)
+22:23:11 pass 7 std_end: rms 28.58 um, peak 136.40 um
+22:23:11 gains set: FF1 1.05 FF2 0
+22:23:11 done: recommend FF2 0.00744488 (FF1 stays)
+..
+----------------------------------------------------------------------
+Ran 102 tests in 83.265s
+
+OK

@@ -1,0 +1,192 @@
+{
+  "round": "R614",
+  "verdict": "findings",
+  "suite_document_commit": "2215a0ec64aa1e8f4d558a32655e4a309e49a3bd",
+  "config_repository": "/home/cnc/claude-work/machine-config/milling-machine",
+  "config_base": "50e759d722932a0c0ebd775c6e50700d39b2b1d7",
+  "config_head": "1ba9bf107165a64b064119cc65d8692e54b4a280",
+  "config_status_after_review": "",
+  "isolation": {
+    "source_archive": "/tmp/r614-review/config",
+    "source_archive_sha256": "538897fec8d9597d1a6099db65742a83c7e8a7765e72665a2082f3db6b73fa08",
+    "changed_files_checked": [
+      {
+        "path": "tuning/README.md",
+        "sha256": "30e08aa8311d4050ac73f99f22dfcedfa5b99f650c199a8ac959bb5bf6b53caf",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/bench/lce_host.py",
+        "sha256": "e8fdcd92d63d253097df9a99f08419156e593540698ed4a9f5af2e8709c0b15d",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/bench/profiles_ngc.py",
+        "sha256": "557015d059c50fb2d75483e1e877082bc5ab9735aef7d2f1152ba3e770ac83f3",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/bench/sim_lce_axis.comp",
+        "sha256": "a629d660eef883b63201384f4dd4e229214cb3e83f80848ac898662b6b47b4bc",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/bench/tune_proof_display.py",
+        "sha256": "03bbd8e72dd830e57087b2d5d55f892e1c0fdee971c74a6fa5e5e675cb76590c",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/drive_config.py",
+        "sha256": "54dd1e83fa11744fab961c7b804952337bbd9ccb4199f0740ff74c225d8786f9",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/drive_write.py",
+        "sha256": "11db51cb80eb30263264015611bd657e920a6530c739c46bd8becc296361341c",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/dtune.py",
+        "sha256": "6b4627b55260ae47d07086fd23a50079c4bf7984b860944e4d1294a4ae77e5e4",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/ident.py",
+        "sha256": "b052226b0a9df45a301e20db97a16f1e3f8b225a732383baee9b01643cc498fc",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/lce_params.py",
+        "sha256": "51936b74cd4aebc439697cbc5c97f5258894a054f9b1807d2fa70b8bffb7b62b",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/x_csp.ngc",
+        "sha256": "a3d354b93b8714e157c384a308e85b1e07f02b5105793a502d87f850f03af78c",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/x_drive.ngc",
+        "sha256": "90b8eeb317e12ff07e41e5e5eb464d8f4a5d48ff6e4fceed3243516694362478",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/x_tune.ngc",
+        "sha256": "faf70ff2ecd2448f6c24cc8818d6466615f224337fa7e926055cd2b3ee52080b",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/y_csp.ngc",
+        "sha256": "d0ae8cad164f2cb8e6a31eb016676855af17ced191d6af6d09db7189d8ebb72d",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/y_drive.ngc",
+        "sha256": "c382b0816d4e38cac658e2b6b517f74240255a61160d6b68076192df0237f1ab",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/y_tune.ngc",
+        "sha256": "7f1641a5d458a387f5107d15060dedf3a5f41f86b24adac2cd5499579afe273f",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/z_check.ngc",
+        "sha256": "77c8dac4e57e0dd422166faf96533aca8e832cd55e5d1e1eb7a890314df245e8",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/z_standard.ngc",
+        "sha256": "fbe6ca700a85c3d4cfcce37872977105ea1efca045eb6f6e6edcc18ee76e1ab0",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/profiles/z_tune.ngc",
+        "sha256": "259a5d3d79986169587d24c76b7d12a8c1d6d3199856777dbba11d46ba696edd",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/tests/drive_world.py",
+        "sha256": "5078d74890b8bfa13ac6598435230ea2bb3573eaa25e657e102754fb6ac24393",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/tests/fake_lce.py",
+        "sha256": "1899d0d82469b25e2971123b6351936be98564ef4975607f6bd9b12f3c2f7bd4",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/tests/test_drive_config.py",
+        "sha256": "7e509cf3638bd4a4b92ea9b49bfc00593a2415c80cb26cf2f2c7fa90511ec9ee",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/tests/test_drive_write.py",
+        "sha256": "ae9655b08bd8f49534ae14b85fb7f3c849c9a1063510b4f37da266ba1153addc",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/tests/test_dtune.py",
+        "sha256": "943a81530bc914dcd61f3ab7ac567d9f3308ea82b85acf09c42834d9f8effdbe",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/tests/test_ident.py",
+        "sha256": "efc2c95776c39d6a94b3a89ffeb7c97fd1c19b2d96ab8e433fcd41bbf5a354ad",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/tests/test_tune.py",
+        "sha256": "b3263ba3353c81121a0b1730866090c140d2f3b591cb5090f84d3112feff4513",
+        "source_equals_commit_and_test_copy": true
+      },
+      {
+        "path": "tuning/tune.py",
+        "sha256": "1bd168496ab6706cc5aa5a698ff6d98dd33f648038f15df531240be2b73b4ffc",
+        "source_equals_commit_and_test_copy": true
+      }
+    ],
+    "machine_or_vm_access": false,
+    "hal_ethercat_or_service_commands": false,
+    "heavy_lock_or_owed_modified": false,
+    "fake_drives": "tuning/tests/fake_lce.py from the candidate, runner injected; temporary journals only"
+  },
+  "checks": {
+    "build_host": {
+      "command": "sh tuning/bench/build_host.sh",
+      "cwd": "/tmp/r614-review/config",
+      "exit_code": 0
+    },
+    "unittest": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 GIT_DIR=/home/cnc/claude-work/machine-config/milling-machine/.git python3 -m unittest discover -s tests",
+      "cwd": "/tmp/r614-review/config/tuning",
+      "tests": 102,
+      "skipped": 0,
+      "seconds": 83.265,
+      "exit_code": 0
+    },
+    "probe": "All assertions pass, including unchanged controls; actual candidate restore/session code and supplied FakeLCE.",
+    "math": "8 tp6 passes reproduced; pure 1 ms shift invariance for standard and check profiles; CSP steady-ramp core and outer PID independence.",
+    "review_probe_correction": "The first math-probe draft referred to nonexistent profiles.check_profile; corrected to standard_profile with the actual profiles_ngc.CHECK parameters before the successful run."
+  },
+  "findings": [
+    "AT614-01 restore bypasses RAM/identity admission",
+    "AT614-02 journal failure prevents remaining physical restores and next P0 repeats it",
+    "AT614-03 drive report claims originals restored when restored=false",
+    "AT614-04 manual restore of drive sessions raises KeyError FF1 after successful recovery"
+  ],
+  "evidence_sha256": {
+    "docs/reviews/servo-autotune.r614.codex-probe.py": "ae879a4731a7f64c8d83e6b6ac54e73fa799cc9a99d6b2abd84d2ca15a77ea63",
+    "docs/reviews/servo-autotune.r614.codex-probe.json": "7dd913d737c240c280fe0c88bed9853dd01e331dbec8b0b786b298620a7e69f1",
+    "docs/reviews/servo-autotune.r614.codex-math.py": "eca9d718533c3a750b556624d633a2ceaafc04f505ab44fbd5df90c6d7e3b62a",
+    "docs/reviews/servo-autotune.r614.codex-math.json": "eae4dbbec5cb5528f6223eb85ed07514b61879b45233e7240cc4ab3b4fea75d4",
+    "docs/reviews/servo-autotune.r614.codex-tests.txt": "ee921e733a9dc559ca81053ffdb591c2c81e79113dbab6842bbcf9bff0f70705"
+  },
+  "fable_file_unchanged_sha256": "761af184bad9749c67fbadec354d35af55cac18bc0999d6eb6a80b0fa2c95519",
+  "tp6_proof_sha256": "1f90754166e5b81f4f71b32cc007ea7f08de7aa5927a1a6ba9921a735be89fa1",
+  "limits": [
+    "No fresh native run. tp6 at 1efd6bd remains recorded 3/4, full has recorded_gains_match failure.",
+    "Drive/CSP checks are simulations only; CSP config and operator component installation/native runs remain pending.",
+    "Pure shift invariance does not prove absence of finite transient tails in constant-velocity fitting."
+  ]
+}
