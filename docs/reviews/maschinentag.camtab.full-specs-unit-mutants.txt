@@ -1,0 +1,9 @@
+2026-12-08T19:30:43 exit 0
+specs:  52 passed (2.4m) 
+M9-store-without-latch: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 4 passed (5)
+ FAIL  src/cameraCard.test.ts > the stored card is read once per page load > settings that come late (a failed bootstrap fetch) are taken then — not after the tab chang
+M10-refused-reset-taken: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 4 passed (5)
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a refused reset takes nothing, even when another tab's change came meanwhile
+restored

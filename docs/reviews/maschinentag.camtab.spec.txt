@@ -1,0 +1,18 @@
+
+Running 14 tests using 1 worker
+
+[1/14] [e2e] › e2e/camera.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[2/14] [e2e] › e2e/camera.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[3/14] [e2e] › e2e/camera.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[4/14] [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[5/14] [e2e] › e2e/camera.spec.ts:439:1 › camera window: an older state between the card's save and its reply never puts the card back
+[6/14] [e2e] › e2e/camera.spec.ts:523:1 › camera window: another tab's newer layout and its Show / Hide never move, open or close this tab's card
+[7/14] [e2e] › e2e/camera.spec.ts:549:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load
+[8/14] [e2e] › e2e/camera.spec.ts:566:1 › camera window: a page load takes the stored card — also when only the connection brings the settings
+[9/14] [e2e] › e2e/camera.spec.ts:577:1 › camera window: a stored place outside a smaller viewer opens inside it
+[10/14] [e2e] › e2e/camera.spec.ts:588:1 › camera window: switching the camera function off and on keeps this tab's card
+[11/14] [e2e] › e2e/camera.spec.ts:602:1 › camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it
+[12/14] [e2e] › e2e/camera.spec.ts:618:1 › camera window: this tab's Reset This Device returns its card to the reset state
+[13/14] [e2e] › e2e/camera.spec.ts:633:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one
+[14/14] [e2e] › e2e/camera.spec.ts:670:1 › camera window: the card starts no native drag — the feed is not draggable, a dragstart is prevented
+  14 passed (31.5s)

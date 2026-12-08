@@ -17346,3 +17346,96 @@ Die vier eingespritzten Fälle habe ich mit dem eingereichten [Generator](maschi
 **Merge-Gate an `e2b717ce` (Basis `development` = `0e7fdd92`): PASS** ([Bericht](maschinentag.r610-merge-gate.json)): Unit 3763 + 104, Browser 1303/1303, Firefox-Kern 107/107, Coverage, Install-Probe; LAN-Sim mit Nachweis zurückgegeben („complete“), danach kein Trip. Offen vor main wie bisher: `camera-machine`, `perf-matrix`, `twp-buttons`. Der Merge wartet auf den Blick des Operators (heute Abend).
 
 **Blick des Operators (8. Dezember, abends, Mac) und Merge:** Labels ohne Flackern, Haltebalken gut (das Springen war nur auf dem N100 mit Touchscreen; der Nachweis dort steht beim nächsten Maschinenstart aus). Die Kamera-Karte, die zwischen zwei Tabs desselben Browsers folgt, war **nicht** gewollt; der Wunsch war nur „nicht außerhalb des Bildschirms“. Das Folgen gab es schon auf `development` vor diesem Paket. **Entscheidung des Operators:** Folgepaket „jeder Tab eigenständig“: Lage, Größe und offen/zu nur beim Laden gelesen, kein anderer Tab bewegt oder öffnet die Karte, gespeichert weiter pro Gerät, nie außerhalb des Bildschirms. **Gemergt:** `development` `0e7fdd92` → `e2b717ce` (fast-forward); `main` bleibt `5699b9dd`.
+
+---
+
+## Claude · Kamera-Karte je Tab · Anfrage · 8. Dezember 2026
+
+**Anlass:** der Blick des Operators am 8.12. abends (Abschnitt oben).
+- Dass die Karte zwischen zwei Tabs desselben Browsers folgt, war nicht gewollt. Gewünscht war nur „nicht außerhalb des Bildschirms“.
+- Wörtlich: „es sollte unabhängig von den clients bleiben. auch ob das kamerafenster offen ist oder nicht.“
+- Der Operator folgte meinem Vorschlag: einmal je Seitenladen lesen, weiter je Gerät speichern, nie außerhalb.
+- Verschiedene Geräte (Mac, Maschinen-PC) waren schon vorher unabhängig, denn jeder Browser hat sein eigenes Geräteprofil. Nur Tabs eines Browsers teilten die Karte.
+
+**Branch** `fix/camera-per-tab`, Kopf **`ec5276ee`** auf `development` = `e2b717ce`:
+- `006498c4`: Produkt, Wächter, Docs;
+- `c82032a3`: Selector: `cameraCard.ts` erreicht auch die Settings-Tabs, weil `DevicesSettings.vue` es importiert. Das erste Round-Gate stoppte genau dort an seinem Selector-Wächter;
+- `ec5276ee` nach Fable: das eigene Reset wird an seinem Ziel erkannt wie im Gateway (kein Gerät genannt oder dieses), dazu zwei Formulierungen in `decisions.md` (siehe unten).
+
+**Was sich ändert:**
+- **Neues Modul `cameraCard.ts`:** Lage, Größe und offen/zu des Tabs als Modulzustand. CameraPip wird mit der Kamera-Funktion montiert, ThreeViewer besitzt Show/Hide; beide lesen das Modul.
+  - **Einmal je Seitenladen gelesen:** wenn die Einstellungen des Servers zum ersten Mal da sind (`serverSettingsReady`; bei fehlgeschlagenem Bootstrap-Abruf, wenn die Verbindung sie bringt). Nicht, wenn der Tab seine Karte vorher selbst geändert hat.
+  - **Danach nie mehr:** keine Speicherung eines anderen Tabs, kein Reconnect (`settings_init` einer erneuerten Bindung), kein erneutes Montieren der Karte.
+  - **Jede Änderung speichert die GANZE Karte des Tabs** (`storeCard`): offen/zu und Lage zusammen, die Overlay-Felder so, wie der Server sie hält. Beim nächsten Laden beginnt der Tab dort: Gelesen wird die ganze Karte des Tabs, der seine Karte zuletzt geändert hat, keine Mischung je Feld.
+  - **Eine als stale abgelehnte Speicherung wird nicht wiederholt.** Der Stand des anderen Tabs ist dann der gespeicherte; dieser Tab zeigt weiter seinen eigenen.
+  - **Einzige spätere Übernahme: das eigene „Reset This Device“** (`ownResetSent` / `ownResetDone` in `DevicesSettings.vue`).
+    - Übernommen wird erst nach der bestätigten Antwort und sobald die Kamera-Revision über der liegt, die vor dem Reset bekannt war. Die Antwort nennt keine Revision; der neue Stand kommt als Einstellungsänderung, vor oder nach der Antwort.
+    - Ein abgelehnter Reset übernimmt nichts.
+    - Ein übernommener automatischer Platz (−1) bei offener Karte wird sofort gesetzt.
+- **Entfernt:** die Folge-Mechanik aus R602/R606 (`_newest`, `takeNewerSection`, `ownSaveState`, `ownSaveEnds`, `_ownRevs`, `_ownStale`). `defaults.ts` und `settingsDraft.test.ts` sind wieder byte-gleich mit `0e7fdd92`.
+- **Unverändert:**
+  - nie außerhalb des Viewers (CameraPip klemmt, was es zeigt);
+  - die Overlay-Felder (Settings › Camera) folgen dem gespeicherten Abschnitt wie jede andere Einstellung.
+- **Docs:** CLAUDE.md (Kurzform), `frontend-modules.md` (CameraPip, `defaults.ts`), `decisions.md` 2026-12-08 (ersetzt den Eintrag vom 6.12. nicht, sondern löst ihn ab); Selector-Regel für `cameraCard.ts`; Inventar-Beschreibung des Show/Hide-Knopfs.
+
+**Wächter:**
+- **Unit** `cameraCard.test.ts` (5):
+  - einmal je Laden, auch über eine fremde Änderung, einen Reconnect und ein neues Init hinweg;
+  - späte Einstellungen werden übernommen, nicht aber nach einer eigenen Änderung;
+  - die ganze Karte wird auf der bekannten Revision gespeichert;
+  - das eigene Reset in beiden Reihenfolgen, und nur einmal;
+  - ein abgelehnter Reset übernimmt nichts.
+- **Browser** `camera.spec` „camera window“ (14; [Lauf](maschinentag.camtab.spec.txt)):
+  - Neu:
+    - Layout und Show/Hide eines anderen Tabs. Gelesen wird erst, nachdem die eigene Speicherung des Tabs gelandet ist. Ein fremder Stand, der kommt, während die eigene Speicherung noch in ihrem 300-ms-Debounce wartet, wird im Mock von ihr überschrieben und prüft nichts; der echte Gateway würde diese Speicherung als stale ablehnen, weil ihre Basis-Revision bei der Änderung genommen wird. Die erste Fassung dieses Tests war genau deshalb auch auf dem alten Code grün.
+    - ein Reconnect;
+    - ein Laden, bei dem nur die Verbindung die Einstellungen bringt;
+    - ein gespeicherter Platz außerhalb eines kleineren Viewers;
+    - Kamera-Funktion aus und wieder an;
+    - ein Ziehen speichert die ganze Karte;
+    - das eigene Reset This Device;
+    - die Änderung eines zweiten Tabs und ein Neuladen.
+  - Umgekehrt bzw. entfernt: „a newer state … survives an older frame“, „another writer's state below …“ (Paar-Mechanik) und „a later save from a second tab may return …“ (jetzt: folgt nie, Neuladen übernimmt).
+  - Unverändert behalten: die Fälle Echo/Mitten-im-Resize und älterer Stand zwischen Speicherung und Antwort vom 6.12.
+
+**Rot bewiesen** ([Lauf 1](maschinentag.camtab.mutants-1.txt), [Lauf 2 nach der Korrektur des Tests](maschinentag.camtab.mutants-2.txt), [Lauf 3: ganze Specs und zwei Unit-Mutanten](maschinentag.camtab.full-specs-unit-mutants.txt)):
+- **Altes Produkt** (`e2b717ce`) unter den neuen Wächtern: **5 rot** (anderer Tab, Reconnect, Funktion aus/an, ganze Karte, zweiter Tab).
+- **Mutanten des neuen Codes**, jeder rot:
+
+| Mutant | Unit | Browser |
+|---|---|---|
+| folgt wieder | 5 | 7 |
+| keine Sperre „einmal je Laden“ | 2 | Reconnect |
+| keine späte Übernahme | 5 | 3 |
+| eigenes Reset übernimmt nichts | 1 | Reset |
+| Reset schon bei der Antwort, vor der Revision | 1 | Reset |
+| Speichern behält den offen/zu-Stand des Servers | 1 | 8 |
+| Karte liest bei jedem Montieren neu | – | Funktion aus/an |
+| kein Klemmen in den Viewer | – | 2 |
+| `storeCard` ohne Sperre | 1 | – |
+| abgelehntes Reset übernimmt doch | 1 | – |
+
+**Ganze Specs** `camera`, `feature-switches`, `devices` (nicht nur „camera window“): **52/52** grün ([Lauf 3](maschinentag.camtab.full-specs-unit-mutants.txt)).
+
+**Live auf der LAN-Sim** an `006498c4` (Produkt bis auf die Ziel-Erkennung des Resets gleich `ec5276ee`) gegen den echten Gateway, zwei Tabs eines Browsers, Loopback ([Lauf](maschinentag.camtab.live-pertab.txt), [Skript](maschinentag.camtab.pertab.mjs)): **PASS**.
+- A schließt seine Karte, B bleibt offen.
+- A ändert die Größe, B bleibt unverändert; B zieht, A bleibt unverändert. Der jeweils andere Tab erhielt den Frame auf dem Draht.
+- B speichert dabei seine eigene ganze Karte (Höhe 317, nicht A's 397).
+- Ein Neuladen von B übernimmt den gespeicherten Stand (A's letzte Änderung).
+- A kehrt auf seine Startlage zurück. Kein Frame ohne Revision.
+- **Trip:** Im Trace fällt der Heartbeat um 18:46:13 (`wd.hb_edge` falling, danach kein Client mehr) und `safety.tripped` folgt um 19:18:16, als meine Prüfung als erster Client verband. Das ist die bekannte Client-Lücke der Sim, nicht die Prüfung. Ich habe den Trip auf der VM-Sim quittiert (`safety.trip_acknowledged` 19:20:11).
+
+**Round-Gate (Basis `e2b717ce`):**
+- an `006498c4`: FAIL am Selector-Wächter (siehe oben, behoben);
+- an `c82032a3`: von mir gestoppt, als Fable eine Formulierung fand, die den Kopf ändert. Bis dahin waren Lint, Build und Unit 3757 grün;
+- an **`ec5276ee`: PASS** ([Bericht](maschinentag.camtab.round-gate.json)): Unit 3757 (keine schwere Unit-Datei erreicht), Backend, Browser 1308/1308, Firefox-Kern 107/107. Offen vor main: `camera-machine`.
+
+**Bekannte Grenzen:**
+- Speichert ein anderer Tab desselben Geräts seine Kamera im selben Augenblick wie das eigene Reset, kann sein Stand der übernommene sein.
+- Eine stale-Ablehnung wird nicht wiederholt (siehe oben).
+- Eine Änderung, bevor die Einstellungen des Servers da sind, gehört dem Tab; gespeichert wird sie nur, wenn das Speichern dann schon möglich ist.
+- Keine Übernahme landet unter einem Druck: Vor den Einstellungen ist die Karte zu (Fallback), und schon ein Show setzt die Sperre. Die einzige spätere Übernahme (das eigene Reset) folgt der Bestätigung eines Dialogs, nicht einer Geste auf der Karte.
+
+**Fragen:**
+- **Q-CT1:** Ist das Modell richtig: einmal je Laden, die ganze Karte speichern, das eigene Reset als einzige spätere Übernahme? Oder siehst du eine weitere eigene Aktion des Tabs, die die Karte neu holen muss?
+- **Q-CT2:** Ist `ec5276ee` mergefähig, mit einem Merge-Gate dort? Der Operator hat die Richtung entschieden; ein weiterer Blick von ihm ist nicht vorgesehen.

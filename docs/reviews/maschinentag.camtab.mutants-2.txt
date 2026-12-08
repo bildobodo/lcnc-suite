@@ -1,0 +1,27 @@
+M0-old-product: e2e exit 1 ::  5 failed  9 passed (53.3s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:523:1 › camera window: another tab's newer layout and its Show / Hide never move, open or close this tab's card 
+   red: 2) [e2e] › e2e/camera.spec.ts:549:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load 
+   red: 3) [e2e] › e2e/camera.spec.ts:588:1 › camera window: switching the camera function off and on keeps this tab's card 
+   red: 4) [e2e] › e2e/camera.spec.ts:602:1 › camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it 
+   red: 5) [e2e] › e2e/camera.spec.ts:633:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one 
+M1-follows: e2e exit 1 ::  7 failed  7 passed (53.9s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back 
+   red: 2) [e2e] › e2e/camera.spec.ts:439:1 › camera window: an older state between the card's save and its reply never puts the card back 
+   red: 3) [e2e] › e2e/camera.spec.ts:523:1 › camera window: another tab's newer layout and its Show / Hide never move, open or close this tab's card 
+   red: 4) [e2e] › e2e/camera.spec.ts:549:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load 
+   red: 5) [e2e] › e2e/camera.spec.ts:588:1 › camera window: switching the camera function off and on keeps this tab's card 
+   red: 6) [e2e] › e2e/camera.spec.ts:602:1 › camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it 
+   red: 7) [e2e] › e2e/camera.spec.ts:633:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one 
+M2-no-latch: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 2 failed | 3 passed (5)
+M2-no-latch: e2e exit 1 ::  1 failed  13 passed (43.2s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:549:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load 
+final build exit 0
+ M src/CameraPip.vue
+ M src/DevicesSettings.vue
+ M src/ThreeViewer.vue
+ M src/controlInventory.ts
+M  src/defaults.ts
+M  src/settingsDraft.test.ts
+?? src/cameraCard.test.ts
+?? src/cameraCard.ts

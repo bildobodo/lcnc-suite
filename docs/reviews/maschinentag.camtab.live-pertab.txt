@@ -1,0 +1,40 @@
+[38.14s] start A {"open":true,"x":399,"y":109,"w":499,"h":317} B {"open":true,"x":399,"y":109,"w":499,"h":317}
+[46.30s] 1 A closes, B stays open: OK {"open":true,"x":399,"y":109,"w":499,"h":317}
+[64.50s] 2 A resize +80, B unchanged: OK A {"open":true,"x":399,"y":109,"w":499,"h":397} B {"open":true,"x":399,"y":109,"w":499,"h":317}
+[73.94s] 3 B drag, A unchanged: OK A {"open":true,"x":399,"y":109,"w":499,"h":397} B {"open":true,"x":149,"y":102,"w":499,"h":317}
+[97.12s] 4 reload of B takes the stored card (A's last): OK A {"open":true,"x":399,"y":109,"w":499,"h":357} B {"open":true,"x":399,"y":109,"w":499,"h":357}
+[111.06s] 5 A back to its start layout: OK {"open":true,"x":399,"y":109,"w":499,"h":317}
+
+WIRE A (camera frames received/sent):
+   {"t":580,"type":"settings_init","revCamera":11,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":38935,"type":"sent save_settings","base_rev":11,"data":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":false}}
+   {"t":38940,"type":"reply save_settings","ok":true,"rev":12,"stale":false}
+   {"t":38973,"type":"settings_changed","revCamera":12,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":false}}
+   {"t":46665,"type":"sent save_settings","base_rev":12,"data":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":46671,"type":"reply save_settings","ok":true,"rev":13,"stale":false}
+   {"t":46694,"type":"settings_changed","revCamera":13,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":55709,"type":"sent save_settings","base_rev":13,"data":{"pipWidth":499,"pipHeight":397,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":55715,"type":"reply save_settings","ok":true,"rev":14,"stale":false}
+   {"t":55751,"type":"settings_changed","revCamera":14,"camera":{"pipWidth":499,"pipHeight":397,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":65091,"type":"settings_changed","revCamera":15,"camera":{"pipWidth":499,"pipHeight":317,"pipX":140.5,"pipY":0,"pipVisible":true}}
+   {"t":74565,"type":"sent save_settings","base_rev":15,"data":{"pipWidth":499,"pipHeight":357,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":74569,"type":"reply save_settings","ok":true,"rev":16,"stale":false}
+   {"t":74605,"type":"settings_changed","revCamera":16,"camera":{"pipWidth":499,"pipHeight":357,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":102142,"type":"sent save_settings","base_rev":16,"data":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":102146,"type":"reply save_settings","ok":true,"rev":17,"stale":false}
+   {"t":102155,"type":"settings_changed","revCamera":17,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+
+WIRE B:
+   {"t":3048,"type":"settings_init","revCamera":11,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":38974,"type":"settings_changed","revCamera":12,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":false}}
+   {"t":46695,"type":"settings_changed","revCamera":13,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":55745,"type":"settings_changed","revCamera":14,"camera":{"pipWidth":499,"pipHeight":397,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":65064,"type":"sent save_settings","base_rev":14,"data":{"pipWidth":499,"pipHeight":317,"pipX":140.5,"pipY":0,"pipVisible":true}}
+   {"t":65068,"type":"reply save_settings","ok":true,"rev":15,"stale":false}
+   {"t":65090,"type":"settings_changed","revCamera":15,"camera":{"pipWidth":499,"pipHeight":317,"pipX":140.5,"pipY":0,"pipVisible":true}}
+   {"t":74605,"type":"settings_changed","revCamera":16,"camera":{"pipWidth":499,"pipHeight":357,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":83753,"type":"settings_init","revCamera":16,"camera":{"pipWidth":499,"pipHeight":357,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":102158,"type":"settings_changed","revCamera":17,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+
+frames without revs: 0
+VERDICT: PASS (ok ok ok ok ok)

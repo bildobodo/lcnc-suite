@@ -1,0 +1,56 @@
+M0-old-product: e2e exit 1 ::  4 failed  10 passed (41.8s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:537:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load 
+   red: 2) [e2e] › e2e/camera.spec.ts:576:1 › camera window: switching the camera function off and on keeps this tab's card 
+   red: 3) [e2e] › e2e/camera.spec.ts:590:1 › camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it 
+   red: 4) [e2e] › e2e/camera.spec.ts:621:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one 
+M1-follows: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 5 failed (5)
+M1-follows: e2e exit 1 ::  6 failed  8 passed (43.4s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back 
+   red: 2) [e2e] › e2e/camera.spec.ts:439:1 › camera window: an older state between the card's save and its reply never puts the card back 
+   red: 3) [e2e] › e2e/camera.spec.ts:537:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load 
+   red: 4) [e2e] › e2e/camera.spec.ts:576:1 › camera window: switching the camera function off and on keeps this tab's card 
+   red: 5) [e2e] › e2e/camera.spec.ts:590:1 › camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it 
+   red: 6) [e2e] › e2e/camera.spec.ts:621:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one 
+M2-no-latch: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 2 failed | 3 passed (5)
+M2-no-latch: BUILD FAIL
+M3-no-late-take: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 5 failed (5)
+M3-no-late-take: e2e exit 1 ::  3 failed  11 passed (59.6s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:554:1 › camera window: a page load takes the stored card — also when only the connection brings the settings 
+   red: 2) [e2e] › e2e/camera.spec.ts:565:1 › camera window: a stored place outside a smaller viewer opens inside it 
+   red: 3) [e2e] › e2e/camera.spec.ts:621:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one 
+M4-reset-takes-nothing: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 4 passed (5)
+M4-reset-takes-nothing: e2e exit 1 ::  1 failed  13 passed (42.8s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:606:1 › camera window: this tab's Reset This Device returns its card to the reset state 
+M5-reset-at-reply: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 4 passed (5)
+M5-reset-at-reply: e2e exit 1 ::  1 failed  13 passed (41.4s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:606:1 › camera window: this tab's Reset This Device returns its card to the reset state 
+M6-store-layout-only: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 4 passed (5)
+M6-store-layout-only: e2e exit 1 ::  8 failed  6 passed (1.7m) 
+   red: 1) [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back 
+   red: 2) [e2e] › e2e/camera.spec.ts:439:1 › camera window: an older state between the card's save and its reply never puts the card back 
+   red: 3) [e2e] › e2e/camera.spec.ts:514:1 › camera window: another tab's newer layout and its Show / Hide never move, open or close this tab's card 
+   red: 4) [e2e] › e2e/camera.spec.ts:537:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load 
+   red: 5) [e2e] › e2e/camera.spec.ts:576:1 › camera window: switching the camera function off and on keeps this tab's card 
+   red: 6) [e2e] › e2e/camera.spec.ts:590:1 › camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it 
+   red: 7) [e2e] › e2e/camera.spec.ts:606:1 › camera window: this tab's Reset This Device returns its card to the reset state 
+   red: 8) [e2e] › e2e/camera.spec.ts:621:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one 
+M7-remount-rereads: e2e exit 1 ::  1 failed  13 passed (32.2s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:576:1 › camera window: switching the camera function off and on keeps this tab's card 
+M8-no-clamp: e2e exit 1 ::  2 failed  12 passed (51.3s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back 
+   red: 2) [e2e] › e2e/camera.spec.ts:565:1 › camera window: a stored place outside a smaller viewer opens inside it 
+final build exit 0
+ M src/CameraPip.vue
+ M src/DevicesSettings.vue
+ M src/ThreeViewer.vue
+ M src/controlInventory.ts
+M  src/defaults.ts
+M  src/settingsDraft.test.ts
+?? src/cameraCard.test.ts
+?? src/cameraCard.ts
