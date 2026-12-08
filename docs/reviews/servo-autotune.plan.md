@@ -784,3 +784,11 @@ Beide Dokumentationshinweise sind nachgeführt:
 - Der Modulvorspann von `recording.py` beschreibt die R608-Regeln (Config `d87bd8d`).
 
 Offen bleibt für A1 nur der VM-Lauf mit dem aktuellen Code, im Fenster nach e7s Round Gate. Ohne bestätigte Frische bleiben die Aufnahmen diagnostisch; `valid` ist keine Freigabe für B.
+
+**Nachtrag 02:40 — VM-Lauf mit dem abgestimmten Code (`rp4`, Config `d87bd8d`):** Alle 23 Fälle bestehen. Die LAN-Rückgabe meldete `complete` mit Isolation `[]`, die Rückgabeschuld ist beglichen.
+- Die Profilprüfung findet am echten LinuxCNC in beiden Reihenfolgen 4 von 4 Fahrten. Ein `G4 P0.5` hält 0,515–0,530 s, also 15–30 ms länger, innerhalb von −10/+250 ms.
+- Die Zeitbasis je Lauf ist auf ±0,02 % bestätigt.
+- Die Programmläufe sind nur wegen der Periodenregel ungültig, also wegen der Latenz der VM.
+- Eine Drift-Aufnahme ist vollständig gültig.
+
+Bericht: `tuning/bench/RECORD-NACHWEIS-2026-12-08.md`, Config `cb9f8cf`. Damit ist A1 für den Maschinentag fertig. Dort folgt `record.py check` vor dem Einbau, und erst dann zeigt sich die Frische.
