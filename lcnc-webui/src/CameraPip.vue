@@ -36,7 +36,7 @@ const overlayColor = ref(cd.overlayColor);
 //  - never during a gesture;
 //  - never while this tab's own camera save is on its way — what arrives
 //    meanwhile is its echo or a state it overwrites (a stale refusal brings
-//    the server's state with a bump of its own, taken then);
+//    the server's state: taken then, even at a revision the card took);
 //  - only a revision above the one the card last took and above every one
 //    its own saves got (an echo of an earlier own save lies below);
 //  - a new binding (another device profile, a reconnect) inherits nothing.
@@ -45,7 +45,7 @@ const overlayColor = ref(cd.overlayColor);
 // newer state that came while the card waited survives an older frame after
 // it (R606 MT-I98). The card looks at every end of its wait — a settings
 // change, every end of its own save, the end of a gesture — and once at setup.
-const taken: TakenState = { rev: -1, gen: bindingGeneration() };
+const taken: TakenState = { rev: -1, gen: bindingGeneration(), stale: 0 };
 let layoutGesture = false;          // a drag or a resize under way
 
 function takeNewest(): void {

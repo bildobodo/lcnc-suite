@@ -208,6 +208,12 @@ const _ownSaves = new Map<string, { section: string; ledgerRev: number; gen: num
  *  or overtook, never news (R602 MT-I98: the camera card told an echo by its
  *  values and refused a NEWER state that returned to an earlier layout). */
 const _ownRevs: Record<string, number> = {};
+/** How many of this tab's own saves of a section were refused as STALE in the
+ *  current binding — the server's state stands then, even at a revision the
+ *  reader already took (R606: after an older frame lowered `_revs`, the next
+ *  save went out on a lower base and was refused with the state the card
+ *  already held by revision; it kept the refused layout). */
+const _ownStale: Record<string, number> = {};
 /** The NEWEST state the server confirmed of each section in the current
  *  binding, as ONE pair: its revision and its content (`data` undefined: the
  *  section is not on the server — its fallback applies, a deleted section
@@ -244,6 +250,7 @@ export function invalidateServerSettings(): void {
   _bindingGen++;
   _ownSaves.clear();
   for (const k of Object.keys(_ownRevs)) delete _ownRevs[k];
+  for (const k of Object.keys(_ownStale)) delete _ownStale[k];
   _newest.clear();
   serverSettingsReady.value = false;
   deviceInfo.value = { id: null, name: "" };
@@ -265,7 +272,10 @@ export function noteOwnSaveReply(reqId: string, reply: { ok?: unknown; rev?: unk
     const rev = reply.rev;
     if (typeof rev === "number" && Number.isInteger(rev) && rev > (_ownRevs[own.section] ?? -1)) _ownRevs[own.section] = rev;
   }
-  else if (reply.stale === true) applyStale(own.section, reply.data, reply.rev, own.ledgerRev);
+  else if (reply.stale === true) {
+    applyStale(own.section, reply.data, reply.rev, own.ledgerRev);
+    _ownStale[own.section] = (_ownStale[own.section] ?? 0) + 1;
+  }
   ownSaveEnds.value++;
   return true;
 }
@@ -280,17 +290,18 @@ export const ownSaveEnds = ref(0);
 
 /** This tab's own saves of a section: one still on its way (debounced, or
  *  sent and unanswered — what arrives meanwhile is its echo or a state it
- *  answers for: it overwrites it, or a stale refusal brings it) and the
- *  highest revision one got. */
-export function ownSaveState(section: string): { inFlight: boolean; rev: number } {
+ *  answers for: it overwrites it, or a stale refusal brings it), the
+ *  highest revision one got and how many were refused as stale. */
+export function ownSaveState(section: string): { inFlight: boolean; rev: number; stale: number } {
   let inFlight = _pendingSaves.has(section);
   for (const o of _ownSaves.values()) if (o.section === section && o.gen === _bindingGen) inFlight = true;
-  return { inFlight, rev: _ownRevs[section] ?? -1 };
+  return { inFlight, rev: _ownRevs[section] ?? -1, stale: _ownStale[section] ?? 0 };
 }
 
 /** What a reader that holds its OWN copy of a section (the camera card's
- *  place and size) has taken: the revision and the binding. */
-export interface TakenState { rev: number; gen: number }
+ *  place and size) has taken: the revision, the binding and the stale
+ *  refusals of its own saves it has seen. */
+export interface TakenState { rev: number; gen: number; stale: number }
 
 /** The server's newest state of a section for such a reader — taken only
  *  when it is NEWER than the one it took last and than every one its own
@@ -298,16 +309,21 @@ export interface TakenState { rev: number; gen: number }
  *  own saves of the section is on its way (what arrives meanwhile is its
  *  echo or a state it overwrites); a new binding inherits nothing. Told by
  *  the revision, never the values (R602 MT-I98), and read from the newest
- *  PAIR, never from the cache under the highest number (R606 MT-I98).
- *  Returns the merged section to take, or null; updates `taken`. */
+ *  PAIR, never from the cache under the highest number (R606 MT-I98). An own
+ *  save refused as STALE since the last look: the server's state stands —
+ *  taken even at the revision the reader already took (what it shows is the
+ *  refused change). Returns the merged section to take, or null; updates
+ *  `taken`. */
 export function takeNewerSection<T>(key: string, taken: TakenState, blocked: boolean): T | null {
-  if (taken.gen !== _bindingGen) { taken.gen = _bindingGen; taken.rev = -1; }
+  if (taken.gen !== _bindingGen) { taken.gen = _bindingGen; taken.rev = -1; taken.stale = 0; }
   if (!serverSettingsReady.value || blocked) return null;
   const own = ownSaveState(key);
   if (own.inFlight) return null;
   taken.rev = Math.max(taken.rev, own.rev);
+  const refused = own.stale > taken.stale;
+  taken.stale = own.stale;
   const n = _newest.get(key);
-  if (!n || n.rev <= taken.rev) return null;
+  if (!n || (refused ? n.rev < taken.rev : n.rev <= taken.rev)) return null;
   taken.rev = n.rev;
   return mergeSection<T>(key, n.data);
 }
@@ -473,6 +489,7 @@ export function resetSettingsForTests(): void {
   _confirmed = {};
   _ownSaves.clear();
   for (const k of Object.keys(_ownRevs)) delete _ownRevs[k];
+  for (const k of Object.keys(_ownStale)) delete _ownStale[k];
   _newest.clear();
   for (const k of Object.keys(_revs)) delete _revs[k];
   deviceInfo.value = { id: null, name: "" };
