@@ -513,7 +513,9 @@ const frames = (page: Page) => page.evaluate(() => new Promise<void>(r => reques
 /** The tab's own save has landed and everything before it is handled: its
  *  save reached the mock, then a later section's change (the theme) shows —
  *  one socket, in order. A foreign state sent while the tab's own save still
- *  waits in its debounce is overwritten by that save: no test of anything. */
+ *  waits in its debounce is overwritten by that save in the mock (the real
+ *  gateway would refuse it as stale — its base revision is taken at the
+ *  change): no test of anything. */
 async function ownSaveLanded(page: Page, pred: (c: Record<string, unknown>) => boolean, theme: "light" | "dark") {
   await expect.poll(async () => (await savedCamera()).some(pred), { message: "the tab's own save reached the server" }).toBe(true);
   await ctl({ op: "foreignSave", section: "display", data: { theme } });

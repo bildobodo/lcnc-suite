@@ -137,8 +137,9 @@ async function confirmAsk() {
   const a = ask.value;
   if (!a) return;
   // This device's own reset is this tab's own action: its camera card takes
-  // the reset state (cameraCard.ts — otherwise the card never follows).
-  const ownReset = a.kind === "reset" && !a.d;
+  // the reset state (cameraCard.ts — otherwise the card never follows). Own
+  // by the target, as the gateway judges it: no device named, or this one.
+  const ownReset = a.kind === "reset" && (!a.d || a.d.id === deviceInfo.value.id);
   if (ownReset) ownResetSent();
   const why = a.kind === "rename" ? await deviceCmd({ cmd: "device_rename", name: a.name, device: a.d.id })
     : a.kind === "reset" ? await deviceCmd(a.d ? { cmd: "device_reset", device: a.d.id } : { cmd: "device_reset" })
