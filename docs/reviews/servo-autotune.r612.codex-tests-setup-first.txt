@@ -1,0 +1,134 @@
+....................................................Essssss....E..20:54:12 session /tmp/atb-tune-u93bai7m/tune/20261208-205412_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:54:12 pass 0 std_1 started (/tmp/atb-tune-u93bai7m/runs/01_x_std_1)
+20:54:13 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:54:13 pass 1 std_2 started (/tmp/atb-tune-u93bai7m/runs/02_x_std_2)
+20:54:13 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:54:13 pass 2 std_3 started (/tmp/atb-tune-u93bai7m/runs/03_x_std_3)
+20:54:13 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:54:13 pass 3 check_0 started (/tmp/atb-tune-u93bai7m/runs/04_x_check_0)
+20:54:14 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:54:15 phase A: J0 24.00 um (noise 0.48), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.00434, 'FF2': 0.0065665}
+20:54:15 gains set: FF1 1.00434 FF2 0.0065665
+20:54:15 pass 4 cand_1 started (/tmp/atb-tune-u93bai7m/runs/05_x_cand_1)
+20:54:15 STOP: aborted (signal 2)
+20:54:15 gains set: FF1 1.05 FF2 0.0035
+20:54:15 stopping the recording failed: signal 2
+..20:54:15 session /tmp/atb-tune-9todbl69/tune/20261208-205415_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; gains equal the INI [JOINT_0]
+20:54:15 pass 0 std_1 started (/tmp/atb-tune-9todbl69/runs/01_x_std_1)
+.20:54:15 session /tmp/atb-tune-a1jqmk2w/tune/20261208-205415_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:54:15 pass 0 std_1 started (/tmp/atb-tune-a1jqmk2w/runs/01_x_std_1)
+20:54:15 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:54:15 pass 1 std_2 started (/tmp/atb-tune-a1jqmk2w/runs/02_x_std_2)
+20:54:16 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:54:16 pass 2 std_3 started (/tmp/atb-tune-a1jqmk2w/runs/03_x_std_3)
+20:54:16 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:54:16 pass 3 check_0 started (/tmp/atb-tune-a1jqmk2w/runs/04_x_check_0)
+20:54:16 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:54:18 phase A: J0 24.00 um (noise 0.48), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.00434, 'FF2': 0.0065665}
+20:54:18 gains set: FF1 1.00434 FF2 0.0065665
+20:54:18 pass 4 cand_1 started (/tmp/atb-tune-a1jqmk2w/runs/05_x_cand_1)
+20:54:18 STOP: recording 05_x_cand_1 invalid: move to 382.5000 cruised at 9.000 mm/s, program 10.000; move to 342.5000 cruised at 9.000 mm/s, program 10.000; move to 382.5000 cruised at 27.000 mm/s, program 30.000; move to 342.5000 cruised at 27.000 mm/s, program 30.000; move to 382.5000 cruised at 54.000 mm/s, program 60.000; move to 342.5000 cruised at 54.000 mm/s, program 60.000
+20:54:18 gains set: FF1 1.05 FF2 0.0035
+.20:54:18 session /tmp/atb-tune-xfcohufs/tune/20261208-205418_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:54:18 pass 0 std_1 started (/tmp/atb-tune-xfcohufs/runs/01_x_std_1)
+20:54:18 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:54:18 pass 1 std_2 started (/tmp/atb-tune-xfcohufs/runs/02_x_std_2)
+20:54:19 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:54:19 pass 2 std_3 started (/tmp/atb-tune-xfcohufs/runs/03_x_std_3)
+20:54:19 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:54:19 pass 3 check_0 started (/tmp/atb-tune-xfcohufs/runs/04_x_check_0)
+20:54:19 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:54:20 phase A: J0 24.00 um (noise 0.48), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.00434, 'FF2': 0.0065665}
+20:54:20 gains set: FF1 1.00434 FF2 0.0065665
+20:54:20 pass 4 cand_1 started (/tmp/atb-tune-xfcohufs/runs/05_x_cand_1)
+20:54:21 pass 4 cand_1: rms 2.65 um, peak 18.73 um
+20:54:21 gains set: FF1 1.00434 FF2 0.00656678
+20:54:21 pass 5 cand_2 started (/tmp/atb-tune-xfcohufs/runs/06_x_cand_2)
+20:54:21 gains set: FF1 1.05 FF2 0.0035
+restored: FF1 1.05 FF2 0.0035
+20:54:21 session /tmp/atb-tune-xfcohufs/tune/20261208-205421_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:54:21 pass 0 std_1 started (/tmp/atb-tune-xfcohufs/runs/07_x_std_1)
+.20:54:21 session /tmp/atb-tune-cyfg5qbx/tune/20261208-205421_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:54:21 pass 0 std_1 started (/tmp/atb-tune-cyfg5qbx/runs/01_x_std_1)
+20:54:21 STOP: M171 P2, expected P1 (run from line or a second start?)
+20:54:21 gains set: FF1 1.05 FF2 0.0035
+20:54:22 open recording stopped
+.20:54:22 session /tmp/atb-tune-j6hzletj/tune/20261208-205422_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:54:22 pass 0 std_1 started (/tmp/atb-tune-j6hzletj/runs/01_x_std_1)
+20:54:22 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:54:22 pass 1 std_2 started (/tmp/atb-tune-j6hzletj/runs/02_x_std_2)
+20:54:22 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:54:22 pass 2 std_3 started (/tmp/atb-tune-j6hzletj/runs/03_x_std_3)
+20:54:23 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:54:23 pass 3 check_0 started (/tmp/atb-tune-j6hzletj/runs/04_x_check_0)
+20:54:23 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:54:24 pass 4 cand_1 started (/tmp/atb-tune-j6hzletj/runs/05_x_cand_1)
+20:54:24 pass 4 cand_1: rms 24.00 um, peak 91.85 um
+20:54:24 pass 5 cand_2 started (/tmp/atb-tune-j6hzletj/runs/06_x_cand_2)
+20:54:25 pass 5 cand_2: rms 24.00 um, peak 91.85 um
+20:54:25 pass 6 confirm started (/tmp/atb-tune-j6hzletj/runs/07_x_confirm)
+20:54:25 pass 6 confirm: rms 27.96 um, peak 78.34 um
+20:54:25 gains set: FF1 1.05 FF2 0.0035
+20:54:25 done: no change recommended
+.20:54:25 session /tmp/atb-tune-j4ys1sra/tune/20261208-205425_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:54:25 pass 0 std_1 started (/tmp/atb-tune-j4ys1sra/runs/01_x_std_1)
+20:54:25 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:54:25 pass 1 std_2 started (/tmp/atb-tune-j4ys1sra/runs/02_x_std_2)
+20:54:26 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:54:26 pass 2 std_3 started (/tmp/atb-tune-j4ys1sra/runs/03_x_std_3)
+20:54:26 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:54:26 pass 3 check_0 started (/tmp/atb-tune-j4ys1sra/runs/04_x_check_0)
+20:54:26 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:54:27 phase A: J0 24.00 um (noise 0.48), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.00434, 'FF2': 0.0065665}
+20:54:27 gains set: FF1 1.00434 FF2 0.0065665
+20:54:27 pass 4 cand_1 started (/tmp/atb-tune-j4ys1sra/runs/05_x_cand_1)
+20:54:28 pass 4 cand_1: rms 2.65 um, peak 18.73 um
+20:54:28 gains set: FF1 1.00434 FF2 0.00656678
+20:54:28 pass 5 cand_2 started (/tmp/atb-tune-j4ys1sra/runs/06_x_cand_2)
+20:54:28 pass 5 cand_2: rms 2.65 um, peak 18.73 um
+20:54:28 gains set: FF1 1.00434 FF2 0.0065665
+20:54:28 pass 6 confirm started (/tmp/atb-tune-j4ys1sra/runs/07_x_confirm)
+20:54:29 pass 6 confirm: rms 4.01 um, peak 18.73 um
+20:54:29 gains set: FF1 1.05 FF2 0.0035
+20:54:29 done: recommend FF1 1.00434 FF2 0.0065665
+..
+======================================================================
+ERROR: test_both_orders (test_record.PlannerOnBench.test_both_orders)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/r612-review/tuning/tests/test_record.py", line 128, in test_both_orders
+    import bench
+  File "/tmp/r612-review/tuning/tests/../bench/bench.py", line 19, in <module>
+    from lce_host import AxisModel
+  File "/tmp/r612-review/tuning/tests/../bench/lce_host.py", line 16, in <module>
+    _lib = ctypes.CDLL(os.path.join(_HERE, "libsim_lce.so"))
+  File "/usr/lib/python3.13/ctypes/__init__.py", line 390, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ~~~~~~~^^^^^^^^^^^^^^^^^^
+OSError: /tmp/r612-review/tuning/bench/libsim_lce.so: cannot open shared object file: No such file or directory
+
+======================================================================
+ERROR: test_paths (test_record.TakeoverReturn.test_paths)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/r612-review/tuning/tests/test_record.py", line 564, in test_paths
+    ev, res, raised, marker = self.run_mode("normal")
+                              ~~~~~~~~~~~~~^^^^^^^^^^
+  File "/tmp/r612-review/tuning/tests/test_record.py", line 530, in run_mode
+    import takeover
+  File "/tmp/r612-review/tuning/tests/../bench/takeover.py", line 35, in <module>
+    import bench  # noqa: E402
+    ^^^^^^^^^^^^
+  File "/tmp/r612-review/tuning/tests/../bench/bench.py", line 19, in <module>
+    from lce_host import AxisModel
+  File "/tmp/r612-review/tuning/tests/../bench/lce_host.py", line 16, in <module>
+    _lib = ctypes.CDLL(os.path.join(_HERE, "libsim_lce.so"))
+  File "/usr/lib/python3.13/ctypes/__init__.py", line 390, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ~~~~~~~^^^^^^^^^^^^^^^^^^
+OSError: /tmp/r612-review/tuning/bench/libsim_lce.so: cannot open shared object file: No such file or directory
+
+----------------------------------------------------------------------
+Ran 75 tests in 21.007s
+
+FAILED (errors=2, skipped=6)

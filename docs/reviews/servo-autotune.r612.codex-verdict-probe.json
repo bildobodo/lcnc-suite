@@ -1,0 +1,72 @@
+{
+  "below_floor": {
+    "baseline": {
+      "J0_um": 10.0,
+      "noise_um": 0.2,
+      "peak0_um": 20.0,
+      "peak_tol_um": 1.0,
+      "rms_um": [
+        10.0,
+        10.0,
+        10.0
+      ]
+    },
+    "best": {
+      "gains": {
+        "FF1": 1.0,
+        "FF2": 0.002
+      },
+      "why": "pass cand_1"
+    },
+    "verdict": {
+      "tuned": true,
+      "confirmed": true,
+      "check_before_um": 1.0,
+      "check_after_um": 0.97,
+      "check_tol_um": 0.020000000000000004,
+      "check_peak_before_um": 2.0,
+      "check_peak_after_um": 2.0,
+      "recommend": {
+        "FF1": 1.0,
+        "FF2": 0.002
+      }
+    },
+    "check_improvement_um": 0.030000000000000027,
+    "absolute_floor_um": 0.2
+  },
+  "above_floor_control": {
+    "baseline": {
+      "J0_um": 10.0,
+      "noise_um": 0.2,
+      "peak0_um": 20.0,
+      "peak_tol_um": 1.0,
+      "rms_um": [
+        10.0,
+        10.0,
+        10.0
+      ]
+    },
+    "best": {
+      "gains": {
+        "FF1": 1.0,
+        "FF2": 0.002
+      },
+      "why": "pass cand_1"
+    },
+    "verdict": {
+      "tuned": true,
+      "confirmed": true,
+      "check_before_um": 1.0,
+      "check_after_um": 0.7,
+      "check_tol_um": 0.020000000000000004,
+      "check_peak_before_um": 2.0,
+      "check_peak_after_um": 2.0,
+      "recommend": {
+        "FF1": 1.0,
+        "FF2": 0.002
+      }
+    },
+    "check_improvement_um": 0.30000000000000004,
+    "absolute_floor_um": 0.2
+  }
+}

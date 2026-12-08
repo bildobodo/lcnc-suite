@@ -1,0 +1,150 @@
+{
+  "logging": [
+    {
+      "failure": "Stop",
+      "log_ENOSPC": false,
+      "before": {
+        "FF1": 1.00434,
+        "FF2": 0.0065665
+      },
+      "after": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "original": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "restored": true,
+      "caught": {
+        "type": "Stop",
+        "text": "review: step failed"
+      },
+      "writes_during_cleanup": [
+        [
+          "pid.x.FF1",
+          1.05
+        ],
+        [
+          "pid.x.FF2",
+          0.0035
+        ]
+      ],
+      "session_open": false,
+      "recording_open": false
+    },
+    {
+      "failure": "Stop",
+      "log_ENOSPC": true,
+      "before": {
+        "FF1": 1.00434,
+        "FF2": 0.0065665
+      },
+      "after": {
+        "FF1": 1.00434,
+        "FF2": 0.0065665
+      },
+      "original": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "restored": false,
+      "caught": {
+        "type": "OSError",
+        "text": "[Errno 28] review: log device full"
+      },
+      "writes_during_cleanup": [],
+      "session_open": true,
+      "recording_open": true
+    },
+    {
+      "failure": "Aborted",
+      "log_ENOSPC": false,
+      "before": {
+        "FF1": 1.00434,
+        "FF2": 0.0065665
+      },
+      "after": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "original": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "restored": true,
+      "caught": {
+        "type": "Stop",
+        "text": "aborted (signal 2)"
+      },
+      "writes_during_cleanup": [
+        [
+          "pid.x.FF1",
+          1.05
+        ],
+        [
+          "pid.x.FF2",
+          0.0035
+        ]
+      ],
+      "session_open": false,
+      "recording_open": false
+    },
+    {
+      "failure": "Aborted",
+      "log_ENOSPC": true,
+      "before": {
+        "FF1": 1.00434,
+        "FF2": 0.0065665
+      },
+      "after": {
+        "FF1": 1.00434,
+        "FF2": 0.0065665
+      },
+      "original": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "restored": false,
+      "caught": {
+        "type": "OSError",
+        "text": "[Errno 28] review: log device full"
+      },
+      "writes_during_cleanup": [],
+      "session_open": true,
+      "recording_open": true
+    }
+  ],
+  "native_abort_move": {
+    "run": "/home/cnc/claude-work/atb/tp5/03-abort_move/overlay/runs/05_x_cand_1",
+    "recording_gains": {
+      "FF1": "0.999752",
+      "FF2": "0.00236512"
+    },
+    "segments": [
+      {
+        "k_start": 68138.0,
+        "k_stop": 68212.0,
+        "from_mm": 342.5,
+        "to_mm": 342.959875,
+        "distance_mm": 0.4598750000000109
+      },
+      {
+        "k_start": 69448.0,
+        "k_stop": 69520.0,
+        "from_mm": 342.959875,
+        "to_mm": 342.5,
+        "distance_mm": -0.4598750000000109
+      }
+    ],
+    "test_refusal_changed_nothing": {
+      "ok": true,
+      "detail": {
+        "FF1": 0.999752,
+        "FF2": 0.00236512
+      }
+    },
+    "read_only": true,
+    "overrun_marker_lines": 1
+  }
+}

@@ -1,0 +1,338 @@
+{
+  "review": "R612",
+  "verdict": "findings",
+  "suite_plan_head": "06af3cbc",
+  "config_head": "50e759d722932a0c0ebd775c6e50700d39b2b1d7",
+  "config_base_before_initial_implementation": "9b5f578d2748d964d6c8906339720cc23e27fd29",
+  "source_manifest": [
+    {
+      "path": "tuning/README.md",
+      "git_blob": "dd803fef96b2f267b55b960450cbb337c04f9c8a",
+      "review_copy_blob": "dd803fef96b2f267b55b960450cbb337c04f9c8a",
+      "matches": true
+    },
+    {
+      "path": "tuning/bench/TUNE-NACHWEIS-2026-12-08.md",
+      "git_blob": "282e6ea1245b045e2b1ca30b9eeb2b8d1c1358a8",
+      "review_copy_blob": "282e6ea1245b045e2b1ca30b9eeb2b8d1c1358a8",
+      "matches": true
+    },
+    {
+      "path": "tuning/bench/bench.py",
+      "git_blob": "f80f7626dbd320977cd85bed78c77a2c7f27cbc2",
+      "review_copy_blob": "f80f7626dbd320977cd85bed78c77a2c7f27cbc2",
+      "matches": true
+    },
+    {
+      "path": "tuning/bench/profiles_ngc.py",
+      "git_blob": "158dee9ed9ca744b0c9ba9bd1b757bc0da572ba2",
+      "review_copy_blob": "158dee9ed9ca744b0c9ba9bd1b757bc0da572ba2",
+      "matches": true
+    },
+    {
+      "path": "tuning/bench/tune_proof.py",
+      "git_blob": "a5670581424cdf97bd1a3f7e9a54fec2dfa10fcb",
+      "review_copy_blob": "a5670581424cdf97bd1a3f7e9a54fec2dfa10fcb",
+      "matches": true
+    },
+    {
+      "path": "tuning/bench/tune_proof_display.py",
+      "git_blob": "9dfbfb9c3badaa930bf8a39fbd1006f70a3812cf",
+      "review_copy_blob": "9dfbfb9c3badaa930bf8a39fbd1006f70a3812cf",
+      "matches": true
+    },
+    {
+      "path": "tuning/mcode/M171",
+      "git_blob": "3861421175be837866c64bdc189bf1c5ef5ce18e",
+      "review_copy_blob": "3861421175be837866c64bdc189bf1c5ef5ce18e",
+      "matches": true
+    },
+    {
+      "path": "tuning/profiles/x_tune.ngc",
+      "git_blob": "cc4901cb8bcfd955933421902a4b65e1cd043252",
+      "review_copy_blob": "cc4901cb8bcfd955933421902a4b65e1cd043252",
+      "matches": true
+    },
+    {
+      "path": "tuning/profiles/y_tune.ngc",
+      "git_blob": "06c69b20f98446aa0a26911ecf8aca99286d15dd",
+      "review_copy_blob": "06c69b20f98446aa0a26911ecf8aca99286d15dd",
+      "matches": true
+    },
+    {
+      "path": "tuning/tests/test_tune.py",
+      "git_blob": "51a54c24afb85d75618953baaa6465af9b227133",
+      "review_copy_blob": "51a54c24afb85d75618953baaa6465af9b227133",
+      "matches": true
+    },
+    {
+      "path": "tuning/tune.py",
+      "git_blob": "3915a3e7990dcc647d9655986ba1fa7ba057125f",
+      "review_copy_blob": "3915a3e7990dcc647d9655986ba1fa7ba057125f",
+      "matches": true
+    }
+  ],
+  "native_product_code": "71bacb53788ae505a0b5ce30d40db66b9774204c",
+  "native_summary": {
+    "all_pass": true,
+    "cases": [
+      [
+        "full",
+        true
+      ],
+      [
+        "raise",
+        true
+      ],
+      [
+        "abort_script",
+        true
+      ],
+      [
+        "abort_move",
+        true
+      ]
+    ],
+    "owed": "settled",
+    "restore": {
+      "outcome": "complete",
+      "instance": [
+        "linuxcncsvr",
+        3490921,
+        357784820
+      ],
+      "isolation": [],
+      "cleanup": []
+    }
+  },
+  "full_run_recomputed": [
+    {
+      "pass": "std_1",
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "metric": {
+        "rms_um": 24.200337195570174,
+        "p95_um": 60.001,
+        "peak_um": 68.017,
+        "peak_all_um": 68.017,
+        "saturated": false,
+        "active_cycles": 13148
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 4.67) (VM latency, accepted on the bench site only)"
+      ]
+    },
+    {
+      "pass": "std_2",
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "metric": {
+        "rms_um": 24.19510155947488,
+        "p95_um": 60.001,
+        "peak_um": 68.017,
+        "peak_all_um": 68.017,
+        "saturated": false,
+        "active_cycles": 13148
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 2.11) (VM latency, accepted on the bench site only)"
+      ]
+    },
+    {
+      "pass": "std_3",
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "metric": {
+        "rms_um": 24.195087873378075,
+        "p95_um": 60.001,
+        "peak_um": 68.017,
+        "peak_all_um": 68.017,
+        "saturated": false,
+        "active_cycles": 13148
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.13) (VM latency, accepted on the bench site only)"
+      ]
+    },
+    {
+      "pass": "check_0",
+      "gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "recorded_gains": {
+        "FF1": 1.05,
+        "FF2": 0.0035
+      },
+      "metric": {
+        "rms_um": 26.816528348616664,
+        "p95_um": 45.615,
+        "peak_um": 52.291,
+        "peak_all_um": 52.291,
+        "saturated": false,
+        "active_cycles": 4368
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.50) (VM latency, accepted on the bench site only)"
+      ]
+    },
+    {
+      "pass": "cand_1",
+      "gains": {
+        "FF1": 0.999752,
+        "FF2": 0.002365
+      },
+      "recorded_gains": {
+        "FF1": 0.999752,
+        "FF2": 0.002365
+      },
+      "metric": {
+        "rms_um": 1.3148007781884359,
+        "p95_um": 2.958,
+        "peak_um": 9.908999999999999,
+        "peak_all_um": 9.908999999999999,
+        "saturated": false,
+        "active_cycles": 13148
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 5.84) (VM latency, accepted on the bench site only)"
+      ]
+    },
+    {
+      "pass": "cand_2",
+      "gains": {
+        "FF1": 0.999713,
+        "FF2": 0.00231714
+      },
+      "recorded_gains": {
+        "FF1": 0.999713,
+        "FF2": 0.00231714
+      },
+      "metric": {
+        "rms_um": 1.3013553672350444,
+        "p95_um": 2.709,
+        "peak_um": 10.153,
+        "peak_all_um": 10.153,
+        "saturated": false,
+        "active_cycles": 13148
+      },
+      "notes": []
+    },
+    {
+      "pass": "confirm",
+      "gains": {
+        "FF1": 0.999713,
+        "FF2": 0.00231714
+      },
+      "recorded_gains": {
+        "FF1": 0.999713,
+        "FF2": 0.00231714
+      },
+      "metric": {
+        "rms_um": 2.0210256834555107,
+        "p95_um": 4.38,
+        "peak_um": 10.153,
+        "peak_all_um": 10.153,
+        "saturated": false,
+        "active_cycles": 4368
+      },
+      "notes": [
+        "bench: period outside (0.5, 1.5) x nominal (0.00 .. 3.62) (VM latency, accepted on the bench site only)"
+      ]
+    }
+  ],
+  "native_final_verdict": {
+    "tuned": true,
+    "confirmed": true,
+    "check_before_um": 26.816528348616664,
+    "check_after_um": 2.0210256834555107,
+    "check_tol_um": 0.5363305669723333,
+    "check_peak_before_um": 52.291,
+    "check_peak_after_um": 10.153,
+    "recommend": {
+      "FF1": 0.999713,
+      "FF2": 0.00231714
+    }
+  },
+  "findings": [
+    "AT612-01: diagnostic log failure prevents gain restoration",
+    "AT612-02: rejected restart moves to the profile start before checking the open session",
+    "AT612-03: final check scales the absolute 0.2 um floor down to 0.02 um"
+  ],
+  "own_tests": {
+    "passed": 75,
+    "skipped": 0,
+    "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 GIT_DIR=/home/cnc/claude-work/machine-config/milling-machine/.git python3 -m unittest discover -s tests",
+    "cwd": "/tmp/r612-review/tuning",
+    "setup": "git archive 50e759d; sh tuning/bench/build_host.sh; GIT_DIR supplies read-only historical config fixtures",
+    "first_setup_run": "75 discovered, 2 errors from missing host library, 6 skipped from absent Git history; no product verdict from that run"
+  },
+  "scope_limits": [
+    "Operator-defined lean tool reviewed for implementation errors only; AT600-04/-05/-06 and Q-AT-8 not reopened.",
+    "Manual restore after abort during motion is accepted; findings concern existing error handling and restart ordering.",
+    "All added runs use offline fakes and temporary files. No HAL commands, machine/VM/service operations, shared heavy lock or real owed marker touched.",
+    "Existing tp5 native files read only; native run not repeated. Bench numbers are not machine gains.",
+    "Candidate code unchanged; review/evidence only in suite docs/reviews."
+  ],
+  "raw_data_sha256": {
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/01_x_std_1/run.json": "1a41ec74ed67b6007b86e6f2591397dbc08955504790a73d59d90e953b4d8055",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/01_x_std_1/S1.txt": "2da95b602b9f2a5e1dccd11c1ebb5fb48625306a6d7ce84e7dda52794554eff9",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/01_x_std_1/S2.txt": "28a9569a04a045c7f07b4ac77e6d065539a4fc16bb0c0cd203b55cb0727e3dfb",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/01_x_std_1/S3.txt": "d6f7507b2eafc0058fbc6a46331328d43d537191dadb8eb79e7b097a4d9a378e",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/02_x_std_2/run.json": "993c549791f52649fd3416140437cbdfdb571573bfab3f27033c1e6b5e4a2122",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/02_x_std_2/S1.txt": "89ae9f74eb34a04b54b6122f8a4cf6122c01dd41bf6bbb2e05055afa23955b2e",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/02_x_std_2/S2.txt": "adc0d3d38330cbab4bf035e54fd9a081b575acd8c3a5f5cbc6ff6918e93a09a0",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/02_x_std_2/S3.txt": "25d26adaddb0ca2f139e1cef573d08e1a5c7293877675bbe9d2847d663b2c707",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/03_x_std_3/run.json": "3c98bd179e0a45fa31bea3b31e2e0f5f687a4ea431b94b39a5fb1102f80430e6",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/03_x_std_3/S1.txt": "15909f3545ae7325fc5bd391370991199473819eb2903de6e7164ac86d7f300c",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/03_x_std_3/S2.txt": "315114397fcbf985659078ade486dae468d0c02acdeb49e061e297143d57976a",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/03_x_std_3/S3.txt": "411ce5368a9123415ccd2938eb7ac5e2c803f0c7825709ab10d899a99360194a",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/04_x_check_0/run.json": "97cc21ef13583a1d4e3b208b440289a930d34803de07ed0db2ea23778c802170",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/04_x_check_0/S1.txt": "373045b460fcad7f9d46986cb1cf0edccc63dc6aa44a61c1dab792d30820005c",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/04_x_check_0/S2.txt": "1c2f77cc93cd8d671b89295e7d146846b92df8230e692e9520f5e6c9e81dfdef",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/04_x_check_0/S3.txt": "ecbf7cf74e7cc59d3a1a835fe1fb272895d51940144d606a7461f910c3b32f97",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/05_x_cand_1/run.json": "75d09f2c67a1113c5875eb8fcb99a59302efda338876491bc89be723dc3e5f47",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/05_x_cand_1/S1.txt": "01fd1a58ba7d503824e725df78e9eaab2a5429450742a13917102c92ab34fbac",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/05_x_cand_1/S2.txt": "6f240fedd31b861845e1f42218483c4ef66c9882e300785bcecd9e5e56c5eda5",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/05_x_cand_1/S3.txt": "ce158ee3119cfded5f863f99de9ba61af3e80cb24c74626fac026dc9e4f70630",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/06_x_cand_2/run.json": "5246a13072f4fcf9471d11342238e4603ae63ec6d526de28a0619bf11195f65c",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/06_x_cand_2/S1.txt": "9c5ac3730e30d7e06760c726fc59c068447a805952c75336510d7723e0488e31",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/06_x_cand_2/S2.txt": "1c0d8d98c24dbe587c114dff255fe4e86ae7687aac0aa355245017280d9c8fd7",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/06_x_cand_2/S3.txt": "c47eba66f0e34dc032399a639fd7965956e10c237f5ba3c9ae21e39368ea9976",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/07_x_confirm/run.json": "8964802adc07201a6d748198cb1f670eec1cad71a66546e236b65b405ce5a27a",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/07_x_confirm/S1.txt": "8e8c936dd868c1455524ccd6794fde837e87e8974064fd61edfb5b6b9a93be16",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/07_x_confirm/S2.txt": "56037f99ad7bc8b1b153d3207e0c979946c7e48643c186cfb9a5d88d9abc230f",
+    "/home/cnc/claude-work/atb/tp5/00-full/overlay/runs/07_x_confirm/S3.txt": "c0c652405c2362a8d7449fb409332ce343468a48469233b6143e64db0aa00442",
+    "/home/cnc/claude-work/atb/tp5/proof.json": "15e3744ce7894929c6bf172998dfd2791dabc867223bdcf23a1e9f5f884b59f0",
+    "/home/cnc/claude-work/atb/tp5/03-abort_move/result.json": "d812f4f754cc4165c35150f0377e9d41bc39dad4a21b1767de02754a78bd9424",
+    "/home/cnc/claude-work/atb/tp5/03-abort_move/overlay/runs/05_x_cand_1/run.json": "8df1a6ed4ddcef2c0722308d30338ef259b4be8bbbeacea58d0222eb7830827d",
+    "/home/cnc/claude-work/atb/tp5/03-abort_move/overlay/runs/05_x_cand_1/S2.txt": "75929cafe1797e9df4053517adc1c456255b3b2c520c773df368f024ef9f844f"
+  },
+  "evidence_sha256": {
+    "servo-autotune.r612.codex-audit.py": "c15ec924dfa90ac24b8fc85b98323e287ce45b8e050050dc2cd48e2de1ff2627",
+    "servo-autotune.r612.codex-probe.json": "ac11a13c5ea4a2195196f07eadc8b4d030bb84e0219bfd82f40b6168db8d62ca",
+    "servo-autotune.r612.codex-probe.py": "9128b2d33d85f96db0e2eb8bb6bf60215b8c0b4a1691db1fbfbbae98360a6e8f",
+    "servo-autotune.r612.codex-tests-setup-first.txt": "fdb81236f15945b83cb3c88644faaa42de24040b82aa427d21c4730648b39fb9",
+    "servo-autotune.r612.codex-tests.txt": "38c39d35806321c1c40e4f263bdba759111c6603f7033112290018ec28d7c092",
+    "servo-autotune.r612.codex-verdict-probe.json": "8821213e15eae7119fe3321da494285f9d7091c5b3e654706472dd2678eecce5",
+    "servo-autotune.r612.codex-verdict-probe.py": "2cd89f72a2c6a982077b474d6fbc74313eb2f87f04c8dde3a3fd2d0c282da719"
+  }
+}

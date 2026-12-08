@@ -1,0 +1,98 @@
+..................................................................20:56:23 session /tmp/atb-tune-e3ui8t9f/tune/20261208-205623_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:56:23 pass 0 std_1 started (/tmp/atb-tune-e3ui8t9f/runs/01_x_std_1)
+20:56:24 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:56:24 pass 1 std_2 started (/tmp/atb-tune-e3ui8t9f/runs/02_x_std_2)
+20:56:24 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:56:24 pass 2 std_3 started (/tmp/atb-tune-e3ui8t9f/runs/03_x_std_3)
+20:56:24 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:56:24 pass 3 check_0 started (/tmp/atb-tune-e3ui8t9f/runs/04_x_check_0)
+20:56:25 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:56:26 phase A: J0 24.00 um (noise 0.48), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.00434, 'FF2': 0.0065665}
+20:56:26 gains set: FF1 1.00434 FF2 0.0065665
+20:56:26 pass 4 cand_1 started (/tmp/atb-tune-e3ui8t9f/runs/05_x_cand_1)
+20:56:26 STOP: aborted (signal 2)
+20:56:26 gains set: FF1 1.05 FF2 0.0035
+20:56:26 stopping the recording failed: signal 2
+..20:56:26 session /tmp/atb-tune-i7x1qeib/tune/20261208-205626_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; gains equal the INI [JOINT_0]
+20:56:26 pass 0 std_1 started (/tmp/atb-tune-i7x1qeib/runs/01_x_std_1)
+.20:56:26 session /tmp/atb-tune-a5x3dlxq/tune/20261208-205626_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:56:26 pass 0 std_1 started (/tmp/atb-tune-a5x3dlxq/runs/01_x_std_1)
+20:56:26 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:56:26 pass 1 std_2 started (/tmp/atb-tune-a5x3dlxq/runs/02_x_std_2)
+20:56:27 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:56:27 pass 2 std_3 started (/tmp/atb-tune-a5x3dlxq/runs/03_x_std_3)
+20:56:27 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:56:27 pass 3 check_0 started (/tmp/atb-tune-a5x3dlxq/runs/04_x_check_0)
+20:56:28 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:56:29 phase A: J0 24.00 um (noise 0.48), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.00434, 'FF2': 0.0065665}
+20:56:29 gains set: FF1 1.00434 FF2 0.0065665
+20:56:29 pass 4 cand_1 started (/tmp/atb-tune-a5x3dlxq/runs/05_x_cand_1)
+20:56:29 STOP: recording 05_x_cand_1 invalid: move to 382.5000 cruised at 9.000 mm/s, program 10.000; move to 342.5000 cruised at 9.000 mm/s, program 10.000; move to 382.5000 cruised at 27.000 mm/s, program 30.000; move to 342.5000 cruised at 27.000 mm/s, program 30.000; move to 382.5000 cruised at 54.000 mm/s, program 60.000; move to 342.5000 cruised at 54.000 mm/s, program 60.000
+20:56:29 gains set: FF1 1.05 FF2 0.0035
+.20:56:29 session /tmp/atb-tune-e4camjt1/tune/20261208-205629_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:56:29 pass 0 std_1 started (/tmp/atb-tune-e4camjt1/runs/01_x_std_1)
+20:56:30 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:56:30 pass 1 std_2 started (/tmp/atb-tune-e4camjt1/runs/02_x_std_2)
+20:56:30 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:56:30 pass 2 std_3 started (/tmp/atb-tune-e4camjt1/runs/03_x_std_3)
+20:56:31 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:56:31 pass 3 check_0 started (/tmp/atb-tune-e4camjt1/runs/04_x_check_0)
+20:56:31 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:56:32 phase A: J0 24.00 um (noise 0.48), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.00434, 'FF2': 0.0065665}
+20:56:32 gains set: FF1 1.00434 FF2 0.0065665
+20:56:32 pass 4 cand_1 started (/tmp/atb-tune-e4camjt1/runs/05_x_cand_1)
+20:56:33 pass 4 cand_1: rms 2.65 um, peak 18.73 um
+20:56:33 gains set: FF1 1.00434 FF2 0.00656678
+20:56:33 pass 5 cand_2 started (/tmp/atb-tune-e4camjt1/runs/06_x_cand_2)
+20:56:33 gains set: FF1 1.05 FF2 0.0035
+restored: FF1 1.05 FF2 0.0035
+20:56:33 session /tmp/atb-tune-e4camjt1/tune/20261208-205633_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:56:33 pass 0 std_1 started (/tmp/atb-tune-e4camjt1/runs/07_x_std_1)
+.20:56:33 session /tmp/atb-tune-pq4b4tep/tune/20261208-205633_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:56:33 pass 0 std_1 started (/tmp/atb-tune-pq4b4tep/runs/01_x_std_1)
+20:56:33 STOP: M171 P2, expected P1 (run from line or a second start?)
+20:56:33 gains set: FF1 1.05 FF2 0.0035
+20:56:33 open recording stopped
+.20:56:33 session /tmp/atb-tune-ubzakfwu/tune/20261208-205633_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:56:33 pass 0 std_1 started (/tmp/atb-tune-ubzakfwu/runs/01_x_std_1)
+20:56:34 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:56:34 pass 1 std_2 started (/tmp/atb-tune-ubzakfwu/runs/02_x_std_2)
+20:56:34 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:56:34 pass 2 std_3 started (/tmp/atb-tune-ubzakfwu/runs/03_x_std_3)
+20:56:35 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:56:35 pass 3 check_0 started (/tmp/atb-tune-ubzakfwu/runs/04_x_check_0)
+20:56:35 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:56:36 pass 4 cand_1 started (/tmp/atb-tune-ubzakfwu/runs/05_x_cand_1)
+20:56:36 pass 4 cand_1: rms 24.00 um, peak 91.85 um
+20:56:36 pass 5 cand_2 started (/tmp/atb-tune-ubzakfwu/runs/06_x_cand_2)
+20:56:37 pass 5 cand_2: rms 24.00 um, peak 91.85 um
+20:56:37 pass 6 confirm started (/tmp/atb-tune-ubzakfwu/runs/07_x_confirm)
+20:56:37 pass 6 confirm: rms 27.96 um, peak 78.34 um
+20:56:37 gains set: FF1 1.05 FF2 0.0035
+20:56:37 done: no change recommended
+.20:56:37 session /tmp/atb-tune-o2lxxcjf/tune/20261208-205637_x, axis x, originals FF1 1.05 FF2 0.0035 Pgain 50; bench: gains set in its HAL, no INI comparison
+20:56:37 pass 0 std_1 started (/tmp/atb-tune-o2lxxcjf/runs/01_x_std_1)
+20:56:37 pass 0 std_1: rms 24.00 um, peak 91.85 um
+20:56:37 pass 1 std_2 started (/tmp/atb-tune-o2lxxcjf/runs/02_x_std_2)
+20:56:38 pass 1 std_2: rms 24.00 um, peak 91.85 um
+20:56:38 pass 2 std_3 started (/tmp/atb-tune-o2lxxcjf/runs/03_x_std_3)
+20:56:38 pass 2 std_3: rms 24.00 um, peak 91.85 um
+20:56:38 pass 3 check_0 started (/tmp/atb-tune-o2lxxcjf/runs/04_x_check_0)
+20:56:38 pass 3 check_0: rms 27.96 um, peak 78.34 um
+20:56:40 phase A: J0 24.00 um (noise 0.48), model r2 1.0000 dc 0.9949, check prediction 0.03 um; cand_1 {'FF1': 1.00434, 'FF2': 0.0065665}
+20:56:40 gains set: FF1 1.00434 FF2 0.0065665
+20:56:40 pass 4 cand_1 started (/tmp/atb-tune-o2lxxcjf/runs/05_x_cand_1)
+20:56:40 pass 4 cand_1: rms 2.65 um, peak 18.73 um
+20:56:40 gains set: FF1 1.00434 FF2 0.00656678
+20:56:40 pass 5 cand_2 started (/tmp/atb-tune-o2lxxcjf/runs/06_x_cand_2)
+20:56:41 pass 5 cand_2: rms 2.65 um, peak 18.73 um
+20:56:41 gains set: FF1 1.00434 FF2 0.0065665
+20:56:41 pass 6 confirm started (/tmp/atb-tune-o2lxxcjf/runs/07_x_confirm)
+20:56:41 pass 6 confirm: rms 4.01 um, peak 18.73 um
+20:56:41 gains set: FF1 1.05 FF2 0.0035
+20:56:41 done: recommend FF1 1.00434 FF2 0.0065665
+..
+----------------------------------------------------------------------
+Ran 75 tests in 24.296s
+
+OK

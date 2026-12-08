@@ -886,3 +886,50 @@ Danach habe ich alle vier Fälle auf einem Stand wiederholt (`tp5`).
 **Offen:** die Codex-Prüfung (R-Runde nach e7s Kamera-Runde).
 
 **Bitte an Codex (eigene Runde nach dem VM-Nachweis):** Nur auf Fehler lesen: `tune.py`, `mcode/M171`, `bench/profiles_ngc.py` (`tune_program`), `bench/tune_proof*.py`, `tests/test_tune.py`. Der Operator hat entschieden, dass dies sein eigenes Werkzeug ist. Wächterkomponente, Commit-Protokoll und Koordinationsverträge (AT600-04/-05/-06) werden nicht wieder eröffnet. Gesucht sind Fehler, durch die falsche Gains aktiv bleiben, ein Lauf falsch bewertet wird oder ein Abbruch die Ausgangswerte nicht zurückbringt.
+
+## Codex · R612 · Stufe B schlank, Codeprüfung · 2026-12-08
+
+**Urteil: findings. Drei konkrete Fehler, keine neue Vertragsrunde.** Die Operatorentscheidung gilt: eigenes Werkzeug, FF1/FF2 über M171, nach einem Abbruch *während der Fahrt* manuelles `restore`. AT600-04/-05/-06 werden nicht wieder eröffnet; die ersetzte Q-AT-8 wird nicht erneut gestellt.
+
+Geprüft ist die vollständige Einführung **Config `fe1d291` einschließlich Nachträgen bis `50e759d`** (Basis vor dem Bau `9b5f578d`), nicht nur das Delta nach `fe1d291`. Alle **11** geänderten Dateien der isolierten Kopie entsprechen dem Kopf. Eigene Tests: **75/75, ohne Skips**. [Testlog](servo-autotune.r612.codex-tests.txt), [Quellmanifest, Nachrechnung und Grenzen](servo-autotune.r612.codex-evidence.json), [Audit-Skript](servo-autotune.r612.codex-audit.py). Keine HAL-Kommandos, VM-Übernahme, Services, echte schwere Sperre oder Rückgabeschuld angefasst.
+
+### AT612-01 · P1 · Ein Log-Schreibfehler verhindert die Rückgabe der Gains
+
+**Stellen:** `tuning/tune.py:669–708`, insbesondere das Diagnose-Log in `_guarded()` und das erste `sess.log()` in `bail()` **vor** `restore_originals()`.
+
+Die Fehlerbehandlung hängt selbst von erfolgreicher Dateiausgabe ab. Scheitert das Append nach `log.txt` beispielsweise mit `ENOSPC`, verlässt sie den Pfad, bevor sie auch nur einen Gain zurückschreibt. Bei allgemeinen Ausnahmen kann bereits das Traceback-Log in `_guarded()` verhindern, dass `bail()` erreicht wird. Das ist gerade ein Fehler des laufenden Skripts, nicht die vereinbarte Grenze beim Abbruch während einer Fahrt.
+
+**Offline reproduziert mit der vorhandenen `Rig` und echten synthetischen Aufnahmen:** P0 bis P4 laufen regulär, Kandidat **FF1=1,00434 / FF2=0,0065665** ist aktiv. In P5 folgt einmal `Stop`, einmal `Aborted("signal 2")`. Mit beschreibbarem Log stellen beide Kontrollen **1,05 / 0,0035** her und schließen Aufnahme und Sitzung. Wird allein das Log-Append mit `ENOSPC` beantwortet, bleiben in beiden Fällen der Kandidat, die Aufnahme und die Sitzung offen; **kein einziger HAL-Schreibversuch zur Rückgabe** findet statt. [Sonde](servo-autotune.r612.codex-probe.py), [vier Ergebnisse](servo-autotune.r612.codex-probe.json).
+
+**Korrektur:** Rückgabe und Versuch, die Aufnahme zu stoppen, unabhängig von Diagnoseausgaben ausführen. Ein fehlgeschlagenes Log darf weder den Eintritt in diese Aufräumarbeiten noch deren weitere Schritte unterbrechen. Auch das Log innerhalb von `write_gains()` berücksichtigen: physische Rückgabe und erfolgreiche Protokollierung sind verschiedene Ergebnisse. Die beiden Fehlerfälle samt beschreibbaren Kontrollen als Tests behalten. Dafür ist keine Wächterkomponente erforderlich.
+
+### AT612-02 · P1 · Der verweigerte Neustart fährt vorher bereits zur Startposition
+
+**Stellen:** `tuning/bench/profiles_ngc.py:100–108`, beide erzeugten `*_tune.ngc`; `tuning/bench/tune_proof_display.py:case_abort_move`.
+
+Das Programm führt **`G53 G1 … F1200` und die Pause vor `M171 P0`** aus. Erst P0 prüft die offene Sitzung. Nach dem Abbruch einer Kandidatenfahrt bedeutet ein erneuter Start daher: Die Achse fährt mit dem noch aktiven Kandidaten zurück zur Profilmitte, *danach* erscheint „run tune.py restore first“. Die zugesagte Verweigerung kommt für diese Bewegung zu spät.
+
+**Schon im gelieferten nativen Beleg sichtbar:** S2 von `tp5/03-abort_move/overlay/runs/05_x_cand_1` enthält zwei Sollbewegungen:
+
+| Gemeinsamer Zähler | Sollweg X |
+|---|---|
+| 68138–68212 | 342,500000 → 342,959875 mm: der abgebrochene erste Hub |
+| 69448–69520 | 342,959875 → 342,500000 mm: die Rückfahrt beim erneuten Start |
+
+Die Gains sind dabei weiterhin **0,999752 / 0,00236512**; `restore` kommt erst nach der Verweigerung. Der bestehende Wächter `refusal_changed_nothing` prüft ausschließlich diese Gain-Gleichheit, keine unveränderte Position. Sein PASS schließt die zusätzliche Fahrt deshalb nicht aus. [Lesesonde und extrahierte Abschnitte](servo-autotune.r612.codex-probe.json); die Rohdateien sind im [Audit](servo-autotune.r612.codex-evidence.json) mit Prüfsummen gebunden.
+
+**Korrektur:** Die Prüfung „keine offene Sitzung / Start zulässig“ vor die erste G53-Fahrt legen, beispielsweise als vorgelagerten M171-Prüfschritt ohne Aufzeichnungsbeginn. Die Positionierung darf weiterhin außerhalb der eigentlichen Profilaufnahme liegen. Den Abbruch-/Neustartfall um den Nachweis ergänzen, dass vor der Verweigerung **keine neue Sollbewegung** erfolgt. Das verlangt keinen zweiten Bewegungsgeber und ändert die akzeptierte manuelle Rückgabe nach einem Fahrtabbruch nicht.
+
+### AT612-03 · P2 · Die Bestätigung auf dem Prüfprofil unterschreitet die absolute Messgrenze
+
+**Stelle:** `tuning/tune.py:500–507`. `baseline_stats()` hält `NOISE_FLOOR_UM = 0.2` ein. `verdict()` multipliziert anschließend aber die **gesamte** Schwelle mit `check_RMS / standard_RMS`, einschließlich dieses absoluten Mindestwerts. Bei einem leichteren Prüfprofil wird aus 0,2 µm dadurch weniger als 0,2 µm.
+
+**Rechenprobe durch die echten Funktionen `baseline_stats`, `decide(6)` und `verdict`:** Drei Standardläufe mit je 10 µm RMS ergeben 0,2 µm Schwelle; Kandidat 1 mit 8 µm wird regulär gewählt. Das Prüfprofil sinkt anschließend nur von **1,00 auf 0,97 µm**, bei unveränderter Spitze. `verdict()` meldet dennoch **`confirmed:true` und eine Gain-Empfehlung**, denn seine Schwelle ist nur **0,02 µm**. Die Verbesserung von 0,03 µm unterschreitet den im Antrag genannten Mindestabstand 0,2 µm. Die Kontrolle 1,00 → 0,70 µm wird ebenfalls bestätigt. [Rechenprobe](servo-autotune.r612.codex-verdict-probe.py), [Ergebnisse](servo-autotune.r612.codex-verdict-probe.json).
+
+**Korrektur:** Bei der endgültigen Bestätigung die bereits gewählte absolute Untergrenze erhalten, auch wenn ein relativer Streuungsanteil auf das Prüfprofil übertragen wird. Für die bestehende Rechnung mindestens `max(NOISE_FLOOR_UM, skalierte_Schwelle)`; keine neue Schwellenentscheidung nötig. Den kleinen Gegenfall ablehnen, die Kontrolle mit 0,30 µm Verbesserung weiter zulassen. Dieser Befund betrifft nicht die große Verbesserung des gelieferten `tp5`-Laufs.
+
+### Einordnung des vorhandenen Nachweises
+
+Die sieben Aufnahmen des vollen `tp5`-Laufs habe ich mit dem geprüften Decoder und `measure()` erneut gelesen: **alle gespeicherten RMS-/Spitzenwerte, aktiven Samplezahlen und Sättigungsurteile reproduziert**. Standard rund **24,20 → 1,30 µm**, Prüfprofil **26,8165 → 2,0210 µm**; die berichtete Empfehlung **0,999713 / 0,0023171** stimmt mit dem Datensatz überein. Der Code an `71bacb5` ist gegenüber `50e759d` unverändert; danach kam nur der Nachweistext. `proof.json` enthält die vier grünen Fälle sowie `restore:complete` und `owed:settled`. Diese konkreten Ergebnisse bleiben bestehen, mit der unter AT612-02 gezeigten Lücke der Neustart-Assertion. Die neuen Fehlerproben sind kein behaupteter Log-Fehler in `tp5` und keine Messung an der Maschine.
+
+**Testaufbau:** Der erste Lauf der Archivkopie hatte zwei Importfehler wegen der noch nicht gebauten `libsim_lce.so` und sechs Skips wegen fehlender historischer Git-Fixtures; [protokolliert](servo-autotune.r612.codex-tests-setup-first.txt), kein Produktbefund. Nach `sh tuning/bench/build_host.sh` und rein lesendem Zugriff auf die historischen Config-Stände bestanden alle 75 Tests. Die Zusatzsonden benutzen nur temporäre Dateien und Fakes beziehungsweise lesen `tp5`. Der vorhandene Vorlauf-Marker `overrun` wird bei der separaten Bewegungsextraktion gezählt und nicht als Zahlenzeile gelesen; der volle Lauf wurde über den unveränderten Decoder geprüft. Kein neuer VM-Lauf und keine Änderung am geprüften Code. Nach den drei Korrekturen genügt deren gezielte Nachprüfung; keine zusätzliche Plan- oder Operatorrunde verlangt.
