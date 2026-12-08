@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  bindingGeneration, loadCameraDefaults, ownSaveReplies, ownSaveState, saveCameraDefaults, sectionServerRev,
-  serverSettingsReady, settingsVersion,
+  bindingGeneration, loadCameraDefaults, ownSaveEnds, saveCameraDefaults, serverSettingsReady, settingsVersion,
+  takeNewerSection, type CameraDefaults, type TakenState,
 } from "./defaults";
 import { cameraStreamUrl, fetchCameraStatus } from "./lcncApi";
 import {
@@ -40,13 +40,26 @@ const overlayColor = ref(cd.overlayColor);
 //  - only a revision above the one the card last took and above every one
 //    its own saves got (an echo of an earlier own save lies below);
 //  - a new binding (another device profile, a reconnect) inherits nothing.
-let takenRev = serverSettingsReady.value ? sectionServerRev("camera") : -1;
-let takenGen = bindingGeneration();
+// What it takes is the server's newest state as ONE pair of revision and
+// content (`takeNewerSection`), never the cache under the highest number: a
+// newer state that came while the card waited survives an older frame after
+// it (R606 MT-I98). The card looks at every end of its wait — a settings
+// change, every end of its own save, the end of a gesture — and once at setup.
+const taken: TakenState = { rev: -1, gen: bindingGeneration() };
 let layoutGesture = false;          // a drag or a resize under way
 
-// Re-read when another client changes camera settings — and after a reply to
+function takeNewest(): void {
+  const u = takeNewerSection<CameraDefaults>("camera", taken, layoutGesture);
+  if (!u) return;
+  pipW.value = u.pipWidth;
+  pipH.value = u.pipHeight;
+  if (u.pipX >= 0) pipX.value = u.pipX;
+  if (u.pipY >= 0) pipY.value = u.pipY;
+}
+
+// Re-read when another client changes camera settings — and at every end of
 // this tab's own save (a newer state may have come while it was on its way)
-watch([settingsVersion, ownSaveReplies], () => {
+watch([settingsVersion, ownSaveEnds], () => {
   const u = loadCameraDefaults();
   showCrosshair.value = u.showCrosshair;
   showCircle.value = u.showCircle;
@@ -55,20 +68,7 @@ watch([settingsVersion, ownSaveReplies], () => {
   gridSpacing.value = u.gridSpacing;
   overlayOpacity.value = u.overlayOpacity;
   overlayColor.value = u.overlayColor;
-  // Sync position/size from server: only a NEWER revision, never during a gesture
-  const gen = bindingGeneration();
-  if (gen !== takenGen) { takenGen = gen; takenRev = -1; }
-  if (!serverSettingsReady.value || layoutGesture) return;
-  const own = ownSaveState("camera");
-  if (own.inFlight) return;
-  takenRev = Math.max(takenRev, own.rev);
-  const rev = sectionServerRev("camera");
-  if (rev <= takenRev) return;
-  takenRev = rev;
-  pipW.value = u.pipWidth;
-  pipH.value = u.pipHeight;
-  if (u.pipX >= 0) pipX.value = u.pipX;
-  if (u.pipY >= 0) pipY.value = u.pipY;
+  takeNewest();
 });
 
 // ─── PIP position & size ─────────────────────────────────────
@@ -80,6 +80,7 @@ const pipH = ref(cd.pipHeight);
 const pipX = ref(cd.pipX);  // -1 = auto (bottom-right)
 const pipY = ref(cd.pipY);
 const minimized = ref(false);
+takeNewest();                       // the stored layout the card starts from is a taken one
 
 const containerRef = ref<HTMLDivElement | null>(null);
 
@@ -386,6 +387,7 @@ function onDragEnd(e: PointerEvent) {
   target.removeEventListener("pointercancel", onDragEnd);
   layoutGesture = false;
   savePipLayout();
+  takeNewest();                     // the gesture's end ends the wait (a save on its way holds it on)
 }
 
 // ─── Resize logic ────────────────────────────────────────────
@@ -435,6 +437,7 @@ function onResizeEnd(e: PointerEvent) {
   target.removeEventListener("pointercancel", onResizeEnd);
   layoutGesture = false;
   savePipLayout();
+  takeNewest();                     // the gesture's end ends the wait (a save on its way holds it on)
 }
 
 // ─── Persist layout ──────────────────────────────────────────

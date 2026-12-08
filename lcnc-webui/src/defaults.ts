@@ -208,6 +208,28 @@ const _ownSaves = new Map<string, { section: string; ledgerRev: number; gen: num
  *  or overtook, never news (R602 MT-I98: the camera card told an echo by its
  *  values and refused a NEWER state that returned to an earlier layout). */
 const _ownRevs: Record<string, number> = {};
+/** The NEWEST state the server confirmed of each section in the current
+ *  binding, as ONE pair: its revision and its content (`data` undefined: the
+ *  section is not on the server — its fallback applies, a deleted section
+ *  stays deleted). Fed only where a revision and its content arrive together:
+ *  a full blob WITH its revisions, a stale refusal. An older or equal
+ *  revision is no news and never replaces it (R606 MT-I98: a reader that
+ *  waited — the camera card while its own save was on its way — lost a newer
+ *  state to an older frame that came after it: that frame replaces `_cache`
+ *  and `_revs`, and the own reply raised only the number). The cache and
+ *  `_revs` still take every full blob as it comes (load-bearing, see
+ *  updateServerCache); a new binding inherits nothing. */
+const _newest = new Map<string, { rev: number; data: unknown }>();
+function noteNewest(section: string, rev: unknown, data: unknown): void {
+  if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 0) return;
+  if (rev <= (_newest.get(section)?.rev ?? -1)) return;
+  _newest.set(section, { rev, data: data === null ? undefined : data });
+}
+/** A full blob's sections at the revisions IT names (none named: no news). */
+function noteNewestBlob(revs: unknown, data: Record<string, any>): void {
+  if (!revs || typeof revs !== "object") return;
+  for (const [k, v] of Object.entries(revs as Record<string, unknown>)) noteNewest(k, v, data[k]);
+}
 /** The binding this tab's settings belong to: a renewed binding (another
  *  device profile, R336) starts a new generation — nothing of the old one
  *  applies after it (R338 SS-I02). */
@@ -222,6 +244,7 @@ export function invalidateServerSettings(): void {
   _bindingGen++;
   _ownSaves.clear();
   for (const k of Object.keys(_ownRevs)) delete _ownRevs[k];
+  _newest.clear();
   serverSettingsReady.value = false;
   deviceInfo.value = { id: null, name: "" };
   settingsVersion.value++;
@@ -243,14 +266,17 @@ export function noteOwnSaveReply(reqId: string, reply: { ok?: unknown; rev?: unk
     if (typeof rev === "number" && Number.isInteger(rev) && rev > (_ownRevs[own.section] ?? -1)) _ownRevs[own.section] = rev;
   }
   else if (reply.stale === true) applyStale(own.section, reply.data, reply.rev, own.ledgerRev);
-  ownSaveReplies.value++;
+  ownSaveEnds.value++;
   return true;
 }
 
-/** Bumped by every reply to this tab's own save: a reader that waits while
- *  its own save is on its way looks again then — a newer state of another
- *  writer may have come before the reply (ownSaveState). */
-export const ownSaveReplies = ref(0);
+/** Bumped at every END of this tab's own save of the current binding — its
+ *  reply (ok, refused, stale), a debounced save that went out to no one
+ *  (not connected, no saver), the page-hide hand-off, the drop at a renewed
+ *  binding: a reader that waited while its own save was on its way looks
+ *  again then — a newer state of another writer may have come meanwhile
+ *  (ownSaveState, takeNewerSection). */
+export const ownSaveEnds = ref(0);
 
 /** This tab's own saves of a section: one still on its way (debounced, or
  *  sent and unanswered — what arrives meanwhile is its echo or a state it
@@ -260,6 +286,30 @@ export function ownSaveState(section: string): { inFlight: boolean; rev: number 
   let inFlight = _pendingSaves.has(section);
   for (const o of _ownSaves.values()) if (o.section === section && o.gen === _bindingGen) inFlight = true;
   return { inFlight, rev: _ownRevs[section] ?? -1 };
+}
+
+/** What a reader that holds its OWN copy of a section (the camera card's
+ *  place and size) has taken: the revision and the binding. */
+export interface TakenState { rev: number; gen: number }
+
+/** The server's newest state of a section for such a reader — taken only
+ *  when it is NEWER than the one it took last and than every one its own
+ *  saves got; never while it is `blocked` (a gesture) or while one of its
+ *  own saves of the section is on its way (what arrives meanwhile is its
+ *  echo or a state it overwrites); a new binding inherits nothing. Told by
+ *  the revision, never the values (R602 MT-I98), and read from the newest
+ *  PAIR, never from the cache under the highest number (R606 MT-I98).
+ *  Returns the merged section to take, or null; updates `taken`. */
+export function takeNewerSection<T>(key: string, taken: TakenState, blocked: boolean): T | null {
+  if (taken.gen !== _bindingGen) { taken.gen = _bindingGen; taken.rev = -1; }
+  if (!serverSettingsReady.value || blocked) return null;
+  const own = ownSaveState(key);
+  if (own.inFlight) return null;
+  taken.rev = Math.max(taken.rev, own.rev);
+  const n = _newest.get(key);
+  if (!n || n.rev <= taken.rev) return null;
+  taken.rev = n.rev;
+  return mergeSection<T>(key, n.data);
 }
 
 /** A save's reply named the section's new revision. */
@@ -292,6 +342,7 @@ export function initServerDefaults(data: Record<string, any>, fetchOk: boolean,
   if (fetchOk) {
     _confirmed = { ...data };
     takeServerMeta(revs, device);
+    noteNewestBlob(revs, data);
     serverSettingsReady.value = true;
   }
 }
@@ -305,6 +356,7 @@ export function initServerDefaults(data: Record<string, any>, fetchOk: boolean,
  */
 export function updateServerCache(data: Record<string, any>, revs?: unknown, device?: unknown): void {
   takeServerMeta(revs, device);
+  noteNewestBlob(revs, data);
   _cache = { ...data };
   _confirmed = { ...data };
   for (const [key, d] of _drafts) {
@@ -327,7 +379,9 @@ export function updateServerCache(data: Record<string, any>, revs?: unknown, dev
  *  tab made a NEWER change of the section since (`ledgerRev` < the ledger's
  *  revision): that one stays shown, and its own save answers for it. */
 function applyStale(section: string, data: unknown, rev: unknown, ledgerRev: number): void {
-  if (typeof rev !== "number" || !Number.isInteger(rev) || rev < (_revs[section] ?? 0)) return;
+  if (typeof rev !== "number" || !Number.isInteger(rev)) return;
+  noteNewest(section, rev, data);        // the server's state at its revision: a pair
+  if (rev < (_revs[section] ?? 0)) return;
   _revs[section] = rev;
   if (data === undefined || data === null) delete _confirmed[section]; else _confirmed[section] = data;
   if (sectionRev(section) <= ledgerRev) {
@@ -346,6 +400,7 @@ export function dropPendingSaves(reason: string): void {
   for (const key of Object.keys(_saveTimers)) { clearTimeout(_saveTimers[key]); delete _saveTimers[key]; }
   _pendingSaves.clear();
   _drafts.clear();
+  ownSaveEnds.value++;
 }
 
 /** A section as the SERVER confirmed it — raw, no fallbacks merged in;
@@ -392,6 +447,7 @@ function flushPendingSaves(): void {
     clearTimeout(_saveTimers[key]);
     delete _saveTimers[key];
   }
+  ownSaveEnds.value++;
 }
 
 const _onVisibilityFlush = () => {
@@ -417,6 +473,7 @@ export function resetSettingsForTests(): void {
   _confirmed = {};
   _ownSaves.clear();
   for (const k of Object.keys(_ownRevs)) delete _ownRevs[k];
+  _newest.clear();
   for (const k of Object.keys(_revs)) delete _revs[k];
   deviceInfo.value = { id: null, name: "" };
   serverSettingsReady.value = false;
@@ -498,7 +555,7 @@ export function saveSection(key: string, data: any, edited: readonly string[] = 
     _pendingSaves.delete(key);
     if (_settingsSaver) {
       const reqId = _settingsSaver(key, data, base);  // registered by lcncWs (avoids the import cycle)
-      if (reqId === null) noteSaveFailed(key, "not connected");
+      if (reqId === null) { noteSaveFailed(key, "not connected"); ownSaveEnds.value++; }
       else {
         noteSaveSent(key, reqId);
         noteFieldsSent(key, reqId);
@@ -510,6 +567,7 @@ export function saveSection(key: string, data: any, edited: readonly string[] = 
       // console.error is captured by the error.console telemetry hook → auditable.
       console.error(`[settings] save DROPPED — no saver registered (section=${key})`);
       noteSaveFailed(key, "no saver registered");
+      ownSaveEnds.value++;
     }
   }, 300);
 }
