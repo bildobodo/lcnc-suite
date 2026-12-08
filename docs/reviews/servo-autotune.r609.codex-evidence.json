@@ -1,0 +1,69 @@
+{
+  "review": "R609",
+  "verdict": "agreement",
+  "review_repo_range": "68205845..ae10c288",
+  "config_range": "0aaffd3..f306979",
+  "config_head": "f306979eacf66058caf41c33c14373a8ab1164b2",
+  "config_status": "",
+  "sources": {
+    "tuning/profile_spec.py": {
+      "sha256": "565995b5f045a19448f7abf78064b7dc036eaca1e71ac043fc08d512503f02a3",
+      "matches_f306979": true
+    },
+    "tuning/record.py": {
+      "sha256": "dd12aaf5577f7ce09aadfc8abfc0fb7bd5c83e2b947194e7280221f1609f241c",
+      "matches_f306979": true
+    },
+    "tuning/recording.py": {
+      "sha256": "829fbbb5e81cafe1e7c53576498dae7dbade7019b42cb2fc971d111a5b375617",
+      "matches_f306979": true
+    },
+    "tuning/tests/test_record.py": {
+      "sha256": "b85108407e369088f5618c743e83fcf8b22fbfb67399471e7db70151b4a095b7",
+      "matches_f306979": true
+    }
+  },
+  "additional_sources_sha256": {
+    "tuning/record_plan.py": "7db8c659025da56837932791e9726d17d536fc0172e494d6234c2a9aa169b8c2",
+    "tuning/profiles/x_check.ngc": "ac453203ef9102a1f48513d9b72c75b814ee7c0adc3ccb8dc84ce22671ae6574",
+    "tuning/bench/takeover.py": "8bf16559ee3c96d8b0c2d7b925c2a38b0103e71a9414c794eea8073e96d7bc83"
+  },
+  "tests": {
+    "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 python3 -m unittest discover -s tests -v",
+    "cwd": "/home/cnc/claude-work/machine-config/milling-machine/tuning",
+    "exit": 0,
+    "passed": 62,
+    "seconds_reported": 3.473
+  },
+  "probe_command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 python3 docs/reviews/servo-autotune.r609.codex-probe.py",
+  "probe_expectations_passed": 20,
+  "probe_adaptations": [
+    "Same R608 counter-cases, with site=bench and values for every current fixture column.",
+    "Added 900 ms dwell refusal, all-zero ns/24 MHz control, absent ns control and unknown-site refusal.",
+    "Asserted expected grades and temporary takeover outcomes; retained complete results."
+  ],
+  "conclusions": {
+    "AT607-01": "Closed: shipped profile dwells preserved and checked; 500 ms passes, 1 and 900 ms fail.",
+    "AT607-02": "Closed for A1: whole bracket includes counter phase and must fit the explicitly revised +/-0.5% goal; mixed ns column fails.",
+    "AT607-03": "Closed: missing required columns and invalid closing types produce named invalid runs, no KeyError.",
+    "AT607-04": "Remains closed for reviewed offline paths, real owe/settle only under temporary lock paths."
+  },
+  "nonblocking_notes": [
+    "Plan timing rationale still mentions 0.1%; recording module header still describes TIMEBASE_RES and measured-mean scaling.",
+    "Uniform time scaling is not in general only a gain change; mean-clock tolerance does not itself prove the model residual bound."
+  ],
+  "limits": [
+    "No new VM run: actual pause durations, current start/stop metadata and native return remain owed as named by Claude.",
+    "No machine connection, HAL/NML command, service action, deployment or push.",
+    "No shared heavy lock or real owed marker used; takeover exercised only with lock_path in temporary directories.",
+    "Synthetic probe trajectories are decoder tests, not observed machine faults.",
+    "A1 offline code agreement is not quantitative baseline/model admission, A5 acceptance or stage B approval.",
+    "Parallel maschinentag.r606-answer.* artifacts were not modified."
+  ],
+  "artifacts_sha256": {
+    "servo-autotune.r609.codex-tests.txt": "efefae3c15e7f0b3e8e72b1de2595d9ee8bd6580e69102b334aac1ac441aab31",
+    "servo-autotune.r609.codex-probe.py": "35c5264e43744ff7c39884ceda38d1eaea015a9492b93890f0fafc513a2ce1fc",
+    "servo-autotune.r609.codex-probe.json": "7a6abe2e54ac7555a5e12730e970e31046139fdef77a99e48dc0475c6c956355",
+    "servo-autotune.r609.codex-audit.py": "94d66e707205deb556d61bf092c4f6460f13bb5aa791b0c4569d1434ed206e6c"
+  }
+}
