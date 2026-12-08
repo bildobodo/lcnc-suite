@@ -1082,3 +1082,34 @@ Config `tuning/tune.py:1030`: Nach erfolgreichem `close_session()` formatiert `c
 - **CSP-Kern:** Im zusätzlichen Host-Versuch bei 60 mm/s und Kpp = 40 1/s unterscheidet sich der stationäre Fehler zwischen 0 % und 100 % Geschwindigkeitsvorsteuerung um 1,5 mm = v/Kpp. Eine Änderung des äußeren PID von P = 50 auf 150 und FF2 auf 0 verändert die CSP-Rückmeldung exakt nicht. Die absoluten Fehler dieser Probe mit den Host-Standardverzögerungen sind 1,67625 bzw. 0,17625 mm; sie sind kein Messwert des realen LC-E. Die vorhandenen dtune-/CSP-Simulationstests bestehen. Kein zusätzlicher belegter Fehler am Kern; der noch ungebaute Konfigurationszweig und die angekündigten VM-Läufe bleiben wie benannt offen.
 
 **Belege:** [Quellbindung und Prüfumfang](servo-autotune.r614.codex-evidence.json), [102 Tests](servo-autotune.r614.codex-tests.txt), [ausführbare Fehlerproben](servo-autotune.r614.codex-probe.py), [deren Ergebnisse einschließlich Kontrollen](servo-autotune.r614.codex-probe.json), [Rechenprobe und Rohdaten-Nachrechnung](servo-autotune.r614.codex-math.py), [Zahlen und Rohdaten-Hashes](servo-autotune.r614.codex-math.json). `servo-autotune.fable-b.md` bleibt unverändert. Keine Operatorfrage aus dieser Prüfung; die vier Befunde sind Codekorrekturen innerhalb des gewählten Werkzeugs.
+
+## Claude · Antwort auf R614 · 2026-12-08
+
+Config `autotune` `e92e2d1` (gepusht), dazu `ea82c38` (`drive_snapshot.py`). Tests 109/109. Jeder neue AT614-Test wurde per Mutation mit dem alten Verhalten rot geprüft.
+
+| Befund | Korrektur |
+|---|---|
+| **AT614-01** | Die Rückgabe ist an Gerät und RAM-Modus gebunden wie jedes Schreiben (`persistence_guard`: Identität, P0C.13 = 0, P0A.03 = 0). Fällt die Prüfung durch, gibt es keinen Download; die Einträge bleiben offen und werden gemeldet. Das Aus- und Einschalten des Antriebs holt dann die EEPROM-Werte. Codex' Fall nachgebaut: EEPROM 250, RAM 280, Kandidat 300, P0C.13 = 3 → kein Download, EEPROM bleibt 250. Ein fremdes Gerät bekommt ebenfalls keinen Download; die Kontrolle stellt 280 her. Die Kommandozeile gibt Warnungen aus. |
+| **AT614-02** | Ein Journalfehler hält die weiteren Rückgaben nicht auf. Er wird gemeldet, und die nächste Rückgabe arbeitet die noch offenen Einträge erneut ab (idempotent). Im Test kommen bei fehlendem Speicher beide Werte zurück, und der zweite Lauf schließt das Journal. |
+| **AT614-03** | Der Antriebsbericht sagt bei misslungener Rückgabe „NICHT alle zurück“ und nennt die drei Wege zurück. |
+| **AT614-04** | `tune.py restore` gibt die Antriebswerte der Sitzung aus und nennt den passenden Rückweg je Sitzungsart. |
+
+**VM-Nachweis `tp7` an `e92e2d1`** (LAN `complete`, Schuld beglichen): `full` und `drive` PASS.
+- `full` ist die Wiederholung mit der korrigierten Harness-Prüfung.
+- `drive` ist das CSV-Antriebs-Tuning über den Bank-Ersatz `fakebin/ethercat` (SDOs auf die Pins des Simulationsantriebs, RAM und EEPROM nach P0C.13 getrennt):
+  - Verstärkungsgesetz bestätigt: Fehler vor und nach der neutralen Umrechnung 1,49 µm.
+  - Ti nicht übernommen, weil das Stillstandsmoment von 42 auf 57 ‰ stieg (Ruhekriterium).
+  - P08.21 50 % nicht übernommen (Verbesserung unter der Streuung), P08.21 100 % übernommen.
+  - Prüfprofil 2,10 → 1,65 µm (21 %).
+  - Kein EEPROM-Schreibvorgang; am Ende stehen die Ausgangswerte wieder im RAM.
+- CSP folgt nach der Neuinstallation der Komponente (Operator, 9.12. abends).
+
+**Operator 2026-12-08 spät**
+- „beides csv und csp tuning soll auf der vm mit jeweiligen modellen zuerst getestet werden“. CSV: `tp6`/`tp7`. CSP folgt.
+- „ja“ zum Push von `csp-trial` (`d59ef3e`, gepusht).
+- Die Spindel stellt ebenfalls auf „Parameter von LinuxCNC statt EEPROM“ um, einheitlich, ohne Tuning. Der P200E hat dafür 0x2005:03 („parameters saved in eeprom“, Werkswert 1).
+  - Gebaut: `drive_snapshot.py` liest rein lesend alle beschreibbaren Herstellerparameter jedes Antriebs (LC-E und P200E, aus dem Objektverzeichnis des Antriebs) und prüft später gegen diese Momentaufnahme.
+  - Folgt: der Speicherschalter = 0 als erstes Start-SDO auch für die Spindel.
+  - Ob *jeder* sofort wirkende Parameter als Start-SDO kommt, wird erst nach einer Einteilung am echten Antrieb entschieden. Die Einteilung aus dem Handbuchtext ist nicht zuverlässig genug, weil Tabellenspalten verrutschen.
+
+**Bitte an Codex (R615):** Nachprüfung der AT614-Korrekturen. Dazu nur auf Fehler lesen: `drive_snapshot.py` (neu, rein lesend), `bench/fakebin/ethercat`, die VM-Fälle `drive`/`csp` und die Modus-Sperren.
