@@ -310,8 +310,14 @@ const gridLines = computed(() => {
 // nothing stored (Codex R613 MT-I101). A capture lost while the card stays
 // (`lostpointercapture` without an up or a cancel) ends the gesture like a
 // release. Each end runs once: the end's own releasePointerCapture raises
-// `lostpointercapture` again.
+// `lostpointercapture` again. ONE gesture at a time, owned by the pointer
+// that began it (Codex R618 MT-I102: a second touch — the head and the grip
+// at once — replaced the first gesture's end, and its listeners stayed: the
+// card followed a mouse with no button down): a press while a gesture runs
+// starts nothing, and every handler ignores another pointer — it never moves,
+// ends or replaces the gesture.
 let gestureOff: (() => void) | null = null;
+let gesturePointer: number | null = null;
 let dragStartX = 0;
 let dragStartY = 0;
 let dragOriginX = 0;
@@ -325,7 +331,9 @@ let dragOriginY = 0;
 // the card prevents `dragstart`; its own drags are pointer events.
 function onDragStart(e: PointerEvent) {
   if (e.button !== 0) return;
+  if (gestureOff) return;       // one gesture at a time (R618)
   const target = e.target as HTMLElement;
+  gesturePointer = e.pointerId;
   target.setPointerCapture(e.pointerId);
   dragStartX = e.clientX;
   dragStartY = e.clientY;
@@ -348,6 +356,7 @@ function onDragStart(e: PointerEvent) {
 }
 
 function onDragMove(e: PointerEvent) {
+  if (e.pointerId !== gesturePointer) return;
   const rect = getContainerRect();
   if (!rect) return;
   let nx = dragOriginX + (e.clientX - dragStartX);
@@ -360,9 +369,11 @@ function onDragMove(e: PointerEvent) {
 }
 
 function onDragEnd(e: PointerEvent) {
+  if (e.pointerId !== gesturePointer) return;   // another pointer, or ended already
   const off = gestureOff;
-  if (!off) return;                 // ended already
+  if (!off) return;
   gestureOff = null;
+  gesturePointer = null;
   off();
   // safe-silent: capture is already gone on pointercancel / lostpointercapture
   try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
@@ -378,7 +389,9 @@ let resizeOriginH = 0;
 function onResizeStart(e: PointerEvent) {
   if (e.button !== 0) return;
   e.stopPropagation();
+  if (gestureOff) return;       // one gesture at a time (R618)
   const target = e.target as HTMLElement;
+  gesturePointer = e.pointerId;
   target.setPointerCapture(e.pointerId);
   resizeStartX = e.clientX;
   resizeStartY = e.clientY;
@@ -400,6 +413,7 @@ function onResizeStart(e: PointerEvent) {
 }
 
 function onResizeMove(e: PointerEvent) {
+  if (e.pointerId !== gesturePointer) return;
   const rect = getContainerRect();
   if (!rect) return;
   let nw = resizeOriginW + (e.clientX - resizeStartX);
@@ -415,9 +429,11 @@ function onResizeMove(e: PointerEvent) {
 }
 
 function onResizeEnd(e: PointerEvent) {
+  if (e.pointerId !== gesturePointer) return;   // another pointer, or ended already
   const off = gestureOff;
-  if (!off) return;                 // ended already
+  if (!off) return;
   gestureOff = null;
+  gesturePointer = null;
   off();
   // safe-silent: capture is already gone on pointercancel / lostpointercapture
   try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
@@ -446,6 +462,7 @@ onBeforeUnmount(() => {
   if (gestureOff) {                 // its owner goes: listeners and lock end together, nothing stored
     gestureOff();
     gestureOff = null;
+    gesturePointer = null;
     cardGestureEnded();
   }
   sizeObserver?.disconnect();
