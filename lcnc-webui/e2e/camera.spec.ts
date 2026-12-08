@@ -725,6 +725,48 @@ for (const release of ["before the unmount", "after the unmount, focus lost"] as
   });
 }
 
+// A capture lost while the card stays (Codex R613: neither an unmount nor a
+// lost pointer capture ended the module's gesture): `lostpointercapture`
+// without an up or a cancel ends the drag like a release — the card stops
+// following, the place it reached is stored, a later own reset still works.
+// The event is injected at the element the press began on (the browser sends
+// none here on its own); the release afterwards finds no gesture.
+test("camera window: a lost pointer capture ends a held drag like a release; a later own reset still works", async ({ page }) => {
+  await openApp(page);
+  await shownAndSaved(page);
+  await ownSaveLanded(page, c => c.pipVisible === true, "dark");
+  await page.evaluate(() => window.addEventListener("pointerdown", e => { (window as unknown as { __pd: EventTarget | null }).__pd = e.target; }, true));
+  await ctl({ op: "clearCmds" });
+  const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
+  const x0 = h.x + 20, y0 = h.y + h.height / 2;
+  const start = await cardBox(page);
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x0 - 60, y0 - 40, { steps: 4 });
+  await expect.poll(async () => (await cardBox(page)).left).toBe(start.left - 60);
+  const reached = await cardBox(page);
+  await page.evaluate(() => {
+    const t = (window as unknown as { __pd: EventTarget | null }).__pd!;
+    t.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: 1, bubbles: true }));
+  });
+  await page.mouse.move(x0 - 160, y0 - 80, { steps: 4 });
+  await frames(page);
+  expect(await cardBox(page), "the gesture ended: the card no longer follows").toEqual(reached);
+  await page.mouse.up();
+  await expect.poll(async () => (await savedCamera()).some(c => Math.round(Number(c.pipX)) === reached.left && Math.round(Number(c.pipY)) === reached.top),
+    { message: "the place it reached is stored" }).toBe(true);
+  await page.getByTitle("Settings", { exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+  await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+  await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(settings.getByText("Device reset")).toBeVisible();
+  await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, showGrid: true } });
+  await expect.poll(() => overlayLines(page), { message: "the reset's state came" }).toBeGreaterThan(2);
+  await frames(page);
+  await expect(pip(page), "the later own reset is taken").toBeHidden();
+});
+
 test("camera window: a second tab's change never moves the first tab's card; a reload takes the stored one", async ({ page, context }) => {
   await openApp(page);
   await shownAndSaved(page);

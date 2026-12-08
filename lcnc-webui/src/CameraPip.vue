@@ -307,7 +307,10 @@ const gridLines = computed(() => {
 // The gesture under way: how to take its listeners off its element. An
 // unmount under a gesture (focus lost, then the camera function off before
 // the release) ends the listeners AND the module's gesture lock together —
-// nothing stored (Codex R613 MT-I101).
+// nothing stored (Codex R613 MT-I101). A capture lost while the card stays
+// (`lostpointercapture` without an up or a cancel) ends the gesture like a
+// release. Each end runs once: the end's own releasePointerCapture raises
+// `lostpointercapture` again.
 let gestureOff: (() => void) | null = null;
 let dragStartX = 0;
 let dragStartY = 0;
@@ -335,10 +338,12 @@ function onDragStart(e: PointerEvent) {
   // same teardown — otherwise the move/up listeners leak and the layout
   // is never persisted.
   target.addEventListener("pointercancel", onDragEnd);
+  target.addEventListener("lostpointercapture", onDragEnd);
   gestureOff = () => {
     target.removeEventListener("pointermove", onDragMove);
     target.removeEventListener("pointerup", onDragEnd);
     target.removeEventListener("pointercancel", onDragEnd);
+    target.removeEventListener("lostpointercapture", onDragEnd);
   };
 }
 
@@ -355,13 +360,12 @@ function onDragMove(e: PointerEvent) {
 }
 
 function onDragEnd(e: PointerEvent) {
-  const target = e.target as HTMLElement;
-  // safe-silent: capture is already gone on pointercancel
-  try { target.releasePointerCapture(e.pointerId); } catch {}
-  target.removeEventListener("pointermove", onDragMove);
-  target.removeEventListener("pointerup", onDragEnd);
-  target.removeEventListener("pointercancel", onDragEnd);
+  const off = gestureOff;
+  if (!off) return;                 // ended already
   gestureOff = null;
+  off();
+  // safe-silent: capture is already gone on pointercancel / lostpointercapture
+  try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
   storeCard();
 }
 
@@ -386,10 +390,12 @@ function onResizeStart(e: PointerEvent) {
   target.addEventListener("pointermove", onResizeMove);
   target.addEventListener("pointerup", onResizeEnd);
   target.addEventListener("pointercancel", onResizeEnd);
+  target.addEventListener("lostpointercapture", onResizeEnd);
   gestureOff = () => {
     target.removeEventListener("pointermove", onResizeMove);
     target.removeEventListener("pointerup", onResizeEnd);
     target.removeEventListener("pointercancel", onResizeEnd);
+    target.removeEventListener("lostpointercapture", onResizeEnd);
   };
 }
 
@@ -409,13 +415,12 @@ function onResizeMove(e: PointerEvent) {
 }
 
 function onResizeEnd(e: PointerEvent) {
-  const target = e.target as HTMLElement;
-  // safe-silent: capture is already gone on pointercancel
-  try { target.releasePointerCapture(e.pointerId); } catch {}
-  target.removeEventListener("pointermove", onResizeMove);
-  target.removeEventListener("pointerup", onResizeEnd);
-  target.removeEventListener("pointercancel", onResizeEnd);
+  const off = gestureOff;
+  if (!off) return;                 // ended already
   gestureOff = null;
+  off();
+  // safe-silent: capture is already gone on pointercancel / lostpointercapture
+  try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
   storeCard();
 }
 

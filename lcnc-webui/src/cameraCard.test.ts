@@ -189,6 +189,22 @@ describe("this tab's own Reset This Device", () => {
     expect(card(), "the later own reset is taken").toEqual({ x: -1, y: 20, w: 400, h: 240, visible: false });
   });
 
+  it("a reset held back under a gesture that began before it is dropped when the card goes away — never left for a later bump", async () => {
+    initServerDefaults({ camera: cam(100, 300) }, true, { camera: 3 }, DEVICE);
+    await nextTick();
+    cardGestureStarted();                  // held since before the reset
+    pipX.value = 140;
+    ownResetSent();
+    ownResetDone(true);
+    updateServerCache({ camera: reset }, { camera: 4 }, DEVICE);
+    await nextTick();
+    expect(card().x, "held back under the gesture").toBe(140);
+    cardGestureEnded();                    // its card unmounted
+    updateServerCache({ camera: cam(300, 180) }, { camera: 5 }, DEVICE);   // an unrelated later bump
+    await nextTick();
+    expect(card(), "the dropped reset never lands later").toEqual({ x: 140, y: 20, w: 400, h: 300, visible: true });
+  });
+
   it("a refused reset takes nothing, even when another tab's change came meanwhile", async () => {
     initServerDefaults({ camera: cam(100, 300) }, true, { camera: 3 }, DEVICE);
     await nextTick();
