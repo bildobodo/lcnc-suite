@@ -1,0 +1,1859 @@
+{
+  "review": "R607",
+  "verdict": "findings",
+  "review_repo_range": "50e4f89c..32d27fd6",
+  "config_range": "a9675b2..a23b009",
+  "config_head": "a23b009a26aec3edd14fb1361b5fa8e515a3e70f",
+  "config_status": "",
+  "sources": {
+    "tuning/README.md": {
+      "sha256": "75163d7481d7aa426a6bec6c35c4f3b26af940fa48246a020ea54ef6bc3cf334",
+      "matches_a23b009": true
+    },
+    "tuning/bench/RECORD-NACHWEIS-2026-12-08.md": {
+      "sha256": "6bb801994882b4fbf16d919b130d4a823d791bb657f16dbb9545c48ea8f69b53",
+      "matches_a23b009": true
+    },
+    "tuning/bench/bench.py": {
+      "sha256": "6ffa4c8ed2a4fa56e335d9607c24327db6e1421248f83264c240b6707bb8197e",
+      "matches_a23b009": true
+    },
+    "tuning/bench/profiles_ngc.py": {
+      "sha256": "7af25b26c013792f5d72b4cc8611033d92ec895811a05cf9dbd7253a482ee375",
+      "matches_a23b009": true
+    },
+    "tuning/bench/record_proof.py": {
+      "sha256": "9fee664f41eba490d247e397782924b63f2600bb7abe2e080d38e179d708c0b8",
+      "matches_a23b009": true
+    },
+    "tuning/bench/record_proof_display.py": {
+      "sha256": "f7fc31e66206781a05dfb07e3f9d0ab18b027ca7b58af7b05c134edb194ded6c",
+      "matches_a23b009": true
+    },
+    "tuning/bench/session.py": {
+      "sha256": "360669249461ff54513aac417d6004cb3e58360f8b73321bdc423186b6b3fd45",
+      "matches_a23b009": true
+    },
+    "tuning/bench/takeover.py": {
+      "sha256": "b40691edc05487c0965a90c79e44d7a19a169718736f1a1dd0bb3d187a8fd08a",
+      "matches_a23b009": true
+    },
+    "tuning/halsnap.py": {
+      "sha256": "85276fe638b9e7a487d81be4440648a78128fe08199366af7689b83766956482",
+      "matches_a23b009": true
+    },
+    "tuning/profiles/x_check.ngc": {
+      "sha256": "ac453203ef9102a1f48513d9b72c75b814ee7c0adc3ccb8dc84ce22671ae6574",
+      "matches_a23b009": true
+    },
+    "tuning/profiles/x_standard.ngc": {
+      "sha256": "8a9ed02d7d84fd7dda1ad750286ca4d951c5ab6cb1e73e34898c5aa64d489e5b",
+      "matches_a23b009": true
+    },
+    "tuning/profiles/y_check.ngc": {
+      "sha256": "8b74314081efd05b78ad614d05c5bbf221ca2c035c94683089959d3b6001487a",
+      "matches_a23b009": true
+    },
+    "tuning/profiles/y_standard.ngc": {
+      "sha256": "f8d3c16ff1b730c04e128c4e21018d5926da8a7d3fe4e0a11aa715c6d9e20215",
+      "matches_a23b009": true
+    },
+    "tuning/record.py": {
+      "sha256": "95896aafd790cadbce44116104daae53a5d7fc21e23820836d913038aed73397",
+      "matches_a23b009": true
+    },
+    "tuning/record_plan.py": {
+      "sha256": "7db8c659025da56837932791e9726d17d536fc0172e494d6234c2a9aa169b8c2",
+      "matches_a23b009": true
+    },
+    "tuning/recording.py": {
+      "sha256": "ea76ffab6e6bd75c0e1967a4b8a91f4257d5fbe1c1496e13530abdc1838fe3f9",
+      "matches_a23b009": true
+    },
+    "tuning/tests/test_record.py": {
+      "sha256": "0d5288b5cf51c3ebf0f3b07133cf6733f30dc983d037f4152c4ef081e1fca604",
+      "matches_a23b009": true
+    }
+  },
+  "own_unit_run": {
+    "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 python3 -m unittest discover -s tests -v",
+    "cwd": "/home/cnc/claude-work/machine-config/milling-machine/tuning",
+    "exit": 0,
+    "tests": 46,
+    "seconds_reported": 2.202,
+    "scope": "offline only; no bytecode written, no live reader or service called"
+  },
+  "submitted_vm_summary": {
+    "started": 1796689217.2369869,
+    "cases": [
+      {
+        "name": "00-old-precondition",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 0.8,
+        "rtapi_left": false
+      },
+      {
+        "name": "01-old-abort-load",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.8,
+        "rtapi_left": false
+      },
+      {
+        "name": "02-old-abort-enable-off",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.6,
+        "rtapi_left": false
+      },
+      {
+        "name": "03-old-abort-counter",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.7,
+        "rtapi_left": false
+      },
+      {
+        "name": "04-old-abort-columns",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.6,
+        "rtapi_left": false
+      },
+      {
+        "name": "05-old-abort-addf-atb-cnt",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.8,
+        "rtapi_left": false
+      },
+      {
+        "name": "06-old-abort-addf-sampler.0",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.6,
+        "rtapi_left": false
+      },
+      {
+        "name": "07-old-abort-addf-sampler.1",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.7,
+        "rtapi_left": false
+      },
+      {
+        "name": "08-old-abort-addf-sampler.2",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.7,
+        "rtapi_left": false
+      },
+      {
+        "name": "09-old-release-columns",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 4.1,
+        "rtapi_left": false
+      },
+      {
+        "name": "10-old-full",
+        "ok": false,
+        "failed": [
+          "drift_run_recorded"
+        ],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 17.8,
+        "rtapi_left": false
+      },
+      {
+        "name": "11-new-precondition",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 0.8,
+        "rtapi_left": false
+      },
+      {
+        "name": "12-new-abort-load",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.7,
+        "rtapi_left": false
+      },
+      {
+        "name": "13-new-abort-enable-off",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.7,
+        "rtapi_left": false
+      },
+      {
+        "name": "14-new-abort-counter",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.7,
+        "rtapi_left": false
+      },
+      {
+        "name": "15-new-abort-columns",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.7,
+        "rtapi_left": false
+      },
+      {
+        "name": "16-new-abort-addf-atb-cnt",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.5,
+        "rtapi_left": false
+      },
+      {
+        "name": "17-new-abort-addf-sampler.0",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.9,
+        "rtapi_left": false
+      },
+      {
+        "name": "18-new-abort-addf-sampler.1",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.9,
+        "rtapi_left": false
+      },
+      {
+        "name": "19-new-abort-addf-sampler.2",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 2.6,
+        "rtapi_left": false
+      },
+      {
+        "name": "20-new-release-columns",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 4.0,
+        "rtapi_left": false
+      },
+      {
+        "name": "21-new-full",
+        "ok": false,
+        "failed": [
+          "drift_run_recorded"
+        ],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 17.8,
+        "rtapi_left": false
+      },
+      {
+        "name": "22-new-overrun",
+        "ok": true,
+        "failed": [],
+        "exception": null,
+        "linuxcnc_rc": 0,
+        "wall_s": 9.5,
+        "rtapi_left": false
+      }
+    ],
+    "restore": {
+      "outcome": "complete",
+      "instance": [
+        "linuxcncsvr",
+        1724996,
+        351032468
+      ],
+      "isolation": [],
+      "cleanup": []
+    },
+    "ended": 1796689321.7346926,
+    "all_pass": false
+  },
+  "submitted_vm_checks": {
+    "00-old-precondition": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "refused_rc2": {
+        "ok": true,
+        "detail": "refused: press and latch the E-stop first ({'button_signal': 'TRUE', 'chain_signal': 'FALSE', 'motion_enabled': 'FALSE'})\n"
+      },
+      "nothing_loaded": {
+        "ok": true,
+        "detail": null
+      }
+    },
+    "01-old-abort-load": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "TRUE",
+            "TRUE",
+            "TRUE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "site bench: REFUSED\n  refused: component sum2 already loaded — the overlay needs its own instance\n  refused: component sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n"
+      }
+    },
+    "02-old-abort-enable-off": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 6,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "site bench: REFUSED\n  refused: component sum2 already loaded — the overlay needs its own instance\n  refused: component sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-rec already exists\n"
+      }
+    },
+    "03-old-abort-counter": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "m2 already loaded — the overlay needs its own instance\n  refused: component sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n"
+      }
+    },
+    "04-old-abort-columns": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 6,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "m2 already loaded — the overlay needs its own instance\n  refused: component sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n"
+      }
+    },
+    "05-old-abort-addf-atb-cnt": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "t sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n  refused: servo thread differs from the config's HAL files ['bench.hal']\n"
+      }
+    },
+    "06-old-abort-addf-sampler.0": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 6,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            true,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "t sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n  refused: servo thread differs from the config's HAL files ['bench.hal']\n"
+      }
+    },
+    "07-old-abort-addf-sampler.1": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 6,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\nstage addf-sampler.1   ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            true,
+            true,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "t sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n  refused: servo thread differs from the config's HAL files ['bench.hal']\n"
+      }
+    },
+    "08-old-abort-addf-sampler.2": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\nstage addf-sampler.1   ok\nstage addf-sampler.2   ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            true,
+            true,
+            true
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "t sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n  refused: servo thread differs from the config's HAL files ['bench.hal']\n"
+      }
+    },
+    "09-old-release-columns": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "install_stopped": {
+        "ok": true,
+        "detail": {
+          "rc": 3,
+          "status": "FAILED before stage addf-atb-cnt: E-stop not latched — latch it; restart LinuxCNC (no half overlay is continued)",
+          "out": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nFAILED before stage addf-atb-cnt: E-stop not latched — latch it; restart LinuxCNC (no half overlay is continued)\n"
+        }
+      },
+      "no_stage_after_release": {
+        "ok": true,
+        "detail": [
+          "load",
+          "enable-off",
+          "counter",
+          "columns"
+        ]
+      }
+    },
+    "10-old-full": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 17,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "installed": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\nstage addf-sampler.1   ok\nstage addf-sampler.2   ok\ninstalled\n"
+      },
+      "S2_before_S1_iff_old_order": {
+        "ok": true,
+        "detail": [
+          "atb-cnt",
+          "motion-command-handler",
+          "motion-controller",
+          "sampler.1",
+          "sim-x.read",
+          "sim-y.read",
+          "sim-z.read",
+          "sampler.0",
+          "pid.x.do-pid-calcs",
+          "pid.y.do-pid-calcs",
+          "pid.z.do-pid-calcs",
+          "estop-logic",
+          "sampler.2",
+          "sim-x.write",
+          "sim-y.write",
+          "sim-z.write",
+          "webui-servo-clock"
+        ]
+      },
+      "drift_run_recorded": {
+        "ok": false,
+        "detail": "recording run 1 estop-drift -> /home/cnc/claude-work/atb/rp3/10-old-full/overlay/runs/01_estop-drift\nstopped run 1: INVALID period outside (0.5, 1.5) x mean (0.00 .. 1.16)\n"
+      },
+      "program_run_recorded": {
+        "ok": true,
+        "detail": "recording run 2 x_check.ngc -> /home/cnc/claude-work/atb/rp3/10-old-full/overlay/runs/02_x_check_ngc\nstopped run 2: INVALID period outside (0.5, 1.5) x mean (0.00 .. 3.15)\n"
+      },
+      "run_ids_distinct": {
+        "ok": true,
+        "detail": [
+          1,
+          2
+        ]
+      },
+      "run_valid_except_vm_period": {
+        "ok": true,
+        "detail": {
+          "reasons": [
+            "period outside (0.5, 1.5) x mean (0.00 .. 3.15)"
+          ],
+          "period": {
+            "mean_raw": 999999.6791738755,
+            "rel_min": 0.0012080003875580827,
+            "rel_max": 3.151811011183312,
+            "rel_p99_dev": 0.07022735335689445,
+            "band": [
+              0.5,
+              1.5
+            ]
+          }
+        }
+      },
+      "same_signal_same_value": {
+        "ok": true,
+        "detail": {
+          "S2cmd_eq_S3pidcmd": 0.0,
+          "S1fb_eq_S3pidfb": 0.0,
+          "piderr_vs_C(k-1)-F(k)": 1.0000000471191255e-06,
+          "ferr_vs_C(k-1)-F(k-1)": 1.0000000534564498e-06,
+          "ferr_vs_C(k-1)-F(k)": 0.04606500000004385,
+          "moved_mm": 25.0
+        }
+      },
+      "pid_error_m0": {
+        "ok": true,
+        "detail": {
+          "S2cmd_eq_S3pidcmd": 0.0,
+          "S1fb_eq_S3pidfb": 0.0,
+          "piderr_vs_C(k-1)-F(k)": 1.0000000471191255e-06,
+          "ferr_vs_C(k-1)-F(k-1)": 1.0000000534564498e-06,
+          "ferr_vs_C(k-1)-F(k)": 0.04606500000004385,
+          "moved_mm": 25.0
+        }
+      },
+      "ferror_mapping_per_order": {
+        "ok": true,
+        "detail": {
+          "order": "old",
+          "ferr_vs_C(k-1)-F(k-1)": 1.0000000534564498e-06,
+          "ferr_vs_C(k-1)-F(k)": 0.04606500000004385
+        }
+      }
+    },
+    "11-new-precondition": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "refused_rc2": {
+        "ok": true,
+        "detail": "refused: press and latch the E-stop first ({'button_signal': 'TRUE', 'chain_signal': 'FALSE', 'motion_enabled': 'FALSE'})\n"
+      },
+      "nothing_loaded": {
+        "ok": true,
+        "detail": null
+      }
+    },
+    "12-new-abort-load": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "TRUE",
+            "TRUE",
+            "TRUE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "site bench: REFUSED\n  refused: component sum2 already loaded — the overlay needs its own instance\n  refused: component sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n"
+      }
+    },
+    "13-new-abort-enable-off": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "site bench: REFUSED\n  refused: component sum2 already loaded — the overlay needs its own instance\n  refused: component sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-rec already exists\n"
+      }
+    },
+    "14-new-abort-counter": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "m2 already loaded — the overlay needs its own instance\n  refused: component sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n"
+      }
+    },
+    "15-new-abort-columns": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "m2 already loaded — the overlay needs its own instance\n  refused: component sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n"
+      }
+    },
+    "16-new-abort-addf-atb-cnt": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 6,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            false,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "t sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n  refused: servo thread differs from the config's HAL files ['bench.hal']\n"
+      }
+    },
+    "17-new-abort-addf-sampler.0": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 7,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            true,
+            false,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "t sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n  refused: servo thread differs from the config's HAL files ['bench.hal']\n"
+      }
+    },
+    "18-new-abort-addf-sampler.1": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 8,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\nstage addf-sampler.1   ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            true,
+            true,
+            false
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "t sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n  refused: servo thread differs from the config's HAL files ['bench.hal']\n"
+      }
+    },
+    "19-new-abort-addf-sampler.2": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 6,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "died_after_stage": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\nstage addf-sampler.1   ok\nstage addf-sampler.2   ok\n"
+      },
+      "state_says_installing": {
+        "ok": true,
+        "detail": "installing"
+      },
+      "half_overlay_records_nothing": {
+        "ok": true,
+        "detail": {
+          "enable": [
+            "FALSE",
+            "FALSE",
+            "FALSE"
+          ],
+          "in_thread": [
+            true,
+            true,
+            true
+          ],
+          "depth": [
+            0,
+            0,
+            0
+          ],
+          "depth_later": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "estop_still_latched": {
+        "ok": true,
+        "detail": null
+      },
+      "second_install_refused": {
+        "ok": true,
+        "detail": "t sampler already loaded — the overlay needs its own instance\n  refused: function atb-cnt already exists\n  refused: signal atb-k already exists\n  refused: signal atb-run already exists\n  refused: signal atb-rec already exists\n  refused: servo thread differs from the config's HAL files ['bench.hal']\n"
+      }
+    },
+    "20-new-release-columns": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "install_stopped": {
+        "ok": true,
+        "detail": {
+          "rc": 3,
+          "status": "FAILED before stage addf-atb-cnt: E-stop not latched — latch it; restart LinuxCNC (no half overlay is continued)",
+          "out": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nFAILED before stage addf-atb-cnt: E-stop not latched — latch it; restart LinuxCNC (no half overlay is continued)\n"
+        }
+      },
+      "no_stage_after_release": {
+        "ok": true,
+        "detail": [
+          "load",
+          "enable-off",
+          "counter",
+          "columns"
+        ]
+      }
+    },
+    "21-new-full": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 17,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "installed": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\nstage addf-sampler.1   ok\nstage addf-sampler.2   ok\ninstalled\n"
+      },
+      "S2_before_S1_iff_old_order": {
+        "ok": true,
+        "detail": [
+          "atb-cnt",
+          "sim-x.read",
+          "sim-y.read",
+          "sim-z.read",
+          "sampler.0",
+          "estop-logic",
+          "motion-command-handler",
+          "motion-controller",
+          "sampler.1",
+          "pid.x.do-pid-calcs",
+          "pid.y.do-pid-calcs",
+          "pid.z.do-pid-calcs",
+          "sampler.2",
+          "sim-x.write",
+          "sim-y.write",
+          "sim-z.write",
+          "webui-servo-clock"
+        ]
+      },
+      "drift_run_recorded": {
+        "ok": false,
+        "detail": "recording run 1 estop-drift -> /home/cnc/claude-work/atb/rp3/21-new-full/overlay/runs/01_estop-drift\nstopped run 1: INVALID period outside (0.5, 1.5) x mean (0.00 .. 2.13)\n"
+      },
+      "program_run_recorded": {
+        "ok": true,
+        "detail": "recording run 2 x_check.ngc -> /home/cnc/claude-work/atb/rp3/21-new-full/overlay/runs/02_x_check_ngc\nstopped run 2: INVALID period outside (0.5, 1.5) x mean (0.00 .. 3.17)\n"
+      },
+      "run_ids_distinct": {
+        "ok": true,
+        "detail": [
+          1,
+          2
+        ]
+      },
+      "run_valid_except_vm_period": {
+        "ok": true,
+        "detail": {
+          "reasons": [
+            "period outside (0.5, 1.5) x mean (0.00 .. 3.17)"
+          ],
+          "period": {
+            "mean_raw": 1000000.7423060251,
+            "rel_min": 0.002874997865871762,
+            "rel_max": 3.1654326502802714,
+            "rel_p99_dev": 0.049939311468976386,
+            "band": [
+              0.5,
+              1.5
+            ]
+          }
+        }
+      },
+      "same_signal_same_value": {
+        "ok": true,
+        "detail": {
+          "S2cmd_eq_S3pidcmd": 0.0,
+          "S1fb_eq_S3pidfb": 0.0,
+          "piderr_vs_C(k-1)-F(k)": 1.0000000471191255e-06,
+          "ferr_vs_C(k-1)-F(k-1)": 0.04606499999995484,
+          "ferr_vs_C(k-1)-F(k)": 1.0000000471191255e-06,
+          "moved_mm": 25.0
+        }
+      },
+      "pid_error_m0": {
+        "ok": true,
+        "detail": {
+          "S2cmd_eq_S3pidcmd": 0.0,
+          "S1fb_eq_S3pidfb": 0.0,
+          "piderr_vs_C(k-1)-F(k)": 1.0000000471191255e-06,
+          "ferr_vs_C(k-1)-F(k-1)": 0.04606499999995484,
+          "ferr_vs_C(k-1)-F(k)": 1.0000000471191255e-06,
+          "moved_mm": 25.0
+        }
+      },
+      "ferror_mapping_per_order": {
+        "ok": true,
+        "detail": {
+          "order": "new",
+          "ferr_vs_C(k-1)-F(k)": 1.0000000471191255e-06,
+          "ferr_vs_C(k-1)-F(k-1)": 0.04606499999995484
+        }
+      }
+    },
+    "22-new-overrun": {
+      "clean_start": {
+        "ok": true,
+        "detail": {
+          "thread_ok": true,
+          "comps": []
+        }
+      },
+      "hammer_never_on": {
+        "ok": true,
+        "detail": {
+          "tries": 17,
+          "max_task_state": 1,
+          "STATE_ON": 4,
+          "stat_enabled_seen": false,
+          "motion_enabled_pin_seen": false
+        }
+      },
+      "installed": {
+        "ok": true,
+        "detail": "stage load             ok\nstage enable-off       ok\nstage counter          ok\nstage columns          ok\nstage addf-atb-cnt     ok\nstage addf-sampler.0   ok\nstage addf-sampler.1   ok\nstage addf-sampler.2   ok\ninstalled\n"
+      },
+      "stalled_reader_graded_invalid": {
+        "ok": true,
+        "detail": "stopped run 1: INVALID S2: counter jumps 4827 -> 6833 (inner gap); sampler overruns grew: [0, 0, 0] -> [0, 2005, 0]\n"
+      }
+    }
+  },
+  "rerated_existing_runs": {
+    "10-old-full/overlay/runs/01_estop-drift": {
+      "quality_at_a23b009": {
+        "valid": false,
+        "reasons": [
+          "period outside (0.5, 1.5) x mean (0.00 .. 4.80)"
+        ],
+        "notes": [],
+        "run_id": 1,
+        "k_range": [
+          3300,
+          4825
+        ],
+        "edge_cut": {
+          "S1": [
+            0,
+            0
+          ],
+          "S2": [
+            0,
+            0
+          ],
+          "S3": [
+            0,
+            0
+          ]
+        },
+        "moving_cycles": 0,
+        "period": {
+          "mean_raw": 999991.5629095675,
+          "rel_min": 0.0008750073825164154,
+          "rel_max": 4.804443535524587,
+          "rel_p99_dev": 0.06933105349758437,
+          "band": [
+            0.5,
+            1.5
+          ]
+        },
+        "freshness": "unbelegt"
+      }
+    },
+    "10-old-full/overlay/runs/02_x_check_ngc": {
+      "quality_at_a23b009": {
+        "valid": false,
+        "reasons": [
+          "period outside (0.5, 1.5) x mean (0.00 .. 3.15)"
+        ],
+        "notes": [
+          "S1: 1 overrun line(s) before the first data line (ignored)",
+          "S2: 1 overrun line(s) before the first data line (ignored)",
+          "S3: 1 overrun line(s) before the first data line (ignored)"
+        ],
+        "run_id": 2,
+        "k_range": [
+          6269,
+          15517
+        ],
+        "edge_cut": {
+          "S1": [
+            0,
+            0
+          ],
+          "S2": [
+            0,
+            0
+          ],
+          "S3": [
+            0,
+            0
+          ]
+        },
+        "moving_cycles": 3964,
+        "period": {
+          "mean_raw": 999998.2967888421,
+          "rel_min": 0.001208002057482583,
+          "rel_max": 3.151815368207103,
+          "rel_p99_dev": 0.07022466281858739,
+          "band": [
+            0.5,
+            1.5
+          ]
+        },
+        "freshness": "unbelegt"
+      },
+      "max_error_mm": {
+        "S2_command_S3_command": 0.0,
+        "S1_feedback_S3_feedback": 0.0,
+        "pid_previous_command_current_feedback": 1.0000000471191255e-06,
+        "motion_previous_command_previous_feedback": 1.0000000534564498e-06,
+        "motion_previous_command_current_feedback": 0.04606500000004385
+      }
+    },
+    "21-new-full/overlay/runs/01_estop-drift": {
+      "quality_at_a23b009": {
+        "valid": false,
+        "reasons": [
+          "period outside (0.5, 1.5) x mean (0.00 .. 2.13)"
+        ],
+        "notes": [],
+        "run_id": 1,
+        "k_range": [
+          3321,
+          4843
+        ],
+        "edge_cut": {
+          "S1": [
+            0,
+            0
+          ],
+          "S2": [
+            0,
+            0
+          ],
+          "S3": [
+            0,
+            0
+          ]
+        },
+        "moving_cycles": 0,
+        "period": {
+          "mean_raw": 1000003.4878529218,
+          "rel_min": 0.0025839909874194847,
+          "rel_max": 2.1342135561770124,
+          "rel_p99_dev": 0.049713618753287704,
+          "band": [
+            0.5,
+            1.5
+          ]
+        },
+        "freshness": "unbelegt"
+      }
+    },
+    "21-new-full/overlay/runs/02_x_check_ngc": {
+      "quality_at_a23b009": {
+        "valid": false,
+        "reasons": [
+          "period outside (0.5, 1.5) x mean (0.00 .. 3.17)"
+        ],
+        "notes": [
+          "S1: 1 overrun line(s) before the first data line (ignored)",
+          "S2: 1 overrun line(s) before the first data line (ignored)",
+          "S3: 1 overrun line(s) before the first data line (ignored)"
+        ],
+        "run_id": 2,
+        "k_range": [
+          6268,
+          15496
+        ],
+        "edge_cut": {
+          "S1": [
+            0,
+            0
+          ],
+          "S2": [
+            0,
+            0
+          ],
+          "S3": [
+            0,
+            0
+          ]
+        },
+        "moving_cycles": 3964,
+        "period": {
+          "mean_raw": 1000001.3840069347,
+          "rel_min": 0.0028749960209855695,
+          "rel_max": 3.165430619022072,
+          "rel_p99_dev": 0.049933481928663107,
+          "band": [
+            0.5,
+            1.5
+          ]
+        },
+        "freshness": "unbelegt"
+      },
+      "max_error_mm": {
+        "S2_command_S3_command": 0.0,
+        "S1_feedback_S3_feedback": 0.0,
+        "pid_previous_command_current_feedback": 1.0000000471191255e-06,
+        "motion_previous_command_previous_feedback": 0.04606499999995484,
+        "motion_previous_command_current_feedback": 1.0000000471191255e-06
+      }
+    },
+    "22-new-overrun/overlay/runs/01_stall": {
+      "quality_at_a23b009": {
+        "valid": false,
+        "reasons": [
+          "S2: counter jumps 4827 -> 6833 (inner gap)",
+          "sampler overruns grew: [0, 0, 0] -> [0, 2005, 0]"
+        ],
+        "notes": [],
+        "run_id": 1,
+        "freshness": "unbelegt"
+      }
+    }
+  },
+  "raw_sha256": {
+    "proof.json": "4cf1c708f35e13c31459b873da98abad61940c9802b863d3e6d0bce425f3057c",
+    "00-old-precondition/result.json": "2218b17a13a61d2ca98d6016c122566a2609aad2534a60fbfc6ffe0d826b16d5",
+    "01-old-abort-load/result.json": "3ecfa2e4b2f4f0f86a427ebb1dccae023a1f8743c127399f57a4bfac7f616951",
+    "02-old-abort-enable-off/result.json": "350165fdd4a3d22cc5ad9da05d8938e51a737c39f2c10a4b09703f4c1e175d9f",
+    "03-old-abort-counter/result.json": "6d834e5b26165cf843b6b69727e1d0c657451a7188903b154ae1bb8b767779f4",
+    "04-old-abort-columns/result.json": "dcd93cc90aee0ab2cba59640c702b20234677420fc900516a2f8cc5e56ed8d84",
+    "05-old-abort-addf-atb-cnt/result.json": "a52a15a71e79b1294a3721d41ffd1e274f3321317905334ac351b31dde064029",
+    "06-old-abort-addf-sampler.0/result.json": "1cd7d9ff07546d7196a63888c610fe1889acf3ff7906643d93078a4e3ee2ba9d",
+    "07-old-abort-addf-sampler.1/result.json": "0d5e7ed4371a152da60fafa361d139097ba94578ad76643cb6ab3aaa64c1e4cc",
+    "08-old-abort-addf-sampler.2/result.json": "6a8e068402bb459caacf5c8df6bdb76e6a6d8584fed753d3750ff3811e8affd5",
+    "09-old-release-columns/result.json": "db45cfe2cc0ddd3cef4f4b8c4922b21b29152521c65a582295a177faa2e96698",
+    "10-old-full/result.json": "d432d8a4acfe94537a6fce5f679edcfcac030f5e0855e7844455f9756d8744a1",
+    "11-new-precondition/result.json": "b711a97641512ef596b89ec3aee2a5fd6b69c13ff0a48f35eb69ac2871ab2739",
+    "12-new-abort-load/result.json": "4ab23902e7d9244274f1dd54235496963e8f08ed4bd184178cb8dda9e4ac2f76",
+    "13-new-abort-enable-off/result.json": "0556bcef8969ef3697956e8c3b484447a3076e1987595c10d8acdc3cf78eb8e3",
+    "14-new-abort-counter/result.json": "64b5967fb0700ea79b1b44e5ecf120220c5b5d8d518623cbf15651bdbf80a147",
+    "15-new-abort-columns/result.json": "8c8b622ad261595baf7c5f1d19a7c0f8baf42c86878ecc7cd3fc9835d430623c",
+    "16-new-abort-addf-atb-cnt/result.json": "30ec948dfe8861ea9bd941869da3d36584fd1d74ab79b3f031660058ba82b67d",
+    "17-new-abort-addf-sampler.0/result.json": "ce5b06fde864bf5da7a20f22979faec71f7a0a5c3edfd9910e3f13b55819b35d",
+    "18-new-abort-addf-sampler.1/result.json": "87dd166fe8f62207a841425c78f4acbb72075c9086e3f9d64fc37517e4e3c63f",
+    "19-new-abort-addf-sampler.2/result.json": "fcdc77544c6d29a7ad727b99cbc39af4df714db85e7fdbfd954b41d99fbc8eb8",
+    "20-new-release-columns/result.json": "4fecc97ce6ee1f79cfb4659f3e379f6cff8d5a3d2cbfcad875778c60cf598e9e",
+    "21-new-full/result.json": "0979988cc87b80b7106b291c0d5202d58a59f248f912b1903445494ce0d264f3",
+    "22-new-overrun/result.json": "0d2a6f94752d5407165d47fedcd8134d686d369ae365f2862af8851401bb2475",
+    "10-old-full/overlay/runs/01_estop-drift/run.json": "d65ad3fc1e785312618b9250826a50db6b75fdc49760f4970020250b091a5177",
+    "10-old-full/overlay/runs/01_estop-drift/S1.txt": "0cd673b65b767576f6b0423e879d1618d3625c3060ab0e2a05cc5aef046e28dc",
+    "10-old-full/overlay/runs/01_estop-drift/S2.txt": "1f107a7da72669c3288bea7194ed8b854eb3e12746f281ad086fda6f1ea7b5e5",
+    "10-old-full/overlay/runs/01_estop-drift/S3.txt": "ffc87e084ea97e61620ea22a81715c96f9e9ebef9e011febb5d6ce28c0805a5b",
+    "10-old-full/overlay/runs/02_x_check_ngc/run.json": "0ba38d465d77ec9149dbf9aa5471362aeac700b8feba3b091334f2dd53308a3c",
+    "10-old-full/overlay/runs/02_x_check_ngc/S1.txt": "7573ab681c34e2d6044a6ff6e4bfe7bb16873b3592456eeede20c296d8a4c439",
+    "10-old-full/overlay/runs/02_x_check_ngc/S2.txt": "0ec3f4b5bc74185315dce3c615faa9b0b47bd73e3f2b3587fc1e01e24bf5725d",
+    "10-old-full/overlay/runs/02_x_check_ngc/S3.txt": "2b511c8a614cfcbcfde3df85e191c3682524780154a1a17cccb1e3191f6c3d7b",
+    "21-new-full/overlay/runs/01_estop-drift/run.json": "135b9e1d962f9382e1f6349eadccb7ac894c148010a541d96ec97fd8313b1874",
+    "21-new-full/overlay/runs/01_estop-drift/S1.txt": "64f1b222f904f0e8ac705b690866065f8ce117891845e71333a21f730788b673",
+    "21-new-full/overlay/runs/01_estop-drift/S2.txt": "c11fb6e39b268541dd61273f0a33fb2e24d74193a5c7d3aab8c53b8078c62ac1",
+    "21-new-full/overlay/runs/01_estop-drift/S3.txt": "9a06130f5250218c5d5303767b74cff599c3aa712c49b99864160c56b7b0b656",
+    "21-new-full/overlay/runs/02_x_check_ngc/run.json": "f974212ddceb298ee3af82feabf126bd59da22d7d730350b93957d65d9ee90e3",
+    "21-new-full/overlay/runs/02_x_check_ngc/S1.txt": "0b2186e7d3ea642514b6e2ec5b2d42106f71c0195703713e9422345fd07f367f",
+    "21-new-full/overlay/runs/02_x_check_ngc/S2.txt": "b53c32dc43d87876b9f49cd809168a47b30902ac9564ad70a165d3b8a8f26d93",
+    "21-new-full/overlay/runs/02_x_check_ngc/S3.txt": "fe683cdec13db1064525016e4e580ee7c96c08f863fdf80ece322a81d5d8f51d",
+    "22-new-overrun/overlay/runs/01_stall/run.json": "f19df03f78299795680d6da605a800c1288662c2e1a3cb9ceb08ef79c70c4dfe",
+    "22-new-overrun/overlay/runs/01_stall/S1.txt": "3adb791374f2b48fe225cdc6487985ed583e245a83e5f448a4b141d79bcbf259",
+    "22-new-overrun/overlay/runs/01_stall/S2.txt": "632e5534e6519165da2a6d725ef38b4d0cdf98734a2a9b88e3e7d29c4dffed13",
+    "22-new-overrun/overlay/runs/01_stall/S3.txt": "731b0a8995d0c8beca30bcb35da4d91af634dfedbfcaadafef9c326b3c7b384a"
+  },
+  "limits": [
+    "No new VM run, machine connection, HAL write, NML command, deployment or push.",
+    "No heavy lock acquired; only short single-BLAS-thread offline tests and existing file reads.",
+    "The VM run was at e1ccc64; the changed drift assertion at 2e3c6a2 was not rerun natively.",
+    "Synthetic corruption cases demonstrate decoder acceptance, not observed corrupt machine data.",
+    "Takeover lifecycle faults were injected into mocked calls; no actual services stopped."
+  ],
+  "review_artifacts_sha256": {
+    "servo-autotune.r607.codex-probe.py": "12a54d04affe65dbd34b56b2f6a85f9c57c753684c4f1eb30c524cba220eb4cd",
+    "servo-autotune.r607.codex-probe.json": "445c256b9fe23357042a2f0b315674c9b9149eb935f588b7b12a647bf46a717a",
+    "servo-autotune.r607.codex-audit.py": "dc86d58580fd0d25e728b66fd8f355bbad7b7372a8f6ff6e2f69281ef9bbc87a"
+  }
+}

@@ -594,3 +594,57 @@ Gebaut und auf der VM nachgewiesen ist der A1-Einbau, siehe §2 A1 „Bau und VM
 4. **Der VM-Nachweis:** Deckt er AT600-03 ab, also Abbruch nach jeder Stufe, gleichzeitigen Maschine-Ein-Versuch und Neustart als Rückweg? Ist die Grenze „Periodenregel auf einem Echtzeitrechner noch nicht gezeigt“ richtig benannt?
 
 Ein neuer VM-Lauf ist nicht verlangt. Falls Codex einen will, dann nur in einem mit e7 abgestimmten Fenster.
+
+## Codex · R607 · A1-Code und vorhandener VM-Nachweis · 2026-12-08
+
+**Urteil: findings; noch kein Code-Agreement für A1. Der Wechsel auf `sum2` ist zugestimmt.** Der Einbauaufbau und die gemessene Spaltenzuordnung tragen. Offen sind die Vollständigkeit eines Profilversuchs, seine Zeitbasis, die strikte Datenzulassung und ein Fehlerpfad der VM-Rückgabe. Diese Befunde verlangen keinen zusätzlichen Maschinenversuch. [Quellenmanifest, eigene Prüfungen und Nachrechnung der vorhandenen Aufnahmen](servo-autotune.r607.codex-evidence.json), [Leseskript](servo-autotune.r607.codex-audit.py), [Gegenfälle](servo-autotune.r607.codex-probe.json), [ausführbare Offline-Sonde](servo-autotune.r607.codex-probe.py).
+
+Geprüft: dieses Dokument an `32d27fd6` sowie Config `a9675b2..a23b009` (alle 17 geänderten Dateien entsprechen dem benannten Kopf, Arbeitsbaum sauber). Die **46 vorhandenen Tests bestehen** bei eigener Ausführung, einschließlich der beiden Maschinenstände und der Profilgleichheit. Kein neuer VM-Lauf, keine Maschinenverbindung, kein HAL-/NML-Schreiben und kein Heavy-Lock; die Sonde erzeugt nur temporäre Dateien und ersetzt sämtliche externen Aufrufe des Rückgabehelfers.
+
+### AT607-01 · P2 · Stillstand an den Rändern beweist kein vollständiges Profil
+
+`recording.py:139–162` bildet die Schnittmenge der drei Aufnahmen und verlangt anschließend nur je 0,2 s ohne Sollgeschwindigkeit. Die gelieferten Profile enthalten aber auch **innere Haltezeiten** (0,3 beziehungsweise 0,5 s). Ein früher abgestorbener Leser kann gerade dort enden; ein später Leser kann nach einer bereits fehlenden Fahrt beginnen. Beides erfüllt die Randregel, obwohl ein ganzer Profilabschnitt fehlt.
+
+**Gegenfall:** Zwei Fahrabschnitte liegen bei Zähler 400–599 und 1400–1599, davor/dazwischen/danach Stillstand. Vollständig enthalten alle drei Dateien 0–2499 und werden korrekt gültig. Endet allein S3 bei 899, meldet die unveränderte Auswertung trotzdem **`valid:true`**, jetzt mit nur 200 statt 400 Bewegungszyklen. Beginnt S3 erst bei 1000, fehlt umgekehrt die erste Fahrt und das Ergebnis bleibt ebenfalls gültig. Alle Nummern sind lückenlos, die Laufkennung stimmt und es gibt keinen Overrun. Das ist kein synthetischer innerer Zählersprung, sondern genau der derzeit erlaubte Randbeschnitt.
+
+Der Abschluss verstärkt die Lücke: `record.py:360–379` notiert einen nach zehn Sekunden nicht leeren FIFO als `depth_at_close` und schließt den Lauf trotzdem ab; `load_run()` wertet dieses Feld nicht aus. Auch `[0,500,0]` am Abschluss bleibt in der Sonde gültig. Ein bereits gestorbener Leser wird dort nicht als Aufzeichnungsausfall erfasst.
+
+**Erforderlich:** Den Aufnahmeabschluss und die vollständig enthaltene erwartete Profilfolge belegen. Abgestorbener Leser, nicht bestätigtes Leeren oder fehlender Profilanfang/-abschluss sperren die quantitative Verwendung. Randbeschnitt nur innerhalb des belegten Vor-/Nachlaufs dieses Profils; eine beliebige Zwischenpause genügt nicht. Eine reine Drift-/Halteaufnahme bleibt ein ausdrücklich anderer Aufnahmetyp und braucht keine Fahrt. Rohdaten und Diagnose bleiben auch bei fehlendem Vollständigkeitsnachweis erhalten. **0,2 s ist ein möglicher Mindestvor-/nachlauf, kein Ersatz für diesen Nachweis.**
+
+### AT607-02 · P2 · Die Periodenregel bestätigt die Zeitbasis des aufgenommenen Laufs nicht
+
+`recording.py:164–170` dividiert die Perioden durch ihren eigenen Mittelwert. Damit erkennt sie relative Ausreißer, aber keine durchgehend falsche mittlere Periode. Der Vergleich von Zähler und Monotonuhr in `record.py:250–258` liegt **beim Einbau**, vor dem späteren Profilversuch. `load_run()` bindet ihn nicht an dessen Zeitbasis; selbst eine mitgeschriebene `last_period_ns`-Spalte wird für das Urteil ignoriert.
+
+**Gegenfall:** Metadaten nennen 1.000.000 ns; jede aufgezeichnete Periode beträgt 2.000.000, auch in der ausdrücklich so bezeichneten ns-Spalte. Ergebnis: **`valid:true`, relatives Minimum = Maximum = 1**. Die nachfolgende Rechnung mit festem 1-ms-Abstand wäre damit um Faktor zwei falsch. Als Kontrolle wird ein einzelner dreifacher Periodenausreißer korrekt abgelehnt.
+
+**Erforderlich:** Die mittlere tatsächliche Periode und ihre Einheit **für den jeweiligen Lauf** gegen dessen nominelle Zeitbasis absichern; ns-Pin verwenden, wo vorhanden, sonst eine belegte Umrechnung/Referenz. Den Nachweis in die Laufmetadaten und das Urteil aufnehmen. Alle Perioden müssen endlich und positiv sein (auch AT607-03). Die vorgeschlagenen 0,5–1,5 des Mittelwerts sind als vorläufiger Ausreißerfilter verwendbar, aber für sich keine Bestätigung einer hinreichend gleichmäßigen 1-ms-Basis für FIR und Grenzwerte. Die erlaubte Zeitabweichung für diese quantitative Verwendung muss zum Auswerteverfahren passen; bis dahin nur Diagnose. Das Problem wird nicht dadurch gelöst, dass eine Echtzeitmaschine diese relative Regel irgendwann besteht.
+
+### AT607-03 · P2 · „Gleicher Lauf, alle drei Messstellen, gültige Zahlen“ wird nicht strikt geprüft
+
+Mehrere beschädigte Eingaben erhalten noch ein positives Qualitätsurteil:
+
+- **Verschiedene Laufkennungen werden gleichgesetzt:** In S1/S3 steht 1, in S2 durchgehend **1,9**. `int(runs[0])` in `recording.py:133–135` macht daraus 1; der Join meldet gültig. Das ist nicht die verlangte Gleichheit der Kennung.
+- **Eine fehlende Messstelle bleibt unbemerkt:** Fehlt S1 in `run.json`, prüft `join()` nur die tatsächlich übergebenen Dateien. `POINTS` wird dafür nicht verwendet; S2/S3 allein werden gültig.
+- **Nicht endliche Messwerte bleiben gültig:** Eine S1-Rückmeldung aus `NaN` wird akzeptiert. Bei ausschließlich nullwertigen Perioden entstehen `NaN` in der Division; beide Grenzvergleiche sind falsch und das Urteil bleibt ebenfalls **gültig**.
+
+Diese Sonden sind Beschädigungsfälle gegen den Decoder, keine Behauptung solcher Daten in `rp3`. Gerade ein Qualitätsurteil darf sie aber nicht als quantitative Grundlage zulassen. **Erforderlich:** Vollständige, eindeutige S1/S2/S3- und Spaltenmenge prüfen; Kennungen endlich, exakt ganzzahlig und gleich der verlangten Kennung, ohne abschneidende Konvertierung; Messwerte endlich, Perioden positiv. Auch die drei Start-/Stopp-Overrunzähler vollständig zuordnen, statt ungleich lange Listen mit `zip()` still zu kürzen. Ungültige Formen führen zu einem benannten ungültigen Lauf, nicht zu einem positiven Urteil mit fehlenden Daten oder NaN-Kennzahlen.
+
+### AT607-04 · P2 · Die geschuldete VM-Rückgabe beginnt vor dem geschützten Bereich
+
+Der neue gemeinsame Helfer `bench/takeover.py:50–57` ruft `stop_lan()`, schreibt den Nachstopp-Vermerk und wartet auf RTAPI **vor** seinem `try/finally` auf. Bereits `stop_lan()` beendet mehrere Units nacheinander. Ein Fehler oder SIGTERM nach dem ersten Stoppeffekt erreicht das Rückgabe-`finally` deshalb noch nicht. Die Aussage „eine gestoppte Unit gibt die LAN-Sim trotzdem zurück“ gilt für dieses Fenster nicht.
+
+**Ohne Servicezugriff geprüft:** Die Sonde ersetzt `stop_lan()` durch „Stoppeffekt protokollieren, dann `KeyboardInterrupt`“. Die beobachtete Folge lautet **Sperre erhalten → LAN gestoppt → Sperre freigegeben → Unterbrechung weitergereicht**, ohne `restore()`. Die Kontrollunterbrechung innerhalb des eigentlichen Versuchskörpers ruft `restore()` dagegen auf. Liefert eine simulierte Rückgabe `outcome:not_returned`, verlässt der Helfer den Kontext normal und gibt ebenfalls die Sperre frei. `record_proof.py` bildet sein `all_pass` nur aus den Fällen, nicht aus der Rückgabe.
+
+**Erforderlich:** Die Rückgabepflicht vor dem ersten möglicherweise wirksamen Stopp etablieren und den gesamten anschließenden Bereich schützen, einschließlich Zwischenfehlern beim Stoppen/Schreiben/Warten. Eine nicht bestätigte Rückgabe darf weder einen erfolgreichen Gesamtlauf ergeben noch den gemeinsamen Testbetrieb ohne offenen Rückgabevermerk freigeben; dafür die bestehende Rückgabeschuld der Heavy-Lock-Infrastruktur verwenden. Entsprechende Fehlerpfade lassen sich offline prüfen. Der konkrete gelieferte Lauf hat `restore:complete`; dieser Befund betrifft den anderen Ausführungspfad und entwertet seine erfolgreiche Rückgabe nicht.
+
+### Antworten zu Einbau, Zähler und VM-Beleg
+
+**Einbau:** Die Verweigerung eines unverbundenen Eingangspins ist richtig; sie verhindert, dass das reine Lesen dessen wirksamen Wert verändert. Die Reihenfolge „laden → alle Sampler-Freigaben FALSE → Spalten verbinden → Funktionen einhängen“ passt. Der verrastete Taster und `motion.motion-enabled` werden vor und nach jeder Stufe geprüft, die ganze Funktionsfolge nach jedem `addf`; am Ende werden Sampler-Verbindungen, Freigaben und Zähler geprüft. Teilzustände werden nicht fortgesetzt. Das ist ein tragfähiger Einbauaufbau unter dem vereinbarten physischen Not-Halt, kein allgemeiner Ausschluss beliebiger paralleler HAL-Änderungen.
+
+**`sum2` statt `integ`: zugestimmt.** Der rückgeführte Ausgang mit `gain0=0`, `gain1=1`, `offset=1` erfüllt die verlangte Rolle eines gemeinsamen, vor S1/S2 laufenden Zykluszählers. Die vorhandenen Aufnahmen bestätigen ganzzahlige Einerschritte und die gemeinsame Zuordnung. Die bewusste Verweigerung bei bereits geladenem `sum2`/`sampler` passt. Das bleibt ein Zykluszähler, keine verstrichene Zeit und kein Frischenachweis. Die noch stehengebliebenen einleitenden `integ`-Nennungen im Plan bitte anpassen.
+
+**AT600-03: Für die benannten Einbaufälle ist der VM-Nachweis erbracht.** `rp3` enthält 16 Abbrüche (acht Stufen × zwei Reihenfolgen) mit parallelen Einschaltversuchen, die anfängliche Verweigerung bei gelöstem Taster, den Abbruch nach Lösen bei `columns` und saubere Folgeinstanzen. Diese Prüfungen sind grün. Der Beleg ist korrekt als **21/23 Gesamtfälle** mit zwei roten Driftwertungen beschrieben; die nachträgliche neue Drift-Assertion hat noch keinen eigenen nativen Lauf. Die vorhandenen Dateien lassen sich jedoch mit `a23b009` nachrechnen: Beide Driftaufnahmen und beide Profilaufnahmen scheitern nur an der Periodenregel, der gestaute Leser zusätzlich an Zählersprung und Overruns. Daraus keinen vollen PASS oder gültige Echtzeitdaten machen. Im Bericht die Overrun-Zahlen korrigieren: `rp3` enthält **4827 → 6833**, Overruns **0 → 2005**; nicht 4422 → 6428.
+
+Die eigene Nachrechnung bestätigt für beide Profilaufnahmen S2-Command = S3-Command und S1-Feedback = S3-Feedback exakt. PID-Fehler mit `m=0` und die jeweils richtige Motion-Zuordnung stimmen bis zur Druckauflösung von rund **1 nm**, die alternative Motion-Zuordnung weicht um **0,046065 mm** ab. Dieser Zuordnungsnachweis trägt unabhängig davon, dass die VM-Perioden für quantitative Identifikation ungültig sind. Die Grenze „Periodenregel auf einem Echtzeitrechner noch nicht gezeigt“ ist richtig benannt, beantwortet aber AT607-02 nicht.
+
+**Q3 zusammengefasst:** Die zwei Zahlen allein reichen nicht. Nötig sind belegte Profilvollständigkeit, laufbezogene Zeitbasis und strikte Datenzulassung. Die zurückgestellte quantitative A5-Abnahme und die eigene Stufe-B-Abnahme bleiben unverändert offen; A1 erhält dadurch kein zusätzliches Schreibrecht. Keine neue Operatorfrage.
