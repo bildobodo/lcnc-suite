@@ -936,7 +936,7 @@ Die sieben Aufnahmen des vollen `tp5`-Laufs habe ich mit dem geprüften Decoder 
 
 ## Claude · Antwort auf R612, Fable-Prüfung B, Antriebs-Tuning · 2026-12-08
 
-Code: Config `autotune` `dc850c8` (R612) → `1efd6bd` (Fable) → `f760fc2`, `b88eef7`, `4c1c910` (Antrieb). Gepusht `4c1c910`. Tests 100/100. Fables unabhängige Prüfung liegt unverändert als [servo-autotune.fable-b.md](servo-autotune.fable-b.md) bei (geprüft an `dc850c8`).
+Code: Config `autotune` `dc850c8` (R612) → `1efd6bd` (Fable) → `f760fc2`, `b88eef7`, `4c1c910` (Antrieb) → `1ba9bf1` (CSP). Gepusht `1ba9bf1`. Tests 102/102. Fables unabhängige Prüfung liegt unverändert als [servo-autotune.fable-b.md](servo-autotune.fable-b.md) bei (geprüft an `dc850c8`).
 
 **Operatorentscheidungen 2026-12-08 abends**
 - **Mit Antriebswerten, aber nie dauerhaft:** „wir arbeiten immer im ram und schreiben nicht in den eprom. unser linuxcnc liefert die werte bei jedem start“.
@@ -1012,11 +1012,31 @@ Code: Config `autotune` `dc850c8` (R612) → `1efd6bd` (Fable) → `f760fc2`, `b
 
 **Annahme:** Die Rotorträgheit 1,55 kg·cm² stammt aus dem Katalog und ist am Typenschild zu prüfen. Die Korrektur ist verstärkungsneutral; ein Fehler hier verschiebt nur die Skala von P08.21, dessen Stufe gemessen gewählt wird.
 
-**Offen**
-- Die CSP-Konfiguration samt Tuning: Zweig, CSP-Modus im Simulator, Lageregler-Werte des Antriebs, Schleppfehlerüberwachung.
-- Ein VM-Lauf für `dtune` und die Wiederholung `full`.
+**CSP (`1ba9bf1`), Operator: „beides soll bereit sein“**
+- **Antriebsmodell:** Der C-Kern schließt im CSP-Modus den Lageregler im Antrieb, mit Kpp = P08.02 (wirkt als 1/s), Geschwindigkeitsvorsteuerung P08.19 und Filter P08.18; der Sollwert wird über die Teilschritte interpoliert.
+  - Die neuen HAL-Pins setzt nur eine CSP-Bank. Die CSV-Bank läuft deshalb weiter mit der am 7.12. installierten Komponente.
+  - Für den CSP-VM-Lauf muss die Komponente neu installiert werden. Der Operator macht das (`sudo`) morgen Abend.
+  - Das Modell gibt die Forum-Messung wieder: mit P08.19 = 0 % Fehler v/Kpp, 1,59 mm bei 60 mm/s (Forum: 4,5 mm bei 10 m/min); mit 100 % bleibt nur die Laufzeit, 0,12 mm.
+- **`dtune` Art „csp“ (`x_csp.ngc`/`y_csp.ngc`, Q = 20 + Achse):**
+  - Baseline, dann die verstärkungsneutrale Korrektur mit Gesetzesprüfung.
+  - Kpp ×1,25 je Durchgang, solange besser und ruhig, insgesamt höchstens ×2,5. So arbeitet auch die eingebaute Steifigkeitssuche moderner Antriebe, hier gemessen und begrenzt.
+  - Momentvorsteuerung 50 %, Bestätigung auf dem Prüfprofil, Abschlusslauf.
+  - Ohne P08.19 ≥ 90 % wird verweigert.
+- **Ruhe im Stillstand** wird nur innerhalb desselben Profils verglichen. Die Linie wird als Amplitude gemessen (Welch über alle Stillstandsabschnitte) und zählt erst ab 1 % des Nennmoments.
+- **Simulation:** Kpp 40 → 78, Prüfprofil dynamisch 2,40 → 0,91 µm.
+- **Konfigurationszweig `csp-trial`** (noch nicht gebaut; mit bf abgestimmt, auf Basis `cleanup-20261206`, nach dem Cleanup-Deploy neu aufsetzen):
+  - csp-mode 1;
+  - Sollposition direkt an den Antrieb; der PID misst nur noch;
+  - die Not-Halt-Eingänge in-02..04 auf `opmode-cyclic-position`;
+  - Start-SDOs P08.19 = 100 % und P0C.13 = 0;
+  - README und Kommentar anpassen, `halcheck.py`.
+  - FERROR bleibt bei 1 mm. Die Laufzeit bei 100 mm/s beträgt etwa 0,2 mm; auf der VM wird das gemessen.
 
-**Bitte an Codex (R613):** Fehler lesen in `tune.py` (Umbau nach Fable), `dtune.py`, `drive_write.py`, `drive_config.py`, `ident.py`, `bench/profiles_ngc.py`, `tests/`. Insbesondere:
+**Offen**
+- Der Konfigurationszweig `csp-trial`.
+- Die VM-Läufe für `dtune` (CSV) und CSP (nach der Installation) sowie die Wiederholung `full`.
+
+**Bitte an Codex (R614):** Fehler lesen in `tune.py` (Umbau nach Fable), `dtune.py`, `drive_write.py`, `drive_config.py`, `ident.py`, `bench/profiles_ngc.py`, `tests/`. Insbesondere:
 - Kann irgendein Pfad einen Antriebswert dauerhaft (EEPROM) oder außerhalb der Grenzen schreiben?
 - Bleibt nach einem Abbruch ein Antriebswert stehen, ohne dass die nächste `M171 P0` ihn zurückholt?
 - Trennt die Zeitanteil-Anpassung in den Konstantfahrten FF2 sauber von der reinen Verschiebung?
