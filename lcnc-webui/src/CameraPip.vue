@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { loadCameraDefaults, serverSettingsReady, settingsVersion } from "./defaults";
-import { cardGestureStarted, pipH, pipW, pipX, pipY, storeCard } from "./cameraCard";
+import { cardGestureEnded, cardGestureStarted, pipH, pipW, pipX, pipY, storeCard } from "./cameraCard";
 import { cameraStreamUrl, fetchCameraStatus } from "./lcncApi";
 import {
   decideCamera, nextRetry, pageNonce, parseCameraStatus, POLL_MS, POLL_TIMEOUT_MS, RETRY_START_MS,
@@ -304,6 +304,11 @@ const gridLines = computed(() => {
 });
 
 // ─── Drag logic ──────────────────────────────────────────────
+// The gesture under way: how to take its listeners off its element. An
+// unmount under a gesture (focus lost, then the camera function off before
+// the release) ends the listeners AND the module's gesture lock together —
+// nothing stored (Codex R613 MT-I101).
+let gestureOff: (() => void) | null = null;
 let dragStartX = 0;
 let dragStartY = 0;
 let dragOriginX = 0;
@@ -330,6 +335,11 @@ function onDragStart(e: PointerEvent) {
   // same teardown — otherwise the move/up listeners leak and the layout
   // is never persisted.
   target.addEventListener("pointercancel", onDragEnd);
+  gestureOff = () => {
+    target.removeEventListener("pointermove", onDragMove);
+    target.removeEventListener("pointerup", onDragEnd);
+    target.removeEventListener("pointercancel", onDragEnd);
+  };
 }
 
 function onDragMove(e: PointerEvent) {
@@ -351,6 +361,7 @@ function onDragEnd(e: PointerEvent) {
   target.removeEventListener("pointermove", onDragMove);
   target.removeEventListener("pointerup", onDragEnd);
   target.removeEventListener("pointercancel", onDragEnd);
+  gestureOff = null;
   storeCard();
 }
 
@@ -375,6 +386,11 @@ function onResizeStart(e: PointerEvent) {
   target.addEventListener("pointermove", onResizeMove);
   target.addEventListener("pointerup", onResizeEnd);
   target.addEventListener("pointercancel", onResizeEnd);
+  gestureOff = () => {
+    target.removeEventListener("pointermove", onResizeMove);
+    target.removeEventListener("pointerup", onResizeEnd);
+    target.removeEventListener("pointercancel", onResizeEnd);
+  };
 }
 
 function onResizeMove(e: PointerEvent) {
@@ -399,6 +415,7 @@ function onResizeEnd(e: PointerEvent) {
   target.removeEventListener("pointermove", onResizeMove);
   target.removeEventListener("pointerup", onResizeEnd);
   target.removeEventListener("pointercancel", onResizeEnd);
+  gestureOff = null;
   storeCard();
 }
 
@@ -421,6 +438,11 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (gestureOff) {                 // its owner goes: listeners and lock end together, nothing stored
+    gestureOff();
+    gestureOff = null;
+    cardGestureEnded();
+  }
   sizeObserver?.disconnect();
   window.removeEventListener("pagehide", onPageHide);
   window.removeEventListener("pageshow", onPageShow);

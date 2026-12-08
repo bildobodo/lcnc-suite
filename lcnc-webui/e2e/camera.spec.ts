@@ -681,6 +681,50 @@ for (const timing of ["before the gesture", "during a held resize"] as const) {
   });
 }
 
+// The card unmounted under a gesture (Codex R613 MT-I101, its probe made a
+// guard): focus lost ends the global press hold (inputSession: blur), the
+// camera function goes off and the card is removed before its pointerup; the
+// gesture's listeners and the module's lock must end with it, or a LATER own
+// reset is never taken. Control: the resize finished and saved before the
+// unmount. The window blur is injected (headless Chromium gives none when
+// another page comes forward) — the environment's event, never a product ref.
+for (const release of ["before the unmount", "after the unmount, focus lost"] as const) {
+  test(`camera window: a resize released ${release} leaves a later own reset working`, async ({ page }) => {
+    await openApp(page);
+    await shownAndSaved(page);
+    await ownSaveLanded(page, c => c.pipVisible === true, "dark");
+    const before = await cardBox(page);
+    const g = (await page.locator(".cameraPip .pipResize").boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 - 30, { steps: 4 });
+    await expect.poll(async () => (await cardBox(page)).h).toBe(before.h - 30);
+    if (release === "before the unmount") {
+      await page.mouse.up();
+      await ownSaveLanded(page, c => c.pipHeight === before.h - 30, "light");
+    } else {
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    }
+    await ctl({ op: "foreignSave", section: "features", data: { ...ALL_ON, camera: false } });
+    await expect(pip(page), "the function off: the card is gone").toHaveCount(0);
+    if (release !== "before the unmount") await page.mouse.up();
+    await ctl({ op: "foreignSave", section: "features", data: ALL_ON });
+    await expect(pip(page)).toBeVisible();
+    await frames(page);
+    expect((await cardBox(page)).h, "the card mounted again keeps the tab's size").toBe(before.h - 30);
+    await page.getByTitle("Settings", { exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+    await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+    await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(settings.getByText("Device reset")).toBeVisible();
+    await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, showGrid: true } });
+    await expect.poll(() => overlayLines(page), { message: "the reset's state came" }).toBeGreaterThan(2);
+    await frames(page);
+    await expect(pip(page), "the later own reset is taken: the template's card is closed").toBeHidden();
+  });
+}
+
 test("camera window: a second tab's change never moves the first tab's card; a reload takes the stored one", async ({ page, context }) => {
   await openApp(page);
   await shownAndSaved(page);

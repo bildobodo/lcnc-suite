@@ -11,7 +11,7 @@ import {
   type CameraDefaults,
 } from "./defaults";
 import {
-  cardGestureStarted, ownResetDone, ownResetSent, pipH, pipVisible, pipW, pipX, pipY, resetCameraCardForTests, storeCard,
+  cardGestureEnded, cardGestureStarted, ownResetDone, ownResetSent, pipH, pipVisible, pipW, pipX, pipY, resetCameraCardForTests, storeCard,
 } from "./cameraCard";
 
 const sent: { section: string; data: any; base: number }[] = [];
@@ -169,6 +169,24 @@ describe("this tab's own Reset This Device", () => {
     storeCard();
     await nextTick();
     expect(card(), "its end keeps the tab's card").toEqual({ x: 140, y: 20, w: 400, h: 300, visible: true });
+  });
+
+  // Codex R613 MT-I101: the card unmounted under a gesture (focus lost, the
+  // camera function off before the release): the lock ends with its owner.
+  it("a gesture whose card went away no longer blocks a later own reset; nothing of it is stored", async () => {
+    initServerDefaults({ camera: cam(100, 300) }, true, { camera: 3 }, DEVICE);
+    await nextTick();
+    cardGestureStarted();
+    pipH.value = 270;                      // the resize under way
+    cardGestureEnded();                    // its card unmounted
+    vi.advanceTimersByTime(300);
+    expect(sent, "a function switched off is no change of the card").toHaveLength(0);
+    expect(card().h, "the tab keeps what it showed").toBe(270);
+    ownResetSent();
+    ownResetDone(true);
+    updateServerCache({ camera: reset }, { camera: 4 }, DEVICE);
+    await nextTick();
+    expect(card(), "the later own reset is taken").toEqual({ x: -1, y: 20, w: 400, h: 240, visible: false });
   });
 
   it("a refused reset takes nothing, even when another tab's change came meanwhile", async () => {

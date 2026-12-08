@@ -76,6 +76,14 @@ export function cardGestureStarted(): void {
   reset = null;
 }
 
+/** The gesture's owner is gone (the card unmounted under it — focus lost,
+ *  then the camera function switched off before the release; Codex R613
+ *  MT-I101): the lock ends with it. Nothing is stored — a function switched
+ *  off is no change of the card; the tab keeps what it showed. */
+export function cardGestureEnded(): void {
+  gesture = false;
+}
+
 /** The tab changed its card (a drag or resize ended, Show / Hide / Close): it
  *  is the tab's own from now on, a pending reset take ends, and its whole
  *  state is stored for the next page load. */
