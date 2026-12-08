@@ -1,0 +1,21 @@
+[1A[2K[WebServer] (node:2066332) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 1 test using 1 worker
+
+[1A[2K(node:2066385) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2066385) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/1] [e2e] › e2e/r610-camera-stale.spec.ts:448:1 › R610: the next gesture takes the stale server reply at the already displayed revision
+[1A[2K[e2e] › e2e/r610-camera-stale.spec.ts:448:1 › R610: the next gesture takes the stale server reply at the already displayed revision
+R606_CAMERA_ORDER {"states":[{"rev":2,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":240,"pipVisible":true}},{"rev":4,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":180,"pipVisible":true}},{"rev":2,"camera":{"showCrosshair":true,"showCircle":true,"showGrid":false,"circleRadius":50,"gridSpacing":50,"overlayOpacity":0.8,"overlayColor":"#00ff00","pipX":0,"pipY":0,"pipWidth":320,"pipHeight":240,"pipVisible":true}}],"bHeight":300,"finalHeight":180,"expectedForeign":180}
+
+[1A[2KR610_STALE_BROWSER {"nextBase":3,"serverRev":4,"finalHeight":180}
+
+[1A[2K  1 passed (5.2s)

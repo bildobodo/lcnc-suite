@@ -1,0 +1,9 @@
+
+ RUN  v4.1.8 /tmp/r610-review/lcnc-webui
+
+
+ Test Files  2 passed (2)
+      Tests  35 passed (35)
+   Start at  03:53:46
+   Duration  237ms (transform 188ms, setup 0ms, import 300ms, tests 16ms, environment 0ms)
+

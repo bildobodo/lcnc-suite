@@ -1,0 +1,387 @@
+{
+  "review": "R610",
+  "verdict": "agreement",
+  "base": "d51ed88ed71a7177607061d1e8df04830d335642",
+  "head": "e2b717ce196d0d88a3765bf141b01412e85d2ce7",
+  "followup_delta": "83960bd3..e2b717ce",
+  "source_manifest": [
+    {
+      "path": "CLAUDE.md",
+      "git_blob": "0e45ec52fa1c54b5c3ec2ccbd62bcb153dc22cce",
+      "isolated_blob": "0e45ec52fa1c54b5c3ec2ccbd62bcb153dc22cce",
+      "matches": true
+    },
+    {
+      "path": "docs/architecture/frontend-modules.md",
+      "git_blob": "bd6fe545b85e04e1af4fef3e77664fdecf82f1dc",
+      "isolated_blob": "bd6fe545b85e04e1af4fef3e77664fdecf82f1dc",
+      "matches": true
+    },
+    {
+      "path": "docs/architecture/ui-patterns.md",
+      "git_blob": "6f8bd9d082474dd1ebc85018051f30045ae63135",
+      "isolated_blob": "6f8bd9d082474dd1ebc85018051f30045ae63135",
+      "matches": true
+    },
+    {
+      "path": "docs/decisions.md",
+      "git_blob": "e468cca3316764deca0ecb173ef2ef35e155b14e",
+      "isolated_blob": "e468cca3316764deca0ecb173ef2ef35e155b14e",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "git_blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "isolated_blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/soft_limit.py",
+      "git_blob": "6841fb1ac730e6ebe88721ee3fa9ade42832e7a2",
+      "isolated_blob": "6841fb1ac730e6ebe88721ee3fa9ade42832e7a2",
+      "matches": true
+    },
+    {
+      "path": "lcnc-gateway/test_sl_gateway.py",
+      "git_blob": "5dbad5d468d6ca78061a88fefb0e3a4456418c6c",
+      "isolated_blob": "5dbad5d468d6ca78061a88fefb0e3a4456418c6c",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/camera.spec.ts",
+      "git_blob": "af5d3cff2b59b98249edd0082ed0a7498d36aa03",
+      "isolated_blob": "af5d3cff2b59b98249edd0082ed0a7498d36aa03",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/ctl.ts",
+      "git_blob": "9d1bdf57b24f077f953aa49aa3348bb7882f9b3b",
+      "isolated_blob": "9d1bdf57b24f077f953aa49aa3348bb7882f9b3b",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/hold-stall-mouse.spec.ts",
+      "git_blob": "2cfa307eccda3120e2a20e1c4d0dc420ad9dbbbc",
+      "isolated_blob": "2cfa307eccda3120e2a20e1c4d0dc420ad9dbbbc",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/joint-jog.spec.ts",
+      "git_blob": "94d1e281e334633c2caf851e99be6f5d36509844",
+      "isolated_blob": "94d1e281e334633c2caf851e99be6f5d36509844",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/layout.spec.ts",
+      "git_blob": "13ff59fdf8b7436cfeb0d13d3ea55b1a25995a5d",
+      "isolated_blob": "13ff59fdf8b7436cfeb0d13d3ea55b1a25995a5d",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/mock-gateway.mjs",
+      "git_blob": "d34a2bc2ba80005c8c30272848a0c07ff980a27d",
+      "isolated_blob": "d34a2bc2ba80005c8c30272848a0c07ff980a27d",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/press-release.spec.ts",
+      "git_blob": "c32735b11ef23da387daa689953cde1ebfba271b",
+      "isolated_blob": "c32735b11ef23da387daa689953cde1ebfba271b",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/scenes.viewer.spec.ts",
+      "git_blob": "7d40061845896e013d25ced306c1798f3713cff8",
+      "isolated_blob": "7d40061845896e013d25ced306c1798f3713cff8",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/soft-limit.spec.ts",
+      "git_blob": "fa5544f31d23f9af1844d708c50aa806f5227d3e",
+      "isolated_blob": "fa5544f31d23f9af1844d708c50aa806f5227d3e",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/toolsetter.viewer.spec.ts",
+      "git_blob": "ff87d146ef9c2af9e2fe675b516f644d76016b38",
+      "isolated_blob": "ff87d146ef9c2af9e2fe675b516f644d76016b38",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/CameraPip.vue",
+      "git_blob": "94648c30231f245ab81bad5e4cde4f0982e920a4",
+      "isolated_blob": "94648c30231f245ab81bad5e4cde4f0982e920a4",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/SettingsPanel.vue",
+      "git_blob": "e1f09efbe7dc2ea5ef496475f2c1fa074229e7b6",
+      "isolated_blob": "e1f09efbe7dc2ea5ef496475f2c1fa074229e7b6",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "git_blob": "9ccfecab3560d5c735d007dab51bda5ca185bdcd",
+      "isolated_blob": "9ccfecab3560d5c735d007dab51bda5ca185bdcd",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "git_blob": "86281c384f9f63227c7c5cad0abfd6f45757b31e",
+      "isolated_blob": "86281c384f9f63227c7c5cad0abfd6f45757b31e",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/settingsDraft.test.ts",
+      "git_blob": "6ba5c6df0d0324c96446327086eca20b59418030",
+      "isolated_blob": "6ba5c6df0d0324c96446327086eca20b59418030",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewer/kins.ts",
+      "git_blob": "85ec77223ce0c4bd80946892fb6ffd6888bd62a8",
+      "isolated_blob": "85ec77223ce0c4bd80946892fb6ffd6888bd62a8",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewerLayerGroups.test.ts",
+      "git_blob": "70ceba086442b72f780a1e1118f18923b77699df",
+      "isolated_blob": "70ceba086442b72f780a1e1118f18923b77699df",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/viewerLayerGroups.ts",
+      "git_blob": "3bc63a011ba7ce4958be767ef2c25ed6359c459b",
+      "isolated_blob": "3bc63a011ba7ce4958be767ef2c25ed6359c459b",
+      "matches": true
+    },
+    {
+      "path": "scripts/inventory/atoms.web.json",
+      "git_blob": "85f40093ec65f65e936c6e570e7cd0e936f515b0",
+      "isolated_blob": "85f40093ec65f65e936c6e570e7cd0e936f515b0",
+      "matches": true
+    },
+    {
+      "path": "scripts/test_select/rules.py",
+      "git_blob": "e67f4fde92af2293a5092b29603cd1b1fde55375",
+      "isolated_blob": "e67f4fde92af2293a5092b29603cd1b1fde55375",
+      "matches": true
+    }
+  ],
+  "submitted_round_gate": {
+    "kind": "round",
+    "head": "e2b717ce196d0d88a3765bf141b01412e85d2ce7",
+    "base": "d51ed88ed71a7177607061d1e8df04830d335642",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "pending": [
+      {
+        "check": "camera-machine",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/CameraPip.vue"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/soft_limit.py"
+        ]
+      }
+    ]
+  },
+  "own_checks": [
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 16.59
+    },
+    {
+      "name": "settings-unit",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/settingsDraft.test.ts",
+        "src/viewerLayerGroups.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.52
+    },
+    {
+      "name": "camera-and-hold",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/camera.spec.ts",
+        "e2e/hold-stall-mouse.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 0,
+      "seconds": 100.55
+    },
+    {
+      "name": "camera-order",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r610-camera-order.spec.ts",
+        "e2e/r610-camera-order-control.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off",
+        "-g",
+        "R606:"
+      ],
+      "exit": 0,
+      "seconds": 7.93
+    },
+    {
+      "name": "f13-counterprobes",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r606p-latehint.spec.ts",
+        "e2e/r606p-latefire.spec.ts",
+        "e2e/r606p-latefirectl.spec.ts",
+        "e2e/r606p-stallfirst.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off",
+        "-g",
+        "fill starts at the press"
+      ],
+      "exit": 1,
+      "seconds": 20.49
+    },
+    {
+      "name": "camera-stale",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r610-camera-stale.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off",
+        "-g",
+        "R610:"
+      ],
+      "exit": 0,
+      "seconds": 5.53
+    }
+  ],
+  "counts": {
+    "settings_unit": 28,
+    "layer_unit": 7,
+    "original_camera_and_hold": 26,
+    "original_R606_camera_order_and_control": 2,
+    "additional_visible_stale_case": 1,
+    "F13_expected_red": 2,
+    "F13_positive_controls": 2
+  },
+  "MT-I98": {
+    "verdict": "closed",
+    "original_order_and_control_final_height": 180,
+    "visible_next_save": {
+      "base": 3,
+      "server_revision": 4,
+      "refused_height": 320,
+      "final_height": 180
+    },
+    "description": "The newest revision/content pair survives the intervening old frame; a later stale refusal retakes the already displayed server revision."
+  },
+  "MT-I99": {
+    "verdict": "closed",
+    "late_hint": {
+      "read_holding": false,
+      "hints_at_read": [],
+      "sends_at_read": [],
+      "hint_after_read": "Page delayed — hold again",
+      "expected": "red",
+      "actual": "red"
+    },
+    "late_fire": {
+      "read_since_ms": 534.6999999046325,
+      "sends_at_read": [],
+      "send_since_ms": 715.5,
+      "fired_after": 1,
+      "expected": "red",
+      "actual": "red"
+    },
+    "fire_control": {
+      "send_since_ms": 502,
+      "read_since_ms": 531.5000002861025,
+      "first_attempt_excused": true,
+      "second_attempt_valid": true,
+      "actual": "green"
+    },
+    "stall_control": {
+      "hint_at_read": "Page delayed — hold again",
+      "first_attempt_excused": true,
+      "second_attempt_valid": true,
+      "actual": "green"
+    },
+    "limits": "Synthetic defects in isolated spec copies; not product faults. The RAF frame stamp is not a separate wall-clock timestamp of the callback read."
+  },
+  "reproduction": [
+    "Extract git archive e2b717ce into /tmp/r610-review; copy node_modules from the submitted worktree.",
+    "Copy R606 camera-order and camera-order-control specs unchanged to e2e/r610-camera-order*.spec.ts.",
+    "Run maschinentag.r606-answer.f13probes.py against the isolated e2e directory.",
+    "Run codex-run-review.py and codex-run-stale.py through scripts/test_support/heavy_lock.py.",
+    "The visible stale spec is retained beside this audit and copied to e2e/r610-camera-stale.spec.ts."
+  ],
+  "limits": [
+    "Shared heavy lock held for every own build/browser run; both runs finished and released it.",
+    "Candidate product files not changed; probes only in isolated /tmp copy.",
+    "No machine/service actions, LAN-Sim deployment, full merge gate or merge.",
+    "Firefox not rerun independently; submitted round gate contains its PASS.",
+    "One merge gate at the agreed common head, real-gateway two-tab check and operator Mac review remain required before the planned merge.",
+    "camera-machine, perf-matrix and twp-buttons remain pending before main as in the submitted gate."
+  ],
+  "evidence_sha256": {
+    "maschinentag.r610.codex-audit.py": "266489f364c42b0458a589f856ff12fe77c49df806ace4e0e9f000ee7e0d8962",
+    "maschinentag.r610.codex-build.txt": "f359f52d1f8ee03a7263e31ff4b6e2f9ccd5ae367b33fec37e0bbe53d4b700d0",
+    "maschinentag.r610.codex-camera-and-hold.txt": "f8a2f4c9d2ce37c34bf20dadb34f7773fc42236d136208089eaf2a28bac547f1",
+    "maschinentag.r610.codex-camera-order.txt": "b27e407adc6d0f3f4e10f2ab8b890fe8382b5127624dfb63942ea3f9033f2a8d",
+    "maschinentag.r610.codex-camera-stale.spec.ts": "1f74b25753f341309089d1b2e4329851a92cc036fef481f87321988b3d40c08f",
+    "maschinentag.r610.codex-camera-stale.txt": "e92b3c9f48ee258a4add61e2cbf4b1f885ef92aa2dc63d0b70a3c020490de08a",
+    "maschinentag.r610.codex-f13-counterprobes.txt": "283fae78315645c53ff78e49382e0c0530f31dc867e23b7113c052b08e912e9c",
+    "maschinentag.r610.codex-f13-latefire.spec.ts": "e977bc78d5bd94820989fb9a56e8481d6ec64ca1f2ab8e5bcae52f6e32ac0972",
+    "maschinentag.r610.codex-f13-latefirectl.spec.ts": "a9be2c9b4c6b4190d408a030c4c57a005690c8edc3adc48726570a88cf60729f",
+    "maschinentag.r610.codex-f13-latehint.spec.ts": "c6377b730168fe92f21ee800220c1e1942180fe2a0c4b299aa1d6b3335662956",
+    "maschinentag.r610.codex-f13-stallfirst.spec.ts": "41db08ef53a19f9c99c191f9bc3637df69df9f41785b0bd76326beec1386411e",
+    "maschinentag.r610.codex-run-review.py": "80744546a445842f324896e08fbdc61015261af4e7f847e817781e8f88c0d4ad",
+    "maschinentag.r610.codex-run-stale.py": "08d1ce8e103d1d6692f8717ad76bae42a8fb84d7cb01e4f03d2d7678c3e7580f",
+    "maschinentag.r610.codex-settings-unit.txt": "3e9f7bc0bf7ffdfb731a22343dfbd2c1280b5e42bd6fb878ee140d5017787956"
+  },
+  "reused_probe_sources_sha256": {
+    "maschinentag.r606.codex-camera-order.spec.ts": "636339d2ac3eb2154acd40a2218d3d1ef33dcf9db5692ae2ea09167d6b8d1716",
+    "maschinentag.r606.codex-camera-order-control.spec.ts": "33132b7d80225cdd9a855489d8f8fbdf77a10bb806de7ba3526dee93eabdf701",
+    "maschinentag.r606-answer.f13probes.py": "152b260a9505260f6395603d4589ae5df9c1df8684932d8e399f68d350831eec",
+    "maschinentag.r606-answer.round-gate-2.json": "a88b7bac75a4836244d523b623135c1ffadf2b3c234f85e4a4053f7aca3db56f"
+  }
+}

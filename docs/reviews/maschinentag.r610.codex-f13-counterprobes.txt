@@ -1,0 +1,110 @@
+[1A[2K[WebServer] (node:2065122) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 4 tests using 1 worker
+
+[1A[2K(node:2065172) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2065172) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/4] [e2e] › e2e/r606p-latefire.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[1A[2K[e2e] › e2e/r606p-latefire.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE attempt 1 sends [715.5]
+
+[1A[2K  1) [e2e] › e2e/r606p-latefire.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+
+    Error: the hold was gone at the read without a proven end (stalled or fired): [{"press":2389.4000000953674,"blockEnd":100,"since":534.6999999046325,"holding":false,"hintsAtRead":[],"sentAtRead":[],"current":null,"startOffset":null,"duration":null,"hintsAfter":[],"firedAfter":1}]
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      324 |     const sends = r.sentAtRead ?? [];
+      325 |     const firedBefore = sends.length === 1 && sends[0]! >= HOLD_FIRE_MS - 10;
+    > 326 |     expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
+          |                                                                                                                                       ^
+      327 |     expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
+      328 |   }
+      329 |   console.log(`hold-stall-mouse F13: ${JSON.stringify(tried)}`);
+        at /tmp/r610-review/lcnc-webui/e2e/r606p-latefire.spec.ts:326:135
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r606p-latefire-mouse-the-f-1badc-e-hold-s-true-progress-F13--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r606p-latefire-mouse-the-f-1badc-e-hold-s-true-progress-F13--e2e/error-context.md
+
+
+[1A[2K(node:2065387) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2065387) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[2/4] [e2e] › e2e/r606p-latefirectl.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[1A[2K[e2e] › e2e/r606p-latefirectl.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE attempt 1 sends [502]
+
+[1A[2KPROBE attempt 2 sends []
+
+[1A[2Khold-stall-mouse F13: [{"press":2474.7999997138977,"blockEnd":100,"since":531.5000002861025,"holding":false,"hintsAtRead":[],"sentAtRead":[502],"current":null,"startOffset":null,"duration":null,"hintsAfter":[],"firedAfter":1},{"press":1013.7000002861023,"blockEnd":100,"since":114.49999971389775,"holding":true,"hintsAtRead":[],"sentAtRead":[],"current":116.4999997138978,"startOffset":-2,"duration":500,"hintsAfter":["Hold to activate"],"firedAfter":0}]
+
+[1A[2K[3/4] [e2e] › e2e/r606p-latehint.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[1A[2K[e2e] › e2e/r606p-latehint.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE late stall shown after the read
+
+[1A[2KPROBE attempt 1 sends []
+
+[1A[2K  2) [e2e] › e2e/r606p-latehint.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+
+    Error: the hold was gone at the read without a proven end (stalled or fired): [{"press":2372.8999996185303,"blockEnd":100,"since":88.80000038146954,"holding":false,"hintsAtRead":[],"sentAtRead":[],"current":null,"startOffset":null,"duration":null,"hintsAfter":["Page delayed — hold again"],"firedAfter":0}]
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      317 |     const sends = r.sentAtRead ?? [];
+      318 |     const firedBefore = sends.length === 1 && sends[0]! >= HOLD_FIRE_MS - 10;
+    > 319 |     expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
+          |                                                                                                                                       ^
+      320 |     expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
+      321 |   }
+      322 |   console.log(`hold-stall-mouse F13: ${JSON.stringify(tried)}`);
+        at /tmp/r610-review/lcnc-webui/e2e/r606p-latehint.spec.ts:319:135
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r606p-latehint-mouse-the-f-e745f-e-hold-s-true-progress-F13--e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r606p-latehint-mouse-the-f-e745f-e-hold-s-true-progress-F13--e2e/error-context.md
+
+
+[1A[2K(node:2065693) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:2065693) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[4/4] [e2e] › e2e/r606p-stallfirst.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+[1A[2K[e2e] › e2e/r606p-stallfirst.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)
+PROBE attempt 1 sends []
+
+[1A[2KPROBE attempt 2 sends []
+
+[1A[2Khold-stall-mouse F13: [{"press":2518.4000000953674,"blockEnd":100,"since":398.49999990463266,"holding":false,"hintsAtRead":["Page delayed — hold again"],"sentAtRead":[],"current":null,"startOffset":null,"duration":null,"hintsAfter":["Page delayed — hold again"],"firedAfter":0},{"press":1055.6000003814697,"blockEnd":100,"since":98.49999961853018,"holding":true,"hintsAtRead":[],"sentAtRead":[],"current":100.09999999999985,"startOffset":-1.6000003814697266,"duration":500,"hintsAfter":["Hold to activate"],"firedAfter":0}]
+
+[1A[2K  2 failed
+    [e2e] › e2e/r606p-latefire.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+    [e2e] › e2e/r606p-latehint.spec.ts:249:1 › mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13) 
+  2 passed (20.1s)

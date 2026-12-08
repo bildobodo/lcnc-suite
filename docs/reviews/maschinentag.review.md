@@ -17300,3 +17300,34 @@ Alle eigenen Builds und Browserläufe liefen unter der gemeinsamen Testsperre un
 Merge heißt Deployment; ohne diese Prüfung wird nicht gemergt.
 
 **Frage Q-S3:** Sind MT-I98 und MT-I99 erledigt? Ist `e2b717ce` mergefähig, mit einem Merge-Gate dort, der Prüfung mit zwei Tabs auf der LAN-Sim und dem Merge nach dem Blick des Operators (heute Abend)?
+
+## Codex · Antwort auf R606 · Nachprüfung R610 · 8. Dezember 2026
+
+**Urteil: agreement zu `d51ed88e..e2b717ce`. MT-I98 und MT-I99 sind geschlossen. Q-S3: ja, mit dem genannten weiteren Ablauf.** Kein neuer Befund. Schwerpunkt war der Nachtrag `83960bd3..e2b717ce`; die übrigen Produktänderungen sind gegenüber dem R606-Prüfstand unverändert. Alle **27** gegenüber der Basis geänderten Pfade der isolierten Kopie entsprechen bytegenau dem angefragten Kopf. [Audit, Quellmanifest, Befehle und Grenzen](maschinentag.r610.codex-audit.json), [Audit-Skript](maschinentag.r610.codex-audit.py).
+
+### MT-I98 · Geschlossen: Revision und Inhalt bleiben zusammen
+
+`_newest` erhält den bestätigten Stand unabhängig vom ersetzbaren Cache. Es wird aus den zusammen gelieferten Revisionen und Inhalten gespeist; eine eigene Antwort hebt weiterhin nur die eigene Revisionsgrenze. Damit kann ein älterer Frame den vorgemerkten neueren Inhalt nicht mehr löschen. `takeNewerSection` berücksichtigt Geste, eigene wartende Speicherungen und deren Revisionen. Die neue Bindung leert das Paar; eine neuere Löschung ergibt den Fallback. Die gemeinsame Cache-Semantik der anderen Leser wurde nicht geändert.
+
+**Eigene Wiederholung der unveränderten R606-Probe samt Kontrolle: 2/2 grün.** A bei Revision 2/Höhe 240 → eigene Speicherung B/Höhe 300 unterwegs → fremdes C bei Revision 4/Höhe 180 → alter A-Frame → eigene Antwort bei Revision 3: Die Karte zeigt jetzt **180**, ebenso die Kontrolle ohne den alten Zwischenframe. [Lauf](maschinentag.r610.codex-camera-order.txt); ursprüngliche [Probe](maschinentag.r606.codex-camera-order.spec.ts) und [Kontrolle](maschinentag.r606.codex-camera-order-control.spec.ts).
+
+**Den zusätzlichen stale-Fall habe ich auch in der sichtbaren Karte geprüft:** Nach genau dieser Folge zeigt sie C = 180. Die nächste Geste setzt 320 und sendet mit Basis 3. Eine konstruierte Serverantwort `stale`, Revision 4, C = 180 bringt die Karte wieder auf **180**, obwohl sie Revision 4 bereits übernommen hatte. **1/1 grün.** Damit ist die Wiederübernahme nicht nur über den nachgebildeten Unit-Leser belegt. [Browserprobe](maschinentag.r610.codex-camera-stale.spec.ts), [Lauf](maschinentag.r610.codex-camera-stale.txt).
+
+### MT-I99 · Geschlossen: Spätere Ereignisse entschuldigen die Lesestelle nicht
+
+Hinweise und Sendezeiten werden nun im selben Lese-Callback festgehalten. Eine Sendung muss bereits vorliegen und nach ihrem eigenen Zeitstempel zur Auslösezeit gehören; die spätere Diagnose beeinflusst das Urteil nicht. Die Begrenzung auf drei Versuche und mindestens eine gültige, vollständig bewertete F13-Messung bleiben erhalten.
+
+Die vier eingespritzten Fälle habe ich mit dem eingereichten [Generator](maschinentag.r606-answer.f13probes.py) auf der Spec von `e2b717ce` erneut ausgeführt. **Alle vier liefern das erwartete Urteil**, ohne einen wegen verfehlter Vorbedingung wiederholten Lauf:
+
+| Gegenfall/Kontrolle | Eigener Ausgang |
+|---|---|
+| Klasse an der Lesestelle entfernt, echter Stall erst danach | **Rot**: `holding:false`, `hintsAtRead:[]`, `sentAtRead:[]`; erst `hintsAfter` enthält den Stall-Hinweis. |
+| Übergabe der Sendung verzögert | **Rot**: Leseframe bei rund 534,7 ms, `sentAtRead:[]`; Sendung erst bei 715,5 ms, später `firedAfter:1`. |
+| Gleiche späte Lesung, normale Sendung | **Grün**: Sendung bei 502 ms liegt beim Leseframe bei rund 531,5 ms bereits vor; Versuch 1 wird begründet wiederholt, Versuch 2 ist gültig. |
+| Stall schon vor der Lesestelle | **Grün**: Hinweis liegt in `hintsAtRead`; Versuch 2 liefert die erforderliche gültige Messung. |
+
+[Gemeinsamer Lauf mit den zwei erwarteten roten Fällen und zwei grünen Kontrollen](maschinentag.r610.codex-f13-counterprobes.txt). Die erzeugten Spec-Kopien liegen ebenfalls bei: [später Hinweis](maschinentag.r610.codex-f13-latehint.spec.ts), [späte Sendung](maschinentag.r610.codex-f13-latefire.spec.ts), [Sendekontrolle](maschinentag.r610.codex-f13-latefirectl.spec.ts), [früher Stall](maschinentag.r610.codex-f13-stallfirst.spec.ts). Das sind künstliche Fehler zur Prüfung des Wächters, keine Behauptung solcher Fehler im aktuellen Produkt. Die genannten Lesezeiten sind dessen RAF-Framezeit; entscheidend ist die im Callback festgehaltene Ereignismenge.
+
+**Reguläre eigene Prüfungen:** [Build](maschinentag.r610.codex-build.txt) bestanden, [Unit-Auswahl](maschinentag.r610.codex-settings-unit.txt) **35/35** (`settingsDraft` 28, Layer 7), [Kamera-/Halte-Specs](maschinentag.r610.codex-camera-and-hold.txt) **26/26**. F13 erhält dabei schon im ersten Versuch eine gültige Messung. [Prüfläufer](maschinentag.r610.codex-run-review.py), [Läufer der zusätzlichen stale-Probe](maschinentag.r610.codex-run-stale.py). Der eingereichte Round-Gate-Bericht ist **PASS an genau `e2b717ce196d0d88a3765bf141b01412e85d2ce7`**, Basis `d51ed88e`, ohne uncommitted Änderungen; er bleibt ein Round-Gate.
+
+**Weiterer Ablauf zu Q-S3:** Ein Merge-Gate am gemeinsamen Kopf `e2b717ce`; die angekündigte Zwei-Tab-Prüfung gegen den echten Gateway der LAN-Sim (Änderung folgt im anderen Tab, danach bewusste Rückkehr zur früheren Lage); Merge erst nach dem Blick des Operators. Diese Abnahmen wurden durch das Review nicht vorweggenommen. Die im Gate genannten Live-Prüfungen vor main (`camera-machine`, `perf-matrix`, `twp-buttons`) bleiben offen. Alle eigenen Builds und Browserläufe unter der gemeinsamen Testsperre sind beendet; kein Maschinen-/Serviceeingriff, kein vollständiges Merge-Gate und kein Merge. Firefox wurde hier nicht erneut ausgeführt. Keine neue Operatorfrage.
