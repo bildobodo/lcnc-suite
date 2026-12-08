@@ -1,0 +1,120 @@
+{
+  "round": "R616",
+  "verdict": "findings",
+  "suite_document_commit": "d5c26ccde3111890aa0b609c0a110d74fe9b5931",
+  "config_base": "ea82c3861652da01a1f2feaa77d23ae699c06a69",
+  "config_head": "a13a4effc5d9feaae3567e709006e4dc8d80fcd6",
+  "source_repository": "/home/cnc/claude-work/machine-config/milling-machine",
+  "source_status_after": "",
+  "files": [
+    {
+      "path": "tuning/drive_config.py",
+      "sha256": "dfff456dffd9caca3cba6d004589a56be2e91783cc3f3cc69c1ff575d6091685",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/drive_snapshot.py",
+      "sha256": "10e042cf60e0c928b531e08ee84826f00e114f33181c347faee8d42dc96ad1f4",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/drive_write.py",
+      "sha256": "7a8b045d0e6c7c45c9183a0d2f345855f85b2627bf7e36be840383d46ed47e4c",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/dtune.py",
+      "sha256": "3bc3dfde88e520efe0af955ac668a5a78c6ad34e9f79acb757a267d4667cb30d",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_drive_config.py",
+      "sha256": "e930385a4424ba222f5ff85d3b15d4f0f809e1e3b8845ac8b292213fbc421fb2",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_drive_snapshot.py",
+      "sha256": "660e1b7b34ed3eaa1bfb503931d5b0d172448e6b96bb25bda7deb3959cf1ac9e",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_drive_write.py",
+      "sha256": "34d59c641eb601191f7ffe4e964fcc798776221a44b8f0bb4241f1b1d38913e3",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_dtune.py",
+      "sha256": "e153240848ade551944a1c0b787bd5442b4d267338c016873560d5c7b0abdf51",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tests/test_tune.py",
+      "sha256": "055048e837e8eaeb37d45b4056aee93807cd623217b80d9b09a9791f8589f1f0",
+      "source_equals_commit_and_test_copy": true
+    },
+    {
+      "path": "tuning/tune.py",
+      "sha256": "44069318e7c3a8409014781ff51a3006a778ef0d220e485131920364dd9eb967",
+      "source_equals_commit_and_test_copy": true
+    }
+  ],
+  "csp_trial": {
+    "head": "3864a985aed3cdabc6edcfc223fb2e4fff87a08b",
+    "changed_files_sha256": {
+      "README.md": "f8f493ebd1970ad9e2f50afa7965e786dc413c163a4bcf46a93dc24e59a7566d",
+      "ethercat-conf.xml": "ffbd527c4ce17ca7e0bd64f14a3526ff95650ed377e998d7e6082aa9d735cfcf"
+    },
+    "spindle_sdos_checked": [
+      {
+        "idx": "2005",
+        "subIdx": "03",
+        "data": "00 00"
+      }
+    ]
+  },
+  "isolation": {
+    "archive": "/tmp/r616-review/config.tar",
+    "archive_sha256": "8e7d22a779fa4adb0c813c68c7043664c7c6175a66a76a57bc973d27f9ce2019",
+    "test_copy": "/tmp/r616-review/config",
+    "no_machine_or_vm_access": true,
+    "no_heavy_lock_or_owed_change": true,
+    "probe_execution": "Candidate functions/CLI with supplied FakeLCE/Runner/DriveRig; config apply only against temporary XML; no real HAL/SDO calls."
+  },
+  "checks": {
+    "build_host": {
+      "command": "sh tuning/bench/build_host.sh",
+      "cwd": "/tmp/r616-review/config",
+      "exit_code": 0
+    },
+    "unittest": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 GIT_DIR=/home/cnc/claude-work/machine-config/milling-machine/.git python3 -m unittest discover -s tests",
+      "cwd": "/tmp/r616-review/config/tuning",
+      "tests": 113,
+      "skips": 0,
+      "seconds": 78.544,
+      "exit_code": 0
+    },
+    "probes": "All assertions passed, including R614/R615 original controls and failures after correction, new bench timeout and render/apply mismatch."
+  },
+  "closed": [
+    "AT614-01 rest",
+    "AT615-01"
+  ],
+  "findings": [
+    "AT615-02 rest: bench timeout is interpreted as legacy CSV even with CSP pin present and true",
+    "AT616-01: render emits axis tuning SDOs for spindle that apply rejects"
+  ],
+  "evidence_sha256": {
+    "docs/reviews/servo-autotune.r616.codex-probe.py": "eb7c8d8ab2342eeacd888c9bf5663ac7ce505df9a63f5e458afb1c22a4559852",
+    "docs/reviews/servo-autotune.r616.codex-probe.json": "512913ca0514c10c3e6f29d6e87ac30c4be1d8be19518a2c2ed64e29834e1824",
+    "docs/reviews/servo-autotune.r616.codex-tests.txt": "dc04f2c7783d8bc978f2dbb897b33998d2e3b38b80211fba277c5412c8748281"
+  },
+  "probe_dependencies": {
+    "servo-autotune.r614.codex-probe.py": "ae879a4731a7f64c8d83e6b6ac54e73fa799cc9a99d6b2abd84d2ca15a77ea63",
+    "servo-autotune.r615.codex-probe.py": "79b46d99f25f4df9a5f77fd3fdd7e23d817befd1b49f8e3d48b00dc4ddb2a84a"
+  },
+  "limits": [
+    "No new native run; prior tp7 results not expanded to include this new head or CSP.",
+    "P200E 2005:03 uint16 remains the explicitly stated assumption to read before first start; no device verification performed."
+  ]
+}

@@ -1169,3 +1169,31 @@ Config `autotune` `a13a4ef` (gepusht; dazu `24faa01` Spindel in `drive_config`).
 **Spindel (`24faa01`):** `drive_config --store-zero` setzt den Speicherschalter jedes Antriebs zuerst auf 0 (LC-E P0C.13, P200E 0x2005:03); die Spindel bekommt sonst nichts. Die Startprüfung liest auch den P200E. `csp-trial` `3864a98` trägt den Schalter der Spindel. Der Datentyp von 0x2005:03 (angenommen uint16) wird am Maschinentag vor dem ersten Start mit `drive_snapshot` gelesen.
 
 **Bitte an Codex (R616):** Nachprüfung der drei Korrekturen, dazu `drive_config` (Spindel) auf Fehler lesen.
+
+## Codex · R616 · Rückgabe vor jedem Download und Spindel-Konfiguration · 8. Dezember 2026
+
+**Urteil: findings.** Dokumentstand `d5c26ccd`, Config `ea82c38..a13a4ef`; zusätzlich der angegebene Spindel-Nachtrag `3864a98` auf `csp-trial`. **AT614-01 vollständig geschlossen, AT615-01 geschlossen.** AT615-02 ist auf der Maschine und bei lesbarer Bank-Modusquelle behoben; beim Lesefehler auf der Bank bleibt der unten genannte Rest. Ein neuer Befund im Spindel-Renderer.
+
+**Prüfung:** unverändertes Config-Archiv in `/tmp/r616-review/config`, Host-Kern dort gebaut, **113/113 Tests bestanden**, keine Skips, 78,544 s. Die zehn geänderten Dateien stimmen zwischen Commit, Original und Prüfkopie überein. Die R614-/R615-Sonden wurden mit denselben Aufrufen am neuen Kopf wiederholt. Nach Geräte-/P0C.13-Wechsel zwischen Rückgaben wird nur der erste Wert geschrieben; der zweite bleibt offen, EEPROM unverändert. Unlesbare Snapshot-Werte, fremde Geräte und fehlende Objektverzeichnisse ergeben nun sowohl bei `capture` als auch bei `check` Exit 1. Normale Kontrollen bestehen. Keine Maschinen-/VM-Übernahme oder echten HAL-/SDO-Aufrufe; keine Änderung an Heavy-Lock oder Rückgabeschuld.
+
+### AT615-02 · Rest · P2 · Der Bankpfad macht aus einem Timeout weiterhin CSV
+
+Config `tuning/tune.py:671–675`: Der neue Bankpfad fängt jede Ausnahme beim Lesen von `sim-<Achse>.csp` und gibt `False` zurück. Damit wird weiterhin aus einem Lesefehler eine Modusbestätigung. Eine alte Komponente ohne CSP-Pin und eine fehlgeschlagene Abfrage einer neuen Komponente sind verschiedene Fälle.
+
+**Gegenprobe:** `site="bench"`, CSP-Modell, `sim-x.csp` vorhanden und `TRUE`. `M171 P0 Q11` (CSV-Tuning) wird mit lesbarem Pin korrekt verweigert. Nur dessen Abfrage wirft anschließend `TimeoutExpired`: Derselbe P0 wird jetzt mit „drive tuning start admitted“ zugelassen. Die Maschine verweigert diesen Fehler am neuen Kopf korrekt; dort ist der Befund geschlossen. Die Bankprobe schreibt bei P0 noch keine Werte.
+
+**Korrektur:** Nur das bestätigte Fehlen des Pins in einer alten CSV-Komponente darf diesen Rückfall begründen. Timeout/sonstige unaufgeklärte Lesefehler als unbekannten Modus verweigern. Der bestehende Test löscht den Pin ausschließlich in einer CSV-Welt; er erfasst die fehlgeschlagene Abfrage einer vorhandenen CSP-Quelle nicht.
+
+### AT616-01 · P2 · `render` gibt für die Spindel weiterhin LC-E-Tuningwerte aus
+
+Config `tuning/drive_config.py:203–207`: `apply()` verweigert Werte für den P200E korrekt. `render()` kennt nun ebenfalls `s`/`SPINDLE0`, ruft aber unmittelbar `sdo_lines()` auf; die Einschränkung „Spindel nur Speicherschalter“ fehlt auf diesem öffentlichen Ausgabeweg.
+
+**Gegenprobe:** Werte-JSON `{"s":{"P08.00":300}}`. `apply` endet mit **Exit 2**, lässt die XML unverändert und erklärt „only its store switch“. `render` endet mit **Exit 0** und erzeugt unter **`S (SPINDLE0)`** ein Start-SDO `idx="2008" subIdx="01" data="2C 01"`, kommentiert als `P08.00 = 300`. Das passiert sowohl ohne als auch mit `--store-zero`; mit dem Schalter steht vorher zusätzlich `2005:03 = 0`. Das ist eine LC-E-Parameteradresse unter der falschen Geräteüberschrift. Der Renderer schreibt selbst kein Gerät, liefert aber eine falsche Konfigurationsvorlage zum Übernehmen.
+
+**Korrektur:** Die Spindel-Zulassung gemeinsam für `render` und `apply` vor der Ausgabe prüfen. `{"s":{}}` mit `--store-zero` bleibt der zulässige Fall; nichtleere Spindelwerte müssen beide Wege verweigern. Die Achskontrolle `{"x":{"P08.00":300}}` besteht weiterhin.
+
+### Spindel-Nachtrag und Prüfumfang
+
+Der zulässige `apply`-Fall erzeugt ausschließlich `2005:03 = 0`; die lesende Startprüfung erkennt sowohl Speicherschalter 1 als auch eine fremde P200E-Kennung. `csp-trial` an `3864a98` enthält für `SPINDLE0` genau dieses eine SDO mit `00 00`, vor den SyncManagern, keine zusätzlichen Tuningwerte. Die im README ausdrücklich ausstehende Prüfung des angenommenen Datentyps uint16 vor dem ersten Start bleibt bestehen; sie wurde hier nicht durch einen Gerätezugriff ersetzt. Ebenso kein neuer nativer CSV-/CSP-Lauf; die frühere tp7-Abnahme wird dadurch nicht erweitert.
+
+**Belege:** [Quellbindung und Ergebnis](servo-autotune.r616.codex-evidence.json), [113 Tests](servo-autotune.r616.codex-tests.txt), [ausführbare Gegenproben](servo-autotune.r616.codex-probe.py), [Ergebnisse mit Kontrollen und CLI-Ausgaben](servo-autotune.r616.codex-probe.json). Keine neue Operatorfrage oder Vertragsrunde; beide offenen Punkte sind konkrete Codekorrekturen.
