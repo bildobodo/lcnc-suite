@@ -540,6 +540,65 @@ test("camera window: a newer state that came while the card's save was on its wa
   await expect.poll(height, { message: "the newest state C is taken once B's reply came" }).toBe(cHeight);
 });
 
+// Another writer's state that lies BELOW the card's own save (R606: the rule
+// "above every revision its own saves got", red alone): C comes at the next
+// revision while B is on its way, B's reply names the one after — the server
+// holds B. With the echo of B the mock covers that gap itself, so the test
+// answers the save itself (settingsEcho off) and sends no echo. Every height
+// the card takes is recorded where it is written (the content's style); a
+// newer state D after the reply is the signal that the reply was handled
+// (one socket, in order) — C must never have been on the card.
+test("camera window: another writer's state below the card's own save never takes the card back", async ({ page }) => {
+  const states: { rev: number; camera: Record<string, unknown> }[] = [];
+  page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
+    const f = JSON.parse(String(payload));
+    if (f.type === "settings_changed" && f.settings?.camera) states.push({ rev: f.revs.camera, camera: f.settings.camera });
+  }));
+  await openApp(page);
+  await shownAndSaved(page);
+  await expect.poll(() => states.some(s => s.camera.pipVisible === true), { message: "the Show's state came back" }).toBe(true);
+  states.length = 0;
+  const height = () => page.locator(".cameraPip .pipContent").evaluate(el => Math.round(el.getBoundingClientRect().height));
+  const resize = async (dy: number) => {
+    const g = (await page.locator(".cameraPip .pipResize").boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
+  await page.mouse.move(h.x + 20, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x - 2000, h.y - 2000, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => states.length).toBe(1);
+  const a = states[0]!;
+  await ctl({ op: "settingsEcho", on: false });
+  await ctl({ op: "clearCmds" });
+  await resize(60);
+  const bHeight = await height();
+  const saveReq = async () => (((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string; section?: string; req_id?: string }[] }).cmds ?? [])
+    .find(c => c.cmd === "save_settings" && c.section === "camera")?.req_id ?? null;
+  await expect.poll(saveReq, { message: "save B was sent" }).not.toBeNull();
+  await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(".cameraPip .pipContent")!;
+    const w = window as unknown as { __pipHeights: string[] };
+    w.__pipHeights = [];
+    new MutationObserver(() => w.__pipHeights.push(el.style.height)).observe(el, { attributes: true, attributeFilter: ["style"] });
+  });
+  // C at the next revision while B is on its way; B's reply at the one after
+  const cHeight = 180, dHeight = 220;
+  expect([cHeight, dHeight], "C and D differ from B").not.toContain(bHeight);
+  await ctl({ op: "raw", frame: { type: "settings_changed", revs: { camera: a.rev + 1 }, settings: { camera: { ...a.camera, pipHeight: cHeight } } } });
+  await expect.poll(() => states.length).toBe(2);
+  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: true, section: "camera", rev: a.rev + 2, req_id: await saveReq() } });
+  // the signal: a newer state D after the reply, taken
+  await ctl({ op: "raw", frame: { type: "settings_changed", revs: { camera: a.rev + 3 }, settings: { camera: { ...a.camera, pipHeight: dHeight } } } });
+  await expect.poll(height, { message: "the newer state D is taken" }).toBe(dHeight);
+  const taken = await page.evaluate(() => (window as unknown as { __pipHeights: string[] }).__pipHeights);
+  expect(taken, "the server held B (its revision above C's): C was never on the card").not.toContain(`${cHeight}px`);
+});
+
 // Two real tabs of one device (Codex R602 MT-I98, its probe made a guard): the
 // first saves A, then B; the second loads B and returns to A — a NEWER save
 // (a higher revision), not a late echo of the first tab's own A. Both tabs
