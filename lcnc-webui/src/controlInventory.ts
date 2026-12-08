@@ -567,7 +567,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=emit('open-settings', 'viewer')":
     ["nav", "opens Settings → 3D Viewer"],
   "ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=togglePip":
-    ["display", "shows / hides the camera picture-in-picture: the free `camera` section"],
+    ["display", "shows / hides the camera picture-in-picture in THIS tab, stored in the free `camera` section for the next page load"],
   "ThreeViewer.vue|MachineBtn:windowToggle|@click=notesOpen = !notesOpen":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   // ── ToolStrip.vue ──

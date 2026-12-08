@@ -13,16 +13,12 @@ import {
   saveDisplayDefaults, loadDisplayDefaults, savedSection, isProtectedSection, FREE_SECTIONS,
   saveSimulationDefaults, loadSimulationDefaults, loadSimulationDraft, noteOwnSaveReply,
   dropPendingSaves, actsWhenConfirmed, deviceInfo, invalidateServerSettings, simulationOn, serverSettingsReady,
-  saveCameraDefaults, loadCameraDefaults, ownSaveState, ownSaveEnds, takeNewerSection, bindingGeneration,
-  type TakenState, type CameraDefaults,
   type KeyboardDefaults,
 } from "./defaults";
 import { noteSaveReply, resetSaveStatusForTests, sectionSaveState } from "./settingsSaveStatus";
 
 const sent: { section: string; data: any; base: number; reqId: string }[] = [];
-let saverDown = false;                                // the connection is gone: the saver sends nothing
 registerSettingsSaver((section, data, base) => {
-  if (saverDown) return null;
   const reqId = `r${sent.length + 1}`;
   sent.push({ section, data: structuredClone(data), base, reqId });
   return reqId;
@@ -36,7 +32,6 @@ beforeEach(() => {
   resetSettingsForTests();
   resetSaveStatusForTests();
   sent.length = 0;
-  saverDown = false;
   initServerDefaults({ keyboard: structuredClone(SERVER_KB) }, true, { keyboard: 4, display: 2, simulation: 0 },
                      { id: "dev-test", name: "" });
 });
@@ -267,199 +262,5 @@ describe("device profiles (settings split, R335–R337)", () => {
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyD");   // the form's value until the next blob
     updateServerCache({ keyboard: SERVER_KB }, { keyboard: 4 }, { id: "dev-other", name: "" });
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("ArrowRight");
-  });
-});
-
-// The camera card tells news from its own saves by REVISION (Codex R602
-// MT-I98): a save is on its way from the change to its reply, and the highest
-// revision its replies named is the tab's own — per binding.
-describe("a tab's own saves of a section (R602 MT-I98)", () => {
-  it("are on their way from the change to the reply; the highest answered revision is the tab's", () => {
-    expect(ownSaveState("camera")).toEqual({ inFlight: false, rev: -1, stale: 0 });
-    saveCameraDefaults({ ...loadCameraDefaults(), pipWidth: 300 });
-    expect(ownSaveState("camera").inFlight, "debounced").toBe(true);
-    const s = flush();
-    expect(ownSaveState("camera").inFlight, "sent, unanswered").toBe(true);
-    const ends = ownSaveEnds.value;
-    noteOwnSaveReply(s.reqId, { ok: true, rev: 7 });
-    expect(ownSaveState("camera")).toEqual({ inFlight: false, rev: 7, stale: 0 });
-    expect(ownSaveEnds.value, "a reply wakes the readers that waited for it").toBe(ends + 1);
-    saveCameraDefaults({ ...loadCameraDefaults(), pipWidth: 310 });
-    noteOwnSaveReply(flush().reqId, { ok: true, rev: 5 });
-    expect(ownSaveState("camera").rev, "an older reply never lowers it").toBe(7);
-    expect(ownSaveState("display"), "another section's save is not this one's").toEqual({ inFlight: false, rev: -1, stale: 0 });
-  });
-
-  it("a new binding inherits nothing — neither the revision nor a save on its way", () => {
-    saveCameraDefaults({ ...loadCameraDefaults(), pipWidth: 300 });
-    noteOwnSaveReply(flush().reqId, { ok: true, rev: 3 });
-    saveCameraDefaults({ ...loadCameraDefaults(), pipWidth: 320 });
-    flush();
-    invalidateServerSettings();
-    expect(ownSaveState("camera")).toEqual({ inFlight: false, rev: -1, stale: 0 });
-  });
-});
-
-// R606 MT-I98: a reader that waits (the camera card while its own save is on
-// its way, or during a gesture) takes the server's NEWEST state as one pair of
-// revision and content — a newer state that came while it waited survives an
-// older frame after it. Every order of a newer foreign state, an older frame
-// and the own reply ends on the highest admissible revision.
-describe("the newest server state as one pair (R606 MT-I98)", () => {
-  const cam = (h: number): CameraDefaults => ({ ...loadCameraDefaults(), pipHeight: h });
-  const perms = <T,>(xs: T[]): T[][] => xs.length <= 1 ? [xs]
-    : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map(r => [x, ...r]));
-
-  /** The card: what it shows, and its look (the watcher, a gesture's end). */
-  function card() {
-    const taken: TakenState = { rev: -1, gen: bindingGeneration(), stale: 0 };
-    const c = {
-      shown: null as number | null,
-      look(blocked = false) {
-        const v = takeNewerSection<CameraDefaults>("camera", taken, blocked);
-        if (v) c.shown = v.pipHeight;
-      },
-    };
-    return c;
-  }
-
-  /** A fresh tab, as beforeEach makes it (a table runs many cases in one test). */
-  function fresh() {
-    vi.clearAllTimers();
-    resetSettingsForTests();
-    resetSaveStatusForTests();
-    sent.length = 0;
-    initServerDefaults({}, true, {}, { id: "dev-test", name: "" });
-  }
-
-  /** A at rev 2 taken; the card's own save B (300) sent and unanswered. */
-  function start() {
-    fresh();
-    updateServerCache({ camera: cam(240) }, { camera: 2 });
-    const c = card();
-    c.look();
-    expect(c.shown).toBe(240);
-    saveCameraDefaults(cam(300));
-    c.shown = 300;                                   // the card shows its own gesture's result
-    const reqId = flush().reqId;
-    return { c, reqId };
-  }
-
-  type Ev = "newer" | "older" | "reply";
-  let card2: ReturnType<typeof card>;                // the last run's card (a test may go on with it)
-  function run(order: Ev[], o: { newerRev: number; replyRev: number; stale?: boolean; gesture?: boolean }) {
-    const { c, reqId } = start();
-    card2 = c;
-    const ev: Record<Ev, () => void> = {
-      newer: () => updateServerCache({ camera: cam(180) }, { camera: o.newerRev }),
-      older: () => updateServerCache({ camera: cam(240) }, { camera: 2 }),
-      reply: () => noteOwnSaveReply(reqId, o.stale
-        ? { ok: false, stale: true, rev: o.replyRev, data: cam(180) }
-        : { ok: true, rev: o.replyRev }),
-    };
-    for (const e of order) { ev[e](); c.look(o.gesture === true); }
-    if (o.gesture) c.look();                        // the gesture ends
-    return c.shown;
-  }
-
-  it("a newer foreign state before the own reply is taken in every order with an older frame", () => {
-    for (const order of perms<Ev>(["newer", "older", "reply"])) {
-      expect(run(order, { newerRev: 4, replyRev: 3 }), order.join(" → ")).toBe(180);
-      expect(run(order, { newerRev: 4, replyRev: 3, gesture: true }), `${order.join(" → ")} during a gesture`).toBe(180);
-    }
-  });
-
-  it("the card's next save after it took the newer state: the server's answer is what the card shows", () => {
-    for (const order of perms<Ev>(["newer", "older", "reply"])) {
-      expect(run(order, { newerRev: 4, replyRev: 3 }), order.join(" → ")).toBe(180);
-      // the card's next drag; the server (holding C at 4) answers as it would
-      const c = card2;
-      saveCameraDefaults(cam(320));
-      c.shown = 320;
-      const s = flush();
-      if (s.base < 4) noteOwnSaveReply(s.reqId, { ok: false, stale: true, rev: 4, data: cam(180) });
-      else noteOwnSaveReply(s.reqId, { ok: true, rev: 5 });
-      c.look();
-      expect(c.shown, `${order.join(" → ")}, next save on base ${s.base}`).toBe(s.base < 4 ? 180 : 320);
-    }
-  });
-
-  it("the own save at a higher revision keeps its layout in every order", () => {
-    for (const order of perms<Ev>(["newer", "older", "reply"])) {
-      expect(run(order, { newerRev: 3, replyRev: 4 }), order.join(" → ")).toBe(300);
-    }
-    for (const order of perms<Ev>(["older", "reply"])) {
-      expect(run(order, { newerRev: 0, replyRev: 3 }), `${order.join(" → ")}, no foreign state`).toBe(300);
-    }
-  });
-
-  it("a stale refusal brings the server's state, taken in every order with an older frame", () => {
-    for (const order of perms<Ev>(["older", "reply"])) {
-      expect(run(order, { newerRev: 0, replyRev: 4, stale: true }), order.join(" → ")).toBe(180);
-    }
-  });
-
-  it("a section the server no longer holds stays deleted through an older frame", () => {
-    updateServerCache({ camera: cam(150) }, { camera: 2 });
-    const c = card();
-    c.look();
-    expect(c.shown).toBe(150);
-    updateServerCache({}, { camera: 5 });
-    const fallback = loadCameraDefaults().pipHeight;
-    expect(fallback).not.toBe(150);
-    c.look();
-    expect(c.shown, "the fallback at the newer revision").toBe(fallback);
-    updateServerCache({ camera: cam(150) }, { camera: 2 });
-    c.look();
-    expect(c.shown, "an older frame never brings it back").toBe(fallback);
-  });
-
-  it("a new binding inherits nothing — its own lower revision is taken", () => {
-    updateServerCache({ camera: cam(240) }, { camera: 2 });
-    const c = card();
-    c.look();
-    updateServerCache({ camera: cam(180) }, { camera: 4 });
-    c.look();
-    expect(c.shown).toBe(180);
-    invalidateServerSettings();
-    updateServerCache({ camera: cam(200) }, { camera: 1 }, { id: "dev-test", name: "" });
-    c.look();
-    expect(c.shown).toBe(200);
-  });
-
-  it("a frame that names no revisions is no news", () => {
-    updateServerCache({ camera: cam(240) }, { camera: 2 });
-    const c = card();
-    c.look();
-    updateServerCache({ camera: cam(180) });
-    c.look();
-    expect(c.shown).toBe(240);
-  });
-
-  it("a debounced save that reaches no one ends the wait and wakes the readers", () => {
-    updateServerCache({ camera: cam(240) }, { camera: 2 });
-    const c = card();
-    c.look();
-    saveCameraDefaults(cam(300));
-    c.shown = 300;
-    updateServerCache({ camera: cam(180) }, { camera: 4 });
-    c.look();
-    expect(c.shown, "on its way: nothing taken").toBe(300);
-    saverDown = true;
-    const ends = ownSaveEnds.value;
-    vi.advanceTimersByTime(300);
-    expect(ownSaveState("camera").inFlight).toBe(false);
-    expect(ownSaveEnds.value, "the end wakes the readers").toBe(ends + 1);
-    c.look();
-    expect(c.shown, "the newer state is taken once the wait ended").toBe(180);
-  });
-
-  it("every end of an own save wakes the readers — the drop at a renewed binding too", () => {
-    const ends = ownSaveEnds.value;
-    saveCameraDefaults(cam(300));
-    expect(ownSaveState("camera").inFlight).toBe(true);
-    dropPendingSaves("device binding renewed — not saved");
-    expect(ownSaveState("camera").inFlight).toBe(false);
-    expect(ownSaveEnds.value).toBe(ends + 1);
   });
 });

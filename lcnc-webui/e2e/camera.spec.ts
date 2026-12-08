@@ -368,11 +368,11 @@ for (const c of [
   });
 }
 
-// The stored layout is taken only when it is NEW and never during a gesture
-// (found 2026-12-06, the M6 merge gate's run 1: this spec's card stood where
-// the test had not left it). A settings bump of any section re-applied the
-// stored layout — mid-resize, and on a late echo of the card's own earlier
-// save — and put the card back.
+// A settings bump never puts the card back (found 2026-12-06, the M6 merge
+// gate's run 1: a bump of any section re-applied the stored layout —
+// mid-resize, and on a late echo of the card's own earlier save). Since
+// 2026-12-08 the card takes no stored layout after the page load at all
+// (cameraCard.ts); these two cases stay as they were found.
 test("camera window: a late echo of its own earlier save and a bump mid-resize never put the card back", async ({ page }) => {
   const seen: Record<string, unknown>[] = [];   // every camera state the page received
   page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
@@ -430,15 +430,6 @@ test("camera window: a late echo of its own earlier save and a bump mid-resize n
   await page.mouse.up();
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   expect(await height(), "a bump during the resize never takes the card back").toBeGreaterThan(bHeight + 20);
-  // another client's NEW layout (a save at a newer revision) is still taken —
-  // and so is one that returns to the card's own earlier layout A (R602
-  // MT-I98: a list of its own values refused that newer state as an echo)
-  const midHeight = await height();
-  await expect.poll(async () => Math.round(Number((await lastSaved())?.pipHeight)), { message: "the resize saved" }).toBe(midHeight);
-  await ctl({ op: "foreignSave", section: "camera", data: { ...a, pipHeight: 150 } });
-  await expect.poll(height, { message: "a new layout from another client is taken" }).toBe(150);
-  await ctl({ op: "foreignSave", section: "camera", data: a });
-  await expect.poll(height, { message: "a newer state that returns to A is taken" }).toBe(aHeight);
 });
 
 // An OLDER state arriving between the card's save and its reply (R602): the
@@ -487,177 +478,187 @@ test("camera window: an older state between the card's save and its reply never 
   expect(await height(), "the card keeps its own save B").toBe(bHeight);
 });
 
-// A NEWER state of another writer that came while the card's save was on its
-// way, then an OLDER frame, then the save's reply (Codex R606 MT-I98, its probe
-// made a guard): the card takes the newer state — the newest state is kept as
-// one pair of revision and content; the older frame replaced the cache and the
-// reply raised only the number. Its control (the same without the older frame)
-// is the case above's sibling and stays green with the old code too.
-test("camera window: a newer state that came while the card's save was on its way survives an older frame after it", async ({ page }) => {
-  const states: { rev: number; camera: Record<string, unknown> }[] = [];
-  page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
-    const f = JSON.parse(String(payload));
-    if (f.type === "settings_changed" && f.settings?.camera) states.push({ rev: f.revs.camera, camera: f.settings.camera });
-  }));
-  await openApp(page);
-  await shownAndSaved(page);
-  await expect.poll(() => states.some(s => s.camera.pipVisible === true), { message: "the Show's state came back" }).toBe(true);
-  states.length = 0;
-  const height = () => page.locator(".cameraPip .pipContent").evaluate(el => Math.round(el.getBoundingClientRect().height));
-  const resize = async (dy: number) => {
-    const g = (await page.locator(".cameraPip .pipResize").boundingBox())!;
-    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + dy, { steps: 4 });
-    await page.mouse.up();
-  };
-  // to the top-left corner, then save A through the mock (its echo and reply)
+// ── The card is THIS tab's (cameraCard.ts, operator 2026-12-08) ──────────
+// Its place, size and open state are read from the device's stored section
+// once per page load and never follow another tab, a reconnect or a remount;
+// a change of the tab stores its whole card; the tab's own device reset is
+// the one later take. The cross-tab follow was never wanted, only "never
+// off-screen". A negative ("never moved") is read after a SIGNAL that came
+// in the same frame or after it on the one socket: an overlay field the card
+// does follow (Settings › Camera), or a later section's visible effect.
+
+/** The whole camera section as the server holds it (the fallback's overlay). */
+const CAM = { showCrosshair: true, showCircle: true, showGrid: false, circleRadius: 50, gridSpacing: 50,
+              overlayOpacity: 0.8, overlayColor: "#00ff00", pipX: -1, pipY: -1, pipWidth: 320, pipHeight: 240, pipVisible: false };
+const ALL_ON = { probing: true, toolsetter: true, surfaceMap: true, camera: true, macros: true, gamepad: true };
+/** The card's place in the viewer and its picture's size. */
+const cardBox = (page: Page) => page.evaluate(() => {
+  const card = document.querySelector(".cameraPip") as HTMLElement;
+  const box = card.parentElement!.getBoundingClientRect(), r = card.getBoundingClientRect();
+  const content = (card.querySelector(".pipContent") as HTMLElement).getBoundingClientRect();
+  return { left: Math.round(r.left - box.left), top: Math.round(r.top - box.top), w: Math.round(r.width), h: Math.round(content.height) };
+});
+/** The overlay's lines: the crosshair's two, more with the grid on. */
+const overlayLines = (page: Page) => page.locator(".cameraPip .pipOverlay line").count();
+const savedCamera = async () => ((await ctl({ op: "lastCmds" }) as { cmds?: { cmd?: string; section?: string; data?: Record<string, unknown> }[] }).cmds ?? [])
+  .filter(c => c.cmd === "save_settings" && c.section === "camera").map(c => c.data!);
+async function dragBy(page: Page, dx: number, dy: number) {
   const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
   await page.mouse.move(h.x + 20, h.y + h.height / 2);
   await page.mouse.down();
-  await page.mouse.move(h.x - 2000, h.y - 2000, { steps: 8 });
+  await page.mouse.move(h.x + 20 + dx, h.y + h.height / 2 + dy, { steps: 8 });
   await page.mouse.up();
-  await expect.poll(() => states.length).toBe(1);
-  const a = states[0]!;
-  // save B: the test holds its reply
-  await ctl({ op: "settingsEcho", on: false });
+}
+const frames = (page: Page) => page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+/** The tab's own save has landed and everything before it is handled: its
+ *  save reached the mock, then a later section's change (the theme) shows —
+ *  one socket, in order. A foreign state sent while the tab's own save still
+ *  waits in its debounce is overwritten by that save: no test of anything. */
+async function ownSaveLanded(page: Page, pred: (c: Record<string, unknown>) => boolean, theme: "light" | "dark") {
+  await expect.poll(async () => (await savedCamera()).some(pred), { message: "the tab's own save reached the server" }).toBe(true);
+  await ctl({ op: "foreignSave", section: "display", data: { theme } });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+}
+
+test("camera window: another tab's newer layout and its Show / Hide never move, open or close this tab's card", async ({ page }) => {
+  await openApp(page);
+  await shownAndSaved(page);
   await ctl({ op: "clearCmds" });
-  await resize(60);
-  const bHeight = await height();
-  const saveReq = async () => (((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string; section?: string; req_id?: string }[] }).cmds ?? [])
-    .find(c => c.cmd === "save_settings" && c.section === "camera")?.req_id ?? null;
-  await expect.poll(saveReq, { message: "save B was sent" }).not.toBeNull();
-  // the newer state C of another writer before B's reply, then the late old A
-  const cHeight = 180;
-  expect(cHeight, "C differs from A and B").not.toBe(bHeight);
-  await ctl({ op: "raw", frame: { type: "settings_changed", revs: { camera: a.rev + 2 }, settings: { camera: { ...a.camera, pipHeight: cHeight } } } });
-  await expect.poll(() => states.length).toBe(2);
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { camera: a.camera } } });
-  await expect.poll(() => states.length).toBe(3);
-  expect(states[2]!.rev, "the late frame is older than C").toBeLessThan(a.rev + 2);
-  expect(await height(), "nothing taken while B is on its way").toBe(bHeight);
-  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: true, section: "camera", rev: a.rev + 1, req_id: await saveReq() } });
-  await expect.poll(height, { message: "the newest state C is taken once B's reply came" }).toBe(cHeight);
+  await dragBy(page, -150, -100);
+  const before = await cardBox(page);
+  await ownSaveLanded(page, c => Math.round(Number(c.pipX)) === before.left, "light");
+  expect(await overlayLines(page), "the crosshair only").toBe(2);
+  // another tab of the device: its own layout, its card closed — and the grid
+  // switched on in Settings, in the same frame (the signal)
+  await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, pipX: 40, pipY: 30, pipWidth: 500, pipHeight: 150, pipVisible: false, showGrid: true } });
+  await expect.poll(() => overlayLines(page), { message: "the frame came: the overlay follows Settings" }).toBeGreaterThan(2);
+  await frames(page);
+  await expect(pip(page), "another tab's Hide never closes this card").toBeVisible();
+  expect(await cardBox(page), "another tab's layout never moves this card").toEqual(before);
+  // this tab closes its card; another tab opens its own
+  await page.getByRole("button", { name: "Hide camera", exact: true }).click();
+  await expect(pip(page)).toBeHidden();
+  await ownSaveLanded(page, c => c.pipVisible === false, "dark");
+  await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, pipVisible: true, showGrid: false } });
+  await expect.poll(() => overlayLines(page), { message: "the frame came" }).toBe(2);
+  await frames(page);
+  await expect(pip(page), "another tab's Show never opens this card").toBeHidden();
+  await expect(page.getByRole("button", { name: "Show camera", exact: true })).toBeVisible();
 });
 
-// Another writer's state that lies BELOW the card's own save (R606: the rule
-// "above every revision its own saves got", red alone): C comes at the next
-// revision while B is on its way, B's reply names the one after — the server
-// holds B. With the echo of B the mock covers that gap itself, so the test
-// answers the save itself (settingsEcho off) and sends no echo. Every height
-// the card takes is recorded where it is written (the content's style); a
-// newer state D after the reply is the signal that the reply was handled
-// (one socket, in order) — C must never have been on the card.
-test("camera window: another writer's state below the card's own save never takes the card back", async ({ page }) => {
-  const states: { rev: number; camera: Record<string, unknown> }[] = [];
-  page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
-    const f = JSON.parse(String(payload));
-    if (f.type === "settings_changed" && f.settings?.camera) states.push({ rev: f.revs.camera, camera: f.settings.camera });
-  }));
+test("camera window: a reconnect never moves or closes the card — the new connection's settings are no page load", async ({ page }) => {
   await openApp(page);
   await shownAndSaved(page);
-  await expect.poll(() => states.some(s => s.camera.pipVisible === true), { message: "the Show's state came back" }).toBe(true);
-  states.length = 0;
-  const height = () => page.locator(".cameraPip .pipContent").evaluate(el => Math.round(el.getBoundingClientRect().height));
-  const resize = async (dy: number) => {
-    const g = (await page.locator(".cameraPip .pipResize").boundingBox())!;
-    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + dy, { steps: 4 });
-    await page.mouse.up();
-  };
-  const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
-  await page.mouse.move(h.x + 20, h.y + h.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(h.x - 2000, h.y - 2000, { steps: 8 });
-  await page.mouse.up();
-  await expect.poll(() => states.length).toBe(1);
-  const a = states[0]!;
-  await ctl({ op: "settingsEcho", on: false });
-  await ctl({ op: "clearCmds" });
-  await resize(60);
-  const bHeight = await height();
-  const saveReq = async () => (((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string; section?: string; req_id?: string }[] }).cmds ?? [])
-    .find(c => c.cmd === "save_settings" && c.section === "camera")?.req_id ?? null;
-  await expect.poll(saveReq, { message: "save B was sent" }).not.toBeNull();
-  await page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>(".cameraPip .pipContent")!;
-    const w = window as unknown as { __pipHeights: string[] };
-    w.__pipHeights = [];
-    new MutationObserver(() => w.__pipHeights.push(el.style.height)).observe(el, { attributes: true, attributeFilter: ["style"] });
-  });
-  // C at the next revision while B is on its way; B's reply at the one after
-  const cHeight = 180, dHeight = 220;
-  expect([cHeight, dHeight], "C and D differ from B").not.toContain(bHeight);
-  await ctl({ op: "raw", frame: { type: "settings_changed", revs: { camera: a.rev + 1 }, settings: { camera: { ...a.camera, pipHeight: cHeight } } } });
-  await expect.poll(() => states.length).toBe(2);
-  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: true, section: "camera", rev: a.rev + 2, req_id: await saveReq() } });
-  // the signal: a newer state D after the reply, taken
-  await ctl({ op: "raw", frame: { type: "settings_changed", revs: { camera: a.rev + 3 }, settings: { camera: { ...a.camera, pipHeight: dHeight } } } });
-  await expect.poll(height, { message: "the newer state D is taken" }).toBe(dHeight);
-  const taken = await page.evaluate(() => (window as unknown as { __pipHeights: string[] }).__pipHeights);
-  expect(taken, "the server held B (its revision above C's): C was never on the card").not.toContain(`${cHeight}px`);
+  await dragBy(page, -150, -100);
+  const before = await cardBox(page);
+  // the gateway goes away under the open page; meanwhile another tab's state
+  // is stored (the grid on: the signal that the new connection's settings came)
+  await ctl({ op: "refuseWs", on: true });
+  await ctl({ op: "shutdownClose" });
+  await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, pipX: 40, pipY: 30, pipWidth: 500, pipHeight: 150, pipVisible: false, showGrid: true } });
+  await ctl({ op: "refuseWs", on: false });
+  await expect.poll(() => overlayLines(page), { message: "the new connection's settings came", timeout: 30_000 }).toBeGreaterThan(2);
+  await frames(page);
+  await expect(pip(page)).toBeVisible();
+  expect(await cardBox(page)).toEqual(before);
 });
 
-// Two real tabs of one device (Codex R602 MT-I98, its probe made a guard): the
-// first saves A, then B; the second loads B and returns to A — a NEWER save
-// (a higher revision), not a late echo of the first tab's own A. Both tabs
-// show A; a value neither used before reaches the first tab too.
-test("camera window: a later save from a second tab may return to the first tab's earlier layout", async ({ page, context }) => {
-  const states: { rev: number; camera: Record<string, unknown> }[] = [];
-  page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
-    const f = JSON.parse(String(payload));
-    if (f.type === "settings_changed" && f.settings?.camera) states.push({ rev: f.revs.camera, camera: f.settings.camera });
-  }));
+test("camera window: a page load takes the stored card — also when only the connection brings the settings", async ({ page }) => {
+  await ctl({ op: "reset" });
+  await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, pipX: 60, pipY: 40, pipWidth: 400, pipHeight: 200, pipVisible: true } });
+  await page.route(/\/settings$/, r => r.fulfill({ status: 503, body: "" }));   // the bootstrap fetch fails
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(MOCK);
+  await expect(page.locator("input.setupInput").first()).toBeVisible();
+  await expect(pip(page), "the stored open state, taken when the connection brought it").toBeVisible();
+  await expect.poll(async () => { const b = await cardBox(page); return [b.left, b.top, b.h]; }).toEqual([60, 40, 200]);
+});
+
+test("camera window: a stored place outside a smaller viewer opens inside it", async ({ page }) => {
+  await ctl({ op: "reset" });
+  await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, pipX: 1300, pipY: 800, pipWidth: 400, pipHeight: 240, pipVisible: true } });
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.goto(MOCK);
+  await expect(page.locator("input.setupInput").first()).toBeVisible();
+  await expect(pip(page)).toBeVisible();
+  await expect.poll(async () => { const r = await cardInside(page); return r.fits && r.gripInside; },
+    { message: "the card or its grip is outside the viewer" }).toBe(true);
+});
+
+test("camera window: switching the camera function off and on keeps this tab's card", async ({ page }) => {
   await openApp(page);
   await shownAndSaved(page);
-  await expect.poll(() => states.some(s => s.camera.pipVisible === true), { message: "the Show's state came back" }).toBe(true);
-  states.length = 0;
-  const height = (p: Page) => p.locator(".cameraPip .pipContent").evaluate(el => Math.round(el.getBoundingClientRect().height));
-  const resize = async (p: Page, dy: number) => {
-    const g = (await p.locator(".cameraPip .pipResize").boundingBox())!;
-    await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
-    await p.mouse.down();
-    await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + dy, { steps: 4 });
-    await p.mouse.up();
-  };
-  // to the top-left corner first, so both sizes fit unchanged
-  const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
-  await page.mouse.move(h.x + 20, h.y + h.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(h.x - 2000, h.y - 2000, { steps: 8 });
-  await page.mouse.up();
-  await expect.poll(() => states.length).toBe(1);
-  await resize(page, -40);
-  await expect.poll(() => states.length).toBe(2);
-  const a = states[1]!;
-  const aHeight = await height(page);
-  await resize(page, 60);
-  await expect.poll(() => states.length).toBe(3);
-  const b = states[2]!;
-  const bHeight = await height(page);
-  expect(bHeight).toBe(aHeight + 60);
+  await dragBy(page, -150, -100);
+  const before = await cardBox(page);
+  const other = { ...CAM, pipX: 40, pipY: 30, pipWidth: 500, pipHeight: 150, pipVisible: true };
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { features: { ...ALL_ON, camera: false }, camera: other } } });
+  await expect(pip(page), "the function off: the card is gone").toHaveCount(0);
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { features: ALL_ON, camera: other } } });
+  await expect(pip(page)).toBeVisible();
+  await frames(page);
+  expect(await cardBox(page), "the card mounted again is this tab's").toEqual(before);
+});
 
-  // the second page goes with its context: closed on its own it sends its
-  // page-hide telemetry without the record's id (browser-replay; see
-  // probe-calibration.spec)
+test("camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it", async ({ page }) => {
+  await openApp(page);
+  await shownAndSaved(page);
+  // another tab closed its card and moved it; Settings switched the grid on
+  await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, pipX: 40, pipY: 30, pipHeight: 150, pipVisible: false, showGrid: true } });
+  await expect.poll(() => overlayLines(page)).toBeGreaterThan(2);
+  await ctl({ op: "clearCmds" });
+  await dragBy(page, -150, -100);
+  const b = await cardBox(page);
+  await expect.poll(async () => (await savedCamera()).length, { message: "the drag saved" }).toBeGreaterThan(0);
+  const s = (await savedCamera()).at(-1)!;
+  expect(s.pipVisible, "this tab's card is open").toBe(true);
+  expect([Math.round(Number(s.pipX)), Math.round(Number(s.pipY)), Math.round(Number(s.pipHeight))], "this tab's layout").toEqual([b.left, b.top, b.h]);
+  expect(s.showGrid, "the overlay as the server holds it").toBe(true);
+});
+
+test("camera window: this tab's Reset This Device returns its card to the reset state", async ({ page }) => {
+  await openApp(page);
+  await shownAndSaved(page);
+  await page.getByTitle("Settings", { exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+  await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+  await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(settings.getByText("Device reset")).toBeVisible();
+  // the reset's new state (the device's sections back to the template) at the next revision
+  await ctl({ op: "raw", revsOffset: { camera: 1 }, frame: { type: "settings_changed", settings: {} } });
+  await expect(pip(page), "the template: the card closed").toBeHidden();
+  await expect(page.getByRole("button", { name: "Show camera", exact: true })).toHaveCount(1);
+});
+
+test("camera window: a second tab's change never moves the first tab's card; a reload takes the stored one", async ({ page, context }) => {
+  await openApp(page);
+  await shownAndSaved(page);
+  await dragBy(page, -2000, -2000);           // the top-left corner: both sizes fit unchanged
+  await expect.poll(async () => (await savedCamera()).length).toBeGreaterThan(1);
+  const first = await cardBox(page);
+  // the second page goes with its context (see probe-calibration.spec)
   const other = await context.newPage();
   await other.setViewportSize({ width: 1600, height: 1000 });
   await other.goto(MOCK);
   await expect(other.locator("input.setupInput").first()).toBeVisible();
-  await showCamera(other);
-  await expect.poll(() => height(other)).toBe(bHeight);
-  await resize(other, -60);
-  await expect.poll(() => states.length).toBe(4);
-  const backToA = states[3]!;
-  expect(backToA.camera, "the second tab's save returns to A").toEqual(a.camera);
-  expect(backToA.rev, "at a newer revision than B").toBeGreaterThan(b.rev);
-  await expect.poll(() => height(other)).toBe(aHeight);
-  await expect.poll(() => height(page), { message: "a newer revision chose A, no echo: the first tab shows A too" }).toBe(aHeight);
-  // a value neither tab used before reaches the first tab as well
-  await resize(other, -20);
-  await expect.poll(() => states.length).toBe(5);
-  await expect.poll(() => height(page)).toBe(aHeight - 20);
+  await expect(pip(other), "the second tab loads the stored card: open").toBeVisible();
+  await expect.poll(async () => (await cardBox(other)).h, { message: "and its size" }).toBe(first.h);
+  const g = (await other.locator(".cameraPip .pipResize").boundingBox())!;
+  await other.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await other.mouse.down();
+  await other.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + 60, { steps: 4 });
+  await other.mouse.up();
+  const changed = (await cardBox(other)).h;
+  expect(changed).toBe(first.h + 60);
+  await expect.poll(async () => Math.round(Number((await savedCamera()).at(-1)?.pipHeight)), { message: "the second tab saved" }).toBe(changed);
+  // the signal: a later section's change, after the camera frame on the one socket
+  await ctl({ op: "foreignSave", section: "display", data: { theme: "light" } });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await frames(page);
+  expect(await cardBox(page), "the first tab's card stays where it is").toEqual(first);
+  await page.reload();
+  await expect(page.locator("input.setupInput").first()).toBeVisible();
+  await expect.poll(async () => (await cardBox(page)).h, { message: "a reload takes the stored card" }).toBe(changed);
 });
 
 // No native drag from the card (2026-12-06, the cause of this spec's red in the

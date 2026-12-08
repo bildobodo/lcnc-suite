@@ -19,6 +19,7 @@ import {
   bindingGeneration, deviceInfo, devicesVersion, loadSimulationDefaults, loadSimulationDraft, saveSimulationDefaults,
   serverSettingsReady, settingsVersion,
 } from "./defaults";
+import { ownResetDone, ownResetSent } from "./cameraCard";
 import { deviceStorage, deviceTokenFresh } from "./deviceToken";
 import { fetchDevices, type DeviceRow } from "./lcncApi";
 import { request } from "./lcncWs";
@@ -135,9 +136,14 @@ const askTitle = computed(() => {
 async function confirmAsk() {
   const a = ask.value;
   if (!a) return;
+  // This device's own reset is this tab's own action: its camera card takes
+  // the reset state (cameraCard.ts — otherwise the card never follows).
+  const ownReset = a.kind === "reset" && !a.d;
+  if (ownReset) ownResetSent();
   const why = a.kind === "rename" ? await deviceCmd({ cmd: "device_rename", name: a.name, device: a.d.id })
     : a.kind === "reset" ? await deviceCmd(a.d ? { cmd: "device_reset", device: a.d.id } : { cmd: "device_reset" })
     : await deviceCmd({ cmd: "device_delete", device: a.d.id });
+  if (ownReset) ownResetDone(!why);
   if (why) { askError.value = why; return; }
   ask.value = null;
   note.value = { kind: "ok", text: a.kind === "rename" ? "Name saved" : a.kind === "reset" ? "Device reset" : "Device deleted" };

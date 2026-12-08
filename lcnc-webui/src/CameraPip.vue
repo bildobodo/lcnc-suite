@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import {
-  bindingGeneration, loadCameraDefaults, ownSaveEnds, saveCameraDefaults, serverSettingsReady, settingsVersion,
-  takeNewerSection, type CameraDefaults, type TakenState,
-} from "./defaults";
+import { loadCameraDefaults, serverSettingsReady, settingsVersion } from "./defaults";
+import { pipH, pipW, pipX, pipY, storeCard } from "./cameraCard";
 import { cameraStreamUrl, fetchCameraStatus } from "./lcncApi";
 import {
   decideCamera, nextRetry, pageNonce, parseCameraStatus, POLL_MS, POLL_TIMEOUT_MS, RETRY_START_MS,
@@ -25,41 +23,11 @@ const gridSpacing = ref(cd.gridSpacing);
 const overlayOpacity = ref(cd.overlayOpacity);
 const overlayColor = ref(cd.overlayColor);
 
-// The card's place and size as stored. A settings bump of ANY section re-ran
-// this watcher and put the card back on the stored layout — during a drag or
-// resize, and on the echo of its own earlier save (found 2026-12-06: the M6
-// merge gate's camera.spec run). The stored layout is taken only when the
-// server's camera section is NEWER than what the card holds — told by the
-// section's REVISION, never by its values (R602 MT-I98: another tab of the
-// same device may return to an earlier layout on purpose; a list of the
-// card's own earlier values refused that newer state as an "echo"):
-//  - never during a gesture;
-//  - never while this tab's own camera save is on its way — what arrives
-//    meanwhile is its echo or a state it overwrites (a stale refusal brings
-//    the server's state: taken then, even at a revision the card took);
-//  - only a revision above the one the card last took and above every one
-//    its own saves got (an echo of an earlier own save lies below);
-//  - a new binding (another device profile, a reconnect) inherits nothing.
-// What it takes is the server's newest state as ONE pair of revision and
-// content (`takeNewerSection`), never the cache under the highest number: a
-// newer state that came while the card waited survives an older frame after
-// it (R606 MT-I98). The card looks at every end of its wait — a settings
-// change, every end of its own save, the end of a gesture — and once at setup.
-const taken: TakenState = { rev: -1, gen: bindingGeneration(), stale: 0 };
-let layoutGesture = false;          // a drag or a resize under way
-
-function takeNewest(): void {
-  const u = takeNewerSection<CameraDefaults>("camera", taken, layoutGesture);
-  if (!u) return;
-  pipW.value = u.pipWidth;
-  pipH.value = u.pipHeight;
-  if (u.pipX >= 0) pipX.value = u.pipX;
-  if (u.pipY >= 0) pipY.value = u.pipY;
-}
-
-// Re-read when another client changes camera settings — and at every end of
-// this tab's own save (a newer state may have come while it was on its way)
-watch([settingsVersion, ownSaveEnds], () => {
+// The card's place, size and open state are THIS tab's (cameraCard.ts,
+// operator 2026-12-08): read from the device's stored section once per page
+// load, never following another tab, a reconnect or a remount. Only the
+// overlay — set in Settings › Camera — follows the stored section.
+watch(settingsVersion, () => {
   const u = loadCameraDefaults();
   showCrosshair.value = u.showCrosshair;
   showCircle.value = u.showCircle;
@@ -68,19 +36,14 @@ watch([settingsVersion, ownSaveEnds], () => {
   gridSpacing.value = u.gridSpacing;
   overlayOpacity.value = u.overlayOpacity;
   overlayColor.value = u.overlayColor;
-  takeNewest();
 });
 
 // ─── PIP position & size ─────────────────────────────────────
 const MIN_W = 160;
 const MIN_H = 120;
 
-const pipW = ref(cd.pipWidth);
-const pipH = ref(cd.pipHeight);
-const pipX = ref(cd.pipX);  // -1 = auto (bottom-right)
-const pipY = ref(cd.pipY);
+// pipW / pipH / pipX / pipY: the tab's card (cameraCard.ts); pipX / pipY −1 = auto (bottom right)
 const minimized = ref(false);
-takeNewest();                       // the stored layout the card starts from is a taken one
 
 const containerRef = ref<HTMLDivElement | null>(null);
 
@@ -140,6 +103,9 @@ function initPosition() {
   pipX.value = rect.width - pipW.value - 12;
   pipY.value = rect.height - pipH.value - 52; // above floatingBar
 }
+// A stored "automatic" place taken while the card is open (the tab's own
+// device reset, settings that came after the page start) is placed at once.
+watch([pipX, pipY], () => { if (props.visible) initPosition(); });
 
 // ─── Stream control (CAM, plan v1–v3; cameraView.ts) ─────────
 // The feed is ONE <img> whose src is set and REMOVED imperatively: every
@@ -357,7 +323,6 @@ function onDragStart(e: PointerEvent) {
   dragStartY = e.clientY;
   dragOriginX = shownX.value;   // the place the operator sees, never an off-screen saved one
   dragOriginY = shownY.value;
-  layoutGesture = true;
   target.addEventListener("pointermove", onDragMove);
   target.addEventListener("pointerup", onDragEnd);
   // pointercancel (palm rejection, browser gesture takeover) must run the
@@ -385,9 +350,7 @@ function onDragEnd(e: PointerEvent) {
   target.removeEventListener("pointermove", onDragMove);
   target.removeEventListener("pointerup", onDragEnd);
   target.removeEventListener("pointercancel", onDragEnd);
-  layoutGesture = false;
-  savePipLayout();
-  takeNewest();                     // the gesture's end ends the wait (a save on its way holds it on)
+  storeCard();
 }
 
 // ─── Resize logic ────────────────────────────────────────────
@@ -407,7 +370,6 @@ function onResizeStart(e: PointerEvent) {
   resizeOriginH = shownH.value;
   pipX.value = shownX.value;   // a resize keeps the card where it is shown
   pipY.value = shownY.value;
-  layoutGesture = true;
   target.addEventListener("pointermove", onResizeMove);
   target.addEventListener("pointerup", onResizeEnd);
   target.addEventListener("pointercancel", onResizeEnd);
@@ -435,15 +397,7 @@ function onResizeEnd(e: PointerEvent) {
   target.removeEventListener("pointermove", onResizeMove);
   target.removeEventListener("pointerup", onResizeEnd);
   target.removeEventListener("pointercancel", onResizeEnd);
-  layoutGesture = false;
-  savePipLayout();
-  takeNewest();                     // the gesture's end ends the wait (a save on its way holds it on)
-}
-
-// ─── Persist layout ──────────────────────────────────────────
-function savePipLayout() {
-  const next = { ...loadCameraDefaults(), pipX: pipX.value, pipY: pipY.value, pipWidth: pipW.value, pipHeight: pipH.value };
-  saveCameraDefaults(next);
+  storeCard();
 }
 
 function close() {

@@ -20,7 +20,8 @@ import { shownPreviewInvalid } from "./previewValidity";
 import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
 import { droLine } from "./coordBasisView";
 import { driftVerdict, type DriftWait } from "./viewer/driftWait";
-import { loadViewerDefaults, loadCameraDefaults, saveCameraDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, type OnTopLayer, type Vec3, type Layer } from "./defaults";
+import { loadViewerDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, type OnTopLayer, type Vec3, type Layer } from "./defaults";
+import { pipVisible, storeCard } from "./cameraCard";
 import { useProgramMarks, useRunDisplay } from "./viewer/runDisplay";
 import { simShown } from "./simShown";
 import { featureShown } from "./features";
@@ -103,8 +104,8 @@ const readRootToken = (name: string) => getComputedStyle(document.documentElemen
 let palette: ViewerPalette = resolveViewerPalette(readRootToken, viewerDefaults);
 
 // ─── Camera PIP visibility ───────────────────────────────────────
-const pipVisible = ref(loadCameraDefaults().pipVisible);
-let _pipSkipNext = 0;
+// THIS tab's (cameraCard.ts, operator 2026-12-08): read once per page load,
+// never following another tab; Show/Hide stores the tab's whole card state.
 // Set at teardown: a part-frame worker asked for after it is said loudly
 // (Codex R195 VP-I133 — the hold's timer used to create one).
 let _unmounted = false;
@@ -118,16 +119,12 @@ let _connEpoch = 0;
 const cameraShown = featureShown.camera;
 function togglePip() {
   pipVisible.value = !pipVisible.value;
-  _pipSkipNext++;
-  const cur = loadCameraDefaults();
-  saveCameraDefaults({ ...cur, pipVisible: pipVisible.value });
+  storeCard();
 }
 
 function closePip() {
   pipVisible.value = false;
-  _pipSkipNext++;
-  const cur = loadCameraDefaults();
-  saveCameraDefaults({ ...cur, pipVisible: false });
+  storeCard();
 }
 
 // ViewerInit and ViewerGcode imported from lcncWs.ts — shared with App.vue
@@ -6043,8 +6040,6 @@ watch(
 watch(settingsVersion, () => {
   Object.assign(viewerDefaults, loadViewerDefaults());
   applyViewerDefaults();
-  if (_pipSkipNext > 0) { _pipSkipNext--; }
-  else { pipVisible.value = loadCameraDefaults().pipVisible; }
   // Preview-mode change (this tab's Settings or another client's) rebuilds
   // the toolpath in the newly selected frame.
   const g = viewerGcode.value;
