@@ -867,8 +867,22 @@ Abbruchfälle:
   - die beiden Tune-Programme nach `nc_files` kopieren.
 - *Nach dem Overlay-Einbau:* `ln -sfn $R ~/atb-runs/current`.
 
-**Offen:**
-- der VM-Nachweis `bench/tune_proof.py` mit vier Fällen: voller Lauf, Fehler in Schritt 3, Abbruch während M171 P5, Abbruch in einer Fahrt. Er läuft im Fenster nach e7s Codex-Runde.
-- die Codex-Prüfung.
+**VM-Nachweis** (`tuning/bench/TUNE-NACHWEIS-2026-12-08.md`, Lauf `~/claude-work/atb/tp5`, Config `71bacb5`; LAN-Sim `complete` zurück, Schuld beglichen): **4/4 PASS.**
+
+| Fall | Ergebnis |
+|---|---|
+| voller Lauf | Standard 24,20 → 1,30 µm; Prüfprofil 26,82 → 2,02 µm bestätigt; Empfehlung FF1 0,999713, FF2 0,0023171. Die Bank-Vorhersage vom 2026-12-07 lag bei 0,9998 / 0,00237. Am Ende sind die Ausgangswerte aktiv. |
+| Fehler in Schritt 3 | Programm von LinuxCNC abgebrochen, Werte zurück |
+| Abbruch während M171 P5 | SIGINT kam in < 1 s an, Werte zurück, Aufnahme gestoppt |
+| Abbruch in der Fahrt | Kandidat und Sitzung bleiben; ein neuer Start wird verweigert; `restore` stellt her |
+
+Auf dem Weg gefunden:
+- Die DISPLAY war nicht ausführbar. Jetzt prüft das Skript das vor der Übernahme.
+- Die Wartebedingung des Abbruchtests galt schon am Ende von P4. Jetzt wartet er auf die eigene Zeile von P5.
+- Ein Signal nach der gespeicherten Arbeit eines Schritts endet sauber; die Sitzung bleibt dann offen wie nach einem Abbruch in der Fahrt.
+
+Danach habe ich alle vier Fälle auf einem Stand wiederholt (`tp5`).
+
+**Offen:** die Codex-Prüfung (R-Runde nach e7s Kamera-Runde).
 
 **Bitte an Codex (eigene Runde nach dem VM-Nachweis):** Nur auf Fehler lesen: `tune.py`, `mcode/M171`, `bench/profiles_ngc.py` (`tune_program`), `bench/tune_proof*.py`, `tests/test_tune.py`. Der Operator hat entschieden, dass dies sein eigenes Werkzeug ist. Wächterkomponente, Commit-Protokoll und Koordinationsverträge (AT600-04/-05/-06) werden nicht wieder eröffnet. Gesucht sind Fehler, durch die falsche Gains aktiv bleiben, ein Lauf falsch bewertet wird oder ein Abbruch die Ausgangswerte nicht zurückbringt.
