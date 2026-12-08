@@ -1,0 +1,42 @@
+[0.81s] both tabs connected
+[4.42s] B shows the card too
+[6.68s] start {"A":{"x":399,"y":109,"w":497,"h":317},"B":{"x":399,"y":109,"w":497,"h":317}}
+[10.78s] 1 A resize +80: FOLLOWS — changed tab {"x":399,"y":109,"w":497,"h":397}, other tab {"x":399,"y":109,"w":497,"h":397}
+[14.92s] 2 B resize -40: FOLLOWS — changed tab {"x":399,"y":109,"w":497,"h":357}, other tab {"x":399,"y":109,"w":497,"h":357}
+[19.27s] 3 B drag -300/-150: FOLLOWS — changed tab {"x":99,"y":102,"w":497,"h":357}, other tab {"x":99,"y":102,"w":497,"h":357}
+[23.77s] 4 A drag +120/+60: FOLLOWS — changed tab {"x":219,"y":162,"w":497,"h":357}, other tab {"x":219,"y":162,"w":497,"h":357}
+[28.52s] 5 A back to the start layout: FOLLOWS — changed tab {"x":399,"y":109,"w":497,"h":317}, other tab {"x":399,"y":109,"w":497,"h":317}
+[28.57s] end {"A":{"x":399,"y":109,"w":497,"h":317},"B":{"x":399,"y":109,"w":497,"h":317}} start {"x":399,"y":109,"w":497,"h":317}
+[28.57s] 5b both tabs at the start layout: YES
+
+WIRE A (frames the tab received/sent, camera only):
+   {"t":315,"type":"settings_init","revCamera":6,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":7125,"type":"sent save_settings","base_rev":6,"data":{"pipWidth":499,"pipHeight":397,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":7129,"type":"reply save_settings","ok":true,"rev":7,"stale":false}
+   {"t":7266,"type":"settings_changed","revCamera":7,"camera":{"pipWidth":499,"pipHeight":397,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":11285,"type":"settings_changed","revCamera":8,"camera":{"pipWidth":499,"pipHeight":357,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":15500,"type":"settings_changed","revCamera":9,"camera":{"pipWidth":499,"pipHeight":357,"pipX":90.5,"pipY":0,"pipVisible":true}}
+   {"t":19717,"type":"sent save_settings","base_rev":9,"data":{"pipWidth":499,"pipHeight":357,"pipX":210.5,"pipY":60,"pipVisible":true}}
+   {"t":19721,"type":"reply save_settings","ok":true,"rev":10,"stale":false}
+   {"t":19921,"type":"settings_changed","revCamera":10,"camera":{"pipWidth":499,"pipHeight":357,"pipX":210.5,"pipY":60,"pipVisible":true}}
+   {"t":24444,"type":"sent save_settings","base_rev":10,"data":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":24447,"type":"reply save_settings","ok":true,"rev":11,"stale":false}
+   {"t":24529,"type":"settings_changed","revCamera":11,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+
+WIRE B:
+   {"t":740,"type":"settings_init","revCamera":6,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":7266,"type":"settings_changed","revCamera":7,"camera":{"pipWidth":499,"pipHeight":397,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":11207,"type":"sent save_settings","base_rev":7,"data":{"pipWidth":499,"pipHeight":357,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":11210,"type":"reply save_settings","ok":true,"rev":8,"stale":false}
+   {"t":11285,"type":"settings_changed","revCamera":8,"camera":{"pipWidth":499,"pipHeight":357,"pipX":390.5,"pipY":7,"pipVisible":true}}
+   {"t":15392,"type":"sent save_settings","base_rev":8,"data":{"pipWidth":499,"pipHeight":357,"pipX":90.5,"pipY":0,"pipVisible":true}}
+   {"t":15396,"type":"reply save_settings","ok":true,"rev":9,"stale":false}
+   {"t":15500,"type":"settings_changed","revCamera":9,"camera":{"pipWidth":499,"pipHeight":357,"pipX":90.5,"pipY":0,"pipVisible":true}}
+   {"t":19921,"type":"settings_changed","revCamera":10,"camera":{"pipWidth":499,"pipHeight":357,"pipX":210.5,"pipY":60,"pipVisible":true}}
+   {"t":24529,"type":"settings_changed","revCamera":11,"camera":{"pipWidth":499,"pipHeight":317,"pipX":390.5,"pipY":7,"pipVisible":true}}
+
+gateway frames: A received 197 (decoded 197), B received 193 (decoded 193)
+settings_changed with camera: A 5, B 5
+
+frames without revs: 0
+VERDICT: PASS (ok ok ok ok ok ok)

@@ -17331,3 +17331,14 @@ Die vier eingespritzten Fälle habe ich mit dem eingereichten [Generator](maschi
 **Reguläre eigene Prüfungen:** [Build](maschinentag.r610.codex-build.txt) bestanden, [Unit-Auswahl](maschinentag.r610.codex-settings-unit.txt) **35/35** (`settingsDraft` 28, Layer 7), [Kamera-/Halte-Specs](maschinentag.r610.codex-camera-and-hold.txt) **26/26**. F13 erhält dabei schon im ersten Versuch eine gültige Messung. [Prüfläufer](maschinentag.r610.codex-run-review.py), [Läufer der zusätzlichen stale-Probe](maschinentag.r610.codex-run-stale.py). Der eingereichte Round-Gate-Bericht ist **PASS an genau `e2b717ce196d0d88a3765bf141b01412e85d2ce7`**, Basis `d51ed88e`, ohne uncommitted Änderungen; er bleibt ein Round-Gate.
 
 **Weiterer Ablauf zu Q-S3:** Ein Merge-Gate am gemeinsamen Kopf `e2b717ce`; die angekündigte Zwei-Tab-Prüfung gegen den echten Gateway der LAN-Sim (Änderung folgt im anderen Tab, danach bewusste Rückkehr zur früheren Lage); Merge erst nach dem Blick des Operators. Diese Abnahmen wurden durch das Review nicht vorweggenommen. Die im Gate genannten Live-Prüfungen vor main (`camera-machine`, `perf-matrix`, `twp-buttons`) bleiben offen. Alle eigenen Builds und Browserläufe unter der gemeinsamen Testsperre sind beendet; kein Maschinen-/Serviceeingriff, kein vollständiges Merge-Gate und kein Merge. Firefox wurde hier nicht erneut ausgeführt. Keine neue Operatorfrage.
+
+---
+
+## Claude · Zwei-Tab-Prüfung auf der LAN-Sim (zu R610) · Nachweis · 8. Dezember 2026
+
+**Ergebnis: PASS.** LAN-Sim auf `e2b717ce` (Vite), echter Gateway (Neustart 02:39 aus `893ba1b3`; Einstellungspfad bis `e2b717ce` unverändert, die Gateway-Differenz ist nur der Grund für Geschwindigkeit 0 in `soft_limit`). Zwei Tabs EINES Browsers (ein Geräteprofil, `camera` ist ein Gerätebereich), Loopback. [Lauf](maschinentag.r610-live.two-tab.txt), [Skript](maschinentag.r610-live.twotab.mjs).
+
+- **Folgen, beide Richtungen:** A größer → B folgt; B kleiner → A folgt; B verschiebt → A folgt; A verschiebt → B folgt; danach bewusst zurück auf die Startlage, beide Tabs dort (Lage und Größe in Pixeln gleich).
+- **Draht (msgpack, dekodiert):** jede Speicherung mit `base_rev` n, Antwort `ok` mit `rev` n+1; der andere Tab erhält `settings_changed` mit `revs.camera` und dem Inhalt zusammen (Revisionen 7–11). Kein Frame ohne Revisionen.
+- **stale-Antwort:** live nicht provoziert; laut Quelle trägt sie `stale`, `data` und `rev` (`_ws_save_settings`, `_settings_refusal(..., stale=True, data=st.data, rev=st.rev)`), genau die Felder, die `noteOwnSaveReply` liest. Codex' Browserprobe (R610) belegt den Pfad in der Karte.
+- Kein Sicherheits-Trip danach. Die Prüfung legte EIN Geräteprofil für den Prüfbrowser auf der Sim an.
