@@ -335,7 +335,7 @@ RULES: tuple[Rule, ...] = (
     Rule(src("useGamepad.ts"), "the gamepad's jog gestures", browser=STRIP),
     Rule(src("SettingsPanel.vue", "DevicesSettings.vue", "GamepadTab.vue", "GamepadLiveInput.vue",
              "GamepadMapWizard.vue", "gamepadProfile.ts", "useGamepad.ts", "KeyboardTab.vue",
-             "HalshowTab.vue", "DebugTab.vue", "viewerLayerGroups.ts", "viewerSection.ts"),
+             "HalshowTab.vue", "DebugTab.vue", "viewerLayerGroups.ts", "viewerSection.ts", "cameraCard.ts"),
          "the settings tabs", browser=SETTINGS),
     Rule(src("MacrosPanel.vue", "MacroBar.vue", "macroBar.ts", "macroFiles.ts",
              "macroHeader.ts", "macroParams.ts", "macroTemplate.ts", "useMacros.ts"),
