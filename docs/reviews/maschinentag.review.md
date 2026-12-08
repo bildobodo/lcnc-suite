@@ -17342,3 +17342,5 @@ Die vier eingespritzten Fälle habe ich mit dem eingereichten [Generator](maschi
 - **Draht (msgpack, dekodiert):** jede Speicherung mit `base_rev` n, Antwort `ok` mit `rev` n+1; der andere Tab erhält `settings_changed` mit `revs.camera` und dem Inhalt zusammen (Revisionen 7–11). Kein Frame ohne Revisionen.
 - **stale-Antwort:** live nicht provoziert; laut Quelle trägt sie `stale`, `data` und `rev` (`_ws_save_settings`, `_settings_refusal(..., stale=True, data=st.data, rev=st.rev)`), genau die Felder, die `noteOwnSaveReply` liest. Codex' Browserprobe (R610) belegt den Pfad in der Karte.
 - Kein Sicherheits-Trip danach. Die Prüfung legte EIN Geräteprofil für den Prüfbrowser auf der Sim an.
+
+**Merge-Gate an `e2b717ce` (Basis `development` = `0e7fdd92`): PASS** ([Bericht](maschinentag.r610-merge-gate.json)): Unit 3763 + 104, Browser 1303/1303, Firefox-Kern 107/107, Coverage, Install-Probe; LAN-Sim mit Nachweis zurückgegeben („complete“), danach kein Trip. Offen vor main wie bisher: `camera-machine`, `perf-matrix`, `twp-buttons`. Der Merge wartet auf den Blick des Operators (heute Abend).
