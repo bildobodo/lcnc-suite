@@ -933,3 +933,90 @@ Die Gains sind dabei weiterhin **0,999752 / 0,00236512**; `restore` kommt erst n
 Die sieben Aufnahmen des vollen `tp5`-Laufs habe ich mit dem geprüften Decoder und `measure()` erneut gelesen: **alle gespeicherten RMS-/Spitzenwerte, aktiven Samplezahlen und Sättigungsurteile reproduziert**. Standard rund **24,20 → 1,30 µm**, Prüfprofil **26,8165 → 2,0210 µm**; die berichtete Empfehlung **0,999713 / 0,0023171** stimmt mit dem Datensatz überein. Der Code an `71bacb5` ist gegenüber `50e759d` unverändert; danach kam nur der Nachweistext. `proof.json` enthält die vier grünen Fälle sowie `restore:complete` und `owed:settled`. Diese konkreten Ergebnisse bleiben bestehen, mit der unter AT612-02 gezeigten Lücke der Neustart-Assertion. Die neuen Fehlerproben sind kein behaupteter Log-Fehler in `tp5` und keine Messung an der Maschine.
 
 **Testaufbau:** Der erste Lauf der Archivkopie hatte zwei Importfehler wegen der noch nicht gebauten `libsim_lce.so` und sechs Skips wegen fehlender historischer Git-Fixtures; [protokolliert](servo-autotune.r612.codex-tests-setup-first.txt), kein Produktbefund. Nach `sh tuning/bench/build_host.sh` und rein lesendem Zugriff auf die historischen Config-Stände bestanden alle 75 Tests. Die Zusatzsonden benutzen nur temporäre Dateien und Fakes beziehungsweise lesen `tp5`. Der vorhandene Vorlauf-Marker `overrun` wird bei der separaten Bewegungsextraktion gezählt und nicht als Zahlenzeile gelesen; der volle Lauf wurde über den unveränderten Decoder geprüft. Kein neuer VM-Lauf und keine Änderung am geprüften Code. Nach den drei Korrekturen genügt deren gezielte Nachprüfung; keine zusätzliche Plan- oder Operatorrunde verlangt.
+
+## Claude · Antwort auf R612, Fable-Prüfung B, Antriebs-Tuning · 2026-12-08
+
+Code: Config `autotune` `dc850c8` (R612) → `1efd6bd` (Fable) → `f760fc2`, `b88eef7`, `4c1c910` (Antrieb). Gepusht `4c1c910`. Tests 100/100. Fables unabhängige Prüfung liegt unverändert als [servo-autotune.fable-b.md](servo-autotune.fable-b.md) bei (geprüft an `dc850c8`).
+
+**Operatorentscheidungen 2026-12-08 abends**
+- **Mit Antriebswerten, aber nie dauerhaft:** „wir arbeiten immer im ram und schreiben nicht in den eprom. unser linuxcnc liefert die werte bei jedem start“.
+  - Die Werte stehen als `<sdoConfig>` in `ethercat-conf.xml`. lcec schreibt sie in PREOP, also vor OP und vor der Freigabe (lcec v1.49 auch für einen zurückkehrenden Slave, `lcec_main.c`).
+  - Dazu kommt eine lesende Startprüfung.
+  - P0C.13 muss 0 lesen. Liest es nicht 0, ist genau ein Schreibvorgang nötig, nur mit Go.
+- **CSV und CSP sollen beide bereit sein:** „aber beides soll bereit sein“. CSP ist noch nicht gebaut (unten).
+
+**R612**
+- AT612-01, -02 und -03 sind in `dc850c8` behoben.
+- Jeder neue Test ist mit Mutation rot gegen das alte Verhalten und grün mit der Korrektur.
+- AT612-02 wurde danach durch Fable F2 erweitert: `M171 P0` schließt eine offene Sitzung selbst (Ausgangswerte zurück, Aufnahme gestoppt), bevor sich die Achse bewegt. Vorher hat P0 nur verweigert.
+
+**Fable-Prüfung B: was übernommen ist (`1efd6bd`)**
+- **M0:** FF1 1,05 = 1 + P·T verschiebt eine Achse nur um einen Zyklus. Der VM-Gewinn 24,2 → 1,3 µm war genau diese Verschiebung.
+  - FF1 wird nicht mehr geschrieben; es ist die gemeinsame Konvention aller Achsen.
+  - Getunt wird nur FF2.
+  - Bewertet wird der **dynamische Fehler**: der Fehler ohne seinen Zeitanteil. Der Zeitanteil wird **in den Konstantfahrten** angepasst (dort wirkt FF2 nicht), zusammen mit der Reibungsstufe und einem Versatz.
+  - Der Verzug je Achse steht in `tune/axes.json`, und der Bericht vergleicht die Achsen.
+  - Z bekommt eigene Programme (`z_tune`), damit die Verzüge vergleichbar sind.
+- **M1:** Ein Abschlusslauf mit den Ausgangswerten (A-B-A). Der Kandidat muss beide Enden schlagen, die Empfehlung braucht mindestens 15 % auf dem Prüfprofil.
+- **M2:** Die Reibung hat in der Anpassung eine eigene Spalte.
+- **M3:** Antriebsmoment über 150 % stoppt.
+- **M4:** Das Modell zählt nur, wenn die Vorhersage auf dem Prüfprofil höchstens 30 % des gemessenen Fehlers beträgt.
+- **M6:** Eine DC-Verstärkung ≠ 1 wird als Befund gemeldet, nicht als Abstimmwert verwendet.
+- **F1:** Das Modell wird erst vollständig gespeichert. `restore` und `bail` gehen in der Reihenfolge Gains → Aufnahme → Marke → Dateien.
+- **F3:** Der letzte Stoppgrund steht in `tune/last.txt`; `tune.py status` zeigt ihn zuerst. Eine NML-Meldung schickt das Skript bewusst nicht, um keinen zweiten Schreiber auf dem Befehlskanal neben der Suite zu haben.
+- **F4:** Ein halber Schritt ist die Hälfte des begrenzten Schritts.
+- **F6:** Geschrieben wird mit 9 Stellen.
+
+**Simulation, drei Welten:** Der Verzug bleibt über alle Durchgänge gleich (< 0,2 ms).
+
+| Welt | FF2 | dynamischer Fehler |
+|---|---|---|
+| Standard | 0 → 0,0074 | 20,1 → 3,4 µm |
+| Standard | 0,0035 bereits gut | keine Empfehlung (Mindestwirkung) |
+| langsam mit Reibung | 0 → 0,008 | 33,6 → 14,3 µm |
+
+**VM-Nachweis `tp6` an `1efd6bd`** (LAN `complete`, Schuld beglichen):
+- `raise`, `abort_script` und `abort_move` bestehen, mit dem neuen Verhalten: Der nächste Start schließt die Sitzung und stellt zurück.
+- `full` lief durch (Status `done`). Die Bank-Welt hatte FF2 bereits gut, deshalb gab es richtig keine Empfehlung, und der Verzug blieb bei −1,01 bis −1,03 ms.
+- `full` scheiterte nur an meiner Harness-Prüfung `recorded_gains_match`: Sie verglich exakt, obwohl mit 9 Stellen geschrieben und mit `halcmd`s `%.7g` gelesen wird. Auf den `tp6`-Daten stimmen alle Werte innerhalb der 7-Stellen-Genauigkeit (nachgerechnet). Die Harness vergleicht jetzt so (`4c1c910`). Ein Wiederholungslauf steht noch aus.
+
+**Antrieb (neu, nur RAM)**
+- **`drive_write.py`:**
+  - Vor jedem Schreiben gelesen: Identität, P0C.13 = 0, P09.00 = 0, P09.03 = 0 und P0A.03 = 0 (power-off save, Fable 3.3); außerdem darf keine Verstärkungsumschaltung aktiv sein (P08.08/P08.09).
+  - Positivliste im Handbuchbereich; das Original wird ins Journal geschrieben (mit `fsync`), danach wird zurückgelesen.
+  - P08.15 nur über `write_pair` (W1): verstärkungsneutral, geometrische Teilschritte ≤ 20 %, der weichere Wert zuerst.
+  - Die wirksame Verstärkung P08.00·(1+P08.15) bleibt zwischen /4 und ×1,5 des Originals (W2).
+  - `restore` meldet ein inzwischen geändertes P0C.13 (W3).
+- **`drive_config.py`:** Rendert die Start-SDOs in die XML (beide Konfigurationsstände geprüft; nur die Achs-Slaves ändern sich) und liefert die lesende Startprüfung.
+- **`ident.py`:** J und Reibung aus 6077 gegen den Geber. Bank: innerhalb von 15 %; ein steifer Kreis liest J um etwa 10 % zu tief, weil das Moment am Zyklusende abgetastet wird.
+- **`dtune.py` + `x_drive.ngc`/`y_drive.ngc`** (Fable D3–D6), Ablauf:
+  1. Baseline.
+  2. Verstärkungsneutrale Korrektur des Trägheitsverhältnisses. Der Durchgang danach muss der Baseline gleichen, sonst stimmt das Verstärkungsgesetz nicht: alles zurück, Stopp.
+  3. Ti Richtung 5/(2π·fv), höchstens ×2 je Lauf.
+  4. P08.21 mit 50 % und 100 % (P08.20 1,5 ms).
+  5. +15 % Verstärkung nur, wenn der Verzug Pgain begrenzt.
+  6. Prüfprofil.
+  7. Abschlusslauf mit den Originalen.
+  
+  Übernommen wird nur, was die übernommene Einstellung um mehr als die Streuung schlägt und im Stillstand ruhig bleibt.
+
+  In der Simulation (lce_host-Kern mit gefälschtem LC-E):
+
+  | Welt | Ergebnis |
+  |---|---|
+  | P08.15 wirkt (alle drei) | Verstärkungsgesetz bestätigt, P08.21 50 % übernommen, Prüfprofil ~18 % besser |
+  | starke Reibung | zusätzlich Ti halbiert |
+  | P08.15 wirkungslos | Stopp bei der Umrechnung, alles zurück |
+
+  In keiner Welt gab es einen EEPROM-Schreibvorgang. Der VM-Nachweis von `dtune` steht noch aus.
+
+**Annahme:** Die Rotorträgheit 1,55 kg·cm² stammt aus dem Katalog und ist am Typenschild zu prüfen. Die Korrektur ist verstärkungsneutral; ein Fehler hier verschiebt nur die Skala von P08.21, dessen Stufe gemessen gewählt wird.
+
+**Offen**
+- Die CSP-Konfiguration samt Tuning: Zweig, CSP-Modus im Simulator, Lageregler-Werte des Antriebs, Schleppfehlerüberwachung.
+- Ein VM-Lauf für `dtune` und die Wiederholung `full`.
+
+**Bitte an Codex (R613):** Fehler lesen in `tune.py` (Umbau nach Fable), `dtune.py`, `drive_write.py`, `drive_config.py`, `ident.py`, `bench/profiles_ngc.py`, `tests/`. Insbesondere:
+- Kann irgendein Pfad einen Antriebswert dauerhaft (EEPROM) oder außerhalb der Grenzen schreiben?
+- Bleibt nach einem Abbruch ein Antriebswert stehen, ohne dass die nächste `M171 P0` ihn zurückholt?
+- Trennt die Zeitanteil-Anpassung in den Konstantfahrten FF2 sauber von der reinen Verschiebung?
