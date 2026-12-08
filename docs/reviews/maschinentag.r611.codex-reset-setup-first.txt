@@ -1,0 +1,77 @@
+[1A[2K[WebServer] (node:3502508) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 2 tests using 1 worker
+
+[1A[2K(node:3502550) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3502550) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/2] [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery before gesture: a later resize keeps its card
+[1A[2K  1) [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery before gesture: a later resize keeps its card 
+
+    Error: the operator's resize has started
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m270[39m
+    Received: [31m255[39m
+
+      140 |     await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + 30, { steps: 4 });
+      141 |     const held = await cardBox(page);
+    > 142 |     expect(held.h, "the operator's resize has started").toBe(before.h + 30);
+          |                                                         ^
+      143 |     if (timing === "during gesture") await deliver();
+      144 |     const visible = await pip(page).isVisible();
+      145 |     const after = await cardBox(page);
+        at /tmp/r611-review/lcnc-webui/e2e/r611-reset-order.spec.ts:142:57
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r611-reset-order-R611-rese-9963d-later-resize-keeps-its-card-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r611-reset-order-R611-rese-9963d-later-resize-keeps-its-card-e2e/error-context.md
+
+
+[1A[2K(node:3502687) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3502687) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[2/2] [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card
+[1A[2K  2) [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card 
+
+    Error: the operator's resize has started
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m270[39m
+    Received: [31m255[39m
+
+      140 |     await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + 30, { steps: 4 });
+      141 |     const held = await cardBox(page);
+    > 142 |     expect(held.h, "the operator's resize has started").toBe(before.h + 30);
+          |                                                         ^
+      143 |     if (timing === "during gesture") await deliver();
+      144 |     const visible = await pip(page).isVisible();
+      145 |     const after = await cardBox(page);
+        at /tmp/r611-review/lcnc-webui/e2e/r611-reset-order.spec.ts:142:57
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r611-reset-order-R611-rese-5507b-later-resize-keeps-its-card-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r611-reset-order-R611-rese-5507b-later-resize-keeps-its-card-e2e/error-context.md
+
+
+[1A[2K  2 failed
+    [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery before gesture: a later resize keeps its card 
+    [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card 

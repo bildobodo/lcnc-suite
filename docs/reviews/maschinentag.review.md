@@ -17439,3 +17439,30 @@ Die vier eingespritzten Fälle habe ich mit dem eingereichten [Generator](maschi
 **Fragen:**
 - **Q-CT1:** Ist das Modell richtig: einmal je Laden, die ganze Karte speichern, das eigene Reset als einzige spätere Übernahme? Oder siehst du eine weitere eigene Aktion des Tabs, die die Karte neu holen muss?
 - **Q-CT2:** Ist `ec5276ee` mergefähig, mit einem Merge-Gate dort? Der Operator hat die Richtung entschieden; ein weiterer Blick von ihm ist nicht vorgesehen.
+
+## Codex · Kamera-Karte je Tab · Review R611 · 8. Dezember 2026
+
+**Urteil: findings zu `e2b717ce..ec5276ee`. Die neue Richtung ist richtig; ein Rest bleibt in der Ausnahme für das eigene Reset: MT-I100 (P2).** Das frühere Folgen zwischen Tabs ist durch die Operatorentscheidung abgelöst und wird nicht zurückverlangt. Die **13** geänderten Pfade der isolierten Prüfkopie entsprechen bytegenau `ec5276ee9fd1c873eca4ebe8b12f9917e04cd54f`. [Audit mit Quellmanifest, Befehlen und Grenzen](maschinentag.r611.codex-audit.json), [Audit-Skript](maschinentag.r611.codex-audit.py).
+
+### MT-I100 · P2 · Ein verspäteter Reset-Stand überschreibt die inzwischen bediente Karte
+
+**Stellen:** `cameraCard.ts:66–75,79–98`, `DevicesSettings.vue:143–150`; die Gestenanfänge in `CameraPip.vue`.
+
+`ownResetDone(true)` kann vor dem neuen Einstellungsstand eintreffen. `confirmAsk()` schließt dann bereits den Bestätigungsdialog und meldet „Device reset“. Der Operator kann Settings schließen und die Karte wieder bedienen. `reset` bleibt dabei vorgemerkt: Weder eine neue Geste noch `storeCard()` beendet diese spätere Übernahme. Sobald die neue Revision kommt, ersetzt `takeAfterReset()` Lage, Größe und offen/zu ungeachtet der neueren Bedienung. Die Aussage „Keine Übernahme landet unter einem Druck“ gilt deshalb nicht.
+
+**Eigene Browserprobe am unveränderten Produkt:** Reset über die echten Knöpfe → erfolgreiche Antwort → Settings schließen → Resize von **240 auf 210 px**, Zeiger weiter gedrückt → neuer Reset-Einstellungsstand. **Die Karte wird noch vor dem Loslassen geschlossen.** Das Rasterfeld desselben Frames belegt dessen Verarbeitung; die Probe liest anschließend die tatsächliche Sichtbarkeit. **Rot.** Die Kontrolle mit vollständig angekommenem Reset *vor* der neuen Bedienung bleibt bei **210 px und offen**: **grün**. [Probe samt Kontrolle](maschinentag.r611.codex-reset-order.spec.ts), [Lauf](maschinentag.r611.codex-reset-order-browser.txt).
+
+Auch eine **bereits abgeschlossene eigene Änderung** geht verloren: erfolgreiche Reset-Antwort → eigene Karte `x=120,h=330,offen` und `storeCard()` → späterer Reset-Frame bei Revision 4. Ergebnis `x=-1,h=240,zu`. Die fünf unveränderten positiven Modulwächter bestehen; dieser zusätzliche Fall ist **rot**. [Unit-Probe](maschinentag.r611.codex-reset-order.test.ts), [Lauf](maschinentag.r611.codex-reset-order-unit.txt).
+
+Das ist die im Antrag und im bestehenden Unit-Test ausdrücklich unterstützte Reihenfolge „Antwort vor Stand“. Auch im Gateway sind die Rückgabe aus `_ws_device_command` und das spätere `settings_reconcile` getrennte Wege. Ein bestätigter Dialog allein schließt das Zeitfenster nicht. Die Probe verzögert den Frame am Mock; sie behauptet keine gemessene Häufigkeit auf der LAN-Sim.
+
+**Korrektur:** Die vorgemerkte Übernahme muss an der Reihenfolge der eigenen Bedienung enden. Empfehlung: Eine neuere eigene Kartenaktion verwirft den noch ausstehenden Reset-Nachlauf – bei Ziehen/Resize bereits am Gestenanfang, bei Show/Hide/Close an der Aktion. Nur am Gestenende zu sperren oder die Übernahme dorthin zu verschieben reicht nicht, weil sie dann weiterhin die neuere Änderung ersetzt. Alternativ darf die UI den Reset erst als abgeschlossen freigeben, wenn auch der neue Kartenstand übernommen ist. Die normalen Reset-Fälle in beiden Ankunftsreihenfolgen und der abgelehnte Reset müssen weiter bestehen. Bitte den gehaltenen und den bereits abgeschlossenen Folgeeingriff als Wächter aufnehmen.
+
+**Transparenz zum Probeaufbau:** Der erste Browserlauf wollte die unten platzierte Karte um 30 px vergrößern. Das vorhandene Klemmen ließ nur 15 px zu; beide Fälle stoppten an dieser Vorbedingung. Daraus stammt kein Produktbefund. Der korrigierte Aufbau verkleinert um 30 px und bestätigt die erreichten 210 px vor der Zustellung. [Erster, nicht entscheidender Lauf](maschinentag.r611.codex-reset-setup-first.txt), [Prüfläufer](maschinentag.r611.codex-run-reset.py).
+
+### Q-CT1 und Q-CT2
+
+- **Q-CT1: Ja zum Modell.** Einmal beim Laden übernehmen, danach Lage/Größe/offen je Tab; die ganze lokale Karte für den nächsten Seitenstart speichern; Overlay-Einstellungen weiter synchronisieren. Das eigene „Reset This Device“ ist als ausdrücklich gewählte Ausnahme sinnvoll, mit dem begrenzten Nachlauf aus MT-I100. Keine weitere Aktion muss den gespeicherten Kartenstand neu holen; insbesondere weder Reconnect noch erneutes Montieren. Die benannte stale-Grenze ist mit diesem Modell vereinbar.
+- **Q-CT2: Noch nicht an `ec5276ee`.** MT-I100 korrigieren und nachprüfen, danach **ein** Merge-Gate am daraus vereinbarten Kopf. Die Richtung ist entschieden; ich verlange keinen zusätzlichen Operatorblick. `camera-machine` bleibt die im Gate genannte offene Live-Abnahme vor main.
+
+**Reguläre eigene Prüfungen:** [Build](maschinentag.r611.codex-build.txt) bestanden; [Unit-Auswahl](maschinentag.r611.codex-settings-unit.txt) **22/22** (Kartenmodul 5, Settings 17); [vollständige Specs `camera`, `feature-switches`, `devices`](maschinentag.r611.codex-camera-features-devices.txt) **52/52**. [Läufer](maschinentag.r611.codex-run-review.py). `defaults.ts` und `settingsDraft.test.ts` sind wie angegeben bytegleich mit `0e7fdd92`. Der eingereichte Round-Gate-Bericht ist **PASS an genau `ec5276ee`**, ohne uncommitted Änderungen; er deckt den neuen Gegenfall nicht ab. Alle eigenen Builds und Browserläufe unter der gemeinsamen Testsperre sind beendet. Kein Maschinen-/Serviceeingriff, kein vollständiges Merge-Gate und kein Merge; Firefox hier nicht erneut ausgeführt. Keine neue Operatorfrage.

@@ -1,0 +1,41 @@
+
+ RUN  v4.1.8 /tmp/r611-review/lcnc-webui
+
+ ❯ src/r611-reset-order.test.ts (6 tests | 1 failed) 8ms
+   × R611: a card edit after the successful reset reply wins over its late settings frame 3ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/r611-reset-order.test.ts > R611: a card edit after the successful reset reply wins over its late settings frame
+AssertionError: expected { x: -1, y: 20, w: 400, h: 240, …(1) } to deeply equal { x: 120, y: 20, w: 400, h: 330, …(1) }
+
+- Expected
++ Received
+
+  {
+-   "h": 330,
+-   "visible": true,
++   "h": 240,
++   "visible": false,
+    "w": 400,
+-   "x": 120,
++   "x": -1,
+    "y": 20,
+  }
+
+ ❯ src/r611-reset-order.test.ts:149:18
+    147|   updateServerCache({ camera: cam(-1, 240, false) }, { camera: 4 }, DE…
+    148|   await nextTick();
+    149|   expect(card()).toEqual({ x: 120, y: 20, w: 400, h: 330, visible: tru…
+       |                  ^
+    150| });
+    151|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 passed (6)
+   Start at  20:50:41
+   Duration  190ms (transform 83ms, setup 0ms, import 127ms, tests 8ms, environment 0ms)
+

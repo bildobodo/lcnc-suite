@@ -1,0 +1,278 @@
+{
+  "review": "R611",
+  "verdict": "findings",
+  "base": "e2b717ce196d0d88a3765bf141b01412e85d2ce7",
+  "head": "ec5276ee9fd1c873eca4ebe8b12f9917e04cd54f",
+  "source_manifest": [
+    {
+      "path": "CLAUDE.md",
+      "git_blob": "bbf4234f6f93b2a1acdc54f75189419156c10d3b",
+      "isolated_blob": "bbf4234f6f93b2a1acdc54f75189419156c10d3b",
+      "matches": true
+    },
+    {
+      "path": "docs/architecture/frontend-modules.md",
+      "git_blob": "c5273989cb2f9616898b1209076ac0530a43b76b",
+      "isolated_blob": "c5273989cb2f9616898b1209076ac0530a43b76b",
+      "matches": true
+    },
+    {
+      "path": "docs/decisions.md",
+      "git_blob": "4f560ae3616bdd548c260e94d47b0639c13b70ab",
+      "isolated_blob": "4f560ae3616bdd548c260e94d47b0639c13b70ab",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/camera.spec.ts",
+      "git_blob": "c4b89db610aa9db092b19a60b590f349570eb338",
+      "isolated_blob": "c4b89db610aa9db092b19a60b590f349570eb338",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/CameraPip.vue",
+      "git_blob": "aabbf7fffe309a70fb6a402c3e84e6c5fa069234",
+      "isolated_blob": "aabbf7fffe309a70fb6a402c3e84e6c5fa069234",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/DevicesSettings.vue",
+      "git_blob": "047259cbfdcbbe7a08a805afe0cd4e2296b45659",
+      "isolated_blob": "047259cbfdcbbe7a08a805afe0cd4e2296b45659",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "git_blob": "864ac18826b25088217637db4e917408c3aa6fe9",
+      "isolated_blob": "864ac18826b25088217637db4e917408c3aa6fe9",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/cameraCard.test.ts",
+      "git_blob": "e3afcb8bf00b85e379dc3b6deb7cfc8ffcf41c3f",
+      "isolated_blob": "e3afcb8bf00b85e379dc3b6deb7cfc8ffcf41c3f",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/cameraCard.ts",
+      "git_blob": "69529cf300135acc9756d0eeb62aca10acba7deb",
+      "isolated_blob": "69529cf300135acc9756d0eeb62aca10acba7deb",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/controlInventory.ts",
+      "git_blob": "89c48cfd3aae596f4e7d0eeb884fc8359b798368",
+      "isolated_blob": "89c48cfd3aae596f4e7d0eeb884fc8359b798368",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "git_blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "isolated_blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/settingsDraft.test.ts",
+      "git_blob": "b7e020276bfffe3ac97059050e1dd10e6287193b",
+      "isolated_blob": "b7e020276bfffe3ac97059050e1dd10e6287193b",
+      "matches": true
+    },
+    {
+      "path": "scripts/test_select/rules.py",
+      "git_blob": "bc3174a601a3a6dc2213314f2f4473a1794f6914",
+      "isolated_blob": "bc3174a601a3a6dc2213314f2f4473a1794f6914",
+      "matches": true
+    }
+  ],
+  "submitted_round_gate": {
+    "kind": "round",
+    "base": "e2b717ce196d0d88a3765bf141b01412e85d2ce7",
+    "head": "ec5276ee9fd1c873eca4ebe8b12f9917e04cd54f",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "pending": [
+      {
+        "check": "camera-machine",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/CameraPip.vue",
+          "lcnc-webui/src/cameraCard.ts"
+        ]
+      }
+    ]
+  },
+  "own_checks": [
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 16.42
+    },
+    {
+      "name": "settings-unit",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/cameraCard.test.ts",
+        "src/settingsDraft.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.48
+    },
+    {
+      "name": "camera-features-devices",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/camera.spec.ts",
+        "e2e/feature-switches.spec.ts",
+        "e2e/devices.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 0,
+      "seconds": 130.07
+    }
+  ],
+  "own_probes": [
+    {
+      "name": "reset-order-unit",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/r611-reset-order.test.ts"
+      ],
+      "exit": 1,
+      "seconds": 0.45
+    },
+    {
+      "name": "reset-order-browser",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/r611-reset-order.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 1,
+      "seconds": 6.38
+    }
+  ],
+  "counts": {
+    "settings_unit": 17,
+    "camera_card_unit": 5,
+    "camera_features_devices_browser": 52,
+    "reset_unit_positive_controls": 5,
+    "reset_unit_new_counterexample_red": 1,
+    "reset_browser_control_green": 1,
+    "reset_browser_counterexample_red": 1
+  },
+  "finding": {
+    "id": "MT-I100",
+    "priority": "P2",
+    "description": "A successful reset reply closes the modal before its independently delivered settings frame; the pending reset then overwrites a newer local card edit or hides the card during a held resize.",
+    "browser_observations": [
+      {
+        "timing": "before gesture",
+        "before": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "held": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "after": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "visible": true
+      },
+      {
+        "timing": "during gesture",
+        "before": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "held": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 210
+        },
+        "after": {
+          "left": -8,
+          "top": -102,
+          "w": 0,
+          "h": 0
+        },
+        "visible": false
+      }
+    ],
+    "unit_expected": {
+      "x": 120,
+      "y": 20,
+      "w": 400,
+      "h": 330,
+      "visible": true
+    },
+    "unit_received": {
+      "x": -1,
+      "y": 20,
+      "w": 400,
+      "h": 240,
+      "visible": false
+    },
+    "source": [
+      "lcnc-webui/src/cameraCard.ts:66",
+      "lcnc-webui/src/cameraCard.ts:92",
+      "lcnc-webui/src/DevicesSettings.vue:147"
+    ]
+  },
+  "probe_setup": [
+    "Isolated git archive ec5276ee in /tmp/r611-review; dependency directory copied from submitted worktree.",
+    "The browser uses the real reset UI and mock success reply, then explicitly delivers its settings_changed frame; grid on witnesses receipt. No candidate product mutation.",
+    "The first browser setup tried to grow 30 px at the viewer bottom; the clamp allowed only 15 px. Both cases stopped at this precondition, before testing reset delivery. Saved as reset-setup-first.txt; no product verdict from that run.",
+    "The corrected probe shrinks 30 px instead, and waits for the actual 210 px height. Before-gesture control passes; during-gesture case fails because the card becomes hidden before mouse up.",
+    "The unit probe reuses the five submitted positive controls unchanged, adding one local-edit-after-reply case."
+  ],
+  "limits": [
+    "Shared heavy lock held for every build/browser run; all own processes finished and released it.",
+    "No machine/service actions, live reset, deployment, merge or full merge gate.",
+    "Firefox not independently rerun; the submitted round gate contains its PASS.",
+    "The operator decision supersedes the earlier cross-tab-follow contract; that behavior is not requested back.",
+    "One merge gate after correction and agreement at the resulting head; camera-machine remains pending before main."
+  ],
+  "evidence_sha256": {
+    "maschinentag.r611.codex-audit.py": "55ae1c7dae0ff4bb37b91d31eacb49443492b017a128ca783131bfcbb86da173",
+    "maschinentag.r611.codex-build.txt": "0968a2ecc59a5c679d2db76b4c4cbab4c4081b927555e96f4ceedc942f2a1aa8",
+    "maschinentag.r611.codex-camera-features-devices.txt": "09e86b1800f50346539d4f806c868f9ff87aec1529343069180fec8d7144c72b",
+    "maschinentag.r611.codex-reset-order-browser.txt": "506aa58a28b5e6a40286fb038f6612fcc58ec0d21dc518dd404a71e76f0c5bbb",
+    "maschinentag.r611.codex-reset-order-unit.txt": "e03fdfe97f4c21f4c0d7b11523430f06230a48003b1825666b8de93fd95da462",
+    "maschinentag.r611.codex-reset-order.spec.ts": "c04fd905219f2dc69294b7ef418b29ccd86d43d6e4b95a5849292caa5b9af43f",
+    "maschinentag.r611.codex-reset-order.test.ts": "09d748eaa385e189c88b194023e1709839f80b0aaf7fdaf5564ad8c561e5a9fc",
+    "maschinentag.r611.codex-reset-setup-first.txt": "79cb6d10b01b171057822b43db62df35cab14a7bd0e9d90c31efbee6f79953d2",
+    "maschinentag.r611.codex-run-reset.py": "58ab3499bc2543579fa93685725cc25b9776b3da1b47b760bfe286258850970a",
+    "maschinentag.r611.codex-run-review.py": "bd7e2a4901996955b3d0ac2b22472ddb5eb4a99b02ecde210d37bbd8305ceba2",
+    "maschinentag.r611.codex-settings-unit.txt": "814570f95329d962fffef78c91707f817d30e58d237cea5b34eb0b9dec7e92b5"
+  }
+}

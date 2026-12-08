@@ -1,0 +1,50 @@
+[1A[2K[WebServer] (node:3503640) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 2 tests using 1 worker
+
+[1A[2K(node:3503688) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3503688) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/2] [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery before gesture: a later resize keeps its card
+[1A[2K[e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery before gesture: a later resize keeps its card
+R611_RESET {"timing":"before gesture","before":{"left":704,"top":298,"w":320,"h":240},"held":{"left":704,"top":298,"w":320,"h":210},"after":{"left":704,"top":298,"w":320,"h":210},"visible":true}
+
+[1A[2K[2/2] [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card
+[1A[2K[e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card
+R611_RESET {"timing":"during gesture","before":{"left":704,"top":298,"w":320,"h":240},"held":{"left":704,"top":298,"w":320,"h":210},"after":{"left":-8,"top":-102,"w":0,"h":0},"visible":false}
+
+[1A[2K  1) [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card 
+
+    Error: late reset must not close a card being resized
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      146 |     console.log("R611_RESET", JSON.stringify({timing, before, held, after, visible}));
+      147 |     try {
+    > 148 |       expect(visible, "late reset must not close a card being resized").toBe(true);
+          |                                                                         ^
+      149 |       expect(after, "late reset must not replace a newer held resize").toEqual(held);
+      150 |     } finally {
+      151 |       await page.mouse.up();
+        at /tmp/r611-review/lcnc-webui/e2e/r611-reset-order.spec.ts:148:73
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r611-reset-order-R611-rese-5507b-later-resize-keeps-its-card-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r611-reset-order-R611-rese-5507b-later-resize-keeps-its-card-e2e/error-context.md
+
+
+[1A[2K  1 failed
+    [e2e] › e2e/r611-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card 
+  1 passed (6.0s)

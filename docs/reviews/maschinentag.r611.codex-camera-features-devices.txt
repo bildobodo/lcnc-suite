@@ -1,0 +1,67 @@
+[1A[2K[WebServer] (node:3498293) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 52 tests using 1 worker
+
+[1A[2K(node:3498320) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:3498320) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/52] [e2e] › e2e/camera.spec.ts:88:1 › closing the camera ends its request; opening it again is a new request
+[1A[2K[2/52] [e2e] › e2e/camera.spec.ts:108:1 › minimizing ends the stream; expanding opens a new request
+[1A[2K[3/52] [e2e] › e2e/camera.spec.ts:123:1 › a source outage shows the one line; frames again clear it
+[1A[2K[4/52] [e2e] › e2e/camera.spec.ts:135:1 › an image error retries with back-off, the local error before a streaming source
+[1A[2K[5/52] [e2e] › e2e/camera.spec.ts:154:1 › a duplicate open id is refused (409) and opened again with a new id
+[1A[2K[6/52] [e2e] › e2e/camera.spec.ts:165:1 › the server ends the stream after four pictures, no error: covered and opened again
+[1A[2K[7/52] [e2e] › e2e/camera.spec.ts:181:1 › a status asked before the booking says gone: no reopen once the picture shows
+[1A[2K[8/52] [e2e] › e2e/camera.spec.ts:197:1 › only the status hangs: the line says the status is unknown, the stream goes on
+[1A[2K[9/52] [e2e] › e2e/camera.spec.ts:210:1 › a late status answer after close and reopen is ignored
+[1A[2K[10/52] [e2e] › e2e/camera.spec.ts:228:1 › one viewer held: only it opens again, the other streams on; two pages never share an id
+[1A[2K[11/52] [e2e] › e2e/camera.spec.ts:259:1 › pagehide ends the request; a pageshow from the back-forward cache opens a new one
+[1A[2K[12/52] [e2e] › e2e/camera.spec.ts:273:1 › final states show their line and retry nothing; a stuck source that recovers opens afresh
+[1A[2K[13/52] [e2e] › e2e/camera.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[1A[2K[14/52] [e2e] › e2e/camera.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[1A[2K[15/52] [e2e] › e2e/camera.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[1A[2K[16/52] [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[1A[2K[17/52] [e2e] › e2e/camera.spec.ts:439:1 › camera window: an older state between the card's save and its reply never puts the card back
+[1A[2K[18/52] [e2e] › e2e/camera.spec.ts:525:1 › camera window: another tab's newer layout and its Show / Hide never move, open or close this tab's card
+[1A[2K[19/52] [e2e] › e2e/camera.spec.ts:551:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load
+[1A[2K[20/52] [e2e] › e2e/camera.spec.ts:568:1 › camera window: a page load takes the stored card — also when only the connection brings the settings
+[1A[2K[21/52] [e2e] › e2e/camera.spec.ts:579:1 › camera window: a stored place outside a smaller viewer opens inside it
+[1A[2K[22/52] [e2e] › e2e/camera.spec.ts:590:1 › camera window: switching the camera function off and on keeps this tab's card
+[1A[2K[23/52] [e2e] › e2e/camera.spec.ts:604:1 › camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it
+[1A[2K[24/52] [e2e] › e2e/camera.spec.ts:620:1 › camera window: this tab's Reset This Device returns its card to the reset state
+[1A[2K[25/52] [e2e] › e2e/camera.spec.ts:635:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one
+[1A[2K[26/52] [e2e] › e2e/camera.spec.ts:672:1 › camera window: the card starts no native drag — the feed is not draggable, a dragstart is prevented
+[1A[2K[27/52] [e2e] › e2e/devices.spec.ts:43:1 › this device switches its own simulation without arm; it acts once the gateway holds it
+[1A[2K[28/52] [e2e] › e2e/devices.spec.ts:60:1 › the switch's note follows the gateway in the open dialog: pending, then held without reopening
+[1A[2K[29/52] [e2e] › e2e/devices.spec.ts:78:1 › an unanswered save keeps the note; a refused save is never shown as held
+[1A[2K[30/52] [e2e] › e2e/devices.spec.ts:99:1 › another device: its simulation and its rename need arm; a connected one is never deleted
+[1A[2K[31/52] [e2e] › e2e/devices.spec.ts:129:1 › a tab bound to no device says why and saves no device setting
+[1A[2K[32/52] [e2e] › e2e/devices.spec.ts:141:1 › this device's name is saved without arm
+[1A[2K[33/52] [e2e] › e2e/devices.spec.ts:155:1 › switching another device's simulation leaves this one's own off — ok and stale alike
+[1A[2K[34/52] [e2e] › e2e/devices.spec.ts:178:1 › a new profile for a stored token: a neutral note, the name and the switch stay
+[1A[2K[35/52] [e2e] › e2e/devices.spec.ts:192:1 › a first start is no news: no note for this page load's own token
+[1A[2K[36/52] [e2e] › e2e/devices.spec.ts:200:1 › a late device list from before a new binding never shows this device among the others
+[1A[2K[37/52] [e2e] › e2e/feature-switches.spec.ts:45:1 › a first start with functions off never shows them: no Probing, no Macros, no macro bar, no Measure
+[1A[2K[38/52] [e2e] › e2e/feature-switches.spec.ts:66:1 › switched at run time: the tab and the bar go and come back
+[1A[2K[39/52] [e2e] › e2e/feature-switches.spec.ts:78:1 › the tab in use stays with a note until it is left
+[1A[2K[40/52] [e2e] › e2e/feature-switches.spec.ts:89:1 › Probing shows the procedures of the functions on: each of the three is its own
+[1A[2K[41/52] [e2e] › e2e/feature-switches.spec.ts:102:1 › surface map off with the compensation still on: its state and its OFF stay, nothing of the scan
+[1A[2K[42/52] [e2e] › e2e/feature-switches.spec.ts:119:1 › toolsetter off: its procedure, Measure Current and the M600 tool change are gone — Unload stays
+[1A[2K[43/52] [e2e] › e2e/feature-switches.spec.ts:133:1 › camera off: no quick toggle, no picture, no overlay settings
+[1A[2K[44/52] [e2e] › e2e/feature-switches.spec.ts:144:1 › Settings › Features: a switch saves the machine's section; Gamepad leaves the settings with its switch
+[1A[2K[45/52] [e2e] › e2e/feature-switches.spec.ts:157:1 › gamepad: its commands say so; off, the pad is not read; on again, a held button acts only after a release
+[1A[2K[46/52] [e2e] › e2e/feature-switches.spec.ts:198:1 › a focused control its switch removes hands the focus on — an arrow then moves no axis (SS-I09)
+[1A[2K[47/52] [e2e] › e2e/feature-switches.spec.ts:235:1 › a focused camera setting its switch removes hands the focus to the settings sections (SS-I09)
+[1A[2K[48/52] [e2e] › e2e/feature-switches.spec.ts:246:1 › Reset Calibration is the gateway's own command — no routine, no value from the page (P5-1 c)
+[1A[2K[49/52] [e2e] › e2e/feature-switches.spec.ts:261:3 › a probing parameter goes out to every purpose switched on, as ONE command — both on (SS-I10)
+[1A[2K[50/52] [e2e] › e2e/feature-switches.spec.ts:261:3 › a probing parameter goes out to every purpose switched on, as ONE command — probing off (SS-I10)
+[1A[2K[51/52] [e2e] › e2e/feature-switches.spec.ts:261:3 › a probing parameter goes out to every purpose switched on, as ONE command — surface map off (SS-I10)
+[1A[2K[52/52] [e2e] › e2e/feature-switches.spec.ts:280:1 › an abort while the take-over is answered leaves nothing to send after it (Codex R344 SS-I10)
+[1A[2K  52 passed (2.2m)
