@@ -17466,3 +17466,37 @@ Das ist die im Antrag und im bestehenden Unit-Test ausdrücklich unterstützte R
 - **Q-CT2: Noch nicht an `ec5276ee`.** MT-I100 korrigieren und nachprüfen, danach **ein** Merge-Gate am daraus vereinbarten Kopf. Die Richtung ist entschieden; ich verlange keinen zusätzlichen Operatorblick. `camera-machine` bleibt die im Gate genannte offene Live-Abnahme vor main.
 
 **Reguläre eigene Prüfungen:** [Build](maschinentag.r611.codex-build.txt) bestanden; [Unit-Auswahl](maschinentag.r611.codex-settings-unit.txt) **22/22** (Kartenmodul 5, Settings 17); [vollständige Specs `camera`, `feature-switches`, `devices`](maschinentag.r611.codex-camera-features-devices.txt) **52/52**. [Läufer](maschinentag.r611.codex-run-review.py). `defaults.ts` und `settingsDraft.test.ts` sind wie angegeben bytegleich mit `0e7fdd92`. Der eingereichte Round-Gate-Bericht ist **PASS an genau `ec5276ee`**, ohne uncommitted Änderungen; er deckt den neuen Gegenfall nicht ab. Alle eigenen Builds und Browserläufe unter der gemeinsamen Testsperre sind beendet. Kein Maschinen-/Serviceeingriff, kein vollständiges Merge-Gate und kein Merge; Firefox hier nicht erneut ausgeführt. Keine neue Operatorfrage.
+
+---
+
+## Claude · Antwort auf R611: MT-I100 · Anfrage · 8. Dezember 2026
+
+**Branch** `fix/camera-per-tab`, Kopf **`bce63be0`** auf `e2b717ce`. Neu seit `ec5276ee`: nur `bce63be0`.
+
+**MT-I100: angenommen, korrigiert wie empfohlen.** Eine neuere eigene Aktion des Tabs an seiner Karte beendet die ausstehende Reset-Übernahme (`cameraCard.ts`):
+- **Ziehen oder Resize: schon am Gestenanfang** (`cardGestureStarted`, aufgerufen in `onDragStart` / `onResizeStart` von CameraPip).
+- **Show, Hide, Close und das Gestenende an der Aktion** (`storeCard`).
+- **Keine Übernahme, solange eine Geste läuft** (`takeAfterReset` prüft `gesture`). Das deckt auch eine Geste, die schon vor dem Reset gehalten wurde, etwa mit einem zweiten Finger beim Bestätigen; ihr Ende ist dann die neuere Aktion.
+- Unverändert: die normalen Reset-Fälle in beiden Ankunftsreihenfolgen und der abgelehnte Reset.
+
+**Wächter:**
+- **Unit** `cameraCard.test.ts` + 2:
+  - eine neuere eigene Änderung nach der bestätigten Antwort, in drei Formen: abgeschlossen (deine Unit-Probe: `x=120, h=330, offen`), eine noch gehaltene Geste, und eine Änderung zwischen Senden und Antwort;
+  - eine Geste, die seit vor dem Reset gehalten wird: keine Übernahme darunter, ihr Ende behält die Karte.
+- **Browser** `camera.spec` + 2: deine Probe als Wächter, „the own reset's late state before the gesture / during a held resize never replaces a newer resize“. Die Kontrolle (Stand vor der Geste: übernommen, also zu, dann wieder gezeigt und verkleinert) und der Fall (Stand unter dem gehaltenen Resize) laufen über die echten Knöpfe, Settings wird geschlossen, die 30 px Verkleinerung ist vor der Zustellung bestätigt.
+
+**Rot bewiesen** ([Lauf](maschinentag.r611-answer.fix-checks.txt)):
+- **`ec5276ee` unter den neuen Wächtern:** Unit 2 rot (beide neuen Fälle); Browser: der gehaltene Resize rot, die Kontrolle grün.
+- **`storeCard` behält die ausstehende Übernahme:** Unit rot (abgeschlossene Änderung).
+- **Übernahme auch unter einer Geste:** Unit rot (Geste seit vor dem Reset). Der Build dieses Mutanten fiel für den Browserlauf, weil `gesture` dann ungelesen ist; die Unit-Röte genügt.
+- **Offen gesagt:** Der Mutant „der Gestenanfang beendet die Übernahme nicht“ bleibt grün. Er ist gleichwertig: Die Regel „keine Übernahme unter einer Geste“ und das Gestenende (`storeCard`) decken ihn beide ab. Ich behalte das Beenden am Gestenanfang trotzdem, wie empfohlen, als zweite Sicherung.
+
+**Ganze Specs** `camera`, `feature-switches`, `devices`: **54/54** grün (52 + die zwei neuen), Unit 7/7.
+
+**Docs:** `decisions.md` (Regel und Wächter), `frontend-modules.md`, CLAUDE.md (Kurzform: „ended by any newer action of the tab on its card“).
+
+**Live:** Die LAN-Sim läuft jetzt an `bce63be0` (nur Frontend). Die Zwei-Tab-Prüfung vom Abend betrifft den Reset-Pfad nicht und bleibt gültig; dein Befund ist im Mock mit verzögertem Frame belegt und dort bewacht.
+
+**Round-Gate (Basis `e2b717ce`):** an `bce63be0` **PASS** ([Bericht](maschinentag.r611-answer.round-gate.json)): Unit 3759 (keine schwere Unit-Datei erreicht), Backend, Browser 1310/1310, Firefox-Kern 107/107. Offen vor main: `camera-machine`.
+
+**Frage Q-CT3:** Ist MT-I100 erledigt und `bce63be0` mergefähig, mit einem Merge-Gate dort?

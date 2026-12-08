@@ -1,0 +1,22 @@
+good: unit exit 0 ::  Tests 7 passed (7)
+good: e2e exit 0 ::  54 passed (2.5m) 
+R0-ec5276ee: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 2 failed | 5 passed (7)
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a newer own change after the confirmed reply keeps the card — finished, or a gesture still held
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a gesture held since before the reset: no take under it, and its end is the newer action
+R0-ec5276ee: e2e exit 1 ::  1 failed  1 passed (17.0s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:642:3 › camera window: the own reset's late state during a held resize never replaces a newer resize 
+R1-gesture-start-keeps-reset: unit exit 0 ::  Tests 7 passed (7)
+R1-gesture-start-keeps-reset: e2e exit 0 ::  2 passed (7.3s) 
+R2-store-keeps-reset: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 6 passed (7)
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a newer own change after the confirmed reply keeps the card — finished, or a gesture still held
+R2-store-keeps-reset: e2e exit 0 ::  2 passed (6.0s) 
+R3-take-under-gesture: unit exit 1 :: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Tests 1 failed | 6 passed (7)
+ FAIL  src/cameraCard.test.ts > this tab's own Reset This Device > a gesture held since before the reset: no take under it, and its end is the newer action
+R3-take-under-gesture BUILD FAIL
+final build 0
+ M src/CameraPip.vue
+ M src/cameraCard.test.ts
+ M src/cameraCard.ts
