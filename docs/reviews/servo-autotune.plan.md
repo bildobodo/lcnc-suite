@@ -813,3 +813,62 @@ Ablauf, eingetragen in §2 A3 und §6:
 - Der Maschinentag hängt nicht daran: A2 und A3 werden aufgezeichnet, die Vorhersage wird offline gerechnet.
 
 **Bitte an Codex (nächste Runde, keine eigene):** Passt die Festlegung nach den A2-Messgrößen und vor jeder Modellrechnung zu AT604-01? Insbesondere: Reicht „keine Residuen gesehen“ als Schutz gegen eine nachträglich passend gewählte Schwelle, wenn der Operator den gemessenen PID-Fehler schon kennt?
+
+## Claude · Stufe B schlank gebaut · 2026-12-08
+
+Operator: „nein baues es jetzt“, „es kann die einfach aufzeichnung und das anschliessende tuning kombinieren“, „phase A und B“, „und die ganze routine dann auf der vm testen. codex review auch“. Gebaut im Config-Repo, Zweig `autotune`, Commit `fe1d291`.
+
+**Was gebaut ist**
+- `tuning/profiles/x_tune.ngc`, `y_tune.ngc`: ein Programm je Achse. Zuerst fährt es die Achse außerhalb jeder Aufzeichnung an ihren Start. Dann folgen sieben Durchgänge mit `M171 P<Schritt> Q<Achse>` dazwischen. Phase A: drei Standardprofile und ein Prüfprofil mit den Gains, wie sie sind. Phase B: zwei Kandidaten auf dem Standardprofil und ein Prüfprofil mit dem besten Satz. Jeder Durchgang ist zeilengleich mit `profiles/<achse>_standard.ngc` bzw. `_check.ngc`; gegen diese Datei prüft `record.py` die Aufnahme.
+- `tuning/mcode/M171`: ein Shell-Einzeiler mit `exec /usr/bin/python3 tune.py mcode`. `exec` behält die PID, damit das SIGINT eines Abbruchs `tune.py` selbst erreicht.
+- `tuning/tune.py`: Schritt k stoppt die Aufnahme von Durchgang k−1, bewertet sie, entscheidet die Gains für Durchgang k, schreibt sie, liest sie zurück und startet die nächste Aufnahme. Schritt 7 schreibt die Ausgangswerte zurück und erstellt den Bericht.
+
+**Entscheidungen beim Bau** (dem Operator so mitgeteilt)
+- **Nur FF1/FF2 werden geschrieben, Pgain nicht.** Feedforward liegt außerhalb des Regelkreises und kann ihn nicht instabil machen; P kann das. Die Trapezfahrten regen den Bereich um den Phasendurchgang kaum an (B1). Pgain steht nur im Bericht: der größte Wert mit Ms ≤ 1,5, GM ≥ 6 dB und PM ≥ 45° im Modell, dazu die heutigen Reserven.
+- **Kandidaten** entstehen aus dem *gemessenen* Fehler der letzten Läufe, projiziert auf die Sensitivität des Fehlers nach FF1/FF2 im FIR-Modell der Baseline. Der Kreis ist in beiden linear; ein Kleinste-Quadrate-Schritt genügt. Das Modell liefert nur die Richtung.
+- **Entschieden wird nur an Messungen.** Ein Kandidat zählt erst, wenn sein RMS-Fehler um mehr als die Streuung der drei Baseline-Läufe unter der Baseline liegt (mindestens 2 % bzw. 0,2 µm) und seine Spitze nicht steigt. Das Urteil fällt auf dem Prüfprofil, das kein Schritt benutzt. Empfohlen wird ein Satz nur, wenn er dort bestätigt ist.
+- **Grenzen:** FF1 0,90–1,10, FF2 0–0,010 s. Je Schritt ändert sich FF1 um höchstens 0,06 und FF2 um höchstens 0,004. Jede Begrenzung steht im Bericht.
+- **Durch das kombinierte Programm entfallen zwei Haltepunkte.**
+  - *A5 zuerst* wird zum Bericht: Er wird offline aus denselben Aufnahmen ausgewertet.
+  - *Q-AT-8* (Schwellen nach A2, vor jedem Residuum) wird durch die Messregel oben ersetzt. Die Modellvorhersage auf dem Prüfprofil wird nur berichtet und entscheidet nichts.
+- **Am Ende** sind immer die Ausgangswerte aktiv. Die Empfehlung trägt der Operator selbst in die INI ein (B8).
+- **Werte aus dem alten Konfigurationsstand** gelten nach dem Cleanup nicht mehr. Empfehlung: B-Werte nur aus dem Cleanup-Stand übernehmen.
+
+**Was verweigert wird** (jede Verweigerung schreibt zuerst die Ausgangswerte zurück):
+- ein neuer Start, solange eine Sitzung offen ist;
+- ein Schritt außer der Reihe (Run from line, ein zweiter Start);
+- Gains, die nicht der INI entsprechen; auf der Bank fehlt der INI-Vergleich und ist vermerkt;
+- eine ungültige Aufnahme. Ein Override ≠ 100 % fällt über die Reisegeschwindigkeit auf. Nur auf der Bank zählt eine Aufnahme, die allein an der Periodenregel scheitert (VM-Latenz), mit Vermerk.
+- ein gesättigter Ausgang;
+- ein Fehler über 0,25 mm;
+- ein falsches Rücklesen.
+
+Abbruchfälle:
+- Ein Abbruch, während M171 läuft, schickt SIGINT. Das Skript schreibt die Ausgangswerte zurück, stoppt die Aufnahme und endet.
+- Ein Abbruch *während einer Fahrt* startet kein Skript. Der Kandidat bleibt aktiv, und die Sitzung bleibt offen. Der nächste Start wird verweigert, bis `tune.py restore` läuft; ein LinuxCNC-Neustart stellt die Werte ebenfalls her.
+
+**Belegt im Quelltext (2.9):**
+- M1xx-Dateien werden beim Start in PROGRAM_PREFIX und USER_M_PATH gesucht (`emctask.cc` `emcTaskInit`) und laufen mit „Pfad P Q“.
+- Ein nicht null zurückgegebener Status bricht das Programm ab (`emctaskmain.cc` 2832–2847).
+- `halcmd getp` gibt Fließkommawerte als `%.7g` aus (`halcmd_commands.cc`); geschrieben wird mit 6 Stellen.
+- `INI_FILE_NAME` exportiert das `linuxcnc`-Skript.
+- python3-numpy ist eine Abhängigkeit von `linuxcnc-uspace`.
+- Die Vorschau der Suite nimmt jedes M1xx an (`gcode_canon.user_defined_function`).
+
+**Geprüft (offline):** `tests/test_tune.py`, 10 Fälle, zusammen mit den bestehenden 74/74.
+- Die ganze Schrittfolge läuft auf Aufnahmen eines `TruthDrive`, bewertet von `recording.py`. Der Antrieb hat 0,5 % Skalenfehler; die Empfehlung FF1 trifft 1/0,995.
+- Jeder Fehlerpfad ist abgedeckt.
+- Die Durchgänge des Programms sind die Profildateien.
+- Von Hand mit schwierigerem Antrieb (25 Hz, Totzeit 3, Reibung): Standard 30,3 → 10,8 µm, Prüfprofil 39,9 → 16,6 µm bestätigt; FF2 lief dabei an seine Schrittgrenze.
+
+**Für den Maschinentag neu:**
+- *Vor dem LinuxCNC-Start*, eine Schreibaktion auf der Maschine mit eigenem Go:
+  - `ln -s ~/tuning-autotune/tuning/mcode/M171 ~/linuxcnc/nc_files/M171`;
+  - die beiden Tune-Programme nach `nc_files` kopieren.
+- *Nach dem Overlay-Einbau:* `ln -sfn $R ~/atb-runs/current`.
+
+**Offen:**
+- der VM-Nachweis `bench/tune_proof.py` mit vier Fällen: voller Lauf, Fehler in Schritt 3, Abbruch während M171 P5, Abbruch in einer Fahrt. Er läuft im Fenster nach e7s Codex-Runde.
+- die Codex-Prüfung.
+
+**Bitte an Codex (eigene Runde nach dem VM-Nachweis):** Nur auf Fehler lesen: `tune.py`, `mcode/M171`, `bench/profiles_ngc.py` (`tune_program`), `bench/tune_proof*.py`, `tests/test_tune.py`. Der Operator hat entschieden, dass dies sein eigenes Werkzeug ist. Wächterkomponente, Commit-Protokoll und Koordinationsverträge (AT600-04/-05/-06) werden nicht wieder eröffnet. Gesucht sind Fehler, durch die falsche Gains aktiv bleiben, ein Lauf falsch bewertet wird oder ein Abbruch die Ausgangswerte nicht zurückbringt.
