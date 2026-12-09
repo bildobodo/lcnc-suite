@@ -1254,9 +1254,10 @@ named exception, an older page's `mdi` with `vars` included (R336).
   reads on; each reader field has its rule (`hello.session` a non-empty
   string or the hello refused — a hold is looked up only with one;
   `resume_armed` only `true`; `save_settings.section` a string before the
-  set lookup; `device_rename.name` a string; `device_save` CLOSED — a
-  `name` of 1–40 characters after trimming and nothing else (M8, the frame
-  refused whole otherwise; `gateway._DEVICE_SAVE_FIELDS`); `timing_log.enable`,
+  set lookup; `device_rename.name` a string; `device_save.name` a string of
+  1–40 characters after trimming — the ONE field read, anything else sent
+  along does nothing (M8; the replay guard fails a recorded run that sends
+  another); `timing_log.enable`,
   `halshow_live.on`, `tab_visibility.hidden` JSON booleans; `client_diag`'s
   reserved keys dropped; a malformed device token leaves the connection
   unbound; a valid token the store does not know leaves it UNSAVED — no

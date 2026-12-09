@@ -9259,7 +9259,6 @@ DEVICE_CONNECTED = "Device connected — close it first"
 DEVICE_UNSAVED = "Save this device to adjust it"
 DEVICE_ALREADY_SAVED = "Device already saved"
 DEVICE_SAVE_GONE = "Connection gone — reload the page"
-#: the fields a device_save carries — the frame is closed: anything else refused
 
 
 def _settings_admission(section: Optional[str], conn_key, *, foreign: bool = False):
@@ -9507,7 +9506,8 @@ class _DeviceSaveRefused(Exception):
 async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:
     """"Save device" (M8, plan Codex R622–R626): this connection's UNSAVED
     device gets its profile — no arm, like renaming the own device. The
-    frame is closed: a name (1–40 characters) and nothing else. ONE step in
+    name (1–40 characters) is the ONE field read: anything else sent along
+    does nothing, the profile starts from the template. ONE step in
     the store's lock: the sender must still be connected (in `_clients`) and
     still unsaved — read there, like the delete's admission reads who is
     connected —, the profile starts from the template (every device section,

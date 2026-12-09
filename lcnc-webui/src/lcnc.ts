@@ -216,7 +216,8 @@ export type WsCommand =
   | { cmd: "device_reset"; device?: string }
   | { cmd: "device_delete"; device: string }
   // M8: "Save device" — this browser's UNSAVED device gets its profile (no
-  // arm); the frame is closed: a name and nothing else
+  // arm); the name is the ONE field the gateway reads — nothing else sent
+  // along takes effect
   | { cmd: "device_save"; name: string }
   // Timing
   | { cmd: "timing_log"; enable: boolean }
