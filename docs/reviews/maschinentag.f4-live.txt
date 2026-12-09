@@ -1,0 +1,22 @@
+run 2026-12-09T04:14:25+01:00 gateway tree: lcnc-suite-gates
+start {'estop': True, 'enabled': False, 'homed': True, 'task_mode': 1, 'interp_state': 1, 'spindle_speed': 0.0, 'spindle_direction': 0} trip None
+  arm: ok=True err=None
+  estop_reset: ok=True err=None
+  machine_on: ok=True err=None
+after power {'estop': False, 'enabled': True, 'homed': True, 'task_mode': 1, 'interp_state': 1, 'spindle_speed': 0.0, 'spindle_direction': 0}
+  spindle_reverse: ok=True err=None
+  spindle_increase: ok=True err=None
+  spindle_decrease: ok=True err=None
+  spindle_stop: ok=True err=None
+  spindle_forward: ok=True err=None
+  spindle_stop: ok=True err=None
+speed before x5 -1100.0
+   ('rev 1000', -1000.0, -1)
+   ('+ once', -1100.0, -1)
+   ('+ x5 @100ms', -1600.0, -1)
+   ('- once', -1500.0, -1)
+   ('fwd 1000', 1000.0, 1)
+   ('stop', 0.0, 0)
+  machine_off: ok=True err=None
+  estop: ok=True err=None
+end {'estop': True, 'enabled': False, 'homed': True, 'task_mode': 1, 'interp_state': 1, 'spindle_speed': 0.0, 'spindle_direction': 0} trip None

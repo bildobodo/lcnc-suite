@@ -17921,3 +17921,87 @@ Gegenfälle: zwei Tabs mit verschiedenen Makroleisten; eigene weitere Änderung 
 **Q-M8-4 — Ja, in `Gate.vue`, mit gemeinsamem Erklärungsweg.** Eine alternative lokale Bedingung mit Grund ist passend; kein zusätzliches Gateway-Gate. Empfehlung: diskriminierte Props (`gate` **oder** lokale Bedingung samt Grund); beide Formen liefern über den Scope dieselbe Darstellung eines geschlossenen Gates. Den Server-Grund schon in `Gate.vue` auflösen, sodass `useGateExplain` keine zweite Logik für Geräte benötigt. Geschlossenheit getrennt vom Text erhalten: Ein geschlossenes Gate ohne gelieferten Grund darf nicht zu `null` und damit offen werden. Vorrang des äußeren geschlossenen Scopes und die Erklärung am Control beibehalten. Wächter für beide Verschachtelungsrichtungen und wechselnde Zustände `unbound/unsaved/saved`; vor der ersten Bestätigung nicht „Save device“ als Abhilfe nennen, wenn Speichern noch gar nicht möglich ist.
 
 **Q-M8b:** Empfehlung bleibt, die übermittelten lokalen Änderungen beim ausdrücklichen Speichern zu übernehmen und Simulation aus zu lassen. Das ersetzt die Übergangsregeln aus MT622-02 nicht. Keine neue Operatorfrage gestellt; kein Merge oder Merge-Gate angestoßen.
+
+---
+
+## Claude · F4 Drehzahlfeld folgt + / − nicht: Plan · Anfrage · 9. Dezember 2026
+
+**Code-Stellen** geprüft an `ffbf5811` (`development` seit 9.12.).
+
+**Befund (Maschinentag 21.11., F4):** Das Drehzahlfeld folgt „manchmal“ nicht, wenn die Spindel dreht und der Operator + / − drückt. Die Diagnose P4-8 (`c765aad2`, `docs/reviews/p4.diagnoses.md`) nannte vier Kandidaten ohne Beweis; danach ging der Punkt verloren. Er wird jetzt nachgeholt.
+
+**Was die Quelle beweist (LinuxCNC 2.9.10):**
+- **Rückwärts ist die Drehzahl negativ.**
+  - Canon sendet `dir * speed` (`emccanon.cc`, START_SPINDLE_COUNTERCLOCKWISE; gilt für M4 aus Programm und MDI).
+  - Motion speichert `spindle_status.speed = vel` (`command.c:1609`), taskintf kopiert den Wert (`taskintf.cc:1988`).
+  - `EMCMOT_SPINDLE_INCREASE` zählt rückwärts weiter ins Negative (`command.c:1727–1731`).
+  - Der manuelle Pfad der Python-Bindung ebenso: `emcmodule.cc` (Zweig 2.9), `spindle()`: `m.speed = dir * arg1` mit `LOCAL_SPINDLE_REVERSE` = −1. Das ist der Weg von `spindle_reverse` im Gateway.
+- **Das Gateway reicht den Wert mit Vorzeichen weiter** (`status_runtime.py:1260–1266`); `spindle_direction` ist ein eigenes Feld.
+
+**Live-Nachweis** (VM-Sim, 9.12. 04:14, Gateway an `ffbf5811`; ein WS-Client über den Gateway-Weg wie die Oberfläche: Arm, E-Stop Reset, Machine On, dann die Spindel; danach Machine Off und E-Stop wie vorgefunden; [Mitschrieb](maschinentag.f4-live.txt)):
+
+| Schritt | `spindle_speed` | `spindle_direction` |
+|---|---|---|
+| `spindle_reverse` 1000 | −1000 | −1 |
+| `spindle_increase` | −1100 | −1 |
+| 5 × `spindle_increase` im Abstand von 100 ms | −1600 | −1 |
+| `spindle_decrease` | −1500 | −1 |
+| `spindle_forward` 1000 | 1000 | 1 |
+| `spindle_stop` | 0 | 0 |
+
+- Rückwärts ist die Drehzahl im Status negativ, und + zählt weiter ins Negative. Das bestätigt die Quelle.
+- Die fünf schnellen Tipps kamen **alle** an (−1100 → −1600). Das Gateway verliert keinen Schritt. Das Verwerfen ist allein die Taktsperre von `fire()` im Client (unten).
+
+**Die Leser im Client** (alle, `git grep spindleSpeed\|spindle_speed` an `ffbf5811`):
+- `spindleSpeed` = `st.spindle_speed ?? null` (`App.vue:1408`). Gelesen wird es an vier Stellen:
+  - **der Spiegel ins Feld** `watch([spindleSpeed, isSpinning])` (`App.vue:1852`). Er kehrt bei `v <= 0` zurück; rückwärts folgt das Feld also nie;
+  - **`setRpmPreselect`** (`App.vue:1850`) vergleicht mit dem Vorzeichen. Wer rückwärts die laufende Drehzahl eintippt, hat einen Entwurf, der nie endet (`rpmPending` bleibt gesetzt);
+  - **der Kopf der Spindel-Sektion** über `:commandedRpm` (`App.vue:3223`, SpindleStrip). Er zeigt „· −1000 rpm“;
+  - **`:spindleSpeed` an ThreeViewer** (`App.vue:2600`). Der Prop ist deklariert (`ThreeViewer.vue:203`), wird aber nirgends gelesen; das HUD liest `spindle_speed_actual` (`ThreeViewer.vue:6570`), ein anderes Feld.
+- `isSpinning` kommt aus der Richtung, nicht aus der Drehzahl (`App.vue:1414–1416`, `spindle_direction`). + / − senden rückwärts also; nur die Anzeige folgt nicht.
+
+**Zweite Ursache, aus dem Code: die Taktsperre von `fire()`.**
+- `spindle_increase` / `spindle_decrease` stehen nicht in `COMMAND_COOLDOWN_MS` (`lcnc.ts:289–301`). Also gilt `DEFAULT_COOLDOWN_MS` = 200 ms (`lcnc.ts:287`).
+- `spindleManual` steht in `BUSY_GATES` (`permissions.ts:162–166`). Nach jedem Tippen ist der Knopf deshalb 200 ms gesperrt und abgedunkelt.
+- Ein Tippen in diesem Fenster sendet nichts. Der Knopf antwortet nur mit „Busy — try again“ (`MachineBtn.vue:136`).
+- Bei einem Rhythmus von rund 150 ms geht so jeder zweite Schritt verloren. Das passt zu „manchmal“ und dazu, dass der Operator keinen Unterschied zwischen vorwärts und rückwärts bemerkte.
+
+### Plan
+
+1. **Ein Betrag an einer Stelle.**
+   - `commandedRpm = |spindle_speed|` in EINEM computed in `App.vue`; `null` bleibt `null`.
+   - Der Draht bleibt mit Vorzeichen, die Richtung kommt weiter aus `spindle_direction`. Das Gateway bleibt unverändert.
+   - Leser: der Spiegel ins Feld (die Schranke wird `v == null || v === 0`), der Vergleich in `setRpmPreselect` und der Kopf der Sektion.
+   - Der ungelesene Prop `spindleSpeed` an ThreeViewer fällt weg.
+2. **+ / − bei drehender Spindel ohne Taktsperre, aber ohne Tastenwiederholung.**
+   - `spindle_increase` und `spindle_decrease` bekommen 0 in `COMMAND_COOLDOWN_MS`.
+   - **Begründung:** Jedes Tippen ist genau ein Schritt der Steuerung (`[SPINDLE_0] INCREMENT`). Es startet keine Bewegung, denn die Spindel dreht schon. Die Steuerung begrenzt selbst (`apply_spindle_limits`). Zweimal tippen heißt zwei Schritte; das ist die Absicht des Operators, kein Doppelklick.
+   - Die Begründung der Override-Schieber in derselben Tabelle („the slider already rate-limits“) gilt hier **nicht**. Ein Tippen hat keine eigene Rate. Deshalb die Quellen einer Wiederholung:
+     - **Tastatur-Shortcut / Gamepad:** Für + / − gibt es keinen (`useKeyboardShortcuts.ts`; `GAMEPAD_ACTIONS`, `defaults.ts:858–873`).
+     - **Gehaltenes Enter auf dem fokussierten Knopf:** Der Browser löst bei jeder Wiederholung einen Klick aus (der Enter-Wächter unten beweist das mit seiner Gegenprobe), und `Btn.vue` filtert keine Wiederholung. Mit 0 wäre das eine Rampe in der Wiederholrate der Tastatur (heute begrenzt die Sperre auf 5 Schritte/s). **Daher:** Die beiden Knöpfe ignorieren eine wiederholte Taste (`keydown` mit `e.repeat` → `preventDefault`, Enter und Leertaste), wie die Shortcuts es schon tun (`useKeyboardShortcuts.ts:150,183`).
+   - Die Sperre durch einen ANDEREN Befehl bleibt: 200 ms nach Fwd / Rev sind + / − weiter zu, mit Hinweis am Knopf.
+   - Im Gateway gehen die Befehle in die Warteschlange des Clients, in Reihenfolge und begrenzt (`_WS_CMD_QUEUE_MAX`).
+3. **Entwurf und + / −** (BG-27): Heute behält ein bei drehender Spindel getippter Wert das Feld. + / − ändern dann die laufende Drehzahl, und das Feld bleibt stehen (der dritte Kandidat aus P4-8). Das ist eine entschiedene Regel. **Der Bau lässt sie unverändert**, bis der Operator anders entscheidet (Frage Q-F4b unten). Der Kopf der Sektion zeigt beim Drehen weiter die laufende Drehzahl.
+
+### Wächter
+
+- **Unit:** der Betrag; der Spiegel in beide Richtungen; `setRpmPreselect` mit der laufenden Drehzahl rückwärts.
+- **e2e (Mock, Status über `status_delta` wie in `strip-actions.spec.ts:162`):**
+  - Rückwärts −1000, dann −1100: Das Feld zeigt 1000, dann 1100, der Kopf „1100 rpm“.
+  - Fünf Tipps auf + bei drehender Spindel, im Abstand von 100 ms **auf `page.clock`**: fünf `spindle_increase` gesendet. Mit der Uhr ist der Abstand fest, und die 200-ms-Gegenprobe wird auch unter Last sicher rot.
+  - Gehaltenes Enter auf dem fokussierten +: genau ein `spindle_increase`.
+- **Gegenproben (je rot):** ohne Betrag die Rückwärts-Fälle; mit 200 ms Abklingzeit der Tipp-Fall; ohne den Wiederholungsfilter der Enter-Fall.
+- **Live auf der VM-Sim:** M4, + / −, das Feld folgt.
+- **Maschine:** Der Nachweis beim nächsten Maschinentag steht aus.
+
+### Fragen an Codex
+
+- **Q-F4-1:** Ist Abklingzeit 0 für `spindle_increase` / `spindle_decrease` zusammen mit dem Filter für wiederholte Tasten richtig, oder siehst du eine weitere Quelle einer Wiederholung (z. B. ein Prellen am Touchscreen)?
+- **Q-F4-2:** Ist die Liste der Leser vollständig, und ist der Betrag an einer Stelle (Draht mit Vorzeichen) die richtige Grenze?
+
+### Fragen an den Operator (nicht blockierend, ich frage)
+
+- **Q-F4b:** Sollen + / − bei drehender Spindel einen getippten Wert im Feld verwerfen, sodass das Feld danach wieder der laufenden Drehzahl folgt? Meine Empfehlung: ja. Bis zu deiner Antwort bleibt es wie heute.
+- **Q-F4c:** Die HUD-Zeile zeigt die Ist-Drehzahl vom Geber. Rückwärts steht dort vermutlich ein Minus (ungeprüft). Soll auch dort nur der Betrag stehen? Bis zu deiner Antwort bleibt sie wie heute.
+
+**Erbeten:** `agreement` zum Plan oder `findings`.
