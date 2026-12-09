@@ -45,3 +45,20 @@ start state: {'estop': 'ACTIVE', 'power': 'OFF', 'axes': 'UNHOMED', 'mode': 'MAN
 6 passed (43.5s)
   the cost: preparing the frame and deciding, per pose-only status, on the dense scene (36 000 points, clipped, overlay); performance.now is coarsened to 0.1 ms in this context
 == unit at 3671f77f: viewerPerf 37 (the cost fields per window; RED without their reset), renderBound 19; build + lint OK
+
+== At 6a8f9819 (the bound's share of the cost and the timer's measured step; same spec, Chromium, mock, one worker)
+[F16] 3-axis noise ±2 µm, 90 statuses {"draws":0,"skip":90,"cube":0,"why":{}}
+[F16] decision cost (ms) {"n":90,"mean":0.197,"maxSinceLoad":0.6,"boundMean":0.029,"boundMaxSinceLoad":0.3,"timerStepMs":0.1}
+[F16] 3-axis real move 1 mm/status, 30 statuses {"draws":30,"skip":0,"cube":3,"why":{}}
+[F16] 3-axis zoomed ×1500, noise ±2 µm, 40 statuses {"draws":23,"skip":3,"cube":23,"why":{"bound":23}}
+[F16] creep 1 µm/status ×150, zoomed ×300 {"draws":44,"skip":106,"cube":1,"why":{"bound":30},"worstLagPx":0.42374924577636225}
+[F16] 5-axis linear noise ±2 µm, 90 statuses {"draws":0,"skip":90,"cube":0,"why":{}}
+[F16] 5-axis rotary ±1e-5°, 20 statuses {"draws":20,"skip":0,"cube":5,"why":{"chain":20}}
+[F16] ghost at A 0.0099999° {"drawn":false,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] ghost at A 0.0100001° {"drawn":true,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] ghost at A 0.0099999° {"drawn":false,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] cube draws in 1.5 s at rest 0
+[F16] main-frame paints in 3 s at rest (banner pulsing) 6
+6 passed (46.4s)
+  mean = the frame's preparation + the bound per pose-only status; boundMean = DrawnReference.decide alone (the R631 answer's estimate: < 0.1 ms); timerStepMs = the smallest step performance.now took in this page, measured
+== unit at 6a8f9819: viewerPerf 37, renderBound 19; build + lint OK

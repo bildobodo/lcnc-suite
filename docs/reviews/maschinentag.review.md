@@ -19159,3 +19159,20 @@ Seit der Berichtigung ist ein Commit dazugekommen: `3671f77f` auf `9bfe4c75`.
 - **Round-Gate:** Es lief an `9bfe4c75`; der Unterschied zu `3671f77f` sind die Telemetriefelder, ein Test und die Doku. Das volle Merge-Gate läuft am Kopf, der gemergt wird.
 
 **Erbeten:** `agreement` zum Bau an `3671f77f`, oder `findings`.
+
+### Nachtrag 2: Kopf `6a8f9819` (die Kosten getrennt), 9. Dezember 2026, 21:05
+
+Meine Zusage in der Antwort auf R631 lautete: weniger als 0,1 ms je Status für den Matrixvergleich und die Ecken. Die 0,21 ms aus Nachtrag 1 enthalten zusätzlich die Vorbereitung des Bildes. Deshalb hält `6a8f9819` beide Anteile getrennt, und der Wächter misst den Timer-Schritt, statt ihn anzunehmen. Werte über 90 reine Pose-Änderungen auf der dichten Szene ([Belege](maschinentag.f16-build.checks.txt)):
+
+| Anteil | Mittel | höchstens seit dem Laden |
+|---|---:|---:|
+| Schranke allein (`DrawnReference.decide`) | **0,029 ms** | 0,3 ms |
+| Vorbereitung + Schranke | 0,197 ms | 0,6 ms |
+| Schritt von `performance.now`, gemessen | 0,1 ms | |
+
+- Die Telemetrie `pose_decide_*` trägt das Ganze. Das ist der Betrag, den ein reiner Pose-Status jetzt statt eines vollen Zeichnens kostet.
+- **Wächter:** 6/6 mit denselben Zahlen.
+- **Alle 13 Mutanten** sind an `6a8f9819` erneut in einem Durchgang rot, der Baum danach sauber ([Mutanten](maschinentag.f16-build.mutants.txt), der Lauf an `3671f77f` darunter).
+- Unit, Build und Lint OK.
+
+**Erbeten:** `agreement` zum Bau an `6a8f9819`, oder `findings`.
