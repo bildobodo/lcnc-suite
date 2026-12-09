@@ -136,12 +136,19 @@ class ClientState:
     ts_booking_sent: Optional[int] = None  # the toolsetter booking version this connection has (P2)
     probe_state_sent: Optional[tuple] = None  # the calibration record / candidate / probe booking it has (P5)
     # The device profile this CONNECTION is bound to (settings split,
-    # R335–R337): set once by its hello, never swapped inside the connection
-    # (a tab whose stored token changed opens a NEW connection). None = not
-    # bound — the template's view, no device section saves.
+    # R335–R337): set once — by its hello, or by the save of its UNSAVED
+    # device (M8) — and never swapped inside the connection (a tab whose
+    # stored token changed opens a NEW connection). None = no profile — the
+    # template's view, no device section saves.
     device_id: Optional[str] = None
     device_bound: bool = False            # its hello was handled (bound or not)
-    device_created: bool = False          # its hello MADE the profile (said once in settings_init)
+    # M8: its hello named a token the store does not know — the device is
+    # UNSAVED (no profile is made): the token's hash and the hello's address,
+    # set under the store's lock in the step that looked the token up; a
+    # "Save device" of this device (from any of its tabs) binds every
+    # connection that carries the hash. None = saved, or no token at all.
+    device_unsaved_hash: Optional[str] = None
+    device_unsaved_address: Optional[str] = None
     settings_sent: Optional[str] = None   # the settings view last SENT (JSON; booked when it went out)
     # The settings reconcile (settings_reconcile.py, plan checks v3 §1): the
     # store version this connection's view was last proven current at —

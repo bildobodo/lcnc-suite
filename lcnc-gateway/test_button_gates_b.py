@@ -10,6 +10,7 @@ agreed at Codex R204): who may write, checked where the write happens.
 - BG-19: settings by section — display sections free, the others need the
   writer's arm (no idle); the global reset is protected.
 """
+import json
 import os
 import shutil
 import tempfile
@@ -356,9 +357,15 @@ class TestSettingsWrites(_Clients):
         self.assertEqual(self.saved, [("viewer", {"x": 1}, "dev-1")])
 
     def test_a_device_section_without_a_known_token_writes_nothing(self):
-        for tok in (None, "b" * 32):
-            r = self.put("viewer", token=tok)
-            self.assertEqual(getattr(r, "status_code", None), 403)
+        # M8: a valid token without a profile is an UNSAVED device — 403,
+        # its reason "not saved", traced; no token at all stays "unknown"
+        with mock.patch.object(gateway._trace, "emit") as emit:
+            for tok, why in ((None, gateway.DEVICE_UNKNOWN), ("b" * 32, gateway.DEVICE_UNSAVED)):
+                r = self.put("viewer", token=tok)
+                self.assertEqual(getattr(r, "status_code", None), 403)
+                self.assertEqual(json.loads(r.body)["error"], why)
+        self.assertEqual([c.kwargs.get("why") for c in emit.call_args_list if c.args[0] == "device.http_save_refused"],
+                         ["no token", "not saved"])
         self.assertEqual(self.saved, [])
 
     def test_a_protected_section_needs_an_armed_writer(self):
@@ -416,6 +423,11 @@ class TestSettingsWrites(_Clients):
         self.disarmed.device_id = None
         r = save(self.disarmed, "panels")
         self.assertEqual((r["ok"], r["error"]), (False, gateway.DEVICE_UNBOUND), r)
+        # M8: an UNSAVED device (a token without a profile) is told to save it
+        self.disarmed.device_unsaved_hash = "f" * 64
+        r = save(self.disarmed, "panels")
+        self.assertEqual((r["ok"], r["error"]), (False, gateway.DEVICE_UNSAVED), r)
+        self.assertEqual(self.saved[-1], ("simulation", {"x": 1}, "dev-disarmed"), "nothing more saved")
 
     def test_a_stale_save_answers_with_the_current_state(self):
         def stale(section, data, admit, *, device=None, base_rev=None, writer=None):

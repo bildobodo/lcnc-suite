@@ -29,7 +29,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
-from settings_store import SettingsStore  # noqa: E402
+from settings_store import SettingsStore, token_hash  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_button_gates_b import _Admission, _FakeRequest, _FakeUpload, _Pending  # noqa: E402
 from test_macros_gateway import _Folder, _body, FACE, rev  # noqa: E402
@@ -309,8 +309,8 @@ class TestSettingsDecideInsideTheStoreLock(_Admission):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "settings.json")
             store = SettingsStore(path, lambda: "probe.ini")
-            own, _ = store.bind(self.TOKEN, None)
-            other, _ = store.bind("d" * 32, None)
+            own = store.save_device(token_hash(self.TOKEN), "Dev", None)
+            other = store.save_device(token_hash("d" * 32), "Dev", None)
             self.writer.device_id = own
             store.save_section("keyboard", {"jogEnabled": False}, base_rev=0, writer="setup")
             store.save_section("panels", {"x": 0}, device=own, base_rev=0, writer="setup")

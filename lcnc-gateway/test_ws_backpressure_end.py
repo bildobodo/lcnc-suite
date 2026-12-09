@@ -45,7 +45,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import msgspec  # noqa: E402
 
 import gateway  # noqa: E402
-from settings_store import SettingsStore  # noqa: E402
+from settings_store import SettingsStore, token_hash  # noqa: E402
 from test_ws_command_worker import _Harness  # noqa: E402
 
 TOK = "e" * 32
@@ -163,6 +163,8 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.store = SettingsStore(Path(d.name, "settings.json"), lambda: "dev.ini")
+        # a SAVED device (M8: a token without a profile binds nothing)
+        self.store.save_device(token_hash(TOK), "Dev", None)
         p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)

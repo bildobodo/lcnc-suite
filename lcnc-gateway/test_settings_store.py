@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from settings_store import (CONFIRMED_DEVICE_SECTIONS, DEVICE_SECTIONS, FREE_SECTIONS,
-                            MACHINE_SECTIONS, VALID_SECTIONS, SettingsStore, Stale,
+                            MACHINE_SECTIONS, VALID_SECTIONS, DeviceExists, SettingsStore, Stale,
                             UnknownDevice, section_needs_arm, token_hash)
 
 TOK_A = "a" * 32
@@ -38,6 +38,10 @@ class _Base(unittest.TestCase):
     def file_entry(self, ini="ini-A"):
         return json.loads(self.path.read_text())[ini]
 
+    def device(self, token, name="Dev", address=None, store=None):
+        """A SAVED device (M8: only its own "Save device" makes a profile)."""
+        return (store or self.store).save_device(token_hash(token), name, address)
+
 
 class TestMachineSections(_Base):
     def test_save_then_load_section(self):
@@ -51,7 +55,7 @@ class TestMachineSections(_Base):
         self.assertEqual(self.file_entry()["toolsetter"], {"x": 1})
 
     def test_version_bumps_on_save_and_reset(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         v0 = self.store.version
         self.save("keyboard", {})
         self.assertEqual(self.store.version, v0 + 1)
@@ -66,7 +70,7 @@ class TestMachineSections(_Base):
         self.assertEqual(SettingsStore(self.path, lambda: "ini-B").load(), {"keyboard": {"b": 2}})
 
     def test_a_section_must_be_saved_in_its_own_class(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         with self.assertRaises(ValueError):
             self.store.save_section("display", {}, base_rev=0)
         with self.assertRaises(ValueError):
@@ -111,7 +115,7 @@ class TestMachineSections(_Base):
         self.assertEqual(self.store.version, 0)
 
     def test_failed_reset_keeps_the_settings(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         self.save("display", {"a": 1}, device=pid)
         v = self.store.version
         with patch("settings_store.atomic_write_bytes", side_effect=OSError(errno.EIO, "io")):
@@ -310,7 +314,7 @@ class TestMigration(_Base):
 
     def test_the_first_write_stores_schema_2_and_keeps_every_schema_1_section(self):
         self.schema1()
-        self.store.bind(TOK_A, None)
+        self.device(TOK_A)
         e = self.file_entry()
         self.assertEqual(e["_v2"]["schema"], 2)
         # schema 1 left as it was: an older gateway still reads its sections
@@ -320,7 +324,7 @@ class TestMigration(_Base):
 
     def test_the_migration_is_made_once(self):
         self.schema1()
-        self.store.bind(TOK_A, None)
+        self.device(TOK_A)
         # a later schema-1 write (an older gateway) does not remake the template
         raw = json.loads(self.path.read_text())
         raw["ini-A"]["display"] = {"theme": "light"}
@@ -328,36 +332,158 @@ class TestMigration(_Base):
         store = SettingsStore(self.path, lambda: "ini-A")
         self.assertEqual(store.view_for(None)["settings"]["display"], {"theme": "dark"})
 
-    def test_an_empty_file_gives_an_empty_template_with_simulation_off(self):
+    def test_an_empty_file_gives_every_device_section_empty_and_simulation_off(self):
+        # M8 (Codex R625/R626): `{}` where the template has none — the
+        # client reads it as its defaults, the same as a missing section
         s = self.store.view_for(None)["settings"]
-        self.assertEqual(s, {"simulation": {"enabled": False}})
+        self.assertEqual(s, {"display": {}, "viewer": {}, "panels": {}, "camera": {}, "macroBar": {},
+                             "simulation": {"enabled": False}})
+
+
+INCOMPLETE_TEMPLATE = {"ini-A": {"_v2": {"schema": 2, "devices": {}, "revs": {},
+                                         "template": {"display": {"theme": "dark"},
+                                                      "simulation": {"enabled": True}}}}}
 
 
 class TestDevices(_Base):
-    def test_an_unknown_token_makes_a_new_profile_from_the_template_simulation_off(self):
-        self.path.write_text(json.dumps({"ini-A": {"display": {"theme": "dark"},
-                                                   "_v2": {"schema": 2, "devices": {}, "revs": {},
-                                                           "template": {"display": {"theme": "dark"},
-                                                                        "simulation": {"enabled": True}}}}}))
+    # M8 (operator 2026-12-06, plan Codex R622–R626): no automatic profile —
+    # a token the store does not know makes NOTHING; only the device's own
+    # explicit "Save device" makes its profile.
+    def test_an_unknown_token_makes_no_profile_and_writes_nothing(self):
+        unsaved = []
+        pid = self.store.bind(TOK_A, "10.0.0.2", claim=lambda p: self.fail("claimed"),
+                              claim_unsaved=lambda h: unsaved.append((h, self.store._lock.locked())))
+        self.assertIsNone(pid)
+        self.assertEqual(unsaved, [(token_hash(TOK_A), True)], "marked unsaved under the lock, by its hash")
+        self.assertFalse(self.path.exists(), "nothing written")
+        self.assertEqual(self.store.list_devices(), [])
+        self.assertIsNone(self.store.find_device(TOK_A))
+        self.assertEqual(self.store.devices_version, 0)
+
+    def test_a_saved_device_starts_from_the_template_simulation_off_named(self):
+        self.path.write_text(json.dumps(INCOMPLETE_TEMPLATE))
         store = SettingsStore(self.path, lambda: "ini-A")
-        pid, created = store.bind(TOK_A, "10.0.0.2")
-        self.assertTrue(created)
+        v0, d0 = store.version, store.devices_version
+        pid = self.device(TOK_A, "  Panel  ", "10.0.0.2", store=store)
         v = store.view_for(pid)
         self.assertEqual(v["settings"]["display"], {"theme": "dark"})
         self.assertEqual(v["settings"]["simulation"], {"enabled": False})   # OP1
-        self.assertEqual(v["device"], {"id": pid, "name": ""})
+        self.assertEqual(v["device"], {"id": pid, "name": "Panel"})
+        [d] = store.list_devices()
+        self.assertEqual((d["id"], d["name"], d["last_address"]), (pid, "Panel", "10.0.0.2"))
+        self.assertIsNotNone(d["last_seen"], "last seen = the save")
+        self.assertEqual(d["created"], d["last_seen"])
+        self.assertNotIn("changed", d, "no 'never changed' any more")
+        self.assertEqual(store.find_device(TOK_A), pid)
+        self.assertEqual((store.version, store.devices_version), (v0 + 1, d0 + 1),
+                         "the views and the list changed")
+
+    # Codex R625/R626: an incomplete template gives the new profile EVERY
+    # device section — `{}` where the template has none, its values kept
+    def test_the_save_materialises_every_missing_device_section_as_empty(self):
+        self.path.write_text(json.dumps(INCOMPLETE_TEMPLATE))
+        store = SettingsStore(self.path, lambda: "ini-A")
+        pid = self.device(TOK_A, store=store)
+        stored = json.loads(self.path.read_text())["ini-A"]["_v2"]["devices"][pid]["sections"]
+        self.assertEqual(stored, {"display": {"theme": "dark"}, "viewer": {}, "panels": {}, "camera": {},
+                                  "macroBar": {}, "simulation": {"enabled": False}})
+        # the template itself is unchanged
+        self.assertEqual(json.loads(self.path.read_text())["ini-A"]["_v2"]["template"],
+                         INCOMPLETE_TEMPLATE["ini-A"]["_v2"]["template"])
+
+    def test_the_reset_materialises_every_missing_device_section_as_empty(self):
+        self.path.write_text(json.dumps(INCOMPLETE_TEMPLATE))
+        store = SettingsStore(self.path, lambda: "ini-A")
+        pid = self.device(TOK_A, store=store)
+        self.save("viewer", {"projection": "parallel"}, device=pid, store=store)
+        self.save("simulation", {"enabled": True}, device=pid, store=store)
+        # an old profile: a section missing (from the time of the automatic profiles)
+        raw = json.loads(self.path.read_text())
+        del raw["ini-A"]["_v2"]["devices"][pid]["sections"]["camera"]
+        self.path.write_text(json.dumps(raw))
+        store = SettingsStore(self.path, lambda: "ini-A")
+        self.assertNotIn("camera", store.view_for(pid)["settings"], "an old profile is not filled up by a read")
+        store.reset_device(pid)
+        self.assertEqual({k: store.view_for(pid)["settings"][k] for k in DEVICE_SECTIONS},
+                         {"display": {"theme": "dark"}, "viewer": {}, "panels": {}, "camera": {},
+                          "macroBar": {}, "simulation": {"enabled": False}})
+
+    def test_a_template_value_is_never_replaced_by_empty(self):
+        self.path.write_text(json.dumps({"ini-A": {"_v2": {"schema": 2, "devices": {}, "revs": {}, "template": {
+            "display": {"theme": "dark"}, "viewer": {"projection": "parallel"}, "panels": {"tabs": ["x"]},
+            "camera": {"showGrid": True}, "macroBar": {"bar": ["park"]}, "simulation": {"enabled": False}}}}}))
+        store = SettingsStore(self.path, lambda: "ini-A")
+        pid = self.device(TOK_A, store=store)
+        s = store.view_for(pid)["settings"]
+        self.assertEqual((s["viewer"], s["panels"], s["camera"], s["macroBar"]),
+                         ({"projection": "parallel"}, {"tabs": ["x"]}, {"showGrid": True}, {"bar": ["park"]}))
+
+    def test_the_save_names_the_device_one_to_forty_characters(self):
+        for bad in ("", "   ", "x" * 41, None, 5):
+            with self.assertRaises(ValueError):
+                self.store.save_device(token_hash(TOK_A), bad, None)
+        self.assertFalse(self.path.exists(), "nothing written")
+        self.assertEqual(self.store.view_for(self.device(TOK_A, "x" * 40))["device"]["name"], "x" * 40)
+
+    def test_a_malformed_hash_is_refused(self):
+        for bad in ("", "a" * 63, "A" * 64, TOK_A):
+            with self.assertRaises(ValueError):
+                self.store.save_device(bad, "Panel", None)
+        self.assertFalse(self.path.exists())
+
+    def test_the_save_publishes_its_binding_only_after_the_write_under_the_lock(self):
+        order = []
+
+        def admit():
+            order.append(("admit", self.store._lock.locked(), self.path.exists()))
+
+        def claim(pid):
+            order.append(("claim", self.store._lock.locked(), self.path.exists()))
+        pid = self.store.save_device(token_hash(TOK_A), "Panel", None, admit, claim)
+        self.assertEqual(order, [("admit", True, False), ("claim", True, True)])
+        self.assertEqual(self.store.find_device(TOK_A), pid)
+
+    def test_a_refusing_admission_writes_nothing(self):
+        def gone():
+            raise PermissionError("Connection gone")
+        with self.assertRaises(PermissionError):
+            self.store.save_device(token_hash(TOK_A), "Panel", None, gone, lambda p: self.fail("bound"))
+        self.assertFalse(self.path.exists())
+        self.assertEqual((self.store.version, self.store.devices_version), (0, 0))
+
+    def test_a_failed_write_binds_nothing(self):
+        with patch("settings_store.atomic_write_bytes", side_effect=OSError(errno.ENOSPC, "full")):
+            with self.assertRaises(OSError):
+                self.store.save_device(token_hash(TOK_A), "Panel", None, None, lambda p: self.fail("bound"))
+        self.assertIsNone(self.store.find_device(TOK_A))
+        self.assertEqual(self.store.list_devices(), [])
+
+    def test_a_second_save_of_the_same_token_makes_no_second_profile(self):
+        pid = self.device(TOK_A)
+        with self.assertRaises(DeviceExists):
+            self.store.save_device(token_hash(TOK_A), "Again", None, None, lambda p: self.fail("bound"))
+        self.assertEqual([d["id"] for d in self.store.list_devices()], [pid])
+
+    def test_a_hello_after_the_save_binds_the_profile(self):
+        pid = self.device(TOK_A, address="10.0.0.2")
+        claimed = []
+        self.assertEqual(self.store.bind(TOK_A, "10.0.0.3", claim=claimed.append,
+                                         claim_unsaved=lambda h: self.fail("unsaved")), pid)
+        self.assertEqual(claimed, [pid])
+        [d] = self.store.list_devices()
+        self.assertEqual(d["last_address"], "10.0.0.3", "a later hello records its address")
 
     def test_the_same_token_binds_the_same_profile(self):
-        pid, created = self.store.bind(TOK_A, "a")
-        pid2, created2 = self.store.bind(TOK_A, "b")
-        self.assertEqual((pid2, created2), (pid, False))
+        pid = self.device(TOK_A)
+        self.assertEqual(self.store.bind(TOK_A, "a"), pid)
+        self.assertEqual(self.store.bind(TOK_A, "b"), pid)
         self.assertEqual(self.store.find_device(TOK_A), pid)
         self.assertIsNone(self.store.find_device(TOK_B))
         [d] = self.store.list_devices()
         self.assertEqual(d["last_address"], "b")
 
     def test_only_the_tokens_hash_is_stored_and_the_list_never_shows_it(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         text = self.path.read_text()
         self.assertNotIn(TOK_A, text)
         self.assertIn(token_hash(TOK_A), text)
@@ -375,18 +501,18 @@ class TestDevices(_Base):
         self.assertFalse(self.path.exists())
 
     def test_device_sections_belong_to_their_device(self):
-        a, _ = self.store.bind(TOK_A, None)
-        b, _ = self.store.bind(TOK_B, None)
+        a = self.device(TOK_A)
+        b = self.device(TOK_B)
         self.save("simulation", {"enabled": True}, device=a)
         self.save("display", {"theme": "dark"}, device=a)
         self.assertEqual(self.store.view_for(a)["settings"]["simulation"], {"enabled": True})
         self.assertEqual(self.store.view_for(b)["settings"]["simulation"], {"enabled": False})
-        self.assertNotIn("display", self.store.view_for(b)["settings"])
+        self.assertEqual(self.store.view_for(b)["settings"]["display"], {})
         self.assertNotIn("simulation", self.store.load())
 
     def test_machine_sections_are_the_same_for_every_device(self):
-        a, _ = self.store.bind(TOK_A, None)
-        b, _ = self.store.bind(TOK_B, None)
+        a = self.device(TOK_A)
+        b = self.device(TOK_B)
         self.save("keyboard", {"abort": "F8"})
         self.assertEqual(self.store.view_for(a)["settings"]["keyboard"], {"abort": "F8"})
         self.assertEqual(self.store.view_for(b)["settings"]["keyboard"], {"abort": "F8"})
@@ -395,61 +521,75 @@ class TestDevices(_Base):
         with self.assertRaises(UnknownDevice):
             self.store.save_section("display", {}, device="nope", base_rev=0, writer="w")
 
-    # R336/R337 (Codex): a short first visit keeps its confirmed settings.
-    def test_a_short_visit_keeps_its_profile_and_values(self):
-        pid, _ = self.store.bind(TOK_A, None)
+    # R336/R337 (Codex): a saved device keeps its confirmed settings.
+    def test_a_saved_device_keeps_its_profile_and_values(self):
+        pid = self.device(TOK_A)
         self.save("simulation", {"enabled": True}, device=pid)
         self.store.rename_device(pid, "Panel")
         store = SettingsStore(self.path, lambda: "ini-A")   # later: a restarted gateway
-        pid2, created = store.bind(TOK_A, None)
-        self.assertEqual((pid2, created), (pid, False))
+        self.assertEqual(store.bind(TOK_A, None), pid)
         v = store.view_for(pid)
         self.assertEqual(v["settings"]["simulation"], {"enabled": True})
         self.assertEqual(v["device"]["name"], "Panel")
 
-    def test_a_profile_never_changed_is_listed_as_such(self):
-        pid, _ = self.store.bind(TOK_A, None)
-        [d] = self.store.list_devices()
-        self.assertFalse(d["changed"])
+    def test_only_the_simulation_changes_the_list(self):
+        # M8: the list's "never changed" is gone; a device section other than
+        # the simulation does not change what the list shows
+        pid = self.device(TOK_A)
+        dv = self.store.devices_version
         self.save("display", {"theme": "dark"}, device=pid)
-        [d] = self.store.list_devices()
-        self.assertTrue(d["changed"])
-
-    def test_a_rename_is_a_change_too(self):
-        # R337's "never changed" = no write accepted for it (Codex R338)
-        pid, _ = self.store.bind(TOK_A, None)
+        self.assertEqual(self.store.devices_version, dv)
+        self.save("simulation", {"enabled": True}, device=pid)
+        self.assertEqual(self.store.devices_version, dv + 1)
         self.store.rename_device(pid, "Panel")
-        [d] = self.store.list_devices()
-        self.assertTrue(d["changed"])
+        self.assertEqual(self.store.devices_version, dv + 2)
+        self.assertNotIn("changed", json.loads(self.path.read_text())["ini-A"]["_v2"]["devices"][pid])
+
+    def test_an_old_profile_is_a_saved_device(self):
+        # from the time of the automatic profiles: nameless, "changed" false
+        self.path.write_text(json.dumps({"ini-A": {"_v2": {"schema": 2, "revs": {}, "template": {}, "devices": {
+            "old1": {"token_sha256": token_hash(TOK_A), "name": "", "created": "2026-11-07T20:00:00",
+                     "last_seen": "2026-12-05T08:00:00", "last_address": "127.0.0.1", "changed": False,
+                     "sections": {"simulation": {"enabled": False}}, "revs": {}}}}}}))
+        store = SettingsStore(self.path, lambda: "ini-A")
+        self.assertEqual(store.bind(TOK_A, "127.0.0.1", claim_unsaved=lambda h: self.fail("unsaved")), "old1")
+        [d] = store.list_devices()
+        self.assertEqual((d["id"], d["name"], d["last_address"]), ("old1", "", "127.0.0.1"))
+        self.assertNotIn("changed", d)
 
     def test_the_binding_is_claimed_under_the_stores_lock(self):
         # R338 SS-I04: the connection holds the profile before a delete can ask
+        pid = self.device(TOK_A)
         held = []
-        pid, _ = self.store.bind(TOK_A, None, claim=lambda p: held.append((p, self.store._lock.locked())))
+        self.assertEqual(self.store.bind(TOK_A, None, claim=lambda p: held.append((p, self.store._lock.locked()))),
+                         pid)
         self.assertEqual(held, [(pid, True)])
 
-    def test_a_delete_before_the_bind_gives_a_new_profile_named_new(self):
-        pid, _ = self.store.bind(TOK_A, None)
+    def test_a_deleted_device_comes_back_unsaved(self):
+        pid = self.device(TOK_A)
         self.store.delete_device(pid)
-        claimed = []
-        pid2, created = self.store.bind(TOK_A, None, claim=claimed.append)
-        self.assertTrue(created)
-        self.assertEqual(claimed, [pid2])
-        self.assertEqual(self.store.find_device(TOK_A), pid2)
+        unsaved = []
+        self.assertIsNone(self.store.bind(TOK_A, None, claim=lambda p: self.fail("claimed"),
+                                          claim_unsaved=unsaved.append))
+        self.assertEqual(unsaved, [token_hash(TOK_A)])
+        self.assertIsNone(self.store.find_device(TOK_A), "nothing is made on its own")
+        # its own save makes a NEW profile, a new public id
+        pid2 = self.device(TOK_A)
+        self.assertNotEqual(pid2, pid)
 
     def test_reset_device_returns_the_template_with_simulation_off_and_keeps_the_name(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         self.store.rename_device(pid, "Laptop")
         self.save("simulation", {"enabled": True}, device=pid)
         self.save("display", {"theme": "dark"}, device=pid)
         self.store.reset_device(pid)
         v = self.store.view_for(pid)
         self.assertEqual(v["settings"]["simulation"], {"enabled": False})
-        self.assertNotIn("display", v["settings"])
+        self.assertEqual(v["settings"]["display"], {})
         self.assertEqual(v["device"]["name"], "Laptop")
 
     def test_rename_trims_and_bounds_the_name(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         self.store.rename_device(pid, "  Panel  ")
         self.assertEqual(self.store.view_for(pid)["device"]["name"], "Panel")
         with self.assertRaises(ValueError):
@@ -458,17 +598,13 @@ class TestDevices(_Base):
             self.store.rename_device("nope", "x")
 
     def test_delete_is_the_only_way_a_profile_leaves(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         self.store.delete_device(pid)
         self.assertEqual(self.store.list_devices(), [])
         self.assertIsNone(self.store.find_device(TOK_A))
-        # the same browser comes back: a new profile, a new public id
-        pid2, created = self.store.bind(TOK_A, None)
-        self.assertTrue(created)
-        self.assertNotEqual(pid2, pid)
 
     def test_a_refused_delete_keeps_the_profile(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
 
         def connected():
             raise PermissionError("Device connected — close it first")
@@ -487,13 +623,20 @@ class TestDevices(_Base):
         self.assertNotIn("Timer(", src)
         self.assertNotIn("time.monotonic", src)
 
+    def test_only_the_save_makes_a_profile(self):
+        # M8: the source has ONE place that adds a profile — save_device
+        src = Path(__file__).with_name("settings_store.py").read_text()
+        self.assertEqual(src.count("devices[pid] = {"), 1)
+        body = src[src.index("    def save_device("):src.index("    def _stale(")]
+        self.assertIn("devices[pid] = {", body)
+
 
 class TestRevisions(_Base):
     """A save names the revision it was made on (SS334-06): a section another
     writer changed since is refused with its current state."""
 
     def test_a_save_on_an_older_revision_by_another_writer_is_stale(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         base = self.store.view_for(pid)["revs"]["simulation"]
         # the laptop (armed) switches the panel off …
         self.store.save_section("simulation", {"enabled": False}, device=pid, base_rev=base, writer="laptop")
@@ -538,7 +681,7 @@ class TestRevisions(_Base):
             self.store.save_section("keyboard", {"a": 1}, base_rev=5, writer="w")
 
     def test_a_reset_makes_every_earlier_save_stale(self):
-        pid, _ = self.store.bind(TOK_A, None)
+        pid = self.device(TOK_A)
         base = self.store.view_for(pid)["revs"]["display"]
         self.store.reset_device(pid)
         with self.assertRaises(Stale):
@@ -550,8 +693,8 @@ class TestRevisions(_Base):
             store.save_section("display", {"theme": "dark"}, device=pid, base_rev=base, writer="w")
 
     def test_revisions_are_per_device(self):
-        a, _ = self.store.bind(TOK_A, None)
-        b, _ = self.store.bind(TOK_B, None)
+        a = self.device(TOK_A)
+        b = self.device(TOK_B)
         self.save("display", {"theme": "dark"}, device=a)
         self.assertEqual(self.store.view_for(a)["revs"]["display"], 1)
         self.assertEqual(self.store.view_for(b)["revs"]["display"], 0)

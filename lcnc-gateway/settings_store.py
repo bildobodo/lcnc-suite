@@ -27,14 +27,18 @@ still reads them) and adds `_v2` per INI:
                  changed only explicitly; its simulation is always off
                  (operator OP1: every new device starts without it)
   _v2.devices    public id → {token_sha256, name, created, last_seen,
-                 last_address, changed, sections, revs}
+                 last_address, sections, revs}
   _v2.revs       the machine sections' revisions
 
 A device is known by a SECRET token (only its hash is stored) and shown by a
-separate public id. Nothing removes a profile on its own (R337): a profile
-leaves only by the explicit delete. Every save names the revision it was
-made on (`base_rev`); a section another writer changed since is refused as
-Stale with the current state — never merged, never retried here.
+separate public id. A profile is made only by the device's own explicit
+"Save device" (M8, operator 2026-12-06, plan Codex R622–R626): a connect with
+a token the store does not know makes NOTHING — the device is UNSAVED, sees
+the template and saves no device section until it is saved. Nothing removes a
+profile on its own (R337): a profile leaves only by the explicit delete.
+Every save names the revision it was made on (`base_rev`); a section another
+writer changed since is refused as Stale with the current state — never
+merged, never retried here.
 """
 import copy
 import hashlib
@@ -93,6 +97,7 @@ PROTECTED_SECTIONS = MACHINE_SECTIONS
 
 SIMULATION_OFF: JsonObject = {"enabled": False}
 DEVICE_NAME_MAX = 40
+DEVICE_NAME_MISSING = "Device name missing — type a name"
 _WRITES_KEPT = 32
 
 
@@ -116,6 +121,23 @@ def valid_token(token: object) -> TypeGuard[str]:
 
 class UnknownDevice(LookupError):
     """No profile with that public id (or token)."""
+
+
+class DeviceExists(LookupError):
+    """A save of a device whose token already has a profile (M8): nothing is
+    written — "Device already saved"."""
+
+
+def device_name(name: object, *, required: bool) -> str:
+    """A device's name as stored: trimmed, at most DEVICE_NAME_MAX
+    characters; `required` (the save of a device, M8): at least one. Raises
+    ValueError with the reason."""
+    name = name.strip() if isinstance(name, str) else ""
+    if required and not name:
+        raise ValueError(DEVICE_NAME_MISSING)
+    if len(name) > DEVICE_NAME_MAX:
+        raise ValueError(f"A device name has at most {DEVICE_NAME_MAX} characters")
+    return name
 
 
 class CorruptSettings(RuntimeError):
@@ -270,13 +292,26 @@ class SettingsStore:
 
     @staticmethod
     def _fresh_device_sections(v2: JsonObject) -> JsonObject:
+        """The device sections a device starts with: the template's, EVERY
+        device section present — `{}` where the template has none (M8, Codex
+        R625: a section missing on the server is what the page's one-time
+        migration uploads its old local copy into; `{}` reads as the client's
+        defaults, the same as missing) — and the simulation off (OP1, whatever
+        the template says). The save of a device, its reset and the view of a
+        device without a profile."""
         sections = copy.deepcopy(_obj(v2.get("template"), "the device template"))
+        for s in DEVICE_SECTIONS:
+            if s not in sections:
+                sections[s] = {}
         sections["simulation"] = dict(SIMULATION_OFF)   # OP1, whatever the template says
         return sections
 
     @staticmethod
     def _profile_by_token(v2: JsonObject, token: str) -> Optional[str]:
-        h = token_hash(token)
+        return SettingsStore._profile_by_hash(v2, token_hash(token))
+
+    @staticmethod
+    def _profile_by_hash(v2: JsonObject, h: str) -> Optional[str]:
         for pid, p in SettingsStore._devices(v2).items():
             stored = _obj(p, f"device profile {pid}").get("token_sha256", "")
             if not isinstance(stored, str):
@@ -318,8 +353,9 @@ class SettingsStore:
     def view_for(self, device_id: Optional[str]) -> JsonObject:
         """What one client sees, flat as schema 1 (the client's sections keep
         their names): the machine's sections and its device's — the
-        template's for an unbound client. `revs` names each section's
-        revision, `device` the profile ({"id": None} = not bound)."""
+        template's (every device section present, simulation off) for a
+        client without a profile. `revs` names each section's revision,
+        `device` the profile ({"id": None} = no profile)."""
         with self._lock:
             entry = self._read_entry()
             v2 = _obj(entry["_v2"], "the device part")
@@ -360,7 +396,9 @@ class SettingsStore:
         token's hash. A simulation section that is not an object reads as
         OFF: a device saves its own sections without arm and the save takes
         any JSON value, so `null` there is a state a client can make (it
-        failed the whole list before 2a)."""
+        failed the whole list before 2a). Every profile is a SAVED device —
+        one from the time of the automatic profiles too (M8): no "never
+        changed" any more."""
         with self._lock:
             v2 = _obj(self._read_entry()["_v2"], "the device part")
             out: List[JsonObject] = []
@@ -370,7 +408,6 @@ class SettingsStore:
                 revs = _obj(p.get("revs", {}), f"device {pid}'s revisions")
                 out.append({"id": pid, "name": p.get("name", ""), "created": p.get("created"),
                             "last_seen": p.get("last_seen"), "last_address": p.get("last_address"),
-                            "changed": bool(p.get("changed")),
                             "simulation": isinstance(sim, dict) and bool(sim.get("enabled")),
                             "simulation_rev": to_int(revs.get("simulation", 0))})
             return out
@@ -378,17 +415,21 @@ class SettingsStore:
     # ---- writes -------------------------------------------------------
 
     def bind(self, token: str, address: Optional[str],
-             claim: Optional[Callable[[str], None]] = None) -> Tuple[str, bool]:
-        """The profile of a connecting device: its public id and whether it
-        was made now. An unknown token makes a NEW profile from the template
-        (simulation off); a known one records the connect (last seen, last
-        address). `claim(pid)` runs under this lock right after the write —
-        the connection holds the profile from then on, and a delete (whose
-        admission asks who holds it, under the same lock) sees it (Codex R338
-        SS-I04: the binding used to land after the lock, and a delete in the
-        gap left a bound connection without a profile). Raises ValueError for
-        a malformed token, the write's error when the file cannot be written
-        (the client then stays unbound)."""
+             claim: Optional[Callable[[str], None]] = None,
+             claim_unsaved: Optional[Callable[[str], None]] = None) -> Optional[str]:
+        """The profile of a connecting device: its public id — or None when
+        the store does not know the token (M8): then NOTHING is made or
+        written; `claim_unsaved(the token's hash)` runs under this lock right
+        after the lookup — the connection is UNSAVED from then on, and a
+        device save (its own or a sibling tab's, under the same lock) finds
+        it. A known token records the connect (last seen, last address) and
+        `claim(pid)` runs under this lock right after the write — the
+        connection holds the profile from then on, and a delete (whose
+        admission asks who holds it, under the same lock) sees it (Codex
+        R338 SS-I04: the binding used to land after the lock, and a delete in
+        the gap left a bound connection without a profile). Raises ValueError
+        for a malformed token, the write's error when the file cannot be
+        written (the client then stays unbound)."""
         if not valid_token(token):
             raise ValueError("malformed device token")
         with self._lock:
@@ -396,16 +437,10 @@ class SettingsStore:
             v2 = self._v2(self._entry(all_data))
             devices = self._devices(v2)
             pid = self._profile_by_token(v2, token)
-            created = pid is None
             if pid is None:
-                pid = secrets.token_hex(8)
-                while pid in devices:
-                    pid = secrets.token_hex(8)
-                devices[pid] = {
-                    "token_sha256": token_hash(token), "name": "", "created": _now(),
-                    "last_seen": None, "last_address": None, "changed": False,
-                    "sections": self._fresh_device_sections(v2), "revs": {},
-                }
+                if claim_unsaved is not None:
+                    claim_unsaved(token_hash(token))
+                return None
             p = _obj(devices[pid], f"device profile {pid}")
             p["last_seen"] = _now()
             p["last_address"] = address if isinstance(address, str) else None
@@ -413,7 +448,51 @@ class SettingsStore:
             if claim is not None:
                 claim(pid)
             self.devices_version += 1
-            return pid, created
+            return pid
+
+    def save_device(self, token_sha256: str, name: object, address: Optional[str],
+                    admit: Optional[Callable[[], None]] = None,
+                    claim: Optional[Callable[[str], None]] = None) -> str:
+        """The explicit "Save device" of an UNSAVED device (M8, plan Codex
+        R622–R626): ONE step under this lock. `admit()` decides first and
+        raises to refuse (the gateway: the sender still connected and still
+        unsaved) — nothing is written then. A token that has a profile
+        already raises DeviceExists, nothing written. Else a NEW profile:
+        the name (1–40 characters, trimmed), the template's sections (every
+        device section present, simulation off — `_fresh_device_sections`),
+        last seen now, last address `address` (the sender's hello, never a
+        payload's). `claim(pid)` runs under this lock only after the write
+        succeeded — the bindings are published then (a failed write binds
+        nothing). Returns the public id."""
+        name = device_name(name, required=True)
+        if not (len(token_sha256) == 64 and all(c in "0123456789abcdef" for c in token_sha256)):
+            raise ValueError("malformed device token hash")
+        with self._lock:
+            if admit is not None:
+                admit()
+            all_data = copy.deepcopy(self._load_all())
+            entry = self._entry(all_data)
+            v2 = self._v2(entry)
+            devices = self._devices(v2)
+            if self._profile_by_hash(v2, token_sha256) is not None:
+                raise DeviceExists(token_sha256)
+            pid = secrets.token_hex(8)
+            while pid in devices:
+                pid = secrets.token_hex(8)
+            now = _now()
+            devices[pid] = {
+                "token_sha256": token_sha256, "name": name, "created": now,
+                "last_seen": now, "last_address": address if isinstance(address, str) else None,
+                "sections": self._fresh_device_sections(v2), "revs": {},
+            }
+            self._save_all(all_data)
+            if claim is not None:
+                claim(pid)
+            # the connections' views changed (their device): the settings
+            # reconcile is the backstop of the gateway's own settings_init
+            self.version += 1
+            self.devices_version += 1
+            return pid
 
     def _stale(self, key: Tuple[str, str], current: int, base_rev: int,
                writer: Optional[str]) -> bool:
@@ -501,8 +580,7 @@ class SettingsStore:
                 entry[section] = data
             else:
                 _obj(profile.get("sections"), f"device {device}'s sections")[section] = data
-                listed = not profile.get("changed") or section == "simulation"
-                profile["changed"] = True
+                listed = section == "simulation"   # the list's Simulation column
             revs[section] = current + 1
             if admit is not None:
                 admit()
@@ -603,8 +681,8 @@ class SettingsStore:
             self._book((scope, s), to_int(revs[s]), None)
 
     def reset_device(self, device: str, admit: Optional[Callable[[], None]] = None) -> None:
-        """A device's sections back to the template (simulation off); its
-        name stays."""
+        """A device's sections back to the template (every device section
+        present, simulation off — M8); its name stays."""
         with self._lock:
             all_data = copy.deepcopy(self._load_all())
             v2 = self._v2(self._entry(all_data))
@@ -622,9 +700,7 @@ class SettingsStore:
             self.devices_version += 1
 
     def rename_device(self, device: str, name: object, admit: Optional[Callable[[], None]] = None) -> None:
-        name = name.strip() if isinstance(name, str) else ""
-        if len(name) > DEVICE_NAME_MAX:
-            raise ValueError(f"A device name has at most {DEVICE_NAME_MAX} characters")
+        name = device_name(name, required=False)
         with self._lock:
             all_data = copy.deepcopy(self._load_all())
             v2 = self._v2(self._entry(all_data))
@@ -632,7 +708,6 @@ class SettingsStore:
             if profile is None:
                 raise UnknownDevice(device)
             profile["name"] = name
-            profile["changed"] = True     # a rename is a write accepted for it (R337 "never changed")
             if admit is not None:
                 admit()
             self._save_all(all_data)

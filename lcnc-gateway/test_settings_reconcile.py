@@ -44,7 +44,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import gateway  # noqa: E402
 import ws_fanout  # noqa: E402
 from settings_reconcile import settings_reconcile  # noqa: E402
-from settings_store import SettingsStore  # noqa: E402
+from settings_store import SettingsStore, token_hash  # noqa: E402
 from test_ws_command_worker import _Harness, _decode  # noqa: E402
 
 TOK_A = "a" * 32
@@ -355,6 +355,10 @@ class _RouteCase(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.store = SettingsStore(Path(d.name, "settings.json"), lambda: "dev.ini")
+        # both browsers are SAVED devices (M8: a token without a profile is
+        # unsaved — its hello binds nothing)
+        for tok in (TOK_A, TOK_B):
+            self.store.save_device(token_hash(tok), "Dev", None)
         p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)

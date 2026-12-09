@@ -95,6 +95,7 @@ INLINE_EXEMPT = frozenset({
     "device_rename",    # a device profile: own device free, another armed (settings split)
     "device_reset",     # a device profile back to the template: own free, another armed
     "device_delete",    # another device's profile, armed, refused while it is connected
+    "device_save",      # the own UNSAVED device's first profile (M8): no arm, like renaming the own device
     "client_diag",      # browser telemetry
     "timing_log",       # dev instrumentation
     "halshow_live",     # diagnostics subscribe toggle (read)

@@ -148,7 +148,8 @@ from tool_table import (
 )
 from settings_store import (SettingsStore, VALID_SECTIONS as _VALID_SETTINGS_SECTIONS, section_needs_arm,
                             DEVICE_SECTIONS as _DEVICE_SECTIONS, NO_INI as _NO_INI, Stale as _SettingsStale,
-                            UnknownDevice as _UnknownDevice)
+                            UnknownDevice as _UnknownDevice, DeviceExists as _DeviceExists,
+                            valid_token as _valid_device_token)
 import features as _features
 import start_ask as _sa
 from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CalState, CounterError, Cycle, DrainRequest,
@@ -4685,6 +4686,19 @@ def _machine_state_admission(section: str, conn_key):
 def settings_view(device_id: Optional[str]) -> dict:
     """What one connection sees: the machine's sections and its device's."""
     return _settings_store.view_for(device_id)
+
+
+def connection_settings_view(client) -> dict:
+    """What THIS connection sees (M8): its device's view, and for an UNSAVED
+    device (its hello named a token the store does not know) the device part
+    says so — `unsaved` and the hello's address, the own row of the device
+    list. The ONE view of every settings frame of a connection — the hello's
+    and a get_settings' settings_init and the reconcile's settings_changed —
+    so no frame loses the state (a part without it reads as "no token")."""
+    view = settings_view(client.device_id)
+    if client.device_id is None and client.device_unsaved_hash is not None:
+        view = {**view, "device": {**view["device"], "unsaved": True, "address": client.device_unsaved_address}}
+    return view
 
 
 # Presence of the device profiles (settings split): bumped when a bound
@@ -9240,6 +9254,13 @@ async def _persist_tool_edit(tbl_path: str, tools: list, conn_key, update_librar
 DEVICE_UNBOUND = "Device not bound — reload the page"
 DEVICE_UNKNOWN = "Device unknown — reload the page"
 DEVICE_CONNECTED = "Device connected — close it first"
+# M8: a device whose token the store does not know has no profile until it is
+# saved — its device-section saves are refused with this reason (WS and HTTP)
+DEVICE_UNSAVED = "Save this device to adjust it"
+DEVICE_ALREADY_SAVED = "Device already saved"
+DEVICE_SAVE_GONE = "Connection gone — reload the page"
+#: the fields a device_save carries — the frame is closed: anything else refused
+_DEVICE_SAVE_FIELDS = frozenset({"cmd", "req_id", "name"})
 
 
 def _settings_admission(section: Optional[str], conn_key, *, foreign: bool = False):
@@ -9261,7 +9282,10 @@ def _settings_admission(section: Optional[str], conn_key, *, foreign: bool = Fal
 async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> None:
     """Bind this connection to its device profile — once (R335): the first
     hello decides; a later hello naming another token is refused (traced),
-    the binding stays. No token (an older page, the browser's storage
+    the binding stays. A token the store does not know makes NO profile (M8):
+    the connection is UNSAVED — the template's view, device section saves
+    refused with DEVICE_UNSAVED — until "Save device" (`device_save`) of this
+    device binds it. No token (an older page, the browser's storage
     unusable) or a profile that cannot be written leaves the connection
     UNBOUND: the template's view, no device section saves."""
     token = msg.get("device_token")
@@ -9281,8 +9305,14 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
         return
     def claim(pid: str) -> None:
         client.device_id = pid     # under the store's lock: a delete sees it (R338 SS-I04)
+
+    def claim_unsaved(h: str) -> None:
+        # under the store's lock, in the step that looked the token up: a
+        # device save (this tab's or a sibling's) finds this connection (M8)
+        client.device_unsaved_hash = h
+        client.device_unsaved_address = address
     try:
-        _pid, created = await asyncio.to_thread(_settings_store.bind, token, address, claim)
+        pid = await asyncio.to_thread(_settings_store.bind, token, address, claim, claim_unsaved)
     except ValueError:
         _trace.emit("device.token_malformed", level="warn", client_id=client_id)
         return
@@ -9290,14 +9320,16 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
         _trace.emit("device.bind_failed", level="warn", client_id=client_id,
                     exc=type(e).__name__, msg=str(e))
         return
-    client.device_created = created
+    if pid is None:
+        _trace.emit("device.unsaved", client_id=client_id)
+        return
     _note_device_presence()
-    _trace.emit("device.bound", client_id=client_id, device=client.device_id, created=created)
+    _trace.emit("device.bound", client_id=client_id, device=client.device_id)
 
 
-async def _read_settings_view(device_id: Optional[str]) -> dict:
+async def _read_connection_view(client) -> dict:
     """A connection's settings view, read off the loop (the reconcile's reader)."""
-    return await asyncio.to_thread(settings_view, device_id)
+    return await asyncio.to_thread(connection_settings_view, client)
 
 
 # The cancel message of a gateway-side END of a connection (Codex R516 rest A)
@@ -9337,7 +9369,7 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
         reader_task.cancel(_END_CANCEL_MSG)
 
 
-async def _send_settings_view(ws, client, kind: str, created: bool = False) -> None:
+async def _send_settings_view(ws, client, kind: str) -> None:
     """This connection's settings view — the machine's sections and its
     device's — as `settings_init` (a hello, a get_settings) into the
     connection's outbox (R506), after that reply. ONE order with the status
@@ -9350,15 +9382,12 @@ async def _send_settings_view(ws, client, kind: str, created: bool = False) -> N
     async with client.settings_lock:
         v = _settings_store.version          # BEFORE the view (settings_reconcile.py rule 2)
         try:
-            view = await asyncio.to_thread(settings_view, client.device_id)
+            view = await asyncio.to_thread(connection_settings_view, client)
         except Exception as e:
             _trace.emit("settings.view_failed", level="warn", exc=type(e).__name__, msg=str(e))
             client.settings_ready = True
             return
         vj = json.dumps(view, sort_keys=True)
-        device = dict(view["device"])
-        if created:
-            device["created"] = True   # made by THIS hello: a browser that had one sees it was removed
 
         def on_sent() -> None:
             client.settings_sent = vj
@@ -9366,7 +9395,7 @@ async def _send_settings_view(ws, client, kind: str, created: bool = False) -> N
             client.settings_ready = True
 
         _queue_settings(client, {"type": kind, "settings": view["settings"], "revs": view["revs"],
-                                 "device": device, "armed": client.armed}, on_sent)
+                                 "device": view["device"], "armed": client.armed}, on_sent)
 
 
 def _settings_refusal(echo: Dict[str, Any], error: str, **extra) -> Dict[str, Any]:
@@ -9397,7 +9426,9 @@ async def _ws_save_settings(client, msg: Dict[str, Any]) -> Dict[str, Any]:
         if want is None or want == client.device_id:
             target = client.device_id
             if target is None:
-                return _settings_refusal(echo, DEVICE_UNBOUND, section=section)
+                # M8: an unsaved device saves nothing until it is saved
+                return _settings_refusal(echo, DEVICE_UNSAVED if client.device_unsaved_hash is not None
+                                         else DEVICE_UNBOUND, section=section)
         elif isinstance(want, str):
             target, foreign = want, True
         else:
@@ -9467,6 +9498,89 @@ async def _ws_device_command(client, msg: Dict[str, Any]) -> Dict[str, Any]:
         return _settings_refusal(echo, f"{type(e).__name__}: {e}")
     _trace.emit("device." + cmd.split("_", 1)[1], device=target, by=client.device_id)
     return {"type": "reply", "ok": True, **echo}
+
+
+class _DeviceSaveRefused(Exception):
+    """The admission of a device save refused it under the store's lock (the
+    reason; traced by the caller)."""
+
+
+async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:
+    """"Save device" (M8, plan Codex R622–R626): this connection's UNSAVED
+    device gets its profile — no arm, like renaming the own device. The
+    frame is closed: a name (1–40 characters) and nothing else. ONE step in
+    the store's lock: the sender must still be connected (in `_clients`) and
+    still unsaved — read there, like the delete's admission reads who is
+    connected —, the profile starts from the template (every device section,
+    simulation off), last seen now, last address the sender's hello. Only
+    after the write succeeded are the bindings published: EVERY unsaved
+    connection carrying the same token hash (this tab and the browser's other
+    tabs) is bound to the new profile. Then each bound connection gets a new
+    settings_init through its own settings lock and outbox — the store's
+    transaction waits for no send. A second save from a connection that is
+    bound by then is "Device already saved" (traced), nothing written. A
+    disconnect takes no store lock: a sender gone before the admission makes
+    nothing; one gone after it may still end with a profile, which its next
+    hello binds."""
+    echo = {"cmd": "device_save", **_req_echo(msg)}
+    # the closed frame (M8): its keys against the three it takes — a copy's
+    # key set, no field read (test_payload_scan reads the fields used)
+    extra = sorted(str(k) for k in dict(msg).keys() - _DEVICE_SAVE_FIELDS)
+    if extra:
+        return _settings_refusal(echo, f"Save device takes a name only — not {', '.join(extra)[:60]}")
+    name = msg.get("name")
+    if not isinstance(name, str):
+        return _settings_refusal(echo, "Device name missing — type a name")
+    h = client.device_unsaved_hash
+
+    def already() -> Dict[str, Any]:
+        _trace.emit("device.save_refused", level="warn", device=client.device_id, why="already saved")
+        return _settings_refusal(echo, DEVICE_ALREADY_SAVED)
+    if client.device_id is not None:
+        return already()
+    if h is None:
+        return _settings_refusal(echo, DEVICE_UNBOUND)
+
+    def admit() -> None:
+        if not any(c is client for c in list(_clients.values())):
+            raise _DeviceSaveRefused(DEVICE_SAVE_GONE)
+        if client.device_id is not None or client.device_unsaved_hash != h:
+            raise _DeviceSaveRefused(DEVICE_ALREADY_SAVED)
+
+    bound: List[Any] = []
+
+    def claim(pid: str) -> None:
+        # under the store's lock, after the write: every unsaved connection
+        # of this device holds the profile from now on (a delete sees it)
+        for c in list(_clients.values()):
+            if c.device_id is None and c.device_unsaved_hash == h:
+                c.device_id = pid
+                c.device_unsaved_hash = None
+                c.device_unsaved_address = None
+                bound.append(c)
+    try:
+        pid = await asyncio.to_thread(_settings_store.save_device, h, name, client.device_unsaved_address,
+                                      admit, claim)
+    except _DeviceSaveRefused as r:
+        if str(r) == DEVICE_ALREADY_SAVED:
+            return already()
+        _trace.emit("device.save_refused", level="warn", why=str(r))
+        return _settings_refusal(echo, str(r))
+    except _DeviceExists:
+        return already()
+    except ValueError as ve:
+        return _settings_refusal(echo, str(ve))
+    except Exception as e:
+        _trace.emit("device.save_failed", level="warn", exc=type(e).__name__, msg=str(e))
+        return _settings_refusal(echo, f"{type(e).__name__}: {e}")
+    _note_device_presence()
+    _trace.emit("device.saved", device=pid, tabs=len(bound))
+    # every bound connection's new view: through ITS settings lock and outbox
+    # (one order with the reconcile: never an older template view after it)
+    # — the sender's first, so its reply follows its new settings
+    for c in sorted(bound, key=lambda c: c is not client):
+        await _send_settings_view(c.ws, c, "settings_init")
+    return {"type": "reply", "ok": True, "device": pid, **echo}
 
 
 # The tool-change request the gateway last confirmed (button gates BG-17):
@@ -18058,7 +18172,7 @@ async def ws_endpoint(ws: WebSocket):
                     # terminal send outcome has ended the connection.
                     if await settings_reconcile(
                             client, version=lambda: _settings_store.version,
-                            read_view=_read_settings_view,
+                            read_view=lambda _dev: _read_connection_view(client),
                             enqueue=lambda m, on_sent: _queue_settings(client, m, on_sent),
                             end_connection=lambda why: _end_ws_connection(ws, client, client_id, _reader_task, why),
                             on_read_failed=lambda e: _trace.emit(
@@ -18853,8 +18967,7 @@ async def ws_endpoint(ws: WebSocket):
                                             "conn_key": client.conn_key})
                     # its settings_init; `settings_ready` (the reconcile acts
                     # from then) is booked when it WENT OUT (Codex R555 MT-I80)
-                    await _send_settings_view(ws, client, "settings_init", created=client.device_created)
-                    client.device_created = False
+                    await _send_settings_view(ws, client, "settings_init")
                     continue
 
                 if msg.get("cmd") == "safety_trip_ack":
@@ -18902,6 +19015,11 @@ async def ws_endpoint(ws: WebSocket):
                 if (msg.get("cmd") == "device_rename" or msg.get("cmd") == "device_reset"
                         or msg.get("cmd") == "device_delete"):
                     _client_reply(client, await _ws_device_command(client, msg))
+                    continue
+
+                if msg.get("cmd") == "device_save":
+                    # M8: this connection's unsaved device gets its profile
+                    _client_reply(client, await _ws_device_save(client, msg))
                     continue
 
                 if msg.get("cmd") == "client_diag":
@@ -19312,8 +19430,9 @@ _CAMERA_VIEWER = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 @app.get("/settings")
 async def get_settings(x_device_token: Optional[str] = Header(None)):
     """The settings a page starts with: the machine's sections and its
-    device's (`X-Device-Token`) — the template's for a device the gateway
-    does not know yet. A read: it never makes a profile (the hello does)."""
+    device's (`X-Device-Token`) — the template's for a device without a
+    profile (unsaved, M8). A read: it never makes a profile (only the
+    device's own "Save device" does)."""
     def view():
         return settings_view(_settings_store.find_device(x_device_token))
     v = await asyncio.to_thread(view)
@@ -19366,7 +19485,14 @@ async def put_settings_section(section: str, request: Request,
         token = x_device_token if isinstance(x_device_token, str) and x_device_token else body.get("device_token")
         device = await asyncio.to_thread(_settings_store.find_device, token)
         if device is None:
-            return JSONResponse({"ok": False, "error": DEVICE_UNKNOWN}, status_code=403)
+            # M8: a token the store does not know is an UNSAVED device — no
+            # profile until its own "Save device"; still DEVICE_UNKNOWN's 403,
+            # its reason "not saved" (no token at all: unknown as before)
+            unsaved = _valid_device_token(token)
+            _trace.emit("device.http_save_refused", level="warn", section=section,
+                        why="not saved" if unsaved else "no token")
+            return JSONResponse({"ok": False, "error": DEVICE_UNSAVED if unsaved else DEVICE_UNKNOWN},
+                                status_code=403)
     try:
         rev = await _save_settings(section, body["data"], _settings_admission(section, key), device=device,
                                    base_rev=body.get("base_rev"),

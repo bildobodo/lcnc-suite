@@ -11,6 +11,7 @@ from unittest import mock
 
 import status_runtime
 from status_runtime import StatusRuntime
+from settings_store import token_hash
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMPENSATION = os.path.join(HERE, "..", "subroutines", "surfacemap", "compensation.py")
@@ -134,7 +135,7 @@ class SimulationNotAnObject(_Settings):
 
     def test_a_null_simulation_lists_the_device_with_simulation_off(self):
         # as a file holds it from a save before 2a (a save refuses it now)
-        pid, _ = self.store.bind("a" * 32, "10.0.0.2")
+        pid = self.store.save_device(token_hash("a" * 32), "Dev", "10.0.0.2")
         doc = json.load(open(self.path))
         doc["ini-A"]["_v2"]["devices"][pid]["sections"]["simulation"] = None
         self.write(doc)
@@ -143,7 +144,7 @@ class SimulationNotAnObject(_Settings):
         self.assertEqual([(d["id"], d["simulation"]) for d in devices], [(pid, False)])
 
     def test_an_enabled_simulation_still_reads_on(self):
-        pid, _ = self.store.bind("b" * 32, None)
+        pid = self.store.save_device(token_hash("b" * 32), "Dev", None)
         rev = self.store.view_for(pid)["revs"]["simulation"]
         self.store.save_section("simulation", {"enabled": True}, device=pid, base_rev=rev, writer="w")
         self.assertTrue(self.store.list_devices()[0]["simulation"])
@@ -162,7 +163,7 @@ class SectionsAreObjects(_Settings):
             with self.assertRaises(ValueError):
                 self.store.save_section("machine", data, base_rev=0, writer="w")
         self.assertFalse(os.path.exists(self.path))
-        pid, _ = self.store.bind("d" * 32, None)
+        pid = self.store.save_device(token_hash("d" * 32), "Dev", None)
         rev = self.store.view_for(pid)["revs"]["simulation"]
         with self.assertRaises(ValueError):
             self.store.save_section("simulation", None, device=pid, base_rev=rev, writer="w")
