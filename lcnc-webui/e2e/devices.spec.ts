@@ -18,6 +18,8 @@ const OTHER_ONLINE = { id: "dev-panel", name: "Panel", created: null, last_seen:
 const OTHER_OFFLINE = { id: "dev-laptop", name: "", created: null, last_seen: "2026-11-01T08:30:00",
   last_address: "10.0.0.9", simulation: true, simulation_rev: 4, online: false, tabs: 0, this: false };
 const SAVE_REASON = "Save this device to adjust it";
+/** A connected tab the gateway bound to no device (defaults.ts DEVICE_NOT_BOUND_REASON). */
+const NOT_BOUND_REASON = "Device not bound — reload the page";
 
 async function ready(page: Page, settings?: Record<string, unknown>, device?: { id: string | null; name: string },
                      opts: { unsaved?: boolean } = {}) {
@@ -145,11 +147,14 @@ test("another device: its simulation, rename and reset need arm — a connected 
   await expect(online.getByRole("button", { name: "Reset Panel" })).toBeEnabled();
   await expect(online.getByRole("button", { name: "Delete Panel" })).toBeDisabled();
   await online.getByRole("button", { name: "Reset Panel" }).click();
-  await page.getByRole("dialog", { name: "Reset Panel?" }).getByRole("button", { name: "Reset", exact: true }).click();
+  const resetAsk = page.getByRole("dialog", { name: "Reset Panel?" });
+  await resetAsk.getByRole("button", { name: "Reset", exact: true }).click();
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "device_reset"))
     .toEqual([expect.objectContaining({ device: "dev-panel" })]);
+  await expect(resetAsk, "the ask closes with the answer").toBeHidden();
   // the switch goes into THAT device's profile on the revision the list showed
   await expect(offline.getByRole("checkbox")).toBeEnabled();
+  // a controlled switch: it shows what the list holds until the list is read again
   await offline.getByRole("checkbox").click({ force: true });
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings"))
     .toEqual([expect.objectContaining({ section: "simulation", data: { enabled: false }, base_rev: 4, device: "dev-laptop" })]);
@@ -165,7 +170,8 @@ test("this device is always the first row, in each of its three states", async (
   // saved: its name, its address and tabs, rename and reset — no delete
   await ready(page);
   let settings = await openDevices(page);
-  const first = settings.locator("tbody tr").first();
+  const rows = (root: ReturnType<Page["locator"]>) => root.locator("[data-devices=list] tbody tr");
+  const first = rows(settings).first();
   await expect(first).toHaveAttribute("data-device-row", "this");
   await expect(first).toHaveAttribute("data-device-state", "saved");
   await expect(first.locator(".statusDot.ok")).toHaveCount(1);
@@ -182,20 +188,21 @@ test("this device is always the first row, in each of its three states", async (
   await ready(page, undefined, undefined, { unsaved: true });
   settings = await openDevices(page);
   const row = own(settings);
-  await expect(settings.locator("tbody tr").first()).toHaveAttribute("data-device-row", "this");
+  await expect(rows(settings).first()).toHaveAttribute("data-device-row", "this");
   await expect(row).toHaveAttribute("data-device-state", "unsaved");
   await expect(row.getByRole("textbox", { name: "Name of this device" })).toBeEnabled();
   await expect(row.getByRole("button", { name: "Save device", exact: true })).toBeDisabled();   // no name yet
   await expect(row).toContainText("127.0.0.1");
   await expect(row).toContainText("Not saved");
   await expect(row.getByRole("checkbox")).toBeDisabled();
-  await expect(row.getByRole("button", { name: /this device$/ })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: /^(Rename|Reset) this device$/ })).toHaveCount(0);
 
   // unbound (no token the gateway could bind): the reason, no field, no button
   await ready(page, {}, { id: null, name: "" });
   settings = await openDevices(page);
   await expect(own(settings)).toHaveAttribute("data-device-state", "unbound");
-  await expect(own(settings).locator("[data-device-unbound]")).toHaveText("Not connected yet");
+  await expect(rows(settings).first()).toHaveAttribute("data-device-row", "this");
+  await expect(own(settings).locator("[data-device-unbound]")).toHaveText(NOT_BOUND_REASON);
   await expect(own(settings).getByRole("textbox")).toHaveCount(0);
   await expect(own(settings).getByRole("button")).toHaveCount(0);
   await expect(settings, "never Save device where saving is impossible").not.toContainText(SAVE_REASON);
@@ -206,9 +213,9 @@ test("an unbound tab saves no device setting and says why at the control", async
   const settings = await openSettings(page, "Display");
   const dark = settings.getByRole("radio", { name: "Dark", exact: true });
   await expect(dark).toBeDisabled();
-  const reset = settings.locator(".btnTip").filter({ has: page.locator('[data-control="resetDisplay"]') });
+  const reset = settings.locator(".btnTip").filter({ hasText: "Reset Display" });
   await reset.click();
-  await expect(page.locator("[data-btn-hint]")).toHaveText("Not connected yet");
+  await expect(page.locator("[data-btn-hint]")).toHaveText(NOT_BOUND_REASON);
   expect((await sent()).filter(c => c.cmd === "save_settings")).toEqual([]);
 });
 
@@ -216,7 +223,7 @@ test("unsaved: every device setting is greyed with its reason; Save device opens
   await ready(page, undefined, undefined, { unsaved: true });
   let settings = await openSettings(page, "Display");
   await expect(settings.getByRole("radio", { name: "Dark", exact: true })).toBeDisabled();
-  const reset = settings.locator(".btnTip").filter({ has: page.locator('[data-control="resetDisplay"]') });
+  const reset = settings.locator(".btnTip").filter({ hasText: "Reset Display" });
   await reset.click();
   await expect(page.locator("[data-btn-hint]")).toHaveText(SAVE_REASON);
   settings = await openSettings(page, "3D Viewer");
