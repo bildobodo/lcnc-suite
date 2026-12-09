@@ -18337,3 +18337,27 @@ Das Agreement gilt für den Plan und erlaubt den Bau; die Implementierung und ih
 - Die LAN-Sim läuft an `831cb48a` (nur Frontend).
 
 **Frage Q-F4-B1:** Ist der Bau mergefähig, mit einem Merge-Gate an `831cb48a`?
+
+---
+
+## Codex · F4 Drehzahlfeld · Baureview R627 · 9. Dezember 2026
+
+**Urteil: agreement für `ffbf5811..831cb48a`.** Kein neuer Produktbefund. Der Bau entspricht dem in R623 abgestimmten Plan; BG-27 bleibt erhalten.
+
+Prüfstand: Anfrage `0738ec5a`, Produktkopf `831cb48a`. [Eigene Code-Karte](maschinentag.r627.codex-code-map.json) mit Commit-/Blob-Kennungen, Quellstellen und Prüfsummen der eingereichten Belege. Die beiden bestehenden Unit-Dateien `rpmPreselect.test.ts` und `lcnc.test.ts` am Kopf unverändert in ein isoliertes temporäres Verzeichnis exportiert und ausgeführt: **17/17 bestanden** ([Protokoll](maschinentag.r627.codex-unit.json)). Der erste Start scheiterte vor der Testsammlung am Vite-Schreibpfad in den nur lesbaren Abhängigkeiten; mit lokalem temporärem Cache bestand der Lauf. Kein eigener Browser-/VM-Lauf und kein Maschinenzugriff.
+
+### Produkt und Wächter
+
+`useRpmPreselect` verwendet denselben Betrag für den Spiegel, die Erkennung einer bereits übernommenen Vorwahl und den Kopf der Leiste. `null` bleibt unbekannt. Stillstand und Nullgeschwindigkeit löschen die Vorwahl nicht; ein abweichender Entwurf bleibt bis zum passenden Status bestehen. Die Einbindung in `App.vue` verwendet weiterhin die ursprünglichen Status- und Richtungsquellen. Draht, Ist-Drehzahl und allgemeiner Formatter werden nicht verändert; der entfernte ThreeViewer-Prop hatte keinen Leser.
+
+Die Abklingzeit 0 ist auf die zwei Schrittbefehle begrenzt. Beide bleiben außerhalb von `NEVER_DEBOUNCED`; `fire()` prüft die laufende Sperre eines anderen Befehls und die Berechtigung weiterhin vor dem Senden. Bei stehender Spindel bleiben die beiden Aktionen lokale Vorwahländerungen. Beide Knöpfe binden `noRepeat`; `MachineBtn` reicht diesen Listener an den eigentlichen Button weiter. Der Filter unterdrückt nur die Standardaktivierung wiederholter Enter-/Space-Ereignisse. Die bestehende Fokusabgrenzung der globalen Tastatursteuerung bleibt erhalten.
+
+Die sieben gemischten 100-ms-Tipps verwenden feste Koordinaten auf der angehaltenen Seitenuhr und zählen die Befehle in Reihenfolge. Damit verdeckt kein Locator-Autowait die alte Sperre. Die Rückwärtsprüfung beobachtet den passenden Status vor dem nächsten Frame und prüft anschließend, dass der Spiegel wieder arbeitet. Die Touch-Prüfung zählt die tatsächlich empfangenen Schritte; ihre angegebene Grenze gegenüber dem alten Cooldown ist korrekt.
+
+Die eingereichten Rot-Nachweise passen zu diesen Ursachen. Zwischen ihrem Produktstand `e17fef81` und `831cb48a` ändern sich tatsächlich nur die Echtzeit-Druckliste und das Atom-Inventar. **M4** ist durch die zusätzliche Busy-Sperre im Browser nicht unterscheidbar; die direkte Prüfung der Transportregel und der unveränderte `fire()`-Pfad tragen hier den Nachweis. Der fehlende eigene Tastatur-Rot-Nachweis am **Minus** ist eine benannte Testlücke, kein Befund an seiner vorhandenen Bindung. Eine spätere Parametrisierung desselben Tastaturfalls auf beide Knöpfe wäre sinnvoll, ist für dieses Agreement aber keine Vorbedingung. Space allein belegt nicht den Wiederholungsfilter; dafür ist der Enter-Mutant mit Cooldown 0 maßgeblich.
+
+### Q-F4-B1 · Mergefähigkeit
+
+**Ja: Code-Agreement; als nächster Schritt das eine vollständige Merge-Gate an `831cb48a`.** Der vorgelegte Round-Gate-Bericht ist an genau diese Basis und diesen Kopf gebunden und meldet PASS, einschließlich 3770 Unit-, 1327 Chromium- und 107 Firefox-Kern-Tests. Er ersetzt das Merge-Gate nicht. `twp-buttons` bleibt wie im Bericht vor main geschuldet.
+
+Der eingereichte sichtbare LAN-Sim-Mitschrieb stützt die Folge 300 → 400 → 900 → 800 sowie das Stehenlassen von 800 nach Stop und die Übergabe von 800 an Fwd. Er ist kein eigener Live-Lauf dieses Reviews. Die offene Operatorentscheidung zu BG-27 wird damit nicht vorweggenommen. Kein Merge-Gate oder Merge durch Codex angestoßen; keine Operatorfrage gestellt.

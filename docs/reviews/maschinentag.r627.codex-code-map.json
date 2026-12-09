@@ -1,0 +1,302 @@
+{
+  "review": "R627",
+  "base": "ffbf58115285d6f166479b51661db6cb6387ed92",
+  "head": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+  "review_document_commit": "0738ec5a4272b618e287bcf21dcd6b8d3c45b578",
+  "sources": [
+    {
+      "path": "lcnc-webui/src/rpmPreselect.ts",
+      "blob": "e9a57afd0e69b1c9b9c86c1251d35924ba3c4dc8",
+      "excerpts": [
+        {
+          "start": 1,
+          "end": 57,
+          "text": "1: // The RPM field of the strip's Spindle section: the PRESELECTION for the next\n2: // Fwd / Rev (button gates BG-05), free in every state, and the commanded speed\n3: // it follows while the spindle turns.\n4: //\n5: // LinuxCNC reports the commanded speed SIGNED: negative in reverse (canon\n6: // sends `dir * speed`, motion stores it, SPINDLE_INCREASE counts on into the\n7: // negative — measured on the sim 2026-12-09, F4). The direction is its own\n8: // field (`spindle_direction`). ONE place takes the magnitude — the field, the\n9: // \"already taken\" check and the strip's head read it; the wire, the direction\n10: // and the actual speed keep their sign. Unknown stays unknown (never 0).\n11: //\n12: // While the spindle turns, the commanded speed is mirrored into the field —\n13: // it follows + / − and leaves the last commanded value as the staging value\n14: // after a Stop — UNLESS the operator holds a value there the controller has\n15: // not taken (`pending`): no status overwrites it (Codex R213 BG-27); the\n16: // strip's head shows the commanded speed meanwhile. ONE end: the commanded\n17: // speed reaches the field's value — a SENT Fwd / Rev is not a taken one (the\n18: // gateway may refuse it), so sending ends nothing. The speed the spindle\n19: // already turns at, entered again, is no draft.\n20: import { computed, ref, watch, type ComputedRef, type Ref } from \"vue\";\n21: \n22: export interface RpmPreselect {\n23:   /** |commanded speed|; null while unread. */\n24:   commandedRpm: ComputedRef<number | null>;\n25:   /** The field holds a value the controller has not taken. */\n26:   pending: Ref<boolean>;\n27:   /** The operator sets the field. */\n28:   set: (v: number) => void;\n29: }\n30: \n31: export function useRpmPreselect(opts: {\n32:   /** The commanded speed as the status reports it (signed), null while unread. */\n33:   speed: Ref<number | null>;\n34:   /** The spindle turns (from its direction, not its speed). */\n35:   spinning: Ref<boolean>;\n36:   /** The field's value. */\n37:   field: Ref<number>;\n38:   /** The field now holds the operator's or the machine's value (not the INI default). */\n39:   written: () => void;\n40: }): RpmPreselect {\n41:   const { speed, spinning, field, written } = opts;\n42:   const commandedRpm = computed(() => speed.value == null ? null : Math.abs(speed.value));\n43:   const pending = ref(false);\n44:   function set(v: number) {\n45:     field.value = v;\n46:     written();\n47:     pending.value = !(spinning.value && v === commandedRpm.value);\n48:   }\n49:   watch([commandedRpm, spinning], ([v, on]) => {\n50:     // standing (or a zero speed) leaves the last value as the staging value\n51:     if (!on || v == null || v === 0) return;\n52:     written();\n53:     if (v === field.value) { pending.value = false; return; }\n54:     if (!pending.value) field.value = v;\n55:   });\n56:   return { commandedRpm, pending, set };\n57: }"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/App.vue",
+      "blob": "4634cbf6c8a3ce4cbee940b35bd5b0a21b7e9cde",
+      "excerpts": [
+        {
+          "start": 1408,
+          "end": 1417,
+          "text": "1408: // Spindle state\n1409: const spindleSpeed = computed(() => st.value.spindle_speed ?? null);\n1410: const spindleActual = computed(() => st.value.spindle_speed_actual ?? null);\n1411: const spindleDirection = computed(() => st.value.spindle_direction ?? null);\n1412: \n1413: // Spindle popover state\n1414: const rpmInput = ref(1000);\n1415: const isForward = computed(() => spindleDirection.value === SPINDLE_FORWARD);\n1416: const isReverse = computed(() => spindleDirection.value === SPINDLE_REVERSE);\n1417: const isSpinning = computed(() => isForward.value || isReverse.value);"
+        },
+        {
+          "start": 1831,
+          "end": 1844,
+          "text": "1831: iniDefaultOnce(defaultJogVel, 10, jogVel, \"jogVel\");\n1832: iniDefaultOnce(defaultAngularJogVel, 10, angularJogVel, \"angularJogVel\");\n1833: iniDefaultOnce(defaultSpindleSpeed, 1000, rpmInput, \"rpm\");\n1834: function setJogVel(v: number) { jogVel.value = v; preselectWritten.jogVel = true; }\n1835: function setAngularJogVel(v: number) { angularJogVel.value = v; preselectWritten.angularJogVel = true; }\n1836: \n1837: // rpmInput is the PRESELECTION for the next Fwd / Rev (button gates BG-05),\n1838: // free in every state; while the spindle turns it follows the commanded speed\n1839: // — its MAGNITUDE (reverse is negative in LinuxCNC, F4) — unless the operator\n1840: // holds a value the controller has not taken (BG-27). rpmPreselect.ts.\n1841: const { commandedRpm, set: setRpmPreselect } = useRpmPreselect({\n1842:   speed: spindleSpeed, spinning: isSpinning, field: rpmInput,\n1843:   written: () => { preselectWritten.rpm = true; },\n1844: });"
+        },
+        {
+          "start": 1863,
+          "end": 1887,
+          "text": "1863: function fire(payload: WsCommand, gate?: keyof Permissions, cooldownMs?: number): string | null {\n1864:   const cmd = String(payload?.cmd ?? \"\");\n1865:   const neverDebounced = isNeverDebounced(cmd);\n1866:   if (busy.value && !neverDebounced) {\n1867:     console.warn(`[fire] ${cmd} dropped: another command is settling`);\n1868:     return null;\n1869:   }\n1870:   if (gate && !permissions.value[gate]) {\n1871:     // Loud in the message center too (U-06): a control that looked live and\n1872:     // did nothing is the same silence as an unexplained dimmed one.\n1873:     const why = permissionReasons.value[gate] ?? `gate '${gate}' is closed`;\n1874:     console.warn(`[fire] ${cmd} dropped: gate '${gate}' is closed`);\n1875:     pushMessage(OPERATOR_ERROR, `${cmd} not sent — ${why}`);\n1876:     return null;\n1877:   }\n1878:   const hold = cooldownMs ?? cooldownFor(cmd);\n1879:   if (hold <= 0) return send(payload);   // no latch: nothing to release\n1880:   busy.value = true;\n1881:   try {\n1882:     return send(payload);\n1883:   } finally {\n1884:     window.setTimeout(() => (busy.value = false), hold);\n1885:   }\n1886: }\n1887: "
+        },
+        {
+          "start": 2106,
+          "end": 2135,
+          "text": "2106: function spindleForward(speed: number) {\n2107:   fire({ cmd: \"spindle_forward\", speed }, 'spindleManual');\n2108: }\n2109: \n2110: function spindleReverse(speed: number) {\n2111:   fire({ cmd: \"spindle_reverse\", speed }, 'spindleManual');\n2112: }\n2113: \n2114: // The spindle stop at idle needs no arm and no homing (button gates BG-18).\n2115: function spindleStop() {\n2116:   fire({ cmd: \"spindle_stop\" }, 'spindleStop');\n2117: }\n2118: \n2119: function spindleIncrease() {\n2120:   if (isSpinning.value) {\n2121:     fire({ cmd: \"spindle_increase\" }, 'spindleManual');\n2122:   } else {\n2123:     if (!permissions.value.spindleManual) return;\n2124:     setRpmPreselect(Math.min(maxSpindleSpeed.value, rpmInput.value + spindleIncrement.value));\n2125:   }\n2126: }\n2127: \n2128: function spindleDecrease() {\n2129:   if (isSpinning.value) {\n2130:     fire({ cmd: \"spindle_decrease\" }, 'spindleManual');\n2131:   } else {\n2132:     if (!permissions.value.spindleManual) return;\n2133:     setRpmPreselect(Math.max(minSpindleSpeed.value, rpmInput.value - spindleIncrement.value));\n2134:   }\n2135: }"
+        },
+        {
+          "start": 3203,
+          "end": 3220,
+          "text": "3203:         v-show=\"stripVis('spindle')\"\n3204:         data-strip=\"spindle\"\n3205:         :isForward=\"isForward\"\n3206:         :isReverse=\"isReverse\"\n3207:         :isSpinning=\"isSpinning\"\n3208:         :commandedRpm=\"commandedRpm\"\n3209:         :rpmInput=\"rpmInput\"\n3210:         :minSpindleSpeed=\"minSpindleSpeed\"\n3211:         :maxSpindleSpeed=\"maxSpindleSpeed\"\n3212:         :floodOn=\"floodOn\"\n3213:         :mistOn=\"mistOn\"\n3214:         @spindleFwd=\"spindleForward\"\n3215:         @spindleRev=\"spindleReverse\"\n3216:         @spindleStop=\"spindleStop\"\n3217:         @spindleIncrease=\"spindleIncrease\"\n3218:         @spindleDecrease=\"spindleDecrease\"\n3219:         @update:rpmInput=\"setRpmPreselect\"\n3220:         @toggleFlood=\"toggleFlood\""
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/SpindleStrip.vue",
+      "blob": "ff4bf15c0f864c0ae5bb4c8164201d9daa621e1c",
+      "excerpts": [
+        {
+          "start": 34,
+          "end": 40,
+          "text": "34: /** + / − step once per PRESS: a held key repeats the activation of a focused\n35:  *  button, and the two have no cooldown of their own (F4, Codex R623) — a\n36:  *  repeat is no new press. Only these two: every other button keeps the\n37:  *  browser's own behaviour. */\n38: function noRepeat(e: KeyboardEvent) {\n39:   if (e.repeat && (e.key === \"Enter\" || e.key === \" \")) e.preventDefault();\n40: }"
+        },
+        {
+          "start": 46,
+          "end": 77,
+          "text": "46:          field below is the PRESELECTION and may hold a value not yet sent\n47:          (Codex R213 BG-27). In the head's own line — appearing, it moves\n48:          nothing. -->\n49:     <div class=\"sub spHead\">Spindle<span v-if=\"isSpinning\" class=\"spNow mono\" title=\"Commanded speed\"> · {{ fmtRpm(commandedRpm) }} rpm</span></div>\n50:     <!-- Every button self-gates from the catalog: the stop at idle needs no\n51:          homing and no arm (button gates BG-18), Rev / Fwd / ± keep `ready`;\n52:          the RPM is a preselection for the next Fwd / Rev (BG-05), free in\n53:          every state — running, turning, disarmed. -->\n54:     <div class=\"spnBlock stack-controls\">\n55:       <div class=\"spDirRow row-controls\">\n56:         <MachineBtn type=\"spindleRev\" :active=\"isReverse\" @click=\"emit('spindleRev', rpmInput)\">\n57:           <span class=\"btn-label\"><RotateCcw :size=\"14\" /> Rev</span>\n58:         </MachineBtn>\n59:         <MachineBtn type=\"spindleStop\" :active=\"isSpinning\" :disabled=\"!isSpinning\"\n60:                     :reason=\"!isSpinning ? 'Spindle is already stopped' : undefined\" @click=\"emit('spindleStop')\">\n61:           <span class=\"btn-label\"><Square :size=\"14\" /> Stop</span>\n62:         </MachineBtn>\n63:         <MachineBtn type=\"spindleFwd\" :active=\"isForward\" @click=\"emit('spindleFwd', rpmInput)\">\n64:           <span class=\"btn-label\"><RotateCw :size=\"14\" /> Fwd</span>\n65:         </MachineBtn>\n66:       </div>\n67: \n68:       <div class=\"spRpmRow row-controls\">\n69:         <!-- a glyph names nothing: the name says the action -->\n70:         <MachineBtn type=\"spindleDecrease\" aria-label=\"Decrease spindle speed\" title=\"Decrease spindle speed\" @keydown=\"noRepeat\" @click=\"emit('spindleDecrease')\">\n71:           <Minus :size=\"14\" />\n72:         </MachineBtn>\n73:         <MachineInput gate=\"stripInput\" type=\"number\" class=\"spRpmInput\" label=\"Spindle speed\" context=\"Spindle speed · RPM\" :value=\"rpmInput\" @input=\"emit('update:rpmInput', +($event.target as HTMLInputElement).value)\" :min=\"minSpindleSpeed\" :max=\"maxSpindleSpeed\" :step=\"STEP_RPM\" />\n74:         <MachineBtn type=\"spindleIncrease\" aria-label=\"Increase spindle speed\" title=\"Increase spindle speed\" @keydown=\"noRepeat\" @click=\"emit('spindleIncrease')\">\n75:           <Plus :size=\"14\" />\n76:         </MachineBtn>\n77:       </div>"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/MachineBtn.vue",
+      "blob": "1882760b289fc6096641e97604fc8c4fda4545fb",
+      "excerpts": [
+        {
+          "start": 130,
+          "end": 153,
+          "text": "130:   let a: Record<string, unknown> = attrs;\n131:   if (holdEnabled.value) { const { onClick: _onClick, ...rest } = a; a = rest; }\n132:   else if (typeof a.onClick === 'function' || Array.isArray(a.onClick)) {\n133:     // Machine-action buttons: note a busy-latch drop at the control.\n134:     const orig = a.onClick;\n135:     a = { ...a, onClick: (e: Event) => {\n136:       if (busyWillDrop()) showHint('Busy — try again');\n137:       // the handler runs with ITS gesture known (actionTelemetry: a command\n138:       // sent in it is bound to this click's press — passive, never changes it)\n139:       dispatchFromControl(e, () => {\n140:         if (Array.isArray(orig)) orig.forEach((f: (e: Event) => void) => f(e)); else (orig as (e: Event) => void)(e);\n141:       });\n142:     } };\n143:   }\n144:   // Wrapped: class/style belong to the wrapper (it is the layout item now —\n145:   // a grid placement like .spanAll must land on it).\n146:   if (wrapped.value) { const { class: _c, style: _s, ...rest } = a; a = rest; }\n147:   return a;\n148: });\n149: const wrapperAttrs = computed(() => ({\n150:   class: attrs.class as string | string[] | Record<string, boolean> | undefined,\n151:   style: attrs.style as StyleValue | undefined,\n152: }));\n153: "
+        },
+        {
+          "start": 345,
+          "end": 376,
+          "text": "345:     :data-control=\"type\"\n346:     :variant=\"resolvedVariant\"\n347:     :size=\"def.size\"\n348:     :icon=\"resolvedIcon\"\n349:     :muted=\"resolvedMuted\"\n350:     :inline=\"resolvedInline\"\n351:     :value=\"def.value\"\n352:     :area=\"def.area\"\n353:     :disabled=\"isDisabled\"\n354:     :active=\"active\"\n355:     :selected=\"selected\"\n356:     :mono=\"resolvedMono\"\n357:     :block=\"block\"\n358:     :flashing=\"flashing\"\n359:     :warning=\"warning\"\n360:     :tab=\"def.tab\"\n361:     :holding=\"holding\"\n362:     :title=\"resolvedTitle\"\n363:     :class=\"holdEnabled ? 'no-drag-scroll holdable' : undefined\"\n364:     :data-press-owned=\"holdEnabled || callerOwnsPress() ? '' : undefined\"\n365:     :style=\"holdEnabled ? { '--hold-duration': HOLD_FIRE_MS + 'ms' } : undefined\"\n366:     @pointerdown=\"onHoldPointerDown\"\n367:     @pointermove=\"onHoldPointerMove\"\n368:     @pointerup=\"cancelHoldUp\"\n369:     @pointercancel=\"cancelHoldCancel\"\n370:     @pointerleave=\"cancelHoldLeave\"\n371:     @contextmenu=\"onHoldContextMenu\"\n372:   >\n373:     <template v-if=\"useAbortDefault\"><Square :size=\"14\" /> Abort</template>\n374:     <slot v-else />\n375:   </Btn>\n376: </template>"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/Btn.vue",
+      "blob": "5710bd00f925f1a65bccc1aa71518c1aa1a71a87",
+      "excerpts": [
+        {
+          "start": 30,
+          "end": 43,
+          "text": "30:     :class=\"[\n31:       icon ? 'b-icon' : inline ? 'b-inline' : value ? 'b-value' : area ? 'b-area' : 'b',\n32:       !inline && !value && !area && (size ?? 'md'),\n33:       !icon && !inline && !value && !area && (variant ?? 'default'),\n34:       { active, selected, flashing, warning, block, muted, mono, holding },\n35:       tab && `tab-${tab}`,\n36:     ]\"\n37:   >\n38:     <slot />\n39:   </button>\n40: </template>\n41: \n42: <style scoped>\n43: /* ---- Base ---- */"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/useKeyboardShortcuts.ts",
+      "blob": "d2d1cd37b58b34f34f6079a1d190511294754065",
+      "excerpts": [
+        {
+          "start": 104,
+          "end": 111,
+          "text": "104:   const ACTIVATION_KEYS = new Set([\" \", \"Spacebar\", \"Enter\"]);\n105: \n106:   function isActivationOnFocusedElement(e: KeyboardEvent): boolean {\n107:     if (!ACTIVATION_KEYS.has(e.key)) return false;\n108:     const el = document.activeElement;\n109:     return !!el && el !== document.body && el !== document.documentElement;\n110:   }\n111: "
+        },
+        {
+          "start": 132,
+          "end": 141,
+          "text": "132:     if (!action) return;\n133:     if (action === \"estop\") return;  // handled by the capture listener above\n134: \n135:     // Already handled by a component (the refusal explanation stops\n136:     // propagation; this is the backstop for anything that only prevents the\n137:     // default), or an activation key on a focused element.\n138:     if (e.defaultPrevented || isActivationOnFocusedElement(e)) return;\n139: \n140:     // A dialog or the keypad is open: nothing but E-Stop reaches the machine\n141:     // from behind it (not even Abort — it stays a button and a banner action)."
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/lcnc.ts",
+      "blob": "48302b5b8b6f202c48034be0c7c5150d0de40c19",
+      "excerpts": [
+        {
+          "start": 260,
+          "end": 271,
+          "text": "260:  */\n261: const NEVER_DEBOUNCED = new Set<string>([\n262:   \"abort\", \"estop\", \"estop_reset\", \"jog_stop\", \"jog_stop_multi\",\n263:   // the jog lease's stops (P1b): a change's stop half, a gesture's end\n264:   \"jog_change\", \"jog_lease_end\",\n265:   // the stops of button gates BG-08 / BG-18: a pause or a spindle stop is\n266:   // never dropped because another command is still settling\n267:   \"cycle_pause\", \"spindle_stop\",\n268: ]);\n269: \n270: export function isNeverDebounced(cmd: string): boolean {\n271:   return NEVER_DEBOUNCED.has(cmd);"
+        },
+        {
+          "start": 285,
+          "end": 318,
+          "text": "285:  * a checkbox feel laggy and dropped the second click of a deliberate pair.\n286:  */\n287: export const DEFAULT_COOLDOWN_MS = 200;\n288: \n289: const COMMAND_COOLDOWN_MS: Record<string, number> = {\n290:   // Stop/abort: never debounced at all (see NEVER_DEBOUNCED).\n291:   abort: 0, estop: 0, estop_reset: 0, jog_stop: 0, jog_stop_multi: 0,\n292:   jog_change: 0, jog_lease_end: 0,\n293:   cycle_pause: 0, spindle_stop: 0,\n294:   // Modal flags — instant toggles, no motion started.\n295:   set_optional_stop: 0,\n296:   set_block_delete: 0,\n297:   // Continuous inputs: the slider already rate-limits; the backend clamps.\n298:   set_feed_override: 0,\n299:   set_spindle_override: 0,\n300:   set_rapid_override: 0,\n301:   set_max_velocity: 0,\n302:   // The spindle's + / − while it turns (F4, Codex R623): each tap is exactly\n303:   // one INCREMENT step of the controller, which clamps the speed itself; two\n304:   // taps are two steps — the 200 ms latch dropped every second tap of a quick\n305:   // rhythm. A tap has no rate of its own like a slider: a held key's repeat is\n306:   // filtered at the two buttons (SpindleStrip). Not NEVER_DEBOUNCED: another\n307:   // command's latch (a Fwd / Rev just sent) still holds them.\n308:   spindle_increase: 0,\n309:   spindle_decrease: 0,\n310: };\n311: \n312: export function cooldownFor(cmd: string): number {\n313:   const v = COMMAND_COOLDOWN_MS[cmd];\n314:   return v === undefined ? DEFAULT_COOLDOWN_MS : v;\n315: }\n316: \n317: /** What the gamepad sends (useGamepad.ts): the members that declare `via`. */\n318: export type GamepadCommand = Extract<WsCommand, { cmd: \"jog_cont\" | \"jog_incr\" | \"jog_stop\" | \"jog_stop_multi\""
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/e2e/strip-actions.spec.ts",
+      "blob": "e3279511eea9e3df4cc39e0615ac19d4530ed5f1",
+      "excerpts": [
+        {
+          "start": 175,
+          "end": 278,
+          "text": "175: test(\"in reverse the RPM field and the head follow the commanded speed's magnitude; a draft stands until taken (F4)\", async ({ page }) => {\n176:   await open(page, { spindle_direction: 0 });\n177:   const sp = strip(page, \"spindle\");\n178:   const rpm = sp.locator(\"input.spRpmInput\");\n179:   const head = sp.locator(\".spNow\");\n180:   await ctl({ op: \"status_delta\", data: { spindle_direction: -1, spindle_speed: -1000 } });\n181:   await expect(rpm).toHaveValue(\"1000\");\n182:   await expect(head).toContainText(\"1000 rpm\");\n183:   await ctl({ op: \"status_delta\", data: { spindle_speed: -1100 } });\n184:   await expect(rpm, \"+ in reverse: the field follows\").toHaveValue(\"1100\");\n185:   await expect(head).toContainText(\"1100 rpm\");\n186:   await expect(head, \"no sign in the head\").not.toContainText(/[-−]/);\n187:   // the running speed entered again is no draft: the next step mirrors\n188:   await preselect(page, \"1100\");\n189:   await ctl({ op: \"status_delta\", data: { spindle_speed: -1200 } });\n190:   await expect(rpm, \"the running speed was no draft\").toHaveValue(\"1200\");\n191:   // a draft stands until the controller takes it (BG-27), then the field follows again\n192:   await preselect(page, \"1500\");\n193:   await ctl({ op: \"status_delta\", data: { spindle_speed: -1300 } });\n194:   await expect(head).toContainText(\"1300 rpm\");\n195:   await expect(rpm, \"the draft stands\").toHaveValue(\"1500\");\n196:   await ctl({ op: \"status_delta\", data: { spindle_speed: -1500 } });\n197:   await expect(head, \"the controller took the draft\").toContainText(\"1500 rpm\");   // one frame each: never merged\n198:   await ctl({ op: \"status_delta\", data: { spindle_speed: -1600 } });\n199:   await expect(rpm, \"taken: the field follows again\").toHaveValue(\"1600\");\n200: });\n201: \n202: // F4: the 200 ms latch dropped every second tap of a quick rhythm. Each tap is\n203: // one step; the taps run on the PAGE's clock, 100 ms apart — the clock fixes\n204: // the rhythm, so a latch shows as missing commands, never as a slow runner.\n205: for (const dir of [1, -1] as const) {\n206:   test(`± while turning: every tap of a quick rhythm is sent, + and − alike (${dir > 0 ? \"Fwd\" : \"Rev\"}, F4)`, async ({ page }) => {\n207:     await open(page, { spindle_direction: dir, spindle_speed: dir * 1000 });\n208:     const sp = strip(page, \"spindle\");\n209:     const plus = sp.getByRole(\"button\", { name: \"Increase spindle speed\", exact: true });\n210:     const minus = sp.getByRole(\"button\", { name: \"Decrease spindle speed\", exact: true });\n211:     await expect(plus).toBeEnabled();\n212:     await expect(minus).toBeEnabled();\n213:     await plus.scrollIntoViewIfNeeded();\n214:     const at = async (l: Locator) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };\n215:     const p = await at(plus), m = await at(minus);\n216:     const seq = [p, p, m, p, m, p, p];\n217:     const times: number[] = [];\n218:     await onPageClock(page, async () => {\n219:       for (const c of seq) {\n220:         times.push(await page.evaluate(() => Date.now()));\n221:         await page.mouse.click(c.x, c.y);   // no locator: no wait for the button to be enabled again\n222:         await page.clock.runFor(100);\n223:       }\n224:     });\n225:     expect(times.slice(1).map((t, i) => t - times[i]!), \"the taps 100 ms apart on the page's clock\").toEqual(seq.slice(1).map(() => 100));\n226:     await expect.poll(sent).toEqual(seq.map(c => ({ cmd: c === p ? \"spindle_increase\" : \"spindle_decrease\" })));\n227:   });\n228: }\n229: \n230: // F4: + / − have no cooldown of their own, so a held key's repeat — which\n231: // repeats the activation of a focused button — is filtered at the two buttons.\n232: test(\"a held Enter or Space on the focused + steps once, a new press steps again — never Cycle Start (F4)\", async ({ page }) => {\n233:   await open(page, { spindle_direction: 1, spindle_speed: 1000 });\n234:   const plus = strip(page, \"spindle\").getByRole(\"button\", { name: \"Increase spindle speed\", exact: true });\n235:   await expect(plus).toBeEnabled();\n236:   for (const key of [\"Enter\", \"Space\"]) {\n237:     await ctl({ op: \"clearCmds\" });\n238:     await plus.focus();\n239:     for (let i = 0; i < 5; i++) await page.keyboard.down(key);   // the 2nd … 5th are repeats\n240:     await page.keyboard.up(key);\n241:     await expect.poll(sent, `${key} held: one step`).toEqual([{ cmd: \"spindle_increase\" }]);\n242:     await page.keyboard.press(key);\n243:     await expect.poll(sent, `${key}: a new press steps again`).toEqual([{ cmd: \"spindle_increase\" }, { cmd: \"spindle_increase\" }]);\n244:     await page.waitForTimeout(200);\n245:     expect(await sent(), `${key}: nothing else (Cycle Start)`).toEqual([{ cmd: \"spindle_increase\" }, { cmd: \"spindle_increase\" }]);\n246:   }\n247: });\n248: \n249: // What stays (F4, Codex R623): another command's latch still holds ± — a Fwd\n250: // just sent — and a closed spindleManual sends nothing.\n251: test(\"± right after a Fwd wait for its latch; a closed spindleManual sends nothing (F4)\", async ({ page }) => {\n252:   // turning in reverse, so + sends a command (standing it only moves the preselection)\n253:   await open(page, { spindle_direction: -1, spindle_speed: -1000 });\n254:   const sp = strip(page, \"spindle\");\n255:   const fwd = sp.getByRole(\"button\", { name: \"Fwd\", exact: true });\n256:   const plus = sp.getByRole(\"button\", { name: \"Increase spindle speed\", exact: true });\n257:   await expect(sp.locator(\"input.spRpmInput\")).toHaveValue(\"1000\");\n258:   await plus.scrollIntoViewIfNeeded();\n259:   const pb = (await plus.boundingBox())!;\n260:   const fb = (await fwd.boundingBox())!;\n261:   await onPageClock(page, async () => {\n262:     await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);\n263:     await page.mouse.down();\n264:     await page.clock.runFor(550);          // the hold fires at 500 ms: its 200 ms latch runs to 700\n265:     await page.mouse.up();\n266:     await page.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2);   // inside the Fwd's latch\n267:     await page.clock.runFor(300);          // the latch is over\n268:     await page.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2);\n269:   });\n270:   await expect.poll(sent).toEqual([{ cmd: \"spindle_forward\", speed: 1000 }, { cmd: \"spindle_increase\" }]);\n271:   // spindleManual closed: + sends nothing\n272:   const snap = (await ctl({ op: \"snapshot\" })) as { snapshot: { connect: { status: { data: { permissions: Record<string, boolean> } } } } };\n273:   await ctl({ op: \"clearCmds\" });\n274:   await ctl({ op: \"status_delta\", data: { permissions: { ...snap.snapshot.connect.status.data.permissions, spindleManual: false } } });\n275:   await expect(plus).toBeDisabled();\n276:   await page.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2);\n277:   await page.waitForTimeout(300);\n278:   expect(await sent(), \"spindleManual closed: nothing\").toEqual([]);"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/e2e/press-release.spec.ts",
+      "blob": "0a25b7b2579334a397ba7598b7ffb159afe780d7",
+      "excerpts": [
+        {
+          "start": 138,
+          "end": 164,
+          "text": "138: // F4: + / − have no cooldown of their own (Codex R623) — the release path\n139: // alone keeps one press to one step: a tap, the panel's long press (its click\n140: // made at the release), a long touch the browser still clicks; two separate\n141: // taps are two steps.\n142: test(\"+ while turning: a tap, a long press and a long touch each step once; two taps step twice (F4)\", async ({ page }) => {\n143:   await open(page, { spindle_direction: 1, spindle_speed: 1000 });\n144:   const plus = page.locator('[data-strip=\"spindle\"] [data-control=\"spindleIncrease\"]');\n145:   await plus.scrollIntoViewIfNeeded();\n146:   await expect(plus).toBeEnabled();\n147:   const steps = (s: Sent[]) => s.filter(c => c.cmd === \"spindle_increase\").length;\n148:   await plus.tap();\n149:   expect(steps(await settled(page)), \"a tap\").toBe(1);\n150:   await ctl({ op: \"clearCmds\" });\n151:   await panelLongPress(plus);\n152:   expect(steps(await settled(page)), \"the panel's long press\").toBe(1);\n153:   await ctl({ op: \"clearCmds\" });\n154:   const p = { ...(await centre(plus)), id: 1 };\n155:   const cdp = await page.context().newCDPSession(page);\n156:   await cdp.send(\"Input.dispatchTouchEvent\", { type: \"touchStart\", touchPoints: [p] });\n157:   await page.waitForTimeout(900);\n158:   await cdp.send(\"Input.dispatchTouchEvent\", { type: \"touchEnd\", touchPoints: [] });\n159:   expect(steps(await settled(page)), \"a long touch the browser clicks\").toBe(1);\n160:   await ctl({ op: \"clearCmds\" });\n161:   await plus.tap();\n162:   await plus.tap();\n163:   expect(steps(await settled(page)), \"two separate taps\").toBe(2);\n164: });"
+        }
+      ]
+    },
+    {
+      "path": "scripts/test_select/rules.py",
+      "blob": "b4ce9300f44f267f9993d36bff8cb8e818917d7b",
+      "excerpts": [
+        {
+          "start": 328,
+          "end": 333,
+          "text": "328:     Rule(src(\"wcs.ts\", \"twpPose.ts\"), \"fixtures and the plane pose: Setup and the viewer\",\n329:          browser=SETUP + VIEWER, live=(\"twp-buttons\",)),\n330:     Rule(src(\"JogStrip.vue\", \"jointJog.ts\", \"jogGesture.ts\", \"useJogPointers.ts\",\n331:              \"SafetyStrip.vue\", \"safetyFold.ts\", \"OverridesStrip.vue\", \"SpindleStrip.vue\", \"rpmPreselect.ts\"),\n332:          \"the strip's machine controls\", browser=STRIP, live=(\"twp-buttons\",)),\n333:     # the gamepad's jog gestures: its leases, its stops and the one jog"
+        }
+      ]
+    }
+  ],
+  "reported_evidence": [
+    {
+      "path": "docs/reviews/maschinentag.f4-build.round-gate.json",
+      "sha256": "957f88db08f5dc920a5436eb11ec3481785a1283c564af6959a51ce699f00ff4"
+    },
+    {
+      "path": "docs/reviews/maschinentag.f4-build.fix-checks.txt",
+      "sha256": "4c37e16aac38880c1b5a25864fc24c83be5806702663640a205072fbc85b2831"
+    },
+    {
+      "path": "docs/reviews/maschinentag.f4-build.live.txt",
+      "sha256": "5f2b98a40985ebe43b7720906c4bd13c2482cda2582f6fbb56a4531d1c057f24"
+    }
+  ],
+  "round_gate": {
+    "head": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+    "base": "ffbf58115285d6f166479b51661db6cb6387ed92",
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "selection-guards",
+        "status": "PASS"
+      },
+      {
+        "name": "lint",
+        "status": "PASS"
+      },
+      {
+        "name": "build",
+        "status": "PASS"
+      },
+      {
+        "name": "unit-light",
+        "status": "PASS",
+        "tests": 3770,
+        "passed": 3770,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "name": "backend",
+        "status": "PASS"
+      },
+      {
+        "name": "ports-free",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-full",
+        "status": "PASS",
+        "tests": 1327,
+        "passed": 1327,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0
+      },
+      {
+        "name": "browser-executed",
+        "status": "PASS",
+        "tests": 1327
+      },
+      {
+        "name": "browser-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "browser-replay",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-fetch",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-static",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-set",
+        "status": "PASS",
+        "tests": 107
+      },
+      {
+        "name": "firefox-core",
+        "status": "PASS",
+        "tests": 107,
+        "passed": 107,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0
+      },
+      {
+        "name": "firefox-executed",
+        "status": "PASS",
+        "tests": 107
+      },
+      {
+        "name": "firefox-workers",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-unload",
+        "status": "PASS",
+        "skipped": 3
+      },
+      {
+        "name": "firefox-unload-guard",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-browser",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-graphics",
+        "status": "PASS"
+      },
+      {
+        "name": "firefox-replay",
+        "status": "PASS"
+      }
+    ],
+    "pending": [
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/SpindleStrip.vue",
+          "lcnc-webui/src/rpmPreselect.ts"
+        ]
+      }
+    ]
+  },
+  "delta_since_mutation_runs_at_e17fef81": [
+    "lcnc-webui/src/realTimeHolds.test.ts",
+    "scripts/inventory/atoms.web.json"
+  ],
+  "own_validation": {
+    "unit_evidence": "maschinentag.r627.codex-unit.json",
+    "existing_tests_passed": 17,
+    "browser_rerun": false,
+    "machine_or_vm_access": false,
+    "assessment": "agreement; full merge gate remains to run; twp-buttons remains owed before main"
+  }
+}
