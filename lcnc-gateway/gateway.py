@@ -9260,7 +9260,6 @@ DEVICE_UNSAVED = "Save this device to adjust it"
 DEVICE_ALREADY_SAVED = "Device already saved"
 DEVICE_SAVE_GONE = "Connection gone — reload the page"
 #: the fields a device_save carries — the frame is closed: anything else refused
-_DEVICE_SAVE_FIELDS = frozenset({"cmd", "req_id", "name"})
 
 
 def _settings_admission(section: Optional[str], conn_key, *, foreign: bool = False):
@@ -9523,11 +9522,10 @@ async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:
     nothing; one gone after it may still end with a profile, which its next
     hello binds."""
     echo = {"cmd": "device_save", **_req_echo(msg)}
-    # the closed frame (M8): its keys against the three it takes — a copy's
-    # key set, no field read (test_payload_scan reads the fields used)
-    extra = sorted(str(k) for k in dict(msg).keys() - _DEVICE_SAVE_FIELDS)
-    if extra:
-        return _settings_refusal(echo, f"Save device takes a name only — not {', '.join(extra)[:60]}")
+    # a reader frame like device_rename (no COMMAND_SCHEMA entry): the name is
+    # the ONE field read — anything else sent along does nothing; the profile
+    # always starts from the template (M8, Codex R622 Q-M8-2: nothing from the
+    # payload takes effect; test_payload_scan holds the fields read)
     name = msg.get("name")
     if not isinstance(name, str):
         return _settings_refusal(echo, "Device name missing — type a name")

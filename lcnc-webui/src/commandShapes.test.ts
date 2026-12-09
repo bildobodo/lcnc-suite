@@ -89,7 +89,7 @@ const UNBOUNDED: Record<string, string> = {
   "device_rename.name": "the reader's: a string, trimmed and bounded (40 characters) by the store",
   "device_rename.device": "a public profile id the store looks up", "device_reset.device": "a public profile id the store looks up",
   "device_delete.device": "a public profile id the store looks up",
-  "device_save.name": "the reader's: a string, 1–40 characters after trimming (settings_store.device_name); the frame is closed — any other field refused (gateway._DEVICE_SAVE_FIELDS)",
+  "device_save.name": "the reader's: a string, 1–40 characters after trimming (settings_store.device_name); the ONE field the reader reads — another sent along does nothing (gateway._ws_device_save, Codex R622 Q-M8-2)",
   "timing_log.enable": "the reader's: a JSON boolean, else refused", "halshow_live.on": "the reader's: a JSON boolean, else refused",
   "tab_visibility.hidden": "the reader's: a JSON boolean, else the state stays (no reply by design)",
   "tab_visibility.epoch": "the reader's: an integer ≥ 0 (a bool is none), else the state stays (plan checks v3 §2.1)",

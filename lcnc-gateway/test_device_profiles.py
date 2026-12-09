@@ -139,16 +139,26 @@ class TestDeviceBinding(unittest.TestCase):
             with client.websocket_connect("/ws") as w2:
                 self.assertEqual(_hello(w2, TOK_A, "w2")["device"], {"id": pid, "name": "Panel"})
 
-    def test_device_save_takes_a_name_only(self):
+    def test_device_save_needs_a_name_and_reads_nothing_else(self):
         with TestClient(gateway.app) as client:
             with client.websocket_connect("/ws") as ws:
                 _hello(ws, TOK_A)
-                for i, extra in enumerate(({"name": "Panel", "sections": {}}, {"name": "Panel", "device": "x"},
-                                           {}, {"name": 5}, {"name": ""}, {"name": "   "}, {"name": "x" * 41})):
+                for i, extra in enumerate(({}, {"name": 5}, {"name": ""}, {"name": "   "}, {"name": "x" * 41})):
                     ws.send_json({"cmd": "device_save", "req_id": f"r{i}", **extra})
                     r = _reply(ws, f"r{i}")
                     self.assertFalse(r["ok"], (extra, r))
-        self.assertEqual(self.store.list_devices(), [])
+                self.assertEqual(self.store.list_devices(), [])
+                # sections, a simulation or another device sent along take no
+                # effect (Codex R622 Q-M8-2): the profile starts from the
+                # template, simulation off, and it is THIS connection's
+                ws.send_json({"cmd": "device_save", "req_id": "s", "name": "Panel", "device": "x",
+                              "sections": {"simulation": {"enabled": True}, "display": {"theme": "dark"}}})
+                r = _reply(ws, "s")
+                self.assertTrue(r["ok"], r)
+        [row] = self.store.list_devices()
+        self.assertEqual((row["id"], row["name"], row["simulation"]), (r["device"], "Panel", False))
+        view = self.store.view_for(r["device"])["settings"]
+        self.assertEqual(view["display"], self.store.view_for(None)["settings"]["display"])
 
     def test_an_unbound_connection_reads_the_template_and_saves_no_device_section(self):
         with TestClient(gateway.app) as client:
@@ -451,12 +461,21 @@ class TestDeviceSave(_Connections):
         r = self.save(bound)
         self.assertEqual((r["ok"], r["error"]), (False, gateway.DEVICE_ALREADY_SAVED))
 
-    def test_the_frame_is_closed(self):
+    def test_nothing_sent_along_takes_effect(self):
+        # a reader frame like device_rename: the name is the ONE field read
+        # (Codex R622 Q-M8-2) — sections, another device, an address sent
+        # along change nothing: the template's sections, simulation off, this
+        # connection's profile, the hello's address
         c1 = self.connect(TOK_A)
-        for extra in ({"sections": {"display": {}}}, {"device": "x"}, {"address": "1.2.3.4"}):
-            r = self.save(c1, **extra)
-            self.assertFalse(r["ok"], (extra, r))
-        self.assertEqual(self.store.list_devices(), [])
+        hello_address = c1.device_unsaved_address
+        r = self.save(c1, sections={"display": {"theme": "dark"}, "simulation": {"enabled": True}},
+                      device="x", address="1.2.3.4")
+        self.assertTrue(r["ok"], r)
+        [row] = self.store.list_devices()
+        self.assertEqual((row["id"], row["simulation"], row["last_address"]), (r["device"], False, hello_address))
+        self.assertEqual(c1.device_id, r["device"])
+        self.assertEqual(self.store.view_for(r["device"])["settings"]["display"],
+                         self.store.view_for(None)["settings"]["display"])
 
 
 if __name__ == "__main__":

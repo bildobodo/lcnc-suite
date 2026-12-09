@@ -11,7 +11,7 @@ import {
   deviceInfo, deviceSettingsBlock, deviceState, initServerDefaults, registerSettingsSaver, resetSettingsForTests,
   saveDisplayDefaults, updateServerCache, invalidateServerSettings,
   loadDisplayDefaults, loadViewerDefaults, loadPanelsDefaults, loadCameraDefaults, loadMacroBarDefaults,
-  loadSimulationDefaults, DEVICE_UNSAVED_REASON, DEVICE_NOT_CONNECTED_REASON, DEVICE_STORAGE_REASON,
+  loadSimulationDefaults, DEVICE_UNSAVED_REASON, DEVICE_NOT_CONNECTED_REASON, DEVICE_STORAGE_REASON, DEVICE_NOT_BOUND_REASON,
 } from "./defaults";
 import { resetDeviceTokenForTests, initDeviceToken } from "./deviceToken";
 import { resetSaveStatusForTests, saveStatus } from "./settingsSaveStatus";
@@ -45,6 +45,13 @@ describe("the device's state", () => {
   it("a device part without `unsaved` is unbound — never unsaved by default", () => {
     updateServerCache({}, {}, { id: null, name: "" });
     expect(deviceState.value).toBe("unbound");
+    // the connection answered and did not bind: connected, so never "Not
+    // connected yet" — the gateway's own words (a bind that failed)
+    expect(deviceSettingsBlock()).toBe(DEVICE_NOT_BOUND_REASON);
+    invalidateServerSettings();               // the connection ended
+    expect(deviceSettingsBlock()).toBe(DEVICE_NOT_CONNECTED_REASON);
+    initServerDefaults({}, true, {}, { id: null, name: "" });   // the page's first HTTP read only
+    expect(deviceSettingsBlock()).toBe(DEVICE_NOT_CONNECTED_REASON);
     updateServerCache({}, {}, { id: null, name: "", unsaved: "yes" });
     expect(deviceState.value).toBe("unbound");
   });

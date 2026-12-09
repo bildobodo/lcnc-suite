@@ -434,8 +434,8 @@ def test_a_device_on_a_machine_section_fails_and_on_a_device_section_passes(tmp_
 
 
 def test_a_device_save_is_closed(tmp_path):
-    # M8 (gateway._DEVICE_SAVE_FIELDS): a name only — a sections or device
-    # field is no field of its own (the gateway refuses the frame), the
+    # M8: a name only — a sections or device field is no field of the frame
+    # (the gateway reads the name alone; the page never sends another), the
     # request id passes
     assert _one(tmp_path, {"cmd": "device_save", "name": "Panel", "sections": {}, "device": "x"}) \
         == ["x.spec.ts › t [retry 0]: device_save carries undeclared fields ['device', 'sections']"]
