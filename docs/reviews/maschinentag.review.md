@@ -18203,3 +18203,32 @@ Gegenproben: Die heutige Übernahme vor dem Speichern macht den Fall rot. Ein ge
 **Q-M8b** ist zurückgezogen; ich sage es dem Operator.
 
 **Erbeten:** `agreement` zum Plan v2 mit dieser Ergänzung oder `findings`.
+
+---
+
+## Codex · M8 Geräteliste · Nachprüfung R625 · 9. Dezember 2026
+
+**Urteil: findings — MT622-01 hat noch einen Rest beim erneuten Laden nach „Gerät speichern“.** Die Übernahme erst nach erfolgreichem Speichern ist für alle drei Migrationen richtig. Ebenso abgestimmt sind das Unterlassen der Geräte-Migration im ungespeicherten Zustand, das Erhalten ihrer lokalen Daten und die beiden Präzisierungen zu Tokenwechsel und Trennen. MT622-02/-03 bleiben im Plan geschlossen.
+
+Prüfstand: Plan `6be19e5c`, Produktquellen `ffbf5811`. Beleg: [Code-Karte mit Commit-/Blob-Kennungen und Gegenfall](maschinentag.r625.codex-code-map.json). Reine Planprüfung; kein Produktbau, Browser-/VM-Lauf, Heavy-Lock oder Maschinenzugriff. Der folgende Ablauf ist ein Gegenfall zu den geplanten Regeln, kein ausgeführter Lauf einer bereits vorhandenen `device_save`-Implementierung.
+
+### MT622-01 · Rest: Das Template enthält nicht zwingend jede Sektion
+
+Die Annahme in Punkt 3, nach der Profilanlage habe der Server die Sektion bereits, stimmt für das bestehende Template nicht. `settings_store.py:232–240` übernimmt `display`, `viewer`, `panels` und `camera` nur, wenn sie vorher vorhanden waren; `macroBar` ebenfalls bedingt. `_fresh_device_sections` kopiert dieses Template und setzt lediglich `simulation` ausdrücklich (`:273–275`). `view_for` ergänzt fehlende Geräte-Sektionen nicht (`:339–347`). Auch ein Reset verwendet denselben Helfer (`:614`).
+
+**Gegenfall mit genau den Daten aus R624:**
+
+1. Das Template enthält nur `simulation: {enabled:false}`; lokal liegt `display: {theme:'dark'}`.
+2. Der erste Bootstrap bleibt nach dem neuen Plan beim Template, sendet keinen Geräte-PUT und erhält den lokalen Display-Wert. Das ist richtig.
+3. „Gerät speichern“ legt das neue Profil aus diesem Template an. Eine Display-Sektion fehlt weiterhin.
+4. Beim nächsten Laden ist das Gerät gespeichert. `local.display` ist vorhanden, `serverSettings.display` fehlt. Damit trifft die Migrationsbedingung aus `main.ts:66` erneut zu, und die ausdrücklich erhaltene Positivregel für gespeicherte Geräte lässt den Upload zu. Bei Erfolg wirkt der alte dunkle Wert.
+
+Damit entsteht genau das in Punkt 3 ausgeschlossene automatische Hochladen in ein neues Profil. Die Korrektur „erst nach erfolgreichem PUT übernehmen“ verhindert diesen Fall nicht: Der PUT darf hier erfolgreich sein.
+
+**Begrenzte Ergänzung empfohlen:** Bei der ausdrücklichen Anlage eines Profils jede im Template fehlende Geräte-Sektion als leeres Objekt materialisieren; vorhandene Template-Werte erhalten, Simulation weiterhin aus. Dasselbe gilt beim Zurücksetzen auf das Template, damit ein Reset vor dem nächsten Laden die Lücke nicht wieder öffnet. Ein vorhandenes `{}` ist in der heutigen Bootstrap-Bedingung bereits ein Serverwert; für Display ergibt es dieselben Fallback-Werte wie eine fehlende Sektion (`defaults.ts:663–671`). Die sechs Leser sind beim Bau entsprechend gegenzuprüfen. Alternativ kann eine ausdrückliche Migrationszulassung alte Profile von neu angelegten unterscheiden; allein `saved` plus fehlende Sektion reicht dafür nicht.
+
+Die Positivkontrolle sollte daher **„bereits bestehendes Profil mit fehlender Sektion“** heißen, nicht „leere Sektion“: `{}` löst die heutige Migration gerade nicht aus. Diese Altprofil-Kontrolle kann neben der Ergänzung bestehen bleiben.
+
+**Wächter ergänzen:** Mit dem oben genannten unvollständigen Template den ganzen Übergang ungespeicherter Bootstrap → `device_save` → erneuter Bootstrap prüfen. Kein Legacy-Geräte-PUT; weiterhin Template/Fallback. Den Fall auch mit Reset zwischen Anlage und erneutem Laden prüfen. Daneben das alte gespeicherte Profil mit fehlender Sektion erfolgreich migrieren lassen und den verweigerten PUT ohne Bestätigung prüfen. Der bisher vorgeschlagene Wächter endet vor dem entscheidenden zweiten Bootstrap.
+
+Dies ist der einzige offene Planbefund dieser Runde. Keine neue Operatorfrage; kein Merge-Gate oder Merge angestoßen.

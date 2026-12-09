@@ -1,0 +1,83 @@
+{
+  "review": "R625",
+  "kind": "static plan review; reload counterexample derived from the unchanged template and bootstrap rules",
+  "product_commit": "ffbf58115285d6f166479b51661db6cb6387ed92",
+  "plan_commit": "6be19e5c69c2e053544936e971cdaefd2cd2fe31",
+  "sources": [
+    {
+      "path": "lcnc-gateway/settings_store.py",
+      "blob": "bbb4fde19ecba3fcf360f7523b50c37f6c3690f1",
+      "excerpts": [
+        {
+          "start": 224,
+          "end": 243,
+          "text": "224:     @staticmethod\n225:     def _v2(entry: JsonObject) -> JsonObject:\n226:         \"\"\"The INI entry's device part, made from schema 1 on first use (on\n227:         the copy being prepared — it reaches the file with the next write).\n228:         Idempotent: an entry that has it is left alone.\"\"\"\n229:         found = entry.get(\"_v2\")\n230:         if isinstance(found, dict) and found.get(\"schema\") == 2:\n231:             return found\n232:         template: JsonObject = {}\n233:         for s in (\"display\", \"viewer\", \"panels\", \"camera\"):\n234:             if s in entry:\n235:                 template[s] = copy.deepcopy(entry[s])\n236:         macros = entry.get(\"macros\")\n237:         bar = macros.get(\"bar\") if isinstance(macros, dict) else None\n238:         if isinstance(bar, list):\n239:             template[\"macroBar\"] = {\"bar\": copy.deepcopy(bar)}\n240:         template[\"simulation\"] = dict(SIMULATION_OFF)\n241:         v2: JsonObject = {\"schema\": 2, \"template\": template, \"devices\": {}, \"revs\": {}}\n242:         entry[\"_v2\"] = v2\n243:         return v2"
+        },
+        {
+          "start": 273,
+          "end": 277,
+          "text": "273:         sections = copy.deepcopy(_obj(v2.get(\"template\"), \"the device template\"))\n274:         sections[\"simulation\"] = dict(SIMULATION_OFF)   # OP1, whatever the template says\n275:         return sections\n276: \n277:     @staticmethod"
+        },
+        {
+          "start": 336,
+          "end": 349,
+          "text": "336:             revs: JsonObject = {s: to_int(machine_revs.get(s, 0)) for s in MACHINE_SECTIONS}\n337:             profile = self._profile(v2, device_id) if device_id else None\n338:             device: JsonObject\n339:             if profile is not None:\n340:                 settings.update(_obj(profile.get(\"sections\"), f\"device {device_id}'s sections\"))\n341:                 profile_revs = _obj(profile.get(\"revs\", {}), f\"device {device_id}'s revisions\")\n342:                 revs.update({s: to_int(profile_revs.get(s, 0)) for s in DEVICE_SECTIONS})\n343:                 device = {\"id\": device_id, \"name\": profile.get(\"name\", \"\")}\n344:             else:\n345:                 settings.update(self._fresh_device_sections(v2))\n346:                 revs.update({s: 0 for s in DEVICE_SECTIONS})\n347:                 device = {\"id\": None, \"name\": \"\"}\n348:             return {\"settings\": settings, \"revs\": revs, \"device\": device}\n349: "
+        },
+        {
+          "start": 398,
+          "end": 408,
+          "text": "398:             pid = self._profile_by_token(v2, token)\n399:             created = pid is None\n400:             if pid is None:\n401:                 pid = secrets.token_hex(8)\n402:                 while pid in devices:\n403:                     pid = secrets.token_hex(8)\n404:                 devices[pid] = {\n405:                     \"token_sha256\": token_hash(token), \"name\": \"\", \"created\": _now(),\n406:                     \"last_seen\": None, \"last_address\": None, \"changed\": False,\n407:                     \"sections\": self._fresh_device_sections(v2), \"revs\": {},\n408:                 }"
+        },
+        {
+          "start": 603,
+          "end": 619,
+          "text": "603:             self._book((scope, s), to_int(revs[s]), None)\n604: \n605:     def reset_device(self, device: str, admit: Optional[Callable[[], None]] = None) -> None:\n606:         \"\"\"A device's sections back to the template (simulation off); its\n607:         name stays.\"\"\"\n608:         with self._lock:\n609:             all_data = copy.deepcopy(self._load_all())\n610:             v2 = self._v2(self._entry(all_data))\n611:             profile = self._profile(v2, device)\n612:             if profile is None:\n613:                 raise UnknownDevice(device)\n614:             profile[\"sections\"] = self._fresh_device_sections(v2)\n615:             revs = _obj(profile.setdefault(\"revs\", {}), f\"device {device}'s revisions\")\n616:             self._bump_all(revs, DEVICE_SECTIONS)\n617:             if admit is not None:\n618:                 admit()\n619:             self._save_all(all_data)"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/main.ts",
+      "blob": "7d04094c832e9a1b59cf4e07e142cfb7288705dc",
+      "excerpts": [
+        {
+          "start": 45,
+          "end": 80,
+          "text": "45:   // Strip a localStorage key for one server section only AFTER its save lands.\n46:   // A failed save keeps the data locally so the next boot retries it, instead\n47:   // of wiping it from both places (the old code stripped before awaiting).\n48:   async function migrateSection(section: string, data: any): Promise<boolean> {\n49:     try {\n50:       await saveSettingsSection(section, data, serverRevs[section] ?? 0);\n51:       return true;\n52:     } catch (e) {\n53:       console.warn(`[migrate] ${section} save failed — kept in localStorage for retry`, e);\n54:       return false;\n55:     }\n56:   }\n57: \n58:   // One-time migration: lcnc-defaults localStorage → server for server sections\n59:   // Only run if REST fetch succeeded (otherwise we'd migrate stale data)\n60:   if (fetchOk) try {\n61:     const raw = localStorage.getItem(\"lcnc-defaults\");\n62:     if (raw) {\n63:       const local = JSON.parse(raw);\n64:       const failed = new Set<string>();\n65:       await Promise.all(SERVER_SECTIONS.map(async (key) => {\n66:         if (local[key] && !serverSettings[key]) {\n67:           serverSettings[key] = local[key];\n68:           if (!(await migrateSection(key, local[key]))) failed.add(key);\n69:         }\n70:       }));\n71:       // Rewrite localStorage keeping local-only sections AND any server section\n72:       // whose migration failed (so it isn't lost and retries next boot).\n73:       const remaining: Record<string, any> = {};\n74:       for (const [k, v] of Object.entries(local as Record<string, any>)) {\n75:         if (!SERVER_SECTIONS.includes(k) || failed.has(k)) remaining[k] = v;\n76:       }\n77:       localStorage.setItem(\"lcnc-defaults\", JSON.stringify(remaining));\n78:     }\n79:   } catch (e) {\n80:     console.warn(\"[migrate] lcnc-defaults migration failed\", e);"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "excerpts": [
+        {
+          "start": 400,
+          "end": 427,
+          "text": "400:  *  tab's unconfirmed draft is not in it (BG-19); the look is this tab's\n401:  *  latest. */\n402: export function loadSection<T>(key: string): T {\n403:   return mergeSection<T>(key, actsWhenConfirmed(key) ? _confirmed[key] : readAll()[key]);\n404: }\n405: \n406: /** Load a section as this tab's FORM shows it: its latest change, confirmed\n407:  *  or not (for a display section the same as loadSection). The base of a\n408:  *  read-modify-write save, so a second change keeps the first. */\n409: export function loadSectionDraft<T>(key: string): T {\n410:   return mergeSection<T>(key, readAll()[key]);\n411: }\n412: \n413: function mergeSection<T>(key: string, saved: unknown): T {\n414:   const def = sections.get(key);\n415:   if (!def) throw new Error(`defaults: unknown section \"${key}\"`);\n416:   try {\n417:     return def.merge(saved, def.fallback);\n418:   } catch (e) {\n419:     // Section merge functions can throw on malformed server data (e.g. wrong\n420:     // shape after a manual settings.json edit). Fall back to defaults loudly\n421:     // so the issue is visible rather than masked by a partial merge.\n422:     console.warn(`[defaults] merge failed for section \"${key}\", using fallback:`, e);\n423:     return JSON.parse(JSON.stringify(def.fallback));\n424:   }\n425: }\n426: \n427: /** The keys of `data` that differ from what this tab last held (fallbacks"
+        },
+        {
+          "start": 656,
+          "end": 674,
+          "text": "656:   theme: ThemeMode;\n657:   startFullscreen: boolean;\n658:   keepAwake: boolean;\n659: }\n660: \n661: const DISPLAY_FALLBACK: DisplayDefaults = { theme: \"auto\", startFullscreen: false, keepAwake: true };\n662: \n663: registerSection<DisplayDefaults>(\"display\", DISPLAY_FALLBACK, (saved, fb) => {\n664:   if (!saved) return { ...fb };\n665:   const t = saved.theme;\n666:   return {\n667:     ...fb,\n668:     ...saved,\n669:     theme: (VALID_THEMES.has(t) ? t : fb.theme) as ThemeMode,\n670:     keepAwake: typeof saved.keepAwake === \"boolean\" ? saved.keepAwake : fb.keepAwake,\n671:   };\n672: });\n673: \n674: export function loadDisplayDefaults(): DisplayDefaults {"
+        }
+      ]
+    }
+  ],
+  "plan_counterexample": {
+    "initial_template": {
+      "simulation": {
+        "enabled": false
+      }
+    },
+    "legacy_local_storage": {
+      "display": {
+        "theme": "dark"
+      }
+    },
+    "first_boot_under_plan": "unsaved: no device PUT; local display kept",
+    "explicit_device_save_under_plan": "new profile copies template; display remains absent with the current helper",
+    "next_boot_under_plan": "saved profile; local display exists and server display is absent; successful automatic PUT permitted by the stated saved-device rule",
+    "contradiction": "plan item 3 forbids automatic legacy uploads into the new profile; the saved-device positive control admits the same data shape",
+    "not_executed": "device_save does not yet exist; this is a plan counterexample, not a product run"
+  }
+}
