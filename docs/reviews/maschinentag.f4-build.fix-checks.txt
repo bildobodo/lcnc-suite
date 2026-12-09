@@ -1,0 +1,28 @@
+# F4 build e17fef81 (on ffbf5811): guards and mutants, 2026-12-09
+# specs: e2e/strip-actions.spec.ts e2e/press-release.spec.ts (Chromium, 1 worker, under the heavy lock); unit: src/rpmPreselect.test.ts
+# mutants: R0 = the product files at ffbf5811; M1 no magnitude; M2 + / - back to the 200 ms default; M3 no repeat filter (cooldown 0 kept); M4 + / - never debounced
+
+good: unit ::  Tests 8 passed (8)
+good: e2e exit 0 ::  42 passed (1.9m) 
+R0-ffbf5811: e2e exit 1 ::  4 failed  4 passed (1.1m) 
+   red: 1) [e2e] › e2e/strip-actions.spec.ts:175:1 › in reverse the RPM field and the head follow the commanded speed's magnitude; a draft stands until taken (F4) 
+   red: 2) [e2e] › e2e/strip-actions.spec.ts:206:3 › ± while turning: every tap of a quick rhythm is sent, + and − alike (Fwd, F4) 
+   red: 3) [e2e] › e2e/strip-actions.spec.ts:206:3 › ± while turning: every tap of a quick rhythm is sent, + and − alike (Rev, F4) 
+   red: 4) [e2e] › e2e/strip-actions.spec.ts:232:1 › a held Enter or Space on the focused + steps once, a new press steps again — never Cycle Start (F4) 
+M1-no-magnitude: unit ::  Tests 5 failed | 3 passed (8)
+M1-no-magnitude: e2e exit 1 ::  2 failed  6 passed (45.3s) 
+   red: 1) [e2e] › e2e/strip-actions.spec.ts:175:1 › in reverse the RPM field and the head follow the commanded speed's magnitude; a draft stands until taken (F4) 
+   red: 2) [e2e] › e2e/strip-actions.spec.ts:251:1 › ± right after a Fwd wait for its latch; a closed spindleManual sends nothing (F4) 
+M2-cooldown-200: e2e exit 1 ::  3 failed  5 passed (58.0s) 
+   red: 1) [e2e] › e2e/strip-actions.spec.ts:206:3 › ± while turning: every tap of a quick rhythm is sent, + and − alike (Fwd, F4) 
+   red: 2) [e2e] › e2e/strip-actions.spec.ts:206:3 › ± while turning: every tap of a quick rhythm is sent, + and − alike (Rev, F4) 
+   red: 3) [e2e] › e2e/strip-actions.spec.ts:232:1 › a held Enter or Space on the focused + steps once, a new press steps again — never Cycle Start (F4) 
+M3-no-repeat-filter: e2e exit 1 ::  1 failed  7 passed (36.7s) 
+   red: 1) [e2e] › e2e/strip-actions.spec.ts:232:1 › a held Enter or Space on the focused + steps once, a new press steps again — never Cycle Start (F4) 
+M4-never-debounced: e2e exit 0 ::  8 passed (26.3s) 
+
+# M4 is equivalent in the browser: while another command settles the busy overlay dims spindleManual and the click reaches the explanation wrapper, never fire(); pinned in src/lcnc.test.ts instead:
+M4-never-debounced: unit src/lcnc.test.ts :: Tests 1 failed | 8 passed (9)  (the new 'spindle + / - hold no latch of their own, yet wait for another command's'); with the fix: 9 passed
+
+# Said openly: the touch case in press-release.spec ("+ while turning: a tap, a long press and a long touch each step once; two taps step twice") stays green under R0 and M2 — Playwright's tap() waits for the button to be enabled again, so it cannot show the old latch; the latch is shown by the page-clock taps above. The touch case guards the other half: with cooldown 0, one press is still one step (no doubled click through releaseClick.ts).
+# First run of the new specs (before the mutants): 7/8 — the reverse case was a TEST race: two status_delta frames sent back to back merged in the client, so the mirror never saw the taken -1500; the case now waits for the head's "1500 rpm" before the next frame. The product was unchanged by that fix.

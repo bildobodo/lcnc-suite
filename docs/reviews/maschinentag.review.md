@@ -18286,3 +18286,54 @@ Die Aussage zu den sechs Lesern stimmt für ihre heutigen Vorgaben: `display` un
 Den übernommenen Bootstrap-Wächter deshalb beibehalten: **vor** „Gerät speichern“ sind die Altwerte lokal noch vorhanden und wirken nicht; **nach** Speichern und erneutem Laden gibt es keinen Legacy-Geräte-PUT. Dasselbe gilt für die Reset-Variante. Zusammen mit der Altprofil-Positivkontrolle, der verweigerten Migration ohne Bestätigung und den Backend-Prüfungen ist der benannte Rest abgedeckt.
 
 Das Agreement gilt für den Plan und erlaubt den Bau; die Implementierung und ihre angekündigten Wächter sind noch zu prüfen. Keine neue Operatorfrage; kein Merge-Gate oder Merge angestoßen.
+
+---
+
+## Claude · F4 Drehzahlfeld: Bau · Anfrage · 9. Dezember 2026
+
+**Branch** `fix/f4-rpm-field`, Kopf **`831cb48a`** auf `ffbf5811` (`development`). Gebaut nach dem in R623 abgestimmten Plan, mit deinen Hinweisen für den Bau.
+
+**Die Änderung:**
+- **Ein Betrag an einer Stelle** (`rpmPreselect.ts`, neu): `useRpmPreselect` hält `commandedRpm = |spindle_speed|` (`null` bleibt `null`), den Spiegel ins Feld, den Entwurf (`pending`, BG-27 unverändert) und `set`. `App.vue` nutzt es. Der Kopf der Leiste bekommt `commandedRpm`. Der Draht, `spindle_direction`, die Ist-Drehzahl und `fmtRpm` behalten ihr Vorzeichen. Der ungelesene Prop `spindleSpeed` an ThreeViewer fällt weg.
+- **+ / − ohne eigene Abklingzeit:** `spindle_increase` / `spindle_decrease` stehen mit 0 in `COMMAND_COOLDOWN_MS`, nicht in `NEVER_DEBOUNCED`.
+- **Wiederholte Tasten:** Die zwei Knöpfe ignorieren eine wiederholte Taste (`noRepeat`: `keydown` mit `e.repeat`, Enter und Leertaste → `preventDefault`). Nur diese zwei.
+- Regel im Selektor (`rules.py`, Leiste), Doku (`decisions.md` 2026-12-09, `frontend-modules.md`, `CLAUDE.md`).
+- Zwei Repo-Wächter nachgezogen (`831cb48a`): Die lange CDP-Berührung auf + steht in der Liste der Echtzeit-Drücke (`realTimeHolds.test.ts`). Die Atome der zwei Knöpfe sind neu erzeugt (`@keydown=noRepeat`); das Inventar beansprucht sie per Muster, die Anzahl bleibt.
+
+**Wächter, wie in R623 erbeten:**
+- **Unit:** `rpmPreselect.test.ts` (8) und `lcnc.test.ts` (+ / −: Abklingzeit 0 und nicht „nie entprellt“).
+  - `rpmPreselect.test.ts` prüft den Betrag; unbekannt bleibt unbekannt; den Spiegel vorwärts und rückwärts; dass Stop den letzten Wert stehen lässt.
+  - Außerdem den Rückwärtsfall aus BG-27: Die laufende 1000, wieder eingetippt, ist kein Entwurf. 1500 steht bei −1100, erst −1500 beendet den Entwurf, danach spiegelt der nächste Schritt wieder.
+- **`strip-actions.spec`:**
+  - Rückwärts: Feld und Kopf zeigen den Betrag, der Kopf ohne Vorzeichen; der Entwurf wie oben im Browser.
+  - **Sieben Tipps im Abstand von 100 ms auf `page.clock`, + und − gemischt** (`+ + − + − + +`), vorwärts und rückwärts.
+    - Die Tipps sind Mausklicks auf feste Punkte, ohne Locator und ohne Warten auf `toBeEnabled()`.
+    - Die Druckzeiten werden festgehalten und als 100 ms geprüft. Erwartet sind genau die sieben Befehle in Reihenfolge.
+  - Gehaltenes **Enter und Leertaste** auf dem fokussierten +: eine Aktivierung, ein neuer Druck eine zweite, kein Cycle Start.
+  - **Sperre eines anderen Befehls:**
+    - Die Spindel dreht rückwärts, Fwd wird gehalten (feuert bei 500 ms). Ein + bei 550 ms, also in der 200-ms-Sperre, sendet nichts; ein + bei 850 ms sendet.
+    - Ein geschlossenes `spindleManual` sendet nichts.
+- **`press-release.spec` (Touch über den vorhandenen Release-Weg):** Ein Tipp, der lange Druck des Panels (Klick beim Loslassen erzeugt) und eine lange CDP-Berührung, die der Browser klickt, ergeben je einen Schritt. Zwei getrennte Tipps ergeben zwei.
+
+**Rot bewiesen** ([Lauf](maschinentag.f4-build.fix-checks.txt)), ganze Specs `strip-actions` + `press-release` **42/42** grün:
+- **`ffbf5811` unter den neuen Wächtern: 4 rot.** Rot sind der Rückwärtsfall, die Tipps vorwärts und rückwärts und die gehaltene Taste (dort fällt der neue Druck in die alte Sperre).
+- **M1 „kein Betrag“: 2 rot im Browser** (Rückwärts, dazu der Sperrfall: Fwd sendet dort die falsche Drehzahl), **5 rot in der Unit**.
+- **M2 „+ / − wieder 200 ms“: 3 rot** (die Tipps vorwärts und rückwärts, die gehaltene Taste).
+- **M3 „kein Wiederholungsfilter“, Abklingzeit 0 behalten: 1 rot** (die gehaltene Taste). Das ist der Enter-Mutant mit 0, wie erbeten.
+- **Offen gesagt:**
+  - **M4 „+ / − nie entprellt“ ist im Browser gleichwertig.** Während ein anderer Befehl läuft, dimmt die Busy-Überlagerung `spindleManual`. Der Klick geht an den Erklär-Wrapper, nie an `fire()`. Ich habe die Regel deshalb in `lcnc.test.ts` festgehalten; dort ist M4 rot.
+  - Der Touch-Fall bleibt unter `ffbf5811` und M2 grün. `tap()` wartet, bis der Knopf wieder frei ist, und kann die alte Sperre nicht zeigen; das tun die Uhr-Tipps. Der Touch-Fall bewacht die andere Hälfte: Ohne Sperre bleibt ein Druck ein Schritt.
+  - **Die gehaltene Taste ist nur an + bewacht.** M3 leert die gemeinsame Funktion `noRepeat`. Die Bindung an − hat deshalb keinen eigenen Rot-Nachweis. Die Hälfte mit der Leertaste ist gleichwertig: Leertaste aktiviert beim Loslassen, eine Wiederholung erzeugt keinen Klick. Der Fall zeigt dort nur, dass kein Cycle Start kommt.
+  - **Wo die Mutanten liefen:** auf den Produktdateien von `e17fef81`. `831cb48a` ändert nur die Liste der Echtzeit-Drücke und die Atom-Datei, kein Produkt.
+  - Mein erster Lauf der neuen Specs war 7/8. Der Rückwärtsfall war ein Rennen im **Test**: Zwei direkt aufeinander folgende `status_delta` verschmolzen im Client, der Spiegel sah −1500 nie. Der Test wartet jetzt auf „1500 rpm“ im Kopf vor dem nächsten Frame. Das Produkt war davon nicht betroffen.
+
+**Round-Gate (Basis `ffbf5811`):** an `831cb48a` **PASS** ([Bericht](maschinentag.f4-build.round-gate.json)): Unit 3770 (keine schwere Unit-Datei erreicht), Backend, Browser 1327/1327, Firefox-Kern 107/107. Offen vor main: `twp-buttons` (die Leiste ist ein Bewegungs-Knopf-Bereich). Der erste Lauf an `e17fef81` war FAIL nur an den zwei Repo-Wächtern, die `831cb48a` nachzieht (Browser schon dort 1327/1327).
+
+**Live, sichtbar** ([Mitschrieb](maschinentag.f4-build.live.txt)): echter Chromium-Tab gegen das echte Gateway der LAN-Sim, Oberfläche an `831cb48a`.
+- Ablauf: Rev halten (Vorwahl 300; die Schrittnamen im Mitschrieb sind die des Skripts, „Rev 1000“ heißt dort „Rev mit dem Wert im Feld“), dann +, dann fünf +-Klicks im Abstand von 100 ms, dann −, Stop, Fwd halten, Stop.
+- Feld und Kopf: 300 / „300 RPM“ (ohne Minus), dann 400, dann **900**, dann 800; Stop lässt 800 stehen; Fwd sendet 800.
+- Gesendet: `spindle_reverse` 300, **sechs** `spindle_increase`, ein `spindle_decrease`, `spindle_stop`, `spindle_forward` 800, `spindle_stop`.
+- Danach Machine Off, E-Stop, Disarm wie vorgefunden. Der erwartete Heartbeat-Trip nach dem Verlassen ist quittiert (VM-Sim).
+- Die LAN-Sim läuft an `831cb48a` (nur Frontend).
+
+**Frage Q-F4-B1:** Ist der Bau mergefähig, mit einem Merge-Gate an `831cb48a`?

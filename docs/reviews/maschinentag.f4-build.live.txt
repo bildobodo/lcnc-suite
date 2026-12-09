@@ -1,0 +1,101 @@
+# F4 build 831cb48a: the visible check in a real browser against the REAL gateway (VM LAN sim, Vite at 831cb48a, gateway unchanged), 2026-12-09 ~05:50
+# NOTE: the step labels are the script's own names — "Rev 1000" is the hold of Rev with whatever the field holds; the value is the field's preselection on this device (300).
+# script: one Chromium tab (the sim's saved device profile), Arm → Reset → Power on → hold Rev (the field's preselection, 300 here) → + → five + clicks 100 ms apart → − → Stop → hold Fwd → Stop; then Power off, E-Stop, Disarm. Recorded: the field, the strip's head and every spindle command the page SENT.
+
+[10.25s] power: null / POWER OFF
+[12.32s] {"step":"Rev 1000","field":"300","head":"SPINDLE · 300 RPM"}
+[13.40s] {"step":"+ once","field":"400","head":"SPINDLE · 400 RPM"}
+[15.13s] {"step":"+ x5, 100 ms apart","field":"900","head":"SPINDLE · 900 RPM"}
+[16.23s] {"step":"- once","field":"800","head":"SPINDLE · 800 RPM"}
+[17.30s] {"step":"Stop","field":"800","head":"SPINDLE"}
+[19.36s] {"step":"Fwd (the field's value)","field":"800","head":"SPINDLE · 800 RPM"}
+[20.46s] {"step":"Stop","field":"800","head":"SPINDLE"}
+{
+ "rows": [
+  {
+   "step": "Rev 1000",
+   "field": "300",
+   "head": "SPINDLE · 300 RPM"
+  },
+  {
+   "step": "+ once",
+   "field": "400",
+   "head": "SPINDLE · 400 RPM"
+  },
+  {
+   "step": "+ x5, 100 ms apart",
+   "field": "900",
+   "head": "SPINDLE · 900 RPM"
+  },
+  {
+   "step": "- once",
+   "field": "800",
+   "head": "SPINDLE · 800 RPM"
+  },
+  {
+   "step": "Stop",
+   "field": "800",
+   "head": "SPINDLE"
+  },
+  {
+   "step": "Fwd (the field's value)",
+   "field": "800",
+   "head": "SPINDLE · 800 RPM"
+  },
+  {
+   "step": "Stop",
+   "field": "800",
+   "head": "SPINDLE"
+  }
+ ],
+ "sent": [
+  {
+   "t": 10811,
+   "cmd": "spindle_reverse",
+   "speed": 300
+  },
+  {
+   "t": 12392,
+   "cmd": "spindle_increase"
+  },
+  {
+   "t": 13410,
+   "cmd": "spindle_increase"
+  },
+  {
+   "t": 13513,
+   "cmd": "spindle_increase"
+  },
+  {
+   "t": 13615,
+   "cmd": "spindle_increase"
+  },
+  {
+   "t": 13716,
+   "cmd": "spindle_increase"
+  },
+  {
+   "t": 13818,
+   "cmd": "spindle_increase"
+  },
+  {
+   "t": 15209,
+   "cmd": "spindle_decrease"
+  },
+  {
+   "t": 16293,
+   "cmd": "spindle_stop"
+  },
+  {
+   "t": 17865,
+   "cmd": "spindle_forward",
+   "speed": 800
+  },
+  {
+   "t": 19446,
+   "cmd": "spindle_stop"
+  }
+ ]
+}
+
+# afterwards: the expected heartbeat trip once the tab left (the run had reset the E-Stop) — acknowledged on the VM sim; state read back: estop True, enabled False, spindle 0, disarmed
