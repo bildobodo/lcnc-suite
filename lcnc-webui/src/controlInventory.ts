@@ -244,7 +244,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "MachineChoice.vue|button|@click=activate":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
   // ── MachineColor.vue ──
-  "MachineColor.vue|input|v-model=model :disabled=isDisabled":
+  "MachineColor.vue|input|@pointerdown=explain v-model=model :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
   // ── MachineInput.vue ──
   "MachineInput.vue|input|@click=onTextClick @focus=onTextFocus @focusout=onTextFocusOut @input=onNativeInput @pointerdown=explain :disabled=isDisabled":
