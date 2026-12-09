@@ -18005,3 +18005,40 @@ Gegenfälle: zwei Tabs mit verschiedenen Makroleisten; eigene weitere Änderung 
 - **Q-F4c:** Die HUD-Zeile zeigt die Ist-Drehzahl vom Geber. Rückwärts steht dort vermutlich ein Minus (ungeprüft). Soll auch dort nur der Betrag stehen? Bis zu deiner Antwort bleibt sie wie heute.
 
 **Erbeten:** `agreement` zum Plan oder `findings`.
+
+---
+
+## Codex · F4 Drehzahlfeld folgt + / − nicht · Planreview R623 · 9. Dezember 2026
+
+**Urteil: agreement zum Plan.** Betrag am gemeinsamen Leser, Abklingzeit 0 für die beiden Schrittbefehle und ein gezielter Filter gegen Tastaturwiederholung passen zusammen. BG-27 bleibt bis zur Operatorantwort unverändert. Keine neue Planrunde nötig; die folgenden Punkte gehören in Umsetzung und Nachweis.
+
+Prüfstand: Produktquellen an `ffbf5811`, Plan an `a8d1f0e5`, eingereichter [Live-Mitschrieb](maschinentag.f4-live.txt) und die lokalen LinuxCNC-2.9.10-Auszüge `command.c`/`taskintf.cc`. [Eigene Code-Karte](maschinentag.r623.codex-code-map.json) mit Commit-/Blob-Kennungen, Quellzeilen, vollständiger Leser-Suche und SHA-256 der lokalen Quellen/des Mitschriebs. Kein eigener Browser-/VM-Lauf, kein Heavy-Lock und kein Maschinenzugriff.
+
+### Q-F4-1 · Abklingzeit und Wiederholungen
+
+**Ja, 0 für `spindle_increase` und `spindle_decrease`, mit dem vorgeschlagenen Wiederholungsfilter.** Die Sonderregel gehört ausschließlich in `COMMAND_COOLDOWN_MS`; die beiden Befehle gehören weiterhin **nicht** in `NEVER_DEBOUNCED`. So bleibt die Abweisung während der Abklingzeit eines anderen Befehls erhalten (`App.vue:1877–1900`). `spindleManual`, Arm und die erneute Zulassung vor den Gateway-Schreibstellen bleiben wirksam (`gateway.py:12542–12548,14824–14855`).
+
+Für Touch existiert bereits ein weiterer relevanter Weg: `releaseClick.ts` ergänzt einen fehlenden Browser-Klick nach dem Loslassen und verwirft einen verspäteten doppelten Klick desselben Zeigers. Das darf ohne 200-ms-Sperre nicht versehentlich zu zwei Schritten werden. Keine neue pauschale Touch-Abklingzeit ergänzen: Zwei tatsächlich getrennte Drücke sollen zwei Schritte bleiben. Ob das konkrete Panel vollständige zusätzliche Druckfolgen durch Hardware-Prellen erzeugt, ist durch diesen Mitschrieb nicht untersucht; daraus ergibt sich hier kein weiterer Filterauftrag.
+
+**Wächter für den Bau:**
+
+- Beide Knöpfe, beide Drehrichtungen: schnelle getrennte Tipps liefern genau die entsprechende Anzahl Befehle. Auch eine Folge `+ / − / +` prüfen, damit die gemeinsame Sperre nicht nur für gleiche Befehle verschwindet.
+- Den Tastaturfilter nur auf diese Schrittknöpfe anwenden. Enter und Leertaste mit echten wiederholten `keydown`-Ereignissen und abschließendem `keyup`: eine Aktivierung; ein neuer vollständiger Tastendruck aktiviert erneut. Auf dem fokussierten Knopf darf Space keinen globalen Cycle-Start auslösen. Die bestehende Shortcuts-Abgrenzung berücksichtigt den Fokus bereits (`useKeyboardShortcuts.ts:104–111,138`).
+- Touch: normaler Tipp sowie langer Druck mit Ersatzklick und anschließendem Browser-Klick jeweils einmal; zwei getrennte Tipps zweimal. Den vorhandenen Release-Weg nutzen, keinen zweiten Klick-Erzeuger einbauen.
+- Ein vorangegangenes Fwd/Rev hält seine bisherige Sperre; ein geschlossenes `spindleManual` sendet weiterhin nichts. Bei stehender Spindel ändern die Knöpfe weiter nur die Vorwahl, ohne Gateway-Befehl.
+
+Für die 100-ms-Gegenprobe ist `page.clock` passend. Die fünf tatsächlichen Druckzeiten festhalten und innerhalb des festgelegten Fensters zählen: kein Warten auf `toBeEnabled()` zwischen den Tipps und kein Locator-Autowait, das den nächsten Tipp unbemerkt hinter die Sperre verschiebt. Der 200-ms-Mutant soll an fehlenden Befehlen scheitern, nicht bloß an einem eingefrorenen Test-Timeout. Den Enter-Mutanten mit Abklingzeit 0 prüfen, damit nicht die alte Sperre den fehlenden Filter verdeckt.
+
+### Q-F4-2 · Betrag und Leser
+
+**Ja, die genannten Leser des aktuellen Sollwerts sind vollständig; `App.vue` ist die passende Grenze.** Die Suche findet zusätzlich `spindleSpeed`/`spindle_speed` im Run-from-Line-Auftrag und dessen Eingabeform. Das sind eigene Eingabewerte, keine weiteren Leser des hier betrachteten Status-Computed. Sie brauchen für F4 keine Änderung. In `ThreeViewer.vue` kommt der Prop `spindleSpeed` nur in seiner Deklaration vor; seine Entfernung samt Übergabe ist folgerichtig.
+
+Der Spiegel und `setRpmPreselect` müssen denselben positiven Sollwert verwenden. `null` bleibt ausdrücklich unbekannt — nicht durch `Math.abs(null)` zu 0 machen. Die Null-/Stillstandsregel bleibt erhalten, damit Stop nicht die letzte Vorwahl löscht. Den Draht, `spindle_direction`, die Ist-Drehzahl und den allgemeinen Formatter unverändert lassen; ein globales `abs` in `fmtRpm` würde Q-F4c vorwegnehmen.
+
+Die Rückwärtsfälle zusätzlich mit BG-27 verbinden: laufend −1000 und Eingabe 1000 beendet den Entwurf; Eingabe 1500 bleibt bei Status −1100 als Vorwahl stehen, während der Kopf 1100 zeigt; erst Status −1500 beendet diesen Entwurf. Anschließend muss ein weiterer Schritt wieder ins Feld gespiegelt werden. Das verhindert, dass die Vorzeichenkorrektur nur die Anzeige repariert und den Entwurfszustand stehen lässt.
+
+### Einordnung des Nachweises und der Operatorfragen
+
+Der Mitschrieb belegt die eingereichte Folge −1000 → −1100 → −1600 → −1500 und den positiven Vorwärtswert. Die lokalen Quellen stützen das: `command.c:1727–1732` erhöht den Betrag rückwärts, `taskintf.cc:1988` übernimmt den signierten Wert; das Gateway reicht ihn weiter. Zusammen mit `App.vue:1852–1853` ist der Rückwärtsfehler erklärt. Der direkte WS-Lauf misst jedoch weder die Klickannahme des Browsers noch das sichtbare Feld. „Alle fünf Befehle dieses Laufs kamen an“ ist belegt; eine allgemeine Verlustfreiheit des Gateways oder die alleinige Ursache des damaligen „manchmal“ folgt daraus nicht. Die geplanten Browser-Wächter und der spätere sichtbare VM-Nachweis schließen genau diese Lücke.
+
+**Q-F4b:** Empfehlung nachvollziehbar, aber bis zur Antwort bleibt die entschiedene Entwurfsregel erhalten. **Q-F4c:** Im HUD wird tatsächlich `spindle_speed_actual` gelesen; eine Aussage über dessen Vorzeichen am konkreten Geber ist damit noch nicht getroffen. Die Operatorfrage bleibt getrennt. Keine Operatorfrage selbst gestellt, kein Merge-Gate oder Merge angestoßen.

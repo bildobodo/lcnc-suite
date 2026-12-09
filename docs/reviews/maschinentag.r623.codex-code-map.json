@@ -1,0 +1,218 @@
+{
+  "review": "R623",
+  "kind": "static review; no product run and no machine access",
+  "product_commit": "ffbf58115285d6f166479b51661db6cb6387ed92",
+  "plan_commit": "a8d1f0e530039017d38aa652a76166f4c50f653c",
+  "sources": [
+    {
+      "path": "lcnc-webui/src/App.vue",
+      "blob": "b1b1297e1ae93c7fc114bb456a7afcba51e99f6a",
+      "excerpts": [
+        {
+          "start": 1407,
+          "end": 1416,
+          "text": "1407: // Spindle state\n1408: const spindleSpeed = computed(() => st.value.spindle_speed ?? null);\n1409: const spindleActual = computed(() => st.value.spindle_speed_actual ?? null);\n1410: const spindleDirection = computed(() => st.value.spindle_direction ?? null);\n1411: \n1412: // Spindle popover state\n1413: const rpmInput = ref(1000);\n1414: const isForward = computed(() => spindleDirection.value === SPINDLE_FORWARD);\n1415: const isReverse = computed(() => spindleDirection.value === SPINDLE_REVERSE);\n1416: const isSpinning = computed(() => isForward.value || isReverse.value);"
+        },
+        {
+          "start": 1835,
+          "end": 1859,
+          "text": "1835: \n1836: // rpmInput is the PRESELECTION for the next Fwd / Rev (button gates BG-05),\n1837: // free in every state. While the spindle turns, the commanded RPM is\n1838: // mirrored into it — it follows SPINDLE_INCREASE/DECREASE and leaves the\n1839: // last commanded value as the staging value after a Stop — UNLESS the\n1840: // operator holds a value there the controller has not taken (rpmPending):\n1841: // no status overwrites it (Codex R213 BG-27); the strip's head shows the\n1842: // commanded speed meanwhile. ONE end: the commanded speed reaches the\n1843: // field's value — a SENT Fwd / Rev is not a taken one (the gateway may\n1844: // refuse it), so sending ends nothing. The speed the spindle already turns\n1845: // at, entered again, is no draft.\n1846: const rpmPending = ref(false);\n1847: function setRpmPreselect(v: number) {\n1848:   rpmInput.value = v;\n1849:   preselectWritten.rpm = true;\n1850:   rpmPending.value = !(isSpinning.value && v === spindleSpeed.value);\n1851: }\n1852: watch([spindleSpeed, isSpinning], ([v, spinning]) => {\n1853:   if (!spinning || v == null || v <= 0) return;\n1854:   // from here the field holds the operator's or the machine's value\n1855:   preselectWritten.rpm = true;\n1856:   if (v === rpmInput.value) { rpmPending.value = false; return; }\n1857:   if (!rpmPending.value) rpmInput.value = v;\n1858: });\n1859: "
+        },
+        {
+          "start": 1877,
+          "end": 1900,
+          "text": "1877: function fire(payload: WsCommand, gate?: keyof Permissions, cooldownMs?: number): string | null {\n1878:   const cmd = String(payload?.cmd ?? \"\");\n1879:   const neverDebounced = isNeverDebounced(cmd);\n1880:   if (busy.value && !neverDebounced) {\n1881:     console.warn(`[fire] ${cmd} dropped: another command is settling`);\n1882:     return null;\n1883:   }\n1884:   if (gate && !permissions.value[gate]) {\n1885:     // Loud in the message center too (U-06): a control that looked live and\n1886:     // did nothing is the same silence as an unexplained dimmed one.\n1887:     const why = permissionReasons.value[gate] ?? `gate '${gate}' is closed`;\n1888:     console.warn(`[fire] ${cmd} dropped: gate '${gate}' is closed`);\n1889:     pushMessage(OPERATOR_ERROR, `${cmd} not sent — ${why}`);\n1890:     return null;\n1891:   }\n1892:   const hold = cooldownMs ?? cooldownFor(cmd);\n1893:   if (hold <= 0) return send(payload);   // no latch: nothing to release\n1894:   busy.value = true;\n1895:   try {\n1896:     return send(payload);\n1897:   } finally {\n1898:     window.setTimeout(() => (busy.value = false), hold);\n1899:   }\n1900: }"
+        },
+        {
+          "start": 2120,
+          "end": 2149,
+          "text": "2120: function spindleForward(speed: number) {\n2121:   fire({ cmd: \"spindle_forward\", speed }, 'spindleManual');\n2122: }\n2123: \n2124: function spindleReverse(speed: number) {\n2125:   fire({ cmd: \"spindle_reverse\", speed }, 'spindleManual');\n2126: }\n2127: \n2128: // The spindle stop at idle needs no arm and no homing (button gates BG-18).\n2129: function spindleStop() {\n2130:   fire({ cmd: \"spindle_stop\" }, 'spindleStop');\n2131: }\n2132: \n2133: function spindleIncrease() {\n2134:   if (isSpinning.value) {\n2135:     fire({ cmd: \"spindle_increase\" }, 'spindleManual');\n2136:   } else {\n2137:     if (!permissions.value.spindleManual) return;\n2138:     setRpmPreselect(Math.min(maxSpindleSpeed.value, rpmInput.value + spindleIncrement.value));\n2139:   }\n2140: }\n2141: \n2142: function spindleDecrease() {\n2143:   if (isSpinning.value) {\n2144:     fire({ cmd: \"spindle_decrease\" }, 'spindleManual');\n2145:   } else {\n2146:     if (!permissions.value.spindleManual) return;\n2147:     setRpmPreselect(Math.max(minSpindleSpeed.value, rpmInput.value - spindleIncrement.value));\n2148:   }\n2149: }"
+        },
+        {
+          "start": 2598,
+          "end": 2603,
+          "text": "2598:           :linearUnit=\"linearUnit\"\n2599:           :activeFile=\"activeFile\"\n2600:           :spindleSpeed=\"spindleSpeed\"\n2601:           :spindleActual=\"spindleActual\"\n2602:           :spindleDirection=\"spindleDirection\"\n2603:           :surfacePoints=\"surfacePoints\""
+        },
+        {
+          "start": 3217,
+          "end": 3236,
+          "text": "3217:       <SpindleStrip\n3218:         v-show=\"stripVis('spindle')\"\n3219:         data-strip=\"spindle\"\n3220:         :isForward=\"isForward\"\n3221:         :isReverse=\"isReverse\"\n3222:         :isSpinning=\"isSpinning\"\n3223:         :commandedRpm=\"spindleSpeed\"\n3224:         :rpmInput=\"rpmInput\"\n3225:         :minSpindleSpeed=\"minSpindleSpeed\"\n3226:         :maxSpindleSpeed=\"maxSpindleSpeed\"\n3227:         :floodOn=\"floodOn\"\n3228:         :mistOn=\"mistOn\"\n3229:         @spindleFwd=\"spindleForward\"\n3230:         @spindleRev=\"spindleReverse\"\n3231:         @spindleStop=\"spindleStop\"\n3232:         @spindleIncrease=\"spindleIncrease\"\n3233:         @spindleDecrease=\"spindleDecrease\"\n3234:         @update:rpmInput=\"setRpmPreselect\"\n3235:         @toggleFlood=\"toggleFlood\"\n3236:         @toggleMist=\"toggleMist\""
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/SpindleStrip.vue",
+      "blob": "ed5d015e3057dffc2aa954f3f19c03a50b546593",
+      "excerpts": [
+        {
+          "start": 36,
+          "end": 69,
+          "text": "36:     <!-- The head carries the commanded speed while the spindle turns: the\n37:          field below is the PRESELECTION and may hold a value not yet sent\n38:          (Codex R213 BG-27). In the head's own line — appearing, it moves\n39:          nothing. -->\n40:     <div class=\"sub spHead\">Spindle<span v-if=\"isSpinning\" class=\"spNow mono\" title=\"Commanded speed\"> · {{ fmtRpm(commandedRpm) }} rpm</span></div>\n41:     <!-- Every button self-gates from the catalog: the stop at idle needs no\n42:          homing and no arm (button gates BG-18), Rev / Fwd / ± keep `ready`;\n43:          the RPM is a preselection for the next Fwd / Rev (BG-05), free in\n44:          every state — running, turning, disarmed. -->\n45:     <div class=\"spnBlock stack-controls\">\n46:       <div class=\"spDirRow row-controls\">\n47:         <MachineBtn type=\"spindleRev\" :active=\"isReverse\" @click=\"emit('spindleRev', rpmInput)\">\n48:           <span class=\"btn-label\"><RotateCcw :size=\"14\" /> Rev</span>\n49:         </MachineBtn>\n50:         <MachineBtn type=\"spindleStop\" :active=\"isSpinning\" :disabled=\"!isSpinning\"\n51:                     :reason=\"!isSpinning ? 'Spindle is already stopped' : undefined\" @click=\"emit('spindleStop')\">\n52:           <span class=\"btn-label\"><Square :size=\"14\" /> Stop</span>\n53:         </MachineBtn>\n54:         <MachineBtn type=\"spindleFwd\" :active=\"isForward\" @click=\"emit('spindleFwd', rpmInput)\">\n55:           <span class=\"btn-label\"><RotateCw :size=\"14\" /> Fwd</span>\n56:         </MachineBtn>\n57:       </div>\n58: \n59:       <div class=\"spRpmRow row-controls\">\n60:         <!-- a glyph names nothing: the name says the action -->\n61:         <MachineBtn type=\"spindleDecrease\" aria-label=\"Decrease spindle speed\" title=\"Decrease spindle speed\" @click=\"emit('spindleDecrease')\">\n62:           <Minus :size=\"14\" />\n63:         </MachineBtn>\n64:         <MachineInput gate=\"stripInput\" type=\"number\" class=\"spRpmInput\" label=\"Spindle speed\" context=\"Spindle speed · RPM\" :value=\"rpmInput\" @input=\"emit('update:rpmInput', +($event.target as HTMLInputElement).value)\" :min=\"minSpindleSpeed\" :max=\"maxSpindleSpeed\" :step=\"STEP_RPM\" />\n65:         <MachineBtn type=\"spindleIncrease\" aria-label=\"Increase spindle speed\" title=\"Increase spindle speed\" @click=\"emit('spindleIncrease')\">\n66:           <Plus :size=\"14\" />\n67:         </MachineBtn>\n68:       </div>\n69: "
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "blob": "864ac18826b25088217637db4e917408c3aa6fe9",
+      "excerpts": [
+        {
+          "start": 198,
+          "end": 207,
+          "text": "198: const props = defineProps<{\n199:   g5xLabel?: string;\n200:   linearUnit?: string;\n201:   active?: boolean;\n202:   activeFile?: string | null;\n203:   spindleSpeed?: number | null;\n204:   spindleActual?: number | null;\n205:   spindleDirection?: number | null;\n206:   surfacePoints?: [number, number, number][] | null;\n207:   compGrid?: { x: number[]; y: number[]; zi: number[][]; method: number } | null;"
+        },
+        {
+          "start": 6566,
+          "end": 6572,
+          "text": "6566:           <span class=\"hudAxis hudFS\">F</span>\n6567:           <span class=\"hudWork hudFS\">{{ hudFeed }}</span>\n6568:           <span v-if=\"hudCfg.showMachine\" class=\"hudMach hudMachCell hudFS\"></span>\n6569:           <span class=\"hudAxis hudFS\">S</span>\n6570:           <span class=\"hudWork hudFS\">{{ fmtRpm(vst?.spindle_speed_actual ?? null) }}<span v-if=\"!hudCfg.showMachine && hudLoad\" class=\"hudLoadInline\"> {{ hudLoad }}</span></span>\n6571:           <span v-if=\"hudCfg.showMachine\" class=\"hudMach hudMachCell hudFS\">{{ hudLoad }}</span>\n6572:         </template>"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/lcnc.ts",
+      "blob": "2b82214882994bff684cf8443f062c299fdd849d",
+      "excerpts": [
+        {
+          "start": 260,
+          "end": 265,
+          "text": "260:  */\n261: const NEVER_DEBOUNCED = new Set<string>([\n262:   \"abort\", \"estop\", \"estop_reset\", \"jog_stop\", \"jog_stop_multi\",\n263:   // the jog lease's stops (P1b): a change's stop half, a gesture's end\n264:   \"jog_change\", \"jog_lease_end\",\n265:   // the stops of button gates BG-08 / BG-18: a pause or a spindle stop is"
+        },
+        {
+          "start": 287,
+          "end": 306,
+          "text": "287: export const DEFAULT_COOLDOWN_MS = 200;\n288: \n289: const COMMAND_COOLDOWN_MS: Record<string, number> = {\n290:   // Stop/abort: never debounced at all (see NEVER_DEBOUNCED).\n291:   abort: 0, estop: 0, estop_reset: 0, jog_stop: 0, jog_stop_multi: 0,\n292:   jog_change: 0, jog_lease_end: 0,\n293:   cycle_pause: 0, spindle_stop: 0,\n294:   // Modal flags — instant toggles, no motion started.\n295:   set_optional_stop: 0,\n296:   set_block_delete: 0,\n297:   // Continuous inputs: the slider already rate-limits; the backend clamps.\n298:   set_feed_override: 0,\n299:   set_spindle_override: 0,\n300:   set_rapid_override: 0,\n301:   set_max_velocity: 0,\n302: };\n303: \n304: export function cooldownFor(cmd: string): number {\n305:   const v = COMMAND_COOLDOWN_MS[cmd];\n306:   return v === undefined ? DEFAULT_COOLDOWN_MS : v;"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/permissions.ts",
+      "blob": "f94f327dd9fb17aeaedd6077387b545bbed0fc0d",
+      "excerpts": [
+        {
+          "start": 162,
+          "end": 166,
+          "text": "162: const BUSY_GATES: ReadonlySet<keyof Permissions> = new Set([\n163:   \"idle\", \"override\", \"ready\", \"run\", \"machineFrame\", \"g30Capture\", \"g30Write\", \"parameterRead\", \"goZero\", \"planeFrame\", \"probe\",\n164:   \"zero\", \"touchoff\", \"touchoffRotary\", \"twpCapture\", \"surfaceComp\", \"setup\", \"sourceWrite\", \"toolTableWrite\",\n165:   \"programLoad\", \"modeManual\", \"modeCoord\", \"spindleManual\",\n166: ]);"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/MachineBtn.vue",
+      "blob": "1882760b289fc6096641e97604fc8c4fda4545fb",
+      "excerpts": [
+        {
+          "start": 123,
+          "end": 149,
+          "text": "123: // button gates BG-08 / BG-18 included.\n124: const STOP_TYPES = new Set(['abort', 'bannerAbort', 'estop', 'arm', 'machineOn', 'pause', 'spindleStop']);\n125: function busyWillDrop(): boolean {\n126:   return busy.value && def.value.gate !== 'always' && !STOP_TYPES.has(props.type);\n127: }\n128: \n129: const passAttrs = computed(() => {\n130:   let a: Record<string, unknown> = attrs;\n131:   if (holdEnabled.value) { const { onClick: _onClick, ...rest } = a; a = rest; }\n132:   else if (typeof a.onClick === 'function' || Array.isArray(a.onClick)) {\n133:     // Machine-action buttons: note a busy-latch drop at the control.\n134:     const orig = a.onClick;\n135:     a = { ...a, onClick: (e: Event) => {\n136:       if (busyWillDrop()) showHint('Busy — try again');\n137:       // the handler runs with ITS gesture known (actionTelemetry: a command\n138:       // sent in it is bound to this click's press — passive, never changes it)\n139:       dispatchFromControl(e, () => {\n140:         if (Array.isArray(orig)) orig.forEach((f: (e: Event) => void) => f(e)); else (orig as (e: Event) => void)(e);\n141:       });\n142:     } };\n143:   }\n144:   // Wrapped: class/style belong to the wrapper (it is the layout item now —\n145:   // a grid placement like .spanAll must land on it).\n146:   if (wrapped.value) { const { class: _c, style: _s, ...rest } = a; a = rest; }\n147:   return a;\n148: });\n149: const wrapperAttrs = computed(() => ({"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/releaseClick.ts",
+      "blob": "4ce60213844d3e64efcb5522cbff85b4f46a2a07",
+      "excerpts": [
+        {
+          "start": 115,
+          "end": 143,
+          "text": "115:   }\n116: \n117:   /** The wait ended: the target to click, or null when the browser's click came. */\n118:   expire(id: number, t: number): T | null {\n119:     const target = this.waiting.get(id);\n120:     if (target === undefined) return null;\n121:     this.waiting.delete(id);\n122:     this.given.set(id, t + this.opt.lateClickMs);\n123:     return target;\n124:   }\n125: \n126:   /** A click reached the page. \"swallow\" = the click of a press that must act nowhere, or the late duplicate of a click given. */\n127:   click(target: T | null, trusted: boolean, t: number, pointerId: number | undefined, detail: number): \"pass\" | \"swallow\" {\n128:     if (!trusted) return \"pass\";                       // our own click (or a script's)\n129:     if (detail === 0) return \"pass\";                   // a keyboard or assistive activation: no pointer's\n130:     if (pointerId == null || pointerId < 0) {\n131:       // a pointer click that names no pointer: nothing here can be sure it is a duplicate\n132:       for (const [id, w] of this.waiting) if (w === target) { this.waiting.delete(id); break; }\n133:       return \"pass\";\n134:     }\n135:     const r = this.refused.get(pointerId);\n136:     if (r !== undefined && t <= r) { this.refused.delete(pointerId); return \"swallow\"; }\n137:     if (this.waiting.has(pointerId)) { this.waiting.delete(pointerId); return \"pass\"; }   // the browser delivered it\n138:     const g = this.given.get(pointerId);\n139:     if (g !== undefined && t <= g) { this.given.delete(pointerId); return \"swallow\"; }\n140:     return \"pass\";\n141:   }\n142: }\n143: "
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/useKeyboardShortcuts.ts",
+      "blob": "d2d1cd37b58b34f34f6079a1d190511294754065",
+      "excerpts": [
+        {
+          "start": 104,
+          "end": 111,
+          "text": "104:   const ACTIVATION_KEYS = new Set([\" \", \"Spacebar\", \"Enter\"]);\n105: \n106:   function isActivationOnFocusedElement(e: KeyboardEvent): boolean {\n107:     if (!ACTIVATION_KEYS.has(e.key)) return false;\n108:     const el = document.activeElement;\n109:     return !!el && el !== document.body && el !== document.documentElement;\n110:   }\n111: "
+        },
+        {
+          "start": 129,
+          "end": 138,
+          "text": "129: \n130:   function onKeyDown(e: KeyboardEvent) {\n131:     const action = reverseKeyMap.value.get(e.key);\n132:     if (!action) return;\n133:     if (action === \"estop\") return;  // handled by the capture listener above\n134: \n135:     // Already handled by a component (the refusal explanation stops\n136:     // propagation; this is the backstop for anything that only prevents the\n137:     // default), or an activation key on a focused element.\n138:     if (e.defaultPrevented || isActivationOnFocusedElement(e)) return;"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/status_runtime.py",
+      "blob": "7f455de4593f6d8f967c07ee31d0270f22fd6645",
+      "excerpts": [
+        {
+          "start": 1260,
+          "end": 1266,
+          "text": "1260:         spindle_speed = None\n1261:         spindle_direction = None\n1262:         spindles = safe_get(\"spindle\", None)\n1263:         if spindles:\n1264:             s0 = spindles[0]\n1265:             spindle_speed = float(s0['speed'])\n1266:             spindle_direction = int(s0['direction'])"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "excerpts": [
+        {
+          "start": 12542,
+          "end": 12548,
+          "text": "12542:     if cmd == \"spindle_increase\":\n12543:         require_armed(armed)\n12544:         return await _manual_command(\"spindleManual\", armed, (op(linuxcnc.command.spindle, linuxcnc.SPINDLE_INCREASE), None))\n12545: \n12546:     if cmd == \"spindle_decrease\":\n12547:         require_armed(armed)\n12548:         return await _manual_command(\"spindleManual\", armed, (op(linuxcnc.command.spindle, linuxcnc.SPINDLE_DECREASE), None))"
+        },
+        {
+          "start": 14824,
+          "end": 14855,
+          "text": "14824: async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional[float]],\n14825:                           extra: Optional[Callable[[], Optional[str]]] = None) -> Dict[str, Any]:\n14826:     \"\"\"A manual command behind its own switch to MANUAL — the spindle's Fwd /\n14827:     Rev / ± (button gates BG-31), Home and Unhome — each write `(op(...),\n14828:     wait)`, all on the ONE Link the command started on. The command's class on a current read first (the early\n14829:     reason, nothing queued), then INSIDE every write's thread: the switch\n14830:     (it would abort an MDI started since the snapshot: emcTaskSetMode →\n14831:     emcTaskAbort; and the unhomed spindle exception, Q1, must FIND MANUAL,\n14832:     never make it) and each write after it — for Unhome the teleop step and\n14833:     the unhome (Codex R216 / R217). `extra`: a command's own admission held\n14834:     the same way to its last write — Home per axis: the mapping and the home\n14835:     group on the current sequence read (package 3a, Codex R364/R365). A\n14836:     refusal at a write leaves it and the rest unsent; the reply says why.\n14837:     Caller holds `_cmd_lock`.\"\"\"\n14838:     gate_admit = _gate_admit(gate, armed)\n14839: \n14840:     def admit() -> Optional[str]:\n14841:         return gate_admit() or (extra() if extra is not None else None)\n14842:     why = admit()\n14843:     if why:\n14844:         return {\"ok\": False, \"error\": why}\n14845:     conn = link()\n14846:     try:\n14847:         await set_mode(linuxcnc.MODE_MANUAL, admit=admit, conn=conn)\n14848:         for command, wait in writes:\n14849:             await _cmd_blocking(conn, command, wait=wait, admit=admit)\n14850:     except _WriteRefused as refused:\n14851:         return {\"ok\": False, \"error\": str(refused)}\n14852:     return {\"ok\": True}\n14853: \n14854: \n14855: def _live_policy_state(armed: bool):"
+        }
+      ]
+    }
+  ],
+  "supplied_local_upstream": [
+    {
+      "path": "/home/cnc/claude-work/lcnc-src-2.9.10/command.c",
+      "sha256": "ff4f69d603425618d10d6e8259238f0f70418fa0e1e6dfed75afc863934d448b",
+      "excerpts": [
+        {
+          "start": 1607,
+          "end": 1621,
+          "text": "1607: \t        rtapi_print_msg(RTAPI_MSG_DBG, \"command state %d\\n\", emcmotCommand->state);\n1608: \t        emcmotStatus->spindle_status[n].state = emcmotCommand->state;\n1609: \t        emcmotStatus->spindle_status[n].speed = emcmotCommand->vel;\n1610: \t        emcmotStatus->spindle_status[n].css_factor = emcmotCommand->ini_maxvel;\n1611: \t        emcmotStatus->spindle_status[n].xoffset = emcmotCommand->acc;\n1612:             if (emcmotCommand->state) {\n1613: \t            if (emcmotCommand->vel >= 0) {\n1614: \t\t        emcmotStatus->spindle_status[n].direction = 1;\n1615: \t            } else {\n1616: \t\t        emcmotStatus->spindle_status[n].direction = -1;\n1617: \t            }\n1618: \t            emcmotStatus->spindle_status[n].brake = 0; //disengage brake\n1619:             }\n1620:             apply_spindle_limits(&emcmotStatus->spindle_status[n]);\n1621:         }"
+        },
+        {
+          "start": 1711,
+          "end": 1762,
+          "text": "1711: \n1712: \tcase EMCMOT_SPINDLE_INCREASE:\n1713: \t    rtapi_print_msg(RTAPI_MSG_DBG, \"SPINDLE_INCREASE\");\n1714: \t    spindle_num = emcmotCommand->spindle;\n1715:         if (spindle_num >= emcmotConfig->numSpindles){\n1716:             reportError(_(\"Attempt to increase non-existent spindle <%d>\"),spindle_num);\n1717:             emcmotStatus->commandStatus = EMCMOT_COMMAND_INVALID_COMMAND;\n1718:             break;\n1719:         }\n1720:         s0 = spindle_num;\n1721:         s1 = spindle_num;\n1722:         if (spindle_num ==-1){\n1723:             s0 = 0;\n1724:             s1 = motion_num_spindles - 1;\n1725:         }\n1726:         for (n = s0; n<=s1; n++){\n1727: \t        if (emcmotStatus->spindle_status[n].speed > 0) {\n1728: \t\t    emcmotStatus->spindle_status[n].speed += emcmotStatus->spindle_status[n].increment;\n1729: \t        } else if (emcmotStatus->spindle_status[n].speed < 0) {\n1730: \t\t    emcmotStatus->spindle_status[n].speed -= emcmotStatus->spindle_status[n].increment;\n1731: \t        }\n1732:             apply_spindle_limits(&emcmotStatus->spindle_status[n]);\n1733:         }\n1734: \t    break;\n1735: \n1736: \tcase EMCMOT_SPINDLE_DECREASE:\n1737: \t    rtapi_print_msg(RTAPI_MSG_DBG, \"SPINDLE_DECREASE\");\n1738: \t    spindle_num = emcmotCommand->spindle;\n1739:         if (spindle_num >= emcmotConfig->numSpindles){\n1740:             reportError(_(\"Attempt to decrease non-existent spindle <%d>.\"),spindle_num);\n1741:             emcmotStatus->commandStatus = EMCMOT_COMMAND_INVALID_COMMAND;\n1742:             break;\n1743:         }\n1744:         s0 = spindle_num;\n1745:         s1 = spindle_num;\n1746:         if (spindle_num ==-1){\n1747:             s0 = 0;\n1748:             s1 = motion_num_spindles - 1;\n1749:         }\n1750:         for (n = s0; n<=s1; n++){\n1751:             if (emcmotStatus->spindle_status[n].speed > emcmotStatus->spindle_status[n].increment) {\n1752:                 emcmotStatus->spindle_status[n].speed -= emcmotStatus->spindle_status[n].increment;\n1753:             } else if (emcmotStatus->spindle_status[n].speed < -1.0 * emcmotStatus->spindle_status[n].increment) {\n1754:                 emcmotStatus->spindle_status[n].speed += emcmotStatus->spindle_status[n].increment;\n1755:             }\n1756:             apply_spindle_limits(&emcmotStatus->spindle_status[n]);\n1757:         }\n1758:         break;\n1759: \n1760: \tcase EMCMOT_SPINDLE_BRAKE_ENGAGE:\n1761: \t    rtapi_print_msg(RTAPI_MSG_DBG, \"SPINDLE_BRAKE_ENGAGE\");\n1762: \t    spindle_num = emcmotCommand->spindle;"
+        }
+      ]
+    },
+    {
+      "path": "/home/cnc/claude-work/lcnc-src-2.9.10/taskintf.cc",
+      "sha256": "ad9f53fccb52d42419e3688a16f1edc7b0bfbd86a37767d5f1015b0a17e82327",
+      "excerpts": [
+        {
+          "start": 1985,
+          "end": 1993,
+          "text": "1985:     for (s = 0; s < num_spindles; s++){\n1986: \t\tstat[s].spindle_override_enabled = enables & SS_ENABLED;\n1987: \t\tstat[s].enabled = emcmotStatus.spindle_status[s].speed != 0;\n1988: \t\tstat[s].speed = emcmotStatus.spindle_status[s].speed;\n1989: \t\tstat[s].brake = emcmotStatus.spindle_status[s].brake;\n1990: \t\tstat[s].direction = emcmotStatus.spindle_status[s].direction;\n1991: \t\tstat[s].orient_state = emcmotStatus.spindle_status[s].orient_state;\n1992: \t\tstat[s].orient_fault = emcmotStatus.spindle_status[s].orient_fault;\n1993: \t\tstat[s].spindle_scale = emcmotStatus.spindle_status[s].scale;"
+        }
+      ]
+    }
+  ],
+  "reader_search": {
+    "returncode": 0,
+    "matches": [
+      "ffbf5811:lcnc-webui/src/App.vue:1375:  const v = ini.value.default_spindle_speed;",
+      "ffbf5811:lcnc-webui/src/App.vue:1379:  const v = ini.value.min_spindle_speed;",
+      "ffbf5811:lcnc-webui/src/App.vue:1383:  const v = ini.value.max_spindle_speed;",
+      "ffbf5811:lcnc-webui/src/App.vue:1408:const spindleSpeed = computed(() => st.value.spindle_speed ?? null);",
+      "ffbf5811:lcnc-webui/src/App.vue:1409:const spindleActual = computed(() => st.value.spindle_speed_actual ?? null);",
+      "ffbf5811:lcnc-webui/src/App.vue:1850:  rpmPending.value = !(isSpinning.value && v === spindleSpeed.value);",
+      "ffbf5811:lcnc-webui/src/App.vue:1852:watch([spindleSpeed, isSpinning], ([v, spinning]) => {",
+      "ffbf5811:lcnc-webui/src/App.vue:2079:    spindle_speed: opts.spindleDir !== \"off\" ? opts.spindleSpeed : undefined,",
+      "ffbf5811:lcnc-webui/src/App.vue:2600:          :spindleSpeed=\"spindleSpeed\"",
+      "ffbf5811:lcnc-webui/src/App.vue:3223:        :commandedRpm=\"spindleSpeed\"",
+      "ffbf5811:lcnc-webui/src/GcodePanel.vue:935:    spindleSpeed: dialogSpindleSpeed.value,",
+      "ffbf5811:lcnc-webui/src/ThreeViewer.vue:173:  spindle_speed?: number | null;",
+      "ffbf5811:lcnc-webui/src/ThreeViewer.vue:203:  spindleSpeed?: number | null;",
+      "ffbf5811:lcnc-webui/src/ThreeViewer.vue:6570:          <span class=\"hudWork hudFS\">{{ fmtRpm(vst?.spindle_speed_actual ?? null) }}<span v-if=\"!hudCfg.showMachine && hudLoad\" class=\"hudLoadInline\"> {{ hudLoad }}</span></span>",
+      "ffbf5811:lcnc-webui/src/gcodeRfl.ts:178:  spindleSpeed: number;",
+      "ffbf5811:lcnc-webui/src/lcnc.ts:99:  | ({ cmd: \"auto_run\"; line: number; file: string; version: number; source: string; program_id: string; spindle_dir?: string; spindle_speed?: number; pre_tool?: number; probe_vars?: Record<string, number>; safe_z?: boolean; entry_x?: number; entry_y?: number; entry_wcs?: string; entry_units?: string } & Omit<StartAskFields, \"program_id\">)"
+    ]
+  },
+  "submitted_live_record": {
+    "path": "docs/reviews/maschinentag.f4-live.txt",
+    "sha256": "e7af2dac04a1d6f00b6a02a6fb26ef99e903bfd14bc48a71af0eef74d13580a5",
+    "note": "Read only; no independent rerun or validation of the running VM commit."
+  }
+}
