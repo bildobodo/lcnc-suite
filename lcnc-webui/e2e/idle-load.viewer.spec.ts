@@ -18,7 +18,8 @@ import { framesDrawn } from "./viewerSettle";
 import { fulfillPreview, publishFile, routeText } from "./programFixture";
 import { readFileSync } from "node:fs";
 
-type Stats = { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number };
+type Stats = { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number;
+  decideN: number; decideMsSum: number; decideMsMax: number };
 const stats = (page: Page) => page.evaluate(() => window.__viewerDiag!.getDrawStats!()) as Promise<Stats>;
 const delta = (a: Stats, b: Stats) => ({
   draws: b.draws - a.draws, skip: b.poseSkip - a.poseSkip, cube: b.cubeDraws - a.cubeDraws,
@@ -126,8 +127,15 @@ test("3-axis table chain at rest with encoder noise: the noise draws nothing; vi
     const j = [noise(0.002), noise(0.002), noise(0.002)];
     return { joint_pos: j, machine_pos: j, rotary_abc: [noise(0.0001), 0, 0] };
   });
-  let d = delta(s0, await stats(page));
+  const s1 = await stats(page);
+  let d = delta(s0, s1);
   note("3-axis noise ±2 µm, 90 statuses", d);
+  // the cost R633 asked for: preparing the frame and deciding, per pose-only
+  // status, on this dense scene (a measurement for the record, no limit — the
+  // machine's own telemetry carries pose_decide_mean_ms / _max_ms)
+  note("decision cost (ms)", { n: s1.decideN - s0.decideN,
+    mean: +((s1.decideMsSum - s0.decideMsSum) / Math.max(1, s1.decideN - s0.decideN)).toFixed(3),
+    maxSinceLoad: +s1.decideMsMax.toFixed(3) });
   expect(d.skip, `decisions were made (${JSON.stringify(d)})`).toBeGreaterThan(30);
   expect(d.draws, `the noise drew (${JSON.stringify(d)})`).toBeLessThanOrEqual(1);
   // G4: a real move — every applied status moves 1 mm: none is skipped

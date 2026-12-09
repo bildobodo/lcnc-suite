@@ -161,6 +161,8 @@ let _renderSum = 0, _renderCount = 0, _renderMax = 0;
  *  and, per reason, drawn — the machine proof reads why the viewer drew. */
 let _poseSkip = 0;
 const _poseDraw: Record<string, number> = {};
+/** …and what deciding cost (the frame's preparation and the bound), ms. */
+let _poseDecideSum = 0, _poseDecideMax = 0;
 let _lastApplyTs = 0;             // performance.now() of previous applyState
 const _gapH = new Map<number, number>();
 const _applyH = new Map<number, number>();
@@ -475,11 +477,20 @@ export function recordRafTick(now: number = performance.now()): void {
   _pollFences(now);
 }
 
-/** One decision on a change of the pose alone: "none" = not drawn. */
-export function recordPoseDecision(reason: string): void {
+/** One decision on a change of the pose alone: "none" = not drawn; `ms`
+ *  what preparing the frame and deciding took. */
+export function recordPoseDecision(reason: string, ms: number): void {
   if (!_enabled) return;
   if (reason === "none") _poseSkip++;
   else _poseDraw[reason] = (_poseDraw[reason] ?? 0) + 1;
+  _poseDecideSum += ms;
+  if (ms > _poseDecideMax) _poseDecideMax = ms;
+}
+
+function _poseDecisions(): number {
+  let n = _poseSkip;
+  for (const k in _poseDraw) n += _poseDraw[k]!;
+  return n;
 }
 
 /** Record CPU time submitting one rendered WebGL frame, and fence it. */
@@ -663,6 +674,8 @@ export function flushViewerPerf(): void {
     renders: _renderCount,
     pose_skip: _poseSkip,
     pose_draw: { ..._poseDraw },
+    pose_decide_mean_ms: _poseDecisions() ? +(_poseDecideSum / _poseDecisions()).toFixed(3) : 0,
+    pose_decide_max_ms: +_poseDecideMax.toFixed(3),
     // render-loop cadence (every tick, rendered or not)
     raf_ticks: _rafTicks,
     raf_gap_p50_ms: +_percentile(raf, 50).toFixed(1),
@@ -705,6 +718,7 @@ export function flushViewerPerf(): void {
   _renderCount = 0;
   _poseSkip = 0;
   for (const k of Object.keys(_poseDraw)) delete _poseDraw[k];
+  _poseDecideSum = _poseDecideMax = 0;
   _rafTicks = 0;
   _rafGaps.length = 0;
   _rafGapMax = _rafPauses = 0;
@@ -750,6 +764,7 @@ export function resetViewerPerf(): void {
   _renderSum = _renderMax = _renderCount = 0;
   _poseSkip = 0;
   for (const k of Object.keys(_poseDraw)) delete _poseDraw[k];
+  _poseDecideSum = _poseDecideMax = 0;
   _lastApplyTs = 0;
   _rafTicks = _rafGapMax = _rafPauses = 0;
   _rafGaps.length = 0;

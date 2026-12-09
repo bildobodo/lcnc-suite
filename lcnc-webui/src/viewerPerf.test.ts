@@ -12,7 +12,7 @@ vi.mock("./ws/telemetry", () => ({
 import {
   binOf, flushViewerPerf, noteClockExchange, noteHeartbeatReply, noteHeartbeatSentAt, noteInput, noteMainThreadProbe,
   notePendingReceipt, noteSlowInput, noteVisibilityChanged,
-  receiptOnPage, recordApply, recordRafTick, recordRender, resetClockRelation, resetViewerPerf, setViewerPerfGl,
+  receiptOnPage, recordApply, recordPoseDecision, recordRafTick, recordRender, resetClockRelation, resetViewerPerf, setViewerPerfGl,
   setViewerPerfContext, setWitnessTickSink, issueWitnessTick, noteSpan, timeSpan,
 } from "./viewerPerf";
 
@@ -121,6 +121,22 @@ describe("status cadence and render-loop cadence", () => {
     expect(f.renders).toBe(1);
     expect(f.render_max_ms).toBe(3);
     expect(f.raf_ticks).toBe(0);
+  });
+
+  it("F16: counts the pose decisions by reason and what deciding cost, per window", () => {
+    recordRender(1, 100);
+    recordPoseDecision("none", 0.2);
+    recordPoseDecision("none", 0.4);
+    recordPoseDecision("bound", 0.9);
+    flushViewerPerf();
+    let f = last();
+    expect([f.pose_skip, f.pose_draw]).toEqual([2, { bound: 1 }]);
+    expect(f.pose_decide_mean_ms).toBe(0.5);
+    expect(f.pose_decide_max_ms).toBe(0.9);
+    recordRender(1, 200);
+    flushViewerPerf();
+    f = last();
+    expect([f.pose_skip, f.pose_draw, f.pose_decide_mean_ms, f.pose_decide_max_ms]).toEqual([0, {}, 0, 0]);
   });
 });
 

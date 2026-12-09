@@ -509,7 +509,10 @@ const _drawn = new DrawnReference();
 let _clipChainJoints: number[] = [];
 const _clipChainNow: number[] = [];
 /** Since load, for the diagnostics (the guards of F16 read them). */
-const _drawStats = { draws: 0, poseSkip: 0, poseDraw: {} as Record<string, number> };
+// decideN / decideMsSum / decideMsMax: the cost of a pose decision (the
+// preparation and the bound), per decision — R633 asked for it at the built head
+const _drawStats = { draws: 0, poseSkip: 0, poseDraw: {} as Record<string, number>,
+  decideN: 0, decideMsSum: 0, decideMsMax: 0 };
 // renderer.info of the last main render (perf probe context).
 let _glCalls = 0;
 let _glLines = 0;
@@ -2150,7 +2153,8 @@ async function buildFromInit(init: ViewerInit) {
         // The ViewCube's faces and straight-view arrows (ViewCube diag()).
         getViewCube: () => viewCubeRef.value?.diag() ?? null,
         getDrawStats: () => ({ draws: _drawStats.draws, poseSkip: _drawStats.poseSkip,
-          poseDraw: { ..._drawStats.poseDraw }, cubeDraws: viewCubeRef.value?.drawCount() ?? 0 }),
+          poseDraw: { ..._drawStats.poseDraw }, cubeDraws: viewCubeRef.value?.drawCount() ?? 0,
+          decideN: _drawStats.decideN, decideMsSum: _drawStats.decideMsSum, decideMsMax: _drawStats.decideMsMax }),
         getPoseLag: _poseLagPx,
         watchPoseLag: (on: boolean) => { _lagProbe = on ? new Map() : null; requestRender(); },
         drewObject: (name: string) => {
@@ -5805,6 +5809,7 @@ function animate() {
     // without the camera's upkeep (controls.update, the parallel eye): both
     // ran only for a draw before, and each nudges the camera by a rounding
     // error — a camera change the decision would have to draw every time
+    const t0 = performance.now();
     const patternChanged = _prepareFrame(false);
     let reason: PoseDrawReason | "request" | "pattern";
     if (_needsRender) reason = "request";            // the preparation asked (a label synced, the controls moved)
@@ -5814,7 +5819,11 @@ function animate() {
       scene.updateMatrixWorld();
       reason = _drawn.decide(scene, camera, renderer.domElement.width, renderer.domElement.height, _clipChainNow).reason;
     }
-    recordPoseDecision(reason);
+    const decideMs = performance.now() - t0;
+    recordPoseDecision(reason, decideMs);
+    _drawStats.decideN++;
+    _drawStats.decideMsSum += decideMs;
+    if (decideMs > _drawStats.decideMsMax) _drawStats.decideMsMax = decideMs;
     if (reason === "none") { _drawStats.poseSkip++; return; }
     _drawStats.poseDraw[reason] = (_drawStats.poseDraw[reason] ?? 0) + 1;
     _prepareFrame(true);

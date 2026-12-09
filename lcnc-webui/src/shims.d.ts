@@ -185,8 +185,10 @@ interface ViewerDiag {
   getViewCube?: () => { canvas: number[]; faces: { label: string; opacity: number; border: number[][];
     arrows: { axis: string; start: number[]; tip: number[]; letter: number[]; letterHalf: number }[] }[] } | null;
   /** F16: the viewer's draws since load (any cause), the pose decisions
-   *  (skipped / drawn by reason) and the ViewCube's own draws. */
-  getDrawStats?: () => { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number };
+   *  (skipped / drawn by reason), the ViewCube's own draws and what the
+   *  decisions cost (count, summed and largest ms). */
+  getDrawStats?: () => { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number;
+    decideN: number; decideMsSum: number; decideMsMax: number };
   /** F16 oracle: the largest screen distance (px) of a real vertex between its drawn and its current matrix. */
   getPoseLag?: () => number | null;
   /** F16 oracle: keep its own snapshot of every draw (off: none; null lag). */
