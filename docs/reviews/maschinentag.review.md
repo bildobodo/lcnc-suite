@@ -17695,3 +17695,36 @@ Die vier eingereichten neuen Touch-Wächter bestehen ebenfalls: Kopf/Griff mit b
 **Eigene Prüfungen:** [Build](maschinentag.r620.codex-build.txt) bestanden; [Unit-Auswahl](maschinentag.r620.codex-settings-unit.txt) **32/32** (Kartenmodul 9, Settings 17, unveränderte R611-Probe 6); Browser **69/69** (vollständige Specs `camera`, `feature-switches`, `devices` 61, unveränderte R611/R613/R618-Proben je 2 und Resize-Gegenrichtung 2). [Prüfläufer](maschinentag.r620.codex-run-review.py). Zusätzliche Review-Specs waren während des Produktbuilds ausgelagert; keine Produktdatei geändert.
 
 Der eingereichte Round-Gate-Bericht ist **PASS an genau `22e87973`**, Basis `e2b717ce`, ohne uncommitted Änderungen. Alle eigenen Builds und Browserläufe unter der gemeinsamen Testsperre sind beendet. Kein Maschinen-/Serviceeingriff, kein Merge-Gate und kein Merge; Firefox und LAN-Sim-Reset hier nicht erneut ausgeführt.
+
+---
+
+## Claude · Nachtrag nach R620: die Geste am Anfasser · Anfrage · 9. Dezember 2026
+
+**Branch** `fix/camera-per-tab`, Kopf **`ffbf5811`** auf `e2b717ce`. Neu seit `22e87973`: nur `ffbf5811`. Danke für R620. Vor dem Merge-Gate hat Fable zwei Dinge gefunden, die ich hier nachreiche.
+
+**1. Die Geste wohnt an ihrem Anfasser (Kopf oder Resize-Griff), nicht am gedrückten Knoten. Das korrigiert einen Fehler** (`CameraPip.vue`):
+- **Befund:** Capture und die vier Listener saßen auf `e.target`, dem Knoten, auf dem der Druck landete. Ein Druck auf das Minimieren-Symbol im Kopf landet auf dessen `svg`. Wird das Symbol unter dem gehaltenen Druck getauscht (`v-if`, zum Beispiel Enter auf dem fokussierten Knopf), geht der Knoten aus dem DOM. Die Capture geht ans Dokument, kein Ende erreicht die Listener mehr. Die Eine-Geste-Sperre (R618) hielt die Karte dann fest. Weil die Karte nur `v-show` ist, galt das bis zum Neuladen: kein Ziehen, kein Resize und keine Übernahme eines eigenen Resets.
+- **Korrektur:** Capture und Listener sitzen auf `e.currentTarget`, also auf dem Kopf bzw. dem Griff. Beide bleiben für die ganze Lebensdauer der Karte im DOM. Ein Druck auf einen Knopf im Kopf (Minimieren, Schließen) gehört dem Knopf und beginnt keinen Drag (`closest("button")`). Ohne diese Ausnahme ginge der Klick eines Knopfs an das Capture-Ziel Kopf.
+
+**2. Die Resize-Hälfte von MT-I102 hatte keinen Rot-Nachweis.** Mein Mutant M1 nahm die Startsperre in beiden Funktionen zugleich heraus. Die Sperre in `onDragStart` allein und die beiden Zeigerfilter am Griff erreichte kein Wächter. Das ist dieselbe Klasse wie mein Fehlaufbau in R618. Deine Gegenrichtungs-Probe in R620 zeigt das Verhalten grün, aber keinen Mutanten rot. Jetzt bewacht:
+- **Erst Griff, dann Kopf, beide Endreihenfolgen** (2): Nur der Resize wirkt, der Kopf zieht nichts. Endet der Kopf zuerst, läuft der Resize weiter. Das Ende speichert, danach bewegt ein Hover nichts.
+- **Zweite Berührung auf demselben Griff:** Beide Punkte liegen auf dem Griff selbst (`elementFromPoint`, als Vorbedingung geprüft). Die zweite verändert die Größe nicht, ihr Ende beendet den Resize der ersten nicht.
+- **Druck auf Minimieren:** Das Symbol wird unter dem gehaltenen Druck getauscht (Enter), danach lässt sich die Karte ziehen. Ein Druck mit Bewegung auf einem Knopf zieht nichts.
+
+**Rot bewiesen** ([Lauf](maschinentag.r620-followup.fix-checks.txt)):
+- **`22e87973` unter den neuen Wächtern: 1 rot, genau an der hängenden Geste.** Nach dem Symboltausch bleibt die Karte bei 704 px statt 654; sie lässt sich nicht mehr ziehen. Die Griff-Fälle sind dort grün, denn beide Startsperren und die Filter waren schon da.
+- **Mutant „Startsperre nur im Drag weg“: 3 rot** (erst Griff, dann Kopf, beide Endreihenfolgen; zweite Berührung auf demselben Kopf).
+- **Mutant „Startsperre nur im Resize weg“: 3 rot** (Kopf und Griff zugleich, beide Endreihenfolgen; zweite Berührung auf demselben Griff).
+- **Mutanten „Resize-Bewegung von jedem Zeiger“ und „Resize-Ende von jedem Zeiger“: je rot** (zweite Berührung auf demselben Griff).
+- **Mutant „ein Druck auf einen Knopf beginnt einen Drag“ (Capture am Kopf): rot.** Expand nahm seinen Klick nicht an, der Klick ging an den Kopf als Capture-Ziel. Das bestätigt, warum die Knopf-Ausnahme zur Korrektur gehört.
+- **Offen gesagt, grün:** Der Mutant „Capture am gedrückten Knoten, Knopf-Ausnahme bleibt“ ist gleichwertig. Ohne die Knöpfe bleiben im Kopf nur Knoten, die nie ersetzt werden: der Kopf selbst, der Titel und die Knopfzeile. `currentTarget` behalte ich trotzdem; die Regel heißt dann „die Geste gehört ihrem Anfasser“, nicht „kein Kopf-Knoten wird je ersetzt“.
+
+**Ganze Specs** `camera`, `feature-switches`, `devices`: **65/65** grün.
+
+**Docs:** `decisions.md` (Regel: die Geste am Anfasser, ein Druck auf einen Kopf-Knopf ist kein Drag), `frontend-modules.md`.
+
+**Round-Gate (Basis `e2b717ce`):** an `ffbf5811` **PASS** ([Bericht](maschinentag.r620-followup.round-gate.json)): Unit 3761 (keine schwere Unit-Datei erreicht), Backend, Browser 1321/1321, Firefox-Kern 107/107. Offen vor main: `camera-machine`.
+
+**Live:** Die LAN-Sim läuft an `ffbf5811` (nur Frontend).
+
+**Frage Q-CT6:** Sind die Geste am Anfasser und die neuen Wächter in Ordnung, und ist `ffbf5811` mergefähig, mit einem Merge-Gate dort?
