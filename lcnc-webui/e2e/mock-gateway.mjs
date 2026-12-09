@@ -768,16 +768,15 @@ wss.on("connection", (ws, req) => {
       ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true }));
     }
     else if (cmd === "device_save") {
-      // M8 (gateway _ws_device_save): the frame closed, a name of 1–40
-      // characters; the profile starts from the template — every device
+      // M8 (gateway _ws_device_save): the name of 1–40 characters is the
+      // ONE field read — anything else sent along does nothing (like the
+      // gateway); the profile starts from the template — every device
       // section present ({} where none), simulation off; EVERY connection
       // (this browser's tabs) gets its settings_init, the sender's before its
       // reply; a saved device answers "Device already saved"
       const name = typeof msg.name === "string" ? msg.name.trim() : "";
-      const extra = Object.keys(msg).filter(k => !["cmd", "req_id", "name"].includes(k));
       const refuse = (error) => ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: false, error }));
-      if (extra.length) refuse(`Save device takes a name only — not ${extra.sort().join(", ")}`);
-      else if (!unsaved()) refuse("Device already saved");
+      if (!unsaved()) refuse("Device already saved");
       else if (!name) refuse("Device name missing — type a name");
       else if (name.length > 40) refuse("A device name has at most 40 characters");
       else {

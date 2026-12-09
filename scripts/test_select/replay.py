@@ -205,8 +205,9 @@ def _reader_rules() -> dict[str, dict[str, Rule]]:
         "device_rename": {"name": (REQ, _str), "device": (OPT, _device)},
         "device_reset": {"device": (OPT, _device)},
         "device_delete": {"device": (REQ, _nonempty_str)},
-        # _ws_device_save (M8): the frame is closed — a name, 1–40 characters
-        # after trimming (settings_store.device_name), nothing else
+        # _ws_device_save (M8): a name, 1–40 characters after trimming
+        # (settings_store.device_name) — the ONE field the gateway reads; the
+        # page sends nothing else, so a recorded run with another field fails
         "device_save": {"name": (REQ, _device_name)},
         # a JSON boolean, else refused (R363)
         "timing_log": {"enable": (REQ, _bool)}, "halshow_live": {"on": (REQ, _bool)},
