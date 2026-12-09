@@ -486,8 +486,10 @@ async function confirmDelete() {
     </div>
     <div v-for="n in missing" :key="n" class="statusNote warn" role="alert">
       <span>{{ n }}.ngc is on the bar but not in the macro folder</span>
-      <!-- the bar is this device's: greyed until the device is saved (M8) -->
-      <Gate :open="deviceSaved" :reason="deviceBlock">
+      <!-- the bar is this device's: greyed until the device is saved (M8);
+           `row-tight`: the note's action group (style.css .statusNote >
+           .row-tight) — never stretched like the note's words -->
+      <Gate :open="deviceSaved" :reason="deviceBlock" class="row-tight">
         <MachineBtn type="settingInline" @click="removeFromBar(n)">Remove from bar</MachineBtn>
       </Gate>
     </div>

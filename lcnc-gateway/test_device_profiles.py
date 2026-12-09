@@ -110,9 +110,10 @@ class TestDeviceBinding(unittest.TestCase):
                 inits = [f for f in frames if f.get("type") == "settings_init"]
                 self.assertEqual([f["device"] for f in inits], [{"id": pid, "name": "Panel"}],
                                  "the sender's new settings come BEFORE its reply")
+                # the save's settings_init — the reconcile (the store's version
+                # moved) may have sent the same view as settings_changed first
                 sib = [f for f in _settings_frames(w2, 2.0) if f["device"].get("id") == pid]
-                self.assertTrue(sib, "the sibling tab got the profile")
-                self.assertEqual(sib[0]["type"], "settings_init")
+                self.assertIn("settings_init", [f["type"] for f in sib], "the sibling tab got the profile")
                 self.assertEqual([f for f in _settings_frames(other, 1.0) if f["device"].get("id")], [],
                                  "another browser is not bound")
                 devs = client.get("/devices", headers={"X-Device-Token": TOK_A}).json()["devices"]
