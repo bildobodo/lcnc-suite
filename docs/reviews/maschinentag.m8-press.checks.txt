@@ -1,0 +1,45 @@
+M8 device list — a press ON a greyed switch (Fable after Codex R628/R629), devices.spec.ts, Chromium, spec_locked, 2026-12-09
+The case: unsaved device; the Macros cell's On bar and this device's own simulation switch — no label text beside either; a press at the switch's CENTRE, by mouse (page.mouse.click) and by CDP touch (Input.dispatchTouchEvent); expected the hint 'Save this device to adjust it'.
+
+1. At 219d390f (before the rule):
+   1) [e2e] › e2e/devices.spec.ts:308:5 › a press on a greyed switch without a label explains it › mouse: the macro cell and this device's own switch 
+   Error: the macro cell
+   Expected: "Save this device to adjust it"
+   Error: element(s) not found
+   1 failed
+   1 passed (15.9s)
+   (mouse red — no hint at all; touch green)
+
+2. With .toggleRow input.toggle:disabled { pointer-events: none }:
+   2 passed (5.5s)
+
+3. The whole file at 6d296c42 (the hint asserted again in the connection's-end case):
+   21 passed (50.3s)
+
+4. Probe (Fable after 6d296c42; a temporary spec, not committed): a MOUSE press at the centre of (a) the three greyed switches — the macro cell, this device's own simulation switch, another device's (disarmed) — and (b) EVERY visible disabled control inside a local Gate in Display and 3D Viewer (unsaved); each once with the new rule and once with it overridden (the old build); plus listeners on the disabled input itself.
+   --- m8-probe-chromium.log
+   PROBE {"browser":"chromium","rule":true,"macroCell":"Save this device to adjust it","ownSim":"Save this device to adjust it","otherSim":"Not armed — press Arm","inputEvents":"[]"}
+   PROBE {"browser":"chromium","rule":true,"pressed":52,"silent":[{"tab":"3D Viewer","what":"input:color ","hint":null}]}
+   PROBE {"browser":"chromium","rule":false,"macroCell":null,"ownSim":null,"otherSim":null,"inputEvents":"[\"pointerdown\",\"pointerup\"]"}
+     1 failed
+     3 passed (57.7s)
+   --- m8-probe-chromium2.log
+   PROBE {"browser":"chromium","rule":true,"macroCell":"Save this device to adjust it","ownSim":"Save this device to adjust it","otherSim":"Not armed — press Arm","inputEvents":"[]"}
+   PROBE {"browser":"chromium","rule":true,"pressed":52,"silent":[]}
+   PROBE {"browser":"chromium","rule":false,"macroCell":null,"ownSim":null,"otherSim":null,"inputEvents":"[\"pointerdown\",\"pointerup\"]"}
+   PROBE {"browser":"chromium","rule":false,"pressed":52,"silent":[{"tab":"Display","what":"input:checkbox Start in fullscreen mode","hint":null},{"tab":"Display","what":"input:checkbox Prevent screen lock while connected","hint":null},{"tab":"3D Viewer","what":"input:checkbox Toolpath","hint":null},{"tab":"3D Viewer","what":"input:checkbox Toolpath on top","hint":null},{"tab":"3D Viewer","what":"input:checkbox Rapids","hint":null},{"tab":"3D Viewer","what":"input:checkbox Rapids on top","hint":null},{"tab":"3D Viewer","what":"input:checkbox Backplot","hint":null},{"tab":"3D Viewer","what":"input:checkbox Backplot on top","hint":null},{"tab":"3D Viewer","what":"input:checkbox Toolpath Bounds","hint":null},{"tab":"3D Viewer","what":"input:checkbox Toolpath Bounds on top","hint":null},{"tab":"3D Viewer","what":"input:checkbox Machine Bounds","hint":null},{"tab":"3D Viewer","what":"input:ch
+     4 passed (1.4m)
+   --- m8-probe-firefox.log
+   PROBE {"browser":"firefox","rule":true,"macroCell":"Save this device to adjust it","ownSim":"Save this device to adjust it","otherSim":"Not armed — press Arm","inputEvents":"[]"}
+   PROBE {"browser":"firefox","rule":true,"pressed":52,"silent":[]}
+   PROBE {"browser":"firefox","rule":false,"macroCell":null,"ownSim":null,"otherSim":null,"inputEvents":"[\"pointerdown\",\"pointerup\"]"}
+   PROBE {"browser":"firefox","rule":false,"pressed":52,"silent":[{"tab":"Display","what":"input:checkbox Start in fullscreen mode","hint":null},{"tab":"Display","what":"input:checkbox Prevent screen lock while connected","hint":null},{"tab":"3D Viewer","what":"input:checkbox Toolpath","hint":null},{"tab":"3D Viewer","what":"input:checkbox Toolpath on top","hint":null},{"tab":"3D Viewer","what":"input:checkbox Rapids","hint":null},{"tab":"3D Viewer","what":"input:checkbox Rapids on top","hint":null},{"tab":"3D Viewer","what":"input:checkbox Backplot","hint":null},{"tab":"3D Viewer","what":"input:checkbox Backplot on top","hint":null},{"tab":"3D Viewer","what":"input:checkbox Toolpath Bounds","hint":null},{"tab":"3D Viewer","what":"input:checkbox Toolpath Bounds on top","hint":null},{"tab":"3D Viewer","what":"input:checkbox Machine Bounds","hint":null},{"tab":"3D Viewer","what":"input:che
+     4 passed (1.4m)
+   (m8-probe-chromium.log: before the MachineColor fix — the rule-on sweep found input:color silent; the rule-off sweep there timed out at 30 s, rerun with 180 s in chromium2 and firefox)
+
+5. The kept sweep guard (devices.spec 'unsaved: a mouse press on every greyed control …'):
+   with the old MachineColor (6d296c42's):
+     +     "what": "input:color ",
+     1 failed
+   the whole file at 812fb62b:
+     22 passed (57.5s)

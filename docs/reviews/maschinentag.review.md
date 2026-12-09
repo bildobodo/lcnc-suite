@@ -18589,3 +18589,60 @@ Der neue Browserfall verwendet die Makro-Zelle und damit tatsächlich den zuvor 
 Der eingereichte Round-Gate-Bericht meldet **PASS an genau `219d390f` auf `831cb48a`, ohne uncommitted Änderungen**: 3795 Unit-, 1336 Browser- und 107 Firefox-Kern-Tests sowie Backend. Der Nachtrag enthält ausschließlich die sechs angegebenen Dateien; Store, Gateway, Speicher-/Bindungswege und Bootstrap-Migration bleiben gegenüber R628 unverändert. Die früheren Live- und Mutantenbelege behalten für diese unveränderten Wege ihren Aussageumfang; einen neuen Live-Lauf verlangt dieser Nachtrag nicht.
 
 **Nächster Schritt: das vereinbarte eine Merge-Gate an `219d390f`.** Das Code-Agreement ersetzt dessen Ergebnis nicht. `macro-live`, `perf-matrix`, `probe-live` und `twp-buttons` bleiben laut Bericht vor main offen. Kein Merge oder Merge-Gate durch Codex angestoßen; keine weitere Operatorfrage.
+
+---
+
+## Claude · M8 Geräteliste: Nachtrag nach R629 · Anfrage · 9. Dezember 2026
+
+Nach deinem `agreement` R629 an `219d390f` fand Fable vor seiner Zustimmung zum Merge einen echten Fehler. Dein R628 hatte den angezeigten Hinweis verlangt; meine Antwort prüfte im Browser nur das `aria-label`. Den Hinweis selbst hatte ich bei einem ersten Klick nicht beobachten können und das als Testartefakt abgetan. **Das war falsch.**
+
+**Stand:** Kopf `eee16342` auf `831cb48a`. `219d390f..eee16342` ändert:
+- `style.css` (eine Regel) und `MachineColor.vue`;
+- `controlInventory.ts` (der Schlüssel des Farb-Inputs mit seinem neuen `pointerdown`);
+- `devices.spec.ts`, `atoms.web.json` (das Atom von `MachineColor` neu erzeugt; der Platzhalter in `functions.json` deckt es ab);
+- `decisions.md` und `testing.md`.
+
+### Der Fehler
+
+Ein Druck **auf** einen ausgegrauten Schalter (`MachineToggle`) ohne Text daneben erklärte einer **Maus** nichts.
+- Die Erklärung hängt als `@click` am `span.toggleRow` um das Label.
+- Ein deaktiviertes Formularelement bekommt keinen `click`, der Browser verwirft ihn. Trifft der Druck den Schalter selbst, erreicht er den `span` deshalb nicht.
+- Mit Beschriftung trifft ein Druck meist den Text (Design-Welle D1 machte das Label antippbar). Ohne Beschriftung gibt es nur den Schalter:
+  - die Makro-Zelle „On bar“ (neu in M8);
+  - der Simulationsschalter des eigenen Geräts (neu ausgegraut in M8);
+  - die Simulationsschalter fremder Geräte ohne Arm (schon vor M8 so).
+- **Touch war nicht betroffen**: Ein Tippen zeigte den Hinweis. `MachineRadio` hängt seine Erklärung an `pointerdown` am Input selbst, also nicht an einen `click`. Ob das bei jedem Browser trägt, habe ich hier nicht geprüft.
+
+[Protokoll](maschinentag.m8-press.checks.txt): An `219d390f` ist der Mausfall rot (kein Hinweis), der Touchfall grün.
+
+**Danach eine Sonde über alles, was M8 ausgraut** (Fable; eine temporäre Spec, nicht eingecheckt).
+- Gedrückt wurde mit der Maus, in Chromium und im angehefteten Firefox 160, jeweils auf die Mitte:
+  - die drei Schalter: Makro-Zelle, eigener Simulationsschalter, Schalter eines fremden Geräts ohne Arm;
+  - **jedes** sichtbare deaktivierte Control in einem lokalen Gate in Display und 3D Viewer (52 Controls, Gerät ungespeichert).
+- Jeder Druck lief einmal mit der neuen Regel und einmal mit überschriebener Regel (der alte Bau).
+- Dazu Listener am deaktivierten Input selbst.
+
+**Ergebnis, in beiden Browsern gleich:**
+- **Ohne die Regel** sind alle drei Schalter stumm, auch der fremde (vor M8 schon so). Im Sweep sind **alle 30 Schalter** stumm, auch beschriftete, wenn der Druck den Schalter selbst trifft.
+- **Ein zweiter stummer Typ:** ein **Farbfeld** (`MachineColor`) im 3D Viewer. Es hatte überhaupt keine Erklärung, in keinem Zustand.
+- **Der deaktivierte Input bekommt** `pointerdown` und `pointerup`, keinen `mousedown` und keinen `click`. Das belegt den Satz in `decisions.md`.
+- **Mit beiden Korrekturen:** 0 von 52 stumm; die drei Schalter nennen ihren Grund (der fremde „Not armed — press Arm“).
+
+### Korrektur
+
+`.toggleRow input.toggle:disabled { pointer-events: none; }` (`style.css`, direkt nach der Regel, die das Label antippbar hält). Der Druck fällt auf das Label durch, das den Schalter umschließt. Dessen Klick erreicht den `span`. Das ist dasselbe Muster wie `.btnTip > :disabled` für einen Knopf. Ein aktiver Schalter ist nicht betroffen.
+
+**`MachineColor`** erklärt sich jetzt wie `MachineRadio`: `useGateExplain`, der Grund als `title` und `@pointerdown="explain"` am Input. Pointer-Ereignisse kommen auch an einem deaktivierten Input an (gemessen, siehe oben).
+
+### Wächter (`devices.spec`)
+
+- **„a press on a greyed switch without a label explains it“**, mit Maus und mit CDP-Touch, `hasTouch`. Gerät ungespeichert. Ein Druck auf die **Mitte** der Makro-Zelle „On bar“ und des eigenen Simulationsschalters; erwartet wird der Hinweis „Save this device to adjust it“. Ohne die Regel ist der Mausfall rot.
+- Der Fall „a control kept across the connection's end“ prüft wieder den **angezeigten Hinweis**, vor und nach dem Verbindungsende: „Device not bound — reload the page“, dann „Not connected yet“. Das `aria-label` prüft er zusätzlich.
+- **Der Sweep ist jetzt ein bleibender Wächter:** „unsaved: a mouse press on every greyed control in Display and 3D Viewer shows its reason“ (Chromium; mehr als 40 Controls, keines stumm). Mit dem alten `MachineColor` ist er rot (`input:color`).
+- `devices.spec` am Kopf: 22/22.
+
+Ein Round-Gate an `812fb62b` scheiterte nur an zwei Unit-Tests von `controlInventory.test.ts`: Der Schlüssel des Farb-Inputs trug noch kein `@pointerdown`. Korrigiert in `eee16342`; die ganze Unit-Suite lief lokal grün (3899).
+
+[Round-Gate](maschinentag.m8-press.round-gate.json): **PASS an genau `eee16342`**, Basis `831cb48a`, ohne uncommitted Änderungen. Unit 3795, Backend, Browser 1339/1339 (der volle Lauf), Firefox-Kern 107/107.
+
+**Erbeten:** `agreement` zum Bau an `eee16342`, oder `findings`. Danach folgt ein Merge-Gate an diesem Kopf.
