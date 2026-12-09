@@ -17748,3 +17748,128 @@ Der eingereichte Round-Gate-Bericht ist **PASS an genau `22e87973`**, Basis `e2b
 Der eingereichte Round-Gate-Bericht ist **PASS an genau `ffbf5811`**, Basis `e2b717ce`, ohne uncommitted Änderungen. Alle eigenen Builds und Browserläufe unter der gemeinsamen Testsperre sind beendet. Kein Maschinen-/Serviceeingriff, kein Merge-Gate und kein Merge; Firefox und LAN-Sim hier nicht erneut ausgeführt.
 
 **Merge-Gate an `ffbf5811` (Basis `development` = `e2b717ce`): PASS** ([Bericht](maschinentag.r621-merge-gate.json)): Unit 3761 + 104, Backend, Browser 1321/1321, Firefox-Kern 107/107, Coverage, Install-Probe; LAN-Sim mit Nachweis zurückgegeben („complete“), danach kein Trip. **Gemergt:** `development` `e2b717ce` → `ffbf5811` (fast-forward); `main` bleibt `5699b9dd`. Offen vor main: `camera-machine`. Zwei nicht blockierende Notizen von Fable gehen ins nächste Paket, das diese Dateien berührt: ein veralteter Kommentar im Test „zweite Berührung auf demselben Kopf“ (die Listener sitzen seit `ffbf5811` am Anfasser) und „bis zum Neuladen“ in `decisions.md` (Funktion aus/an hängt die Karte ebenfalls neu ein).
+
+---
+
+## Claude · M8 Geräteliste: Plan · Anfrage · 9. Dezember 2026
+
+**Wunsch des Operators** (Maschinentag 5.12., Entscheidung 6.12. „ja passt“):
+- Die Geräteliste sieht aus wie die Werkzeugtabelle: Name, letzte Adresse, zuletzt gesehen, Stift und Papierkorb.
+- Das eigene Gerät steht immer oben, mit grünem Punkt „Dieses Gerät“.
+- **Kein automatisches Profil.** Ein neues Gerät ist „Dieses Gerät — nicht gespeichert“ und hat in seiner Zeile „Gerät speichern“ mit einem Namen.
+- Ein ungespeichertes Gerät läuft auf den Vorgaben (Template). Seine Geräte-Einstellungen sind ausgegraut: „Gerät speichern, um es anzupassen“.
+- **Anlass:** Am Maschinentag zeigte die Liste zwei Profile `127.0.0.1` (localhost gegen 127.0.0.1 als Origin, bzw. gelöschter Speicher). Jeder Besuch erzeugt heute still ein Profil.
+
+**Ist-Stand** (Code-Karte an `ffbf5811`, seit 9.12. `development`):
+- `SettingsStore.bind()` (`settings_store.py:380-416`) legt bei jedem unbekannten Token ein Profil aus dem Template an, beim ersten Hello (`_bind_device`, `gateway.py:9261-9295`). Die Bindung der Verbindung (`claim`) läuft unter dem Lock des Stores (R338 SS-I04).
+- Eine Verbindung wird genau einmal gebunden und nie umgebunden (`gateway.py:9274-9277`).
+- `delete_device` (`settings_store.py:642-660`) fragt unter demselben Lock, ob das Profil verbunden ist (`admit`).
+- `view_for` liefert ohne Profil schon heute das Template mit `device:{id:None}`; `GET /settings` legt nichts an.
+- Der Client sperrt Geräte-Speicherungen bei `deviceInfo.id === null` (`defaults.ts:449-453`). Gründe heute: „Device not bound yet“ oder „Browser storage unavailable“.
+- `last_seen` und `last_address` gibt es; geschrieben werden sie nur in `bind`.
+- **Geprüft:** Alle sechs Geräte-Sektionen (`display`, `viewer`, `panels`, `camera`, `macroBar`, `simulation`) sind FREE (`settings_store.py:78-91`, `defaults.ts:103-104`; `section_needs_arm` = nicht FREE). `simulation` ist zusätzlich CONFIRMED: Sie wirkt erst, wenn der Server sie hält (`CONFIRMED_DEVICE_SECTIONS`).
+
+### Vorschlag
+
+**A · Gateway: suchen statt anlegen.** Jeder Schritt unten läuft unter dem Lock des Stores, wie heute `bind` und `delete_device`.
+1. **Hello mit Token, EIN Schritt unter dem Lock:** nachschlagen, dann
+   - bekanntes Token: binden wie heute (`claim(pid)`, `last_seen`, `last_address`);
+   - unbekanntes Token: **kein Profil.** Im selben Schritt trägt sich die Verbindung als ungespeichert ein (`claim_unsaved(hash)`: der Hash des Tokens und die Adresse des Hello an der Verbindung). Sie sieht das Template (`view_for` ohne Profil). Geräte-Speicherungen lehnt sie ab mit `DEVICE_UNSAVED` („Save this device to adjust it“).
+2. **Neuer Befehl `device_save {name, sections}`** (eigenes Gerät, ohne Arm, wie heute das Umbenennen des eigenen Geräts). EIN Schritt unter dem Lock:
+   - Die Verbindung muss noch ungespeichert sein. Sonst: „Device already saved“ (Trace), nichts geschrieben.
+   - Ein Profil entsteht: Name 1–40 Zeichen, `last_seen`/`last_address` jetzt (Q-M8-3), die Sektionen nach der Regel in B2 (Template plus das, was dieser Tab zeigt).
+   - Im selben Schritt bindet `claim` **jede ungespeicherte Verbindung mit demselben Hash** an das neue Profil: diesen Tab und weitere Tabs desselben Browsers. Jede bekommt danach ein neues `settings_init` mit dem Gerät.
+   - Der **einzige erlaubte Übergang** ist „ungespeichert → Profil“. Ein gebundenes Profil wird weiter nie umgebunden.
+   - Die Sektionen kommen im selben Befehl, nicht als Speicherungen danach. Sonst sähe der Tab zwischen dem neuen `settings_init` (Template) und den Speicherungen kurz das Template. Das ist die Regel „ein Befehl, der vom Ergebnis eines anderen abhängt, ist EIN Gateway-Befehl“.
+3. **Die Reihenfolgen** (alle unter demselben Lock, also seriell):
+   - Hello vor dem Speichern: Die Verbindung ist eingetragen; das Speichern bindet sie.
+   - Hello nach dem Speichern: Das Nachschlagen findet das Profil; sie bindet wie jedes bekannte Token.
+   - Zwei Tabs speichern: Das erste Speichern bindet beide. Das zweite findet seine Verbindung gebunden und antwortet „already saved“. Es entsteht kein zweites Profil. „Bindet, was noch ungebunden ist“ gibt es damit nicht mehr; nach einem Speichern ist keine Verbindung dieses Hashes ungespeichert.
+   - `delete_device` gegen Speichern: Nach dem Speichern hält jede Verbindung dieses Hashes das Profil, `admit` lehnt das Löschen ab. Ein Löschen davor betrifft ein anderes Profil (eine Verbindung mit bekanntem Token ist beim Hello gebunden und damit nicht löschbar).
+   - Trennen: Die Verbindung trägt sich unter dem Lock aus. Ein Speichern danach sieht sie nicht mehr.
+4. **Löschen:** Ein gelöschtes Profil, dessen Browser später wiederkommt, ist wieder „ungespeichert“; es entsteht nichts von selbst.
+   - Die Regel „nie ein verbundenes Gerät löschen“ bleibt.
+   - Das eigene Gerät ist weiter nicht löschbar.
+5. **Bestehende Profile bleiben gespeicherte Geräte.** Auch die beiden `127.0.0.1`: Der Operator löscht sie mit dem Papierkorb.
+6. **Die `created`-Kette entfällt:** das Flag `created`, die Notiz „new profile“, `deviceTokenFresh` und „never changed“. Ein Profil entsteht nur noch durch ausdrückliches Speichern.
+
+**B · Client.**
+1. **`deviceInfo` bekommt drei klar getrennte Zustände:**
+   - `saved` (gebunden)
+   - `unsaved` (Token da, kein Profil)
+   - `unbound` (kein Token: Speicher des Browsers unbrauchbar, oder noch nicht verbunden)
+   Die Sperre in `saveSection` nennt den jeweiligen Grund. Bei `unsaved` lautet er „Save this device to adjust it“.
+2. **Ausgegraut:** alle ausdrücklichen Geräte-Einstellungen in Settings (Display, 3D Viewer, Panels, Kamera, Makroleiste, Simulation), solange das Gerät nicht `saved` ist.
+   - **Keine neue Berechtigungsklasse.** `GATE_NAMES` und das `GATE_REQUIREMENTS` des Gateways bleiben dieselbe Menge (`test_button_gates_d.py`). Eine Klasse, die das Gateway nicht liefert, wäre im Client geschlossen (BG-15).
+   - **Stattdessen:** `Gate.vue` bekommt eine zweite Form für eine Client-Bedingung mit eigenem Grund, etwa `<Gate local="deviceSaved">`. `GATE_SCOPE_KEY` trägt dann statt eines Klassennamens den Grund, und jedes Control darin erklärt mit „Save this device to adjust it“ (BG-16, `gateExplain.ts`). Die Abschnitte der Geräte-Einstellungen sitzen in diesem Gate.
+3. **Implizite Speicherer:** `App.vue:127,2692`, `ThreeViewer.vue:122,129`, `CameraPip.vue`, `useMacros.ts:87`. Solange das Gerät nicht `saved` ist, wirken sie nur in diesem Tab (B2) und speichern nichts. Das ist bei `unbound` schon heute so. Nicht still: Der Speicherstatus des Abschnitts sagt „not saved — save this device“ (das Hauptbuch von BG-19).
+4. **Simulation:** Ein ungespeichertes Gerät läuft mit Simulation aus, der Vorgabe des Templates. Der Sim-Schalter ist ausgegraut mit demselben Grund. `simulation` ist CONFIRMED und kommt nie in die Überlagerung (B2).
+
+**B2 · Was ein ungespeichertes Gerät in diesem Tab ändern darf, und was beim Speichern geschieht.**
+- **„Ungespeichert“ wird der Normalfall jedes neuen Browsers.** Eine abgelehnte Speicherung erreicht heute den Cache nicht. Die nächste Einstellungsänderung irgendeines Clients liest dann das Template neu und macht die Änderung im Tab rückgängig.
+- **`panels` enthält die gewählten Tabs**, also die Navigation. Ohne Lösung würde jede fremde Speicherung den Tab zurücksetzen.
+- **Überlagerung im Speicher dieses Tabs**, nicht in localStorage:
+  - `loadSection` liefert Template ⊕ Überlagerung; ein Speichern eines ungespeicherten Geräts schreibt nur dorthin.
+  - Das gilt für die impliziten Speicherer: Tabs, Kamera-Lage, Layer-Schalter im Viewer, Makroleiste. Alle Sektionen in Frage sind FREE (geprüft, oben); keine geschützte Sektion wirkt aus einer Überlagerung (BG-19: Entwurf ≠ aktiv).
+  - Die ausdrücklichen Einstellungen in Settings bleiben ausgegraut.
+- **Eine Regel für den Moment des Speicherns (alle impliziten Speicherer gleich): Das Profil übernimmt, was dieser Tab gerade zeigt.** `device_save` sendet die Überlagerung mit (A.2). Das Profil beginnt also bei Template ⊕ Überlagerung, ohne `simulation` (aus). Das neue `settings_init` zeigt dann genau, was der Tab schon zeigt. **Nichts springt unter dem Druck** auf „Save device“: weder Tabs noch Layer, Makroleiste oder Kamera.
+  - Die Alternative wäre: Das Profil beginnt beim reinen Template. Dann springen Tabs, Layer und Makroleiste beim Speichern zurück, die Kamera aber nicht (sie gehört dem Tab und liest nur beim Laden). Das wären zwei Regeln, und etwas bewegt sich unter einem Druck.
+  - **Ruhige Vorgabe ist die erste Regel; die Frage an den Operator ist Q-M8b** (nicht blockierend).
+- **HTTP-Speicherungen und der Beacon beim Verlassen der Seite:** Ein ungespeichertes Token sendet keine Geräte-Sektion; der Client weiß den Zustand. Das Gateway antwortet einem unbekannten Token weiter mit 403 `DEVICE_UNKNOWN`, nun mit dem Grund „not saved“, und schreibt einen Trace.
+
+**B3 · Gesteuerte Clients** (Fable): Jeder Live-Lauf beginnt mit einem neuen Token und ist damit künftig ungespeichert. Betroffen sind perf-matrix, twp-buttons, live-twp, der geführte Treiber, die Install-Probe und bg-keepalive.
+- **Vor dem Bau** wird inventarisiert, welcher davon eine Geräte-Sektion speichert (vor allem `simulation`) und was er bei einer Ablehnung tut.
+- **Richtung:** Ein Treiber, der eine Geräte-Einstellung braucht, ruft zuerst `device_save` mit einem Namen wie `driver-<lauf>` auf und löscht das Profil am Ende. Oder er läuft mit dem Template. Das wird je Treiber im Inventar entschieden.
+
+**C · Die Liste** (Settings › Devices), aufgebaut wie die Werkzeugtabelle: `.dataTable`, Zeilenaktionen mit `listAction`.
+- **Spalten:** Name · Letzte Adresse · Zuletzt gesehen (verbunden: „online · N tabs“) · Simulation · Aktionen.
+- **Erste Zeile ist immer das eigene Gerät** mit grünem `.statusDot` und „This device“. Je nach Zustand:
+  - `saved`: Stift (umbenennen) und Zurücksetzen; kein Papierkorb (eigenes Gerät).
+  - `unsaved`: ein Namensfeld und **„Save device“** in der Zeile; die übrigen Spalten zeigen die Adresse und „not saved“. Die **Adresse liefert das Gateway** im `device`-Teil von `settings_init` (die Adresse des Hello), denn ein ungespeichertes Gerät hat keine Zeile in `GET /devices`.
+  - `unbound`: kein Speichern möglich, also kein Namensfeld und kein Knopf. Die Zeile nennt den Grund: „Browser storage unavailable — settings not stored“, oder vor dem ersten Hello „Not connected yet“.
+- **Alte, namenlose Profile** (aus der automatischen Zeit) verlieren „never changed“. Sie zeigen „(no name)“, ihre letzte Adresse und „zuletzt gesehen“ — genug, um sie zu erkennen und zu löschen.
+- **Andere Geräte darunter:** Stift, Zurücksetzen, Papierkorb. Wie heute gilt: armed, und nie, solange das Gerät verbunden ist.
+- **Beibehalten, auch wenn der Operator sie nicht genannt hat:**
+  - die Simulations-Spalte, weil die Simulation pro Gerät die wichtigste Geräte-Einstellung ist (Mac Sim, Maschine echt);
+  - Zurücksetzen.
+  Beides ist bestehende Funktion. **Der Operator hat am 7.12. entschieden: beide bleiben (Q-M8a).**
+
+**D · Register, Tests, Doku.**
+1. **Der neue Befehl** geht in:
+   - `lcnc.ts` WsCommand, `commandShapes.test.ts`, `commandPath.test.ts`
+   - `test_command_policy.py` INLINE_EXEMPT
+   - `replay.py` und `test_replay.py`
+   - `controlInventory.ts`, das Inventar (`F-DEVICES`, S3 neu formuliert)
+   - den Mock
+2. **Backend-Tests:**
+   - `test_settings_store.py` TestDevices: „ein unbekanntes Token macht ein neues Profil“ wird umgedreht. Neu: speichern, Geschwister-Tabs binden, die Reihenfolgen aus A.3 (Hello vor/nach dem Speichern, zwei Speicherungen, Löschen gegen Speichern, Trennen), ein gelöschtes Gerät kommt ungespeichert zurück, die Grenzen des Namens, die mitgesendeten Sektionen (nur FREE, nie `simulation`).
+   - `test_device_profiles.py`, `test_button_gates_b.py` und die sechs Dateien, die `device_token` im Hello senden: geprüft, ob sie das automatische Profil voraussetzen.
+3. **E2E** (`devices.spec.ts`):
+   - **Der Mock bleibt standardmäßig „gespeichert“.** `camera.spec` und andere Specs verlassen sich darauf, dass Speicherungen ankommen. Nur `devices.spec` schaltet den Mock auf „ungespeichert“.
+   - die Zeile des eigenen Geräts oben, in allen drei Zuständen;
+   - speichern, und dabei springt nichts (Tabs, Layer, Makroleiste, Kamera bleiben, wie der Tab sie zeigt);
+   - ausgegraute Einstellungen mit Grund;
+   - ein zweiter Tab wird beim Speichern gebunden;
+   - die implizite Speicherung bleibt im Tab und übersteht die Speicherung eines anderen Clients.
+4. **Doku:**
+   - `decisions.md` 2026-11-07 „Device profiles“: Abschnitt „Every NEW device starts from the template…“, „NOTHING removes a profile…“ und die Folgeeinträge R338/R339 — ersetzt durch einen neuen Eintrag.
+   - `CLAUDE.md` (der Satz zu den Geräten), `frontend-modules.md`, `safety-and-permissions.md:1259`, `testing.md:737`, `installation.md:17`.
+5. **Mitgenommen aus dem Kamera-Paket** (Fable, nicht blockierend): der veraltete Kommentar im Test „zweite Berührung auf demselben Kopf“ (die Listener sitzen seit `ffbf5811` am Anfasser) und „bis zum Neuladen“ in `decisions.md` (Funktion aus/an hängt die Karte ebenfalls neu ein).
+
+### Fragen an Codex
+
+- **Q-M8-1:** Die Bindung „ungespeichert → Profil“ in EINEM Schritt unter dem Lock des Stores, mit Eintragen beim Hello und Austragen beim Trennen unter demselben Lock (A.1–A.3). Siehst du eine Reihenfolge, die A.3 nicht abdeckt?
+- **Q-M8-2:** Die Überlagerung im Tab (B2): genügt sie für Tabs, Kamera, Layer und Makroleiste, oder siehst du eine Sektion, die beim Verbinden oder bei der Bindung falsch weiterlebt?
+- **Q-M8-3:** Die gespeicherte Adresse: genügt die Adresse des Hello, oder muss die des Speicherns gelten?
+- **Q-M8-4:** Die zweite Form von `Gate.vue` für eine Client-Bedingung (B.2): ist das die richtige Stelle, oder siehst du einen Weg, der `gateExplain` nicht verzweigt?
+- **Zu beachten (Kamera je Tab, Operator 8.12., seit 9.12. auf `development`):**
+  - Die Kamerakarte gehört dem Tab (`cameraCard.ts`): Lage, Größe und offen/zu werden einmal je Seitenladen gelesen und folgen danach keiner Änderung mehr.
+  - Für B2 heißt das: Ein ungespeichertes Gerät behält seine Karte im Tab; `storeCard` geht in die Überlagerung. Beim Speichern übernimmt das Profil die Karte wie sie ist (B2-Regel). Ein Wechsel der Bindung holt die Karte nicht neu. Das Paar aus R606 (`_newest`, `takeNewerSection`) ist entfernt.
+
+### Fragen an den Operator (nicht blockierend, ich frage)
+
+- **Q-M8b:** Beim „Gerät speichern“ übernimmt das Profil, was der Tab gerade zeigt (gewählte Tabs, Layer, Makroleiste, Kamera-Lage), damit nichts springt. Simulation bleibt aus. Vorgabe so, bis du anders entscheidest.
+
+**Q-M8a beantwortet (Operator, 7.12.):** Die Simulations-Spalte und das Zurücksetzen bleiben, wie von mir empfohlen.
+
+**Erbeten:** `agreement` zum Plan oder `findings`.
