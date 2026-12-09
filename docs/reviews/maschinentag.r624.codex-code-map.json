@@ -1,0 +1,141 @@
+{
+  "review": "R624",
+  "product_commit": "ffbf58115285d6f166479b51661db6cb6387ed92",
+  "plan_commit": "21b541047008d9357a8bc83de4d2cb88bfe25730",
+  "sources": [
+    {
+      "path": "lcnc-webui/src/main.ts",
+      "blob": "7d04094c832e9a1b59cf4e07e142cfb7288705dc",
+      "content": "import { createApp } from 'vue'\nimport './style.css'\nimport App from './App.vue'\nimport { fetchSettings, saveSettingsSection } from './lcncApi'\nimport { initServerDefaults } from './defaults'\nimport { deviceToken, initDeviceToken } from './deviceToken'\nimport { initDragScroll } from './dragScroll'\nimport { initScrollFade } from './scrollFade'\nimport { initTouchDetect } from './touchDetect'\nimport { initFocusModality } from './focusModality'\nimport { installReleaseClick } from './releaseClick'\nimport { initFlashClock } from './flashClock'\nimport { startClientDiag } from './clientDiag'\n\nconst SERVER_SECTIONS = [\"macros\", \"machine\", \"camera\", \"mdi\", \"gamepad\", \"keyboard\", \"probe\", \"toolsetter\", \"display\", \"viewer\", \"panels\", \"macroBar\", \"simulation\", \"features\", \"probeCalibration\"];\n\nasync function bootstrap() {\n  initTouchDetect();\n  // The focus ring only after a keyboard navigation (M3, focusModality.ts).\n  initFocusModality();\n  // A long press acts on its release (machine day F12, P1a): the panel's\n  // browser dispatches no click after a long-press gesture.\n  installReleaseClick();\n  initFlashClock();\n  // This browser's device token BEFORE the first settings fetch: the\n  // gateway answers with this device's own settings (settings split).\n  initDeviceToken();\n\n  let serverSettings: Record<string, any> = {};\n  let serverRevs: Record<string, number> = {};\n  let serverDevice: unknown = undefined;\n  let fetchOk = false;\n  try {\n    const asked = deviceToken();\n    ({ settings: serverSettings, revs: serverRevs, device: serverDevice } = await fetchSettings());\n    // Another tab's first start may have stored ITS token meanwhile (R336):\n    // an answer for the token this page no longer holds is not its settings\n    // — the connection's own settings_init brings them (Codex R338 SS-I02).\n    fetchOk = deviceToken() === asked;\n    if (!fetchOk) serverSettings = {};\n  } catch (e) {\n    console.error(\"[settings] initial fetch failed; deferring to WS settings_init:\", e);\n  }\n\n  // Strip a localStorage key for one server section only AFTER its save lands.\n  // A failed save keeps the data locally so the next boot retries it, instead\n  // of wiping it from both places (the old code stripped before awaiting).\n  async function migrateSection(section: string, data: any): Promise<boolean> {\n    try {\n      await saveSettingsSection(section, data, serverRevs[section] ?? 0);\n      return true;\n    } catch (e) {\n      console.warn(`[migrate] ${section} save failed — kept in localStorage for retry`, e);\n      return false;\n    }\n  }\n\n  // One-time migration: lcnc-defaults localStorage → server for server sections\n  // Only run if REST fetch succeeded (otherwise we'd migrate stale data)\n  if (fetchOk) try {\n    const raw = localStorage.getItem(\"lcnc-defaults\");\n    if (raw) {\n      const local = JSON.parse(raw);\n      const failed = new Set<string>();\n      await Promise.all(SERVER_SECTIONS.map(async (key) => {\n        if (local[key] && !serverSettings[key]) {\n          serverSettings[key] = local[key];\n          if (!(await migrateSection(key, local[key]))) failed.add(key);\n        }\n      }));\n      // Rewrite localStorage keeping local-only sections AND any server section\n      // whose migration failed (so it isn't lost and retries next boot).\n      const remaining: Record<string, any> = {};\n      for (const [k, v] of Object.entries(local as Record<string, any>)) {\n        if (!SERVER_SECTIONS.includes(k) || failed.has(k)) remaining[k] = v;\n      }\n      localStorage.setItem(\"lcnc-defaults\", JSON.stringify(remaining));\n    }\n  } catch (e) {\n    console.warn(\"[migrate] lcnc-defaults migration failed\", e);\n  }\n\n  // One-time migration: legacy lcnc-probe-params → server \"probe\" section\n  if (fetchOk) try {\n    const probeRaw = localStorage.getItem(\"lcnc-probe-params\");\n    if (probeRaw && !serverSettings.probe) {\n      const probeLocal = JSON.parse(probeRaw);\n      serverSettings.probe = probeLocal;\n      if (await migrateSection(\"probe\", probeLocal)) localStorage.removeItem(\"lcnc-probe-params\");\n    } else if (probeRaw) {\n      localStorage.removeItem(\"lcnc-probe-params\"); // server already has it — local copy stale\n    }\n  } catch (e) {\n    console.warn(\"[migrate] lcnc-probe-params migration failed\", e);\n  }\n\n  // One-time migration: legacy lcnc-toolsetter-params → server \"toolsetter\" section\n  if (fetchOk) try {\n    const tsRaw = localStorage.getItem(\"lcnc-toolsetter-params\");\n    if (tsRaw && !serverSettings.toolsetter) {\n      const tsLocal = JSON.parse(tsRaw);\n      delete tsLocal.toolNumber; // toolNumber lives in App.vue\n      serverSettings.toolsetter = tsLocal;\n      if (await migrateSection(\"toolsetter\", tsLocal)) localStorage.removeItem(\"lcnc-toolsetter-params\");\n    } else if (tsRaw) {\n      localStorage.removeItem(\"lcnc-toolsetter-params\"); // server already has it — local copy stale\n    }\n  } catch (e) {\n    console.warn(\"[migrate] lcnc-toolsetter-params migration failed\", e);\n  }\n\n  initServerDefaults(serverSettings, fetchOk, serverRevs, serverDevice);\n  createApp(App).mount('#app');\n  initDragScroll();\n  initScrollFade();\n  startClientDiag();\n\n  // The DEV-only \"UNGATED\" outline (every control without a <Gate>\n  // ancestor) leaned on the outer armed fieldset and is gone with it\n  // (button gates package C): the static control inventory\n  // (controlScan.ts + controlInventory.test.ts) now proves every control a\n  // disarmed client can operate, and what it does.\n}\n\nbootstrap();\n"
+    },
+    {
+      "path": "lcnc-webui/src/lcncApi.ts",
+      "blob": "6b9812214821dcec8f245c0f848082cd5f89ccc7",
+      "excerpts": [
+        {
+          "start": 179,
+          "end": 186,
+          "text": "179: export async function saveSettingsSection(section: string, data: any, baseRev: number): Promise<void> {\n180:   const resp = await fetch(`${getBaseUrl()}/settings/${section}`, {\n181:     method: \"PUT\",\n182:     headers: { \"Content-Type\": \"application/json\", ...authHeaders(), ...connHeaders(), ...deviceHeaders() },\n183:     body: JSON.stringify({ data, base_rev: baseRev }),\n184:   });\n185:   if (!resp.ok) await throwHttpError(resp);\n186: }"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "excerpts": [
+        {
+          "start": 260,
+          "end": 270,
+          "text": "260: let _confirmed: Record<string, any> = {};\n261: \n262: /** Called once from main.ts before createApp().mount(). */\n263: export function initServerDefaults(data: Record<string, any>, fetchOk: boolean,\n264:                                    revs?: unknown, device?: unknown): void {\n265:   _cache = { ...data };\n266:   if (fetchOk) {\n267:     _confirmed = { ...data };\n268:     takeServerMeta(revs, device);\n269:     serverSettingsReady.value = true;\n270:   }"
+        },
+        {
+          "start": 440,
+          "end": 456,
+          "text": "440: export function saveSection(key: string, data: any, edited: readonly string[] = []): void {\n441:   const keys = [...new Set([...edited, ...changedKeys(key, data)])];\n442:   noteFieldsEdited(key, keys);\n443:   const block = (reason: string) => { noteSaveBlocked(key, reason); noteFieldsBlocked(key, keys, reason); };\n444:   // Block saves until server data is confirmed (prevents overwriting with\n445:   // fallback zeros) — visibly: the Settings header says so (UX-08).\n446:   if (!serverSettingsReady.value) { block(\"waiting for server settings\"); return; }\n447:   // A device section is saved into THIS browser's profile — none while the\n448:   // connection is not bound to one (settings split).\n449:   if (DEVICE_SECTIONS.has(key) && deviceInfo.value.id === null) {\n450:     block(deviceStorage() === \"failed\"\n451:       ? \"browser storage unavailable — this device's settings are not saved\"\n452:       : \"device not bound yet\");\n453:     return;\n454:   }\n455:   const base = _revs[key] ?? 0;   // the revision this change was made on\n456: "
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/MacrosPanel.vue",
+      "blob": "4a1b461d7bb5e21e64ade2ce48fe9d23139e5aa0",
+      "excerpts": [
+        {
+          "start": 333,
+          "end": 342,
+          "text": "333:   editError.value = null;\n334:   try {\n335:     const m = await saveMacroFile(name, rename ? \"new\" : e.revision || \"new\", t, rename);\n336:     if (editor.value?.key !== e.key) return;\n337:     if (rename && props.barNames.includes(rename.from)) emit(\"updateBar\", props.barNames.map(n => n === rename.from ? name : n));\n338:     editor.value = null;\n339:     selectedName.value = name;\n340:     note.value = m.errors.length ? { kind: \"warn\", text: `Saved ${name}.ngc — not runnable: line ${m.errors[0]!.line}: ${m.errors[0]!.message}` }\n341:       : { kind: \"ok\", text: rename ? `Renamed ${rename.from}.ngc to ${name}.ngc` : e.disk ? `Saved ${name}.ngc` : `Created ${name}.ngc` };\n342:     void reloadMacroFiles();"
+        },
+        {
+          "start": 425,
+          "end": 435,
+          "text": "425:   const at = names.indexOf(f.name);\n426:   const neighbor = names[at + 1] ?? names[at - 1] ?? null;\n427:   try {\n428:     await deleteMacroFile(f.name, f.revision);\n429:     if (selectedName.value === f.name) selectedName.value = null;\n430:     if (props.barNames.includes(f.name)) removeFromBar(f.name);\n431:     note.value = { kind: \"ok\", text: `Deleted ${f.name}.ngc` };\n432:     void reloadMacroFiles();\n433:     await nextTick();\n434:     focusAfterDelete(neighbor);\n435:   } catch (e) {"
+        },
+        {
+          "start": 480,
+          "end": 486,
+          "text": "480:       <MachineBtn type=\"retry\" @click=\"reloadMacroFiles\">Retry</MachineBtn>\n481:     </div>\n482:     <div v-for=\"n in missing\" :key=\"n\" class=\"statusNote warn\" role=\"alert\">\n483:       <span>{{ n }}.ngc is on the bar but not in the macro folder</span>\n484:       <MachineBtn type=\"settingInline\" @click=\"removeFromBar(n)\">Remove from bar</MachineBtn>\n485:     </div>\n486:     <div v-if=\"note\" class=\"statusNote\" :class=\"note.kind\" :role=\"note.kind === 'ok' ? 'status' : 'alert'\">"
+        },
+        {
+          "start": 519,
+          "end": 540,
+          "text": "519:               <!-- The bar is THIS device's (settings split, OP3): no arm -->\n520:               <MachineToggle gate=\"deviceSetting\" :modelValue=\"barNames.includes(f.name)\" :aria-label=\"`${f.title ?? f.name} on the bar`\"\n521:                              @update:modelValue=\"setOnBar(f.name, !!$event)\" />\n522:             </td>\n523:             <td class=\"colAction\" @click.stop>\n524:               <MachineBtn type=\"listActionSource\" title=\"Edit macro\" :aria-label=\"`Edit ${f.name}`\" @click=\"openEdit(f)\"><Pencil :size=\"14\" /></MachineBtn>\n525:             </td>\n526:             <td class=\"colAction\" @click.stop>\n527:               <MachineBtn type=\"listActionSource\" title=\"Delete macro\" :aria-label=\"`Delete ${f.name}`\" @click=\"deleteAsk = f\"><Trash2 :size=\"14\" /></MachineBtn>\n528:             </td>\n529:             <td class=\"colOrder\" @click.stop>\n530:               <!-- The slot is in EVERY row — off the bar it is empty space\n531:                    (hidden, not focusable), so On bar changes no row height\n532:                    and no column width (operator 2026-10-02, live) -->\n533:               <span class=\"orderSlot\" :class=\"{ offBar: !barNames.includes(f.name) }\">\n534:                 <MachineBtn type=\"listActionDevice\" :disabled=\"!barNames.includes(f.name) || barNames.indexOf(f.name) === 0\"\n535:                             :aria-label=\"`Move ${f.name} up in the bar order`\"\n536:                             @click=\"moveOnBar(f.name, -1)\"><ChevronUp :size=\"14\" /></MachineBtn>\n537:                 <MachineBtn type=\"listActionDevice\" :disabled=\"!barNames.includes(f.name) || barNames.indexOf(f.name) === barNames.length - 1\"\n538:                             :aria-label=\"`Move ${f.name} down in the bar order`\" @click=\"moveOnBar(f.name, 1)\"><ChevronDown :size=\"14\" /></MachineBtn>\n539:               </span>\n540:             </td>"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/ProbePanel.vue",
+      "blob": "4d053c81ffbeaf9c416663d5c477aaee55bf4ab4",
+      "excerpts": [
+        {
+          "start": 1253,
+          "end": 1264,
+          "text": "1253:           <template v-if=\"surfaceFull\">\n1254:           <div class=\"sep\"></div>\n1255:           <div class=\"sub\">Method</div>\n1256:           <ChoiceGroup label=\"Compensation method\" :options=\"METHOD_OPTIONS\" :modelValue=\"compMethod\" :act=\"methodAct\" />\n1257:           <div class=\"sep\"></div>\n1258:           <MachineToggle gate=\"viewerSetting\" :modelValue=\"surfaceLayerVisible\"\n1259:             @update:modelValue=\"emit('toggleSurfaceLayer', $event!)\" label=\"Show Surface\" />\n1260:           </template>\n1261:           <div class=\"sep\"></div>\n1262:           <!-- Tighter permission than the catalog gate, the case CLAUDE.md\n1263:                allows: turning comp OFF stays available under `ready` (the safe\n1264:                direction), but turning it ON needs `surfaceComp` — every rotary"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/deviceToken.ts",
+      "blob": "7f6067e661e7128c441bfea56236bc15a0d189ec",
+      "excerpts": [
+        {
+          "start": 69,
+          "end": 93,
+          "text": "69:  *  not the one this tab is bound to. */\n70: export function recheckDeviceToken(): void {\n71:   if (_storage !== \"ok\") return;\n72:   let now: string | null;\n73:   try {\n74:     now = readOrMake();     // cleared elsewhere: stored again (others converge on it)\n75:   } catch {\n76:     return;                 // unreadable now: the binding this tab has stays\n77:   }\n78:   if (now === null || now === _token) return;\n79:   _token = now;\n80:   _onRebind?.(now);\n81: }\n82: \n83: function onStorage(ev: StorageEvent): void {\n84:   if (ev.key !== null && ev.key !== KEY) return;   // null: the storage was cleared\n85:   recheckDeviceToken();\n86: }\n87: \n88: export function deviceToken(): string | null {\n89:   return _token;\n90: }\n91: \n92: export function deviceStorage(): DeviceStorage {\n93:   return _storage;"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/lcncWs.ts",
+      "blob": "f1abb1f0366ca8a2267a3f574c24fc5526beb700",
+      "excerpts": [
+        {
+          "start": 152,
+          "end": 165,
+          "text": "152:   // The stored device token changed (another tab's first start won, R336):\n153:   // this tab binds anew — a NEW connection, unarmed; what it had not saved\n154:   // yet does not move to the other profile.\n155:   onDeviceRebind(() => {\n156:     emitTelemetry(\"device.rebind\", {});\n157:     // The old binding ends NOW, not when the new connection answers (Codex\n158:     // R338 SS-I02): its unsaved changes, its saves in flight and its\n159:     // requests end with their result; its settings stop acting (nothing is\n160:     // saved, the simulation stops); its arm and its connection key go.\n161:     dropPendingSaves(\"device binding renewed — not saved\");\n162:     invalidateServerSettings();\n163:     connectionGone();\n164:     rebindTransport();\n165:   });"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/cameraCard.ts",
+      "blob": "2c9a2bcbc870d7b263031d1f481e96926667bf38",
+      "excerpts": [
+        {
+          "start": 1,
+          "end": 27,
+          "text": "1: // The camera card of THIS tab (operator 2026-12-08): its place, its size and\n2: // whether it is open belong to the tab. The tab reads them from its device's\n3: // stored camera section ONCE per page load — when the server's settings are\n4: // first there — and never follows a later change from elsewhere: another tab\n5: // of the same device, a reconnect (a new settings_init), a remount of the card\n6: // (the camera function switched off and on). The cross-tab follow was never\n7: // wanted, only \"never off-screen\" (CameraPip clamps what it shows into the\n8: // viewer, whatever is stored).\n9: //\n10: // Every change the tab makes stores the tab's WHOLE card state — the open\n11: // state and the layout together, the overlay fields as the server holds them\n12: // — so the next page load starts where this tab left it. A save refused as\n13: // stale (another tab of the device saved in the same moment) is not retried:\n14: // the other tab's state is the stored one then, and this tab keeps showing\n15: // its own (decisions 2026-12-08).\n16: //\n17: // The one exception is the tab's OWN \"Reset This Device\": its own action, so\n18: // the card takes the stored state again — once the reset's new camera\n19: // revision is there (the reset's reply carries none; the new state comes as a\n20: // settings change, before or after the reply). A NEWER action of the tab on\n21: // its card ends that pending take: a drag or resize at its START, Show / Hide\n22: // / Close at the action — the operator closed Settings and used the card\n23: // before the reset's state came (Codex R611 MT-I100: the late state closed a\n24: // card under a held resize and replaced a finished change). No take lands\n25: // while a gesture is under way.\n26: //\n27: // Module state, not component state: CameraPip mounts and unmounts with the"
+        },
+        {
+          "start": 59,
+          "end": 79,
+          "text": "59: \n60: /** Once per page load: the stored state, once the server's settings are\n61:  *  there (a failed bootstrap fetch: when the connection brings them). */\n62: function takeOnce(): void {\n63:   if (taken || !serverSettingsReady.value) return;\n64:   taken = true;\n65:   takeStored();\n66: }\n67: \n68: watch(serverSettingsReady, takeOnce);\n69: takeOnce();\n70: \n71: /** A drag or resize of the card begins: a newer own action — a reset whose\n72:  *  state has not come yet takes nothing (R611 MT-I100). */\n73: export function cardGestureStarted(): void {\n74:   gesture = true;\n75:   taken = true;\n76:   reset = null;\n77: }\n78: \n79: /** The gesture's owner is gone (the card unmounted under it — focus lost,"
+        },
+        {
+          "start": 92,
+          "end": 106,
+          "text": "92:  *  state is stored for the next page load. */\n93: export function storeCard(): void {\n94:   gesture = false;\n95:   taken = true;\n96:   reset = null;\n97:   saveCameraDefaults({\n98:     ...loadCameraDefaults(),\n99:     pipVisible: pipVisible.value,\n100:     pipX: pipX.value,\n101:     pipY: pipY.value,\n102:     pipWidth: pipW.value,\n103:     pipHeight: pipH.value,\n104:   });\n105: }\n106: "
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/settings_store.py",
+      "blob": "bbb4fde19ecba3fcf360f7523b50c37f6c3690f1",
+      "excerpts": [
+        {
+          "start": 394,
+          "end": 415,
+          "text": "394:         with self._lock:\n395:             all_data = copy.deepcopy(self._load_all())\n396:             v2 = self._v2(self._entry(all_data))\n397:             devices = self._devices(v2)\n398:             pid = self._profile_by_token(v2, token)\n399:             created = pid is None\n400:             if pid is None:\n401:                 pid = secrets.token_hex(8)\n402:                 while pid in devices:\n403:                     pid = secrets.token_hex(8)\n404:                 devices[pid] = {\n405:                     \"token_sha256\": token_hash(token), \"name\": \"\", \"created\": _now(),\n406:                     \"last_seen\": None, \"last_address\": None, \"changed\": False,\n407:                     \"sections\": self._fresh_device_sections(v2), \"revs\": {},\n408:                 }\n409:             p = _obj(devices[pid], f\"device profile {pid}\")\n410:             p[\"last_seen\"] = _now()\n411:             p[\"last_address\"] = address if isinstance(address, str) else None\n412:             self._save_all(all_data)\n413:             if claim is not None:\n414:                 claim(pid)\n415:             self.devices_version += 1"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "excerpts": [
+        {
+          "start": 19118,
+          "end": 19133,
+          "text": "19118:         _finally_t0 = time.monotonic()\n19119:         _set_phase(f\"ws_endpoint.finally.entry client#{client_id}\")\n19120:         # Capture heartbeat freshness BEFORE removing the client (review #1): the\n19121:         # resume-hold decision below needs it, and popping first made the later\n19122:         # lookup always miss → 1e9 → even a healthy Ctrl-R reconnect could never\n19123:         # register an armed-resume hold.\n19124:         _last_hb_at_drop = _clients[client_id].last_hb_mono if client_id in _clients else None\n19125:         _dropped = _clients.pop(client_id, None)\n19126:         # the connection's jog leases end with it (P1b): nothing starts under\n19127:         # them any more; an armed client's jogs stop below, a disarmed one's\n19128:         # had already stopped at its disarm\n19129:         _end_client_leases(client.conn_key, why=\"disconnect\", drop=True)\n19130:         # its open start question ends with it (start message v3 §A.1)\n19131:         _asks.drop_conn(client.conn_key)\n19132:         if _dropped is not None and _dropped.device_id:\n19133:             _note_device_presence()   # the device list's online state and tab count"
+        }
+      ]
+    }
+  ]
+}

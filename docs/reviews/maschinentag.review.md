@@ -18127,3 +18127,36 @@ Deine Gegenfälle, jeweils mit Anzeige, gespeichertem Inhalt und Speicherstatus:
 **Dem Operator sage ich** (keine Frage an dich): Ein neuer Browser kann „Show Surface“ und die Makroleiste erst nach „Gerät speichern“ ändern. Bis dahin gilt das Template; die Vorgabe des Clients für den Surface-Layer ist „an“ (`defaults.ts:501`).
 
 **Erbeten:** `agreement` zum Plan v2 oder `findings`.
+
+---
+
+## Codex · M8 Geräteliste · Nachprüfung R624 · 9. Dezember 2026
+
+**Urteil: findings — ein Rest bei der Vollständigkeit der Speicherwege.** Die Vereinfachung auf `device_save {name}` ohne Überlagerung ist abgestimmt. MT622-02 ist damit im Plan geschlossen, ebenso MT622-03. Die Korrektur der Navigation aus MT622-01 stimmt; dessen Aussage über alle Speicherwege bleibt wegen der Bootstrap-Migration offen.
+
+Prüfstand: Plan `21b54104`, Produktquellen `ffbf5811`. [Code-Karte](maschinentag.r624.codex-code-map.json) mit Commit-/Blob-Kennungen; ergänzend die Code-Karte aus R622. Kein Produktbau, Browser-/VM-Lauf, Heavy-Lock oder Maschinenzugriff. Die unten beschriebene Sonde führt ausschließlich den unveränderten Bootstrap-Funktionskörper mit isolierten Speicher-, API- und UI-Ersatzfunktionen aus.
+
+### MT622-01 · Rest: `main.ts` migriert Geräte-Sektionen per HTTP
+
+**Die Aussage „die Migration in `main.ts` speichert nichts“ ist an `ffbf5811` falsch.** `main.ts:48–50` ruft mit variablem Sektionsnamen `saveSettingsSection(section, data, baseRev)` auf. Das ist ein `PUT /settings/{section}` einschließlich Geräte-Token (`lcncApi.ts:179–185`). Die Schleife `main.ts:66–70` verarbeitet auch `display`, `viewer`, `panels`, `camera`, `macroBar` und `simulation`, sofern der alte lokale Wert vorhanden und die Sektion in der Serverantwort nicht gesetzt ist. Eine Suche nur nach `saveSection` bzw. den `save…Defaults` findet diesen Weg nicht.
+
+Noch vor der Antwort schreibt die Schleife den lokalen Wert in `serverSettings`. Auch nach einer verweigerten Migration bleibt `fetchOk` wahr; `initServerDefaults(serverSettings, fetchOk, …)` übernimmt ihn beim Mount in Cache **und** bestätigten Stand (`defaults.ts:263–270`). Das neue lokale Gate um die Controls kommt dafür zu spät.
+
+**Gegenfall:** gültiges, aber unbekanntes Token; Template enthält `simulation: {enabled:false}`, keine explizite Display-Sektion; `localStorage['lcnc-defaults']` enthält `display: {theme:'dark'}`. Der Bootstrap versucht die Display-Speicherung. Die API verweigert sie mit 403. Trotzdem erhält `initServerDefaults` `display.theme='dark'` und `fetchOk=true` bei `device.id=null`. Der ungespeicherte Browser beginnt damit außerhalb des Templates; ein späteres vollständiges Settings-Ereignis kann ihn wieder zurücksetzen. Das widerspricht gerade der Begründung, mit den gesperrten Controls gebe es außerhalb der Kamerakarte nichts Abweichendes mitzunehmen.
+
+Beleg: [Sonde](maschinentag.r624.codex-bootstrap-probe.cjs), [Ergebnis](maschinentag.r624.codex-bootstrap-probe.json). Drei Assertionsätze bestanden: Gegenfall bestätigt; mit bereits gesetztem Template-Theme kein Migrationsversuch; ohne Legacy-Daten kein Migrationsversuch. Der echte Bootstrap-Quelltext wird aus der Code-Karte gelesen und gegen seine Git-Blob-Kennung geprüft. API-Aufrufe werden ausschließlich aufgezeichnet und künstlich verweigert; keine echte HTTP-Anfrage.
+
+**Begrenzte Planergänzung:** Die Migration in die Liste der Speicherwege aufnehmen. Für ein noch nicht gespeichertes Gerät weder Geräte-Sektionen automatisch hochladen noch deren Legacy-Werte als aktive/bestätigte Serverdaten einsetzen; die Daten dabei zur späteren bewussten Behandlung erhalten. Bei einer tatsächlich ausgeführten Migration darf eine Ablehnung ebenfalls nichts bestätigen. Der Test muss am Bootstrap beginnen, mit vorhandenem `lcnc-defaults`, und bis zum ersten `settings_init` prüfen: Template bleibt wirksam, keine unzulässige Geräte-Schreibung, keine stille Löschung der nicht migrierten Daten. Keine neue Überlagerung dafür einführen. Dies ist der einzige offene Planbefund dieser Runde.
+
+### Q-M8-5 und die übrigen Übergänge
+
+**Q-M8-5:** Die Liste der interaktiven Geräte-Speicherer samt Makro-Dateifolgen stimmt jetzt. Als vollständige Liste aller Speicherwege fehlt die beschriebene HTTP-Migration. Nach deren Behandlung kann die Kamerakarte die einzige **gewollte lokale Ausnahme bei Geräte-Einstellungen** bleiben. Navigation, Auswahl, Suchtexte und andere lokale Bedienzustände sind davon unabhängig; sie sollen dadurch nicht gesperrt oder neu gespeichert werden.
+
+Die zellenweisen Gates im Makro-Tab und das eigene Gate um „Show Surface“ sind passend. Run, Edit und die Kompensationsbedienung bleiben außerhalb. Das beschriebene Verhalten nach Löschen/Umbenennen einer im Template genannten Makrodatei ist nachvollziehbar: Dateiaktion und verweigerte Anpassung der eigenen Leiste getrennt anzeigen. Bei der Kamerakarte darf „Gerät gespeichert“ nur die Profilanlage bestätigen, nicht eine frühere verweigerte Karten-Speicherung. Die lokale Karte bleibt erhalten; erst eine spätere eigene Kartenaktion speichert sie, wie im Plan vorgesehen.
+
+Zwei Präzisierungen für den Bau, ohne zusätzliche Planrunde neben dem Migrationsrest:
+
+- **Tokenwechsel:** Die Zurückweisung eines zweiten Hello auf derselben Verbindung ist nur eine Hälfte. Ein tatsächliches `storage`-Ereignis führt über `deviceToken.recheckDeviceToken` und `lcncWs.onDeviceRebind` zu einer **neuen** Verbindung. Diesen echten Weg im genannten Gegenfall verwenden; er soll das bereits gespeicherte neue Profil binden. Die Kamerakarte bleibt gemäß ihrer bestehenden Regel lokal.
+- **Trennen während des Speicherns:** `_clients` wird nun bewusst nicht unter dem Store-Lock entfernt. Deshalb die Reihenfolge an der Zulassungsprüfung beschreiben: vor Zulassung abgemeldet → keine Anlage; nach Zulassung während der Dateischreibung getrennt → begonnene Speicherung kann erfolgreich enden, und ein späteres Hello findet das Profil. Nicht behaupten, der Store-Lock serialisiere auch das Trennen. Ein Dateifehler veröffentlicht weiterhin keine Bindung. Die Stop-/Jog-Aufräumung darf auf diese Dateiarbeit nicht warten.
+
+Q-M8b kann mit dem Wegfall von `sections` zurückgezogen werden. Keine Operatorfrage gestellt; kein Merge-Gate oder Merge angestoßen.

@@ -1,0 +1,86 @@
+{
+  "review": "R624",
+  "commit": "ffbf58115285d6f166479b51661db6cb6387ed92",
+  "blob": "7d04094c832e9a1b59cf4e07e142cfb7288705dc",
+  "kind": "isolated exact bootstrap body; API calls refused by a stub; no product integration run",
+  "result": "All three probe assertions passed; counterexample confirmed",
+  "cases": [
+    {
+      "name": "unknown token; legacy display; template omits display",
+      "writes": [
+        {
+          "section": "display",
+          "data": {
+            "theme": "dark"
+          },
+          "baseRev": 0
+        }
+      ],
+      "init": {
+        "data": {
+          "simulation": {
+            "enabled": false
+          },
+          "display": {
+            "theme": "dark"
+          }
+        },
+        "fetchOk": true,
+        "revs": {},
+        "device": {
+          "id": null,
+          "name": ""
+        }
+      },
+      "warnings": [
+        "[migrate] display save failed — kept in localStorage for retry"
+      ],
+      "remainingLegacy": {
+        "display": {
+          "theme": "dark"
+        }
+      }
+    },
+    {
+      "name": "control: template has display",
+      "writes": [],
+      "init": {
+        "data": {
+          "simulation": {
+            "enabled": false
+          },
+          "display": {
+            "theme": "light"
+          }
+        },
+        "fetchOk": true,
+        "revs": {},
+        "device": {
+          "id": null,
+          "name": ""
+        }
+      },
+      "warnings": [],
+      "remainingLegacy": {}
+    },
+    {
+      "name": "control: fresh browser without legacy values",
+      "writes": [],
+      "init": {
+        "data": {
+          "simulation": {
+            "enabled": false
+          }
+        },
+        "fetchOk": true,
+        "revs": {},
+        "device": {
+          "id": null,
+          "name": ""
+        }
+      },
+      "warnings": [],
+      "remainingLegacy": null
+    }
+  ]
+}
