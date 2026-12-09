@@ -7,6 +7,7 @@
 // device section the template lacks — reads exactly like a missing section.
 import "./testGlobals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { computed, nextTick, watch } from "vue";
 import {
   deviceInfo, deviceSettingsBlock, deviceState, initServerDefaults, registerSettingsSaver, resetSettingsForTests,
   saveDisplayDefaults, updateServerCache, invalidateServerSettings,
@@ -78,6 +79,48 @@ describe("the device's state", () => {
     updateServerCache({}, {}, { id: "dev-1", name: "" });
     invalidateServerSettings();
     expect(deviceState.value).toBe("unbound");
+  });
+});
+
+// Codex R628 MT-I103: across the two edges the state stays `unbound` — the
+// first own view of the connection and the binding's end — so a reader that
+// read the reason BEFORE must follow the connection itself (the direct calls
+// above could not see a stale computed).
+describe("the reason follows the connection while the state stays unbound (R628)", () => {
+  it("a computed read before the connection's first view: Not connected yet → Device not bound", () => {
+    initServerDefaults({}, true, {}, { id: null, name: "" });          // the page's first HTTP read
+    const shown = computed(() => deviceSettingsBlock());
+    expect(shown.value).toBe(DEVICE_NOT_CONNECTED_REASON);
+    updateServerCache({}, {}, { id: null, name: "" });                 // its own settings_init, no binding
+    expect(deviceState.value).toBe("unbound");
+    expect(shown.value).toBe(DEVICE_NOT_BOUND_REASON);
+  });
+
+  it("a computed read before the binding's end: Device not bound → Not connected yet", () => {
+    updateServerCache({}, {}, { id: null, name: "" });
+    const shown = computed(() => deviceSettingsBlock());
+    expect(shown.value).toBe(DEVICE_NOT_BOUND_REASON);
+    invalidateServerSettings();
+    expect(deviceState.value).toBe("unbound");
+    expect(shown.value).toBe(DEVICE_NOT_CONNECTED_REASON);
+  });
+
+  it("a consumer kept across every edge shows each reason once, in order", async () => {
+    initServerDefaults({}, true, {}, { id: null, name: "" });
+    const seen: (string | null)[] = [];
+    const reason = computed(() => deviceSettingsBlock());
+    const stop = watch(reason, (v) => { seen.push(v); }, { immediate: true });   // a template's flush
+    updateServerCache({}, {}, { id: null, name: "" });                           // connected, not bound
+    await nextTick();
+    invalidateServerSettings();                                                  // the connection ended
+    await nextTick();
+    updateServerCache({}, {}, { id: null, name: "", unsaved: true, address: null });   // reconnected: unsaved
+    await nextTick();
+    updateServerCache({}, {}, { id: "dev-1", name: "Bench" });                   // Save device
+    await nextTick();
+    stop();
+    expect(seen).toEqual([DEVICE_NOT_CONNECTED_REASON, DEVICE_NOT_BOUND_REASON, DEVICE_NOT_CONNECTED_REASON,
+                          DEVICE_UNSAVED_REASON, null]);
   });
 });
 

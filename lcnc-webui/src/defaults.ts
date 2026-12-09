@@ -197,8 +197,13 @@ export const DEVICE_NOT_BOUND_REASON = "Device not bound — reload the page";
 
 /** The device part came from THIS connection's settings (a settings_init /
  *  settings_changed), not only from the page's first HTTP read — then an
- *  unbound device is connected, and "Not connected yet" would be false. */
-let _deviceFromConnection = false;
+ *  unbound device is connected, and "Not connected yet" would be false.
+ *  REACTIVE (Codex R628 MT-I103): the state stays `unbound` across both
+ *  edges (the first own view, the binding's end), so a computed or a
+ *  template that read the reason before must see this change itself. The
+ *  browser storage's state needs none: `initDeviceToken` decides it once at
+ *  start, before any reader (deviceToken.ts). */
+const _deviceFromConnection = ref(false);
 
 /** Why this device's own settings cannot be changed now — null when it is
  *  saved. The ONE reason for the device-section save block and the local
@@ -209,7 +214,7 @@ export function deviceSettingsBlock(): string | null {
   if (st === "saved") return null;
   if (st === "unsaved") return DEVICE_UNSAVED_REASON;
   if (deviceStorage() === "failed") return DEVICE_STORAGE_REASON;
-  return _deviceFromConnection ? DEVICE_NOT_BOUND_REASON : DEVICE_NOT_CONNECTED_REASON;
+  return _deviceFromConnection.value ? DEVICE_NOT_BOUND_REASON : DEVICE_NOT_CONNECTED_REASON;
 }
 
 /** Bumped when the gateway says the device LIST changed (a profile made,
@@ -254,7 +259,7 @@ export function invalidateServerSettings(): void {
   _bindingGen++;
   _ownSaves.clear();
   serverSettingsReady.value = false;
-  _deviceFromConnection = false;
+  _deviceFromConnection.value = false;
   deviceInfo.value = { id: null, name: "" };
   settingsVersion.value++;
 }
@@ -316,7 +321,7 @@ export function initServerDefaults(data: Record<string, any>, fetchOk: boolean,
  * this to a merge — a merge would resurrect a section the operator deleted.
  */
 export function updateServerCache(data: Record<string, any>, revs?: unknown, device?: unknown): void {
-  _deviceFromConnection = true;     // before the device part: deviceState's readers see both together
+  _deviceFromConnection.value = true;     // before the device part: deviceState's readers see both together
   takeServerMeta(revs, device);
   _cache = { ...data };
   _confirmed = { ...data };
@@ -430,7 +435,7 @@ export function resetSettingsForTests(): void {
   _confirmed = {};
   _ownSaves.clear();
   for (const k of Object.keys(_revs)) delete _revs[k];
-  _deviceFromConnection = false;
+  _deviceFromConnection.value = false;
   deviceInfo.value = { id: null, name: "" };
   serverSettingsReady.value = false;
 }
