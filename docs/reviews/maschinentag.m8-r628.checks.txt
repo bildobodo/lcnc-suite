@@ -1,0 +1,25 @@
+M8 device list — answer to Codex R628 MT-I103: the checks (2026-12-09)
+
+1. Unit (deviceState.test.ts, real Vue) at f78774d6:
+   good: Tests 12 passed (12)
+   mutant (_deviceFromConnection = { value: false }, i.e. not reactive):
+     × a computed read before the connection's first view: Not connected yet → Device not bound
+     × a computed read before the binding's end: Device not bound → Not connected yet
+     × a consumer kept across every edge shows each reason once, in order
+     Tests 3 failed | 9 passed (12)
+
+2. Codex's probes (maschinentag.r628.codex-probes.test.ts), unchanged: 2/2 at f78774d6; with deviceState.test.ts at 219d390f: Test Files 2 passed, Tests 15 passed (15)
+
+3. e2e (devices.spec.ts, Chromium, spec_locked) — the kept control across the connection's end:
+   first form on Show Surface (its Gate reads the reason in a TEMPLATE expression): passed with the mutant too — the template re-renders on the drop; it proved nothing and was replaced:
+     mutant:   3 passed (9.5s)
+   the Macros cell (its Gate reads the reason through a COMPUTED, MacrosPanel deviceBlock), mutant:
+     Expected: "Why is this unavailable? Not connected yet"
+     Received: "Why is this unavailable? Device not bound — reload the page"
+     1 failed
+   good (the whole file at 0ee986fa):
+     19 passed (47.1s)
+
+4. The order (219d390f): the flag set after the device part — a synchronous reader on the connect of an unsaved device:
+   good: [Not connected yet, Save this device to adjust it] — Tests 13 passed (13)
+   mutant (the flag set before takeServerMeta, the old order): × even a synchronous reader sees no passing Device not bound … — Tests 1 failed | 12 passed (13)

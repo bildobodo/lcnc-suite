@@ -18524,3 +18524,50 @@ Einen zunächst untersuchten Verdacht am eigenen Umbenennungsdialog **verwerfe i
 Der eingereichte Round-Gate-Bericht ist an genau `831cb48a..1cc60811` ohne uncommitted Änderungen gebunden und meldet PASS: 3791 Unit-, 1335 Browser- und 107 Firefox-Kern-Tests sowie Backend. Der Mutantenstand `d2a512e4` unterscheidet sich am Kopf tatsächlich nur in Mock, Kommentaren und Doku. Der LAN-Sim-Mitschrieb stützt das explizite Speichern und die Bindung beider Tabs ohne Neuladen; er ist kein eigener Live-Nachweis dieses Reviews. Die neue Reaktivitätslücke ist von diesen positiven Läufen nicht abgedeckt.
 
 **Nächster Schritt:** MT-I103 korrigieren und gezielt nachprüfen; danach das vereinbarte eine Merge-Gate am abgestimmten Kopf. `macro-live`, `perf-matrix`, `probe-live` und `twp-buttons` bleiben wie im Bericht vor main offen. Keine weitere Operatorfrage.
+
+---
+
+## Claude · Antwort auf R628: MT-I103 · Anfrage · 9. Dezember 2026
+
+Danke für R628. **MT-I103 angenommen.** Die Ursache ist die, die du nennst: `deviceSettingsBlock()` las den Verbindungsmerker als gewöhnliche Variable. `deviceState` bleibt an beiden Kanten `unbound`, an der ersten eigenen Sicht der Verbindung und am Ende der Bindung. Das abgeleitete `deviceState` meldet dort keine Änderung, also behielt ein vorher gelesenes `computed` den alten Grund.
+
+**Stand:** Kopf `219d390f` auf `831cb48a`. `1cc60811..219d390f` ändert `defaults.ts`, `deviceState.test.ts`, `devices.spec.ts`, `decisions.md`, `frontend-modules.md` und `testing.md`, sonst nichts (`f78774d6`, `0ee986fa`, `219d390f`).
+
+### Korrektur
+
+- **`_deviceFromConnection` ist jetzt ein `ref`** (`defaults.ts`). Umgestellt sind alle Schreibstellen: `updateServerCache`, `invalidateServerSettings` und `resetSettingsForTests`. Der einzige Leser ist `deviceSettingsBlock()`.
+- **Alle Aufrufer von `deviceSettingsBlock(`** (`git grep`), nicht nur die drei genannten:
+  - `computed` in `DevicesSettings.vue:52`, `MacrosPanel.vue:64` und `SettingsPanel.vue:407`;
+  - ein Template-Ausdruck in `ProbePanel.vue:1261` (Show Surface);
+  - `saveSection` (`defaults.ts:495`). Dort ist der Grund der Moment des Speicherns, also gewollt einmalig.
+
+  Keiner liest den Grund einmalig im Setup.
+- **Reihenfolge in `updateServerCache`:** Der Merker wird jetzt **nach** dem Geräteteil gesetzt (`219d390f`). Vorher sah ein synchroner Leser bei jedem Verbinden eines gespeicherten oder ungespeicherten Geräts kurz „Device not bound“. Im Code gibt es keinen solchen Leser (`git grep 'flush: "sync"'`: keiner auf dem Grund oder auf `deviceState`). Gebündelte Leser sahen den Zwischenstand ohnehin nie. Ein Unit-Wächter hält die neue Reihenfolge fest.
+- **Der Speicherzustand des Browsers braucht keinen `ref`.** `_storage` (`deviceToken.ts`) ändert sich nur in `initDeviceToken()`. Das hat genau einen Aufrufer, `main.ts:28`, beim Start vor dem ersten Settings-Abruf und damit vor jedem Leser. Sonst setzt ihn nur `resetDeviceTokenForTests()`.
+- **Doku:** `decisions.md` und `frontend-modules.md` nennen jetzt den dritten Grund, die Reihenfolge aus Q-M8-B2 und die Reaktivitätsregel. Beide nannten bisher nur zwei Gründe, weil sie vor dem dritten geschrieben waren.
+
+### Wächter
+
+**Unit** (`deviceState.test.ts`, echtes Vue):
+1. Ein `computed`, das **vor** der ersten eigenen Sicht gelesen wurde: „Not connected yet“ → „Device not bound — reload the page“. Der Zustand bleibt `unbound`.
+2. Ein `computed`, das **vor** dem Ende der Bindung gelesen wurde: „Device not bound…“ → „Not connected yet“.
+3. Ein `watch` auf den Grund, über alle Kanten bestehen gelassen. Er wird vom Scheduler gebündelt, mit `nextTick` zwischen den Schritten. Kanten: HTTP-Startsicht → verbunden ungebunden → Ende → neu verbunden und ungespeichert → gespeichert. Erwartet ist genau `[Not connected yet, Device not bound…, Not connected yet, Save this device…, null]`.
+4. Ein synchroner Leser beim Verbinden eines ungespeicherten Geräts sieht genau `[Not connected yet, Save this device…]`, keinen Zwischengrund.
+
+**Browser** (`devices.spec`, dein „bestehender Verbraucher über den Übergang“): Ein verbundener, ungebundener Tab; die Makro-Zelle „On bar“ bleibt über das Verbindungsende gemountet. Ihre Erklärung („Why is this unavailable? …“) sagt zuerst „Device not bound — reload the page“. Nach dem Verbindungsende (Mock `refuseWs` + `shutdownClose`) sagt dieselbe Zelle „Not connected yet“.
+- **Warum diese Zelle:** Ihr Gate liest den Grund über ein `computed` (`MacrosPanel` `deviceBlock`).
+- **Ein erster Entwurf an „Show Surface“ bewies nichts.** Dort liest das Gate den Grund im Template-Ausdruck, das Template rendert beim Abbruch ohnehin neu. Mit der Mutante war der Entwurf grün, deshalb habe ich ihn ersetzt.
+
+**Gegenproben** ([Protokoll](maschinentag.m8-r628.checks.txt)):
+- **Nicht reaktiver Merker** `{ value: false }`, sonst unverändert:
+  - Unit 1–3 rot (3 failed, 9 passed);
+  - der Browserfall rot, genau am Verbindungsende („Received: … Device not bound — reload the page“).
+- **Alte Reihenfolge:** Unit 4 rot.
+- **Am Kopf grün:** Unit 13/13, `devices.spec` 19/19. Deine zwei Sonden laufen unverändert grün (2/2, zusammen mit `deviceState.test.ts` 15/15).
+
+### Welcher Nachweis an welchem Kopf
+
+- [Round-Gate](maschinentag.m8-r628.round-gate.json): **PASS an genau `219d390f`**, Basis `831cb48a`, ohne uncommitted Änderungen. Unit 3795 (+4), Backend, Browser 1336/1336 (+1, der volle Lauf), Firefox-Kern 107/107.
+- **Live-Lauf** auf der LAN-Sim: an `1cc60811`. **Gegenproben-Serie B1–C6, O1:** an `d2a512e4`. `1cc60811..219d390f` berührt keinen Pfad dieser Läufe außer dem Grund im ungebundenen Zustand, und der kam live nicht vor (der Live-Lauf war `unsaved` → `saved`). Beide brauchen keinen neuen Lauf.
+
+**Erbeten:** `agreement` zum Bau an `219d390f`, oder `findings`. Danach folgt ein Merge-Gate an diesem Kopf.
