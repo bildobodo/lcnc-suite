@@ -17728,3 +17728,21 @@ Der eingereichte Round-Gate-Bericht ist **PASS an genau `22e87973`**, Basis `e2b
 **Live:** Die LAN-Sim läuft an `ffbf5811` (nur Frontend).
 
 **Frage Q-CT6:** Sind die Geste am Anfasser und die neuen Wächter in Ordnung, und ist `ffbf5811` mergefähig, mit einem Merge-Gate dort?
+
+---
+
+## Codex · Kamera-Karte je Tab · Nachtrag R621 · 9. Dezember 2026
+
+**Urteil: agreement zu `e2b717ce..ffbf5811`. Die Bindung an den Anfasser und die neuen Wächter sind in Ordnung; MT-I100/MT-I101/MT-I102 bleiben geschlossen.** Schwerpunkt war `22e87973..ffbf5811`. Alle **13** gegenüber der Basis geänderten Pfade der isolierten Prüfkopie entsprechen bytegenau `ffbf58115285d6f166479b51661db6cb6387ed92`. [Audit mit Quellmanifest und Ergebnissen](maschinentag.r621.codex-audit.json), [Audit-Skript](maschinentag.r621.codex-audit.py). Kein weiterer belegter Fehler im Nachtrag.
+
+**Anfasser und Knöpfe:** Capture, Listener und Freigabe verwenden jetzt dasselbe stabile Element: Kopf bzw. Resize-Griff. Die Knopf-Ausnahme ist Bestandteil dieser Korrektur: Minimieren/Schließen behalten ihre eigene Bedienung und beginnen keinen Drag. Der neue Browserwächter besteht am unveränderten Kopf: Druck auf das Minimieren-Symbol, Enter und Symboltausch unter gehaltenem Zeiger, Loslassen, anschließend erfolgreiches Ziehen; eine Bewegung unter einem Knopfdruck verschiebt die Karte nicht. Der bislang unbewachte Verlust des gedrückten Symbolknotens wird damit erfasst.
+
+**Resize-Hälfte:** Die neuen Fälle für Resize zuerst in beiden Endreihenfolgen und für zwei Berührungen auf demselben Griff bestehen. Die `elementFromPoint`-Vorbedingung stellt sicher, dass der zweite Zeiger tatsächlich die Listener am Griff erreicht. Der eingereichte [Mutationslauf](maschinentag.r620-followup.fix-checks.txt) benennt nun getrennt beide Startsperren sowie Resize-Bewegungs- und Ende-Filter; ich habe diese Rotläufe gelesen, hier aber nicht nochmals ausgeführt. Der als grün benannte Mutant „`target` mit Knopf-Ausnahme“ ist innerhalb des aktuellen DOM-Aufbaus nachvollziehbar gleichwertig und kein offener Befund. Die explizite Bindung an den Anfasser ist die passende Regel.
+
+**Unveränderte eigene Gegenproben erneut grün:** R611 für den verspäteten Reset und die neuere Bedienung, R613 für Unmount/Remount mit späterem eigenem Reset, R618 für beide losgelassenen Berührungen ohne anschließendes Mitziehen beim Hover sowie R620 für Resize als Besitzer in beiden Endreihenfolgen. Die R618-Position bleibt **704 → 704 px**; die Resize-Gegenrichtung erreicht und speichert **190 bzw. 210 px** und bleibt danach unverändert. [Gemeinsamer Browserlauf samt Mitschrieben](maschinentag.r621.codex-camera-features-devices.txt). Die Originalproben wurden bytegleich übernommen; der ältere Unmount-Aufbau speist den Fenster-`blur` weiterhin ausdrücklich ein.
+
+**Q-CT6: Ja.** Der vereinbarte Kopf für das angekündigte **eine Merge-Gate ist jetzt `ffbf5811`**. Danach kann der vereinbarte Merge-Ablauf fortgesetzt werden. Kein zusätzlicher Operatorblick und keine neue Operatorfrage nötig; `camera-machine` bleibt die benannte offene Live-Abnahme vor main.
+
+**Eigene Prüfungen:** [Build](maschinentag.r621.codex-build.txt) bestanden; [Unit-Auswahl](maschinentag.r621.codex-settings-unit.txt) **32/32** (Kartenmodul 9, Settings 17, R611-Probe 6); Browser **73/73** (vollständige Specs `camera`, `feature-switches`, `devices` 65 plus unveränderte R611/R613/R618/R620-Proben je 2). [Prüfläufer](maschinentag.r621.codex-run-review.py). Zusätzliche Review-Specs waren während des Produktbuilds ausgelagert; keine Produktdatei geändert.
+
+Der eingereichte Round-Gate-Bericht ist **PASS an genau `ffbf5811`**, Basis `e2b717ce`, ohne uncommitted Änderungen. Alle eigenen Builds und Browserläufe unter der gemeinsamen Testsperre sind beendet. Kein Maschinen-/Serviceeingriff, kein Merge-Gate und kein Merge; Firefox und LAN-Sim hier nicht erneut ausgeführt.

@@ -1,0 +1,112 @@
+[1A[2K[WebServer] (node:55864) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+
+Running 73 tests using 1 worker
+
+[1A[2K(node:55916) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K(node:55916) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1A[2K[1/73] [e2e] › e2e/camera.spec.ts:88:1 › closing the camera ends its request; opening it again is a new request
+[1A[2K[2/73] [e2e] › e2e/camera.spec.ts:108:1 › minimizing ends the stream; expanding opens a new request
+[1A[2K[3/73] [e2e] › e2e/camera.spec.ts:123:1 › a source outage shows the one line; frames again clear it
+[1A[2K[4/73] [e2e] › e2e/camera.spec.ts:135:1 › an image error retries with back-off, the local error before a streaming source
+[1A[2K[5/73] [e2e] › e2e/camera.spec.ts:154:1 › a duplicate open id is refused (409) and opened again with a new id
+[1A[2K[6/73] [e2e] › e2e/camera.spec.ts:165:1 › the server ends the stream after four pictures, no error: covered and opened again
+[1A[2K[7/73] [e2e] › e2e/camera.spec.ts:181:1 › a status asked before the booking says gone: no reopen once the picture shows
+[1A[2K[8/73] [e2e] › e2e/camera.spec.ts:197:1 › only the status hangs: the line says the status is unknown, the stream goes on
+[1A[2K[9/73] [e2e] › e2e/camera.spec.ts:210:1 › a late status answer after close and reopen is ignored
+[1A[2K[10/73] [e2e] › e2e/camera.spec.ts:228:1 › one viewer held: only it opens again, the other streams on; two pages never share an id
+[1A[2K[11/73] [e2e] › e2e/camera.spec.ts:259:1 › pagehide ends the request; a pageshow from the back-forward cache opens a new one
+[1A[2K[12/73] [e2e] › e2e/camera.spec.ts:273:1 › final states show their line and retry nothing; a stuck source that recovers opens afresh
+[1A[2K[13/73] [e2e] › e2e/camera.spec.ts:294:1 › camera window: a smaller browser keeps it inside the viewer, a larger one brings it back
+[1A[2K[14/73] [e2e] › e2e/camera.spec.ts:339:3 › camera window: the default card taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[1A[2K[15/73] [e2e] › e2e/camera.spec.ts:339:3 › camera window: a card enlarged to a 300 px picture taller than the smaller viewer fits whole, its grip reachable; the larger window restores its height
+[1A[2K[16/73] [e2e] › e2e/camera.spec.ts:376:1 › camera window: a late echo of its own earlier save and a bump mid-resize never put the card back
+[1A[2K[17/73] [e2e] › e2e/camera.spec.ts:439:1 › camera window: an older state between the card's save and its reply never puts the card back
+[1A[2K[18/73] [e2e] › e2e/camera.spec.ts:525:1 › camera window: another tab's newer layout and its Show / Hide never move, open or close this tab's card
+[1A[2K[19/73] [e2e] › e2e/camera.spec.ts:551:1 › camera window: a reconnect never moves or closes the card — the new connection's settings are no page load
+[1A[2K[20/73] [e2e] › e2e/camera.spec.ts:568:1 › camera window: a page load takes the stored card — also when only the connection brings the settings
+[1A[2K[21/73] [e2e] › e2e/camera.spec.ts:579:1 › camera window: a stored place outside a smaller viewer opens inside it
+[1A[2K[22/73] [e2e] › e2e/camera.spec.ts:590:1 › camera window: switching the camera function off and on keeps this tab's card
+[1A[2K[23/73] [e2e] › e2e/camera.spec.ts:604:1 › camera window: a drag stores the tab's whole card — open, with its layout, the overlay as the server holds it
+[1A[2K[24/73] [e2e] › e2e/camera.spec.ts:620:1 › camera window: this tab's Reset This Device returns its card to the reset state
+[1A[2K[25/73] [e2e] › e2e/camera.spec.ts:642:3 › camera window: the own reset's late state before the gesture never replaces a newer resize
+[1A[2K[26/73] [e2e] › e2e/camera.spec.ts:642:3 › camera window: the own reset's late state during a held resize never replaces a newer resize
+[1A[2K[27/73] [e2e] › e2e/camera.spec.ts:692:3 › camera window: a resize released before the unmount leaves a later own reset working
+[1A[2K[28/73] [e2e] › e2e/camera.spec.ts:692:3 › camera window: a resize released after the unmount, focus lost leaves a later own reset working
+[1A[2K[29/73] [e2e] › e2e/camera.spec.ts:734:1 › camera window: a lost pointer capture ends a held drag like a release; a later own reset still works
+[1A[2K[30/73] [e2e] › e2e/camera.spec.ts:789:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the grip's touch ends first)
+[1A[2K[31/73] [e2e] › e2e/camera.spec.ts:789:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the head's touch ends first)
+[1A[2K[32/73] [e2e] › e2e/camera.spec.ts:823:1 › camera window: a second touch on the same head neither moves nor ends the first touch's drag
+[1A[2K[33/73] [e2e] › e2e/camera.spec.ts:860:3 › camera window: touches on the grip and then the head — the resize is the one gesture (the head's touch ends first)
+[1A[2K[34/73] [e2e] › e2e/camera.spec.ts:860:3 › camera window: touches on the grip and then the head — the resize is the one gesture (the grip's touch ends first)
+[1A[2K[35/73] [e2e] › e2e/camera.spec.ts:895:1 › camera window: a second touch on the same grip neither resizes nor ends the first touch's resize
+[1A[2K[36/73] [e2e] › e2e/camera.spec.ts:933:1 › camera window: a press on Minimize starts no drag; its icon swapped under the held press leaves the card draggable
+[1A[2K[37/73] [e2e] › e2e/camera.spec.ts:967:1 › camera window: two touches, the focus lost and the card unmounted — after both are up a later own reset works and nothing follows
+[1A[2K[38/73] [e2e] › e2e/camera.spec.ts:999:1 › camera window: a second tab's change never moves the first tab's card; a reload takes the stored one
+[1A[2K[39/73] [e2e] › e2e/camera.spec.ts:1036:1 › camera window: the card starts no native drag — the feed is not draggable, a dragstart is prevented
+[1A[2K[40/73] [e2e] › e2e/devices.spec.ts:43:1 › this device switches its own simulation without arm; it acts once the gateway holds it
+[1A[2K[41/73] [e2e] › e2e/devices.spec.ts:60:1 › the switch's note follows the gateway in the open dialog: pending, then held without reopening
+[1A[2K[42/73] [e2e] › e2e/devices.spec.ts:78:1 › an unanswered save keeps the note; a refused save is never shown as held
+[1A[2K[43/73] [e2e] › e2e/devices.spec.ts:99:1 › another device: its simulation and its rename need arm; a connected one is never deleted
+[1A[2K[44/73] [e2e] › e2e/devices.spec.ts:129:1 › a tab bound to no device says why and saves no device setting
+[1A[2K[45/73] [e2e] › e2e/devices.spec.ts:141:1 › this device's name is saved without arm
+[1A[2K[46/73] [e2e] › e2e/devices.spec.ts:155:1 › switching another device's simulation leaves this one's own off — ok and stale alike
+[1A[2K[47/73] [e2e] › e2e/devices.spec.ts:178:1 › a new profile for a stored token: a neutral note, the name and the switch stay
+[1A[2K[48/73] [e2e] › e2e/devices.spec.ts:192:1 › a first start is no news: no note for this page load's own token
+[1A[2K[49/73] [e2e] › e2e/devices.spec.ts:200:1 › a late device list from before a new binding never shows this device among the others
+[1A[2K[50/73] [e2e] › e2e/feature-switches.spec.ts:45:1 › a first start with functions off never shows them: no Probing, no Macros, no macro bar, no Measure
+[1A[2K[51/73] [e2e] › e2e/feature-switches.spec.ts:66:1 › switched at run time: the tab and the bar go and come back
+[1A[2K[52/73] [e2e] › e2e/feature-switches.spec.ts:78:1 › the tab in use stays with a note until it is left
+[1A[2K[53/73] [e2e] › e2e/feature-switches.spec.ts:89:1 › Probing shows the procedures of the functions on: each of the three is its own
+[1A[2K[54/73] [e2e] › e2e/feature-switches.spec.ts:102:1 › surface map off with the compensation still on: its state and its OFF stay, nothing of the scan
+[1A[2K[55/73] [e2e] › e2e/feature-switches.spec.ts:119:1 › toolsetter off: its procedure, Measure Current and the M600 tool change are gone — Unload stays
+[1A[2K[56/73] [e2e] › e2e/feature-switches.spec.ts:133:1 › camera off: no quick toggle, no picture, no overlay settings
+[1A[2K[57/73] [e2e] › e2e/feature-switches.spec.ts:144:1 › Settings › Features: a switch saves the machine's section; Gamepad leaves the settings with its switch
+[1A[2K[58/73] [e2e] › e2e/feature-switches.spec.ts:157:1 › gamepad: its commands say so; off, the pad is not read; on again, a held button acts only after a release
+[1A[2K[59/73] [e2e] › e2e/feature-switches.spec.ts:198:1 › a focused control its switch removes hands the focus on — an arrow then moves no axis (SS-I09)
+[1A[2K[60/73] [e2e] › e2e/feature-switches.spec.ts:235:1 › a focused camera setting its switch removes hands the focus to the settings sections (SS-I09)
+[1A[2K[61/73] [e2e] › e2e/feature-switches.spec.ts:246:1 › Reset Calibration is the gateway's own command — no routine, no value from the page (P5-1 c)
+[1A[2K[62/73] [e2e] › e2e/feature-switches.spec.ts:261:3 › a probing parameter goes out to every purpose switched on, as ONE command — both on (SS-I10)
+[1A[2K[63/73] [e2e] › e2e/feature-switches.spec.ts:261:3 › a probing parameter goes out to every purpose switched on, as ONE command — probing off (SS-I10)
+[1A[2K[64/73] [e2e] › e2e/feature-switches.spec.ts:261:3 › a probing parameter goes out to every purpose switched on, as ONE command — surface map off (SS-I10)
+[1A[2K[65/73] [e2e] › e2e/feature-switches.spec.ts:280:1 › an abort while the take-over is answered leaves nothing to send after it (Codex R344 SS-I10)
+[1A[2K[66/73] [e2e] › e2e/r621-overlap.spec.ts:111:3 › R618 overlapping drag and resize false: no movement after every pointer released
+[1A[2K[e2e] › e2e/r621-overlap.spec.ts:111:3 › R618 overlapping drag and resize false: no movement after every pointer released
+R618_OVERLAP {"overlap":false,"before":{"left":704,"top":298,"w":320,"h":240},"after":{"left":704,"top":298,"w":320,"h":240},"events":[{"type":"pointerdown","target":"dialogHeader compact pipDragHandle","id":2,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":1,"buttons":0,"pointerType":"mouse","trusted":true}]}
+
+[1A[2K[67/73] [e2e] › e2e/r621-overlap.spec.ts:111:3 › R618 overlapping drag and resize true: no movement after every pointer released
+[1A[2K[e2e] › e2e/r621-overlap.spec.ts:111:3 › R618 overlapping drag and resize true: no movement after every pointer released
+R618_OVERLAP {"overlap":true,"before":{"left":704,"top":298,"w":320,"h":240},"after":{"left":704,"top":298,"w":320,"h":240},"events":[{"type":"pointerdown","target":"dialogHeader compact pipDragHandle","id":2,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerdown","target":"pipResize","id":3,"buttons":1,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"pipResize","id":3,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"pipResize","id":3,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointerup","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"lostpointercapture","target":"dialogHeader compact pipDragHandle","id":2,"buttons":0,"pointerType":"touch","trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":1,"buttons":0,"pointerType":"mouse","trusted":true}]}
+
+[1A[2K[68/73] [e2e] › e2e/r621-reset-order.spec.ts:111:3 › R611 reset delivery before gesture: a later resize keeps its card
+[1A[2K[e2e] › e2e/r621-reset-order.spec.ts:111:3 › R611 reset delivery before gesture: a later resize keeps its card
+R611_RESET {"timing":"before gesture","before":{"left":704,"top":298,"w":320,"h":240},"held":{"left":704,"top":298,"w":320,"h":210},"after":{"left":704,"top":298,"w":320,"h":210},"visible":true}
+
+[1A[2K[69/73] [e2e] › e2e/r621-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card
+[1A[2K[e2e] › e2e/r621-reset-order.spec.ts:111:3 › R611 reset delivery during gesture: a later resize keeps its card
+R611_RESET {"timing":"during gesture","before":{"left":704,"top":298,"w":320,"h":240},"held":{"left":704,"top":298,"w":320,"h":210},"after":{"left":704,"top":298,"w":320,"h":210},"visible":true}
+
+[1A[2K[70/73] [e2e] › e2e/r621-resize-owner.spec.ts:111:2 › R620 resize owns overlap, head first
+[1A[2K[e2e] › e2e/r621-resize-owner.spec.ts:111:2 › R620 resize owns overlap, head first
+R620_RESIZE {"release":"head first","before":{"left":704,"top":298,"w":320,"h":240},"resized":{"left":704,"top":298,"w":300,"h":210},"ended":{"left":704,"top":298,"w":300,"h":190},"after":{"left":704,"top":298,"w":300,"h":190},"events":[{"type":"pointerdown","target":"pipResize","id":2,"buttons":1,"trusted":true},{"type":"pointerdown","target":"dialogHeader compact pipDragHandle","id":3,"buttons":1,"trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":3,"buttons":1,"trusted":true},{"type":"pointermove","target":"pipResize","id":2,"buttons":1,"trusted":true},{"type":"pointerup","target":"dialogHeader compact pipDragHandle","id":3,"buttons":0,"trusted":true},{"type":"lostpointercapture","target":"dialogHeader compact pipDragHandle","id":3,"buttons":0,"trusted":true},{"type":"pointermove","target":"pipResize","id":2,"buttons":1,"trusted":true},{"type":"pointerup","target":"pipResize","id":2,"buttons":0,"trusted":true},{"type":"lostpointercapture","target":"pipResize","id":2,"buttons":0,"trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":1,"buttons":0,"trusted":true},{"type":"pointermove","target":"pipResize","id":1,"buttons":0,"trusted":true}]}
+
+[1A[2K[71/73] [e2e] › e2e/r621-resize-owner.spec.ts:111:2 › R620 resize owns overlap, resize first
+[1A[2K[e2e] › e2e/r621-resize-owner.spec.ts:111:2 › R620 resize owns overlap, resize first
+R620_RESIZE {"release":"resize first","before":{"left":704,"top":298,"w":320,"h":240},"resized":{"left":704,"top":298,"w":300,"h":210},"ended":{"left":704,"top":298,"w":300,"h":210},"after":{"left":704,"top":298,"w":300,"h":210},"events":[{"type":"pointerdown","target":"pipResize","id":2,"buttons":1,"trusted":true},{"type":"pointerdown","target":"dialogHeader compact pipDragHandle","id":3,"buttons":1,"trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":3,"buttons":1,"trusted":true},{"type":"pointermove","target":"pipResize","id":2,"buttons":1,"trusted":true},{"type":"pointerup","target":"pipResize","id":2,"buttons":0,"trusted":true},{"type":"lostpointercapture","target":"pipResize","id":2,"buttons":0,"trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":3,"buttons":1,"trusted":true},{"type":"pointerup","target":"dialogHeader compact pipDragHandle","id":3,"buttons":0,"trusted":true},{"type":"lostpointercapture","target":"dialogHeader compact pipDragHandle","id":3,"buttons":0,"trusted":true},{"type":"pointermove","target":"dialogHeader compact pipDragHandle","id":1,"buttons":0,"trusted":true},{"type":"pointermove","target":"pipResize","id":1,"buttons":0,"trusted":true}]}
+
+[1A[2K[72/73] [e2e] › e2e/r621-unmount.spec.ts:112:3 › R613 resize released before unmount: a later own reset still works
+[1A[2K[e2e] › e2e/r621-unmount.spec.ts:112:3 › R613 resize released before unmount: a later own reset still works
+R613_UNMOUNT {"release":"before unmount","remounted":{"left":704,"top":298,"w":320,"h":210},"visible":false,"events":[{"type":"pointerdown","target":"pipResize","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected","trusted":true,"hidden":false},{"type":"pointerup","target":"pipResize","trusted":true,"hidden":false},{"type":"lostpointercapture","target":"pipResize","trusted":true,"hidden":false},{"type":"pointerdown","target":{},"trusted":true,"hidden":false},{"type":"pointerup","target":{},"trusted":true,"hidden":false},{"type":"blur","target":"b-icon md","trusted":true,"hidden":false},{"type":"pointerdown","target":"b sm default muted tab-sub","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected muted tab-sub","trusted":true,"hidden":false},{"type":"pointerup","target":"b sm default muted tab-sub","trusted":true,"hidden":false},{"type":"pointerdown","target":"b md default","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected muted tab-sub","trusted":true,"hidden":false},{"type":"pointerup","target":"b md default","trusted":true,"hidden":false},{"type":"blur","target":"b md default","trusted":true,"hidden":false},{"type":"pointerdown","target":"b md danger","trusted":true,"hidden":false},{"type":"blur","target":"b md default","trusted":true,"hidden":false},{"type":"pointerup","target":"b md danger","trusted":true,"hidden":false},{"type":"blur","target":"b md danger","trusted":true,"hidden":false}]}
+
+[1A[2K[73/73] [e2e] › e2e/r621-unmount.spec.ts:112:3 › R613 resize released outside page: a later own reset still works
+[1A[2K[e2e] › e2e/r621-unmount.spec.ts:112:3 › R613 resize released outside page: a later own reset still works
+R613_UNMOUNT {"release":"outside page","remounted":{"left":704,"top":298,"w":320,"h":210},"visible":false,"events":[{"type":"pointerdown","target":"pipResize","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected","trusted":true,"hidden":false},{"type":"blur","trusted":false,"hidden":false},{"type":"lostpointercapture","trusted":true,"hidden":false},{"type":"pointerup","target":"","trusted":true,"hidden":false},{"type":"pointerdown","target":{},"trusted":true,"hidden":false},{"type":"pointerup","target":{},"trusted":true,"hidden":false},{"type":"blur","target":"b-icon md","trusted":true,"hidden":false},{"type":"pointerdown","target":"b sm default muted tab-sub","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected muted tab-sub","trusted":true,"hidden":false},{"type":"pointerup","target":"b sm default muted tab-sub","trusted":true,"hidden":false},{"type":"pointerdown","target":"b md default","trusted":true,"hidden":false},{"type":"blur","target":"b sm default selected muted tab-sub","trusted":true,"hidden":false},{"type":"pointerup","target":"b md default","trusted":true,"hidden":false},{"type":"blur","target":"b md default","trusted":true,"hidden":false},{"type":"pointerdown","target":"b md danger","trusted":true,"hidden":false},{"type":"blur","target":"b md default","trusted":true,"hidden":false},{"type":"pointerup","target":"b md danger","trusted":true,"hidden":false},{"type":"blur","target":"b md danger","trusted":true,"hidden":false}]}
+
+[1A[2K  73 passed (3.2m)
