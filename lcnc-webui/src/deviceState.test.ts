@@ -122,6 +122,15 @@ describe("the reason follows the connection while the state stays unbound (R628)
     expect(seen).toEqual([DEVICE_NOT_CONNECTED_REASON, DEVICE_NOT_BOUND_REASON, DEVICE_NOT_CONNECTED_REASON,
                           DEVICE_UNSAVED_REASON, null]);
   });
+
+  it("even a synchronous reader sees no passing Device not bound on the connect of an unsaved device", () => {
+    initServerDefaults({}, true, {}, { id: null, name: "" });
+    const seen: (string | null)[] = [];
+    const stop = watch(() => deviceSettingsBlock(), (v) => { seen.push(v); }, { immediate: true, flush: "sync" });
+    updateServerCache({}, {}, { id: null, name: "", unsaved: true, address: null });
+    stop();
+    expect(seen).toEqual([DEVICE_NOT_CONNECTED_REASON, DEVICE_UNSAVED_REASON]);
+  });
 });
 
 describe("the device-section save block names the state's reason", () => {

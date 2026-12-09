@@ -321,8 +321,11 @@ export function initServerDefaults(data: Record<string, any>, fetchOk: boolean,
  * this to a merge — a merge would resurrect a section the operator deleted.
  */
 export function updateServerCache(data: Record<string, any>, revs?: unknown, device?: unknown): void {
-  _deviceFromConnection.value = true;     // before the device part: deviceState's readers see both together
   takeServerMeta(revs, device);
+  // after the device part (a ref since R628): a synchronous reader never sees
+  // "Device not bound" for an instant on the connect of a saved or an unsaved
+  // device; batched readers (computed, templates) see both together anyway
+  _deviceFromConnection.value = true;
   _cache = { ...data };
   _confirmed = { ...data };
   for (const [key, d] of _drafts) {
