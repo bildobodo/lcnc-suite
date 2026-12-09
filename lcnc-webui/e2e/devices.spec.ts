@@ -272,7 +272,8 @@ test("a second tab of the browser is bound by the save — without a reload", as
   await expect(own(settings2), "the sibling tab is saved too").toHaveAttribute("data-device-state", "saved");
   await expect(own(settings2)).toContainText("Bench");
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "device_save").length, { message: "ONE save" }).toBe(1);
-  await second.close();
+  // the second page goes with its context: closed on its own it sends its
+  // page-hide telemetry without the HTTP record's id (browser-replay)
 });
 
 test("unsaved: Show Surface and the macro bar's cells are greyed — Run and Edit stay", async ({ page }) => {
