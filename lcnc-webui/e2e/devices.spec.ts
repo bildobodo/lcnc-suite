@@ -276,6 +276,28 @@ test("a second tab of the browser is bound by the save — without a reload", as
   // page-hide telemetry without the HTTP record's id (browser-replay)
 });
 
+// Codex R628 MT-I103: the state stays `unbound` across the connection's end
+// — a control kept MOUNTED across it explains with the reason of now, not
+// the one it first read. The Macros tab's cells read the reason through a
+// COMPUTED (MacrosPanel `deviceBlock`): the reader a non-reactive flag left
+// stale (a template expression re-renders on the drop anyway).
+test("a control kept across the connection's end: Device not bound, then Not connected yet", async ({ page }) => {
+  const folder = new Folder();
+  await serve(page, folder);
+  await ready(page, { macroBar: { bar: ["park"] } }, { id: null, name: "" });   // connected, its own view names no profile
+  await page.locator(".sidePane").getByRole("tab", { name: "Macros", exact: true }).click();
+  const park = page.locator('[data-macro-row="park"]');
+  await expect(park.getByRole("checkbox")).toBeDisabled();
+  // the control's explanation: its accessible name carries the reason it would show
+  const why = park.getByRole("button").filter({ has: page.getByRole("checkbox") });
+  await expect(why).toHaveAttribute("aria-label", `Why is this unavailable? ${NOT_BOUND_REASON}`);
+  // the connection ends and stays down: the same control, the reason of now
+  await ctl({ op: "refuseWs", on: true });
+  await ctl({ op: "shutdownClose" });
+  await expect(why).toHaveAttribute("aria-label", "Why is this unavailable? Not connected yet");
+  await ctl({ op: "refuseWs", on: false });
+});
+
 test("unsaved: Show Surface and the macro bar's cells are greyed — Run and Edit stay", async ({ page }) => {
   const folder = new Folder();
   await serve(page, folder);
