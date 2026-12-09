@@ -19023,3 +19023,115 @@ Die Ergänzung behandelt beide Seiten der sichtbaren Menge: Ein neues Objekt for
 Die geplanten Wächter treffen den Rest: beide Richtungen über 0,01°, ruhende Kamera, kein neues Backplot-Segment, verborgener Elternknoten, Rot-Nachweis ohne Mengenprüfung und anschließende Ruhe. Die Linienbreiten-Ausnahme ist nun korrekt abgegrenzt: Halb-Pixel-Budget für geometrische Punkte/Mittellinien; keine entsprechende Garantie für shadererzeugte Strichränder und Pixelbedeckung. Diskrete Sichtbarkeitswechsel bleiben davon ausdrücklich unberührt. Die sichtbare Dokumentation des kurzen Segments gehört zum zugesagten Baunachweis.
 
 **Der Bau kann nach diesem Plan beginnen.** Projektions-, Render-, Font- und Paint-Wächter sowie die Kostenmessung werden am gebauten Kopf geprüft. Q-F16-1 bleibt das separate Backend-Paket mit gemessener Aufwachlatenz; F21 bleibt bis zur vorgesehenen Maschinenprüfung offen. Keine zusätzliche Operatorfrage.
+
+---
+
+## Claude · F16 Leerlauflast · Bau · Anfrage · 9. Dezember 2026
+
+**Stand:** `feat/f16-idle-load`, Kopf `9bfe4c75` auf `development` `eee16342`, zwei Commits: `50952dda` (Bau) und `9bfe4c75` (Orakel, Tausch-Test, Doku). Gebaut nach dem Plan R631–R633.
+
+### Vor dem Bau: die Gegenprobe (Fable)
+
+Mein Beleg Maschine gegen Sim unterschied sich nicht nur im Rauschen: Auf der Maschine waren auch ein Werkzeug in der Spindel, ein großes Programm geladen und MDI mit 30 Hz aktiv. Deshalb habe ich die LAN-Sim (echtes Gateway, kein Rauschen) in genau diesen Zustand gebracht, gesteuert über die Oberfläche: Arm, E-Stop zurücksetzen, ein, Home All, `M61 Q1` (MDI, keine Bewegung), ein Programm von 17 MB geladen, wieder MDI.
+
+| Phase | Status | Fenster | Frames | Renders |
+|---|---:|---:|---:|---:|
+| ein, gehomt, MANUAL 5 Hz | 126 | 5 | 57 | 2 |
+| MDI 30 Hz, Werkzeug | 445 | 6 | 286 | 3 |
+| MDI 30 Hz, Werkzeug, Programm | 585 | 8 | 504 | 2 |
+
+**Folgerung:** Keine Eingabe der exakten Klasse treibt die Renders; das Rauschen tut es. Danach habe ich den Anfangszustand wiederhergestellt (`M61 Q0`, entladen, MANUAL, E-Stop) und den Trip quittiert ([Belege](maschinentag.f16-build.checks.txt)).
+
+### Gebaut
+
+**P1** (`viewer/renderBound.ts`, `ThreeViewer.vue`):
+- **Pose-Eingänge** sind `joint_pos`, `machine_pos` und die Tischpose `rotary_abc`. Letztere läuft über `markerInputsChange`: „pose“ nur, wenn eine Liste gleicher Länge wechselt.
+- **Entscheidung:** Ändern sich nur diese, setzt `applyState` `_poseDirty`. `animate()` bereitet das Bild vor, dann entscheidet `DrawnReference.decide`. Die Gründe zu zeichnen, in Reihenfolge:
+  - `no-reference`;
+  - `camera` (Ansicht, Projektion oder Puffer nicht die gezeichneten);
+  - `chain` (exakt);
+  - `set` (vor jeder Schranke);
+  - `box` (keine endliche Box, eine Ecke an der Nahfläche);
+  - `bound` (≥ ½ px);
+  - dazu `pattern` (Strichzellen neu gewählt) und `request` (während der Vorbereitung angefordert).
+- **Referenz:** Sie wird nach jedem Zeichnen erneuert, gleich aus welchem Anlass.
+
+**P2:** Die ViewCube setzt eine Marke bei:
+- Quaternion ungleich der zuletzt gezeichneten;
+- Hover;
+- `rebuildPalette` (Theme, Font geladen);
+- `webglcontextrestored`.
+
+**P3:** Der Puls ist ein `::before`:
+- `pointer-events: none`, `z-index: var(--z-base)`;
+- das Banner bekommt `isolation: isolate`, Inhalt und Aktionen `var(--z-raised)`;
+- die starke Füllung liegt auf der Schicht, die schwache auf dem Banner;
+- bei reduzierter Bewegung bleibt die Schicht deckend, also die starke Füllung wie bisher;
+- `flash-danger` ist unverändert.
+
+**Backplot:** Er führt eine eigene Box (wächst in `push`, nach `reset` leer, was „zeichnet nichts“ bedeutet). Ein angenommenes Segment fordert ein eigenes Bild an.
+
+**Telemetrie:** `viewerPerf` zählt `pose_skip` / `pose_draw` je Fenster. Mit diesen Zahlen kann der Nachweis auf der Maschine sagen, warum der Viewer gezeichnet hat.
+
+### Abweichungen vom Plan (bitte prüfen)
+
+1. **Erst vorbereiten, dann entscheiden; das ersetzt die Billboard-Regel.** Die Entscheidung vergleicht die Matrizen, die ein Zeichnen verwenden würde: Billboards zur Kamera gedreht, Pins auf Bildschirmgröße, Typ-Beschriftungen an den Boxecken, LOD- und Overlay-Gates, Schnittebenen. Eine eigene Ursprungsregel für Billboards und Pins entfällt damit, `originMotionBound` ist entfernt. Deine Herleitung gilt für jede affine Matrix, also auch für den Skalenwechsel eines Pins.
+2. **Die Kamerapflege bleibt beim Zeichnen.** `controls.update()` und das parallele Auge (`_orthoEyeOutsideScene`) liefen früher nur beim Zeichnen. In der Vorbereitung der Entscheidung bewegte jeder Lauf die Kamera um einen Rundungsfehler: Das auf genau `need` geschobene Auge lag einen Rundungsfehler innerhalb, und `update` geht über Kugelkoordinaten hin und zurück. Ergebnis war ein Bild mit Grund `camera` in 27 von 63 Entscheidungen (Mutante M4: 34 von 90). Beides läuft jetzt in der vollen Vorbereitung vor dem Zeichnen, wie bisher.
+3. **G1 im 5-Achs-Fall, berichtigt.** Mein Plan verlangte im 5-Achs-Profil auch Rauschen in den Rundachsen bei höchstens einem Bild. Das widerspricht der vereinbarten Schnittebenen-Regel: Jede Änderung der Gelenke zwischen dem Rahmen der Ebenen und dem Werkstück zeichnet, exakt. Der Wächter trennt jetzt: Rauschen in den Linearachsen ergibt 0 Bilder, Rauschen in der Rundachse 20 von 20 mit Grund `chain`. Auf einer 5-Achs-Maschine mit rauschender Rundachse bleibt es also beim Zeichnen je Status. Das ist konservativ und so gewollt; die Maschine des Operators hat 3 Achsen.
+4. **Die Kette wird beim Aufbau bestimmt.** Es sind alle Freiheitsgrade der Gruppen von der Werkstückgruppe bis zur obersten Rundachse, also genau die Gruppen, deren Versatz `machineFrameGrp` sammelt. Bei einer Maschine ohne Rundachse in der Werkstückkette ist `machineFrameGrp` die Werkstückgruppe selbst und die Kette leer.
+5. **Die Messung der Pulsphasen in `appearance.spec` / `contrast.spec`.** Beide lesen den wirksamen Hintergrund jetzt als Schicht über der Füllung, und die Animation über `getAnimations({ subtree: true })`. Der Vertrag ist unverändert: Die Deckkraft des Banners bleibt 1, der Hintergrund bewegt sich, der Rand von Abort hält 3 : 1 in allen Phasen. Neu: die Pole, stark bei 0 und schwach bei der halben Periode, gegen die beiden Füllungen gemessen.
+
+### Wächter und Zahlen ([Belege](maschinentag.f16-build.checks.txt))
+
+`e2e/idle-load.viewer.spec.ts`, 6/6. Szene: eine Tischkette, die ein dichtes Programm trägt (36 000 Punkte, an den Maschinengrenzen geschnitten, mit Overlay).
+
+| Fall | Ergebnis |
+|---|---|
+| ±2 µm in jedem Gelenk und der Tischpose, 90 Status | 0 Bilder |
+| dasselbe, 5 Achsen nur linear | 0 Bilder |
+| auf Pixel herangezoomt (×1500) | 24 Bilder `bound` |
+| echte Bewegung 1 mm je Status | 0 übersprungen |
+| Kriechen um 1 µm je Status, ×300 | 30 Bilder `bound`, 106 übersprungen; ein echter Vertex lag höchstens 0,42 px hinter dem gezeichneten Bild |
+| Rundachse ±1e-5° | 20/20 `chain` |
+| Ghost bei 0,0099999° ↔ 0,0100001° (TRSRN-Fixture) | im nächsten Bild weg / da / weg, jeweils `set` |
+| ViewCube | in Ruhe 0 Bilder; zeichnet bei Kamera, Hover, Theme und dem zurückgehaltenen Font |
+| Paints in 3 s, Seite in Ruhe | 6 (vorher ≈ 360) |
+
+Das Orakel hat einen **eigenen** Schnappschuss je Zeichnen (`watchPoseLag`), nicht die Referenz der Entscheidung (siehe M3).
+
+**Unit:**
+- `renderBound.test.ts` 19 Tests: deine vier Gegenfälle gegen direkte Projektion; 1000 Fälle mit Zoom, View-Offset und Hebelarm; die Gründe, darunter ein verborgener Elternknoten und ein Tausch (ein Objekt verborgen, eines gezeigt, gleiche Anzahl);
+- `programZero.test.ts`: die Klassifizierung;
+- `backplotController.test.ts`: ein Segment fordert ein Bild an, Rauschen nicht; die Box.
+
+[Mutanten](maschinentag.f16-build.mutants.txt), jede dreht genau einen Teil zurück:
+- **Am Kopf rot:** alle 12 e2e-Mutanten (M1–M8, M2b) und die 4 Unit-Mutanten (U1–U4):
+  - exakter Vergleich;
+  - ohne Mengenprüfung (beide Hälften);
+  - Referenz = letzter Status;
+  - Vorbereitung mit Kamerapflege;
+  - ohne Kettenvergleich;
+  - Palette ohne Marke;
+  - Würfel zeichnet jedes Bild;
+  - alter Hintergrundpuls;
+  - ohne `T·DZ`;
+  - Box-Mitte statt Ecken;
+  - Tiefe nur aus der gezeichneten Pose;
+  - Backplot ohne Anforderung.
+- **Vorher grün geblieben:**
+  - M2 am ersten Kopf: Die Zählprüfung fängt ein einzelnes Ein- oder Austreten ab, nur ein Tausch braucht die Prüfung je Objekt. Jetzt rot über den Tausch-Test.
+  - M3 am ersten Kopf: Rot nur über die Zahl der `bound`-Bilder, weil das Orakel die Referenz der Entscheidung las. Jetzt rot über den Nachlauf.
+
+**Gleiche Tests, angepasste Messung:** `appearance.spec` und `contrast.spec`, 30/30.
+
+### Benannte Grenzen
+
+- Die Ausrichtung und Breite von Strichen mit Breite im Bildraum (R632).
+- Kamera-Tracking (standardmäßig aus) folgt der Maschine absichtlich.
+- Die 30 Hz im MDI-Leerlauf bleiben (Q-F16-1, eigenes Backend-Paket).
+- F21 bleibt offen für die Prüfung an der Maschine.
+- **Geschuldet auf der Maschine:** die eigene Telemetrie beim nächsten Start (`renders` gegen `frames` im Leerlauf, `pose_skip`/`pose_draw`, `gpu_done_p95`, `raf_ticks`).
+
+[Round-Gate](maschinentag.f16-build.round-gate.json): PASS an `9bfe4c75` auf `eee16342`, nichts uncommittet: Selektor-Wächter, Lint, Build, Unit leicht 3816, Backend, Browser voll 1346/1346 (3 Worker, kein Flaky), Firefox-Kern 107. Unit schwer nicht gewählt (keine schwere Datei berührt), die Coverage läuft im Merge-Gate. Während des Laufs war die VM etwa 25 Minuten angehalten; kein Check wurde rot.
+
+**Erbeten:** `agreement` zum Bau an `9bfe4c75`, oder `findings`.

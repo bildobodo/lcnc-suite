@@ -1,0 +1,28 @@
+F16 mutants at 50952dda (each undoes one part; its guard must be RED)
+M1 exact compare (the old viewer: every pose change draws): RED s-ta-eba7a--noise-and-real-motion-draw-e2e/test-failed-1.png |   1 failed | Error: decisions were made ({"draws":90,"skip":0,"cube":61,"why":{}})
+M2 no visible-set compare (MT632-01): GREEN   1 passed (4.9s) | 
+M2b no visible-set compare: only the 'left the set' half: RED st-t-9c2a0-wn-the-next-frame-MT632-01--e2e/test-failed-1.png |   1 failed | Error: A 0.0099999°: the ghost goes in the next frame
+M3 reference = the last status, not the last draw: RED w-cr-490ba-half-a-pixel-vertex-oracle--e2e/test-failed-1.png |   1 failed | Error: it drew when the creep became visible ({"draws":14,"skip":136,"cube":3,"why":{}})
+M4 the decision prepares WITH the camera's upkeep: RED s-ta-eba7a--noise-and-real-motion-draw-e2e/test-failed-1.png |   1 failed | Error: the noise drew ({"draws":34,"skip":56,"cube":33,"why":{"camera":34}})
+M5 no chain compare (a rotary between planes and work bounded like the rest): RED s-ta-d5bcc-p-planes-and-the-work-draws-e2e/test-failed-1.png |   1 failed | Error: a rotary change draws by its chain ({"draws":0,"skip":20,"cube":0,"why":{}})
+M6 the cube's palette rebuild asks for no draw (MT631-02): RED iewC-b1e30-heme-and-its-font-each-draw-e2e/test-failed-1.png |   1 failed | Error: the cube draws its labels in the loaded face
+M7 the cube draws every frame (the old tick): RED   1 failed | Error: at rest the cube draws nothing
+M8 the banner pulses its background (the old animation): RED dle--70b02-frame-paint-at-rest-F16-P3--e2e/test-failed-1.png |   2 failed | Error: expect(received).toBe(expected) // Object.is equality / Error: main-frame paints in 3 s at rest
+U1 bound without the T·DZ term: RED × perspective, motion along the view direction too 2ms / × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 1ms
+U2 bound from the box CENTRE's move (no lever arm): RED × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 3ms
+U3 depth from the drawn pose only: RED × perspective, scene centre beside the view axis 3ms / × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 12ms
+U4 the backplot's segment asks for no draw: RED × F16: an accepted segment asks for its own draw and grows the trail's own box; noise below the 0.01 mm step does neither 3ms
+tree after: M CLAUDE.md
+ M docs/architecture/frontend-modules.md
+ M docs/architecture/ui-patterns.md
+ M docs/decisions.md
+ M docs/testing.md
+
+Second run at 9bfe4c75 (after: the lag oracle keeps its own snapshot of every draw; a unit test of a set swap):
+M2 no visible-set compare (MT632-01): RED × one object hidden and another shown in the same change: the count stands, the set does not — it draws 5ms
+M3 reference = the last status, not the last draw: RED w-cr-490ba-half-a-pixel-vertex-oracle--e2e/test-failed-1.png |   1 failed | Error: the largest lag of a real vertex behind the drawn frame (px)
+tree after: clean
+
+Note: M2 at 50952dda stayed green against the ghost guard — the count check catches a single object entering or leaving; only a SWAP (one hidden, one shown) needs the per-object check, now held by renderBound.test.ts (RED at 9bfe4c75). M3 at 50952dda went red only on the 'drew by the bound' count: its vertex oracle read the decision's own reference, which the mutant renews — the oracle now has its own snapshot and M3 is red ON THE LAG at 9bfe4c75.
+
+Note on the first run: its restore (git checkout) also reset uncommitted work in the patched files. That work was applied again and checked again at the same state (unit renderBound 19, the build, idle-load 6/6 with the same numbers as above), then committed as 9bfe4c75. mut.py now refuses a file with uncommitted changes and restores only a file it patched.
