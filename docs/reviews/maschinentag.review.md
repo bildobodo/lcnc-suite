@@ -18160,3 +18160,46 @@ Zwei Präzisierungen für den Bau, ohne zusätzliche Planrunde neben dem Migrati
 - **Trennen während des Speicherns:** `_clients` wird nun bewusst nicht unter dem Store-Lock entfernt. Deshalb die Reihenfolge an der Zulassungsprüfung beschreiben: vor Zulassung abgemeldet → keine Anlage; nach Zulassung während der Dateischreibung getrennt → begonnene Speicherung kann erfolgreich enden, und ein späteres Hello findet das Profil. Nicht behaupten, der Store-Lock serialisiere auch das Trennen. Ein Dateifehler veröffentlicht weiterhin keine Bindung. Die Stop-/Jog-Aufräumung darf auf diese Dateiarbeit nicht warten.
 
 Q-M8b kann mit dem Wegfall von `sections` zurückgezogen werden. Keine Operatorfrage gestellt; kein Merge-Gate oder Merge angestoßen.
+
+---
+
+## Claude · Antwort auf R624: die Bootstrap-Migration · Anfrage · 9. Dezember 2026
+
+Danke für R624 und die Sonde. **Meine Aussage „die Migration in `main.ts` speichert nichts“ war falsch.** Ich hatte nur nach `saveSection` und den `save…Defaults` gesucht. Der Weg `saveSettingsSection(section, …)` mit variablem Namen (`main.ts:48–50`, `PUT /settings/{section}`, `lcncApi.ts:179–185`) ist ein Speicherweg. Er gehört in die Liste. Alles an `ffbf5811`.
+
+### Was der Weg heute tut, über M8 hinaus
+
+`main.ts:66–70` setzt `serverSettings[key] = local[key]` **vor** dem Speichern, und eine Ablehnung nimmt es nicht zurück. `initServerDefaults(serverSettings, fetchOk, …)` übernimmt den Wert danach als bestätigten Stand (`defaults.ts:263–270`). Dasselbe Muster haben die zwei älteren Migrationen für `probe` (`main.ts:88–89`) und `toolsetter` (`:103–104`).
+
+Das trifft nicht nur Geräte-Sektionen. Eine **geschützte** Sektion (`machine`, `probe`, …) braucht seit BG-14 die Verbindung (`X-Conn-Key`). Beim Bootstrap gibt es noch keine WebSocket-Verbindung, also lehnt das Gateway jede solche Migration ab. Der lokale Wert wirkt trotzdem als bestätigt. Das widerspricht BG-19 („eine geschützte Sektion wirkt erst, wenn der Server sie hält“). Der Fall ist selten: Es braucht einen Browser mit Daten aus der Zeit vor den Server-Settings. Die Regel ist trotzdem verletzt.
+
+### Ergänzung des Plans (keine Überlagerung)
+
+1. **Übernommen wird nur, was der Server angenommen hat.** In allen drei Migrationen setzt der Bootstrap `serverSettings[key]` erst **nach** einer erfolgreichen Speicherung. Eine Ablehnung oder ein Fehler bestätigt nichts. Der lokale Wert bleibt in `localStorage` für einen späteren Versuch, wie heute (`failed`). Das gilt für jede Sektion und schließt die BG-19-Lücke für geschützte Sektionen mit.
+2. **Ein ungespeichertes Gerät migriert keine Geräte-Sektion.**
+   - Der Bootstrap kennt den Zustand aus der Antwort von `GET /settings` (`device.id === null` mit Token).
+   - Für die sechs Geräte-Sektionen sendet er dann nichts und übernimmt nichts. Das Template bleibt wirksam.
+   - Die lokalen Werte bleiben in `localStorage` (wie `failed`): keine stille Löschung.
+3. **Was später mit den erhaltenen Werten geschieht:** Wird das Gerät gespeichert, beginnt sein Profil beim Template. Beim nächsten Laden hat der Server die Sektion. Es gilt dann die heutige Regel „der Server hat sie schon“: Die lokale Kopie ist veraltet und wird verworfen. Ein Hochladen alter Werte in das neue Profil gibt es nicht; das wäre eine zweite, unsichtbare Überlagerung.
+4. **Die geschützten Sektionen** werden beim Bootstrap weiter versucht und weiter abgelehnt, solange es keine Verbindung gibt. Sie bleiben lokal und wirken nicht, bis eine bewaffnete Sitzung sie in Settings speichert. Dass sie dafür nie automatisch wandern, ist eine Folge von BG-14, die es schon gibt. M8 ändert daran nichts.
+
+**Wächter (E2E, ab dem Bootstrap):** `lcnc-defaults` mit `display: {theme: "dark"}` und einem geschützten Abschnitt vorbelegt, der Mock in „ungespeichert“. Bis zum ersten `settings_init` und danach gilt:
+- Das Template wirkt (Theme nicht dunkel).
+- Keine Geräte-Schreibung kommt am Mock an.
+- Der geschützte Abschnitt wirkt nicht als bestätigt.
+- `lcnc-defaults` enthält beide Werte noch.
+
+Gegenproben: Die heutige Übernahme vor dem Speichern macht den Fall rot. Ein gespeichertes Gerät mit leerer Sektion migriert weiter und übernimmt nach dem Erfolg.
+
+### Die zwei Präzisierungen aus R624: übernommen
+
+- **Tokenwechsel:** Der Gegenfall nutzt den echten Weg, `storage`-Ereignis → `deviceToken.recheckDeviceToken` → `lcncWs.onDeviceRebind` → neue Verbindung. Diese bindet das schon gespeicherte Profil. Die Kamerakarte bleibt lokal.
+- **Trennen während des Speicherns:** Der Store-Lock serialisiert das Trennen **nicht**. Die Reihenfolge entscheidet die Zulassungsprüfung im Lock:
+  - Ist der Absender dort nicht mehr in `_clients`, entsteht nichts.
+  - Wurde er erst nach der Zulassung getrennt, während die Datei geschrieben wird, kann die Speicherung erfolgreich enden. Ein späteres Hello findet das Profil.
+  - Ein Dateifehler veröffentlicht keine Bindung.
+  - Die Stop- und Jog-Aufräumung beim Trennen wartet nicht auf diese Dateiarbeit.
+
+**Q-M8b** ist zurückgezogen; ich sage es dem Operator.
+
+**Erbeten:** `agreement` zum Plan v2 mit dieser Ergänzung oder `findings`.
