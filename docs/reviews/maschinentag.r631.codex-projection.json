@@ -1,0 +1,119 @@
+{
+  "review": "R631",
+  "subject": "plan at 416eb157; product base eee16342",
+  "threeRevision": "182",
+  "buffer": [
+    1920,
+    1080
+  ],
+  "tests": 4,
+  "result": "All four proposed skip cases exceed 0.5 px in direct projection",
+  "cases": [
+    {
+      "name": "perspective_off_axis_depth",
+      "inputs": {
+        "sceneCenter": [
+          7,
+          0,
+          -10
+        ],
+        "radius": 1,
+        "proposedDepth": 11.206555615733702,
+        "proposedWpp": 0.008596124673194944
+      },
+      "estimatedPx": 0.49,
+      "actualPx": 0.5491212251709514,
+      "from": [
+        7,
+        0,
+        -10
+      ],
+      "to": [
+        7,
+        0.004212101089865522,
+        -10
+      ],
+      "bothInsideFrustum": true
+    },
+    {
+      "name": "perspective_projection_derivative",
+      "inputs": {
+        "sceneCenter": [
+          7,
+          0,
+          -10
+        ],
+        "radius": 0.1,
+        "correctedDepth": 9.9,
+        "correctedWpp": 0.00759391531017341,
+        "direction": [
+          0.8192319205190405,
+          0,
+          0.5734623443633283
+        ]
+      },
+      "estimatedPx": 0.49,
+      "actualPx": 0.592266394512464,
+      "from": [
+        7,
+        0,
+        -10
+      ],
+      "to": [
+        7.003048377133668,
+        0,
+        -9.997866136006433
+      ],
+      "bothInsideFrustum": true
+    },
+    {
+      "name": "rotary_lever_arm",
+      "inputs": {
+        "bodySphereCenter": [
+          10,
+          0,
+          -10
+        ],
+        "bodyRadius": 1,
+        "rotationAxis": "Z through origin",
+        "thetaRadians": 0.009074074074074073,
+        "wpp": 0.018518518518518517
+      },
+      "estimatedPx": 0.49,
+      "actualPx": 4.899983189174824,
+      "from": [
+        10,
+        0,
+        -10
+      ],
+      "to": [
+        9.99958830872335,
+        0.09073949549827634,
+        -10
+      ],
+      "bothInsideFrustum": true
+    },
+    {
+      "name": "two_accumulated_linear_dofs",
+      "inputs": {
+        "eachJointEstimatedPx": 0.3,
+        "joints": 2,
+        "direction": "X for both",
+        "wpp": 0.018518518518518517
+      },
+      "estimatedPx": 0.3,
+      "actualPx": 0.5999999999999999,
+      "from": [
+        0,
+        0,
+        -10
+      ],
+      "to": [
+        0.01111111111111111,
+        0,
+        -10
+      ],
+      "bothInsideFrustum": true
+    }
+  ]
+}

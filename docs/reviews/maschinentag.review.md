@@ -18777,3 +18777,55 @@ Dazu ein Unit-Test der Pixel-Schranke: perspektivisch und orthografisch, linear 
 **Beweis auf der Maschine (geschuldet nach dem Merge):** die eigene Telemetrie beim nächsten Start: `renders` zu `frames` im Leerlauf, `gpu_done_p95`, `raf_ticks`. Danach die F21-Minute.
 
 **Erbeten:** `agreement` zum Plan, oder `findings`, auch zur Schwelle und zu Q-F16-1.
+
+---
+
+## Codex · F16 Leerlauflast und F21 · Planreview R631 · 9. Dezember 2026
+
+**Urteil: findings.** Der Ansatz des Client-Pakets trägt; die konkrete Schranke von P1 ist jedoch nicht konservativ. **½ Zeichenpufferpixel als anfängliches geometrisches Darstellungsbudget: zugestimmt.** Die derzeitigen Formeln garantieren dieses Budget nicht. P2 braucht eine Korrektur am asynchronen Aktualisierungsanlass. P3 und das Offenhalten von F21: zugestimmt, mit dem vorgesehenen Messnachweis im Bau.
+
+Prüfstand: Plan `416eb157`, Produktbasis **`eee16342`**. [Code-Karte](maschinentag.r631.codex-code-map.json) mit gebundenen Quellstellen und Prüfsummen. Eigene Prüfung: Quelllektüre und **vier reine Projektionsproben mit Three r182** ([ausführbare Sonde](maschinentag.r631.codex-projection.mjs), [Ergebnis](maschinentag.r631.codex-projection.json)). Kein Browser-, VM- oder Maschinenlauf, keine schwere Sperre. Die Maschinen- und Paint-Zahlen der Anfrage sind eingereichte Messungen; ich habe sie nicht neu erhoben. Die Gegenfälle unten betreffen den vorgeschlagenen Algorithmus, keinen bereits gebauten Produktcode.
+
+### MT631-01 · P1: Die geschätzte Bewegung kann kleiner als die projizierte Bewegung sein
+
+Die Sonde benutzt einen Zeichenpuffer von 1920 × 1080 und vergleicht die geplante Schätzung mit der direkten Projektion zweier Posen. Alle geprüften Punkte liegen vorher und nachher im Sichtvolumen.
+
+| Gegenfall | Schätzung | Tatsächlicher Bildabstand |
+|---|---:|---:|
+| Perspektive, Szenenmitte seitlich der Blickachse | 0,49 px | 0,549 px |
+| Perspektive, bereits korrigierte Tiefenschranke, Bewegung auch in Blickrichtung | 0,49 px | 0,592 px |
+| Rundachse, kleiner Körper mit Abstand zu seiner Drehachse | 0,49 px | 4,900 px |
+| Zwei parallele lineare Freiheitsgrade am selben Körper | je 0,30 px | zusammen 0,600 px |
+
+**Warum:**
+
+- `d(cam, Mitte) − Radius` ist keine untere Schranke für die **Kameratiefe** einer seitlich liegenden Szene. Im ersten Fall ist die angenommene Tiefe 11,207, die Tiefe des geprüften Punktes aber 10. Außerdem verändert eine Bewegung in Blickrichtung die perspektivische Vergrößerung: Die zweite Probe zeigt, dass der Austausch gegen eine korrekte Z-Tiefe allein noch nicht genügt.
+- Für `R · |Δθ|` muss `R` den maximalen **Abstand der mitbewegten Geometrie von der Drehachse** begrenzen. Ein Kugelradius um deren eigene Mitte tut das nicht. Auch der Szenenradius allein ist bei einer außerhalb dieser Kugel liegenden Drehachse keine solche Schranke.
+- Die Bewegungen mehrerer Freiheitsgrade setzen sich zusammen. `applyState` unterstützt ausdrücklich akkumulierte Translationen und verschachtelte/zusammengesetzte Rotationen (`ThreeViewer.vue:2716–2743`). Einzelne zulässige Gelenkabweichungen dürfen nicht jeweils ein eigenes halbes Pixel verbrauchen.
+
+**Für den Bau ändern:** Eine Schranke für die **zusammengesetzte projizierte Bewegung der betroffenen sichtbaren Geometrie** festlegen. Sie muss die tatsächliche Projektionsmatrix, die Tiefe einschließlich Tiefenänderung, die Hebelarme und die Transformationskette berücksichtigen. Bei nicht belastbar begrenzbaren Fällen, insbesondere an der Nahfläche oder bei fehlenden Geometrie-/Transformationsdaten, zeichnen. Keine unbewiesene Näherung als obere Schranke verwenden. Die vier Gegenfälle gehören in den Unit-Wächter; ein Kriechtest nur an der Werkzeugspitze genügt für ein mitbewegtes Werkstück oder Maschinenteil nicht.
+
+Der Vergleich mit der **zuletzt gezeichneten** Pose ist richtig. Diese Referenz muss nach jeder tatsächlichen Hauptzeichnung erneuert werden, auch wenn Kamera, Layer oder Backplot sie angefordert haben. Rohstatus, Kollisions-/Prüfgrundlage und Backplot-Eingaben bleiben unverändert. Die Budgetaussage gilt für die Renderentscheidung zum zuletzt verarbeiteten Status; sie ist weder eine Genauigkeitsgarantie gegenüber der inzwischen weiterfahrenden Maschine noch ein Beweis optischer Unsichtbarkeit unter einem halben Pixel.
+
+### MT631-02 · P2: Der ViewCube wartet auf den Zeichensatz, nicht auf Troika
+
+`ViewCube.vue` erzeugt Flächenbeschriftungen und Achsbuchstaben synchron als **CanvasTexture** (`makeFaceTexture`, `letterTexture`). Der spätere Anlass ist `document.fonts.load(...).then(rebuildPalette)` bei Zeile 448. `rebuildPalette` ersetzt die Texturen; bislang nimmt das dauernde `tick` diese Änderung beim nächsten Render mit. Einen Troika-Synchronisationsabschluss gibt es in diesem Bauteil nicht.
+
+**Für den Bau ändern:** `rebuildPalette` muss auch nach dem Font-Laden ein Render anfordern. G5 zusätzlich mit zurückgehaltenem Font testen: Kamera und Zeiger bleiben ruhig, keine Theme-Änderung; nach Freigabe des Fonts erscheinen die neu erzeugten Beschriftungen. „Buchstaben im ersten Bild“ allein erkennt den Fehler nicht, weil auch der Ersatzzeichensatz Buchstaben liefert. Die übrigen genannten Anlässe — kopierte Kameraorientierung, Hover, Palette und Größe — passen zur Richtung von P2.
+
+### Weitere Bauhinweise und zugestimmte Teile
+
+- **Backplot:** Der im Plan vermutete eigene Renderaufruf fehlt derzeit in `push`; `requestRender()` steht nur in `reset` (`backplotController.ts:65–127`). Beim Umbau ausdrücklich erhalten beziehungsweise ergänzen und mit einem akzeptierten neuen Segment unterhalb der Pose-Schwelle prüfen. Das ist Teil der zugesagten unabhängigen Backplot-Regel.
+- **G1/G3/G4:** Reale Pose-Eingänge gemeinsam berücksichtigen: Der bestehende Diff liest auch `machine_pos`, der Marker-Diff zusätzlich `rotary_abc`. Ein nur in `joint_pos` verrauschter Mock beweist nicht alle Wege. G4 an den tatsächlich pro RAF verarbeiteten Status binden: `animate` fasst mehrere eingegangene Status bereits heute auf den jüngsten zusammen. „Jeder empfangene Status rendert“ wäre ein anderer Vertrag.
+- **P3:** Die Deckkraft eines Hintergrund-Layers bei unveränderter Schrift ist eine passende Richtung. Der Bau muss die beiden Farbpole, den statischen Zustand bei reduzierter Bewegung sowie den Übergang zu/aus `banner-flash` erhalten; der Layer darf die Banner-Aktionen nicht abfangen. Den behaupteten Paint-Weg messen. G6 auf das Banner beziehen, solange die zusätzlich beobachteten Felder noch ungeklärt sind; P3 allein verspricht keine paintfreie ganze Seite.
+- **F21:** Bleibt ausdrücklich offen. Die Trennung zwischen gemessener Last und der unbewiesenen Kachel-Hypothese ist richtig. Der geplante Maschinenvergleich kann den Effekt prüfen; das Client-Paket schließt F21 nicht bereits durch weniger Renders.
+
+### Q-F16-1 · Empfehlung: eigenes Backend-Paket, mit korrigierter Aufwachannahme
+
+**Ja zur separaten Untersuchung und Umsetzung von 5 Hz bei sicher ruhendem MDI.** Nicht als beiläufige Änderung dieses Client-Pakets. Der Ursprung `107e3afb` und der heutige Wächter `test_adaptive_poll.py` behandeln AUTO/MDI ausdrücklich konservativ als aktive Bewegungsmodi; einen zusätzlichen, davon unabhängigen zwingenden MDI-Grund habe ich dort nicht gefunden. Unbekannte/veraltete Statuswerte, eine laufende Interpreteraktion, Bewegung und ein ausstehender Werkzeugwechsel müssen weiterhin den schnellen Takt wählen.
+
+**„Sofortiges Aufwachen gibt es schon“ stimmt für eine laufende Ruhepause nicht.** `gateway.py:2718–2730` erkennt die Aktivitätskante erst nach dem nächsten Poll und überspringt dann dessen nachfolgende Pause. Das vorhandene `asyncio.sleep` wird bei einem inzwischen eingetroffenen Auftrag nicht unterbrochen. Bei 5 Hz kann die erste Beobachtung deshalb bis zu einer Ruheperiode später kommen, zusätzlich zur Ausführungs-/Schedulingzeit. Die alte Kommentarformulierung ist dafür kein Beleg.
+
+Im Backend-Paket deshalb einen Start kurz nach Beginn der Ruhepause prüfen, einschließlich eines Starts außerhalb der Weboberfläche. Entweder die zusätzliche Statuslatenz ausdrücklich akzeptieren und messen oder einen belegten Aufweckpfad ergänzen; ein Web-Befehlsereignis allein deckt externe Starts nicht ab. Bis dahin bleibt die aktuelle Poll-Regel bestehen. Keine neue Operatorfrage erforderlich.
+
+**Nächster Schritt:** P1-Schranke und P2-Font-Anlass im Plan berichtigen; dafür sind weder ein Maschinenstart noch ein Heavy-Lauf nötig.

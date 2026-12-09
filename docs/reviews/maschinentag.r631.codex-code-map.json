@@ -1,0 +1,205 @@
+{
+  "review": "R631",
+  "request": "416eb157805448f019e65bbe7b0c565c1d462122",
+  "product_base": "eee16342be12fe71a8e7ac311d4cbab94bdff952",
+  "scope": "plan review; source inspection and pure projection probes; no browser, VM, machine or heavy lock",
+  "plan_blob": "2021c27ca643ba70af5758bbd7d0bd96110a23db",
+  "sources": [
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "blob": "6b390a86bc672e5a4fc3e83f068c3788bb0d37da",
+      "sha256": "e1a6007423e73a5be30d2eac0b95d6842639f762c3b74b864d60992a9faf1242",
+      "excerpts": [
+        {
+          "first": 510,
+          "last": 552,
+          "text": "const _pv: {\n  jointPos: number[] | null; machinePos: number[] | null;\n  g5x: number[] | null; g92: number[] | null; toolOffset: number[] | null;\n  toolNum: number | null; toolDiam: number | null; toolLen: number | null; toolTableZ: number | null;\n  toolMeta: unknown; rotationXy: number | null;\n  /** Live fixture table (value-keyed — rows are re-copied each publish).\n   *  A WCS-epoch preview re-adds per-fixture rows, so table edits must\n   *  refresh the preview exactly like the active-fixture terms do. */\n  wcsTableKey: string; wcsTable: WcsTableRow[] | null;\n  /** The external Z offset (reader): a check basis records it — a note for\n   *  a probe's braking range, not a sweep input (parity-ef F3). */\n  eoffsetZ: number | null; eoffsetEnabled: boolean | null;\n} = {\n  jointPos: null, machinePos: null, g5x: null, g92: null, toolOffset: null,\n  toolNum: NaN as unknown as number, toolDiam: NaN, toolLen: NaN, toolTableZ: NaN,\n  toolMeta: undefined, rotationXy: NaN,\n  wcsTableKey: \"\", wcsTable: null,\n  eoffsetZ: null, eoffsetEnabled: null,\n};\n// Returns true if `next` differs from `prev`; when it differs, writes a fresh\n// copy back into the owner so subsequent ticks compare against the new value.\nfunction _numArrChanged(prev: number[] | null, next: unknown): boolean {\n  const arr = Array.isArray(next) ? (next as number[]) : null;\n  if (arr === null) return prev !== null;\n  if (prev === null || prev.length !== arr.length) return true;\n  for (let i = 0; i < arr.length; i++) if (prev[i] !== arr[i]) return true;\n  return false;\n}\n\n// ---- Drawn over the machine, per layer (setLayerOnTop) ----\nconst _onTop: Record<OnTopLayer, boolean> = { ...ON_TOP_FALLBACK };\n\n// ---- Unit scale ----\n// 1 for mm machines, 1/25.4 for inch machines. Set in buildFromInit() from viewer_init.units.\nlet _unitScale = 1;\n\n// ---- TWP plane visualization (P3.4) ----\n// The live tilted-work-plane, drawn from the twp-helper comp's plane pins\n// (status twp_plane: [ox,oy,oz, zx,zy,zz, xx,xy,xz], TABLE frame — the\n// frame in which a table-fixed feature has constant coordinates, datum'd\n// to coincide with machine coords at A=0; see status_runtime\n// assemble_twp_plane and remap.py gui_update_twp).\n// The group is attached under _workGrp (the A table's work group), whose"
+        },
+        {
+          "first": 2690,
+          "last": 2747,
+          "text": "function applyState(init: ViewerInit, st: ViewerState) {\n  // Drive machine axes from JOINT positions (spindle nose / carriage reference)\n  const jp = st.joint_pos;\n  if (!jp) return;\n\n  if (!_workGrp || !_toolGrp) return;\n  _lastState = st;\n\n  const kinEntries = normalizeKinematicsCached(init.kinematics);\n  // Scrub pose override: a non-null scrub value substitutes for the live\n  // joint; null entries (UVW) and out-of-range indices fall back to live.\n  const sj = _scrubJoints;\n  const ax = (idx: number) => {\n    if (sj && idx >= 0 && idx < sj.length) {\n      const v = sj[idx];\n      if (v != null) return v;\n    }\n    return idx >= 0 && idx < jp.length ? jp[idx]! : 0;\n  };\n\n  // Apply kinematics in three phases so transforms COMPOSE instead of\n  // overwrite — a group may carry a static pivot translate plus any number of\n  // translate/rotate DOFs (compound slides, trunnions), in any machine layout.\n  //\n  // Phase 1 — reset every driven group (and the tool group, which phase 3\n  // composes onto) to its static base from machine.json.\n  _toolGrp.position.copy(_toolBase);\n  for (const k of kinEntries) {\n    const g = groups[k.group];\n    if (!g) continue;\n    const base = _groupBase[k.group];\n    if (base) g.position.copy(base);\n    else g.position.set(0, 0, 0);\n    g.quaternion.identity();\n  }\n\n  // Phase 2 — compose DOFs in machine.json order: translations accumulate\n  // along their (precomputed unit) axes, rotations right-multiply, so multiple\n  // entries per group are well-defined.\n  for (const k of kinEntries) {\n    const g = groups[k.group];\n    if (!g) continue;\n    const val = ax(k.joint) * k.sign;\n    if (k.rotate) {\n      _kinQuat.setFromAxisAngle(k.axisVec, THREE.MathUtils.degToRad(val));\n      g.quaternion.multiply(_kinQuat);\n    } else {\n      g.position.addScaledVector(k.axisVec, val);\n    }\n  }\n\n  // Phase 3 — the tool TIP: shift the tool group by the tool's offset\n  // relative to its (base or DOF-composed) position. Under a scrub pose the\n  // SAMPLE's offset is what its joints were lifted with (schema 8) — live\n  // tool_offset would put the tip a tool-length delta off the path after an\n  // in-program G43 (the fresh-boot 22.000 class); a G49 segment of the\n  // program still poses its tip at the control point (named limit, R45).\n  // LIVE the drawn tool is the PHYSICAL one (Codex R44 ST-I03): its Z is the"
+        },
+        {
+          "first": 2874,
+          "last": 2953,
+          "text": "    toolMarker.getWorldPosition(_bpWorld);\n    // worldToLocal mutates its argument in place, so convert a copy. Refresh\n    // the work group's world matrix through its ANCESTORS first: the tool\n    // chain was just walked by getWorldPosition, but the table chain was\n    // not, and a stale a_table rotation put backplot points one frame off.\n    _workGrp.updateWorldMatrix(true, false);\n    _bpLocal.copy(_bpWorld);\n    _workGrp.worldToLocal(_bpLocal);\n    backplot.push(_bpLocal.x, _bpLocal.y, _bpLocal.z);\n  }\n\n  // Render-on-demand: detect whether anything visually changed since the last\n  // applied state. Status broadcasts arrive at ~30 Hz; without this diff we'd\n  // render every status arrival even when joints are still. motion_line is not\n  // a visual input: the current line is not drawn in 3D (operator 2026-09-28). Fields checked cover everything applyState mutates visually.\n  // Cheap field-wise compare (no per-tick allocation) replaces JSON.stringify.\n  const toolNum = st.tool_number ?? null;\n  const toolDiam = st.tool_diameter ?? null;\n  const toolLen = st.tool_length ?? null;\n  const rotationXy = st.rotation_xy ?? null;\n  const toolMeta = st.tool_meta ?? null;\n  let changed = false;\n  if (_numArrChanged(_pv.jointPos, st.joint_pos)) { _pv.jointPos = st.joint_pos ? [...st.joint_pos] : null; changed = true; }\n  if (_numArrChanged(_pv.machinePos, st.machine_pos)) { _pv.machinePos = st.machine_pos ? [...st.machine_pos] : null; changed = true; }\n  if (_numArrChanged(_pv.g5x, st.g5x_offset)) { _pv.g5x = st.g5x_offset ? [...st.g5x_offset] : null; changed = true; _markerDirty = true; _pfScheduleWcsRefresh(); _colOnInputChange(st); }\n  if (_numArrChanged(_pv.g92, st.g92_offset)) { _pv.g92 = st.g92_offset ? [...st.g92_offset] : null; changed = true; _markerDirty = true; _pfScheduleWcsRefresh(); _colOnInputChange(st); }\n  // tool_offset is a transform input (joint-space math is G43-inclusive) only\n  // for a payload without a known start: a seeded one resolves to its tool\n  // basis, which moves with a re-decode at the verified basis (VP-I20) —\n  // the live offset then only moves the markers (the machine's own state).\n  if (_numArrChanged(_pv.toolOffset, st.tool_offset)) {\n    _pv.toolOffset = st.tool_offset ? [...st.tool_offset] : null; changed = true; _markerDirty = true;\n    if (!viewerGcode.value?.toolBasis) { _pfScheduleWcsRefresh(); _colOnInputChange(st); }\n  }\n  if (toolNum !== _pv.toolNum) { _pv.toolNum = toolNum; changed = true; }\n  if (toolDiam !== _pv.toolDiam) { _pv.toolDiam = toolDiam; changed = true; _colOnInputChange(st); }\n  if (toolLen !== _pv.toolLen) { _pv.toolLen = toolLen; changed = true; _colOnInputChange(st); }\n  if ((st.tool_table_z ?? null) !== _pv.toolTableZ) { _pv.toolTableZ = st.tool_table_z ?? null; changed = true; }\n  if (rotationXy !== _pv.rotationXy) { _pv.rotationXy = rotationXy; changed = true; _markerDirty = true; _pfScheduleWcsRefresh(); _colOnInputChange(st); }\n  // recorded for the next check's basis only — no re-check (a compensation\n  // moves it continuously during a run)\n  _pv.eoffsetZ = typeof st.eoffset_z === \"number\" && Number.isFinite(st.eoffset_z) ? st.eoffset_z : null;\n  _pv.eoffsetEnabled = typeof st.eoffset_enabled === \"boolean\" ? st.eoffset_enabled : null;\n  // Fixture-table edits (review P2): only the rows the payload's\n  // non-rewritten epochs actually RE-ADD participate in the change key\n  // (W2 P5 — wcs_frames ships on every modern payload, so keying on the\n  // whole stringified table made every idle table publish a change).\n  if (viewerGcode.value?.wcsEvents?.length) {\n    const tk = usedWcsRowsKey(viewerGcode.value.wcsEvents,\n                              st.wcs_table as WcsTableRow[] | undefined);\n    if (tk !== _pv.wcsTableKey) {\n      _pv.wcsTableKey = tk;\n      _pv.wcsTable = (st.wcs_table as WcsTableRow[] | undefined) ?? null;\n      changed = true;\n      _pfScheduleWcsRefresh(); _colOnInputChange(st);\n    }\n  }\n  // The active fixture decides whether a programmed path follows the offsets.\n  if ((st.g5x_index ?? 0) !== _wantIdx) { _wantIdx = st.g5x_index ?? 0; _wantDirty = true; }\n  if (_wantDirty) { _wantDirty = false; _refreshWantKey(); }\n  // tool_meta is null on the vast majority of ticks; the gateway sends a fresh\n  // object only on a real change, so a reference compare is sufficient + cheap.\n  if (toolMeta !== _pv.toolMeta) { _pv.toolMeta = toolMeta; changed = true; }\n  // Program-zero markers: their inputs (kins type, fixture index, plane\n  // pins, table pose, stamps, scrub) were never in this diff, so an M428\n  // re-posed the triad without a repaint until the next jog (operator-\n  // caught). Placed AFTER the diff so _pfWcs() reads the refreshed terms.\n  if (markerInputsChanged(_pvMarker, st, !!_scrubJoints)) _markerDirty = true;\n  if (_markerDirty) { _markerDirty = false; placeWorkMarkers(st); changed = true; }\n  if (changed) _needsRender = true;\n}\n\n/** Pose the active-fixture triad and the machine ghost from the rule table\n *  in viewer/programZero.ts (pure — the scene only draws its answer). The\n *  groups hang under _workGrp, so a part-riding pose rides the table and\n *  the ghost's table-local coordinates hold it still in the room. */\nfunction placeWorkMarkers(st: ViewerState) {\n  if (!_markerMachine || !workAxesGroup || !ghostGroup) return;\n  const trio = (typeof st.kins_pre_rot === \"number\" && typeof st.kins_primary_angle === \"number\"\n    && typeof st.kins_secondary_angle === \"number\")"
+        },
+        {
+          "first": 5695,
+          "last": 5738,
+          "text": "function animate() {\n  if (props.active === false) return; // paused — don't schedule next frame\n  raf = requestAnimationFrame(animate);\n  recordRafTick();   // render-loop cadence + GPU fence poll (viewerPerf)\n  noteCameraFrame(); // a camera change of this frame, once (guidedMarks)\n\n  // Apply pending state before render (natural frame dropping —\n  // if multiple status updates arrive between frames, only the latest is used).\n  // applyState diffs key fields and sets _needsRender only when the visible\n  // state changes — so a steady 30 Hz status flood with no joint motion does\n  // not force a render.\n  if (pendingState && viewerInit.value) {\n    const _tApply = performance.now();\n    applyState(viewerInit.value, pendingState as ViewerState);\n    recordApply(performance.now() - _tApply);\n    pendingState = null;\n\n    // Re-frame after first status update so camera accounts for actual axis positions\n    if (_needsReframe && _iniBox) {\n      _needsReframe = false;\n      const box = _boundsWorldBox();\n      if (box) frameToBounds(box);\n    }\n  }\n\n  // Camera tracking — move both target and camera to maintain viewing angle.\n  // Only flags a render if the tracked point actually moved this tick;\n  // otherwise tracking-mode would force every frame even at machine idle.\n  if (trackingMode !== \"none\" && controls && camera) {\n    // getWorldPosition overwrites _trackTarget each frame; .sub() then turns it\n    // into the delta in place — safe because we re-fetch before every use.\n    // Reset first so a non-matching mode falls back to origin (as the old\n    // fresh-Vector3 did) rather than reusing last frame's stale delta.\n    _trackTarget.set(0, 0, 0);\n    if (trackingMode === \"tool\" && toolMarker) {\n      toolMarker.getWorldPosition(_trackTarget);\n    } else if (trackingMode === \"wcs\" && (workAxesGroup ?? workOrigin)) {\n      (workAxesGroup ?? workOrigin)!.getWorldPosition(_trackTarget);\n    }\n    const delta = _trackTarget.sub(controls.target);\n    if (delta.lengthSq() > 1e-12) {\n      controls.target.add(delta);\n      camera.position.add(delta);\n      _needsRender = true;"
+        },
+        {
+          "first": 5800,
+          "last": 5818,
+          "text": "  // which outside-bounds overlays are drawn this frame at the current pose.\n  if (camera) toolpath.updateCulling(toolpathCtx(), camera, renderer?.domElement.height ?? 1000);\n  const _tRender = performance.now();\n  renderer?.render(scene!, camera!);\n  if (_frameProbe && camera && renderer) _frameProbe.push(_probeFrame());\n  recordRender(performance.now() - _tRender);\n  // Draw-call counts of the MAIN pass (info auto-resets per render(), and the\n  // gizmo pass below would zero them) — read here for the perf probe.\n  _glCalls = renderer?.info.render.calls ?? 0;\n  _glLines = renderer?.info.render.lines ?? 0;\n\n  _needsRender = false;\n}\n\nfunction sceneForegroundFromTheme(): THREE.Color {\n  return new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue(\"--fg\").trim());\n}\n\nfunction updateSceneTheme() {"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/ViewCube.vue",
+      "blob": "7a4e21c1184c83dd38ed67f0c0875a85f96a10e1",
+      "sha256": "0ab60c814663ae0c9ce613d5c7ac461eeb1c3e4fffee6a6f1ccd5398f9d7e218",
+      "excerpts": [
+        {
+          "first": 87,
+          "last": 103,
+          "text": "  ctx.font = `bold ${Math.floor(px * 0.20)}px ${fontSans()}`;\n  ctx.textAlign = \"center\";\n  ctx.textBaseline = \"middle\";\n  ctx.fillText(face.label, px / 2, px / 2);\n  const tex = new THREE.CanvasTexture(c);\n  tex.anisotropy = 4;\n  tex.needsUpdate = true;\n  return tex;\n}\n\n// The faces are named by axis (viewer/cubeFaces.ts): the face a straight\n// view along −n shows is the n face — setView(\"z+\") looks from above at Z+.\n// Each face's `up` matches the setView() camera-up convention so the label\n// reads right-side-up when the user clicks into that view.\n// Object3D.lookAt() for non-cameras orients local +Z away from the target, so\n// targeting a point outward of the face puts the textured side facing outward.\n//"
+        },
+        {
+          "first": 133,
+          "last": 148,
+          "text": "  ctx.strokeText(letter, 32, 35);\n  ctx.fillStyle = css;\n  ctx.fillText(letter, 32, 35);\n  const tex = new THREE.CanvasTexture(c);\n  tex.needsUpdate = true;\n  return tex;\n}\n\n// The in-plane axes of each face as plain arrows ON its displayed border,\n// the full side long, the letter outside past the tip (cubeFaces\n// faceArrows). Drawn over the cube (no depth test) and faded by tick() so\n// only the face a straight view looks at shows them. Never a raycast target.\nconst ARROW_SHAFT_R = 0.013, ARROW_HEAD_R = 0.045, ARROW_HEAD_LEN = 0.15;\n/** The letter's dark outline reaches this far past its quad (CSS px). */\nconst LETTER_OUTLINE_PX = 1.5;\nfunction buildArrows(): THREE.Group {"
+        },
+        {
+          "first": 290,
+          "last": 312,
+          "text": "function onPointerLeave() {\n  setHover(null);\n}\n\nfunction tick() {\n  raf = requestAnimationFrame(tick);\n  if (!renderer || !scene || !cam) return;\n  const q = props.getCameraQuaternion();\n  if (q) {\n    // Mirror the main camera's orientation: position the cube cam along its own\n    // back direction (local +Z rotated by q) and copy the orientation outright.\n    // Skipping lookAt() avoids gimbal lock when the back direction parallels up\n    // (e.g. top/bottom views).\n    cam.position.set(0, 0, CUBE_CAM_DIST).applyQuaternion(q);\n    cam.quaternion.copy(q);\n  }\n  fadeArrows();\n  renderer.render(scene, cam);\n}\n\n// Each face's arrows by how straight the view looks at it (cubeFaces\n// arrowOpacity: none beyond 16°, whole within 6°), and every shown letter\n// whole inside the canvas (keepInCanvas — near Z± the face turns with the"
+        },
+        {
+          "first": 341,
+          "last": 377,
+          "text": "    cubeRoot.traverse((obj) => {\n      const face = obj.userData.face as CubeFace | undefined;\n      if (!face) return;\n      const mesh = obj as THREE.Mesh;\n      const mat = mesh.material as THREE.MeshBasicMaterial;\n      mat.map?.dispose();\n      mat.map = makeFaceTexture(face, palette);\n      mat.needsUpdate = true;\n    });\n  }\n  // the letters too: drawn before the bundled face had loaded they kept\n  // the fallback font\n  arrowRoot?.traverse((obj) => {\n    const letter = obj.userData.letter as AxisLetter | undefined;\n    if (!letter) return;\n    const mat = (obj as THREE.Sprite).material;\n    mat.map?.dispose();\n    mat.map = letterTexture(letter, AXIS_CSS[AXIS_KEY[letter]]);\n    mat.needsUpdate = true;\n  });\n  if (hitGrid) {\n    for (const cell of hitGrid.children) {\n      const decals = cell.userData.decals as THREE.Mesh[] | undefined;\n      if (!decals) continue;\n      for (const d of decals) {\n        (d.material as THREE.MeshBasicMaterial).color.set(palette.hover);\n      }\n    }\n  }\n}\n\n/** For the viewer spec (ThreeViewer puts it on __viewerDiag): each face's\n *  label and arrow opacity, its displayed border's corners and its arrows'\n *  start, tip and letter projected into the cube canvas (CSS px). The\n *  border is read from the face MESH (its plane's size and the texture's\n *  border), the arrows from the built arrow data — so a test compares two\n *  things that are built apart. */"
+        },
+        {
+          "first": 415,
+          "last": 450,
+          "text": "  cam = new THREE.OrthographicCamera(-0.85, 0.85, 0.85, -0.85, 0.1, 100);\n\n  palette = readPalette();\n  cubeRoot = buildCube();\n  hitGrid = buildHitGrid();\n  cubeRoot.add(hitGrid);\n  scene.add(cubeRoot);\n  arrowRoot = buildArrows();\n  scene.add(arrowRoot);\n\n  themeObserver = new MutationObserver(rebuildPalette);\n  themeObserver.observe(document.documentElement, {\n    attributes: true,\n    attributeFilter: [\"data-theme\"],\n  });\n  themeMql = window.matchMedia(\"(prefers-color-scheme: dark)\");\n  themeMql.addEventListener(\"change\", onThemeMqlChange);\n  void document.fonts?.load(`bold 51px ${fontSans()}`).then(() => { if (cubeRoot) rebuildPalette(); });\n\n  tick();\n});\n\nonBeforeUnmount(() => {\n  cancelAnimationFrame(raf);\n  raf = 0;\n  themeObserver?.disconnect();\n  themeObserver = null;\n  themeMql?.removeEventListener(\"change\", onThemeMqlChange);\n  themeMql = null;\n  for (const root of [cubeRoot, arrowRoot]) {\n    root?.traverse((obj) => {\n      const g = (obj as THREE.Mesh).geometry;\n      if (g && !(obj instanceof THREE.Sprite)) g.dispose();\n      const mat = (obj as THREE.Mesh).material;\n      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());\n      else if (mat) {"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/viewer/backplotController.ts",
+      "blob": "f5e7d3386e5649ef27a13e8daebe9df405acf3be",
+      "sha256": "a639316155785a2e12d45cfee459ddf2a46253a7092460bed3da2ccdbcd1dd2b",
+      "excerpts": [
+        {
+          "first": 29,
+          "last": 29,
+          "text": "const BACKPLOT_EPS = 0.01;    // mm; min distance before adding a point"
+        },
+        {
+          "first": 65,
+          "last": 75,
+          "text": "  let lastX = 0, lastY = 0, lastZ = 0, hasLast = false;\n\n  function reset() {\n    count = 0;\n    segs = 0;\n    head = 0;\n    hasLast = false;\n    if (geom) geom.instanceCount = 0;   // keep the allocation, draw nothing\n    buf?.clearUpdateRanges();           // nothing pending of the cleared trail\n    requestRender();\n  }"
+        },
+        {
+          "first": 98,
+          "last": 127,
+          "text": "\n    push(x, y, z) {\n      if (!geom || !buf || !line) return;\n\n      if (hasLast) {\n        const dx = x - lastX, dy = y - lastY, dz = z - lastZ;\n        if (dx * dx + dy * dy + dz * dz < BACKPLOT_EPS * BACKPLOT_EPS) return;\n        // The segment from the previous point to this one, into the next ring slot.\n        const a = head * 6, arr = buf.array as Float32Array;\n        arr[a] = lastX; arr[a + 1] = lastY; arr[a + 2] = lastZ;\n        arr[a + 3] = x; arr[a + 4] = y; arr[a + 5] = z;\n        // ONE pending range covering every segment written since the last\n        // upload (codex review round 3, VK-I01): a hidden trail is never\n        // rendered, so a range per point grew without bound; covering them\n        // keeps it at one — at worst the whole ring on the next upload.\n        const pending = buf.updateRanges[0];\n        if (!pending) buf.addUpdateRange(a, 6);\n        else {\n          const end = Math.max(pending.start + pending.count, a + 6);\n          pending.start = Math.min(pending.start, a);\n          pending.count = end - pending.start;\n        }\n        buf.needsUpdate = true;\n        head = (head + 1) % SEG_MAX;\n        if (segs < SEG_MAX) segs++;\n        geom.instanceCount = segs;\n      }\n      if (count < BACKPLOT_MAX) count++;\n      lastX = x; lastY = y; lastZ = z; hasLast = true;\n    },"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/viewer/programZero.ts",
+      "blob": "dbbfaf2be5cf71123c95e4829b43d5ec694ed8fc",
+      "sha256": "09d0ccee5e21bb0df0bc5f6e6ac9e63c8b71d64e400ec3cc69592baedb0d733d",
+      "excerpts": [
+        {
+          "first": 306,
+          "last": 319,
+          "text": "export function markerInputsChanged(prev: MarkerInputsPrev, st: MarkerInputsStatus, scrub: boolean): boolean {\n  let changed = false;\n  const k = st.kins_type ?? null, g = st.g5x_index ?? null;\n  const pr = st.kins_pre_rot ?? null, pa = st.kins_primary_angle ?? null, sa = st.kins_secondary_angle ?? null;\n  if (k !== prev.kinsType) { prev.kinsType = k; changed = true; }\n  if (g !== prev.g5xIndex) { prev.g5xIndex = g; changed = true; }\n  if (pr !== prev.preRot) { prev.preRot = pr; changed = true; }\n  if (pa !== prev.primary) { prev.primary = pa; changed = true; }\n  if (sa !== prev.secondary) { prev.secondary = sa; changed = true; }\n  if (_listChanged(prev.rotaryAbc, st.rotary_abc)) { prev.rotaryAbc = st.rotary_abc ? [...st.rotary_abc] : null; changed = true; }\n  if (_listChanged(prev.provA, st.wcs_prov_a)) { prev.provA = st.wcs_prov_a ? [...st.wcs_prov_a] : null; changed = true; }\n  if (scrub !== prev.scrub) { prev.scrub = scrub; changed = true; }\n  return changed;\n}"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/viewer/kinematics.ts",
+      "blob": "1ee49d9326eb2f4e5e119007b9d926b21cc6e8b5",
+      "sha256": "4e159ab48146d7a359ba7bc0ec8352df4674a50b2bbf0b9326347659f5362ee1",
+      "excerpts": [
+        {
+          "first": 38,
+          "last": 67,
+          "text": "    // Legacy object form: { x: { axis: 0, sign: -1 }, ... }\n    : Object.entries(kin).map(([key, v]) => ({\n        group: key,\n        joint: v.axis,\n        type: \"translate\" as const,\n        direction: key as \"x\" | \"y\" | \"z\",\n        sign: v.sign,\n      }));\n  const out: KinRuntime[] = [];\n  for (const k of entries) {\n    const a = k.axis ?? (k.direction ? DIR_VECTORS[k.direction] : null);\n    if (!a) {\n      // An entry with neither axis nor direction can't drive anything —\n      // surface it (captured by error.console telemetry) instead of a\n      // silently dead joint.\n      console.error(`[kinematics] entry for group \"${k.group}\" has no axis/direction — ignored`);\n      continue;\n    }\n    out.push({\n      group: k.group,\n      joint: k.joint,\n      rotate: k.type === \"rotate\",\n      axisVec: new THREE.Vector3(a[0], a[1], a[2]).normalize(),\n      direction: k.direction ?? null,\n      sign: k.sign ?? 1,\n    });\n  }\n  return out;\n}\n"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/App.vue",
+      "blob": "4634cbf6c8a3ce4cbee940b35bd5b0a21b7e9cde",
+      "sha256": "7101e0a78026ca83c618eb963a4098d76227b4bb6dd4b016b5752db1dba9b60e",
+      "excerpts": [
+        {
+          "first": 411,
+          "last": 423,
+          "text": "const bannerFlashMode = computed<'none' | 'pulse' | 'flash'>(() => {\n  if (safetyTrip.value) return 'flash';\n  const s = machineState.value;\n  if (s === 'estop' || s === 'disconnected') return 'flash';\n  if (safetyChainIncomplete.value) return 'pulse';\n  if (serverShuttingDown.value) return 'pulse';\n  if (readerStale.value) return 'pulse';\n  if (configWarning.value) return 'pulse';\n  if (previewLoadError.value) return 'pulse';\n  if (previewParseError.value) return 'pulse';\n  if (previewRefusal.value) return 'pulse';\n  if (previewFailed.value) return 'pulse';\n  if (programUnconfirmed.value) return 'pulse';"
+        },
+        {
+          "first": 3543,
+          "last": 3572,
+          "text": ".statusBanner.banner-pulse {\n  animation: banner-pulse var(--pulse-duration) ease-in-out infinite;\n}\n\n/* The pulse moves the BACKGROUND — never the text (design wave D8,\n   UI-D07): it faded the whole banner to 50 %, the state words included. */\n@keyframes banner-pulse {\n  0%, 100% { background: color-mix(in oklab, var(--state-color, var(--info)) var(--tint-fill), var(--panel)); }\n  50% { background: color-mix(in oklab, var(--state-color, var(--info)) var(--tint-faint), var(--panel)); }\n}\n\n.statusBanner.banner-flash {\n  animation: flash-danger var(--flash-duration) step-start infinite;\n}\n\n@keyframes flash-danger {\n  0%, 100% { background: color-mix(in oklab, var(--state-color) var(--tint-heavy), var(--panel)); }\n  50% { background: var(--panel); }\n}\n\n/* Motion is optional (D8): no pulse, no flash — the state stays the\n   static fill (the flash's \"on\" colour). */\n@media (prefers-reduced-motion: reduce) {\n  .statusBanner.banner-pulse,\n  .statusBanner.banner-flash { animation: none; }\n  .statusBanner.banner-flash { background: color-mix(in oklab, var(--state-color) var(--tint-heavy), var(--panel)); }\n  .banner-fade-enter-active,\n  .banner-fade-leave-active { transition: none; }\n}\n/* Forced colours drop every background: the banner keeps an outline so"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/status_runtime.py",
+      "blob": "7f455de4593f6d8f967c07ee31d0270f22fd6645",
+      "sha256": "9d31d5dd3b07985bf810cc37d094821b9108fd384dfadab85aabcee33b9d5683",
+      "excerpts": [
+        {
+          "first": 974,
+          "last": 995,
+          "text": "    def poll_is_active(self, st, reader_stale: bool) -> bool:\n        \"\"\"Adaptive-poll active decision (review #6 / safety).\n\n        Returns True (→ 30 Hz) whenever the machine is doing something OR the status is\n        incomplete/unknown/stale — we only drop to the idle rate for a CONFIDENTLY idle\n        machine. A None key field or a stale reader means we don't actually know the\n        machine is idle, so we must keep polling fast, never coast at the idle rate on\n        uncertainty. (The old per-field `is not None and …` guards made an unknown field\n        contribute nothing, so a fully-unknown status read as idle.)\"\"\"\n        if st is None or reader_stale:\n            return True\n        if (st.interp_state is None or st.task_mode is None\n                or st.current_vel is None or st.inpos is None):\n            return True\n        return (\n            st.interp_state != linuxcnc.INTERP_IDLE\n            or st.task_mode in (linuxcnc.MODE_AUTO, linuxcnc.MODE_MDI)\n            or abs(st.current_vel) > 0.001\n            or st.inpos is False\n            or st.tool_change_requested is True\n        )\n"
+        },
+        {
+          "first": 1209,
+          "last": 1212,
+          "text": "\n        # RAW joint positions (for driving the machine model / spindle nose)\n        jpos = safe_get(\"joint_actual_position\", None)\n        joints_beyond_limit = None"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "blob": "75196406cf132d5b537edb24320a1e8272534eb6",
+      "sha256": "8455796f70409f34f98a12d4ec0db717034a2a498142f247348d31f18749bcec",
+      "excerpts": [
+        {
+          "first": 340,
+          "last": 344,
+          "text": "_ADAPTIVE_POLL_ENABLED = os.environ.get(\"WEBUI_ADAPTIVE_POLL\") == \"1\"\ntry:\n    _IDLE_POLL_HZ = max(1, int(os.environ.get(\"WEBUI_IDLE_POLL_HZ\") or \"5\"))\nexcept ValueError:\n    _IDLE_POLL_HZ = 5"
+        },
+        {
+          "first": 2714,
+          "last": 2730,
+          "text": "        # Experiment 4: adaptive poll rate — poll at IDLE_POLL_HZ when the\n        # machine is idle (interp idle, not moving, no motion mode); full\n        # POLL_HZ otherwise. Instant wake-up on idle→active transition keeps\n        # first-motion latency at most one poll cycle, not one idle cycle.\n        if _ADAPTIVE_POLL_ENABLED:\n            _is_active = _poll_is_active(_shared_status, _reader_is_stale())\n            if _is_active and not _was_active:\n                # idle → active: skip the sleep, tick immediately\n                _was_active = True\n                continue\n            _was_active = _is_active\n            target_hz = POLL_HZ if _is_active else _IDLE_POLL_HZ\n        else:\n            target_hz = POLL_HZ\n\n        await asyncio.sleep(max(0, (1.0 / target_hz) - elapsed))\n"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/test_adaptive_poll.py",
+      "blob": "8b3929f0cb3dd3b588244cd99d87d6fdf034977c",
+      "sha256": "61daccb8f9cef81a6b3d27746470362ca07b63aad8911b6639a9579c1611533e",
+      "excerpts": [
+        {
+          "first": 1,
+          "last": 4,
+          "text": "\"\"\"R6 / P2.2: adaptive-poll active decision. A CONFIDENTLY idle machine selects the\nidle rate; motion / AUTO / MDI / tool-change / not-in-position select the active rate;\nand — the safety point — unknown (None) key fields or a stale reader select the active\nrate too, so we never coast at the idle rate on uncertainty.\"\"\""
+        },
+        {
+          "first": 43,
+          "last": 50,
+          "text": "        self.assertTrue(active(_St(mode=linuxcnc.MODE_MDI)))\n\n    def test_interp_not_idle_is_active(self):\n        self.assertTrue(active(_St(interp=linuxcnc.INTERP_READING)))\n\n    def test_tool_change_is_active(self):\n        self.assertTrue(active(_St(toolchg=True)))\n"
+        }
+      ]
+    },
+    {
+      "path": "docs/installation.md",
+      "blob": "34d95a4ba43794667278abaa9b311cc539ea12d1",
+      "sha256": "5f4a1699652558dd542675a3bc7478c1e3ae86765e19d5a80e37621ccad4a879",
+      "excerpts": [
+        {
+          "first": 192,
+          "last": 193,
+          "text": "| `WEBUI_ADAPTIVE_POLL` | `0` | Drops status poll rate from 30 Hz to `WEBUI_IDLE_POLL_HZ` (default 5) when the machine is idle (interp idle + not in AUTO/MDI + no motion + inpos + no tool-change). Instant return to 30 Hz on motion. Trade-off: up to ~200 ms DRO lag while truly idle. | Enable on SBCs / low-power hosts to free ~85 % of idle-time gateway CPU and reduce stat-mutex contention. Optional on workstations. |\n| `WEBUI_IDLE_POLL_HZ` | `5` | Integer poll rate used while `WEBUI_ADAPTIVE_POLL=1` and the machine is idle. Lower = more CPU savings, longer DRO lag. | Raise to `10` if 200 ms lag feels sluggish, lower to `2` for maximum CPU savings. |"
+        }
+      ]
+    }
+  ],
+  "adaptive_poll_origin": "107e3afb1fddca73072c393c1e96eb1ff02fc3ff\nperf: adaptive poll rate via WEBUI_ADAPTIVE_POLL flag\n\nWEBUI_ADAPTIVE_POLL=1 drops the status poll cadence to WEBUI_IDLE_POLL_HZ\n(default 5 Hz) when the machine is idle — interp idle, no motion mode,\nnot moving, in-position, no pending tool change. On the first tick that\nthe machine becomes active, _was_active edge detection skips the sleep\nso first-motion latency stays at most one poll cycle.\n\nHAL watchdog heartbeat runs on its own _heartbeat_loop at 200 ms, so\nadaptive status polling does not affect the safety layer.\n\nCo-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>",
+  "probe": {
+    "source": "maschinentag.r631.codex-projection.mjs",
+    "output": "maschinentag.r631.codex-projection.json",
+    "sha256": "d411ec2047a2f5f304448f4084f303c474218a1344abf2e7dd3c55701a98aab8"
+  }
+}
