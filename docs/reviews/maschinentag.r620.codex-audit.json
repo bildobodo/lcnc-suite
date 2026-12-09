@@ -1,0 +1,822 @@
+{
+  "review": "R620",
+  "verdict": "agreement",
+  "base": "e2b717ce196d0d88a3765bf141b01412e85d2ce7",
+  "head": "22e87973bcb43d9f3923df9f588ae9ad11a0ecee",
+  "focus_diff": [
+    "b4daab40",
+    "22e87973"
+  ],
+  "source_manifest": [
+    {
+      "path": "CLAUDE.md",
+      "head_blob": "9a9ab67fcc669a7795889301ccea3f4928a3c8be",
+      "isolated_blob": "9a9ab67fcc669a7795889301ccea3f4928a3c8be",
+      "matches": true
+    },
+    {
+      "path": "docs/architecture/frontend-modules.md",
+      "head_blob": "307de9b3d1480e8132f8a1c9aebad684df45be9a",
+      "isolated_blob": "307de9b3d1480e8132f8a1c9aebad684df45be9a",
+      "matches": true
+    },
+    {
+      "path": "docs/decisions.md",
+      "head_blob": "4d46025aa423180911aa062b8acdeb6fa8638f86",
+      "isolated_blob": "4d46025aa423180911aa062b8acdeb6fa8638f86",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/e2e/camera.spec.ts",
+      "head_blob": "34ca3d696ae13ee9359b91220e2b4854b9bf2280",
+      "isolated_blob": "34ca3d696ae13ee9359b91220e2b4854b9bf2280",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/CameraPip.vue",
+      "head_blob": "70b2932db8e8dd5feb69b78f41314f98582ddbf7",
+      "isolated_blob": "70b2932db8e8dd5feb69b78f41314f98582ddbf7",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/DevicesSettings.vue",
+      "head_blob": "047259cbfdcbbe7a08a805afe0cd4e2296b45659",
+      "isolated_blob": "047259cbfdcbbe7a08a805afe0cd4e2296b45659",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "head_blob": "864ac18826b25088217637db4e917408c3aa6fe9",
+      "isolated_blob": "864ac18826b25088217637db4e917408c3aa6fe9",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/cameraCard.test.ts",
+      "head_blob": "696fb0a6592d73277752937c9303bbbf852ed76c",
+      "isolated_blob": "696fb0a6592d73277752937c9303bbbf852ed76c",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/cameraCard.ts",
+      "head_blob": "2c9a2bcbc870d7b263031d1f481e96926667bf38",
+      "isolated_blob": "2c9a2bcbc870d7b263031d1f481e96926667bf38",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/controlInventory.ts",
+      "head_blob": "89c48cfd3aae596f4e7d0eeb884fc8359b798368",
+      "isolated_blob": "89c48cfd3aae596f4e7d0eeb884fc8359b798368",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "head_blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "isolated_blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "matches": true
+    },
+    {
+      "path": "lcnc-webui/src/settingsDraft.test.ts",
+      "head_blob": "b7e020276bfffe3ac97059050e1dd10e6287193b",
+      "isolated_blob": "b7e020276bfffe3ac97059050e1dd10e6287193b",
+      "matches": true
+    },
+    {
+      "path": "scripts/test_select/rules.py",
+      "head_blob": "bc3174a601a3a6dc2213314f2f4473a1794f6914",
+      "isolated_blob": "bc3174a601a3a6dc2213314f2f4473a1794f6914",
+      "matches": true
+    }
+  ],
+  "submitted_round_gate": {
+    "kind": "round",
+    "base": "e2b717ce196d0d88a3765bf141b01412e85d2ce7",
+    "head": "22e87973bcb43d9f3923df9f588ae9ad11a0ecee",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "pending": [
+      {
+        "check": "camera-machine",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/CameraPip.vue",
+          "lcnc-webui/src/cameraCard.ts"
+        ]
+      }
+    ]
+  },
+  "own_checks": [
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 18.62
+    },
+    {
+      "name": "settings-unit",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/cameraCard.test.ts",
+        "src/settingsDraft.test.ts",
+        "src/r620-reset-order.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.58
+    },
+    {
+      "name": "camera-features-devices",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "e2e/camera.spec.ts",
+        "e2e/feature-switches.spec.ts",
+        "e2e/devices.spec.ts",
+        "e2e/r620-reset-order.spec.ts",
+        "e2e/r620-unmount.spec.ts",
+        "e2e/r620-overlap.spec.ts",
+        "e2e/r620-resize-owner.spec.ts",
+        "--project=e2e",
+        "--workers=1",
+        "--reporter=line",
+        "--trace=off"
+      ],
+      "exit": 0,
+      "seconds": 184.54
+    }
+  ],
+  "counts": {
+    "camera_card_unit": 9,
+    "settings_unit": 17,
+    "unchanged_R611_unit": 6,
+    "camera_features_devices_browser": 61,
+    "unchanged_R611_browser": 2,
+    "unchanged_R613_browser": 2,
+    "unchanged_R618_browser": 2,
+    "resize_owner_mirror": 2,
+    "total_browser": 69
+  },
+  "unchanged_original_probe_sha256": {
+    "maschinentag.r611.codex-reset-order.test.ts": "09d748eaa385e189c88b194023e1709839f80b0aaf7fdaf5564ad8c561e5a9fc",
+    "maschinentag.r611.codex-reset-order.spec.ts": "c04fd905219f2dc69294b7ef418b29ccd86d43d6e4b95a5849292caa5b9af43f",
+    "maschinentag.r613.codex-unmount.spec.ts": "adbfb4a1bbf6297c1822ce67396de55f5e2cb82e6fb15b49654c9b5319609fb2",
+    "maschinentag.r618.codex-overlap.spec.ts": "0f4f296cdbf268ebbea91183dcb2f55330cc8a90e7190e20f8faaff7d615cdfc"
+  },
+  "closed": {
+    "id": "MT-I102",
+    "unchanged_probe_observations": [
+      {
+        "overlap": false,
+        "before": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "after": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "events": [
+          {
+            "type": "pointerdown",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 2,
+            "buttons": 1,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "pointerup",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 2,
+            "buttons": 0,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "lostpointercapture",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 2,
+            "buttons": 0,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 1,
+            "buttons": 0,
+            "pointerType": "mouse",
+            "trusted": true
+          }
+        ]
+      },
+      {
+        "overlap": true,
+        "before": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "after": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "events": [
+          {
+            "type": "pointerdown",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 2,
+            "buttons": 1,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "pointerdown",
+            "target": "pipResize",
+            "id": 3,
+            "buttons": 1,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "pointerup",
+            "target": "pipResize",
+            "id": 3,
+            "buttons": 0,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "lostpointercapture",
+            "target": "pipResize",
+            "id": 3,
+            "buttons": 0,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "pointerup",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 2,
+            "buttons": 0,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "lostpointercapture",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 2,
+            "buttons": 0,
+            "pointerType": "touch",
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 1,
+            "buttons": 0,
+            "pointerType": "mouse",
+            "trusted": true
+          }
+        ]
+      }
+    ],
+    "resize_owner_mirror_observations": [
+      {
+        "release": "head first",
+        "before": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "resized": {
+          "left": 704,
+          "top": 298,
+          "w": 300,
+          "h": 210
+        },
+        "ended": {
+          "left": 704,
+          "top": 298,
+          "w": 300,
+          "h": 190
+        },
+        "after": {
+          "left": 704,
+          "top": 298,
+          "w": 300,
+          "h": 190
+        },
+        "events": [
+          {
+            "type": "pointerdown",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointerdown",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointerup",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "lostpointercapture",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointerup",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "lostpointercapture",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 1,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "pipResize",
+            "id": 1,
+            "buttons": 0,
+            "trusted": true
+          }
+        ]
+      },
+      {
+        "release": "resize first",
+        "before": {
+          "left": 704,
+          "top": 298,
+          "w": 320,
+          "h": 240
+        },
+        "resized": {
+          "left": 704,
+          "top": 298,
+          "w": 300,
+          "h": 210
+        },
+        "ended": {
+          "left": 704,
+          "top": 298,
+          "w": 300,
+          "h": 210
+        },
+        "after": {
+          "left": 704,
+          "top": 298,
+          "w": 300,
+          "h": 210
+        },
+        "events": [
+          {
+            "type": "pointerdown",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointerdown",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointerup",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "lostpointercapture",
+            "target": "pipResize",
+            "id": 2,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 1,
+            "trusted": true
+          },
+          {
+            "type": "pointerup",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "lostpointercapture",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 3,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "dialogHeader compact pipDragHandle",
+            "id": 1,
+            "buttons": 0,
+            "trusted": true
+          },
+          {
+            "type": "pointermove",
+            "target": "pipResize",
+            "id": 1,
+            "buttons": 0,
+            "trusted": true
+          }
+        ]
+      }
+    ]
+  },
+  "retained_MT_I100": [
+    {
+      "timing": "before gesture",
+      "before": {
+        "left": 704,
+        "top": 298,
+        "w": 320,
+        "h": 240
+      },
+      "held": {
+        "left": 704,
+        "top": 298,
+        "w": 320,
+        "h": 210
+      },
+      "after": {
+        "left": 704,
+        "top": 298,
+        "w": 320,
+        "h": 210
+      },
+      "visible": true
+    },
+    {
+      "timing": "during gesture",
+      "before": {
+        "left": 704,
+        "top": 298,
+        "w": 320,
+        "h": 240
+      },
+      "held": {
+        "left": 704,
+        "top": 298,
+        "w": 320,
+        "h": 210
+      },
+      "after": {
+        "left": 704,
+        "top": 298,
+        "w": 320,
+        "h": 210
+      },
+      "visible": true
+    }
+  ],
+  "retained_MT_I101": [
+    {
+      "release": "before unmount",
+      "remounted": {
+        "left": 704,
+        "top": 298,
+        "w": 320,
+        "h": 210
+      },
+      "visible": false,
+      "events": [
+        {
+          "type": "pointerdown",
+          "target": "pipResize",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b sm default selected",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": "pipResize",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "lostpointercapture",
+          "target": "pipResize",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerdown",
+          "target": {},
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": {},
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b-icon md",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerdown",
+          "target": "b sm default muted tab-sub",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b sm default selected muted tab-sub",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": "b sm default muted tab-sub",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerdown",
+          "target": "b md default",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b sm default selected muted tab-sub",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": "b md default",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b md default",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerdown",
+          "target": "b md danger",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b md default",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": "b md danger",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b md danger",
+          "trusted": true,
+          "hidden": false
+        }
+      ]
+    },
+    {
+      "release": "outside page",
+      "remounted": {
+        "left": 704,
+        "top": 298,
+        "w": 320,
+        "h": 210
+      },
+      "visible": false,
+      "events": [
+        {
+          "type": "pointerdown",
+          "target": "pipResize",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b sm default selected",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "trusted": false,
+          "hidden": false
+        },
+        {
+          "type": "lostpointercapture",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": "",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerdown",
+          "target": {},
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": {},
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b-icon md",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerdown",
+          "target": "b sm default muted tab-sub",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b sm default selected muted tab-sub",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": "b sm default muted tab-sub",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerdown",
+          "target": "b md default",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b sm default selected muted tab-sub",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": "b md default",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b md default",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerdown",
+          "target": "b md danger",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b md default",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "pointerup",
+          "target": "b md danger",
+          "trusted": true,
+          "hidden": false
+        },
+        {
+          "type": "blur",
+          "target": "b md danger",
+          "trusted": true,
+          "hidden": false
+        }
+      ]
+    }
+  ],
+  "findings": [],
+  "setup_and_limits": [
+    "Exact git archive 22e87973; dependencies copied from the submitted worktree; no candidate source changes.",
+    "Extra review browser specs held outside e2e during product build (unused copied helpers), restored for tests.",
+    "Build and browser runs used scripts/test_support/heavy_lock.py, with no owed-marker changes. All runs ended.",
+    "Unchanged R618 and new resize mirror use Chromium CDP touch input and Playwright mouse movement; recorded PointerEvents are isTrusted=true, no product refs or handler calls.",
+    "Resize-owner mirror verifies both release orders: the other finger neither moves nor ends resize; after owner release, the remaining finger moves nothing; saved height matches the reached height; hovering head and grip changes nothing.",
+    "R613 original unmount probe and the submitted two-touch unmount case inject window blur; no new native OS focus-switch acceptance measurement.",
+    "No machine/service actions, deployment, merge or full merge gate. Firefox and LAN-sim live reset not independently rerun.",
+    "Q-CT5: MT-I102 closed, one merge gate at 22e87973; camera-machine remains pending before main."
+  ],
+  "evidence_sha256": {
+    "maschinentag.r620.codex-audit.py": "c69e8d60f364a664938e3e2b88b0ffac5d1a58676986469d43096aac68e0ff6f",
+    "maschinentag.r620.codex-build.txt": "17b11fc09355b83a4d58c5606f82ccd587b6a22fea710deda4b506859616be13",
+    "maschinentag.r620.codex-camera-features-devices.txt": "44fc70a9d261762b2044bdbc56e916420ef0b487ec49117ac7cb5e8626f9f33e",
+    "maschinentag.r620.codex-resize-owner.spec.ts": "28c3df4e0a0def7c84bb60f92921782feb58aca46b3af78131d2b618cfb69db2",
+    "maschinentag.r620.codex-run-review.py": "a89ced3d72d5e151c99aa62ea7a0fc3593e2f83791df98f589090445e57f3731",
+    "maschinentag.r620.codex-settings-unit.txt": "63533f30199de31ee75739c4e989ccf6813b620e2e0163d99731d50d69d9dd8b"
+  }
+}

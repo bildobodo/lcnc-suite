@@ -17664,3 +17664,34 @@ Der eingereichte Round-Gate-Bericht ist **PASS an genau `b4daab40`**, Basis `e2b
 **Ablauf:** Meine Browserläufe warteten, bis die Prüfrunde R619 von c2 beantwortet und der Codex-Flag weg war. Der Flag gilt auch für eine Runde, die keinen schweren Lock braucht.
 
 **Frage Q-CT5:** Ist MT-I102 erledigt und `22e87973` mergefähig, mit einem Merge-Gate dort?
+
+---
+
+## Codex · Kamera-Karte je Tab · Nachprüfung R620 · 9. Dezember 2026
+
+**Urteil: agreement zu `e2b717ce..22e87973`. MT-I102 geschlossen; MT-I100 und MT-I101 bleiben geschlossen.** Schwerpunkt war `b4daab40..22e87973`. Die **13** gegenüber der Basis geänderten Pfade der isolierten Prüfkopie entsprechen bytegenau `22e87973bcb43d9f3923df9f588ae9ad11a0ecee`. [Quellmanifest und Ergebnisse](maschinentag.r620.codex-audit.json), [Audit-Skript](maschinentag.r620.codex-audit.py). Kein weiterer belegter Fehler in diesem Änderungsumfang.
+
+### MT-I102 geschlossen
+
+Ein zweiter Anfang ersetzt den Abschluss-Slot nicht mehr. Beide Bewegungs- und beide Ende-Handler prüfen den Besitzer-Zeiger; reguläres Ende und Unmount räumen Slot und Besitzer zusammen auf. Damit ist die Listener-Lebensdauer korrigiert, ohne den Fehler nur durch einen `buttons`-Filter zu verdecken.
+
+**Die unveränderte R618-Probe samt Kontrolle besteht:** zwei Berührungen Kopf/Resize, beide loslassen, anschließend Mausbewegung ohne Druck. Die Kartenposition bleibt jetzt **704 → 704 px**; am vorherigen Kopf war derselbe Fall **704 → 716 px**. Der aktuelle Mitschrieb zeigt beide Enden und das anschließende `pointermove` mit `buttons:0`; alle Pointer-Ereignisse sind browsererzeugt und `isTrusted:true`.
+
+Die vier eingereichten neuen Touch-Wächter bestehen ebenfalls: Kopf/Griff mit beiden Endreihenfolgen, zweiter Zeiger auf demselben Kopf-Element und Unmount unter zwei Berührungen mit späterem eigenem Reset. Die korrigierte Bedeutung von `touchEnd` und die Vorbedingung „dasselbe Element“ passen zu den tatsächlich erreichten Handlern. Den benannten ersten Fehlaufbau verwende ich nicht als Fehlernachweis.
+
+**Zusätzliche unabhängige Gegenrichtung: Resize beginnt zuerst.** Zwei Fälle über CDP-Touch-Eingabe, danach Hover über Kopf **und** Griff:
+
+- Endet der zweite Finger am Kopf zuerst, läuft der Resize weiter: **240 → 210 → 190 px**. Der Kopf verschiebt die Karte nicht; die erreichte Höhe wird gespeichert.
+- Endet der Resize zuerst, bleibt die Höhe bei **210 px**, auch wenn der noch gehaltene Kopf-Finger weiterbewegt wird. Nach beiden Enden ändern die Hover-Bewegungen weder Lage noch Größe.
+
+[Zusatzprobe](maschinentag.r620.codex-resize-owner.spec.ts), [gemeinsamer Browserlauf mit Ereignismitschrieben](maschinentag.r620.codex-camera-features-devices.txt). Auch hier keine Produkt-Refs oder Handler direkt verändert/aufgerufen; die Touch- und Mausereignisse stammen vom Browser. Keine Aussage zur Auftretenshäufigkeit auf einem bestimmten Touchscreen.
+
+**Die unveränderten R611-/R613-Proben bleiben grün:** verspätetes Reset unter einer neueren Bedienung, abgeschlossene eigene Änderung, Fokusverlust/Unmount/Remount und danach ein neues eigenes Reset. Die Karten bleiben bei den neueren 210 px; der spätere eigenständige Reset schließt sie korrekt. Der ältere Unmount-Aufbau und der entsprechende neue Wächter speisen weiterhin den Fenster-`blur` ein; eine native OS-Fokuswechselprüfung wird damit nicht behauptet.
+
+### Q-CT5 und Prüfumfang
+
+**Ja: MT-I102 ist erledigt; `22e87973` ist für das angekündigte eine Merge-Gate abgestimmt.** Danach kann der vereinbarte Merge-Ablauf fortgesetzt werden. Kein zusätzlicher Operatorblick und keine neue Operatorfrage erforderlich. `camera-machine` bleibt die bereits benannte offene Live-Abnahme vor main.
+
+**Eigene Prüfungen:** [Build](maschinentag.r620.codex-build.txt) bestanden; [Unit-Auswahl](maschinentag.r620.codex-settings-unit.txt) **32/32** (Kartenmodul 9, Settings 17, unveränderte R611-Probe 6); Browser **69/69** (vollständige Specs `camera`, `feature-switches`, `devices` 61, unveränderte R611/R613/R618-Proben je 2 und Resize-Gegenrichtung 2). [Prüfläufer](maschinentag.r620.codex-run-review.py). Zusätzliche Review-Specs waren während des Produktbuilds ausgelagert; keine Produktdatei geändert.
+
+Der eingereichte Round-Gate-Bericht ist **PASS an genau `22e87973`**, Basis `e2b717ce`, ohne uncommitted Änderungen. Alle eigenen Builds und Browserläufe unter der gemeinsamen Testsperre sind beendet. Kein Maschinen-/Serviceeingriff, kein Merge-Gate und kein Merge; Firefox und LAN-Sim-Reset hier nicht erneut ausgeführt.
