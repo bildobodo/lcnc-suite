@@ -28,3 +28,20 @@ start state: {'estop': 'ACTIVE', 'power': 'OFF', 'axes': 'UNHOMED', 'mode': 'MAN
   restore                statuses   485  perf windows   7  frames   166  renders   6
   (B: on, homed, MANUAL 5 Hz; C: M61 Q1 -> MDI 30 Hz, tool in the spindle; parse: a 17 MB program loading; D: MDI 30 Hz + tool + the program)
   restored afterwards: M61 Q0, the program unloaded, MANUAL, E-Stop as at the start; no trip left
+
+== At 3671f77f (the decision's cost added; e2e/idle-load.viewer.spec.ts, Chromium, mock, one worker)
+[F16] 3-axis noise ±2 µm, 90 statuses {"draws":0,"skip":90,"cube":0,"why":{}}
+[F16] decision cost (ms) {"n":90,"mean":0.212,"maxSinceLoad":0.5}
+[F16] 3-axis real move 1 mm/status, 30 statuses {"draws":26,"skip":0,"cube":5,"why":{}}
+[F16] 3-axis zoomed ×1500, noise ±2 µm, 40 statuses {"draws":24,"skip":4,"cube":24,"why":{"bound":24}}
+[F16] creep 1 µm/status ×150, zoomed ×300 {"draws":44,"skip":106,"cube":1,"why":{"bound":30},"worstLagPx":0.42374924577636225}
+[F16] 5-axis linear noise ±2 µm, 90 statuses {"draws":0,"skip":90,"cube":0,"why":{}}
+[F16] 5-axis rotary ±1e-5°, 20 statuses {"draws":20,"skip":0,"cube":3,"why":{"chain":20}}
+[F16] ghost at A 0.0099999° {"drawn":false,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] ghost at A 0.0100001° {"drawn":true,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] ghost at A 0.0099999° {"drawn":false,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] cube draws in 1.5 s at rest 0
+[F16] main-frame paints in 3 s at rest (banner pulsing) 6
+6 passed (43.5s)
+  the cost: preparing the frame and deciding, per pose-only status, on the dense scene (36 000 points, clipped, overlay); performance.now is coarsened to 0.1 ms in this context
+== unit at 3671f77f: viewerPerf 37 (the cost fields per window; RED without their reset), renderBound 19; build + lint OK

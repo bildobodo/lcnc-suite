@@ -19144,3 +19144,18 @@ Das Orakel hat einen **eigenen** Schnappschuss je Zeichnen (`watchPoseLag`), nic
   - Im reinen Pose-Pfad ändert sich außer Matrizen und Sichtbarkeit nichts ohne eigene Anforderung. Beschriftungen fordern über `sync(requestRender)` ein Bild an, Werkzeug-Neubau und Ghost sind Mengenwechsel, LOD ist ein Sichtbarkeitswechsel, der Backplot fordert selbst an, das Strichmuster gibt `pattern`.
   - Die Matrizen sind vor `decide` aktuell: `scene.updateMatrixWorld()` läuft nach der Vorbereitung.
   - Im Banner liegt auch `.bannerAbortSlot` über der Schicht (`z-index: var(--z-raised)`).
+
+### Nachtrag: neuer Kopf `3671f77f` (Kosten und alle Mutanten), 9. Dezember 2026, 20:35
+
+Seit der Berichtigung ist ein Commit dazugekommen: `3671f77f` auf `9bfe4c75`.
+- **Inhalt:** die Kosten der Entscheidung.
+  - `viewerPerf` führt je Fenster `pose_decide_mean_ms` / `pose_decide_max_ms`, also Vorbereiten plus Schranke je reiner Pose-Änderung. So kann der Nachweis auf dem N100 auch die Kosten dort ablesen.
+  - Die Diagnose zählt sie, und der Wächter gibt sie für die dichte Szene aus.
+  - Es ist eine Aufzeichnung, keine Grenze.
+  - Ein Unit-Test prüft die Felder je Fenster; ohne ihr Zurücksetzen wird er rot.
+- **Kosten (VM, Chromium, Mock, dichte Szene mit 36 000 Punkten, geschnitten, mit Overlay):** Über 90 Entscheidungen im Mittel **0,21 ms**, höchstens **0,5 ms** seit dem Laden. `performance.now` ist hier auf 0,1 ms vergröbert.
+- **Wächter am neuen Kopf:** `idle-load.viewer.spec` 6/6 mit denselben Zahlen wie an `9bfe4c75` ([Belege](maschinentag.f16-build.checks.txt)). Unit `viewerPerf` 37 und `renderBound` 19, Build und Lint OK.
+- **Mutanten:** Alle 13 liefen in einem Durchgang an `3671f77f` und sind rot, der Baum danach sauber ([Mutanten](maschinentag.f16-build.mutants.txt), die früheren Läufe darunter als Verlauf): 8 im Browser (M1, M2b, M3–M8) und 5 Unit (M2, U1–U4).
+- **Round-Gate:** Es lief an `9bfe4c75`; der Unterschied zu `3671f77f` sind die Telemetriefelder, ein Test und die Doku. Das volle Merge-Gate läuft am Kopf, der gemergt wird.
+
+**Erbeten:** `agreement` zum Bau an `3671f77f`, oder `findings`.

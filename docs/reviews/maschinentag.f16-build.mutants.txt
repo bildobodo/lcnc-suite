@@ -1,3 +1,23 @@
+F16 mutants at 3671f77f (each undoes one part; its guard must be RED)
+M1 exact compare (the old viewer: every pose change draws): RED s-ta-eba7a--noise-and-real-motion-draw-e2e/test-failed-1.png |   1 failed | Error: decisions were made ({"draws":90,"skip":0,"cube":79,"why":{}})
+M2 no visible-set compare (MT632-01): RED × one object hidden and another shown in the same change: the count stands, the set does not — it draws 5ms
+M2b no visible-set compare: only the 'left the set' half: RED st-t-9c2a0-wn-the-next-frame-MT632-01--e2e/test-failed-1.png |   1 failed | Error: A 0.0099999°: the ghost goes in the next frame
+M3 reference = the last status, not the last draw: RED w-cr-490ba-half-a-pixel-vertex-oracle--e2e/test-failed-1.png |   1 failed | Error: the largest lag of a real vertex behind the drawn frame (px)
+M4 the decision prepares WITH the camera's upkeep: RED s-ta-eba7a--noise-and-real-motion-draw-e2e/test-failed-1.png |   1 failed | Error: the noise drew ({"draws":54,"skip":36,"cube":53,"why":{"camera":54}})
+M5 no chain compare (a rotary between planes and work bounded like the rest): RED s-ta-d5bcc-p-planes-and-the-work-draws-e2e/test-failed-1.png |   1 failed | Error: a rotary change draws by its chain ({"draws":0,"skip":20,"cube":0,"why":{}})
+M6 the cube's palette rebuild asks for no draw (MT631-02): RED iewC-b1e30-heme-and-its-font-each-draw-e2e/test-failed-1.png |   1 failed | Error: the cube draws its labels in the loaded face
+M7 the cube draws every frame (the old tick): RED   1 failed | Error: at rest the cube draws nothing
+M8 the banner pulses its background (the old animation): RED dle--70b02-frame-paint-at-rest-F16-P3--e2e/test-failed-1.png |   2 failed | Error: expect(received).toBe(expected) // Object.is equality / Error: main-frame paints in 3 s at rest
+U1 bound without the T·DZ term: RED × perspective, motion along the view direction too 3ms / × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 1ms
+U2 bound from the box CENTRE's move (no lever arm): RED × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 3ms
+U3 depth from the drawn pose only: RED × perspective, scene centre beside the view axis 3ms / × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 12ms
+U4 the backplot's segment asks for no draw: RED × F16: an accepted segment asks for its own draw and grows the trail's own box; noise below the 0.01 mm step does neither 2ms
+tree after: clean
+
+This full run at 3671f77f is the evidence for the merge: all 13 (8 e2e: M1, M2b, M3–M8; 5 unit: M2, U1–U4) RED, the tree clean after.
+
+== History: the first runs (at 50952dda, then M2 and M3 at 9bfe4c75)
+
 F16 mutants at 50952dda (each undoes one part; its guard must be RED)
 M1 exact compare (the old viewer: every pose change draws): RED s-ta-eba7a--noise-and-real-motion-draw-e2e/test-failed-1.png |   1 failed | Error: decisions were made ({"draws":90,"skip":0,"cube":61,"why":{}})
 M2 no visible-set compare (MT632-01): GREEN   1 passed (4.9s) | 
