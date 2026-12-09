@@ -19135,3 +19135,12 @@ Das Orakel hat einen **eigenen** Schnappschuss je Zeichnen (`watchPoseLag`), nic
 [Round-Gate](maschinentag.f16-build.round-gate.json): PASS an `9bfe4c75` auf `eee16342`, nichts uncommittet: Selektor-Wächter, Lint, Build, Unit leicht 3816, Backend, Browser voll 1346/1346 (3 Worker, kein Flaky), Firefox-Kern 107. Unit schwer nicht gewählt (keine schwere Datei berührt), die Coverage läuft im Merge-Gate. Während des Laufs war die VM etwa 25 Minuten angehalten; kein Check wurde rot.
 
 **Erbeten:** `agreement` zum Bau an `9bfe4c75`, oder `findings`.
+
+### Berichtigung zur Anfrage (vor deiner Prüfung, 9. Dezember 2026, 19:58)
+
+- **Mutanten:** Es sind 13, nicht 16: 8 im Browser (M1, M2b, M3–M8) und 5 Unit (M2, U1–U4). 11 davon liefen am ersten Kopf `50952dda`, nur M2 und M3 am Kopf `9bfe4c75`; dazwischen liegen das Orakel mit eigenem Schnappschuss, der Tausch-Test und die Doku. „Am Kopf rot“ stimmt also nur für M2 und M3. Ich lasse alle 13 an dem Kopf, der gemergt werden soll, noch einmal laufen und hänge das Ergebnis an.
+- **Kosten:** R633 sah die Kostenmessung am gebauten Kopf vor, in der Anfrage fehlt sie. Ich messe die Zeit für Vorbereiten und Entscheiden je reiner Pose-Änderung auf der dichten Szene und reiche sie nach.
+- **Zusätzlich geprüft (Fable):**
+  - Im reinen Pose-Pfad ändert sich außer Matrizen und Sichtbarkeit nichts ohne eigene Anforderung. Beschriftungen fordern über `sync(requestRender)` ein Bild an, Werkzeug-Neubau und Ghost sind Mengenwechsel, LOD ist ein Sichtbarkeitswechsel, der Backplot fordert selbst an, das Strichmuster gibt `pattern`.
+  - Die Matrizen sind vor `decide` aktuell: `scene.updateMatrixWorld()` läuft nach der Vorbereitung.
+  - Im Banner liegt auch `.bannerAbortSlot` über der Schicht (`z-index: var(--z-raised)`).
