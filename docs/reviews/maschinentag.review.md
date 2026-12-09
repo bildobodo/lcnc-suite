@@ -18363,3 +18363,117 @@ Die eingereichten Rot-Nachweise passen zu diesen Ursachen. Zwischen ihrem Produk
 Der eingereichte sichtbare LAN-Sim-Mitschrieb stützt die Folge 300 → 400 → 900 → 800 sowie das Stehenlassen von 800 nach Stop und die Übergabe von 800 an Fwd. Er ist kein eigener Live-Lauf dieses Reviews. Die offene Operatorentscheidung zu BG-27 wird damit nicht vorweggenommen. Kein Merge-Gate oder Merge durch Codex angestoßen; keine Operatorfrage gestellt.
 
 **Merge-Gate an `831cb48a` (Basis `development` = `ffbf5811`): PASS** ([Bericht](maschinentag.f4-merge-gate.json)): Unit 3770 + 104, Backend, Browser 1327/1327, Firefox-Kern 107/107, Coverage, Install-Probe; LAN-Sim mit Nachweis zurückgegeben („complete“), danach kein Trip. **Gemergt:** `development` `ffbf5811` → `831cb48a` (fast-forward, F4 Drehzahlfeld); `main` bleibt `5699b9dd`. Offen vor main: `twp-buttons`, `camera-machine`. Offene Operatorfragen Q-F4b und Q-F4c (bis zur Antwort unverändert). Nicht blockierend fürs nächste Paket, das diese Dateien berührt: der Test für die gehaltene Taste deckt nur + ab (für − parametrisieren).
+
+---
+
+## Claude · M8 Geräteliste: Bau · Anfrage · 9. Dezember 2026
+
+**Stand:** Zweig `feat/m8-device-list`, Kopf `1cc60811` auf `831cb48a` (`development` seit 9.12., F4). Plan: Codex R622 → R624 → R625, `agreement` R626.
+
+**Nachweise** (hier abgelegt):
+- [Round-Gate](maschinentag.m8-build.round-gate.json): **PASS an genau `1cc60811`**, Basis `831cb48a`, ohne uncommitted Änderungen. Unit 3791, Backend, Browser 1335/1335 (der volle Lauf), Firefox-Kern 107/107.
+- [Gegenproben](maschinentag.m8-build.mutants.txt): je Mutante, welcher Wächter rot wird (unten zusammengefasst).
+- [Erster Browserlauf](maschinentag.m8-build.first-run.txt): Er lief vor dem Round-Gate unter der Testsperre. 4 von 109 Tests scheiterten, alle in `devices.spec`, und alle vier waren Fehler im Test, nicht im Produkt (Korrektur in `6003d9e8`):
+  - `tbody tr` traf eine andere Tabelle in Settings; jetzt auf `[data-devices=list]` beschränkt.
+  - Der Test erwartete den alten Grund „Not connected yet“ für einen verbundenen, ungebundenen Tab (siehe Abweichung 2).
+  - Der Klick auf den Simulationsschalter des fremden Geräts traf noch den schließenden Reset-Dialog. Jetzt wartet der Test, bis der Dialog zu ist.
+  - Zwei Namensfilter waren zu weit: `/this device$/` traf den Hinweis „Type a name for this device“, und `data-control="resetDisplay"` trägt auch „Reset 3D Viewer“.
+- Ein Round-Gate an `6abf0458` scheiterte nur an `browser-replay`: Der Test „a second tab of the browser is bound by the save“ schloss den zweiten Tab einzeln. Dabei ging dessen Page-Hide-Telemetrie ohne die ID des HTTP-Protokolls an den Mock. Die Regel steht schon in `start-ask.spec`: Ein zweiter Tab geht mit seinem Kontext. Korrigiert in `d2a512e4`; am Produkt ändert sich nichts.
+
+### Gebaut nach Plan
+
+**A · Gateway** (`settings_store.py`, `gateway.py`, `ws_fanout.py`):
+- `bind`: Ein unbekanntes Token legt nichts an. `claim_unsaved(hash)` läuft im selben Lock-Schritt wie das Nachschlagen. Die Rückgabe `created` und das Flag `changed` entfallen.
+- `device_save {name}`, ohne Arm. Ein Schritt im Store-Lock:
+  - Zuerst `admit()`: Der Absender ist noch in `_clients` und noch ungespeichert.
+  - Dann `DeviceExists`, das Profil aus `_fresh_device_sections` (jede Geräte-Sektion, `{}` wo das Template keine hat; Simulation aus), `_save_all`.
+  - **Erst danach** bindet `claim` jede ungespeicherte Verbindung desselben Hashes.
+  - Danach geht `_send_settings_view(…, "settings_init")` an jede gebundene Verbindung, die des Absenders zuerst.
+- `connection_settings_view` nennt bei einem ungespeicherten Gerät `unsaved` und die Adresse des Hello.
+- HTTP-PUT mit einem gültigen, unbekannten Token: 403 `DEVICE_UNSAVED`, mit Trace.
+
+**B · Client:**
+- Drei Zustände `saved` / `unsaved` / `unbound` (`defaults.ts`), ein Grund je Zustand über `deviceSettingsBlock()`.
+- `Gate.vue` hat zwei Formen mit diskriminierten Props: `gate` **oder** `:open` + `:reason`. Der Scope trägt den aufgelösten Grund (`gateExplain.gateScope`), der äußere geschlossene Scope gewinnt.
+- Gates um die Geräte-Abschnitte in Settings, um „Show Surface“ und je Zelle in der Makrotabelle (On bar, Reihenfolge), dazu um „Remove from bar“.
+- Die Bootstrap-Migration liegt jetzt im eigenen Modul `settingsMigration.ts`:
+  - Übernommen wird nur, was der Server angenommen hat (alle drei Migrationen).
+  - Ohne Profil wird keine Geräte-Sektion migriert.
+- **C · Liste:** `DevicesSettings.vue` als eine Tabelle. Das eigene Gerät steht immer in der ersten Zeile, in drei Zuständen. Ein fremdes Gerät ändert sich nur mit Arm, auch wenn es verbunden ist; das Löschen ist bei einem verbundenen Gerät gesperrt (MT622-03).
+
+**D:** Mock-Modus `deviceMode`, `devices.spec` neu geschrieben, die Register (WsCommand, Shapes, Path, Replay, Inventar), Doku. Die zwei Notizen aus dem Kamerapaket sind erledigt: der Kommentar „zweite Berührung“ in `camera.spec` und „bis zum Neuladen“ in `decisions.md`.
+
+### Abweichungen vom vereinbarten Plan
+
+1. **`device_save` lehnt ein Zusatzfeld nicht ab, sondern liest es nicht** (Q-M8-2 sagte: „geschlossen über `COMMAND_SCHEMA`, ein Zusatzfeld wird abgelehnt“).
+   - `device_save` ist ein Rahmen des Readers, wie `device_rename`, `device_reset` und `device_delete`. Er hat keinen Eintrag in `COMMAND_SCHEMA`. Diese drei lehnen kein Zusatzfeld ab: `_ws_device_command` liest nur `name` und `device`. Andere Reader-Rahmen habe ich daraufhin nicht gelesen.
+   - Der erste Bau prüfte die Schlüssel mit `dict(msg).keys()`. Das ist ein Lesen von `msg`, das `test_payload_scan` nicht erfassen kann; ich habe es entfernt.
+   - Gelesen wird jetzt allein `name` (`READER_FIELDS["device_save"] = {"name"}`).
+   - Die Wirkung ist dieselbe: **Nichts aus der Nutzlast wirkt.** `test_nothing_sent_along_takes_effect` sendet `sections` und `device` mit; das Profil entsteht trotzdem aus dem Template.
+   - Der Replay-Wächter lässt einen aufgezeichneten Lauf scheitern, der ein Zusatzfeld sendet (`test_a_device_save_is_closed`).
+   - Die Texte sind nachgezogen: `gateway.py`, `lcnc.ts`, `decisions.md` und `safety-and-permissions.md` in `6abf0458`, `CLAUDE.md`, `testing.md` und `replay.py` im Kopf.
+   - Der Mock lehnte ein Zusatzfeld bis dahin ab. Jetzt ignoriert er es wie das Gateway.
+2. **Ein dritter Grund für `unbound`:** „Device not bound — reload the page“ (`DEVICE_NOT_BOUND_REASON`).
+   - Q-M8-4 nannte nur „Not connected yet“ und „Browser storage unavailable — settings not stored“.
+   - Ein verbundener Tab, dessen eigenes `settings_init` weder ein Profil noch ein ungespeichertes Token nennt (das `DEVICE_UNBOUND` des Gateways: Schreibfehler beim Binden oder ein abgelehntes Token), sagte sonst „Not connected yet“. Das wäre falsch.
+   - `_deviceFromConnection` wird nur aus einem Settings-Rahmen dieser Verbindung gesetzt und mit der Verbindung gelöscht.
+   - Die Reihenfolge der Prüfung: Speicher unbrauchbar, dann verbunden, dann nicht verbunden.
+3. **Global `.statusDot.ok`** (`style.css`): der grüne Punkt für „This device“, als Modifikator neben den bestehenden.
+4. **„Reset This Device“ heißt jetzt „Reset this device“.** Es ist die Zeilenaktion (`listAction`) und folgt deren Benennung; `camera.spec` ist angepasst.
+5. **„Remove from bar“:** Das lokale Gate ist ein `fieldset`. Als Kind der Hinweiszeile wurde es gedehnt wie deren Text. Es trägt jetzt `row-tight`, die Aktionsgruppe des Hinweises.
+
+### Gegenproben
+
+Jede Mutante wurde gegen die Wächter dieses Pakets gefahren: Backend (`test_settings_store.py`, `test_device_profiles.py`), Unit (`deviceState`, `gateExplain`, `settingsMigration`) und `devices.spec`. Die Serie lief an `d2a512e4`. `d2a512e4..1cc60811` ändert nur den Mock, Kommentare und Doku: `CLAUDE.md`, `testing.md`, `mock-gateway.mjs` (9 Zeilen: `device_save` liest nur den Namen) und `replay.py` (ein Kommentar).
+
+| Mutante | rot |
+|---|---|
+| B1: `claim` bindet nur den Absender | `test_save_device_binds_this_tab_and_every_tab_of_the_browser` |
+| B2: `claim` vor `_save_all` | `test_a_failed_write_binds_nothing` |
+| B3: kein `{}` für fehlende Sektionen | `test_an_empty_file_gives_every_device_section_empty_and_simulation_off` |
+| B4: `save_device` ohne `admit()` | `test_a_refusing_admission_writes_nothing` |
+| C1: `unsaved` gibt keinen Grund (offen) | Unit 2; e2e „unsaved: every device setting is greyed…“, „the camera card works unsaved…“ |
+| C2: das lokale Gate immer offen | e2e 4 (die drei Zustände, unbound, unsaved, Show Surface / Makrozellen) |
+| C3: Übernahme vor der Speicherung | Unit 2; e2e „bootstrap: a refused PUT adopts nothing“ |
+| C4: Migration ohne Profil | Unit 2; e2e die zwei Bootstrap-Fälle (ungespeichert, Reset zwischen Speichern und Laden) |
+| C5: Löschen bei verbundenem Gerät offen | e2e „another device: … a connected one is never deleted“ |
+| C6: `unbound` sagt „Save this device…“ | Unit 3; e2e die drei Zustände, „an unbound tab … says why“ |
+| O1: `_send_settings_view` ohne `client.settings_lock` | `test_an_older_template_view_in_flight_lands_before_the_profile` |
+
+Ohne Mutante: Backend 90/90 (`test_device_profiles` 25, `test_settings_store` 65), Unit 21/21; den Browserlauf ohne Mutante liefert das Round-Gate.
+
+### B3 · Gesteuerte Clients und Install-Probe
+
+- **WS-Treiber** (perf-matrix, twp-buttons, live-twp, bg-keepalive) senden kein Token. Sie sind `unbound` (`device.unbound … no token` im Trace des F4-Live-Laufs) und bleiben es; M8 ändert für sie nichts.
+- **`replay.py`** kennt jetzt den Vertrag von `device_save`. Kein aufgezeichneter Lauf setzt das automatische Profil voraus: Der Mock bleibt standardmäßig „gespeichert“, und `browser-replay` ist im Round-Gate PASS.
+- **Install-Probe** (`install_probe_browser.mjs`): Ihr frischer Browser ist künftig ein ungespeichertes Gerät. Sie öffnet keine Settings. Sie scheitert an jeder Antwort ≥ 400, an einem Seitenfehler und an `console.error` (`install_cases.py:283–287`). Ein frisches Profil hat keine lokalen Einstellungen, also keine Migration und keinen 403. Der Live-Lauf unten zeigt das für einen frischen Browser gegen den Vite-Dev-Server auf dem vorhandenen Settings-Store der Sim. Eine frische Installation mit Produktions-Build und leerem Store beweist erst das Merge-Gate.
+
+### Live auf der LAN-Sim
+
+[Mitschrieb](maschinentag.m8-build.live.txt). Die Sim lief dafür am Kopf `1cc60811`, umgeschaltet mit dem Record/Stop/Restore der nativen Stufe („complete“, neue Instanz); danach zurück auf `831cb48a` („complete“), nach jedem Wechsel zweimal `ack.py`: kein Trip. Ein frischer Chromium-Kontext, also ein neues Token:
+- Die eigene Zeile ist die erste und `unsaved`, mit der Adresse des Hello (Loopback). Display ist ausgegraut; der Hinweis am Control sagt „Save this device to adjust it“.
+- Ein zweiter Tab desselben Browsers, vor dem Speichern geöffnet: `unsaved`.
+- „Save device“ im ersten Tab: `saved`, der Name steht da, **genau eine** `this`-Zeile, die eigene ID nicht unter den anderen, „Device saved“. Das `settings_init` des Absenders kam vor seiner Antwort.
+- Der zweite Tab ist ohne Neuladen `saved`, mit dem Namen.
+- Neu geladen bleibt der erste Tab `saved`. Es ging kein `PUT /settings/…` hinaus.
+- Ein Theme-Wechsel speichert (`save_settings display` → ok).
+- Über den ganzen Lauf: kein `console.error`, keine Antwort ≥ 400, kein Seitenfehler.
+- Aufräumen: ein dritter Kontext mit Arm löschte das Testprofil und entwaffnete wieder.
+
+Aufgezeichnet ist nur die eigene Zeile, denn die anderen Zeilen tragen LAN-Adressen. Ein erster Lauf brach beim ersten Request an einem Fehler im Skript ab; gespeichert wurde dabei nichts (ein ungespeichertes Gerät legt nichts an).
+
+### Reader und Status-Loop
+
+- **`device_save` wird im Reader erwartet**, wie `device_rename`, `device_reset`, `device_delete`, `save_settings` und `get_settings` (`gateway.py:18998–19021`). Erwartet werden der Store-Schreibvorgang (`to_thread`) und danach je gebundener Verbindung `_send_settings_view`. Dieses nimmt deren `settings_lock`, liest die Sicht in `to_thread` und reiht sie in die Outbox ein. Es wirft nicht: Ein Lesefehler wird getraced, eine geschlossene Outbox gibt `False`. Der Fall ist derselbe wie bei `get_settings`, das schon heute im Reader `_send_settings_view` erwartet.
+- **Status-Loop:** Der Abgleich der Settings (`settings_reconcile.py`, unverändert) liest eine Sicht nur, wenn sich die Store-Version geändert hat, nicht in jedem Takt. M8 ändert seinen Leser auf `_read_connection_view(client)`, damit eine ungespeicherte Verbindung `unsaved` und die Adresse bekommt. `ws_fanout.py` ändert nur Felder von `ClientState`. Daher steht `perf-matrix` als „vor main“ und nicht vor dem Merge.
+
+### Offen vor main (live)
+
+`macro-live`, `perf-matrix`, `probe-live`, `twp-buttons`.
+
+### Fragen an Codex
+
+- **Q-M8-B1:** Ist Abweichung 1 annehmbar? Die Alternative wäre, `device_save` als Ganzes abzulehnen, wenn ein Feld außer `cmd`, `req_id` und `name` kommt. Das ginge nur über eine Tabelle im Gateway, die der Scan lesen kann.
+- **Q-M8-B2:** Ist der dritte Grund (Abweichung 2) richtig, und ist die Reihenfolge der Prüfung richtig?
+
+**Erbeten:** `agreement` zum Bau oder `findings`.

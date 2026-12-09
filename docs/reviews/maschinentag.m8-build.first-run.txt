@@ -1,0 +1,131 @@
+
+Running 109 tests using 1 worker
+
+  1) [e2e] › e2e/devices.spec.ts:125:1 › another device: its simulation, rename and reset need arm — a connected one's too; a connected one is never deleted 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 10
+    + Received  +  1
+
+    - Array [
+    -   ObjectContaining {
+    -     "base_rev": 4,
+    -     "data": Object {
+    -       "enabled": false,
+    -     },
+    -     "device": "dev-laptop",
+    -     "section": "simulation",
+    -   },
+    - ]
+    + Array []
+
+    Call Log:
+    - Timeout 10000ms exceeded while waiting on the predicate
+
+      153 |   await offline.getByRole("checkbox").click({ force: true });
+      154 |   await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings"))
+    > 155 |     .toEqual([expect.objectContaining({ section: "simulation", data: { enabled: false }, base_rev: 4, device: "dev-laptop" })]);
+          |      ^
+      156 |   // the offline one: the ask, then the command naming it
+      157 |   await offline.getByRole("button", { name: /^Delete / }).click();
+      158 |   const ask = page.getByRole("dialog", { name: /^Delete / });
+        at lcnc-webui/e2e/devices.spec.ts:155:6
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/devices-another-device-its-b1f7a-nected-one-is-never-deleted-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/devices-another-device-its-b1f7a-nected-one-is-never-deleted-e2e/error-context.md
+
+
+  2) [e2e] › e2e/devices.spec.ts:164:1 › this device is always the first row, in each of its three states 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  getByRole('dialog', { name: 'Settings', exact: true }).locator('tbody tr').first()
+    Expected: "this"
+    Received: ""
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveAttribute" with timeout 10000ms
+      - waiting for getByRole('dialog', { name: 'Settings', exact: true }).locator('tbody tr').first()
+        24 × locator resolved to <tr data-v-566678c8="">…</tr>
+           - unexpected value "null"
+
+
+      167 |   let settings = await openDevices(page);
+      168 |   const first = settings.locator("tbody tr").first();
+    > 169 |   await expect(first).toHaveAttribute("data-device-row", "this");
+          |                       ^
+      170 |   await expect(first).toHaveAttribute("data-device-state", "saved");
+      171 |   await expect(first.locator(".statusDot.ok")).toHaveCount(1);
+      172 |   await expect(first).toContainText("This device");
+        at lcnc-webui/e2e/devices.spec.ts:169:23
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/devices-this-device-is-alw-b85e6-in-each-of-its-three-states-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/devices-this-device-is-alw-b85e6-in-each-of-its-three-states-e2e/error-context.md
+
+
+  3) [e2e] › e2e/devices.spec.ts:204:1 › an unbound tab saves no device setting and says why at the control 
+
+    Error: locator.click: Error: strict mode violation: getByRole('dialog', { name: 'Settings', exact: true }).locator('.btnTip').filter({ has: locator('[data-control="resetDisplay"]') }) resolved to 2 elements:
+        1) <span tabindex="0" role="button" class="btnTip" data-v-566678c8="" title="Device not bound — reload the page" aria-label="Why is this unavailable? Device not bound — reload the page">…</span> aka locator('span').filter({ hasText: 'Reset 3D Viewer' })
+        2) <span tabindex="0" role="button" class="btnTip" data-v-566678c8="" title="Device not bound — reload the page" aria-label="Why is this unavailable? Device not bound — reload the page">…</span> aka locator('span').filter({ hasText: 'Reset Display' })
+
+    Call log:
+      - waiting for getByRole('dialog', { name: 'Settings', exact: true }).locator('.btnTip').filter({ has: locator('[data-control="resetDisplay"]') })
+
+
+      208 |   await expect(dark).toBeDisabled();
+      209 |   const reset = settings.locator(".btnTip").filter({ has: page.locator('[data-control="resetDisplay"]') });
+    > 210 |   await reset.click();
+          |               ^
+      211 |   await expect(page.locator("[data-btn-hint]")).toHaveText("Not connected yet");
+      212 |   expect((await sent()).filter(c => c.cmd === "save_settings")).toEqual([]);
+      213 | });
+        at lcnc-webui/e2e/devices.spec.ts:210:15
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/devices-an-unbound-tab-sav-91d2c-and-says-why-at-the-control-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/devices-an-unbound-tab-sav-91d2c-and-says-why-at-the-control-e2e/error-context.md
+
+
+  4) [e2e] › e2e/devices.spec.ts:215:1 › unsaved: every device setting is greyed with its reason; Save device opens them 
+
+    Error: locator.click: Error: strict mode violation: getByRole('dialog', { name: 'Settings', exact: true }).locator('.btnTip').filter({ has: locator('[data-control="resetDisplay"]') }) resolved to 2 elements:
+        1) <span tabindex="0" role="button" class="btnTip" data-v-566678c8="" title="Save this device to adjust it" aria-label="Why is this unavailable? Save this device to adjust it">…</span> aka locator('span').filter({ hasText: 'Reset 3D Viewer' })
+        2) <span tabindex="0" role="button" class="btnTip" data-v-566678c8="" title="Save this device to adjust it" aria-label="Why is this unavailable? Save this device to adjust it">…</span> aka locator('span').filter({ hasText: 'Reset Display' })
+
+    Call log:
+      - waiting for getByRole('dialog', { name: 'Settings', exact: true }).locator('.btnTip').filter({ has: locator('[data-control="resetDisplay"]') })
+
+
+      218 |   await expect(settings.getByRole("radio", { name: "Dark", exact: true })).toBeDisabled();
+      219 |   const reset = settings.locator(".btnTip").filter({ has: page.locator('[data-control="resetDisplay"]') });
+    > 220 |   await reset.click();
+          |               ^
+      221 |   await expect(page.locator("[data-btn-hint]")).toHaveText(SAVE_REASON);
+      222 |   settings = await openSettings(page, "3D Viewer");
+      223 |   await expect(settings.locator('[data-viewer-section="layers"]').getByRole("checkbox").first()).toBeDisabled();
+        at lcnc-webui/e2e/devices.spec.ts:220:15
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/devices-unsaved-every-devi-4f3f0-ason-Save-device-opens-them-e2e/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/devices-unsaved-every-devi-4f3f0-ason-Save-device-opens-them-e2e/error-context.md
+
+
+  4 failed
+    [e2e] › e2e/devices.spec.ts:125:1 › another device: its simulation, rename and reset need arm — a connected one's too; a connected one is never deleted 
+    [e2e] › e2e/devices.spec.ts:164:1 › this device is always the first row, in each of its three states 
+    [e2e] › e2e/devices.spec.ts:204:1 › an unbound tab saves no device setting and says why at the control 
+    [e2e] › e2e/devices.spec.ts:215:1 › unsaved: every device setting is greyed with its reason; Save device opens them 
+  105 passed (4.9m)

@@ -1,0 +1,40 @@
+M8 device list — mutants against the guards (worktree at d2a512e4; run 2026-12-09; the unmutated e2e run is the round gate's)
+Guards: backend test_settings_store.py + test_device_profiles.py (pytest -x), unit deviceState/gateExplain/settingsMigration (vitest), e2e/devices.spec.ts (Chromium, spec_locked)
+
+good: backend exit 0 :: 90 passed (test_device_profiles 25 + test_settings_store 65)
+good: unit ::  Tests 21 passed (21)
+B1-sender-only: backend exit 1 :: 
+   red: FAILED test_device_profiles.py::TestDeviceBinding::test_save_device_binds_this_tab_and_every_tab_of_the_browser
+B2-claim-before-write: backend exit 1 :: 
+   red: FAILED test_settings_store.py::TestDevices::test_a_failed_write_binds_nothing
+B3-no-empty-sections: backend exit 1 :: 
+   red: FAILED test_settings_store.py::TestMigration::test_an_empty_file_gives_every_device_section_empty_and_simulation_off
+B4-no-admission: backend exit 1 :: 
+   red: FAILED test_settings_store.py::TestDevices::test_a_refusing_admission_writes_nothing
+C1-unsaved-open: unit ::  Tests 2 failed | 19 passed (21)
+C1-unsaved-open: e2e exit 1 ::  2 failed  16 passed (54.4s) 
+   red: 1) [e2e] › e2e/devices.spec.ts:222:1 › unsaved: every device setting is greyed with its reason; Save device opens them 
+   red: 2) [e2e] › e2e/devices.spec.ts:328:1 › the camera card works unsaved, stays as the tab has it through Save device, and stores on its next change 
+C2-local-gate-open: unit ::  Tests 21 passed (21)
+C2-local-gate-open: e2e exit 1 ::  4 failed  14 passed (1.4m) 
+   red: 1) [e2e] › e2e/devices.spec.ts:169:1 › this device is always the first row, in each of its three states 
+   red: 2) [e2e] › e2e/devices.spec.ts:211:1 › an unbound tab saves no device setting and says why at the control 
+   red: 3) [e2e] › e2e/devices.spec.ts:222:1 › unsaved: every device setting is greyed with its reason; Save device opens them 
+   red: 4) [e2e] › e2e/devices.spec.ts:279:1 › unsaved: Show Surface and the macro bar's cells are greyed — Run and Edit stay 
+C3-adopt-before-save: unit ::  Tests 2 failed | 19 passed (21)
+C3-adopt-before-save: e2e exit 1 ::  1 failed  17 passed (57.2s) 
+   red: 1) [e2e] › e2e/devices.spec.ts:494:1 › bootstrap: a refused PUT adopts nothing and keeps the value 
+C5-delete-online: unit ::  Tests 21 passed (21)
+C5-delete-online: e2e exit 1 ::  1 failed  17 passed (57.2s) 
+   red: 1) [e2e] › e2e/devices.spec.ts:127:1 › another device: its simulation, rename and reset need arm — a connected one's too; a connected one is never deleted 
+C6-unbound-says-save: unit ::  Tests 3 failed | 18 passed (21)
+C6-unbound-says-save: e2e exit 1 ::  2 failed  16 passed (1.1m) 
+   red: 1) [e2e] › e2e/devices.spec.ts:169:1 › this device is always the first row, in each of its three states 
+   red: 2) [e2e] › e2e/devices.spec.ts:211:1 › an unbound tab saves no device setting and says why at the control 
+C4-migrate-without-profile (rerun, the unused parameter voided):
+C4-migrate-without-profile: unit ::  Tests 2 failed | 19 passed (21)
+C4-migrate-without-profile: e2e exit 1 ::  2 failed  16 passed (54.3s)
+   red: 1) [e2e] › e2e/devices.spec.ts:440:1 › bootstrap: an unsaved device uploads no device section and keeps it; after Save device and a reload nothing is uploaded
+   red: 2) [e2e] › e2e/devices.spec.ts:463:1 › bootstrap: Reset This Device between the save and the reload uploads no legacy value either
+O1-no-settings-lock (_send_settings_view without client.settings_lock; pytest -k older_template):
+   red: FAILED test_device_profiles.py::TestDeviceSave::test_an_older_template_view_in_flight_lands_before_the_profile

@@ -1,0 +1,57 @@
+M8 device list — visible check against the REAL gateway on the LAN sim (2026-12-09)
+LAN sim switched to 1cc60811 with the native stage's record/stop/restore (lan_switch.py): outcome complete, new instance; afterwards switched back to development 831cb48a: outcome complete, new instance; ack.py twice after each: no trip.
+One fresh Chromium context (new localStorage = a new device token): two tabs of the same browser, then a third armed context deletes the test profile and disarms. Only this device's own row is recorded (the list's other rows carry LAN addresses).
+Run 1 stopped at its first request on a script error (a shadowed URL constant) — nothing saved (an unsaved device makes nothing).
+
+Run 2:
+{"t":"3.38","step":"tab1 fresh: own row","state":"unsaved","address_is_loopback":true,"first_row_is_this":true}
+{"t":"3.51","step":"tab1 unsaved: Display","dark_disabled":true,"hint":"Save this device to adjust it"}
+{"t":"7.98","step":"tab2 before the save","state":"unsaved"}
+{"t":"12.83","step":"tab1 after Save device","state":"saved","name_shown":true,"this_rows":1,"own_id_among_others":0,"note":"Device saved"}
+{"t":"12.91","step":"tab2 after the save (no reload)","state":"saved","name_shown":true}
+{"t":"19.53","step":"tab1 after a reload","state":"saved","settings_http_since":[]}
+{"t":"25.20","step":"tab1 theme change","from":"hc-dark","to":"dark","save_settings":[{"tag":"tab1","dir":"out","cmd":"save_settings","section":"display"},{"tag":"tab1","dir":"in","cmd":"save_settings","ok":true}]}
+{"t":"27.76","step":"cleanup: the test profile deleted","gone":true}
+{"t":"27.90","step":"cleanup: disarmed"}
+{"t":"27.90","step":"problems","console_errors":[],"bad_responses":[],"page_errors":[],"settings_http":[]}
+{"t":"27.90","step":"ws","frames":[{"tag":"tab1","dir":"in","type":"settings_init","device_state":"unsaved"},{"tag":"tab2","dir":"in","type":"settings_init","device_state":"unsaved"},{"tag":"tab1","dir":"out","cmd":"device_save","name":"m8-live-100712"},{"tag":"tab1","dir":"in","type":"settings_init","device_state":"saved"},{"tag":"tab1","dir":"in","cmd":"device_save","ok":true},{"tag":"tab2","dir":"in","type":"settings_init","device_state":"saved"},{"tag":"tab1","dir":"in","type":"settings_init","device_state":"saved"},{"tag":"tab1","dir":"out","cmd":"save_settings","section":"display"},{"tag":"tab1","dir":"in","cmd":"save_settings","ok":true},{"tag":"cleanup","dir":"in","type":"settings_init","device_state":"unsaved"},{"tag":"cleanup","dir":"out","cmd":"arm"},{"tag":"cleanup","dir":"out","cmd":"device_delete","device":"(id)"},{"tag":"cleanup","dir":"in","cmd":"device_delete","ok":true},{"tag":"cleanup","dir":"out","cmd":"arm"}]}
+{"t":"27.90","step":"verdict","ok":true}
+
+lan switch to M8:
+{
+  "from": [
+    "linuxcncsvr",
+    750867,
+    361819613
+  ],
+  "head": "1cc608113049fb5ef7286e6903247221b495d813",
+  "restore": {
+    "outcome": "complete",
+    "instance": [
+      "linuxcncsvr",
+      1202828,
+      362968457
+    ],
+    "isolation": [],
+    "cleanup": []
+  }
+}
+lan switch back:
+{
+  "from": [
+    "linuxcncsvr",
+    1202828,
+    362968457
+  ],
+  "head": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+  "restore": {
+    "outcome": "complete",
+    "instance": [
+      "linuxcncsvr",
+      1204836,
+      362974943
+    ],
+    "isolation": [],
+    "cleanup": []
+  }
+}
