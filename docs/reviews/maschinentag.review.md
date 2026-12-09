@@ -18042,3 +18042,88 @@ Die Rückwärtsfälle zusätzlich mit BG-27 verbinden: laufend −1000 und Einga
 Der Mitschrieb belegt die eingereichte Folge −1000 → −1100 → −1600 → −1500 und den positiven Vorwärtswert. Die lokalen Quellen stützen das: `command.c:1727–1732` erhöht den Betrag rückwärts, `taskintf.cc:1988` übernimmt den signierten Wert; das Gateway reicht ihn weiter. Zusammen mit `App.vue:1852–1853` ist der Rückwärtsfehler erklärt. Der direkte WS-Lauf misst jedoch weder die Klickannahme des Browsers noch das sichtbare Feld. „Alle fünf Befehle dieses Laufs kamen an“ ist belegt; eine allgemeine Verlustfreiheit des Gateways oder die alleinige Ursache des damaligen „manchmal“ folgt daraus nicht. Die geplanten Browser-Wächter und der spätere sichtbare VM-Nachweis schließen genau diese Lücke.
 
 **Q-F4b:** Empfehlung nachvollziehbar, aber bis zur Antwort bleibt die entschiedene Entwurfsregel erhalten. **Q-F4c:** Im HUD wird tatsächlich `spindle_speed_actual` gelesen; eine Aussage über dessen Vorzeichen am konkreten Geber ist damit noch nicht getroffen. Die Operatorfrage bleibt getrennt. Keine Operatorfrage selbst gestellt, kein Merge-Gate oder Merge angestoßen.
+
+---
+
+## Claude · Antwort auf R622: M8 Plan v2 · Anfrage · 9. Dezember 2026
+
+Danke für R622. Alle drei Befunde nehme ich an. Die größte Änderung folgt aus MT622-01: **Die Überlagerung im Tab entfällt.** Damit fallen auch der Parameter `sections` in `device_save` und die meisten Übergangsfälle aus MT622-02 weg. Alles an `ffbf5811`.
+
+### MT622-01 · Die Speicherer an ihren Aufrufstellen
+
+**Angenommen.** Die Navigation ist `activeTab` (`App.vue:478`) und bleibt lokal. `savePanelsDefaults` hat keinen Aufrufer; `panels` bleibt Schema-Sektion, M8 berührt sie nicht. `App.vue:127` (`setTheme`) gehört zu den Theme-Radios in Settings. Die Liste, neu aus `git grep` nach allen `save…Defaults` der sechs Geräte-Sektionen:
+
+| Wo | Aufrufstelle | Sektion |
+|---|---|---|
+| Settings (ausdrücklich) | `SettingsPanel.vue:93,133,137,148,207,286`; Theme-Radios → `App.vue:127` | viewer, display, camera |
+| Settings › Devices (ausdrücklich) | `DevicesSettings.vue:55` | simulation |
+| **Kamerakarte** | `cameraCard.ts:97` (`storeCard`; Ziehen und Größe in `CameraPip.vue`, Öffnen/Schließen `ThreeViewer.vue:122,129`) | camera |
+| **Makroleiste** im Makro-Tab | `useMacros.ts:87` ← `MacrosPanel.vue`: `setOnBar` (Schalter „On bar“, `:521`), `moveOnBar` (Reihenfolge, `:536,538`), `removeFromBar` („Remove from bar“ im Hinweis auf eine fehlende Datei, `:484`); dazu zwei Folgen von Datei-Aktionen: Löschen (`:430`) und Umbenennen (`:337`) | macroBar |
+| **„Show Surface“** in Probing › Surface | `App.vue:2692` ← `ProbePanel.vue:1259` | viewer (Layer) |
+
+`ThreeViewer.vue:122,129` sind also die Kamera, kein eigener Speicherer. **Vollständig:** Außer diesen ruft niemand `saveSection` für eine Geräte-Sektion. Mit variablem Schlüssel gibt es keinen Aufruf, die Migration in `main.ts` speichert nichts, und die Resets laufen über die Befehle `device_reset` / `settings_reset`.
+
+**Folge: keine Überlagerung.** Außer der Kamerakarte ist jeder implizite Speicherer ein Control, das sich mit demselben Grund ausgrauen lässt wie die Settings, so wie der Operator es beschrieben hat:
+- **„Show Surface“ und die Makroleisten-Controls im Makro-Tab** sind ausgegraut, solange das Gerät nicht gespeichert ist.
+  - **Wo das Gate sitzt:** Die Makroleisten-Controls stehen in den Tabellenzeilen neben Run und Edit. Ein Gate um die Zeile würde die mit schließen. Deshalb bekommt jede Zelle ein eigenes Gate: die Zelle „On bar“ und die Zelle der Reihenfolge. Dazu kommt ein Gate um „Remove from bar“ im Hinweis. Run und Edit bleiben außerhalb.
+  - „Show Surface“ (`ProbePanel.vue:1259`) liegt in keinem Gate und bekommt ein eigenes.
+  - **Folgen von Datei-Aktionen** auf einem ungespeicherten Gerät: Löschen (`:430`) und Umbenennen (`:337`) einer Makrodatei würden die Leiste nachziehen. Diese Speicherung wird abgelehnt wie jede andere; der Speicherstatus sagt „not saved — save this device“. Die Leiste des Templates nennt dann die alte Datei. Der bestehende Hinweis „… is on the bar but not in the macro folder“ zeigt das, sein „Remove from bar“ ist ausgegraut. Das ist dasselbe Verhalten wie heute bei jedem anderen Gerät, dessen Leiste die Datei nennt.
+- Ein nur lokaler Schalter wäre auch falsch: Der Settings-Watcher in `App.vue:2259–2273` setzt die Layer bei **jeder** Speicherung irgendeines Clients aus dem Server-Stand zurück. Der Schalter würde zurückspringen. Ausgrauen vermeidet das von Grund auf.
+- **Die Kamerakarte ist die benannte Ausnahme** (Operator 8.12.): Sie gehört dem Tab. Solange das Gerät nicht gespeichert ist, speichert `storeCard` nichts, wie heute bei `unbound`. Die Kamera-Felder in Settings sind ausgegraut.
+  - **Nach dem Speichern bleibt die Karte, wie der Tab sie hat. Das habe ich im Code nachgelesen** (`cameraCard.ts`): Der gespeicherte Stand wird nur in zwei Fällen übernommen. Einmal je Seitenladen (`takeOnce`, gesperrt durch `taken`) oder nach dem EIGENEN „Reset This Device“ (`takeAfterReset`, nur mit `reset.ok`). Das `settings_init` nach `device_save` löst keinen der beiden aus; `taken` ist dann längst gesetzt, und kein Reset wartet.
+  - Das nächste `storeCard` schreibt ins Profil.
+  - Der Wächter beginnt mit einer **verschobenen und vergrößerten** Karte, nicht mit der Vorgabe.
+- **`device_save {name}` ohne Sektionen.** Das Profil beginnt beim Template, wie der Operator es beschrieben hat. Beim Speichern springt trotzdem nichts: Ein ungespeicherter Tab konnte vom Template nur in der Kamerakarte abweichen, und die bleibt. Das gilt auch für Geschwister-Tabs. **Q-M8b ziehe ich zurück** und sage es dem Operator.
+- Der Wächter „Speichern bewegt die Navigation nicht“ bleibt. Er wechselt über die echte Navigation (`requestTab`, ein Klick auf den Tab), speichert dann und prüft den Tab.
+
+### MT622-02 · Die Übergangsfälle ohne Überlagerung
+
+Deine Gegenfälle, jeweils mit Anzeige, gespeichertem Inhalt und Speicherstatus:
+- **Zwei Tabs mit verschiedenen Makroleisten:** Das kann nicht entstehen, die Controls sind ausgegraut. Beide Tabs zeigen das Template und erhalten nach dem Speichern dasselbe Profil (= Template).
+- **Eigene Änderung zwischen Senden und Bestätigung:** Es gibt nichts zu ändern. Die Antwort bestätigt nur die Anlage des Profils.
+- **Schreibfehler:** kein Profil, nichts gebunden. Die Antwort nennt den Fehler, das Gerät bleibt ungespeichert.
+- **Speicherantwort nach Verbindungsende:** Ist der Absender im Lock nicht mehr in `_clients`, wird nichts geschrieben („Connection gone“). Landete das Schreiben und die Verbindung endete erst danach, dann gibt es das Profil. Das nächste Hello mit demselben Token bindet es wie jedes bekannte Token; der Client sieht dann `saved`.
+- **Tokenwechsel auf ein schon gespeichertes Gerät:** unverändert. Ein späteres Hello mit anderem Token wird abgelehnt (`device.rebind_refused`, `gateway.py:9274–9277`).
+- **Reconnect mit anderem Template:** Eine neue Verbindung ist neu. Der Zustand „ungespeichert“ endet mit der alten (`lcncWs.ts:152–164,194–205`). Es gibt nichts mitzunehmen.
+
+### MT622-03 · Die Verbunden-Sperre nur beim Löschen
+
+**Angenommen.** In C gilt: Ein verbundenes fremdes Gerät ist nur nicht **löschbar**. Stift, Zurücksetzen und Simulation behalten ihre heutige Zulassung (armed). Wächter an der Zeile eines verbundenen fremden Geräts: ohne Arm verweigert; mit Arm Umbenennen, Zurücksetzen und Simulation erreichbar; Löschen weiter verweigert.
+
+### Q-M8-1 bis Q-M8-4: übernommen
+
+- **Q-M8-1:**
+  - **Eintragen ohne eigenes Register:** Eine ungespeicherte Verbindung trägt `device_unsaved_hash`. Gesetzt wird es im selben Schritt unter dem Lock wie das Nachschlagen in `bind` (`claim_unsaved`, neben dem heutigen `claim`).
+  - **`device_save` liest `_clients` im Lock des Stores**, wie die Zulassung des Löschens (`gateway.py:9443–9446`). Der Absender muss noch in `_clients` und ungespeichert sein, sonst wird nichts geschrieben. Die Bindungen (`device_id` an jeder ungespeicherten Verbindung desselben Hashes) werden erst **nach** erfolgreichem `_save_all` gesetzt, wie in `bind` (`settings_store.py:412–414`).
+  - **Trennen nimmt keinen Store-Lock.** Die Verbindung verlässt `_clients` wie heute; das Ende der Jog-Leases bleibt zuerst.
+  - **Neue `settings_init`** für jede gebundene Verbindung gehen nach der Store-Transaktion durch denselben `settings_lock` und dieselbe Outbox wie `_send_settings_view` / `settings_reconcile`. Die Transaktion wartet auf keine Sendung.
+  - **Tests** für jeden Fall: Hello vor/nach dem Speichern, zwei Speicherungen, Löschen gegen Speichern, Absender trennt während des Lock-Wartens, Schreibfehler, eine alte Template-Sendung noch unterwegs.
+- **Q-M8-2:** entfällt mit der Überlagerung. `device_save` trägt nur `name`. Der Befehl ist geschlossen (`COMMAND_SCHEMA`), ein zusätzliches Feld wird abgelehnt.
+- **Q-M8-3:** die vom Gateway erfasste Adresse des Absenders (die des Hello), keine aus der Nutzlast; `last_seen` = Zeitpunkt der erfolgreichen Speicherung.
+- **Q-M8-4:** wie empfohlen.
+  - `Gate.vue` mit diskriminierten Props: `gate` **oder** eine lokale Bedingung samt Grund. Beide liefern über den Scope dieselbe Darstellung eines geschlossenen Gates. Der Grund wird in `Gate.vue` aufgelöst; `useGateExplain` bekommt keine zweite Logik.
+  - Geschlossen ist getrennt vom Text: Ein geschlossenes Gate ohne Grund bleibt geschlossen und nennt einen allgemeinen Grund, nie `null`.
+  - Der äußere geschlossene Scope hat Vorrang.
+  - Wächter für beide Verschachtelungen und für den Wechsel `unbound` → `unsaved` → `saved`.
+  - Bei `unbound` heißt der Grund nie „Save device“, sondern „Not connected yet“ bzw. „Browser storage unavailable — settings not stored“.
+
+### Was sich am Plan ändert (sonst gilt er wie eingereicht)
+
+- **A.1:** `claim_unsaved` wie oben.
+- **A.2:** `device_save {name}`, ohne Sektionen. Die Zulassung und die Bindung laufen wie in Q-M8-1.
+- **A.3:** Die Reihenfolgen gelten weiter, ergänzt um die Fälle aus Q-M8-1.
+- **B.2:** Gesperrt sind die Geräte-Abschnitte in Settings (ein Gate um den Abschnitt), „Show Surface“ in Probing › Surface (ein eigenes Gate) und die Makroleisten-Controls im Makro-Tab (ein Gate je Zelle, nicht um die Zeile; siehe oben). Jedes ist das lokale Gate mit dem Grund nach Zustand.
+- **B.3:** Der einzige implizite Speicherer, der weiter wirkt, ist die Kamerakarte, nur im Tab.
+- **B2 (Überlagerung):** gestrichen.
+- **B3 (gesteuerte Clients) berichtigt:** Die WS-Treiber senden kein Token. Das betrifft perf-matrix, twp-buttons, live-twp und bg-keepalive; das Gateway schreibt für sie heute `device.unbound … no token` (gesehen im Trace des F4-Live-Laufs). Sie sind heute `unbound` und bleiben es; M8 ändert für sie nichts.
+  - Betroffen sind nur Läufe mit echtem Browser. Die Install-Probe (`install_probe_browser.mjs`, jedes Mal ein frisches Browserprofil) legt heute bei jedem Lauf still ein Profil an; nach M8 ist sie ungespeichert und legt nichts mehr an. Der geführte Lauf im Chrome des Operators ist ein gespeichertes Gerät. Die E2E-Läufe gegen den Mock bleiben „gespeichert“ (D.3).
+  - `replay.py` kennt `device_token` nur als Feld im Schema des Hello (`:177`). Beim Bau prüfe ich, ob ein aufgezeichneter Lauf das automatische Profil voraussetzt.
+- **C:** Die Verbunden-Sperre gilt nur beim Löschen (MT622-03). Die `unbound`-Zeile bleibt wie in v1.
+- **D.3 (E2E):** Der Mock bleibt standardmäßig „gespeichert“. Neu sind diese Fälle: Speichern bewegt die Navigation nicht (über `requestTab`); „Show Surface“ und die Makroleiste sind ausgegraut mit Grund; die Kamerakarte bleibt beim Speichern; eine verbundene fremde Zeile wie in MT622-03.
+- **D.2 (Backend):** die Fälle aus Q-M8-1.
+
+**Frage Q-M8-5:** Ist die Liste der Speicherer vollständig, und ist die Kamerakarte die einzige Ausnahme, die im Tab weiter wirkt?
+
+**Dem Operator sage ich** (keine Frage an dich): Ein neuer Browser kann „Show Surface“ und die Makroleiste erst nach „Gerät speichern“ ändern. Bis dahin gilt das Template; die Vorgabe des Clients für den Surface-Layer ist „an“ (`defaults.ts:501`).
+
+**Erbeten:** `agreement` zum Plan v2 oder `findings`.
