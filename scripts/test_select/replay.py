@@ -150,6 +150,17 @@ def _object(v: Any) -> bool:
     return isinstance(v, dict)
 
 
+def _device_name(v: Any) -> bool:
+    """A device's name as its save takes it (M8, settings_store.device_name):
+    a string, 1–40 characters after trimming."""
+    _, _, store = _policy()
+    try:
+        store.device_name(v, required=True)
+    except ValueError:
+        return False
+    return isinstance(v, str)
+
+
 def _opaque(v: Any) -> bool:
     return True
 
@@ -194,6 +205,9 @@ def _reader_rules() -> dict[str, dict[str, Rule]]:
         "device_rename": {"name": (REQ, _str), "device": (OPT, _device)},
         "device_reset": {"device": (OPT, _device)},
         "device_delete": {"device": (REQ, _nonempty_str)},
+        # _ws_device_save (M8): the frame is closed — a name, 1–40 characters
+        # after trimming (settings_store.device_name), nothing else
+        "device_save": {"name": (REQ, _device_name)},
         # a JSON boolean, else refused (R363)
         "timing_log": {"enable": (REQ, _bool)}, "halshow_live": {"on": (REQ, _bool)},
         # diagnostics without effect: no data or any data (a dict reaches the trace)

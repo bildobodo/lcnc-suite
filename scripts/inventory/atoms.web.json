@@ -186,10 +186,16 @@
      "id": "control:DevicesSettings.vue|MachineBtn:{ask.kind === 'rename' ? 'dialogConfirm' : 'dialogDanger'}|@click=confirmAsk"
     },
     {
-     "id": "control:DevicesSettings.vue|MachineBtn:deviceOwnAction|@click=ask = { kind: 'reset', d: null }"
+     "id": "control:DevicesSettings.vue|MachineBtn:deviceOwnAction|@click=saveDevice"
     },
     {
      "id": "control:DevicesSettings.vue|MachineBtn:dialogCancel|@click=ask = null"
+    },
+    {
+     "id": "control:DevicesSettings.vue|MachineBtn:listActionDevice|@click=ask = { kind: 'rename', d: null, name: deviceInfo.name }"
+    },
+    {
+     "id": "control:DevicesSettings.vue|MachineBtn:listActionDevice|@click=ask = { kind: 'reset', d: null }"
     },
     {
      "id": "control:DevicesSettings.vue|MachineBtn:listActionSetting|@click=ask = { kind: 'delete', d }",
@@ -210,10 +216,10 @@
      ]
     },
     {
-     "id": "control:DevicesSettings.vue|MachineInput:deviceSetting|@change=saveName v-model=name"
+     "id": "control:DevicesSettings.vue|MachineInput:{askOwn ? 'deviceSetting' : 'deviceSettingOther'}|v-model=ask.name"
     },
     {
-     "id": "control:DevicesSettings.vue|MachineInput:deviceSettingOther|v-model=ask.name"
+     "id": "control:DevicesSettings.vue|MachineInput:deviceSetting|v-model=newName"
     },
     {
      "id": "control:DevicesSettings.vue|MachineToggle:deviceSetting|@update:modelValue=saveSim v-model=simOn"
@@ -2787,6 +2793,12 @@
      "id": "cmd:device_reset",
      "members": [
       "device"
+     ]
+    },
+    {
+     "id": "cmd:device_save",
+     "members": [
+      "name"
      ]
     },
     {

@@ -2528,6 +2528,8 @@ label:has(input:disabled, select:disabled) {
   .statusDot.probing { animation: none; }
 }
 .statusDot.tripped { background: var(--ok); }
+/* A row that is THIS one (Settings › Devices: "This device", M8) */
+.statusDot.ok { background: var(--ok); }
 @keyframes statusPulse { from { opacity: 0.4; } to { opacity: 1; } }
 
 /* Load bar — single-color fill that recolors by zone (zone-ok/warn/danger) */

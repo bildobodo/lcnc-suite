@@ -425,16 +425,22 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "ScrubBar.vue|MachineBtn:scrub|@click=emit('open-sim-tab')":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   // ── DevicesSettings.vue ──
-  "DevicesSettings.vue|MachineInput:deviceSetting|@change=saveName v-model=name":
-    ["display", "this device's name: its own profile, free (settings split R335)"],
+  "DevicesSettings.vue|MachineInput:deviceSetting|v-model=newName":
+    ["draft", "the name an UNSAVED device is saved under (M8): a field of this tab until Save device"],
+  "DevicesSettings.vue|MachineBtn:deviceOwnAction|@click=saveDevice":
+    ["display", "Save device (M8): this browser's UNSAVED device gets its own profile — free, like its rename (the gateway admits only the connection's own unsaved device)"],
   "DevicesSettings.vue|MachineToggle:deviceSetting|@update:modelValue=saveSim v-model=simOn":
-    ["display", "this device's simulation switch: its own profile, free; it acts once the gateway holds it"],
-  "DevicesSettings.vue|MachineBtn:deviceOwnAction|@click=ask = { kind: 'reset', d: null }":
+    ["display", "this device's simulation switch: its own profile, free; it acts once the gateway holds it (greyed until the device is saved, M8)"],
+  "DevicesSettings.vue|MachineBtn:listActionDevice|@click=ask = { kind: 'rename', d: null, name: deviceInfo.name }":
+    ["nav", "opens the ask for this device's rename; the confirm decides"],
+  "DevicesSettings.vue|MachineBtn:listActionDevice|@click=ask = { kind: 'reset', d: null }":
     ["nav", "opens the ask for this device's reset; the confirm decides"],
+  "DevicesSettings.vue|MachineInput:{askOwn ? 'deviceSetting' : 'deviceSettingOther'}|v-model=ask.name":
+    ["draft", "the rename ask's name field: this device's own free, another device's armed (deviceSettingOther); the confirm decides"],
   "DevicesSettings.vue|MachineBtn:dialogCancel|@click=ask = null":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   "DevicesSettings.vue|MachineBtn:{ask.kind === 'rename' ? 'dialogConfirm' : 'dialogDanger'}|@click=confirmAsk":
-    ["dynamicGate", "the ask's confirm under <Gate :gate=\"ask.kind === 'reset' && !ask.d ? 'always' : 'armed'\">: this device's own reset is free, another device's change needs arm"],
+    ["dynamicGate", "the ask's confirm under <Gate :gate=\"askOwn ? 'always' : 'armed'\">: this device's own rename and reset are free, another device's change needs arm"],
   // ── SettingsPanel.vue ──
   "SettingsPanel.vue|MachineBtn:dialogCancel|@click=resetTarget = null":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],

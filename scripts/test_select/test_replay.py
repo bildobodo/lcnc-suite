@@ -401,6 +401,7 @@ def _one(tmp_path, msg):
     ({"cmd": "save_settings", "section": "machine", "base_rev": 0}, "data"),
     ({"cmd": "device_rename"}, "name"),
     ({"cmd": "device_delete"}, "device"),                                    # absent = the own device: refused
+    ({"cmd": "device_save"}, "name"),                                        # M8: a name, nothing else
     ({"cmd": "timing_log"}, "enable"),
     ({"cmd": "halshow_live"}, "on"),
 ])
@@ -416,6 +417,10 @@ def test_a_reader_frame_without_a_required_field_fails(tmp_path, msg, field):
     ({"cmd": "device_delete", "device": ""}, "device"),
     ({"cmd": "device_reset", "device": 7}, "device"),
     ({"cmd": "device_rename", "name": 3}, "name"),
+    ({"cmd": "device_save", "name": ""}, "name"),                            # 1–40 characters after trimming
+    ({"cmd": "device_save", "name": "   "}, "name"),
+    ({"cmd": "device_save", "name": "x" * 41}, "name"),
+    ({"cmd": "device_save", "name": 5}, "name"),
     ({"cmd": "safety_trip_ack", "id": ""}, "id"),
 ])
 def test_a_reader_field_the_reader_refuses_fails(tmp_path, msg, field):
@@ -426,6 +431,15 @@ def test_a_device_on_a_machine_section_fails_and_on_a_device_section_passes(tmp_
     assert _one(tmp_path, {"cmd": "save_settings", "section": "machine", "base_rev": 0, "data": {}, "device": "d1"}) \
         == ["x.spec.ts › t [retry 0]: save_settings the reader refuses a device on the machine section 'machine'"]
     assert _one(tmp_path, {"cmd": "save_settings", "section": "viewer", "base_rev": 0, "data": {}, "device": "d1"}) == []
+
+
+def test_a_device_save_is_closed(tmp_path):
+    # M8 (gateway._DEVICE_SAVE_FIELDS): a name only — a sections or device
+    # field is no field of its own (the gateway refuses the frame), the
+    # request id passes
+    assert _one(tmp_path, {"cmd": "device_save", "name": "Panel", "sections": {}, "device": "x"}) \
+        == ["x.spec.ts › t [retry 0]: device_save carries undeclared fields ['device', 'sections']"]
+    assert _one(tmp_path, {"cmd": "device_save", "name": "Panel", "req_id": "t-1"}) == []
 
 
 @pytest.mark.parametrize("msg", [

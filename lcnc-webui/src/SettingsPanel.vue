@@ -22,6 +22,7 @@ import {
   GAMEPAD_FALLBACK,
   loadKeyboardDraft, type KeyboardDefaults, DEFAULT_KB_MAPPING, isProtectedSection,
   loadFeaturesDraft, saveFeaturesDefaults, FEATURE_NAMES, type FeatureName, type FeaturesDefaults,
+  deviceState, deviceSettingsBlock,
 } from "./defaults";
 import { featureShown, featureHeldNote, FEATURE_LABELS } from "./features";
 import { resolveViewerPalette, userColorsOf, USER_ROLES, type UserRole, type ViewerRole } from "./viewer/viewerPalette";
@@ -400,6 +401,10 @@ const activeTab = ref("viewer");
 watch(featureShown.gamepad, on => { gamepadHeld.value = !on && activeTab.value === "gamepad"; });
 watch(activeTab, id => { if (gamepadHeld.value && id !== "gamepad") gamepadHeld.value = false; });
 const cameraShown = featureShown.camera;
+// This device's own settings (3D Viewer, Display): greyed until it is saved
+// (M8) — the local Gate around each tab, its reason the device's state.
+const deviceSaved = computed(() => deviceState.value === "saved");
+const deviceBlock = computed(() => deviceSettingsBlock());
 // The toolsetter switched off: M600 is no tool change mode to choose (the
 // gateway refuses it too) — shown only while it is the stored one.
 const m600Shown = computed(() => featureShown.toolsetter.value || toolChangeMode.value === "m600");
@@ -516,6 +521,8 @@ function resetMachineColor(id: string) {
       <template #viewer>
         <div v-if="!serverSettingsReady" class="emptyState loading settingsLoading">Waiting for server settings…</div>
         <div v-else class="stack-panel scrollContent scroll-thin fade-scroll">
+        <!-- This device's own: greyed until it is saved (M8) -->
+        <Gate :open="deviceSaved" :reason="deviceBlock" class="stack-panel" data-device-settings="viewer">
         <!-- The sections one below the other, two columns INSIDE a section
              where they fit (operator 2026-10-01: sections side by side were
              hard to take in); one column reads each section in order. -->
@@ -784,6 +791,7 @@ function resetMachineColor(id: string) {
         <div class="resetRow">
           <MachineBtn type="resetDisplay" @click="resetTarget = 'viewer'">Reset 3D Viewer</MachineBtn>
         </div>
+        </Gate>
         </div>
       </template>
 
@@ -899,6 +907,8 @@ function resetMachineColor(id: string) {
       <template #display>
         <div v-if="!serverSettingsReady" class="emptyState loading settingsLoading">Waiting for server settings…</div>
         <div v-else class="stack-panel scrollContent scroll-thin fade-scroll">
+          <!-- This device's own: greyed until it is saved (M8) -->
+          <Gate :open="deviceSaved" :reason="deviceBlock" class="stack-panel" data-device-settings="display">
           <div class="stack-controls">
             <div class="sub">Theme</div>
             <div class="radioGroup">
@@ -922,6 +932,7 @@ function resetMachineColor(id: string) {
           <div class="resetRow">
             <MachineBtn type="resetDisplay" @click="resetTarget = 'display'">Reset Display</MachineBtn>
           </div>
+          </Gate>
         </div>
       </template>
 

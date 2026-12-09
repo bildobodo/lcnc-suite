@@ -10,7 +10,8 @@ import MachineRadio from "./MachineRadio.vue";
 import { usePermissions, useFire } from "./permissions";
 import ChoiceGroup from "./ChoiceGroup.vue";
 import type { ChoiceOption } from "./choiceGroup";
-import { confirmedSection, loadProbeDefaults, loadProbeDraft, saveProbeDefaults, settingsVersion, serverSettingsReady, clearToolsetterDefaults } from "./defaults";
+import { confirmedSection, loadProbeDefaults, loadProbeDraft, saveProbeDefaults, settingsVersion, serverSettingsReady, clearToolsetterDefaults,
+  deviceState, deviceSettingsBlock } from "./defaults";
 import ToolsetterSettings from "./ToolsetterSettings.vue";
 import CornerGlyph from "./CornerGlyph.vue";
 import Gate from "./Gate.vue";
@@ -1255,8 +1256,12 @@ function fmtR(key: string): string {
           <div class="sub">Method</div>
           <ChoiceGroup label="Compensation method" :options="METHOD_OPTIONS" :modelValue="compMethod" :act="methodAct" />
           <div class="sep"></div>
-          <MachineToggle gate="viewerSetting" :modelValue="surfaceLayerVisible"
-            @update:modelValue="emit('toggleSurfaceLayer', $event!)" label="Show Surface" />
+          <!-- The layer is THIS device's viewer setting: greyed until the
+               device is saved (M8) -->
+          <Gate :open="deviceState === 'saved'" :reason="deviceSettingsBlock()">
+            <MachineToggle gate="viewerSetting" :modelValue="surfaceLayerVisible"
+              @update:modelValue="emit('toggleSurfaceLayer', $event!)" label="Show Surface" />
+          </Gate>
           </template>
           <div class="sep"></div>
           <!-- Tighter permission than the catalog gate, the case CLAUDE.md

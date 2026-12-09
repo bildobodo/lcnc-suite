@@ -26,7 +26,8 @@ import MachineSelect from "./MachineSelect.vue";
 import MachineToggle from "./MachineToggle.vue";
 import { MACRO_EDITOR_OWNER, returnFocusTo } from "./inputSession";
 import { useFire } from "./permissions";
-import { MACRO_NAME_RE } from "./defaults";
+import { MACRO_NAME_RE, deviceSettingsBlock, deviceState } from "./defaults";
+import Gate from "./Gate.vue";
 import {
   deleteMacroFile, readMacroFile, saveMacroFile, uploadMacroFile, MacroConflictError, type MacroFile,
 } from "./lcncApi";
@@ -57,6 +58,10 @@ const problems = computed(() => macroFolder.value?.problems ?? []);
 const missing = computed(() => macroFolder.value ? props.barNames.filter(n => !files.value.some(f => f.name === n)) : []);
 /** The short description: the file's first free comment line. */
 const descriptionOf = (f: MacroFile) => f.description[0] ?? "";
+/** The bar is THIS device's: its controls are greyed until the device is
+ *  saved (M8) — the local Gate around each bar cell, its reason the state. */
+const deviceSaved = computed(() => deviceState.value === "saved");
+const deviceBlock = computed(() => deviceSettingsBlock());
 
 // ── Search, filter, sort (the tool table's row of fields) ──
 const searchText = ref("");
@@ -481,7 +486,10 @@ async function confirmDelete() {
     </div>
     <div v-for="n in missing" :key="n" class="statusNote warn" role="alert">
       <span>{{ n }}.ngc is on the bar but not in the macro folder</span>
-      <MachineBtn type="settingInline" @click="removeFromBar(n)">Remove from bar</MachineBtn>
+      <!-- the bar is this device's: greyed until the device is saved (M8) -->
+      <Gate :open="deviceSaved" :reason="deviceBlock">
+        <MachineBtn type="settingInline" @click="removeFromBar(n)">Remove from bar</MachineBtn>
+      </Gate>
     </div>
     <div v-if="note" class="statusNote" :class="note.kind" :role="note.kind === 'ok' ? 'status' : 'alert'">
       <span>{{ note.text }}</span>
@@ -516,9 +524,13 @@ async function confirmDelete() {
             </td>
             <td class="colDesc text-muted" :title="f.description.join(' ')"><span class="descText">{{ descriptionOf(f) }}</span></td>
             <td class="colBar" @click.stop>
-              <!-- The bar is THIS device's (settings split, OP3): no arm -->
-              <MachineToggle gate="deviceSetting" :modelValue="barNames.includes(f.name)" :aria-label="`${f.title ?? f.name} on the bar`"
-                             @update:modelValue="setOnBar(f.name, !!$event)" />
+              <!-- The bar is THIS device's (settings split, OP3): no arm —
+                   and greyed until the device is saved (M8); one Gate per
+                   cell, Run and Edit stay outside -->
+              <Gate :open="deviceSaved" :reason="deviceBlock">
+                <MachineToggle gate="deviceSetting" :modelValue="barNames.includes(f.name)" :aria-label="`${f.title ?? f.name} on the bar`"
+                               @update:modelValue="setOnBar(f.name, !!$event)" />
+              </Gate>
             </td>
             <td class="colAction" @click.stop>
               <MachineBtn type="listActionSource" title="Edit macro" :aria-label="`Edit ${f.name}`" @click="openEdit(f)"><Pencil :size="14" /></MachineBtn>
@@ -530,6 +542,7 @@ async function confirmDelete() {
               <!-- The slot is in EVERY row — off the bar it is empty space
                    (hidden, not focusable), so On bar changes no row height
                    and no column width (operator 2026-10-02, live) -->
+              <Gate :open="deviceSaved" :reason="deviceBlock">
               <span class="orderSlot" :class="{ offBar: !barNames.includes(f.name) }">
                 <MachineBtn type="listActionDevice" :disabled="!barNames.includes(f.name) || barNames.indexOf(f.name) === 0"
                             :aria-label="`Move ${f.name} up in the bar order`"
@@ -537,6 +550,7 @@ async function confirmDelete() {
                 <MachineBtn type="listActionDevice" :disabled="!barNames.includes(f.name) || barNames.indexOf(f.name) === barNames.length - 1"
                             :aria-label="`Move ${f.name} down in the bar order`" @click="moveOnBar(f.name, 1)"><ChevronDown :size="14" /></MachineBtn>
               </span>
+              </Gate>
             </td>
           </tr>
           <!-- Empty, no match and loading say different things (N84) -->

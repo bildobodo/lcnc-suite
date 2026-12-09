@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1240 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1243 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -583,7 +583,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Einstellungen öffnen, speichern, verwerfen, zurücksetzen** `F-SETTINGS` | Dialog, Einstellungen, Kopfzeile | 29 | 1 | 1 | 0 |
-| **Geräteprofile: dieses Gerät benennen, Simulation schalten, andere Geräte verwalten** `F-DEVICES` | Einstellungen › Geräte | 16 | 3 | 3 | 0 |
+| **Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten** `F-DEVICES` | Einstellungen › Geräte | 19 | 4 | 4 | 0 |
 | **Funktionen abschalten (Antasten, Toolsetter, Surface-Map, Kamera, Makros, Gamepad)** `F-FEATURES` | Einstellungen | 8 | 4 | 4 | 0 |
 | **Darstellung: Farbschema, Vollbild, Bildschirm wach halten** `F-DISPLAY` | Einstellungen, Kopfzeile | 13 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Meldungen: Nachrichtenzentrale, Filter, Kopieren, Löschen** `F-MESSAGES` | Banner, Dialog, Kopfzeile, Meldungen | 15 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -595,14 +595,16 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 - **S1 (Ablehnung):** Eine Maschinen-Sektion speichert nur ein freigegebener Schreiber (403 sonst); die Sektionen des eigenen Geräts brauchen kein Arm. — gilt für: alle
   - Beleg: gateway: `test_button_gates_b.py` — test_a_protected_section_needs_an_armed_writer; gateway: `test_button_gates_b.py` — test_a_device_section_goes_to_the_tokens_device_without_arm
 
-### Geräteprofile: dieses Gerät benennen, Simulation schalten, andere Geräte verwalten
+### Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten
 
 - **S1 (Ablehnung):** Ein verbundenes Gerät wird nie gelöscht; ein anderes Gerät ändert nur ein freigegebener Schreiber, das eigene braucht kein Arm. — gilt für: alle
   - Beleg: gateway: `test_button_gates_b.py` — test_a_connected_device_is_never_deleted; gateway: `test_button_gates_b.py` — test_another_device_needs_an_armed_writer; gateway: `test_device_profiles.py` — test_a_connected_device_is_never_deleted_and_an_offline_one_only_armed
 - **S2 (Wirkung):** Eine Verbindung wird mit ihrem ersten hello an ihr Gerät gebunden; ihre ersten Einstellungen sind die ihres Geräts, eine Geräteänderung erreicht nur dieses Gerät. — gilt für: alle
   - Beleg: gateway: `test_device_profiles.py` — test_no_settings_before_the_hello_then_the_own_devices; gateway: `test_device_profiles.py` — test_a_devices_change_reaches_only_its_own_connections; gateway: `test_device_profiles.py` — test_a_later_hello_never_swaps_the_binding
-- **S3 (Wirkung):** Ein neues Gerät startet mit Simulation aus; ein kurzer erster Besuch behält seine bestätigten Einstellungen. — gilt für: alle
-  - Beleg: gateway: `test_settings_store.py` — test_an_unknown_token_makes_a_new_profile_from_the_template_simulation_off; gateway: `test_settings_store.py` — test_a_short_visit_keeps_its_profile_and_values
+- **S3 (Wirkung):** Kein Profil von selbst (M8): ein Browser, den das Gateway nicht kennt, ist ungespeichert, läuft auf den Vorgaben und speichert keine Geräte-Einstellung; erst „Gerät speichern“ legt sein Profil an (Vorgaben, jede Geräte-Sektion vorhanden, Simulation aus) und bindet alle Tabs dieses Browsers; ein gespeichertes Gerät behält seine bestätigten Einstellungen. — gilt für: alle
+  - Beleg: gateway: `test_settings_store.py` — test_an_unknown_token_makes_no_profile_and_writes_nothing; gateway: `test_settings_store.py` — test_a_saved_device_starts_from_the_template_simulation_off_named; gateway: `test_settings_store.py` — test_the_save_materialises_every_missing_device_section_as_empty; gateway: `test_settings_store.py` — test_a_saved_device_keeps_its_profile_and_values; gateway: `test_device_profiles.py` — test_an_unknown_token_is_an_unsaved_device_and_saves_no_device_section; gateway: `test_device_profiles.py` — test_save_device_binds_this_tab_and_every_tab_of_the_browser; unit: `deviceState.test.ts` — unbound before any answer, unsaved when the gateway says so, saved when bound
+- **S4 (Daten):** Die einmalige Übernahme alter Browser-Einstellungen beim Laden übernimmt eine Sektion erst, wenn der Server sie angenommen hat; ein Gerät ohne Profil überträgt keine Geräte-Sektion und behält sie lokal. — gilt für: alle
+  - Beleg: unit: `settingsMigration.test.ts` — a device without a profile uploads no device section and keeps it locally; unit: `settingsMigration.test.ts` — a refused upload adopts nothing and keeps the value for the next load; unit: `settingsMigration.test.ts` — a saved device whose profile holds the section (`{}` too) uploads nothing and drops the stale copy
 
 ### Funktionen abschalten (Antasten, Toolsetter, Surface-Map, Kamera, Makros, Gamepad)
 
@@ -700,7 +702,7 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | Einstellungen | Freigeben (Arm) und Sperren `F-ARM`<br>Spindel von Hand: Rechts, Links, Stopp, Drehzahl `F-SPINDLE`<br>Start ab Zeile (mit Vormessung, sicherem Z, Spindel) `F-RFL`<br>Vorschau des Werkzeugwegs `F-PREVIEW`<br>Werkzeugwechsel (M6) mit Bestätigung `F-TOOLCHANGE`<br>3D-Ansicht einstellen: Ebenen, Farben, Projektion, Verfolgung, HUD `F-VIEWSET`<br>Kamerabild (Bild im Bild) und Überlagerung `F-CAMERA`<br>Einstellungen öffnen, speichern, verwerfen, zurücksetzen `F-SETTINGS`<br>Funktionen abschalten (Antasten, Toolsetter, Surface-Map, Kamera, Makros, Gamepad) `F-FEATURES`<br>Darstellung: Farbschema, Vollbild, Bildschirm wach halten `F-DISPLAY`<br>Tastatur-Bedienung und Tastenbelegung `F-KEYBOARD`<br>Gamepad-Bedienung, Belegung und Einrichtungs-Assistent `F-GAMEPAD` |
 | Einstellungen › Debug | Diagnose: HAL-Anzeige, Timing, Telemetrie `F-DIAG` |
 | Einstellungen › Gamepad | Gamepad-Bedienung, Belegung und Einrichtungs-Assistent `F-GAMEPAD` |
-| Einstellungen › Geräte | Geräteprofile: dieses Gerät benennen, Simulation schalten, andere Geräte verwalten `F-DEVICES` |
+| Einstellungen › Geräte | Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten `F-DEVICES` |
 | Einstellungen › HAL | Diagnose: HAL-Anzeige, Timing, Telemetrie `F-DIAG` |
 | Einstellungen › Tastatur | Tastatur-Bedienung und Tastenbelegung `F-KEYBOARD` |
 | G-Code-Referenz | G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW` |
