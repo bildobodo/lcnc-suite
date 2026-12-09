@@ -288,14 +288,51 @@ test("a control kept across the connection's end: Device not bound, then Not con
   await page.locator(".sidePane").getByRole("tab", { name: "Macros", exact: true }).click();
   const park = page.locator('[data-macro-row="park"]');
   await expect(park.getByRole("checkbox")).toBeDisabled();
-  // the control's explanation: its accessible name carries the reason it would show
+  // the control's explanation: its accessible name and the hint a press shows
   const why = park.getByRole("button").filter({ has: page.getByRole("checkbox") });
   await expect(why).toHaveAttribute("aria-label", `Why is this unavailable? ${NOT_BOUND_REASON}`);
+  await why.click();                                             // a press ON the switch (no label beside it)
+  await expect(page.locator("[data-btn-hint]")).toHaveText(NOT_BOUND_REASON);
   // the connection ends and stays down: the same control, the reason of now
   await ctl({ op: "refuseWs", on: true });
   await ctl({ op: "shutdownClose" });
   await expect(why).toHaveAttribute("aria-label", "Why is this unavailable? Not connected yet");
+  await why.click();
+  await expect(page.locator("[data-btn-hint]")).toHaveText("Not connected yet");
   await ctl({ op: "refuseWs", on: false });
+});
+
+// Fable after R628: a press ON a greyed switch with no label beside it — the
+// macro cell's On bar, this device's own simulation switch — explains it, by
+// mouse and by touch. The press lands on the disabled input itself, which
+// takes no click; the row around it carries the explanation.
+test.describe("a press on a greyed switch without a label explains it", () => {
+  test.use({ hasTouch: true });
+  for (const how of ["mouse", "touch"] as const) {
+    test(`${how}: the macro cell and this device's own switch`, async ({ page }) => {
+      const folder = new Folder();
+      await serve(page, folder);
+      await ready(page, { macroBar: { bar: ["park"] } }, undefined, { unsaved: true });
+      const press = async (target: ReturnType<Page["locator"]>) => {
+        const b = (await target.boundingBox())!;
+        const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        if (how === "mouse") { await page.mouse.click(p.x, p.y); return; }
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...p, id: 1 }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
+      await page.locator(".sidePane").getByRole("tab", { name: "Macros", exact: true }).click();
+      const cell = page.locator('[data-macro-row="park"]').getByRole("checkbox");
+      await expect(cell).toBeDisabled();
+      await press(cell);
+      await expect(page.locator("[data-btn-hint]"), "the macro cell").toHaveText(SAVE_REASON);
+      const settings = await openDevices(page);
+      const sim = own(settings).getByRole("checkbox");
+      await expect(sim).toBeDisabled();
+      await press(sim);
+      await expect(page.locator("[data-btn-hint]"), "this device's own switch").toHaveText(SAVE_REASON);
+    });
+  }
 });
 
 test("unsaved: Show Surface and the macro bar's cells are greyed — Run and Edit stay", async ({ page }) => {

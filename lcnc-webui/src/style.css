@@ -1102,6 +1102,14 @@ label:has(input.toggle:disabled) {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
+/* …and a press ON the disabled switch reaches it too: a disabled input takes
+   no click (the browser drops it before the row's explain), so a toggle with
+   no text beside it — a macro cell's On bar, a device's simulation switch —
+   explained nothing to a mouse (Fable after Codex R628). The press falls
+   through to the label, like `.btnTip > :disabled` for a button. */
+.toggleRow input.toggle:disabled {
+  pointer-events: none;
+}
 
 /* ═══ Touch sizing layer ═══════════════════════════════════════════════
    html.touch-device is set on the first touch input (touchDetect.ts).
