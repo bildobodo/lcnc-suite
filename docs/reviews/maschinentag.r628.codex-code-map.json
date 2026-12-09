@@ -1,0 +1,854 @@
+{
+  "review": "R628",
+  "verdict": "findings",
+  "base": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+  "head": "1cc608113049fb5ef7286e6903247221b495d813",
+  "request_document_commit": "8b6b552627b84499d9f119af2ef2f0859048de47",
+  "reviewed_document_blob": "1e8615ab7bc63ab4d2bf0e4723a6d19dcaa692e7",
+  "changed_files": [
+    "CLAUDE.md",
+    "docs/architecture/frontend-modules.md",
+    "docs/architecture/safety-and-permissions.md",
+    "docs/decisions.md",
+    "docs/installation.md",
+    "docs/inventory/funktionen.md",
+    "docs/testing.md",
+    "lcnc-gateway/gateway.py",
+    "lcnc-gateway/settings_store.py",
+    "lcnc-gateway/test_button_gates_b.py",
+    "lcnc-gateway/test_button_gates_b_commit.py",
+    "lcnc-gateway/test_command_policy.py",
+    "lcnc-gateway/test_device_profiles.py",
+    "lcnc-gateway/test_payload_scan.py",
+    "lcnc-gateway/test_settings_reconcile.py",
+    "lcnc-gateway/test_settings_store.py",
+    "lcnc-gateway/test_typecheck_findings.py",
+    "lcnc-gateway/test_ws_backpressure_end.py",
+    "lcnc-gateway/test_ws_command_worker.py",
+    "lcnc-gateway/ws_fanout.py",
+    "lcnc-webui/e2e/camera.spec.ts",
+    "lcnc-webui/e2e/devices.spec.ts",
+    "lcnc-webui/e2e/mock-gateway.mjs",
+    "lcnc-webui/src/DevicesSettings.vue",
+    "lcnc-webui/src/Gate.vue",
+    "lcnc-webui/src/MacrosPanel.vue",
+    "lcnc-webui/src/ProbePanel.vue",
+    "lcnc-webui/src/SettingsPanel.vue",
+    "lcnc-webui/src/commandPath.test.ts",
+    "lcnc-webui/src/commandShapes.test.ts",
+    "lcnc-webui/src/controlInventory.ts",
+    "lcnc-webui/src/defaults.ts",
+    "lcnc-webui/src/deviceState.test.ts",
+    "lcnc-webui/src/deviceToken.ts",
+    "lcnc-webui/src/gateExplain.test.ts",
+    "lcnc-webui/src/gateExplain.ts",
+    "lcnc-webui/src/lcnc.ts",
+    "lcnc-webui/src/lcncApi.ts",
+    "lcnc-webui/src/lcncWs.ts",
+    "lcnc-webui/src/main.ts",
+    "lcnc-webui/src/settingsMigration.test.ts",
+    "lcnc-webui/src/settingsMigration.ts",
+    "lcnc-webui/src/style.css",
+    "scripts/inventory/atoms.web.json",
+    "scripts/inventory/functions.json",
+    "scripts/test_select/replay.py",
+    "scripts/test_select/rules.py",
+    "scripts/test_select/test_replay.py"
+  ],
+  "sources": [
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "blob": "90869a09babe243b96679082d5cae8c40e25bbff",
+      "sha256": "0f36ee68874b0271b96e6f4d4c1970202bb0a8eba60412145225e03c6407435a",
+      "excerpts": [
+        {
+          "start": 173,
+          "end": 213,
+          "lines": [
+            "/** The device profile this tab's connection is bound to (settings split):",
+            " *  its public id and name; `id` null = no profile — the template's view, no",
+            " *  device section saves. M8 (operator 2026-12-06, plan Codex R622–R626): the",
+            " *  gateway makes no profile on its own; a browser it does not know is",
+            " *  UNSAVED (`unsaved`, with the address its hello came from) until its own",
+            " *  \"Save device\". */",
+            "export interface DeviceInfo { id: string | null; name: string; unsaved?: boolean; address?: string | null }",
+            "export const deviceInfo = ref<DeviceInfo>({ id: null, name: \"\" });",
+            "",
+            "/** The three states of THIS device (M8): `saved` — bound to its profile;",
+            " *  `unsaved` — the gateway knows its token from no profile (the template",
+            " *  acts, \"Save device\" makes the profile); `unbound` — no token the gateway",
+            " *  could bind (the browser's storage is unusable) or not connected yet. */",
+            "export type DeviceState = \"saved\" | \"unsaved\" | \"unbound\";",
+            "export const deviceState = computed<DeviceState>(() =>",
+            "  deviceInfo.value.id !== null ? \"saved\" : deviceInfo.value.unsaved === true ? \"unsaved\" : \"unbound\");",
+            "",
+            "export const DEVICE_UNSAVED_REASON = \"Save this device to adjust it\";",
+            "export const DEVICE_STORAGE_REASON = \"Browser storage unavailable — settings not stored\";",
+            "export const DEVICE_NOT_CONNECTED_REASON = \"Not connected yet\";",
+            "/** Connected, and the connection's own settings say no profile and no",
+            " *  unsaved token: the gateway could not bind this device (its write failed,",
+            " *  or a token it refused) — its own words (gateway DEVICE_UNBOUND). */",
+            "export const DEVICE_NOT_BOUND_REASON = \"Device not bound — reload the page\";",
+            "",
+            "/** The device part came from THIS connection's settings (a settings_init /",
+            " *  settings_changed), not only from the page's first HTTP read — then an",
+            " *  unbound device is connected, and \"Not connected yet\" would be false. */",
+            "let _deviceFromConnection = false;",
+            "",
+            "/** Why this device's own settings cannot be changed now — null when it is",
+            " *  saved. The ONE reason for the device-section save block and the local",
+            " *  Gates around the device settings; never \"Save device\" where saving is not",
+            " *  possible (unbound: no token, or no connection yet — Codex R622 Q-M8-4). */",
+            "export function deviceSettingsBlock(): string | null {",
+            "  const st = deviceState.value;     // reactive: a computed or template calling this follows it",
+            "  if (st === \"saved\") return null;",
+            "  if (st === \"unsaved\") return DEVICE_UNSAVED_REASON;",
+            "  if (deviceStorage() === \"failed\") return DEVICE_STORAGE_REASON;",
+            "  return _deviceFromConnection ? DEVICE_NOT_BOUND_REASON : DEVICE_NOT_CONNECTED_REASON;",
+            "}"
+          ]
+        },
+        {
+          "start": 249,
+          "end": 260,
+          "lines": [
+            "/** The old binding ends NOW (R338 SS-I02): its settings stop acting —",
+            " *  nothing is saved, the simulation stops (simulationOn reads",
+            " *  serverSettingsReady) — until the NEW connection's settings arrive; the",
+            " *  replies to its saves no longer move anything. */",
+            "export function invalidateServerSettings(): void {",
+            "  _bindingGen++;",
+            "  _ownSaves.clear();",
+            "  serverSettingsReady.value = false;",
+            "  _deviceFromConnection = false;",
+            "  deviceInfo.value = { id: null, name: \"\" };",
+            "  settingsVersion.value++;",
+            "}"
+          ]
+        },
+        {
+          "start": 300,
+          "end": 332,
+          "lines": [
+            "/** Called once from main.ts before createApp().mount(). */",
+            "export function initServerDefaults(data: Record<string, any>, fetchOk: boolean,",
+            "                                   revs?: unknown, device?: unknown): void {",
+            "  _cache = { ...data };",
+            "  if (fetchOk) {",
+            "    _confirmed = { ...data };",
+            "    takeServerMeta(revs, device);",
+            "    serverSettingsReady.value = true;",
+            "  }",
+            "}",
+            "",
+            "/**",
+            " * Called from lcncWs.ts on settings_init (connect) or settings_changed (broadcast).",
+            " * Full-replace is intentional and load-bearing: the gateway ALWAYS sends the",
+            " * complete per-INI settings blob on both messages (gateway.py status_loop",
+            " * \"send full settings when version changes\" + settings_init). Do NOT change",
+            " * this to a merge — a merge would resurrect a section the operator deleted.",
+            " */",
+            "export function updateServerCache(data: Record<string, any>, revs?: unknown, device?: unknown): void {",
+            "  _deviceFromConnection = true;     // before the device part: deviceState's readers see both together",
+            "  takeServerMeta(revs, device);",
+            "  _cache = { ...data };",
+            "  _confirmed = { ...data };",
+            "  for (const [key, d] of _drafts) {",
+            "    const json = stableJson(data[key]);",
+            "    if (json === d.json || sectionAcked(key, d.rev)) { _drafts.delete(key); continue; }",
+            "    const failed = sectionFailed(key, d.rev);",
+            "    if (failed && json !== d.baseJson) { _drafts.delete(key); continue; }",
+            "    if (!failed) d.baseJson = json;",
+            "    _cache[key] = d.data;     // still a draft: the form keeps it, nothing acts on it",
+            "  }",
+            "  serverSettingsReady.value = true;",
+            "  settingsVersion.value++;"
+          ]
+        },
+        {
+          "start": 425,
+          "end": 438,
+          "lines": [
+            "export function resetSettingsForTests(): void {",
+            "  for (const key of Object.keys(_saveTimers)) { clearTimeout(_saveTimers[key]); delete _saveTimers[key]; }",
+            "  _pendingSaves.clear();",
+            "  _drafts.clear();",
+            "  _cache = null;",
+            "  _confirmed = {};",
+            "  _ownSaves.clear();",
+            "  for (const k of Object.keys(_revs)) delete _revs[k];",
+            "  _deviceFromConnection = false;",
+            "  deviceInfo.value = { id: null, name: \"\" };",
+            "  serverSettingsReady.value = false;",
+            "}",
+            "",
+            "/** Load a section AS IT ACTS: fully merged data (saved values + fallbacks)."
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/DevicesSettings.vue",
+      "blob": "f6a607bba6da32e426301bbc122df05149e3d272",
+      "sha256": "3e6590e9143b9af0c2d0b97b4304f6df26dfae3c82fe2f288bdfd753f8bf529f",
+      "excerpts": [
+        {
+          "start": 45,
+          "end": 53,
+          "lines": [
+            "const simPending = computed(() => {",
+            "  void settingsVersion.value;",
+            "  void serverSettingsReady.value;",
+            "  return deviceState.value === \"saved\" && simOn.value !== loadSimulationDefaults().enabled;",
+            "});",
+            "watch(settingsVersion, () => { simOn.value = loadSimulationDraft().enabled; });",
+            "/** Why this device's own settings are closed now — null when it is saved. */",
+            "const ownBlock = computed(() => deviceSettingsBlock());",
+            ""
+          ]
+        },
+        {
+          "start": 145,
+          "end": 174,
+          "lines": [
+            "type Ask = { kind: \"rename\"; d: DeviceRow | null; name: string } | { kind: \"reset\"; d: DeviceRow | null }",
+            "  | { kind: \"delete\"; d: DeviceRow };",
+            "const ask = ref<Ask | null>(null);",
+            "const askError = ref<string | null>(null);",
+            "watch(ask, () => { askError.value = null; });",
+            "const askOwn = computed(() => ask.value !== null && ask.value.kind !== \"delete\" && ask.value.d === null);",
+            "const askTitle = computed(() => {",
+            "  const a = ask.value;",
+            "  if (!a) return \"\";",
+            "  if (a.kind === \"rename\") return a.d ? `Rename ${label(a.d)}?` : \"Rename this device?\";",
+            "  if (a.kind === \"reset\") return a.d ? `Reset ${label(a.d)}?` : \"Reset this device?\";",
+            "  return `Delete ${label(a.d)}?`;",
+            "});",
+            "async function confirmAsk() {",
+            "  const a = ask.value;",
+            "  if (!a) return;",
+            "  // This device's own reset is this tab's own action: its camera card takes",
+            "  // the reset state (cameraCard.ts — otherwise the card never follows). Own",
+            "  // by the target, as the gateway judges it: no device named, or this one.",
+            "  const ownReset = a.kind === \"reset\" && (!a.d || a.d.id === deviceInfo.value.id);",
+            "  if (ownReset) ownResetSent();",
+            "  const why = a.kind === \"rename\"",
+            "    ? await deviceCmd(a.d ? { cmd: \"device_rename\", name: a.name, device: a.d.id } : { cmd: \"device_rename\", name: a.name })",
+            "    : a.kind === \"reset\" ? await deviceCmd(a.d ? { cmd: \"device_reset\", device: a.d.id } : { cmd: \"device_reset\" })",
+            "    : await deviceCmd({ cmd: \"device_delete\", device: a.d.id });",
+            "  if (ownReset) ownResetDone(!why);",
+            "  if (why) { askError.value = why; return; }",
+            "  ask.value = null;",
+            "  note.value = { kind: \"ok\", text: a.kind === \"rename\" ? \"Name saved\" : a.kind === \"reset\" ? \"Device reset\" : \"Device deleted\" };",
+            "}"
+          ]
+        },
+        {
+          "start": 187,
+          "end": 201,
+          "lines": [
+            "            <!-- THIS device: always the first row, in its state (M8) -->",
+            "            <tr data-device-row=\"this\" :data-device-state=\"deviceState\">",
+            "              <td>",
+            "                <div class=\"row-tight\">",
+            "                  <span class=\"statusDot ok\" aria-hidden=\"true\"></span>",
+            "                  <span v-if=\"deviceState === 'saved'\">{{ ownLabel }}</span>",
+            "                  <MachineInput v-else-if=\"deviceState === 'unsaved'\" gate=\"deviceSetting\" type=\"text\" v-model=\"newName\"",
+            "                                maxlength=\"40\" aria-label=\"Name of this device\" placeholder=\"Name this device\" />",
+            "                  <span class=\"text-muted\">This device</span>",
+            "                </div>",
+            "              </td>",
+            "              <template v-if=\"deviceState === 'unbound'\">",
+            "                <td colspan=\"4\" class=\"text-muted\" role=\"status\" data-device-unbound>{{ ownBlock }}</td>",
+            "              </template>",
+            "              <template v-else>"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/SettingsPanel.vue",
+      "blob": "b341d281d4b09d379aac3f461245d84b8484a60c",
+      "sha256": "6dc16a432d9d245a3015b0d5d5e73d2c52e8c4c68bdbeb23d60046cd6e823ca1",
+      "excerpts": [
+        {
+          "start": 403,
+          "end": 407,
+          "lines": [
+            "const cameraShown = featureShown.camera;",
+            "// This device's own settings (3D Viewer, Display): greyed until it is saved",
+            "// (M8) — the local Gate around each tab, its reason the device's state.",
+            "const deviceSaved = computed(() => deviceState.value === \"saved\");",
+            "const deviceBlock = computed(() => deviceSettingsBlock());"
+          ]
+        },
+        {
+          "start": 939,
+          "end": 942,
+          "lines": [
+            "      <template #devices>",
+            "        <div v-if=\"!serverSettingsReady\" class=\"emptyState loading settingsLoading\">Waiting for server settings…</div>",
+            "        <DevicesSettings v-else />",
+            "      </template>"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/MacrosPanel.vue",
+      "blob": "c06e80180752be1137b1fec853099718bfdde982",
+      "sha256": "dcfbad1690f9a967b26f5ead1ca1f50871b7481f7b74569c21a5ac21284a2992",
+      "excerpts": [
+        {
+          "start": 61,
+          "end": 64,
+          "lines": [
+            "/** The bar is THIS device's: its controls are greyed until the device is",
+            " *  saved (M8) — the local Gate around each bar cell, its reason the state. */",
+            "const deviceSaved = computed(() => deviceState.value === \"saved\");",
+            "const deviceBlock = computed(() => deviceSettingsBlock());"
+          ]
+        },
+        {
+          "start": 528,
+          "end": 535,
+          "lines": [
+            "            <td class=\"colBar\" @click.stop>",
+            "              <!-- The bar is THIS device's (settings split, OP3): no arm —",
+            "                   and greyed until the device is saved (M8); one Gate per",
+            "                   cell, Run and Edit stay outside -->",
+            "              <Gate :open=\"deviceSaved\" :reason=\"deviceBlock\">",
+            "                <MachineToggle gate=\"deviceSetting\" :modelValue=\"barNames.includes(f.name)\" :aria-label=\"`${f.title ?? f.name} on the bar`\"",
+            "                               @update:modelValue=\"setOnBar(f.name, !!$event)\" />",
+            "              </Gate>"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/lcncWs.ts",
+      "blob": "b9c5a95c15b917db1da4b0e7c911cbcf1c1ace4b",
+      "sha256": "07331f793c0033e0ddf288becf94cf3e490aa71fad24c7b8100f5fab159c3994",
+      "excerpts": [
+        {
+          "start": 152,
+          "end": 165,
+          "lines": [
+            "  // The stored device token changed (another tab's first start won, R336):",
+            "  // this tab binds anew — a NEW connection, unarmed; what it had not saved",
+            "  // yet does not move to the other profile.",
+            "  onDeviceRebind(() => {",
+            "    emitTelemetry(\"device.rebind\", {});",
+            "    // The old binding ends NOW, not when the new connection answers (Codex",
+            "    // R338 SS-I02): its unsaved changes, its saves in flight and its",
+            "    // requests end with their result; its settings stop acting (nothing is",
+            "    // saved, the simulation stops); its arm and its connection key go.",
+            "    dropPendingSaves(\"device binding renewed — not saved\");",
+            "    invalidateServerSettings();",
+            "    connectionGone();",
+            "    rebindTransport();",
+            "  });"
+          ]
+        },
+        {
+          "start": 185,
+          "end": 205,
+          "lines": [
+            "      break;",
+            "",
+            "    case \"close\":",
+            "      emitTelemetry(\"ws.close\", {",
+            "        code: m.code, reason: m.reason, clean: m.wasClean, since_attempt_ms: m.sinceAttemptMs,",
+            "      });",
+            "      // Capture armed state FIRST so the worker's NEXT reconnect hello can",
+            "      // ask the gateway to restore armed=true via a still-valid armed-resume",
+            "      // hold — connectionGone() disarms the page.",
+            "      captureArmedForResume(armed.value);",
+            "      connectionGone();",
+            "      endStopsSentOn();   // a reply sent for on this connection cannot come (R525 MT-I66)",
+            "      noteActionConnectionLost();   // passive telemetry (after the page's own handling)",
+            "      // The binding ends with its connection too (Codex R339 SS-I02): what",
+            "      // was not saved does not go to the next connection, and nothing acts",
+            "      // or saves on the device's settings until the next connection's",
+            "      // settings_init — the same profile or not (another gateway, another",
+            "      // machine configuration).",
+            "      dropPendingSaves(\"connection lost — not saved\");",
+            "      invalidateServerSettings();",
+            "      // Server-going-away close codes double as a shutdown signal: the"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/settings_store.py",
+      "blob": "c9b151719c5ab4a400dd4f30f4b4d6cdb8028371",
+      "sha256": "155b0d41da97bc85b738631bac6fe9bc5129b186e06f1c59a58b7cb834902d48",
+      "excerpts": [
+        {
+          "start": 293,
+          "end": 307,
+          "lines": [
+            "    @staticmethod",
+            "    def _fresh_device_sections(v2: JsonObject) -> JsonObject:",
+            "        \"\"\"The device sections a device starts with: the template's, EVERY",
+            "        device section present — `{}` where the template has none (M8, Codex",
+            "        R625: a section missing on the server is what the page's one-time",
+            "        migration uploads its old local copy into; `{}` reads as the client's",
+            "        defaults, the same as missing) — and the simulation off (OP1, whatever",
+            "        the template says). The save of a device, its reset and the view of a",
+            "        device without a profile.\"\"\"",
+            "        sections = copy.deepcopy(_obj(v2.get(\"template\"), \"the device template\"))",
+            "        for s in DEVICE_SECTIONS:",
+            "            if s not in sections:",
+            "                sections[s] = {}",
+            "        sections[\"simulation\"] = dict(SIMULATION_OFF)   # OP1, whatever the template says",
+            "        return sections"
+          ]
+        },
+        {
+          "start": 417,
+          "end": 495,
+          "lines": [
+            "    def bind(self, token: str, address: Optional[str],",
+            "             claim: Optional[Callable[[str], None]] = None,",
+            "             claim_unsaved: Optional[Callable[[str], None]] = None) -> Optional[str]:",
+            "        \"\"\"The profile of a connecting device: its public id — or None when",
+            "        the store does not know the token (M8): then NOTHING is made or",
+            "        written; `claim_unsaved(the token's hash)` runs under this lock right",
+            "        after the lookup — the connection is UNSAVED from then on, and a",
+            "        device save (its own or a sibling tab's, under the same lock) finds",
+            "        it. A known token records the connect (last seen, last address) and",
+            "        `claim(pid)` runs under this lock right after the write — the",
+            "        connection holds the profile from then on, and a delete (whose",
+            "        admission asks who holds it, under the same lock) sees it (Codex",
+            "        R338 SS-I04: the binding used to land after the lock, and a delete in",
+            "        the gap left a bound connection without a profile). Raises ValueError",
+            "        for a malformed token, the write's error when the file cannot be",
+            "        written (the client then stays unbound).\"\"\"",
+            "        if not valid_token(token):",
+            "            raise ValueError(\"malformed device token\")",
+            "        with self._lock:",
+            "            all_data = copy.deepcopy(self._load_all())",
+            "            v2 = self._v2(self._entry(all_data))",
+            "            devices = self._devices(v2)",
+            "            pid = self._profile_by_token(v2, token)",
+            "            if pid is None:",
+            "                if claim_unsaved is not None:",
+            "                    claim_unsaved(token_hash(token))",
+            "                return None",
+            "            p = _obj(devices[pid], f\"device profile {pid}\")",
+            "            p[\"last_seen\"] = _now()",
+            "            p[\"last_address\"] = address if isinstance(address, str) else None",
+            "            self._save_all(all_data)",
+            "            if claim is not None:",
+            "                claim(pid)",
+            "            self.devices_version += 1",
+            "            return pid",
+            "",
+            "    def save_device(self, token_sha256: str, name: object, address: Optional[str],",
+            "                    admit: Optional[Callable[[], None]] = None,",
+            "                    claim: Optional[Callable[[str], None]] = None) -> str:",
+            "        \"\"\"The explicit \"Save device\" of an UNSAVED device (M8, plan Codex",
+            "        R622–R626): ONE step under this lock. `admit()` decides first and",
+            "        raises to refuse (the gateway: the sender still connected and still",
+            "        unsaved) — nothing is written then. A token that has a profile",
+            "        already raises DeviceExists, nothing written. Else a NEW profile:",
+            "        the name (1–40 characters, trimmed), the template's sections (every",
+            "        device section present, simulation off — `_fresh_device_sections`),",
+            "        last seen now, last address `address` (the sender's hello, never a",
+            "        payload's). `claim(pid)` runs under this lock only after the write",
+            "        succeeded — the bindings are published then (a failed write binds",
+            "        nothing). Returns the public id.\"\"\"",
+            "        name = device_name(name, required=True)",
+            "        if not (len(token_sha256) == 64 and all(c in \"0123456789abcdef\" for c in token_sha256)):",
+            "            raise ValueError(\"malformed device token hash\")",
+            "        with self._lock:",
+            "            if admit is not None:",
+            "                admit()",
+            "            all_data = copy.deepcopy(self._load_all())",
+            "            entry = self._entry(all_data)",
+            "            v2 = self._v2(entry)",
+            "            devices = self._devices(v2)",
+            "            if self._profile_by_hash(v2, token_sha256) is not None:",
+            "                raise DeviceExists(token_sha256)",
+            "            pid = secrets.token_hex(8)",
+            "            while pid in devices:",
+            "                pid = secrets.token_hex(8)",
+            "            now = _now()",
+            "            devices[pid] = {",
+            "                \"token_sha256\": token_sha256, \"name\": name, \"created\": now,",
+            "                \"last_seen\": now, \"last_address\": address if isinstance(address, str) else None,",
+            "                \"sections\": self._fresh_device_sections(v2), \"revs\": {},",
+            "            }",
+            "            self._save_all(all_data)",
+            "            if claim is not None:",
+            "                claim(pid)",
+            "            # the connections' views changed (their device): the settings",
+            "            # reconcile is the backstop of the gateway's own settings_init",
+            "            self.version += 1",
+            "            self.devices_version += 1",
+            "            return pid"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "blob": "75196406cf132d5b537edb24320a1e8272534eb6",
+      "sha256": "8455796f70409f34f98a12d4ec0db717034a2a498142f247348d31f18749bcec",
+      "excerpts": [
+        {
+          "start": 9505,
+          "end": 9580,
+          "lines": [
+            "",
+            "async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:",
+            "    \"\"\"\"Save device\" (M8, plan Codex R622–R626): this connection's UNSAVED",
+            "    device gets its profile — no arm, like renaming the own device. The",
+            "    name (1–40 characters) is the ONE field read: anything else sent along",
+            "    does nothing, the profile starts from the template. ONE step in",
+            "    the store's lock: the sender must still be connected (in `_clients`) and",
+            "    still unsaved — read there, like the delete's admission reads who is",
+            "    connected —, the profile starts from the template (every device section,",
+            "    simulation off), last seen now, last address the sender's hello. Only",
+            "    after the write succeeded are the bindings published: EVERY unsaved",
+            "    connection carrying the same token hash (this tab and the browser's other",
+            "    tabs) is bound to the new profile. Then each bound connection gets a new",
+            "    settings_init through its own settings lock and outbox — the store's",
+            "    transaction waits for no send. A second save from a connection that is",
+            "    bound by then is \"Device already saved\" (traced), nothing written. A",
+            "    disconnect takes no store lock: a sender gone before the admission makes",
+            "    nothing; one gone after it may still end with a profile, which its next",
+            "    hello binds.\"\"\"",
+            "    echo = {\"cmd\": \"device_save\", **_req_echo(msg)}",
+            "    # a reader frame like device_rename (no COMMAND_SCHEMA entry): the name is",
+            "    # the ONE field read — anything else sent along does nothing; the profile",
+            "    # always starts from the template (M8, Codex R622 Q-M8-2: nothing from the",
+            "    # payload takes effect; test_payload_scan holds the fields read)",
+            "    name = msg.get(\"name\")",
+            "    if not isinstance(name, str):",
+            "        return _settings_refusal(echo, \"Device name missing — type a name\")",
+            "    h = client.device_unsaved_hash",
+            "",
+            "    def already() -> Dict[str, Any]:",
+            "        _trace.emit(\"device.save_refused\", level=\"warn\", device=client.device_id, why=\"already saved\")",
+            "        return _settings_refusal(echo, DEVICE_ALREADY_SAVED)",
+            "    if client.device_id is not None:",
+            "        return already()",
+            "    if h is None:",
+            "        return _settings_refusal(echo, DEVICE_UNBOUND)",
+            "",
+            "    def admit() -> None:",
+            "        if not any(c is client for c in list(_clients.values())):",
+            "            raise _DeviceSaveRefused(DEVICE_SAVE_GONE)",
+            "        if client.device_id is not None or client.device_unsaved_hash != h:",
+            "            raise _DeviceSaveRefused(DEVICE_ALREADY_SAVED)",
+            "",
+            "    bound: List[Any] = []",
+            "",
+            "    def claim(pid: str) -> None:",
+            "        # under the store's lock, after the write: every unsaved connection",
+            "        # of this device holds the profile from now on (a delete sees it)",
+            "        for c in list(_clients.values()):",
+            "            if c.device_id is None and c.device_unsaved_hash == h:",
+            "                c.device_id = pid",
+            "                c.device_unsaved_hash = None",
+            "                c.device_unsaved_address = None",
+            "                bound.append(c)",
+            "    try:",
+            "        pid = await asyncio.to_thread(_settings_store.save_device, h, name, client.device_unsaved_address,",
+            "                                      admit, claim)",
+            "    except _DeviceSaveRefused as r:",
+            "        if str(r) == DEVICE_ALREADY_SAVED:",
+            "            return already()",
+            "        _trace.emit(\"device.save_refused\", level=\"warn\", why=str(r))",
+            "        return _settings_refusal(echo, str(r))",
+            "    except _DeviceExists:",
+            "        return already()",
+            "    except ValueError as ve:",
+            "        return _settings_refusal(echo, str(ve))",
+            "    except Exception as e:",
+            "        _trace.emit(\"device.save_failed\", level=\"warn\", exc=type(e).__name__, msg=str(e))",
+            "        return _settings_refusal(echo, f\"{type(e).__name__}: {e}\")",
+            "    _note_device_presence()",
+            "    _trace.emit(\"device.saved\", device=pid, tabs=len(bound))",
+            "    # every bound connection's new view: through ITS settings lock and outbox",
+            "    # (one order with the reconcile: never an older template view after it)",
+            "    # — the sender's first, so its reply follows its new settings",
+            "    for c in sorted(bound, key=lambda c: c is not client):",
+            "        await _send_settings_view(c.ws, c, \"settings_init\")"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/settingsMigration.ts",
+      "blob": "2fe63089600eb9acd691463db58154ca822bb5fa",
+      "sha256": "83105cb08711327775c49fa990e95bbaef7412ba0954491623e68e80614f8674",
+      "excerpts": [
+        {
+          "start": 32,
+          "end": 63,
+          "lines": [
+            " *  /settings) gains each section the server took; `hasProfile`: the answer",
+            " *  named this device's profile. Never throws: a migration that fails is",
+            " *  said on the console and left for the next load. */",
+            "export async function migrateLocalSettings(serverSettings: Record<string, unknown>, hasProfile: boolean,",
+            "                                           serverSections: readonly string[], deps: MigrationDeps): Promise<void> {",
+            "  const { save, storage } = deps;",
+            "  try {",
+            "    const raw = storage.getItem(DEFAULTS_KEY);",
+            "    if (raw) {",
+            "      const local = JSON.parse(raw) as Record<string, unknown>;",
+            "      /** Server sections that stay local: refused, failed, or a device",
+            "       *  section of a device without a profile. */",
+            "      const kept = new Set<string>();",
+            "      await Promise.all(serverSections.map(async (key) => {",
+            "        if (!local[key]) return;",
+            "        if (!hasProfile && DEVICE_SECTIONS.has(key)) { kept.add(key); return; }",
+            "        if (serverSettings[key]) return;     // the server has it: the local copy is stale",
+            "        if (await save(key, local[key])) serverSettings[key] = local[key];",
+            "        else kept.add(key);",
+            "      }));",
+            "      // Rewrite localStorage keeping local-only sections AND every server",
+            "      // section that stays local (so it isn't lost and retries next boot).",
+            "      const remaining: Record<string, unknown> = {};",
+            "      for (const [k, v] of Object.entries(local)) {",
+            "        if (!serverSections.includes(k) || kept.has(k)) remaining[k] = v;",
+            "      }",
+            "      storage.setItem(DEFAULTS_KEY, JSON.stringify(remaining));",
+            "    }",
+            "  } catch (e) {",
+            "    console.warn(\"[migrate] lcnc-defaults migration failed\", e);",
+            "  }",
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "path": "scripts/test_select/replay.py",
+      "blob": "5a5ac6b71a424ecbeb23f9494a7a8afc919749ae",
+      "sha256": "69624c6b83652ed2e8fadc524a8325bcdddcaf388e70bc532105bf6672ed60b0",
+      "excerpts": [
+        {
+          "start": 153,
+          "end": 164,
+          "lines": [
+            "def _device_name(v: Any) -> bool:",
+            "    \"\"\"A device's name as its save takes it (M8, settings_store.device_name):",
+            "    a string, 1–40 characters after trimming.\"\"\"",
+            "    _, _, store = _policy()",
+            "    try:",
+            "        store.device_name(v, required=True)",
+            "    except ValueError:",
+            "        return False",
+            "    return isinstance(v, str)",
+            "",
+            "",
+            "def _opaque(v: Any) -> bool:"
+          ]
+        },
+        {
+          "start": 205,
+          "end": 214,
+          "lines": [
+            "        \"device_rename\": {\"name\": (REQ, _str), \"device\": (OPT, _device)},",
+            "        \"device_reset\": {\"device\": (OPT, _device)},",
+            "        \"device_delete\": {\"device\": (REQ, _nonempty_str)},",
+            "        # _ws_device_save (M8): a name, 1–40 characters after trimming",
+            "        # (settings_store.device_name) — the ONE field the gateway reads; the",
+            "        # page sends nothing else, so a recorded run with another field fails",
+            "        \"device_save\": {\"name\": (REQ, _device_name)},",
+            "        # a JSON boolean, else refused (R363)",
+            "        \"timing_log\": {\"enable\": (REQ, _bool)}, \"halshow_live\": {\"on\": (REQ, _bool)},",
+            "        # diagnostics without effect: no data or any data (a dict reaches the trace)"
+          ]
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "docs/reviews/maschinentag.m8-build.round-gate.json",
+      "sha256": "1df1524ad525e0291b893619888563c3aa18c5b06b10bc57d4f4ecf261852f65"
+    },
+    {
+      "path": "docs/reviews/maschinentag.m8-build.mutants.txt",
+      "sha256": "a5b9496c97c25739ddcf18b421083a56ebbcfd701c0301240aa71ba5079c3a38"
+    },
+    {
+      "path": "docs/reviews/maschinentag.m8-build.first-run.txt",
+      "sha256": "ecbe33d229e869b6c584643cb1e03f10e254f90b4026b1e9e40c1bd67c136ec8"
+    },
+    {
+      "path": "docs/reviews/maschinentag.m8-build.live.txt",
+      "sha256": "e3e64ce2be727ba4ff1ae68a5b012b281ffd06ab5a23eaae4eb0e612e39f2211"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r628.codex-probes.test.ts",
+      "sha256": "2725bc7b93eab34ab1e0af5d3439ebae2c87807c891670b8ee194513524beeb7"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r628.codex-unit.json",
+      "sha256": "0be6856ba5df31847954a1e30aea6d5a0e81b711c6e3e96615357e4a4d241402"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r628.codex-store.json",
+      "sha256": "6b875185ceb7bfb26ec0932fac2357d93184eda045a2a24a3c3696289d770f70"
+    }
+  ],
+  "submitted_gate": {
+    "kind": "round",
+    "base": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+    "head": "1cc608113049fb5ef7286e6903247221b495d813",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "pending": [
+      {
+        "check": "macro-live",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/MacrosPanel.vue"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/ws_fanout.py"
+        ]
+      },
+      {
+        "check": "probe-live",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/ProbePanel.vue"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      }
+    ]
+  },
+  "submitted_checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "lint",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "build",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 3791,
+      "passed": 3791,
+      "failed": 0
+    },
+    {
+      "name": "backend",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 1335,
+      "passed": 1335,
+      "failed": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS",
+      "tests": 1335
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS",
+      "tests": 107
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 107,
+      "passed": 107,
+      "failed": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS",
+      "tests": 107
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS"
+    }
+  ],
+  "own_checks": {
+    "pure_store_tests": 65,
+    "existing_frontend_tests": 21,
+    "new_transition_probes_failed": 2,
+    "temporary_reactive_flag_cause_check": "23/23 PASS; temporary source restored",
+    "browser_or_native_runs": false,
+    "heavy_lock_taken": false
+  },
+  "finding": "MT-I103: deviceSettingsBlock consumers cache stale reasons across unbound-to-unbound connection transitions because _deviceFromConnection is not reactive",
+  "discarded_hypothesis": "Own rename retarget across rebind: SettingsPanel serverSettingsReady v-if unmounts DevicesSettings on invalidation, so the isolated script-only hypothesis is not a finding."
+}

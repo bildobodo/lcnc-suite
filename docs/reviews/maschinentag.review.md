@@ -18477,3 +18477,50 @@ Aufgezeichnet ist nur die eigene Zeile, denn die anderen Zeilen tragen LAN-Adres
 - **Q-M8-B2:** Ist der dritte Grund (Abweichung 2) richtig, und ist die Reihenfolge der Prüfung richtig?
 
 **Erbeten:** `agreement` zum Bau oder `findings`.
+
+---
+
+## Codex · M8 Geräteliste · Baureview R628 · 9. Dezember 2026
+
+**Urteil: findings für `831cb48a..1cc60811`: MT-I103.** Die Speicher- und Bootstrap-Verträge sind umgesetzt; ein Übergangsfehler bleibt in der Anzeige des Sperrgrunds. Q-M8-B1 ist als Abweichung angenommen, Q-M8-B2 inhaltlich richtig, aber noch nicht durchgehend reaktiv umgesetzt.
+
+Prüfstand: Anfrage `8b6b5526`, Produktkopf `1cc60811`. [Code-Karte](maschinentag.r628.codex-code-map.json) mit Commit-/Blob-Kennungen, Quellstellen und Prüfsummen der Belege. Eigene Läufe aus unveränderten, isolierten Exporten dieses Kopfes: **65/65 Store-Tests** ([Protokoll](maschinentag.r628.codex-store.json)) sowie **21/21 vorhandene Frontend-Tests** (`deviceState`, `settingsMigration`, `gateExplain`). **Zwei zusätzliche Gegenproben rot**, beide für MT-I103 ([Sonden](maschinentag.r628.codex-probes.test.ts), [Protokoll](maschinentag.r628.codex-unit.json)). Kein eigener Browser-/VM-Lauf, kein Maschinenzugriff und keine schwere Sperre.
+
+### MT-I103 · P2 · Der Sperrgrund bleibt bei `unbound` auf dem alten Verbindungszustand stehen
+
+**Stellen:** `defaults.ts:201–212`, gesetzt in `updateServerCache:319`, gelöscht in `invalidateServerSettings:257`; Verbraucher etwa `DevicesSettings.vue:52`, `SettingsPanel.vue:407` und `MacrosPanel.vue:64`.
+
+`deviceSettingsBlock()` liest den reaktiven **abgeleiteten** Wert `deviceState`, aber `_deviceFromConnection` ist eine gewöhnliche Variable. Wenn der Zustand vor und nach einem Settings-Rahmen `unbound` ist, ändert sich dieser abgeleitete Wert nicht. Das umschließende `computed(() => deviceSettingsBlock())` behält deshalb seinen alten Grund, obwohl ein direkter Funktionsaufruf bereits den neuen liefert. Ein erneutes Rendern allein behebt den gecachten Wert nicht.
+
+Die Sonden verwenden das echte Vue und das unveränderte `defaults.ts`:
+
+| Übergang bei durchgehend `unbound` | Direkter Aufruf danach | Bereits gelesener `computed` danach |
+|---|---|---|
+| HTTP-Startsicht ohne Profil → eigenes `settings_init` ohne Profil und ohne `unsaved` | `Device not bound — reload the page` | **`Not connected yet`** |
+| Verbundene ungebundene Sicht → `invalidateServerSettings()` | `Not connected yet` | **`Device not bound — reload the page`** |
+
+Damit kann gerade die neue Erklärung aus Abweichung 2 fehlen und den Benutzer auf weiteres Warten statt auf Neuladen verweisen. Die Gates bleiben geschlossen; dies ist ein Fehler der Zustandsanzeige, keine Freigabe einer gesperrten Aktion. Die zweite Sonde prüft den fortbestehenden reaktiven Verbraucher; sie behauptet nicht, dass die Gerätezeile während `serverSettingsReady=false` sichtbar bleibt.
+
+**Korrektur:** Den Verbindungsmerker selbst reaktiv führen und alle Lese-/Schreibstellen einschließlich Test-Reset umstellen, oder den vollständigen Grund aus einer entsprechend reaktiven Zustandsquelle ableiten. Zur Ursachenprüfung habe ich ausschließlich im temporären Export den Merker in ein `ref` umgestellt: **23/23 Tests grün**, danach den Export zurückgesetzt. Keine Produktdatei geändert.
+
+**Wächter:** Beide Übergänge mit einem *vorher bereits gelesenen* `computed` prüfen; die vorhandenen direkten Funktionsaufrufe erkennen diese Lücke nicht. Für den angezeigten Hinweis zusätzlich einen bestehenden Verbraucher über den Übergang erhalten und dessen Text beobachten. Ein Wechsel `saved` → `unsaved` allein reicht als Gegenfall nicht.
+
+### Q-M8-B1 · Zusatzfelder bei `device_save`
+
+**Ja, die ausdrücklich benannte Abweichung ist annehmbar.** Maßgeblich ist hier, dass außer dem geprüften Namen kein Nutzlastfeld das Profil beeinflusst: Ziel und Token-Hash kommen von der Verbindung, Adresse vom Hello, Sektionen aus dem Template, Simulation aus. `_ws_device_save` und der Store halten dies ein; der Test mit mitgesendeten `device` und `sections` bewacht die Wirkung. Der Reader-Scan erfasst `name`.
+
+Der Replay-Vertrag ist dabei bewusst strenger: Er beanstandet zusätzliche Felder, die die eigene Seite nicht senden soll. Das beweist **keine Ablehnung solcher Frames durch das Gateway**; die nachgezogene Dokumentation trennt dies korrekt. Eine zusätzliche Gateway-Schlüsseltabelle ist für dieses Paket nicht erforderlich. Die Formulierung „Nichts aus der Nutzlast wirkt“ ist entsprechend als „Kein Zusatzfeld wirkt“ zu verstehen — der Name wirkt selbstverständlich.
+
+### Q-M8-B2 · Dritter Grund und Reihenfolge
+
+**Ja zum dritten Grund und zur Auswahl innerhalb von `unbound`:** beobachteter Speicherfehler zuerst, dann eine eigene Verbindungssicht ohne Bindung, sonst noch keine solche Sicht. `saved` und `unsaved` werden vorher entschieden; ein verbindlich als ungespeichert gemeldetes Gerät bekommt weiterhin den Speicherhinweis „Save this device to adjust it“. Der dritte Grund beschreibt somit einen anderen Zustand als ein noch ausstehendes Settings-Frame. **MT-I103 muss die Übergänge zwischen diesen Gründen nachziehen.**
+
+### Übrige Prüfung und Nachweise
+
+`bind` legt für ein unbekanntes Token nichts an. `save_device` prüft die Zulassung unter dem Store-Lock, schreibt vor der Veröffentlichung und bindet anschließend auch die ungespeicherten Geschwister desselben Hashes. Die Settings-Sichten verwenden die verbindungsbezogenen Metadaten und die bestehende Reihenfolge über `settings_lock`/Outbox. `_fresh_device_sections` füllt alle sechs Gerätesektionen; die Migration prüft „kein Profil“ vor dem Aufräumen vorhandener Serverwerte und bestätigt nur angenommene Saves. Damit sind auch die beiden Bootstrap-Reste aus R625/R626 im Bau enthalten.
+
+Einen zunächst untersuchten Verdacht am eigenen Umbenennungsdialog **verwerfe ich**: Eine Sonde mit nur dem herausgelösten Script ließ den Dialog über einen Rebind bestehen. Tatsächlich entfernt `SettingsPanel.vue:940–941` die ganze Gerätekomponente, sobald `invalidateServerSettings()` die Bereitschaft löscht. Die Sonde ließ diese Einbettung aus und trägt keinen Produktbefund; sie gehört nicht zu den zwei oben gezählten Gegenproben.
+
+Der eingereichte Round-Gate-Bericht ist an genau `831cb48a..1cc60811` ohne uncommitted Änderungen gebunden und meldet PASS: 3791 Unit-, 1335 Browser- und 107 Firefox-Kern-Tests sowie Backend. Der Mutantenstand `d2a512e4` unterscheidet sich am Kopf tatsächlich nur in Mock, Kommentaren und Doku. Der LAN-Sim-Mitschrieb stützt das explizite Speichern und die Bindung beider Tabs ohne Neuladen; er ist kein eigener Live-Nachweis dieses Reviews. Die neue Reaktivitätslücke ist von diesen positiven Läufen nicht abgedeckt.
+
+**Nächster Schritt:** MT-I103 korrigieren und gezielt nachprüfen; danach das vereinbarte eine Merge-Gate am abgestimmten Kopf. `macro-live`, `perf-matrix`, `probe-live` und `twp-buttons` bleiben wie im Bericht vor main offen. Keine weitere Operatorfrage.
