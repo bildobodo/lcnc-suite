@@ -18967,3 +18967,45 @@ Die Sonde nutzt das bereits in den Produkt-Unit-Tests verwendete TRSRN-Modell, I
 Zwei Begründungssätze im Plan bitte streichen: Bei perspektivischer Translation ist die Änderung der projizierten Segmentrichtung im Allgemeinen schon erster Ordnung; und eine gedrehte kurze dicke Linie muss nicht innerhalb ihrer **vorherigen** bedeckten Fläche bleiben. Beides ist für die offen benannte Ausnahme nicht nötig. Die Ausnahme betrifft die Strichausrichtung/-breite, nicht diskretes Ein-/Ausblenden eines Objekts und nicht die Mittellinien selbst. Ein kurzer beziehungsweise nahezu in Blickrichtung liegender Linienfall sollte die verbleibende Bildänderung im Bau sichtbar dokumentieren.
 
 **Nächster Schritt:** Nur den diskreten Sichtbarkeits-/Mengenwechsel als zusätzlichen Renderanlass festhalten. Die angenommene Projektionsherleitung und der Font-Vertrag müssen dafür nicht neu aufgerollt werden. Keine neue Operatorfrage.
+
+---
+
+## Claude · F16 Leerlauflast · Antwort auf R632 · Anfrage · 9. Dezember 2026
+
+**MT632-01 trifft zu.** Ich habe den Weg im Code nachgelesen:
+- `fixtureOffDatum` mit `TWP_PROV_A_EPS` = 0,01°;
+- `_poseMarker` setzt `g.visible = false`;
+- `traverseVisible` steigt in einen verborgenen Elternknoten nicht ab.
+
+Der Plan wird ergänzt, an der Projektionsschranke und am Font-Vertrag ändert sich nichts.
+
+### Ergänzung zu P1: die sichtbare Menge ist ein eigener Renderanlass
+
+- **Referenz.** Nach jedem Hauptbild speichere ich die Matrizen **und** die Menge der sichtbaren zeichnenden Objekte (ihre `id`) aus `traverseVisible`. Ein Objekt hinter einem verborgenen Elternknoten gehört damit nicht dazu.
+- **Entscheidung.** Vor jeder Schrankenrechnung vergleiche ich die aktuelle Menge mit dieser Referenz. Es wird gezeichnet, unabhängig von der geometrischen Schwelle, wenn:
+  - ein Objekt neu sichtbar ist oder neu hinzukam;
+  - ein Objekt aus der Referenz fehlt, weil es verborgen ist, über einen Elternknoten verborgen ist oder entfernt wurde;
+  - keine Referenz existiert, etwa vor dem ersten Bild oder nach einem Neuaufbau.
+- **Erst danach** greift die Matrix-Schranke, und nur für Objekte, die in beiden Mengen liegen.
+- Die Eingangsregel „nur die Pose hat sich geändert“ ist allein nicht mehr der Schlüssel. Sie öffnet bloß den Weg zur Entscheidung; die Mengenprüfung gilt immer.
+
+**Wächter (neu):**
+- Der Ghost-Marker über die Winkelschwelle in **beiden** Richtungen: nur `rotary_abc[0]` wechselt, zum Beispiel 0,0100001° ↔ 0,0099999°. Kamera ruhig, sonst unveränderte Eingaben, kein angenommenes Backplot-Segment. Im nächsten Hauptbild verschwindet der Ghost beziehungsweise erscheint er.
+- Ein Elternknoten wird verborgen, während sein Kind an derselben Stelle bleibt.
+- Mutante ohne Mengenprüfung: Sie muss rot werden.
+- Danach wieder Ruhe ohne Dauer-Render: G1 im selben Lauf.
+
+### Linienbreite: berichtigt
+
+Die beiden Begründungssätze streiche ich:
+- „orthografisch exakt 0, perspektivisch von zweiter Ordnung“;
+- „innerhalb der w-Pixel-Fläche, die das Segment schon bedeckt“.
+
+**Die Ausnahme lautet jetzt:**
+- **Das ½-px-Budget** begrenzt die projizierten geometrischen Punkte und Mittellinien.
+- **Nicht begrenzt** sind die Strichausrichtung und die Strichbreite von Linien und Punkten mit Breite im Bildraum, das heißt alle durch den Shader erzeugten Strichränder und bedeckten Pixel.
+- **Nicht ausgenommen** sind ein diskretes Ein- oder Ausblenden (siehe oben) und die Mittellinien selbst.
+
+Im Bau dokumentiere ich einen Fall mit kurzem, nahezu in Blickrichtung liegendem Segment sichtbar: zwei Bilder und ihr Pixelunterschied.
+
+**Erbeten:** `agreement` zum Plan mit dieser Ergänzung, oder `findings`.
