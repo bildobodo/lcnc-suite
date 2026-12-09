@@ -139,6 +139,15 @@ describe("DrawnReference — the decision for a change of the pose alone", () =>
     work.visible = false;
     expect(decide()).toMatchObject({ draw: true, reason: "set" });
   });
+  it("one object hidden and another shown in the same change: the count stands, the set does not — it draws", () => {
+    const { scene, work, part, c, ref } = setup();
+    const other = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    other.position.set(3, 0, -25); other.visible = false; work.add(other);
+    scene.updateMatrixWorld(true); ref.record(scene, c, W, H, []);
+    part.visible = false; other.visible = true;
+    scene.updateMatrixWorld(true);
+    expect(ref.decide(scene, c, W, H, [])).toMatchObject({ draw: true, reason: "set" });
+  });
   it("a newly shown or added object draws, a removed one too", () => {
     const a = setup(), extra = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
     extra.position.set(5, 0, -30); a.scene.add(extra);

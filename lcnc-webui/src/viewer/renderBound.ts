@@ -154,12 +154,7 @@ export class DrawnReference {
   /** Was `o` drawn in the last frame (diagnostics, the ghost guard)? */
   drew(o: THREE.Object3D): boolean { return this.valid && this.entries.get(o.id)?.obj === o; }
 
-  /** Each object of the last frame with the world matrix it was drawn with
-   *  (diagnostics: an oracle independent of the bound reads it). */
-  forEachDrawn(cb: (o: THREE.Object3D, drawn: ArrayLike<number>) => void): void {
-    if (!this.valid) return;
-    for (const e of this.entries.values()) cb(e.obj, e.m);
-  }
+
 
   /** For a change of the POSE alone, the frame prepared: must it draw? */
   decide(scene: THREE.Object3D, camera: THREE.Camera & { near: number; isPerspectiveCamera?: boolean },

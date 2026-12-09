@@ -189,6 +189,8 @@ interface ViewerDiag {
   getDrawStats?: () => { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number };
   /** F16 oracle: the largest screen distance (px) of a real vertex between its drawn and its current matrix. */
   getPoseLag?: () => number | null;
+  /** F16 oracle: keep its own snapshot of every draw (off: none; null lag). */
+  watchPoseLag?: (on: boolean) => void;
   /** F16: whether any drawable under the object named `name` was in the last frame (null: no such object). */
   drewObject?: (name: string) => boolean | null;
   setViewDirection?: (dir: number[], distance?: number) => void;

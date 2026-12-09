@@ -76,7 +76,7 @@ import { findKey, heldBytes, indexAfter, displayLineAt, displayLineRuns, lineMar
 import { buildShownSteps, specKey, type ShownContacts, type ShownSource, type ShownSpec } from "./viewer/shownContacts";
 import { wordsOfCounts } from "./viewer/sweepWords";
 import { createBackplotController } from "./viewer/backplotController";
-import { DrawnReference, type PoseDrawReason } from "./viewer/renderBound";
+import { DrawnReference, isDrawable, type PoseDrawReason } from "./viewer/renderBound";
 import { createSurfaceController } from "./viewer/surfaceController";
 import { createToolpathController, type ToolpathCtx } from "./viewer/toolpathController";
 import type { ViewerCtx } from "./viewer/viewerContext";
@@ -2152,6 +2152,7 @@ async function buildFromInit(init: ViewerInit) {
         getDrawStats: () => ({ draws: _drawStats.draws, poseSkip: _drawStats.poseSkip,
           poseDraw: { ..._drawStats.poseDraw }, cubeDraws: viewCubeRef.value?.drawCount() ?? 0 }),
         getPoseLag: _poseLagPx,
+        watchPoseLag: (on: boolean) => { _lagProbe = on ? new Map() : null; requestRender(); },
         drewObject: (name: string) => {
           const o = scene?.getObjectByName(name);
           if (!o) return null;
@@ -5824,21 +5825,23 @@ function animate() {
   _drawFrame();
 }
 
-/** The F16 oracle, independent of the bound (renderBound.ts): the largest
- *  screen distance (drawing-buffer px) of any real VERTEX between the matrix
- *  it was last drawn with and its matrix now — for vertices on screen in
- *  either pose, up to 4000 per object. Diagnostics only. */
+/** The F16 oracle, independent of the bound AND of the decision's reference
+ *  (renderBound.ts): its own snapshot, taken in _drawFrame only while a test
+ *  watches (`watchPoseLag`) — the largest screen distance (drawing-buffer px)
+ *  of any real VERTEX between the matrix it was last DRAWN with and its
+ *  matrix now, for vertices on screen in either pose, up to 4000 per object. */
+let _lagProbe: Map<number, { o: THREE.Object3D; m: Float64Array }> | null = null;
 function _poseLagPx(): number | null {
-  if (!scene || !camera || !renderer) return null;
+  if (!scene || !camera || !renderer || !_lagProbe) return null;
   scene.updateMatrixWorld();
   camera.updateMatrixWorld();
   const W = renderer.domElement.width, H = renderer.domElement.height;
   const m1 = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3();
   const onScreen = (v: THREE.Vector3) => Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1;
   let worst = 0;
-  _drawn.forEachDrawn((o, drawn) => {
-    m1.fromArray(drawn as number[]);
-    if (m1.equals(o.matrixWorld)) return;
+  for (const { o, m } of _lagProbe.values()) {
+    m1.fromArray(m as unknown as number[]);
+    if (m1.equals(o.matrixWorld)) continue;
     const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
     const attrs = ["position", "instanceStart", "instanceEnd"].map(n => g?.getAttribute(n)).filter(x => !!x) as THREE.BufferAttribute[];
     for (const at of attrs) {
@@ -5850,7 +5853,7 @@ function _poseLagPx(): number | null {
         worst = Math.max(worst, Math.hypot((b.x - a.x) * W / 2, (b.y - a.y) * H / 2));
       }
     }
-  });
+  }
   return worst;
 }
 
@@ -5935,6 +5938,11 @@ function _drawFrame() {
   _needsRender = false;
   _poseDirty = false;
   _drawStats.draws++;
+  if (_lagProbe && scene) {
+    const probe = _lagProbe;
+    probe.clear();
+    scene.traverseVisible(o => { if (isDrawable(o)) probe.set(o.id, { o, m: Float64Array.from(o.matrixWorld.elements) }); });
+  }
   if (scene && camera && renderer) _drawn.record(scene, camera, renderer.domElement.width, renderer.domElement.height, _clipChainNow);
 }
 

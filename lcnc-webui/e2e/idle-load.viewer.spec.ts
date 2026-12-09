@@ -155,6 +155,8 @@ test("a slow creep draws when it becomes visible: the drawn pose never lags half
   // close in: 1 µm a status is a fraction of a pixel here, and the trail's
   // own 0.01 mm step is several statuses apart — the bound decides between
   await page.evaluate(() => window.__viewerDiag!.zoomBy!(300));
+  // the oracle's own snapshot of every DRAW (not the decision's reference)
+  await page.evaluate(() => window.__viewerDiag!.watchPoseLag!(true));
   await settled(page);
   const s0 = await stats(page);
   let worst = 0, x = 0;
