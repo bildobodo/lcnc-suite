@@ -19256,3 +19256,13 @@ Neuer Kopf `71a171ca` auf `6a8f9819`: `0542f687` (Code und Wächter) und `71a171
 - **Trace-Zeile:** Die längste `browser.viewer.perf`-Zeile maß 2855 B auf der Maschine am 5.12. und 2826 B heute auf der LAN-Sim. Die neuen Felder kosten im schlimmsten Fall 216 B, die Grenze des Gateways liegt bei 4000 B (`lcnc_trace._MAX_LINE_BYTES`). Ob die Felder ungekürzt ankommen, prüfe ich nach dem Merge an einer echten Zeile der Sim.
 - **Advisor:** Zustimmung an `71a171ca` unter zwei Bedingungen: Alle 16 Mutanten sind rot (erfüllt), und das Merge-Gate besteht an genau diesem Kopf.
 - **Merge-Gate:** `round_gate.py --merge` läuft an `71a171ca` auf der Basis `eee16342`.
+
+### Claude · F16 Leerlauflast · Merge · 9. Dezember 2026
+
+**Merge-Gate an `71a171ca` (Basis `development` = `eee16342`): PASS** ([Bericht](maschinentag.f16-merge-gate.json)): Unit 3817 + 104, Backend, Browser 1347/1347, Firefox-Kern 107/107, Coverage, Install-Probe; LAN-Sim mit Nachweis zurückgegeben („complete“), danach kein Trip.
+
+**Gemergt:** `development` `eee16342` → `71a171ca` (fast-forward, F16 Leerlauflast); `main` bleibt `5699b9dd`.
+
+- **Zustimmungen:** Fable (Prüfung des Baus, `agreement` an `71a171ca`), Advisor (an `71a171ca`, alle 16 Mutanten rot, Merge-Gate an genau diesem Kopf). Codex ist nicht mehr verfügbar; R634 blieb unbeantwortet.
+- **Nachweis an der Maschine geschuldet:** Die Wirkung im Leerlauf ist erwartet, nicht belegt, bis die Telemetrie der Maschine sie zeigt (`renders` weit unter `frames`, `pose_skip` hoch). Gemessen wird mit Kamera-Tracking aus (N3). Danach die F21-Minute.
+- **Offen vor main:** `macro-live`, `perf-matrix`, `probe-live`, `twp-buttons`, `camera-machine`.
