@@ -10,7 +10,8 @@ const props = defineProps<{
   isForward: boolean;
   isReverse: boolean;
   isSpinning: boolean;
-  /** The commanded speed (STAT), shown in the head while the spindle turns. */
+  /** The commanded speed's magnitude (STAT reports it signed, negative in
+   *  reverse — rpmPreselect.ts), shown in the head while the spindle turns. */
   commandedRpm: number | null;
   rpmInput: number;
   minSpindleSpeed: number;
@@ -29,6 +30,14 @@ const emit = defineEmits<{
   (e: "toggleFlood"): void;
   (e: "toggleMist"): void;
 }>();
+
+/** + / − step once per PRESS: a held key repeats the activation of a focused
+ *  button, and the two have no cooldown of their own (F4, Codex R623) — a
+ *  repeat is no new press. Only these two: every other button keeps the
+ *  browser's own behaviour. */
+function noRepeat(e: KeyboardEvent) {
+  if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+}
 </script>
 
 <template>
@@ -58,11 +67,11 @@ const emit = defineEmits<{
 
       <div class="spRpmRow row-controls">
         <!-- a glyph names nothing: the name says the action -->
-        <MachineBtn type="spindleDecrease" aria-label="Decrease spindle speed" title="Decrease spindle speed" @click="emit('spindleDecrease')">
+        <MachineBtn type="spindleDecrease" aria-label="Decrease spindle speed" title="Decrease spindle speed" @keydown="noRepeat" @click="emit('spindleDecrease')">
           <Minus :size="14" />
         </MachineBtn>
         <MachineInput gate="stripInput" type="number" class="spRpmInput" label="Spindle speed" context="Spindle speed · RPM" :value="rpmInput" @input="emit('update:rpmInput', +($event.target as HTMLInputElement).value)" :min="minSpindleSpeed" :max="maxSpindleSpeed" :step="STEP_RPM" />
-        <MachineBtn type="spindleIncrease" aria-label="Increase spindle speed" title="Increase spindle speed" @click="emit('spindleIncrease')">
+        <MachineBtn type="spindleIncrease" aria-label="Increase spindle speed" title="Increase spindle speed" @keydown="noRepeat" @click="emit('spindleIncrease')">
           <Plus :size="14" />
         </MachineBtn>
       </div>

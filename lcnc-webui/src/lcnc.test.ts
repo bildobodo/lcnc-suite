@@ -59,6 +59,15 @@ describe("client transport policy (issue #31)", () => {
     }
   });
 
+  it("the spindle's + / − hold no latch of their own, yet wait for another command's (F4, Codex R623)", () => {
+    // each tap is one controller step: the default latch dropped every second
+    // tap of a quick rhythm; not a stop — a Fwd / Rev just sent still holds them
+    for (const c of ["spindle_increase", "spindle_decrease"]) {
+      expect(cooldownFor(c)).toBe(0);
+      expect(isNeverDebounced(c), `${c} waits for another command's latch`).toBe(false);
+    }
+  });
+
   it("an unknown command gets the safe default, not zero", () => {
     expect(cooldownFor("something_new")).toBe(DEFAULT_COOLDOWN_MS);
   });

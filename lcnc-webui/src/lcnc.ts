@@ -299,6 +299,14 @@ const COMMAND_COOLDOWN_MS: Record<string, number> = {
   set_spindle_override: 0,
   set_rapid_override: 0,
   set_max_velocity: 0,
+  // The spindle's + / − while it turns (F4, Codex R623): each tap is exactly
+  // one INCREMENT step of the controller, which clamps the speed itself; two
+  // taps are two steps — the 200 ms latch dropped every second tap of a quick
+  // rhythm. A tap has no rate of its own like a slider: a held key's repeat is
+  // filtered at the two buttons (SpindleStrip). Not NEVER_DEBOUNCED: another
+  // command's latch (a Fwd / Rev just sent) still holds them.
+  spindle_increase: 0,
+  spindle_decrease: 0,
 };
 
 export function cooldownFor(cmd: string): number {

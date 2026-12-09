@@ -200,7 +200,6 @@ const props = defineProps<{
   linearUnit?: string;
   active?: boolean;
   activeFile?: string | null;
-  spindleSpeed?: number | null;
   spindleActual?: number | null;
   spindleDirection?: number | null;
   surfacePoints?: [number, number, number][] | null;

@@ -328,7 +328,7 @@ RULES: tuple[Rule, ...] = (
     Rule(src("wcs.ts", "twpPose.ts"), "fixtures and the plane pose: Setup and the viewer",
          browser=SETUP + VIEWER, live=("twp-buttons",)),
     Rule(src("JogStrip.vue", "jointJog.ts", "jogGesture.ts", "useJogPointers.ts",
-             "SafetyStrip.vue", "safetyFold.ts", "OverridesStrip.vue", "SpindleStrip.vue"),
+             "SafetyStrip.vue", "safetyFold.ts", "OverridesStrip.vue", "SpindleStrip.vue", "rpmPreselect.ts"),
          "the strip's machine controls", browser=STRIP, live=("twp-buttons",)),
     # the gamepad's jog gestures: its leases, its stops and the one jog
     # admission it asks (P1b, SL — Codex R542 (c))

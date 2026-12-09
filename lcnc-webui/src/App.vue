@@ -56,6 +56,7 @@ import FormField from "./FormField.vue";
 import MachineInput from "./MachineInput.vue";
 import { highlightGcode } from "./gcodeHighlight";
 import { fmtElapsedAs, fmtDuration, fmtDist, fmtSize, fmtProgressTimes, fmtNum, fmtQty, fmtMs, NO_VALUE } from "./format";
+import { useRpmPreselect } from "./rpmPreselect";
 import { simView } from "./simPanelStore";
 import type { GcodeStats } from "./GcodePanel.vue";
 import type { LimitViolation } from "./ws/bulkData";
@@ -1834,27 +1835,12 @@ function setJogVel(v: number) { jogVel.value = v; preselectWritten.jogVel = true
 function setAngularJogVel(v: number) { angularJogVel.value = v; preselectWritten.angularJogVel = true; }
 
 // rpmInput is the PRESELECTION for the next Fwd / Rev (button gates BG-05),
-// free in every state. While the spindle turns, the commanded RPM is
-// mirrored into it — it follows SPINDLE_INCREASE/DECREASE and leaves the
-// last commanded value as the staging value after a Stop — UNLESS the
-// operator holds a value there the controller has not taken (rpmPending):
-// no status overwrites it (Codex R213 BG-27); the strip's head shows the
-// commanded speed meanwhile. ONE end: the commanded speed reaches the
-// field's value — a SENT Fwd / Rev is not a taken one (the gateway may
-// refuse it), so sending ends nothing. The speed the spindle already turns
-// at, entered again, is no draft.
-const rpmPending = ref(false);
-function setRpmPreselect(v: number) {
-  rpmInput.value = v;
-  preselectWritten.rpm = true;
-  rpmPending.value = !(isSpinning.value && v === spindleSpeed.value);
-}
-watch([spindleSpeed, isSpinning], ([v, spinning]) => {
-  if (!spinning || v == null || v <= 0) return;
-  // from here the field holds the operator's or the machine's value
-  preselectWritten.rpm = true;
-  if (v === rpmInput.value) { rpmPending.value = false; return; }
-  if (!rpmPending.value) rpmInput.value = v;
+// free in every state; while the spindle turns it follows the commanded speed
+// — its MAGNITUDE (reverse is negative in LinuxCNC, F4) — unless the operator
+// holds a value the controller has not taken (BG-27). rpmPreselect.ts.
+const { commandedRpm, set: setRpmPreselect } = useRpmPreselect({
+  speed: spindleSpeed, spinning: isSpinning, field: rpmInput,
+  written: () => { preselectWritten.rpm = true; },
 });
 
 /**
@@ -2597,7 +2583,6 @@ watch(viewerGcode, (newGcode) => {
           :g5xLabel="g5xLabel"
           :linearUnit="linearUnit"
           :activeFile="activeFile"
-          :spindleSpeed="spindleSpeed"
           :spindleActual="spindleActual"
           :spindleDirection="spindleDirection"
           :surfacePoints="surfacePoints"
@@ -3220,7 +3205,7 @@ watch(viewerGcode, (newGcode) => {
         :isForward="isForward"
         :isReverse="isReverse"
         :isSpinning="isSpinning"
-        :commandedRpm="spindleSpeed"
+        :commandedRpm="commandedRpm"
         :rpmInput="rpmInput"
         :minSpindleSpeed="minSpindleSpeed"
         :maxSpindleSpeed="maxSpindleSpeed"

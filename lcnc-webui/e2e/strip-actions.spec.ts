@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from "./test";
-import { holdMouse, installHoldClock } from "./holdClock";
+import { holdMouse, installHoldClock, onPageClock } from "./holdClock";
 import { ctl } from "./ctl";
 import { PROFILES, VIEWPORTS, openLayout, setLayoutState, settleLayout } from "./layout-fixtures";
 
@@ -167,6 +167,115 @@ test("± move the preselection while the spindle stands, and send increase / dec
   await expect(minus).toBeEnabled();
   await minus.click();
   await expect.poll(sent).toEqual([{ cmd: "spindle_decrease" }]);
+});
+
+// F4 (machine day 2026-11-21): LinuxCNC reports the commanded speed NEGATIVE
+// in reverse (sim 2026-12-09: Rev 1000 → −1000, + → −1100); the field, the
+// head and the draft read its magnitude — rpmPreselect.ts.
+test("in reverse the RPM field and the head follow the commanded speed's magnitude; a draft stands until taken (F4)", async ({ page }) => {
+  await open(page, { spindle_direction: 0 });
+  const sp = strip(page, "spindle");
+  const rpm = sp.locator("input.spRpmInput");
+  const head = sp.locator(".spNow");
+  await ctl({ op: "status_delta", data: { spindle_direction: -1, spindle_speed: -1000 } });
+  await expect(rpm).toHaveValue("1000");
+  await expect(head).toContainText("1000 rpm");
+  await ctl({ op: "status_delta", data: { spindle_speed: -1100 } });
+  await expect(rpm, "+ in reverse: the field follows").toHaveValue("1100");
+  await expect(head).toContainText("1100 rpm");
+  await expect(head, "no sign in the head").not.toContainText(/[-−]/);
+  // the running speed entered again is no draft: the next step mirrors
+  await preselect(page, "1100");
+  await ctl({ op: "status_delta", data: { spindle_speed: -1200 } });
+  await expect(rpm, "the running speed was no draft").toHaveValue("1200");
+  // a draft stands until the controller takes it (BG-27), then the field follows again
+  await preselect(page, "1500");
+  await ctl({ op: "status_delta", data: { spindle_speed: -1300 } });
+  await expect(head).toContainText("1300 rpm");
+  await expect(rpm, "the draft stands").toHaveValue("1500");
+  await ctl({ op: "status_delta", data: { spindle_speed: -1500 } });
+  await expect(head, "the controller took the draft").toContainText("1500 rpm");   // one frame each: never merged
+  await ctl({ op: "status_delta", data: { spindle_speed: -1600 } });
+  await expect(rpm, "taken: the field follows again").toHaveValue("1600");
+});
+
+// F4: the 200 ms latch dropped every second tap of a quick rhythm. Each tap is
+// one step; the taps run on the PAGE's clock, 100 ms apart — the clock fixes
+// the rhythm, so a latch shows as missing commands, never as a slow runner.
+for (const dir of [1, -1] as const) {
+  test(`± while turning: every tap of a quick rhythm is sent, + and − alike (${dir > 0 ? "Fwd" : "Rev"}, F4)`, async ({ page }) => {
+    await open(page, { spindle_direction: dir, spindle_speed: dir * 1000 });
+    const sp = strip(page, "spindle");
+    const plus = sp.getByRole("button", { name: "Increase spindle speed", exact: true });
+    const minus = sp.getByRole("button", { name: "Decrease spindle speed", exact: true });
+    await expect(plus).toBeEnabled();
+    await expect(minus).toBeEnabled();
+    await plus.scrollIntoViewIfNeeded();
+    const at = async (l: Locator) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const p = await at(plus), m = await at(minus);
+    const seq = [p, p, m, p, m, p, p];
+    const times: number[] = [];
+    await onPageClock(page, async () => {
+      for (const c of seq) {
+        times.push(await page.evaluate(() => Date.now()));
+        await page.mouse.click(c.x, c.y);   // no locator: no wait for the button to be enabled again
+        await page.clock.runFor(100);
+      }
+    });
+    expect(times.slice(1).map((t, i) => t - times[i]!), "the taps 100 ms apart on the page's clock").toEqual(seq.slice(1).map(() => 100));
+    await expect.poll(sent).toEqual(seq.map(c => ({ cmd: c === p ? "spindle_increase" : "spindle_decrease" })));
+  });
+}
+
+// F4: + / − have no cooldown of their own, so a held key's repeat — which
+// repeats the activation of a focused button — is filtered at the two buttons.
+test("a held Enter or Space on the focused + steps once, a new press steps again — never Cycle Start (F4)", async ({ page }) => {
+  await open(page, { spindle_direction: 1, spindle_speed: 1000 });
+  const plus = strip(page, "spindle").getByRole("button", { name: "Increase spindle speed", exact: true });
+  await expect(plus).toBeEnabled();
+  for (const key of ["Enter", "Space"]) {
+    await ctl({ op: "clearCmds" });
+    await plus.focus();
+    for (let i = 0; i < 5; i++) await page.keyboard.down(key);   // the 2nd … 5th are repeats
+    await page.keyboard.up(key);
+    await expect.poll(sent, `${key} held: one step`).toEqual([{ cmd: "spindle_increase" }]);
+    await page.keyboard.press(key);
+    await expect.poll(sent, `${key}: a new press steps again`).toEqual([{ cmd: "spindle_increase" }, { cmd: "spindle_increase" }]);
+    await page.waitForTimeout(200);
+    expect(await sent(), `${key}: nothing else (Cycle Start)`).toEqual([{ cmd: "spindle_increase" }, { cmd: "spindle_increase" }]);
+  }
+});
+
+// What stays (F4, Codex R623): another command's latch still holds ± — a Fwd
+// just sent — and a closed spindleManual sends nothing.
+test("± right after a Fwd wait for its latch; a closed spindleManual sends nothing (F4)", async ({ page }) => {
+  // turning in reverse, so + sends a command (standing it only moves the preselection)
+  await open(page, { spindle_direction: -1, spindle_speed: -1000 });
+  const sp = strip(page, "spindle");
+  const fwd = sp.getByRole("button", { name: "Fwd", exact: true });
+  const plus = sp.getByRole("button", { name: "Increase spindle speed", exact: true });
+  await expect(sp.locator("input.spRpmInput")).toHaveValue("1000");
+  await plus.scrollIntoViewIfNeeded();
+  const pb = (await plus.boundingBox())!;
+  const fb = (await fwd.boundingBox())!;
+  await onPageClock(page, async () => {
+    await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);
+    await page.mouse.down();
+    await page.clock.runFor(550);          // the hold fires at 500 ms: its 200 ms latch runs to 700
+    await page.mouse.up();
+    await page.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2);   // inside the Fwd's latch
+    await page.clock.runFor(300);          // the latch is over
+    await page.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2);
+  });
+  await expect.poll(sent).toEqual([{ cmd: "spindle_forward", speed: 1000 }, { cmd: "spindle_increase" }]);
+  // spindleManual closed: + sends nothing
+  const snap = (await ctl({ op: "snapshot" })) as { snapshot: { connect: { status: { data: { permissions: Record<string, boolean> } } } } };
+  await ctl({ op: "clearCmds" });
+  await ctl({ op: "status_delta", data: { permissions: { ...snap.snapshot.connect.status.data.permissions, spindleManual: false } } });
+  await expect(plus).toBeDisabled();
+  await page.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2);
+  await page.waitForTimeout(300);
+  expect(await sent(), "spindleManual closed: nothing").toEqual([]);
 });
 
 test("Home All sends home_all on a hold — a tap sends nothing", async ({ page }) => {

@@ -135,6 +135,34 @@ test("a short tap acts once — nothing doubles it", async ({ page }) => {
   expect(s.filter(c => c.cmd === "abort"), JSON.stringify(s)).toHaveLength(1);
 });
 
+// F4: + / − have no cooldown of their own (Codex R623) — the release path
+// alone keeps one press to one step: a tap, the panel's long press (its click
+// made at the release), a long touch the browser still clicks; two separate
+// taps are two steps.
+test("+ while turning: a tap, a long press and a long touch each step once; two taps step twice (F4)", async ({ page }) => {
+  await open(page, { spindle_direction: 1, spindle_speed: 1000 });
+  const plus = page.locator('[data-strip="spindle"] [data-control="spindleIncrease"]');
+  await plus.scrollIntoViewIfNeeded();
+  await expect(plus).toBeEnabled();
+  const steps = (s: Sent[]) => s.filter(c => c.cmd === "spindle_increase").length;
+  await plus.tap();
+  expect(steps(await settled(page)), "a tap").toBe(1);
+  await ctl({ op: "clearCmds" });
+  await panelLongPress(plus);
+  expect(steps(await settled(page)), "the panel's long press").toBe(1);
+  await ctl({ op: "clearCmds" });
+  const p = { ...(await centre(plus)), id: 1 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p] });
+  await page.waitForTimeout(900);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  expect(steps(await settled(page)), "a long touch the browser clicks").toBe(1);
+  await ctl({ op: "clearCmds" });
+  await plus.tap();
+  await plus.tap();
+  expect(steps(await settled(page)), "two separate taps").toBe(2);
+});
+
 test("a swipe that starts on a click control acts nowhere", async ({ page }) => {
   await open(page);
   await panelLongPress(page.locator(ABORT).first(), { moveBy: 40 });
