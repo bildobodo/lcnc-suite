@@ -335,6 +335,35 @@ test.describe("a press on a greyed switch without a label explains it", () => {
   }
 });
 
+// Fable after Codex R629: EVERY control M8 greys explains a mouse press at its
+// centre — the sweep found two silent kinds: a toggle's switch (a disabled
+// input takes no click: style.css passes it to the label) and a colour field
+// (MachineColor had no explanation: pointerdown, like MachineRadio). Display
+// and 3D Viewer, every visible disabled control inside a local Gate.
+test("unsaved: a mouse press on every greyed control in Display and 3D Viewer shows its reason", async ({ page }) => {
+  test.setTimeout(120_000);
+  await ready(page, undefined, undefined, { unsaved: true });
+  const rows: { tab: string; what: string; hint: string | null }[] = [];
+  for (const tab of ["Display", "3D Viewer"]) {
+    const settings = await openSettings(page, tab);
+    const els = settings.locator("fieldset[data-gate-local] :disabled:not(fieldset)");
+    const n = await els.count();
+    for (let i = 0; i < n; i++) {
+      const el = els.nth(i);
+      if (!(await el.isVisible())) continue;
+      await el.scrollIntoViewIfNeeded();
+      const b = (await el.boundingBox())!;
+      const what = await el.evaluate(e => `${e.tagName.toLowerCase()}:${(e as HTMLInputElement).type ?? ""} ${(e.getAttribute("aria-label") ?? e.closest("label")?.textContent ?? e.textContent ?? "").trim().slice(0, 40)}`);
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      const hint = page.locator("[data-btn-hint]");
+      const shown = await hint.waitFor({ state: "visible", timeout: 1500 }).then(() => true, () => false);
+      rows.push({ tab, what, hint: shown ? ((await hint.textContent()) ?? "").trim() : null });
+    }
+  }
+  expect(rows.length, "the sweep pressed the greyed controls").toBeGreaterThan(40);
+  expect(rows.filter(r => r.hint !== SAVE_REASON), "every greyed control explains a press").toEqual([]);
+});
+
 test("unsaved: Show Surface and the macro bar's cells are greyed — Run and Edit stay", async ({ page }) => {
   const folder = new Folder();
   await serve(page, folder);

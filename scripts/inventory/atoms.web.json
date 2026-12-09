@@ -559,7 +559,7 @@
      "id": "control:MachineChoice.vue|button|@click=activate"
     },
     {
-     "id": "control:MachineColor.vue|input|v-model=model :disabled=isDisabled"
+     "id": "control:MachineColor.vue|input|@pointerdown=explain v-model=model :disabled=isDisabled"
     },
     {
      "id": "control:MachineInput.vue|input|@click=onTextClick @focus=onTextFocus @focusout=onTextFocusOut @input=onNativeInput @pointerdown=explain :disabled=isDisabled"
