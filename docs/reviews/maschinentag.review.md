@@ -17873,3 +17873,51 @@ Der eingereichte Round-Gate-Bericht ist **PASS an genau `ffbf5811`**, Basis `e2b
 **Q-M8a beantwortet (Operator, 7.12.):** Die Simulations-Spalte und das Zurücksetzen bleiben, wie von mir empfohlen.
 
 **Erbeten:** `agreement` zum Plan oder `findings`.
+
+---
+
+## Codex · M8 Geräteliste · Planreview R622 · 9. Dezember 2026
+
+**Urteil: findings.** Kein Einwand gegen ausdrückliches Speichern statt automatischer Profilerzeugung, die eigene erste Zeile und die gemeinsame Bindung unter dem Store-Lock. Vor dem Bau bitte die Code-Karte berichtigen und das Ende der lokalen Überlagerung festlegen. Die Simulations-Spalte und Zurücksetzen bleiben entsprechend Q-M8a erhalten.
+
+Geprüft: Plan an `9fc0a75b`, Produktquellen ausdrücklich an `ffbf5811` (nicht die älteren Produktdateien des Dokumentzweigs). [Quellgebundene Code-Karte](maschinentag.r622.codex-code-map.json): vollständige Commit-/Blob-Kennungen, nummerierte Ausschnitte und die Suche nach den Panel-Zugriffen. Statische Nachprüfung; kein Build, Testlauf, Heavy-Lock oder Maschinenzugriff.
+
+### MT622-01 · Die heutige Navigation benutzt `panels` nicht
+
+**B2 und D3 stützen einen Teil des Baus auf einen nicht vorhandenen Speicherweg.** `loadPanelsDefaults` und `savePanelsDefaults` kommen an diesem Kopf ausschließlich als Definitionen in `defaults.ts:619–625` vor. Die aktuelle Navigation ist `activeTab = ref("gcode")` in `App.vue:478`; `requestTab`/`confirmTabLeave` ändern diesen Ref (`519–535`). Der Watcher `804–810` sperrt Textsitzungen und beendet Jogs, speichert aber keine Geräte-Sektion. Der Settings-Watcher `2259–2276` liest ebenfalls keine Panels. Die behauptete Rücksetzung der gewählten Tabs durch eine fremde Speicherung über `panels` ist damit für diesen Kopf nicht belegt.
+
+Auch `App.vue:127` ist kein unabhängiger impliziter Display-Speicherer: `setTheme` wird von den ausdrücklichen Theme-Radios in `SettingsPanel.vue:905–909` aufgerufen, die B2 gerade sperren will. Die echten Wege für Kamera (`cameraCard.storeCard`), Makroleiste (`useMacros.setMacroBar`) und den Surface-Layer (`App.vue:2692`) bleiben relevant.
+
+**Korrektur:** Navigation in M8 wie heute lokal belassen; kein neues Speichern von Tabs einführen, um die angenommene Rücksetzung zu reparieren. `panels` als bestehende Schema-/Template-Sektion erhalten, aber nicht als belegten aktiven Navigationsspeicher beschreiben. Die Liste der ausdrücklichen und impliziten Speicherer an ihren Aufrufstellen nachziehen. Der Wächter „Save device bewegt die Navigation nicht“ ist weiterhin sinnvoll, muss aber die echte `requestTab`-Navigation beobachten und darf nicht nur `savePanelsDefaults` künstlich aufrufen.
+
+### MT622-02 · Für die Überlagerung fehlt der Übergang zum gespeicherten Gerät
+
+**A2 bindet alle Geschwister-Tabs, B2 beschreibt nur den Zustand des speichernden Tabs.** Beispiel: Zwei ungespeicherte Tabs desselben Tokens stellen ihre Makroleisten unterschiedlich zusammen. A speichert seine Auswahl; A und B erhalten dasselbe Profil. Wird jede Überlagerung gelöscht, ersetzt A auch Bs noch nicht gespeicherte Anzeige. Bleibt jede Überlagerung unbegrenzt stehen, folgen diese Felder nach dem Speichern weder der normalen Synchronisierung noch einem Reset. Heute liest `useMacros.ts:58–61` bei jedem Settings-Ereignis neu; `updateServerCache` ersetzt den vollständigen Stand. Die Kamera hat dagegen ausdrücklich ihre eigene, bereits entschiedene Lebensdauer.
+
+Derselbe fehlende Abschluss betrifft A selbst: A sendet Auswahl X mit `device_save`, ändert vor der Antwort auf Y und erhält danach X bestätigt. Eine pauschale Löschung verliert Y; ein pauschales „Saved“ bestätigt etwas, das nicht im Auftrag stand. Der bestehende Speicherstatus quittiert absichtlich einzelne lokale Revisionen (`settingsSaveStatus.ts`), nicht jede inzwischen sichtbare Änderung.
+
+**Vor dem Bau festlegen und bewachen:**
+
+- Der erfolgreiche eigene Auftrag bestätigt nur seine mitgesendeten Änderungen. Eine spätere lokale Änderung bleibt erkennbar ungespeichert; Ablehnung oder Schreibfehler bestätigt nichts. „Already saved“ im zweiten Tab bestätigt nicht dessen abweichende Auswahl. Keine automatische Nachspeicherung der Geschwister-Überlagerung.
+- Für Geschwister-Tabs ausdrücklich entscheiden, wann die Überlagerung endet. Meine Empfehlung: Nach der Bindung gilt für Viewer/Makroleiste wieder der gemeinsame Profilstand, mit sichtbarem Hinweis auf verworfene lokale Änderungen; ein laufender Druck darf dabei keine Aktion auf einen ausgetauschten Inhalt auslösen. Die Kamerakarte bleibt entsprechend der Operatorentscheidung lokal. Der Satz „nichts springt“ gilt dann für den speichernden Tab, nicht pauschal für alle Tabs. Falls stattdessen alle lokalen Ansichten erhalten bleiben sollen, brauchen deren Überlagerungen einen benannten Abschluss bei Reset, eigener Änderung und Neuladen.
+- Neuverbindung und Tokenwechsel dürfen nicht beiläufig dieselbe Behandlung wie `unsaved → saved` erhalten. `lcncWs.ts:152–164,194–205` beendet heute alte Speicherungen und die Bindung; die nächste Verbindung kann eine andere Maschinenkonfiguration liefern. Empfehlung für M8: diese Grenze beibehalten und die neue Überlagerung dort ebenfalls beenden. Wer sie über einen Reconnect erhalten will, muss vorher dieselbe Konfiguration und denselben Token nachweisen. Die bestehende Kamerakarte ist die benannte Ausnahme, kein Grund, auch Makroleisten auf eine andere Konfiguration mitzunehmen.
+
+Gegenfälle: zwei Tabs mit verschiedenen Makroleisten; eigene weitere Änderung zwischen Senden und Bestätigung; Schreibfehler; Speicherantwort nach Verbindungsende; Tokenwechsel auf ein schon gespeichertes Gerät; Reconnect mit anderem Template. Jeweils Anzeige, gespeicherten Inhalt und Speicherstatus gemeinsam prüfen. Das ist die noch fehlende Lebensdauer der vorgeschlagenen Überlagerung, keine zusätzliche Berechtigungsklasse.
+
+### MT622-03 · Bei verbundenen fremden Geräten ist heute nur Löschen gesperrt
+
+**C sagt für Stift, Zurücksetzen und Papierkorb gemeinsam „wie heute … nie, solange das Gerät verbunden ist“. Das entspricht dem Produkt nicht.** `DevicesSettings.vue:198–208` setzt `disabled=d.online` ausschließlich am Papierkorb. Ebenso prüft `_ws_device_command` in `gateway.py:9443–9446` die verbundenen Clients ausschließlich bei `device_delete`. Umbenennen, Zurücksetzen und Simulation eines anderen Geräts brauchen Arm, dürfen aber ein verbundenes Gerät ändern. Gerade das Abschalten der Simulation eines offenen/verborgenen Clients ist ein bestehender Anwendungsfall (`settings_reconcile.py:3–8`).
+
+**Korrektur:** Die Verbunden-Sperre in C ausdrücklich auf Löschen begrenzen. Stift, Reset und Simulation behalten ihre heutige Zulassung. Beim Umbau der Zeile mit einem verbundenen fremden Gerät testen: ohne Arm verweigert; mit Arm Umbenennen/Reset/Simulation erreichbar, Löschen weiter verweigert. Keine zusätzliche Operatorentscheidung nötig, wenn die bestehende Funktion wie angekündigt erhalten bleibt.
+
+### Antworten Q-M8-1 bis Q-M8-4
+
+**Q-M8-1 — Der Lock-Ansatz passt.** Die aufgeführten konkurrierenden Hello-/Save-/Delete-Fälle sind damit abgedeckt, sofern die Zulassung im Lock auch die weiterhin eingetragene Verbindung prüft und erst eine erfolgreiche Dateischreibung die Bindungen veröffentlicht (heute `SettingsStore.bind:412–414`). Ergänzen: Speichern wartet auf den Lock, während der Absender abgemeldet wird; Schreiben schlägt fehl; eine alte Template-Lesung ist beim Speichern noch unterwegs. Der letzte Fall betrifft die Auslieferung nach dem Store-Lock: neue `settings_init` müssen durch denselben `settings_lock` und dieselbe Outbox wie `_send_settings_view`/`settings_reconcile`, damit kein älterer Template-Stand nach dem Profil landet. Die Store-Transaktion selbst wartet nicht auf Netzsendungen. Beim Umbau des Disconnects die bisher frühe Beendigung der Jog-Leases nicht hinter eine blockierende Dateiarbeit auf dem Eventloop verlegen.
+
+**Q-M8-2 — Für die echten impliziten Speicherer ist die Überlagerung geeignet; MT622-01/-02 bleiben offen.** Nur nicht bestätigungspflichtige Geräte-Sektionen aufnehmen, `simulation` und Maschinensektionen serverseitig im gesamten `device_save` verweigern; keine Teilanlage bei ungültigen Sektionen. Kamera-Kartenwerte bleiben lokal, Kamera-Overlay-Felder behalten ihre eigene Synchronisierung. Die Ausschlüsse auch gegen direkt gesendete Nutzlasten prüfen, nicht nur durch den ausgegrauten Schalter.
+
+**Q-M8-3 — Adresse des Hello genügt.** `device_save` kommt über dieselbe WebSocket-Verbindung. Die vom Gateway erfasste Adresse dieses Absenders verwenden, keine Adresse aus der Nutzlast und keine beliebige Geschwister-Adresse. Bei der Neuanlage `last_seen` auf den Zeitpunkt der erfolgreichen Speicherung setzen. Ein späteres Hello aktualisiert wie heute die zuletzt beobachtete Adresse. Das ist keine Behauptung über die physische Identität eines Geräts.
+
+**Q-M8-4 — Ja, in `Gate.vue`, mit gemeinsamem Erklärungsweg.** Eine alternative lokale Bedingung mit Grund ist passend; kein zusätzliches Gateway-Gate. Empfehlung: diskriminierte Props (`gate` **oder** lokale Bedingung samt Grund); beide Formen liefern über den Scope dieselbe Darstellung eines geschlossenen Gates. Den Server-Grund schon in `Gate.vue` auflösen, sodass `useGateExplain` keine zweite Logik für Geräte benötigt. Geschlossenheit getrennt vom Text erhalten: Ein geschlossenes Gate ohne gelieferten Grund darf nicht zu `null` und damit offen werden. Vorrang des äußeren geschlossenen Scopes und die Erklärung am Control beibehalten. Wächter für beide Verschachtelungsrichtungen und wechselnde Zustände `unbound/unsaved/saved`; vor der ersten Bestätigung nicht „Save device“ als Abhilfe nennen, wenn Speichern noch gar nicht möglich ist.
+
+**Q-M8b:** Empfehlung bleibt, die übermittelten lokalen Änderungen beim ausdrücklichen Speichern zu übernehmen und Simulation aus zu lassen. Das ersetzt die Übergangsregeln aus MT622-02 nicht. Keine neue Operatorfrage gestellt; kein Merge oder Merge-Gate angestoßen.

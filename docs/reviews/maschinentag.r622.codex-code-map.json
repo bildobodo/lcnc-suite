@@ -1,0 +1,271 @@
+{
+  "review": "R622",
+  "kind": "static source inspection only; no product or machine execution",
+  "product_commit": "ffbf58115285d6f166479b51661db6cb6387ed92",
+  "plan_commit": "9fc0a75bc8415f3b4351c752a8f4c2f3f215818e",
+  "sources": [
+    {
+      "path": "lcnc-webui/src/App.vue",
+      "blob": "b1b1297e1ae93c7fc114bb456a7afcba51e99f6a",
+      "excerpts": [
+        {
+          "start": 124,
+          "end": 132,
+          "text": "124: function setTheme(mode: ThemeMode) {\n125:   themeMode.value = mode;\n126:   applyTheme(mode);\n127:   saveDisplayDefaults({ ...loadDisplayDefaults(), theme: mode });\n128: }\n129: \n130: provide(\"isDark\", isDark);\n131: provide(\"setTheme\", setTheme);\n132: provide(\"themeMode\", themeMode);"
+        },
+        {
+          "start": 478,
+          "end": 484,
+          "text": "478: const activeTab = ref(\"gcode\");\n479: /** The held tab's note: what went off, and that it closes once left. */\n480: const heldTabNote = computed(() => heldTab.value === \"macros\" ? featureHeldNote(\"macros\")\n481:   : heldTab.value === \"probe\" ? featureHeldNote(\"probing\") : null);\n482: // The Sim tab left while it was shown: the Program tab takes its place (the\n483: // tab list hands the focus over — TabPanel).\n484: watch(simShown, on => { if (!on && activeTab.value === \"sim\") activeTab.value = \"gcode\"; });"
+        },
+        {
+          "start": 519,
+          "end": 535,
+          "text": "519: function requestTab(to: string) {\n520:   if (to === activeTab.value) return;\n521:   const what = activeTab.value === \"macros\" ? macrosPanelRef.value?.unsavedDraft() : null;\n522:   if (what) { tabLeaveAsk.value = { what, to }; return; }\n523:   // the macro editor is a dialog over its tab: an untouched one closes with\n524:   // the tab (it would stand over the next one)\n525:   if (activeTab.value === \"macros\") macrosPanelRef.value?.discardAll();\n526:   activeTab.value = to;\n527: }\n528: function confirmTabLeave() {\n529:   const ask = tabLeaveAsk.value;\n530:   tabLeaveAsk.value = null;\n531:   if (!ask) return;\n532:   macrosPanelRef.value?.discardAll();\n533:   activeTab.value = ask.to;\n534: }\n535: // Probing's procedure: ProbePanel's 4 × 2 grid and, narrow, the select in"
+        },
+        {
+          "start": 804,
+          "end": 810,
+          "text": "804: watch(activeTab, (tab) => {\n805:   lockTextSessionIf(EDITOR_OWNER, tab !== \"gcode\");\n806:   lockTextSessionIf(MDI_OWNER, tab !== \"mdi\");\n807:   lockTextSessionIf(MACRO_EDITOR_OWNER, tab !== \"macros\");\n808:   stopJogOnNavigation();\n809: });\n810: watch(probeView, stopJogOnNavigation);"
+        },
+        {
+          "start": 2259,
+          "end": 2276,
+          "text": "2259: watch(settingsVersion, () => {\n2260:   const mach = loadMachineDefaults();\n2261:   runFromLineEnabled.value = mach.runFromLine;\n2262:   gamepadConfig.value = loadGamepadDefaults();\n2263:   gamepadDraft.value = loadGamepadDraft();\n2264:   const disp = loadDisplayDefaults();\n2265:   if (disp.theme !== themeMode.value) {\n2266:     themeMode.value = disp.theme;\n2267:     applyTheme(disp.theme);\n2268:   }\n2269:   if (disp.startFullscreen) armStartFullscreen();\n2270:   const vd = loadViewerDefaults();\n2271:   Object.assign(viewerLayers, vd.layers);\n2272:   viewerTrackMode.value = vd.trackingMode;\n2273:   viewerProjection.value = vd.projection;\n2274: });\n2275: \n2276: /** ---------- safety: stop jog on focus loss ---------- */"
+        },
+        {
+          "start": 2692,
+          "end": 2692,
+          "text": "2692:               @toggleSurfaceLayer=\"(on: boolean) => { viewerLayers.surface = on; viewerRef?.setLayerVisible?.('surface', on); saveViewerDefaults({ ...loadViewerDefaults(), layers: { ...loadViewerDefaults().layers, surface: on } }); }\""
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "excerpts": [
+        {
+          "start": 103,
+          "end": 111,
+          "text": "103: export const DEVICE_SECTIONS: ReadonlySet<string> = new Set([\"display\", \"viewer\", \"panels\", \"camera\", \"macroBar\", \"simulation\"]);\n104: export const FREE_SECTIONS: ReadonlySet<string> = DEVICE_SECTIONS;\n105: \n106: /** The device sections that act only once the SERVER holds them, like every\n107:  *  machine section — a simulation switched on by a refused or stale save\n108:  *  must never start the check. The mirror of\n109:  *  settings_store.CONFIRMED_DEVICE_SECTIONS. */\n110: export const CONFIRMED_DEVICE_SECTIONS: ReadonlySet<string> = new Set([\"simulation\"]);\n111: "
+        },
+        {
+          "start": 219,
+          "end": 230,
+          "text": "219:   serverSettingsReady.value = false;\n220:   deviceInfo.value = { id: null, name: \"\" };\n221:   settingsVersion.value++;\n222: }\n223: \n224: /** A reply to a save. Only this tab's OWN save of the current binding moves\n225:  *  its settings (SS-I01/SS-I02): ok → the section's new revision; stale →\n226:  *  the server's state, where it is not older than what the tab knows\n227:  *  (SS-I03). Returns whether it was one. */\n228: export function noteOwnSaveReply(reqId: string, reply: { ok?: unknown; rev?: unknown; stale?: unknown; data?: unknown }): boolean {\n229:   const own = _ownSaves.get(reqId);\n230:   if (!own) return false;"
+        },
+        {
+          "start": 267,
+          "end": 285,
+          "text": "267:     _confirmed = { ...data };\n268:     takeServerMeta(revs, device);\n269:     serverSettingsReady.value = true;\n270:   }\n271: }\n272: \n273: /**\n274:  * Called from lcncWs.ts on settings_init (connect) or settings_changed (broadcast).\n275:  * Full-replace is intentional and load-bearing: the gateway ALWAYS sends the\n276:  * complete per-INI settings blob on both messages (gateway.py status_loop\n277:  * \"send full settings when version changes\" + settings_init). Do NOT change\n278:  * this to a merge — a merge would resurrect a section the operator deleted.\n279:  */\n280: export function updateServerCache(data: Record<string, any>, revs?: unknown, device?: unknown): void {\n281:   takeServerMeta(revs, device);\n282:   _cache = { ...data };\n283:   _confirmed = { ...data };\n284:   for (const [key, d] of _drafts) {\n285:     const json = stableJson(data[key]);"
+        },
+        {
+          "start": 304,
+          "end": 314,
+          "text": "304:   if (typeof rev !== \"number\" || !Number.isInteger(rev) || rev < (_revs[section] ?? 0)) return;\n305:   _revs[section] = rev;\n306:   if (data === undefined || data === null) delete _confirmed[section]; else _confirmed[section] = data;\n307:   if (sectionRev(section) <= ledgerRev) {\n308:     const all = readAll();\n309:     if (data === undefined || data === null) delete all[section]; else all[section] = data;\n310:     _drafts.delete(section);\n311:   }\n312:   settingsVersion.value++;\n313: }\n314: "
+        },
+        {
+          "start": 432,
+          "end": 456,
+          "text": "432:   if (!data || typeof data !== \"object\") return [];\n433:   return Object.keys(data).filter(k => stableJson(data[k]) !== stableJson(held[k]));\n434: }\n435: \n436: /** Save a section. Routes server sections through WS, local sections to localStorage.\n437:  *  `edited`: the fields the operator just entered — an edit of their own even\n438:  *  when the value is the one already shown (P5: a repeat after a refusal is a\n439:  *  new change); every field whose value changed counts anyway. */\n440: export function saveSection(key: string, data: any, edited: readonly string[] = []): void {\n441:   const keys = [...new Set([...edited, ...changedKeys(key, data)])];\n442:   noteFieldsEdited(key, keys);\n443:   const block = (reason: string) => { noteSaveBlocked(key, reason); noteFieldsBlocked(key, keys, reason); };\n444:   // Block saves until server data is confirmed (prevents overwriting with\n445:   // fallback zeros) — visibly: the Settings header says so (UX-08).\n446:   if (!serverSettingsReady.value) { block(\"waiting for server settings\"); return; }\n447:   // A device section is saved into THIS browser's profile — none while the\n448:   // connection is not bound to one (settings split).\n449:   if (DEVICE_SECTIONS.has(key) && deviceInfo.value.id === null) {\n450:     block(deviceStorage() === \"failed\"\n451:       ? \"browser storage unavailable — this device's settings are not saved\"\n452:       : \"device not bound yet\");\n453:     return;\n454:   }\n455:   const base = _revs[key] ?? 0;   // the revision this change was made on\n456: "
+        },
+        {
+          "start": 591,
+          "end": 626,
+          "text": "591: export const MAX_PANELS = 3;\n592: \n593: export interface PanelsDefaults {\n594:   tabs: string[];\n595: }\n596: \n597: registerSection<PanelsDefaults>(\"panels\", { tabs: [\"viewer\", \"manual\"] }, (saved, fb) => {\n598:   if (!saved) return { ...fb };\n599:   const tabs = saved.tabs;\n600:   if (!Array.isArray(tabs) || tabs.length === 0) return { ...fb };\n601: \n602:   // Migration: replace old/removed tabs with \"manual\"\n603:   const OLD_TABS = new Set([\"dro\", \"jog\", \"mdi\", \"overrides\", \"spindle\", \"messages\", \"settings\"]);\n604:   let migrated = false;\n605:   const result: string[] = [];\n606:   for (const t of tabs) {\n607:     if (OLD_TABS.has(t)) {\n608:       if (!migrated) { result.push(\"manual\"); migrated = true; }\n609:       // skip subsequent old tabs\n610:     } else {\n611:       result.push(t);\n612:     }\n613:   }\n614: \n615:   return { tabs: result.slice(0, MAX_PANELS) };\n616: });\n617: \n618: /** Load panels defaults (typed convenience wrapper). */\n619: export function loadPanelsDefaults(): PanelsDefaults {\n620:   return loadSection<PanelsDefaults>(\"panels\");\n621: }\n622: \n623: /** Save panels defaults (typed convenience wrapper). */\n624: export function savePanelsDefaults(data: PanelsDefaults): void {\n625:   saveSection(\"panels\", data);\n626: }"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/lcncWs.ts",
+      "blob": "f1abb1f0366ca8a2267a3f574c24fc5526beb700",
+      "excerpts": [
+        {
+          "start": 152,
+          "end": 164,
+          "text": "152:   // The stored device token changed (another tab's first start won, R336):\n153:   // this tab binds anew — a NEW connection, unarmed; what it had not saved\n154:   // yet does not move to the other profile.\n155:   onDeviceRebind(() => {\n156:     emitTelemetry(\"device.rebind\", {});\n157:     // The old binding ends NOW, not when the new connection answers (Codex\n158:     // R338 SS-I02): its unsaved changes, its saves in flight and its\n159:     // requests end with their result; its settings stop acting (nothing is\n160:     // saved, the simulation stops); its arm and its connection key go.\n161:     dropPendingSaves(\"device binding renewed — not saved\");\n162:     invalidateServerSettings();\n163:     connectionGone();\n164:     rebindTransport();"
+        },
+        {
+          "start": 194,
+          "end": 205,
+          "text": "194:       captureArmedForResume(armed.value);\n195:       connectionGone();\n196:       endStopsSentOn();   // a reply sent for on this connection cannot come (R525 MT-I66)\n197:       noteActionConnectionLost();   // passive telemetry (after the page's own handling)\n198:       // The binding ends with its connection too (Codex R339 SS-I02): what\n199:       // was not saved does not go to the next connection, and nothing acts\n200:       // or saves on the device's settings until the next connection's\n201:       // settings_init — the same profile or not (another gateway, another\n202:       // machine configuration).\n203:       dropPendingSaves(\"connection lost — not saved\");\n204:       invalidateServerSettings();\n205:       // Server-going-away close codes double as a shutdown signal: the"
+        },
+        {
+          "start": 436,
+          "end": 449,
+          "text": "436:     } else if (msg.type === \"settings_changed\" || msg.type === \"settings_init\") {\n437:       // The full blob is the only confirmation a page-hide (sendBeacon) save\n438:       // gets (UX-08) — judged FIRST: a draft the blob proves not saved is a\n439:       // failed one when the cache keeps or ends it (button gates BG-19).\n440:       noteSaveServerState(msg.settings);\n441:       updateServerCache(msg.settings, msg.revs, msg.device);\n442:       // The gateway MADE this browser's profile with this connection, though\n443:       // the browser had a stored token: a removed profile or this browser's\n444:       // first visit in this machine configuration (profiles are per INI) —\n445:       // said neutrally, once (Codex R339 SS-I06; a first start is no news).\n446:       if (msg.type === \"settings_init\" && msg.device?.created === true && !deviceTokenFresh()) {\n447:         pushMessage(OPERATOR_DISPLAY, \"A new device profile was made for this browser in this machine configuration — its simulation is off\");\n448:       }\n449:     } else if (msg.type === \"jog_lease_expired\") {"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/deviceToken.ts",
+      "blob": "7f6067e661e7128c441bfea56236bc15a0d189ec",
+      "excerpts": [
+        {
+          "start": 69,
+          "end": 94,
+          "text": "69:  *  not the one this tab is bound to. */\n70: export function recheckDeviceToken(): void {\n71:   if (_storage !== \"ok\") return;\n72:   let now: string | null;\n73:   try {\n74:     now = readOrMake();     // cleared elsewhere: stored again (others converge on it)\n75:   } catch {\n76:     return;                 // unreadable now: the binding this tab has stays\n77:   }\n78:   if (now === null || now === _token) return;\n79:   _token = now;\n80:   _onRebind?.(now);\n81: }\n82: \n83: function onStorage(ev: StorageEvent): void {\n84:   if (ev.key !== null && ev.key !== KEY) return;   // null: the storage was cleared\n85:   recheckDeviceToken();\n86: }\n87: \n88: export function deviceToken(): string | null {\n89:   return _token;\n90: }\n91: \n92: export function deviceStorage(): DeviceStorage {\n93:   return _storage;\n94: }"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/cameraCard.ts",
+      "blob": "2c9a2bcbc870d7b263031d1f481e96926667bf38",
+      "excerpts": [
+        {
+          "start": 1,
+          "end": 27,
+          "text": "1: // The camera card of THIS tab (operator 2026-12-08): its place, its size and\n2: // whether it is open belong to the tab. The tab reads them from its device's\n3: // stored camera section ONCE per page load — when the server's settings are\n4: // first there — and never follows a later change from elsewhere: another tab\n5: // of the same device, a reconnect (a new settings_init), a remount of the card\n6: // (the camera function switched off and on). The cross-tab follow was never\n7: // wanted, only \"never off-screen\" (CameraPip clamps what it shows into the\n8: // viewer, whatever is stored).\n9: //\n10: // Every change the tab makes stores the tab's WHOLE card state — the open\n11: // state and the layout together, the overlay fields as the server holds them\n12: // — so the next page load starts where this tab left it. A save refused as\n13: // stale (another tab of the device saved in the same moment) is not retried:\n14: // the other tab's state is the stored one then, and this tab keeps showing\n15: // its own (decisions 2026-12-08).\n16: //\n17: // The one exception is the tab's OWN \"Reset This Device\": its own action, so\n18: // the card takes the stored state again — once the reset's new camera\n19: // revision is there (the reset's reply carries none; the new state comes as a\n20: // settings change, before or after the reply). A NEWER action of the tab on\n21: // its card ends that pending take: a drag or resize at its START, Show / Hide\n22: // / Close at the action — the operator closed Settings and used the card\n23: // before the reset's state came (Codex R611 MT-I100: the late state closed a\n24: // card under a held resize and replaced a finished change). No take lands\n25: // while a gesture is under way.\n26: //\n27: // Module state, not component state: CameraPip mounts and unmounts with the"
+        },
+        {
+          "start": 100,
+          "end": 116,
+          "text": "100:     pipX: pipX.value,\n101:     pipY: pipY.value,\n102:     pipWidth: pipW.value,\n103:     pipHeight: pipH.value,\n104:   });\n105: }\n106: \n107: /** This tab is about to reset its own device: the camera revision now. */\n108: export function ownResetSent(): void {\n109:   reset = { from: sectionServerRev(\"camera\"), ok: false };\n110: }\n111: \n112: /** The own reset's reply: refused — nothing to take; done — the stored state\n113:  *  is taken once the camera revision is past the one before the reset. */\n114: export function ownResetDone(ok: boolean): void {\n115:   if (!reset) return;\n116:   if (!ok) { reset = null; return; }"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/useMacros.ts",
+      "blob": "e51f5b5c648ec073d4fac336440b99aeba638bb2",
+      "excerpts": [
+        {
+          "start": 56,
+          "end": 62,
+          "text": "56:     noteEarlierMacros(loadMacrosDefaults().macros);\n57:   });\n58: \n59:   // The dialog's file, LIVE from the gateway's list: a save from any client\n60:   // while the dialog is open is what it shows, binds the Execute hold to and\n61:   // runs (the rule of implementation review round 4, UI-DI08); a deleted\n62:   // file runs nothing."
+        },
+        {
+          "start": 86,
+          "end": 90,
+          "text": "86:   function setMacroBar(names: string[]) {\n87:     saveMacroBarDefaults({ bar: names });\n88:     macroBarNames.value = loadMacroBarDefaults().bar;\n89:   }\n90: "
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/DevicesSettings.vue",
+      "blob": "047259cbfdcbbe7a08a805afe0cd4e2296b45659",
+      "excerpts": [
+        {
+          "start": 193,
+          "end": 208,
+          "text": "193:             <tr v-for=\"d in others\" :key=\"d.id\" :data-device-row=\"d.id\">\n194:               <td>{{ label(d) }}<span v-if=\"!d.changed\" class=\"text-muted\"> · never changed</span></td>\n195:               <td>{{ state(d) }}</td>\n196:               <td class=\"mono\">{{ d.last_address ?? NO_VALUE }}</td>\n197:               <td>\n198:                 <MachineToggle gate=\"deviceSettingOther\" :modelValue=\"d.simulation\"\n199:                                @update:modelValue=\"setOtherSim(d, $event!)\" :aria-label=\"`Simulation on ${label(d)}`\" />\n200:               </td>\n201:               <td class=\"row-tight\">\n202:                 <MachineBtn type=\"listActionSetting\" :aria-label=\"`Rename ${label(d)}`\"\n203:                             @click=\"ask = { kind: 'rename', d, name: d.name }\"><Pencil :size=\"14\" /></MachineBtn>\n204:                 <MachineBtn type=\"listActionSetting\" :aria-label=\"`Reset ${label(d)}`\"\n205:                             @click=\"ask = { kind: 'reset', d }\"><RotateCcw :size=\"14\" /></MachineBtn>\n206:                 <MachineBtn type=\"listActionSetting\" :aria-label=\"`Delete ${label(d)}`\" :disabled=\"d.online\"\n207:                             reason=\"Device connected — close it first\"\n208:                             @click=\"ask = { kind: 'delete', d }\"><Trash2 :size=\"14\" /></MachineBtn>"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/SettingsPanel.vue",
+      "blob": "e1f09efbe7dc2ea5ef496475f2c1fa074229e7b6",
+      "excerpts": [
+        {
+          "start": 901,
+          "end": 910,
+          "text": "901:         <div v-else class=\"stack-panel scrollContent scroll-thin fade-scroll\">\n902:           <div class=\"stack-controls\">\n903:             <div class=\"sub\">Theme</div>\n904:             <div class=\"radioGroup\">\n905:               <label><MachineRadio gate=\"displaySetting\" name=\"theme\" v-model=\"themeMode\" value=\"auto\" @update:modelValue=\"setTheme('auto')\" /> Auto</label>\n906:               <label><MachineRadio gate=\"displaySetting\" name=\"theme\" v-model=\"themeMode\" value=\"light\" @update:modelValue=\"setTheme('light')\" /> Light</label>\n907:               <label><MachineRadio gate=\"displaySetting\" name=\"theme\" v-model=\"themeMode\" value=\"dark\" @update:modelValue=\"setTheme('dark')\" /> Dark</label>\n908:               <label><MachineRadio gate=\"displaySetting\" name=\"theme\" v-model=\"themeMode\" value=\"hc-light\" @update:modelValue=\"setTheme('hc-light')\" /> High Contrast Light</label>\n909:               <label><MachineRadio gate=\"displaySetting\" name=\"theme\" v-model=\"themeMode\" value=\"hc-dark\" @update:modelValue=\"setTheme('hc-dark')\" /> High Contrast Dark</label>\n910:             </div>"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/Gate.vue",
+      "blob": "e6e7830e20a180a86d9c9dc00357dc4ba4f6659b",
+      "excerpts": [
+        {
+          "start": 1,
+          "end": 20,
+          "text": "1: <script setup lang=\"ts\">\n2: import { computed, inject, provide } from \"vue\";\n3: import { usePermissions, type Permissions } from \"./permissions\";\n4: import { GATE_SCOPE_KEY } from \"./gateExplain\";\n5: \n6: const props = defineProps<{ gate: keyof Permissions }>();\n7: const permissions = usePermissions();\n8: const allow = computed(() => permissions.value[props.gate]);\n9: // The fieldset disables its controls without telling them why: a control\n10: // inside asks for the nearest closed Gate — the outer one first — and\n11: // explains with its reason (button gates BG-16, gateExplain.ts).\n12: const parentScope = inject(GATE_SCOPE_KEY, null);\n13: provide(GATE_SCOPE_KEY, computed(() => parentScope?.value ?? (allow.value ? null : props.gate)));\n14: </script>\n15: \n16: <template>\n17:   <fieldset :disabled=\"!allow\" :data-gate=\"gate\" class=\"fs-reset\">\n18:     <slot />\n19:   </fieldset>\n20: </template>"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/gateExplain.ts",
+      "blob": "5ca249bee59e562e0e94401628a65d774d1a5aca",
+      "excerpts": [
+        {
+          "start": 26,
+          "end": 29,
+          "text": "26: /** The nearest enclosing <Gate> that is CLOSED (its gate name), or null —\n27:  *  provided by Gate.vue: a fieldset disables its form controls without\n28:  *  telling them, so a control inside one asks here for the reason. */\n29: export const GATE_SCOPE_KEY = Symbol(\"gateScope\") as InjectionKey<ComputedRef<keyof Permissions | null>>;"
+        },
+        {
+          "start": 59,
+          "end": 78,
+          "text": "59: export function useGateExplain(opts: {\n60:   gate: () => keyof Permissions;\n61:   disabled: () => boolean;\n62:   /** The caller's own reason while IT disables the control. */\n63:   reason?: () => string | undefined;\n64: }): GateExplain {\n65:   const reasons = usePermissionReasons();\n66:   const scope = inject(GATE_SCOPE_KEY, null);\n67:   const scopeGate = () => scope?.value ?? null;\n68:   const reason = computed(() => {\n69:     const own = opts.reason?.() ?? reasons.value[opts.gate()];\n70:     if (own) return own;\n71:     const g = scopeGate();\n72:     return g ? reasons.value[g] : undefined;\n73:   });\n74:   const active = computed(() => (opts.disabled() || scopeGate() != null) && !!reason.value);\n75:   const label = computed(() => (reason.value ? `Why is this unavailable? ${reason.value}` : undefined));\n76:   function explain(at?: Event | HTMLElement | null) { if (active.value) explainAt(at, reason.value); }\n77:   function onKeydown(e: KeyboardEvent) { if (active.value) explainKeydown(e, () => explain(e)); }\n78:   return { reason, active, label, explain, onKeydown };"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/settings_store.py",
+      "blob": "bbb4fde19ecba3fcf360f7523b50c37f6c3690f1",
+      "excerpts": [
+        {
+          "start": 380,
+          "end": 416,
+          "text": "380:     def bind(self, token: str, address: Optional[str],\n381:              claim: Optional[Callable[[str], None]] = None) -> Tuple[str, bool]:\n382:         \"\"\"The profile of a connecting device: its public id and whether it\n383:         was made now. An unknown token makes a NEW profile from the template\n384:         (simulation off); a known one records the connect (last seen, last\n385:         address). `claim(pid)` runs under this lock right after the write —\n386:         the connection holds the profile from then on, and a delete (whose\n387:         admission asks who holds it, under the same lock) sees it (Codex R338\n388:         SS-I04: the binding used to land after the lock, and a delete in the\n389:         gap left a bound connection without a profile). Raises ValueError for\n390:         a malformed token, the write's error when the file cannot be written\n391:         (the client then stays unbound).\"\"\"\n392:         if not valid_token(token):\n393:             raise ValueError(\"malformed device token\")\n394:         with self._lock:\n395:             all_data = copy.deepcopy(self._load_all())\n396:             v2 = self._v2(self._entry(all_data))\n397:             devices = self._devices(v2)\n398:             pid = self._profile_by_token(v2, token)\n399:             created = pid is None\n400:             if pid is None:\n401:                 pid = secrets.token_hex(8)\n402:                 while pid in devices:\n403:                     pid = secrets.token_hex(8)\n404:                 devices[pid] = {\n405:                     \"token_sha256\": token_hash(token), \"name\": \"\", \"created\": _now(),\n406:                     \"last_seen\": None, \"last_address\": None, \"changed\": False,\n407:                     \"sections\": self._fresh_device_sections(v2), \"revs\": {},\n408:                 }\n409:             p = _obj(devices[pid], f\"device profile {pid}\")\n410:             p[\"last_seen\"] = _now()\n411:             p[\"last_address\"] = address if isinstance(address, str) else None\n412:             self._save_all(all_data)\n413:             if claim is not None:\n414:                 claim(pid)\n415:             self.devices_version += 1\n416:             return pid, created"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/gateway.py",
+      "blob": "8d141cd57bde56f86bea9661e19c5633801afa5d",
+      "excerpts": [
+        {
+          "start": 9340,
+          "end": 9370,
+          "text": "9340: async def _send_settings_view(ws, client, kind: str, created: bool = False) -> None:\n9341:     \"\"\"This connection's settings view — the machine's sections and its\n9342:     device's — as `settings_init` (a hello, a get_settings) into the\n9343:     connection's outbox (R506), after that reply. ONE order with the status\n9344:     loop's reconcile (Codex R555 MT-I80): under the connection's\n9345:     `settings_lock` from the version read through the view read to the\n9346:     enqueue, and BOOKED only when the outbox sender sent it — the view as\n9347:     `settings_sent`, the version, and `settings_ready` (the reconcile acts\n9348:     from then). A failed read sends nothing; a hello's init counts as tried\n9349:     (`settings_ready`: the reconcile delivers the view).\"\"\"\n9350:     async with client.settings_lock:\n9351:         v = _settings_store.version          # BEFORE the view (settings_reconcile.py rule 2)\n9352:         try:\n9353:             view = await asyncio.to_thread(settings_view, client.device_id)\n9354:         except Exception as e:\n9355:             _trace.emit(\"settings.view_failed\", level=\"warn\", exc=type(e).__name__, msg=str(e))\n9356:             client.settings_ready = True\n9357:             return\n9358:         vj = json.dumps(view, sort_keys=True)\n9359:         device = dict(view[\"device\"])\n9360:         if created:\n9361:             device[\"created\"] = True   # made by THIS hello: a browser that had one sees it was removed\n9362: \n9363:         def on_sent() -> None:\n9364:             client.settings_sent = vj\n9365:             client.settings_ver = v\n9366:             client.settings_ready = True\n9367: \n9368:         _queue_settings(client, {\"type\": kind, \"settings\": view[\"settings\"], \"revs\": view[\"revs\"],\n9369:                                  \"device\": device, \"armed\": client.armed}, on_sent)\n9370: "
+        },
+        {
+          "start": 9434,
+          "end": 9447,
+          "text": "9434:     cmd: str = msg[\"cmd\"]   # one of the device commands: the reader dispatched on it\n9435:     echo = {\"cmd\": cmd, **_req_echo(msg)}\n9436:     want = msg.get(\"device\")\n9437:     target = client.device_id if want is None else want\n9438:     if not isinstance(target, str) or not target:\n9439:         return _settings_refusal(echo, DEVICE_UNBOUND if want is None else DEVICE_UNKNOWN)\n9440:     foreign = target != client.device_id\n9441:     if cmd == \"device_delete\" and not foreign:\n9442:         return _settings_refusal(echo, DEVICE_CONNECTED)\n9443:     def admit():\n9444:         why = _writer_refusal(client.conn_key) if foreign else None\n9445:         if not why and cmd == \"device_delete\" and any(c.device_id == target for c in list(_clients.values())):\n9446:             why = DEVICE_CONNECTED\n9447:         if why:"
+        },
+        {
+          "start": 19118,
+          "end": 19134,
+          "text": "19118:         _finally_t0 = time.monotonic()\n19119:         _set_phase(f\"ws_endpoint.finally.entry client#{client_id}\")\n19120:         # Capture heartbeat freshness BEFORE removing the client (review #1): the\n19121:         # resume-hold decision below needs it, and popping first made the later\n19122:         # lookup always miss → 1e9 → even a healthy Ctrl-R reconnect could never\n19123:         # register an armed-resume hold.\n19124:         _last_hb_at_drop = _clients[client_id].last_hb_mono if client_id in _clients else None\n19125:         _dropped = _clients.pop(client_id, None)\n19126:         # the connection's jog leases end with it (P1b): nothing starts under\n19127:         # them any more; an armed client's jogs stop below, a disarmed one's\n19128:         # had already stopped at its disarm\n19129:         _end_client_leases(client.conn_key, why=\"disconnect\", drop=True)\n19130:         # its open start question ends with it (start message v3 §A.1)\n19131:         _asks.drop_conn(client.conn_key)\n19132:         if _dropped is not None and _dropped.device_id:\n19133:             _note_device_presence()   # the device list's online state and tab count\n19134:         _halshow_topology_sent.pop(client_id, None)"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-gateway/settings_reconcile.py",
+      "blob": "40d271c48486ad8065bffdd792f521d4968fe2dc",
+      "excerpts": [
+        {
+          "start": 8,
+          "end": 39,
+          "text": "8: (operator 2026-11-26: the check runs through; \"off\" must still mean no\n9: worker). The rules:\n10: \n11: 1. Only a connection whose hello was handled AND whose settings_init really\n12:    went OUT (`settings_ready`, set when the outbox sender sent it — a\n13:    reconcile racing the hello's bind once sent the template's view first;\n14:    Codex R555 MT-I80: set at the enqueue it meant nothing), and only while no\n15:    settings frame of this connection waits in its outbox (`settings_queued`)\n16:    and no other settings read of it runs (`settings_lock`). Otherwise\n17:    nothing — the next iteration tries again; the status loop never waits.\n18: 2. ONE order for every settings frame of a connection (Codex R555 MT-I80):\n19:    the hello's settings_init, a get_settings' settings_init and this\n20:    change push all go through the connection's reply OUTBOX, each under the\n21:    connection's `settings_lock` from the version read through the view read\n22:    to the enqueue — so the outbox order is the read order and an older full\n23:    view can never land after a newer one. The store's version `v` is read\n24:    BEFORE the view (the view is at least as new as `v`).\n25: 3. A view equal to what the connection last got SENT: book `v`, no message.\n26:    One integer compare per iteration when nothing changed.\n27: 4. A changed view is QUEUED with a hook; the outbox sender runs the hook\n28:    only when the frame went out (`settings_sent` = the view, `settings_ver`\n29:    = `v`). Nothing is booked at the enqueue. A frame that does not go out\n30:    ends the CONNECTION in the outbox sender (gateway `_outbox_sender`: a\n31:    bounded close that also ends the reader — R516 rest A), never an OFF\n32:    booked as sent. An outbox that takes nothing more (closed, or its\n33:    overflow close under way) ends it here.\n34: 5. A failed read books nothing and asks again on the next iteration (traced\n35:    once per failure streak).\n36: 6. Coalescing by construction: each attempt reads the LATEST view; an\n37:    intermediate version is never queued. An ON read at v=5 with OFF stored\n38:    while it waits in the outbox (v=6) books 5 when it goes out — the next\n39:    iteration sees 6 and queues OFF behind it."
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/settingsSaveStatus.ts",
+      "blob": "2d3a65d084bab9f46a62de40f129b5af1c365bd4",
+      "excerpts": [
+        {
+          "start": 87,
+          "end": 105,
+          "text": "87:   return (_sections.get(section)?.ackedRev ?? 0) >= rev;\n88: }\n89: \n90: /** Was revision `rev` refused, unsendable or not found on the server? */\n91: export function sectionFailed(section: string, rev: number): boolean {\n92:   return (_sections.get(section)?.failedRev ?? 0) >= rev;\n93: }\n94: \n95: /** JSON with sorted object keys, so a blob the gateway re-serialised\n96:  *  compares equal to the data this client sent. */\n97: export function stableJson(v: unknown): string {\n98:   if (Array.isArray(v)) return `[${v.map(stableJson).join(\",\")}]`;\n99:   if (v && typeof v === \"object\") {\n100:     const o = v as Record<string, unknown>;\n101:     return `{${Object.keys(o).sort().map(k => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(\",\")}}`;\n102:   }\n103:   return JSON.stringify(v) ?? \"null\";\n104: }\n105: "
+        },
+        {
+          "start": 157,
+          "end": 185,
+          "text": "157:   _inflight.set(reqId, { section, rev: s.rev });\n158:   recompute();\n159: }\n160: \n161: /** A reply arrived. True when it belonged to a settings save. It confirms\n162:  *  (or fails) exactly the revision it was sent for — never a newer one. */\n163: export function noteSaveReply(reqId: string, ok: boolean, error?: string): boolean {\n164:   const sent = _inflight.get(reqId);\n165:   if (sent === undefined) return false;\n166:   _inflight.delete(reqId);\n167:   const s = ledger(sent.section);\n168:   if (ok) {\n169:     if (sent.rev > s.ackedRev) s.ackedRev = sent.rev;\n170:   } else if (sent.rev > s.ackedRev && sent.rev >= s.failedRev) {\n171:     s.failedRev = sent.rev; s.failKind = \"error\"; s.detail = error || \"rejected by the gateway\";\n172:   }\n173:   recompute();\n174:   return true;\n175: }\n176: \n177: /** The latest revision left through sendBeacon on page hide (the debounce\n178:  *  timer is gone, no WS request follows): unconfirmed until the server's\n179:  *  state shows it; a refused hand-off is a failure. */\n180: export function noteSaveBeaconed(section: string, data: unknown, handedOff: boolean): void {\n181:   const s = ledger(section);\n182:   if (s.rev === 0) s.rev = 1;\n183:   if (!handedOff) {\n184:     s.failedRev = s.rev; s.failKind = \"error\"; s.detail = \"not sent on page hide\";\n185:   } else {"
+        }
+      ]
+    }
+  ],
+  "searches": [
+    {
+      "pattern": "loadPanelsDefaults|savePanelsDefaults",
+      "scope": "lcnc-webui/src",
+      "returncode": 0,
+      "matches": [
+        "ffbf5811:lcnc-webui/src/defaults.ts:619:export function loadPanelsDefaults(): PanelsDefaults {",
+        "ffbf5811:lcnc-webui/src/defaults.ts:624:export function savePanelsDefaults(data: PanelsDefaults): void {"
+      ]
+    },
+    {
+      "pattern": "saveSection\\(\"panels\"",
+      "scope": "lcnc-webui/src",
+      "returncode": 0,
+      "matches": [
+        "ffbf5811:lcnc-webui/src/defaults.ts:625:  saveSection(\"panels\", data);"
+      ]
+    }
+  ]
+}
