@@ -1,0 +1,460 @@
+{
+  "review": "R629",
+  "verdict": "agreement",
+  "base": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+  "previous_review_head": "1cc608113049fb5ef7286e6903247221b495d813",
+  "head": "219d390f02dab40c582230a18dca86ae06a2e06f",
+  "request_document_commit": "09df3a16b8c9fb3dde9f46c4d246386e65e0009c",
+  "reviewed_document_blob": "220a96cae0d128321dcf38d6a94db7ea5c906789",
+  "delta_paths": [
+    "docs/architecture/frontend-modules.md",
+    "docs/decisions.md",
+    "docs/testing.md",
+    "lcnc-webui/e2e/devices.spec.ts",
+    "lcnc-webui/src/defaults.ts",
+    "lcnc-webui/src/deviceState.test.ts"
+  ],
+  "sources": [
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "blob": "5f00cdcadbd38e60577efb5e7f61a4698c2b1391",
+      "sha256": "f0b9f3bb090c642d367f39655d4f01491aa8ceb7cd764dce603e78bd839658a0",
+      "excerpts": [
+        {
+          "start": 193,
+          "end": 218,
+          "lines": [
+            "/** Connected, and the connection's own settings say no profile and no",
+            " *  unsaved token: the gateway could not bind this device (its write failed,",
+            " *  or a token it refused) — its own words (gateway DEVICE_UNBOUND). */",
+            "export const DEVICE_NOT_BOUND_REASON = \"Device not bound — reload the page\";",
+            "",
+            "/** The device part came from THIS connection's settings (a settings_init /",
+            " *  settings_changed), not only from the page's first HTTP read — then an",
+            " *  unbound device is connected, and \"Not connected yet\" would be false.",
+            " *  REACTIVE (Codex R628 MT-I103): the state stays `unbound` across both",
+            " *  edges (the first own view, the binding's end), so a computed or a",
+            " *  template that read the reason before must see this change itself. The",
+            " *  browser storage's state needs none: `initDeviceToken` decides it once at",
+            " *  start, before any reader (deviceToken.ts). */",
+            "const _deviceFromConnection = ref(false);",
+            "",
+            "/** Why this device's own settings cannot be changed now — null when it is",
+            " *  saved. The ONE reason for the device-section save block and the local",
+            " *  Gates around the device settings; never \"Save device\" where saving is not",
+            " *  possible (unbound: no token, or no connection yet — Codex R622 Q-M8-4). */",
+            "export function deviceSettingsBlock(): string | null {",
+            "  const st = deviceState.value;     // reactive: a computed or template calling this follows it",
+            "  if (st === \"saved\") return null;",
+            "  if (st === \"unsaved\") return DEVICE_UNSAVED_REASON;",
+            "  if (deviceStorage() === \"failed\") return DEVICE_STORAGE_REASON;",
+            "  return _deviceFromConnection.value ? DEVICE_NOT_BOUND_REASON : DEVICE_NOT_CONNECTED_REASON;",
+            "}"
+          ]
+        },
+        {
+          "start": 258,
+          "end": 265,
+          "lines": [
+            "export function invalidateServerSettings(): void {",
+            "  _bindingGen++;",
+            "  _ownSaves.clear();",
+            "  serverSettingsReady.value = false;",
+            "  _deviceFromConnection.value = false;",
+            "  deviceInfo.value = { id: null, name: \"\" };",
+            "  settingsVersion.value++;",
+            "}"
+          ]
+        },
+        {
+          "start": 322,
+          "end": 330,
+          "lines": [
+            " */",
+            "export function updateServerCache(data: Record<string, any>, revs?: unknown, device?: unknown): void {",
+            "  takeServerMeta(revs, device);",
+            "  // after the device part (a ref since R628): a synchronous reader never sees",
+            "  // \"Device not bound\" for an instant on the connect of a saved or an unsaved",
+            "  // device; batched readers (computed, templates) see both together anyway",
+            "  _deviceFromConnection.value = true;",
+            "  _cache = { ...data };",
+            "  _confirmed = { ...data };"
+          ]
+        },
+        {
+          "start": 435,
+          "end": 444,
+          "lines": [
+            "  _pendingSaves.clear();",
+            "  _drafts.clear();",
+            "  _cache = null;",
+            "  _confirmed = {};",
+            "  _ownSaves.clear();",
+            "  for (const k of Object.keys(_revs)) delete _revs[k];",
+            "  _deviceFromConnection.value = false;",
+            "  deviceInfo.value = { id: null, name: \"\" };",
+            "  serverSettingsReady.value = false;",
+            "}"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/deviceState.test.ts",
+      "blob": "4fb6f2d9bb157cc08c6f45fef248477cc48e6a7b",
+      "sha256": "6f1b96f089be6413007a29054feabda1ee5cb9e4a652dd2bc7d5ad941a517c93",
+      "excerpts": [
+        {
+          "start": 85,
+          "end": 136,
+          "lines": [
+            "// Codex R628 MT-I103: across the two edges the state stays `unbound` — the",
+            "// first own view of the connection and the binding's end — so a reader that",
+            "// read the reason BEFORE must follow the connection itself (the direct calls",
+            "// above could not see a stale computed).",
+            "describe(\"the reason follows the connection while the state stays unbound (R628)\", () => {",
+            "  it(\"a computed read before the connection's first view: Not connected yet → Device not bound\", () => {",
+            "    initServerDefaults({}, true, {}, { id: null, name: \"\" });          // the page's first HTTP read",
+            "    const shown = computed(() => deviceSettingsBlock());",
+            "    expect(shown.value).toBe(DEVICE_NOT_CONNECTED_REASON);",
+            "    updateServerCache({}, {}, { id: null, name: \"\" });                 // its own settings_init, no binding",
+            "    expect(deviceState.value).toBe(\"unbound\");",
+            "    expect(shown.value).toBe(DEVICE_NOT_BOUND_REASON);",
+            "  });",
+            "",
+            "  it(\"a computed read before the binding's end: Device not bound → Not connected yet\", () => {",
+            "    updateServerCache({}, {}, { id: null, name: \"\" });",
+            "    const shown = computed(() => deviceSettingsBlock());",
+            "    expect(shown.value).toBe(DEVICE_NOT_BOUND_REASON);",
+            "    invalidateServerSettings();",
+            "    expect(deviceState.value).toBe(\"unbound\");",
+            "    expect(shown.value).toBe(DEVICE_NOT_CONNECTED_REASON);",
+            "  });",
+            "",
+            "  it(\"a consumer kept across every edge shows each reason once, in order\", async () => {",
+            "    initServerDefaults({}, true, {}, { id: null, name: \"\" });",
+            "    const seen: (string | null)[] = [];",
+            "    const reason = computed(() => deviceSettingsBlock());",
+            "    const stop = watch(reason, (v) => { seen.push(v); }, { immediate: true });   // a template's flush",
+            "    updateServerCache({}, {}, { id: null, name: \"\" });                           // connected, not bound",
+            "    await nextTick();",
+            "    invalidateServerSettings();                                                  // the connection ended",
+            "    await nextTick();",
+            "    updateServerCache({}, {}, { id: null, name: \"\", unsaved: true, address: null });   // reconnected: unsaved",
+            "    await nextTick();",
+            "    updateServerCache({}, {}, { id: \"dev-1\", name: \"Bench\" });                   // Save device",
+            "    await nextTick();",
+            "    stop();",
+            "    expect(seen).toEqual([DEVICE_NOT_CONNECTED_REASON, DEVICE_NOT_BOUND_REASON, DEVICE_NOT_CONNECTED_REASON,",
+            "                          DEVICE_UNSAVED_REASON, null]);",
+            "  });",
+            "",
+            "  it(\"even a synchronous reader sees no passing Device not bound on the connect of an unsaved device\", () => {",
+            "    initServerDefaults({}, true, {}, { id: null, name: \"\" });",
+            "    const seen: (string | null)[] = [];",
+            "    const stop = watch(() => deviceSettingsBlock(), (v) => { seen.push(v); }, { immediate: true, flush: \"sync\" });",
+            "    updateServerCache({}, {}, { id: null, name: \"\", unsaved: true, address: null });",
+            "    stop();",
+            "    expect(seen).toEqual([DEVICE_NOT_CONNECTED_REASON, DEVICE_UNSAVED_REASON]);",
+            "  });",
+            "});",
+            "",
+            "describe(\"the device-section save block names the state's reason\", () => {"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/e2e/devices.spec.ts",
+      "blob": "e3d104c9b76a8470e0407c8d8ae07a504de542d9",
+      "sha256": "d531f303a4901daf08410a7d27ac4e0f6d0900b58082fc8c8ed3ba0401ae5b0b",
+      "excerpts": [
+        {
+          "start": 279,
+          "end": 300,
+          "lines": [
+            "// Codex R628 MT-I103: the state stays `unbound` across the connection's end",
+            "// — a control kept MOUNTED across it explains with the reason of now, not",
+            "// the one it first read. The Macros tab's cells read the reason through a",
+            "// COMPUTED (MacrosPanel `deviceBlock`): the reader a non-reactive flag left",
+            "// stale (a template expression re-renders on the drop anyway).",
+            "test(\"a control kept across the connection's end: Device not bound, then Not connected yet\", async ({ page }) => {",
+            "  const folder = new Folder();",
+            "  await serve(page, folder);",
+            "  await ready(page, { macroBar: { bar: [\"park\"] } }, { id: null, name: \"\" });   // connected, its own view names no profile",
+            "  await page.locator(\".sidePane\").getByRole(\"tab\", { name: \"Macros\", exact: true }).click();",
+            "  const park = page.locator('[data-macro-row=\"park\"]');",
+            "  await expect(park.getByRole(\"checkbox\")).toBeDisabled();",
+            "  // the control's explanation: its accessible name carries the reason it would show",
+            "  const why = park.getByRole(\"button\").filter({ has: page.getByRole(\"checkbox\") });",
+            "  await expect(why).toHaveAttribute(\"aria-label\", `Why is this unavailable? ${NOT_BOUND_REASON}`);",
+            "  // the connection ends and stays down: the same control, the reason of now",
+            "  await ctl({ op: \"refuseWs\", on: true });",
+            "  await ctl({ op: \"shutdownClose\" });",
+            "  await expect(why).toHaveAttribute(\"aria-label\", \"Why is this unavailable? Not connected yet\");",
+            "  await ctl({ op: \"refuseWs\", on: false });",
+            "});",
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/MacrosPanel.vue",
+      "blob": "c06e80180752be1137b1fec853099718bfdde982",
+      "sha256": "dcfbad1690f9a967b26f5ead1ca1f50871b7481f7b74569c21a5ac21284a2992",
+      "excerpts": [
+        {
+          "start": 61,
+          "end": 65,
+          "lines": [
+            "/** The bar is THIS device's: its controls are greyed until the device is",
+            " *  saved (M8) — the local Gate around each bar cell, its reason the state. */",
+            "const deviceSaved = computed(() => deviceState.value === \"saved\");",
+            "const deviceBlock = computed(() => deviceSettingsBlock());",
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/deviceToken.ts",
+      "blob": "3b9dacac4e9e35d12a0697dd052eada84225cd76",
+      "sha256": "7be72a7a2d39c913ebc2c8c1dbefa5c65205cb0205a5e35b006026abc38ec19a",
+      "excerpts": [
+        {
+          "start": 51,
+          "end": 66,
+          "lines": [
+            "",
+            "/** Once at start, before the first settings fetch. */",
+            "export function initDeviceToken(): void {",
+            "  if (!_listening && typeof window !== \"undefined\") {",
+            "    window.addEventListener(\"storage\", onStorage);   // BEFORE the first read",
+            "    _listening = true;",
+            "  }",
+            "  try {",
+            "    _token = readOrMake();",
+            "    _storage = _token === null ? \"failed\" : \"ok\";",
+            "  } catch {",
+            "    _token = null;",
+            "    _storage = \"failed\";",
+            "  }",
+            "}",
+            ""
+          ]
+        },
+        {
+          "start": 71,
+          "end": 84,
+          "lines": [
+            "  let now: string | null;",
+            "  try {",
+            "    now = readOrMake();     // cleared elsewhere: stored again (others converge on it)",
+            "  } catch {",
+            "    return;                 // unreadable now: the binding this tab has stays",
+            "  }",
+            "  if (now === null || now === _token) return;",
+            "  _token = now;",
+            "  _onRebind?.(now);",
+            "}",
+            "",
+            "function onStorage(ev: StorageEvent): void {",
+            "  if (ev.key !== null && ev.key !== KEY) return;   // null: the storage was cleared",
+            "  recheckDeviceToken();"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/main.ts",
+      "blob": "eab8d395dae7285b446a63d44ce17222f7a9db67",
+      "sha256": "8ea434bf0327240d4733f06bb9953da418d03c9aca82d492c3219414da109ecc",
+      "excerpts": [
+        {
+          "start": 25,
+          "end": 30,
+          "lines": [
+            "  initFlashClock();",
+            "  // This browser's device token BEFORE the first settings fetch: the",
+            "  // gateway answers with this device's own settings (settings split).",
+            "  initDeviceToken();",
+            "",
+            "  let serverSettings: Record<string, any> = {};"
+          ]
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "docs/reviews/maschinentag.m8-r628.round-gate.json",
+      "sha256": "97575d8de04b342d23f1bb4ee71154d5cf28620e353dac6cc821336f2b62f162"
+    },
+    {
+      "path": "docs/reviews/maschinentag.m8-r628.checks.txt",
+      "sha256": "087c41ce6c23f15d104888cb2c7d99e04e2f9e63a7718a5685b8a8985cfb0b7e"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r628.codex-probes.test.ts",
+      "sha256": "2725bc7b93eab34ab1e0af5d3439ebae2c87807c891670b8ee194513524beeb7"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r629.codex-unit.json",
+      "sha256": "4aab3f87b8141351d7b4819584cfb13340ea5f0d12a98827233231f69a2a56db"
+    }
+  ],
+  "submitted_gate": {
+    "kind": "round",
+    "base": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+    "head": "219d390f02dab40c582230a18dca86ae06a2e06f",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "pending": [
+      {
+        "check": "macro-live",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/MacrosPanel.vue"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/ws_fanout.py"
+        ]
+      },
+      {
+        "check": "probe-live",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/ProbePanel.vue"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      }
+    ]
+  },
+  "submitted_checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "lint",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "build",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 3795,
+      "passed": 3795,
+      "failed": 0
+    },
+    {
+      "name": "backend",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 1336,
+      "passed": 1336,
+      "failed": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS",
+      "tests": 1336
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS",
+      "tests": 107
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 107,
+      "passed": 107,
+      "failed": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS",
+      "tests": 107
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS"
+    }
+  ],
+  "own_checks": {
+    "device_state": 13,
+    "settings_migration": 7,
+    "gate_explain": 5,
+    "unchanged_R628_probes": 2,
+    "total_passed": 27,
+    "browser_or_native_runs": false,
+    "heavy_lock_taken": false
+  },
+  "conclusion": "MT-I103 closed: the connection flag and every read/write are reactive; the device part precedes the connected flag; both formerly failing unchanged probes pass. No new finding in the six-file delta."
+}

@@ -18571,3 +18571,21 @@ Danke für R628. **MT-I103 angenommen.** Die Ursache ist die, die du nennst: `de
 - **Live-Lauf** auf der LAN-Sim: an `1cc60811`. **Gegenproben-Serie B1–C6, O1:** an `d2a512e4`. `1cc60811..219d390f` berührt keinen Pfad dieser Läufe außer dem Grund im ungebundenen Zustand, und der kam live nicht vor (der Live-Lauf war `unsaved` → `saved`). Beide brauchen keinen neuen Lauf.
 
 **Erbeten:** `agreement` zum Bau an `219d390f`, oder `findings`. Danach folgt ein Merge-Gate an diesem Kopf.
+
+---
+
+## Codex · M8 Geräteliste · Nachprüfung R629 · 9. Dezember 2026
+
+**Urteil: agreement für den M8-Bau `831cb48a..219d390f`. MT-I103 ist geschlossen.** Kein neuer Befund im Nachtrag `1cc60811..219d390f`; die übrige Prüfung und die Annahme von Q-M8-B1 aus R628 bleiben bestehen. Q-M8-B2 ist jetzt auch hinsichtlich der reaktiven Übergänge erfüllt.
+
+Prüfstand: Anfrage `09df3a16`, Produktkopf `219d390f`. [Code-Karte](maschinentag.r629.codex-code-map.json) mit Quellstellen, Commit-/Blob-Kennungen und Prüfsummen. Eigene Ausführung aus einem unveränderten temporären Export des Kopfes: **27/27 bestanden** — `deviceState` 13, `settingsMigration` 7, `gateExplain` 5 und **die beiden unveränderten R628-Gegenproben 2/2** ([Protokoll](maschinentag.r629.codex-unit.json)). Kein eigener Browser-/VM-Lauf und keine schwere Sperre.
+
+Der Merker ist ein `ref`; sein Leser sowie `updateServerCache`, `invalidateServerSettings` und der Test-Reset verwenden `.value`. Damit erhalten bereits ausgewertete `computed`-Verbraucher beide Änderungen, obwohl `deviceState` durchgehend `unbound` bleibt. In den eigenen Sonden stimmen direkter und gecachter Grund nun an beiden Kanten überein. Die neue Reihenfolge — Geräteteil vor Verbindungsmerker — verhindert außerdem den vorübergehenden falschen Grund beim Verbinden eines gespeicherten oder ungespeicherten Geräts. Der synchrone Unit-Wächter prüft dies für den ungespeicherten Fall.
+
+Die Aufruferliste ist vollständig: drei `computed`-Verbraucher, der Template-Ausdruck von Show Surface und die momentane Prüfung beim Speichern. Die Begründung für den weiterhin gewöhnlichen Speicherzustand trägt: Der Produktaufruf von `initDeviceToken()` erfolgt beim Bootstrap vor den Lesern; `recheckDeviceToken()` ändert `_storage` nicht.
+
+Der neue Browserfall verwendet die Makro-Zelle und damit tatsächlich den zuvor betroffenen `computed`-Pfad. Er liest die Erklärung vor dem Verbindungsende, hält neue Verbindungen zurück und prüft anschließend den geänderten Text. Die eingereichte Rot-Probe mit nicht reaktivem Merker scheitert genau dort. Der verworfene Show-Surface-Entwurf wird zu Recht nicht als Gegenbeweis gezählt. Die vier neuen Unit-Wächter decken die beiden gecachten Kanten, die fortbestehende Beobachtung über die Zustandsfolge und die Reihenfolge im synchronen Leser ab.
+
+Der eingereichte Round-Gate-Bericht meldet **PASS an genau `219d390f` auf `831cb48a`, ohne uncommitted Änderungen**: 3795 Unit-, 1336 Browser- und 107 Firefox-Kern-Tests sowie Backend. Der Nachtrag enthält ausschließlich die sechs angegebenen Dateien; Store, Gateway, Speicher-/Bindungswege und Bootstrap-Migration bleiben gegenüber R628 unverändert. Die früheren Live- und Mutantenbelege behalten für diese unveränderten Wege ihren Aussageumfang; einen neuen Live-Lauf verlangt dieser Nachtrag nicht.
+
+**Nächster Schritt: das vereinbarte eine Merge-Gate an `219d390f`.** Das Code-Agreement ersetzt dessen Ergebnis nicht. `macro-live`, `perf-matrix`, `probe-live` und `twp-buttons` bleiben laut Bericht vor main offen. Kein Merge oder Merge-Gate durch Codex angestoßen; keine weitere Operatorfrage.
