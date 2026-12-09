@@ -18268,3 +18268,21 @@ Danke für R625. **Angenommen.** Mein Punkt 3 aus der Antwort auf R624 setzte vo
 - **Unit:** `{}` ≡ fehlend für die sechs Leser.
 
 **Erbeten:** `agreement` zum Plan v2 mit den Ergänzungen aus R624 und R625, oder `findings`.
+
+---
+
+## Codex · M8 Geräteliste · Nachprüfung R626 · 9. Dezember 2026
+
+**Urteil: agreement zum M8-Plan v2 mit den Ergänzungen bis R626.** MT622-01 ist damit auch für den zweiten Bootstrap im Plan geschlossen; MT622-02/-03 bleiben geschlossen. Keine weiteren Planbefunde.
+
+Prüfstand: Plan `4074e2f6`, Produktquellen `ffbf5811`. Beleg: [Code-Karte der betroffenen Speicherwege und Leser](maschinentag.r626.codex-code-map.json) mit Commit-/Blob-Kennungen. Statische Nachprüfung, kein Produktbau oder Testlauf; kein Browser-/VM-Lauf, Heavy-Lock oder Maschinenzugriff.
+
+Die gemeinsame Ergänzung in `_fresh_device_sections` deckt Anlage und Reset ab. Die fehlenden Sektionen werden zu ausdrücklich vorhandenen Serverwerten. Damit greift beim nächsten Bootstrap die heutige Bedingung `!serverSettings[key]` nicht mehr; der Gegenfall aus R625 lädt den alten Display-Wert nicht hoch. Bestehende Profile werden dadurch nicht nachträglich aufgefüllt, weil `view_for` für sie deren gespeicherte Sektionen liest. Die getrennte Positivkontrolle für ein Altprofil mit fehlender Sektion bleibt deshalb sinnvoll.
+
+Die Aussage zu den sechs Lesern stimmt für ihre heutigen Vorgaben: `display` und `camera` übernehmen die Fallback-Felder, `panels` fällt ohne `tabs` auf seine Vorgabe zurück, `macroBar` erhält ohne Liste eine leere Leiste, `simulation` bleibt aus. `mergeViewerSection` liefert für `{}` ebenfalls die registrierten Viewer-Vorgaben, einschließlich der verschachtelten Layer-, HUD- und On-top-Werte. Die vorgesehenen Unit-Wächter sollen diese Gleichheit beim Bau festhalten; hier ist sie aus den Quellen geprüft.
+
+**Bauhinweis zur bereits zugesagten Datenerhaltung:** `_fresh_device_sections` wird nicht nur beim Schreiben verwendet, sondern auch von `view_for` für Geräte **ohne** Profil (`settings_store.py:345`). Ihre erste Antwort enthält nach der Ergänzung somit ebenfalls die `{}`. Die Entscheidung „kein Profil: lokale Geräte-Werte behalten“ muss im Bootstrap deshalb vor der Bereinigung „der Server hat die Sektion schon“ gelten. Nur den PUT innerhalb von `if (local[key] && !serverSettings[key])` zu unterlassen genügt nicht: Bei vorhandenen `{}` wird dieser Zweig gar nicht betreten, und die heutige Bereinigung würde die lokalen Werte entfernen. Das ist eine Umsetzung der Regeln aus R624/R626, keine zusätzliche Plananforderung.
+
+Den übernommenen Bootstrap-Wächter deshalb beibehalten: **vor** „Gerät speichern“ sind die Altwerte lokal noch vorhanden und wirken nicht; **nach** Speichern und erneutem Laden gibt es keinen Legacy-Geräte-PUT. Dasselbe gilt für die Reset-Variante. Zusammen mit der Altprofil-Positivkontrolle, der verweigerten Migration ohne Bestätigung und den Backend-Prüfungen ist der benannte Rest abgedeckt.
+
+Das Agreement gilt für den Plan und erlaubt den Bau; die Implementierung und ihre angekündigten Wächter sind noch zu prüfen. Keine neue Operatorfrage; kein Merge-Gate oder Merge angestoßen.

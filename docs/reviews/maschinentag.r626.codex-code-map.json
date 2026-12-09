@@ -1,0 +1,121 @@
+{
+  "review": "R626",
+  "kind": "static plan review, no implementation or runtime test",
+  "product_commit": "ffbf58115285d6f166479b51661db6cb6387ed92",
+  "plan_commit": "4074e2f6f72b39391eb0c2eed1841b45d7574307",
+  "sources": [
+    {
+      "path": "lcnc-gateway/settings_store.py",
+      "blob": "bbb4fde19ecba3fcf360f7523b50c37f6c3690f1",
+      "excerpts": [
+        {
+          "start": 224,
+          "end": 243,
+          "text": "224:     @staticmethod\n225:     def _v2(entry: JsonObject) -> JsonObject:\n226:         \"\"\"The INI entry's device part, made from schema 1 on first use (on\n227:         the copy being prepared — it reaches the file with the next write).\n228:         Idempotent: an entry that has it is left alone.\"\"\"\n229:         found = entry.get(\"_v2\")\n230:         if isinstance(found, dict) and found.get(\"schema\") == 2:\n231:             return found\n232:         template: JsonObject = {}\n233:         for s in (\"display\", \"viewer\", \"panels\", \"camera\"):\n234:             if s in entry:\n235:                 template[s] = copy.deepcopy(entry[s])\n236:         macros = entry.get(\"macros\")\n237:         bar = macros.get(\"bar\") if isinstance(macros, dict) else None\n238:         if isinstance(bar, list):\n239:             template[\"macroBar\"] = {\"bar\": copy.deepcopy(bar)}\n240:         template[\"simulation\"] = dict(SIMULATION_OFF)\n241:         v2: JsonObject = {\"schema\": 2, \"template\": template, \"devices\": {}, \"revs\": {}}\n242:         entry[\"_v2\"] = v2\n243:         return v2"
+        },
+        {
+          "start": 271,
+          "end": 275,
+          "text": "271:     @staticmethod\n272:     def _fresh_device_sections(v2: JsonObject) -> JsonObject:\n273:         sections = copy.deepcopy(_obj(v2.get(\"template\"), \"the device template\"))\n274:         sections[\"simulation\"] = dict(SIMULATION_OFF)   # OP1, whatever the template says\n275:         return sections"
+        },
+        {
+          "start": 318,
+          "end": 348,
+          "text": "318:     def view_for(self, device_id: Optional[str]) -> JsonObject:\n319:         \"\"\"What one client sees, flat as schema 1 (the client's sections keep\n320:         their names): the machine's sections and its device's — the\n321:         template's for an unbound client. `revs` names each section's\n322:         revision, `device` the profile ({\"id\": None} = not bound).\"\"\"\n323:         with self._lock:\n324:             entry = self._read_entry()\n325:             v2 = _obj(entry[\"_v2\"], \"the device part\")\n326:             settings: JsonObject = {s: entry[s] for s in MACHINE_SECTIONS if s in entry}\n327:             macros = settings.get(\"macros\")\n328:             if isinstance(macros, dict):\n329:                 settings[\"macros\"] = {k: v for k, v in macros.items() if k != \"bar\"}\n330:             probe = settings.get(\"probe\")\n331:             if isinstance(probe, dict):\n332:                 # what a page saved, not what the file keeps for the migration:\n333:                 # a beacon save is confirmed by an EQUAL section in the view\n334:                 settings[\"probe\"] = _without_offset(probe)\n335:             machine_revs = _obj(v2.get(\"revs\"), \"the machine revisions\")\n336:             revs: JsonObject = {s: to_int(machine_revs.get(s, 0)) for s in MACHINE_SECTIONS}\n337:             profile = self._profile(v2, device_id) if device_id else None\n338:             device: JsonObject\n339:             if profile is not None:\n340:                 settings.update(_obj(profile.get(\"sections\"), f\"device {device_id}'s sections\"))\n341:                 profile_revs = _obj(profile.get(\"revs\", {}), f\"device {device_id}'s revisions\")\n342:                 revs.update({s: to_int(profile_revs.get(s, 0)) for s in DEVICE_SECTIONS})\n343:                 device = {\"id\": device_id, \"name\": profile.get(\"name\", \"\")}\n344:             else:\n345:                 settings.update(self._fresh_device_sections(v2))\n346:                 revs.update({s: 0 for s in DEVICE_SECTIONS})\n347:                 device = {\"id\": None, \"name\": \"\"}\n348:             return {\"settings\": settings, \"revs\": revs, \"device\": device}"
+        },
+        {
+          "start": 605,
+          "end": 619,
+          "text": "605:     def reset_device(self, device: str, admit: Optional[Callable[[], None]] = None) -> None:\n606:         \"\"\"A device's sections back to the template (simulation off); its\n607:         name stays.\"\"\"\n608:         with self._lock:\n609:             all_data = copy.deepcopy(self._load_all())\n610:             v2 = self._v2(self._entry(all_data))\n611:             profile = self._profile(v2, device)\n612:             if profile is None:\n613:                 raise UnknownDevice(device)\n614:             profile[\"sections\"] = self._fresh_device_sections(v2)\n615:             revs = _obj(profile.setdefault(\"revs\", {}), f\"device {device}'s revisions\")\n616:             self._bump_all(revs, DEVICE_SECTIONS)\n617:             if admit is not None:\n618:                 admit()\n619:             self._save_all(all_data)"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/main.ts",
+      "blob": "7d04094c832e9a1b59cf4e07e142cfb7288705dc",
+      "excerpts": [
+        {
+          "start": 58,
+          "end": 78,
+          "text": "58:   // One-time migration: lcnc-defaults localStorage → server for server sections\n59:   // Only run if REST fetch succeeded (otherwise we'd migrate stale data)\n60:   if (fetchOk) try {\n61:     const raw = localStorage.getItem(\"lcnc-defaults\");\n62:     if (raw) {\n63:       const local = JSON.parse(raw);\n64:       const failed = new Set<string>();\n65:       await Promise.all(SERVER_SECTIONS.map(async (key) => {\n66:         if (local[key] && !serverSettings[key]) {\n67:           serverSettings[key] = local[key];\n68:           if (!(await migrateSection(key, local[key]))) failed.add(key);\n69:         }\n70:       }));\n71:       // Rewrite localStorage keeping local-only sections AND any server section\n72:       // whose migration failed (so it isn't lost and retries next boot).\n73:       const remaining: Record<string, any> = {};\n74:       for (const [k, v] of Object.entries(local as Record<string, any>)) {\n75:         if (!SERVER_SECTIONS.includes(k) || failed.has(k)) remaining[k] = v;\n76:       }\n77:       localStorage.setItem(\"lcnc-defaults\", JSON.stringify(remaining));\n78:     }"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/defaults.ts",
+      "blob": "def5f7baf931ce088c6425bd4963d7e60b04befa",
+      "excerpts": [
+        {
+          "start": 400,
+          "end": 424,
+          "text": "400:  *  tab's unconfirmed draft is not in it (BG-19); the look is this tab's\n401:  *  latest. */\n402: export function loadSection<T>(key: string): T {\n403:   return mergeSection<T>(key, actsWhenConfirmed(key) ? _confirmed[key] : readAll()[key]);\n404: }\n405: \n406: /** Load a section as this tab's FORM shows it: its latest change, confirmed\n407:  *  or not (for a display section the same as loadSection). The base of a\n408:  *  read-modify-write save, so a second change keeps the first. */\n409: export function loadSectionDraft<T>(key: string): T {\n410:   return mergeSection<T>(key, readAll()[key]);\n411: }\n412: \n413: function mergeSection<T>(key: string, saved: unknown): T {\n414:   const def = sections.get(key);\n415:   if (!def) throw new Error(`defaults: unknown section \"${key}\"`);\n416:   try {\n417:     return def.merge(saved, def.fallback);\n418:   } catch (e) {\n419:     // Section merge functions can throw on malformed server data (e.g. wrong\n420:     // shape after a manual settings.json edit). Fall back to defaults loudly\n421:     // so the issue is visible rather than masked by a partial merge.\n422:     console.warn(`[defaults] merge failed for section \"${key}\", using fallback:`, e);\n423:     return JSON.parse(JSON.stringify(def.fallback));\n424:   }"
+        },
+        {
+          "start": 500,
+          "end": 513,
+          "text": "500: const VIEWER_FALLBACK: ViewerDefaults = {\n501:   layers: { backplot: true, toolpath: true, rapids: true, machine: true, bounds: true, toolpathBounds: false, reachRoom: false, reachPart: false, workzero: true, hud: true, surface: true, tool: true, toolsetter: true, toolChange: true, workplane: true, groundGrid: true },\n502:   paletteMode: \"auto\",\n503:   colors: {},\n504:   machineColors: {},\n505:   machineEdges: true,\n506:   trackingMode: \"none\",\n507:   onTop: { ...ON_TOP_FALLBACK },\n508:   projection: \"parallel\",\n509:   previewMode: \"part\",\n510:   hud: { ...HUD_FALLBACK },\n511: };\n512: \n513: registerSection<ViewerDefaults>(\"viewer\", VIEWER_FALLBACK, mergeViewerSection);"
+        },
+        {
+          "start": 597,
+          "end": 615,
+          "text": "597: registerSection<PanelsDefaults>(\"panels\", { tabs: [\"viewer\", \"manual\"] }, (saved, fb) => {\n598:   if (!saved) return { ...fb };\n599:   const tabs = saved.tabs;\n600:   if (!Array.isArray(tabs) || tabs.length === 0) return { ...fb };\n601: \n602:   // Migration: replace old/removed tabs with \"manual\"\n603:   const OLD_TABS = new Set([\"dro\", \"jog\", \"mdi\", \"overrides\", \"spindle\", \"messages\", \"settings\"]);\n604:   let migrated = false;\n605:   const result: string[] = [];\n606:   for (const t of tabs) {\n607:     if (OLD_TABS.has(t)) {\n608:       if (!migrated) { result.push(\"manual\"); migrated = true; }\n609:       // skip subsequent old tabs\n610:     } else {\n611:       result.push(t);\n612:     }\n613:   }\n614: \n615:   return { tabs: result.slice(0, MAX_PANELS) };"
+        },
+        {
+          "start": 661,
+          "end": 671,
+          "text": "661: const DISPLAY_FALLBACK: DisplayDefaults = { theme: \"auto\", startFullscreen: false, keepAwake: true };\n662: \n663: registerSection<DisplayDefaults>(\"display\", DISPLAY_FALLBACK, (saved, fb) => {\n664:   if (!saved) return { ...fb };\n665:   const t = saved.theme;\n666:   return {\n667:     ...fb,\n668:     ...saved,\n669:     theme: (VALID_THEMES.has(t) ? t : fb.theme) as ThemeMode,\n670:     keepAwake: typeof saved.keepAwake === \"boolean\" ? saved.keepAwake : fb.keepAwake,\n671:   };"
+        },
+        {
+          "start": 714,
+          "end": 714,
+          "text": "714: registerSection<MacroBarDefaults>(\"macroBar\", { bar: [] }, (saved, fb) => ({ bar: macroBarOf(saved?.bar) ?? [...fb.bar] }));"
+        },
+        {
+          "start": 734,
+          "end": 735,
+          "text": "734: registerSection<SimulationDefaults>(\"simulation\", { enabled: false },\n735:   (saved) => ({ enabled: saved?.enabled === true }));"
+        },
+        {
+          "start": 814,
+          "end": 832,
+          "text": "814: const CAMERA_FALLBACK: CameraDefaults = {\n815:   showCrosshair: true,\n816:   showCircle: true,\n817:   showGrid: false,\n818:   circleRadius: 50,\n819:   gridSpacing: 50,\n820:   overlayOpacity: 0.8,\n821:   overlayColor: \"#00ff00\",\n822:   pipX: -1,\n823:   pipY: -1,\n824:   pipWidth: 320,\n825:   pipHeight: 240,\n826:   pipVisible: false,\n827: };\n828: \n829: registerSection<CameraDefaults>(\"camera\", CAMERA_FALLBACK, (saved, fb) => {\n830:   if (!saved) return { ...fb };\n831:   return { ...fb, ...saved };\n832: });"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/viewerSection.ts",
+      "blob": "d6ba270ba458925d3bfdff1cf77e5e93b41bb4c6",
+      "excerpts": [
+        {
+          "start": 26,
+          "end": 56,
+          "text": "26: export function mergeViewerSection(saved: any, fb: ViewerDefaults): ViewerDefaults {\n27:   if (!saved) return JSON.parse(JSON.stringify(fb));\n28:   const colors: Partial<ColorDefaults> = { ...(saved.colors ?? {}) };\n29:   const legacy = saved.paletteMode !== \"auto\" && saved.paletteMode !== \"custom\";\n30:   const legacyPalette = legacy && Object.keys(colors).length > 0;\n31:   // The origin (viewer contrast plan, V6): certain only for a palette stored\n32:   // without a mode — \"legacy\", kept through every later save until the\n33:   // operator chooses; a mode without an origin stays unknown, never guessed.\n34:   const origin: PaletteOrigin | undefined = legacyPalette ? \"legacy\"\n35:     : saved.paletteOrigin === \"legacy\" || saved.paletteOrigin === \"operator\" ? saved.paletteOrigin : undefined;\n36:   const { paletteOrigin: _drop, pathOnTop: oldPathOnTop, ...rest } = saved;\n37:   void _drop;\n38:   // \"on top\" per layer (operator 2026-09-30). A section from before carried\n39:   // ONE switch for the path — it becomes the path's three rows; every other\n40:   // layer takes its default. A stored value always wins.\n41:   const onTop = { ...fb.onTop } as Record<OnTopLayer, boolean>;\n42:   if (typeof oldPathOnTop === \"boolean\") onTop.toolpath = onTop.rapids = onTop.backplot = oldPathOnTop;\n43:   for (const k of ON_TOP_LAYERS) if (typeof saved.onTop?.[k] === \"boolean\") onTop[k] = saved.onTop[k];\n44:   return {\n45:     ...fb,\n46:     ...rest,\n47:     layers: { ...fb.layers, ...saved.layers } as Record<Layer, boolean>,\n48:     paletteMode: legacy ? (legacyPalette ? \"custom\" : \"auto\") : saved.paletteMode,\n49:     ...(origin ? { paletteOrigin: origin } : {}),\n50:     colors,\n51:     machineColors: { ...fb.machineColors, ...saved.machineColors },\n52:     hud: { ...fb.hud, ...saved.hud },\n53:     onTop,\n54:   };\n55: }\n56: "
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/macroParams.ts",
+      "blob": "50255f491ccd24d1c8d4b0b7c1769a23a96a73fb",
+      "excerpts": [
+        {
+          "start": 17,
+          "end": 24,
+          "text": "17: /** A stored bar list kept as stored where it is valid: names only, each\n18:  *  once, at most MACRO_BAR_MAX — undefined when there is none. */\n19: export function macroBarOf(raw: unknown): string[] | undefined {\n20:   if (!Array.isArray(raw)) return undefined;\n21:   const out: string[] = [];\n22:   for (const n of raw) if (typeof n === \"string\" && MACRO_NAME_RE.test(n) && !out.includes(n)) out.push(n);\n23:   return out.slice(0, MACRO_BAR_MAX);\n24: }"
+        }
+      ]
+    }
+  ],
+  "assessment": {
+    "verdict": "agreement",
+    "closes": "MT622-01 second-bootstrap counterexample: new/reset profiles contain every device section; existing sparse profiles are not changed",
+    "reader_analysis": "For the six current device-section readers and their current registered fallbacks, {} and an absent section give equivalent values (static inspection).",
+    "implementation_note": "_fresh_device_sections is also called by view_for with no profile. Preserve legacy local device entries based on absence of a profile before server-section-presence cleanup; do not treat the template view as a saved profile.",
+    "owed_during_build": [
+      "first bootstrap keeps legacy device values without uploading or applying them",
+      "device_save then reload does not upload legacy device values",
+      "same sequence with reset before reload",
+      "existing sparse profile migration succeeds only after accepted PUT; refusal preserves local data",
+      "all six readers: empty object equals absent section"
+    ]
+  }
+}
