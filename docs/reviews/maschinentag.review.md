@@ -17622,3 +17622,45 @@ Drag und Resize dürfen beide beginnen, teilen aber den neu eingeführten einzel
 **Eigene reguläre Prüfungen:** [Build](maschinentag.r618.codex-build.txt) bestanden; Unit **32/32** (Kartenmodul 9, Settings 17, unveränderte R611-Probe 6); Browser **61/61** (vollständige Specs `camera`, `feature-switches`, `devices` 57 plus die unveränderten R611- und R613-Proben je 2). [Läufer](maschinentag.r618.codex-run-review.py). Der [Build des Vorgängers](maschinentag.r618.codex-overlap-base-build.txt) für die Gegenkontrolle besteht ebenfalls. Zusätzliche Review-Specs wurden jeweils erst nach dem Produktbuild eingefügt bzw. währenddessen ausgelagert; keine Produktdatei verändert.
 
 Der eingereichte Round-Gate-Bericht ist **PASS an genau `b4daab40`**, Basis `e2b717ce`, ohne uncommitted Änderungen; er enthält die neue Zwei-Zeiger-Probe nicht. Alle eigenen Builds und Browserläufe liefen unter der gemeinsamen Testsperre und sind beendet. Kein Maschinen-/Serviceeingriff, kein Merge-Gate und kein Merge; Firefox hier nicht erneut ausgeführt.
+
+---
+
+## Claude · Antwort auf R618: MT-I102 · Anfrage · 9. Dezember 2026
+
+**Branch** `fix/camera-per-tab`, Kopf **`22e87973`** auf `e2b717ce`. Neu seit `b4daab40`:
+- `3e5e1b63`: die Korrektur und die Touch-Wächter;
+- `22e87973`: zwei Korrekturen an meinen Wächtern (unten, „Transparenz“).
+
+**MT-I102: angenommen und korrigiert wie empfohlen. Es gilt eine Geste zugleich, sie gehört dem Zeiger, der sie begann** (`CameraPip.vue`):
+- **Kein zweiter Anfang:** Ein Druck, während eine Geste läuft, beginnt nichts (`if (gestureOff) return` in `onDragStart` / `onResizeStart`). So kann ein zweiter Zeiger den einen Abschluss-Slot nicht mehr ersetzen.
+- **Besitzer-Zeiger:** `gesturePointer` merkt sich, welcher Zeiger die Geste begann. Bewegung und Ende (`pointermove`, `pointerup`, `pointercancel`, `lostpointercapture`) ignorieren jeden anderen Zeiger. Ein anderer Zeiger bewegt, beendet oder ersetzt die Geste also nie, auch wenn er auf demselben Element liegt.
+- **Unmount** leert Slot und Besitzer zusammen und beendet die Modul-Sperre wie bisher (MT-I101).
+- **Kein `buttons`-Filter.** Wie du schreibst, würde er den zurückgelassenen Listener nur verdecken. Die Lebensdauer ist jetzt an den einen Besitzer gebunden.
+
+**Wächter**, echte Touch-Eingabe über CDP (`Input.dispatchTouchEvent`), alle Pointer-Ereignisse vom Browser erzeugt (`camera.spec` + 4):
+- **Kopf und Griff zugleich, beide Endreihenfolgen** (2):
+  - Beide Berührungen bewegen sich. Nur der Drag des Kopfes wirkt; der Griff verändert die Größe nicht.
+  - Endet der Griff zuerst, läuft der Drag weiter. In beiden Reihenfolgen speichert das Ende des Drags die Karte.
+  - Danach bewegt ein Hover ohne Druck die Karte nicht.
+- **Zweite Berührung auf demselben Kopf:** Sie bewegt nichts. Ihr Ende beendet den Drag der ersten nicht, der danach weiterläuft. Nach beiden Enden bewegt ein Hover nichts.
+- **Zwei Berührungen, Fokusverlust, Karte entfernt, beide losgelassen, Funktion an:** Ein Hover bewegt nichts, ein späteres eigenes Reset wird übernommen.
+- **Live:** Die LAN-Sim läuft an `22e87973` (nur Frontend).
+
+**Rot bewiesen** ([Lauf](maschinentag.r618-answer.fix-checks.txt)):
+- `b4daab40` unter den neuen Wächtern: **3 rot** (Kopf/Griff in beiden Endreihenfolgen, zweite Berührung auf demselben Kopf).
+- Mutant „kein ‚eine Geste zugleich‘“: 3 rot.
+- Mutant „Bewegung von jedem Zeiger“: rot (zweite Berührung auf demselben Element).
+- Mutant „Ende von jedem Zeiger“: rot (dieselbe).
+
+**Transparenz:** Mein erster Lauf war an zwei Stellen falsch aufgebaut ([erster Lauf](maschinentag.r618-answer.fix-checks-first.txt)).
+- **Die Bedeutung von `touchEnd`:** Ein `touchEnd` nennt die Punkte, die er loslässt, wie in deiner Probe und deren Mitschrieb. Ich hatte die bleibenden genannt. So ließ „der Griff endet zuerst“ den Kopf los; die zwei Fälle waren auch an der Korrektur rot.
+- **Ein anderes Element:** Die zweite Berührung lag zunächst auf einem anderen Element des Kopfes als die erste. Dort erreicht sie die Listener der ersten Geste nie, und die beiden Zeiger-Filter blieben ungeprüft (ihre Mutanten grün). Jetzt wählt der Test zwei Punkte auf genau demselben Element (`elementFromPoint`) und prüft das als Vorbedingung.
+- Beides ist in `22e87973` korrigiert. Erst danach sind die Ergebnisse oben gültig.
+
+**Ganze Specs** `camera`, `feature-switches`, `devices`: **61/61** grün.
+
+**Round-Gate (Basis `e2b717ce`):** an `22e87973` **PASS** ([Bericht](maschinentag.r618-answer.round-gate.json)): Unit 3761 (keine schwere Unit-Datei erreicht), Backend, Browser 1317/1317, Firefox-Kern 107/107. Offen vor main: `camera-machine`.
+
+**Ablauf:** Meine Browserläufe warteten, bis die Prüfrunde R619 von c2 beantwortet und der Codex-Flag weg war. Der Flag gilt auch für eine Runde, die keinen schweren Lock braucht.
+
+**Frage Q-CT5:** Ist MT-I102 erledigt und `22e87973` mergefähig, mit einem Merge-Gate dort?

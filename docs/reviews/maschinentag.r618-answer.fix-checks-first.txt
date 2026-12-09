@@ -1,0 +1,33 @@
+== run 1 (touchEnd read as the points that stay — wrong; both cases red on the fix too)
+good: e2e exit 1 ::  2 failed  59 passed (3.0m) 
+   red: 1) [e2e] › e2e/camera.spec.ts:787:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the grip's t
+   red: 2) [e2e] › e2e/camera.spec.ts:821:1 › camera window: a second touch on the same head neither moves nor ends the first touch's drag 
+R0-b4daab40: e2e exit 1 ::  3 failed  1 passed (11.6s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:787:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the grip's t
+   red: 2) [e2e] › e2e/camera.spec.ts:787:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the head's t
+   red: 3) [e2e] › e2e/camera.spec.ts:821:1 › camera window: a second touch on the same head neither moves nor ends the first touch's drag 
+M1-no-one-at-a-time: e2e exit 1 ::  3 failed  1 passed (31.5s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:787:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the grip's t
+   red: 2) [e2e] › e2e/camera.spec.ts:787:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the head's t
+   red: 3) [e2e] › e2e/camera.spec.ts:821:1 › camera window: a second touch on the same head neither moves nor ends the first touch's drag 
+M2-drag-move-any-pointer: e2e exit 1 ::  2 failed  2 passed (31.9s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:787:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the grip's t
+   red: 2) [e2e] › e2e/camera.spec.ts:821:1 › camera window: a second touch on the same head neither moves nor ends the first touch's drag 
+M3-drag-end-any-pointer: e2e exit 1 ::  2 failed  2 passed (31.6s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:787:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the grip's t
+   red: 2) [e2e] › e2e/camera.spec.ts:821:1 › camera window: a second touch on the same head neither moves nor ends the first touch's drag 
+final build 0
+
+== run 2 (touchEnd fixed; the second touch on another element — the pointer filters untested, their mutants green)
+good: e2e exit 0 ::  61 passed (2.7m) 
+R0-b4daab40: e2e exit 1 ::  3 failed  1 passed (11.8s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:789:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the grip's t
+   red: 2) [e2e] › e2e/camera.spec.ts:789:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the head's t
+   red: 3) [e2e] › e2e/camera.spec.ts:823:1 › camera window: a second touch on the same head neither moves nor ends the first touch's drag 
+M1-no-one-at-a-time: e2e exit 1 ::  3 failed  1 passed (32.0s) 
+   red: 1) [e2e] › e2e/camera.spec.ts:789:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the grip's t
+   red: 2) [e2e] › e2e/camera.spec.ts:789:3 › camera window: touches on the head and the grip at once — one gesture, nothing follows after both are up (the head's t
+   red: 3) [e2e] › e2e/camera.spec.ts:823:1 › camera window: a second touch on the same head neither moves nor ends the first touch's drag 
+M2-drag-move-any-pointer: e2e exit 0 ::  4 passed (11.0s) 
+M3-drag-end-any-pointer: e2e exit 0 ::  4 passed (12.0s) 
+final build 0
