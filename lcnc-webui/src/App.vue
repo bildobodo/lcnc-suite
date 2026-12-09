@@ -3461,6 +3461,15 @@ watch(viewerGcode, (newGcode) => {
   border-radius: var(--radius-container);
   background: color-mix(in oklab, var(--state-color, var(--info)) var(--tint-fill), var(--panel));
   transition: background 0.4s ease;
+  /* the pulse's layer (::before, below) is placed in the banner and stays
+     under its content */
+  position: relative;
+  isolation: isolate;
+}
+.statusBanner > .bannerContent,
+.statusBanner > .bannerActions {
+  position: relative;
+  z-index: var(--z-raised);
 }
 
 .bannerContent {
@@ -3540,15 +3549,29 @@ watch(viewerGcode, (newGcode) => {
   opacity: 0;
 }
 
+/* The pulse moves the BACKGROUND — never the text (design wave D8,
+   UI-D07): it faded the whole banner to 50 %, the state words included.
+   The faint pole is the banner's own fill, the strong pole a layer under
+   the content whose OPACITY pulses: the compositor runs it, nothing is
+   painted per frame (F16 — the background animation painted the banner at
+   60 Hz, about eight raster tiles each frame, on every idle machine). The
+   layer takes no press (the banner's actions stay its own). */
 .statusBanner.banner-pulse {
+  background: color-mix(in oklab, var(--state-color, var(--info)) var(--tint-faint), var(--panel));
+}
+.statusBanner.banner-pulse::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-base);
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--state-color, var(--info)) var(--tint-fill), var(--panel));
+  pointer-events: none;
   animation: banner-pulse var(--pulse-duration) ease-in-out infinite;
 }
-
-/* The pulse moves the BACKGROUND — never the text (design wave D8,
-   UI-D07): it faded the whole banner to 50 %, the state words included. */
 @keyframes banner-pulse {
-  0%, 100% { background: color-mix(in oklab, var(--state-color, var(--info)) var(--tint-fill), var(--panel)); }
-  50% { background: color-mix(in oklab, var(--state-color, var(--info)) var(--tint-faint), var(--panel)); }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
 }
 
 .statusBanner.banner-flash {
@@ -3563,7 +3586,7 @@ watch(viewerGcode, (newGcode) => {
 /* Motion is optional (D8): no pulse, no flash — the state stays the
    static fill (the flash's "on" colour). */
 @media (prefers-reduced-motion: reduce) {
-  .statusBanner.banner-pulse,
+  .statusBanner.banner-pulse::before,
   .statusBanner.banner-flash { animation: none; }
   .statusBanner.banner-flash { background: color-mix(in oklab, var(--state-color) var(--tint-heavy), var(--panel)); }
   .banner-fade-enter-active,

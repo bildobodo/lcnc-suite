@@ -304,7 +304,15 @@ function _listChanged(prev: (number | null)[] | null, next: (number | null)[] | 
 /** Field-wise compare of the marker-only inputs; on change copies into
  *  `prev` and returns true. Allocation-free on the no-change path. */
 export function markerInputsChanged(prev: MarkerInputsPrev, st: MarkerInputsStatus, scrub: boolean): boolean {
-  let changed = false;
+  return markerInputsChange(prev, st, scrub) !== "none";
+}
+/** The same compare, classified (F16): "pose" when ONLY the table pose
+ *  (`rotary_abc`) moved — a list of the same length both times; the viewer
+ *  then decides by what is drawn whether to draw (the encoder feedback of a
+ *  rotary moves on every status). Anything else that changed is "other". */
+export function markerInputsChange(prev: MarkerInputsPrev, st: MarkerInputsStatus, scrub: boolean): "none" | "pose" | "other" {
+  const poseOnly = !!prev.rotaryAbc && !!st.rotary_abc && prev.rotaryAbc.length === st.rotary_abc.length;
+  let changed = false, pose = false;
   const k = st.kins_type ?? null, g = st.g5x_index ?? null;
   const pr = st.kins_pre_rot ?? null, pa = st.kins_primary_angle ?? null, sa = st.kins_secondary_angle ?? null;
   if (k !== prev.kinsType) { prev.kinsType = k; changed = true; }
@@ -312,8 +320,11 @@ export function markerInputsChanged(prev: MarkerInputsPrev, st: MarkerInputsStat
   if (pr !== prev.preRot) { prev.preRot = pr; changed = true; }
   if (pa !== prev.primary) { prev.primary = pa; changed = true; }
   if (sa !== prev.secondary) { prev.secondary = sa; changed = true; }
-  if (_listChanged(prev.rotaryAbc, st.rotary_abc)) { prev.rotaryAbc = st.rotary_abc ? [...st.rotary_abc] : null; changed = true; }
+  if (_listChanged(prev.rotaryAbc, st.rotary_abc)) {
+    prev.rotaryAbc = st.rotary_abc ? [...st.rotary_abc] : null;
+    if (poseOnly) pose = true; else changed = true;
+  }
   if (_listChanged(prev.provA, st.wcs_prov_a)) { prev.provA = st.wcs_prov_a ? [...st.wcs_prov_a] : null; changed = true; }
   if (scrub !== prev.scrub) { prev.scrub = scrub; changed = true; }
-  return changed;
+  return changed ? "other" : pose ? "pose" : "none";
 }

@@ -635,7 +635,8 @@ for (const pass of PASSES) {
           banner.classList.remove("banner-pulse", "banner-flash");
           if (mode !== "static") banner.classList.add(mode);
           for (const ph of mode === "static" ? [null] : [0, 0.25, 0.5, 0.75]) {
-            const anims = banner.getAnimations();
+            // the pulse runs on the banner's layer (::before, F16): subtree
+            const anims = banner.getAnimations({ subtree: true });
             if (ph !== null) {
               if (!anims.length) { hits.push(`${c} ${mode}: no animation runs`); continue; }
               for (const a of anims) {
@@ -643,8 +644,12 @@ for (const pass of PASSES) {
                 a.currentTime = Number(a.effect!.getComputedTiming().duration) * ph;
               }
             }
-            const bannerBg = rgba(getComputedStyle(banner).backgroundColor);
-            const bg = bannerBg[3] >= 1 ? rgb(bannerBg) : over(bannerBg, pageBg);
+            const fillBg = rgba(getComputedStyle(banner).backgroundColor);
+            const fill = fillBg[3] >= 1 ? rgb(fillBg) : over(fillBg, pageBg);
+            // the pulse's layer over the fill, at its opacity of this phase
+            const pre = getComputedStyle(banner, "::before");
+            const layer = pre.content !== "none" && pre.display !== "none" ? rgba(pre.backgroundColor) : null;
+            const bg = layer ? over([layer[0], layer[1], layer[2], layer[3] * Number(pre.opacity)], fill) : fill;
             if (mode === "banner-flash") flashBgs.add(`${c}:${bg.map(Math.round).join()}`);
             if (mode === "banner-pulse") pulseBgs.add(`${c}:${bg.map(Math.round).join()}`);
             const cs = getComputedStyle(btn);

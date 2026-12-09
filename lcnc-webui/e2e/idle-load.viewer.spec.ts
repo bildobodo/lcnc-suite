@@ -1,0 +1,278 @@
+// The viewer's idle load (F16, plan R631–R633): on the real machine the
+// joints' feedback moves on every status while the axes stand, and every
+// status was a full draw (the machine's trace 21.11.: renders == status
+// frames, 1.6 M triangles each, the GPU 4–5 frames behind). The viewer now
+// draws a change of the POSE alone only when something moved visibly since
+// the last DRAW (viewer/renderBound.ts); the ViewCube draws on demand; the
+// banner's pulse is a compositor layer.
+//
+// The machine's case: a table chain (the path rides the table, clipped at
+// the machine bounds, its overflow drawn), a dense program, the encoder
+// noise of a standing machine — on the 3-axis chain and a 5-axis one.
+import { test, expect, type Page } from "./test";
+import * as THREE from "three";
+import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
+import { encode } from "@msgpack/msgpack";
+import { ctl, MOCK } from "./ctl";
+import { framesDrawn } from "./viewerSettle";
+import { fulfillPreview, publishFile, routeText } from "./programFixture";
+import { readFileSync } from "node:fs";
+
+type Stats = { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number };
+const stats = (page: Page) => page.evaluate(() => window.__viewerDiag!.getDrawStats!()) as Promise<Stats>;
+const delta = (a: Stats, b: Stats) => ({
+  draws: b.draws - a.draws, skip: b.poseSkip - a.poseSkip, cube: b.cubeDraws - a.cubeDraws,
+  why: Object.fromEntries(Object.keys(b.poseDraw).map(k => [k, b.poseDraw[k]! - (a.poseDraw[k] ?? 0)]).filter(([, n]) => (n as number) > 0)),
+});
+
+/** A dense zigzag (36 000 points), the right part past the machine bounds:
+ *  chunked fat lines, clipped, with their overflow overlay. */
+function densePreview() {
+  const feed: number[][] = [], lines: number[] = [], outside: number[] = [];
+  let line = 3;
+  for (let r = 0; r < 120; r++) {
+    const y = -150 + r * 2.5;
+    for (let c = 0; c < 300; c++) {
+      const x = -150 + (r % 2 === 0 ? c : 299 - c) * 1.2;
+      feed.push([x, y, 0]); lines.push(line++); outside.push(x > 150 ? 1 : 0);
+    }
+  }
+  return {
+    lines: line,
+    body: Buffer.from(encode({ file: "/dense.ngc", preview_schema: 11, feed, feed_lines: lines, feed_outside: new Uint8Array(outside),
+      rapid: [[0, 0, 60], [-150, -150, 60], [-150, -150, 5]], rapid_outside: new Uint8Array(3) })),
+  };
+}
+
+const stl = (g: THREE.BufferGeometry) => Buffer.from(new STLExporter().parse(new THREE.Mesh(g), { binary: true }).buffer);
+
+const TABLE_3 = {
+  units: "mm", stl_base_url: "/machine/", axes: ["X", "Y", "Z"],
+  parts: [{ id: "table", file: "table.stl", group: "table", translate: [0, 0, -30] }, { id: "head", file: "head.stl", group: "head", translate: [0, 0, 120] }],
+  groups: [{ id: "table", parent: "root" }, { id: "head", parent: "root" }, { id: "tool", parent: "head" }],
+  kinematics: [
+    { group: "table", joint: 0, type: "translate", direction: "x", sign: -1 },
+    { group: "table", joint: 1, type: "translate", direction: "y", sign: -1 },
+    { group: "head", joint: 2, type: "translate", direction: "z", sign: 1 },
+  ],
+  workGroup: "table", toolGroup: "tool",
+  machine_bounds: { origin: [-200, -200, -10], size: [340, 400, 200] },
+};
+const TABLE_5 = {
+  ...TABLE_3, axes: ["X", "Y", "Z", "A"],
+  parts: [{ id: "table", file: "table.stl", group: "work", translate: [0, 0, -30] }, { id: "head", file: "head.stl", group: "head", translate: [0, 0, 120] }],
+  groups: [{ id: "slide", parent: "root" }, { id: "a", parent: "slide" }, { id: "work", parent: "a" },
+           { id: "head", parent: "root" }, { id: "tool", parent: "head" }],
+  kinematics: [
+    { group: "head", joint: 0, type: "translate", direction: "x", sign: 1 },
+    { group: "slide", joint: 1, type: "translate", direction: "y", sign: -1 },
+    { group: "head", joint: 2, type: "translate", direction: "z", sign: 1 },
+    { group: "a", joint: 3, type: "rotate", direction: "x", sign: 1 },
+  ],
+  workGroup: "work",
+};
+
+async function machineWithProgram(page: Page, init: Record<string, unknown>) {
+  const preview = densePreview();
+  await page.context().route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body: preview.body }));
+  await routeText(page.context(), Array.from({ length: preview.lines + 1 }, (_, i) => i === 0 ? "(dense)" : `G1 X${i}`).join("\n"));
+  await page.route("**/machine/table.stl", r => r.fulfill({ contentType: "application/octet-stream", body: stl(new THREE.BoxGeometry(400, 400, 60)) }));
+  await page.route("**/machine/head.stl", r => r.fulfill({ contentType: "application/octet-stream", body: stl(new THREE.CylinderGeometry(40, 40, 160, 32).rotateX(Math.PI / 2)) }));
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(MOCK);
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready)).toBe(true);
+  const n = (init.axes as string[]).length;
+  await ctl({ op: "setViewerInit", data: init });
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready ? window.__viewerDiag.getAppearance?.().parts.length ?? 0 : 0),
+    { timeout: 20_000 }).toBe(2);
+  await ctl({ op: "status_delta", data: { active_file: "/dense.ngc", joint_pos: Array(n).fill(0), machine_pos: Array(n).fill(0),
+    rotary_abc: [0, 0, 0] } });
+  await publishFile("/dense.ngc", 4711);
+  await expect(page.locator(".codeLine").nth(3)).toBeVisible();
+  await ctl({ op: "quiet", on: true });   // only this spec's statuses (no heartbeat echo)
+}
+
+/** The viewer has stopped drawing: the draw count stands for 0.6 s. */
+async function settled(page: Page) {
+  let last = -1;
+  await expect.poll(async () => { const d = (await stats(page)).draws; const same = d === last; last = d; return same; },
+    { intervals: [600], timeout: 30_000, message: "the viewer settles" }).toBe(true);
+}
+
+/** `n` statuses ~30 Hz (the gateway's active rate), then two frames for the
+ *  last one to be applied and decided. */
+async function stream(page: Page, n: number, at: (i: number) => Record<string, unknown>) {
+  for (let i = 0; i < n; i++) {
+    await ctl({ op: "status_delta", data: at(i) });
+    await page.waitForTimeout(33);   // the RATE of the stimulus — every read waits for frames
+  }
+  await framesDrawn(page, 3);
+}
+
+const noise = (amp: number) => (Math.random() * 2 - 1) * amp;
+/** The measured numbers, in the run's output (the build's record). */
+const note = (what: string, v: unknown) => console.log(`[F16] ${what} ${JSON.stringify(v)}`);
+
+test.afterEach(async () => { await ctl({ op: "quiet", on: false }); });
+
+test("3-axis table chain at rest with encoder noise: the noise draws nothing; visible noise and real motion draw", async ({ page }) => {
+  test.setTimeout(120_000);
+  await machineWithProgram(page, TABLE_3);
+  await settled(page);
+  // G1: ±2 µm on every joint (feedback and machine position) and on the
+  // table pose, 90 statuses — the old exact compare drew every one
+  let s0 = await stats(page);
+  await stream(page, 90, () => {
+    const j = [noise(0.002), noise(0.002), noise(0.002)];
+    return { joint_pos: j, machine_pos: j, rotary_abc: [noise(0.0001), 0, 0] };
+  });
+  let d = delta(s0, await stats(page));
+  note("3-axis noise ±2 µm, 90 statuses", d);
+  expect(d.skip, `decisions were made (${JSON.stringify(d)})`).toBeGreaterThan(30);
+  expect(d.draws, `the noise drew (${JSON.stringify(d)})`).toBeLessThanOrEqual(1);
+  // G4: a real move — every applied status moves 1 mm: none is skipped
+  s0 = await stats(page);
+  await stream(page, 30, i => ({ joint_pos: [i + 1, 0, 0], machine_pos: [i + 1, 0, 0] }));
+  d = delta(s0, await stats(page));
+  note("3-axis real move 1 mm/status, 30 statuses", d);
+  expect(d.skip, `a real move skips nothing (${JSON.stringify(d)})`).toBe(0);
+  expect(d.draws).toBeGreaterThan(10);
+  // G2: closed in until the same ±2 µm are pixels: now the noise IS visible
+  // and draws — by the bound (it stays below the trail's 0.01 mm step)
+  await stream(page, 1, () => ({ joint_pos: [0, 0, 0], machine_pos: [0, 0, 0] }));
+  await page.evaluate(() => window.__viewerDiag!.zoomBy!(1500));
+  await settled(page);
+  s0 = await stats(page);
+  await stream(page, 40, () => { const j = [noise(0.002), noise(0.002), 0]; return { joint_pos: j, machine_pos: j }; });
+  d = delta(s0, await stats(page));
+  note("3-axis zoomed ×1500, noise ±2 µm, 40 statuses", d);
+  expect(d.why.bound ?? 0, `visible noise draws by the bound (${JSON.stringify(d)})`).toBeGreaterThan(10);
+});
+
+test("a slow creep draws when it becomes visible: the drawn pose never lags half a pixel (vertex oracle)", async ({ page }) => {
+  test.setTimeout(120_000);
+  await machineWithProgram(page, TABLE_3);
+  // close in: 1 µm a status is a fraction of a pixel here, and the trail's
+  // own 0.01 mm step is several statuses apart — the bound decides between
+  await page.evaluate(() => window.__viewerDiag!.zoomBy!(300));
+  await settled(page);
+  const s0 = await stats(page);
+  let worst = 0, x = 0;
+  for (let i = 0; i < 150; i++) {
+    x += 0.001;
+    await ctl({ op: "status_delta", data: { joint_pos: [x, 0, 0], machine_pos: [x, 0, 0] } });
+    await framesDrawn(page, 2);
+    worst = Math.max(worst, (await page.evaluate(() => window.__viewerDiag!.getPoseLag!())) ?? Infinity);
+  }
+  const d = delta(s0, await stats(page));
+  note("creep 1 µm/status ×150, zoomed ×300", { ...d, worstLagPx: worst });
+  expect(worst, "the largest lag of a real vertex behind the drawn frame (px)").toBeLessThan(0.5);
+  expect(d.why.bound ?? 0, `it drew when the creep became visible (${JSON.stringify(d)})`).toBeGreaterThan(0);
+  expect(d.skip, `and skipped the invisible steps (${JSON.stringify(d)})`).toBeGreaterThan(0);
+});
+
+test("5-axis table chain: linear noise draws nothing; any move of the rotary between the clip planes and the work draws", async ({ page }) => {
+  test.setTimeout(120_000);
+  await machineWithProgram(page, TABLE_5);
+  await settled(page);
+  let s0 = await stats(page);
+  await stream(page, 90, () => { const j = [noise(0.002), noise(0.002), noise(0.002), 0]; return { joint_pos: j, machine_pos: j }; });
+  let d = delta(s0, await stats(page));
+  note("5-axis linear noise ±2 µm, 90 statuses", d);
+  expect(d.skip).toBeGreaterThan(30);
+  expect(d.draws, `linear noise drew (${JSON.stringify(d)})`).toBeLessThanOrEqual(1);
+  // the clip edge can slide far on a tiny relative move: the rotary chain is
+  // compared exactly, no tolerance (R633) — conservative by design
+  s0 = await stats(page);
+  await stream(page, 20, i => ({ joint_pos: [0, 0, 0, i % 2 ? 1e-5 : -1e-5], machine_pos: [0, 0, 0, i % 2 ? 1e-5 : -1e-5] }));
+  d = delta(s0, await stats(page));
+  note("5-axis rotary ±1e-5°, 20 statuses", d);
+  expect(d.why.chain ?? 0, `a rotary change draws by its chain (${JSON.stringify(d)})`).toBeGreaterThan(5);
+});
+
+test("a ghost that appears or goes with the table pose alone is drawn the next frame (MT632-01)", async ({ page }) => {
+  test.setTimeout(120_000);
+  // the product's own TWP model (TRSRN) — the ghost follows the A stamp at 0.01°
+  const mj = JSON.parse(readFileSync(new URL("../../scripts/test_fixtures/legacy_sim/machine-xyzacb-trsrn/machine.json", import.meta.url), "utf8"));
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(MOCK);
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready)).toBe(true);
+  await ctl({ op: "setAxes", axes: ["X", "Y", "Z", "A", "B", "C"] });
+  await ctl({ op: "setViewerInit", data: {
+    units: "mm", axes: ["X", "Y", "Z", "A", "B", "C"], parts: [], groups: mj.groups, kinematics: mj.kinematics,
+    workGroup: mj.workGroup, toolGroup: mj.toolGroup, machine_bounds: { origin: [-500, -500, -500], size: [1000, 1000, 1000] },
+    kins: { type: "xyzacb-trsrn", params: { y_pivot: 50, z_pivot: 120, x_offset: 0, y_offset: 0, y_rot_axis: -1000, z_rot_axis: -2000, nut_angle: 55 } },
+  } });
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready === true && window.__viewerDiag.drewObject!("programZeroGhost") !== null),
+    { timeout: 20_000 }).toBe(true);
+  const base = { kins_type: 0, g5x_index: 1, wcs_prov_a: [0, 0, 0, 0, 0, 0, 0, 0, 0], g5x_offset: [100, -50, -420, 0, 0, 0, 0, 0, 0],
+    joint_pos: [0, 0, 0, 0, 0, 0], machine_pos: [0, 0, 0, 0, 0, 0] };
+  await ctl({ op: "quiet", on: true });
+  await ctl({ op: "status_delta", data: { ...base, rotary_abc: [0.0100001, 0, 0] } });
+  await settled(page);
+  const drew = () => page.evaluate(() => window.__viewerDiag!.drewObject!("programZeroGhost"));
+  expect(await drew(), "the ghost stands (A 0.0100001° off its 0 stamp)").toBe(true);
+  for (const [a, want] of [[0.0099999, false], [0.0100001, true], [0.0099999, false]] as const) {
+    const s0 = await stats(page);
+    await ctl({ op: "status_delta", data: { rotary_abc: [a, 0, 0] } });   // the table pose ALONE
+    await framesDrawn(page, 3);
+    expect(await drew(), `A ${a}°: the ghost ${want ? "appears" : "goes"} in the next frame`).toBe(want);
+    const d = delta(s0, await stats(page));
+    note(`ghost at A ${a}°`, { drawn: want, ...d });
+    expect(d.why.set ?? 0, `drawn for the visible set (${JSON.stringify(d)})`).toBeGreaterThan(0);
+  }
+  await settled(page);
+});
+
+test("the ViewCube draws on demand: nothing at rest; a camera move, a hover, a theme and its font each draw", async ({ page }) => {
+  test.setTimeout(120_000);
+  // hold the UI font: the cube re-draws its labels when it arrives (MT631-02)
+  let release!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  await page.route(/Inter[^/]*\.woff2/, async r => { await held; await r.continue(); });
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(MOCK);
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready)).toBe(true);
+  await ctl({ op: "quiet", on: true });
+  await settled(page);
+  const cube = () => stats(page).then(s => s.cubeDraws);
+  const rest = await cube();
+  await page.waitForTimeout(1500);   // a window of REST — nothing else happens in it
+  note("cube draws in 1.5 s at rest", await cube() - rest);
+  expect(await cube() - rest, "at rest the cube draws nothing").toBe(0);
+  // the font arrives with the camera and the pointer still: its labels redraw
+  release();
+  await expect.poll(cube, { message: "the cube draws its labels in the loaded face" }).toBeGreaterThan(rest);
+  let before = await cube();
+  await page.evaluate(() => window.__viewerDiag!.setView!("iso"));
+  await expect.poll(cube, { message: "a camera move" }).toBeGreaterThan(before);
+  await settled(page);
+  before = await cube();
+  const box = (await page.locator("canvas.viewCube").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(cube, { message: "a hover" }).toBeGreaterThan(before);
+  before = await cube();
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+  await expect.poll(cube, { message: "a theme" }).toBeGreaterThan(before);
+});
+
+test("the idle banner pulses without painting: no main-frame paint at rest (F16, P3)", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(MOCK);
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready)).toBe(true);
+  await ctl({ op: "status_delta", data: { estop: false, is_estop: false, enabled: true, is_enabled: true, homed: [1, 1, 1] } });
+  await expect(page.locator(".statusBanner")).toHaveClass(/banner-pulse/);
+  await ctl({ op: "quiet", on: true });
+  await settled(page);
+  await page.waitForTimeout(1000);   // the banner's state cross-fade ends
+  const browser = page.context().browser()!;
+  await browser.startTracing(page, { categories: ["devtools.timeline"] });
+  await page.waitForTimeout(3000);   // the MEASURED window (3 s at rest)
+  const trace = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: { name: string }[] };
+  const paints = trace.traceEvents.filter(e => e.name === "Paint").length;
+  note("main-frame paints in 3 s at rest (banner pulsing)", paints);
+  // the background animation painted twice per frame (≈ 360 in 3 s)
+  expect(paints, "main-frame paints in 3 s at rest").toBeLessThan(20);
+});

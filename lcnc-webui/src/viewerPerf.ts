@@ -157,6 +157,10 @@ let _gapMax = 0;
 let _jank = 0;
 let _applySum = 0, _applyMax = 0;
 let _renderSum = 0, _renderCount = 0, _renderMax = 0;
+/** The pose decisions of the window (F16): skipped (nothing moved visibly)
+ *  and, per reason, drawn — the machine proof reads why the viewer drew. */
+let _poseSkip = 0;
+const _poseDraw: Record<string, number> = {};
 let _lastApplyTs = 0;             // performance.now() of previous applyState
 const _gapH = new Map<number, number>();
 const _applyH = new Map<number, number>();
@@ -471,6 +475,13 @@ export function recordRafTick(now: number = performance.now()): void {
   _pollFences(now);
 }
 
+/** One decision on a change of the pose alone: "none" = not drawn. */
+export function recordPoseDecision(reason: string): void {
+  if (!_enabled) return;
+  if (reason === "none") _poseSkip++;
+  else _poseDraw[reason] = (_poseDraw[reason] ?? 0) + 1;
+}
+
 /** Record CPU time submitting one rendered WebGL frame, and fence it. */
 export function recordRender(renderMs: number, now: number = performance.now()): void {
   if (!_enabled) return;
@@ -650,6 +661,8 @@ export function flushViewerPerf(): void {
     render_mean_ms: _renderCount ? +(_renderSum / _renderCount).toFixed(2) : 0,
     render_max_ms: +_renderMax.toFixed(2),
     renders: _renderCount,
+    pose_skip: _poseSkip,
+    pose_draw: { ..._poseDraw },
     // render-loop cadence (every tick, rendered or not)
     raf_ticks: _rafTicks,
     raf_gap_p50_ms: +_percentile(raf, 50).toFixed(1),
@@ -690,6 +703,8 @@ export function flushViewerPerf(): void {
   _resetHistograms();
   _renderSum = _renderMax = 0;
   _renderCount = 0;
+  _poseSkip = 0;
+  for (const k of Object.keys(_poseDraw)) delete _poseDraw[k];
   _rafTicks = 0;
   _rafGaps.length = 0;
   _rafGapMax = _rafPauses = 0;
@@ -733,6 +748,8 @@ export function resetViewerPerf(): void {
   _tick = 0;
   _gaps.length = 0;
   _renderSum = _renderMax = _renderCount = 0;
+  _poseSkip = 0;
+  for (const k of Object.keys(_poseDraw)) delete _poseDraw[k];
   _lastApplyTs = 0;
   _rafTicks = _rafGapMax = _rafPauses = 0;
   _rafGaps.length = 0;

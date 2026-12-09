@@ -39,8 +39,22 @@ async function sampleBanner(page: Page, n = 12, everyMs = 100) {
   const out: { opacity: string; animation: string; bg: string }[] = [];
   for (let i = 0; i < n; i++) {
     out.push(await page.locator(".statusBanner").evaluate(b => {
-      const cs = getComputedStyle(b);
-      return { opacity: cs.opacity, animation: cs.animationName, bg: cs.backgroundColor };
+      // what the operator sees behind the words: the banner's fill with the
+      // pulse's layer (::before, its opacity animated — F16) over it
+      const cs = getComputedStyle(b), pre = getComputedStyle(b, "::before");
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = 1;
+      const cx = cv.getContext("2d", { willReadFrequently: true })!;
+      const rgba = (css: string) => {
+        cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = css; cx.fillRect(0, 0, 1, 1);
+        const d = cx.getImageData(0, 0, 1, 1).data;
+        return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+      };
+      const layer = pre.content !== "none" && pre.display !== "none";
+      const base = rgba(cs.backgroundColor), top = rgba(pre.backgroundColor);
+      const a = layer ? top[3]! * Number(pre.opacity) : 0;
+      const bg = `rgb(${[0, 1, 2].map(i => Math.round(top[i]! * a + base[i]! * (1 - a))).join(", ")})`;
+      return { opacity: cs.opacity, animation: cs.animationName !== "none" ? cs.animationName : layer ? pre.animationName : "none", bg };
     }));
     await page.waitForTimeout(everyMs);
   }
@@ -64,6 +78,49 @@ test("a pulse moves the background, never the text: the banner stays fully opaqu
   expect(s.every(x => x.animation.startsWith("banner-pulse")), "the idle banner pulses").toBe(true);
   expect([...new Set(s.map(x => x.opacity))], "the banner's opacity through a pulse").toEqual(["1"]);
   expect(new Set(s.map(x => x.bg)).size, "its background moves").toBeGreaterThan(1);
+});
+
+// F16: the pulse is a LAYER's opacity (compositor, nothing painted per
+// frame); its two poles are exactly the two fills the background used to
+// move between — the strong one at 0 / 100 %, the faint one at 50 %.
+test("the pulse's poles are the banner's two fills: strong at the start, faint at half the period", async ({ page }) => {
+  await ready(page);
+  const r = await page.locator(".statusBanner").evaluate(b => {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 1;
+    const cx = cv.getContext("2d", { willReadFrequently: true })!;
+    const rgba = (css: string) => {
+      cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = css; cx.fillRect(0, 0, 1, 1);
+      const d = cx.getImageData(0, 0, 1, 1).data;
+      return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+    };
+    const fill = (tint: string) => {
+      const p = document.createElement("div");
+      p.style.background = `color-mix(in oklab, ${b.style.getPropertyValue("--state-color")} var(${tint}), var(--panel))`;
+      b.appendChild(p);
+      const c = rgba(getComputedStyle(p).backgroundColor);
+      p.remove();
+      return c.slice(0, 3);
+    };
+    const anim = b.getAnimations({ subtree: true }).find(a => (a as CSSAnimation).animationName?.startsWith("banner-pulse"));
+    if (!anim) return null;
+    anim.pause();
+    const seen = (ph: number) => {
+      anim.currentTime = Number(anim.effect!.getComputedTiming().duration) * ph;
+      const pre = getComputedStyle(b, "::before"), base = rgba(getComputedStyle(b).backgroundColor), top = rgba(pre.backgroundColor);
+      const a = top[3]! * Number(pre.opacity);
+      return [0, 1, 2].map(i => top[i]! * a + base[i]! * (1 - a));
+    };
+    return { start: seen(0), half: seen(0.5), strong: fill("--tint-fill"), faint: fill("--tint-faint"),
+             target: (anim.effect as KeyframeEffect).pseudoElement, pointer: getComputedStyle(b, "::before").pointerEvents };
+  });
+  expect(r, "the pulse runs on the banner's layer").not.toBeNull();
+  expect(r!.target).toBe("::before");
+  expect(r!.pointer, "the layer takes no press").toBe("none");
+  for (let i = 0; i < 3; i++) {
+    expect(Math.abs(r!.start[i]! - r!.strong[i]!), "0 %: the strong fill").toBeLessThanOrEqual(1);
+    expect(Math.abs(r!.half[i]! - r!.faint[i]!), "50 %: the faint fill").toBeLessThanOrEqual(1);
+  }
 });
 
 test("reduced motion: no pulse and no flash — the state stays a static fill", async ({ page }) => {

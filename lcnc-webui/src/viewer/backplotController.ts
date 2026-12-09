@@ -54,6 +54,8 @@ export interface BackplotController {
   readonly isFull: boolean;
 }
 
+const _bpA = new THREE.Vector3();
+
 export function createBackplotController(requestRender: () => void): BackplotController {
   let line: LineSegments2 | null = null;
   let geom: LineSegmentsGeometry | null = null;
@@ -70,6 +72,10 @@ export function createBackplotController(requestRender: () => void): BackplotCon
     head = 0;
     hasLast = false;
     if (geom) geom.instanceCount = 0;   // keep the allocation, draw nothing
+    // The trail keeps its OWN box (F16): the viewer's pose decision bounds
+    // what moved by it; a box from the whole ring per status would be the
+    // cost the decision saves. Empty = nothing drawn (userData below).
+    if (geom) geom.boundingBox = new THREE.Box3();
     buf?.clearUpdateRanges();           // nothing pending of the cleared trail
     requestRender();
   }
@@ -89,6 +95,7 @@ export function createBackplotController(requestRender: () => void): BackplotCon
       line = new LineSegments2(geom, mat);
       line.renderOrder = BACKPLOT_RENDER_ORDER;
       line.frustumCulled = false;   // ✅ prevents disappearing when origin is off-screen
+      line.userData.emptyBoxDrawsNothing = true;   // the pose decision: no segment, nothing drawn
       // The width is screen pixels: the material learns the drawing size right before each draw.
       line.onBeforeRender = (renderer) => { renderer.getSize(mat.resolution); };
       parent.add(line);
@@ -121,6 +128,12 @@ export function createBackplotController(requestRender: () => void): BackplotCon
         head = (head + 1) % SEG_MAX;
         if (segs < SEG_MAX) segs++;
         geom.instanceCount = segs;
+        // a ring slot overwritten keeps its old extent in the box: a superset
+        (geom.boundingBox ??= new THREE.Box3()).expandByPoint(_bpA.set(lastX, lastY, lastZ)).expandByPoint(_bpA.set(x, y, z));
+        // A new segment is drawn by its OWN request: the viewer draws a pose
+        // change only when it moved visibly (F16) — a segment may be drawn
+        // below that budget, and must be.
+        requestRender();
       }
       if (count < BACKPLOT_MAX) count++;
       lastX = x; lastY = y; lastZ = z; hasLast = true;

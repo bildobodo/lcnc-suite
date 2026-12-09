@@ -42,7 +42,7 @@ import { runPlayhead } from "./viewer/runPlayhead";
 import { fmtCoord, fmtProgressTimes, fmtRpm, fmtNum, fmtPct, NO_VALUE } from "./format";
 import { framePose as defaultFramePose, DEFAULT_FRAME_DIR, orthoEyeDistance } from "./viewer/cameraFraming";
 import { useAxes, DEFAULT_AXES } from "./useAxes";
-import { issueWitnessTick, notePendingReceipt, recordApply, recordRafTick, recordRender, setViewerPerfContext, setViewerPerfGl, setWitnessTickSink, timeSpan } from "./viewerPerf";
+import { issueWitnessTick, notePendingReceipt, recordApply, recordPoseDecision, recordRafTick, recordRender, setViewerPerfContext, setViewerPerfGl, setWitnessTickSink, timeSpan } from "./viewerPerf";
 import { disposeObject } from "./viewer/disposal";
 import { normalizeKinematics, type KinRuntime } from "./viewer/kinematics";
 import { lineDistances, tipWcs, wcsTerms, type PartFrameMachine, type PartFrameWcs, anchorTerms, type AnchorTerms } from "./viewer/partFrame";
@@ -53,7 +53,7 @@ import { toolDimsFor, unknownProgramTools } from "./viewer/tloEvents";
 import { parseProbeBands, parseProbeStops } from "./viewer/probeStop";
 import { boundsOf, epochTermsFor, previewWcsStaleFor, rebasePositions, usedWcsRowsKey, type WcsTableRow } from "./viewer/wcsEpochs";
 import { specFromWire, worldModeForSpec, semanticKinsMode } from "./viewer/kins";
-import { workMarkers, markerInputsChanged, newMarkerInputsPrev, G5X_NAMES, chainRotaryLetters, type ProgramZeroPose } from "./viewer/programZero";
+import { workMarkers, markerInputsChange, newMarkerInputsPrev, G5X_NAMES, chainRotaryLetters, type ProgramZeroPose } from "./viewer/programZero";
 import { buildEntryTrack, displayLineForPoint, lineSpanCum, roomEndOf, sliceTrack } from "./viewer/scrubTrack";
 import { boundsFromJointLimits, sameBox, type JointLimits, type MachineBox } from "./viewer/machineBounds";
 import { displayDecision } from "./viewer/displayPipeline";
@@ -76,6 +76,7 @@ import { findKey, heldBytes, indexAfter, displayLineAt, displayLineRuns, lineMar
 import { buildShownSteps, specKey, type ShownContacts, type ShownSource, type ShownSpec } from "./viewer/shownContacts";
 import { wordsOfCounts } from "./viewer/sweepWords";
 import { createBackplotController } from "./viewer/backplotController";
+import { DrawnReference, type PoseDrawReason } from "./viewer/renderBound";
 import { createSurfaceController } from "./viewer/surfaceController";
 import { createToolpathController, type ToolpathCtx } from "./viewer/toolpathController";
 import type { ViewerCtx } from "./viewer/viewerContext";
@@ -494,6 +495,21 @@ let trackingMode: "none" | "tool" | "wcs" = "none";
 // flight and a non-zero tracking delta force a frame.
 let _needsRender = true;
 function requestRender() { _needsRender = true; }
+// A change of the POSE alone — the joints' feedback, the table pose — waits
+// for the decision in animate(): drawn only when something moved VISIBLY
+// since the last draw (F16, plan R631–R633, viewer/renderBound.ts). On the
+// real machine the encoder feedback moves on every status while the axes
+// stand; the exact compare drew every status (1.6 M triangles, GPU behind).
+let _poseDirty = false;
+const _drawn = new DrawnReference();
+/** The joints between the bounds planes' frame (machineFrameGrp) and the
+ *  work group — the rotary chain of a 5-axis table; none where the two are
+ *  one group — and their values in the applied state. Any change of them
+ *  draws (a grazing clip edge slides far on a tiny relative move). */
+let _clipChainJoints: number[] = [];
+const _clipChainNow: number[] = [];
+/** Since load, for the diagnostics (the guards of F16 read them). */
+const _drawStats = { draws: 0, poseSkip: 0, poseDraw: {} as Record<string, number> };
 // renderer.info of the last main render (perf probe context).
 let _glCalls = 0;
 let _glLines = 0;
@@ -890,20 +906,22 @@ function _modelRadiusAbout(center: THREE.Vector3): number {
 /** The bounds' geometry-anchored pattern for this view (package 4): each
  *  unit's cell count re-chosen with hysteresis (GeoDashState); only a change
  *  uploads its cells. Shown objects only. */
-function _updateBoundsPattern() {
-  if (!camera || !renderer) return;
+/** True when a box's dash cells were re-chosen (the pose decision draws then). */
+function _updateBoundsPattern(): boolean {
+  if (!camera || !renderer) return false;
   camera.updateMatrixWorld();   // a diagnostic calls this outside the frame loop too
   const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
-  if (!(w > 0 && h > 0)) return;
+  if (!(w > 0 && h > 0)) return false;
+  let changed = false;
   for (const g of [machineBoundsMesh, reachRoomMesh, reachPartMesh]) {
     if (!g?.geo) continue;
     let shown = g.visible;
     for (let p = g.parent; p && shown; p = p.parent) shown = p.visible;
     if (!shown) continue;
     g.updateWorldMatrix(true, false);
-    g.geo.update(g, camera, w, h);
+    if (g.geo.update(g, camera, w, h)) changed = true;
   }
-  toolpath.updateBoxPattern(camera, w, h);
+  if (toolpath.updateBoxPattern(camera, w, h)) changed = true;
   // the type labels: the machine box's (max, max, max) corner while it shows
   let machineAt: THREE.Vector3 | null = null;
   if (machineBoundsMesh?.geo) {
@@ -918,6 +936,7 @@ function _updateBoundsPattern() {
   }
   _poseTypeLabel(_machineTypeLabel, machineAt, h);
   _poseTypeLabel(_programTypeLabel, toolpath.boxLabelAnchor(_programCorner), h);
+  return changed;
 }
 
 /** The frame probe (Codex R67): after a render, what was DRAWN — the end
@@ -1719,19 +1738,27 @@ function ensureCoreGroups(init: ViewerInit) {
     for (let id: string | undefined = workId; id && id !== "root" && groups[id]; id = parentOf[id]) {
       if (rotGroups.has(id)) topRot = id;
     }
+    _clipChainJoints = [];
     if (topRot) {
       const linId = parentOf[topRot];
       const linGrp = (linId && linId !== "root" && groups[linId]) ? groups[linId]! : groups.root!;
       machineFrameGrp = new THREE.Group();
+      const chainGroups = new Set<string>();
       for (let id: string | undefined = workId; id && id !== "root" && groups[id]; id = parentOf[id]) {
         machineFrameGrp.position.add(_groupBase[id] ?? groups[id]!.position);
+        chainGroups.add(id);
         if (id === topRot) break;
       }
       linGrp.add(machineFrameGrp);
+      // every DOF between the planes' frame and the work (rotary or linear):
+      // the clip edge on the work moves with exactly these (the pose decision)
+      _clipChainJoints = normalizeKinematicsCached(init.kinematics)
+        .filter(k => chainGroups.has(k.group)).map(k => k.joint);
     } else {
       machineFrameGrp = _workGrp;
     }
   }
+  _drawn.invalidate();   // a new scene: nothing drawn to compare with
   roomOrigin = roomRotGroup = roomAnchor = roomRot = null;
   if (machineFrameGrp && machineFrameGrp !== _workGrp) {
     roomOrigin = new THREE.Group();
@@ -1799,6 +1826,7 @@ function ensureCoreGroups(init: ViewerInit) {
   ghostAxes.add(ghostLabel);
   _billboardLabels.push(ghostLabel);
   ghostGroup = new THREE.Group();
+  ghostGroup.name = "programZeroGhost";   // the F16 ghost guard reads it by name
   ghostGroup.add(ghostAxes);
   ghostGroup.visible = false;
   _workGrp.add(ghostGroup);
@@ -2121,6 +2149,16 @@ async function buildFromInit(init: ViewerInit) {
         setView: (p: string) => setView(p as ViewPreset),
         // The ViewCube's faces and straight-view arrows (ViewCube diag()).
         getViewCube: () => viewCubeRef.value?.diag() ?? null,
+        getDrawStats: () => ({ draws: _drawStats.draws, poseSkip: _drawStats.poseSkip,
+          poseDraw: { ..._drawStats.poseDraw }, cubeDraws: viewCubeRef.value?.drawCount() ?? 0 }),
+        getPoseLag: _poseLagPx,
+        drewObject: (name: string) => {
+          const o = scene?.getObjectByName(name);
+          if (!o) return null;
+          let drew = false;
+          o.traverse(c => { if (_drawn.drew(c)) drew = true; });
+          return drew;
+        },
         // The frames as drawn from now on (Codex R67) — read without re-posing.
         startFrameProbe: () => { _frameProbe = []; },
         takeFrameProbe: () => { const f = _frameProbe ?? []; _frameProbe = null; return f; },
@@ -2737,6 +2775,10 @@ function applyState(init: ViewerInit, st: ViewerState) {
       g.position.addScaledVector(k.axisVec, val);
     }
   }
+  // The clip chain as posed (a scrub pose included): the pose decision draws
+  // on ANY change of these (an exact compare — no tolerance, R633).
+  _clipChainNow.length = 0;
+  for (const j of _clipChainJoints) _clipChainNow.push(ax(j));
 
   // Phase 3 — the tool TIP: shift the tool group by the tool's offset
   // relative to its (base or DOF-composed) position. Under a scrub pose the
@@ -2893,8 +2935,11 @@ function applyState(init: ViewerInit, st: ViewerState) {
   const rotationXy = st.rotation_xy ?? null;
   const toolMeta = st.tool_meta ?? null;
   let changed = false;
-  if (_numArrChanged(_pv.jointPos, st.joint_pos)) { _pv.jointPos = st.joint_pos ? [...st.joint_pos] : null; changed = true; }
-  if (_numArrChanged(_pv.machinePos, st.machine_pos)) { _pv.machinePos = st.machine_pos ? [...st.machine_pos] : null; changed = true; }
+  // The POSE inputs (the joints' feedback, F16): a change of these alone is
+  // drawn only when it moved visibly — decided in animate() (_poseDirty).
+  let poseChanged = false;
+  if (_numArrChanged(_pv.jointPos, st.joint_pos)) { _pv.jointPos = st.joint_pos ? [...st.joint_pos] : null; poseChanged = true; }
+  if (_numArrChanged(_pv.machinePos, st.machine_pos)) { _pv.machinePos = st.machine_pos ? [...st.machine_pos] : null; poseChanged = true; }
   if (_numArrChanged(_pv.g5x, st.g5x_offset)) { _pv.g5x = st.g5x_offset ? [...st.g5x_offset] : null; changed = true; _markerDirty = true; _pfScheduleWcsRefresh(); _colOnInputChange(st); }
   if (_numArrChanged(_pv.g92, st.g92_offset)) { _pv.g92 = st.g92_offset ? [...st.g92_offset] : null; changed = true; _markerDirty = true; _pfScheduleWcsRefresh(); _colOnInputChange(st); }
   // tool_offset is a transform input (joint-space math is G43-inclusive) only
@@ -2938,9 +2983,15 @@ function applyState(init: ViewerInit, st: ViewerState) {
   // pins, table pose, stamps, scrub) were never in this diff, so an M428
   // re-posed the triad without a repaint until the next jog (operator-
   // caught). Placed AFTER the diff so _pfWcs() reads the refreshed terms.
-  if (markerInputsChanged(_pvMarker, st, !!_scrubJoints)) _markerDirty = true;
+  // The table pose (rotary_abc) alone is a POSE input too: the markers are
+  // re-posed, the decision draws them when they moved or were shown / hidden
+  // (a ghost appears or goes at the stamp's 0.01° — MT632-01).
+  const markerChange = markerInputsChange(_pvMarker, st, !!_scrubJoints);
+  if (markerChange === "other") _markerDirty = true;
   if (_markerDirty) { _markerDirty = false; placeWorkMarkers(st); changed = true; }
+  else if (markerChange === "pose") { placeWorkMarkers(st); poseChanged = true; }
   if (changed) _needsRender = true;
+  else if (poseChanged) _poseDirty = true;
 }
 
 /** Pose the active-fixture triad and the machine ghost from the rule table
@@ -5742,8 +5793,74 @@ function animate() {
   // Render-on-demand gate. Skip the prep-and-render block unless something
   // explicitly requested a render (state diff, controls 'change', layer
   // toggle, tracking delta, …) or a tween is in flight.
-  if (!_needsRender && !_tweenRaf) return;
+  if (!_needsRender && !_tweenRaf) {
+    // A change of the POSE alone (F16): prepare the frame as a draw would —
+    // so the matrices compared are the ones it would draw (billboards, pins,
+    // type labels, LOD / overlay gates, clip planes) — then draw only when
+    // the visible set, the camera or the clip chain changed, or something
+    // moved half a drawing-buffer pixel or more since the last DRAW.
+    if (!_poseDirty) return;
+    _poseDirty = false;
+    // without the camera's upkeep (controls.update, the parallel eye): both
+    // ran only for a draw before, and each nudges the camera by a rounding
+    // error — a camera change the decision would have to draw every time
+    const patternChanged = _prepareFrame(false);
+    let reason: PoseDrawReason | "request" | "pattern";
+    if (_needsRender) reason = "request";            // the preparation asked (a label synced, the controls moved)
+    else if (patternChanged) reason = "pattern";     // a box's dash cells were re-chosen
+    else if (!scene || !camera || !renderer) reason = "no-reference";
+    else {
+      scene.updateMatrixWorld();
+      reason = _drawn.decide(scene, camera, renderer.domElement.width, renderer.domElement.height, _clipChainNow).reason;
+    }
+    recordPoseDecision(reason);
+    if (reason === "none") { _drawStats.poseSkip++; return; }
+    _drawStats.poseDraw[reason] = (_drawStats.poseDraw[reason] ?? 0) + 1;
+    _prepareFrame(true);
+    _drawFrame();
+    return;
+  }
+  _prepareFrame(true);
+  _drawFrame();
+}
 
+/** The F16 oracle, independent of the bound (renderBound.ts): the largest
+ *  screen distance (drawing-buffer px) of any real VERTEX between the matrix
+ *  it was last drawn with and its matrix now — for vertices on screen in
+ *  either pose, up to 4000 per object. Diagnostics only. */
+function _poseLagPx(): number | null {
+  if (!scene || !camera || !renderer) return null;
+  scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const W = renderer.domElement.width, H = renderer.domElement.height;
+  const m1 = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  const onScreen = (v: THREE.Vector3) => Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1;
+  let worst = 0;
+  _drawn.forEachDrawn((o, drawn) => {
+    m1.fromArray(drawn as number[]);
+    if (m1.equals(o.matrixWorld)) return;
+    const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    const attrs = ["position", "instanceStart", "instanceEnd"].map(n => g?.getAttribute(n)).filter(x => !!x) as THREE.BufferAttribute[];
+    for (const at of attrs) {
+      const n = Math.min(at.count, 4000), step = Math.max(1, Math.floor(at.count / n));
+      for (let i = 0; i < at.count; i += step) {
+        a.fromBufferAttribute(at, i).applyMatrix4(m1).project(camera!);
+        b.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).project(camera!);
+        if (!onScreen(a) && !onScreen(b)) continue;
+        worst = Math.max(worst, Math.hypot((b.x - a.x) * W / 2, (b.y - a.y) * H / 2));
+      }
+    }
+  });
+  return worst;
+}
+
+/** Everything a draw needs before renderer.render — the camera's matrices of
+ *  THIS frame and what is posed, sized or gated from them. True when a box's
+ *  dash pattern changed (a change no matrix shows). `cameraUpkeep` false (the
+ *  pose decision): the controls' update and the parallel eye are left to the
+ *  draw — they move nothing without input but a rounding error. */
+function _prepareFrame(cameraUpkeep: boolean): boolean {
+  let patternChanged = false;
   // Update overflow clipping planes to track the MACHINE frame's world
   // transform (table travel, never table rotation — see machineFrameGrp).
   // Only runs when we're actually rendering — C4 lazy clip planes.
@@ -5776,8 +5893,10 @@ function animate() {
   // component of the rotation before the azimuth finishes — visible at top/
   // bottom transitions. The tween writes camera.position/quaternion directly
   // each frame; controls.update() runs once at tween completion to re-sync.
-  if (!_tweenRaf) controls?.update();
-  _orthoEyeOutsideScene();
+  if (cameraUpkeep) {
+    if (!_tweenRaf) controls?.update();
+    _orthoEyeOutsideScene();
+  }
   // The camera's matrices for THIS frame, before anything is sized or culled
   // from them: the tween writes position / quaternion and skips
   // controls.update(), so only the render renewed them — after the end
@@ -5794,11 +5913,16 @@ function animate() {
     const rows = labelRows(pins.map(m => _pinLabelBox(m, renderer!.domElement)), _labelRows);
     pins.forEach((m, k) => { if (m?.visible) posePointMarker(m, worldPerPixel(camera!, m, hPx), _markerUp, rows[k]); });
     _labelRows = rows;
-    _updateBoundsPattern();
+    patternChanged = _updateBoundsPattern();
   }
   // Per-chunk overlay gate + frustum count (viewer/lineChunks.ts): decides
   // which outside-bounds overlays are drawn this frame at the current pose.
   if (camera) toolpath.updateCulling(toolpathCtx(), camera, renderer?.domElement.height ?? 1000);
+  return patternChanged;
+}
+
+/** The draw itself, and what it showed for the next pose decision. */
+function _drawFrame() {
   const _tRender = performance.now();
   renderer?.render(scene!, camera!);
   if (_frameProbe && camera && renderer) _frameProbe.push(_probeFrame());
@@ -5809,6 +5933,9 @@ function animate() {
   _glLines = renderer?.info.render.lines ?? 0;
 
   _needsRender = false;
+  _poseDirty = false;
+  _drawStats.draws++;
+  if (scene && camera && renderer) _drawn.record(scene, camera, renderer.domElement.width, renderer.domElement.height, _clipChainNow);
 }
 
 function sceneForegroundFromTheme(): THREE.Color {

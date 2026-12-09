@@ -194,4 +194,24 @@ describe("backplotController", () => {
     expect(matSpy).toHaveBeenCalledOnce();     // build()-created material freed too
     expect(parent.children).toHaveLength(0);   // removed from the graph
   });
+
+  it("F16: an accepted segment asks for its own draw and grows the trail's own box; noise below the 0.01 mm step does neither", () => {
+    const rr = vi.fn();
+    const c = createBackplotController(rr);
+    const parent = new THREE.Group();
+    c.build(parent, "#ff00ff", true);
+    const line = lineIn(parent);
+    expect(line.userData.emptyBoxDrawsNothing, "an empty trail draws nothing (the pose decision)").toBe(true);
+    expect(line.geometry.boundingBox?.isEmpty()).toBe(true);
+    rr.mockClear();
+    c.push(0, 0, 0);                 // the first point: no segment yet
+    c.push(0.001, 0, 0);             // encoder noise: below BACKPLOT_EPS
+    expect(rr).not.toHaveBeenCalled();
+    c.push(5, 2, -1);                // a real segment
+    expect(rr).toHaveBeenCalledTimes(1);
+    const box = line.geometry.boundingBox!;
+    expect(box.containsPoint(new THREE.Vector3(0, 0, 0)) && box.containsPoint(new THREE.Vector3(5, 2, -1))).toBe(true);
+    c.reset();
+    expect(line.geometry.boundingBox?.isEmpty(), "a reset trail starts an empty box").toBe(true);
+  });
 });

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import {
   programZeroPose, workMarkers, chainRotaryLetters, fixtureRidesOnA, identityRotaries,
-  markerInputsChanged, newMarkerInputsPrev, resetProgramZeroWarningsForTests, g5xName,
+  markerInputsChange, markerInputsChanged, newMarkerInputsPrev, resetProgramZeroWarningsForTests, g5xName,
   type ProgramZeroPose,
 } from "./programZero";
 import { specFromWire } from "./kins";
@@ -339,5 +339,14 @@ describe("markerInputsChanged — the repaint diff", () => {
     expect(markerInputsChanged(prev, { ...st, wcs_prov_a: [20, null, null, null, null, null, null, null, null], kins_secondary_angle: 21, g5x_index: 2 }, false)).toBe(true);
     expect(markerInputsChanged(prev, { ...st, wcs_prov_a: [20, null, null, null, null, null, null, null, null], kins_secondary_angle: 21, g5x_index: 2 }, true)).toBe(true);
     expect(markerInputsChanged(prev, { ...st, wcs_prov_a: [20, null, null, null, null, null, null, null, null], kins_secondary_angle: 21, g5x_index: 2 }, true)).toBe(false);
+  });
+  it("classified (F16): the table pose alone is \"pose\", with anything else \"other\", its first sight \"other\"", () => {
+    const prev = newMarkerInputsPrev();
+    expect(markerInputsChange(prev, st, false)).toBe("other");                                  // first sight
+    expect(markerInputsChange(prev, { ...st, rotary_abc: [30.0001, 0, 0] }, false)).toBe("pose");   // encoder feedback
+    expect(markerInputsChange(prev, { ...st, rotary_abc: [30.0001, 0, 0] }, false)).toBe("none");
+    expect(markerInputsChange(prev, { ...st, rotary_abc: [30, 0, 0], kins_type: 0 }, false)).toBe("other");
+    expect(markerInputsChange(prev, { ...st, rotary_abc: [30, 0], kins_type: 0 }, false)).toBe("other");   // another length
+    expect(markerInputsChange(prev, { ...st, rotary_abc: null, kins_type: 0 }, false)).toBe("other");
   });
 });

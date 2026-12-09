@@ -28,6 +28,11 @@ let cubeRoot: THREE.Group | null = null;
 let hitGrid: THREE.Group | null = null;
 let arrowRoot: THREE.Group | null = null;
 let raf = 0;
+/** Drawn on demand (see tick): something changed since the last draw / the
+ *  main camera's orientation that draw showed. */
+let dirty = true;
+let drawnQ: THREE.Quaternion | null = null;
+let draws = 0;
 
 interface Palette { face: string; edge: string; label: string; hover: string; tint: number; }
 let palette: Palette = { face: "#cbd2da", edge: "#444444", label: "#222222", hover: "#4ea9ff", tint: 0.2 };
@@ -272,6 +277,7 @@ function setHover(cell: THREE.Mesh | null) {
   if (hoveredCell) setCellOpacity(hoveredCell, 0);
   if (cell) setCellOpacity(cell, HOVER_OPACITY);
   hoveredCell = cell;
+  dirty = true;
 }
 
 function onClick(e: MouseEvent) {
@@ -291,10 +297,20 @@ function onPointerLeave() {
   setHover(null);
 }
 
+// Drawn on demand (F16, plan P2): the cube drew EVERY frame, a second WebGL
+// pass at 60 Hz on an idle machine. It draws when the main camera's
+// orientation differs from the one it last drew (the arrows' fade and the
+// letters' places follow from it), on a hover, after the palette or its
+// font (rebuildPalette — the bundled face loads after the first frame, R631
+// MT631-02) and after a restored context.
 function tick() {
   raf = requestAnimationFrame(tick);
   if (!renderer || !scene || !cam) return;
   const q = props.getCameraQuaternion();
+  if (q && (!drawnQ || !drawnQ.equals(q))) dirty = true;
+  if (!dirty) return;
+  dirty = false;
+  if (q) (drawnQ ??= new THREE.Quaternion()).copy(q);
   if (q) {
     // Mirror the main camera's orientation: position the cube cam along its own
     // back direction (local +Z rotated by q) and copy the orientation outright.
@@ -305,6 +321,7 @@ function tick() {
   }
   fadeArrows();
   renderer.render(scene, cam);
+  draws++;
 }
 
 // Each face's arrows by how straight the view looks at it (cubeFaces
@@ -336,6 +353,7 @@ function fadeArrows() {
 }
 
 function rebuildPalette() {
+  dirty = true;   // new textures: the next frame draws them
   palette = readPalette();
   if (cubeRoot) {
     cubeRoot.traverse((obj) => {
@@ -399,15 +417,17 @@ function diag() {
   });
   return { canvas: [w, h], faces };
 }
-defineExpose({ diag });
+defineExpose({ diag, drawCount: () => draws });
 
 let themeObserver: MutationObserver | null = null;
 let themeMql: MediaQueryList | null = null;
 const onThemeMqlChange = () => rebuildPalette();
+const onContextRestored = () => { dirty = true; };
 
 onMounted(() => {
   if (!canvasRef.value) return;
   renderer = new THREE.WebGLRenderer({ canvas: canvasRef.value, alpha: true, antialias: true });
+  canvasRef.value.addEventListener("webglcontextrestored", onContextRestored);
   renderer.setPixelRatio(window.devicePixelRatio);
   renderer.setSize(CANVAS_PX, CANVAS_PX, false);
 
@@ -437,6 +457,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf);
   raf = 0;
+  canvasRef.value?.removeEventListener("webglcontextrestored", onContextRestored);
   themeObserver?.disconnect();
   themeObserver = null;
   themeMql?.removeEventListener("change", onThemeMqlChange);
