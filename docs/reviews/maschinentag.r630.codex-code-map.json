@@ -1,0 +1,511 @@
+{
+  "review": "R630",
+  "verdict": "agreement",
+  "base": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+  "previous_review_head": "219d390f02dab40c582230a18dca86ae06a2e06f",
+  "head": "eee16342be12fe71a8e7ac311d4cbab94bdff952",
+  "request_document_commit": "95745419813eda3eb1692f84da9ce1ecbef3a02b",
+  "reviewed_document_blob": "5794c7c13bbdcc27db5cad1f7c10e51615f88dbc",
+  "delta_paths": [
+    "docs/decisions.md",
+    "docs/testing.md",
+    "lcnc-webui/e2e/devices.spec.ts",
+    "lcnc-webui/src/MachineColor.vue",
+    "lcnc-webui/src/controlInventory.ts",
+    "lcnc-webui/src/style.css",
+    "scripts/inventory/atoms.web.json"
+  ],
+  "sources": [
+    {
+      "path": "lcnc-webui/src/style.css",
+      "blob": "62fa5dcd48882ee1f1903df2293485e10c930950",
+      "sha256": "07a60eaa37f2301a21e1bdb6d9cd5593f489a34c46865b39e5d0add9f682dd2c",
+      "excerpts": [
+        {
+          "start": 1080,
+          "end": 1115,
+          "lines": [
+            ".textWithHelp { display: flex; align-items: center; }",
+            "",
+            "/* MachineToggle: the row (explanation of a dimmed toggle) holds the label",
+            "   (switch + text) and the \"?\" beside it. */",
+            ".toggleRow {",
+            "  display: flex;",
+            "  align-items: center;",
+            "  font-size: var(--fs-md);",
+            "  user-select: none;",
+            "}",
+            ".toggleRow > label {",
+            "  display: flex;",
+            "  align-items: center;",
+            "  gap: var(--gap-controls);",
+            "  cursor: pointer;",
+            "}",
+            "",
+            "/* A disabled toggle's label dims and stays TAPPABLE — the tap is its reason",
+            "   (MachineToggle's explain). It used to be `pointer-events: none`: a tap on",
+            "   a dimmed toggle said nothing (design wave D1 live look). Opacity, not a",
+            "   colour: it composes with a label's own colour; the \"?\" sits outside it. */",
+            "label:has(input.toggle:disabled) {",
+            "  opacity: var(--opacity-disabled);",
+            "  cursor: not-allowed;",
+            "}",
+            "/* …and a press ON the disabled switch reaches it too: a disabled input takes",
+            "   no click (the browser drops it before the row's explain), so a toggle with",
+            "   no text beside it — a macro cell's On bar, a device's simulation switch —",
+            "   explained nothing to a mouse (Fable after Codex R628). The press falls",
+            "   through to the label, like `.btnTip > :disabled` for a button. */",
+            ".toggleRow input.toggle:disabled {",
+            "  pointer-events: none;",
+            "}",
+            "",
+            "/* ═══ Touch sizing layer ═══════════════════════════════════════════════",
+            "   html.touch-device is set on the first touch input (touchDetect.ts)."
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/MachineColor.vue",
+      "blob": "4ae91894b05d46afb43b023ac26799513ed35190",
+      "sha256": "02d35d6c0c0395276e3876115319bb72ebb2442a214c6b84cfa67d6cf59ad85c",
+      "excerpts": [
+        {
+          "start": 1,
+          "end": 31,
+          "lines": [
+            "<script setup lang=\"ts\">",
+            "import { computed } from 'vue';",
+            "import { usePermissions } from './permissions';",
+            "import { INPUT_DEFS, type InputType } from './machineControls';",
+            "import { useGateExplain } from './gateExplain';",
+            "",
+            "defineOptions({ inheritAttrs: false });",
+            "",
+            "const props = defineProps<{",
+            "  gate: InputType;",
+            "  disabled?: boolean;",
+            "}>();",
+            "",
+            "const model = defineModel<string>();",
+            "const can = usePermissions();",
+            "const def = computed(() => INPUT_DEFS[props.gate]);",
+            "const isDisabled = computed(() => !can.value[def.value.gate] || props.disabled);",
+            "// Input-rooted like MachineRadio: the reason on hover and on pointerdown — a",
+            "// disabled input takes no click, but the browser still gives it the pointer",
+            "// events (a greyed colour in a closed Gate said nothing: Fable after Codex",
+            "// R629, the M8 sweep of every greyed control).",
+            "const { active: explainActive, reason: explainReason, explain } =",
+            "  useGateExplain({ gate: () => def.value.gate, disabled: () => isDisabled.value });",
+            "</script>",
+            "",
+            "<template>",
+            "  <input v-bind=\"$attrs\" :data-control=\"gate\" type=\"color\" v-model=\"model\" :disabled=\"isDisabled\"",
+            "         :title=\"explainActive ? explainReason : ($attrs.title as string | undefined)\" @pointerdown=\"explain\">",
+            "</template>"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/MachineToggle.vue",
+      "blob": "8f2954198f5ea4483d15b290430e439eabd2cf8c",
+      "sha256": "a801d4e28a31261855029efa6f133b50444a382a17f2844374d2c30a41782d33",
+      "excerpts": [
+        {
+          "start": 24,
+          "end": 67,
+          "lines": [
+            "const def = computed(() => INPUT_DEFS[props.gate]);",
+            "const isDisabled = computed(() => !can.value[def.value.gate] || props.disabled);",
+            "// Why it is dimmed (UX-09): the label root carries the tap/keyboard",
+            "// explanation while disabled with a reason, like MachineBtn's wrapper.",
+            "const { active: explainActive, reason: explainReason, label: explainLabel, explain, onKeydown: explainKey } =",
+            "  useGateExplain({ gate: () => def.value.gate, disabled: () => isDisabled.value });",
+            "",
+            "function onChange(e: Event) {",
+            "  const el = e.target as HTMLInputElement;",
+            "  const newVal = el.checked;",
+            "  // Reset DOM immediately — the parent is authoritative.",
+            "  // If the parent doesn't update the prop (e.g. shows a confirmation dialog),",
+            "  // Vue won't re-render this component (prop didn't change), so we must",
+            "  // reset the checkbox ourselves before emitting.",
+            "  el.checked = props.modelValue ?? false;",
+            "  emit('update:modelValue', newVal);",
+            "}",
+            "</script>",
+            "",
+            "<template>",
+            "  <!-- The row carries the explanation of a dimmed toggle; the LABEL (switch",
+            "       + text) dims, the \"?\" beside it never does: an ancestor's opacity would",
+            "       reach it, and help stays readable while the toggle is dimmed (design",
+            "       wave D1 live look). -->",
+            "  <span class=\"toggleRow\" :title=\"explainActive ? explainReason : undefined\"",
+            "        :tabindex=\"explainActive ? 0 : undefined\" :role=\"explainActive ? 'button' : undefined\"",
+            "        :aria-label=\"explainActive ? explainLabel : undefined\" @click=\"explain\" @keydown=\"explainKey\">",
+            "    <label>",
+            "      <input v-bind=\"$attrs\" :data-control=\"gate\" type=\"checkbox\" class=\"toggle\"",
+            "        :checked=\"modelValue ?? false\"",
+            "        @change=\"onChange\"",
+            "        :disabled=\"isDisabled\">",
+            "      {{ label }}",
+            "    </label><HelpIcon v-if=\"help\" :label=\"label\">{{ help }}</HelpIcon>",
+            "  </span>",
+            "</template>"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/gateExplain.ts",
+      "blob": "cfa2d2756cb70da32c8c93d9bcdf36ce17490cb8",
+      "sha256": "c0c12db4dd332a7cc6cf1a3b200ce53e4072f3524a200aee0ce10a8454a98462",
+      "excerpts": [
+        {
+          "start": 87,
+          "end": 101,
+          "lines": [
+            "}): GateExplain {",
+            "  const reasons = usePermissionReasons();",
+            "  const scope = inject(GATE_SCOPE_KEY, null);",
+            "  const scopeReason = () => scope?.value ?? null;",
+            "  const reason = computed(() => controlReason(opts.reason?.() ?? reasons.value[opts.gate()], scopeReason()));",
+            "  const active = computed(() => (opts.disabled() || scopeReason() != null) && !!reason.value);",
+            "  const label = computed(() => (reason.value ? `Why is this unavailable? ${reason.value}` : undefined));",
+            "  function explain(at?: Event | HTMLElement | null) { if (active.value) explainAt(at, reason.value); }",
+            "  function onKeydown(e: KeyboardEvent) { if (active.value) explainKeydown(e, () => explain(e)); }",
+            "  return { reason, active, label, explain, onKeydown };",
+            "}"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/FloatingOverlays.vue",
+      "blob": "f344a47c2b30f6520efd19924debafb71f44c76b",
+      "sha256": "9706d337627f55027b97aaa2ee356cbacedafc66009d28621513cac8a73f2db7",
+      "excerpts": [
+        {
+          "start": 58,
+          "end": 81,
+          "lines": [
+            "// The hint belongs to a place on the screen and to the touch that asked for",
+            "// it: it closes when the page scrolls under it (capture — any scroll",
+            "// container) and on the NEXT pointer or key anywhere (operator, D1 live",
+            "// look: \"must vanish when I click anywhere else — never linger over",
+            "// buttons\"). Capture phase: the window sees the press before its target, so",
+            "// a press that asks again (a dimmed input explains on pointerdown, a dimmed",
+            "// button on click, a key on its wrapper) closes the old hint first and",
+            "// shows its own.",
+            "function hideOnInteraction() { if (btnHint.text) hideBtnHint(); }",
+            "function onScroll() {",
+            "  if (!btnHint.text) return;",
+            "  if (performance.now() - shownAt < OWN_REVEAL_MS) requestAnimationFrame(placeHint);",
+            "  else hideBtnHint();",
+            "}",
+            "onMounted(() => {",
+            "  window.addEventListener(\"scroll\", onScroll, true);",
+            "  window.addEventListener(\"pointerdown\", hideOnInteraction, true);",
+            "  window.addEventListener(\"keydown\", hideOnInteraction, true);",
+            "  window.addEventListener(\"resize\", placeHint);",
+            "});",
+            "onBeforeUnmount(() => {",
+            "  window.removeEventListener(\"scroll\", onScroll, true);",
+            "  window.removeEventListener(\"pointerdown\", hideOnInteraction, true);",
+            "  window.removeEventListener(\"keydown\", hideOnInteraction, true);"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/e2e/devices.spec.ts",
+      "blob": "ff9f5d7ebdb6cb49fac865b8c19474db00fe098c",
+      "sha256": "ed801f582ea0ff7bbe0091d5da8aed43985ecbb10e091db18d5b2a0e3631d44a",
+      "excerpts": [
+        {
+          "start": 279,
+          "end": 366,
+          "lines": [
+            "// Codex R628 MT-I103: the state stays `unbound` across the connection's end",
+            "// — a control kept MOUNTED across it explains with the reason of now, not",
+            "// the one it first read. The Macros tab's cells read the reason through a",
+            "// COMPUTED (MacrosPanel `deviceBlock`): the reader a non-reactive flag left",
+            "// stale (a template expression re-renders on the drop anyway).",
+            "test(\"a control kept across the connection's end: Device not bound, then Not connected yet\", async ({ page }) => {",
+            "  const folder = new Folder();",
+            "  await serve(page, folder);",
+            "  await ready(page, { macroBar: { bar: [\"park\"] } }, { id: null, name: \"\" });   // connected, its own view names no profile",
+            "  await page.locator(\".sidePane\").getByRole(\"tab\", { name: \"Macros\", exact: true }).click();",
+            "  const park = page.locator('[data-macro-row=\"park\"]');",
+            "  await expect(park.getByRole(\"checkbox\")).toBeDisabled();",
+            "  // the control's explanation: its accessible name and the hint a press shows",
+            "  const why = park.getByRole(\"button\").filter({ has: page.getByRole(\"checkbox\") });",
+            "  await expect(why).toHaveAttribute(\"aria-label\", `Why is this unavailable? ${NOT_BOUND_REASON}`);",
+            "  await why.click();                                             // a press ON the switch (no label beside it)",
+            "  await expect(page.locator(\"[data-btn-hint]\")).toHaveText(NOT_BOUND_REASON);",
+            "  // the connection ends and stays down: the same control, the reason of now",
+            "  await ctl({ op: \"refuseWs\", on: true });",
+            "  await ctl({ op: \"shutdownClose\" });",
+            "  await expect(why).toHaveAttribute(\"aria-label\", \"Why is this unavailable? Not connected yet\");",
+            "  await why.click();",
+            "  await expect(page.locator(\"[data-btn-hint]\")).toHaveText(\"Not connected yet\");",
+            "  await ctl({ op: \"refuseWs\", on: false });",
+            "});",
+            "",
+            "// Fable after R628: a press ON a greyed switch with no label beside it — the",
+            "// macro cell's On bar, this device's own simulation switch — explains it, by",
+            "// mouse and by touch. The press lands on the disabled input itself, which",
+            "// takes no click; the row around it carries the explanation.",
+            "test.describe(\"a press on a greyed switch without a label explains it\", () => {",
+            "  test.use({ hasTouch: true });",
+            "  for (const how of [\"mouse\", \"touch\"] as const) {",
+            "    test(`${how}: the macro cell and this device's own switch`, async ({ page }) => {",
+            "      const folder = new Folder();",
+            "      await serve(page, folder);",
+            "      await ready(page, { macroBar: { bar: [\"park\"] } }, undefined, { unsaved: true });",
+            "      const press = async (target: ReturnType<Page[\"locator\"]>) => {",
+            "        const b = (await target.boundingBox())!;",
+            "        const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };",
+            "        if (how === \"mouse\") { await page.mouse.click(p.x, p.y); return; }",
+            "        const cdp = await page.context().newCDPSession(page);",
+            "        await cdp.send(\"Input.dispatchTouchEvent\", { type: \"touchStart\", touchPoints: [{ ...p, id: 1 }] });",
+            "        await cdp.send(\"Input.dispatchTouchEvent\", { type: \"touchEnd\", touchPoints: [] });",
+            "      };",
+            "      await page.locator(\".sidePane\").getByRole(\"tab\", { name: \"Macros\", exact: true }).click();",
+            "      const cell = page.locator('[data-macro-row=\"park\"]').getByRole(\"checkbox\");",
+            "      await expect(cell).toBeDisabled();",
+            "      await press(cell);",
+            "      await expect(page.locator(\"[data-btn-hint]\"), \"the macro cell\").toHaveText(SAVE_REASON);",
+            "      const settings = await openDevices(page);",
+            "      const sim = own(settings).getByRole(\"checkbox\");",
+            "      await expect(sim).toBeDisabled();",
+            "      await press(sim);",
+            "      await expect(page.locator(\"[data-btn-hint]\"), \"this device's own switch\").toHaveText(SAVE_REASON);",
+            "    });",
+            "  }",
+            "});",
+            "",
+            "// Fable after Codex R629: EVERY control M8 greys explains a mouse press at its",
+            "// centre — the sweep found two silent kinds: a toggle's switch (a disabled",
+            "// input takes no click: style.css passes it to the label) and a colour field",
+            "// (MachineColor had no explanation: pointerdown, like MachineRadio). Display",
+            "// and 3D Viewer, every visible disabled control inside a local Gate.",
+            "test(\"unsaved: a mouse press on every greyed control in Display and 3D Viewer shows its reason\", async ({ page }) => {",
+            "  test.setTimeout(120_000);",
+            "  await ready(page, undefined, undefined, { unsaved: true });",
+            "  const rows: { tab: string; what: string; hint: string | null }[] = [];",
+            "  for (const tab of [\"Display\", \"3D Viewer\"]) {",
+            "    const settings = await openSettings(page, tab);",
+            "    const els = settings.locator(\"fieldset[data-gate-local] :disabled:not(fieldset)\");",
+            "    const n = await els.count();",
+            "    for (let i = 0; i < n; i++) {",
+            "      const el = els.nth(i);",
+            "      if (!(await el.isVisible())) continue;",
+            "      await el.scrollIntoViewIfNeeded();",
+            "      const b = (await el.boundingBox())!;",
+            "      const what = await el.evaluate(e => `${e.tagName.toLowerCase()}:${(e as HTMLInputElement).type ?? \"\"} ${(e.getAttribute(\"aria-label\") ?? e.closest(\"label\")?.textContent ?? e.textContent ?? \"\").trim().slice(0, 40)}`);",
+            "      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);",
+            "      const hint = page.locator(\"[data-btn-hint]\");",
+            "      const shown = await hint.waitFor({ state: \"visible\", timeout: 1500 }).then(() => true, () => false);",
+            "      rows.push({ tab, what, hint: shown ? ((await hint.textContent()) ?? \"\").trim() : null });",
+            "    }",
+            "  }",
+            "  expect(rows.length, \"the sweep pressed the greyed controls\").toBeGreaterThan(40);",
+            "  expect(rows.filter(r => r.hint !== SAVE_REASON), \"every greyed control explains a press\").toEqual([]);",
+            "});",
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/controlInventory.ts",
+      "blob": "4cca7aa214a1d67e1d69976280ef9b9307690736",
+      "sha256": "bd09270caee821ff6d81bc9b92067bc7c532c1d6496c476695787748f0d2267a",
+      "excerpts": [
+        {
+          "start": 244,
+          "end": 251,
+          "lines": [
+            "  \"MachineChoice.vue|button|@click=activate\":",
+            "    [\"internal\", \"the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one\"],",
+            "  // ── MachineColor.vue ──",
+            "  \"MachineColor.vue|input|@pointerdown=explain v-model=model :disabled=isDisabled\":",
+            "    [\"internal\", \"the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one\"],",
+            "  // ── MachineInput.vue ──",
+            "  \"MachineInput.vue|input|@click=onTextClick @focus=onTextFocus @focusout=onTextFocusOut @input=onNativeInput @pointerdown=explain :disabled=isDisabled\":",
+            "    [\"internal\", \"the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one\"],"
+          ]
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "docs/reviews/maschinentag.m8-press.round-gate.json",
+      "sha256": "f0cf0398a535979b70beb8caab78dca2bf647a24c0b1a0d73db3685effeb0fad"
+    },
+    {
+      "path": "docs/reviews/maschinentag.m8-press.checks.txt",
+      "sha256": "3d0e0bddb25b8b3641199f39c416bfee20d7716d305e741e66a23760ed30865e"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r630.codex-browser.json",
+      "sha256": "300ab0a889d93265df5053d4a9e98fd5671af0cd5dd6ae4d54f2bf62f8da03cc"
+    }
+  ],
+  "submitted_gate": {
+    "kind": "round",
+    "base": "831cb48a0fd27fedcbe3c0ec17e46161fa7b696a",
+    "head": "eee16342be12fe71a8e7ac311d4cbab94bdff952",
+    "uncommitted": 0,
+    "verdict": "PASS",
+    "pending": [
+      {
+        "check": "macro-live",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/MacrosPanel.vue"
+        ]
+      },
+      {
+        "check": "perf-matrix",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py",
+          "lcnc-gateway/ws_fanout.py"
+        ]
+      },
+      {
+        "check": "probe-live",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-webui/src/ProbePanel.vue"
+        ]
+      },
+      {
+        "check": "twp-buttons",
+        "status": "pending: a live check, run before main",
+        "paths": [
+          "lcnc-gateway/gateway.py"
+        ]
+      }
+    ]
+  },
+  "submitted_checks": [
+    {
+      "name": "selection-guards",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "lint",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "build",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "unit-light",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 3795,
+      "passed": 3795,
+      "failed": 0
+    },
+    {
+      "name": "backend",
+      "status": "PASS",
+      "exit": 0
+    },
+    {
+      "name": "ports-free",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-full",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 1339,
+      "passed": 1339,
+      "failed": 0
+    },
+    {
+      "name": "browser-executed",
+      "status": "PASS",
+      "tests": 1339
+    },
+    {
+      "name": "browser-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "browser-replay",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-fetch",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-static",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-set",
+      "status": "PASS",
+      "tests": 107
+    },
+    {
+      "name": "firefox-core",
+      "status": "PASS",
+      "exit": 0,
+      "tests": 107,
+      "passed": 107,
+      "failed": 0
+    },
+    {
+      "name": "firefox-executed",
+      "status": "PASS",
+      "tests": 107
+    },
+    {
+      "name": "firefox-workers",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-unload-guard",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-browser",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-graphics",
+      "status": "PASS"
+    },
+    {
+      "name": "firefox-replay",
+      "status": "PASS"
+    }
+  ],
+  "own_checks": {
+    "build": "PASS",
+    "chromium_targeted_tests": 5,
+    "passed": 5,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "heavy_lock_taken": true,
+    "vm_or_machine_access": false
+  },
+  "conclusion": "Visible hint path now exercised on actual controls: disabled toggle forwards the press to its label; MachineColor uses the shared pointerdown explanation; disabled gates remain intact. No new finding."
+}

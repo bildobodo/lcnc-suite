@@ -1,0 +1,220 @@
+{
+  "head": "eee16342be12fe71a8e7ac311d4cbab94bdff952",
+  "directory": "/tmp/codex-r630-9rue4gyo/lcnc-webui",
+  "heavy_lock": "scripts/test_support/heavy_lock.py --who codex-r630-browser --wait 0",
+  "source": "git archive at the reviewed head: lcnc-webui, test-fixtures, scripts/inventory, scripts/test_fixtures; no product or test body edited",
+  "configuration": "import { defineConfig } from '@playwright/test';\nimport base from './playwright.config';\nexport default defineConfig({ ...base,\n workers: 1, retries: 0,\n reporter: [['list'], ['json', { outputFile: 'r630-browser-report.json' }]],\n projects: [{ name: 'e2e', use: { browserName: 'chromium' } }],\n webServer: { command: 'node node_modules/vite/bin/vite.js preview --port 4173 --strictPort', url: 'http://localhost:4173', reuseExistingServer: false, timeout: 60000 }\n});\n",
+  "build": {
+    "command": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "exit": 0,
+    "seconds": 15.586,
+    "output": "\n> lcnc-webui@0.0.0 build\n> vue-tsc -b && vite build\n\nvite v7.3.5 building client environment for production...\ntransforming...\n✓ 2176 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                                      0.59 kB │ gzip:   0.33 kB\ndist/static/wsWorker-IBrYDwtD.js                     5.06 kB\ndist/static/previewWorker-DZMwxwFk.js               32.99 kB\ndist/static/partFrameWorker-xK0qWczC.js             45.60 kB\ndist/static/machineNormalsWorker-DL0aYzwZ.js        74.14 kB\ndist/static/edgeWorker-eka59H6v.js                  83.09 kB\ndist/static/JetBrainsMono-Regular-BQaDgvhP.woff2    92.16 kB\ndist/static/JetBrainsMono-SemiBold-BM8Dc2t-.woff2   94.47 kB\ndist/static/reachWorker-DyxK9g4-.js                108.18 kB\ndist/static/Inter-Regular-L-twW0ba.woff            196.25 kB\ndist/static/collisionWorker-DaNZxsoG.js            215.23 kB\ndist/static/InterVariable-DiVDrmQJ.woff2           352.24 kB\ndist/static/ToolPreview-C-Tp1wxu.css                 0.09 kB │ gzip:   0.10 kB\ndist/static/ThreeViewer-D2ixFwEt.css                 8.45 kB │ gzip:   2.14 kB\ndist/static/index-CxJww6Wy.css                     103.94 kB │ gzip:  19.33 kB\ndist/static/gcodeCmLanguage-3ZO1yr3F.js              1.00 kB │ gzip:   0.51 kB\ndist/static/ToolPreview-Du5xhKNy.js                  2.23 kB │ gzip:   1.24 kB\ndist/static/toolGeometry-DaX6vffs.js                10.38 kB │ gzip:   3.93 kB\ndist/static/msgpack-BkQaaVuN.js                     13.97 kB │ gzip:   4.25 kB\ndist/static/index-BE60FhhY.js                       28.84 kB │ gzip:   9.54 kB\ndist/static/index-CX_61fY8.js                       48.96 kB │ gzip:  16.39 kB\ndist/static/index-tky6Dhx3.js                       50.88 kB │ gzip:  17.70 kB\ndist/static/index-o9DEOgyx.js                      200.76 kB │ gzip:  65.35 kB\ndist/static/ThreeViewer-7hd0qyfJ.js                307.70 kB │ gzip: 115.35 kB\ndist/static/index-DxF52Jaw.js                      816.63 kB │ gzip: 266.78 kB\ndist/static/three-BS1QG6VP.js                      881.97 kB │ gzip: 242.56 kB\n\n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n✓ built in 5.45s\n"
+  },
+  "browser": {
+    "command": [
+      "node",
+      "node_modules/@playwright/test/cli.js",
+      "test",
+      "--config",
+      "playwright.codex.config.ts",
+      "e2e/devices.spec.ts",
+      "--grep",
+      "a control kept|a press on a greyed|unsaved: a mouse press|this device switches",
+      "--workers=1",
+      "--retries=0"
+    ],
+    "exit": 0,
+    "seconds": 19.419,
+    "output": "[WebServer] (node:1833686) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)\n\nRunning 5 tests using 1 worker\n\n(node:1833733) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:1833733) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓  1 [e2e] › e2e/devices.spec.ts:69:1 › this device switches its own simulation without arm; it acts once the gateway holds it (2.3s)\n  ✓  2 [e2e] › e2e/devices.spec.ts:284:1 › a control kept across the connection's end: Device not bound, then Not connected yet (1.5s)\n  ✓  3 [e2e] › e2e/devices.spec.ts:312:5 › a press on a greyed switch without a label explains it › mouse: the macro cell and this device's own switch (1.9s)\n  ✓  4 [e2e] › e2e/devices.spec.ts:312:5 › a press on a greyed switch without a label explains it › touch: the macro cell and this device's own switch (2.0s)\n  ✓  5 [e2e] › e2e/devices.spec.ts:343:1 › unsaved: a mouse press on every greyed control in Display and 3D Viewer shows its reason (9.7s)\n\n  5 passed (19.1s)\n"
+  },
+  "stats": {
+    "startTime": "2026-12-09T14:47:02.466Z",
+    "duration": 19145.779,
+    "expected": 5,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "tests": [
+    {
+      "id": "441c969b5ac029ba9e26-37a1cd74c10e1e24f2c4",
+      "title": "this device switches its own simulation without arm; it acts once the gateway holds it",
+      "status": "expected",
+      "results": [
+        {
+          "status": "passed",
+          "duration": 2259,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "id": "441c969b5ac029ba9e26-c16c3061cc232747c089",
+      "title": "a control kept across the connection's end: Device not bound, then Not connected yet",
+      "status": "expected",
+      "results": [
+        {
+          "status": "passed",
+          "duration": 1475,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "id": "441c969b5ac029ba9e26-3bc3364cf93300c4b768",
+      "title": "unsaved: a mouse press on every greyed control in Display and 3D Viewer shows its reason",
+      "status": "expected",
+      "results": [
+        {
+          "status": "passed",
+          "duration": 9726,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "id": "441c969b5ac029ba9e26-c21f06e9ef934517ced9",
+      "title": "mouse: the macro cell and this device's own switch",
+      "status": "expected",
+      "results": [
+        {
+          "status": "passed",
+          "duration": 1893,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "id": "441c969b5ac029ba9e26-0937ab3c6aff47701fee",
+      "title": "touch: the macro cell and this device's own switch",
+      "status": "expected",
+      "results": [
+        {
+          "status": "passed",
+          "duration": 1994,
+          "errors": []
+        }
+      ]
+    }
+  ],
+  "commands_by_test": {
+    "441c969b5ac029ba9e26-37a1cd74c10e1e24f2c4": {
+      "title": "this device switches its own simulation without arm; it acts once the gateway holds it",
+      "commands": {
+        "hello": 1,
+        "tab_visibility": 1,
+        "get_tool_table": 1,
+        "heartbeat": 1,
+        "save_settings": 1
+      }
+    },
+    "441c969b5ac029ba9e26-c16c3061cc232747c089": {
+      "title": "a control kept across the connection's end: Device not bound, then Not connected yet",
+      "commands": {
+        "hello": 1,
+        "tab_visibility": 1,
+        "get_tool_table": 1,
+        "heartbeat": 1
+      }
+    },
+    "441c969b5ac029ba9e26-c21f06e9ef934517ced9": {
+      "title": "mouse: the macro cell and this device's own switch",
+      "commands": {
+        "hello": 1,
+        "tab_visibility": 1,
+        "get_tool_table": 1,
+        "heartbeat": 1
+      }
+    },
+    "441c969b5ac029ba9e26-0937ab3c6aff47701fee": {
+      "title": "touch: the macro cell and this device's own switch",
+      "commands": {
+        "hello": 1,
+        "tab_visibility": 1,
+        "get_tool_table": 1,
+        "heartbeat": 1
+      }
+    },
+    "441c969b5ac029ba9e26-3bc3364cf93300c4b768": {
+      "title": "unsaved: a mouse press on every greyed control in Display and 3D Viewer shows its reason",
+      "commands": {
+        "hello": 1,
+        "tab_visibility": 1,
+        "get_tool_table": 1,
+        "heartbeat": 9
+      }
+    }
+  },
+  "replays": [
+    {
+      "path": "/tmp/codex-r630-9rue4gyo/lcnc-webui/test-results/replay/1833652-1796827622462-da80a35d-b1b3-4a9f-b657-749b106b00fb.jsonl",
+      "sha256": "9f269dabbdfe9301f930dfec5a6c3f675b14f547fa905b357039989e171cfa4c"
+    }
+  ],
+  "setup_attempts": [
+    {
+      "reason": "Incomplete isolated export: missing root test-fixtures, then exported from the same head",
+      "results": [
+        {
+          "command": [
+            "npm",
+            "run",
+            "build"
+          ],
+          "exit": 2,
+          "seconds": 10.686,
+          "output": "\n> lcnc-webui@0.0.0 build\n> vue-tsc -b && vite build\n\nsrc/formToolGeometry.test.ts(3,22): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-contours.json' or its corresponding type declarations.\nsrc/formToolGeometry.test.ts(4,24): error TS2307: Cannot find module '../../test-fixtures/fusion-form-simulation/native-silhouette.json' or its corresponding type declarations.\nsrc/formToolGeometry.test.ts(5,30): error TS2307: Cannot find module '../../test-fixtures/fusion-form-simulation/tip-offset-plus10/native-silhouette.json' or its corresponding type declarations.\nsrc/formToolGeometry.test.ts(21,37): error TS7006: Parameter 'c' implicitly has an 'any' type.\nsrc/formToolGeometry.test.ts(22,65): error TS7006: Parameter 's' implicitly has an 'any' type.\nsrc/formToolGeometry.test.ts(164,74): error TS7006: Parameter 's' implicitly has an 'any' type.\nsrc/formToolGeometry.test.ts(178,48): error TS7006: Parameter 's' implicitly has an 'any' type.\nsrc/toolGeometry.test.ts(6,30): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-contours.json' or its corresponding type declarations.\nsrc/toolGeometry.test.ts(7,30): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-shoulders.json' or its corresponding type declarations.\nsrc/toolGeometry.test.ts(8,33): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-tapers-threads.json' or its corresponding type declarations.\nsrc/toolGeometry.test.ts(9,33): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-chamfers-slots.json' or its corresponding type declarations.\nsrc/toolGeometry.test.ts(10,29): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-specials.json' or its corresponding type declarations.\nsrc/toolGeometry.test.ts(11,30): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-followup.json' or its corresponding type declarations.\nsrc/toolGeometry.test.ts(12,25): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-form-offsets.json' or its corresponding type declarations.\nsrc/toolGeometry.test.ts(148,39): error TS7006: Parameter 'move' implicitly has an 'any' type.\nsrc/toolGeometry.test.ts(148,45): error TS7006: Parameter 'i' implicitly has an 'any' type.\nsrc/toolHolder.test.ts(7,22): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-holders.json' or its corresponding type declarations.\nsrc/toolHolder.test.ts(101,44): error TS7006: Parameter 'c' implicitly has an 'any' type.\nsrc/toolPreviewNotice.test.ts(5,24): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-unverified.json' or its corresponding type declarations.\nsrc/toolPreviewNotice.test.ts(6,22): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-followup.json' or its corresponding type declarations.\nsrc/toolPreviewNotice.test.ts(7,24): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-followup-simulation/native-silhouettes.json' or its corresponding type declarations.\nsrc/toolPreviewNotice.test.ts(22,29): error TS7006: Parameter 'fixture' implicitly has an 'any' type.\nsrc/toolPreviewNotice.test.ts(22,38): error TS7006: Parameter 'i' implicitly has an 'any' type.\nsrc/toolPreviewNotice.test.ts(47,51): error TS7006: Parameter 'c' implicitly has an 'any' type.\nsrc/toolSimulationGeometry.test.ts(8,31): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-simulation/native-silhouettes.json' or its corresponding type declarations.\nsrc/toolSimulationGeometry.test.ts(9,31): error TS2307: Cannot find module '../../test-fixtures/fusion-tool-followup-simulation/native-silhouettes.json' or its corresponding type declarations.\nsrc/toolSimulationGeometry.test.ts(12,34): error TS7006: Parameter 'c' implicitly has an 'any' type.\nsrc/toolSimulationGeometry.test.ts(13,34): error TS7006: Parameter 'c' implicitly has an 'any' type.\n"
+        }
+      ]
+    },
+    {
+      "reason": "Temporary Playwright config merged the base webServer; replaced it to use an explicit local Vite executable",
+      "results": [
+        {
+          "command": [
+            "node",
+            "node_modules/@playwright/test/cli.js",
+            "test",
+            "--config",
+            "playwright.codex.config.ts",
+            "e2e/devices.spec.ts",
+            "--grep",
+            "a control kept|a press on a greyed|unsaved: a mouse press|this device switches",
+            "--workers=1",
+            "--retries=0"
+          ],
+          "exit": 1,
+          "seconds": 1.019,
+          "output": "[WebServer] /bin/sh: 1: vite: not found\nError: Process from config.webServer was not able to start. Exit code: 127\n\n"
+        }
+      ]
+    },
+    {
+      "reason": "Browser replay fixture needed scripts/inventory and scripts/test_fixtures; exported both from the same head",
+      "results": [
+        {
+          "command": [
+            "node",
+            "node_modules/@playwright/test/cli.js",
+            "test",
+            "--config",
+            "playwright.codex.config.ts",
+            "e2e/devices.spec.ts",
+            "--grep",
+            "a control kept|a press on a greyed|unsaved: a mouse press|this device switches",
+            "--workers=1",
+            "--retries=0"
+          ],
+          "exit": 1,
+          "seconds": 1.843,
+          "output": "[WebServer] (node:1832745) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)\nError: ENOENT: no such file or directory, open '/tmp/codex-r630-9rue4gyo/scripts/inventory/atoms.py.json'\n\n   at routeProjection.ts:14\n\n  12 |\n  13 | interface Atom { id: string }\n> 14 | const atoms = JSON.parse(readFileSync(new URL(\"../../scripts/inventory/atoms.py.json\", import.meta.url), \"utf8\")) as\n     |                          ^\n  15 |   { adapters: { http: { atoms: Atom[] }; sections: { atoms: Atom[] } } };\n  16 |\n  17 | /** The gateway's routes, method + template (`PUT /settings/{section}`). */\n    at /tmp/codex-r630-9rue4gyo/lcnc-webui/e2e/routeProjection.ts:14:26\nError: No tests found.\nMake sure that arguments are regular expressions matching test files.\nYou may need to escape symbols like \"$\" or \"*\" and quote the arguments.\n\n"
+        }
+      ]
+    }
+  ],
+  "limits": "Own Chromium run only. Pure mock gateway and local Vite preview under the heavy lock; no VM or machine access. Not a merge gate."
+}

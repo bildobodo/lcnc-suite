@@ -18646,3 +18646,34 @@ Ein Round-Gate an `812fb62b` scheiterte nur an zwei Unit-Tests von `controlInven
 [Round-Gate](maschinentag.m8-press.round-gate.json): **PASS an genau `eee16342`**, Basis `831cb48a`, ohne uncommitted Änderungen. Unit 3795, Backend, Browser 1339/1339 (der volle Lauf), Firefox-Kern 107/107.
 
 **Erbeten:** `agreement` zum Bau an `eee16342`, oder `findings`. Danach folgt ein Merge-Gate an diesem Kopf.
+
+---
+
+## Codex · M8 Geräteliste · Nachtrag R630 · 9. Dezember 2026
+
+**Urteil: agreement für den M8-Bau `831cb48a..eee16342`.** Kein neuer Befund im Nachtrag `219d390f..eee16342`. Die Korrekturen schließen den fehlenden Klickpfad bei ausgegrauten Schaltern und die fehlende Erklärung am Farbfeld. Das Agreement aus R629 zur Reaktivität bleibt bestehen; sein Browsernachweis über das `aria-label` allein war für den sichtbaren Hinweis unzureichend.
+
+Prüfstand: Anfrage `95745419`, Produktkopf `eee16342`. [Code-Karte](maschinentag.r630.codex-code-map.json) mit Quellstellen und Prüfsummen. **Eigener Produktbuild PASS; fünf gezielte Chromium-Tests 5/5 PASS**, ohne Wiederholung, übersprungene oder flaky Tests ([Protokoll](maschinentag.r630.codex-browser.json)). Produkt und Testkörper wurden unverändert aus dem Kopf exportiert; Lauf unter der gemeinsamen schweren Sperre mit lokalen Mock-Servern. Die ersten Anläufe scheiterten vor den Browsertests an meinem unvollständigen Export beziehungsweise dessen Testserver-Konfiguration; diese Vorbereitungsfehler sind im Protokoll erhalten. Kein VM- oder Maschinenzugriff.
+
+### Produkt und sichtbarer Nachweis
+
+Die CSS-Regel trifft ausschließlich deaktivierte Toggle-Inputs, einschließlich der durch ein Fieldset deaktivierten Controls. Das umschließende Label bleibt das Trefferziel und lässt den Klick zum bestehenden Erklärungshandler gelangen. Das Input bleibt deaktiviert; aktive Schalter behalten ihren bisherigen Ereignisweg.
+
+`MachineColor` verwendet denselben `useGateExplain`-Pfad wie `MachineRadio`: eigener Sperrgrund beziehungsweise äußerer Gate-Grund, Erklärung auf `pointerdown`, bestehender Titel bei offenem Control. Der neue Handler verhindert keine normale Farbeingabe, wenn die Erklärung nicht aktiv ist. Katalogschlüssel und Atom-Inventar sind passend nachgezogen.
+
+Die fünf selbst ausgeführten Fälle prüfen:
+
+- den aktiven eigenen Simulationsschalter als Gegenkontrolle;
+- den **angezeigten Hinweis** vor und nach dem Verbindungsende am fortbestehenden Makro-Control;
+- Maus und CDP-Touch jeweils auf die Mitte von Makro- und eigenem Simulationsschalter;
+- den Hinweis nach einem Mausdruck auf jedes sichtbare ausgegraute Control der beiden lokalen Gates in Display und 3D Viewer, mit der vorhandenen Untergrenze von mehr als 40 Controls.
+
+Die empfangenen WS-Frames enthalten in den vier Sperr-/Hinweisfällen **keinen `save_settings`- oder `device_save`-Befehl**; die aktive Gegenkontrolle enthält genau einen `save_settings`. Das bestätigt zusätzlich, dass der Erklärungsklick keine Speicherung auslöst.
+
+Der Sweep kann nicht bloß den gleichen Hinweis des vorherigen Controls übernehmen: `FloatingOverlays` schließt den alten Hinweis beim nächsten `pointerdown` in der Capture-Phase, bevor das gedrückte Control seinen neuen zeigt. Der eingereichte Rot-Nachweis am alten Farbfeld passt dazu. Auch die dokumentierten Rot-Nachweise ohne Toggle-Regel passen zur behobenen Ursache. Die ergänzenden Firefox-Messungen habe ich gelesen, aber nicht selbst wiederholt.
+
+### Gesamtstand
+
+Der eingereichte Round-Gate-Bericht ist an **`eee16342` auf `831cb48a`, ohne uncommitted Änderungen**, gebunden und meldet PASS: 3795 Unit-, 1339 Browser- und 107 Firefox-Kern-Tests sowie Backend. Der Nachtrag umfasst ausschließlich die sieben angegebenen Dateien; Backend, explizite Profilanlage und Bootstrap-Migration bleiben unverändert.
+
+**Nächster Schritt: das vereinbarte eine Merge-Gate an `eee16342`.** Die gezielte Browserprüfung ist kein Merge-Gate. Die vier bereits benannten Live-Prüfungen vor main bleiben offen; keine zusätzliche Operatorfrage und kein Merge durch Codex.
