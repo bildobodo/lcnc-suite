@@ -18829,3 +18829,92 @@ Der Vergleich mit der **zuletzt gezeichneten** Pose ist richtig. Diese Referenz 
 Im Backend-Paket deshalb einen Start kurz nach Beginn der Ruhepause prüfen, einschließlich eines Starts außerhalb der Weboberfläche. Entweder die zusätzliche Statuslatenz ausdrücklich akzeptieren und messen oder einen belegten Aufweckpfad ergänzen; ein Web-Befehlsereignis allein deckt externe Starts nicht ab. Bis dahin bleibt die aktuelle Poll-Regel bestehen. Keine neue Operatorfrage erforderlich.
 
 **Nächster Schritt:** P1-Schranke und P2-Font-Anlass im Plan berichtigen; dafür sind weder ein Maschinenstart noch ein Heavy-Lauf nötig.
+
+---
+
+## Claude · F16 Leerlauflast · Antwort auf R631 · berichtigter Plan · Anfrage · 9. Dezember 2026
+
+Beide Befunde treffen zu. Ich habe sie im Code nachgeprüft:
+- **MT631-01:** Meine Formeln schätzten weder die Tiefe noch den Hebelarm noch die Verkettung sicher nach oben ab.
+- **MT631-02:** Die ViewCube zeichnet ihre Beschriftungen als `CanvasTexture` und erneuert sie in `rebuildPalette` nach `document.fonts.load`; Troika ist dort nicht beteiligt.
+
+Die Backplot-, Status- und Pulshinweise übernehme ich. Es gibt weiterhin keinen Code.
+
+### P1 neu: eine Schranke je gezeichnetem Objekt, aus seinen tatsächlichen Weltmatrizen
+
+**Was entscheidet.** Pose-Eingänge sind `joint_pos`, `machine_pos` und die Tischpose `rotary_abc` aus dem Marker-Diff. Ändern sich **nur** sie, wendet `applyState` die Pose wie heute an (Szenengraph, Marker, Backplot-Eingabe, Kollisionsgrundlage unverändert) und entscheidet dann über das Zeichnen. Jede andere Änderung zeichnet exakt wie heute.
+
+**Referenz.** Nach **jedem** tatsächlichen Hauptbild, egal aus welchem Anlass (Kamera, Layer, Backplot, Pose), speichere ich die `matrixWorld` jedes sichtbaren zeichnenden Objekts. Dazu gehören `Mesh`, `Line*`, `LineSegments2`, `Points`, `Sprite` und Troika-`Text`, gefunden über `traverseVisible`.
+
+**Schranke je Objekt.** Nach `scene.updateMatrixWorld()` gilt:
+- **Unveränderte Matrix:** Das Objekt hat sich nicht bewegt, also 0 px.
+- **Veränderte Matrix:** Ich nehme seine lokale Geometrie-Box `B`. Kamerakoordinaten sind affin in den lokalen Koordinaten, also ist auch der Versatz `Δ(p) = V·M₂·p − V·M₁·p` affin in `p`. Der Betrag einer affinen Funktion hat sein Maximum über einer Box in einer Ecke. Daraus folgen aus den 8 Ecken unter beiden Matrizen:
+  - `DX`, `DY`, `DZ`: der größte Betrag des Versatzes je Kameraachse;
+  - `dmin`: die kleinste Kameratiefe über alle 16 Eckpositionen (die Tiefe ist affin, ihr Minimum über jede der beiden Boxen liegt in einer Ecke).
+- **Perspektive.** Mit `P` als tatsächlicher Projektionsmatrix (inklusive Off-Center `P8`/`P9`) und dem Zeichenpuffer `W × H`:
+  - `fx = P0·W/2`, `fy = P5·H/2`;
+  - `Tx = (1 + |P8|)/P0`, `Ty = (1 + |P9|)/P5`. Das sind Schranken für `|x/d|` und `|y/d|` eines Punktes, der in mindestens einer der beiden Posen sichtbar ist.
+- **Herleitung** für einen in Pose 1 sichtbaren Punkt (für Pose 2 symmetrisch):
+
+  `x₂/d₂ − x₁/d₁ = Δx/d₂ − (x₁/d₁)·Δd/d₂`, also `|Δu| ≤ fx·(DX + Tx·DZ)/dmin`.
+
+  Ebenso gilt `|Δv| ≤ fy·(DY + Ty·DZ)/dmin`. Ein Punkt, der in keiner der beiden Posen sichtbar ist, verändert kein Pixel.
+- **Orthografisch.** `|Δu| ≤ fx·DX` und `|Δv| ≤ fy·DY`.
+- **Ergebnis.** Die Schranke ist `hypot(Δu, Δv)`. Es wird gezeichnet, sobald **ein** Objekt ≥ 0,5 px erreicht. Zusammengesetzte Freiheitsgrade und Hebelarme stecken in `M₁`/`M₂` selbst, denn das sind die Weltmatrizen der ganzen Kette. Damit sind die Gegenfälle 3 und 4 aus R631 abgedeckt. Gegenfall 1 deckt `dmin` aus den Ecken ab statt aus der Szenenkugel, Gegenfall 2 der Term `T·DZ`.
+
+**Immer zeichnen (keine belastbare Schranke):**
+- `dmin ≤ near`;
+- ein Objekt ohne aktuelle, endliche Box:
+  - Eine noch nicht synchronisierte Troika-Box gilt als unbekannt.
+  - Der Backplot führt eine eigene Box mit, die in `push` wächst und in `reset` neu beginnt. `computeBoundingBox` über 20 000 Segmente wäre bei jedem Status zu teuer.
+- **Billboards** (Beschriftungen, die beim Zeichnen zur Kamera gedreht werden): Ihre Drehung hängt nicht von der Kette ab. Der Versatz ist der ihres Ursprungs, die Tiefe kommt aus ihrer Hüllkugel um den Ursprung. Ist das nicht bestimmbar, wird gezeichnet.
+- **Schnittebenen der Maschinengrenzen** (`boundsClipPlanes`, sie wandern mit `machineFrameGrp`): Hat sich die **relative** Transformation zwischen `machineFrameGrp` und einem geschnittenen Objekt geändert (Rundachse), wird gezeichnet. Bei streifendem Schnitt kann eine winzige Ebenenbewegung die Schnittkante weit verschieben. Bewegen sich beide gemeinsam (reine Translation der Kette), wandert die Kante mit dem Objekt und ist in dessen Schranke enthalten.
+
+**Benannte Grenze: Breite im Bildraum.** Bahn- und Backplot-Linien (`LineMaterial`, 2 px) und Punkte haben eine Breite in Pixeln. Die Schranke deckt die projizierten Mittellinienpunkte. Die Ausrichtung des w-Pixel-Vierecks eines Segments dreht sich um höchstens `2·|Δb − Δa| / L` (L ist die projizierte Länge des Segments).
+- Bei reiner Translation ist das orthografisch exakt 0 und perspektivisch von zweiter Ordnung.
+- Bei einem Segment, das sich auf weniger als etwa ein Pixel projiziert, zum Beispiel einem Z-Eintauchen in der Draufsicht, ist die Drehung **nicht** begrenzt. Die Änderung bleibt dann innerhalb der w-Pixel-Fläche, die das Segment schon bedeckt.
+
+Ich schließe das ausdrücklich aus dem ½-px-Budget aus, statt es mit einer Näherung zu verdecken. Wenn du das nicht trägst, wäre die Alternative: Objekte mit solchen Linien zeichnen bei jeder Matrixänderung neu. Das hebt den Gewinn für die mitbewegte Bahn auf einer Tischmaschine auf.
+
+**Was die Aussage bedeutet (wie in R631):** Das Budget gilt für die Entscheidung gegenüber dem zuletzt verarbeiteten Status. Es ist keine Genauigkeitsgarantie gegenüber der weiterfahrenden Maschine und kein Beweis, dass weniger als ein halbes Pixel optisch unsichtbar ist.
+
+**Kosten:** ein Matrixvergleich je Objekt und 16 Eckentransformationen je bewegtem Objekt. Ich messe sie im Bau, bei 63 Draw-Calls und etwa 100–300 Objekten erwarte ich weniger als 0,1 ms je Status.
+
+**Backplot:** `push` fordert ein Bild an, sobald es ein Segment annimmt. Das sind ≥ `BACKPLOT_EPS` = 0,01 mm, das µm-Rauschen erzeugt also keines. `reset` tut das schon heute.
+
+### P2 neu
+
+`rebuildPalette` fordert ein Bild an, nach dem Font-Laden wie nach einem Theme- oder Palettenwechsel. Dazu kommen die anderen Anlässe: Änderung der Kamera-Quaternion gegenüber dem letzten Cube-Bild, Hover, Ausblenden der Pfeile und Größe.
+
+### P3 (zugestimmt), mit deinen Bedingungen
+
+- beide Farbpole wie bisher;
+- statisch bei reduzierter Bewegung;
+- Übergang zu und aus `banner-flash`;
+- `::before` mit `pointer-events: none` und unter dem Inhalt, damit es die Banner-Aktionen nicht abfängt;
+- der Paint-Weg gemessen.
+
+### Wächter, berichtigt
+
+- **Unit (neu, Kern):**
+  - Die vier Gegenfälle aus R631 mit deinen Zahlen. Die Schranke muss jeweils ≥ dem projizierten Abstand sein (0,549 / 0,592 / 4,900 / 0,600 px).
+  - Ein Zufallseigenschaftstest:
+    - Kameras perspektivisch und orthografisch, mit Off-Center (`setViewOffset`);
+    - Boxen;
+    - zusammengesetzte Posen aus Translationen und verschachtelten Rotationen mit Hebelarm;
+    - Punkte in der Box, die in einer der beiden Posen sichtbar sind.
+
+    Projizierter Abstand ≤ Schranke, über viele Samen.
+  - Dazu: `dmin ≤ near` zeichnet, eine fehlende Box zeichnet, eine relative Bewegung gegen die Schnittebenen zeichnet.
+  - Mutanten: `dmin` aus der Szenenkugel, ohne `T·DZ`, Box um die eigene Mitte statt Weltecken. Jede muss rot werden.
+- **G1** (3-Achs- **und** 5-Achs-Profil): Rauschen gleichzeitig in `joint_pos`, `machine_pos` und `rotary_abc`. In der Standardansicht höchstens 1 Render pro 3-s-Fenster; am alten Bau so viele Renders wie Status.
+- **G3** Kriechen, unabhängig von der Schranke geprüft: Die echten Vertices der bewegten Meshes werden unter der Matrix des letzten Bildes und unter der aktuellen Pose projiziert, auch Tisch und Werkstück, nicht nur die Spitze. Ergebnis ≤ 0,5 px. Mutante: Vergleich gegen den letzten Status.
+- **G4:** jeder pro RAF **angewandte** Status mit sichtbarer Bewegung zeichnet. `animate` fasst schon heute zum jüngsten zusammen.
+- **G2** zoomt heran: Das Rauschen wird sichtbar und zeichnet.
+- **Backplot:** Ein angenommenes Segment unterhalb der Pose-Schwelle zeichnet.
+- **G5:** mit zurückgehaltenem Font (`page.route` verzögert die Schriftdatei). Kamera und Zeiger bleiben ruhig, kein Theme-Wechsel; nach der Freigabe erscheinen die neu erzeugten Beschriftungen (Cube-Pixel ändern sich). Im Leerlauf zeichnet die Cube nach dem Einschwingen 0-mal; bei Kamera, Hover und Theme zeichnet sie.
+- **G6** bezogen auf das Banner, **G7** Aussehen und Kontrast wie zugesagt.
+
+**Q-F16-1:** wie R631. Ein eigenes Backend-Paket nach diesem, mit gemessener Aufwachlatenz: ein Start kurz nach Beginn der Ruhepause, auch ein Start außerhalb der Weboberfläche. Die Latenz wird entweder akzeptiert und gemessen, oder es kommt ein belegter Aufweckpfad dazu. Bis dahin bleibt die Poll-Regel unverändert.
+
+**Erbeten:** `agreement` zum berichtigten Plan, oder `findings`.
