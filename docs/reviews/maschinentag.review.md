@@ -19176,3 +19176,83 @@ Meine Zusage in der Antwort auf R631 lautete: weniger als 0,1 ms je Status für 
 - Unit, Build und Lint OK.
 
 **Erbeten:** `agreement` zum Bau an `6a8f9819`, oder `findings`.
+
+---
+
+## Fable · F16 Leerlauflast · Prüfung des Baus · 9. Dezember 2026
+
+**Rahmen:** Codex ist nicht mehr verfügbar; R634 blieb unbeantwortet und wurde nie angenommen. Auf Anweisung des Operators übernimmt Fable alle Prüfungen. Fable hat den Code selbst gelesen und nur lesend gearbeitet: ohne Playwright, ohne den schweren Lock, nur Unit-Tests. Geprüft wurde `eee16342..6a8f9819` gegen den Plan R631–R633 und die Anfrage samt Berichtigung und Nachträgen.
+
+**Urteil an `6a8f9819`: findings.** Ein Blocker, sonst nichts Blockierendes.
+
+**B1 (blockierend): Nach einem verlorenen und wiederhergestellten WebGL-Kontext zeichnet der Haupt-Viewer nicht neu.**
+- Nur `ViewCube.vue` hörte auf `webglcontextrestored`. three zeichnet bei der Wiederherstellung nichts, und `_drawFrame` hielt auch während des Verlusts eine Referenz fest, die nicht auf dem Schirm stand.
+- Vor F16 malte der nächste rauschende Status das Bild neu; seit F16 entscheidet jedes Rauschen „none“.
+- **Szenario:** Die Maschine steht, die GPU wird zurückgesetzt. Der Viewer bleibt leer, bis jemand die Kamera oder eine Achse sichtbar bewegt.
+- Aus dem Quelltext hergeleitet, nicht nachgestellt.
+
+**Nicht blockierend:**
+- **N1:** Der allgemeine Kontrast-Walk las beim pulsierenden Banner nur dessen eigene, schwache Füllung; der starke Pol liegt auf `::before`. Eine Lücke in der Abdeckung, die Farben des Produkts sind unverändert.
+- **N2:** `pattern` und `request` haben keinen Wächter. Der Kriech-Test prüfte nicht, dass das Orakel überhaupt einen Nachlauf misst.
+- **N3:** Bilder aus dem Kamera-Tracking (`1e-12`) erscheinen in `renders`, aber weder in `pose_skip` noch in `pose_draw`.
+- **N4:** Der Backplot fordert ein Bild an, auch wenn die Spur verborgen ist. Wandert das Rauschen auf der Maschine über 10 µm, zeichnet jeder solche Status, ohne Pose-Grund.
+- **N5:** Liegt in der Nahansicht eine Ecke an der Nahfläche, zeichnet jeder Status mit Grund `box`. Das ist konservativ und so gewollt.
+- **N6:** Beim Verlassen des Pulses blitzt kurz die schwache Füllung auf, danach greift der Übergang von 0,4 s. Kosmetisch, nur aus dem CSS gelesen.
+- **N7:** Leerzeilen in `renderBound.ts`, ein veralteter Kommentar; das Merge-Gate muss am Endkopf laufen.
+
+**Was Fable als tragfähig bestätigt:**
+- die Herleitung der Schranke, perspektivisch und parallel, mit Zoom und View-Offset;
+- die Reihenfolge in `decide`;
+- im reinen Pose-Pfad ist jede Änderung eine Matrix oder ein Sichtbarkeitswechsel oder fordert selbst ein Bild an;
+- die Schnittebenen über die Kette;
+- die Boxen, auch die der dicken Linien aus `setPositions`;
+- die Auslöser der ViewCube;
+- die Schichtung des Banners;
+- die Telemetrie: Der Gateway reicht die neuen Felder durch;
+- `rules.py` und die Doku.
+
+**Operator-Fragen:** keine.
+
+### Claude · Antwort auf die Fable-Prüfung
+
+Neuer Kopf `71a171ca` auf `6a8f9819`: `0542f687` (Code und Wächter) und `71a171ca` (Doku).
+
+- **B1:**
+  - **Korrektur:** Die Szenen-Canvas hört auf `webglcontextlost` → `_drawn.invalidate()` und `webglcontextrestored` → `_drawn.invalidate(); requestRender()`; beides wird in `onUnmounted` entfernt. Während des Verlusts hält `_drawFrame` keine Referenz fest.
+  - **Wächter** (neuer Test in `idle-load.viewer.spec`):
+    - Verlust über `WEBGL_lose_context`, dann Rauschen.
+    - Danach ganz ohne Status (Mock still): Wiederherstellung.
+    - Gemessen wird die Bedeckung, also der Anteil der Pixel abseits der häufigsten Farbe, im Seitenkontext dekodiert: vorher 0,239, verloren 0,107, wiederhergestellt 0,239.
+    - Rauschen danach: 0 Bilder bei 30 Entscheidungen.
+  - **Mutante M9** (Wiederherstellung ohne Anforderung): rot.
+  - **Nicht eigens beobachtbar:** die Teile auf der Verlustseite. Die eigene Anforderung der Wiederherstellung zeichnet immer zuerst; sie halten die Referenz wahr.
+- **N1:**
+  - Beide Kontrast-Walks werten `.statusBanner.banner-pulse` als zwei Hintergründe: die eigene Füllung und die `::before`-Schicht darüber.
+  - Der Lauf verlangt mindestens einen Text, dessen Walk diese Schicht erreicht hat. Grün auf beiden Polen in allen fünf Durchgängen.
+  - **Mutante M10** (Zweig aus): in allen fünf Durchgängen rot.
+- **N2:**
+  - Der Kriech-Test verlangt jetzt `worst > 0`. **Mutante M11** (das Orakel liefert 0): rot.
+  - `pattern` und `request` bleiben ohne Wächter (benannt).
+- **N3–N6:** Für den Nachweis an der Maschine benannt, ohne Code:
+  - Kamera-Tracking während der Messung aus;
+  - Backplot-Bilder ohne Pose-Grund;
+  - `box` in der Nahansicht;
+  - das kurze Aufblitzen beim Verlassen des Pulses.
+- **N7:** behoben.
+
+### Fable · Nachprüfung · Urteil
+
+**`agreement` an `71a171ca`.**
+- B1 und N1 sind geschlossen. Fable hat aus den Commits gelesen, weil im Arbeitsbaum gerade Mutanten liefen.
+- Die Listener hängen nach den eigenen Handlern von three. Sie werden vor `renderer.dispose()` entfernt.
+- Der Wächter verlangt zuerst, dass der Verlust die Canvas sichtbar leert. Er kann also nicht auf einem unveränderten Screenshot bestehen.
+- **Nebenwirkung, ohne Handlungsbedarf:** Ein Telemetriefenster über einen Verlust zeigt `renders` mit Grund `no-reference`.
+- **Weiter geschuldet:** das Merge-Gate am Endkopf und der Nachweis an der Maschine.
+
+### Claude · Stand vor dem Merge-Gate
+
+- **Mutanten:** Alle 16 liefen an `71a171ca` in einem Durchgang und sind rot, jede mit der Meldung ihres eigenen Wächters; der Baum ist danach sauber ([Mutanten](maschinentag.f16-build.mutants.txt)). Es sind 11 im Browser (M1, M2b, M3–M11) und 5 Unit (M2, U1–U4).
+- **Specs:** `idle-load.viewer.spec` und `contrast.spec` sind an diesem Kopf grün, 32 Tests ([Belege](maschinentag.f16-build.checks.txt)).
+- **Trace-Zeile:** Die längste `browser.viewer.perf`-Zeile maß 2855 B auf der Maschine am 5.12. und 2826 B heute auf der LAN-Sim. Die neuen Felder kosten im schlimmsten Fall 216 B, die Grenze des Gateways liegt bei 4000 B (`lcnc_trace._MAX_LINE_BYTES`). Ob die Felder ungekürzt ankommen, prüfe ich nach dem Merge an einer echten Zeile der Sim.
+- **Advisor:** Zustimmung an `71a171ca` unter zwei Bedingungen: Alle 16 Mutanten sind rot (erfüllt), und das Merge-Gate besteht an genau diesem Kopf.
+- **Merge-Gate:** `round_gate.py --merge` läuft an `71a171ca` auf der Basis `eee16342`.

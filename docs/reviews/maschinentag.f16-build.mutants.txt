@@ -1,3 +1,26 @@
+F16 mutants at 71a171ca (each undoes one part; its guard must be RED)
+M1 exact compare (the old viewer: every pose change draws): RED s-ta-eba7a--noise-and-real-motion-draw-e2e/test-failed-1.png |   1 failed | Error: decisions were made ({"draws":90,"skip":0,"cube":65,"why":{}})
+M2 no visible-set compare (MT632-01): RED × one object hidden and another shown in the same change: the count stands, the set does not — it draws 5ms
+M2b no visible-set compare: only the 'left the set' half: RED st-t-9c2a0-wn-the-next-frame-MT632-01--e2e/test-failed-1.png |   1 failed | Error: A 0.0099999°: the ghost goes in the next frame
+M3 reference = the last status, not the last draw: RED w-cr-490ba-half-a-pixel-vertex-oracle--e2e/test-failed-1.png |   1 failed | Error: the largest lag of a real vertex behind the drawn frame (px)
+M4 the decision prepares WITH the camera's upkeep: RED s-ta-eba7a--noise-and-real-motion-draw-e2e/test-failed-1.png |   1 failed | Error: decisions were made ({"draws":83,"skip":7,"cube":83,"why":{"camera":83}})
+M5 no chain compare (a rotary between planes and work bounded like the rest): RED s-ta-d5bcc-p-planes-and-the-work-draws-e2e/test-failed-1.png |   1 failed | Error: a rotary change draws by its chain ({"draws":0,"skip":20,"cube":0,"why":{}})
+M6 the cube's palette rebuild asks for no draw (MT631-02): RED iewC-b1e30-heme-and-its-font-each-draw-e2e/test-failed-1.png |   1 failed | Error: the cube draws its labels in the loaded face
+M7 the cube draws every frame (the old tick): RED   1 failed | Error: at rest the cube draws nothing
+M8 the banner pulses its background (the old animation): RED dle--70b02-frame-paint-at-rest-F16-P3--e2e/test-failed-1.png |   2 failed | Error: expect(received).toBe(expected) // Object.is equality / Error: main-frame paints in 3 s at rest
+U1 bound without the T·DZ term: RED × perspective, motion along the view direction too 3ms / × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 1ms
+U2 bound from the box CENTRE's move (no lever arm): RED × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 4ms
+U3 depth from the drawn pose only: RED × perspective, scene centre beside the view axis 4ms / × 1000 deterministic cameras, boxes and small composed motions (perspective, orthographic, zoom, view offset) 14ms
+U4 the backplot's segment asks for no draw: RED × F16: an accepted segment asks for its own draw and grows the trail's own box; noise below the 0.01 mm step does neither 2ms
+M9 a restored context asks for no draw (Fable B1): RED t-an-863d9-again-at-rest-too-Fable-B1--e2e/test-failed-1.png |   1 failed | Error: the restored canvas shows the scene again, at rest
+M10 the contrast walk reads the banner's own fill only (Fable N1): RED ry-r-fd9f7--what-is-rendered-behind-it-e2e/test-failed-1.png |   5 failed | Error: texts on the pulsing banner measured against both poles / Error: texts on the pulsing banner measured against both poles / Error: texts on the pulsing banner measured against both poles
+M11 the lag oracle measures nothing (Fable N2): RED w-cr-490ba-half-a-pixel-vertex-oracle--e2e/test-failed-1.png |   1 failed | Error: the oracle saw a lag at all (it measures, not returns 0)
+tree after: clean
+
+This full run at 71a171ca is the evidence for the merge: all 16 (11 e2e: M1, M2b, M3–M11; 5 unit: M2, U1–U4) RED, each with its guard's own assertion, the tree clean after. M9–M11 guard the Fable review's B1, N1 and N2.
+
+== History: the full run at 6a8f9819
+
 F16 mutants at 6a8f9819 (each undoes one part; its guard must be RED)
 M1 exact compare (the old viewer: every pose change draws): RED s-ta-eba7a--noise-and-real-motion-draw-e2e/test-failed-1.png |   1 failed | Error: decisions were made ({"draws":90,"skip":0,"cube":84,"why":{}})
 M2 no visible-set compare (MT632-01): RED × one object hidden and another shown in the same change: the count stands, the set does not — it draws 4ms
@@ -14,7 +37,7 @@ U3 depth from the drawn pose only: RED × perspective, scene centre beside the v
 U4 the backplot's segment asks for no draw: RED × F16: an accepted segment asks for its own draw and grows the trail's own box; noise below the 0.01 mm step does neither 2ms
 tree after: clean
 
-This full run at 6a8f9819 is the evidence for the merge: all 13 (8 e2e: M1, M2b, M3–M8; 5 unit: M2, U1–U4) RED, the tree clean after.
+(the full run at 6a8f9819: all 13 RED, the tree clean after)
 
 == History: the full run at 3671f77f
 

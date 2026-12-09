@@ -62,3 +62,22 @@ start state: {'estop': 'ACTIVE', 'power': 'OFF', 'axes': 'UNHOMED', 'mode': 'MAN
 6 passed (46.4s)
   mean = the frame's preparation + the bound per pose-only status; boundMean = DrawnReference.decide alone (the R631 answer's estimate: < 0.1 ms); timerStepMs = the smallest step performance.now took in this page, measured
 == unit at 6a8f9819: viewerPerf 37, renderBound 19; build + lint OK
+
+== At 71a171ca (Fable review: B1 restored context, N1 contrast on both pulse poles, N2 oracle > 0) — idle-load.viewer.spec + contrast.spec, Chromium, mock, one worker
+[F16] 3-axis noise ±2 µm, 90 statuses {"draws":0,"skip":90,"cube":0,"why":{}}
+[F16] decision cost (ms) {"n":90,"mean":0.209,"maxSinceLoad":0.7,"boundMean":0.029,"boundMaxSinceLoad":0.4,"timerStepMs":0.1}
+[F16] 3-axis real move 1 mm/status, 30 statuses {"draws":30,"skip":0,"cube":4,"why":{}}
+[F16] 3-axis zoomed ×1500, noise ±2 µm, 40 statuses {"draws":22,"skip":1,"cube":22,"why":{"bound":22}}
+[F16] creep 1 µm/status ×150, zoomed ×300 {"draws":44,"skip":106,"cube":1,"why":{"bound":30},"worstLagPx":0.42374924577636225}
+[F16] 5-axis linear noise ±2 µm, 90 statuses {"draws":0,"skip":90,"cube":0,"why":{}}
+[F16] 5-axis rotary ±1e-5°, 20 statuses {"draws":20,"skip":0,"cube":4,"why":{"chain":20}}
+[F16] ghost at A 0.0099999° {"drawn":false,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] ghost at A 0.0100001° {"drawn":true,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] ghost at A 0.0099999° {"drawn":false,"draws":1,"skip":0,"cube":1,"why":{"set":1}}
+[F16] cube draws in 1.5 s at rest 0
+[F16] context lost and restored, at rest (ink: share of pixels off the commonest colour) {"before":0.2390212371215411,"lost":0.10741259753417809,"restored":0.2390212371215411}
+[F16] jitter after the restore {"draws":0,"skip":30,"cube":0,"why":{}}
+[F16] main-frame paints in 3 s at rest (banner pulsing) 6
+32 passed (4.7m)
+  the 32 = idle-load 7 + contrast 25 (both pulse poles in all five passes)
+== the trace line: longest browser.viewer.perf row 2855 B (machine 05.12.) / 2826 B (LAN sim today); the new fields' worst case 216 B; the gateway's cap 4000 B (lcnc_trace._MAX_LINE_BYTES)
