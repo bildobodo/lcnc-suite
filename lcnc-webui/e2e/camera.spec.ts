@@ -623,7 +623,7 @@ test("camera window: this tab's Reset This Device returns its card to the reset 
   await page.getByTitle("Settings", { exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await settings.getByRole("tab", { name: "Devices", exact: true }).click();
-  await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+  await settings.getByRole("button", { name: "Reset this device", exact: true }).click();
   await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
   await expect(settings.getByText("Device reset")).toBeVisible();
   // the reset's new state (the device's sections back to the template) at the next revision
@@ -645,7 +645,7 @@ for (const timing of ["before the gesture", "during a held resize"] as const) {
     await page.getByTitle("Settings", { exact: true }).click();
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await settings.getByRole("tab", { name: "Devices", exact: true }).click();
-    await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+    await settings.getByRole("button", { name: "Reset this device", exact: true }).click();
     await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
     await expect(settings.getByText("Device reset")).toBeVisible();
     await settings.getByRole("button", { name: "Close settings", exact: true }).click();
@@ -715,7 +715,7 @@ for (const release of ["before the unmount", "after the unmount, focus lost"] as
     await page.getByTitle("Settings", { exact: true }).click();
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await settings.getByRole("tab", { name: "Devices", exact: true }).click();
-    await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+    await settings.getByRole("button", { name: "Reset this device", exact: true }).click();
     await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
     await expect(settings.getByText("Device reset")).toBeVisible();
     await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, showGrid: true } });
@@ -758,7 +758,7 @@ test("camera window: a lost pointer capture ends a held drag like a release; a l
   await page.getByTitle("Settings", { exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await settings.getByRole("tab", { name: "Devices", exact: true }).click();
-  await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+  await settings.getByRole("button", { name: "Reset this device", exact: true }).click();
   await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
   await expect(settings.getByText("Device reset")).toBeVisible();
   await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, showGrid: true } });
@@ -987,7 +987,7 @@ test("camera window: two touches, the focus lost and the card unmounted — afte
   await page.getByTitle("Settings", { exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await settings.getByRole("tab", { name: "Devices", exact: true }).click();
-  await settings.getByRole("button", { name: "Reset This Device", exact: true }).click();
+  await settings.getByRole("button", { name: "Reset this device", exact: true }).click();
   await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
   await expect(settings.getByText("Device reset")).toBeVisible();
   await ctl({ op: "foreignSave", section: "camera", data: { ...CAM, showGrid: true } });

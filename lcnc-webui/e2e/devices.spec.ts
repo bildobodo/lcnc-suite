@@ -1,23 +1,33 @@
 // Settings › Devices (settings split, operator 2026-11-07, plan Codex
-// R335–R337): this device's simulation switch and name need no arm; another
-// device's change does; a connected device is never deleted; a tab bound to
-// no device says why and saves no device setting; the macro bar is the
-// device's own (OP3) — a disarmed tab puts a macro on it.
+// R335–R337; M8 device list, operator 2026-12-06, plan Codex R622–R626): ONE
+// list like the tool table, THIS device always its first row in one of three
+// states — saved, unsaved (no profile: the defaults act, "Save device" makes
+// it), unbound (why); this device's simulation and name need no arm; another
+// device's change does — a connected one's too —, its delete is never offered
+// while it is connected; every device setting is greyed with its reason until
+// the device is saved (Settings, Show Surface, the macro bar's cells); the
+// save binds every tab of the browser, moves nothing (navigation, camera
+// card); the bootstrap migrates no device section without a profile and
+// adopts only what the server took.
 import { test, expect, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
+import { Folder, serve } from "./macroFolder";
 
 const OTHER_ONLINE = { id: "dev-panel", name: "Panel", created: null, last_seen: "2026-11-07T20:00:00",
-  last_address: "10.0.0.5", changed: true, simulation: false, simulation_rev: 2, online: true, tabs: 1, this: false };
+  last_address: "10.0.0.5", simulation: false, simulation_rev: 2, online: true, tabs: 1, this: false };
 const OTHER_OFFLINE = { id: "dev-laptop", name: "", created: null, last_seen: "2026-11-01T08:30:00",
-  last_address: "10.0.0.9", changed: false, simulation: true, simulation_rev: 4, online: false, tabs: 0, this: false };
+  last_address: "10.0.0.9", simulation: true, simulation_rev: 4, online: false, tabs: 0, this: false };
+const SAVE_REASON = "Save this device to adjust it";
 
-async function ready(page: Page, settings: Record<string, unknown> = {}, device?: { id: string | null; name: string }) {
+async function ready(page: Page, settings?: Record<string, unknown>, device?: { id: string | null; name: string },
+                     opts: { unsaved?: boolean } = {}) {
   await ctl({ op: "reset" });
   await ctl({ op: "devices", devices: [OTHER_ONLINE, OTHER_OFFLINE] });
+  if (opts.unsaved) await ctl({ op: "deviceMode", mode: "unsaved" });
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(MOCK);
   await expect(page.locator("input.setupInput").first()).toBeVisible();
-  await ctl({ op: "raw", frame: { type: "settings_init", settings, ...(device ? { device } : {}) } });
+  if (settings || device) await ctl({ op: "raw", frame: { type: "settings_init", settings: settings ?? {}, ...(device ? { device } : {}) } });
   await ctl({ op: "clearCmds" });
 }
 
@@ -25,17 +35,31 @@ async function disarm() {
   await ctl({ op: "status_delta", armed: false, data: {} });
 }
 
-async function openDevices(page: Page) {
-  await page.getByTitle("Settings", { exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+function settingsDialog(page: Page) {
+  return page.getByRole("dialog", { name: "Settings", exact: true });
+}
+
+async function openSettings(page: Page, tab: string) {
+  if (!(await settingsDialog(page).isVisible())) await page.getByTitle("Settings", { exact: true }).click();
+  const settings = settingsDialog(page);
   await expect(settings).toBeVisible();
-  await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+  await settings.getByRole("tab", { name: tab, exact: true }).click();
   return settings;
 }
+const openDevices = (page: Page) => openSettings(page, "Devices");
+const own = (root: ReturnType<Page["locator"]>) => root.locator('[data-device-row="this"]');
 
 async function sent(): Promise<Record<string, any>[]> {
   const r = await ctl({ op: "lastCmds" }) as { cmds?: Record<string, any>[] };
   return r.cmds ?? [];
+}
+
+/** Save this unsaved device under `name` from the open Devices tab. */
+async function saveDevice(settings: ReturnType<Page["locator"]>, name: string) {
+  const row = own(settings);
+  await row.getByRole("textbox", { name: "Name of this device" }).fill(name);
+  await row.getByRole("button", { name: "Save device", exact: true }).click();
+  await expect(row).toHaveAttribute("data-device-state", "saved");
 }
 
 test.afterEach(async () => { await ctl({ op: "reset" }); });
@@ -44,7 +68,7 @@ test("this device switches its own simulation without arm; it acts once the gate
   await ready(page, { simulation: { enabled: false } });
   await disarm();
   const settings = await openDevices(page);
-  const sim = settings.locator("[data-devices=this]").getByRole("checkbox");
+  const sim = own(settings).getByRole("checkbox");
   await expect(sim).not.toBeChecked();
   await expect(sim).toBeEnabled();
   await sim.check({ force: true });
@@ -62,16 +86,16 @@ test("the switch's note follows the gateway in the open dialog: pending, then he
   await disarm();
   await ctl({ op: "settingsEcho", on: false });
   const settings = await openDevices(page);
-  const sim = settings.locator("[data-devices=this]").getByRole("checkbox");
+  const sim = own(settings).getByRole("checkbox");
   const note = settings.getByText("Not active until the gateway holds it", { exact: true });
   await sim.check({ force: true });
   await expect(note).toBeVisible();
   // the same component instance throughout — never a re-mount that would read anew
-  await settings.locator("[data-devices=this]").evaluate(el => { (el as HTMLElement).dataset.p2bf = "same"; });
+  await settings.locator("[data-devices=list]").evaluate(el => { (el as HTMLElement).dataset.p2bf = "same"; });
   // the gateway holds it: its full blob reaches every client (the save's own reply aside)
   await ctl({ op: "raw", frame: { type: "settings_changed", settings: { simulation: { enabled: true } } } });
   await expect(note, "held: the note ends in the open dialog").toBeHidden();
-  await expect(settings.locator("[data-devices=this][data-p2bf=same]"), "not re-mounted").toHaveCount(1);
+  await expect(settings.locator("[data-devices=list][data-p2bf=same]"), "not re-mounted").toHaveCount(1);
   await expect(sim).toBeChecked();
 });
 
@@ -80,7 +104,7 @@ test("an unanswered save keeps the note; a refused save is never shown as held",
   await disarm();
   await ctl({ op: "replies", replies: { save_settings: "silent" } });
   const settings = await openDevices(page);
-  const sim = settings.locator("[data-devices=this]").getByRole("checkbox");
+  const sim = own(settings).getByRole("checkbox");
   const note = settings.getByText("Not active until the gateway holds it", { exact: true });
   await sim.check({ force: true });
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings").length).toBe(1);
@@ -96,28 +120,39 @@ test("an unanswered save keeps the note; a refused save is never shown as held",
   await expect(note).toBeHidden();
 });
 
-test("another device: its simulation and its rename need arm; a connected one is never deleted", async ({ page }) => {
+// MT622-03: a CONNECTED foreign device is only not deletable — its rename,
+// reset and simulation keep their admission (armed).
+test("another device: its simulation, rename and reset need arm — a connected one's too; a connected one is never deleted", async ({ page }) => {
   await ready(page);
   await disarm();
   const settings = await openDevices(page);
   const online = settings.locator('[data-device-row="dev-panel"]');
   const offline = settings.locator('[data-device-row="dev-laptop"]');
   await expect(online).toContainText("Online · 1 tab");
-  await expect(offline).toContainText("Offline · last seen 2026-11-01 08:30");
-  await expect(offline).toContainText("never changed");
-  // disarmed: another device's switch and actions are closed, with the reason
-  await expect(offline.getByRole("checkbox")).toBeDisabled();
-  await expect(offline.getByRole("button", { name: /^Rename / })).toBeDisabled();
-  // armed: the switch goes into THAT device's profile on the revision the list showed
+  await expect(offline).toContainText("2026-11-01 08:30");
+  await expect(offline).toContainText("(no name)");
+  await expect(settings).not.toContainText("never changed");
+  // disarmed: another device's switch and actions are closed, the online one's too
+  for (const row of [online, offline]) {
+    await expect(row.getByRole("checkbox")).toBeDisabled();
+    await expect(row.getByRole("button", { name: /^Rename / })).toBeDisabled();
+    await expect(row.getByRole("button", { name: /^Reset / })).toBeDisabled();
+  }
+  // armed: rename, reset and the simulation of the CONNECTED device are reachable; its delete is not
   await ctl({ op: "status_delta", armed: true, data: {} });
+  await expect(online.getByRole("checkbox")).toBeEnabled();
+  await expect(online.getByRole("button", { name: "Rename Panel" })).toBeEnabled();
+  await expect(online.getByRole("button", { name: "Reset Panel" })).toBeEnabled();
+  await expect(online.getByRole("button", { name: "Delete Panel" })).toBeDisabled();
+  await online.getByRole("button", { name: "Reset Panel" }).click();
+  await page.getByRole("dialog", { name: "Reset Panel?" }).getByRole("button", { name: "Reset", exact: true }).click();
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "device_reset"))
+    .toEqual([expect.objectContaining({ device: "dev-panel" })]);
+  // the switch goes into THAT device's profile on the revision the list showed
   await expect(offline.getByRole("checkbox")).toBeEnabled();
-  // the switch shows the list's state: a click sends, the next list shows the result
   await offline.getByRole("checkbox").click({ force: true });
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings"))
     .toEqual([expect.objectContaining({ section: "simulation", data: { enabled: false }, base_rev: 4, device: "dev-laptop" })]);
-  // the connected device's delete stays closed and says why
-  const del = online.getByRole("button", { name: "Delete Panel" });
-  await expect(del).toBeDisabled();
   // the offline one: the ask, then the command naming it
   await offline.getByRole("button", { name: /^Delete / }).click();
   const ask = page.getByRole("dialog", { name: /^Delete / });
@@ -126,28 +161,192 @@ test("another device: its simulation and its rename need arm; a connected one is
     .toEqual([expect.objectContaining({ device: "dev-laptop" })]);
 });
 
-test("a tab bound to no device says why and saves no device setting", async ({ page }) => {
+test("this device is always the first row, in each of its three states", async ({ page }) => {
+  // saved: its name, its address and tabs, rename and reset — no delete
+  await ready(page);
+  let settings = await openDevices(page);
+  const first = settings.locator("tbody tr").first();
+  await expect(first).toHaveAttribute("data-device-row", "this");
+  await expect(first).toHaveAttribute("data-device-state", "saved");
+  await expect(first.locator(".statusDot.ok")).toHaveCount(1);
+  await expect(first).toContainText("This device");
+  await expect(first).toContainText("(no name)");
+  await expect(first).toContainText("127.0.0.1");
+  await expect(first).toContainText("Online · 1 tab");
+  await expect(first.getByRole("button", { name: "Rename this device" })).toBeEnabled();
+  await expect(first.getByRole("button", { name: "Reset this device" })).toBeEnabled();
+  await expect(first.getByRole("button", { name: /^Delete / })).toHaveCount(0);
+  await expect(settings.locator('[data-device-row="dev-mock"]'), "never also among the others").toHaveCount(0);
+
+  // unsaved: the name field, Save device, the hello's address, "Not saved"
+  await ready(page, undefined, undefined, { unsaved: true });
+  settings = await openDevices(page);
+  const row = own(settings);
+  await expect(settings.locator("tbody tr").first()).toHaveAttribute("data-device-row", "this");
+  await expect(row).toHaveAttribute("data-device-state", "unsaved");
+  await expect(row.getByRole("textbox", { name: "Name of this device" })).toBeEnabled();
+  await expect(row.getByRole("button", { name: "Save device", exact: true })).toBeDisabled();   // no name yet
+  await expect(row).toContainText("127.0.0.1");
+  await expect(row).toContainText("Not saved");
+  await expect(row.getByRole("checkbox")).toBeDisabled();
+  await expect(row.getByRole("button", { name: /this device$/ })).toHaveCount(0);
+
+  // unbound (no token the gateway could bind): the reason, no field, no button
   await ready(page, {}, { id: null, name: "" });
-  const settings = await openDevices(page);
-  await expect(settings.locator("[data-device-unbound]")).toBeVisible();
-  await expect(settings.locator("[data-devices=this]").getByRole("checkbox")).toHaveCount(0);
-  await settings.getByRole("tab", { name: "Display", exact: true }).click();
-  await settings.getByText("Dark", { exact: true }).click();
-  // the header says the save is blocked, and why — the signal that nothing went out
-  await expect(settings.locator(".saveStatus.blocked")).toContainText("device not bound yet");
+  settings = await openDevices(page);
+  await expect(own(settings)).toHaveAttribute("data-device-state", "unbound");
+  await expect(own(settings).locator("[data-device-unbound]")).toHaveText("Not connected yet");
+  await expect(own(settings).getByRole("textbox")).toHaveCount(0);
+  await expect(own(settings).getByRole("button")).toHaveCount(0);
+  await expect(settings, "never Save device where saving is impossible").not.toContainText(SAVE_REASON);
+});
+
+test("an unbound tab saves no device setting and says why at the control", async ({ page }) => {
+  await ready(page, {}, { id: null, name: "" });
+  const settings = await openSettings(page, "Display");
+  const dark = settings.getByRole("radio", { name: "Dark", exact: true });
+  await expect(dark).toBeDisabled();
+  const reset = settings.locator(".btnTip").filter({ has: page.locator('[data-control="resetDisplay"]') });
+  await reset.click();
+  await expect(page.locator("[data-btn-hint]")).toHaveText("Not connected yet");
   expect((await sent()).filter(c => c.cmd === "save_settings")).toEqual([]);
 });
 
-test("this device's name is saved without arm", async ({ page }) => {
+test("unsaved: every device setting is greyed with its reason; Save device opens them", async ({ page }) => {
+  await ready(page, undefined, undefined, { unsaved: true });
+  let settings = await openSettings(page, "Display");
+  await expect(settings.getByRole("radio", { name: "Dark", exact: true })).toBeDisabled();
+  const reset = settings.locator(".btnTip").filter({ has: page.locator('[data-control="resetDisplay"]') });
+  await reset.click();
+  await expect(page.locator("[data-btn-hint]")).toHaveText(SAVE_REASON);
+  settings = await openSettings(page, "3D Viewer");
+  await expect(settings.locator('[data-viewer-section="layers"]').getByRole("checkbox").first()).toBeDisabled();
+  await expect(settings.locator('[data-viewer-section="view"]').getByRole("radio").first()).toBeDisabled();
+  // the machine's sections are not the device's: not greyed by it
+  settings = await openSettings(page, "Machine");
+  await expect(settings.getByRole("radio").first()).toBeEnabled();
+  expect((await sent()).filter(c => c.cmd === "save_settings"), "nothing saved").toEqual([]);
+
+  settings = await openDevices(page);
+  await saveDevice(settings, "  Bench  ");
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "device_save"))
+    .toEqual([{ cmd: "device_save", name: "  Bench  ", req_id: expect.any(String) }]);
+  await expect(own(settings)).toContainText("Bench");
+  await expect(settings.locator("[data-devices=list] .statusNote.ok")).toHaveText("Device saved");
+  settings = await openSettings(page, "Display");
+  await expect(settings.getByRole("radio", { name: "Dark", exact: true })).toBeEnabled();
+  await settings.getByText("Dark", { exact: true }).click();
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings").map(c => c.section)).toEqual(["display"]);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("Save device moves nothing: the side pane's tab stays where the operator put it", async ({ page }) => {
+  await ready(page, undefined, undefined, { unsaved: true });
+  const side = page.locator(".sidePane");
+  await side.getByRole("tab", { name: "Offsets", exact: true }).click();   // the real navigation (requestTab)
+  await expect(side.getByRole("tab", { name: "Offsets", exact: true })).toHaveAttribute("aria-selected", "true");
+  const settings = await openDevices(page);
+  await saveDevice(settings, "Bench");
+  await settings.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(settingsDialog(page)).toBeHidden();
+  await expect(side.getByRole("tab", { name: "Offsets", exact: true })).toHaveAttribute("aria-selected", "true");
+});
+
+test("a second tab of the browser is bound by the save — without a reload", async ({ page }) => {
+  await ready(page, undefined, undefined, { unsaved: true });
+  const second = await page.context().newPage();
+  await second.setViewportSize({ width: 1600, height: 1000 });
+  await second.goto(MOCK);
+  await expect(second.locator("input.setupInput").first()).toBeVisible();
+  const settings2 = await openDevices(second);
+  await expect(own(settings2)).toHaveAttribute("data-device-state", "unsaved");
+  const settings = await openDevices(page);
+  await saveDevice(settings, "Bench");
+  await expect(own(settings2), "the sibling tab is saved too").toHaveAttribute("data-device-state", "saved");
+  await expect(own(settings2)).toContainText("Bench");
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "device_save").length, { message: "ONE save" }).toBe(1);
+  await second.close();
+});
+
+test("unsaved: Show Surface and the macro bar's cells are greyed — Run and Edit stay", async ({ page }) => {
+  const folder = new Folder();
+  await serve(page, folder);
+  await ready(page, { macroBar: { bar: ["park", "gone"] } }, undefined, { unsaved: true });
+  // Probing › Surface: the layer is this device's viewer setting
+  const side = page.locator(".sidePane");
+  await side.getByRole("tab", { name: "Probing", exact: true }).click();
+  await side.getByRole("tab", { name: "Surface", exact: true }).click();
+  await expect(side.getByRole("checkbox", { name: "Show Surface" })).toBeDisabled();
+  await expect(side.getByRole("checkbox", { name: "Enable Compensation" }), "the machine's switch is not the device's")
+    .toHaveCount(1);
+  // Macros: On bar and the order closed; the row's Edit open; Remove from bar closed
+  await side.getByRole("tab", { name: "Macros", exact: true }).click();
+  const park = page.locator('[data-macro-row="park"]');
+  await expect(park.getByRole("checkbox")).toBeDisabled();
+  await expect(park.getByRole("button", { name: "Edit park" })).toBeEnabled();
+  await expect(park.getByRole("button", { name: "Move park down in the bar order" })).toBeDisabled();   // enabled once saved
+  const removeNote = page.locator(".statusNote", { hasText: "gone.ngc is on the bar" });
+  await expect(removeNote.getByRole("button", { name: "Remove from bar" })).toBeDisabled();
+  // the row still selects for Run
+  await park.click();
+  await expect(park).toHaveClass(/selectedRow/);
+  // saved: the cells open
+  const settings = await openDevices(page);
+  await saveDevice(settings, "Bench");
+  await settings.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(park.getByRole("checkbox")).toBeEnabled();
+  await expect(park.getByRole("button", { name: "Move park down in the bar order" })).toBeEnabled();
+});
+
+/** The camera card's place in the viewer and its picture's size (camera.spec). */
+const cardBox = (page: Page) => page.evaluate(() => {
+  const card = document.querySelector(".cameraPip") as HTMLElement;
+  const box = card.parentElement!.getBoundingClientRect(), r = card.getBoundingClientRect();
+  const content = (card.querySelector(".pipContent") as HTMLElement).getBoundingClientRect();
+  return { left: Math.round(r.left - box.left), top: Math.round(r.top - box.top), w: Math.round(r.width), h: Math.round(content.height) };
+});
+async function dragBy(page: Page, dx: number, dy: number) {
+  const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
+  await page.mouse.move(h.x + 20, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 20 + dx, h.y + h.height / 2 + dy, { steps: 8 });
+  await page.mouse.up();
+}
+const cameraSaves = async () => (await sent()).filter(c => c.cmd === "save_settings" && c.section === "camera");
+
+// The camera card belongs to the tab (operator 2026-12-08): unsaved, it works
+// in the tab and stores nothing; Save device takes nothing from it — it stays
+// as the tab has it, moved and open; the next own change stores it.
+test("the camera card works unsaved, stays as the tab has it through Save device, and stores on its next change", async ({ page }) => {
+  await ready(page, undefined, undefined, { unsaved: true });
+  await page.getByRole("button", { name: "Show camera", exact: true }).click();
+  const pip = page.locator(".cameraPip");
+  await expect(pip).toBeVisible();
+  await expect(pip).toHaveAttribute("data-settings-ready", "");
+  await dragBy(page, -150, -100);
+  const before = await cardBox(page);
+  const settings = await openDevices(page);
+  await saveDevice(settings, "Bench");
+  await settings.getByRole("button", { name: "Close settings", exact: true }).click();
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  await expect(pip, "the card stays open").toBeVisible();
+  expect(await cardBox(page), "the card stays where the tab put it").toEqual(before);
+  expect(await cameraSaves(), "nothing of the card was stored while unsaved, nor by the save").toEqual([]);
+  await dragBy(page, 60, 40);
+  await expect.poll(async () => (await cameraSaves()).length, { message: "the next own change stores the card" }).toBeGreaterThan(0);
+});
+
+test("this device's rename needs no arm", async ({ page }) => {
   await ready(page);
   await disarm();
   const settings = await openDevices(page);
-  const field = settings.locator("[data-devices=this]").getByLabel("Name");
-  await field.fill("Machine panel");
-  await field.press("Tab");
+  await own(settings).getByRole("button", { name: "Rename this device" }).click();
+  const ask = page.getByRole("dialog", { name: "Rename this device?" });
+  await ask.getByLabel("Name").fill("Machine panel");
+  await ask.getByRole("button", { name: "Rename", exact: true }).click();
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "device_rename"))
-    .toEqual([expect.objectContaining({ name: "Machine panel" })]);
-  await expect(settings.locator("[data-devices=this] .statusNote")).toHaveText("Name saved");
+    .toEqual([{ cmd: "device_rename", name: "Machine panel", req_id: expect.any(String) }]);
+  await expect(settings.locator("[data-devices=list] .statusNote")).toHaveText("Name saved");
 });
 
 // Codex R338 SS-I01: a save into ANOTHER device's profile answers with THAT
@@ -161,38 +360,15 @@ test("switching another device's simulation leaves this one's own off — ok and
               reply: { ok: false, stale: true, error: "simulation changed elsewhere — reloaded",
                        section: "simulation", device: "dev-laptop", data: { enabled: true }, rev: 9 } });
   await offline.getByRole("checkbox").click({ force: true });
-  await expect(settings.locator("[data-devices=this] .statusNote")).toContainText("changed elsewhere");
+  await expect(settings.locator("[data-devices=list] .statusNote")).toContainText("changed elsewhere");
   await ctl({ op: "replyFor", cmd: "save_settings", reply: null });
-  await expect(settings.locator("[data-devices=this]").getByRole("checkbox"), "this device: still off").not.toBeChecked();
+  await expect(own(settings).getByRole("checkbox"), "this device: still off").not.toBeChecked();
   await expect(page.getByRole("tab", { name: "Sim", exact: true })).toHaveCount(0);
   // and its own save still goes on its own revision
   await ctl({ op: "clearCmds" });
-  await settings.locator("[data-devices=this]").getByRole("checkbox").check({ force: true });
+  await own(settings).getByRole("checkbox").check({ force: true });
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings"))
     .toEqual([expect.objectContaining({ section: "simulation", data: { enabled: true }, base_rev: 0 })]);
-});
-
-// Codex R339 SS-I06: a profile the gateway MADE for a browser that already
-// held a token — a removed profile, or its first visit in this machine
-// configuration — is said neutrally, BESIDE the device's own controls.
-test("a new profile for a stored token: a neutral note, the name and the switch stay", async ({ page }) => {
-  await ready(page);
-  await page.reload();   // the token is stored now: not this page load's own
-  await expect(page.locator("input.setupInput").first()).toBeVisible();
-  await ctl({ op: "raw", frame: { type: "settings_init", settings: { simulation: { enabled: false } },
-                                  device: { id: "dev-new", name: "", created: true } } });
-  const settings = await openDevices(page);
-  const mine = settings.locator("[data-devices=this]");
-  await expect(mine.locator("[data-device-new]")).toHaveText(
-    "A new device profile was made for this browser in this machine configuration — its simulation is off");
-  await expect(mine.getByLabel("Name")).toBeVisible();
-  await expect(mine.getByRole("checkbox")).toBeEnabled();
-});
-
-test("a first start is no news: no note for this page load's own token", async ({ page }) => {
-  await ready(page, { simulation: { enabled: false } }, { id: "dev-first", name: "", created: true } as never);
-  const settings = await openDevices(page);
-  await expect(settings.locator("[data-device-new]")).toHaveCount(0);
 });
 
 // SS-I02 rest: the device list takes an answer only for its LATEST read of
@@ -223,4 +399,96 @@ test("a late device list from before a new binding never shows this device among
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   await expect(settings.locator('[data-device-row="dev-b"]'), "this device is never one of the others").toHaveCount(0);
   await expect(settings.locator('[data-device-row="dev-laptop"]')).toBeVisible();
+  await expect(own(settings)).toContainText("Me now");
+});
+
+// ── The bootstrap's one-time migration (Codex R624–R626) ──────────────────
+// localStorage from the time before the server held the settings:
+// `lcnc-defaults` with a device section (the theme) and a protected one (the
+// keyboard). The page's PUTs are recorded at the route; `settingsOnHello`
+// off shows what the BOOTSTRAP adopted (no settings_init replaces it).
+
+const LEGACY = { display: { theme: "dark" }, keyboard: { jogEnabled: true, buttonsEnabled: false, mapping: {} } };
+
+/** Record every settings PUT; answer it `status` (200: the server took it). */
+async function recordPuts(page: Page, status: (section: string) => number) {
+  const puts: string[] = [];
+  await page.route(/\/settings\/[^/?]+(\?.*)?$/, async r => {
+    if (r.request().method() !== "PUT") return r.continue();
+    const section = decodeURIComponent(new URL(r.request().url()).pathname.split("/").pop()!);
+    puts.push(section);
+    const s = status(section);
+    await r.fulfill({ status: s, json: s === 200 ? { ok: true, rev: 1 } : { ok: false, error: "refused" } });
+  });
+  return puts;
+}
+async function seedAndReload(page: Page, legacy: Record<string, unknown>) {
+  await page.evaluate(l => localStorage.setItem("lcnc-defaults", JSON.stringify(l)), legacy);
+  await page.reload();
+  await expect(page.locator("input.setupInput").first()).toBeVisible();
+}
+const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("lcnc-defaults") ?? "null"));
+
+test("bootstrap: an unsaved device uploads no device section and keeps it; after Save device and a reload nothing is uploaded", async ({ page }) => {
+  await ready(page, undefined, undefined, { unsaved: true });
+  const puts = await recordPuts(page, () => 403);    // no connection at the bootstrap: refused
+  await ctl({ op: "settingsOnHello", on: false });
+  await seedAndReload(page, LEGACY);
+  await expect.poll(() => puts, { message: "the protected section is tried" }).toEqual(["keyboard"]);
+  await expect(page.locator("html"), "the template acts: not the legacy theme").not.toHaveAttribute("data-theme", "dark");
+  expect(await stored(page), "both values kept for later").toEqual(LEGACY);
+  // the device is saved; the next load finds every device section on the server
+  await ctl({ op: "settingsOnHello", on: true });
+  await page.reload();
+  const settings = await openDevices(page);
+  await saveDevice(settings, "Bench");
+  puts.length = 0;
+  await page.reload();
+  await expect(page.locator("input.setupInput").first()).toBeVisible();
+  await expect.poll(() => puts).toEqual(["keyboard"]);
+  expect(puts, "no legacy device PUT into the new profile").not.toContain("display");
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
+  expect(await stored(page), "the stale device copy dropped, the refused protected one kept")
+    .toEqual({ keyboard: LEGACY.keyboard });
+});
+
+test("bootstrap: Reset This Device between the save and the reload uploads no legacy value either", async ({ page }) => {
+  await ready(page, undefined, undefined, { unsaved: true });
+  const puts = await recordPuts(page, () => 403);
+  await seedAndReload(page, { display: LEGACY.display });
+  expect(puts).toEqual([]);
+  let settings = await openDevices(page);
+  await saveDevice(settings, "Bench");
+  await own(settings).getByRole("button", { name: "Reset this device" }).click();
+  await page.getByRole("dialog", { name: "Reset this device?" }).getByRole("button", { name: "Reset", exact: true }).click();
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "device_reset").length).toBe(1);
+  // what the gateway's reset holds and sends: every device section, {} where the template has none
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: {
+    display: {}, viewer: {}, panels: {}, camera: {}, macroBar: {}, simulation: { enabled: false } } } });
+  await page.reload();
+  await expect(page.locator("input.setupInput").first()).toBeVisible();
+  settings = await openDevices(page);
+  await expect(own(settings)).toHaveAttribute("data-device-state", "saved");
+  expect(puts, "no legacy device PUT after the reset").toEqual([]);
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
+});
+
+test("bootstrap: an OLD profile missing the section migrates it — adopted once the server took it", async ({ page }) => {
+  await ready(page);                                  // a saved device; the mock holds no display section
+  const puts = await recordPuts(page, () => 200);
+  await ctl({ op: "settingsOnHello", on: false });
+  await seedAndReload(page, { display: LEGACY.display });
+  await expect.poll(() => puts).toEqual(["display"]);
+  await expect(page.locator("html"), "taken by the server: it acts").toHaveAttribute("data-theme", "dark");
+  expect(await stored(page)).toEqual({});
+});
+
+test("bootstrap: a refused PUT adopts nothing and keeps the value", async ({ page }) => {
+  await ready(page);
+  const puts = await recordPuts(page, () => 403);
+  await ctl({ op: "settingsOnHello", on: false });
+  await seedAndReload(page, { display: LEGACY.display });
+  await expect.poll(() => puts).toEqual(["display"]);
+  await expect(page.locator("html"), "refused: the old value never acts").not.toHaveAttribute("data-theme", "dark");
+  expect(await stored(page)).toEqual({ display: LEGACY.display });
 });

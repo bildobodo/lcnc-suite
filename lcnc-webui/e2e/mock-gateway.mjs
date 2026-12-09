@@ -317,14 +317,18 @@ const server = createServer(async (req, res) => {
     // blob with the simulation ON unless a spec set it (the fixture default)
     res.writeHead(200, { "content-type": "application/json" });
     const v = withDevice({ settings: settingsStore });
-    res.end(JSON.stringify({ ok: true, settings: v.settings, revs: v.revs, device: v.device }));
+    // the gateway's read names the profile only: an unsaved device has none (M8)
+    res.end(JSON.stringify({ ok: true, settings: v.settings, revs: v.revs,
+                             device: unsaved() ? { id: null, name: "" } : v.device }));
     return;
   }
   if (path === "/devices") {
     res.e2eServed = "handler";
     // Settings › Devices (settings split): this device and what a spec set
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, devices: [{ ...MOCK_DEVICE_ROW, name: MOCK_DEVICE.name }, ...devicesList] }));
+    // an unsaved device has no row (M8): the page shows its own from settings_init
+    res.end(JSON.stringify({ ok: true, devices: [...(unsaved() ? [] : [{ ...MOCK_DEVICE_ROW, name: MOCK_DEVICE.name }]),
+                                                 ...devicesList] }));
     return;
   }
   if (path === "/camera/stream" || path === "/camera/status") {
@@ -624,18 +628,31 @@ let settingsEcho = true;
 // own (a NEW device's spec sends `simulation: {enabled: false}`).
 const MOCK_DEVICE = { id: "dev-mock", name: "" };
 const MOCK_DEVICE_ROW = { id: "dev-mock", created: null, last_seen: null, last_address: "127.0.0.1",
-  changed: true, simulation: true, simulation_rev: 0, online: true, tabs: 1, this: true };
+  simulation: true, simulation_rev: 0, online: true, tabs: 1, this: true };
 let settingsRevs = {};
 let devicesList = [];
 // The gateway answers a hello with the connection's settings (settings_init,
 // its device bound): every connection, a reconnect too. A spec of the state
 // "no server settings yet" turns it off (settingsOnHello).
 let settingsOnHello = true;
+// M8 device list: the page's device is SAVED by default (camera.spec and the
+// others rely on their device saves landing); `{op: "deviceMode", mode:
+// "unsaved"}` makes it a browser the gateway knows from no profile — its
+// settings frames say `unsaved` with the hello's address, the store is the
+// TEMPLATE's view (simulation off unless a spec names it), a device-section
+// save is refused, GET /settings names no profile and GET /devices has no
+// row of it, until its own device_save binds it (every connection).
+let deviceMode = "saved";
+const MOCK_ADDRESS = "127.0.0.1";
+const UNSAVED_DEVICE = { id: null, name: "", unsaved: true, address: MOCK_ADDRESS };
+const DEVICE_SECTION_NAMES = ["display", "viewer", "panels", "camera", "macroBar", "simulation"];
+const DEVICE_UNSAVED = "Save this device to adjust it";
+const unsaved = () => deviceMode === "unsaved";
 const withDevice = (frame) => ({
   ...frame,
-  settings: { simulation: { enabled: true }, ...(frame.settings ?? {}) },
+  settings: { simulation: { enabled: !unsaved() }, ...(frame.settings ?? {}) },
   revs: frame.revs ?? { ...settingsRevs },
-  device: frame.device ?? MOCK_DEVICE,
+  device: frame.device ?? (unsaved() ? UNSAVED_DEVICE : MOCK_DEVICE),
 });
 
 /** Apply / Discard / Reset on what the mock holds: why not, or null (done). */
@@ -733,6 +750,12 @@ wss.on("connection", (ws, req) => {
       ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true, section: msg.section,
                                device: msg.device, rev: 1 }));
     }
+    else if (cmd === "save_settings" && settingsEcho && unsaved() && msg.device == null
+             && DEVICE_SECTION_NAMES.includes(msg.section)) {
+      // M8: an unsaved device saves no device section (the page blocks it first)
+      ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: false, error: DEVICE_UNSAVED,
+                               section: msg.section, device: null }));
+    }
     else if (cmd === "save_settings" && settingsEcho && typeof msg.section === "string") {
       settingsStore = { ...settingsStore, [msg.section]: msg.data };
       settingsRevs[msg.section] = (settingsRevs[msg.section] ?? 0) + 1;
@@ -743,6 +766,28 @@ wss.on("connection", (ws, req) => {
     else if (cmd === "device_rename" || cmd === "device_reset" || cmd === "device_delete") {
       if (cmd === "device_rename" && !msg.device) MOCK_DEVICE.name = String(msg.name ?? "");
       ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true }));
+    }
+    else if (cmd === "device_save") {
+      // M8 (gateway _ws_device_save): the frame closed, a name of 1–40
+      // characters; the profile starts from the template — every device
+      // section present ({} where none), simulation off; EVERY connection
+      // (this browser's tabs) gets its settings_init, the sender's before its
+      // reply; a saved device answers "Device already saved"
+      const name = typeof msg.name === "string" ? msg.name.trim() : "";
+      const extra = Object.keys(msg).filter(k => !["cmd", "req_id", "name"].includes(k));
+      const refuse = (error) => ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: false, error }));
+      if (extra.length) refuse(`Save device takes a name only — not ${extra.sort().join(", ")}`);
+      else if (!unsaved()) refuse("Device already saved");
+      else if (!name) refuse("Device name missing — type a name");
+      else if (name.length > 40) refuse("A device name has at most 40 characters");
+      else {
+        deviceMode = "saved";
+        MOCK_DEVICE.name = name;
+        const fresh = Object.fromEntries(DEVICE_SECTION_NAMES.map(k => [k, {}]));
+        settingsStore = { ...fresh, ...settingsStore, simulation: { enabled: false } };
+        broadcast(withDevice({ type: "settings_init", settings: settingsStore }));
+        ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true, device: MOCK_DEVICE.id }));
+      }
     }
     // a gateway always answers a table read: an empty table unless scripted
     // (the Tools tab says a missing reply after 8 s — 2026-10-04)
@@ -857,6 +902,7 @@ ctlWss.on("connection", (ws) => {
       settingsRevs = {};
       devicesList = [];
       settingsOnHello = true;
+      deviceMode = "saved";
       MOCK_DEVICE.name = "";
       activeViewerInit = VIEWER_INIT;
       for (const k of Object.keys(state)) delete state[k];
@@ -955,6 +1001,10 @@ ctlWss.on("connection", (ws) => {
       broadcast(withDevice({ type: "settings_changed", settings: settingsStore }));
     } else if (m.op === "settingsOnHello") {
       settingsOnHello = m.on !== false;
+    } else if (m.op === "deviceMode") {
+      // M8: "unsaved" — a browser the gateway knows from no profile — or
+      // "saved"; nothing is sent: the next hello (a page load) shows it
+      deviceMode = m.mode === "unsaved" ? "unsaved" : "saved";
     } else if (m.op === "devices") {
       devicesList = Array.isArray(m.devices) ? m.devices : [];
     } else if (m.op === "settingsEcho") {
@@ -973,7 +1023,7 @@ ctlWss.on("connection", (ws) => {
         armed: state.armed, axes: _axes ?? VIEWER_INIT.data.axes, kins: VIEWER_INIT.data.kins ?? null,
         work_pos: state.data.work_pos, replies: Object.keys(replies).sort(), envelope: Object.keys(envelope).sort(),
         quiet, refuseWs, withholdStatus, settingsEcho, settings: Object.keys(settingsStore).sort(),
-        settingsRevs: { ...settingsRevs }, devices: devicesList.length, deviceName: MOCK_DEVICE.name, settingsOnHello,
+        settingsRevs: { ...settingsRevs }, devices: devicesList.length, deviceName: MOCK_DEVICE.name, settingsOnHello, deviceMode,
         cmds: cmds.length, hellos: hellos.length, clients: wss.clients.size,
         camera: { ...camera, hang: { ...cameraHang }, next: cameraNext.length + cameraStatusNext.length,
                   open: camLedger.filter(e => e.ended_at === null).length, ledger: camLedger.length },
