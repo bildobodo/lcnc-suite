@@ -5939,14 +5939,17 @@ function _prepareFrame(cameraUpkeep: boolean): boolean {
   return patternChanged;
 }
 
+function _onViewerContextLost() { _drawn.invalidate(); }
+function _onViewerContextRestored() { _drawn.invalidate(); requestRender(); }
+
 /** The draw itself, and what it showed for the next pose decision. */
 function _drawFrame() {
   const _tRender = performance.now();
   renderer?.render(scene!, camera!);
   if (_frameProbe && camera && renderer) _frameProbe.push(_probeFrame());
   recordRender(performance.now() - _tRender);
-  // Draw-call counts of the MAIN pass (info auto-resets per render(), and the
-  // gizmo pass below would zero them) — read here for the perf probe.
+  // Draw-call counts of the MAIN pass (info auto-resets per render(), so a
+  // later pass would zero them) — read here for the perf probe.
   _glCalls = renderer?.info.render.calls ?? 0;
   _glLines = renderer?.info.render.lines ?? 0;
 
@@ -5958,7 +5961,10 @@ function _drawFrame() {
     probe.clear();
     scene.traverseVisible(o => { if (isDrawable(o)) probe.set(o.id, { o, m: Float64Array.from(o.matrixWorld.elements) }); });
   }
-  if (scene && camera && renderer) _drawn.record(scene, camera, renderer.domElement.width, renderer.domElement.height, _clipChainNow);
+  // a lost context drew nothing: no frame to compare the next pose against
+  if (scene && camera && renderer && !renderer.getContext().isContextLost()) {
+    _drawn.record(scene, camera, renderer.domElement.width, renderer.domElement.height, _clipChainNow);
+  }
 }
 
 function sceneForegroundFromTheme(): THREE.Color {
@@ -5997,6 +6003,13 @@ onMounted(() => {
 
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.domElement.dataset.viewerCanvas = "";   // the scene's own canvas (tests tell it from the cube's)
+  // A lost context draws nothing (three's render returns early) and a
+  // restored one draws nothing by itself: the pose decision must never
+  // compare against a frame that is not on screen, and the restored canvas
+  // needs its picture even at rest (F16 — before, a jittering status drew
+  // anyway; Fable B1).
+  renderer.domElement.addEventListener("webglcontextlost", _onViewerContextLost);
+  renderer.domElement.addEventListener("webglcontextrestored", _onViewerContextRestored);
   renderer.setPixelRatio(window.devicePixelRatio);
   renderer.localClippingEnabled = true;
   setViewerPerfGl(renderer.getContext());   // GPU completion fences (WebGL2 only)
@@ -6120,6 +6133,8 @@ onUnmounted(() => {
   _g30Gen++;
   themeMedia?.removeEventListener("change", updateSceneTheme);
   document.removeEventListener("visibilitychange", _onVisibilityChange);
+  renderer?.domElement.removeEventListener("webglcontextlost", _onViewerContextLost);
+  renderer?.domElement.removeEventListener("webglcontextrestored", _onViewerContextRestored);
   setViewerPerfContext(null);
   setWitnessTickSink(null);
   setViewerPerfGl(null);

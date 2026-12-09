@@ -154,8 +154,6 @@ export class DrawnReference {
   /** Was `o` drawn in the last frame (diagnostics, the ghost guard)? */
   drew(o: THREE.Object3D): boolean { return this.valid && this.entries.get(o.id)?.obj === o; }
 
-
-
   /** For a change of the POSE alone, the frame prepared: must it draw? */
   decide(scene: THREE.Object3D, camera: THREE.Camera & { near: number; isPerspectiveCamera?: boolean },
          w: number, h: number, chain: readonly number[]): PoseDecision {

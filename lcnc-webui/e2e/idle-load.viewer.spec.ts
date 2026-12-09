@@ -186,6 +186,7 @@ test("a slow creep draws when it becomes visible: the drawn pose never lags half
   const d = delta(s0, await stats(page));
   note("creep 1 µm/status ×150, zoomed ×300", { ...d, worstLagPx: worst });
   expect(worst, "the largest lag of a real vertex behind the drawn frame (px)").toBeLessThan(0.5);
+  expect(worst, "the oracle saw a lag at all (it measures, not returns 0)").toBeGreaterThan(0);
   expect(d.why.bound ?? 0, `it drew when the creep became visible (${JSON.stringify(d)})`).toBeGreaterThan(0);
   expect(d.skip, `and skipped the invisible steps (${JSON.stringify(d)})`).toBeGreaterThan(0);
 });
@@ -273,6 +274,55 @@ test("the ViewCube draws on demand: nothing at rest; a camera move, a hover, a t
   before = await cube();
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   await expect.poll(cube, { message: "a theme" }).toBeGreaterThan(before);
+});
+
+/** The share of the viewer canvas's pixels (as composited, overlays
+ *  included) that differ from its most common colour — decoded in the page. */
+async function inkOf(page: Page): Promise<number> {
+  const png = await page.locator("canvas[data-viewer-canvas]").screenshot();
+  return page.evaluate(async bytes => {
+    const bmp = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+    const x = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d")!;
+    x.drawImage(bmp, 0, 0);
+    const d = x.getImageData(0, 0, bmp.width, bmp.height).data;
+    const count = new Map<number, number>();
+    for (let i = 0; i < d.length; i += 4) { const k = (d[i]! << 16) | (d[i + 1]! << 8) | d[i + 2]!; count.set(k, (count.get(k) ?? 0) + 1); }
+    return 1 - Math.max(...count.values()) / (d.length / 4);
+  }, [...png]);
+}
+
+test("a lost and restored WebGL context draws the scene again, at rest too (Fable B1)", async ({ page }) => {
+  test.setTimeout(120_000);
+  await machineWithProgram(page, TABLE_3);
+  await settled(page);
+  const ctx = (what: "lose" | "restore") => page.evaluate(what => new Promise<void>(done => {
+    const c = document.querySelector("canvas[data-viewer-canvas]") as HTMLCanvasElement;
+    const w = window as unknown as { __f16Ext?: WEBGL_lose_context };
+    w.__f16Ext ??= (c.getContext("webgl2") as WebGL2RenderingContext).getExtension("WEBGL_lose_context")!;
+    c.addEventListener(what === "lose" ? "webglcontextlost" : "webglcontextrestored", () => done(), { once: true });
+    if (what === "lose") w.__f16Ext.loseContext(); else w.__f16Ext.restoreContext();
+  }), what);
+  const before = await inkOf(page);
+  await ctx("lose");
+  // jitter while the context is gone: nothing is drawn, nothing breaks
+  await stream(page, 10, () => { const j = [noise(0.002), noise(0.002), noise(0.002)]; return { joint_pos: j, machine_pos: j }; });
+  const lost = await inkOf(page);
+  // AT REST — no status at all — the restore alone must bring the picture back
+  await ctl({ op: "quiet", on: true });
+  await ctx("restore");
+  await framesDrawn(page, 3);
+  await settled(page);
+  const restored = await inkOf(page);
+  note("context lost and restored, at rest (ink: share of pixels off the commonest colour)", { before, lost, restored });
+  expect(before - lost, "losing the context empties the canvas (the guard can see a missing picture)").toBeGreaterThan(0.02);
+  expect(restored - lost, "the restored canvas shows the scene again, at rest").toBeGreaterThan((before - lost) * 0.8);
+  // and its reference is the restored frame: jitter after it draws nothing
+  await ctl({ op: "quiet", on: false });
+  const s0 = await stats(page);
+  await stream(page, 30, () => { const j = [noise(0.002), noise(0.002), noise(0.002)]; return { joint_pos: j, machine_pos: j }; });
+  const d = delta(s0, await stats(page));
+  note("jitter after the restore", d);
+  expect(d.draws, `the jitter after the restore drew (${JSON.stringify(d)})`).toBeLessThanOrEqual(1);
 });
 
 test("the idle banner pulses without painting: no main-frame paint at rest (F16, P3)", async ({ page }) => {

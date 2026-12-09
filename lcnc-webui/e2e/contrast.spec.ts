@@ -44,7 +44,7 @@ const FILES = { ok: true, nc_dir: "/nc_files", subdir: "", entries: [
 interface Hit { where: string; text: string; ratio: number; fg: string; bg: string; min: number }
 
 /** In-page: every visible text of `rootSel` below `floor` (self-contained — serialised). */
-function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked: number } {
+function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked: number; pulsed: number } {
   type RGB = [number, number, number];
   type RGBA = [number, number, number, number];
   const cv = document.createElement("canvas");
@@ -77,14 +77,25 @@ function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked:
   // over any panel): what shows through may be the page OR foreground-dark
   // geometry — both must pass.
   const FLOATING = ".overlay-card, .btnHint, .helpPopover";
+  // A box whose fill pulses on its ::before layer (the banner, F16): what it
+  // carries stands on its own fill AND on the layer over it — both poles.
+  const PULSE_LAYER = ".statusBanner.banner-pulse";
+  let pulseHit = false;   // the last backdrops() walk reached a pulse layer
   /** The possible backgrounds behind `el`: translucent ancestor layers over the first opaque one. */
   const backdrops = (el: Element): RGB[] => {
+    pulseHit = false;
     const layers: RGBA[] = [];
     let floats = false;
-    let opaque: RGB | null = null;
+    let opaque: RGB[] | null = null;
     for (let e: Element | null = el; e; e = e.parentElement) {
       const c = rgba(getComputedStyle(e).backgroundColor);
-      if (c[3] >= 1) { opaque = rgb(c); break; }
+      if (e.matches(PULSE_LAYER)) {
+        const fill = c[3] >= 1 ? rgb(c) : over(c, pageBg);
+        opaque = [fill, over(rgba(getComputedStyle(e, "::before").backgroundColor), fill)];
+        pulseHit = true;
+        break;
+      }
+      if (c[3] >= 1) { opaque = [rgb(c)]; break; }
       if (c[3] > 0) layers.push(c);
       if (e.matches(FLOATING)) { floats = true; break; }
     }
@@ -92,7 +103,7 @@ function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked:
       for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i]!, base);
       return base;
     };
-    if (opaque) return [compose(opaque)];
+    if (opaque) return opaque.map(compose);
     return floats ? [compose(pageBg), compose(themeFg)] : [compose(pageBg)];
   };
   const opacityChain = (el: Element) => {
@@ -112,6 +123,7 @@ function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked:
   };
   const hits: Hit[] = [];
   let checked = 0;
+  let pulsed = 0;   // texts measured against both poles of a pulse layer
   const seen = new Set<Element>();
   // The timeline-mark colours (× ▲ ●) are IDENTIFICATION colours, one bright
   // set in every theme, the background secondary (operator 2026-10-06): a
@@ -137,7 +149,9 @@ function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked:
     checked++;
     const a = fg0[3] * opacityChain(el);
     let worst: { q: number; fg: RGB; bg: RGB } | null = null;
-    for (const bg of backdrops(el)) {
+    const backs = backdrops(el);
+    if (pulseHit) pulsed++;
+    for (const bg of backs) {
       const fg = over([fg0[0], fg0[1], fg0[2], a], bg);
       const q = ratio(fg, bg);
       if (!worst || q < worst.q) worst = { q, fg, bg };
@@ -160,7 +174,7 @@ function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked:
       visit(icon, "? (help)");
     }
   }
-  return { hits, checked };
+  return { hits, checked, pulsed };
 }
 
 async function ready(page: Page, pass: string) {
@@ -191,7 +205,7 @@ for (const pass of PASSES) {
     test.setTimeout(180_000);
     await ready(page, pass);
     const hits: Hit[] = [];
-    let checked = 0;
+    let checked = 0, pulsed = 0;
     const take = async (surface: string, rootSel: string) => {
       // A text mid-fade is not a colour (Vue transition classes), nor is a
       // button mid-way through its background transition after the theme
@@ -203,6 +217,7 @@ for (const pass of PASSES) {
       const r = await page.evaluate(scan, { rootSel, floor: 4.5 });
       expect(r.checked, `${surface}: the scan saw text`).toBeGreaterThan(0);
       checked += r.checked;
+      pulsed += r.pulsed;
       hits.push(...r.hits.map(h => ({ ...h, where: `${surface}: ${h.where}` })));
     };
     const delta = (data: Record<string, unknown>) => ctl({ op: "status_delta", data });
@@ -310,6 +325,9 @@ for (const pass of PASSES) {
 
     const report = hits.map(h => `${h.ratio} < ${h.min}  ${h.where}  "${h.text}"  ${h.fg} on ${h.bg}`);
     expect(checked, "the scan saw the surfaces it guards").toBeGreaterThan(300);
+    // the banner pulses at idle, unhomed and during a re-parse (F16: on its
+    // ::before layer) — its texts were measured against both poles
+    expect(pulsed, "texts on the pulsing banner measured against both poles").toBeGreaterThan(0);
     expect(report, `${pass}: ${report.length} texts below 4.5 : 1\n${report.join("\n")}`).toEqual([]);
   });
 }
@@ -394,6 +412,12 @@ function nonText(args: { rootSel: string; scene: string[] }): { hits: string[]; 
     const layers: RGBA[] = [];
     for (let e = el; e; e = e.parentElement) {
       const c = rgba(getComputedStyle(e).backgroundColor);
+      // the banner's pulse layer (F16): its own fill and the layer over it
+      if (e.matches(".statusBanner.banner-pulse")) {
+        const fill = c[3] >= 1 ? rgb(c) : over(c, pageBg);
+        return [fill, over(rgba(getComputedStyle(e, "::before").backgroundColor), fill)]
+          .map(f => layers.reduceRight((b, l) => over(l, b), f));
+      }
       if (c[3] >= 1) return [layers.reduceRight((b, l) => over(l, b), rgb(c))];
       if (c[3] > 0) layers.push(c);
       if (e.matches(".overlay-card")) return scene.map(s => layers.reduceRight((b, l) => over(l, b), s));
