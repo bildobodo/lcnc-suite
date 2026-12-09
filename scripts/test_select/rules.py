@@ -224,7 +224,7 @@ RULES: tuple[Rule, ...] = (
          none="no product code", final=True),
 
     # ── Central: every surface or every connection depends on it ─────────
-    Rule(src("style.css", "assets/**", "main.ts", "App.vue", "lcncWs.ts", "wsWorker.ts",
+    Rule(src("style.css", "assets/**", "main.ts", "settingsMigration.ts", "App.vue", "lcncWs.ts", "wsWorker.ts",
              "lcncApi.ts", "auth.ts", "connKey.ts", "ws/**", "modalRegistry.ts",
              "DialogFrame.vue", "TabNav.vue", "TabPanel.vue", "tabIds.ts", "ChoiceGroup.vue",
              "MachineChoice.vue", "choiceGroup.ts", "btnHint.ts", "FloatingOverlays.vue",

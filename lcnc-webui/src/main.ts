@@ -3,6 +3,7 @@ import './style.css'
 import App from './App.vue'
 import { fetchSettings, saveSettingsSection } from './lcncApi'
 import { initServerDefaults } from './defaults'
+import { migrateLocalSettings } from './settingsMigration'
 import { deviceToken, initDeviceToken } from './deviceToken'
 import { initDragScroll } from './dragScroll'
 import { initScrollFade } from './scrollFade'
@@ -42,10 +43,13 @@ async function bootstrap() {
     console.error("[settings] initial fetch failed; deferring to WS settings_init:", e);
   }
 
-  // Strip a localStorage key for one server section only AFTER its save lands.
-  // A failed save keeps the data locally so the next boot retries it, instead
-  // of wiping it from both places (the old code stripped before awaiting).
-  async function migrateSection(section: string, data: any): Promise<boolean> {
+  // The one-time migration of settings kept in localStorage
+  // (settingsMigration.ts). A section is adopted only once its save landed;
+  // a failed save keeps the data locally so the next boot retries it. A
+  // device without a profile (M8: unsaved, or no token) migrates no device
+  // section and keeps its local values. Only if the REST fetch succeeded
+  // (otherwise we'd migrate stale data).
+  async function migrateSection(section: string, data: unknown): Promise<boolean> {
     try {
       await saveSettingsSection(section, data, serverRevs[section] ?? 0);
       return true;
@@ -54,59 +58,11 @@ async function bootstrap() {
       return false;
     }
   }
-
-  // One-time migration: lcnc-defaults localStorage → server for server sections
-  // Only run if REST fetch succeeded (otherwise we'd migrate stale data)
-  if (fetchOk) try {
-    const raw = localStorage.getItem("lcnc-defaults");
-    if (raw) {
-      const local = JSON.parse(raw);
-      const failed = new Set<string>();
-      await Promise.all(SERVER_SECTIONS.map(async (key) => {
-        if (local[key] && !serverSettings[key]) {
-          serverSettings[key] = local[key];
-          if (!(await migrateSection(key, local[key]))) failed.add(key);
-        }
-      }));
-      // Rewrite localStorage keeping local-only sections AND any server section
-      // whose migration failed (so it isn't lost and retries next boot).
-      const remaining: Record<string, any> = {};
-      for (const [k, v] of Object.entries(local as Record<string, any>)) {
-        if (!SERVER_SECTIONS.includes(k) || failed.has(k)) remaining[k] = v;
-      }
-      localStorage.setItem("lcnc-defaults", JSON.stringify(remaining));
-    }
-  } catch (e) {
-    console.warn("[migrate] lcnc-defaults migration failed", e);
-  }
-
-  // One-time migration: legacy lcnc-probe-params → server "probe" section
-  if (fetchOk) try {
-    const probeRaw = localStorage.getItem("lcnc-probe-params");
-    if (probeRaw && !serverSettings.probe) {
-      const probeLocal = JSON.parse(probeRaw);
-      serverSettings.probe = probeLocal;
-      if (await migrateSection("probe", probeLocal)) localStorage.removeItem("lcnc-probe-params");
-    } else if (probeRaw) {
-      localStorage.removeItem("lcnc-probe-params"); // server already has it — local copy stale
-    }
-  } catch (e) {
-    console.warn("[migrate] lcnc-probe-params migration failed", e);
-  }
-
-  // One-time migration: legacy lcnc-toolsetter-params → server "toolsetter" section
-  if (fetchOk) try {
-    const tsRaw = localStorage.getItem("lcnc-toolsetter-params");
-    if (tsRaw && !serverSettings.toolsetter) {
-      const tsLocal = JSON.parse(tsRaw);
-      delete tsLocal.toolNumber; // toolNumber lives in App.vue
-      serverSettings.toolsetter = tsLocal;
-      if (await migrateSection("toolsetter", tsLocal)) localStorage.removeItem("lcnc-toolsetter-params");
-    } else if (tsRaw) {
-      localStorage.removeItem("lcnc-toolsetter-params"); // server already has it — local copy stale
-    }
-  } catch (e) {
-    console.warn("[migrate] lcnc-toolsetter-params migration failed", e);
+  let storage: Storage | null = null;
+  try { storage = localStorage; } catch { /* the browser blocks its storage: nothing to migrate */ }
+  if (fetchOk && storage) {
+    const hasProfile = typeof (serverDevice as { id?: unknown } | undefined)?.id === "string";
+    await migrateLocalSettings(serverSettings, hasProfile, SERVER_SECTIONS, { save: migrateSection, storage });
   }
 
   initServerDefaults(serverSettings, fetchOk, serverRevs, serverDevice);
