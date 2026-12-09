@@ -826,9 +826,9 @@ test("camera window: a second touch on the same head neither moves nor ends the 
   await ownSaveLanded(page, c => c.pipVisible === true, "dark");
   const cdp = await context.newCDPSession(page);
   // both touches on the SAME element (the head's free area): the first
-  // gesture's listeners sit on the element its press began on — a second
-  // touch elsewhere would never reach them and prove nothing about the
-  // pointer filter
+  // gesture's listeners sit on the HANDLE (the head, its `currentTarget`
+  // since ffbf5811) — a second touch on the same element reaches them, so
+  // only the pointer filter keeps it out
   const spots = await page.evaluate(() => {
     const head = document.querySelector(".cameraPip .pipDragHandle") as HTMLElement;
     const r = head.getBoundingClientRect(), y = r.top + r.height / 2, out: number[] = [];

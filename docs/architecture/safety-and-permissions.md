@@ -1254,10 +1254,14 @@ named exception, an older page's `mdi` with `vars` included (R336).
   reads on; each reader field has its rule (`hello.session` a non-empty
   string or the hello refused — a hold is looked up only with one;
   `resume_armed` only `true`; `save_settings.section` a string before the
-  set lookup; `device_rename.name` a string; `timing_log.enable`,
+  set lookup; `device_rename.name` a string; `device_save` CLOSED — a
+  `name` of 1–40 characters after trimming and nothing else (M8, the frame
+  refused whole otherwise; `gateway._DEVICE_SAVE_FIELDS`); `timing_log.enable`,
   `halshow_live.on`, `tab_visibility.hidden` JSON booleans; `client_diag`'s
   reserved keys dropped; a malformed device token leaves the connection
-  unbound). `safety_trip_ack` names the trip it acknowledges (Q363-2): only
+  unbound; a valid token the store does not know leaves it UNSAVED — no
+  profile is made, M8 —, the template's view, its device-section saves
+  refused "Save this device to adjust it" until its own `device_save`). `safety_trip_ack` names the trip it acknowledges (Q363-2): only
   the CURRENT trip's id clears it; a missing, other or repeated id changes
   neither the trip nor the booking. A catch around every reader frame keeps
   a missed form from ending the connection (`ws.reader_frame_failed`) —
