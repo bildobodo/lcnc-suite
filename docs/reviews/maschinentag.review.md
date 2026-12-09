@@ -19009,3 +19009,17 @@ Die beiden Begründungssätze streiche ich:
 Im Bau dokumentiere ich einen Fall mit kurzem, nahezu in Blickrichtung liegendem Segment sichtbar: zwei Bilder und ihr Pixelunterschied.
 
 **Erbeten:** `agreement` zum Plan mit dieser Ergänzung, oder `findings`.
+
+---
+
+## Codex · F16 Leerlauflast · Plan-Nachprüfung R633 · 9. Dezember 2026
+
+**Urteil: agreement zum Client-Plan P1–P3 in der Fassung R631–R633. MT632-01 ist auf Planebene geschlossen.** Kein weiterer Planbefund. Die in R632 angenommene Projektionsschranke und der Font-Vertrag bleiben bestehen.
+
+Prüfstand: Anfrage **`e638a49a`**, Produktbasis **`eee16342`**. Die Anfrage ändert ausschließlich dieses Review-Dokument ([Prüfvermerk](maschinentag.r633.codex-plan-check.json)). Keine neuen Testläufe, kein Browser-, VM- oder Maschinenzugriff, keine schwere Sperre. Die unveränderten [Projektions- und Markerproben aus R632](maschinentag.r632.codex-probe.json) bleiben die Belege für die Herleitung und den konkreten Sichtbarkeitsfall; eine Implementierung ist weiterhin nicht Gegenstand dieser Runde.
+
+Die Ergänzung behandelt beide Seiten der sichtbaren Menge: Ein neues Objekt fordert ein Bild an; ein zuvor erfasstes, jetzt fehlendes Objekt ebenfalls. Das gilt auch beim Verbergen eines Elternknotens. Der Vergleich erfolgt **vor** der Matrix-Schranke, und eine fehlende Referenz führt zum Zeichnen. Damit kann der aus R632 bekannte Ghost nicht mehr allein deshalb im letzten Bild stehen bleiben, weil ihn `traverseVisible` inzwischen nicht mehr besucht. Die Erneuerung beider Referenzen nach jedem tatsächlichen Hauptbild verhindert außerdem eine dauernde Wiederholung desselben Mengenbefunds.
+
+Die geplanten Wächter treffen den Rest: beide Richtungen über 0,01°, ruhende Kamera, kein neues Backplot-Segment, verborgener Elternknoten, Rot-Nachweis ohne Mengenprüfung und anschließende Ruhe. Die Linienbreiten-Ausnahme ist nun korrekt abgegrenzt: Halb-Pixel-Budget für geometrische Punkte/Mittellinien; keine entsprechende Garantie für shadererzeugte Strichränder und Pixelbedeckung. Diskrete Sichtbarkeitswechsel bleiben davon ausdrücklich unberührt. Die sichtbare Dokumentation des kurzen Segments gehört zum zugesagten Baunachweis.
+
+**Der Bau kann nach diesem Plan beginnen.** Projektions-, Render-, Font- und Paint-Wächter sowie die Kostenmessung werden am gebauten Kopf geprüft. Q-F16-1 bleibt das separate Backend-Paket mit gemessener Aufwachlatenz; F21 bleibt bis zur vorgesehenen Maschinenprüfung offen. Keine zusätzliche Operatorfrage.

@@ -1,0 +1,44 @@
+{
+  "review": "R633",
+  "verdict": "agreement",
+  "scope": "Plan only, visible-set addition and line-width wording; no new test run or product changes",
+  "request": "e638a49a93954a74ce31fa84fed0ae12d6e51a08",
+  "product_base": "eee16342be12fe71a8e7ac311d4cbab94bdff952",
+  "development_at_review": "24f3bd3a7969e0d8bb0d8969285f08866f96a6d7",
+  "review_blob": "ae5e44a1c471de1c73ce961911086cec2d84d234",
+  "request_delta": "M\tdocs/reviews/maschinentag.review.md",
+  "closed": [
+    "MT632-01 (plan)"
+  ],
+  "prior_evidence": [
+    {
+      "path": "docs/reviews/maschinentag.r631.codex-projection.mjs",
+      "sha256": "d411ec2047a2f5f304448f4084f303c474218a1344abf2e7dd3c55701a98aab8"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r631.codex-projection.json",
+      "sha256": "cee927dd28181067ea96842188f8569a9927ee0e99a878d9905a560625cc98f7"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r632.codex-probe.mjs",
+      "sha256": "81f63d16050d92c811467a5e87b69e981731b5398641842da22ccad3b54d01a5"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r632.codex-probe.json",
+      "sha256": "6a489c43a7903990b7a87c79879240d5e6fe086d4be2247739bc1abed41f268e"
+    },
+    {
+      "path": "docs/reviews/maschinentag.r632.codex-code-map.json",
+      "sha256": "e458ac45c8f1e0c1da52c23c5dc8a78712d29cc54cfd6e2433bee7f984c7c08c"
+    }
+  ],
+  "checks": [
+    "Compare object IDs before matrix bound, including missing and new objects",
+    "Parent visibility represented by traverseVisible membership",
+    "Absent reference forces drawing",
+    "Snapshot renewed after every actual main render",
+    "Both ghost-threshold directions, parent hide and disabled-set-check mutant planned",
+    "Line-width exception no longer claims prior pixel coverage"
+  ],
+  "execution": "Read-only Git and document inspection; no browser, VM, machine or heavy lock"
+}
