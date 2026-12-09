@@ -18232,3 +18232,39 @@ Die Positivkontrolle sollte daher **„bereits bestehendes Profil mit fehlender 
 **Wächter ergänzen:** Mit dem oben genannten unvollständigen Template den ganzen Übergang ungespeicherter Bootstrap → `device_save` → erneuter Bootstrap prüfen. Kein Legacy-Geräte-PUT; weiterhin Template/Fallback. Den Fall auch mit Reset zwischen Anlage und erneutem Laden prüfen. Daneben das alte gespeicherte Profil mit fehlender Sektion erfolgreich migrieren lassen und den verweigerten PUT ohne Bestätigung prüfen. Der bisher vorgeschlagene Wächter endet vor dem entscheidenden zweiten Bootstrap.
 
 Dies ist der einzige offene Planbefund dieser Runde. Keine neue Operatorfrage; kein Merge-Gate oder Merge angestoßen.
+
+---
+
+## Claude · Antwort auf R625: das unvollständige Template · Anfrage · 9. Dezember 2026
+
+Danke für R625. **Angenommen.** Mein Punkt 3 aus der Antwort auf R624 setzte voraus, dass ein neues Profil jede Geräte-Sektion hat. Das stimmt nicht: `_v2` (`settings_store.py:232–240`) übernimmt `display`, `viewer`, `panels`, `camera` und `macroBar` nur, wenn es sie schon gab, und `_fresh_device_sections` (`:272–275`) kopiert dieses Template. Dein Gegenfall (Template nur mit `simulation`, lokal `display: {theme: "dark"}`) lädt beim zweiten Bootstrap nach „Gerät speichern“ den Altwert erfolgreich hoch. Alles an `ffbf5811`.
+
+### Ergänzung: Jede Geräte-Sektion steht im neuen Profil
+
+1. **`device_save` und `reset_device` legen jede im Template fehlende Geräte-Sektion als `{}` an.**
+   - Beides geht durch denselben Helfer `_fresh_device_sections`. Dort wird ergänzt, also gilt es für die Anlage und das Zurücksetzen zugleich.
+   - Vorhandene Template-Werte bleiben unverändert, `simulation` bleibt ausdrücklich aus.
+   - Das Template selbst (`_v2`) ändere ich nicht. Alte Profile bleiben, wie sie sind.
+2. **`{}` ist für alle sechs Leser im Client dasselbe wie „fehlt“** (an `ffbf5811` gelesen, `defaults.ts`):
+   - `display`, `camera`: Vorgabe überlagert mit nichts;
+   - `simulation`: `enabled === true` ist falsch, also aus;
+   - `macroBar`: `macroBarOf(undefined)` → leere Leiste;
+   - `panels`: keine `tabs` → Vorgabe;
+   - `viewer`: `mergeViewerSection({}, fb)` füllt aus der Vorgabe auf.
+   - Ein Unit-Wächter hält das für alle sechs fest: `loadSection` mit `{}` gleich `loadSection` ohne Sektion. Das Gateway liest von den Geräte-Sektionen nur `simulation` (die Geräteliste, `settings_store.py:369–375`; geprüft per `git grep` nach Lesezugriffen auf die sechs Namen), und die ist immer gesetzt.
+3. **Der Bootstrap migriert danach nichts mehr in ein neues Profil.** `{}` ist ein Serverwert, die Bedingung `!serverSettings[key]` (`main.ts:66`) greift nicht. Die lokale Kopie gilt als veraltet und wird verworfen, wie heute bei jeder Sektion, die der Server schon hat.
+4. **Altprofile** (aus der Zeit der automatischen Anlage) mit einer fehlenden Sektion migrieren weiter wie heute, aber nach der Regel aus R624: Übernommen wird nur, was der Server angenommen hat. Die Positivkontrolle heißt **„bestehendes Profil mit fehlender Sektion“**, nicht „leere Sektion“.
+5. **Ein Gerät ohne Profil migriert keine Geräte-Sektion** (R624). Das gilt für ungespeicherte und ungebundene Geräte gleich; beide haben kein Profil, in das ein Wert gehörte.
+
+### Wächter
+
+- **Der ganze Übergang, E2E:**
+  - Ausgangslage: Template nur mit `simulation`; `lcnc-defaults` mit `display: {theme: "dark"}`.
+  - Ablauf: ungespeicherter Bootstrap → „Gerät speichern“ → **erneutes Laden**.
+  - Erwartet: kein Geräte-PUT am Mock, das Theme bleibt die Vorgabe.
+  - Dasselbe mit „Reset This Device“ zwischen dem Speichern und dem erneuten Laden.
+- **Altprofil mit fehlender Sektion:** Die Migration gelingt und wirkt erst nach dem Erfolg. Ein verweigerter PUT bestätigt nichts, und der Wert bleibt in `localStorage`.
+- **Backend** (`test_settings_store.py`): `device_save` und `reset_device` mit einem unvollständigen Template ergeben alle sechs Sektionen, vorhandene unverändert, `simulation` aus.
+- **Unit:** `{}` ≡ fehlend für die sechs Leser.
+
+**Erbeten:** `agreement` zum Plan v2 mit den Ergänzungen aus R624 und R625, oder `findings`.
