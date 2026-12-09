@@ -24,7 +24,7 @@ const NOT_A_HOLD: Record<string, { count: number; what: string }> = {
   "choices.spec.ts": { count: 1, what: "the jog step (a ChoiceGroup option) held while the increments change" },
   "safety-during-edit.spec.ts": { count: 4, what: "G55 (a ChoiceGroup radio) held three times, Setup's help held once" },
   "banner-abort.spec.ts": { count: 1, what: "the banner Abort touched by CDP 900 ms — a tap, no hold: the browser still clicks, it acts once on the release" },
-  "press-release.spec.ts": { count: 3, what: "taps, no holds, touched by CDP: Abort 900 ms (the browser still clicks — acts once), a disabled Flood 700 ms (no click), the pad's Stop 300 ms (acts at the release)" },
+  "press-release.spec.ts": { count: 4, what: "taps, no holds, touched by CDP: Abort 900 ms (the browser still clicks — acts once), the spindle's + 900 ms while it turns (the same: one step — F4), a disabled Flood 700 ms (no click), the pad's Stop 300 ms (acts at the release)" },
 };
 
 // a press DELIVERED: Playwright's mouse, a CDP touch, a dispatched pointer

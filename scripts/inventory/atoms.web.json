@@ -1353,13 +1353,13 @@
      ]
     },
     {
-     "id": "control:SpindleStrip.vue|MachineBtn:spindleDecrease|@click=emit('spindleDecrease')"
+     "id": "control:SpindleStrip.vue|MachineBtn:spindleDecrease|@click=emit('spindleDecrease') @keydown=noRepeat"
     },
     {
      "id": "control:SpindleStrip.vue|MachineBtn:spindleFwd|@click=emit('spindleFwd', rpmInput)"
     },
     {
-     "id": "control:SpindleStrip.vue|MachineBtn:spindleIncrease|@click=emit('spindleIncrease')"
+     "id": "control:SpindleStrip.vue|MachineBtn:spindleIncrease|@click=emit('spindleIncrease') @keydown=noRepeat"
     },
     {
      "id": "control:SpindleStrip.vue|MachineBtn:spindleRev|@click=emit('spindleRev', rpmInput)"
