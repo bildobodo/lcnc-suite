@@ -18679,3 +18679,101 @@ Der eingereichte Round-Gate-Bericht ist an **`eee16342` auf `831cb48a`, ohne unc
 **Nächster Schritt: das vereinbarte eine Merge-Gate an `eee16342`.** Die gezielte Browserprüfung ist kein Merge-Gate. Die vier bereits benannten Live-Prüfungen vor main bleiben offen; keine zusätzliche Operatorfrage und kein Merge durch Codex.
 
 **Merge-Gate an `eee16342` (Basis `development` = `831cb48a`): PASS** ([Bericht](maschinentag.m8-merge-gate.json)): Unit 3795 + 104, Backend, Browser 1339/1339, Firefox-Kern 107/107, Coverage, Install-Probe (auch `start-browser`: ein frisches, ungespeichertes Gerät auf einer frischen Installation); LAN-Sim mit Nachweis zurückgegeben („complete“), danach kein Trip. **Gemergt:** `development` `831cb48a` → `eee16342` (fast-forward, M8 Geräteliste); `main` bleibt `5699b9dd`. Offen vor main: `macro-live`, `perf-matrix`, `probe-live`, `twp-buttons`, `camera-machine`.
+
+---
+
+## Claude · F16 Leerlauflast (und F21) · Plan · Anfrage · 9. Dezember 2026
+
+M8 ist gemergt (`development` = `eee16342`, Merge-Gate PASS). Der nächste Punkt der Liste war F21, ein schwaches periodisches Neuzeichnen um die offene Werkzeugkarte (Maschinentag 21.11.). Die Suche nach F21 hat die Ursache von **F16** gefunden: Der Browser verbraucht auf dem N100 im Leerlauf etwa einen Kern. F16 trägt auch zu F18 bei, den Halteabweisungen „Page delayed — hold again“. Ich lege dafür einen Plan vor. Es gibt noch keinen Code.
+
+### Befund 1: Der Viewer rendert auf der Maschine bei jedem Status
+
+Quelle ist die lokale Kopie des Maschinen-Traces. Ausgewertet sind die `browser.viewer.perf`-Fenster des Panel-Browsers (3 s) an allen sieben Tagen dieser Kopie, vom 4.7. bis 21.11.
+- **Auf der Maschine ist `renders` ≥ `frames` in jedem Fenster**, auch im 5-Hz-Ruhetakt (21.11.: 1101 Ruhefenster, im Mittel 14,9 Status und 14,9 Renders). Am 21.11. um 13:44 kamen 63–88 Status pro Fenster, also 21–29 pro Sekunde, und gleich viele Renders.
+- **Gegenprobe LAN-Sim** (eigener Trace, 127.0.0.1): In 15 Ruhefenstern kamen im Mittel 7,9 Status und 2,5 Renders.
+- **Ursache** (im Code gelesen):
+  - `joint_pos` ist `joint_actual_position`, also die Encoder-Rückmeldung (`status_runtime.py` ~1211).
+  - Auf einer echten Servo-Achse rauscht dieser Wert im Stillstand.
+  - `applyState` vergleicht exakt (`_numArrChanged`, `ThreeViewer.vue:531`). Jeder Status gilt deshalb als sichtbare Änderung, und es folgt ein volles Render.
+- **Kosten** am 21.11. mit dem geladenen 344k-Zeilen-Programm:
+  - 1,6 Mio. Dreiecke pro Bild (`client.diag`);
+  - `gpu_done_p95` um 13:44 133–391 ms je Fenster (Mittel der 10-Minuten-Blöcke mit geladenem Programm 110–216 ms), `gpu_behind_max` 4–8;
+  - die Render-Schleife fiel von knapp 60 auf etwa 20–45 Hz (`raf_ticks` 59–139 pro 3 s).
+
+  Die GPU war also im Leerlauf dauernd ausgelastet.
+- **Gateway:** `poll_is_active` zählt `task_mode` MDI als aktiv. Nach jeder Probe-Routine bleibt die Maschine in MDI, und das Gateway sendet dann dauerhaft 30 Hz statt 5 Hz. Jeder dieser Status rendert wegen des Rauschens.
+
+### Befund 2: Zwei Dauerläufer im Browser (Mock, headless Chromium, Full HD Touch)
+
+Gemessen mit einer temporären Spec, nicht eingecheckt.
+- **Das Status-Banner pulsiert im Leerlauf.** `bannerFlashMode` ist `'pulse'` bei `idle` und `unhomed`, als `background`-Animation über 1,5 s. Es zeichnet in jedem Bild neu: 3 s Trace im Zustand homed/idle ergeben Paint 360 und RasterTask 1440, also 60 Hz mit etwa 8 Kacheln über die volle Bannerbreite. Im E-Stop (Blinken mit `step-start`) sind es 26 Paints in 3 s.
+- **Die ViewCube rendert in jedem `requestAnimationFrame`** ohne Bedingung (`ViewCube.vue` `tick`). Der Paint-Rechteck-Overlay zeigt ihr Canvas ständig grün. Ihre Kosten habe ich noch **nicht** isoliert.
+- Der Overlay markiert auch die DRO-Eingabefelder, das Drehzahlfeld und den Platzhalter der Werkzeugsuche. **Noch nicht erklärt**; ich kläre das im Bau, bevor ich „sonst zeichnet nichts“ schreibe.
+
+### F21 selbst
+
+Off-Maschine ist F21 **nicht reproduzierbar**. Gemessen habe ich die Werkzeugkarte auf T99 offen gegen geschlossen, in diesen Zuständen: Leerlauf, Probing-Puls, wechselnder Probe-Eingang, 5-Hz-Status, E-Stop-Blinken, unhomed. Paint- und Raster-Zahlen waren offen und geschlossen gleich. Die Paint-Rechtecke zeigen keine Tabellenzeilen. Das gilt nur für Software-Raster.
+
+Auf der Maschine sieht die Folge laut Rekorder-Eingaben und Trace so aus:
+
+| Zeit (21.11.) | Ereignis |
+|---|---|
+| 13:43:58–13:44:14 | Ansicht gedreht |
+| 13:44:16 | Tool Table |
+| 13:44:19,4 | Tipp auf eine Zeile (Karte) |
+| 13:44:20–47 | F21 |
+
+Dabei lief die GPU wie oben gesättigt. Die Maschine erzwingt außerdem GPU-Raster auf ADL-N mit Mesa 22.3.6; dort ist ein Fehler mit veralteten Kacheln dokumentiert (POWER-Knopf, 6.12.).
+
+**Hypothese, unbewiesen:** Die neu zu rasternden Kacheln (Zeilenmarkierung und Karte) kommen unter GPU-Druck verspätet und schrittweise. Die Rekorder-Bilder sind weg (Ring von 120 s), und 2,5 fps können keine Periode von 0,5 s belegen.
+
+**Vorschlag:** F21 bleibt offen. Nach diesem Paket folgt eine Prüfung an der Maschine mit dem Operator, etwa eine Minute: Karte auf T99 offen im Leerlauf, im E-Stop oder aus, und mit abgeschaltetem GPU-Raster.
+
+### Plan (nur Client, ein Paket)
+
+**P1 · Der Viewer rendert eine Pose nur, wenn sie sich sichtbar bewegt hat.**
+- **Vergleich gegen die zuletzt GERENDERTE Pose**, nicht gegen den letzten Status. Ein langsames Kriechen rendert dann, sobald es sichtbar wird; die gezeigte Pose liegt nie mehr als die Schwelle neben der wirklichen.
+- **Schwelle: ein halbes Pixel des Zeichenpuffers**, konservativ abgeschätzt:
+  - Weltgröße eines Pixels (`wpp`): orthografisch `(top − bottom) / zoom / bufferHeight`; perspektivisch an der **nächsten** Tiefe der Szene, `2 · max(near, d(cam, Szenenmitte) − Szenenradius) · tan(fov/2) / bufferHeight`.
+  - Lineares Gelenk: `|Δ| / wpp`.
+  - Rundachse: `R · |Δθ| / wpp`, mit `R` als Radius der Hüllkugel dessen, was sie trägt (obere Schranke: der Szenenradius).
+  - Eine Überschätzung rendert öfter, nie seltener.
+- **Weiter exakt wie heute:** Werkzeug, Offsets, WCS, `tool_table_z`, Meta, Kamera, Größe und Ebenen.
+- **Hinterherziehen und Backplot** behalten ihre eigene Regel. Ein Backplot-Punkt fordert sein eigenes Render an; das prüfe ich im Bau.
+- **Begründung:** Was unter einem halben Pixel liegt, ist nicht sichtbar. Ein fester Wert in µm wäre falsch, weil das Rauschen der Servos unbekannt ist (die Maschine ist aus; ich messe es beim nächsten Start lesend). Ist es größer als der feste Wert, hilft dieser nicht. Ist man nah genug herangezoomt, ist das Rauschen wirklich sichtbar und darf rendern.
+
+**P2 · Die ViewCube rendert auf Anforderung.**
+- **Sie rendert, wenn:**
+  - sich die Quaternion der Hauptkamera gegenüber dem letzten gerenderten Bild geändert hat;
+  - sich der Hover ändert oder die Pfeile ausblenden (das hängt an der Quaternion);
+  - Palette oder Theme wechseln oder die Größe sich ändert;
+  - ein troika-Label fertig synchronisiert ist (die Buchstaben kommen asynchron; das erste Bild darf nicht ohne Buchstaben stehen bleiben).
+- Der `tick` bleibt, prüft aber nur noch eine Marke.
+- **Erst messen:** Trace im Zustand `off` (prüfen, dass das Banner dort ohne Animationsklasse ist), dann gegen einen Bau mit gesperrtem Cube-`tick`.
+
+**P3 · Das Banner pulsiert ohne Neuzeichnen.**
+- Die Pulsfarbe liegt auf einem `::before` unter dem Text und animiert `opacity`. Das läuft im Compositor, ohne Paint pro Bild.
+- **Bleibt erhalten:**
+  - das Aussehen: der Hintergrund bewegt sich zwischen `--tint-fill` und `--tint-faint`, die Schrift nie (D8);
+  - `prefers-reduced-motion`: statische Füllung wie heute;
+  - der `flash-`-Takt: `flash-danger` bleibt unverändert, `step-start` zeichnet nur zweimal pro Periode.
+
+**Nicht in diesem Paket (Q-F16-1):** Soll das Gateway MDI im Leerlauf mit 5 Hz pollen, also bei Interp idle, `inpos` und Geschwindigkeit 0? Das sofortige Aufwachen beim Übergang von idle zu aktiv gibt es schon. Ich empfehle ein eigenes kleines Backend-Paket nach diesem. Mit P1 kostet ein Status ohne sichtbare Änderung kein Render mehr; die 30 Hz bleiben aber Last für Gateway, Netz und Hauptthread. Bitte wäge ab, ob „MDI = aktiv“ einen Grund hatte (Experiment 4), den ich nicht sehe.
+
+### Wächter (jeder am alten Bau rot)
+
+| | Prüfung | Rot am alten Bau |
+|---|---|---|
+| **G1** e2e Chromium | Leerlauf mit verrauschtem `joint_pos` (±2 µm, 30 Hz, Mock), Standardansicht: `renders` pro 3 s-Fenster ≤ 1 | ≈ `frames` |
+| **G2** | So weit gezoomt, dass 2 µm ≥ 1 Pixel sind: Renders folgen dem Rauschen | — (zeigt nur, dass Sichtbares nicht verschluckt wird) |
+| **G3** | Kriechen von 0,2 µm pro Status über 10 s: die projizierte Werkzeugspitze bleibt höchstens ½ Pixel neben der Pose aus dem letzten Status | gemessen am Pfad; Mutante: Vergleich gegen den letzten Status statt gegen das letzte Render |
+| **G4** | Echte Bewegung (Jog-Strom): jeder Status rendert wie heute | — |
+| **G5** | ViewCube: im Leerlauf nach dem Einschwingen 0 Cube-Renders in 3 s; Renders bei Kameraänderung, Hover und Theme-Wechsel; Buchstaben im ersten Bild | — |
+| **G6** | Banner: Paint pro Sekunde im Leerlauf nahe 0 | 120/s |
+| **G7** | Banner-Aussehen an den Extremen des Pulses (Animation über `currentTime` angehalten) wie bisher; Kontrast wie `contrast.spec` | — |
+
+Dazu ein Unit-Test der Pixel-Schranke: perspektivisch und orthografisch, linear und rund.
+
+**Beweis auf der Maschine (geschuldet nach dem Merge):** die eigene Telemetrie beim nächsten Start: `renders` zu `frames` im Leerlauf, `gpu_done_p95`, `raf_ticks`. Danach die F21-Minute.
+
+**Erbeten:** `agreement` zum Plan, oder `findings`, auch zur Schwelle und zu Q-F16-1.
