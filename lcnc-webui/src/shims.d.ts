@@ -186,9 +186,9 @@ interface ViewerDiag {
     arrows: { axis: string; start: number[]; tip: number[]; letter: number[]; letterHalf: number }[] }[] } | null;
   /** F16: the viewer's draws since load (any cause), the pose decisions
    *  (skipped / drawn by reason), the ViewCube's own draws and what the
-   *  decisions cost (count, summed and largest ms). */
+   *  decisions cost (count, summed and largest ms; the bound's share alone). */
   getDrawStats?: () => { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number;
-    decideN: number; decideMsSum: number; decideMsMax: number };
+    decideN: number; decideMsSum: number; decideMsMax: number; boundMsSum: number; boundMsMax: number };
   /** F16 oracle: the largest screen distance (px) of a real vertex between its drawn and its current matrix. */
   getPoseLag?: () => number | null;
   /** F16 oracle: keep its own snapshot of every draw (off: none; null lag). */

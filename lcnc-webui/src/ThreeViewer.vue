@@ -510,9 +510,10 @@ let _clipChainJoints: number[] = [];
 const _clipChainNow: number[] = [];
 /** Since load, for the diagnostics (the guards of F16 read them). */
 // decideN / decideMsSum / decideMsMax: the cost of a pose decision (the
-// preparation and the bound), per decision — R633 asked for it at the built head
+// preparation and the bound), per decision — R633 asked for it at the built
+// head; boundMsSum / boundMsMax: the bound's share alone (DrawnReference.decide)
 const _drawStats = { draws: 0, poseSkip: 0, poseDraw: {} as Record<string, number>,
-  decideN: 0, decideMsSum: 0, decideMsMax: 0 };
+  decideN: 0, decideMsSum: 0, decideMsMax: 0, boundMsSum: 0, boundMsMax: 0 };
 // renderer.info of the last main render (perf probe context).
 let _glCalls = 0;
 let _glLines = 0;
@@ -2154,7 +2155,8 @@ async function buildFromInit(init: ViewerInit) {
         getViewCube: () => viewCubeRef.value?.diag() ?? null,
         getDrawStats: () => ({ draws: _drawStats.draws, poseSkip: _drawStats.poseSkip,
           poseDraw: { ..._drawStats.poseDraw }, cubeDraws: viewCubeRef.value?.drawCount() ?? 0,
-          decideN: _drawStats.decideN, decideMsSum: _drawStats.decideMsSum, decideMsMax: _drawStats.decideMsMax }),
+          decideN: _drawStats.decideN, decideMsSum: _drawStats.decideMsSum, decideMsMax: _drawStats.decideMsMax,
+          boundMsSum: _drawStats.boundMsSum, boundMsMax: _drawStats.boundMsMax }),
         getPoseLag: _poseLagPx,
         watchPoseLag: (on: boolean) => { _lagProbe = on ? new Map() : null; requestRender(); },
         drewObject: (name: string) => {
@@ -5817,7 +5819,11 @@ function animate() {
     else if (!scene || !camera || !renderer) reason = "no-reference";
     else {
       scene.updateMatrixWorld();
+      const t1 = performance.now();
       reason = _drawn.decide(scene, camera, renderer.domElement.width, renderer.domElement.height, _clipChainNow).reason;
+      const boundMs = performance.now() - t1;
+      _drawStats.boundMsSum += boundMs;
+      if (boundMs > _drawStats.boundMsMax) _drawStats.boundMsMax = boundMs;
     }
     const decideMs = performance.now() - t0;
     recordPoseDecision(reason, decideMs);

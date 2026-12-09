@@ -19,7 +19,7 @@ import { fulfillPreview, publishFile, routeText } from "./programFixture";
 import { readFileSync } from "node:fs";
 
 type Stats = { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number;
-  decideN: number; decideMsSum: number; decideMsMax: number };
+  decideN: number; decideMsSum: number; decideMsMax: number; boundMsSum: number; boundMsMax: number };
 const stats = (page: Page) => page.evaluate(() => window.__viewerDiag!.getDrawStats!()) as Promise<Stats>;
 const delta = (a: Stats, b: Stats) => ({
   draws: b.draws - a.draws, skip: b.poseSkip - a.poseSkip, cube: b.cubeDraws - a.cubeDraws,
@@ -133,9 +133,18 @@ test("3-axis table chain at rest with encoder noise: the noise draws nothing; vi
   // the cost R633 asked for: preparing the frame and deciding, per pose-only
   // status, on this dense scene (a measurement for the record, no limit — the
   // machine's own telemetry carries pose_decide_mean_ms / _max_ms)
+  // — the whole decision and the bound's share (the matrix compare and the
+  // corners), with the page timer's measured step (coarsened in a browser)
+  const nDec = Math.max(1, s1.decideN - s0.decideN);
+  const timerStepMs = await page.evaluate(() => {
+    let a = performance.now(), step = Infinity;
+    for (let i = 0; i < 200_000 && step > 0.001; i++) { const b = performance.now(); if (b > a) { step = Math.min(step, b - a); a = b; } }
+    return step;
+  });
   note("decision cost (ms)", { n: s1.decideN - s0.decideN,
-    mean: +((s1.decideMsSum - s0.decideMsSum) / Math.max(1, s1.decideN - s0.decideN)).toFixed(3),
-    maxSinceLoad: +s1.decideMsMax.toFixed(3) });
+    mean: +((s1.decideMsSum - s0.decideMsSum) / nDec).toFixed(3), maxSinceLoad: +s1.decideMsMax.toFixed(3),
+    boundMean: +((s1.boundMsSum - s0.boundMsSum) / nDec).toFixed(3), boundMaxSinceLoad: +s1.boundMsMax.toFixed(3),
+    timerStepMs: +timerStepMs.toFixed(4) });
   expect(d.skip, `decisions were made (${JSON.stringify(d)})`).toBeGreaterThan(30);
   expect(d.draws, `the noise drew (${JSON.stringify(d)})`).toBeLessThanOrEqual(1);
   // G4: a real move — every applied status moves 1 mm: none is skipped
