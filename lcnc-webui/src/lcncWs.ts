@@ -15,9 +15,9 @@
 import { ref } from "vue";
 import { setConnKey } from "./connKey";
 import { decode as msgpackDecode } from "@msgpack/msgpack";
-import { type WsCommand, OPERATOR_ERROR, OPERATOR_DISPLAY, isQueueSafe } from "./lcnc";
+import { type WsCommand, OPERATOR_ERROR, isQueueSafe } from "./lcnc";
 import { updateServerCache, loadDisplayDefaults, registerSettingsSaver, noteOwnSaveReply, dropPendingSaves, devicesVersion, invalidateServerSettings } from "./defaults";
-import { deviceTokenFresh, onDeviceRebind, recheckDeviceToken } from "./deviceToken";
+import { onDeviceRebind, recheckDeviceToken } from "./deviceToken";
 import { noteSaveReply, noteSaveConnectionLost, noteSaveServerState } from "./settingsSaveStatus";
 import { noteFieldsConnectionLost } from "./fieldState";
 import { enableWakeLock, disableWakeLock } from "./wakeLock";
@@ -439,13 +439,8 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       // failed one when the cache keeps or ends it (button gates BG-19).
       noteSaveServerState(msg.settings);
       updateServerCache(msg.settings, msg.revs, msg.device);
-      // The gateway MADE this browser's profile with this connection, though
-      // the browser had a stored token: a removed profile or this browser's
-      // first visit in this machine configuration (profiles are per INI) —
-      // said neutrally, once (Codex R339 SS-I06; a first start is no news).
-      if (msg.type === "settings_init" && msg.device?.created === true && !deviceTokenFresh()) {
-        pushMessage(OPERATOR_DISPLAY, "A new device profile was made for this browser in this machine configuration — its simulation is off");
-      }
+      // (M8: the gateway makes no profile on its own any more — the note
+      // "A new device profile was made …" went with the automatic profiles)
     } else if (msg.type === "jog_lease_expired") {
       jogLeaseFrameHandler?.(msg);   // jogLease.ts: that one gesture ends
     } else if (msg.type === "devices_changed") {

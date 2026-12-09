@@ -23,10 +23,33 @@ import { computed, inject, type ComputedRef, type InjectionKey } from "vue";
 import { showBtnHint } from "./btnHint";
 import { usePermissionReasons, explainKeydown, type Permissions } from "./permissions";
 
-/** The nearest enclosing <Gate> that is CLOSED (its gate name), or null —
- *  provided by Gate.vue: a fieldset disables its form controls without
- *  telling them, so a control inside one asks here for the reason. */
-export const GATE_SCOPE_KEY = Symbol("gateScope") as InjectionKey<ComputedRef<keyof Permissions | null>>;
+/** The REASON of the nearest enclosing <Gate> that is CLOSED, or null —
+ *  provided by Gate.vue, which resolves it for both of its forms (a
+ *  permission class, a client condition with its own reason — M8): a
+ *  fieldset disables its form controls without telling them, so a control
+ *  inside one asks here for the reason. A closed Gate always provides one
+ *  (GATE_CLOSED_REASON when it has none of its own): null means open. */
+export const GATE_SCOPE_KEY = Symbol("gateScope") as InjectionKey<ComputedRef<string | null>>;
+
+/** What a closed Gate says when neither its class nor its condition names a
+ *  reason — closed stays closed (Codex R622 Q-M8-4: never `null`). */
+export const GATE_CLOSED_REASON = "Not available now";
+
+/** The scope a Gate provides (Gate.vue, BOTH forms — a class or a client
+ *  condition with its reason): the OUTER closed scope wins; an open Gate
+ *  provides none (null); a closed one its own reason, or GATE_CLOSED_REASON
+ *  when it has none — never null, so a closed Gate never reads as open. */
+export function gateScope(parent: string | null, allow: boolean, reason: string | null | undefined): string | null {
+  if (parent != null) return parent;
+  if (allow) return null;
+  return reason || GATE_CLOSED_REASON;
+}
+
+/** A control's reason: its own (the caller's, else its gate's), else the
+ *  enclosing closed Gate's scope — ONE rule for both Gate forms. */
+export function controlReason(own: string | undefined, scope: string | null): string | undefined {
+  return own || (scope ?? undefined);
+}
 
 export interface GateExplain {
   /** The text, whenever there is one (caller's reason, else the gate's). */
@@ -64,14 +87,9 @@ export function useGateExplain(opts: {
 }): GateExplain {
   const reasons = usePermissionReasons();
   const scope = inject(GATE_SCOPE_KEY, null);
-  const scopeGate = () => scope?.value ?? null;
-  const reason = computed(() => {
-    const own = opts.reason?.() ?? reasons.value[opts.gate()];
-    if (own) return own;
-    const g = scopeGate();
-    return g ? reasons.value[g] : undefined;
-  });
-  const active = computed(() => (opts.disabled() || scopeGate() != null) && !!reason.value);
+  const scopeReason = () => scope?.value ?? null;
+  const reason = computed(() => controlReason(opts.reason?.() ?? reasons.value[opts.gate()], scopeReason()));
+  const active = computed(() => (opts.disabled() || scopeReason() != null) && !!reason.value);
   const label = computed(() => (reason.value ? `Why is this unavailable? ${reason.value}` : undefined));
   function explain(at?: Event | HTMLElement | null) { if (active.value) explainAt(at, reason.value); }
   function onKeydown(e: KeyboardEvent) { if (active.value) explainKeydown(e, () => explain(e)); }

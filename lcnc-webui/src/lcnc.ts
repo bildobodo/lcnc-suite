@@ -215,6 +215,9 @@ export type WsCommand =
   | { cmd: "device_rename"; name: string; device?: string }
   | { cmd: "device_reset"; device?: string }
   | { cmd: "device_delete"; device: string }
+  // M8: "Save device" — this browser's UNSAVED device gets its profile (no
+  // arm); the frame is closed: a name and nothing else
+  | { cmd: "device_save"; name: string }
   // Timing
   | { cmd: "timing_log"; enable: boolean }
   // Client-side diagnostics (heap, Three.js renderer info, etc.) — logged

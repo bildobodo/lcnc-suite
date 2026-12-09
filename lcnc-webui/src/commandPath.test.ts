@@ -43,7 +43,7 @@ const NO_GATE_NEEDED = new Set([
   "tool_table_preview",
   // The device profiles' own commands: answered by the reader like the
   // settings frames, no machine effect (settings split package 1).
-  "device_rename", "device_reset", "device_delete",
+  "device_rename", "device_reset", "device_delete", "device_save",
   // Hold-to-move jog: pointer-down/up pairs. A busy latch would swallow the
   // paired stop and the machine would keep moving — permissions.ts states this
   // as policy, and `jog` is deliberately outside BUSY_GATES.
@@ -122,7 +122,7 @@ const VARIABLE_SENDS: Record<string, { path: "raw" | "fired" | "relay" | "transp
   "App.vue|fire(viaGamepad(cmd), gate)": { path: "relay", cmds: [] },            // the pad's fired sends (useGamepad.ts)
   "ToolTablePanel.vue|fire(payload, \"toolTableWrite\")": { path: "fired", cmds: ["add_tool", "save_tool", "renumber_tool"] },
   "ToolsetterSettings.vue|request(msg, 15000)": { path: "raw", cmds: ["read_g30", "capture_g30", "set_g30"] },
-  "DevicesSettings.vue|request(cmd)": { path: "raw", cmds: ["device_rename", "device_reset", "device_delete"] },
+  "DevicesSettings.vue|request(cmd)": { path: "raw", cmds: ["device_rename", "device_reset", "device_delete", "device_save"] },
   "useDialogState.ts|opts.fire(payload, \"ready\")": { path: "fired", cmds: ["set_compensation"] },
   "useGamepad.ts|deps.send(c)": { path: "raw", cmds: ["jog_stop", "jog_stop_multi"] },
   "useGamepad.ts|deps.send(stop)": { path: "raw", cmds: ["jog_stop", "jog_stop_multi"] },

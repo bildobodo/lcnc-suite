@@ -14,16 +14,16 @@
 // changes nothing. Only an OBSERVED failure (the storage throws, the value
 // cannot be stored) leaves the tab without a token: the gateway shows it
 // the template, it saves no device settings, and the page says so.
+//
+// A token is not a profile (M8, operator 2026-12-06): the gateway makes the
+// profile only on the device's own "Save device"; until then the browser is
+// UNSAVED and its tabs share that state (they bind together on the save).
 const KEY = "lcnc-device-token";
 
 export type DeviceStorage = "ok" | "failed";
 
 let _token: string | null = null;
 let _storage: DeviceStorage = "ok";
-/** The token was made by THIS page load (a first start) — a profile the
- *  gateway makes for it is no news; for a stored one it means the profile
- *  was removed (R337: said so). */
-let _fresh = false;
 let _listening = false;
 let _onRebind: ((token: string) => void) | null = null;
 
@@ -44,7 +44,6 @@ export function newDeviceToken(): string {
 function readOrMake(): string | null {
   let t = localStorage.getItem(KEY);
   if (valid(t)) return t;
-  _fresh = true;
   localStorage.setItem(KEY, newDeviceToken());
   t = localStorage.getItem(KEY);
   return valid(t) ? t : null;
@@ -93,11 +92,6 @@ export function deviceStorage(): DeviceStorage {
   return _storage;
 }
 
-/** Was the token made by this page load? */
-export function deviceTokenFresh(): boolean {
-  return _fresh;
-}
-
 /** Called with the new token when this tab must bind to another profile. */
 export function onDeviceRebind(fn: (token: string) => void): void {
   _onRebind = fn;
@@ -109,6 +103,5 @@ export function resetDeviceTokenForTests(): void {
   _listening = false;
   _token = null;
   _storage = "ok";
-  _fresh = false;
   _onRebind = null;
 }

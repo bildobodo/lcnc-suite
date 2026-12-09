@@ -171,11 +171,36 @@ export const serverSettingsReady = ref(false);
 const _revs: Record<string, number> = {};
 
 /** The device profile this tab's connection is bound to (settings split):
- *  its public id and name; `id` null = not bound (the browser's storage is
- *  unusable, or before the hello's settings arrived) — the template's view,
- *  no device section saves. */
-export interface DeviceInfo { id: string | null; name: string; created?: boolean }
+ *  its public id and name; `id` null = no profile — the template's view, no
+ *  device section saves. M8 (operator 2026-12-06, plan Codex R622–R626): the
+ *  gateway makes no profile on its own; a browser it does not know is
+ *  UNSAVED (`unsaved`, with the address its hello came from) until its own
+ *  "Save device". */
+export interface DeviceInfo { id: string | null; name: string; unsaved?: boolean; address?: string | null }
 export const deviceInfo = ref<DeviceInfo>({ id: null, name: "" });
+
+/** The three states of THIS device (M8): `saved` — bound to its profile;
+ *  `unsaved` — the gateway knows its token from no profile (the template
+ *  acts, "Save device" makes the profile); `unbound` — no token the gateway
+ *  could bind (the browser's storage is unusable) or not connected yet. */
+export type DeviceState = "saved" | "unsaved" | "unbound";
+export const deviceState = computed<DeviceState>(() =>
+  deviceInfo.value.id !== null ? "saved" : deviceInfo.value.unsaved === true ? "unsaved" : "unbound");
+
+export const DEVICE_UNSAVED_REASON = "Save this device to adjust it";
+export const DEVICE_STORAGE_REASON = "Browser storage unavailable — settings not stored";
+export const DEVICE_NOT_CONNECTED_REASON = "Not connected yet";
+
+/** Why this device's own settings cannot be changed now — null when it is
+ *  saved. The ONE reason for the device-section save block and the local
+ *  Gates around the device settings; never "Save device" where saving is not
+ *  possible (unbound: no token, or no connection yet — Codex R622 Q-M8-4). */
+export function deviceSettingsBlock(): string | null {
+  const st = deviceState.value;     // reactive: a computed or template calling this follows it
+  if (st === "saved") return null;
+  if (st === "unsaved") return DEVICE_UNSAVED_REASON;
+  return deviceStorage() === "failed" ? DEVICE_STORAGE_REASON : DEVICE_NOT_CONNECTED_REASON;
+}
 
 /** Bumped when the gateway says the device LIST changed (a profile made,
  *  renamed, reset, deleted or switched; a device came or went) — the device
@@ -190,9 +215,11 @@ function takeServerMeta(revs: unknown, device: unknown): void {
     }
   }
   if (device && typeof device === "object") {
-    const d = device as { id?: unknown; name?: unknown; created?: unknown };
-    deviceInfo.value = { id: typeof d.id === "string" ? d.id : null, name: typeof d.name === "string" ? d.name : "",
-                         ...(d.created === true ? { created: true } : {}) };
+    const d = device as { id?: unknown; name?: unknown; unsaved?: unknown; address?: unknown };
+    const id = typeof d.id === "string" ? d.id : null;
+    deviceInfo.value = { id, name: typeof d.name === "string" ? d.name : "",
+                         ...(id === null && d.unsaved === true
+                           ? { unsaved: true, address: typeof d.address === "string" ? d.address : null } : {}) };
   }
 }
 
@@ -445,11 +472,11 @@ export function saveSection(key: string, data: any, edited: readonly string[] = 
   // fallback zeros) — visibly: the Settings header says so (UX-08).
   if (!serverSettingsReady.value) { block("waiting for server settings"); return; }
   // A device section is saved into THIS browser's profile — none while the
-  // connection is not bound to one (settings split).
-  if (DEVICE_SECTIONS.has(key) && deviceInfo.value.id === null) {
-    block(deviceStorage() === "failed"
-      ? "browser storage unavailable — this device's settings are not saved"
-      : "device not bound yet");
+  // connection has none (settings split; M8: an unsaved device is told to
+  // save it, an unbound one why it cannot).
+  const deviceBlock = deviceSettingsBlock();
+  if (DEVICE_SECTIONS.has(key) && deviceBlock !== null) {
+    block(deviceBlock);
     return;
   }
   const base = _revs[key] ?? 0;   // the revision this change was made on

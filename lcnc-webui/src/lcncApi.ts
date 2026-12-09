@@ -161,8 +161,9 @@ function deviceHeaders(): Record<string, string> {
 }
 
 /** The settings a page starts with: the machine's sections and this
- *  device's, each section's revision, the device profile ({id: null} = the
- *  gateway does not know this device yet — its hello makes the profile). */
+ *  device's, each section's revision, the device profile ({id: null} = this
+ *  device has no profile — unsaved, M8: only its own "Save device" makes
+ *  one; or no token). */
 export interface SettingsSnapshot {
   settings: Record<string, any>;
   revs: Record<string, number>;
@@ -192,7 +193,6 @@ export interface DeviceRow {
   created: string | null;
   last_seen: string | null;
   last_address: string | null;
-  changed: boolean;
   simulation: boolean;
   /** The simulation section's revision — the base of a change from here. */
   simulation_rev: number;
