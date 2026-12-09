@@ -332,7 +332,14 @@ let dragOriginY = 0;
 function onDragStart(e: PointerEvent) {
   if (e.button !== 0) return;
   if (gestureOff) return;       // one gesture at a time (R618)
-  const target = e.target as HTMLElement;
+  // A press on a control in the head (Minimize, Close) is the control's,
+  // never a drag (Fable after R618): the gesture's capture and listeners
+  // sit on the HANDLE, in the DOM for the card's whole life. On the pressed
+  // node they died with it — Minimize swaps its icon (`v-if`), the capture
+  // went to the document, no end ever came, and the one-gesture lock held
+  // the card (a `v-show`) until a reload.
+  if ((e.target as Element).closest("button")) return;
+  const target = e.currentTarget as HTMLElement;
   gesturePointer = e.pointerId;
   target.setPointerCapture(e.pointerId);
   dragStartX = e.clientX;
@@ -376,7 +383,7 @@ function onDragEnd(e: PointerEvent) {
   gesturePointer = null;
   off();
   // safe-silent: capture is already gone on pointercancel / lostpointercapture
-  try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
   storeCard();
 }
 
@@ -390,7 +397,7 @@ function onResizeStart(e: PointerEvent) {
   if (e.button !== 0) return;
   e.stopPropagation();
   if (gestureOff) return;       // one gesture at a time (R618)
-  const target = e.target as HTMLElement;
+  const target = e.currentTarget as HTMLElement;   // the grip itself (see onDragStart)
   gesturePointer = e.pointerId;
   target.setPointerCapture(e.pointerId);
   resizeStartX = e.clientX;
@@ -436,7 +443,7 @@ function onResizeEnd(e: PointerEvent) {
   gesturePointer = null;
   off();
   // safe-silent: capture is already gone on pointercancel / lostpointercapture
-  try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
   storeCard();
 }
 

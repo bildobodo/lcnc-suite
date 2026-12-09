@@ -856,6 +856,114 @@ test("camera window: a second touch on the same head neither moves nor ends the 
   expect(await hoverMoves(page), "every pointer up: a hover never moves the card").toBe(false);
 });
 
+for (const order of ["the head's touch ends first", "the grip's touch ends first"] as const) {
+  test(`camera window: touches on the grip and then the head — the resize is the one gesture (${order})`, async ({ page, context }) => {
+    await openApp(page);
+    await shownAndSaved(page);
+    await ownSaveLanded(page, c => c.pipVisible === true, "dark");
+    await ctl({ op: "clearCmds" });
+    const cdp = await context.newCDPSession(page);
+    const h = (await page.locator(".cameraPip .pipDragHandle").boundingBox())!;
+    const g = (await page.locator(".cameraPip .pipResize").boundingBox())!;
+    let grip = touchAt(10, g.x + g.width / 2, g.y + g.height / 2);
+    let head = touchAt(20, h.x + 100, h.y + h.height / 2);
+    const start = await cardBox(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip, head] });
+    // both move: only the grip's resize acts, the head drags nothing
+    grip = touchAt(10, grip.x - 30, grip.y - 30);
+    head = touchAt(20, head.x - 40, head.y - 20);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [grip, head] });
+    await expect.poll(async () => (await cardBox(page)).h, { message: "the grip's resize acts" }).toBe(start.h - 30);
+    const resized = await cardBox(page);
+    expect({ left: resized.left, top: resized.top, w: resized.w }, "the second touch drags nothing").toEqual({ left: start.left, top: start.top, w: start.w - 30 });
+    if (order === "the head's touch ends first") {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [head] });
+      grip = touchAt(10, grip.x - 20, grip.y - 20);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [grip] });
+      await expect.poll(async () => (await cardBox(page)).h, { message: "the head's end did not end the resize" }).toBe(start.h - 50);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [grip] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+    await expect.poll(async () => (await savedCamera()).length, { message: "the resize's end stored the card" }).toBeGreaterThan(0);
+    expect(await hoverMoves(page), "every pointer up: a hover never moves the card").toBe(false);
+  });
+}
+
+test("camera window: a second touch on the same grip neither resizes nor ends the first touch's resize", async ({ page, context }) => {
+  await openApp(page);
+  await shownAndSaved(page);
+  await ownSaveLanded(page, c => c.pipVisible === true, "dark");
+  const cdp = await context.newCDPSession(page);
+  // both touches on the SAME element, the grip: only there does the second
+  // reach the first gesture's listeners (see the head's case above)
+  const spots = await page.evaluate(() => {
+    const grip = document.querySelector(".cameraPip .pipResize") as HTMLElement;
+    const r = grip.getBoundingClientRect();
+    const a = { x: r.left + 3, y: r.top + 3 }, b = { x: r.right - 3, y: r.bottom - 3 };
+    return { a, b, onGrip: document.elementFromPoint(a.x, a.y) === grip && document.elementFromPoint(b.x, b.y) === grip };
+  });
+  expect(spots.onGrip, "both touches on the grip itself").toBe(true);
+  let a = touchAt(10, spots.a.x, spots.a.y);
+  let b = touchAt(20, spots.b.x, spots.b.y);
+  const start = await cardBox(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [a] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [a, b] });
+  b = touchAt(20, b.x - 60, b.y - 50);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [a, b] });
+  await frames(page);
+  expect(await cardBox(page), "the second touch resizes nothing").toEqual(start);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [b] });
+  a = touchAt(10, a.x - 30, a.y - 30);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [a] });
+  await expect.poll(async () => (await cardBox(page)).h, { message: "the first resize still runs after the second ended" }).toBe(start.h - 30);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await frames(page);
+  expect(await hoverMoves(page), "every pointer up: a hover never moves the card").toBe(false);
+});
+
+// A press on a control in the head is the control's (Fable after R618): it
+// starts no drag — and so its icon, swapped by Minimize under a held press
+// (Enter on the focused button), never takes a gesture with it. The press
+// lands on the icon itself (its svg): before, the gesture's capture and
+// listeners sat on that node, the capture went to the document with it, and
+// the one-gesture lock held the card until a reload.
+test("camera window: a press on Minimize starts no drag; its icon swapped under the held press leaves the card draggable", async ({ page }) => {
+  await openApp(page);
+  await shownAndSaved(page);
+  const min = page.locator(".cameraPip").getByRole("button", { name: "Minimize camera", exact: true });
+  const at = await min.evaluate(b => {
+    const svg = b.querySelector("svg")!, r = svg.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return { x, y, onIcon: document.elementFromPoint(x, y)?.closest("svg") === svg };
+  });
+  expect(at.onIcon, "the press lands on the icon").toBe(true);
+  // the icon swapped under a held press: the card stays draggable
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await min.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".cameraPip").getByRole("button", { name: "Expand camera", exact: true }), "minimized under the held press: the icon swapped").toBeVisible();
+  await page.mouse.up();
+  const expand = page.locator(".cameraPip").getByRole("button", { name: "Expand camera", exact: true });
+  if (await expand.count()) await expand.click();
+  await expect(page.locator(".cameraPip .pipContent")).toBeVisible();
+  const before = await cardBox(page);
+  await dragBy(page, -50, 30);
+  await expect.poll(async () => (await cardBox(page)).left, { message: "the card is draggable after the swap" }).toBe(before.left - 50);
+  // a press on a control that moves drags nothing
+  const placed = await cardBox(page);
+  const at2 = await min.evaluate(b => { const r = b.querySelector("svg")!.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.move(at2.x, at2.y);
+  await page.mouse.down();
+  await page.mouse.move(at2.x - 60, at2.y + 40, { steps: 4 });
+  await frames(page);
+  expect(await cardBox(page), "a press on a control drags nothing").toEqual(placed);
+  await page.mouse.up();
+});
+
 test("camera window: two touches, the focus lost and the card unmounted — after both are up a later own reset works and nothing follows", async ({ page, context }) => {
   await openApp(page);
   await shownAndSaved(page);
