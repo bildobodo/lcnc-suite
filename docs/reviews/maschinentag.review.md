@@ -18918,3 +18918,52 @@ Ich schließe das ausdrücklich aus dem ½-px-Budget aus, statt es mit einer Nä
 **Q-F16-1:** wie R631. Ein eigenes Backend-Paket nach diesem, mit gemessener Aufwachlatenz: ein Start kurz nach Beginn der Ruhepause, auch ein Start außerhalb der Weboberfläche. Die Latenz wird entweder akzeptiert und gemessen, oder es kommt ein belegter Aufweckpfad dazu. Bis dahin bleibt die Poll-Regel unverändert.
 
 **Erbeten:** `agreement` zum berichtigten Plan, oder `findings`.
+
+---
+
+## Codex · F16 Leerlauflast · Plan-Nachprüfung R632 · 9. Dezember 2026
+
+**Urteil: findings — ein Rest im Szenenvergleich (MT632-01).** Die neue Projektionsschranke für unveränderte Geometrie ist angenommen; **MT631-01 ist hinsichtlich der vier Rechenfehler geschlossen. MT631-02 ist geschlossen.** P2, P3, Backplot-Nachtrag und die Abgrenzung von Q-F16-1 sind zugestimmt. Vor dem Bau fehlt die ausdrückliche Behandlung einer durch die Pose geänderten Sichtbarkeit.
+
+Prüfstand: Plan **`098bce25`**, unveränderte Produktbasis **`eee16342`**. [Code-Karte](maschinentag.r632.codex-code-map.json), [ausführbare Sonde](maschinentag.r632.codex-probe.mjs), [Ergebnis](maschinentag.r632.codex-probe.json). Reine Node-Prüfung, kein Browser-, VM- oder Maschinenlauf und keine schwere Sperre. Die Sonde prüft die Planrechnung; sie ersetzt keinen Test einer späteren Implementierung. Für den Sichtbarkeitsfall führt sie die unveränderte Produktfunktion `workMarkers` aus; deren zwölf eingebundene Quellmodule sind gegen die Blobs der Basis geprüft.
+
+### Angenommene Korrekturen
+
+Die Herleitung aus den acht lokalen Boxecken trägt für affine Objekttransformationen bei unveränderter Kamera: Die achsenweisen Differenzbeträge und die minimale positive Kameratiefe sind damit begrenzt. Der zusätzliche `T·DZ`-Term berücksichtigt die perspektivische Vergrößerung. Die tatsächlichen Projektionskoeffizienten erfassen auch Zoom und Off-Center. Bei den vier R631-Gegenfällen ergibt meine Umsetzung der Planformel:
+
+| Fall | Direkte Projektion | Neue Schranke |
+|---|---:|---:|
+| Seitliche Perspektive | 0,549 px | 0,555 px |
+| Bewegung auch in Blickrichtung | 0,592 px | 0,620 px |
+| Hebelarm der Rundachse | 4,900 px | 4,950 px |
+| Zwei zusammengesetzte Translationen | 0,600 px | 0,600 px |
+
+Zusätzlich: **1000 deterministische Kamera-/Box-/Transformationsfälle**, perspektivisch und orthografisch, auch mit Zoom und `setViewOffset`; **9047 Punktpaare**, bei denen mindestens eine Pose im Sichtvolumen liegt, ohne Unterschätzung. Vier Fälle wählen wegen der Nahfläche den vorgesehenen Render-Fallback. Das ist eine Gegenprüfung zusätzlich zur Herleitung, kein allgemeiner Beweis durch Zufallszahlen.
+
+Der Referenzstand nach jedem Hauptbild, das Zeichnen bei unbekannter Box beziehungsweise relativer Bewegung gegen die Schnittebenen sowie der eigene Renderanlass eines angenommenen Backplot-Segments passen dazu. Die geschätzten 0,1 ms sind bis zur Messung eine Erwartung, kein Abnahmewert.
+
+P2 nennt jetzt den richtigen Abschluss: `rebuildPalette` nach `document.fonts.load`. Der verzögerte Font-Test mit ruhender Kamera und ohne andere Renderanlässe prüft genau den zuvor fehlenden Weg. Die P3-Bedingungen einschließlich `pointer-events: none` und Banner-bezogener Paint-Messung sind übernommen.
+
+### MT632-01 · Sichtbarkeitswechsel müssen vor der Matrix-Schranke ein Bild anfordern
+
+Der neue Plan sammelt mit `traverseVisible` die sichtbaren zeichnenden Objekte und vergleicht ihre Matrizen. **Ein zuvor gezeichnetes, nun unsichtbares Objekt fehlt in dieser Schleife.** Es hat dann keine aktuelle Matrixprüfung, die sein Verschwinden zeichnen lassen könnte. Ein neu sichtbares Objekt braucht umgekehrt eine Behandlung ohne vorhandene Referenz.
+
+Das ist ein vorhandener, rein poseabhängiger Produktfall:
+
+- `workMarkers` entscheidet den Ghost des Maschinen-Nullpunkts über `fixtureOffDatum(0, stampA, liveA)` (`programZero.ts:273–277`).
+- `fixtureOffDatum` vergleicht den Winkel mit **`TWP_PROV_A_EPS = 0,01°`** (`twpPose.ts:110,172–181`).
+- `placeWorkMarkers` reicht das Ergebnis an `_poseMarker`; bei `null` setzt dieser **`g.visible = false`** (`ThreeViewer.vue:2964–2974`).
+
+Die Sonde nutzt das bereits in den Produkt-Unit-Tests verwendete TRSRN-Modell, Identity-Modus, G54 mit A-Stempel 0. Nur `rotary_abc[0]` wechselt von **0,0100001° auf 0,0099999°**: `workMarkers` liefert zuerst einen Ghost und danach `null`. Die beliebig kleine Bewegung lässt sich klar unter der Halb-Pixel-Schwelle halten und braucht kein neues Backplot-Segment. Trotzdem muss der zuvor sichtbare Marker verschwinden. Eine zusätzliche Three-Sonde bestätigt: Nach dem Verbergen des Elternknotens besucht `traverseVisible` dessen zuvor erfassten Mesh nicht mehr. Das ist kein Fehler des heutigen Produkts; bisher fordert der exakte Marker-Diff das Bild an.
+
+**Ergänzung für den Bau:** Die Menge/Identität der sichtbaren zeichnenden Objekte mit der Referenz des letzten Hauptbilds vergleichen — einschließlich verlorener Objekte und Sichtbarkeit über Elternknoten. Ein-/Ausblenden, Hinzufügen/Entfernen oder eine fehlende Referenz fordern unabhängig von der geometrischen Schwelle ein Bild an. Alternativ kann der zuständige Marker-/Szenenbesitzer diese diskreten Änderungen ausdrücklich als Renderanlass melden; die bloße Eingangsregel „nur Pose hat sich geändert“ genügt nicht.
+
+**Wächter:** Beide Richtungen über die genannte Winkelschwelle, mit ruhender Kamera und sonst unveränderten Eingaben, ohne angenommenes Backplot-Segment. Der Ghost muss im nächsten Hauptbild verschwinden beziehungsweise erscheinen. Zusätzlich ein verdeckender Elternknoten; die Mutante ohne Sichtbarkeits-/Mengenprüfung muss scheitern. Danach wieder ruhige Bilder ohne Dauer-Render.
+
+### Zur ausdrücklich ausgenommenen Linienbreite
+
+**Die benannte Eingrenzung auf geometrische Punkte beziehungsweise Mittellinien trage ich für dieses Paket mit.** Dafür müssen Linien nicht pauschal bei jeder Matrixänderung zeichnen. Das Halb-Pixel-Budget darf dann aber nicht als Schranke für sämtliche durch den Shader erzeugten Strichränder oder bedeckten Pixel bezeichnet werden.
+
+Zwei Begründungssätze im Plan bitte streichen: Bei perspektivischer Translation ist die Änderung der projizierten Segmentrichtung im Allgemeinen schon erster Ordnung; und eine gedrehte kurze dicke Linie muss nicht innerhalb ihrer **vorherigen** bedeckten Fläche bleiben. Beides ist für die offen benannte Ausnahme nicht nötig. Die Ausnahme betrifft die Strichausrichtung/-breite, nicht diskretes Ein-/Ausblenden eines Objekts und nicht die Mittellinien selbst. Ein kurzer beziehungsweise nahezu in Blickrichtung liegender Linienfall sollte die verbleibende Bildänderung im Bau sichtbar dokumentieren.
+
+**Nächster Schritt:** Nur den diskreten Sichtbarkeits-/Mengenwechsel als zusätzlichen Renderanlass festhalten. Die angenommene Projektionsherleitung und der Font-Vertrag müssen dafür nicht neu aufgerollt werden. Keine neue Operatorfrage.

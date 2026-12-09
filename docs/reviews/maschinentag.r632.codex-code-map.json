@@ -1,0 +1,89 @@
+{
+  "review": "R632",
+  "request": "098bce25f8d59972dba8eaf76309873ea7c0336a",
+  "base": "eee16342be12fe71a8e7ac311d4cbab94bdff952",
+  "scope": "Plan review: pure projection checks and unchanged product workMarkers; no browser/VM/machine, no heavy lock",
+  "blobs": {
+    "lcnc-webui/src/viewer/kinematics.ts": "1ee49d9326eb2f4e5e119007b9d926b21cc6e8b5",
+    "lcnc-webui/src/viewer/kins.ts": "85ec77223ce0c4bd80946892fb6ffd6888bd62a8",
+    "lcnc-webui/src/viewer/eventIndex.ts": "9d79e2e51fd1b911daff3c80853fab7799280344",
+    "lcnc-webui/src/viewer/tloEvents.ts": "530bd03a0e97f750fecb8afeccb981612c34b656",
+    "lcnc-webui/src/viewer/partFrame.ts": "7831652f16f0291e351345aeca047bb08c8f5583",
+    "lcnc-webui/src/viewer/twpPlaneFrame.ts": "0effe91247055fc72ef2fe680454f2552e7c2a33",
+    "lcnc-webui/src/viewer/activeFixtureFrame.ts": "eee40429ae1257cc4a46892439d9a1d4d3a051ad",
+    "lcnc-webui/src/twpPose.ts": "e24b8687583efc5e16cbef68480fab9537e15c59",
+    "lcnc-webui/src/useAxes.ts": "217fec4733aab207ddd98b0cf30e492294ebe040",
+    "lcnc-webui/src/format.ts": "794500afa77121fbe9900d9cd6d7a057d30ee270",
+    "lcnc-webui/src/wcs.ts": "340588251611aa735539793ec6a975b560cb2770",
+    "lcnc-webui/src/viewer/programZero.ts": "dbbfaf2be5cf71123c95e4829b43d5ec694ed8fc",
+    "scripts/test_fixtures/legacy_sim/machine-xyzacb-trsrn/machine.json": "33aef6b2d37bd9bd5bc3fff8f1bc7d58e254cf02",
+    "lcnc-webui/src/ThreeViewer.vue": "6b390a86bc672e5a4fc3e83f068c3788bb0d37da",
+    "lcnc-webui/src/ViewCube.vue": "7a4e21c1184c83dd38ed67f0c0875a85f96a10e1",
+    "lcnc-webui/src/viewer/pointMarker.ts": "f9e401ff560003ebd8bb681f77d7b2390317cbf4"
+  },
+  "excerpts": [
+    {
+      "path": "lcnc-webui/src/ThreeViewer.vue",
+      "sha256": "e1a6007423e73a5be30d2eac0b95d6842639f762c3b74b864d60992a9faf1242",
+      "ranges": [
+        {
+          "first": 2950,
+          "last": 2975,
+          "text": "function placeWorkMarkers(st: ViewerState) {\n  if (!_markerMachine || !workAxesGroup || !ghostGroup) return;\n  const trio = (typeof st.kins_pre_rot === \"number\" && typeof st.kins_primary_angle === \"number\"\n    && typeof st.kins_secondary_angle === \"number\")\n    ? [st.kins_pre_rot, st.kins_primary_angle, st.kins_secondary_angle] : null;\n  const m = workMarkers({\n    machine: _markerMachine, wcs: _pfWcs(), kinsType: st.kins_type, g5xIndex: st.g5x_index,\n    frame: trio, rotaryAbc: st.rotary_abc, provA: st.wcs_prov_a, scrub: !!_scrubJoints,\n  }, _markerScratch);\n  _poseMarker(workAxesGroup, m.primary?.pose ?? null);\n  if (m.primary && workAxesLabel && workAxesLabel.text !== m.primary.label) {\n    workAxesLabel.text = m.primary.label;\n    workAxesLabel.sync(requestRender);\n  }\n  _poseMarker(ghostGroup, m.ghost);\n}\nfunction _poseMarker(g: THREE.Group, p: ProgramZeroPose | null) {\n  if (!p) { g.visible = false; return; }\n  g.position.set(p.pos[0], p.pos[1], p.pos[2]);\n  _fixM.makeBasis(_fixX.set(...p.x), _fixY.set(...p.y), _fixZ.set(...p.z));\n  g.quaternion.setFromRotationMatrix(_fixM);\n  g.visible = true;\n}\n\n// ---- Part-frame (\"path on part\") preview — rotary-aware toolpath ----\n// When the program sweeps a rotary axis (viewerGcode carries feedAbc/rapidAbc)"
+        },
+        {
+          "first": 5788,
+          "last": 5813,
+          "text": "  if (camera && renderer) {\n    const hPx = renderer.domElement.clientHeight;\n    _markerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);\n    // the pins in draw rank (viewer/onTop.ts LABEL_RANK): a label that would\n    // cover an earlier pin's goes a row up (labelRows, with hysteresis)\n    const pins = [toolsetterMarker, toolChangeMarker, controlPointMarker];\n    const rows = labelRows(pins.map(m => _pinLabelBox(m, renderer!.domElement)), _labelRows);\n    pins.forEach((m, k) => { if (m?.visible) posePointMarker(m, worldPerPixel(camera!, m, hPx), _markerUp, rows[k]); });\n    _labelRows = rows;\n    _updateBoundsPattern();\n  }\n  // Per-chunk overlay gate + frustum count (viewer/lineChunks.ts): decides\n  // which outside-bounds overlays are drawn this frame at the current pose.\n  if (camera) toolpath.updateCulling(toolpathCtx(), camera, renderer?.domElement.height ?? 1000);\n  const _tRender = performance.now();\n  renderer?.render(scene!, camera!);\n  if (_frameProbe && camera && renderer) _frameProbe.push(_probeFrame());\n  recordRender(performance.now() - _tRender);\n  // Draw-call counts of the MAIN pass (info auto-resets per render(), and the\n  // gizmo pass below would zero them) — read here for the perf probe.\n  _glCalls = renderer?.info.render.calls ?? 0;\n  _glLines = renderer?.info.render.lines ?? 0;\n\n  _needsRender = false;\n}\n"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/viewer/programZero.ts",
+      "sha256": "09d0ccee5e21bb0df0bc5f6e6ac9e63c8b71d64e400ec3cc69592baedb0d733d",
+      "ranges": [
+        {
+          "first": 268,
+          "last": 279,
+          "text": "  const p = programZeroPose({ ...base, kinsType: 0, rotary: identityRotaries(letters, i.rotaryAbc, stampA ?? 0, _rotA) }, scratch?.primary);\n  if (!p) return { primary: null, ghost: null };\n  const off = fixtureOffDatum(0, stampA, liveA);\n  const ghost = (off && !i.scrub)\n    ? programZeroPose({ ...base, kinsType: 0, rotary: identityRotaries(letters, i.rotaryAbc, null, _rotB) }, scratch?.ghost)\n    : null;\n  return { primary: { pose: p, label: name }, ghost };\n}\n\n// ---- Repaint diff for the marker inputs ----\n// ThreeViewer renders on demand: applyState re-poses the scene every status\n// tick but paints only when a tracked field changed. The marker inputs were"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/twpPose.ts",
+      "sha256": "60c08506bcc68f046636676e9cc9afe9623cc7d37bb5cb1ac2e553b5456abb40",
+      "ranges": [
+        {
+          "first": 110,
+          "last": 110,
+          "text": "export const TWP_PROV_A_EPS = 0.01;"
+        },
+        {
+          "first": 172,
+          "last": 181,
+          "text": "export function fixtureOffDatum(\n  kinsType: number | null | undefined,\n  stampA: number | null | undefined,\n  liveA: number | null | undefined,\n): OffDatum | null {\n  if (kinsType == null || Math.round(kinsType) !== 0) return null;\n  if (liveA == null || !Number.isFinite(liveA)) return null;\n  const stamped = stampA != null && Number.isFinite(stampA);\n  const s = stamped ? stampA : 0;\n  return Math.abs(liveA - s) > TWP_PROV_A_EPS ? { stampA: s, liveA, stamped } : null;"
+        }
+      ]
+    },
+    {
+      "path": "lcnc-webui/src/ViewCube.vue",
+      "sha256": "0ab60c814663ae0c9ce613d5c7ac461eeb1c3e4fffee6a6f1ccd5398f9d7e218",
+      "ranges": [
+        {
+          "first": 341,
+          "last": 367,
+          "text": "    cubeRoot.traverse((obj) => {\n      const face = obj.userData.face as CubeFace | undefined;\n      if (!face) return;\n      const mesh = obj as THREE.Mesh;\n      const mat = mesh.material as THREE.MeshBasicMaterial;\n      mat.map?.dispose();\n      mat.map = makeFaceTexture(face, palette);\n      mat.needsUpdate = true;\n    });\n  }\n  // the letters too: drawn before the bundled face had loaded they kept\n  // the fallback font\n  arrowRoot?.traverse((obj) => {\n    const letter = obj.userData.letter as AxisLetter | undefined;\n    if (!letter) return;\n    const mat = (obj as THREE.Sprite).material;\n    mat.map?.dispose();\n    mat.map = letterTexture(letter, AXIS_CSS[AXIS_KEY[letter]]);\n    mat.needsUpdate = true;\n  });\n  if (hitGrid) {\n    for (const cell of hitGrid.children) {\n      const decals = cell.userData.decals as THREE.Mesh[] | undefined;\n      if (!decals) continue;\n      for (const d of decals) {\n        (d.material as THREE.MeshBasicMaterial).color.set(palette.hover);\n      }"
+        },
+        {
+          "first": 444,
+          "last": 451,
+          "text": "  for (const root of [cubeRoot, arrowRoot]) {\n    root?.traverse((obj) => {\n      const g = (obj as THREE.Mesh).geometry;\n      if (g && !(obj instanceof THREE.Sprite)) g.dispose();\n      const mat = (obj as THREE.Mesh).material;\n      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());\n      else if (mat) {\n        const mm = mat as THREE.MeshBasicMaterial;"
+        }
+      ]
+    }
+  ],
+  "probe": "maschinentag.r632.codex-probe.mjs",
+  "probe_sha256": "81f63d16050d92c811467a5e87b69e981731b5398641842da22ccad3b54d01a5",
+  "result": "maschinentag.r632.codex-probe.json",
+  "preparation_note": "First harness attempt stopped at Node spawnSync git EPERM during source verification; replaced child-process Git reads with separately generated pinned blob manifest; completed probe passed."
+}

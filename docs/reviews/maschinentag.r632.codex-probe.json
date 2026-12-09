@@ -1,0 +1,62 @@
+{
+  "review": "R632",
+  "plan": "098bce25",
+  "product": "eee16342",
+  "threeRevision": "182",
+  "core": {
+    "controls": [
+      {
+        "name": "perspective_off_axis_depth",
+        "actualPx": 0.5491212251709514,
+        "newBoundPx": 0.5546679042130829
+      },
+      {
+        "name": "perspective_projection_derivative",
+        "actualPx": 0.592266394512464,
+        "newBoundPx": 0.6195117631516802
+      },
+      {
+        "name": "rotary_lever_arm",
+        "actualPx": 4.899983189174824,
+        "newBoundPx": 4.949670168790371
+      },
+      {
+        "name": "two_accumulated_linear_dofs",
+        "actualPx": 0.5999999999999999,
+        "newBoundPx": 0.6000000000000001
+      }
+    ],
+    "cases": 1000,
+    "visiblePointPairs": 9047,
+    "nearFallbacks": 4,
+    "maxActualToBoundRatio": 0.9958238310652175,
+    "result": "PASS"
+  },
+  "visibility": {
+    "productSourceInputs": [
+      "lcnc-webui/src/viewer/kinematics.ts",
+      "lcnc-webui/src/viewer/kins.ts",
+      "lcnc-webui/src/viewer/eventIndex.ts",
+      "lcnc-webui/src/viewer/tloEvents.ts",
+      "lcnc-webui/src/viewer/partFrame.ts",
+      "lcnc-webui/src/viewer/twpPlaneFrame.ts",
+      "lcnc-webui/src/viewer/activeFixtureFrame.ts",
+      "lcnc-webui/src/twpPose.ts",
+      "lcnc-webui/src/useAxes.ts",
+      "lcnc-webui/src/format.ts",
+      "lcnc-webui/src/wcs.ts",
+      "lcnc-webui/src/viewer/programZero.ts"
+    ],
+    "rotaryAnglesDegrees": [
+      0.0100001,
+      0.0099999
+    ],
+    "ghostPresent": [
+      true,
+      false
+    ],
+    "previousDrawables": 1,
+    "currentDrawables": 0,
+    "result": "Confirmed: a pose-only transition can remove a previously drawn object from traverseVisible"
+  }
+}
