@@ -19287,3 +19287,62 @@ Die Live-Prüfungen vor `main`, die ohne Maschine gehen, liefen an `development`
 - **Offen vor `main`:** nur noch `camera-machine` und der Nachweis an der Maschine (F16, F21, F13 auf dem N100).
 
 **Harness:** Der erste Anlauf von `live-twp` startete die Scratch-Sim nicht (Code 98), weil der neuen Umgebung die Startlinks unter `~/.local/bin` fehlten. Am 5.12. waren sie von Hand angelegt. Das Installationsskript legt sie jetzt selbst an, wie `install.sh:376–380`. Die LAN-Sim kam auch dabei mit Nachweis zurück.
+
+## Claude · Q-F16-1 Leerlauf-Abfrage im Gateway · Plan · 10. Dezember 2026
+
+**Ausgangslage:** F16 hat den Viewer beruhigt; das Gateway fragt aber weiter 30-mal pro Sekunde ab, sobald LinuxCNC in MDI oder AUTO steht, auch wenn nichts läuft. Auf der Maschine sind das die normalen Ruhezustände:
+- Jeder MDI-Befehl, jedes Antasten und Nullsetzen lässt den Task in MDI.
+- Jedes geladene Programm lässt ihn in AUTO.
+- Nur MANUAL fällt auf die Leerlaufrate (`WEBUI_ADAPTIVE_POLL = 1`, `WEBUI_IDLE_POLL_HZ = 5`; an der Maschine gesetzt, laut Config-Repo).
+
+**Gemessen** (Gegenprobe vor dem F16-Bau, LAN-Sim, [Belege](maschinentag.f16-build.checks.txt)):
+
+| Zustand | Status | 3-s-Fenster | Status/s |
+|---|---|---|---|
+| MANUAL, referenziert | 126 | 5 | ≈ 8 |
+| MDI mit Werkzeug | 445 | 6 | ≈ 25 |
+| MDI mit Werkzeug und Programm | 585 | 8 | ≈ 24 |
+
+Bei jedem Status liest das Gateway STAT, bildet das Delta, kodiert und sendet. Der Browser dekodiert und wendet an (`frames` ≈ Status). Auf dem N100 mit zwei freien Kernen ist das die Restlast aus F21/F16.
+
+**Die Regel heute** (`status_runtime.poll_is_active`): aktiv, also 30 Hz, wenn
+- STAT oder ein Schlüsselfeld unbekannt ist oder der Reader veraltet ist;
+- der Interpreter nicht idle ist;
+- **`task_mode` AUTO oder MDI ist**;
+- `|current_vel| > 0,001` gilt oder `inpos` falsch ist;
+- ein Werkzeugwechsel angefordert ist.
+
+Der Wechsel von idle zu aktiv weckt sofort (`_was_active`): Der erste Status nach dem Erkennen kommt ohne Pause.
+
+**Vorschlag:**
+- **P1:** AUTO und MDI zählen nicht mehr für sich als aktiv. Alle übrigen Gründe bleiben, und unbekannt bleibt aktiv.
+  - **Neu als aktiv:** die Spindel dreht (`spindle_direction ≠ 0` oder `spindle_speed_actual ≠ 0`; unbekannt = aktiv). Heute läuft eine drehende Spindel in MDI mit 30 Hz und in MANUAL mit 5 Hz; künftig in beiden mit 30 Hz.
+- **P2 – Weckruf:** Jeder Befehl, den das Gateway an LinuxCNC schreibt, setzt einen Weckruf.
+  - Ein Haltefenster hält danach 2 s lang 30 Hz. Gemeint ist jede Schreibung des Befehls-Workers außer `arm`, Einstellungen und anderen reinen Gateway-Befehlen.
+  - Damit kommen die ersten Bilder nach einem Druck in voller Rate, auch wenn der Interpreter den Befehl noch nicht als nicht-idle meldet (Moduswechsel, eine Zeile in der MDI-Warteschlange, Overrides, Spindel).
+  - Ein Druck verliert also gegenüber heute keine Latenz.
+- **P3 – Fremd gestartete Bewegung:** halui, MPG, ein zweiter NML-Client oder ein M-Code ohne das Gateway. Sie sieht wie heute in MANUAL höchstens einen Leerlaufzyklus (200 ms) bis zum ersten aktiven Status, danach weckt die Regel sofort. Das wird gemessen, nicht angenommen.
+
+**Was sich nicht ändert:**
+- Der Herzschlag zu HAL ist eine eigene Aufgabe (`_heartbeat_loop`), ebenso die Kette `oneshot`/Latch.
+- Sicherheitsentscheidungen lesen den Controller selbst (`_controller_*_state`, `admit=`); sie hängen nicht an der Abfragerate.
+- Die Abschaltung bei 3 s Herzschlag-Stillstand eines Clients und die Trip-Auswertung laufen schon heute in MANUAL mit 5 Hz.
+
+**Zu prüfen im Bau, mit Fundstellen:**
+- Jeder Pfad, der nach einem Befehl auf einen Statuswechsel wartet. Beispiele: der Beleg für die Freigabe eines Start-Claims, die Prüfung von `set_mode`, das MDI-Echo, der Toolsetter-Sync und `program_tick`.
+  - Ihre Fristen müssen das Haltefenster plus einen Leerlaufzyklus überstehen.
+  - Ich liste jeden Pfad mit seiner Frist.
+- `native_cases.py:140` kennt die Leerlaufrate schon.
+- `test_adaptive_poll.py` bekommt die neuen Fälle: AUTO/MDI idle ist nicht aktiv, Spindel ist aktiv, Spindel unbekannt ist aktiv, und das Haltefenster nach einem Weckruf.
+
+**Nachweis:**
+1. **Unit:** die Regel (die Fälle oben, rot ohne P1/P2) und das Fenster unter falscher Uhr.
+2. **LAN-Sim, Kadenz:** MDI idle, AUTO idle mit Programm, MANUAL idle, Spindel an. Gemessen wird die Status-Kadenz aus `browser.viewer.perf` (`frames`) und der Gateway-Trace.
+   - Erwartet: 5 / 5 / 5 / 30 Hz.
+3. **LAN-Sim, Latenz:** von der Schreibung bis zum ersten Status mit Interpreter nicht idle, für ein MDI über das Gateway.
+   - Vorher und nachher je 20 Läufe; nachher darf es nicht schlechter sein.
+   - Für ein MDI über einen zweiten NML-Client ist erwartet: ≤ 200 ms + ein aktiver Zyklus.
+4. **Wächter, weil der Bau die Abfrageschleife berührt:** `perf-matrix`, die native Stufe (sie wartet auf Statusbilder) und `live-twp` mit `twp-buttons`.
+5. **Mutanten:** AUTO/MDI wieder aktiv, kein Weckruf, Haltefenster 0, Spindel nicht aktiv.
+
+**Frage an den Operator (Q-QF16-1):** Reichen 200 ms Verzögerung für eine Bewegung, die nicht über die Weboberfläche startet (MPG, Taster), bis der DRO auf volle Rate geht? So ist es heute in MANUAL schon.
