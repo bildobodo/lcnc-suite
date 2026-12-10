@@ -1,0 +1,46 @@
+{
+ "ts": "2026-12-10T21:10:31.376327+00:00",
+ "git": "71a171ca",
+ "commit": "71a171cae9ff956956c86c5bbd9a7cbc6ae65f37",
+ "dirty": false,
+ "run_id": "da8920fa3f28",
+ "trace": "/home/cnc/lcnc-suite-gates/runlogs/trace.ndjson",
+ "gateway_pid": 204140,
+ "scenarios": {
+  "sigstop_trip": {
+   "direct": {
+    "latch_before": "FALSE",
+    "latch_after_resume": "TRUE",
+    "oneshot_after_resume": "TRUE",
+    "sticky_ok": true,
+    "trip_id": "a23e8d88-3",
+    "latch_after_reset": "FALSE",
+    "recovered_ok": true
+   },
+   "trace": {
+    "lag_windows": 2,
+    "lag_max_drift_ms": 863.2,
+    "lag_max_dominant": "http.POST./telemetry",
+    "safety_events": [
+     "safety.explicit_armed",
+     "safety.explicit_disarmed",
+     "safety.trip_acknowledged",
+     "safety.trip_snapshot_done",
+     "safety.tripped"
+    ],
+    "gcode_publishes": [],
+    "ws_connects": 1,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 250092,
+   "rss_kb_after": 250092,
+   "window_s": 8.4
+  }
+ }
+}

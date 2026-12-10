@@ -1,0 +1,273 @@
+{
+ "ts": "2026-12-10T21:06:11.629779+00:00",
+ "git": "71a171ca",
+ "commit": "71a171cae9ff956956c86c5bbd9a7cbc6ae65f37",
+ "dirty": false,
+ "run_id": "f192647312d9",
+ "trace": "/home/cnc/lcnc-suite-gates/runlogs/trace.ndjson",
+ "gateway_pid": 204140,
+ "scenarios": {
+  "idle_baseline": {
+   "direct": {
+    "viewer_frames": 250,
+    "status_rx": 198
+   },
+   "trace": {
+    "lag_windows": 0,
+    "lag_max_drift_ms": 0,
+    "lag_max_dominant": null,
+    "safety_events": [],
+    "gcode_publishes": [],
+    "ws_connects": 2,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 87224,
+   "rss_kb_after": 87440,
+   "window_s": 23.5
+  },
+  "fanout": {
+   "direct": {
+    "viewers": 8,
+    "viewer_frames": 608,
+    "viewer_bytes": 341812,
+    "status_rx": 400
+   },
+   "trace": {
+    "lag_windows": 0,
+    "lag_max_drift_ms": 0,
+    "lag_max_dominant": null,
+    "safety_events": [],
+    "gcode_publishes": [],
+    "ws_connects": 8,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 87440,
+   "rss_kb_after": 87884,
+   "window_s": 23.5
+  },
+  "reconnect_storm": {
+   "direct": {
+    "tabs": 12,
+    "all_connected_ms": 8,
+    "frames_after_6s": 505
+   },
+   "trace": {
+    "lag_windows": 0,
+    "lag_max_drift_ms": 0,
+    "lag_max_dominant": null,
+    "safety_events": [],
+    "gcode_publishes": [],
+    "ws_connects": 12,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 87884,
+   "rss_kb_after": 88788,
+   "window_s": 9.5
+  },
+  "upload_during_stream": {
+   "direct": {
+    "status": 200,
+    "upload_ms": 161,
+    "size_mb": 40.0,
+    "viewer_frames": 57,
+    "status_rx": 30
+   },
+   "trace": {
+    "lag_windows": 0,
+    "lag_max_drift_ms": 0,
+    "lag_max_dominant": null,
+    "safety_events": [
+     "safety.explicit_armed",
+     "safety.explicit_disarmed"
+    ],
+    "gcode_publishes": [],
+    "ws_connects": 4,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 88788,
+   "rss_kb_after": 92876,
+   "window_s": 6.3
+  },
+  "save_during_stream": {
+   "direct": {
+    "status": 200,
+    "save_ms": 72,
+    "size_mb": 40.0,
+    "status_rx": 33
+   },
+   "trace": {
+    "lag_windows": 0,
+    "lag_max_drift_ms": 0,
+    "lag_max_dominant": null,
+    "safety_events": [
+     "safety.explicit_armed",
+     "safety.explicit_disarmed"
+    ],
+    "gcode_publishes": [],
+    "ws_connects": 4,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 92876,
+   "rss_kb_after": 92904,
+   "window_s": 5.7
+  },
+  "fusion_near_limit": {
+   "direct": {
+    "status": 200,
+    "import_ms": 616,
+    "size_mb": 13.8
+   },
+   "trace": {
+    "lag_windows": 1,
+    "lag_max_drift_ms": 115.0,
+    "lag_max_dominant": "reader_recv.readline",
+    "safety_events": [],
+    "gcode_publishes": [],
+    "ws_connects": 0,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 92904,
+   "rss_kb_after": 194856,
+   "window_s": 4.2
+  },
+  "rss_gc_watch": {
+   "direct": {
+    "rss_kb_first": 194856,
+    "rss_kb_last": 194856,
+    "rss_kb_max": 194856,
+    "growth_kb": 0
+   },
+   "trace": {
+    "lag_windows": 0,
+    "lag_max_drift_ms": 0,
+    "lag_max_dominant": null,
+    "safety_events": [],
+    "gcode_publishes": [],
+    "ws_connects": 0,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 194856,
+   "rss_kb_after": 194856,
+   "window_s": 63.6
+  },
+  "preview_publish": {
+   "direct": {
+    "loaded": "/home/cnc/linuxcnc/nc_files/perfmatrix-big.ngc",
+    "upload_status": 200,
+    "source": "3794fb6efe92d96d",
+    "arm_ok": true,
+    "version_before": null,
+    "load_ok": true,
+    "delivered": true,
+    "publish_wait_s": 19.6,
+    "version_after": 1796936726,
+    "file_published": "/home/cnc/linuxcnc/nc_files/perfmatrix-big.ngc",
+    "other_ready": [],
+    "status_rx": 116
+   },
+   "trace": {
+    "lag_windows": 0,
+    "lag_max_drift_ms": 0,
+    "lag_max_dominant": null,
+    "safety_events": [
+     "safety.explicit_armed",
+     "safety.explicit_disarmed"
+    ],
+    "gcode_publishes": [
+     {
+      "bytes": 34221740,
+      "bytes_gz": 15947877,
+      "gzip_ms": 963.7,
+      "total_ms": 19161.6
+     }
+    ],
+    "ws_connects": 2,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 194856,
+   "rss_kb_after": 260592,
+   "window_s": 26.9
+  },
+  "sigstop_trip": {
+   "direct": {
+    "latch_before": "TRUE",
+    "latch_after_resume": "TRUE",
+    "oneshot_after_resume": "FALSE",
+    "sticky_ok": true,
+    "trip_id": null,
+    "latch_after_reset": "FALSE",
+    "recovered_ok": true
+   },
+   "trace": {
+    "lag_windows": 2,
+    "lag_max_drift_ms": 895.6,
+    "lag_max_dominant": "http.POST./telemetry",
+    "safety_events": [
+     "safety.explicit_armed",
+     "safety.explicit_disarmed",
+     "safety.trip_ack_refused"
+    ],
+    "gcode_publishes": [],
+    "ws_connects": 1,
+    "marks": [
+     "end",
+     "start"
+    ],
+    "mark_pids": [
+     204140
+    ]
+   },
+   "rss_kb_before": 260592,
+   "rss_kb_after": 259592,
+   "window_s": 10.0
+  }
+ }
+}

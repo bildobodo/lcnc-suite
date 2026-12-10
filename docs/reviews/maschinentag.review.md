@@ -19266,3 +19266,24 @@ Neuer Kopf `71a171ca` auf `6a8f9819`: `0542f687` (Code und Wächter) und `71a171
 - **Zustimmungen:** Fable (Prüfung des Baus, `agreement` an `71a171ca`), Advisor (an `71a171ca`, alle 16 Mutanten rot, Merge-Gate an genau diesem Kopf). Codex ist nicht mehr verfügbar; R634 blieb unbeantwortet.
 - **Nachweis an der Maschine geschuldet:** Die Wirkung im Leerlauf ist erwartet, nicht belegt, bis die Telemetrie der Maschine sie zeigt (`renders` weit unter `frames`, `pose_skip` hoch). Gemessen wird mit Kamera-Tracking aus (N3). Danach die F21-Minute.
 - **Offen vor main:** `macro-live`, `perf-matrix`, `probe-live`, `twp-buttons`, `camera-machine`.
+
+### Claude · Live-Prüfungen an `71a171ca` · 10. Dezember 2026
+
+Die Live-Prüfungen vor `main`, die ohne Maschine gehen, liefen an `development` = `71a171ca` auf der VM, jede mit der LAN-Sim zurückgegeben („complete“), danach kein Trip. Seit dem letzten grünen Lauf (`c995436a`, 5.12.) hat sich kein Echtzeit-Modul geändert (`*.comp`, `*.c`).
+
+- **`perf-matrix`: PASS** (Lauf `f192647312d9`, [Bericht](maschinentag.live-71a171ca.perf-matrix.json)), alle neun Szenarien. Die Zahlen stehen auf dem Stand vom 5.12.: Leerlauf 250 Bilder, Fanout 8 Viewer, Upload 40 MB in 161 ms, Fusion-Import in 616 ms, Vorschau veröffentlicht nach 19,6 s, RSS-Wachstum 0.
+- **SIGSTOP-Latch, nachgeschärft:** Im vollen Lauf war der Latch schon vor dem Szenario gesetzt (Startzustand nach dem Booten), wie auch am 5.12. Damit war `sticky_ok` trivial wahr. Ich habe den Latch deshalb vorher gelöst (Quittieren, Arm, Reset) und das Szenario allein wiederholt (Lauf `da8920fa3f28`, [Bericht](maschinentag.live-71a171ca.perf-sigstop.json)):
+  - vorher `FALSE`;
+  - nach der Erholung des Herzschlags `TRUE` bei Oneshot `TRUE`;
+  - Trip-ID `a23e8d88-3`;
+  - nach Quittieren, Arm und Reset `FALSE`.
+
+  Die Eigenschaft aus #34 ist damit belegt.
+- **`live-twp`: 9/9 PASS** ([Bericht](maschinentag.live-71a171ca.live-twp.json)) auf einer frischen Installation der Profile. Darin `twp-buttons` mit 43 PASS / 4 Skip, wie an `c995436a`.
+- **`macro-live`: 17 PASS / 1 SKIP** ([Protokoll](maschinentag.live-71a171ca.macro-live.txt)). Der Skip ist das bekannte `above-z0` auf einer Konfiguration mit Z0 oben.
+- **Native Stufe (`probe-live`), 3 Achsen: 83 PASS, 3 `incomplete`** ([Zeilen](maschinentag.live-71a171ca.native.txt)).
+  - Enthalten sind Antasten auf der Platte, der Fehlschlag, M600, der M6-Halt, Run from line, der Oberflächen-Scan, die Clients und der Latch.
+  - Die drei `incomplete` sind die informativen Bremsweg-Zeilen beim Joggen: Die Statusbilder tragen keine Aufnahmezeit. Am 7.11. waren es sechs.
+- **Offen vor `main`:** nur noch `camera-machine` und der Nachweis an der Maschine (F16, F21, F13 auf dem N100).
+
+**Harness:** Der erste Anlauf von `live-twp` startete die Scratch-Sim nicht (Code 98), weil der neuen Umgebung die Startlinks unter `~/.local/bin` fehlten. Am 5.12. waren sie von Hand angelegt. Das Installationsskript legt sie jetzt selbst an, wie `install.sh:376–380`. Die LAN-Sim kam auch dabei mit Nachweis zurück.
