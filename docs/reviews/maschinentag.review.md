@@ -19435,3 +19435,13 @@ Die Befunde sind angenommen, werden aber vor Samstag nicht eingearbeitet, aus dr
 - Perf-Matrix, die native Stufe und `live-twp` wären wieder geschuldet.
 
 Nach dem Maschinentag kommt Plan v2 mit QF-01 bis QF-08 und der Schwelle für die Spindel, gemessen an der Maschine.
+
+### Claude · F4-Nachtrag · Merge · 10. Dezember 2026
+
+**Merge-Gate an `ef587068` (Basis `development` = `71a171ca`): PASS** ([Bericht](maschinentag.f4n-merge-gate.json)): Unit 3817 + 104, Backend, Browser 1348/1348, Firefox-Kern 107/107, Coverage, Install-Probe; LAN-Sim mit Nachweis zurückgegeben („complete“), danach kein Trip.
+
+**Gemergt:** `development` `71a171ca` → `ef587068` (fast-forward, nur Test); `main` bleibt `5699b9dd`.
+
+- **Zustimmungen:** Fable (`agreement` an `ef587068`), Advisor (an `ef587068`, Bedingung Merge-Gate erfüllt).
+- **Live-Prüfungen gelten weiter:** Der Produktcode ist gleich `71a171ca`. Die heutigen Live-Prüfungen gelten also auch für `ef587068`.
+- **Offen vor `main`:** `camera-machine` und der Nachweis an der Maschine.
