@@ -228,23 +228,27 @@ for (const dir of [1, -1] as const) {
 }
 
 // F4: + / − have no cooldown of their own, so a held key's repeat — which
-// repeats the activation of a focused button — is filtered at the two buttons.
-test("a held Enter or Space on the focused + steps once, a new press steps again — never Cycle Start (F4)", async ({ page }) => {
-  await open(page, { spindle_direction: 1, spindle_speed: 1000 });
-  const plus = strip(page, "spindle").getByRole("button", { name: "Increase spindle speed", exact: true });
-  await expect(plus).toBeEnabled();
-  for (const key of ["Enter", "Space"]) {
-    await ctl({ op: "clearCmds" });
-    await plus.focus();
-    for (let i = 0; i < 5; i++) await page.keyboard.down(key);   // the 2nd … 5th are repeats
-    await page.keyboard.up(key);
-    await expect.poll(sent, `${key} held: one step`).toEqual([{ cmd: "spindle_increase" }]);
-    await page.keyboard.press(key);
-    await expect.poll(sent, `${key}: a new press steps again`).toEqual([{ cmd: "spindle_increase" }, { cmd: "spindle_increase" }]);
-    await page.waitForTimeout(200);
-    expect(await sent(), `${key}: nothing else (Cycle Start)`).toEqual([{ cmd: "spindle_increase" }, { cmd: "spindle_increase" }]);
-  }
-});
+// repeats the activation of a focused button — is filtered at the two buttons
+// (each its own @keydown, so each is held here).
+for (const [sign, name, cmd] of [["+", "Increase spindle speed", "spindle_increase"],
+                                 ["−", "Decrease spindle speed", "spindle_decrease"]] as const) {
+  test(`a held Enter or Space on the focused ${sign} steps once, a new press steps again — never Cycle Start (F4)`, async ({ page }) => {
+    await open(page, { spindle_direction: 1, spindle_speed: 1000 });
+    const btn = strip(page, "spindle").getByRole("button", { name, exact: true });
+    await expect(btn).toBeEnabled();
+    for (const key of ["Enter", "Space"]) {
+      await ctl({ op: "clearCmds" });
+      await btn.focus();
+      for (let i = 0; i < 5; i++) await page.keyboard.down(key);   // the 2nd … 5th are repeats
+      await page.keyboard.up(key);
+      await expect.poll(sent, `${sign} ${key} held: one step`).toEqual([{ cmd }]);
+      await page.keyboard.press(key);
+      await expect.poll(sent, `${sign} ${key}: a new press steps again`).toEqual([{ cmd }, { cmd }]);
+      await page.waitForTimeout(200);
+      expect(await sent(), `${sign} ${key}: nothing else (Cycle Start)`).toEqual([{ cmd }, { cmd }]);
+    }
+  });
+}
 
 // What stays (F4, Codex R623): another command's latch still holds ± — a Fwd
 // just sent — and a closed spindleManual sends nothing.
