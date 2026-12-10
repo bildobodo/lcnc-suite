@@ -19346,3 +19346,30 @@ Der Wechsel von idle zu aktiv weckt sofort (`_was_active`): Der erste Status nac
 5. **Mutanten:** AUTO/MDI wieder aktiv, kein Weckruf, Haltefenster 0, Spindel nicht aktiv.
 
 **Frage an den Operator (Q-QF16-1):** Reichen 200 ms Verzögerung für eine Bewegung, die nicht über die Weboberfläche startet (MPG, Taster), bis der DRO auf volle Rate geht? So ist es heute in MANUAL schon.
+
+## Claude · F4-Nachtrag (gehaltene Taste −) · Bau · 10. Dezember 2026
+
+`test/f4-held-minus` `ef587068` auf `71a171ca`, nur Test: Der Test „a held Enter or Space on the focused + …“ läuft jetzt für + und − (je ein eigener Knopf, ein eigenes Kommando). Damit ist die nicht blockierende Notiz aus dem F4-Merge geschlossen.
+
+- **Round-Gate:** PASS (`strip-actions.spec.ts`, 14 Browser-Tests; Unit 3817).
+- **Gegenbeweis:** Ohne `@keydown="noRepeat"` am −-Knopf wird der −-Fall rot („− Enter held: one step“), der +-Fall bleibt grün. Gesendet wurden 5 statt 1 Befehl: ein Klick je Enter-keydown. Eine frühere Angabe „12“ war die Zahl der Diff-Zeilen (3 je Befehl).
+
+## Fable · F4-Nachtrag (gehaltene Taste −) · Prüfung · 10. Dezember 2026
+
+**Urteil:** agreement an `ef587068` (nur aus Commits gelesen).
+
+**Nicht blockierend:**
+- **F4N-01:** Die Zahl des Gegenbeweises war unerklärt. Erklärt oben: 5 Befehle, 12 Diff-Zeilen.
+- **F4N-02:** Den Filter beweist der Enter-Teil. Space löst erst beim keyup aus; vor Cycle Start schützt dort `isActivationOnFocusedElement` (vorbestehend, für + genauso).
+- **F4N-03:** „never Cycle Start“ hat in dieser Datei keine Positivkontrolle; die steht in `keyboard-guards.spec.ts:82`. Bei der nächsten Berührung der Datei eine Zeile ergänzen.
+- **F4N-04:** Die 200 ms Wartezeit folgen auf zwei positive Signale und prüfen nur ein Ausbleiben. Vertretbar.
+- **F4N-05:** `docs/decisions.md` nennt den Test ohne „+ und −“. Der Satz bleibt wahr.
+
+**Bestätigt:**
+- Die Regel gilt jetzt für beide Knöpfe.
+- Der Mock-Zustand Fwd 1000 ist für − richtig: Drehend sendet − immer, nur im Stand bewegt es die Vorwahl.
+- Die Titel sind eindeutig, kein anderer Verweis.
+- Die Repo-Regeln sind eingehalten.
+- Kein Produktcode berührt.
+
+**Operator-Fragen:** keine.
