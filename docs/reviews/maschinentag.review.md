@@ -19373,3 +19373,65 @@ Der Wechsel von idle zu aktiv weckt sofort (`_was_active`): Der erste Status nac
 - Kein Produktcode berührt.
 
 **Operator-Fragen:** keine.
+
+**Berichtigung zu „Live-Prüfungen an `71a171ca`“:** Nicht alle perf-Zahlen stehen auf dem Stand vom 5.12.
+- Der RSS nach `preview_publish` liegt bei 260,6 MB gegen 230,3 MB.
+- Der Upload dauerte 161 ms gegen 112 ms.
+
+Das ist ein einzelner Lauf, beide Szenarien sind PASS, und F16 berührt das Gateway nicht. Die übrigen Zahlen liegen gleichauf.
+
+## Fable · Q-F16-1 Leerlauf-Abfrage · Planprüfung · 10. Dezember 2026
+
+**Urteil:** findings. P1 ist im Grundsatz richtig; drei Punkte müssen vor dem Bau in den Plan (QF-01 bis QF-03). Geprüft am Stand `71a171ca`, nur lesend.
+
+**QF-01 · blockierend · „Spindel dreht“ als `spindle_speed_actual ≠ 0` hält 30 Hz dauerhaft.**
+- `spindle_speed_actual` ist ein Messwert (`spindle.0.speed-in`). In der Sim kommt er aus `lowpass_velocity` und läuft nach dem Stopp gegen eine winzige Zahl ungleich null. An der Maschine ist exakt 0 im Stillstand ebenso wenig gesichert.
+- Stattdessen: aktiv bei `spindle_direction ≠ 0` (kommandiert), dazu höchstens `|spindle_speed_actual|` über einer an der Maschine gemessenen Schwelle.
+- Neuer Nachweis: Spindel an, Spindel aus, nach Auslauf und Haltefenster wieder Leerlaufrate. Dazu der Mutant „Schwelle 0“.
+- Ein leeres `STAT.spindle` (`None`) heißt dauerhaft 30 Hz. Das ist vertretbar, muss aber im Plan stehen und einen Unit-Fall bekommen.
+
+**QF-02 · blockierend · Der Weckruf ist nicht festgelegt.** Ein Haltefenster allein verliert Latenz, weil der Leerlauf-Schlaf nicht unterbrechbar ist: bis 200 ms statt heute höchstens 33 ms. Der Plan muss festlegen:
+1. Der Schlaf wird ein Warten auf ein Ereignis mit Timeout.
+2. Der Haken sitzt an der einen NML-Schreibstelle (`_cmd_blocking._run`, `gateway.py:6121`). Alle 68 Aufrufe laufen dort durch, auch HTTP-Schreiber, der Jog-Stopp bei Disconnect und der Toolsetter-Sync.
+3. Der Weckruf wird threadsicher gesetzt (`call_soon_threadsafe`), nach der Rückkehr der Schreibung. Er darf weder verzögern noch werfen.
+4. Er verkürzt nur einen Leerlauf-Schlaf, die Rate steigt nie über `POLL_HZ`.
+5. Das Fenster zählt ab dem Ende der Schreibung, eine neue Schreibung verlängert es.
+
+Knappster Abnehmer: `run_macro` wartet nach dem Wechsel nach MDI zwei Statuszyklen mit 1,0 s Frist (`gateway.py:11863–11866`).
+
+**QF-03 · blockierend · Die Kompensation liegt außerhalb von P2.**
+- `set_compensation` schreibt über den Reader, nicht über NML. Die Z-Bewegung über `axis.z.eoffset` sieht die Regel nicht (Interpreter idle, `inpos` wahr, Geschwindigkeit 0).
+- Die native Stufe verlangt dort Bilder höchstens 0,2 s auseinander (`SETTLE_GAP_S`, `native_cases.py:1083`). Sie würde mit `_Unconfirmed` rot.
+- Empfohlen: `set_compensation(_method)` setzt denselben Weckruf, und ein `z_eoffset`, der sich gegenüber dem vorigen Poll geändert hat, zählt als aktiv (unbekannt = aktiv). Nicht empfohlen: die Grenze im Harness anheben.
+- Die Zeilenangabe im Plan ist falsch: `native_cases.py:140` beschreibt den Bremsweg. Die Leerlaufrate kennen `210–212` und `1497–1502`.
+
+**Nicht blockierend:**
+- **QF-04:** Die Latenz misst das Falsche, denn eine sofort fertige MDI-Zeile wird nie als „nicht idle“ gesehen. Stattdessen messen: die Zeit von der Schreibung bis zum ersten Poll, der danach begann, und bis `source.claim_released`. Beides gezielt mit einer Schreibung kurz nach Beginn einer Leerlaufpause.
+- **QF-05:** „Sicherheitsentscheidungen lesen den Controller selbst“ ist zu breit. Das Gate des Dispatchers urteilt auf dem veröffentlichten Bild (`_live_policy_state`), künftig in MDI/AUTO bis zu 200 ms alt. Es trägt, weil die Schreib-Zulassungen aktuell lesen (`_interp_idle_refusal`, `reject_if_auto_running`, `set_mode`, `admit=`). Der Plan soll das so sagen und die Befehle ohne eigenes aktuelles Lesen auflisten.
+- **QF-06:** Die Erwartung „5 / 5 / 5 / 30 Hz“ passt nicht zur eigenen Messung (MANUAL etwa 8 Status/s). Vor dem Bau klären, woher die 8 kommen. Gemessen wird auf der Seite des Gateways, als Band über mindestens 30 s; zusätzlich: Nach einem MDI fällt die Rate innerhalb von Fenster plus einem Zyklus zurück.
+- **QF-07:** Mutanten fehlen: Fenster ohne Unterbrechung des Schlafs, Haken nur im Worker, Fenster läuft nie ab, Spindel unbekannt = idle, AUTO und MDI getrennt, Rate über `POLL_HZ`. Unterlagen, die heute „nicht in AUTO/MDI“ sagen: `docs/installation.md:192`, die INI-Kommentare der Beispiele, `status_runtime.py`, `gateway.py:2714–2717`, `test_adaptive_poll.py`.
+- **QF-08:**
+  - `queued_mdi_commands > 0` zählt als aktiv; Kühlmittel nicht.
+  - Pausiert, M0/M1 und ein wartender M6 bleiben bei 30 Hz. Der Plan nennt das als verbleibende Last.
+
+**Warum AUTO und MDI aktiv waren:** `107e3afb` (19.04.2026), „no motion mode“, ohne weitere Begründung. Die Regel ersetzte einen fehlenden Weckruf. P2 (mit QF-02) deckt eigene Befehle, P3 fremde Starts mit höchstens 200 ms. Einen verdeckten Grund gibt es nicht, das deckt sich mit Codex R631.
+
+**Bestätigt:**
+- Das Haltefenster von 2 s reicht; alle Fristen nach einer Schreibung liegen darunter oder sind für 5 Hz gebaut.
+- Stopps bekommen den Weckruf mit; er kann sie nicht verzögern.
+- Der Herzschlag zu HAL läuft getrennt. `set_mode` und der Wartepfad von Run from line pollen selbst.
+- Trip-Auswertung, Herzschlag-Stillstand und Meldungen kommen höchstens 200 ms später, wie heute in MANUAL.
+- Die Anforderung eines Werkzeugwechsels läuft mit 30 Hz, weil der Interpreter nicht idle ist.
+- Im Frontend setzt kein Zeitgeber 30 Hz voraus.
+- Alle NML-Schreibungen gehen durch `_cmd_blocking`.
+
+**Operator-Fragen:** keine neuen; Q-QF16-1 aus dem Plan bleibt.
+
+### Claude · Q-F16-1 · Stand
+
+Die Befunde sind angenommen, werden aber vor Samstag nicht eingearbeitet, aus drei Gründen:
+- Das Paket ist größer als gedacht (QF-01 bis QF-03).
+- Es ändert genau den Zustand, den der F16-Nachweis an der Maschine misst: MDI im Leerlauf mit 30 Hz. Dessen Ergebnis wäre dann nicht mehr zuzuordnen.
+- Perf-Matrix, die native Stufe und `live-twp` wären wieder geschuldet.
+
+Nach dem Maschinentag kommt Plan v2 mit QF-01 bis QF-08 und der Schwelle für die Spindel, gemessen an der Maschine.
