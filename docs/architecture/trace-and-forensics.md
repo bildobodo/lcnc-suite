@@ -160,8 +160,8 @@ capture came before the window's end).
   requestAnimationFrame callbacks during the hold and their longest interval,
   the press to the first and the last to the end included — main-thread
   frames: a raster or compositor delay need not show there, `first_ms` does.
-  The proof on the machine that the fill starts at its first frame and ends
-  at the fire.
+  `first_ms` and `rate` are the animation's start and speed on its timeline —
+  what the display showed of it is seen at the machine, not in this row.
 - **`browser.telemetry.dropped {events, batches, why, since_ms}`**
   (`ws/telemetry.ts`): the transport stays best effort, but a loss is
   counted — a queue overflow, a refused POST (network, the keepalive quota),

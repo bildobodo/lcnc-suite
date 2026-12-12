@@ -89,10 +89,13 @@ export class HoldFill {
       .find(a => (a as CSSAnimation).animationName?.startsWith('hold-fill'));
     if (!fill) return;
     // a press while a hold still ran keeps the class, and with it the old
-    // fill: start it again from empty, at its own speed
+    // fill: give it a NEW start of the browser's — empty until the next frame
+    // that shows it, like a fresh fill (resetting its time on the running
+    // timeline counted a late first frame as fill time: Codex R636 MT-I104)
     if (!fill.pending && Number(fill.currentTime ?? 0) > 0) {
+      fill.cancel();
       fill.playbackRate = 1;
-      fill.currentTime = 0;
+      fill.play();
     }
     this.anim = fill;
     fill.ready.then(() => this.fit(fill), () => { /* the hold ended first */ });

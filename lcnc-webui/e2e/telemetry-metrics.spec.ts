@@ -10,6 +10,7 @@
 import { test, expect, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
 import { enterTouch } from "./touchMode";
+import { HOLD_FIRE_MS } from "../src/machineControls";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -151,44 +152,85 @@ test("a hold reports its fill once: its start, its rate and the page's frames (F
   expect(typeof held!.t).toBe("number");
 });
 
-// F13, Codex R635 MT-I104: a second contact on a button whose hold still runs
-// ends that hold and starts a new one — the class stays, so the CSS fill
-// would run on from the old hold (33 % at the new press). The new hold's fill
-// starts again from empty; each gesture reports its fill once, the old one
-// as ended by the new press. Two trusted touch contacts (Chromium, CDP).
+// F13, Codex R635/R636 MT-I104: a second contact on a button whose hold still
+// runs ends that hold and starts a new one — the class stays, so the CSS fill
+// would run on from the old hold (33 % at the new press), and a reset of its
+// time on the running timeline counted a late first frame as fill time (19.9 %
+// at the first frame after a 100 ms delay). The new hold's fill gets a new
+// start of the browser's: empty until its first frame, then fitted to the
+// fire. Two trusted touch contacts (Chromium, CDP); the second's first frame
+// delayed by a block or not. Judged by the fill's computed width in the frames
+// after the block against the time since the block's end at the fit's rate
+// (frame-rate independent), and by the hold's own report.
 test.describe("touch", () => {
   test.use({ hasTouch: true });
-  test("a second contact on a running hold starts the fill again from empty; each hold reports once (F13, R635)", async ({ page }) => {
-    const { events } = await capture(page);
-    await open(page);
-    await enterTouch(page);
-    await ctl({ op: "status_delta", data: { active_file: "/A.ngc", homed: [1, 1, 1], permissions: PERMS_ALL } });
-    const btn = page.getByRole("button", { name: "Unhome All", exact: true });
-    await expect(btn).toBeEnabled();
-    const box = (await btn.boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
-    const pts = [{ x: box.x + box.width * 0.3, y: box.y + box.height / 2, id: 1 },
-                 { x: box.x + box.width * 0.7, y: box.y + box.height / 2, id: 2 }];
-    const fillOf = () => document.querySelector("button.holding")?.getAnimations({ subtree: true })
-      .find(a => (a as CSSAnimation).animationName?.startsWith("hold-fill"));
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pts.slice(0, 1) });
-    // the first hold's fill well under way (and its hold alive: before the fire)
-    await page.waitForFunction(`(${fillOf.toString()})()?.currentTime >= 120`);
-    const before = await page.evaluate(`Number((${fillOf.toString()})()?.currentTime)`) as number;
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pts });
-    // the frame after the new hold's fit
-    const after = await page.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() =>
-      r(Number((${fillOf.toString()})()?.currentTime)))))`) as number;
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect.poll(() => events.filter(e => e.kind === "hold.fill").length, { timeout: 10000 }).toBe(2);
-    const [first, second] = events.filter(e => e.kind === "hold.fill");
-    const ctx = JSON.stringify({ before, after, first, second });
-    expect(before, `the first fill was under way: ${ctx}`).toBeGreaterThanOrEqual(120);
-    expect(after, `the new hold's fill starts again from empty: ${ctx}`).toBeLessThan(60);
-    expect(first, `the first hold ended by the new press: ${ctx}`).toMatchObject({ type: "unhome", end: "cancelled" });
-    expect(second!.end, `the new hold ended by the release: ${ctx}`).not.toBe("cancelled");
-    expect(second!.first_ms, `the new fill starts at the new press, not the old one: ${ctx}`).toBeGreaterThan(-20);
-  });
+  for (const delay of [0, 100]) {
+    test(`a second contact on a running hold starts the fill again from empty${delay ? `, its first frame ${delay} ms late` : ""}; each hold reports once (F13, R635/R636)`, async ({ page }) => {
+      const { events } = await capture(page);
+      await open(page);
+      await enterTouch(page);
+      await ctl({ op: "status_delta", data: { active_file: "/A.ngc", homed: [1, 1, 1], permissions: PERMS_ALL } });
+      const btn = page.getByRole("button", { name: "Unhome All", exact: true });
+      await expect(btn).toBeEnabled();
+      const box = (await btn.boundingBox())!;
+      const cdp = await page.context().newCDPSession(page);
+      const pts = [{ x: box.x + box.width * 0.3, y: box.y + box.height / 2, id: 1 },
+                   { x: box.x + box.width * 0.7, y: box.y + box.height / 2, id: 2 }];
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pts.slice(0, 1) });
+      // the first hold's fill well under way (its hold alive: before the fire)
+      await page.waitForFunction(() => {
+        const a = document.querySelector("button.holding")?.getAnimations({ subtree: true })
+          .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));
+        return a !== undefined && Number(a.currentTime) >= 120;
+      });
+      // the second press: after the button's own handler, block `delay` ms
+      // before its first frame, then read the fill's width in three frames
+      await page.evaluate((delay) => {
+        type R = { press: number; blockEnd: number | null; reads: { t: number; scale: number | null }[] };
+        const w = window as unknown as { __r636: R };
+        window.addEventListener("pointerdown", () => {
+          const press = performance.now();
+          const r: R = { press, blockEnd: null, reads: [] };
+          w.__r636 = r;
+          queueMicrotask(() => {
+            while (performance.now() - press < delay) { /* the first frame delayed */ }
+            r.blockEnd = performance.now() - press;
+          });
+          const read = (n: number) => requestAnimationFrame(t => {
+            const b = document.querySelector("button.holding");
+            const tf = b ? getComputedStyle(b, "::after").transform : "none";
+            const m = /^matrix\(([^,]+),/.exec(tf);
+            r.reads.push({ t: t - press, scale: m ? Number(m[1]) : null });
+            if (n > 1) read(n - 1);
+          });
+          read(3);
+        }, { once: true });
+      }, delay);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pts });
+      await expect.poll(() => page.evaluate(() =>
+        (window as unknown as { __r636?: { reads: unknown[] } }).__r636?.reads.length ?? 0)).toBe(3);
+      const r = await page.evaluate(() =>
+        (window as unknown as { __r636: { press: number; blockEnd: number; reads: { t: number; scale: number | null }[] } }).__r636);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect.poll(() => events.filter(e => e.kind === "hold.fill").length, { timeout: 10000 }).toBe(2);
+      const [first, second] = events.filter(e => e.kind === "hold.fill");
+      const ctx = JSON.stringify({ r, first, second });
+      expect(first, `the first hold ended by the new press: ${ctx}`).toMatchObject({ type: "unhome", end: "cancelled" });
+      expect(second!.end, `the new hold ended by the release: ${ctx}`).not.toBe("cancelled");
+      expect(second!.fit, `the new hold's fill was fitted: ${ctx}`).toBe("rate");
+      // its start is its first frame after the block — never the old hold's
+      // start nor the press (a frame's time may be its vsync, up to a frame early)
+      expect(second!.first_ms, `the new fill starts with its first frame: ${ctx}`).toBeGreaterThanOrEqual(r.blockEnd - 20);
+      // in every frame read: no more fill than the time since the first
+      // possible frame at the fit's rate (the old hold's 33 %, a reset counting
+      // the block as fill time — both far past it)
+      for (const x of r.reads) {
+        const shown = (x.scale ?? 0) * HOLD_FIRE_MS;
+        const allowed = Math.max(0, x.t - (r.blockEnd - 20)) * second!.rate + 2;
+        expect(shown, `the new fill from empty at its first frame (read at ${x.t.toFixed(1)} ms): ${ctx}`).toBeLessThanOrEqual(allowed);
+      }
+    });
+  }
 });
 
 test("a batch the transport lost is counted and reported in front of the next one", async ({ page }) => {
