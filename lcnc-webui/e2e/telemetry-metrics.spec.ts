@@ -85,17 +85,29 @@ test("a refused hold reports its own gap for a stall, none for an early release"
   await expect(btn).toBeEnabled();
   const box = (await btn.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  // early release: a tap
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect.poll(() => events.filter(e => e.kind === "hold.refused").length, { timeout: 10000 }).toBe(1);
+  // early release: a tap. A page stalled past the stall limit between its
+  // press and its release ends it as stalled — the product's answer, not a
+  // tap (1 in 80 under three workers at 029f2d8e, 1 in 48 at the R640 fix):
+  // tried again, only on the tap's own refusal naming the gap
+  const refused = () => events.filter(e => e.kind === "hold.refused");
+  let from: number;
+  for (let attempt = 1; ; attempt++) {
+    from = refused().length;
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect.poll(() => refused().length, { timeout: 10000 }).toBe(from + 1);
+    const t = refused()[from]!;
+    if (!(t.why === "stalled" && typeof t.gap_ms === "number" && Number.isFinite(t.gap_ms) && t.gap_ms >= HOLD_STALL_MS)) break;
+    test.info().annotations.push({ type: "retry", description: "page stall: the tap" });
+    expect(attempt, `within 4 tries: a tap without a page stall: ${JSON.stringify(refused().slice(from))}`).toBeLessThan(4);
+  }
   // a stall during the hold: the watch sees the gap and ends it. The release
   // is sent only once the refusal was reported — sent right after the block
   // it may run BEFORE the overdue watch (the browser's own order, hold-stall
   // spec; gate round 1 measured it) and end the hold as released
   await page.mouse.down();
   await block(page, 300);
-  await expect.poll(() => events.filter(e => e.kind === "hold.refused").length, { timeout: 10000 }).toBe(2);
+  await expect.poll(() => refused().length, { timeout: 10000 }).toBe(from + 2);
   await page.mouse.up();
   // one end per gesture: the later release reports nothing. The signal: a
   // stall row EMITTED after the release (its window end past it; a later
@@ -105,8 +117,8 @@ test("a refused hold reports its own gap for a stall, none for an early release"
   await block(page, 200);
   await expect.poll(() => events.filter(e => e.kind === "stall" && e.win_end > releasedAt).length, { timeout: 15000 })
     .toBeGreaterThan(0);
-  expect(events.filter(e => e.kind === "hold.refused")).toHaveLength(2);
-  const [tap, stalled] = events.filter(e => e.kind === "hold.refused");
+  expect(refused().slice(from)).toHaveLength(2);
+  const [tap, stalled] = refused().slice(from);
   expect(tap).toMatchObject({ type: "unhome", why: "released" });
   expect("gap_ms" in tap!).toBe(false);
   expect(stalled).toMatchObject({ type: "unhome", why: "stalled" });
