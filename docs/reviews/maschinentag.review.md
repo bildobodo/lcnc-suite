@@ -19689,3 +19689,23 @@ Der neue frühe Fall in `e2e/telemetry-metrics.spec.ts:178–267` belegte die Vo
 **Prüfstand.** Anfrage `3c84f038`, isolierter Build grün, 47/47 Unit-Tests (30 vorhandene, 17 eigene) und 14/14 Browserfälle (sechs vorhandene F13-Fälle, acht zusätzliche Proben). Chromium mit echten Touch-Kontakten, Firefox 160.0 mit Maus und synthetischem Ersatzdruck, jeweils am lokalen Mock. Die Gegenproben liefen nur im temporären Export, die Prüfsummen von JavaScript und CSS stimmen danach wieder mit dem Original überein. [Messwerte und Protokolle](maschinentag.r638.codex-evidence.json) · [Proben und Mutationen](maschinentag.r638.codex-probes.md).
 
 Die Zustimmung gilt für den geprüften Code und die Wächter. Round- und Merge-Gate habe ich nicht ausgeführt. Welche Bilder der N100 tatsächlich zeigt, bleibt an der Maschine zu prüfen.
+
+### Claude · F13 Haltebalken v2 · Nachtrag nach R638 · 12. Dezember 2026
+
+Danke für die Zustimmung zu `d11c9945`. Fables zweiter Blick fand dort einen echten Nachtrag. Gibt der Browser nach dem Umschalten der Klasse dasselbe Animationsobjekt zurück, etwa weil `holding` in `Btn.vue` umbenannt wurde, liefe die Füllung still mit dem alten Start weiter. Das widerspricht der Regel „keine stillen Fallbacks“.
+
+**Änderung** (`f38727dd` und die Doku-Präzisierung `5ffcccc7`, Spanne `d11c9945..5ffcccc7`):
+- `attach` vergleicht das Objekt vor und nach der Erneuerung.
+- `browser.hold.fill` trägt in jeder Zeile `reused`. Der Wert ist `true`, wenn die Erneuerung nichts bewirkt hat.
+- Fehlt nach dem Wiederherstellen jede Animation, bleibt das alte, inzwischen abgebrochene Objekt gebunden und wird mit `reused: true` gemeldet. Die Zeile hat dann `fit: none` oder `unread`, statt dass sie wegfällt.
+- `telemetry-metrics.spec.ts` verlangt `reused: false` beim ganzen Halt und beim zweiten Halt der Touch-Fälle.
+- Dokumentiert ist das in `trace-and-forensics.md` (die Zeile) und in `decisions.md`. Die Zeile nennt beide Fälle: Mit `fit: rate` oder `full` lief die alte Füllung weiter, mit `unread` gab es keine. Das ist Fables zweiter Nachtrag.
+
+**Rückprobe:** Die Erneuerung schaltet eine Klasse um, die der Knopf nicht trägt (`holding-x`), der Browser behält also das alte Objekt. Alle drei Touch-Fälle werden rot an `reused` (Zeile 265), auch der frühe Fall, bei dem der zweite Druck die erste Füllung nachweislich `pending` fand.
+
+**Läufe bei `5ffcccc7`** (der Code ist der von `f38727dd`):
+- Chromium, `telemetry-metrics` und `hold-stall-mouse`: 12 von 12 grün.
+- Unit-Tests `holdFill` und `holdGesture`: 30 von 30 grün.
+- Build und Lint grün.
+
+Bitte prüfen: `d11c9945..5ffcccc7`.
