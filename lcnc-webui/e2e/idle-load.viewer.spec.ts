@@ -348,18 +348,21 @@ test("a pulsing banner paints nothing: no main-frame paint while it pulses (F16,
   expect(paints, "main-frame paints in 3 s while the banner pulses").toBeLessThan(20);
 });
 
-// At REST — homed, idle, a calm banner fill (operator 2026-12-12) — nothing
-// paints either: the bound the pulse test held for idle until the idle pulse
-// went away.
-test("at rest nothing paints: homed idle, a calm banner (2026-12-12)", async ({ page }) => {
+// At REST — homed, idle, a calm banner fill, an unread message (the machine's
+// real rest; operator 2026-12-12) — nothing paints either: the old message
+// pulse moved the button's background and painted every frame.
+test("at rest nothing paints: homed idle, a calm banner, an unread message (2026-12-12)", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => localStorage.setItem("lcnc-messages",
+    JSON.stringify([{ id: 1, kind: 2, text: "Command: Machine busy", ts: Date.now() }])));
   await page.goto(MOCK);
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready)).toBe(true);
   await ctl({ op: "status_delta", data: { estop: false, is_estop: false, enabled: true, is_enabled: true, homed: [1, 1, 1] } });
   await expect(page.locator(".statusBanner")).toContainText("IDLE");
   await expect(page.locator(".statusBanner")).not.toHaveClass(/banner-pulse/);
+  await expect(page.getByTitle(/^Messages \(1\)$/)).toHaveClass(/\bwarning\b/);
   await ctl({ op: "quiet", on: true });
   await settled(page);
   await page.waitForTimeout(1000);   // the banner's state cross-fade ends
@@ -368,6 +371,6 @@ test("at rest nothing paints: homed idle, a calm banner (2026-12-12)", async ({ 
   await page.waitForTimeout(3000);   // the MEASURED window (3 s at rest)
   const trace = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: { name: string }[] };
   const paints = trace.traceEvents.filter(e => e.name === "Paint").length;
-  note("main-frame paints in 3 s at rest (homed idle)", paints);
+  note("main-frame paints in 3 s at rest (homed idle, an unread message)", paints);
   expect(paints, "main-frame paints in 3 s at rest").toBeLessThan(20);
 });
