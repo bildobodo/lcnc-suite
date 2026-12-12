@@ -5,9 +5,12 @@ import { ctl, MOCK } from "./ctl";
 // dimmed by opacity, motion is optional, and forced colours keep every
 // signal —
 //
-//   - a pulse moves the BACKGROUND: the state banner (it pulses at idle,
-//     unhomed, on a preview refresh …) used to fade its whole box to 50 %,
-//     text included;
+//   - a pulse moves the BACKGROUND: the state banner (it pulses unhomed, at
+//     a tool change, on a preview refresh …) used to fade its whole box to
+//     50 %, text included;
+//   - nothing animates at rest (operator 2026-12-12): idle is a calm fill,
+//     unread messages a static tint — on the machine's N100 the two pulses
+//     cost ≈ 35 % and ≈ 9 % of a core;
 //   - prefers-reduced-motion stops every pulse and flash; the state stays
 //     as a static fill;
 //   - every flash runs on ONE clock: the E-Stop Reset and the banner flash
@@ -25,9 +28,16 @@ async function ready(page: Page) {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(MOCK);
   await expect(page.locator("input.setupInput").first()).toBeVisible();
-  // Idle (on, homed): the banner pulses there.
+  // Idle (on, homed): the resting state.
   await ctl({ op: "status_delta", data: { estop: false, is_estop: false, enabled: true, is_enabled: true, homed: [1, 1, 1] } });
   await expect(page.locator(".statusBanner")).toContainText("IDLE");
+}
+/** On, not homed: a state that asks for action — the banner pulses there. */
+async function pulsing(page: Page) {
+  await ready(page);
+  await ctl({ op: "status_delta", data: { homed: [0, 0, 0] } });
+  await expect(page.locator(".statusBanner")).toContainText("NOT HOMED");
+  await expect(page.locator(".statusBanner")).toHaveClass(/banner-pulse/);
 }
 /** Computed styles of the banner sampled over one pulse period — from the
  *  moment its state settled: a state change cross-fades the fill (0.4 s
@@ -72,10 +82,10 @@ const panelBg = (page: Page) => page.evaluate(() => {
 test.afterEach(async () => { await ctl({ op: "reset" }); });
 
 test("a pulse moves the background, never the text: the banner stays fully opaque while it pulses", async ({ page }) => {
-  await ready(page);
+  await pulsing(page);
   const s = await sampleBanner(page);
   // Scoped keyframes carry a hash suffix (banner-pulse-65deaf8e).
-  expect(s.every(x => x.animation.startsWith("banner-pulse")), "the idle banner pulses").toBe(true);
+  expect(s.every(x => x.animation.startsWith("banner-pulse")), "the not-homed banner pulses").toBe(true);
   expect([...new Set(s.map(x => x.opacity))], "the banner's opacity through a pulse").toEqual(["1"]);
   expect(new Set(s.map(x => x.bg)).size, "its background moves").toBeGreaterThan(1);
 });
@@ -84,7 +94,7 @@ test("a pulse moves the background, never the text: the banner stays fully opaqu
 // frame); its two poles are exactly the two fills the background used to
 // move between — the strong one at 0 / 100 %, the faint one at 50 %.
 test("the pulse's poles are the banner's two fills: strong at the start, faint at half the period", async ({ page }) => {
-  await ready(page);
+  await pulsing(page);
   const r = await page.locator(".statusBanner").evaluate(b => {
     const cv = document.createElement("canvas");
     cv.width = cv.height = 1;
@@ -123,12 +133,35 @@ test("the pulse's poles are the banner's two fills: strong at the start, faint a
   }
 });
 
+// Machine day 2026-12-12 (operator: idle "kann ruhig eingefärbt sein"): at
+// rest — on, homed, idle, a message unread — nothing on the page animates.
+test("at rest nothing animates: idle is a calm fill and an unread message a static tint", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => localStorage.setItem("lcnc-messages",
+    JSON.stringify([{ id: 1, kind: 2, text: "Command: Machine busy", ts: Date.now() }])));
+  await ready(page);
+  const msgs = page.getByTitle(/^Messages \(1\)$/);
+  await expect(msgs).toBeVisible();
+  const panel = await panelBg(page);
+  const s = await sampleBanner(page, 4);
+  expect(s.map(x => x.animation), "idle: no pulse").toEqual(["none", "none", "none", "none"]);
+  expect(new Set(s.map(x => x.bg)).size, "one static fill").toBe(1);
+  expect(s[0]!.bg, "the fill still carries the state").not.toBe(panel);
+  const btn = await msgs.evaluate(b => ({ anim: getComputedStyle(b).animationName, bg: getComputedStyle(b).backgroundColor }));
+  expect(btn.anim, "the message button does not pulse").toBe("none");
+  expect(btn.bg, "an unread message keeps its warn tint").not.toBe("rgba(0, 0, 0, 0)");
+  const endless = await page.evaluate(() => document.getAnimations()
+    .filter(a => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity)
+    .map(a => `${(a as CSSAnimation).animationName ?? "?"} on ${String(((a.effect as KeyframeEffect).target as Element | null)?.className ?? "?")}`));
+  expect(endless, "endless animations at rest").toEqual([]);
+});
+
 test("reduced motion: no pulse and no flash — the state stays a static fill", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await ready(page);
+  await pulsing(page);
   const panel = await panelBg(page);
   let s = await sampleBanner(page, 4);
-  expect(s.map(x => x.animation), "idle: no pulse").toEqual(["none", "none", "none", "none"]);
+  expect(s.map(x => x.animation), "not homed: no pulse").toEqual(["none", "none", "none", "none"]);
   expect(new Set(s.map(x => x.bg)).size, "one static fill").toBe(1);
   expect(s[0]!.bg, "the fill still carries the state").not.toBe(panel);
   // E-Stop: the banner and the E-Stop button flash — not here.

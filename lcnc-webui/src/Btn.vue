@@ -103,8 +103,8 @@ html.touch-device .b-icon { min-width: 40px; }
 }
 
 /* Static warn tint (findings, cautions) — same formula as .danger.
-   Distinct from the pulsing `warning` STATE prop, which signals an active
-   alarm rather than a persistent finding. */
+   Distinct from the `warning` STATE prop, which marks a state that wants
+   attention (a short pulse on a text button, a static fill on an icon). */
 .warn {
   border-color: color-mix(in srgb, var(--warn) var(--tint-edge), transparent);
   background: color-mix(in oklab, var(--warn) var(--tint-fill), var(--button-bg));
@@ -156,7 +156,11 @@ html.touch-device .b-icon { min-width: 40px; }
 
 /* ---- Warning (yellow/amber pulse) ----
    The pulse moves the background between its warn fill and none — never
-   the label (design wave D8: it faded the whole button to 50 %). */
+   the label (design wave D8: it faded the whole button to 50 %). A text
+   button pulses only for a short confirm window (the gamepad wizard's
+   "Press again"); an ICON button's warning is a lasting state (unread
+   messages) and stays a static fill: nothing animates at rest (machine day
+   2026-12-12, N100: the message button's pulse cost ≈ 9 % of a core). */
 .b.warning {
   border-color: color-mix(in srgb, var(--warn) var(--tint-edge), transparent);
   --pulse-on: color-mix(in oklab, var(--warn) var(--tint-active), var(--button-bg));
@@ -166,11 +170,8 @@ html.touch-device .b-icon { min-width: 40px; }
 }
 .b-icon.warning {
   color: var(--warn-text);
-  --pulse-on: color-mix(in oklab, var(--warn) var(--tint-active), transparent);
-  --pulse-off: transparent;
-  background: var(--pulse-on);
+  background: color-mix(in oklab, var(--warn) var(--tint-active), transparent);
   border-radius: var(--radius-md);
-  animation: pulse-warn 1s ease-in-out infinite;
 }
 @keyframes pulse-warn {
   0%, 100% { background: var(--pulse-on); }
@@ -330,8 +331,7 @@ html:not(.touch-device) .b-area:hover:not(:disabled) { background: var(--hl-hove
    pulse stop; the state stays the static fill. */
 @media (prefers-reduced-motion: reduce) {
   .flashing,
-  .b.warning,
-  .b-icon.warning { animation: none; }
+  .b.warning { animation: none; }
   .flashing { background: color-mix(in oklab, var(--danger) var(--tint-heavy), var(--button-bg)); }
 }
 /* Forced colours drop backgrounds and shadows — a selection (a tab's

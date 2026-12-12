@@ -325,13 +325,15 @@ test("a lost and restored WebGL context draws the scene again, at rest too (Fabl
   expect(d.draws, `the jitter after the restore drew (${JSON.stringify(d)})`).toBeLessThanOrEqual(1);
 });
 
-test("the idle banner pulses without painting: no main-frame paint at rest (F16, P3)", async ({ page }) => {
+// The pulse itself (F16, P3) is a layer's opacity: a PULSING banner (not
+// homed — idle no longer pulses, operator 2026-12-12) paints nothing.
+test("a pulsing banner paints nothing: no main-frame paint while it pulses (F16, P3)", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto(MOCK);
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready)).toBe(true);
-  await ctl({ op: "status_delta", data: { estop: false, is_estop: false, enabled: true, is_enabled: true, homed: [1, 1, 1] } });
+  await ctl({ op: "status_delta", data: { estop: false, is_estop: false, enabled: true, is_enabled: true, homed: [0, 0, 0] } });
   await expect(page.locator(".statusBanner")).toHaveClass(/banner-pulse/);
   await ctl({ op: "quiet", on: true });
   await settled(page);
