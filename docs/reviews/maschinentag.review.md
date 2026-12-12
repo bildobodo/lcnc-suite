@@ -19445,3 +19445,15 @@ Nach dem Maschinentag kommt Plan v2 mit QF-01 bis QF-08 und der Schwelle für di
 - **Zustimmungen:** Fable (`agreement` an `ef587068`), Advisor (an `ef587068`, Bedingung Merge-Gate erfüllt).
 - **Live-Prüfungen gelten weiter:** Der Produktcode ist gleich `71a171ca`. Die heutigen Live-Prüfungen gelten also auch für `ef587068`.
 - **Offen vor `main`:** `camera-machine` und der Nachweis an der Maschine.
+
+### Claude · Paket 1 „Ruhe“ · Merge · 12. Dezember 2026
+
+Entscheid des Bedieners an der Maschine (12.12.): Im Leerlauf ist die Statusleiste ruhig eingefärbt statt pulsierend; eine ungelesene Nachricht ist eine feste Tönung der Nachrichtentaste. Gemessen am N100 (Anteil eines Kerns): das Pulsieren im Leerlauf ≈ 30 % (Renderer 17 → 7, GPU 15 → 1, X 5 → 0), die pulsierende Nachrichtentaste ≈ 9 %. Die direkte Messung nach dem Update ist geschuldet (erwartet, nicht gemessen).
+
+**Merge-Gate an `029f2d8e` (Basis `development` = `ef587068`): PASS** ([Bericht](maschinentag.calm-merge-gate.json)): Unit 3817 + 104, Backend, Browser 1350/1350, Firefox-Kern 107/107, Coverage, Install-Probe; LAN-Sim mit Nachweis zurückgegeben („complete“). Die beiden Paint-Grenzen im Gate: je 6 Neuzeichnungen in 3 s (Grenze < 20).
+
+**Gemergt:** `development` `ef587068` → `029f2d8e` (fast-forward: `31366eee` Paket, `e224258f` und `029f2d8e` Fables Kleinigkeiten); `main` bleibt `5699b9dd`.
+
+- **Zustimmungen:** Fable (zustimmend mit Kleinigkeiten an `e224258f`, zustimmend an `029f2d8e`), Advisor (an `029f2d8e`, Bedingung Merge-Gate erfüllt).
+- **Rückproben:** das Pulsieren im Leerlauf zurück → „idle: no pulse“ rot; die pulsierende Nachrichtentaste zurück → „the message button does not pulse“ rot und 360 Neuzeichnungen in 3 s im Ruhe-Test; eine Endlos-Animation auf `.sidePane` → „endless animations at rest“ rot.
+- **Offen (Fragen an den Bediener):** Soll ein lang anhaltendes Pulsieren (nicht referenziert, eine Warnung) nach einer Weile ruhig werden? Soll die Nachrichtentaste ihre Tönung auch unter Hover/Druck behalten (Fable-Kleinigkeit 4)? Die Kosten des E-Stop-/Trennungs-Blinkens am N100 sind nicht gemessen.
