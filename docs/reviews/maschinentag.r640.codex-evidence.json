@@ -1,0 +1,1880 @@
+{
+  "request": "b93c88be",
+  "range": "5ffcccc7..fdfd0227",
+  "spec_sha256": "ec0de4294f89457ff62a0af23a3a8f5702eb760646da010caa1d0a885a2e901c",
+  "probe_sha256": "df78b921286646725187b589d760857965c9db500f22342a4dd7588e9d3fb988",
+  "mg-f13-1": {
+    "head": "5ffcccc7f2aaade989249590ec6b46ffbe3a1d58",
+    "verdict": "FAIL",
+    "stats": {
+      "startTime": "2026-12-12T21:39:31.370Z",
+      "duration": 2244571.515,
+      "expected": 1342,
+      "skipped": 11,
+      "unexpected": 1,
+      "flaky": 0
+    },
+    "failure": {
+      "r": {
+        "pre": {
+          "pending": true,
+          "current": 0
+        },
+        "press": 1265.2000002861023,
+        "blockEnd": 100,
+        "reads": [
+          {
+            "t": 8.399999713897614,
+            "held": true,
+            "tf": "matrix(0, 0, 0, 1, 0, 0)",
+            "scale": 0
+          },
+          {
+            "t": 91.6999997138978,
+            "held": true,
+            "tf": "matrix(0, 0, 0, 1, 0, 0)",
+            "scale": 0
+          },
+          {
+            "t": 108.39999971389761,
+            "held": true,
+            "tf": "matrix(0.033366, 0, 0, 1, 0, 0)",
+            "scale": 0.033366
+          }
+        ]
+      },
+      "first": {
+        "kind": "hold.fill",
+        "t_wall_ms": 1797113543301,
+        "t_perf_ms": 1264,
+        "page": "fvluwpcq",
+        "type": "unhome",
+        "end": "cancelled",
+        "fit": "none",
+        "reused": false,
+        "first_ms": null,
+        "rate": null,
+        "frames": 1,
+        "max_gap_ms": 11.4,
+        "t": 1797113543301.7
+      },
+      "second": {
+        "kind": "hold.fill",
+        "t_wall_ms": 1797113543887,
+        "t_perf_ms": 1850,
+        "page": "fvluwpcq",
+        "type": "unhome",
+        "end": "stalled",
+        "fit": "rate",
+        "reused": false,
+        "first_ms": 92.5,
+        "rate": 1.237,
+        "frames": 3,
+        "max_gap_ms": 476.6,
+        "t": 1797113543887.5
+      }
+    }
+  },
+  "build": "✓ built in 6.32s",
+  "baseline": {
+    "stats": {
+      "startTime": "2026-12-12T22:31:31.223Z",
+      "duration": 8010.813999999999,
+      "expected": 3,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "cases": [
+      {
+        "title": "a second contact on a running hold starts the fill again from empty; each hold reports once (F13, R635–R637)",
+        "status": "passed",
+        "duration": 2407,
+        "tries": [
+          "1"
+        ],
+        "WIRE": [],
+        "SAMPLE": []
+      },
+      {
+        "title": "a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "passed",
+        "duration": 2310,
+        "tries": [
+          "1"
+        ],
+        "WIRE": [],
+        "SAMPLE": []
+      },
+      {
+        "title": "a second contact before the first hold's fill has started starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "passed",
+        "duration": 2644,
+        "tries": [
+          "1"
+        ],
+        "WIRE": [],
+        "SAMPLE": []
+      }
+    ]
+  },
+  "cases": {
+    "stats": {
+      "startTime": "2026-12-12T22:31:39.536Z",
+      "duration": 83791.81,
+      "expected": 4,
+      "skipped": 0,
+      "unexpected": 3,
+      "flaky": 0
+    },
+    "cases": [
+      {
+        "title": "R640 real a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "passed",
+        "duration": 4694,
+        "tries": [
+          "2"
+        ],
+        "WIRE": [
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114701883,
+              "t_perf_ms": 1761,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 168,
+              "t": 1797114701883.8
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114701883,
+              "t_perf_ms": 1761,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 168,
+              "t": 1797114701883.8
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114701883,
+              "t_perf_ms": 1761,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15.3,
+              "rate": 1.033,
+              "frames": 10,
+              "max_gap_ms": 16.8,
+              "t": 1797114701883.8
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114701883,
+              "t_perf_ms": 1761,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15.3,
+              "rate": 1.033,
+              "frames": 10,
+              "max_gap_ms": 16.8,
+              "t": 1797114701883.8
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114702407,
+              "t_perf_ms": 2285,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 523,
+              "t": 1797114702407.5,
+              "gap_ms": 320
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114702407,
+              "t_perf_ms": 2285,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 523,
+              "t": 1797114702407.5,
+              "gap_ms": 320
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114702407,
+              "t_perf_ms": 2285,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 97.4,
+              "rate": 1.252,
+              "frames": 10,
+              "max_gap_ms": 293,
+              "t": 1797114702407.6
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114702407,
+              "t_perf_ms": 2285,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 97.4,
+              "rate": 1.252,
+              "frames": 10,
+              "max_gap_ms": 293,
+              "t": 1797114702407.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114702632,
+              "t_perf_ms": 2510,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 166,
+              "t": 1797114702632.3
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114702632,
+              "t_perf_ms": 2510,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 166,
+              "t": 1797114702632.3
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114702632,
+              "t_perf_ms": 2510,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15.5,
+              "rate": 1.033,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114702632.3
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114702632,
+              "t_perf_ms": 2510,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15.5,
+              "rate": 1.033,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114702632.3
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114702866,
+              "t_perf_ms": 2743,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "why": "released",
+              "held_ms": 234,
+              "t": 1797114702866.1
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114702866,
+              "t_perf_ms": 2743,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "why": "released",
+              "held_ms": 234,
+              "t": 1797114702866.1
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114702866,
+              "t_perf_ms": 2743,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "end": "released",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.9,
+              "rate": 1.257,
+              "frames": 10,
+              "max_gap_ms": 83.3,
+              "t": 1797114702866.1
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114702866,
+              "t_perf_ms": 2743,
+              "page": "ih6ikoww",
+              "type": "unhome",
+              "end": "released",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.9,
+              "rate": 1.257,
+              "frames": 10,
+              "max_gap_ms": 83.3,
+              "t": 1797114702866.1
+            }
+          }
+        ],
+        "SAMPLE": [
+          {
+            "variant": "real",
+            "attempt": 1,
+            "pre": {
+              "pending": false,
+              "current": 154.373092591806
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "stalled",
+            "pageStalled": true,
+            "proven": false
+          },
+          {
+            "variant": "real",
+            "attempt": 2,
+            "pre": {
+              "pending": false,
+              "current": 154.45342153577263
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "released",
+            "pageStalled": false,
+            "proven": true
+          }
+        ]
+      },
+      {
+        "title": "R640 other-type a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "passed",
+        "duration": 4443,
+        "tries": [
+          "2"
+        ],
+        "WIRE": [
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114706349,
+              "t_perf_ms": 1546,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 165,
+              "t": 1797114706349.3
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114706349,
+              "t_perf_ms": 1546,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 165,
+              "t": 1797114706349.3
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114706349,
+              "t_perf_ms": 1546,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 13.5,
+              "rate": 1.029,
+              "frames": 10,
+              "max_gap_ms": 16.8,
+              "t": 1797114706349.3
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114706349,
+              "t_perf_ms": 1546,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 13.5,
+              "rate": 1.029,
+              "frames": 10,
+              "max_gap_ms": 16.8,
+              "t": 1797114706349.3
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114706875,
+              "t_perf_ms": 2073,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 526,
+              "t": 1797114706875.6,
+              "gap_ms": 301
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114706875,
+              "t_perf_ms": 2073,
+              "page": "2u452b1h",
+              "type": "other",
+              "why": "stalled",
+              "held_ms": 526,
+              "t": 1797114706875.6,
+              "gap_ms": 301
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114706875,
+              "t_perf_ms": 2073,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.5,
+              "rate": 1.256,
+              "frames": 10,
+              "max_gap_ms": 294.5,
+              "t": 1797114706875.6
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114706875,
+              "t_perf_ms": 2073,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.5,
+              "rate": 1.256,
+              "frames": 10,
+              "max_gap_ms": 294.5,
+              "t": 1797114706875.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114707083,
+              "t_perf_ms": 2281,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 151,
+              "t": 1797114707083.6
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114707083,
+              "t_perf_ms": 2281,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 151,
+              "t": 1797114707083.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114707083,
+              "t_perf_ms": 2281,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15.6,
+              "rate": 1.033,
+              "frames": 9,
+              "max_gap_ms": 16.7,
+              "t": 1797114707083.6
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114707083,
+              "t_perf_ms": 2281,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15.6,
+              "rate": 1.033,
+              "frames": 9,
+              "max_gap_ms": 16.7,
+              "t": 1797114707083.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114707315,
+              "t_perf_ms": 2513,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "why": "released",
+              "held_ms": 232,
+              "t": 1797114707315.7
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114707315,
+              "t_perf_ms": 2513,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "why": "released",
+              "held_ms": 232,
+              "t": 1797114707315.7
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114707315,
+              "t_perf_ms": 2513,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "end": "released",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 97.5,
+              "rate": 1.253,
+              "frames": 10,
+              "max_gap_ms": 83.3,
+              "t": 1797114707315.7
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114707315,
+              "t_perf_ms": 2513,
+              "page": "2u452b1h",
+              "type": "unhome",
+              "end": "released",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 97.5,
+              "rate": 1.253,
+              "frames": 10,
+              "max_gap_ms": 83.3,
+              "t": 1797114707315.7
+            }
+          }
+        ],
+        "SAMPLE": [
+          {
+            "variant": "other-type",
+            "attempt": 1,
+            "pre": {
+              "pending": false,
+              "current": 153.85972962460332
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "stalled",
+            "pageStalled": true,
+            "proven": false
+          },
+          {
+            "variant": "other-type",
+            "attempt": 2,
+            "pre": {
+              "pending": false,
+              "current": 137.26847946654112
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "released",
+            "pageStalled": false,
+            "proven": true
+          }
+        ]
+      },
+      {
+        "title": "R640 two-one-gap a second contact before the first hold's fill has started starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "passed",
+        "duration": 4459,
+        "tries": [
+          "2"
+        ],
+        "WIRE": [
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114710942,
+              "t_perf_ms": 1689,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 308,
+              "t": 1797114710942.2,
+              "gap_ms": 308
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114710942,
+              "t_perf_ms": 1689,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 308,
+              "t": 1797114710942.2,
+              "gap_ms": 308
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114710942,
+              "t_perf_ms": 1689,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "none",
+              "reused": false,
+              "first_ms": null,
+              "rate": null,
+              "frames": 1,
+              "max_gap_ms": 294.9,
+              "t": 1797114710942.4
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114710942,
+              "t_perf_ms": 1689,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "none",
+              "reused": false,
+              "first_ms": null,
+              "rate": null,
+              "frames": 1,
+              "max_gap_ms": 294.9,
+              "t": 1797114710942.4
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114711490,
+              "t_perf_ms": 2236,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 525,
+              "t": 1797114711490,
+              "gap_ms": 320
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114711490,
+              "t_perf_ms": 2236,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 525,
+              "t": 1797114711490
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114711490,
+              "t_perf_ms": 2236,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.9,
+              "rate": 1.257,
+              "frames": 10,
+              "max_gap_ms": 292.5,
+              "t": 1797114711490
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114711490,
+              "t_perf_ms": 2236,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.9,
+              "rate": 1.257,
+              "frames": 10,
+              "max_gap_ms": 292.5,
+              "t": 1797114711490
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114711551,
+              "t_perf_ms": 2297,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 19,
+              "t": 1797114711551.1
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114711551,
+              "t_perf_ms": 2297,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 19,
+              "t": 1797114711551.1
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114711551,
+              "t_perf_ms": 2297,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "none",
+              "reused": false,
+              "first_ms": null,
+              "rate": null,
+              "frames": 1,
+              "max_gap_ms": 15.8,
+              "t": 1797114711551.1
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114711551,
+              "t_perf_ms": 2297,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "none",
+              "reused": false,
+              "first_ms": null,
+              "rate": null,
+              "frames": 1,
+              "max_gap_ms": 15.8,
+              "t": 1797114711551.1
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114711782,
+              "t_perf_ms": 2529,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "why": "released",
+              "held_ms": 231,
+              "t": 1797114711782.4
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114711782,
+              "t_perf_ms": 2529,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "why": "released",
+              "held_ms": 231,
+              "t": 1797114711782.4
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114711782,
+              "t_perf_ms": 2529,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "end": "released",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 96.4,
+              "rate": 1.249,
+              "frames": 10,
+              "max_gap_ms": 83.3,
+              "t": 1797114711782.4
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114711782,
+              "t_perf_ms": 2529,
+              "page": "5kodzkwi",
+              "type": "unhome",
+              "end": "released",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 96.4,
+              "rate": 1.249,
+              "frames": 10,
+              "max_gap_ms": 83.3,
+              "t": 1797114711782.4
+            }
+          }
+        ],
+        "SAMPLE": [
+          {
+            "variant": "two-one-gap",
+            "attempt": 1,
+            "pre": null,
+            "first": "stalled",
+            "firstFit": "none",
+            "second": "stalled",
+            "pageStalled": true,
+            "proven": false
+          },
+          {
+            "variant": "two-one-gap",
+            "attempt": 2,
+            "pre": {
+              "pending": true,
+              "current": 0
+            },
+            "first": "cancelled",
+            "firstFit": "none",
+            "second": "released",
+            "pageStalled": false,
+            "proven": true
+          }
+        ]
+      },
+      {
+        "title": "R640 late-unproven a second contact before the first hold's fill has started starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "passed",
+        "duration": 14162,
+        "tries": [
+          "2"
+        ],
+        "WIRE": [
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114715248,
+              "t_perf_ms": 1530,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 166,
+              "t": 1797114715248.9
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114715248,
+              "t_perf_ms": 1530,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 166,
+              "t": 1797114715248.9
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114715248,
+              "t_perf_ms": 1530,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15,
+              "rate": 1.032,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114715249
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114715248,
+              "t_perf_ms": 1530,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15,
+              "rate": 1.032,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114715249
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114715772,
+              "t_perf_ms": 2054,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 523,
+              "t": 1797114715772.6,
+              "gap_ms": 320
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114715772,
+              "t_perf_ms": 2054,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 523,
+              "t": 1797114715772.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114715772,
+              "t_perf_ms": 2054,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.4,
+              "rate": 1.256,
+              "frames": 10,
+              "max_gap_ms": 291.9,
+              "t": 1797114715772.7
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114715772,
+              "t_perf_ms": 2054,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.4,
+              "rate": 1.256,
+              "frames": 10,
+              "max_gap_ms": 291.9,
+              "t": 1797114715772.7
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114725716,
+              "t_perf_ms": 11997,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 18,
+              "t": 1797114725716.6
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114725716,
+              "t_perf_ms": 11997,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 18,
+              "t": 1797114725716.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114725716,
+              "t_perf_ms": 11997,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "none",
+              "reused": false,
+              "first_ms": null,
+              "rate": null,
+              "frames": 1,
+              "max_gap_ms": 15.5,
+              "t": 1797114725716.6
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114725716,
+              "t_perf_ms": 11997,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "none",
+              "reused": false,
+              "first_ms": null,
+              "rate": null,
+              "frames": 1,
+              "max_gap_ms": 15.5,
+              "t": 1797114725716.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114725947,
+              "t_perf_ms": 12229,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "why": "released",
+              "held_ms": 232,
+              "t": 1797114725948.1
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114725947,
+              "t_perf_ms": 12229,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "why": "released",
+              "held_ms": 232,
+              "t": 1797114725948.1
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114725947,
+              "t_perf_ms": 12229,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "end": "released",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 97.1,
+              "rate": 1.251,
+              "frames": 10,
+              "max_gap_ms": 83.3,
+              "t": 1797114725948.1
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114725947,
+              "t_perf_ms": 12229,
+              "page": "zok4li2q",
+              "type": "unhome",
+              "end": "released",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 97.1,
+              "rate": 1.251,
+              "frames": 10,
+              "max_gap_ms": 83.3,
+              "t": 1797114725948.1
+            }
+          }
+        ],
+        "SAMPLE": [
+          {
+            "variant": "late-unproven",
+            "attempt": 1,
+            "pre": {
+              "pending": false,
+              "current": 154.24323074725766
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "stalled",
+            "pageStalled": false,
+            "proven": false
+          },
+          {
+            "variant": "late-unproven",
+            "attempt": 2,
+            "pre": {
+              "pending": true,
+              "current": 0
+            },
+            "first": "cancelled",
+            "firstFit": "none",
+            "second": "released",
+            "pageStalled": false,
+            "proven": true
+          }
+        ]
+      },
+      {
+        "title": "R640 normal-unproven a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "failed",
+        "duration": 12339,
+        "tries": [
+          "1"
+        ],
+        "WIRE": [
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114729481,
+              "t_perf_ms": 1594,
+              "page": "w0bp6458",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 166,
+              "t": 1797114729481.6
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114729481,
+              "t_perf_ms": 1594,
+              "page": "w0bp6458",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 166,
+              "t": 1797114729481.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114729481,
+              "t_perf_ms": 1594,
+              "page": "w0bp6458",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 31.6,
+              "rate": 1.07,
+              "frames": 10,
+              "max_gap_ms": 16.8,
+              "t": 1797114729481.6
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114729481,
+              "t_perf_ms": 1594,
+              "page": "w0bp6458",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 31.6,
+              "rate": 1.07,
+              "frames": 10,
+              "max_gap_ms": 16.8,
+              "t": 1797114729481.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114730010,
+              "t_perf_ms": 2123,
+              "page": "w0bp6458",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 529,
+              "t": 1797114730010.6,
+              "gap_ms": 304
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114730010,
+              "t_perf_ms": 2123,
+              "page": "w0bp6458",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 529,
+              "t": 1797114730010.6
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114730010,
+              "t_perf_ms": 2123,
+              "page": "w0bp6458",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.6,
+              "rate": 1.256,
+              "frames": 10,
+              "max_gap_ms": 297.3,
+              "t": 1797114730010.7
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114730010,
+              "t_perf_ms": 2123,
+              "page": "w0bp6458",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.6,
+              "rate": 1.256,
+              "frames": 10,
+              "max_gap_ms": 297.3,
+              "t": 1797114730010.7
+            }
+          }
+        ],
+        "SAMPLE": [
+          {
+            "variant": "normal-unproven",
+            "attempt": 1,
+            "pre": {
+              "pending": false,
+              "current": 141.5411004283705
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "stalled",
+            "pageStalled": false,
+            "proven": true
+          }
+        ],
+        "error": [
+          "Error: the new hold ended by the release: {\"r\":{\"pre\":{\"pending\":false,\"current\":141.5411004283705},\"press\":1594.3999996185303,\"blockEnd\":100,\"reads\":[{\"t\":14.400000381469681,\"held\":true,\"tf\":\"matrix(0, 0, 0, 1, 0, 0)\",\"scale\":0},{\"t\":97.60000038146973,\"held\":true,\"tf\":\"matrix(0, 0, 0, 1, 0, 0)\",\"scale\":0},{\"t\":114.30000038146977,\"held\":true,\"tf\":\"matrix(0.03329, 0, 0, 1, 0, 0)\",\"scale\":0.03329}]},\"first\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797114729481,\"t_perf_ms\":1594,\"page\":\"w0bp6458\",\"type\":\"unhome\",\"end\":\"cancelled\",\"fit\":\"rate\",\"reused\":false,\"first_ms\":31.6,\"rate\":1.07,\"frames\":10,\"max_gap_ms\":16.8,\"t\":1797114729481.6},\"second\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797114730010,\"t_perf_ms\":2123,\"page\":\"w0bp6458\",\"type\":\"unhome\",\"end\":\"stalled\",\"fit\":\"rate\",\"reused\":false,\"first_ms\":98.6,\"rate\":1.256,\"frames\":10,\"max_gap_ms\":297.3,\"t\":1797114730010.7}}",
+          "",
+          "expect(received).toBe(expected) // Object.is equality",
+          "",
+          "Expected: \"released\"",
+          "Received: \"stalled\""
+        ]
+      },
+      {
+        "title": "R640 first-stall a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "timedOut",
+        "duration": 30250,
+        "tries": [],
+        "WIRE": [
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114743021,
+              "t_perf_ms": 2007,
+              "page": "5861hsly",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 306,
+              "t": 1797114743021,
+              "gap_ms": 306
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114743021,
+              "t_perf_ms": 2007,
+              "page": "5861hsly",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 306,
+              "t": 1797114743021,
+              "gap_ms": 306
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114743021,
+              "t_perf_ms": 2007,
+              "page": "5861hsly",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "none",
+              "reused": false,
+              "first_ms": null,
+              "rate": null,
+              "frames": 1,
+              "max_gap_ms": 291.6,
+              "t": 1797114743021.1
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114743021,
+              "t_perf_ms": 2007,
+              "page": "5861hsly",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "none",
+              "reused": false,
+              "first_ms": null,
+              "rate": null,
+              "frames": 1,
+              "max_gap_ms": 291.6,
+              "t": 1797114743021.1
+            }
+          }
+        ],
+        "SAMPLE": [],
+        "error": [
+          "Test timeout of 30000ms exceeded."
+        ],
+        "messages": [
+          "Test timeout of 30000ms exceeded.",
+          "Error: page.waitForFunction: Test timeout of 30000ms exceeded."
+        ]
+      },
+      {
+        "title": "R640 limit a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+        "status": "failed",
+        "duration": 10723,
+        "tries": [],
+        "WIRE": [
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114773780,
+              "t_perf_ms": 1777,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 167,
+              "t": 1797114773780.1
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114773780,
+              "t_perf_ms": 1777,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 167,
+              "t": 1797114773780.1
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114773780,
+              "t_perf_ms": 1777,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 31.8,
+              "rate": 1.07,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114773780.1
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114773780,
+              "t_perf_ms": 1777,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 31.8,
+              "rate": 1.07,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114773780.1
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114774307,
+              "t_perf_ms": 2305,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 527,
+              "t": 1797114774307.5,
+              "gap_ms": 304
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114774307,
+              "t_perf_ms": 2305,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 527,
+              "t": 1797114774307.5,
+              "gap_ms": 304
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114774307,
+              "t_perf_ms": 2305,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.3,
+              "rate": 1.255,
+              "frames": 10,
+              "max_gap_ms": 295.8,
+              "t": 1797114774307.5
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114774307,
+              "t_perf_ms": 2305,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.3,
+              "rate": 1.255,
+              "frames": 10,
+              "max_gap_ms": 295.8,
+              "t": 1797114774307.5
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114774547,
+              "t_perf_ms": 2545,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 167,
+              "t": 1797114774547.7
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114774547,
+              "t_perf_ms": 2545,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 167,
+              "t": 1797114774547.7
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114774547,
+              "t_perf_ms": 2545,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 14.9,
+              "rate": 1.032,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114774547.7
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114774547,
+              "t_perf_ms": 2545,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 14.9,
+              "rate": 1.032,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114774547.7
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114775072,
+              "t_perf_ms": 3070,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 525,
+              "t": 1797114775072.4,
+              "gap_ms": 321
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114775072,
+              "t_perf_ms": 3070,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 525,
+              "t": 1797114775072.4,
+              "gap_ms": 321
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114775072,
+              "t_perf_ms": 3070,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 97.3,
+              "rate": 1.252,
+              "frames": 10,
+              "max_gap_ms": 294.1,
+              "t": 1797114775072.4
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114775072,
+              "t_perf_ms": 3070,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 97.3,
+              "rate": 1.252,
+              "frames": 10,
+              "max_gap_ms": 294.1,
+              "t": 1797114775072.4
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114777145,
+              "t_perf_ms": 5143,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 166,
+              "t": 1797114777146
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114777145,
+              "t_perf_ms": 5143,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 166,
+              "t": 1797114777146
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114777145,
+              "t_perf_ms": 5143,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15.3,
+              "rate": 1.033,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114777146
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114777145,
+              "t_perf_ms": 5143,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 15.3,
+              "rate": 1.033,
+              "frames": 10,
+              "max_gap_ms": 16.7,
+              "t": 1797114777146
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114777666,
+              "t_perf_ms": 5664,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 521,
+              "t": 1797114777666.9,
+              "gap_ms": 316
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114777666,
+              "t_perf_ms": 5664,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 521,
+              "t": 1797114777666.9,
+              "gap_ms": 316
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114777666,
+              "t_perf_ms": 5664,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.9,
+              "rate": 1.257,
+              "frames": 10,
+              "max_gap_ms": 288.6,
+              "t": 1797114777667
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114777666,
+              "t_perf_ms": 5664,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.9,
+              "rate": 1.257,
+              "frames": 10,
+              "max_gap_ms": 288.6,
+              "t": 1797114777667
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114779745,
+              "t_perf_ms": 7743,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 164,
+              "t": 1797114779746
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114779745,
+              "t_perf_ms": 7743,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "cancelled",
+              "held_ms": 164,
+              "t": 1797114779746
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114779746,
+              "t_perf_ms": 7743,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 12.7,
+              "rate": 1.027,
+              "frames": 10,
+              "max_gap_ms": 16.8,
+              "t": 1797114779746.1
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114779746,
+              "t_perf_ms": 7743,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "cancelled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 12.7,
+              "rate": 1.027,
+              "frames": 10,
+              "max_gap_ms": 16.8,
+              "t": 1797114779746.1
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114780266,
+              "t_perf_ms": 8264,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 520,
+              "t": 1797114780266.5,
+              "gap_ms": 319
+            },
+            "seen": {
+              "kind": "hold.refused",
+              "t_wall_ms": 1797114780266,
+              "t_perf_ms": 8264,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "why": "stalled",
+              "held_ms": 520,
+              "t": 1797114780266.5,
+              "gap_ms": 319
+            }
+          },
+          {
+            "raw": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114780266,
+              "t_perf_ms": 8264,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.7,
+              "rate": 1.257,
+              "frames": 10,
+              "max_gap_ms": 288.3,
+              "t": 1797114780266.5
+            },
+            "seen": {
+              "kind": "hold.fill",
+              "t_wall_ms": 1797114780266,
+              "t_perf_ms": 8264,
+              "page": "ag51e64w",
+              "type": "unhome",
+              "end": "stalled",
+              "fit": "rate",
+              "reused": false,
+              "first_ms": 98.7,
+              "rate": 1.257,
+              "frames": 10,
+              "max_gap_ms": 288.3,
+              "t": 1797114780266.5
+            }
+          }
+        ],
+        "SAMPLE": [
+          {
+            "variant": "limit",
+            "attempt": 1,
+            "pre": {
+              "pending": false,
+              "current": 141.53093026388103
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "stalled",
+            "pageStalled": true,
+            "proven": false
+          },
+          {
+            "variant": "limit",
+            "attempt": 2,
+            "pre": {
+              "pending": false,
+              "current": 154.173766425915
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "stalled",
+            "pageStalled": true,
+            "proven": false
+          },
+          {
+            "variant": "limit",
+            "attempt": 3,
+            "pre": {
+              "pending": false,
+              "current": 154.42683564016502
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "stalled",
+            "pageStalled": true,
+            "proven": false
+          },
+          {
+            "variant": "limit",
+            "attempt": 4,
+            "pre": {
+              "pending": false,
+              "current": 153.56580696479367
+            },
+            "first": "cancelled",
+            "firstFit": "rate",
+            "second": "stalled",
+            "pageStalled": true,
+            "proven": false
+          }
+        ],
+        "error": [
+          "Error: within 4 tries: the first fill pending at the second press, no page stall: {\"r\":{\"pre\":{\"pending\":false,\"current\":153.56580696479367},\"press\":7743.800000190735,\"blockEnd\":100,\"reads\":[{\"t\":14.899999809264955,\"held\":true,\"tf\":\"matrix(0, 0, 0, 1, 0, 0)\",\"scale\":0},{\"t\":98.19999980926514,\"held\":true,\"tf\":\"matrix(0, 0, 0, 1, 0, 0)\",\"scale\":0},{\"t\":114.89999980926495,\"held\":true,\"tf\":\"matrix(0.033332, 0, 0, 1, 0, 0)\",\"scale\":0.033332}]},\"first\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797114779746,\"t_perf_ms\":7743,\"page\":\"ag51e64w\",\"type\":\"unhome\",\"end\":\"cancelled\",\"fit\":\"rate\",\"reused\":false,\"first_ms\":12.7,\"rate\":1.027,\"frames\":10,\"max_gap_ms\":16.8,\"t\":1797114779746.1},\"second\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797114780266,\"t_perf_ms\":8264,\"page\":\"ag51e64w\",\"type\":\"unhome\",\"end\":\"stalled\",\"fit\":\"rate\",\"reused\":false,\"first_ms\":98.7,\"rate\":1.257,\"frames\":10,\"max_gap_ms\":288.3,\"t\":1797114780266.5}}",
+          "",
+          "expect(received).toBeLessThan(expected)",
+          "",
+          "Expected: < 4",
+          "Received:   4"
+        ]
+      }
+    ]
+  },
+  "probe_file": "maschinentag.r640.codex-probes.md",
+  "probe_file_sha256": "88f4fe46387fef9b54d6ed479a016159ce800d1a6eb56dca796708371361a1aa"
+}

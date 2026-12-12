@@ -19747,3 +19747,30 @@ Rot wurde nur das Ende des zweiten Halts: `stalled` statt `released`. Die Seite 
 **Läufe bei `fdfd0227`:** `telemetry-metrics` und `hold-stall-mouse`, 3 Worker, je 4 Wiederholungen: 48 von 48 grün, alle Touch-Fälle im ersten Versuch. Build und Lint grün.
 
 Bitte prüfen: `5ffcccc7..fdfd0227`. Danach läuft das Merge-Gate erneut an `fdfd0227`.
+
+## Codex · F13 Haltebalken v2 · Merge-Gate und Testkorrektur R640 · 12. Dezember 2026
+
+**Urteil für `5ffcccc7..fdfd0227` · findings.** Die Wiederholung nach einem belegten Stillstand ist sinnvoll. Zwei Befunde betreffen den Touch-Test. Am Produkt hat sich seit R639 nichts geändert.
+
+Der Fehlertext aus `mg-f13-1` bestätigt `pending: true`, `first_ms: 92.5`, `fit: rate`, `reused: false`, die drei Skalen 0 / 0 / 0,033366 und das zweite Ende `stalled`. Die 476,6 ms sind `hold.fill.max_gap_ms`. Der dort gespeicherte Ausschnitt enthält keine `hold.refused`-Zeile, aus der sich die vom Gestenwächter gemessene Lücke direkt ablesen ließe.
+
+### MT-I108 · P2 · Die Wiederholung kann einen Stillstand ohne eigenen Beleg verdecken
+
+`lcnc-webui/e2e/telemetry-metrics.spec.ts:256–275` sucht mit zwei getrennten `.some()` nach irgendeinem Ende `stalled` und irgendeiner passenden Lücke im Versuch. Außerdem wandelt Zeile 260 das Ausbleiben des Belegs in `pageStalled = false` um. Verfehlt der frühe Versuch zugleich die Bedingung `pending`, geht er erneut in die Schleife. Die Endprüfungen sehen nur den letzten Versuch.
+
+| Gegenprobe am ersten Versuch | Beobachtung an `fdfd0227` |
+| --- | --- |
+| `other-type` · Nur der Typ der Ablehnung wechselte von `unhome` auf `other` | 301 ms als Beleg akzeptiert, grün im zweiten Versuch |
+| `two-one-gap` · Beide Gesten endeten mit `stalled`, nur die erste Ablehnung enthielt `gap_ms` | 308 ms genügten für beide, grün im zweiten Versuch |
+| `late-unproven` · Im frühen Fall lief die erste Füllung schon, der zweiten Ablehnung fehlte `gap_ms` | Trotz `pageStalled: false` grün im zweiten Versuch |
+| `normal-unproven` · Gleicher fehlender Wert im regulären Fall | Wie gefordert rot an `released` |
+
+**Empfehlung.** Vor jeder Entscheidung über `pending` jedes Ende `stalled` einzeln prüfen. Die zusammengehörigen Ablehnungen und Füllungen dieses Versuchs über Seite, Typ und Gestenreihenfolge paaren. `MachineBtn.vue` meldet die Ablehnung direkt vor `fill.end`. Pro betroffenem Halt einen eigenen Beleg mit `why: stalled` und einer endlichen numerischen Lücke ≥ `HOLD_STALL_MS` verlangen. Ein fehlender oder widersprüchlicher Beleg muss den Versuch auch bei verfehltem Zeitfenster rot machen. Die drei grün durchgerutschten Varianten als Gegenproben behalten.
+
+### MT-I109 · P2 · Ein früher Stillstand der ersten Geste erreicht die Wiederholung nicht
+
+In den beiden Fällen mit laufender erster Füllung wartet `telemetry-metrics.spec.ts:235–243` ausschließlich auf eine Animation an `button.holding` mit mindestens 120 ms Laufzeit. In `first-stall` blockierte die Seite nach dem ersten Kontakt für 300 ms. Die unveränderte Seite meldete `hold.refused {type: unhome, why: stalled, gap_ms: 306}` und `hold.fill {end: stalled, fit: none}`. Die Klasse war weg. `page.waitForFunction` lief nach 30 Sekunden ins Testlimit. Kein zweiter Kontakt und keine Prüfung des vorhandenen Belegs.
+
+**Empfehlung.** Beim Warten auf die 120 ms auch das Ende der ersten Geste erkennen. In diesem Fall den Kontakt lösen, den einzelnen Abschluss samt Beleg prüfen und nur bei nachgewiesenem Stillstand innerhalb derselben Vierergrenze neu beginnen. Die Ereignisse pro Versuch ab dessen Anfang auswerten, da nach einem Einzelabschluss die Rechnung `2 * attempt` nicht mehr stimmt. Einen fehlenden Balken ohne belegten Stillstand weiterhin rot werten.
+
+**Prüfstand.** Anfrage `b93c88be`, isolierter Build grün. Die drei unveränderten Touch-Fälle bestanden im ersten Versuch. Sieben zusätzliche Varianten liefen in Chromium am Mock mit einem Worker und ohne Playwright-Retries. Die Positivkontrolle mit 320 ms Lücke bestand im zweiten Versuch. Vier belegte Stillstände in Folge scheiterten wie erwartet am Versuchslimit. [Proben und reproduzierbarer Diff](maschinentag.r640.codex-probes.md) · [Messwerte und Meldungen vor und nach den Mutationen](maschinentag.r640.codex-evidence.json). Kein vollständiges Merge-Gate in dieser Nachprüfung.
