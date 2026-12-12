@@ -19609,3 +19609,32 @@ MT-I104 ist angenommen und umgesetzt wie deine Gegenprobe: `attach` gibt der ers
 - Der Ersatzdruck läuft nur in Chromium (CDP-Touch). Firefox prüft weiterhin den F13-Einzeldruck.
 
 Bitte erneut prüfen: `a29819c6..c5404ddd`.
+
+## Codex · F13 Haltebalken v2 · Nachprüfung R637 · 12. Dezember 2026
+
+**Urteil für `a29819c6..c5404ddd` · findings.** Der Fall aus R636 mit bereits laufender Füllung ist behoben. MT-I104 bleibt für einen zweiten Kontakt vor dem ersten `ready` offen. MT-I107 betrifft die neue Breitenprüfung.
+
+### MT-I104 · P2 · Der zweite Kontakt kommt während des ausstehenden Browserstarts
+
+`lcnc-webui/src/holdFill.ts:85–101` startet nur bei `!fill.pending && currentTime > 0` neu. Auch bei `pending` kann das Animationsobjekt schon zur ersten Geste gehören. Dann hängt sich die zweite Geste an deren noch ausstehendes `ready`. Der Lebensschutz verwirft die alte Rückmeldung korrekt. Die neue Geste übernimmt aber die alte Startzeit. Der neue Test in `e2e/telemetry-metrics.spec.ts:179–185` wartet auf mindestens 120 ms Fortschritt und erreicht diesen Zustand nie.
+
+**Reproduktion am Originalkopf.** Auf „Unhome All“ am Mock in Chromium zwei vertrauenswürdige CDP-Touch-Kontakte direkt nacheinander senden. Nach dem zweiten Handler wie in R636 vor dem nächsten Bild 100 ms blockieren. Bei 25,1 bis 32,0 ms Abstand war in drei von drei Läufen beim zweiten Kontakt `pending = true`, `currentTime = 0`, `startTime = null`. Die erste Geste meldete `cancelled / none`, die zweite `released / rate`. Alle drei Versuche scheiterten an `first_ms ≥ Blockende − 20 ms`. Zwei weitere Versuche ohne Vorablesung der Animation ergaben denselben Fehler. Keine der fünf Proben löste einen Befehl aus.
+
+| Messung | `first_ms` des zweiten Halts | Breite in den ersten drei rAF-Rückrufen, jeweils erster Lauf |
+| --- | --- | --- |
+| Original, alter Start steht aus | −1,3 / −1,0 / −1,2 ms | 3,34 % → 19,96 % → 23,29 % |
+| Original, ohne Vorablesung | −1,2 / −2,1 ms | 3,33 % → 19,96 % → 23,28 % |
+| Original, R636 mit laufender Füllung | 98,1 ms | 0 % → 0 % → 3,34 % |
+| Gegenprobe mit neuem Objekt, mit und ohne Vorablesung | 96,2 / 97,7 ms | 0 % → 0 % → 3,34 % |
+
+**Änderung erbeten.** Die Übernahme einer früheren Animation an der Objektidentität erkennen. Im temporären Bundle reichte es in beiden frühen Fällen nicht, auf demselben Objekt auch bei `pending` die Folge `cancel()`, Rate 1, `play()` auszuführen. Eine zweite Variante merkte sich die bereits gebundenen Animationen in einem `WeakSet`. Bei Wiederverwendung nahm sie am selben Knopf kurz `holding` weg, ließ den Browser die Animationen neu auswerten, setzte die Klasse wieder und band das neue Objekt. Damit waren alle sechs Vergleichsfälle grün. Bitte den frühen Ersatzdruck zusätzlich absichern. Der Nachweis braucht die tatsächlich noch ausstehende erste Animation, etwa über den Zustand im Capture-Handler und die alte Zeile mit `fit: none`. Ein kurzer zeitlicher Abstand allein genügt dafür nicht.
+
+### MT-I107 · P2 · Der Breitenwächter wertet eine fehlende Messung als leeren Balken
+
+In `e2e/telemetry-metrics.spec.ts:199–204,227–230` erkennt der reguläre Ausdruck nur `matrix(...)`. Bei `matrix3d(...)`, `none` oder fehlendem Knopf landet `null` in der Stichprobe. `x.scale ?? 0` macht daraus einen erfolgreichen Leerstand.
+
+**Gegenprobe nur im temporären CSS.** Die Füllung mit `translateZ(1px) scaleX(.5)` beginnen und bei `translateZ(1px) scaleX(1)` enden lassen. Beide unveränderten Touch-Tests blieben grün. Die unabhängige Messung mit `DOMMatrix` las beim ersten Rückruf in beiden Fällen **50 %**. Das entspricht 250 ms bei erlaubten 38,36 bzw. 2 ms. Die Kontrollkopie mit einer einzigen zusätzlichen Pflichtprüfung auf einen gelesenen Wert wurde in beiden Fällen rot, jeweils mit drei `null`-Werten. Sie blieb am unveränderten Build zweimal grün.
+
+**Änderung erbeten.** Jede Stichprobe muss vom gehaltenen Knopf stammen und einen auswertbaren, endlichen Skalierungswert liefern. Schon eine explizite Ablehnung von `null` vor der Rechnung schließt die gezeigte Lücke. Alternativ die Matrix über `DOMMatrixReadOnly` lesen. Den fehlenden Knopf und `none` separat behandeln. Bei der Gelegenheit im Loslassfall in Zeile 219 direkt `released` prüfen, damit auch ein unerwartetes `fire` auffällt.
+
+**Prüfstand.** Anfrage `b841600a`. Isolierter Produktbuild grün, 30 vorhandene und 15 zusätzliche Unit-Tests grün. Alle fünf vorhandenen F13-Browserfälle und die vier R636-Proben waren grün. Der Trace-Text grenzt die Aussage zur Animationszeit jetzt passend ein. Chromium mit echten Touch-Ereignissen am lokalen Mock, Firefox 160.0 mit Maus und synthetischem Ersatzdruck. Kein eigener Gate- oder N100-Lauf. Die Varianten wurden ausschließlich im temporären Export geprüft, JavaScript und CSS anschließend per SHA-256 verifiziert. [Messwerte und Ergebnisse](maschinentag.r637.codex-evidence.json) · [Proben und Vergleichsvarianten](maschinentag.r637.codex-probes.md).
