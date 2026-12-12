@@ -165,6 +165,9 @@ test("a hold reports its fill once: its start, its rate and the page's frames (F
 // the second once the first fill runs, or at once (the first fill's start
 // proven pending at the second press — its state in a capture listener and
 // the first hold's report `fit: none`; tried again when a frame came between).
+// A hold the page stalled is the product's answer, not a sample: tried again
+// only on that hold's own refusal naming the gap (Codex R640), its fill
+// judged first.
 // The second's first frame delayed by a block or not. Judged by the fill's
 // computed width in the frames after the block — every read from the held
 // button, a finite scale — against the time since the block's end at the
@@ -179,7 +182,7 @@ test.describe("touch", () => {
   const cases = [{ early: false, delay: 0 }, { early: false, delay: 100 }, { early: true, delay: 100 }];
   for (const { early, delay } of cases) {
     const when = early ? "before the first hold's fill has started" : "on a running hold";
-    test(`a second contact ${when} starts the fill again from empty${delay ? `, its first frame ${delay} ms late` : ""}; each hold reports once (F13, R635–R637)`, async ({ page }) => {
+    test(`a second contact ${when} starts the fill again from empty${delay ? `, its first frame ${delay} ms late` : ""}; each hold reports once (F13, R635–R640)`, async ({ page }) => {
       const { events } = await capture(page);
       await open(page);
       await enterTouch(page);
@@ -192,27 +195,79 @@ test.describe("touch", () => {
                    { x: box.x + box.width * 0.7, y: box.y + box.height / 2, id: 2 }];
       let r!: Probe;
       let first!: Ev, second!: Ev;
+      // the new fill's evidence: a new animation, its start the first frame
+      // after the block — never the old hold's start nor the press (a frame's
+      // time may be its vsync, up to a frame early) — and in every frame
+      // read, from the held button with a finite scale, no more fill than the
+      // time since the first possible frame at the fit's rate (the old hold's
+      // 33 %, a reset counting the block as fill time, the old pending start
+      // — all far past it). Time-based: it holds through a page stall too
+      const judgeFill = (ctx: string) => {
+        expect(second.fit, `the new hold's fill was fitted: ${ctx}`).toBe("rate");
+        expect(second.reused, `the new hold's fill is a new animation: ${ctx}`).toBe(false);
+        expect(second.first_ms, `the new fill starts with its first frame: ${ctx}`).toBeGreaterThanOrEqual(r.blockEnd! - 20);
+        for (const x of r.reads) {
+          const at = `read at ${x.t.toFixed(1)} ms: ${ctx}`;
+          expect(x.held, `the read is the held button's: ${at}`).toBe(true);
+          expect(x.tf, `the held button's fill has a transform: ${at}`).not.toBe("none");
+          expect(Number.isFinite(x.scale) && x.scale >= 0, `a finite fill scale: ${at}`).toBe(true);
+          const shown = x.scale * HOLD_FIRE_MS;
+          const allowed = Math.max(0, x.t - (r.blockEnd! - 20)) * second.rate + 2;
+          expect(shown, `the new fill from empty at its first frame (${at})`).toBeLessThanOrEqual(allowed);
+        }
+      };
+      // an attempt's holds in the page's order: each hold's fill row and its
+      // refusal, when it has one — emitted directly before the fill row
+      // (MachineBtn's `ended`; the batcher keeps the page's order)
+      type Hold = { fill: Ev; refused?: Ev };
+      const holdsSince = (from: number): Hold[] => {
+        const rows = events.slice(from).filter(e => e.kind === "hold.refused" || e.kind === "hold.fill");
+        return rows.flatMap((e, i) => e.kind !== "hold.fill" ? []
+          : [{ fill: e, refused: rows[i - 1]?.kind === "hold.refused" ? rows[i - 1] : undefined }]);
+      };
+      // a page delayed past the stall limit ends a hold as stalled — the
+      // product's answer, not a sample of these cases (mg-f13-1: 476 ms under
+      // the full gate's load): such an attempt is tried again. EVERY stalled
+      // end needs its OWN proof — its own refusal, same page and type, why
+      // stalled, a finite gap ≥ HOLD_STALL_MS (Codex R640 MT-I108) — else the
+      // attempt fails, whatever else it missed
+      const pageStalled = (holds: Hold[], ctx: string): boolean => {
+        for (const h of holds.filter(x => x.fill.end === "stalled")) {
+          const q = h.refused;
+          expect(q !== undefined && q.why === "stalled" && q.type === h.fill.type && q.page === h.fill.page
+            && typeof q.gap_ms === "number" && Number.isFinite(q.gap_ms) && q.gap_ms >= HOLD_STALL_MS,
+          `a stalled hold's own refusal names its gap: ${ctx}`).toBe(true);
+        }
+        return holds.some(x => x.fill.end === "stalled");
+      };
       for (let attempt = 1; ; attempt++) {
-        const refusedBefore = events.filter(e => e.kind === "hold.refused").length;
+        const from = events.length;
         // the second press: its fill's state before the button's handler
         // (capture); after the handler and its render, block `delay` ms before
-        // its first frame, then read the held button's fill in three frames
+        // its first frame, then read the held button's fill in three frames.
+        // An attempt's listeners end with it (a retry's first press is not
+        // an earlier attempt's second)
         await page.evaluate((delay) => {
-          const w = window as unknown as { __f13: Probe | null };
+          const w = window as unknown as { __f13: Probe | null; __f13n: number; __f13off?: AbortController };
+          w.__f13off?.abort();
+          const off = new AbortController();
+          w.__f13off = off;
           w.__f13 = null;
+          w.__f13n = 0;
           let n = 0;
           let held: Element | null = null;
           const fillOf = (b: Element | null) => b?.getAnimations({ subtree: true })
             .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));
           window.addEventListener("pointerdown", e => {
-            if (++n !== 2) return;
+            w.__f13n = ++n;
+            if (n !== 2) return;
             held = (e.target as Element).closest("button");
             const a = fillOf(held);
             w.__f13 = {
               pre: a ? { pending: a.pending, current: a.currentTime === null ? null : Number(a.currentTime) } : null,
               press: NaN, blockEnd: null, reads: [],
             };
-          }, true);
+          }, { capture: true, signal: off.signal });
           window.addEventListener("pointerdown", () => {
             const r = w.__f13;
             const b = held;
@@ -230,67 +285,63 @@ test.describe("touch", () => {
               if (k > 1) read(k - 1);
             });
             read(3);
-          });
+          }, { signal: off.signal });
         }, delay);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pts.slice(0, 1) });
         if (!early) {
-          // the first hold's fill well under way (its hold alive: before the fire)
-          await page.waitForFunction(() => {
-            const a = document.querySelector("button.holding")?.getAnimations({ subtree: true })
+          // the first hold's fill well under way (its hold alive: before the
+          // fire) — or that hold already ended alone (Codex R640 MT-I109: a
+          // stall at the first contact, the class gone)
+          const state = await (await page.waitForFunction(() => {
+            if ((window as unknown as { __f13n: number }).__f13n < 1) return false;
+            const b = document.querySelector("button.holding");
+            if (!b) return "ended";
+            const a = b.getAnimations({ subtree: true })
               .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));
-            return a !== undefined && Number(a.currentTime) >= 120;
-          });
+            return a !== undefined && Number(a.currentTime) >= 120 ? "running" : false;
+          })).jsonValue();
+          if (state === "ended") {
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+            await expect.poll(() => holdsSince(from).length, { timeout: 10000 }).toBe(1);
+            const holds = holdsSince(from);
+            const ctx = JSON.stringify({ attempt, holds });
+            expect(pageStalled(holds, ctx), `the first hold ended alone only by a page stall: ${ctx}`).toBe(true);
+            await expect(btn).not.toHaveClass(/holding/);
+            test.info().annotations.push({ type: "retry", description: "page stall: the first hold alone" });
+            expect(attempt, `within 4 tries: no page stall: ${ctx}`).toBeLessThan(4);
+            continue;
+          }
         }
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pts });
+        // released well before the fire: polled every 10 ms
         await expect.poll(() => page.evaluate(() =>
-          (window as unknown as { __f13: Probe | null }).__f13?.reads.length ?? 0)).toBe(3);
+          (window as unknown as { __f13: Probe | null }).__f13?.reads.length ?? 0), { intervals: [10] }).toBe(3);
         r = await page.evaluate(() => (window as unknown as { __f13: Probe }).__f13);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await expect.poll(() => events.filter(e => e.kind === "hold.fill").length, { timeout: 10000 }).toBe(2 * attempt);
-        [first, second] = events.filter(e => e.kind === "hold.fill").slice(-2) as [Ev, Ev];
+        await expect.poll(() => holdsSince(from).length, { timeout: 10000 }).toBe(2);
+        const holds = holdsSince(from);
+        [first, second] = [holds[0]!.fill, holds[1]!.fill];
         await expect(btn).not.toHaveClass(/holding/);
-        // a page delayed past the stall limit ends a hold as stalled — the
-        // product's answer (its own refusal names the gap), not a sample of
-        // these cases (mg-f13-1: 476 ms under the full gate's load): try again.
-        // A stalled end without that proof stays a failure below
-        let pageStalled = false;
-        if ([first, second].some(e => e.end === "stalled")) {
-          const proof = () => events.filter(e => e.kind === "hold.refused").slice(refusedBefore)
-            .some(e => e.why === "stalled" && Number(e.gap_ms) >= HOLD_STALL_MS);
-          pageStalled = await expect.poll(proof, { timeout: 10000 }).toBe(true).then(() => true, () => false);
-        }
+        const ctx = JSON.stringify({ attempt, r, holds });
+        const stalled = pageStalled(holds, ctx);
+        // a fill the stall left fitted is judged before the retry (Fable R640)
+        if (stalled && second.fit === "rate" && r.blockEnd !== null) judgeFill(ctx);
         // the early case needs the first fill's start still pending at the
         // second press (a frame between the contacts may have started it)
-        const proven = !pageStalled && (!early || (r.pre?.pending === true && first.fit === "none"));
+        const proven = !stalled && (!early || (r.pre?.pending === true && first.fit === "none"));
         if (proven) {
           test.info().annotations.push({ type: "tries", description: String(attempt) });
           break;
         }
-        expect(attempt, `within 4 tries: the first fill pending at the second press, no page stall: ${JSON.stringify({ r, first, second })}`).toBeLessThan(4);
+        test.info().annotations.push({ type: "retry", description: stalled ? "page stall" : "the first fill not pending" });
+        expect(attempt, `within 4 tries: the first fill pending at the second press, no page stall: ${ctx}`).toBeLessThan(4);
       }
       const ctx = JSON.stringify({ r, first, second });
       expect(r.pre, `the second press found the first hold's fill: ${ctx}`).not.toBeNull();
       if (!early) expect(r.pre!.pending, `the first fill ran at the second press: ${ctx}`).toBe(false);
       expect(first, `the first hold ended by the new press: ${ctx}`).toMatchObject({ type: "unhome", end: "cancelled" });
       expect(second.end, `the new hold ended by the release: ${ctx}`).toBe("released");
-      expect(second.fit, `the new hold's fill was fitted: ${ctx}`).toBe("rate");
-      expect(second.reused, `the new hold's fill is a new animation: ${ctx}`).toBe(false);
-      // its start is its first frame after the block — never the old hold's
-      // start nor the press (a frame's time may be its vsync, up to a frame early)
-      expect(second.first_ms, `the new fill starts with its first frame: ${ctx}`).toBeGreaterThanOrEqual(r.blockEnd! - 20);
-      // in every frame read, from the held button with a finite scale: no
-      // more fill than the time since the first possible frame at the fit's
-      // rate (the old hold's 33 %, a reset counting the block as fill time,
-      // the old pending start — all far past it)
-      for (const x of r.reads) {
-        const at = `read at ${x.t.toFixed(1)} ms: ${ctx}`;
-        expect(x.held, `the read is the held button's: ${at}`).toBe(true);
-        expect(x.tf, `the held button's fill has a transform: ${at}`).not.toBe("none");
-        expect(Number.isFinite(x.scale) && x.scale >= 0, `a finite fill scale: ${at}`).toBe(true);
-        const shown = x.scale * HOLD_FIRE_MS;
-        const allowed = Math.max(0, x.t - (r.blockEnd! - 20)) * second.rate + 2;
-        expect(shown, `the new fill from empty at its first frame (${at})`).toBeLessThanOrEqual(allowed);
-      }
+      judgeFill(ctx);
     });
   }
 });
