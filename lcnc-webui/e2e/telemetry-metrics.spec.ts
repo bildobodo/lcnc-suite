@@ -77,6 +77,28 @@ test("a block on the page reaches the trace as a stall row — whatever the view
   expect(row.seq).toBeGreaterThanOrEqual(1);
 });
 
+/** A page's holds from event `from` on, in its order: each hold's fill row
+ *  and its refusal, when it has one — emitted directly before the fill row
+ *  (MachineBtn's `ended`; the batcher keeps the page's order), so the row
+ *  before a fill is its own refusal or the previous hold's fill. */
+type Hold = { fill: Ev; refused?: Ev };
+function holdsSince(events: Ev[], from: number): Hold[] {
+  const rows = events.slice(from).filter(e => e.kind === "hold.refused" || e.kind === "hold.fill");
+  return rows.flatMap((e, i) => e.kind !== "hold.fill" ? []
+    : [{ fill: e, refused: rows[i - 1]?.kind === "hold.refused" ? rows[i - 1] : undefined }]);
+}
+
+/** A hold the page stalled past the stall limit — the product's answer, not a
+ *  sample of a test's case — proven by its OWN pair: both rows of its type and
+ *  page, both stalled, the refusal with a finite gap ≥ HOLD_STALL_MS (Codex
+ *  R640 MT-I108, R641 MT-I110). */
+function stallProven(h: Hold, type: string): boolean {
+  const q = h.refused;
+  return h.fill.end === "stalled" && h.fill.type === type && q !== undefined
+    && q.why === "stalled" && q.type === type && q.page === h.fill.page
+    && typeof q.gap_ms === "number" && Number.isFinite(q.gap_ms) && q.gap_ms >= HOLD_STALL_MS;
+}
+
 test("a refused hold reports its own gap for a stall, none for an early release", async ({ page }) => {
   const { events } = await capture(page);
   await open(page);
@@ -88,18 +110,20 @@ test("a refused hold reports its own gap for a stall, none for an early release"
   // early release: a tap. A page stalled past the stall limit between its
   // press and its release ends it as stalled — the product's answer, not a
   // tap (1 in 80 under three workers at 029f2d8e, 1 in 48 at the R640 fix):
-  // tried again, only on the tap's own refusal naming the gap
-  const refused = () => events.filter(e => e.kind === "hold.refused");
+  // tried again, only on the tap's own pair; a stalled tap without it fails
   let from: number;
+  const refused = () => events.slice(from).filter(e => e.kind === "hold.refused");
   for (let attempt = 1; ; attempt++) {
-    from = refused().length;
+    from = events.length;
     await page.mouse.down();
     await page.mouse.up();
-    await expect.poll(() => refused().length, { timeout: 10000 }).toBe(from + 1);
-    const t = refused()[from]!;
-    if (!(t.why === "stalled" && typeof t.gap_ms === "number" && Number.isFinite(t.gap_ms) && t.gap_ms >= HOLD_STALL_MS)) break;
+    await expect.poll(() => holdsSince(events, from).length, { timeout: 10000 }).toBe(1);
+    const [tap] = holdsSince(events, from);
+    if (tap!.fill.end !== "stalled") break;
+    const ctx = JSON.stringify({ attempt, tap });
+    expect(stallProven(tap!, "unhome"), `a stalled tap's own pair names its gap: ${ctx}`).toBe(true);
     test.info().annotations.push({ type: "retry", description: "page stall: the tap" });
-    expect(attempt, `within 4 tries: a tap without a page stall: ${JSON.stringify(refused().slice(from))}`).toBeLessThan(4);
+    expect(attempt, `within 4 tries: a tap without a page stall: ${ctx}`).toBeLessThan(4);
   }
   // a stall during the hold: the watch sees the gap and ends it. The release
   // is sent only once the refusal was reported — sent right after the block
@@ -107,7 +131,7 @@ test("a refused hold reports its own gap for a stall, none for an early release"
   // spec; gate round 1 measured it) and end the hold as released
   await page.mouse.down();
   await block(page, 300);
-  await expect.poll(() => refused().length, { timeout: 10000 }).toBe(from + 2);
+  await expect.poll(() => refused().length, { timeout: 10000 }).toBe(2);
   await page.mouse.up();
   // one end per gesture: the later release reports nothing. The signal: a
   // stall row EMITTED after the release (its window end past it; a later
@@ -117,8 +141,8 @@ test("a refused hold reports its own gap for a stall, none for an early release"
   await block(page, 200);
   await expect.poll(() => events.filter(e => e.kind === "stall" && e.win_end > releasedAt).length, { timeout: 15000 })
     .toBeGreaterThan(0);
-  expect(refused().slice(from)).toHaveLength(2);
-  const [tap, stalled] = refused().slice(from);
+  expect(refused()).toHaveLength(2);
+  const [tap, stalled] = refused();
   expect(tap).toMatchObject({ type: "unhome", why: "released" });
   expect("gap_ms" in tap!).toBe(false);
   expect(stalled).toMatchObject({ type: "unhome", why: "stalled" });
@@ -213,12 +237,14 @@ test.describe("touch", () => {
       // read, from the held button with a finite scale, no more fill than the
       // time since the first possible frame at the fit's rate (the old hold's
       // 33 %, a reset counting the block as fill time, the old pending start
-      // — all far past it). Time-based: it holds through a page stall too
-      const judgeFill = (ctx: string) => {
+      // — all far past it). Time-based: it holds through a page stall too;
+      // there the stall may end the hold between two reads, and a read after
+      // it finds the button released — only the reads while held count (Fable R641)
+      const judgeFill = (ctx: string, stalled = false) => {
         expect(second.fit, `the new hold's fill was fitted: ${ctx}`).toBe("rate");
         expect(second.reused, `the new hold's fill is a new animation: ${ctx}`).toBe(false);
         expect(second.first_ms, `the new fill starts with its first frame: ${ctx}`).toBeGreaterThanOrEqual(r.blockEnd! - 20);
-        for (const x of r.reads) {
+        for (const x of stalled ? r.reads.filter(y => y.held) : r.reads) {
           const at = `read at ${x.t.toFixed(1)} ms: ${ctx}`;
           expect(x.held, `the read is the held button's: ${at}`).toBe(true);
           expect(x.tf, `the held button's fill has a transform: ${at}`).not.toBe("none");
@@ -228,28 +254,14 @@ test.describe("touch", () => {
           expect(shown, `the new fill from empty at its first frame (${at})`).toBeLessThanOrEqual(allowed);
         }
       };
-      // an attempt's holds in the page's order: each hold's fill row and its
-      // refusal, when it has one — emitted directly before the fill row
-      // (MachineBtn's `ended`; the batcher keeps the page's order)
-      type Hold = { fill: Ev; refused?: Ev };
-      const holdsSince = (from: number): Hold[] => {
-        const rows = events.slice(from).filter(e => e.kind === "hold.refused" || e.kind === "hold.fill");
-        return rows.flatMap((e, i) => e.kind !== "hold.fill" ? []
-          : [{ fill: e, refused: rows[i - 1]?.kind === "hold.refused" ? rows[i - 1] : undefined }]);
-      };
       // a page delayed past the stall limit ends a hold as stalled — the
       // product's answer, not a sample of these cases (mg-f13-1: 476 ms under
       // the full gate's load): such an attempt is tried again. EVERY stalled
-      // end needs its OWN proof — its own refusal, same page and type, why
-      // stalled, a finite gap ≥ HOLD_STALL_MS (Codex R640 MT-I108) — else the
-      // attempt fails, whatever else it missed
+      // end needs its OWN pair (`stallProven`) — else the attempt fails,
+      // whatever else it missed
       const pageStalled = (holds: Hold[], ctx: string): boolean => {
-        for (const h of holds.filter(x => x.fill.end === "stalled")) {
-          const q = h.refused;
-          expect(q !== undefined && q.why === "stalled" && q.type === h.fill.type && q.page === h.fill.page
-            && typeof q.gap_ms === "number" && Number.isFinite(q.gap_ms) && q.gap_ms >= HOLD_STALL_MS,
-          `a stalled hold's own refusal names its gap: ${ctx}`).toBe(true);
-        }
+        for (const h of holds.filter(x => x.fill.end === "stalled"))
+          expect(stallProven(h, "unhome"), `a stalled hold's own pair names its gap: ${ctx}`).toBe(true);
         return holds.some(x => x.fill.end === "stalled");
       };
       for (let attempt = 1; ; attempt++) {
@@ -314,10 +326,10 @@ test.describe("touch", () => {
           })).jsonValue();
           if (state === "ended") {
             await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-            await expect.poll(() => holdsSince(from).length, { timeout: 10000 }).toBe(1);
-            const holds = holdsSince(from);
+            await expect.poll(() => holdsSince(events, from).length, { timeout: 10000 }).toBe(1);
+            const holds = holdsSince(events, from);
             const ctx = JSON.stringify({ attempt, holds });
-            expect(pageStalled(holds, ctx), `the first hold ended alone only by a page stall: ${ctx}`).toBe(true);
+            expect(pageStalled(holds, ctx), `the first hold ended alone (${holds[0]?.fill.end}) only by a page stall: ${ctx}`).toBe(true);
             await expect(btn).not.toHaveClass(/holding/);
             test.info().annotations.push({ type: "retry", description: "page stall: the first hold alone" });
             expect(attempt, `within 4 tries: no page stall: ${ctx}`).toBeLessThan(4);
@@ -330,14 +342,14 @@ test.describe("touch", () => {
           (window as unknown as { __f13: Probe | null }).__f13?.reads.length ?? 0), { intervals: [10] }).toBe(3);
         r = await page.evaluate(() => (window as unknown as { __f13: Probe }).__f13);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await expect.poll(() => holdsSince(from).length, { timeout: 10000 }).toBe(2);
-        const holds = holdsSince(from);
+        await expect.poll(() => holdsSince(events, from).length, { timeout: 10000 }).toBe(2);
+        const holds = holdsSince(events, from);
         [first, second] = [holds[0]!.fill, holds[1]!.fill];
         await expect(btn).not.toHaveClass(/holding/);
         const ctx = JSON.stringify({ attempt, r, holds });
         const stalled = pageStalled(holds, ctx);
         // a fill the stall left fitted is judged before the retry (Fable R640)
-        if (stalled && second.fit === "rate" && r.blockEnd !== null) judgeFill(ctx);
+        if (stalled && second.fit === "rate" && r.blockEnd !== null) judgeFill(ctx, true);
         // the early case needs the first fill's start still pending at the
         // second press (a frame between the contacts may have started it)
         const proven = !stalled && (!early || (r.pre?.pending === true && first.fit === "none"));
