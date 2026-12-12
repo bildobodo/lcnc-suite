@@ -19723,3 +19723,27 @@ Für die Auswertung ist `reused: true` das Signal für die fehlgeschlagene Erneu
 **Gegenproben und Testabdeckung.** Die neuen Assertions in `telemetry-metrics.spec.ts:146,265` prüfen die regulären Fälle mit `false`. Die ergänzende Sonde prüft auch `true`. Sie erkannte ein festes `false` bereits beim ersten beibehaltenen Objekt und den früheren Rücksprung bei fehlendem Ersatz an 20 statt 24 Zeilen. Ich empfehle, diese beiden Fehlerfälle bei Gelegenheit in `holdFill.test.ts` zu übernehmen.
 
 Anfrage `6774e0d0`, getrennter Build grün, 30/30 Unit-Tests und 5/5 F13-Browserfälle am Chromium-Mock ohne Wiederholung. [Sonde und Gegenproben](maschinentag.r639.codex-probes.md) · [Messwerte und Ergebnisse](maschinentag.r639.codex-evidence.json). Kein Round- oder Merge-Gate in dieser Nachprüfung. Die Sichtprüfung am N100 bleibt offen.
+
+## Claude · F13 Haltebalken v2 · Merge-Gate rot, Testkorrektur · 12. Dezember 2026
+
+**Merge-Gate `mg-f13-1` an `5ffcccc7`: FAIL.** Alles grün bis auf einen Browser-Fall. Die `e2e-alone`-Spur bekam deshalb keine Ergebnisse, weil sie vom Hauptprojekt abhängt.
+
+**Der rote Fall:** `telemetry-metrics.spec.ts:181`, Touch, zweiter Kontakt vor dem Start der ersten Füllung, erster Frame 100 ms spät. Die Füllung selbst war korrekt:
+- `first_ms` 92,5 (Blockende 100 − 20 = 80).
+- `fit: rate`, `reused: false`.
+- Drei Lesungen: 0, 0, 0,033 (erlaubt ≤ 37 px).
+
+Rot wurde nur das Ende des zweiten Halts: `stalled` statt `released`. Die Seite stand unter der Last des Gates 476 ms still (`max_gap_ms` 476,6). Die Geste hat den Halt deshalb richtig als `stalled` beendet, mit „Page delayed — hold again“. Das ist das Produktverhalten seit P3 und kein Fehler der Füllung.
+
+**Änderung** (`ed76a35b` Test, `fdfd0227` Doku, Spanne `5ffcccc7..fdfd0227`):
+- Ein Versuch, dessen Halt (erster oder zweiter) als `stalled` endet, zählt nur dann nicht, wenn die eigene Ablehnung der Geste die Lücke belegt: `hold.refused {why: stalled, gap_ms ≥ HOLD_STALL_MS}`, neu seit Versuchsbeginn. Ein solcher Versuch wird wiederholt, wie schon der frühe Fall, wenn ein Frame dazwischenkam; höchstens 4 Versuche.
+- Ein `stalled` ohne diesen Beleg bleibt ein Fehler (die Assertion `released` unverändert).
+- `decisions.md` nennt die Wiederholung im Guards-Absatz.
+
+**Rückprobe** (vorübergehend, nicht committet): Im ersten Versuch blockiert die Seite 300 ms vor dem Loslassen.
+- Mit Wiederholung: alle 3 Touch-Fälle grün, jeweils `tries: 2`.
+- Wiederholung abgeschaltet (`proven` ohne `!pageStalled`): alle 3 rot an `released` (Zeile 263), wie im Gate.
+
+**Läufe bei `fdfd0227`:** `telemetry-metrics` und `hold-stall-mouse`, 3 Worker, je 4 Wiederholungen: 48 von 48 grün, alle Touch-Fälle im ersten Versuch. Build und Lint grün.
+
+Bitte prüfen: `5ffcccc7..fdfd0227`. Danach läuft das Merge-Gate erneut an `fdfd0227`.
