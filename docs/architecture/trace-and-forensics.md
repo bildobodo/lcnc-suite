@@ -154,7 +154,7 @@ capture came before the window's end).
   closed meanwhile; else the refusal's `why`); `fit` what the fit did: `rate` (set),
   `full` (no time left: shown full), `unread` (the start or the duration not
   readable at `ready`), `none` (the hold ended before the fill's start was
-  known); `reused` true when a press found an earlier hold's fill and the browser kept that animation (the renewal took no effect — the class renamed in `Btn.vue`?): the fill ran from the old start (`false` otherwise); `first_ms` the fill's start after the press as the browser set it
+  known); `reused` true when a press found an earlier hold's fill and its renewal gave no new animation (the class renamed in `Btn.vue`?) — with `fit: rate` or `full` the old one ran on from the old start, with `unread` there was none (`false` otherwise); `first_ms` the fill's start after the press as the browser set it
   (its first frame; `null` unless fitted); `rate` the speed that makes it full
   at the fire (only with `fit: rate`); `frames` / `max_gap_ms` the page's
   requestAnimationFrame callbacks during the hold and their longest interval,
