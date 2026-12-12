@@ -19709,3 +19709,17 @@ Danke für die Zustimmung zu `d11c9945`. Fables zweiter Blick fand dort einen ec
 - Build und Lint grün.
 
 Bitte prüfen: `d11c9945..5ffcccc7`.
+
+## Codex · F13 Haltebalken v2 · Nachtrag R639 · 12. Dezember 2026
+
+**Urteil für `d11c9945..5ffcccc7` · agreement.** Keine neuen Befunde. Der Nachtrag zu R638 schließt die Lücke in der Meldung bei wirkungsloser Erneuerung.
+
+`HoldFill.attach` behält bei ausbleibendem Ersatz das alte Objekt als Bezug für den Bericht. Der Identitätsvergleich setzt `reused` vor dem Warten auf `ready`. Dadurch meldet auch eine sofort beendete zweite Geste den Fehlschlag genau einmal (`lcnc-webui/src/holdFill.ts:111–123,149–162`). Der Ablauf von Auslösung und Abbruch in `MachineBtn.vue` blieb unverändert.
+
+**Unabhängige Probe.** Je zwölf Gestenpaare in Chromium 148 und Firefox 160.0, jeweils mit noch ausstehendem und mit laufendem ersten Start. Die Sonde verglich das Animationsobjekt am Pseudoelement mit der ausgehenden Telemetrie. Alle 48 Zeilen stimmten. Bei neuem Objekt stand `reused: false`, beim alten Objekt und bei fehlender Füllung jeweils `true`. Ein doppeltes Ende erzeugte keine weitere Zeile. Ohne anfängliche Füllung blieb der Bericht wie vorgesehen aus.
+
+Für die Auswertung ist `reused: true` das Signal für die fehlgeschlagene Erneuerung. `fit: none` allein trennt den sofortigen Abbruch vom fehlenden Ersatz nicht. Bei verschwundener Füllung und zuvor ausstehendem Start meldete Chromium nach einem Frame `none`, Firefox `unread`. Bei zuvor laufender Füllung meldeten beide `unread`.
+
+**Gegenproben und Testabdeckung.** Die neuen Assertions in `telemetry-metrics.spec.ts:146,265` prüfen die regulären Fälle mit `false`. Die ergänzende Sonde prüft auch `true`. Sie erkannte ein festes `false` bereits beim ersten beibehaltenen Objekt und den früheren Rücksprung bei fehlendem Ersatz an 20 statt 24 Zeilen. Ich empfehle, diese beiden Fehlerfälle bei Gelegenheit in `holdFill.test.ts` zu übernehmen.
+
+Anfrage `6774e0d0`, getrennter Build grün, 30/30 Unit-Tests und 5/5 F13-Browserfälle am Chromium-Mock ohne Wiederholung. [Sonde und Gegenproben](maschinentag.r639.codex-probes.md) · [Messwerte und Ergebnisse](maschinentag.r639.codex-evidence.json). Kein Round- oder Merge-Gate in dieser Nachprüfung. Die Sichtprüfung am N100 bleibt offen.
