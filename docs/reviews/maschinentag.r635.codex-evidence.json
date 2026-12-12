@@ -1,0 +1,824 @@
+{
+  "review": "R635",
+  "base": "029f2d8ee0c9dba8feed08e91348afff67808a68",
+  "head": "8f6dff18d6f329482788ead10a4da4be8f3437d7",
+  "request": "292e482aa5818930df0f0926f6b0853e39096c13",
+  "probes": "maschinentag.r635.codex-probes.md",
+  "probes_sha256": "f1813710cf21a8c774f422af614428e0c6b3d01ef1138c52cc3be25729a8a2e6",
+  "build": {
+    "npm run build": "PASS",
+    "bundle": "dist/static/index-gff5qAHe.js",
+    "sha256": "c86c8ba02b624d862a618e70a9ef9ffc8cf917f0e480dc9609d912c8ace10954",
+    "restored_sha256": "c86c8ba02b624d862a618e70a9ef9ffc8cf917f0e480dc9609d912c8ace10954"
+  },
+  "unit": [
+    "RUN  v4.1.8 /tmp/codex-r635-szztj5hv/lcnc-webui",
+    "",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > keeps its press time on the scheduler's clock — the fill's start (F13) 1ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > fires once at the hold time on a smooth page — the normal hold unchanged 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a release before the hold time ends it; nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall over the hold time (blocked 100 → 520 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall over the hold time (blocked 100 → 540 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall over the hold time (blocked 100 → 600 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall over the hold time (blocked 100 → 700 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall before the hold time with the finger still down: stalled — hold again, never a later fire 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > long tasks up to the limit (150 ms between observations) keep the watch 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a gap just past the limit ends it 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a continuation of an ended gesture is inert — an old step never fires a new 114 ms press (VM397-02) 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > the limit is exact: a gap of 150 ms keeps the watch, 151 ms ends it 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > the named limit (Codex R399): timers on time prove no delivered release — a release queued at 120 ms and delivered at 520 ms reads as a full hold 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by cancelled: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by moved: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by left: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by hidden: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by blur: nothing fires afterwards 1ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by gate: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by target: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by unmount: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > the refusal's evidence (P3, Codex R425 MT425-04) > a stalled end carries the gap that decided it — the gesture's own observation 0ms",
+    " ✓ src/holdGesture.test.ts > the refusal's evidence (P3, Codex R425 MT425-04) > every other end has NO gap (never derived from the held time) — and an end is reported once 0ms",
+    " ✓ src/holdGesture.test.ts > the refusal's evidence (P3, Codex R425 MT425-04) > a release after a stall reports nothing more 0ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after released 4ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after left 0ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after cancelled 0ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after moved 0ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after target 0ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after gate 0ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after unmount 0ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after hidden 0ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after blur 1ms",
+    " ✓ src/codex-r635.test.ts > late ready and continuations after stalled 0ms",
+    " ✓ src/codex-r635.test.ts > a rAF stamp just before the press and one after it 0ms",
+    " ✓ src/codex-r635.test.ts > 16 ms left at fit, then fire, then release 0ms",
+    " ✓ src/codex-r635.test.ts > no animation, no fill row 1ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > a fill started at the press runs at its own speed 1ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > a late first frame is made up in speed, never by a jump: full at the fire 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > a first frame very late still fills from where it is 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > within a frame of the fire, at it or past it: full (null) 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > nothing left to fill: full (null) 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > a clock that is not a number never yields a rate 0ms",
+    "",
+    " Test Files  3 passed (3)",
+    "      Tests  43 passed (43)",
+    "   Start at  21:15:57",
+    "   Duration  314ms (transform 70ms, setup 0ms, import 91ms, tests 16ms, environment 0ms)"
+  ],
+  "browser": {
+    "original": {
+      "note": "Firefox custom probes timed out waiting for telemetry via route. See fetch observations below. The two stock spec files were unmodified.",
+      "stats": {
+        "startTime": "2026-12-12T20:11:37.255Z",
+        "duration": 61586.516,
+        "expected": 7,
+        "skipped": 0,
+        "unexpected": 3,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "e2e",
+          "file": "hold-stall-mouse.spec.ts",
+          "title": "mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)",
+          "status": "passed",
+          "reads": [
+            {
+              "press": 1336.5999999046326,
+              "blockEnd": 100,
+              "since": 156.40000009536743,
+              "holding": true,
+              "hintsAtRead": [],
+              "sentAtRead": [],
+              "current": 16.660999722778914,
+              "startOffset": 144.604150601147,
+              "duration": 500,
+              "rate": 1.4124459396453062,
+              "hintsAfter": [
+                "Hold to activate"
+              ],
+              "firedAfter": 0,
+              "computed_full_ms": 498.59999990463257,
+              "computed_current_minus_from_start_ms": 1.4566126083082054e-13
+            }
+          ]
+        },
+        {
+          "project": "firefox-core",
+          "file": "hold-stall-mouse.spec.ts",
+          "title": "mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)",
+          "status": "passed",
+          "reads": [
+            {
+              "press": 939,
+              "blockEnd": 100,
+              "since": 123.05999999999995,
+              "holding": true,
+              "hintsAtRead": [],
+              "sentAtRead": [],
+              "current": 17.02,
+              "startOffset": 109.79999999999995,
+              "duration": 500,
+              "rate": 1.2847262861094855,
+              "hintsAfter": [
+                "Hold to activate"
+              ],
+              "firedAfter": 0,
+              "computed_full_ms": 499.0,
+              "computed_current_minus_from_start_ms": -0.015470553811766763
+            }
+          ]
+        },
+        {
+          "project": "e2e",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 control at 100 ms blockade",
+          "status": "passed",
+          "observation": {
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106302015,
+                "t_perf_ms": 2143,
+                "page": "ff6mzj50",
+                "type": "unhome",
+                "end": "fire",
+                "first_ms": 141.3,
+                "rate": 1.413,
+                "frames": 25,
+                "max_gap_ms": 100.1,
+                "t": 1797106302015.4
+              }
+            ],
+            "samples": [
+              {
+                "before": {
+                  "startVsPress": 141.88500022888184,
+                  "nowVsPress": 158.50000009536734,
+                  "current": 16.614999866485512,
+                  "progress": 0.03322999973297103,
+                  "rate": 1
+                },
+                "after": {
+                  "startVsPress": 146.74127475307137,
+                  "nowVsPress": 158.50000009536734,
+                  "current": 16.61499986648565,
+                  "progress": 0.0332299997329713,
+                  "rate": 1.4129932779977241
+                }
+              }
+            ]
+          }
+        },
+        {
+          "project": "e2e",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 reduced motion",
+          "status": "passed",
+          "observation": {
+            "obs": {
+              "reduce": true,
+              "css": "hold-fill-660a323e",
+              "progress": 0.06932532148217171
+            },
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106306539,
+                "t_perf_ms": 1536,
+                "page": "dcn3aoym",
+                "type": "unhome",
+                "end": "released",
+                "first_ms": 38.1,
+                "rate": 1.085,
+                "frames": 5,
+                "max_gap_ms": 16.7,
+                "t": 1797106306539.4
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106306539,
+                "t_perf_ms": 1536,
+                "page": "dcn3aoym",
+                "type": "unhome",
+                "why": "released",
+                "held_ms": 77,
+                "t": 1797106306539.6
+              }
+            ]
+          }
+        },
+        {
+          "project": "e2e",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 replacement press on same control",
+          "status": "passed",
+          "observation": {
+            "obs": {
+              "same": true,
+              "before": 166.07153951529943,
+              "after": 176.99107210433127,
+              "progress": 0.35398214420866253
+            },
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106309060,
+                "t_perf_ms": 1571,
+                "page": "9owy6nzl",
+                "type": "unhome",
+                "end": "cancelled",
+                "first_ms": 52.3,
+                "rate": 1.121,
+                "frames": 13,
+                "max_gap_ms": 16.7,
+                "t": 1797106309060.7
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106309060,
+                "t_perf_ms": 1571,
+                "page": "9owy6nzl",
+                "type": "unhome",
+                "why": "cancelled",
+                "held_ms": 213,
+                "t": 1797106309060.9
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106309071,
+                "t_perf_ms": 1581,
+                "page": "9owy6nzl",
+                "type": "unhome",
+                "end": "released",
+                "first_ms": -158.8,
+                "rate": 0.654,
+                "frames": 1,
+                "max_gap_ms": 6,
+                "t": 1797106309071.5
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106309071,
+                "t_perf_ms": 1582,
+                "page": "9owy6nzl",
+                "type": "unhome",
+                "why": "released",
+                "held_ms": 11,
+                "t": 1797106309071.6
+              }
+            ],
+            "samples": [
+              {
+                "before": {
+                  "startVsPress": 52.78800008818507,
+                  "nowVsPress": 69.49999990463266,
+                  "current": 16.711999816447552,
+                  "progress": 0.03342399963289511,
+                  "rate": 1
+                },
+                "after": {
+                  "startVsPress": 54.59610839533161,
+                  "nowVsPress": 69.49999990463266,
+                  "current": 16.71199981644756,
+                  "progress": 0.03342399963289512,
+                  "rate": 1.1213178656069962
+                }
+              },
+              {
+                "before": {
+                  "startVsPress": -158.2038913185661,
+                  "nowVsPress": -10.099999809265228,
+                  "current": 166.07153951529943,
+                  "progress": 0.33214307903059886,
+                  "rate": 1.1213178656069962
+                },
+                "after": {
+                  "startVsPress": -264.08474570317117,
+                  "nowVsPress": -10.099999809265228,
+                  "current": 166.07153951529938,
+                  "progress": 0.33214307903059875,
+                  "rate": 0.6538642268881389
+                }
+              }
+            ]
+          }
+        },
+        {
+          "project": "firefox-core",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 control at 100 ms blockade",
+          "status": "failed",
+          "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 1\nReceived: 0",
+          "at": 13
+        },
+        {
+          "project": "firefox-core",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 reduced motion",
+          "status": "failed",
+          "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 1\nReceived: 0",
+          "at": 27
+        },
+        {
+          "project": "firefox-core",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 replacement press on same control",
+          "status": "failed",
+          "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 2\nReceived: 0",
+          "at": 44
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a hold reports its fill once: its start, its rate and the page's frames (F13)",
+          "status": "passed"
+        },
+        {
+          "project": "e2e",
+          "file": "touch-r635.spec.ts",
+          "title": "R635 two trusted contacts on same control",
+          "status": "passed",
+          "observation": {
+            "obs": {
+              "downs": [
+                {
+                  "ms": 1446.9000000953674,
+                  "pointer": 2,
+                  "trusted": true
+                },
+                {
+                  "ms": 1659.9000000953674,
+                  "pointer": 3,
+                  "trusted": true
+                }
+              ],
+              "fits": [
+                {
+                  "before": {
+                    "startVsPress": 62.26199981942773,
+                    "nowVsPress": 78.89999990463252,
+                    "current": 16.638000085204887,
+                    "progress": 0.03327600017040977,
+                    "rate": 1
+                  },
+                  "after": {
+                    "startVsPress": 64.37416619732016,
+                    "nowVsPress": 78.89999990463252,
+                    "current": 16.63800008520484,
+                    "progress": 0.03327600017040968,
+                    "rate": 1.1454075835130302
+                  }
+                },
+                {
+                  "before": {
+                    "startVsPress": -148.62583380267984,
+                    "nowVsPress": -0.8000000953675226,
+                    "current": 169.32083096749173,
+                    "progress": 0.33864166193498346,
+                    "rate": 1.1454075835130302
+                  },
+                  "after": {
+                    "startVsPress": -257.43424978444,
+                    "nowVsPress": -0.8000000953675226,
+                    "current": 169.32083096749167,
+                    "progress": 0.33864166193498335,
+                    "rate": 0.6597748787335821
+                  }
+                }
+              ],
+              "same": true,
+              "progress": 0.3608100978604316
+            },
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106316784,
+                "t_perf_ms": 1660,
+                "page": "4769kvah",
+                "type": "unhome",
+                "end": "cancelled",
+                "first_ms": 61.4,
+                "rate": 1.145,
+                "frames": 13,
+                "max_gap_ms": 16.7,
+                "t": 1797106316784.2
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106316784,
+                "t_perf_ms": 1660,
+                "page": "4769kvah",
+                "type": "unhome",
+                "why": "cancelled",
+                "held_ms": 212,
+                "t": 1797106316784.4
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106316818,
+                "t_perf_ms": 1695,
+                "page": "4769kvah",
+                "type": "unhome",
+                "end": "released",
+                "first_ms": -149,
+                "rate": 0.66,
+                "frames": 2,
+                "max_gap_ms": 16.6,
+                "t": 1797106316818.7
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106316818,
+                "t_perf_ms": 1695,
+                "page": "4769kvah",
+                "type": "unhome",
+                "why": "released",
+                "held_ms": 34,
+                "t": 1797106316818.8
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "firefox_fetch": {
+      "note": "Firefox 160.0 with pass-through fetch observer. Discard the reduced-motion sample with matchMedia false.",
+      "stats": {
+        "startTime": "2026-12-12T20:14:32.480Z",
+        "duration": 10034.742,
+        "expected": 3,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "firefox-core",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 control at 100 ms blockade",
+          "status": "passed",
+          "observation": {
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106474900,
+                "t_perf_ms": 1035,
+                "page": "0ekmk915",
+                "type": "unhome",
+                "end": "fire",
+                "first_ms": 101.7,
+                "rate": 1.267,
+                "frames": 24,
+                "max_gap_ms": 101.7,
+                "t": 1797106474899
+              }
+            ],
+            "samples": [
+              {
+                "before": {
+                  "startVsPress": 101.67999999999995,
+                  "nowVsPress": 118.74000000000001,
+                  "current": 17.06,
+                  "progress": 0.03413375,
+                  "rate": 1
+                },
+                "after": {
+                  "startVsPress": 105.27999999999997,
+                  "nowVsPress": 118.74000000000001,
+                  "current": 17.06,
+                  "progress": 0.034133748,
+                  "rate": 1.2666946440749096
+                }
+              }
+            ]
+          }
+        },
+        {
+          "project": "firefox-core",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 reduced motion",
+          "status": "passed",
+          "observation": {
+            "obs": {
+              "reduce": false,
+              "css": "hold-fill-660a323e",
+              "progress": 0.068183812
+            },
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106477623,
+                "t_perf_ms": 465,
+                "page": "muebsgy8",
+                "type": "unhome",
+                "end": "released",
+                "first_ms": 8.5,
+                "rate": 1.018,
+                "frames": 3,
+                "max_gap_ms": 17.1,
+                "t": 1797106477623
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106477623,
+                "t_perf_ms": 465,
+                "page": "muebsgy8",
+                "type": "unhome",
+                "why": "released",
+                "held_ms": 48,
+                "t": 1797106477623
+              }
+            ]
+          }
+        },
+        {
+          "project": "firefox-core",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 replacement press on same control",
+          "status": "passed",
+          "observation": {
+            "obs": {
+              "same": true,
+              "before": 168.76,
+              "after": 179.54,
+              "progress": 0.359112794
+            },
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106480296,
+                "t_perf_ms": 528,
+                "page": "6wu0n01u",
+                "type": "unhome",
+                "end": "cancelled",
+                "first_ms": 7,
+                "rate": 1.015,
+                "frames": 11,
+                "max_gap_ms": 17.2,
+                "t": 1797106480297
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106480296,
+                "t_perf_ms": 528,
+                "page": "6wu0n01u",
+                "type": "unhome",
+                "why": "cancelled",
+                "held_ms": 186,
+                "t": 1797106480297
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106480307,
+                "t_perf_ms": 539,
+                "page": "6wu0n01u",
+                "type": "unhome",
+                "end": "released",
+                "first_ms": -178.7,
+                "rate": 0.646,
+                "frames": 1,
+                "max_gap_ms": 4.3,
+                "t": 1797106480308
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106480307,
+                "t_perf_ms": 539,
+                "page": "6wu0n01u",
+                "type": "unhome",
+                "why": "released",
+                "held_ms": 11,
+                "t": 1797106480308
+              }
+            ],
+            "samples": [
+              {
+                "before": {
+                  "startVsPress": 7.0400000000000205,
+                  "nowVsPress": 23.220000000000027,
+                  "current": 16.18,
+                  "progress": 0.032382408,
+                  "rate": 1
+                },
+                "after": {
+                  "startVsPress": 7.259999999999991,
+                  "nowVsPress": 23.220000000000027,
+                  "current": 16.18,
+                  "progress": 0.032382406,
+                  "rate": 1.0147657200385922
+                }
+              },
+              {
+                "before": {
+                  "startVsPress": -177.74,
+                  "nowVsPress": -11.419999999999959,
+                  "current": 168.76,
+                  "progress": 0.337525716,
+                  "rate": 1.0147657200385922
+                },
+                "after": {
+                  "startVsPress": -272.5,
+                  "nowVsPress": -11.419999999999959,
+                  "current": 168.76,
+                  "progress": 0.337525714,
+                  "rate": 0.6464228562507319
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "jump_40ms": {
+      "note": "Only local bundle modified. Seek +40 ms at entry to fit. Both original guards still passed.",
+      "stats": {
+        "startTime": "2026-12-12T20:14:56.759Z",
+        "duration": 5036.717,
+        "expected": 2,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "e2e",
+          "file": "hold-stall-mouse.spec.ts",
+          "title": "mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)",
+          "status": "passed",
+          "reads": [
+            {
+              "press": 1223.5,
+              "blockEnd": 100,
+              "since": 155.5999999999999,
+              "holding": true,
+              "hintsAtRead": [],
+              "sentAtRead": [],
+              "current": 56.66200019270182,
+              "startOffset": 111.72362423249683,
+              "duration": 500,
+              "rate": 1.2914011059835142,
+              "hintsAfter": [
+                "Hold to activate"
+              ],
+              "firedAfter": 0,
+              "computed_full_ms": 498.90000009536743,
+              "computed_current_minus_from_start_ms": 8.526512829121202e-14
+            }
+          ]
+        },
+        {
+          "project": "firefox-core",
+          "file": "hold-stall-mouse.spec.ts",
+          "title": "mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)",
+          "status": "passed",
+          "reads": [
+            {
+              "press": 509,
+              "blockEnd": 100,
+              "since": 104.13999999999999,
+              "holding": true,
+              "hintsAtRead": [],
+              "sentAtRead": [],
+              "current": 57.26,
+              "startOffset": 52.91999999999996,
+              "duration": 500,
+              "rate": 1.1183751831455566,
+              "hintsAfter": [
+                "Hold to activate"
+              ],
+              "firedAfter": 0,
+              "computed_full_ms": 500.0178830863751,
+              "computed_current_minus_from_start_ms": -0.023176880715439552
+            }
+          ]
+        }
+      ],
+      "sha256": "b95dd8242d0e43e4eda1648a83176bf64d365c30aa5fa4adf68a3193eb2e86f5"
+    },
+    "firefox_pref": {
+      "note": "ui.prefersReducedMotion=1 with matchMedia true.",
+      "stats": {
+        "startTime": "2026-12-12T20:15:22.286Z",
+        "duration": 4436.9310000000005,
+        "expected": 1,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "firefox-core",
+          "file": "probe-r635.spec.ts",
+          "title": "R635 reduced motion",
+          "status": "passed",
+          "observation": {
+            "obs": {
+              "reduce": true,
+              "css": "hold-fill-660a323e",
+              "progress": 0.333428776
+            },
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106524439,
+                "t_perf_ms": 791,
+                "page": "0n92ouek",
+                "type": "unhome",
+                "end": "released",
+                "first_ms": -2.2,
+                "rate": 0.995,
+                "frames": 11,
+                "max_gap_ms": 17.2,
+                "t": 1797106524439
+              },
+              {
+                "kind": "hold.refused",
+                "t_wall_ms": 1797106524440,
+                "t_perf_ms": 791,
+                "page": "0n92ouek",
+                "type": "unhome",
+                "why": "released",
+                "held_ms": 174,
+                "t": 1797106524439
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "chromium_layer": {
+      "note": "Original bundle restored. CDP pseudoElement backendNodeId matched against LayerTree.",
+      "stats": {
+        "startTime": "2026-12-12T20:16:21.847Z",
+        "duration": 2807.134,
+        "expected": 1,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "e2e",
+          "file": "layer-r635.spec.ts",
+          "title": "R635 Chromium layer",
+          "status": "passed",
+          "observation": {
+            "after": 420,
+            "candidates": [
+              {
+                "backendNodeId": 420,
+                "width": 112,
+                "height": 32,
+                "compositingReasons": [
+                  "Has an active accelerated transform animation or transition."
+                ],
+                "compositingReasonIds": [
+                  "ActiveTransformAnimation"
+                ]
+              }
+            ],
+            "button": 71,
+            "box": {
+              "x": 959.5,
+              "y": 647.5,
+              "width": 114,
+              "height": 34
+            },
+            "events": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797106584166,
+                "t_perf_ms": 1782,
+                "page": "ue3418jx",
+                "type": "unhome",
+                "end": "fire",
+                "first_ms": 142.9,
+                "rate": 1.42,
+                "frames": 25,
+                "max_gap_ms": 99.9,
+                "t": 1797106584166
+              }
+            ],
+            "samples": [
+              {
+                "before": {
+                  "startVsPress": 143.29800003767014,
+                  "nowVsPress": 160.00000009536734,
+                  "current": 16.702000057697397,
+                  "progress": 0.033404000115394794,
+                  "rate": 1
+                },
+                "after": {
+                  "startVsPress": 148.2363246398122,
+                  "nowVsPress": 160.00000009536734,
+                  "current": 16.70200005769741,
+                  "progress": 0.03340400011539482,
+                  "rate": 1.4197943594074691
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

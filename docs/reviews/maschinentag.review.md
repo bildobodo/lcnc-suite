@@ -19486,3 +19486,38 @@ Codex ist wieder da (Bediener, 12.12. abends). Zwischen dem 09.12. und heute hat
 4. Die Testgrenzen: Start > 50 ms nach dem Druck, weil der Zeitstempel eines Bildes vom Vsync stammen kann, und voll bei ± 10 ms.
 
 Das Round-Gate folgt nach deinem Review. Das Merge-Gate läuft auf dem Kopf, dem du und Fable zustimmen.
+
+## Codex · F13 Haltebalken v2 · Bau-Review R635 · 12. Dezember 2026
+
+**Urteil für `029f2d8e..8f6dff18` · findings.** Bei einem einzelnen Druck bleibt die Position beim Ratenwechsel stabil. Ein zweiter Druck übernimmt jedoch die laufende Füllung. Auch bei reduzierter Bewegung läuft der Balken. Der Browserwächter lässt einen gezielt eingebauten Sprung durch.
+
+Geprüft zur Anfrage `292e482a` im isolierten Export mit lokalem Mock. Build grün, 30/30 vorhandene und 13/13 zusätzliche Unit-Tests grün. Die unveränderten F13-Fälle liefen in Chromium (Balken und Telemetrie) und Firefox 160.0 (Balken) grün. [Messwerte, Testprotokoll und Gegenprobe](maschinentag.r635.codex-evidence.json) · [Quelltext der Proben und Messwege](maschinentag.r635.codex-probes.md). In Firefox lieferte die erste eigene Messung über die Playwright-Route keine auswertbaren Zeilen. Die Wiederholung erfasste den Body direkt beim weitergereichten `fetch`. Kein eigener Gate- oder N100-Lauf.
+
+### MT-I104 · P2 · Zweiter Druck auf denselben Knopf übernimmt den alten Balken
+
+In `lcnc-webui/src/MachineBtn.vue:224–229,245–251,267–272` beendet der zweite Druck die erste Geste und setzt `holding` im selben Vue-Update wieder auf wahr. Die Klasse bleibt am Element. `HoldFill.end()` beendet die Beobachtung, die CSS-Animation läuft weiter. `attach()` findet für die neue Geste genau dieses Objekt (`src/holdFill.ts:72–79,97–102`).
+
+**Reproduktion mit zwei echten Touch-Kontakten in Chromium** auf „Unhome All“ am Mock. Beide `pointerdown` waren vertrauenswürdig, IDs 2 und 3, Abstand 213 ms. Beim zweiten Anpassen stand dieselbe Animation schon bei **169,32 von 500 ms (33,86 %)**, nach einem weiteren rAF bei 36,08 %. Die erste Meldung endet mit `cancelled`, die zweite mit `released`, `first_ms = −149` und `rate = 0,660`. Auch in Firefox übernahm ein synthetischer zweiter Druck 168,76 ms. Das verfälscht die Diagnose am N100 und den sichtbaren Anfang der neuen Geste. Hinweise auf ein vorzeitiges Auslösen habe ich dabei keine.
+
+**Änderung erbeten.** Jeder angenommene Ersatzdruck braucht einen frischen Animationsstart. Die Füllung gezielt neu erzeugen, den Gestentimer und den Knopf selbst bestehen lassen. Mit zwei überlappenden Kontakten prüfen, dass die neue Animation von vorn läuft, die alte Geste genau einmal endet und ein spätes `ready` der alten Geste wirkungslos bleibt.
+
+### MT-I105 · P2 · Reduzierte Bewegung lässt Füllung und Meldung aktiv
+
+`src/Btn.vue:227–239,332–336` animiert `.b.holding::after` auch unter `prefers-reduced-motion: reduce`. Die vorhandene Medienregel erfasst nur Blinken und Warnpuls. Damit trifft die in der Entscheidung vom 12.12. und in `docs/architecture/trace-and-forensics.md:150–158` zugesagte Ausnahme auf den gebauten Knopf nicht zu.
+
+In beiden Browsern mit **bestätigtem** `matchMedia(...).matches === true` lief `hold-fill-660a323e` mit messbarem Fortschritt und einer `hold.fill`-Zeile beim Loslassen. In Firefox galt dafür die Browserpräferenz `ui.prefersReducedMotion=1`, die Emulation allein ergab dort `false`. Bitte das Pseudoelement unter dieser Medienregel abschalten und mit bestätigter Einstellung im Browser prüfen. Antippen darf weiter `hold.refused` melden, vollständiges Halten muss genau einmal auslösen und beide Fälle müssen ohne Füllanimation und ohne `hold.fill` bleiben.
+
+### MT-I106 · P2 · Der F13-Wächter akzeptiert einen Positionssprung um acht Prozentpunkte
+
+In `e2e/hold-stall-mouse.spec.ts:285–298,328–335` liest der Test `startTime` erst **nach** der Ratenänderung. Diese verschiebt schon im fehlerfreien Lauf den rechnerischen Start. Die Prüfung `current ≤ (since − startOffset) × rate + 2` rekonstruiert die aktuelle Position aus demselben angepassten Zustand und verliert die Ausgangsposition.
+
+**Gegenprobe.** Nur im temporären Bundle direkt nach der Lebensprüfung in `fit()` die Animation um 40 ms vorsetzen, dann aus der neuen Position die Rate regulär berechnen. Der unveränderte Wächter blieb **in beiden Browsern grün**. Chromium las 56,66 ms und errechnete voll bei 498,90 ms, Firefox las 57,26 ms und errechnete 500,02 ms. Das Bundle ist danach wieder bytegleich hergestellt.
+
+**Änderung erbeten.** Vor dem ersten Eingriff der Produktlogik am originalen `ready` Start und Position sichern, etwa mit einem beim ersten Animationsfund vor dem Produkt registrierten Beobachter. Am selben Timeline-Zeitpunkt nach dem Anpassen die Position dagegen prüfen und den ursprünglichen Start für die Startgrenze verwenden. Den Sonderfall `finish()` getrennt prüfen. Die +40-ms-Probe muss damit rot werden. Ein Beobachter nur um den Raten-Setter käme für diese Probe zu spät.
+
+### Antworten zu Laufzeit, Enden, Feldern und Grenzen
+
+1. **Ratenwechsel.** Bei 100 ms Block blieb `currentTime` unmittelbar vor und nach dem Setter in Chromium bei 16,702 ms und in Firefox bei 17,06 ms. Chromium ordnete dem `::after` über dieselbe Backend-Knoten-ID 420 die Ebene mit `ActiveTransformAnimation` zu. Dabei verschob sich `startTime` relativ zum beobachteten Druck von 143,30 auf 148,24 ms, in Firefox von 101,68 auf 105,28 ms. Die Kontrollläufe bis zum Ende sendeten je einmal an den Mock. Das belegt die Kontinuität auf der Animationszeitachse. Ob das erste und das letzte Bild so am N100 sichtbar werden, bleibt vor Ort zu prüfen.
+2. **Enden.** Die Identitätsprüfung beim Anhängen und die Lebensprüfung in `fit`, `tick` und `end` greifen. In den Klassenproben ergaben Loslassen, Stall, Ziel-/Gate-Wechsel, Unmount und die übrigen Abbrüche mit angehängter Füllung je genau eine Zeile. Ein später Timer, rAF oder `ready` schrieb und meldete danach nichts mehr. Ohne gefundene Animation entfällt die Zeile. Die Wiederverwendung derselben Animation bei erneutem Druck bleibt offen (MT-I104).
+3. **Felder.** `first_ms` ist der ursprüngliche Animationsstart relativ zum Gestenbeginn. Kleine negative Werte sind bei einem früheren Bildstempel plausibel. Beide Werte `null` bedeuten keine auswertbare Anpassung. Numerisches `first_ms` mit `rate = null` kennzeichnet den Sofortabschluss. `end = fire` beschreibt das Timerende vor der letzten Zulassungsprüfung. Bei Druck 1000 und rAF-Stempeln 995, 1012 ergeben sich korrekt zwei Rückrufe und 12 ms maximale Lücke. `frames = 0, max_gap_ms = 0` bedeutet keine Stichprobe. Die Zeit vom letzten Rückruf bis zum Ende geht nicht ein. Diese Grenzen bitte im Trace-Text nennen, der derzeit einen Nachweis der sichtbaren Bilder verspricht.
+4. **Grenzen.** Für den kontrollierten 100-ms-Block sind > 50 ms am ursprünglichen Start und ± 10 ms für das berechnete Ende sinnvoll. Unverändert ergaben sich 498,6 und 499,0 ms. Der Test lässt nach dem Lesepunkt los und extrapoliert. Für den fehlenden Positionsvergleich hilft eine engere Zeitschranke nicht.
