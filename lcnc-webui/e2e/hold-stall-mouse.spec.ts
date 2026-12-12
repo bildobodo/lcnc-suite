@@ -228,12 +228,14 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
 
 // F13 (machine day 2026-11-21; on the Mac again 2026-12-06: "der Ladebalken
 // springt beim langen Knopfdruck"; on the machine at every hold button,
-// 2026-12-07): the fill shares the fire's clock. A page busy between the
-// press and the first frame — here 100 ms, under HOLD_STALL_MS, so the hold
-// lives — started the CSS fill late while the timer fired on time, and the
-// bar jumped to full. Now the first frames after the block show the hold's
-// true progress: the fill's start is the press, its current time the time
-// since the press. In Chromium and Firefox.
+// 2026-12-07, and still on 2026-12-12 with the fill pinned to the press): a
+// page busy between the press and the first frame — here 100 ms, under
+// HOLD_STALL_MS, so the hold lives. The fill starts at 0 with the first frame
+// that shows it (after the block — never at the press: pinned there, it
+// appeared part-full) and runs faster by what the late start cost: from its
+// current time to full exactly at the fire (holdFill.ts). Read in the frame
+// after the fill's `ready` (its start known, the speed set). In Chromium and
+// Firefox.
 // The measurement's own setting is proven AT ITS READ (Codex R602 MT-I99): the
 // hold still running there (`button.holding`). A loaded runner can keep the
 // page past the stall limit — the hold then ends as stalled, rightly — or
@@ -246,9 +248,9 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
 // own stamp, taken after the button's handler).
 // What comes after the read — a hint, a send — excuses nothing; a hold gone
 // without that proof is red. A valid read is judged in full.
-test("mouse: the fill starts at the press — a page busy before the first frame shows the hold's true progress (F13)", async ({ page }) => {
+test("mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)", async ({ page }) => {
   type F13 = { press?: number; blockEnd?: number; since?: number; holding?: boolean; current?: number | null;
-               startOffset?: number | null; duration?: number | null;
+               startOffset?: number | null; duration?: number | null; rate?: number | null;
                hintsAtRead?: string[]; sentAtRead?: number[] };   // the end's proof, AT the read (sends: ms since the press)
   const tried: (F13 & { hintsAfter: string[]; firedAfter: number })[] = [];   // after: diagnostics only
   let f: F13;                                         // the valid read (the loop ends only with one)
@@ -279,11 +281,11 @@ test("mouse: the fill starts at the press — a page busy before the first frame
           w.__f13.blockEnd = performance.now() - press;
         });
         // read on the animations' own clock: the frame's timeline time (the
-        // rAF stamp), so a loaded runner cannot open a gap between the two
-        requestAnimationFrame(() => requestAnimationFrame(frame => {
+        // rAF stamp), so a loaded runner cannot open a gap between the two —
+        // in the frame after the fill's `ready` (the button's own fit runs
+        // first: its handler was registered before this one)
+        const read = (a: Animation | undefined) => requestAnimationFrame(frame => {
           const btn = document.querySelector<HTMLElement>("button.holding");
-          const a = btn?.getAnimations({ subtree: true })
-            .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));   // scoped: hold-fill-<hash>
           w.__f13.since = frame - press;
           w.__f13.holding = btn !== null && btn !== undefined;   // the setting, at the read itself
           w.__f13.hintsAtRead = [...w.__hints];                  // this press's hints so far (hintRecorder)
@@ -292,7 +294,14 @@ test("mouse: the fill starts at the press — a page busy before the first frame
           w.__f13.startOffset = a && a.startTime !== null ? Number(a.startTime) - press : null;
           const d = a?.effect?.getComputedTiming().duration;
           w.__f13.duration = typeof d === "number" ? d : null;
-        }));
+          w.__f13.rate = a ? a.playbackRate : null;
+        });
+        requestAnimationFrame(() => {
+          const a = document.querySelector<HTMLElement>("button.holding")?.getAnimations({ subtree: true })
+            .find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));   // scoped: hold-fill-<hash>
+          if (a) a.ready.then(() => read(a), () => read(a));
+          else read(undefined);
+        });
       }, { once: true });
     });
     await page.mouse.down();
@@ -312,11 +321,16 @@ test("mouse: the fill starts at the press — a page busy before the first frame
   expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(tried)}`).toBeGreaterThanOrEqual(100);
   expect(f.current, `the fill is running: ${JSON.stringify(tried)}`).not.toBeNull();
   expect(f.startOffset, `the fill has a start time by now: ${JSON.stringify(tried)}`).not.toBeNull();
-  expect(Math.abs(f.startOffset!), `the fill's start is the press: ${JSON.stringify(tried)}`).toBeLessThan(10);
-  // a loaded runner may read after the hold's time: the fill stands full at
-  // its end then (forwards) — the time since the press, capped at the
-  // duration (merge gate 2026-12-07 run 3 read at 587 ms: current 500)
   expect(f.duration, `the fill's duration: ${JSON.stringify(tried)}`).toBeGreaterThan(0);
-  expect(Math.abs(f.current! - Math.min(f.since!, f.duration!)), `the fill shows the time since the press, not since the first frame: ${JSON.stringify(tried)}`)
-    .toBeLessThan(10);
+  // its start is its first frame, after the block — never the press (pinned
+  // there it appeared part-full: the jump). A frame's time may be its vsync,
+  // stamped while the block still ran — hence half the block, not all of it.
+  expect(f.startOffset!, `the fill starts with its first frame, not at the press: ${JSON.stringify(tried)}`).toBeGreaterThan(50);
+  // from 0 at that start: never more than its time since the start at its speed
+  const sinceStart = f.since! - f.startOffset!;
+  expect(f.current!, `the fill starts at 0, no jump: ${JSON.stringify(tried)}`).toBeLessThanOrEqual(sinceStart * f.rate! + 2);
+  // the late start is made up in speed, and the fill is full at the fire
+  expect(f.rate!, `the fill runs faster by what the late start cost: ${JSON.stringify(tried)}`).toBeGreaterThan(1);
+  const fullAt = f.since! + (f.duration! - f.current!) / f.rate!;
+  expect(Math.abs(fullAt - HOLD_FIRE_MS), `the fill is full at the fire (${HOLD_FIRE_MS} ms after the press): ${JSON.stringify(tried)}`).toBeLessThan(10);
 });

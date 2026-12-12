@@ -7,6 +7,7 @@ import { useGateExplain } from './gateExplain';
 import { BUTTON_TYPES, HOLD_FIRE_MS, type ButtonType, type ButtonDef } from './machineControls';
 import { showBtnHint } from './btnHint';
 import { BROWSER_SCHEDULER, HoldGesture, type HoldEnd } from './holdGesture';
+import { HoldFill } from './holdFill';
 import { dispatchFromControl } from './actionTelemetry';
 import { emitTelemetry } from './ws/telemetry';
 
@@ -223,8 +224,10 @@ function onHoldPointerDown(e: PointerEvent) {
   gesture?.end("cancelled");   // never expected: a press while one is under way
   holding.value = true;
   armHoldGuards();
+  let fill: HoldFill | null = null;   // set right below: no callback runs before (timers)
   const g: HoldGesture = new HoldGesture(BROWSER_SCHEDULER, HOLD_FIRE_MS, {
     fire: () => {
+      fill?.end(props.type, 'fire');
       if (gesture !== g) return;
       gesture = null;
       holding.value = false;
@@ -240,6 +243,7 @@ function onHoldPointerDown(e: PointerEvent) {
       dispatchFromControl(e, () => callClickHandler(e));
     },
     ended: (why, heldMs, gapMs) => {
+      fill?.end(props.type, why);
       if (gesture === g) {
         gesture = null;
         holding.value = false;
@@ -261,26 +265,11 @@ function onHoldPointerDown(e: PointerEvent) {
     },
   });
   gesture = g;
-  void nextTick(() => alignHoldFill(g));
-}
-
-/** F13 (machine day 2026-11-21, again on the Mac 2026-12-06: "der Ladebalken
- *  springt beim langen Knopfdruck"): the fill and the fire share ONE clock.
- *  The fill's CSS animation starts with the first frame that styles
- *  `.holding`, the fire's timer at the press — a page busy between the two
- *  (up to HOLD_STALL_MS, a longer gap ends the hold) started the bar late and
- *  the fire cut it short. Its start time is set to the gesture's own start
- *  (the document timeline shares `performance.now()`'s origin), right after
- *  the render that added the class: the first frame shows the hold's true
- *  progress and the bar is full at the fire. Visual only — the timer stays
- *  the source of truth; no animation (reduced motion) = nothing to align. */
-function alignHoldFill(g: HoldGesture) {
-  if (gesture !== g) return;
-  const el = btnRef.value?.$el as HTMLElement | undefined;
-  // Btn.vue's style is scoped: the keyframes are `hold-fill-<scope hash>`
-  const fill = el?.getAnimations?.({ subtree: true })
-    .find(a => (a as CSSAnimation).animationName?.startsWith("hold-fill"));
-  if (fill) fill.startTime = g.startedAt;
+  fill = new HoldFill(g.startedAt, HOLD_FIRE_MS);
+  const f = fill;
+  // after the render that styles `.holding` (holdFill.ts: the fill starts with
+  // its first frame and is full at the fire — F13)
+  void nextTick(() => { if (gesture === g) f.attach(btnRef.value?.$el as Element | undefined); });
 }
 
 // A hold is bound to its target and its gate for its whole duration: the

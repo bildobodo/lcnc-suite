@@ -111,6 +111,43 @@ test("a refused hold reports its own gap for a stall, none for an early release"
   expect(((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string }[] }).cmds?.filter(c => c.cmd === "unhome_all")).toHaveLength(0);
 });
 
+// F13: every hold with a fill reports once at its end (`browser.hold.fill`):
+// the fill's start after the press, the rate it ran at and the page's frames
+// during the hold — the machine's proof that the fill starts with its first
+// frame and is full at the fire (holdFill.ts).
+test("a hold reports its fill once: its start, its rate and the page's frames (F13)", async ({ page }) => {
+  const { events } = await capture(page);
+  await open(page);
+  await ctl({ op: "status_delta", data: { active_file: "/A.ngc", homed: [1, 1, 1], permissions: PERMS_ALL } });
+  const btn = page.getByRole("button", { name: "Unhome All", exact: true });
+  await expect(btn).toBeEnabled();
+  const box = (await btn.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const unhomes = async () => ((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string }[] }).cmds
+    ?.filter(c => c.cmd === "unhome_all").length ?? 0;
+  // a tap: the fill ends with the release
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(() => events.filter(e => e.kind === "hold.fill").length, { timeout: 10000 }).toBe(1);
+  // a whole hold: the fill ends at the fire
+  await page.mouse.down();
+  await expect.poll(unhomes, { timeout: 10000 }).toBe(1);
+  await page.mouse.up();
+  await expect.poll(() => events.filter(e => e.kind === "hold.fill").length, { timeout: 10000 }).toBe(2);
+  const [tap, held] = events.filter(e => e.kind === "hold.fill");
+  expect(tap).toMatchObject({ type: "unhome", end: "released" });
+  expect(held).toMatchObject({ type: "unhome", end: "fire" });
+  // a smooth page: the fill starts within a few frames of the press (a frame's
+  // time may be its vsync, before the press was handled), at about its own speed
+  expect(held!.first_ms).toBeGreaterThan(-20);
+  expect(held!.first_ms).toBeLessThan(100);
+  expect(held!.rate).toBeGreaterThan(0.8);
+  expect(held!.rate).toBeLessThan(1.5);
+  expect(held!.frames).toBeGreaterThanOrEqual(5);
+  expect(held!.max_gap_ms).toBeLessThan(150);
+  expect(typeof held!.t).toBe("number");
+});
+
 test("a batch the transport lost is counted and reported in front of the next one", async ({ page }) => {
   const { events, failed } = await capture(page, 1);
   await open(page);
