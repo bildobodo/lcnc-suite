@@ -280,7 +280,7 @@
 
   /* Animation timing */
   --flash-duration: 0.6s;  /* hard on/off (E-Stop) — step-start, ~100 flashes/min */
-  --pulse-duration: 1.5s;  /* gentle pulse (idle, unhomed) — ease-in-out */
+  --pulse-duration: 1.5s;  /* gentle pulse (unhomed, a warning; never idle) — ease-in-out */
 
   /* Spacing scale */
   --gap-micro:    2px;   /* ultra-tight: HUD columns, chip internals, dense grids */

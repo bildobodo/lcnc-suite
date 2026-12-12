@@ -425,7 +425,7 @@ const bannerFlashMode = computed<'none' | 'pulse' | 'flash'>(() => {
   // Idle is the resting state: a calm static fill, never a pulse (operator
   // 2026-12-12). Even a compositor-only pulse makes the browser and X draw
   // 60 frames a second: on the machine's N100, idle with the pulse against
-  // the machine off without it, ≈ 35 % of a core (renderer 17 → 7 %, GPU
+  // the machine off without it, ≈ 30 % of a core (renderer 17 → 7 %, GPU
   // 15 → 1 %, X 5 → 0 %).
   if (s === 'unhomed' || s === 'toolchange') return 'pulse';
   return 'none';

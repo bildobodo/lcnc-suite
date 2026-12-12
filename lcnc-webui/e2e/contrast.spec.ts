@@ -325,8 +325,9 @@ for (const pass of PASSES) {
 
     const report = hits.map(h => `${h.ratio} < ${h.min}  ${h.where}  "${h.text}"  ${h.fg} on ${h.bg}`);
     expect(checked, "the scan saw the surfaces it guards").toBeGreaterThan(300);
-    // the banner pulses at idle, unhomed and during a re-parse (F16: on its
-    // ::before layer) — its texts were measured against both poles
+    // the banner pulses unhomed and during a re-parse — idle is a calm fill
+    // since 2026-12-12, so the preview-refresh take is the pulse here (F16: on
+    // its ::before layer) — its texts were measured against both poles
     expect(pulsed, "texts on the pulsing banner measured against both poles").toBeGreaterThan(0);
     expect(report, `${pass}: ${report.length} texts below 4.5 : 1\n${report.join("\n")}`).toEqual([]);
   });

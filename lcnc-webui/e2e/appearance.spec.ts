@@ -10,7 +10,7 @@ import { ctl, MOCK } from "./ctl";
 //     50 %, text included;
 //   - nothing animates at rest (operator 2026-12-12): idle is a calm fill,
 //     unread messages a static tint — on the machine's N100 the two pulses
-//     cost ≈ 35 % and ≈ 9 % of a core;
+//     cost ≈ 30 % and ≈ 9 % of a core;
 //   - prefers-reduced-motion stops every pulse and flash; the state stays
 //     as a static fill;
 //   - every flash runs on ONE clock: the E-Stop Reset and the banner flash
@@ -142,6 +142,7 @@ test("at rest nothing animates: idle is a calm fill and an unread message a stat
   await ready(page);
   const msgs = page.getByTitle(/^Messages \(1\)$/);
   await expect(msgs).toBeVisible();
+  await expect(msgs, "an unread message marks the button").toHaveClass(/\bwarning\b/);
   const panel = await panelBg(page);
   const s = await sampleBanner(page, 4);
   expect(s.map(x => x.animation), "idle: no pulse").toEqual(["none", "none", "none", "none"]);
