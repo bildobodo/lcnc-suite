@@ -9,17 +9,20 @@
  * (its start time = the frame that shows it; on Chromium the compositor's)
  * and, once that start is known (`ready`), the fill runs faster by what a
  * late first frame cost — from its current time to full in the time left to
- * the fire. 2026-12-07 pinned the fill to the press instead (`startTime` =
+ * the fire. 2026-12-06 pinned the fill to the press instead (`startTime` =
  * the press): a late first frame then showed the hold's true progress, the
  * bar appeared part-full — the jump the operator still saw on 12.12.
  *
- * A start at or within a frame of the fire shows the bar full. No animation
- * (reduced motion) = nothing to fit and nothing to report.
+ * A start at or within a frame of the fire shows the bar full. The fill is a
+ * progress indicator and runs under reduced motion too; a button without a
+ * fill animation (none found after the render) has nothing to fit or report.
  *
  * Every hold with a fill reports once at its end, `browser.hold.fill`: the
- * fill's start after the press (`first_ms`), the rate it ran at, and the
- * page's frames during the hold (`frames`, `max_gap_ms` — the longest frame
- * interval, the press to the first frame included) — the machine's proof.
+ * fill's start after the press (`first_ms`), what the fit did (`fit`), the
+ * rate it set, and the page's animation frames during the hold (`frames`,
+ * `max_gap_ms` — requestAnimationFrame on the main thread, the press to the
+ * first and the last to the end included; a compositor or raster delay need
+ * not show there) — the machine's proof.
  */
 import { emitTelemetry } from './ws/telemetry';
 
@@ -37,12 +40,18 @@ export function holdFillRate(durationMs: number, currentMs: number, nowMs: numbe
   return todo / left;
 }
 
+/** What the fit did: `rate` set, shown `full` (no time left), the start or
+ *  duration `unread` when the fill was ready, or `none` (the hold ended
+ *  before the fill's start was known). */
+export type HoldFillFit = 'rate' | 'full' | 'unread' | 'none';
+
 /** One hold's fill: fitted once its start is known, reported at the hold's end. */
 export class HoldFill {
   private readonly pressAt: number;
   private readonly fireAt: number;
   private anim: Animation | null = null;
   private live = true;
+  private fitResult: HoldFillFit = 'none';
   private firstMs: number | null = null;
   private rate: number | null = null;
   private frames = 0;
@@ -62,10 +71,14 @@ export class HoldFill {
   private readonly tick = (t: number): void => {
     if (!this.live) return;
     this.frames++;
-    this.maxGapMs = Math.max(this.maxGapMs, t - this.lastFrame);
-    this.lastFrame = Math.max(this.lastFrame, t);
+    this.gap(t);
     this.raf = requestAnimationFrame(this.tick);
   };
+
+  private gap(t: number): void {
+    this.maxGapMs = Math.max(this.maxGapMs, t - this.lastFrame);
+    this.lastFrame = Math.max(this.lastFrame, t);
+  }
 
   /** After the render that styled the button `.holding`: find the fill and
    *  fit it once the browser has started it. */
@@ -75,6 +88,12 @@ export class HoldFill {
     const fill = el.getAnimations?.({ subtree: true })
       .find(a => (a as CSSAnimation).animationName?.startsWith('hold-fill'));
     if (!fill) return;
+    // a press while a hold still ran keeps the class, and with it the old
+    // fill: start it again from empty, at its own speed
+    if (!fill.pending && Number(fill.currentTime ?? 0) > 0) {
+      fill.playbackRate = 1;
+      fill.currentTime = 0;
+    }
     this.anim = fill;
     fill.ready.then(() => this.fit(fill), () => { /* the hold ended first */ });
   }
@@ -85,12 +104,20 @@ export class HoldFill {
     const start = fill.startTime;
     const current = fill.currentTime;
     const duration = fill.effect?.getComputedTiming().duration;
-    if (start === null || current === null || typeof duration !== 'number' || !Number.isFinite(now)) return;
+    if (start === null || current === null || typeof duration !== 'number' || !Number.isFinite(now)) {
+      this.fitResult = 'unread';
+      return;
+    }
     this.firstMs = Number(start) - this.pressAt;
     const rate = holdFillRate(duration, Number(current), now, this.fireAt);
     this.rate = rate;
-    if (rate === null) fill.finish();
-    else fill.playbackRate = rate;   // keeps the current time: no jump, only the speed
+    if (rate === null) {
+      this.fitResult = 'full';
+      fill.finish();
+    } else {
+      this.fitResult = 'rate';
+      fill.playbackRate = rate;   // keeps the current time: no jump, only the speed
+    }
   }
 
   /** The hold's one end: stop counting, report what the fill did. */
@@ -98,9 +125,10 @@ export class HoldFill {
     if (!this.live) return;
     this.live = false;
     cancelAnimationFrame(this.raf);
-    if (this.anim === null) return;   // no fill (reduced motion): nothing to report
+    this.gap(performance.now());
+    if (this.anim === null) return;   // no fill animation: nothing to report
     emitTelemetry('hold.fill', {
-      type, end,
+      type, end, fit: this.fitResult,
       first_ms: this.firstMs === null ? null : Math.round(this.firstMs * 10) / 10,
       rate: this.rate === null ? null : Math.round(this.rate * 1000) / 1000,
       frames: this.frames,

@@ -251,6 +251,8 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
 test("mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)", async ({ page }) => {
   type F13 = { press?: number; blockEnd?: number; since?: number; holding?: boolean; current?: number | null;
                startOffset?: number | null; duration?: number | null; rate?: number | null;
+               firstStart?: number | null; firstCurrent?: number | null;   // at the fill's ready, BEFORE the fit
+               fitCurrent?: number | null; fitTimeline?: number | null; firstTimeline?: number | null;   // the same timeline point, AFTER the fit
                hintsAtRead?: string[]; sentAtRead?: number[] };   // the end's proof, AT the read (sends: ms since the press)
   const tried: (F13 & { hintsAfter: string[]; firedAfter: number })[] = [];   // after: diagnostics only
   let f: F13;                                         // the valid read (the loop ends only with one)
@@ -258,7 +260,7 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
     await open(page);
     await record(page);
     await page.evaluate(() => {
-      const w = window as unknown as { __f13: F13; __f13Sends: number[]; __f13Spy?: boolean; __hints: string[] };
+      const w = window as unknown as { __f13: F13; __f13Sends: number[]; __f13Spy?: boolean; __f13RateSpy?: boolean; __hints: string[] };
       w.__f13 = {};
       w.__f13Sends = [];
       // this page's own record of the fire: `unhome_all` handed to the socket
@@ -271,6 +273,37 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
           if (msg && msg.type === "send" && msg.cmd === "unhome_all") w.__f13Sends.push(performance.now());
           return real.call(this, m, t as StructuredSerializeOptions | undefined);
         } as typeof Worker.prototype.postMessage;
+      }
+      // the fill as the browser started it, before the button touches it
+      // (Codex R635 MT-I106): the button finds its fill with getAnimations —
+      // a hook on it registers this page's `ready` reaction FIRST (before the
+      // button's fit), takes the start and the position there, and checks the
+      // position again after the fit at the same timeline point (a microtask
+      // queued then runs after every reaction already queued): the fit may
+      // change the speed, never the position
+      if (!w.__f13RateSpy) {
+        w.__f13RateSpy = true;
+        const seen = new WeakSet<Animation>();
+        const real = Element.prototype.getAnimations;
+        Element.prototype.getAnimations = function (this: Element, o?: GetAnimationsOptions) {
+          const list = real.call(this, o);
+          for (const a of list) {
+            if (seen.has(a) || !(a as CSSAnimation).animationName?.startsWith("hold-fill")) continue;
+            seen.add(a);
+            const f13 = w.__f13;
+            a.ready.then(() => {
+              if (f13.press === undefined) return;
+              f13.firstStart = a.startTime !== null ? Number(a.startTime) - f13.press : null;
+              f13.firstCurrent = a.currentTime !== null ? Number(a.currentTime) : null;
+              f13.firstTimeline = Number(document.timeline.currentTime);
+              queueMicrotask(() => {
+                f13.fitCurrent = a.currentTime !== null ? Number(a.currentTime) : null;
+                f13.fitTimeline = Number(document.timeline.currentTime);
+              });
+            }, () => { /* the hold ended first */ });
+          }
+          return list;
+        };
       }
       window.addEventListener("pointerdown", () => {
         const press = performance.now();             // after the button's own handler (bubble, on the window)
@@ -320,15 +353,19 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
   console.log(`hold-stall-mouse F13: ${JSON.stringify(tried)}`);
   expect(f.blockEnd, `the block ran before the first frame: ${JSON.stringify(tried)}`).toBeGreaterThanOrEqual(100);
   expect(f.current, `the fill is running: ${JSON.stringify(tried)}`).not.toBeNull();
-  expect(f.startOffset, `the fill has a start time by now: ${JSON.stringify(tried)}`).not.toBeNull();
   expect(f.duration, `the fill's duration: ${JSON.stringify(tried)}`).toBeGreaterThan(0);
-  // its start is its first frame, after the block — never the press (pinned
-  // there it appeared part-full: the jump). A frame's time may be its vsync,
-  // stamped while the block still ran — hence half the block, not all of it.
-  expect(f.startOffset!, `the fill starts with its first frame, not at the press: ${JSON.stringify(tried)}`).toBeGreaterThan(50);
-  // from 0 at that start: never more than its time since the start at its speed
-  const sinceStart = f.since! - f.startOffset!;
-  expect(f.current!, `the fill starts at 0, no jump: ${JSON.stringify(tried)}`).toBeLessThanOrEqual(sinceStart * f.rate! + 2);
+  expect(f.firstStart, `the fill's start as the browser set it: ${JSON.stringify(tried)}`).not.toBeUndefined();
+  expect(f.firstStart, `the fill's start as the browser set it: ${JSON.stringify(tried)}`).not.toBeNull();
+  // the browser's own start is the first frame, after the block — never the
+  // press (pinned there it appeared part-full: the jump). A frame's time may
+  // be its vsync, stamped up to a frame before the block ended.
+  expect(f.firstStart!, `the fill starts with its first frame, not at the press: ${JSON.stringify(tried)}`)
+    .toBeGreaterThanOrEqual(f.blockEnd! - 20);
+  // the fit changes the speed, never the position: the same timeline point,
+  // the same current time before and after it (a forward step of the fill
+  // there is the jump, Codex's +40 ms probe)
+  expect(f.fitTimeline, `read at one timeline point: ${JSON.stringify(tried)}`).toBe(f.firstTimeline);
+  expect(Math.abs(f.fitCurrent! - f.firstCurrent!), `the fit keeps the fill's position: ${JSON.stringify(tried)}`).toBeLessThan(0.5);
   // the late start is made up in speed, and the fill is full at the fire
   expect(f.rate!, `the fill runs faster by what the late start cost: ${JSON.stringify(tried)}`).toBeGreaterThan(1);
   const fullAt = f.since! + (f.duration! - f.current!) / f.rate!;

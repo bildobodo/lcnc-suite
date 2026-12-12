@@ -58,7 +58,7 @@ export class HoldGesture {
   private readonly s: HoldScheduler;
   private readonly cb: HoldCallbacks;
   private readonly stallMs: number;
-  /** The press, on the page's clock (`performance.now()`) — the fill's start too (MachineBtn, F13). */
+  /** The press, on the page's clock (`performance.now()`) — the fire is due at it + the hold; the fill (holdFill.ts, F13) aims at that time. */
   readonly startedAt: number;
   private lastSeen: number;
 

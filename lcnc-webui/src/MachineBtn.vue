@@ -227,23 +227,26 @@ function onHoldPointerDown(e: PointerEvent) {
   let fill: HoldFill | null = null;   // set right below: no callback runs before (timers)
   const g: HoldGesture = new HoldGesture(BROWSER_SCHEDULER, HOLD_FIRE_MS, {
     fire: () => {
-      fill?.end(props.type, 'fire');
-      if (gesture !== g) return;
-      gesture = null;
-      holding.value = false;
-      disarmHoldGuards();
-      // Gate may have closed mid-hold (disarm, probe started) — re-check.
-      if (isDisabled.value) {
-        showHint(disabledReason.value ? `Unavailable — ${disabledReason.value}` : 'Unavailable now');
-        console.warn(`[hold] ${props.type} not fired: gate '${def.value.gate}' closed during the hold`);
-        return;
+      // the fill's report after the action: telemetry never stands before a fire
+      try {
+        if (gesture !== g) return;
+        gesture = null;
+        holding.value = false;
+        disarmHoldGuards();
+        // Gate may have closed mid-hold (disarm, probe started) — re-check.
+        if (isDisabled.value) {
+          showHint(disabledReason.value ? `Unavailable — ${disabledReason.value}` : 'Unavailable now');
+          console.warn(`[hold] ${props.type} not fired: gate '${def.value.gate}' closed during the hold`);
+          return;
+        }
+        if (busyWillDrop()) showHint('Busy — try again');
+        // the hold's fire with its own pointerdown (actionTelemetry's binding)
+        dispatchFromControl(e, () => callClickHandler(e));
+      } finally {
+        fill?.end(props.type, 'fire');
       }
-      if (busyWillDrop()) showHint('Busy — try again');
-      // the hold's fire with its own pointerdown (actionTelemetry's binding)
-      dispatchFromControl(e, () => callClickHandler(e));
     },
     ended: (why, heldMs, gapMs) => {
-      fill?.end(props.type, why);
       if (gesture === g) {
         gesture = null;
         holding.value = false;
@@ -262,6 +265,7 @@ function onHoldPointerDown(e: PointerEvent) {
         t: Math.round((performance.timeOrigin + performance.now()) * 10) / 10,
         ...(gapMs !== undefined ? { gap_ms: Math.round(gapMs) } : {}),
       });
+      fill?.end(props.type, why);
     },
   });
   gesture = g;

@@ -147,15 +147,21 @@ capture came before the window's end).
   only (`holdGesture.ts`); every other end has no `gap_ms` (never derived
   from `held_ms`). One end per gesture: a release or cancel after it reports
   nothing.
-- **`browser.hold.fill {type, end, first_ms, rate, frames, max_gap_ms, t}`**
-  (`holdFill.ts`, F13 2026-12-12): every hold with a fill (none under reduced
-  motion), once at its end — `end` the gesture's end (`fire`, or the
-  refusal's `why`); `first_ms` the fill's start after the press (its first
-  frame; `null` when the hold ended before the start was known); `rate` the
-  speed that makes it full at the fire (`null`: shown full, no time left, or
-  not fitted); `frames` / `max_gap_ms` the page's frames during the hold and
-  the longest interval, the press to the first frame included. The proof on
-  the machine that the fill starts at its first frame and ends at the fire.
+- **`browser.hold.fill {type, end, fit, first_ms, rate, frames, max_gap_ms, t}`**
+  (`holdFill.ts`, F13 2026-12-12): every hold whose button has a fill
+  animation, once at its end, after the action — `end` the gesture's end
+  (`fire`: the hold's time ran out — the action follows unless the gate
+  closed meanwhile; else the refusal's `why`); `fit` what the fit did: `rate` (set),
+  `full` (no time left: shown full), `unread` (the start or the duration not
+  readable at `ready`), `none` (the hold ended before the fill's start was
+  known); `first_ms` the fill's start after the press as the browser set it
+  (its first frame; `null` unless fitted); `rate` the speed that makes it full
+  at the fire (only with `fit: rate`); `frames` / `max_gap_ms` the page's
+  requestAnimationFrame callbacks during the hold and their longest interval,
+  the press to the first and the last to the end included — main-thread
+  frames: a raster or compositor delay need not show there, `first_ms` does.
+  The proof on the machine that the fill starts at its first frame and ends
+  at the fire.
 - **`browser.telemetry.dropped {events, batches, why, since_ms}`**
   (`ws/telemetry.ts`): the transport stays best effort, but a loss is
   counted — a queue overflow, a refused POST (network, the keepalive quota),
