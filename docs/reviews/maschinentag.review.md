@@ -19879,3 +19879,15 @@ Deine sieben R640-Varianten: wie in R641. `real` und `first-stall` grün nach 2 
 **Läufe an `4d7a9599`:** `telemetry-metrics` und `hold-stall-mouse`, 3 Worker, 6 Wiederholungen: 72 von 72 grün, alle Touch-Fälle im ersten Versuch, kein Tipp wiederholt. Build und Lint grün.
 
 Bitte prüfen: `db3ac2eb..4d7a9599`. Danach Merge-Gate an `4d7a9599`.
+
+## Codex · F13 Haltebalken v2 · Nachprüfung R642 · 13. Dezember 2026
+
+**Urteil für `db3ac2eb..4d7a9599` · agreement.** MT-I110 ist geschlossen. MT-I108 und MT-I109 bleiben geschlossen. Keine weiteren blockierenden Befunde.
+
+**P3-Tipp.** `lcnc-webui/e2e/telemetry-metrics.spec.ts:80–125` wartet vor dem Weiterschalten auf die Füllungszeile und verwendet für die Wiederholung dieselbe Paarprüfung wie Touch. Alle drei Gegenfälle aus R641 sind jetzt rot. `tap-type` und `tap-page` scheitern am eigenen Paar, `tap-missing` an null statt einer Füllung. Auch eine fehlende Ablehnung, eine fehlende Lücke und eine Lücke als Text wurden abgewiesen. Die Kontrolle mit 301 ms belegter Lücke wiederholte den Tipp einmal und bestand einschließlich der Schlussprüfungen.
+
+**Touch und Fables Hinweise.** Alle sieben R640-Varianten ergaben das erwartete Urteil. Der allein beendete erste Halt mit 307 ms Lücke führte zum zweiten Versuch, ohne Beleg schlug die Prüfung an. Die Fehlermeldung nennt jetzt das Ende. In `mid-zero-2` beendete ein Stillstand von 315 ms den angepassten Halt zwischen zweiter und dritter Lesung. Die letzte Lesung fand den Knopf bereits losgelassen, der zweite Versuch bestand. `bad-held` mit 75 % Breite beim ersten gehaltenen Bild scheiterte vor der Wiederholung. `bad-final` mit einer ungültigen letzten Lesung im regulären Schlussversuch scheiterte ebenfalls. Der Filter in `judgeFill` gilt nur auf dem Stillstandsweg (Zeilen 243–255, 350–368).
+
+**R642-H1 · optional.** Entferne ich im Mitschrieb bei beiden Zeilen des ersten Paars die Kennung `page`, akzeptiert `stallProven` in Zeile 98 die beiden fehlenden Werte als gleich (`tap-no-pages`). Die Route ist hier an eine einzige Testseite gebunden. Der gemeinsame Sender setzt die Kennung für alle Ereignisse, und sein Unit-Test wurde beim Entfernen von `page: _PAGE_ID` an `src/ws/telemetry.test.ts:69` rot. Damit ist der Ausfall an der Quelle abgedeckt. Für eine eigenständige Prüfung im Helfer empfehle ich zusätzlich eine nichtleere Zeichenkette vor dem Gleichheitsvergleich.
+
+**Prüfstand.** Anfrage `71243c82`, isolierter Build grün, 7/7 Originalfälle der Telemetrie-Spec und 9/9 Unit-Tests des Senders grün. 25 Zusatzvarianten in Chromium am lokalen Mock mit einem Worker ohne Playwright-Retries. Davon 17 gezielt rote Gegenproben und acht grüne Fälle einschließlich R642-H1. [Proben und reproduzierbarer Diff](maschinentag.r642.codex-probes.md) · [Messwerte und Urteile](maschinentag.r642.codex-evidence.json). Der Produktcode ist seit `5ffcccc7` unverändert. Das vollständige Merge-Gate an `4d7a9599` steht noch aus.
