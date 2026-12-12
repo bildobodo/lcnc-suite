@@ -11,6 +11,7 @@ import { test, expect, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
 import { enterTouch } from "./touchMode";
 import { HOLD_FIRE_MS } from "../src/machineControls";
+import { HOLD_STALL_MS } from "../src/holdGesture";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -192,6 +193,7 @@ test.describe("touch", () => {
       let r!: Probe;
       let first!: Ev, second!: Ev;
       for (let attempt = 1; ; attempt++) {
+        const refusedBefore = events.filter(e => e.kind === "hold.refused").length;
         // the second press: its fill's state before the button's handler
         // (capture); after the handler and its render, block `delay` ms before
         // its first frame, then read the held button's fill in three frames
@@ -247,14 +249,24 @@ test.describe("touch", () => {
         await expect.poll(() => events.filter(e => e.kind === "hold.fill").length, { timeout: 10000 }).toBe(2 * attempt);
         [first, second] = events.filter(e => e.kind === "hold.fill").slice(-2) as [Ev, Ev];
         await expect(btn).not.toHaveClass(/holding/);
+        // a page delayed past the stall limit ends a hold as stalled — the
+        // product's answer (its own refusal names the gap), not a sample of
+        // these cases (mg-f13-1: 476 ms under the full gate's load): try again.
+        // A stalled end without that proof stays a failure below
+        let pageStalled = false;
+        if ([first, second].some(e => e.end === "stalled")) {
+          const proof = () => events.filter(e => e.kind === "hold.refused").slice(refusedBefore)
+            .some(e => e.why === "stalled" && Number(e.gap_ms) >= HOLD_STALL_MS);
+          pageStalled = await expect.poll(proof, { timeout: 10000 }).toBe(true).then(() => true, () => false);
+        }
         // the early case needs the first fill's start still pending at the
         // second press (a frame between the contacts may have started it)
-        const proven = !early || (r.pre?.pending === true && first.fit === "none");
+        const proven = !pageStalled && (!early || (r.pre?.pending === true && first.fit === "none"));
         if (proven) {
           test.info().annotations.push({ type: "tries", description: String(attempt) });
           break;
         }
-        expect(attempt, `the first fill pending at the second press within 4 tries: ${JSON.stringify({ r, first })}`).toBeLessThan(4);
+        expect(attempt, `within 4 tries: the first fill pending at the second press, no page stall: ${JSON.stringify({ r, first, second })}`).toBeLessThan(4);
       }
       const ctx = JSON.stringify({ r, first, second });
       expect(r.pre, `the second press found the first hold's fill: ${ctx}`).not.toBeNull();
