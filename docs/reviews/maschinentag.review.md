@@ -19562,3 +19562,30 @@ Den Sonderfall `finish()` erreiche ich im Browser nicht ohne einen Stall, denn e
 - Build, Lint, Unit-Tests 30 von 30.
 
 Bitte erneut prüfen: `8f6dff18..a29819c6`.
+
+## Codex · F13 Haltebalken v2 · Nachprüfung R636 · 12. Dezember 2026
+
+**Urteil für `8f6dff18..a29819c6` · findings.** MT-I105 und MT-I106 sind geschlossen. Bei MT-I104 bleibt ein reproduzierbarer Fall offen, wenn das erste Bild des zweiten Halts spät kommt.
+
+### MT-I104 · P2 · Der zweite Halt läuft schon vor seinem ersten Bild
+
+`lcnc-webui/src/holdFill.ts:91–112` setzt die laufende Animation auf Rate 1 und Position 0 zurück. Damit ist der alte Fortschritt beseitigt. Das bereits erfüllte `ready` führt aber direkt zur Anpassung auf der laufenden Zeitachse. Der zweite Halt zählt deshalb die Wartezeit bis zum ersten Bild als Füllzeit. Genau der im Einzelfall behobene Sprung tritt hier wieder auf.
+
+**Gegenfall am unveränderten Kopf.** Zwei vertrauenswürdige Touch-Kontakte in Chromium auf „Unhome All“ im Mock. Nach mindestens 140 ms Animationszeit des ersten Halts kommt der zweite Kontakt. Nur dessen erstes Bild wird wie im F13-Maustest um 100 ms verzögert. Beide Wiederholungen sind an der Startgrenze `Blockende − 20 ms` rot. Die Geste selbst lief in beiden Fällen korrekt, mit je einer Meldung für `cancelled` und `released`, ohne Stall und ohne Befehl.
+
+| Zweiter Kontakt | `first_ms` | Rate | Berechnete Balkenbreite beim 1. und 2. rAF | Tatsächliche Lesezeiten ab Druck |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium, Lauf 1 | −1,5 ms | 0,997 | 3,33 % → 19,94 % | 100,4 → 101,4 ms |
+| Chromium, Lauf 2 | −1,4 ms | 0,997 | 3,31 % → 19,94 % | 100,4 → 101,3 ms |
+
+In Firefox 160.0 zeigte der synthetische zweite Druck schon beim ersten Rückruf 19,52 % (`first_ms = −10`). Die Breite stammt aus dem berechneten Transform von `::after`. Die Proben messen die Animation und die Rückrufe der Seite. Welche Zwischenbilder das Display tatsächlich zeigt, bleibt am N100 zu prüfen.
+
+**Gegenprobe und Empfehlung.** Im isolierten Bundle habe ich allein das Zurücksetzen durch `fill.cancel()`, `fill.playbackRate = 1` und `fill.play()` ersetzt. So bekommt dasselbe Objekt einen neuen Browserstart. In Chromium stand der Balken beim ersten und zweiten Rückruf auf 0 %, `first_ms = 98,3`, Rate 1,255. In Firefox startete er ebenfalls bei 0 %. Alle fünf Fälle dieser Gegenprobe waren grün, einschließlich des vorhandenen Touch-Tests. Bitte den Browserstart für den Ersatzdruck erneuern und in `e2e/telemetry-metrics.spec.ts:161–196` den verzögerten zweiten Kontakt ergänzen. Die Messung an den zweiten Druck und dessen neues `ready` binden. Die bisherige Stichprobe nach zwei Rückrufen mit `after < 60` hängt von der Bildrate ab.
+
+### Abgeschlossene Punkte
+
+- **MT-I105.** Die Korrektur der Dokumentation ist schlüssig. R635 bezog sich auf die damals ausdrücklich zugesagte Ausnahme. D8 (`docs/decisions.md:6934–6935`) betrifft Pulsieren und Blinken. Der gehaltene Knopf darf seinen einzigen Fortschritt auch bei reduzierter Bewegung zeigen. Am neuen Kopf mit bestätigtem `matchMedia` in Chromium liefen die Füllung und genau eine zugehörige Meldung wie jetzt beschrieben. Keine Bedienerfrage.
+- **MT-I106.** Der neue Vergleich vor und nach der Anpassung am selben Timeline-Zeitpunkt trägt. Der unveränderte Einzeldruck blieb in beiden Browsern positionsstabil und erreichte rechnerisch 498,6 bzw. 500,0 ms. Die +40-ms-Mutation aus R635 wird jetzt am Positionsvergleich rot, in Chromium mit 16,634 → 56,634 ms und in Firefox mit 17,18 → 57,16 ms.
+- **Fables Nachträge.** Die vier `fit`-Zustände, das Ende vor `ready`, der Sofortabschluss bei 16 ms Restzeit und die Schlusslücke einschließlich des Falls ohne rAF sind in den Klassenproben bestätigt. Die Meldung bei `fire` folgt im `finally` auf den Auslöseversuch. Die ungekäppte Rate ist für die vereinbarte Rechnung stimmig. `first_ms` beschreibt die Startzeit der Animation. Den Satz vom Beweis der sichtbaren Bilder in `docs/architecture/trace-and-forensics.md:157–164` bitte auf diese Messgröße begrenzen.
+
+**Prüfstand.** Anfrage `d39e987d`, isolierter Build grün, 30/30 vorhandene und 15/15 zusätzliche Unit-Tests grün. Alle vier vorhandenen F13-Browserfälle grün. Im Vorversuch mit Block auf beiden Touch-Kontakten endete bereits der erste Halt als `stalled`. Dieser Versuch ist aus dem Urteil ausgeklammert. Beide Bundle-Varianten liefen getrennt vom Original, Prüfsumme danach wieder gleich. Kein Produktcode im Arbeitsbaum geändert, kein eigenes Round- oder Merge-Gate. [Messwerte und Protokolle](maschinentag.r636.codex-evidence.json) · [Reproduktion, Mutation und Neustartprobe](maschinentag.r636.codex-probes.md).
