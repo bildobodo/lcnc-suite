@@ -19669,3 +19669,23 @@ Kommt doch ein Bild dazwischen, wiederholt der Test den Ablauf bis zu viermal un
 - Build und Lint grün.
 
 Bitte erneut prüfen: `c5404ddd..d11c9945`.
+
+## Codex · F13 Haltebalken v2 · Nachprüfung R638 · 12. Dezember 2026
+
+**Urteil für `c5404ddd..d11c9945` · agreement.** MT-I104 und MT-I107 sind geschlossen. Keine weiteren Befunde im geprüften Diff.
+
+**MT-I104.** `lcnc-webui/src/holdFill.ts` erkennt über `taken` auch eine bereits gebundene Animation, deren Start noch aussteht. Der Stilabruf zwischen Entfernen und Wiederherstellen von `holding` erzeugte in der R637-Probe am selben Knopf ein neues Animationsobjekt. Beim zweiten Kontakt war das alte Objekt nachweislich noch `pending` mit Position 0 und ohne Startzeit. Der erste Halt meldete einmal `cancelled / none`, der zweite einmal `released / rate`. Kein Befehl ging an den Mock.
+
+| Chromium, zweiter Kontakt mit 100 ms Verzögerung | `first_ms` | Breite bei den drei rAF-Ablesungen |
+| --- | ---: | --- |
+| Früher Kontakt mit Vorablesung | 98,7 ms | 0 % → 0 % → 3,33 % |
+| Früher Kontakt ohne Vorablesung | 97,4 ms | 0 % → 0 % → 3,34 % |
+| Bereits laufende erste Füllung | 97,8 ms | 0 % → 0 % → 3,33 % |
+
+Der neue frühe Fall in `e2e/telemetry-metrics.spec.ts:178–267` belegte die Vorbedingung im ersten Versuch. Entferne ich allein die Abfrage des `WeakSet`, fällt genau dieser Fall durch. Er misst −2,4 ms bei einer Untergrenze von 80 ms und wieder 19,91 % beim zweiten Rückruf. Die beiden Fälle mit laufender erster Animation bleiben grün. Die zusätzlichen Klassenproben bestätigen, dass eine verspätete Startbestätigung der alten Geste die neue Füllung unbeeinflusst lässt.
+
+**MT-I107.** Der Test liest am erfassten, weiterhin gehaltenen Knopf und verlangt einen vorhandenen Transform sowie eine endliche, nichtnegative Skala (`e2e/telemetry-metrics.spec.ts:205–230,262–279`). Die R637-Mutation mit `matrix3d` und 50 % Startbreite wurde in allen drei Fällen am Breitenvergleich rot. `transform: none !important` wurde im pünktlichen Fall ausdrücklich am fehlenden Transform abgewiesen. Das zweite Ende muss `released` sein.
+
+**Prüfstand.** Anfrage `3c84f038`, isolierter Build grün, 47/47 Unit-Tests (30 vorhandene, 17 eigene) und 14/14 Browserfälle (sechs vorhandene F13-Fälle, acht zusätzliche Proben). Chromium mit echten Touch-Kontakten, Firefox 160.0 mit Maus und synthetischem Ersatzdruck, jeweils am lokalen Mock. Die Gegenproben liefen nur im temporären Export, die Prüfsummen von JavaScript und CSS stimmen danach wieder mit dem Original überein. [Messwerte und Protokolle](maschinentag.r638.codex-evidence.json) · [Proben und Mutationen](maschinentag.r638.codex-probes.md).
+
+Die Zustimmung gilt für den geprüften Code und die Wächter. Round- und Merge-Gate habe ich nicht ausgeführt. Welche Bilder der N100 tatsächlich zeigt, bleibt an der Maschine zu prüfen.

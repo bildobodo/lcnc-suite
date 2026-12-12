@@ -1,0 +1,1138 @@
+{
+  "review": "R638",
+  "request": "3c84f038875445f9d9301dd3d03031559a0c65dd",
+  "base": "c5404dddbe48437626e67ef8e4819e2b1d2959af",
+  "head": "d11c99454b9015b0d9301b12c60463a6be6cbcc4",
+  "probes": "maschinentag.r638.codex-probes.md",
+  "sha256_probes": "f56656d880148edb17096667b730387886b2d13de29bbec361fc72a90e0f7584",
+  "unit": [
+    "RUN  v4.1.8 /tmp/codex-r638-wrr_8qtu/lcnc-webui",
+    "",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > keeps its press time on the scheduler's clock — the fill's start (F13) 2ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > fires once at the hold time on a smooth page — the normal hold unchanged 1ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a release before the hold time ends it; nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall over the hold time (blocked 100 → 520 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall over the hold time (blocked 100 → 540 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall over the hold time (blocked 100 → 600 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall over the hold time (blocked 100 → 700 ms): the due step runs before the queued release — the gesture ends as stalled, nothing fires 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a stall before the hold time with the finger still down: stalled — hold again, never a later fire 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > long tasks up to the limit (150 ms between observations) keep the watch 1ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a gap just past the limit ends it 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > a continuation of an ended gesture is inert — an old step never fires a new 114 ms press (VM397-02) 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > the limit is exact: a gap of 150 ms keeps the watch, 151 ms ends it 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > the named limit (Codex R399): timers on time prove no delivered release — a release queued at 120 ms and delivered at 520 ms reads as a full hold 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by cancelled: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by moved: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by left: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by hidden: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by blur: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by gate: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by target: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > a hold gesture (Codex R397, operator Q397-1) > ended by unmount: nothing fires afterwards 0ms",
+    " ✓ src/holdGesture.test.ts > the refusal's evidence (P3, Codex R425 MT425-04) > a stalled end carries the gap that decided it — the gesture's own observation 1ms",
+    " ✓ src/holdGesture.test.ts > the refusal's evidence (P3, Codex R425 MT425-04) > every other end has NO gap (never derived from the held time) — and an end is reported once 0ms",
+    " ✓ src/holdGesture.test.ts > the refusal's evidence (P3, Codex R425 MT425-04) > a release after a stall reports nothing more 0ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after released 3ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after left 1ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after cancelled 1ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after moved 1ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after target 1ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after gate 0ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after unmount 0ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after hidden 1ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after blur 1ms",
+    " ✓ src/codex-r638.test.ts > late ready and continuations after stalled 1ms",
+    " ✓ src/codex-r638.test.ts > a rAF stamp just before the press and one after it 0ms",
+    " ✓ src/codex-r638.test.ts > 16 ms left at fit, then fire, then release 1ms",
+    " ✓ src/codex-r638.test.ts > no animation, no fill row 0ms",
+    " ✓ src/codex-r638.test.ts > unread when start is missing 0ms",
+    " ✓ src/codex-r638.test.ts > a pre-press frame cannot extend the next gap 0ms",
+    " ✓ src/codex-r638.test.ts > replacement renews even when pending = true 1ms",
+    " ✓ src/codex-r638.test.ts > replacement renews even when pending = false 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > a fill started at the press runs at its own speed 1ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > a late first frame is made up in speed, never by a jump: full at the fire 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > a first frame very late still fills from where it is 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > within a frame of the fire, at it or past it: full (null) 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > nothing left to fill: full (null) 0ms",
+    " ✓ src/holdFill.test.ts > holdFillRate > a clock that is not a number never yields a rate 0ms",
+    "",
+    " Test Files  3 passed (3)",
+    "      Tests  47 passed (47)",
+    "   Start at  21:55:49",
+    "   Duration  534ms (transform 158ms, setup 0ms, import 190ms, tests 27ms, environment 0ms)"
+  ],
+  "browser": {
+    "baseline": {
+      "note": "Produktkopf. Sechs eigene F13-Fälle des Projekts und acht zusätzliche Fälle aus R636 und R637.",
+      "stats": {
+        "startTime": "2026-12-12T20:56:24.388Z",
+        "duration": 41202.600000000006,
+        "expected": 14,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "e2e",
+          "file": "early-r637.spec.ts",
+          "title": "R636 two touches clean",
+          "status": "passed",
+          "annotations": [],
+          "sample": {
+            "delay": 0,
+            "touch": true,
+            "downs": [
+              {
+                "at": 2145.699999809265,
+                "id": 2,
+                "trusted": true,
+                "blockEnd": 0.09999990463256836
+              },
+              {
+                "at": 2177.0999999046326,
+                "id": 3,
+                "trusted": true,
+                "blockEnd": 0
+              }
+            ],
+            "pre": {
+              "pending": true,
+              "current": 0,
+              "start": null,
+              "at": 2175.3999996185303
+            },
+            "second_reads": [
+              {
+                "i": 1,
+                "raf": 1,
+                "stampFromDown": 13.700000095367614,
+                "readFromDown": 14.400000095367432,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 2,
+                "stampFromDown": 30.40000009536743,
+                "readFromDown": 32,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 3,
+                "stampFromDown": 47.00000009536734,
+                "readFromDown": 48,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 31.4561436829199,
+                "current": 16.629999744147035,
+                "progress": 0.03325999948829407,
+                "scaleX": 0.03326,
+                "pending": false,
+                "rate": 1.0698760528197835
+              }
+            ],
+            "fills": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797108987544,
+                "t_perf_ms": 2176,
+                "page": "sova4yaz",
+                "type": "unhome",
+                "end": "cancelled",
+                "fit": "none",
+                "first_ms": null,
+                "rate": null,
+                "frames": 2,
+                "max_gap_ms": 16.7,
+                "t": 1797108987544.9
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797108987629,
+                "t_perf_ms": 2260,
+                "page": "sova4yaz",
+                "type": "unhome",
+                "end": "released",
+                "fit": "rate",
+                "first_ms": 31.6,
+                "rate": 1.07,
+                "frames": 5,
+                "max_gap_ms": 16.7,
+                "t": 1797108987629.1
+              }
+            ],
+            "fires": 0
+          }
+        },
+        {
+          "project": "e2e",
+          "file": "early-r637.spec.ts",
+          "title": "R637 quick delayed",
+          "status": "passed",
+          "annotations": [],
+          "sample": {
+            "delay": 100,
+            "touch": true,
+            "downs": [
+              {
+                "at": 1612.0999999046326,
+                "id": 2,
+                "trusted": true,
+                "blockEnd": 0
+              },
+              {
+                "at": 1642.5999999046326,
+                "id": 3,
+                "trusted": true,
+                "blockEnd": 100
+              }
+            ],
+            "pre": {
+              "pending": true,
+              "current": 0,
+              "start": null,
+              "at": 1641.5999999046326
+            },
+            "second_reads": [
+              {
+                "i": 1,
+                "raf": 1,
+                "stampFromDown": 14.700000095367386,
+                "readFromDown": 100.69999980926514,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 2,
+                "stampFromDown": 97.90000009536743,
+                "readFromDown": 101.7999997138977,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 3,
+                "stampFromDown": 114.60000009536748,
+                "readFromDown": 115.19999980926514,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 101.35067529661501,
+                "current": 16.646999989450162,
+                "progress": 0.03329399997890033,
+                "scaleX": 0.033294,
+                "pending": false,
+                "rate": 1.256441384169078
+              }
+            ],
+            "fills": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797108992261,
+                "t_perf_ms": 1642,
+                "page": "sdxobrww",
+                "type": "unhome",
+                "end": "cancelled",
+                "fit": "none",
+                "first_ms": null,
+                "rate": null,
+                "frames": 2,
+                "max_gap_ms": 16.6,
+                "t": 1797108992260.9
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797108992411,
+                "t_perf_ms": 1792,
+                "page": "sdxobrww",
+                "type": "unhome",
+                "end": "released",
+                "fit": "rate",
+                "first_ms": 98.7,
+                "rate": 1.256,
+                "frames": 5,
+                "max_gap_ms": 83.2,
+                "t": 1797108992411.2
+              }
+            ],
+            "fires": 0
+          }
+        },
+        {
+          "project": "e2e",
+          "file": "hold-stall-mouse.spec.ts",
+          "title": "mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)",
+          "status": "passed",
+          "annotations": [],
+          "reads": [
+            {
+              "press": 1408.3000001907349,
+              "blockEnd": 100,
+              "firstStart": 144.68799955770373,
+              "firstCurrent": 16.61200025156151,
+              "firstTimeline": 1569.6,
+              "fitCurrent": 16.61200025156153,
+              "fitTimeline": 1569.6,
+              "since": 161.29999980926505,
+              "holding": true,
+              "hintsAtRead": [],
+              "sentAtRead": [],
+              "current": 16.61200025156153,
+              "startOffset": 149.7221722925217,
+              "duration": 500,
+              "rate": 1.4348115160238597,
+              "hintsAfter": [
+                "Hold to activate"
+              ],
+              "firedAfter": 0
+            }
+          ]
+        },
+        {
+          "project": "firefox-core",
+          "file": "hold-stall-mouse.spec.ts",
+          "title": "mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)",
+          "status": "passed",
+          "annotations": [],
+          "reads": [
+            {
+              "press": 680,
+              "blockEnd": 100,
+              "firstStart": 89.39999999999998,
+              "firstCurrent": 16.16,
+              "firstTimeline": 785.56,
+              "fitCurrent": 16.16,
+              "fitTimeline": 785.56,
+              "since": 105.55999999999995,
+              "holding": true,
+              "hintsAtRead": [],
+              "sentAtRead": [],
+              "current": 16.16,
+              "startOffset": 92.38,
+              "duration": 500,
+              "rate": 1.2266504411317307,
+              "hintsAfter": [
+                "Hold to activate"
+              ],
+              "firedAfter": 0
+            }
+          ]
+        },
+        {
+          "project": "e2e",
+          "file": "other-r636.spec.ts",
+          "title": "R636 simulated second delayed",
+          "status": "passed",
+          "annotations": [],
+          "sample": {
+            "delay": 100,
+            "touch": false,
+            "downs": [
+              {
+                "at": 1339.9000000953674,
+                "id": 1,
+                "trusted": true,
+                "blockEnd": 100
+              },
+              {
+                "at": 1609.4000000953674,
+                "id": 42,
+                "trusted": false,
+                "blockEnd": 100
+              }
+            ],
+            "pre": null,
+            "second_reads": [
+              {
+                "i": 1,
+                "raf": 1,
+                "stampFromDown": 1.5999999046325684,
+                "readFromDown": 100.80000019073486,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 2,
+                "stampFromDown": 101.59999990463257,
+                "readFromDown": 102.09999990463257,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 3,
+                "stampFromDown": 118.19999990463248,
+                "readFromDown": 119.80000019073486,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 105.08176958334184,
+                "current": 16.61299973949798,
+                "progress": 0.03322599947899596,
+                "scaleX": 0.033226,
+                "pending": false,
+                "rate": 1.266405554149736
+              }
+            ],
+            "fills": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797108996557,
+                "t_perf_ms": 1609,
+                "page": "n7lw6h0e",
+                "type": "unhome",
+                "end": "cancelled",
+                "fit": "rate",
+                "first_ms": 140.7,
+                "rate": 1.411,
+                "frames": 11,
+                "max_gap_ms": 107.4,
+                "t": 1797108996557.7
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797108996684,
+                "t_perf_ms": 1736,
+                "page": "n7lw6h0e",
+                "type": "unhome",
+                "end": "released",
+                "fit": "rate",
+                "first_ms": 101.7,
+                "rate": 1.266,
+                "frames": 3,
+                "max_gap_ms": 100,
+                "t": 1797108996684.2
+              }
+            ],
+            "fires": 0
+          }
+        },
+        {
+          "project": "firefox-core",
+          "file": "other-r636.spec.ts",
+          "title": "R636 simulated second delayed",
+          "status": "passed",
+          "annotations": [],
+          "sample": {
+            "delay": 100,
+            "touch": false,
+            "downs": [
+              {
+                "at": 440,
+                "id": 0,
+                "trusted": true,
+                "blockEnd": 100
+              },
+              {
+                "at": 710,
+                "id": 42,
+                "trusted": false,
+                "blockEnd": 100
+              }
+            ],
+            "pre": null,
+            "second_reads": [
+              {
+                "i": 1,
+                "raf": 1,
+                "stampFromDown": 95.88,
+                "readFromDown": 100,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 2,
+                "stampFromDown": 111.98000000000002,
+                "readFromDown": 112,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 99.08000000000004,
+                "current": 16.08,
+                "progress": 0.03219632,
+                "scaleX": 0.032196298241615295,
+                "pending": false,
+                "rate": 1.2471522086490388
+              },
+              {
+                "i": 1,
+                "raf": 3,
+                "stampFromDown": 129.08000000000004,
+                "readFromDown": 130,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 99.08000000000004,
+                "current": 37.4,
+                "progress": 0.074823264,
+                "scaleX": 0.074823297560215,
+                "pending": false,
+                "rate": 1.2471522086490388
+              }
+            ],
+            "fills": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797109023223,
+                "t_perf_ms": 710,
+                "page": "4moy59by",
+                "type": "unhome",
+                "end": "cancelled",
+                "fit": "rate",
+                "first_ms": 99.7,
+                "rate": 1.26,
+                "frames": 11,
+                "max_gap_ms": 99.7,
+                "t": 1797109023222
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797109023362,
+                "t_perf_ms": 849,
+                "page": "4moy59by",
+                "type": "unhome",
+                "end": "released",
+                "fit": "rate",
+                "first_ms": 95.9,
+                "rate": 1.247,
+                "frames": 3,
+                "max_gap_ms": 95.9,
+                "t": 1797109023361
+              }
+            ],
+            "fires": 0
+          }
+        },
+        {
+          "project": "e2e",
+          "file": "second-r636b.spec.ts",
+          "title": "R636 two touches clean",
+          "status": "passed",
+          "annotations": [],
+          "sample": {
+            "delay": 0,
+            "touch": true,
+            "downs": [
+              {
+                "at": 1415.9000000953674,
+                "id": 2,
+                "trusted": true,
+                "blockEnd": 0
+              },
+              {
+                "at": 1598.7000002861023,
+                "id": 3,
+                "trusted": true,
+                "blockEnd": 0
+              }
+            ],
+            "pre": null,
+            "second_reads": [
+              {
+                "i": 1,
+                "raf": 1,
+                "stampFromDown": 14.199999713897796,
+                "readFromDown": 14.899999618530273,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 2,
+                "stampFromDown": 30.899999713897614,
+                "readFromDown": 31.399999618530273,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 14.785601919974397,
+                "current": 16.62599983662365,
+                "progress": 0.033251999673247296,
+                "scaleX": 0.033252,
+                "pending": false,
+                "rate": 1.0317481328959903
+              },
+              {
+                "i": 1,
+                "raf": 3,
+                "stampFromDown": 47.59999971389766,
+                "readFromDown": 48,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 14.785601919974397,
+                "current": 33.85619365598686,
+                "progress": 0.06771238731197371,
+                "scaleX": 0.0677124,
+                "pending": false,
+                "rate": 1.0317481328959903
+              }
+            ],
+            "fills": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797108998744,
+                "t_perf_ms": 1598,
+                "page": "5gvkdpwy",
+                "type": "unhome",
+                "end": "cancelled",
+                "fit": "rate",
+                "first_ms": 15.2,
+                "rate": 1.033,
+                "frames": 11,
+                "max_gap_ms": 16.8,
+                "t": 1797108998744.4
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797108998810,
+                "t_perf_ms": 1665,
+                "page": "5gvkdpwy",
+                "type": "unhome",
+                "end": "released",
+                "fit": "rate",
+                "first_ms": 14.9,
+                "rate": 1.032,
+                "frames": 4,
+                "max_gap_ms": 16.7,
+                "t": 1797108998810.9
+              }
+            ],
+            "fires": 0
+          }
+        },
+        {
+          "project": "e2e",
+          "file": "second-r636b.spec.ts",
+          "title": "R636 two touches delayed",
+          "status": "passed",
+          "annotations": [],
+          "sample": {
+            "delay": 100,
+            "touch": true,
+            "downs": [
+              {
+                "at": 1445.9000000953674,
+                "id": 2,
+                "trusted": true,
+                "blockEnd": 0
+              },
+              {
+                "at": 1628.7000002861023,
+                "id": 3,
+                "trusted": true,
+                "blockEnd": 100
+              }
+            ],
+            "pre": null,
+            "second_reads": [
+              {
+                "i": 1,
+                "raf": 1,
+                "stampFromDown": 13.699999713897796,
+                "readFromDown": 100.2999997138977,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 2,
+                "stampFromDown": 96.99999971389775,
+                "readFromDown": 103.2999997138977,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 3,
+                "stampFromDown": 113.6999997138978,
+                "readFromDown": 115.7999997138977,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 100.41899698461225,
+                "current": 16.652000264823435,
+                "progress": 0.03330400052964687,
+                "scaleX": 0.033304,
+                "pending": false,
+                "rate": 1.253821010676013
+              }
+            ],
+            "fills": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797109001394,
+                "t_perf_ms": 1628,
+                "page": "ka7rqi6h",
+                "type": "unhome",
+                "end": "cancelled",
+                "fit": "rate",
+                "first_ms": 14.6,
+                "rate": 1.031,
+                "frames": 11,
+                "max_gap_ms": 16.7,
+                "t": 1797109001394.7
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797109001543,
+                "t_perf_ms": 1777,
+                "page": "ka7rqi6h",
+                "type": "unhome",
+                "end": "released",
+                "fit": "rate",
+                "first_ms": 97.8,
+                "rate": 1.254,
+                "frames": 5,
+                "max_gap_ms": 83.3,
+                "t": 1797109001543.9
+              }
+            ],
+            "fires": 0
+          }
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact on a running hold starts the fill again from empty; each hold reports once (F13, R635–R637)",
+          "status": "passed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ]
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+          "status": "passed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ]
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact before the first hold's fill has started starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+          "status": "passed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ]
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a hold reports its fill once: its start, its rate and the page's frames (F13)",
+          "status": "passed",
+          "annotations": []
+        },
+        {
+          "project": "e2e",
+          "file": "withoutpeek-r637.spec.ts",
+          "title": "R636 two touches clean",
+          "status": "passed",
+          "annotations": [],
+          "sample": {
+            "delay": 0,
+            "touch": true,
+            "downs": [
+              {
+                "at": 1421.7999997138977,
+                "id": 2,
+                "trusted": true,
+                "blockEnd": 0
+              },
+              {
+                "at": 1438.5,
+                "id": 3,
+                "trusted": true,
+                "blockEnd": 0
+              }
+            ],
+            "pre": null,
+            "second_reads": [
+              {
+                "i": 1,
+                "raf": 1,
+                "stampFromDown": 13.900000000000091,
+                "readFromDown": 16,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 2,
+                "stampFromDown": 30.59999999999991,
+                "readFromDown": 32.39999961853027,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 14.351857022786362,
+                "current": 16.749000305682472,
+                "progress": 0.033498000611364945,
+                "scaleX": 0.033498,
+                "pending": false,
+                "rate": 1.0308255121321377
+              },
+              {
+                "i": 1,
+                "raf": 3,
+                "stampFromDown": 47.200000000000045,
+                "readFromDown": 48.39999961853027,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 14.351857022786362,
+                "current": 33.86070380707591,
+                "progress": 0.06772140761415181,
+                "scaleX": 0.0677214,
+                "pending": false,
+                "rate": 1.0308255121321377
+              }
+            ],
+            "fills": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797109015610,
+                "t_perf_ms": 1438,
+                "page": "dnmuz0pk",
+                "type": "unhome",
+                "end": "cancelled",
+                "fit": "none",
+                "first_ms": null,
+                "rate": null,
+                "frames": 1,
+                "max_gap_ms": 15.3,
+                "t": 1797109015610.9
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797109015676,
+                "t_perf_ms": 1504,
+                "page": "dnmuz0pk",
+                "type": "unhome",
+                "end": "released",
+                "fit": "rate",
+                "first_ms": 14.5,
+                "rate": 1.031,
+                "frames": 4,
+                "max_gap_ms": 16.7,
+                "t": 1797109015677
+              }
+            ],
+            "fires": 0
+          }
+        },
+        {
+          "project": "e2e",
+          "file": "withoutpeek-r637.spec.ts",
+          "title": "R637 quick delayed",
+          "status": "passed",
+          "annotations": [],
+          "sample": {
+            "delay": 100,
+            "touch": true,
+            "downs": [
+              {
+                "at": 1377.1999998092651,
+                "id": 2,
+                "trusted": true,
+                "blockEnd": 0
+              },
+              {
+                "at": 1394.3000001907349,
+                "id": 3,
+                "trusted": true,
+                "blockEnd": 100
+              }
+            ],
+            "pre": null,
+            "second_reads": [
+              {
+                "i": 1,
+                "raf": 1,
+                "stampFromDown": 13.499999809265091,
+                "readFromDown": 100.59999990463257,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 2,
+                "stampFromDown": 96.79999980926505,
+                "readFromDown": 101.7999997138977,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": null,
+                "current": 0,
+                "progress": 0,
+                "scaleX": 0,
+                "pending": true,
+                "rate": 1
+              },
+              {
+                "i": 1,
+                "raf": 3,
+                "stampFromDown": 113.49999980926509,
+                "readFromDown": 114,
+                "active": true,
+                "sameAsFirst": false,
+                "startFromDown": 100.16556965021982,
+                "current": 16.700000248104438,
+                "progress": 0.03340000049620887,
+                "scaleX": 0.0334,
+                "pending": false,
+                "rate": 1.2523969940159922
+              }
+            ],
+            "fills": [
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797109018027,
+                "t_perf_ms": 1394,
+                "page": "kaoarn7d",
+                "type": "unhome",
+                "end": "cancelled",
+                "fit": "none",
+                "first_ms": null,
+                "rate": null,
+                "frames": 1,
+                "max_gap_ms": 15.2,
+                "t": 1797109018027.9
+              },
+              {
+                "kind": "hold.fill",
+                "t_wall_ms": 1797109018176,
+                "t_perf_ms": 1542,
+                "page": "kaoarn7d",
+                "type": "unhome",
+                "end": "released",
+                "fit": "rate",
+                "first_ms": 97.4,
+                "rate": 1.252,
+                "frames": 5,
+                "max_gap_ms": 83.3,
+                "t": 1797109018176.4
+              }
+            ],
+            "fires": 0
+          }
+        }
+      ]
+    },
+    "no-weak": {
+      "note": "Nur die Abfrage des WeakSet entfällt. Der frühe Fall wird rot, beide laufenden bleiben grün.",
+      "stats": {
+        "startTime": "2026-12-12T20:57:14.672Z",
+        "duration": 7973.969,
+        "expected": 2,
+        "skipped": 0,
+        "unexpected": 1,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact on a running hold starts the fill again from empty; each hold reports once (F13, R635–R637)",
+          "status": "passed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ]
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+          "status": "passed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ]
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact before the first hold's fill has started starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+          "status": "failed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ],
+          "error": "Error: the new fill starts with its first frame: {\"r\":{\"pre\":{\"pending\":true,\"current\":0},\"press\":1510.7000002861023,\"blockEnd\":100,\"reads\":[{\"t\":14.09999971389766,\"held\":true,\"tf\":\"matrix(0.033336, 0, 0, 1, 0, 0)\",\"scale\":0.033336},{\"t\":97.39999971389761,\"held\":true,\"tf\":\"matrix(0.199124, 0, 0, 1, 0, 0)\",\"scale\":0.199124},{\"t\":113.99999971389775,\"held\":true,\"tf\":\"matrix(0.232162, 0, 0, 1, 0, 0)\",\"scale\":0.232162}]},\"first\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109041543,\"t_perf_ms\":1510,\"page\":\"brxya176\",\"type\":\"unhome\",\"end\":\"cancelled\",\"fit\":\"none\",\"first_ms\":null,\"rate\":null,\"frames\":1,\"max_gap_ms\":14,\"t\":1797109041543.2},\"second\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109041775,\"t_perf_ms\":1743,\"page\":\"brxya176\",\"type\":\"unhome\",\"end\":\"released\",\"fit\":\"rate\",\"first_ms\":-2.4,\"rate\":0.995,\"frames\":10,\"max_gap_ms\":83.3,\"t\":1797109041775.7}}\n\nexpect(received).toBeGreaterThanOrEqual(expected)\n\nExpected: >= 80\nReceived:    -2.4"
+        }
+      ],
+      "sha256_variant": "7b9ced64705987a4121bc0fba513ae853b470b0bdb2d901cd508b25ed332a8fc"
+    },
+    "css3d": {
+      "note": "Bei halber Startbreite mit matrix3d scheitern alle drei Touch-Fälle am Breitenvergleich.",
+      "stats": {
+        "startTime": "2026-12-12T20:57:22.977Z",
+        "duration": 9762.091999999999,
+        "expected": 0,
+        "skipped": 0,
+        "unexpected": 3,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact on a running hold starts the fill again from empty; each hold reports once (F13, R635–R637)",
+          "status": "failed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ],
+          "error": "Error: the new fill from empty at its first frame (read at 14.6 ms: {\"r\":{\"pre\":{\"pending\":false,\"current\":154.26763808237186},\"press\":1831.3000001907349,\"blockEnd\":0,\"reads\":[{\"t\":14.599999809265228,\"held\":true,\"tf\":\"matrix3d(0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.5},{\"t\":31.199999809265137,\"held\":true,\"tf\":\"matrix3d(0.516675, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.516675},{\"t\":47.799999809265046,\"held\":true,\"tf\":\"matrix3d(0.533815, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.533815}]},\"first\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109045325,\"t_perf_ms\":1831,\"page\":\"nfpaln5s\",\"type\":\"unhome\",\"end\":\"cancelled\",\"fit\":\"rate\",\"first_ms\":14.9,\"rate\":1.032,\"frames\":10,\"max_gap_ms\":16.7,\"t\":1797109045325.6},\"second\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109045459,\"t_perf_ms\":1965,\"page\":\"nfpaln5s\",\"type\":\"unhome\",\"end\":\"released\",\"fit\":\"rate\",\"first_ms\":15.2,\"rate\":1.033,\"frames\":8,\"max_gap_ms\":16.7,\"t\":1797109045460}})\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 37.74179980297098\nReceived:    250"
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact on a running hold starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+          "status": "failed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ],
+          "error": "Error: the new fill from empty at its first frame (read at 14.4 ms: {\"r\":{\"pre\":{\"pending\":false,\"current\":154.33142389942216},\"press\":1851,\"blockEnd\":100,\"reads\":[{\"t\":14.400000000000091,\"held\":true,\"tf\":\"matrix3d(0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.5},{\"t\":97.70000000000005,\"held\":true,\"tf\":\"matrix3d(0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.5},{\"t\":114.40000000000009,\"held\":true,\"tf\":\"matrix3d(0.516652, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.516652}]},\"first\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109048558,\"t_perf_ms\":1850,\"page\":\"5i1qr0be\",\"type\":\"unhome\",\"end\":\"cancelled\",\"fit\":\"rate\",\"first_ms\":15.1,\"rate\":1.032,\"frames\":10,\"max_gap_ms\":16.7,\"t\":1797109048559},\"second\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109048792,\"t_perf_ms\":2084,\"page\":\"5i1qr0be\",\"type\":\"unhome\",\"end\":\"released\",\"fit\":\"rate\",\"first_ms\":98.3,\"rate\":1.255,\"frames\":10,\"max_gap_ms\":83.3,\"t\":1797109048792.5}})\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 2\nReceived:    250"
+        },
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact before the first hold's fill has started starts the fill again from empty, its first frame 100 ms late; each hold reports once (F13, R635–R637)",
+          "status": "failed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ],
+          "error": "Error: the new fill from empty at its first frame (read at 14.0 ms: {\"r\":{\"pre\":{\"pending\":true,\"current\":0},\"press\":1653.9000000953674,\"blockEnd\":100,\"reads\":[{\"t\":13.99999990463266,\"held\":true,\"tf\":\"matrix3d(0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.5},{\"t\":97.19999990463248,\"held\":true,\"tf\":\"matrix3d(0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.5},{\"t\":113.89999990463252,\"held\":true,\"tf\":\"matrix3d(0.516614, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1)\",\"scale\":0.516614}]},\"first\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109051575,\"t_perf_ms\":1653,\"page\":\"5cvxuzm1\",\"type\":\"unhome\",\"end\":\"cancelled\",\"fit\":\"none\",\"first_ms\":null,\"rate\":null,\"frames\":1,\"max_gap_ms\":15,\"t\":1797109051575.9},\"second\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109051808,\"t_perf_ms\":1886,\"page\":\"5cvxuzm1\",\"type\":\"unhome\",\"end\":\"released\",\"fit\":\"rate\",\"first_ms\":98,\"rate\":1.254,\"frames\":10,\"max_gap_ms\":83.2,\"t\":1797109051809.1}})\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 2\nReceived:    250"
+        }
+      ],
+      "sha256_variant": "cffb4b1721a64d3766223973615aefe2d745ed171810ba01bc37be09aad6b7bd"
+    },
+    "cssnone": {
+      "note": "Bei transform none scheitert der pünktliche Fall am fehlenden Transform.",
+      "stats": {
+        "startTime": "2026-12-12T20:57:33.078Z",
+        "duration": 3223.765,
+        "expected": 0,
+        "skipped": 0,
+        "unexpected": 1,
+        "flaky": 0
+      },
+      "cases": [
+        {
+          "project": "e2e",
+          "file": "telemetry-metrics.spec.ts",
+          "title": "a second contact on a running hold starts the fill again from empty; each hold reports once (F13, R635–R637)",
+          "status": "failed",
+          "annotations": [
+            {
+              "type": "tries",
+              "description": "1"
+            }
+          ],
+          "error": "Error: the held button's fill has a transform: read at 14.8 ms: {\"r\":{\"pre\":{\"pending\":false,\"current\":152.54237668161454},\"press\":1759.6999998092651,\"blockEnd\":0,\"reads\":[{\"t\":14.800000190734863,\"held\":true,\"tf\":\"none\",\"scale\":null},{\"t\":31.400000190734772,\"held\":true,\"tf\":\"none\",\"scale\":null},{\"t\":48.10000019073482,\"held\":true,\"tf\":\"none\",\"scale\":null}]},\"first\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109055341,\"t_perf_ms\":1759,\"page\":\"ibi1b1de\",\"type\":\"unhome\",\"end\":\"cancelled\",\"fit\":\"rate\",\"first_ms\":15.3,\"rate\":1.038,\"frames\":10,\"max_gap_ms\":16.8,\"t\":1797109055341.5},\"second\":{\"kind\":\"hold.fill\",\"t_wall_ms\":1797109055475,\"t_perf_ms\":1893,\"page\":\"ibi1b1de\",\"type\":\"unhome\",\"end\":\"released\",\"fit\":\"rate\",\"first_ms\":15.6,\"rate\":1.032,\"frames\":8,\"max_gap_ms\":16.7,\"t\":1797109055475.2}}\n\nexpect(received).not.toBe(expected) // Object.is equality\n\nExpected: not \"none\""
+        }
+      ],
+      "sha256_variant": "f69c7ba5647463884e41bc76f1ee565527e0c040d8fa70b21c88f0d221bd9e3b"
+    }
+  },
+  "build": {
+    "npm run build": "PASS",
+    "javascript": "71d7916c8ca9a4b08681bc89f5a2e9e2c357a7036f7a5138a654dcb60b5efeb2",
+    "restored_js": "71d7916c8ca9a4b08681bc89f5a2e9e2c357a7036f7a5138a654dcb60b5efeb2",
+    "css": "0e8085bfd0c4fd767566fb7bcf485aac078026fdc7c3edaf379fec535af8da49",
+    "restored_css": "0e8085bfd0c4fd767566fb7bcf485aac078026fdc7c3edaf379fec535af8da49"
+  }
+}
