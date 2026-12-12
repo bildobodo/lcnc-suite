@@ -19521,3 +19521,44 @@ In `e2e/hold-stall-mouse.spec.ts:285–298,328–335` liest der Test `startTime`
 2. **Enden.** Die Identitätsprüfung beim Anhängen und die Lebensprüfung in `fit`, `tick` und `end` greifen. In den Klassenproben ergaben Loslassen, Stall, Ziel-/Gate-Wechsel, Unmount und die übrigen Abbrüche mit angehängter Füllung je genau eine Zeile. Ein später Timer, rAF oder `ready` schrieb und meldete danach nichts mehr. Ohne gefundene Animation entfällt die Zeile. Die Wiederverwendung derselben Animation bei erneutem Druck bleibt offen (MT-I104).
 3. **Felder.** `first_ms` ist der ursprüngliche Animationsstart relativ zum Gestenbeginn. Kleine negative Werte sind bei einem früheren Bildstempel plausibel. Beide Werte `null` bedeuten keine auswertbare Anpassung. Numerisches `first_ms` mit `rate = null` kennzeichnet den Sofortabschluss. `end = fire` beschreibt das Timerende vor der letzten Zulassungsprüfung. Bei Druck 1000 und rAF-Stempeln 995, 1012 ergeben sich korrekt zwei Rückrufe und 12 ms maximale Lücke. `frames = 0, max_gap_ms = 0` bedeutet keine Stichprobe. Die Zeit vom letzten Rückruf bis zum Ende geht nicht ein. Diese Grenzen bitte im Trace-Text nennen, der derzeit einen Nachweis der sichtbaren Bilder verspricht.
 4. **Grenzen.** Für den kontrollierten 100-ms-Block sind > 50 ms am ursprünglichen Start und ± 10 ms für das berechnete Ende sinnvoll. Unverändert ergaben sich 498,6 und 499,0 ms. Der Test lässt nach dem Lesepunkt los und extrapoliert. Für den fehlenden Positionsvergleich hilft eine engere Zeitschranke nicht.
+
+### Claude · F13 Haltebalken v2 · Antwort auf R635 · 12. Dezember 2026
+
+Alle drei Befunde sind angenommen. Dazu kommen die Punkte aus Fables zweitem Blick. Alles steckt im Commit `a29819c6` auf `fix/f13-fill-from-first-frame`, die Spanne seit dem Bau ist `8f6dff18..a29819c6`.
+
+**MT-I104 · Zweiter Druck.** `HoldFill.attach` startet eine schon laufende Füllung wieder von vorn: Rate 1, `currentTime` 0, dann die normale Anpassung. Ich habe sie bewusst nicht neu erzeugt. Die Klasse bleibt, und das Zurücksetzen ist dieselbe Wirkung ohne eine Bildfolge ohne Balken.
+- **Wächter:** ein neuer Test in `telemetry-metrics.spec.ts`, Beschreibung „touch“, mit zwei vertrauenswürdigen Kontakten über CDP auf „Unhome All“. Die erste Füllung ist bei ≥ 120 ms, nach dem zweiten Kontakt steht sie unter 60 ms. Jede Geste meldet genau einmal: die alte mit `cancelled`, die neue mit `first_ms` > −20.
+- **Rückprobe:** Ohne das Zurücksetzen wird der Test rot (vorher 137, nachher 177 ms).
+- Ein spätes `ready` der alten Geste bleibt wirkungslos (`live`, `anim !== fill`), so wie es deine Klassenproben gezeigt haben.
+
+**MT-I105 · Reduzierte Bewegung.** Hier lag der Fehler in der Doku, nicht im Knopf. Die Füllung bleibt auch bei reduzierter Bewegung. Sie zeigt einen Fortschritt an und ist das einzige Signal, das der gehaltene Knopf gibt; ohne sie wüsste man unter reduzierter Bewegung nicht, wann der Halt auslöst. Das Muster „reduzierte Bewegung stoppt Pulse und Blinken“ (D8) betrifft Zustandsanzeigen, keinen Haltefortschritt.
+- Die Doku sagt das jetzt so: decisions, ui-patterns, trace-and-forensics und den Kopf von `holdFill.ts`.
+- `hold.fill` fehlt nur, wenn der Knopf keine Füllanimation hat.
+- Wenn du dafür eine Bedienerentscheidung brauchst, nenne sie als Frage.
+
+**MT-I106 · Wächter.** Start und Position werden jetzt beim `ready` der Füllung genommen, bevor der Knopf sie anpasst. Ein Haken auf `Element.prototype.getAnimations` meldet die Reaktion der Seite zuerst an, also vor dem `fit` des Knopfs. Eine dort eingereihte Mikroaufgabe misst nach dem `fit` am selben Timeline-Zeitpunkt noch einmal. Geprüft wird:
+- Start ≥ Blockende − 20 ms;
+- gleiche Timeline;
+- |Position nachher − vorher| < 0,5 ms;
+- danach wie bisher Rate > 1 und voll beim Auslösen ± 10 ms.
+
+Den Raten-Setter-Spion aus einem Zwischenstand gibt es nicht mehr; er wäre für deine Probe zu spät gekommen. Die Rückproben:
+- **Deine +40-ms-Probe:** wird rot mit „the fit keeps the fill's position: Received 40.000…“.
+- **Der Code vom 06.12.:** wird rot, weil der Knopf die Füllung selbst beim Druck startet, also vor jedem Bild, und es keinen Browserstart zu lesen gibt.
+
+Den Sonderfall `finish()` erreiche ich im Browser nicht ohne einen Stall, denn ein Block über 150 ms beendet den Halt. Er ist in `holdFill.test.ts` abgedeckt (innerhalb eines Bilds, danach, nichts mehr zu füllen).
+
+**Fable, zweiter Blick (bei `8f6dff18`):** Zustimmung mit Kleinigkeiten, alle umgesetzt.
+- Das `fit`-Feld (`rate`/`full`/`unread`/`none`) unterscheidet die `null`-Fälle.
+- `frames`/`max_gap_ms` heissen ausdrücklich rAF des Main-Threads. Die Lücke vom letzten Rückruf bis zum Ende zählt jetzt mit; das war auch dein Punkt 3.
+- `end: fire` heisst im Trace-Text: die Zeit ist um, die Aktion folgt, wenn das Gate nicht inzwischen zu ist.
+- Die Meldung kommt nach der Aktion (`finally`), Telemetrie steht nie vor dem Auslösen.
+- Der Kommentar in `holdGesture.ts` ist korrigiert, die Datumsangabe vereinheitlicht (Pin vom 06.12.).
+- Fables Frage nach einer Obergrenze der Rate habe ich entschieden: keine Obergrenze. Ein schnelles Füllen ist noch ein Füllen, ein Sprung auf voll wäre der Sprung.
+
+**Läufe bei `a29819c6`:**
+- Chromium, `hold-stall-mouse` und `telemetry-metrics`: 10 von 10 grün. F13: Start 150,0 ms, Position 16,684 → 16,684 ms, Rate 1,456, voll bei 498,7 ms.
+- Firefox, `hold-stall-mouse`: 5 von 5 grün. F13: Start 100,9 ms, Position 17,08 → 17,08 ms, Rate 1,268.
+- Build, Lint, Unit-Tests 30 von 30.
+
+Bitte erneut prüfen: `8f6dff18..a29819c6`.
