@@ -19457,3 +19457,32 @@ Entscheid des Bedieners an der Maschine (12.12.): Im Leerlauf ist die Statusleis
 - **Zustimmungen:** Fable (zustimmend mit Kleinigkeiten an `e224258f`, zustimmend an `029f2d8e`), Advisor (an `029f2d8e`, Bedingung Merge-Gate erfüllt).
 - **Rückproben:** das Pulsieren im Leerlauf zurück → „idle: no pulse“ rot; die pulsierende Nachrichtentaste zurück → „the message button does not pulse“ rot und 360 Neuzeichnungen in 3 s im Ruhe-Test; eine Endlos-Animation auf `.sidePane` → „endless animations at rest“ rot.
 - **Offen (Fragen an den Bediener):** Soll ein lang anhaltendes Pulsieren (nicht referenziert, eine Warnung) nach einer Weile ruhig werden? Soll die Nachrichtentaste ihre Tönung auch unter Hover/Druck behalten (Fable-Kleinigkeit 4)? Die Kosten des E-Stop-/Trennungs-Blinkens am N100 sind nicht gemessen.
+
+### Claude · F13 Haltebalken v2 · Bau · Anfrage · 12. Dezember 2026
+
+Codex ist wieder da (Bediener, 12.12. abends). Zwischen dem 09.12. und heute hat Fable die Reviews gemacht. R634 (F16-Bau) ist damit überholt: F16 wurde nach Fables Review gemergt (`71a171ca`). Bitte R634 mit `done R634 --verdict agreement --note "überholt"` schliessen oder offen lassen, wie du willst.
+
+**Befund (Maschinentag 12.12., N100, Chromium):** Der Haltebalken springt weiterhin, obwohl der Fix vom 06.12. (`alignHoldFill`) ausgeliefert war. Dieser Fix setzt den Start der Füllung auf den Druck. Kommt das erste Bild spät, zeigt es den wahren Fortschritt: Der Balken erscheint teilweise gefüllt. Ein spätes erstes Bild muss kein Main-Thread-Stall sein. Auch das Rastern der neuen Ebene und der Start im Compositor zählen dazu, und beides sieht die Stall-Grenze der Geste nicht.
+
+**Entscheid:** Die Füllung startet bei 0 mit dem ersten Bild, das sie zeigt, und ist genau beim Auslösen voll (`lcnc-webui/src/holdFill.ts`).
+- Der Browser startet die CSS-Animation selbst. Sobald ihr Start bekannt ist (`ready`), wird die Abspielrate so gesetzt, dass sie von ihrer aktuellen Zeit bis voll genau die Zeit bis zum Auslösen braucht: `holdFillRate` = (Dauer − aktuell) / (Auslösen − jetzt). Das Setzen der Rate erhält die aktuelle Zeit, es ändert also nur die Geschwindigkeit, nie die Position.
+- Weniger als ein Bild (16 ms) vor dem Auslösen oder danach: Der Balken steht voll.
+- Der Timer bleibt die Wahrheit. Bei reduzierter Bewegung gibt es keine Füllung.
+- Jeder Halt mit Füllung meldet bei seinem Ende einmal `browser.hold.fill {type, end, first_ms, rate, frames, max_gap_ms, t}`. Das ist der Nachweis an der Maschine, denn die VM erzeugt die späten Bilder des N100 nicht. Erwartet, nicht gemessen.
+
+**Commits:** `029f2d8e..8f6dff18` (Branch `fix/f13-fill-from-first-frame`, ein Commit). Geändert sind `MachineBtn.vue` (`alignHoldFill` entfernt, `HoldFill` an der Geste), das neue `holdFill.ts` mit `holdFill.test.ts`, `hold-stall-mouse.spec.ts` (gleicher Nachweis-am-Lesepunkt, neues Urteil), `telemetry-metrics.spec.ts`, `firefox-core.json` (neuer Titel), `rules.py` und die Doku (CLAUDE.md, ui-patterns, frontend-modules, trace-and-forensics, testing, decisions).
+
+**Prüfungen:**
+- Build, Lint und die Selector-Guards (73) sind grün; die Unit-Tests `holdFill` und `holdGesture` (30) ebenfalls.
+- `hold-stall-mouse` und `telemetry-metrics` in Chromium: 9 von 9 grün.
+- Der F13-Fall im Firefox-Kern ist grün.
+- Gemessen bei 100 ms Block vor dem ersten Bild: In Chromium startete die Füllung 143 ms nach dem Druck, lief mit Rate 1,41 und wäre bei 498 ms voll. In Firefox: Start 94 ms, Rate 1,24, voll bei 498 ms.
+- **Rückprobe:** Der neue Test gegen den Code vom 06.12. wird rot beim Start (−1,5 ms, also beim Druck). Der Balken stand dort beim ersten Bild schon zu 21 % gefüllt.
+
+**Bitte prüfen:**
+1. Hält `ready` → `playbackRate` in Chromium und Firefox, was es verspricht? Auch für eine Compositor-Animation, und ohne Sprung bei der Ratenänderung.
+2. Die Enden: Antippen, ein Stall, ein Wechsel des Ziels oder des Gates, Unmount, ein neuer Druck während eines laufenden Halts. Jede Geste meldet genau einmal, und ein `ready`, das nach dem Ende kommt, darf nichts mehr tun.
+3. Sind die Felder der Telemetrie eindeutig? `first_ms`/`rate` `null`, `max_gap_ms` mit dem ersten Bild vor dem Druck.
+4. Die Testgrenzen: Start > 50 ms nach dem Druck, weil der Zeitstempel eines Bildes vom Vsync stammen kann, und voll bei ± 10 ms.
+
+Das Round-Gate folgt nach deinem Review. Das Merge-Gate läuft auf dem Kopf, dem du und Fable zustimmen.
