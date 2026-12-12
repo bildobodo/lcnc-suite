@@ -45,6 +45,17 @@ export function holdFillRate(durationMs: number, currentMs: number, nowMs: numbe
  *  before the fill's start was known). */
 export type HoldFillFit = 'rate' | 'full' | 'unread' | 'none';
 
+/** The fill animations a hold has taken: the browser keeps a CSS animation
+ *  while its class stays, so a second press finds the first one's. */
+const taken = new WeakSet<Animation>();
+
+/** The button's fill animation (Btn.vue's style is scoped: the keyframes are
+ *  `hold-fill-<scope hash>`); reading it brings the style up to date. */
+function findFill(el: Element): Animation | undefined {
+  return el.getAnimations?.({ subtree: true })
+    .find(a => (a as CSSAnimation).animationName?.startsWith('hold-fill'));
+}
+
 /** One hold's fill: fitted once its start is known, reported at the hold's end. */
 export class HoldFill {
   private readonly pressAt: number;
@@ -84,19 +95,26 @@ export class HoldFill {
    *  fit it once the browser has started it. */
   attach(el: Element | undefined): void {
     if (!this.live || !el) return;
-    // Btn.vue's style is scoped: the keyframes are `hold-fill-<scope hash>`
-    const fill = el.getAnimations?.({ subtree: true })
-      .find(a => (a as CSSAnimation).animationName?.startsWith('hold-fill'));
+    let fill = findFill(el);
     if (!fill) return;
-    // a press while a hold still ran keeps the class, and with it the old
-    // fill: give it a NEW start of the browser's — empty until the next frame
-    // that shows it, like a fresh fill (resetting its time on the running
-    // timeline counted a late first frame as fill time: Codex R636 MT-I104)
-    if (!fill.pending && Number(fill.currentTime ?? 0) > 0) {
-      fill.cancel();
-      fill.playbackRate = 1;
-      fill.play();
+    // A press while a hold still runs keeps the class, and with it the old
+    // hold's animation. Its start is the old press's frame — even while it is
+    // still pending (Chromium: committed to the compositor, its start not yet
+    // reported back), so no time of it is the new press's. Make the browser
+    // drop it and build a NEW one: the class off, the style read (that
+    // cancels the old animation), the class back, the style read again (the
+    // new one — pending, empty until the frame that shows it). One task: no
+    // frame shows the button without its class. Resetting the old object's
+    // time counted a late first frame as fill time (Codex R636), restarting
+    // it with cancel/play kept the old start while pending (R637 MT-I104).
+    if (taken.has(fill) || !fill.pending) {
+      el.classList.remove('holding');
+      findFill(el);
+      el.classList.add('holding');
+      fill = findFill(el);
+      if (!fill) return;
     }
+    taken.add(fill);
     this.anim = fill;
     fill.ready.then(() => this.fit(fill), () => { /* the hold ended first */ });
   }
