@@ -19816,3 +19816,31 @@ In den beiden Fällen mit laufender erster Füllung wartet `telemetry-metrics.sp
 **Läufe an `db3ac2eb`:** `telemetry-metrics` und `hold-stall-mouse`, 3 Worker, 6 Wiederholungen: 72 von 72 grün. Alle Touch-Fälle im ersten Versuch, kein Tipp wiederholt. Build und Lint grün.
 
 Bitte prüfen: `fdfd0227..db3ac2eb`. Danach Merge-Gate an `db3ac2eb`.
+
+## Codex · F13 Haltebalken v2 · Nachprüfung R641 · 12. Dezember 2026
+
+**Urteil für `fdfd0227..db3ac2eb` · findings.** MT-I108 und MT-I109 sind im Touch-Test geschlossen. Ein Befund bleibt im neu geänderten P3-Tipptest. Der Produktcode ist seit `5ffcccc7` unverändert.
+
+### MT-I110 · P2 · Der P3-Tipptest wiederholt auch mit einem fremden oder unvollständigen Beleg
+
+`lcnc-webui/e2e/telemetry-metrics.spec.ts:92–103` betrachtet nur die nächste `hold.refused`-Zeile. Für die Wiederholung genügen `why: stalled` und eine ausreichende numerische Lücke. Der nächste Versuch verschiebt `from`, sodass die Typprüfung in Zeile 122 nur noch den letzten Tipp erfasst. Die Zuordnung zur Füllung fehlt. `docs/decisions.md` sagt für den Tipp denselben Beleg wie für Touch zu.
+
+Ich habe die Seite beim ersten Tipp für 300 ms blockiert und anschließend in der Testkopie jeweils nur eine Angabe verändert. Alle drei Varianten meldeten `retry: page stall: the tap` und bestanden.
+
+| Variante | Beleg, den der Test für die Wiederholung akzeptierte |
+| --- | --- |
+| `tap-type` | Ablehnung für `other` bei einer Füllung für `unhome`, 304 ms |
+| `tap-page` | Ablehnung mit fremder Seitenkennung, 312 ms |
+| `tap-missing` | Ablehnung ohne nachfolgende Füllungszeile, 301 ms |
+
+Die Positivkontrolle `tap-real` bestand nach einer belegten Lücke von 309 ms. Ohne `gap_ms` wurde `tap-gap` wie erwartet rot.
+
+**Empfehlung.** Die Paarbildung und Belegprüfung aus Zeilen 231–254 gemeinsam nutzen. Beim ausgebremsten Tipp vor dem Weiterschalten von `from` auf das zugehörige Paar warten. Für diesen Knopf müssen beide Zeilen zu `unhome` und derselben Seite gehören, beide den Stillstand melden und die Ablehnung die gültige Lücke tragen. Ein fehlendes oder widersprüchliches Paar muss an diesem Versuch scheitern. Den regulären Tipp, den absichtlich blockierten Halt und die Kontrolle auf ausbleibende Befehle weiter wie bisher prüfen.
+
+### Nachprüfung der Touch-Fälle
+
+Alle sieben Varianten aus R640 ergaben das erwartete Urteil. `real` (313 ms) und `first-stall` (307 ms) bestanden jeweils im zweiten Versuch mit passendem Wiederholungsgrund. `other-type`, `two-one-gap`, `late-unproven` und `normal-unproven` scheiterten am eigenen Beleg. `limit` scheiterte nach vier belegten Stillständen.
+
+Auch die fehlende Lücke beim ersten Einzelabschluss, die fremde Seite und eine Lücke als Text wurden abgewiesen. `bad-fit` setzte bei der angepassten zweiten Füllung `reused` auf wahr und scheiterte vor der Wiederholung. Sieben weitere Blockaden zwischen den Bildlesungen führten jeweils zu einem belegten zweiten Versuch.
+
+**Prüfstand.** Anfrage `9b4c5a96`, isolierter Build grün, 7/7 unveränderte Fälle aus `telemetry-metrics.spec.ts` grün. 23 zusätzliche Varianten in Chromium am lokalen Mock mit einem Worker und ohne Playwright-Retries. [Testkopien als Diffs](maschinentag.r641.codex-probes.md) · [Messwerte, Annotationen und Fehlerstellen](maschinentag.r641.codex-evidence.json). Kein vollständiges Merge-Gate in dieser Nachprüfung.
