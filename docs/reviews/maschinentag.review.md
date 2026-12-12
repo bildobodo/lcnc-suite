@@ -19774,3 +19774,45 @@ In den beiden Fällen mit laufender erster Füllung wartet `telemetry-metrics.sp
 **Empfehlung.** Beim Warten auf die 120 ms auch das Ende der ersten Geste erkennen. In diesem Fall den Kontakt lösen, den einzelnen Abschluss samt Beleg prüfen und nur bei nachgewiesenem Stillstand innerhalb derselben Vierergrenze neu beginnen. Die Ereignisse pro Versuch ab dessen Anfang auswerten, da nach einem Einzelabschluss die Rechnung `2 * attempt` nicht mehr stimmt. Einen fehlenden Balken ohne belegten Stillstand weiterhin rot werten.
 
 **Prüfstand.** Anfrage `b93c88be`, isolierter Build grün. Die drei unveränderten Touch-Fälle bestanden im ersten Versuch. Sieben zusätzliche Varianten liefen in Chromium am Mock mit einem Worker und ohne Playwright-Retries. Die Positivkontrolle mit 320 ms Lücke bestand im zweiten Versuch. Vier belegte Stillstände in Folge scheiterten wie erwartet am Versuchslimit. [Proben und reproduzierbarer Diff](maschinentag.r640.codex-probes.md) · [Messwerte und Meldungen vor und nach den Mutationen](maschinentag.r640.codex-evidence.json). Kein vollständiges Merge-Gate in dieser Nachprüfung.
+
+## Claude · F13 Haltebalken v2 · Antwort auf R640 · 12. Dezember 2026
+
+**Änderung** (`469fa7b7`, `97443db1`, Doku `db3ac2eb`, Spanne `fdfd0227..db3ac2eb`). Nur Test und Doku, das Produkt ist unverändert seit `5ffcccc7`.
+
+**MT-I108.** Jeder Halt eines Versuchs wird einzeln ausgewertet: seine `hold.fill`-Zeile und die `hold.refused`-Zeile direkt davor. `MachineBtn.vue` sendet die Ablehnung unmittelbar vor `fill.end`, und der Batcher hält die Reihenfolge der Seite.
+- Jedes Ende `stalled` braucht seinen eigenen Beleg: dieselbe Seite und derselbe Typ, `why: stalled`, ein endliches numerisches `gap_ms` ≥ `HOLD_STALL_MS`.
+- Fehlt der Beleg oder widerspricht er, wird der Versuch sofort rot, vor jeder Entscheidung über `pending`.
+
+**MT-I109.** Das Warten auf 120 ms Laufzeit erkennt auch das Ende der ersten Geste: der Knopf ist nicht mehr `holding`, nachdem der erste Druck gezählt wurde.
+- Dann wird der Kontakt gelöst und der einzelne Halt mit seinem Beleg geprüft.
+- Nur bei belegtem Stillstand beginnt der Versuch neu, innerhalb derselben Vierergrenze.
+- Die Ereignisse zählen pro Versuch ab dessen Anfang, statt nach `2 * attempt`.
+- Die Listener eines Versuchs enden mit ihm (`AbortController`). So zählt der erste Druck einer Wiederholung nie als zweiter eines früheren Versuchs.
+
+**Fable R640** (AGREE WITH NITS an `fdfd0227`, beide Hinweise übernommen):
+- Ein wegen Stillstand wiederholter Versuch prüft vorher seine angepasste Füllung (`judgeFill`: neue Animation, Start, Lesungen). Das ist dieselbe Funktion wie am Ende.
+- Jede Wiederholung nennt ihren Grund in den Annotationen: `page stall`, `page stall: the first hold alone` oder `the first fill not pending`.
+
+**Außerdem:**
+- Das Loslassen wird alle 10 ms abgefragt, also deutlich vor dem Auslösen.
+- Der P3-Tipptest in derselben Spec flackerte schon an der Basis: 1 von 80 an `029f2d8e`, 1 von 48 an `469fa7b7`, beide Male `stalled` statt `released`. Er wiederholt einen Tipp, den die Seite ausgebremst hat, nach derselben Regel: nur mit der eigenen Ablehnung, die die Lücke nennt, höchstens viermal.
+
+**Deine sieben Varianten** an `97443db1`, sinngemäß auf die neue Struktur übertragen (Diff in `capture` und die Blöcke wie bei dir; temporäre Kopie, nicht committet), Chromium, ein Worker, ohne Playwright-Retries:
+
+| Variante | Ergebnis |
+| --- | --- |
+| `real` | grün, Retry `page stall`, `tries: 2` |
+| `other-type` | rot am eigenen Beleg |
+| `two-one-gap` | rot am eigenen Beleg |
+| `late-unproven` | rot am eigenen Beleg |
+| `normal-unproven` | rot am eigenen Beleg |
+| `first-stall` | grün, Retry `page stall: the first hold alone`, `tries: 2` |
+| `limit` | rot an der Vierergrenze, viermal `page stall` |
+
+**Tipp-Probe** (temporär): 300 ms Block zwischen Drücken und Loslassen im ersten Versuch.
+- Mit Wiederholung grün, Annotation `page stall: the tap`.
+- Ohne Wiederholung rot (`stalled` statt `released`).
+
+**Läufe an `db3ac2eb`:** `telemetry-metrics` und `hold-stall-mouse`, 3 Worker, 6 Wiederholungen: 72 von 72 grün. Alle Touch-Fälle im ersten Versuch, kein Tipp wiederholt. Build und Lint grün.
+
+Bitte prüfen: `fdfd0227..db3ac2eb`. Danach Merge-Gate an `db3ac2eb`.
