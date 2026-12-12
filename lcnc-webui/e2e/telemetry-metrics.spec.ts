@@ -143,7 +143,7 @@ test("a hold reports its fill once: its start, its rate and the page's frames (F
   // time may be its vsync, before the press was handled) and before the fire,
   // a rate that makes it full there; bounds a loaded runner keeps (the fit's
   // arithmetic is holdFill.test.ts, the late start hold-stall-mouse.spec)
-  expect(held).toMatchObject({ type: "unhome", end: "fire", fit: "rate" });
+  expect(held).toMatchObject({ type: "unhome", end: "fire", fit: "rate", reused: false });
   expect(held!.first_ms).toBeGreaterThan(-20);
   expect(held!.first_ms).toBeLessThan(450);
   expect(held!.rate).toBeGreaterThan(0.8);
@@ -262,6 +262,7 @@ test.describe("touch", () => {
       expect(first, `the first hold ended by the new press: ${ctx}`).toMatchObject({ type: "unhome", end: "cancelled" });
       expect(second.end, `the new hold ended by the release: ${ctx}`).toBe("released");
       expect(second.fit, `the new hold's fill was fitted: ${ctx}`).toBe("rate");
+      expect(second.reused, `the new hold's fill is a new animation: ${ctx}`).toBe(false);
       // its start is its first frame after the block — never the old hold's
       // start nor the press (a frame's time may be its vsync, up to a frame early)
       expect(second.first_ms, `the new fill starts with its first frame: ${ctx}`).toBeGreaterThanOrEqual(r.blockEnd! - 20);

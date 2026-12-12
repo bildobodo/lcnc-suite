@@ -63,6 +63,7 @@ export class HoldFill {
   private anim: Animation | null = null;
   private live = true;
   private fitResult: HoldFillFit = 'none';
+  private reused = false;
   private firstMs: number | null = null;
   private rate: number | null = null;
   private frames = 0;
@@ -108,11 +109,14 @@ export class HoldFill {
     // time counted a late first frame as fill time (Codex R636), restarting
     // it with cancel/play kept the old start while pending (R637 MT-I104).
     if (taken.has(fill) || !fill.pending) {
+      const old = fill;
       el.classList.remove('holding');
       findFill(el);
       el.classList.add('holding');
-      fill = findFill(el);
-      if (!fill) return;
+      fill = findFill(el) ?? old;
+      // never silently: the browser kept the old object (the class renamed
+      // in Btn.vue?) — it runs from the old start; the report says so
+      this.reused = fill === old;
     }
     taken.add(fill);
     this.anim = fill;
@@ -149,7 +153,7 @@ export class HoldFill {
     this.gap(performance.now());
     if (this.anim === null) return;   // no fill animation: nothing to report
     emitTelemetry('hold.fill', {
-      type, end, fit: this.fitResult,
+      type, end, fit: this.fitResult, reused: this.reused,
       first_ms: this.firstMs === null ? null : Math.round(this.firstMs * 10) / 10,
       rate: this.rate === null ? null : Math.round(this.rate * 1000) / 1000,
       frames: this.frames,

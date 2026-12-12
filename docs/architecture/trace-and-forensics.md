@@ -147,14 +147,14 @@ capture came before the window's end).
   only (`holdGesture.ts`); every other end has no `gap_ms` (never derived
   from `held_ms`). One end per gesture: a release or cancel after it reports
   nothing.
-- **`browser.hold.fill {type, end, fit, first_ms, rate, frames, max_gap_ms, t}`**
+- **`browser.hold.fill {type, end, fit, reused, first_ms, rate, frames, max_gap_ms, t}`**
   (`holdFill.ts`, F13 2026-12-12): every hold whose button has a fill
   animation, once at its end, after the action — `end` the gesture's end
   (`fire`: the hold's time ran out — the action follows unless the gate
   closed meanwhile; else the refusal's `why`); `fit` what the fit did: `rate` (set),
   `full` (no time left: shown full), `unread` (the start or the duration not
   readable at `ready`), `none` (the hold ended before the fill's start was
-  known); `first_ms` the fill's start after the press as the browser set it
+  known); `reused` true when a press found an earlier hold's fill and the browser kept that animation (the renewal took no effect — the class renamed in `Btn.vue`?): the fill ran from the old start (`false` otherwise); `first_ms` the fill's start after the press as the browser set it
   (its first frame; `null` unless fitted); `rate` the speed that makes it full
   at the fire (only with `fit: rate`); `frames` / `max_gap_ms` the page's
   requestAnimationFrame callbacks during the hold and their longest interval,
