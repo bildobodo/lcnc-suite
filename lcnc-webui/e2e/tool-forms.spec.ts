@@ -95,9 +95,9 @@ test("a shape above the bounds says so in the row and the editor, its fields sta
 test("a shape that cannot be drawn is said where it is drawn: the editor and the hover preview", async ({ page }) => {
   await open(page);
   const card = page.locator(".toolHoverPreview");
-  await tr(page, 5).locator("td").first().hover();
+  await tr(page, 5).locator("td.colT").hover();
   await expect(card).toContainText("Shape not usable");
-  await tr(page, 1).locator("td").first().hover();
+  await tr(page, 1).locator("td.colT").hover();
   await expect(card).toBeVisible();
   await expect(card).not.toContainText("Shape not usable");
   await page.mouse.move(5, 5);

@@ -309,7 +309,7 @@ test("tool table: T# and description first, the sort announced, the loaded tool 
   await publishToolTable([TOOL, { ...TOOL, T: 7, P: 7, D: 3, description: "Drill 3" }]);
   await expect(table.getByRole("button", { name: "T7", exact: true })).toBeVisible();
   // Recognition first: T#, what the tool is, then its numbers; no P#, no Flutes.
-  const heads = (await table.locator("thead th").allTextContents()).map(t => t.replace(/[▲▼]/g, "").trim()).filter(Boolean);
+  const heads = (await table.locator("thead th").allTextContents()).map(t => t.replace(/[▲▼\u00ad]/g, "").trim()).filter(Boolean);
   expect(heads).toEqual(["T#", "Description", "Ø", "Z Offset", "Type"]);
   // The sort order is announced, not only drawn.
   const th = (name: string) => table.locator("thead th").filter({ hasText: name });

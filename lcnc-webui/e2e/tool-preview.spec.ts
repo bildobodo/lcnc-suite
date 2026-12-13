@@ -60,6 +60,11 @@ test("a tapped card closes on a press outside its row and on a scroll", async ({
   // the row's own tap pins it, a second tap on the row unpins it
   await row5.locator("td.colDesc").click();
   await expect(card(page)).toBeVisible();
+  // beside the T column, never over its button: the row's FIRST cell is the
+  // mark column since 2026-12-13 (.rowMark), and a card placed from it
+  // covered T5
+  const tBox = (await tCell(page, 5).boundingBox())!, cBox = (await card(page).boundingBox())!;
+  expect(cBox.x, "the tapped card right of the T cell").toBeGreaterThanOrEqual(tBox.x + tBox.width);
   await row5.locator("td.colDesc").click();
   await expect(card(page)).toHaveCount(0);
 

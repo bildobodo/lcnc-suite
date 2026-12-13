@@ -811,7 +811,9 @@ function onToolTap(tool: Tool, e: MouseEvent) {
   if (hoverTool.value?.T === tool.T) { closePreview(); return; }
   if (!previewShown()) return;
   const row = e.currentTarget as HTMLElement;
-  const cell = row.querySelector("td");
+  // the T cell, not the row's first: that is the mark column (.rowMark),
+  // and a card at its edge would cover the T button
+  const cell = row.querySelector("td.colT");
   const rect = (cell ?? row).getBoundingClientRect();
   previewOwner = row;
   hoverPos.value = { x: rect.right + 8, y: rect.top };
