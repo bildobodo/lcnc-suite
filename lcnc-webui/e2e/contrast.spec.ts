@@ -132,8 +132,13 @@ function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked:
   // text drawn in one of them — a count of that kind, a marked line number —
   // is exempt from the reading contrast. themeTokens.test holds the set
   // apart from each other instead.
+  // The exemption belongs to the mark's ROLE, never to its colour alone: the
+  // dark themes' --warn-text IS --mark-limit since 2026-12-13, and a colour
+  // test exempted every warning text with it (Codex R669 MT-I131).
   const rootCs = getComputedStyle(document.documentElement);
   const marks = ["--mark-clash", "--mark-limit", "--mark-tool"].map(v => rgba(rootCs.getPropertyValue(v).trim()));
+  const MARK_ROLES = ".scrubTick, .hudMarkLimit, .markGlyph, .colKind, .sumGlyph, .sumKind, .lineMark, "
+    + ".codeLine.toolChange .lineNumber, .codeLine.violation .lineNumber, .codeLine.collision .lineNumber";
   const isMark = (c: RGBA) => marks.some(m => Math.abs(m[0] - c[0]) <= 1 && Math.abs(m[1] - c[1]) <= 1 && Math.abs(m[2] - c[2]) <= 1);
   // one element drawing readable ink in its `color`: a text's parent, or a
   // help icon — its "?" is a mask in currentColor, no text node (2026-11-07)
@@ -147,7 +152,7 @@ function scan(args: { rootSel: string; floor: number }): { hits: Hit[]; checked:
     const shown = hiddenFromAt?.classList.contains("cornerLabel") && !hiddenFromAt.parentElement?.closest("[aria-hidden='true']");
     if (!r.width || !r.height || cs.visibility === "hidden" || (hiddenFromAt && !shown) || inactive(el)) return;
     const fg0 = rgba(cs.color);
-    if (isMark(fg0)) return;
+    if (isMark(fg0) && el.closest(MARK_ROLES)) return;
     checked++;
     const a = fg0[3] * opacityChain(el);
     let worst: { q: number; fg: RGB; bg: RGB } | null = null;
@@ -221,6 +226,7 @@ for (const pass of PASSES) {
       checked += r.checked;
       pulsed += r.pulsed;
       hits.push(...r.hits.map(h => ({ ...h, where: `${surface}: ${h.where}` })));
+      return r;
     };
     const delta = (data: Record<string, unknown>) => ctl({ op: "status_delta", data });
 
@@ -302,8 +308,22 @@ for (const pass of PASSES) {
         host.prepend(n);
       }
     });
-    await take("statusNote", ".contrastProbe");
+    // all three measured — none exempt (Codex R669 MT-I131: the dark warn
+    // note's colour IS the limit mark's, and only two were measured)
+    expect((await take("statusNote", ".contrastProbe")).checked, "every inline note measured").toBe(3);
     await page.evaluate(() => document.querySelectorAll(".contrastProbe").forEach(n => n.remove()));
+    // the counter-case: a warn note on its own text colour is unreadable, and
+    // the scan must say so (it never reaches `hits` — this is the check's proof)
+    await page.evaluate(() => {
+      const n = document.createElement("div");
+      n.className = "statusNote warn contrastProbeBad";
+      n.style.background = "var(--warn-text)";
+      n.textContent = "An unreadable warn note";
+      document.querySelector(".sidePane")!.prepend(n);
+    });
+    const bad = await page.evaluate(scan, { rootSel: ".contrastProbeBad", floor: 4.5 });
+    await page.evaluate(() => document.querySelectorAll(".contrastProbeBad").forEach(n => n.remove()));
+    expect([bad.checked, bad.hits.length], "an unreadable warning is measured and found").toEqual([1, 1]);
 
     // Machine states: running (Abort in the banner, Pause live), a preview
     // re-parse (warn banner, the HUD's stale chip), E-Stop (danger tier).
@@ -396,7 +416,7 @@ for (const pass of PASSES) {
 // The viewer (scrub bar, simulation off and on), the strip (jog speed, the
 // vertical overrides) and Settings (its sliders and switches), five themes.
 const LIT_TABLE = "#e1e1e1";
-function nonText(args: { rootSel: string; scene: string[] }): { hits: string[]; checked: number } {
+function nonText(args: { rootSel: string; scene: string[] }): { hits: string[]; checked: number; bars: { choice: number; tab: number } } {
   type RGB = [number, number, number];
   type RGBA = [number, number, number, number];
   const cv = document.createElement("canvas");
@@ -437,6 +457,7 @@ function nonText(args: { rootSel: string; scene: string[] }): { hits: string[]; 
     + (el.getAttribute("aria-label") ? `[${el.getAttribute("aria-label")}]` : "");
   const hits: string[] = [];
   let checked = 0;
+  const bars = { choice: 0, tab: 0 };
   for (const root of document.querySelectorAll(args.rootSel)) {
     for (const card of [root, ...root.querySelectorAll(".overlay-card")].filter(e => e.matches(".overlay-card") && shown(e))) {
       checked++;
@@ -472,17 +493,24 @@ function nonText(args: { rootSel: string; scene: string[] }): { hits: string[]; 
         if (q < 3) hits.push(`${name(btn)}: glyph ${q.toFixed(2)} on the button`);
       }
     }
+    // The selection bar AS DRAWN (Codex R669 MT-I130: reading the variable let
+    // a bar in another colour, or none, pass): the computed box-shadow must be
+    // the 3 px inset bar at the bottom, its colour 3 : 1 on the tint behind it.
     for (const sel of root.querySelectorAll(".choice.checked, .b.tab-sub.selected")) {
       if (!shown(sel) || inactive(sel)) continue;
       checked++;
-      const bar = rgba(getComputedStyle(sel).getPropertyValue("--selected-bar").trim() || getComputedStyle(sel).getPropertyValue("--info").trim());
+      if (sel.matches(".choice")) bars.choice++; else bars.tab++;
+      const shadow = getComputedStyle(sel).boxShadow;
+      const m = /(rgba?\([^)]*\))\s+0px\s+-3px\s+0px(?:\s+0px)?\s+inset/.exec(shadow);
+      if (!m) { hits.push(`${name(sel)}: no 3 px selection bar (box-shadow ${shadow})`); continue; }
+      const bar = rgba(m[1]!);
       for (const back of behind(sel)) {
         const q = ratio(over(bar, back), back);
         if (q < 3) hits.push(`${name(sel)}: selection bar ${q.toFixed(2)} on its tint`);
       }
     }
   }
-  return { hits, checked };
+  return { hits, checked, bars };
 }
 
 /** Slider thumbs from rendered pixels: each active range in `rootSel`. */
@@ -559,6 +587,9 @@ for (const pass of PASSES) {
     const hits: string[] = [];
     let checked = 0;
     const take = async (surface: string, rootSel: string) => {
+      // the pointer off every control: a hovered tab is measured on its
+      // hover tint, never its own (Codex R669 MT-I130)
+      await page.mouse.move(0, 0);
       await page.waitForFunction(() => document.getAnimations().every(a =>
         a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
       const r = await page.evaluate(nonText, { rootSel, scene: await scene() });
@@ -566,9 +597,10 @@ for (const pass of PASSES) {
       expect(r.checked + t.checked, `${surface}: the pass saw controls`).toBeGreaterThan(0);
       checked += r.checked + t.checked;
       hits.push(...[...r.hits, ...t.hits].map(h => `${surface}: ${h}`));
+      return r;
     };
     await take("viewer", ".viewerPane .overlay-card, .viewerPane .scrubBar");
-    await take("strip", ".strip");
+    expect((await take("strip", ".strip")).bars.choice, "the strip's checked choices measured").toBeGreaterThan(0);
     // Simulation on (a stopped machine): the switch's on state, the warn banner.
     await ctl({ op: "status_delta", data: { is_enabled: false, enabled: false } });
     await page.locator(".scrubBar input.toggle").check();
@@ -581,9 +613,24 @@ for (const pass of PASSES) {
     const settings = page.getByRole("dialog", { name: /Settings/ });
     await expect(settings).toBeVisible();
     await settings.getByRole("tab", { name: "3D Viewer", exact: true }).click();
-    await take("Settings / 3D Viewer", '[role="dialog"]');
+    expect((await take("Settings / 3D Viewer", '[role="dialog"]')).bars.tab, "the selected sub tab measured").toBeGreaterThan(0);
     await settings.getByRole("tab", { name: "Display", exact: true }).click();
     await take("Settings / Display", '[role="dialog"]');
+    // the counter-cases, never in `hits`: the old blue bar and no bar at all
+    // are found on both groups (Codex R669 MT-I130 — the check's own proof)
+    for (const [label, css, want] of [
+      ["the bar in --info", ".b.tab-sub.selected, .choice.checked { box-shadow: inset 0 -3px 0 var(--info) !important; }", "selection bar"],
+      ["no bar", ".b.tab-sub.selected, .choice.checked { box-shadow: none !important; }", "no 3 px selection bar"],
+    ] as const) {
+      const tag = await page.addStyleTag({ content: css });
+      await page.mouse.move(0, 0);
+      const r = await page.evaluate(nonText, { rootSel: '[role="dialog"], .strip', scene: await scene() });
+      await tag.evaluate(t => (t as Element).remove());
+      const found = r.hits.filter(h => h.includes(want));
+      if (label === "no bar" || pass === "light") {
+        expect(found.some(h => h.includes("tab-sub")) && found.some(h => h.includes("choice")), `${pass}: ${label} found on a tab and a choice\n${r.hits.join("\n")}`).toBe(true);
+      }
+    }
     expect(hits, `${pass}: ${checked} controls checked`).toEqual([]);
   });
 }

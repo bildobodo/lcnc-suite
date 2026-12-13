@@ -37,9 +37,10 @@ async function measure(page: Page, tool: number, dpr: number) {
   const geo = await row.evaluate(tr => {
     const btn = tr.querySelector(".colT button")!.getBoundingClientRect();
     const mark = tr.querySelector("td.rowMark .inSpindle")!.getBoundingClientRect();
+    const cell = tr.querySelector("td.rowMark")!.getBoundingClientRect();
     const r = tr.getBoundingClientRect();
     return { btn: [btn.left, btn.top, btn.width, btn.height], mark: [mark.left, mark.top, mark.width, mark.height],
-             row: [r.top, r.height] };
+             row: [r.top, r.height], across: (mark.left + mark.right) / 2 - (cell.left + cell.right) / 2 };
   });
   const [mx, my, mw, mh] = geo.mark as [number, number, number, number];
   const clip = { x: mx - 3, y: my - 3, width: mw + 6, height: mh + 6 };
@@ -72,7 +73,7 @@ async function measure(page: Page, tool: number, dpr: number) {
   const r2 = (v: number) => Math.round(v * 100) / 100;
   return { tool, rowH: r2(geo.row[1]!), btnH: r2(bh!), markH: r2(mh),
            layout: r2(my + mh / 2 - btnMid), drawn: cy === null ? null : r2(my + cy - btnMid),
-           rowMid: r2(my + mh / 2 - (geo.row[0]! + geo.row[1]! / 2)) };
+           rowMid: r2(my + mh / 2 - (geo.row[0]! + geo.row[1]! / 2)), across: r2(geo.across) };
 }
 
 for (const { dpr, touch } of [{ dpr: 1, touch: false }, { dpr: 2, touch: false }, { dpr: 1, touch: true }]) {
@@ -101,6 +102,8 @@ for (const { dpr, touch } of [{ dpr: 1, touch: false }, { dpr: 2, touch: false }
         expect(Math.abs(r.layout), `T${r.tool}: the mark's centre − the button's, in layout`).toBeLessThanOrEqual(TOL);
         expect(r.drawn, `T${r.tool}: the mark is drawn`).not.toBeNull();
         expect(Math.abs(r.drawn!), `T${r.tool}: the mark's drawn centre − the button's`).toBeLessThanOrEqual(TOL);
+        // across: in the middle of its mark column, touch too (Codex R669 MT-I129)
+        expect(Math.abs(r.across), `T${r.tool}: the mark's centre − its column's`).toBeLessThanOrEqual(TOL);
       }
     });
   });

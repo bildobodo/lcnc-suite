@@ -208,6 +208,27 @@ test("this device is always the first row, in each of its three states", async (
   await expect(settings, "never Save device where saving is impossible").not.toContainText(SAVE_REASON);
 });
 
+// This device's green dot stands in the middle of its mark column (.rowMark,
+// operator 2026-12-13), touch too: the touch cells' 8 px padding left it 2 px
+// right of centre (Codex R669 MT-I129).
+test.describe("this device's dot in the middle of its mark column", () => {
+  test.use({ hasTouch: true });
+  for (const touch of [false, true]) test(touch ? "touch" : "desktop", async ({ page }) => {
+    await ready(page);
+    if (touch) {
+      await page.touchscreen.tap(5, 400);
+      await expect(page.locator("html")).toHaveClass(/touch-device/);
+    }
+    const settings = await openDevices(page);
+    await expect(own(settings).locator("td.rowMark .statusDot.ok")).toBeVisible();
+    const across = await own(settings).evaluate(tr => {
+      const d = tr.querySelector("td.rowMark .statusDot")!.getBoundingClientRect(), c = tr.querySelector("td.rowMark")!.getBoundingClientRect();
+      return (d.left + d.right) / 2 - (c.left + c.right) / 2;
+    });
+    expect(Math.abs(across), "the dot's centre − its column's").toBeLessThanOrEqual(0.5);
+  });
+});
+
 test("an unbound tab saves no device setting and says why at the control", async ({ page }) => {
   await ready(page, {}, { id: null, name: "" });
   const settings = await openSettings(page, "Display");

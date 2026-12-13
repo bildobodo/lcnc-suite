@@ -2562,7 +2562,10 @@ label:has(input:disabled, select:disabled) {
    the th named by aria-label) or a flex row's first item; an empty mark
    keeps its column. */
 .rowMark { flex: none; width: var(--row-mark-w); min-width: var(--row-mark-w); max-width: var(--row-mark-w); text-align: center; }
-.dataTable :is(td, th).rowMark { padding-inline: 0; }   /* over .dataTable td / th */
+/* over .dataTable td / th AND the touch rule `html.touch-device .dataTable td`
+   (8 px a side left 4 px of the 20: the × stood 4 px right of centre on touch —
+   Codex R669 MT-I129); a scoped narrow rule (the Tools tab's 4 px) still wins */
+:root .dataTable :is(td, th).rowMark { padding-inline: 0; }
 .rowMark > svg, .rowMark > .statusDot { display: block; margin-inline: auto; }
 :not(td, th).rowMark { display: inline-flex; align-items: center; justify-content: center; }
 

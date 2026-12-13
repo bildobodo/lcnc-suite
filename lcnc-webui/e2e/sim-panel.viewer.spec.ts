@@ -95,6 +95,14 @@ for (const vp of ["desktop", "touch-fullhd"]) {
     const sim = await markOffsets(page, ".simPanel tbody tr[data-sim-row]", ".colKind svg", ".rowPick");
     expect(sim, "every kind listed: two collisions, two limits, two tool changes").toHaveLength(6);
     for (const d of sim) expect(Math.abs(d), `Sim tab: glyph centre to line centre ${JSON.stringify(sim)}`).toBeLessThanOrEqual(0.75);
+    // and across: in the middle of its mark column, touch too (the touch
+    // cells' padding left the × 4 px right of centre — Codex R669 MT-I129)
+    const across = (rows: string, glyph: string) => page.locator(rows).evaluateAll((els, glyph) => els.map(e => {
+      const g = e.querySelector(glyph)!.getBoundingClientRect(), c = e.querySelector(".rowMark")!.getBoundingClientRect();
+      return Math.round(((g.left + g.right) / 2 - (c.left + c.right) / 2) * 100) / 100;
+    }), glyph);
+    const simX = await across(".simPanel tbody tr[data-sim-row]", ".colKind svg");
+    for (const d of simX) expect(Math.abs(d), `Sim tab: glyph centre to its column's ${JSON.stringify(simX)}`).toBeLessThanOrEqual(0.5);
     // the summary line's glyphs beside their words, the same rule
     const sum = await page.locator(".simPanel .sumGlyph").evaluateAll(els => els.map(e => {
       const svg = e.getBoundingClientRect();
@@ -113,6 +121,8 @@ for (const vp of ["desktop", "touch-fullhd"]) {
     const code = await markOffsets(page, ".codeLine:has(.lineMark svg)", ".lineMark svg", ".lineNumber");
     expect(code.length, "the code panel marks the same lines").toBeGreaterThanOrEqual(5);
     for (const d of code) expect(Math.abs(d), `Program tab: glyph centre to line centre ${JSON.stringify(code)}`).toBeLessThanOrEqual(0.75);
+    const codeX = await across(".codeLine:has(.lineMark svg)", ".lineMark svg");
+    for (const d of codeX) expect(Math.abs(d), `Program tab: glyph centre to its column's ${JSON.stringify(codeX)}`).toBeLessThanOrEqual(0.5);
   });
 }
 
