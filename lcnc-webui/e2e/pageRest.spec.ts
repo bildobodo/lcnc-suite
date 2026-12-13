@@ -2,8 +2,9 @@
 // at rest, against blocks it must see (Codex R643 MT-I112): a callback that
 // works inside a frame keeps that frame's stamp, so a wait that reads only
 // the stamps released the page right after a 310 ms block in its last frame
-// ("last"), and past its own deadline ("deadline"). Each block runs in a
-// callback registered just before the helper's own, in the same frame.
+// ("last"), and past its own deadline ("deadline", the gap limit above the
+// block so that only the deadline can refuse — R644 MT-I114). Each block
+// runs in a callback registered just before the helper's own, same frame.
 import { test, expect } from "./test";
 import { pageAtRest } from "./pageRest";
 
@@ -57,9 +58,20 @@ for (const mode of ["deadline", "no-frames"] as const) {
   test(`pageAtRest: ${mode === "deadline" ? "a release past the deadline is refused" : "a page without frames fails at the deadline"}`, async ({ page }) => {
     await stage(page, mode);
     const timeout = mode === "deadline" ? 1100 : 250;
+    // the deadline alone: a gap limit past the block, so the block starts no
+    // new window and only the deadline can refuse the release (with 120 ms
+    // the block restarted the window — a release before the deadline check
+    // passed too, Codex R644 MT-I114)
+    const opts = mode === "deadline" ? { timeout, gapMs: 500 } : { timeout };
     const t = Date.now();
-    const fail = await pageAtRest(page, { timeout }).then(() => null, (e: unknown) => String(e));
+    const fail = await pageAtRest(page, opts).then(() => null, (e: unknown) => String(e));
     expect(fail, "no release").toContain("the page at rest");
     expect(Date.now() - t, "decided near its deadline").toBeLessThan(timeout + 1500);
+    if (mode === "deadline") {
+      const o = await obs(page);
+      expect(o.blockEnd, "the block ran").not.toBeNull();
+      expect(o.blockEnd! - o.start, "the block ran past the deadline").toBeGreaterThan(timeout);
+      expect(fail, "no gap: the deadline refused it").toContain('"gaps":[]');
+    }
   });
 }

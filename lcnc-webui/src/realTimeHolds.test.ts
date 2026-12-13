@@ -58,27 +58,50 @@ function realTimeHolds(file: string, text: string): string[] {
   return out;
 }
 
-/** The lines of each test's first press that comes before the test waits
- *  for the page at rest — `pageAtRest(page` itself or a call of a local
- *  function whose body makes it (`open(page)`). A test runs from its
- *  `test(` line to the next. */
+/** A line without its `//` comment (a URL's `://` stays). */
+const code = (l: string) => l.replace(/(^|\s)\/\/.*$/, "$1");
+
+/** The lines of each test's first press that comes before the test WAITS
+ *  for the page at rest. A press is a delivered press (DOWN) or a call of a
+ *  top-level helper that makes one (`press(page, …)`, `gesture(…)`, and
+ *  `smoothHold` through `gesture` — Codex R644 MT-I113); a wait is an
+ *  AWAITED `pageAtRest(page` or an awaited call of a helper that awaits or
+ *  returns it (`await open(page)`) — `void pageAtRest(page)` or a commented
+ *  call waits for nothing. A test runs from its `test(` line to the next. */
 function pressesBeforeRest(text: string): number[] {
-  const lines = text.split("\n");
-  const waiting: string[] = [];
+  const lines = text.split("\n").map(code);
+  // top-level helpers: from the definition to the next top-level statement
+  const DEF = /^(?:export\s+)?(?:(?:async\s+)?function\s+(\w+)\s*\(|const\s+(\w+)\s*=\s*(?:async\s*)?\()/;
+  const helpers: { name: string; from: number; to: number }[] = [];
   lines.forEach((l, i) => {
-    const m = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\(/.exec(l);
+    const m = DEF.exec(l);
     if (!m) return;
-    for (let j = i + 1; j < lines.length && !/^\}/.test(lines[j]!); j++)
-      if (/\bpageAtRest\(page\b/.test(lines[j]!)) { waiting.push(m[1]!); break; }
+    let j = i + 1;
+    while (j < lines.length && !/^[^\s})\]]/.test(lines[j]!)) j++;
+    helpers.push({ name: (m[1] ?? m[2])!, from: i, to: j });
   });
-  const waits = (l: string) => /\bpageAtRest\(page\b/.test(l) || waiting.some(f => new RegExp(`\\b${f}\\(page\\b`).test(l));
+  const isDef = (i: number) => helpers.some(h => h.from === i);
+  const calls = (names: Set<string>, l: string, awaited: boolean) =>
+    [...names].some(n => new RegExp(awaited ? `\\b(?:await|return)\\s+${n}\\(page\\b` : `\\b${n}\\(`).test(l));
+  // the closure over the helpers: which press, which wait
+  const pressing = new Set<string>(), waiting = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const h of helpers) {
+      const body = lines.slice(h.from + 1, h.to);
+      if (!pressing.has(h.name) && body.some(l => DOWN.test(l) || calls(pressing, l, false))) { pressing.add(h.name); grew = true; }
+      if (!waiting.has(h.name) && body.some(l => /\b(?:await|return)\s+pageAtRest\(page\b/.test(l) || calls(waiting, l, true))) {
+        waiting.add(h.name); grew = true;
+      }
+    }
+  }
   const out: number[] = [];
   let inTest = false, rested = false;
   lines.forEach((l, i) => {
     if (TEST_START.test(l)) { inTest = true; rested = false; }
-    if (!inTest) return;
-    if (waits(l)) rested = true;
-    if (DOWN.test(l) && !rested) { out.push(i + 1); rested = true; }
+    if (!inTest || isDef(i)) return;
+    if (/\bawait\s+pageAtRest\(page\b/.test(l) || calls(waiting, l, true)) rested = true;
+    if ((DOWN.test(l) || calls(pressing, l, false)) && !rested) { out.push(i + 1); rested = true; }
   });
   return out;
 }
@@ -129,13 +152,22 @@ describe("a hold in a browser spec runs on the page's clock", () => {
     // each test waits for itself: the wait of the test before is not this one's
     expect(pressesBeforeRest('test("a", async () => {\nawait pageAtRest(page);\n});\ntest("b", async () => {\nawait touch(cdp, "touchStart", [p]);'))
       .toEqual([5]);
+    // a shared press helper (directly and through another), only one test waiting (R644 MT-I113)
+    const helper = 'async function press(page, ms) {\n  await page.mouse.down();\n}\nconst twice = async (page) => {\n  await press(page, 1);\n};\n';
+    expect(pressesBeforeRest(helper + 'test("a", async () => {\nawait pageAtRest(page);\nawait press(page, 700);\n});\ntest("b", async () => {\nawait twice(page);'))
+      .toEqual([12]);
+    // a wait that waits for nothing: commented, not awaited, a helper not awaited
+    expect(pressesBeforeRest('test("a", async () => {\n// await pageAtRest(page);\nawait page.mouse.down();')).toEqual([3]);
+    expect(pressesBeforeRest('test("a", async () => {\nvoid pageAtRest(page);\nawait page.mouse.down();')).toEqual([3]);
+    expect(pressesBeforeRest('async function open(page) {\n  return pageAtRest(page);\n}\ntest("a", async () => {\nvoid open(page);\nawait page.mouse.down();'))
+      .toEqual([6]);
   });
 
   it("every real-clock hold spec waits for the page at rest before each test's first press", () => {
     const found: Record<string, number[]> = {};
     for (const f of [...STALL_GUARDS, "telemetry-metrics.spec.ts"]) {
       const text = readFileSync(new URL(f, DIR), "utf8");
-      expect(text, f).toMatch(/\bpageAtRest\(page\b/);
+      expect(text.split("\n").map(code).join("\n"), f).toMatch(/\b(?:await|return)\s+pageAtRest\(page\b/);
       const lines = pressesBeforeRest(text);
       if (lines.length) found[f] = lines;
     }
