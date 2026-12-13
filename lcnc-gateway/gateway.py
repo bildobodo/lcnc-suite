@@ -4680,6 +4680,55 @@ def load_tool_library_marked() -> Tuple[dict, bool]:
     return _tool_lib_store.load_marked()
 
 
+class _ToolMetaRead:
+    """One connection's tool_meta read (Q-F16-1 v3.2 §4): the mark itself is
+    `ClientState.tool_meta_sent`, booked by the loop only after the frame went
+    out. A read that raised or that the tolerant library answered from its
+    fallback books nothing and is asked again after _TOOL_META_RETRY_S (Codex
+    R653 MT-I118); the wait belongs to the selection that failed — a new one
+    is read at once (Fable QF9-01) — and such a read forces no frame unless it
+    brings this connection a different tool_meta (QF9-02)."""
+
+    __slots__ = ("retry_at", "failed_sel", "last_meta")
+
+    def __init__(self) -> None:
+        self.retry_at = 0.0
+        self.failed_sel: Optional[tuple] = None
+        self.last_meta: Any = None   # the tool_meta this connection last got
+
+    def due(self, sel: tuple, sent: Optional[tuple]) -> bool:
+        """A selection this connection has not got yet — a failed one only
+        after its retry wait."""
+        return sel != sent and (sel != self.failed_sel or time.monotonic() >= self.retry_at)
+
+    async def read(self, tool_number: Optional[int], sel: tuple) -> Tuple[Any, bool, bool]:
+        """(tool_meta or None, ok, book): `ok` — the read neither raised nor
+        answered from a fallback, so the mark may be booked; `book` — the
+        frame is forced (a booking)."""
+        if tool_number is None:
+            return None, True, True
+        meta: Any = None
+        try:
+            # off the loop: the store is mtime-cached and lock-guarded (B3)
+            lib, fallback = await asyncio.to_thread(load_tool_library_marked)
+            entry = lib.get(str(tool_number), {})
+            if entry:
+                meta = tool_visual_metadata(entry) or None
+            ok = not fallback   # a fallback's rows still go out as read
+        except (KeyError, TypeError, ValueError, OSError) as e:
+            ok = False
+            if self.failed_sel != sel:
+                _trace.emit("status.tool_meta_failed", level="warn",
+                            tool=tool_number, exc=type(e).__name__, msg=str(e))
+        if ok:
+            return meta, True, True
+        self.failed_sel = sel
+        self.retry_at = time.monotonic() + _TOOL_META_RETRY_S
+        if meta is None or meta == self.last_meta:
+            return None, False, False
+        return meta, False, True
+
+
 def load_tool_library_with_rev(*, strict: bool = False, ini_key: Optional[str] = None) -> Tuple[dict, str]:
     """The library and its revision, of one object (ToolLibraryStore.rev_of)."""
     library = load_tool_library(strict=strict, ini_key=ini_key)
@@ -18317,9 +18366,7 @@ async def ws_endpoint(ws: WebSocket):
             _q_report_at = time.monotonic() + _QUIET_REPORT_S
             # tool_meta after a failed or fallback read (MT-I118): when to ask
             # again, and the selection already traced as failed
-            _tm_retry_at = 0.0
-            _tm_failed_sel: Optional[tuple] = None
-            _tm_last_meta: Any = None   # the tool_meta this connection last got (QF9-02)
+            _tm_read = _ToolMetaRead()
             while True:
                 try:
                     # The settings reconcile FIRST, for every connection —
@@ -18447,14 +18494,8 @@ async def ws_endpoint(ws: WebSocket):
                     # tool_meta: this connection's own mark (v3.2 §4) — the triple
                     # selected NOW; it becomes the mark only once this frame is out
                     _tm_sel = (st.tool_number, _tool_meta_version, _tool_table_version)
-                    # a failed or fallback read leaves the mark open and is
-                    # asked again at most every _TOOL_META_RETRY_S (Codex R653
-                    # MT-I118) — never a read and a forced frame every tick
-                    _tool_meta_tick = (_tm_sel != client.tool_meta_sent
-                                       and (_tm_sel != _tm_failed_sel
-                                            or time.monotonic() >= _tm_retry_at))
-                    _tm_ok = True
-                    _tm_book = _tool_meta_tick   # forces this frame (a booking)
+                    _tool_meta_tick = _tm_read.due(_tm_sel, client.tool_meta_sent)
+                    _tm_ok, _tm_book = True, _tool_meta_tick   # book the mark / force the frame
                     _use_shared = (
                         _WIRE_FORMAT == "msgpack"
                         and not _STATUS_DELTA_ENABLED
@@ -18522,36 +18563,9 @@ async def ws_endpoint(ws: WebSocket):
                     # 3D rendering). Lives at top level — sibling of `data` — so
                     # the shared-encode of `data` stays valid every tick.
                     if _tool_meta_tick:
-                        if st.tool_number is not None:
-                            try:
-                                # Hot path (per tool-number change × client): read
-                                # off the loop. ToolLibraryStore is mtime-cached and
-                                # now lock-guarded (B3), so this is safe against a
-                                # concurrent WS tool-command write on another thread.
-                                _lib, _tm_fallback = await asyncio.to_thread(load_tool_library_marked)
-                                _meta = _lib.get(str(st.tool_number), {})
-                                if _meta:
-                                    _tm = tool_visual_metadata(_meta)
-                                    if _tm:
-                                        status_msg["tool_meta"] = _tm
-                                if _tm_fallback:
-                                    # the rows went out as the tolerant read gave
-                                    # them; the file itself was not read
-                                    _tm_ok = False
-                            except (KeyError, TypeError, ValueError, OSError) as e:
-                                _tm_ok = False
-                                if _tm_failed_sel != _tm_sel:
-                                    _trace.emit("status.tool_meta_failed", level="warn",
-                                                tool=st.tool_number, exc=type(e).__name__, msg=str(e))
-                            if not _tm_ok:
-                                _tm_failed_sel = _tm_sel
-                                _tm_retry_at = time.monotonic() + _TOOL_META_RETRY_S
-                                # a failed read forces no frame unless it brings
-                                # this connection something new — a retry of a
-                                # broken library is no change (Fable QF9-02)
-                                if "tool_meta" not in status_msg or status_msg["tool_meta"] == _tm_last_meta:
-                                    status_msg.pop("tool_meta", None)
-                                    _tm_book = False
+                        _tm_meta, _tm_ok, _tm_book = await _tm_read.read(st.tool_number, _tm_sel)
+                        if _tm_meta is not None:
+                            status_msg["tool_meta"] = _tm_meta
 
                     # The quiet send (Q-F16-1 plan v3.1 B, v3.2): send this frame
                     # or skip ONLY its send — every other step of this pass runs
@@ -18715,7 +18729,7 @@ async def ws_endpoint(ws: WebSocket):
                         if _tool_meta_tick and _tm_ok:
                             client.tool_meta_sent = _tm_sel
                         if "tool_meta" in status_msg:
-                            _tm_last_meta = status_msg["tool_meta"]
+                            _tm_read.last_meta = status_msg["tool_meta"]
                         _next_due = _ws_fanout_mod.next_due(_q_now, _next_due, _QUIET_PERIOD,
                                                             regular=_q_reason == "due")
                         if _q_change:
