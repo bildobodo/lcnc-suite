@@ -53,7 +53,7 @@ const bannerSettled = (page: Page) => page.locator(".statusBanner").evaluate(asy
     if (now.length === 0) return;
     await Promise.allSettled(now.map(a => a.finished));
   }
-  throw new Error("the banner's fill never settled (20 crossfades in a row)");
+  if (running().length > 0) throw new Error("the banner's fill never settled (20 crossfades in a row)");
 });
 /** Computed styles of the banner sampled over one pulse period — from the
  *  moment its state settled. */
