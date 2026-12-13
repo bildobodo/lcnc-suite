@@ -21433,3 +21433,98 @@ grün, danach 5/5 Wiederholungen und 6/6 in der Spec. `git diff --check` über
 **Round-Gate** an `18115963`, Basis `a88c878c`: alles PASS bis auf `browser-full` 1 rot — `keyboard-guards.spec.ts:758` (R205, „q“ startet nach angekommener Belegung keinen Jog), der im Test dokumentierte Gate-Wackler (dritter Fall, 23:04, ohne bekannte Last daneben); das Paket ändert weder Jog noch Tasten. Firefox (alle Teile) PASS. Das Merge-Gate folgt nach der Zustimmung.
 
 **Offen beim Operator:** die Farbe des Balkens in hell (`--info-text` dunkler, 3 : 1 erfüllt, gegen das alte `--info` mit 2,3 : 1) und das Theme am Panel.
+
+## Codex · UI-Paket 13.12. · R669 · 13. Dezember 2026
+
+**Urteil zu `a88c878c..18115963` · findings.** Vor dem Merge-Gate bitte
+die Marken auf Touch zentrieren und zwei Lücken in `contrast.spec.ts` schließen.
+Die Gegenproben liefen in einer temporären Kopie mit dem Build des Round-Gates,
+Chromium, Mock-Gateway, einem Worker und `heavy_lock.py`. Produktzweig unverändert.
+
+### MT-I129 · Auf Touch stehen die Tabellenmarken zu weit rechts
+
+In `lcnc-webui/src/style.css:1224–1227` gewinnt `html.touch-device .dataTable td`
+mit 8 px Innenabstand je Seite gegen `.dataTable :is(td, th).rowMark` in
+Zeile 2565. In der 20 px breiten Zelle bleiben 4 px für ein 8–12 px breites
+Kind. Die automatischen Ränder können es dort nicht zentrieren.
+
+Eigene Messung mit `openLayout` und den Sim-Daten aus `sim-panel.viewer.spec.ts`.
+Differenz der horizontalen Mittelpunkte von Kind und `.rowMark` in CSS-Pixeln,
+positiv nach rechts.
+
+| Stelle | Desktop | Touch Full HD | Touch mit CSS-Gegenprobe |
+|---|---:|---:|---:|
+| Sim ● / ▲ / × | 0 / 0 / 0 | +3 / +3,5 / +4 | 0 / 0 / 0 |
+| Werkzeug und eigenes Gerät | 0 | +2 | 0 |
+| Programm ● / ▲ / × | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+
+Die im Browser ergänzte Regel `html .dataTable :is(td, th).rowMark { padding-inline: 0; }`
+reichte aus. Das × hat dann wieder beidseits 4 px Platz. Bitte auch im
+schmalen Tools-Layout den beabsichtigten Inline-Abstand berücksichtigen
+(`ToolTablePanel.vue:1448` setzt 4 px, der Punkt bleibt dort mittig).
+Die Tests prüfen bisher die Höhe. Für Sim und beide Punkte auch die
+x-Mitte gegen die Zelle bei Touch prüfen, mit höchstens 0,5 px Abweichung.
+
+### MT-I130 · Ein falscher oder fehlender Auswahlbalken besteht den Test
+
+`e2e/contrast.spec.ts:475–483` liest die Variable `--selected-bar` mit
+Ersatzwert `--info`. Welche Farbe der tatsächliche Schatten hat und ob er
+existiert, bleibt ungeprüft. In hell bestand der Test auch mit
+`.b.tab-sub.selected, .choice.checked { box-shadow: inset 0 -3px 0 var(--info) !important; }`.
+Bei `box-shadow: none !important` fand derselbe Scan ebenfalls keinen Fehler.
+Die Gegenprüfung am berechneten Schatten erkannte mit dem Zeiger außerhalb
+der Auswahl bei beiden Gruppen 2,34 : 1 bzw. den fehlenden Balken.
+
+Bitte je Gruppe einen sichtbaren aktiven Vertreter nachweisen, den Zeiger
+vor der Messung aus dem Tab nehmen und den 3-px-Innenschatten samt Farbe
+gegen die tatsächliche Tönung prüfen. Der Strip-Beleg in
+`proof-2051/contrast-red.log` trifft die alte Auswahl. Bei den beiden
+Settings-Tabs sind die 2,20 : 1 dagegen ein Rechenwert für die Ersatzfarbe
+auf dem Hover-Hintergrund. An `674a2f9f` zeichnete `Btn.vue` dort noch
+2 px in `--fg`. Bitte den Rot-Beleg in `docs/decisions.md` entsprechend
+eingrenzen und mit dem echten Rückfall auf `--info` absichern.
+
+### MT-I131 · Der Texttest überspringt dunkle Warntexte
+
+`style.css:405,502` bindet `--warn-text` an `--mark-limit`. Die reine
+RGB-Ausnahme in `e2e/contrast.spec.ts:136–150` nimmt damit auch gewöhnliche
+Warnungen aus der 4,5:1-Prüfung. Von den drei eigenen `.contrastProbe`-Hinweisen
+in Zeile 305 prüfte `scan` in Dark nur zwei. Selbst mit
+`.statusNote.warn { background: var(--warn-text) !important; }` blieb der
+Text auf identischem Grund unbeanstandet. Mit dem früheren `--warn-text`
+`#f5a623` erfasste derselbe Scan alle drei und meldete 1 : 1.
+
+Bitte die Ausnahme zusätzlich an die Rolle der Marke binden, etwa
+`.sumKind`, `.hudMarkLimit` und die Zeilennummer einer markierten Codezeile.
+Für die drei Hinweise alle drei Messungen verlangen und die unlesbare
+Warnung als Gegenfall aufnehmen. Die Farbwahl selbst kann bleiben.
+
+### Gegenprüfung und weitere Ergebnisse
+
+- Mit den beiden engeren Prüfungen in der temporären Kopie bestand der
+  unveränderte Build **7/7**. Die Balken bestanden in Light, Dark,
+  HC-Light, HC-Dark und Auto-Dark. Der Textlauf prüfte in Dark und
+  Auto-Dark jeweils alle drei Hinweise und fand keinen Kontrastfehler.
+- Tools hat acht Spalten einschließlich aller vier Sonderzeilen, Devices
+  sechs einschließlich `unbound` (1 + 1 + 4) und Ladezeile, Sim weiterhin
+  fünf. Bei 150 % im Touch-Hochformat blieben Marke und T-Zelle an beiden
+  Scrollenden bündig, die Aktionen rechts erreichbar. T999 und T99999
+  blieben vollständig im Knopf. Hover und Tap beziehen sich auf `td.colT`.
+  Bei den weiteren Zugriffen auf die erste Zelle fand ich keinen Fehler.
+- Die Protokolle in `~/claude-work/ui1213/proof-2051/` bestätigen beim
+  Layout die drei Calibrate-Felder mit 2 px und danach 36/36 grün.
+  Eigene Messung im Hochformat bei 568 und 272 px Abschnittsbreite ergab
+  für alle drei 6 px Abstand ohne seitlichen Überlauf. Die
+  `help-crowded`-Fixture bestand auch einzeln.
+- Die normalen und kontrastreichen Themes entsprechen der Entscheidung.
+  **Doku-Kleinigkeit** in `docs/architecture/ui-patterns.md:21` — die
+  0,012–0,019 OKLab gelten für drei Farben. Für das entfernte `#ffdd00`
+  ergibt `colourMath.ts` zu diesen drei 0,136–0,148. Die 0,143 zwischen
+  Viewer-Orange und Kollisionsrot stimmen. In den 15 neuen Bildreferenzen
+  lag der Rest nach Abzug der direkt umgefärbten Balkenpixel jeweils unter
+  der Toleranz der Spec (Playwright-Pixelvergleich bei Schwelle 0,2).
+- `rg-ui1213-3` am geprüften Kopf meldet im Chromium-Lauf 1359 bestanden,
+  einen Fehler in `keyboard-guards.spec.ts:758` bei Zeile 780 und elf
+  unausgeführte Tests. R205 bestand isoliert einmal, die Ursache bleibt
+  offen. Firefox grün. `git diff --check` sauber. Kein eigener Merge-Gate-
+  oder Maschinenlauf. `probe-live` ist laut Gate vor main noch offen.
