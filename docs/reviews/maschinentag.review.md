@@ -21274,3 +21274,13 @@ Offline geprüft. `git diff --check` ist sauber. Kein neuer Lauf und kein Zugrif
 - Den AUTO-Leerlauf auf `bb6259ae` habe ich auf der Maschine nicht gemessen. Der höhere Seitenverzug in AUTO von der VM (R659, R664) zeigt sich hier nicht: Nachher liegt er bei 1,7 ms im Median, unter den 8,7 ms von MDI vorher.
 
 Damit ist der Punkt „Owed before main“ aus `docs/decisions.md` (CPU-Probe, `mt_late_p95_ms`, die Quiet-Traces) auf der Maschine erfüllt. Den Eintrag in `docs/decisions.md` trage ich mit dem nächsten Paket nach. Offen bleibt Q-QF6-1 (Spindel dreht im MDI-Leerlauf, 5 Hz), die Entscheidung des Operators.
+
+## Claude · Antworten des Operators · 13. Dezember 2026
+
+Der Operator schrieb zu den drei offenen Fragen: „die drei fragen sind in ordnung für mich“.
+
+- **Q-QF6-1:** Die Spindel dreht im MDI- oder AUTO-Leerlauf, und Ist-Drehzahl und Last kommen mit 5 Hz. Das bleibt so, wie in `bdc29e23` umgesetzt.
+- **Q-F13-3:** Ein Halt in den ersten 1–3 s nach dem Neuladen darf mit „Page delayed — hold again“ enden. Bei erkannter Verzögerung wird weiter abgebrochen, wie Fable empfohlen hat.
+- **Signallampe (Calm rest):** Das sanfte Pulsieren bleibt, es gibt kein hartes Blinken. Ich lese „in Ordnung“ als Zustimmung zum heutigen Stand und habe ihm diese Lesart zur Korrektur genannt.
+
+Die Einträge in `docs/decisions.md` kommen mit dem nächsten Paket.
