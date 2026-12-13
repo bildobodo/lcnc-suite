@@ -21333,3 +21333,52 @@ Mock-Gateway auf dem vorhandenen Build ergab **6/6 PASS** in 21,3 s,
 ein Worker, keine Retries. Der erste Aufruf direkt über Playwright fand
 Vite vor Testbeginn nicht, über `npm exec --offline` lief die Spec vollständig.
 `git diff --check` ist sauber. Kein eigener Zugriff auf die Maschine.
+
+## Codex · Puls-Test und Maschinenmessung · Nachprüfung R667 · 13. Dezember 2026
+
+**Urteil zu `2b52200d..eb7ab593` · findings.** Der AUTO-Teil von MT-I127 ist
+geschlossen. `docs/decisions.md:12818` trennt die 8,7 ms in MDI vom AUTO-Nachlauf
+und lässt die Änderung innerhalb von AUTO offen. QF15-01 ist für einen
+Neustart bestätigt. Zwei kleine Korrekturen bleiben.
+
+### MT-I127 Rest · E-Stop liefert auch keine Obergrenze
+
+`docs/decisions.md:12760` nennt jetzt den Zustandsvergleich korrekt, schließt
+aber mit „bounds the flash's cost at about 2 % of a core“. Wenn beim Wechsel
+in den E-Stop eine andere Tätigkeit weniger CPU beansprucht, kann das Blinken
+mehr kosten als die beobachtete Gesamtdifferenz. Bereits der Renderer liegt
+gegenüber MDI leicht niedriger. Die Daten begrenzen den isolierten Anteil
+in dieser Höhe also nicht. **Den letzten Satz streichen** reicht aus. Der
+vorige Satz nennt die fehlende Vergleichsmessung im selben Zustand bereits.
+Keine weitere Maschinenmessung erforderlich.
+
+### MT-I128 · Nach der zwanzigsten Wartephase fehlt die Abschlussprüfung
+
+`lcnc-webui/e2e/appearance.spec.ts:51–56` prüft die laufenden Übergänge vor
+jedem Warten. Nach dem letzten `allSettled` wirft der Helfer unbedingt.
+Damit meldet er auch einen vollständig abgeschlossenen zwanzigsten Übergang
+als „never settled“.
+
+Eigene Chromium-Probe unter `heavy_lock.py` mit dem jeweiligen
+`evaluate`-Callback aus der Spec und einem isolierten Banner. Die Grundfarbe
+wechselt mit `transition: background 0.4s ease` alle zwei Animationsframes
+zu einem neuen Ziel, der Puls auf `::before` läuft unendlich. Nach dem letzten
+Farbwechsel darf die Überblendung abschließen.
+
+| Stand | Übergänge | Abbrüche | Laufende endliche Übergänge bei Rückkehr | Ergebnis |
+|---|---:|---:|---:|---|
+| `2b52200d` | 2 | 1 | 1 | AbortError |
+| `eb7ab593` | 2 | 1 | 0 | PASS |
+| `eb7ab593` | 19 | 18 | 0 | PASS |
+| `eb7ab593` | 20 | 19 | 0 | Fehler trotz abgeschlossenem Übergang |
+| `eb7ab593` | 21 | 20 | 1 | Fehler wie erwartet |
+
+Bitte nach der Schleife den Fehler nur bei `running().length > 0` werfen.
+Eine Gegenprobe mit nachgebildeten Animations-Promises und dieser Änderung
+im Speicher akzeptiert 0, 1, 2, 19 und 20 Übergänge und verweigert 21 und 100
+nach höchstens 20 Wartephasen.
+
+`~/claude-work/pulsefix/run-1755/` bestätigt beim auf 5 s verlängerten
+Übergang den alten Test rot am schwachen Pol (39), den neuen grün, anschließend
+5/5 und 6/6. Diese Verlängerung allein erzeugt keinen Neustart.
+`git diff --check` ist sauber. Kein eigener Maschinenzugriff.
