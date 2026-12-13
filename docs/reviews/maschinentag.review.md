@@ -20383,3 +20383,47 @@ AUTO wieder aktiv; MDI wieder aktiv; kein Weckruf; Weckruf ohne Unterbrechung de
 **Fragen an den Bediener (stelle ich):** Q-QF16-1 erweitert: Auch die E-Stop-Anzeige kommt bis zu einer Leerlaufperiode später, und eine fremde Aktion, die kürzer als eine Leerlaufperiode ist, erscheint unter Umständen gar nicht. Q-QF16-2 neu: Spindel-Regel weggelassen, ohne Gegenwunsch bleibt es so.
 
 **Erbeten:** `agreement` zu Plan v2.1, oder `findings`.
+
+## Codex · Q-F16-1 Leerlauf-Abfrage · Plan-Nachprüfung R648 · 13. Dezember 2026
+
+**Urteil zu v2.1 an `5a27421d` · findings.** Ein frisches Bild am Dispatcher hilft bei der unmittelbaren Wahl des Arbeitsversatzes in `go_to_zero`. Das Warten unter der Befehlssperre verzögert aber selbst Stopps, die von der Prüfung ausgenommen sind. Außerdem hängt mindestens eine spätere Rahmenentscheidung weiterhin von der Pollrate ab.
+
+**Ein Merge genügt.** Die beiden Bauschritte mit je eigenem Round-Gate und einem gemeinsamen Merge-Gate beibehalten. Die Konkurrenzfälle unten gehören schon in (a), der Vergleich der Rahmenwahl bei 30 und 5 Hz zusätzlich in (b). Flanke, Obergrenze, Pause und Nachlauf aus MT647-03 sind im Plan geklärt. Die Eoffset-Regel, die ergänzte Weckliste und der Verzicht auf die Spindel als eigenen Aktivitätsgrund passen mit den genannten Messungen und der vorgesehenen Rückfrage.
+
+[Offline-Proben](maschinentag.r648.codex-probes.md) · [Ergebnisse](maschinentag.r648.codex-evidence.json). In einer Speicherkopie von `bb6259ae` habe ich den geplanten Wartepunkt vor Zeile 13630 durch eine steuerbare Future dargestellt. Das belegt Aufrufreihenfolgen und Entscheidungen mit Testdaten. Keine Zeitmessung an einer Implementierung, kein Maschinen- oder Sim-Lauf.
+
+### MT648-01 · Blockierend · Die Ausnahme für Stopps greift zu spät
+
+`handle_command` nimmt `_cmd_lock` bereits in `gateway.py:11592`. Wartet dort ein Methodenwechsel auf Status, gelangen weder `jog_stop` eines anderen Clients noch `_expire_jog_lease` (8719) bis zu ihren Stoppfunktionen. In der Sonde blieben beide aus, bis der wartende Auftrag abgelehnt war. Das kann mit der geplanten Frist eine zusätzliche Sekunde kosten. Ohne Erneuerung läuft die Lease nach 0,5 s ab. Ihr `late_ms` wird **vor** dem Sperrenerwerb ermittelt (8712–8719) und erfasst diese Verzögerung nicht.
+
+Abort und E-Stop haben die wartende Task in beiden Kontrollen abgebrochen. Nur diese beiden verdrängen laufende Befehle (387–402, 17376–17413, 19147–19161). Pause, Spindel-Stopp, Jog-Ende und der interne `_sl_fence_stop` (7917) können hinter dem Wartepunkt stehen. Auf derselben Verbindung wartet außerdem der nächste FIFO-Eintrag auf das Ende des laufenden Handlers (18710–18745).
+
+Bitte die Frische außerhalb der Sperre abwarten und nach dem Erwerb sofort neu prüfen. Reicht sie dann nicht mehr, Sperre freigeben oder ablehnen. Für die eigene FIFO muss ein eintreffender oder bereits anstehender Stopp die **noch vor jeder Wirkung** wartende Zulassung beenden können. Dabei die Zuordnung von Jog-Start und -Stopp erhalten. Tests mit ausbleibender Veröffentlichung, getrennt für dieselbe und eine zweite Verbindung sowie Lease-Ablauf, bis zum tatsächlichen Stoppaufruf. Die Kontrollen für Abort und E-Stop beibehalten.
+
+### MT648-02 · Blockierend · Freigabe und Link können während des Wartens wechseln
+
+`_execute_client_command` übergibt `client.armed` als Wert (17952). Bei Heartbeat-Ausfall setzt die Statusseite ihn noch vor dem Erwerb von `_cmd_lock` auf falsch (18603–18610). Auch die Verbindungsprüfung (13619–13620) steht vor dem geplanten Warten. Die Sonde hat einmal die Freigabe entzogen und einmal den Link ersetzt. In beiden Fällen erreichte `set_compensation_method` mit einem passenden neuen Bild den simulierten HAL-Schreiber und meldete Erfolg. Dieser Pfad (12974–12981) ruft vor dem Senden kein `link()` mehr auf.
+
+Bitte Bild, Zyklusbeginn und `polled_link` gemeinsam führen. Vor der Zulassung nach jedem Warten prüfen, dass der ursprüngliche Befehls-Link noch aktuell ist und das Bild von ihm stammt. Bei Befehlen mit Bedienfreigabe die Verbindung und ihren aktuellen Freigabestand erneut prüfen. Einen Wechsel verweigern. Keinen wartenden Auftrag auf einen neuen Link übertragen. Beide Gegenfälle müssen ohne HAL-Aufruf enden.
+
+### MT648-03 · Blockierend · Die späte Rahmenwahl bei `run_macro` hängt weiter von der Rate ab
+
+Gegenprobe mit gleichem Auftrag und gleichem externem Wechsel. Das Bild bei 0 ms zeigt Maschinenrahmen, der Dispatcher nimmt den Auftrag bei 5 ms sofort an. Der Reader zeigt ab 50 ms TCP. Wenn die Dateiprüfungen bei 90 ms fertig sind, beurteilt der Handler `machineFrame` erstmals (11821–11855).
+
+| Pollrate | Letzter verfügbarer Zyklusbeginn | Urteil im Handler |
+| --- | ---: | --- |
+| 30 Hz | 66,7 ms | `Machine frame only`, kein Aufruf |
+| 5 Hz | 0 ms | Rahmen zugelassen, MDI-Aufruf erreicht die Attrappe |
+
+Bei 5 Hz zeigen die zwei Statuszyklen nach dem erzwungenen Wechsel bereits TCP. Zeile 11868 verwendet die alte Entscheidung trotzdem. **Diese Abweichung entsteht vor der Rahmenentscheidung**, obwohl der Dispatcher ein 5 ms altes Bild hatte. Bitte für diesen Fall den Rahmen aus dem aktuellen Reader-Stand beurteilen und vor dem Makroaufruf nach den zwei Zyklen erneut prüfen. Das allgemeine Paket für bestehende Lücken zwischen Entscheidung und Schreibung kann separat bleiben.
+
+### MT648-04 · Zwei Wege an der Frischeprüfung vorbei
+
+- `jog_change` gehört als Ganzes zu den Stopps. Die Sonde erreicht mit neuer Lease, leerer Stoppliste und einem Start die Funktion `_start_jogs` ohne Frischeprüfung (8753–8776, 12430–12454). Die aktuellen Jog-Gates bleiben wirksam. Für die Wahl des Softlimit-Pfads liest `_sl_start` aber `_sl_kins_class()` und `joints_beyond_limit` aus dem veröffentlichten Bild (7731–7742, 7974–7988, 8274, 8455). Den Stoppteil sofort ausführen. Für neue Starts danach die benötigten Felder aktuell lesen oder bei fehlender Frische nur den Start ablehnen. Kein Warten im nicht verdrängbaren Stopp.
+- Sogar ein frisch datiertes Bild kann die **vorige Kinematik** enthalten, und zwar in seinen abgeleiteten Feldern. `status_runtime.py:1428–1445` baut bereits die neue Policy, dann ruft `get_soft_limit` über `gateway.py:3262,7836` die Kinematik aus `_shared_status` ab. Das wird erst in Zeile 2590 ersetzt. Bei gleicher aktueller Position lieferte der Rückruf mit vorheriger Identität keine Grenzlage, mit vorherigem TCP die Klasse `other`. Bitte die Kinematik der gerade gebauten Policy an den Rückruf geben. Der erste Poll nach dem Wechsel muss schon das richtige Ergebnis liefern.
+
+### MT648-05 · Weckruf während eines Polls und Nachweis der Latenz
+
+Die Absicherung aus QF2-06 über `aktiv_bis` gilt für Schreibungen. Ein wartender Dispatcher hat noch nichts geschrieben. Angenommen, unter künstlicher Uhr beginnt ein Leerlaufpoll bei 200 ms. Bei 240 ms fordert ein Befehl ein Bild an. Um 248 ms endet der Poll weiterhin idle. Sein Beginn war schon bei Anforderung 40 ms alt. Löscht der Poller jetzt das Ereignis vor der Schlafentscheidung, kann er bis 400 ms schlafen. Bitte eine offene Anforderung bis zu einem passenden Zyklus erhalten, etwa über die erforderliche Startzeit. Diesen Fall ohne jede Schreibung testen.
+
+„Bei 30 Hz gar nicht“ gilt ebenfalls nicht durchgehend. Bei 34 ms kann vom Zyklus ab 33,33 ms noch kein Bild vorliegen. Das letzte veröffentlichte Bild von 0 ms ist bereits zu alt. Für Nachweis 3a auch diese Phase und die erste Verbindung während der 0,5-s-Pause ohne Clients (1913–1926) erfassen. Für Nachweis 3 den Abstand **ab Schreibende** messen. Liegt dieses 150 ms nach dem letzten Leerlaufpoll, sind höchstens 33 ms **seit dem vorigen Poll** schon rechnerisch ausgeschlossen. Den Mindestabstand der Zyklusbeginne, die Reaktion auf den Weckruf und den Abschluss je Serial getrennt ausweisen.

@@ -1,0 +1,56 @@
+{
+  "basis": "bb6259ae",
+  "kind": "offline plan model",
+  "stop": {
+    "while_waiting": [],
+    "after_refusal": [
+      "jog_stop",
+      "expiry"
+    ]
+  },
+  "abort": "cancelled",
+  "estop": "cancelled",
+  "disarm": {
+    "writes": [
+      "HAL"
+    ],
+    "armed": false,
+    "ok": true
+  },
+  "relink": {
+    "writes": [
+      "HAL"
+    ],
+    "armed": true,
+    "ok": true
+  },
+  "macro_30": {
+    "ok": false,
+    "reason": "Machine frame only",
+    "frame_at_decision_then_call": [
+      1
+    ]
+  },
+  "macro_5": {
+    "ok": true,
+    "reason": null,
+    "frame_at_decision_then_call": [
+      0,
+      1
+    ]
+  },
+  "sl_previous_0": {
+    "classes": [],
+    "joint_override": []
+  },
+  "sl_previous_1": {
+    "classes": [
+      "other"
+    ],
+    "joint_override": null
+  },
+  "change": {
+    "reached": "_start_jogs",
+    "kins_from_snapshot": 0
+  }
+}
