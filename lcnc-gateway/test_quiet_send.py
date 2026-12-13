@@ -677,6 +677,7 @@ class AQuietMachine(_Route):
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-fail") as ws:
                 self.settle(ws)
+                t_inj = time.monotonic()
                 script["mode"] = "raise"
                 gateway._tool_meta_version += 1
                 got = self.frames(ws, 2.5)
@@ -686,6 +687,39 @@ class AQuietMachine(_Route):
         self.assertEqual(modes[-3:], ["raise", "fallback", "ok70"], reads)
         gaps = [round(b[0] - a[0], 2) for a, b in zip(reads[-3:], reads[-2:])]
         self.assertTrue(all(g >= 0.35 for g in gaps), gaps)   # not every tick
+        # the failed and the fallback read (60 again) force no frame: only the
+        # clean read is a booking (Fable QF9-02)
+        bookings = [r for t, r in self.decisions if t >= t_inj and r == "booking"]
+        self.assertEqual(len(bookings), 1, bookings)
+
+    def test_a_new_tool_is_read_at_once_while_a_retry_waits(self):
+        """Fable QF9-01: the retry wait belongs to the selection that failed —
+        a tool change during it is read on the next pass."""
+        self.stat.tool_in_spindle = 7
+        self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
+        gateway._TOOL_META_RETRY_S = 3.0
+        script = {"raise": False}
+        lib = {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": 60},
+               "8": {"type": "flat_end_mill", "flute_length": 20, "oal": 80}}
+
+        def load():
+            if script["raise"]:
+                script["raise"] = False
+                raise OSError("temporarily unreadable")
+            return {k: dict(v) for k, v in lib.items()}, False
+        gateway.load_tool_library_marked = load
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "tm-new") as ws:
+                self.settle(ws)
+                script["raise"] = True
+                gateway._tool_meta_version += 1
+                self.frames(ws, 0.3)
+                t_switch = time.monotonic()
+                self.stat.tool_in_spindle = 8
+                got = self.frames(ws, 1.2)
+        firsts = [t for t, f in got if (f.get("tool_meta") or {}).get("oal") == 80]
+        self.assertTrue(firsts, "the new tool's tool_meta waited for the retry")
+        self.assertLess(firsts[0] - t_switch, 0.5)
 
 
 class TheRealRule(_Route):

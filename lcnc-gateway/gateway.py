@@ -18319,6 +18319,7 @@ async def ws_endpoint(ws: WebSocket):
             # again, and the selection already traced as failed
             _tm_retry_at = 0.0
             _tm_failed_sel: Optional[tuple] = None
+            _tm_last_meta: Any = None   # the tool_meta this connection last got (QF9-02)
             while True:
                 try:
                     # The settings reconcile FIRST, for every connection —
@@ -18450,8 +18451,10 @@ async def ws_endpoint(ws: WebSocket):
                     # asked again at most every _TOOL_META_RETRY_S (Codex R653
                     # MT-I118) — never a read and a forced frame every tick
                     _tool_meta_tick = (_tm_sel != client.tool_meta_sent
-                                       and time.monotonic() >= _tm_retry_at)
+                                       and (_tm_sel != _tm_failed_sel
+                                            or time.monotonic() >= _tm_retry_at))
                     _tm_ok = True
+                    _tm_book = _tool_meta_tick   # forces this frame (a booking)
                     _use_shared = (
                         _WIRE_FORMAT == "msgpack"
                         and not _STATUS_DELTA_ENABLED
@@ -18543,6 +18546,12 @@ async def ws_endpoint(ws: WebSocket):
                             if not _tm_ok:
                                 _tm_failed_sel = _tm_sel
                                 _tm_retry_at = time.monotonic() + _TOOL_META_RETRY_S
+                                # a failed read forces no frame unless it brings
+                                # this connection something new — a retry of a
+                                # broken library is no change (Fable QF9-02)
+                                if "tool_meta" not in status_msg or status_msg["tool_meta"] == _tm_last_meta:
+                                    status_msg.pop("tool_meta", None)
+                                    _tm_book = False
 
                     # The quiet send (Q-F16-1 plan v3.1 B, v3.2): send this frame
                     # or skip ONLY its send — every other step of this pass runs
@@ -18582,7 +18591,7 @@ async def ws_endpoint(ws: WebSocket):
                         duty=("first" if _last_sent_dict is None
                               else "viewer_init" if _vinit_now else None),
                         event=bool(pub.errors) or bool(pub.probe_updates),
-                        booking=_booking is not None or _probe_state is not None or _tool_meta_tick,
+                        booking=_booking is not None or _probe_state is not None or _tm_book,
                         have_base=_env_last is not None,
                         env_key=_q_env_key, data_key=_q_data_key,
                         client_hold=_q_now < _client_hold_until,
@@ -18705,6 +18714,8 @@ async def ws_endpoint(ws: WebSocket):
                         _env_last = _q_held[0] if _q_quiet else None
                         if _tool_meta_tick and _tm_ok:
                             client.tool_meta_sent = _tm_sel
+                        if "tool_meta" in status_msg:
+                            _tm_last_meta = status_msg["tool_meta"]
                         _next_due = _ws_fanout_mod.next_due(_q_now, _next_due, _QUIET_PERIOD,
                                                             regular=_q_reason == "due")
                         if _q_change:
