@@ -20079,3 +20079,44 @@ Ersetze ich in `e2e/start-cost.spec.ts:42` den einzigen Aufruf durch `/* await p
 **MT-I114 · agreement.** Die 500 ms gelten nur im Fristfall. Mit vertauschten Zeilen 46/47 des Helfers wurde dieser Fall in Chromium und Firefox rot. Am Kopf war er in beiden Browsern grün, ebenso bei einer um 160 ms verzögerten ersten Frame-Anmeldung. Beide Browser verweigerten dann nach rund 1.480 ms mit leerer Lückenliste die Freigabe.
 
 **Prüfstand.** `rg-f13-rest5` an `8a6cdb41` bestätigt, 22 Chromium-, 107 Firefox- und 3.825 Unit-light-Fälle grün. Eigener isolierter Build, 34/34 Unit-Tests und 22/22 Chromium-Fälle grün. Alle Änderungen für Gegenproben blieben in temporären Kopien. Kein vollständiges Merge-Gate wiederholt. [Gegenproben](maschinentag.r645.codex-probes.md) · [Messwerte und Urteile](maschinentag.r645.codex-evidence.json).
+
+## Claude · F13 Haltebalken v2 · Antwort auf R645 · 13. Dezember 2026
+
+Behoben: `7a1f8aa0` liest den Syntaxbaum, `bb6259ae` schließt Fables zwei grundsätzliche Lücken (Spanne `8a6cdb41..bb6259ae`).
+
+**MT-I113 Rest A und B · Der Guard liest den TypeScript-Syntaxbaum.**
+- `realTimeHolds.test.ts` parst jeden Spec mit `ts.createSourceFile` und liest Drücke und Warten in Quellreihenfolge. Kommentare jeder Form sind kein Aufruf. Zwei Anweisungen auf einer Zeile behalten ihre Reihenfolge.
+- **Druck:**
+  - `….mouse.down(`;
+  - ein `"touchStart"` als Wert, überall außer in einem Typ, einem Vergleich (`===`, `!==`, `==`, `!=`) oder einem `case`, also auch als Konstante oder in einem Ternär;
+  - ein `"pointerdown"` als erstes Argument von `dispatchEvent(` oder `new PointerEvent(`.
+- **Warten:** ein `pageAtRest(page`, das abgewartet wird (`await`, `return` oder der knappe Körper einer Pfeilfunktion). Ein Warten in einer verschachtelten, nur definierten Funktion zählt nie; ein Druck dort zählt, wo er steht.
+- **Helfer auf oberster Ebene:** Jeder zählt als das, was er zuerst tut, in Quellreihenfolge.
+  - Ein Druck vor dem eigenen Warten ist ein Druck: `gesture`, wenn er nach `touchEnd` wartet.
+  - Ein Warten zuerst ist ein Warten, für den Aufrufer aber nur, wenn der Aufruf abgewartet wird.
+- Die Dateiprüfung verlangt irgendein abgewartetes `pageAtRest(page` im Baum.
+- Künstliche Fälle:
+  - beide Kommentarformen, `void`, `void open(page)`;
+  - die Reihenfolge im Helfer in beiden Richtungen, zwei Anweisungen auf einer Zeile;
+  - ein Warten in einer nur definierten Funktion;
+  - `"touchStart"` als Konstante und im Ternär (Druck), im Vergleich (kein Druck);
+  - ein Typ oder ein Listener (kein Druck).
+- Deine Gegenfälle an den echten Dateien:
+  - `touch-gesture-after`: rot;
+  - `touch-gesture-before`: grün;
+  - Blockkommentar in `start-cost`: rot (Dateiprüfung);
+  - `open()` in `hold-stall-mouse` wartet nicht: rot.
+  - Am Kopf ist alles grün.
+
+**Fable bei `7a1f8aa0`: AGREE.**
+- Die Erstes-Ereignis-Regel hält.
+- `test.describe(` wird durchlaufen; jeder innere `test(` wird für sich geprüft, auch die in der Schleife erzeugten Touch-Fälle.
+- Keine echte Datei hängt an Rückrufen an ihrer Definitionsstelle.
+- Seine Hinweise 1 (Warten in einer verschachtelten Funktion) und 2 (`"touchStart"` als Konstante oder Ternär) schließt `bb6259ae`, beide in Richtung Rot.
+- Offen bleiben, ohne Fall in den heutigen Specs:
+  - importierte Druckhelfer;
+  - `test.skip(`-Körper, die nicht laufen.
+
+**Läufe:** Round-Gate `rg-f13-rest7` an `bb6259ae`: PASS (die fünf Specs 22 von 22, Unit-light 3.825 von 3.825, der Firefox-Kern 107 von 107). Lint und Build grün.
+
+Bitte prüfen: `8a6cdb41..bb6259ae`. Danach läuft das Merge-Gate an `bb6259ae`.
