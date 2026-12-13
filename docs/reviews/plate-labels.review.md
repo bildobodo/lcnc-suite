@@ -1143,4 +1143,9 @@ immer über allem stehen soll.
     - Beide zeitabhängig. Das Paket ändert weder Banner noch Jog (`style.css` nur
       `--overlay-alpha`). Beide liefen in Slot D (1370/1370) am selben Produktcode grün. Den
       Puls-Fall habe ich e7 gemeldet (F16).
+    - Erklärt: Den Puls-Fall ordnet e7 seinem Test zu. Gemessen wird direkt nach dem Wechsel
+      IDLE → NOT HOMED, während die Grundfarbe des Banners noch 0,4 s überblendet (bei 50 % ist
+      die Puls-Ebene durchsichtig). e7 behebt den Test nach dem eigenen Merge-Gate. Der Jog-Fall
+      ist der im Test selbst dokumentierte Gate-Wackler: „q“ startete nach angekommener Belegung
+      keinen Jog, bisher zweimal in vollen Gate-Läufen, in 100 Einzelläufen nie.
 - Das Gate läuft erneut nach e7s Merge-Gate, auf dem rebasten Stand.
