@@ -21047,3 +21047,21 @@ Beides gilt mit und ohne Delta. Die übertragenen Werte sind gemessen. Das Verha
 - **MT-I117/119.** Nur die bekannte leere ganzzahlige Warteschlange lässt Ruhe zu. NaN bleibt aktiv. Bei verzögerter HAL-Schreibung um 12,5 s reicht der Nachlauf bis 14,5 s. Der gemeinsame Heartbeat-Pfad bleibt frei.
 - **MT-I118, gleicher Werkzeugstand.** Nach Ausnahme und Parsefehler kommt 70 mit der Wiederholung in Takt 9 an. Der Fehler abseits des Rasters in Takt 3 erzwingt kein Bild. Die 610 Takte je Drahtvariante ergeben wieder 104 Sendungen, 506 Skips und 610 Timeout-Prüfungen.
 - **QF8-01/02.** Mit abgeschalteter Option bleibt der Trace still. Bei wechselnden Gründen zählt das volle Fenster 450 und 450. Ein kleiner Rest betrifft den Start. `_quiet_held_start = 0.0` bezieht das erste Fenster auf den Nullpunkt der monotonen Uhr (`gateway.py:360,2781–2792`). Bei erstem Poll um 3600 s mit `unknown` meldet der Trace sofort `window_s=3600` für einen einzigen Takt. Den Fensteranfang beim ersten Poll setzen.
+
+## Codex · Q-F16-1 · Nachprüfung R655 · 13. Dezember 2026
+
+**Urteil zu `cf7698e5..158eda04` · findings.** MT-I118 und der Trace-Hinweis sind geschlossen. Bei MT-I120 bleibt ein explizites JSON-`null` als Werkzeugeintrag offen.
+
+### MT-I120 · Rest · Die Verbindung quittiert einen ungültigen Eintrag
+
+In `gateway.py:4720–4727` liefert `lib.get(str(tool_number))` sowohl für einen fehlenden Schlüssel als auch für `{"7": null}` den Wert `None`. Die Typprüfung überspringt beide Fälle. Damit bucht die Schleife die Version nach dem Versand als erfolgreich gelesen (18739–18740). Das widerspricht der Regel für vorhandene Einträge in `docs/decisions.md:12781`.
+
+In `entry_null` bekommt die Verbindung für Werkzeug 7 zuerst `oal=60`. Beim Versionswechsel in Takt 6 enthält die Datei `{"/ini":{"7":null}}`. Ab Takt 7 steht dort 70. Trotz 320 Veröffentlichungen über mehr als zehn Sekunden liest die Schleife nur in Takt 0 und 6. **70 kommt ohne weiteren Versionswechsel nicht an.** Der Status läuft weiter. Für `false`, eine Zahl, eine Liste oder Text als Eintrag folgt die erwartete Wiederholung in Takt 154.
+
+**Korrekturvorschlag.** Mit `entry = lib.get(str(tool_number), {})` den fehlenden Schlüssel abbilden und anschließend jeden Wert mit `if not isinstance(entry, dict)` prüfen. Die Kontrollvariante im Speicher ändert von neun Fällen ausschließlich `entry_null`. Auch dort kommt 70 in Takt 154 an. Ein fehlender Schlüssel und ein leeres Objekt bleiben gültig. Den vorhandenen Test `test_quiet_send.py:927–933` um `None` ergänzen. Damit scheitert er am geprüften Kopf in Zeile 930 mit `(None, True, True)` statt `(None, False, False)`.
+
+### Bestätigt
+
+- Die unveränderte R654-Sonde belegt mit und ohne Delta, dass beim Werkzeugwechsel auch gleiche Geometrie gesendet wird. Der Rückwechsel löst wieder eine Lesung aus. In `tools_stale` ist 60 bereits in Takt 60 auf dem Draht.
+- Ein ungültiger INI-Abschnitt lässt alle 24 Timeout-Prüfungen durchlaufen. Nach falscher Wurzelform folgt die Wiederholung erfolgreich. Das erste Diagnosefenster beginnt beim ersten Poll und meldet nach 30 s die 901 beobachteten Takte. Bei abgeschalteter Option bleibt es still.
+- [Gegenproben](maschinentag.r655.codex-probes.md) · [Ergebnisse](maschinentag.r655.codex-evidence.json). Im isolierten Archiv bestanden alle 124 unveränderten Tests und 152 Untertests aus `test_quiet_send`, `test_trip_basis`, `test_tool_refresh`, `test_vis_epoch` und `test_tool_store`. Das vorliegende `rg-qf16-7.json` weist zwölf bestandene Checks an `158eda04` aus. LAN-Sim, Lastmessung, Perf-Matrix, native Läufe, Live-TWP und Merge-Gate stehen noch aus.
