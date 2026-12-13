@@ -59,12 +59,17 @@
   --ok: #1a9a1a;
   --err: #b00020;
   --danger: #cc3333;
-  --warn: #f5a623;
+  /* ONE warm colour (operator 2026-12-13, "die selbe Farbquelle"): the warn
+     fill, the position bar (--highlight) and — in the dark themes — the warn
+     text and the draft bar are the limit mark's amber (--mark-limit, the one
+     bright set in every theme); they stood 0.012–0.019 OKLab apart as
+     #f5a623 / #ffa500 / #ffa000. A text on a LIGHT panel cannot take it
+     (2 : 1): there --warn-text stays dark. The HC themes keep their own. */
+  --warn: var(--mark-limit);
   --info: #569cd6;
   --accent: #6c63ff;
-  --highlight: #ffa500;
+  --highlight: var(--mark-limit);
   --display: #22b8cf;
-  --active-tool: #ffdd00;
   --fg-on-accent: #ffffff; /* text on colored backgrounds (--ok, --accent, --err) */
 
   /* Panel sizing */
@@ -397,8 +402,8 @@
     --button-bg: #1a1a1a;
     --fg-muted: #999fa5;
     --ok-text: #3fb53c;
-    --warn-text: #f5a623;
-    --field-draft: #f5a623;
+    --warn-text: var(--mark-limit);
+    --field-draft: var(--mark-limit);
     --danger-text: #ff8076;
     --info-text: #65abe6;
     --accent-text: #9493ff;
@@ -494,8 +499,8 @@
   --button-bg: #1a1a1a;
   --fg-muted: #999fa5;
   --ok-text: #3fb53c;
-  --warn-text: #f5a623;
-  --field-draft: #f5a623;
+  --warn-text: var(--mark-limit);
+  --field-draft: var(--mark-limit);
   --danger-text: #ff8076;
   --info-text: #65abe6;
   --accent-text: #9493ff;
@@ -549,7 +554,6 @@
   --accent: #4a3fd6;
   --highlight: #d07000;
   --display: #0a7a9a;
-  --active-tool: #c8a800;
   --fg-muted: #3b3b3b;
   --ok-text: #006400;
   --warn-text: #863f00;
@@ -606,7 +610,6 @@
   --accent: #9b93ff;
   --highlight: #ffbb33;
   --display: #44ddff;
-  --active-tool: #ffee44;
   --fg-muted: #bbbbbb;
   --ok-text: #33dd33;
   --warn-text: #ffcc00;
