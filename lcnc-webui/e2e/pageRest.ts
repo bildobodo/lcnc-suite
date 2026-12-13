@@ -11,6 +11,9 @@
 // press: the page's frames must have come at most `gapMs` apart for
 // `windowMs` in a row. A stall that comes later is the test's own business
 // (its proven-stall retry); this only keeps the load's own work out of it.
+// A PROXY: this reads the page's frame gaps, the gesture ends a hold on a
+// gap between its own observations (holdGesture.ts) — on the runner's
+// software GL the two went together in every measured stall (Fable 13.12.).
 import { expect, type Page } from "./test";
 
 /** Waits until the page's frames came at most `gapMs` apart for `windowMs`

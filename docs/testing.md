@@ -940,6 +940,16 @@ during the drag. A selection (`playwright.select.config.ts`) narrows both
 projects to the selected files and chains them; a red `e2e` test skips the
 tail, which the gate's `judge` fails as skipped.
 
+**Real-clock holds wait for the page at rest** (`e2e/pageRest.ts`,
+mg-f13-1 / mg-f13-2): every hold test on the real clock
+(`hold-stall-mouse`, `hold-stall`, the hold tests in `telemetry-metrics`)
+calls `pageAtRest` before its first press — the page's frames at most
+120 ms apart for 1 s in a row, 20 s at most, a timeout names the gaps.
+After a load the page still works (module start, the first renders on the
+software GL); under the gate's load that work reached past the press and a
+hold there is rightly ended as stalled. A stall later in the test is the
+test's own proven-stall retry. Page-clock hold tests need no wait.
+
 **Running the tail file by hand: add `--no-deps`** — a CLI file filter does
 NOT narrow a dependency project: `npx playwright test
 e2e/checks-through.viewer.spec.ts` runs all of `e2e` first (found the hard
