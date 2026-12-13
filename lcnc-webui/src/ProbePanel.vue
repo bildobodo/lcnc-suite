@@ -1510,7 +1510,10 @@ html.touch-device .gridSection.calSection { height: auto; min-height: 368px; }
 }
 /* the "?" keeps its one gap after the label, whichever label is the longest */
 .calParamStacked :deep(.formLabel) { justify-self: end; }
-.calParamStacked .inputField { margin-inline: 0; }
+/* The field keeps the inline field's own start margin (style.css
+   `.formField.inline > .inputField`): without it the subgrid's 2 px gap was
+   all that stood between the "?" and the field (operator 2026-12-13, the
+   audit's help-crowded) — now 6 px, as under every probe grid. */
 @container (max-width: 380px) {
   .calGrid { grid-template-columns: max-content; }
   .calParamStacked {
