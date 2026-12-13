@@ -4002,12 +4002,23 @@ def disconnect_cases():
                     raise Refused(f"the helper {letter} did not arm")
                 path = ctx["config"] / NC_FILES / DISC_FILE
                 path.write_text(DISC_PROGRAM)
-                helper.when_free("load_file", path=str(path))
+                loaded = helper.when_free("load_file", path=str(path))
+                pid = (loaded or {}).get("program_id")
+                if not pid:
+                    raise Refused(f"the load named no program identity: {loaded}")
                 import hashlib
                 digest = hashlib.sha256(DISC_PROGRAM.encode()).hexdigest()
-                _wait(c, lambda s: (c.preview_origin or {}).get("source") == digest, 60, "the program published")
+                # THIS load's publication (2026-12-13): the second case loads the path
+                # the first one loaded, so its digest is published already — B waits for
+                # the load's own identity in the status AND in the publication, and the
+                # start names it (the helper's frames may not hold it yet: the identity
+                # of a same-path reload exists from the first poll pass after the open's
+                # own status, and an `unchecked` consent binds only to a named program)
+                _wait(c, lambda s: s.get("program_id") == pid
+                      and (c.preview_origin or {}).get("program_id") == pid
+                      and (c.preview_origin or {}).get("source") == digest, 60, "the program published")
                 with _section(ctx, case) as box:
-                    helper.when_free("cycle_start")
+                    helper.when_free("cycle_start", program_id=pid)
                     _wait(c, lambda s: s.get("interp_state") not in (None, sc.INTERP_IDLE), 10, "the program runs")
                     time.sleep(1.0)
                     if kind == "close":

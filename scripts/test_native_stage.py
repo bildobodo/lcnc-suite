@@ -5540,9 +5540,18 @@ class DiscClient(FrameClient):
         return {"ok": True}
 
 
-def _disc_step(tmp_path, monkeypatch, events=None, sessions=1):
+def _disc_step(tmp_path, monkeypatch, events=None, sessions=1, publish_after=None):
+    """`publish_after` (s): the load's identity reaches B's status and its
+    publication only that long after the load's reply (a same-path reload:
+    the identity exists from the first poll pass after the open)."""
     import hashlib
-    c, log, made = DiscClient(), [], []
+    import threading
+    c, log, made, loads = DiscClient(), [], [], []
+    c.starts = []
+
+    def publish(pid):
+        c.preview_origin = {"source": hashlib.sha256(nr.DISC_PROGRAM.encode()).hexdigest(), "program_id": pid}
+        c.frames.append((time.monotonic(), {**c.status, "program_id": pid}))
 
     class FakeHelper:
         def __init__(self, ctx, session):
@@ -5553,8 +5562,17 @@ def _disc_step(tmp_path, monkeypatch, events=None, sessions=1):
         def request(self, cmd, **kw):
             log.append(("helper", cmd))
             if cmd == "load_file":
-                c.preview_origin = {"source": hashlib.sha256(nr.DISC_PROGRAM.encode()).hexdigest()}
+                loads.append(cmd)
+                pid = f"1.{len(loads)}"
+                if publish_after is None:
+                    publish(pid)
+                else:
+                    threading.Timer(publish_after, publish, (pid,)).start()
+                return {"ok": True, "program_id": pid}
             if cmd == "cycle_start":
+                # what the start names, and what B saw of the gateway at that moment
+                c.starts.append((kw.get("program_id"), c.status.get("program_id"),
+                                 (c.preview_origin or {}).get("program_id")))
                 c.run()
             return {"armed": True} if cmd == "arm" else {"ok": True}
 
@@ -5605,6 +5623,31 @@ def test_the_whole_disconnect_step(tmp_path, monkeypatch):
     hb = log[log.index(("stop", 5001)):]
     assert hb[:2] == [("stop", 5001), ("phase", 1)] and ("cont", 5001) in hb
     assert [cmd for cmd, _ in c.sent].count("abort") == 2
+
+
+def test_a_same_path_reload_starts_only_on_its_own_identity(tmp_path, monkeypatch):
+    """The 2026-12-13 race: the second case loads the path the first one
+    loaded — its digest is published already, its identity not yet; the
+    start waits for the load's own identity in B's status and publication,
+    and names it."""
+    ctx, c, log = _disc_step(tmp_path, monkeypatch, publish_after=0.15)
+    rows = nr.disconnect_cases()[1](ctx)
+    assert [(r["case"], r["status"]) for r in rows] == [("disconnect-close", "PASS"), ("disconnect-heartbeat", "PASS")], rows
+    assert c.starts == [("1.1", "1.1", "1.1"), ("1.2", "1.2", "1.2")], c.starts
+
+
+def test_a_load_without_an_identity_starts_nothing(tmp_path, monkeypatch):
+    ctx, c, log = _disc_step(tmp_path, monkeypatch)
+    real = nr.Helper.request
+
+    def anonymous(self, cmd, **kw):
+        r = real(self, cmd, **kw)
+        return {"ok": True} if cmd == "load_file" else r
+    monkeypatch.setattr(nr.Helper, "request", anonymous)
+    monkeypatch.setattr(nr.Helper, "when_free", anonymous)
+    rows = nr.disconnect_cases()[1](ctx)
+    assert all(r["status"] == "incomplete" and "no program identity" in r["detail"] for r in rows), rows
+    assert ("helper", "cycle_start") not in log
 
 
 def test_no_event_of_this_client_leaves_the_case_open_and_b_still_aborts(tmp_path, monkeypatch):
