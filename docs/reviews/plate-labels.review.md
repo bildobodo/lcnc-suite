@@ -1155,3 +1155,7 @@ programm sondern auch maschinenbounds“. Die Optik des Schilds ist damit abgeno
 Bounds-Labels folgen schon dem „On top“ ihrer Box, und das steht für `toolpathBounds` und `bounds`
 standardmäßig auf aus (`viewerSection.ts` `ON_TOP_FALLBACK`). Beide Labels werden also verdeckt wie
 ihre Box; keine Codeänderung, die Entscheidung steht in `decisions.md`.
+Nachtrag des Operators am selben Tag: „und das gilt auch für tool reach usw bei mehr als drei achsen“.
+Das ist schon so: `reachRoom`, `reachPart` und `workplane` stehen standardmäßig ohne „On top“.
+Die Reichweiten-Hüllen tragen kein Label; „Plane“ folgt seiner Ebene. Über allem stehen standardmäßig
+nur die Marker (G54 mit dem Geist, die Pins).
