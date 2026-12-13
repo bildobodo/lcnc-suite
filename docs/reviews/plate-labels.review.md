@@ -723,5 +723,52 @@ Alle angenommen und gebaut; die Läufe kommen mit Slot A.
   Nach der F16-Entscheidung steht sie auf ½ px genau auf dem Schirm.
 - **LP-C06.** Vor der Negativ-Lesung pollt der Test, bis das neu gebaute G54-Label seinen Text
   `^G54` trägt und alles ausgelegt ist.
-- **LP-C07.** Die Rot-Belege laufen in Slot A, vor dem Klingeln bei Codex. Die Doku bleibt
-  so, wenn alle rot werden, sonst wird sie eingeengt.
+- **LP-C07.** Die Rot-Belege sind in Slot A gelaufen, alle 17 rot (siehe unten). Die Doku
+  bleibt so.
+
+### Läufe · Slot A · Head `ac9b80e6`
+
+- Build grün. Unit: 173 von 173 grün.
+- `labels.viewer`: 6 von 6 grün.
+  - `labels-pixel`: hell 21 von 48, dunkel 14 von 48 Pixeln unterscheiden. Alle sind die
+    Mischung ±2.
+  - `labels-c45`: 0,0001 px, 1 Bild, die höchste Spitze wechselt X ↔ Y.
+  - `labels-stale`: 3 Draws, 0 davon mit einem älteren Layout.
+- Der erste Lauf (`5ca53538`) hatte zwei Testfehler von mir:
+  - Der neue On-top-Poll verlangte `depthTest === false` von ALLEN Labels. Geist,
+    Kontrollpunkt und Ebene gehören zu Layern, die der Test nicht auf „On top“ stellt. Der
+    Poll prüft jetzt die vier Labels der Szene.
+  - Der Unit-Fall „leer ausgelegt“ setzte im Fake kein Layout. Neu und einfacher: Ein leerer
+    Text hält keinen Slot (`labelSlotWidthPx` gibt 0), ausgelegt oder nicht.
+- Rot-Belege, je Mutante ein Build. In Klammern die erste Fehlerzeile, also der Grund:
+
+| Mutante | Ergebnis |
+|---|---|
+| M1 Label über der höchsten Spitze selbst | ROT (C = 45°: „the G54 label never jumps with the jitter“) |
+| M2 Zeilen nur für die Pins | ROT („iso ×1: no two plates overlap“, „G54 one row over its place“) |
+| M3 G54 auf dem Ursprung | ROT („G54 one row over its place“) |
+| M4 Alpha als Literal 0,6 | ROT („every such pixel is the mix“, Paar-Test in `toolsetter.viewer`) |
+| M5 Schildgeometrie × 1,5 | ROT („iso ×1: … is a plate high“) |
+| M6 Schild deckend (`transparent: false`) | ROT („light: every such pixel is the mix“) |
+| M7 G54 wieder Geschwister des Kreuzes | ROT („G54 gone“) |
+| M8 Host zeigt jedes Layout (`t.visible = true`) | ROT („no draw showed a label with the layout of an older text“) |
+| U1 Hub ohne Boden | ROT |
+| U2 Schild in Texthöhe | ROT |
+| U3 Schild bei leerem Text | ROT |
+| U4 keine Maße | ROT |
+| U5 jedes Layout gilt als aktuell | ROT („the old layout is still held“) |
+| U6 kein Near-Clip | ROT („eye at 60: finite tips“) |
+| U7 Clip-Punkt am Ursprung | ROT („unbounded the clip lifts it thousands of px“) |
+| U8 kein Platz unter dem Canvas-Rand | ROT (10 668 px statt 698) |
+| U9 Slot ohne Gedächtnis | ROT („pending: … its slot kept“) |
+
+- Hinweise zu den Rot-Belegen:
+  - M2, M4 und M6 sind nach der Korrektur am Head `ac9b80e6` neu gelaufen. Im ersten Lauf
+    bauten M2 und M4 nicht (TS6133, die Mutante ließ eine Funktion bzw. Variable unbenutzt).
+    M6 war dort aus dem falschen Grund rot, nämlich am fehlerhaften Poll.
+  - U3 ist im zweiten Lauf aus seinem eigenen Grund rot.
+  - Die übrigen Mutanten liefen am Head `5ca53538`; ihr Code ist seither unverändert.
+- Abnahme-Renders: development (`bb6259ae`, weicher Halo) gegen Schild (`5ca53538`), DPR 1
+  und 2, hell, HC-hell, dunkel; 48 Bilder. Der Stand `ac9b80e6` ändert nur Test und
+  Leertext-Slot, nichts Sichtbares.
+- Noch offen: das Round-Gate (rebased auf den neuen development-Head nach e7s Merge).
