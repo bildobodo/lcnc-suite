@@ -385,6 +385,10 @@ for (const pass of PASSES) {
 // - Switches: the edge or the track against the panel behind, the knob
 //   against the track, in both states.
 // - Icon glyphs in buttons: their colour against the button.
+// - The bar under a checked choice (the WCS row) and a selected sub tab
+//   (Settings' sections): --selected-bar, their ONE source, against the tint
+//   it closes (operator 2026-12-13: the sub tabs in the choice's look — the
+//   light theme's --info bar stood at 2.3 : 1 on it).
 // - Slider thumbs, from RENDERED PIXELS (a thumb is a pseudo-element no
 //   computed style reports): found along the slider's axis — horizontal or
 //   vertical — by the thumb's colour, then its centre pixel against the track
@@ -466,6 +470,15 @@ function nonText(args: { rootSel: string; scene: string[] }): { hits: string[]; 
       for (const back of behind(btn)) {
         const q = ratio(over(colour, back), back);
         if (q < 3) hits.push(`${name(btn)}: glyph ${q.toFixed(2)} on the button`);
+      }
+    }
+    for (const sel of root.querySelectorAll(".choice.checked, .b.tab-sub.selected")) {
+      if (!shown(sel) || inactive(sel)) continue;
+      checked++;
+      const bar = rgba(getComputedStyle(sel).getPropertyValue("--selected-bar").trim() || getComputedStyle(sel).getPropertyValue("--info").trim());
+      for (const back of behind(sel)) {
+        const q = ratio(over(bar, back), back);
+        if (q < 3) hits.push(`${name(sel)}: selection bar ${q.toFixed(2)} on its tint`);
       }
     }
   }
