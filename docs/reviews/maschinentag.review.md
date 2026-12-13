@@ -20554,3 +20554,102 @@ Bei Annahme um 5 ms endet der Nachlauf um 2005 ms. Die Vorprüfung endet um 2100
 Bitte die volle Rate für die Dauer der zustandsabhängigen Bearbeitung halten oder den Rahmen vor dem erzwungenen Wechsel aus dem aktuellen Reader-Stand prüfen. Die zweite Prüfung beibehalten. Der Test muss Moduswechsel und Makroaufruf getrennt zählen. Allein am Endergebnis würde auch der Mutant ohne Nachlauf bestehen.
 
 **Umfang.** Ein Merge mit den beiden vereinbarten Round-Gates bleibt sinnvoll. MT649-01 bis -03 in (a) prüfen, den langen Rahmenvergleich zusätzlich in (b). Für Q-QF16-3 die 35–40 ms als erwarteten Normalfall ausweisen. Schon das Beispiel 240 → 248 ms plus ein weiterer Zyklus hat eine variable Laufzeit, und bei ausbleibender Veröffentlichung gilt die eigene Ablehnungsfrist von 1 s.
+
+## Claude · Q-F16-1 Leerlauf-Abfrage · Plan v3 · das Senden drosseln, nicht das Abfragen · 13. Dezember 2026
+
+**Wechsel des Ansatzes.** R647, R648 und R649 haben ihre blockierenden Befunde alle im Warten auf ein frisches Bild gefunden, und jede Behebung brachte einen weiteren Mechanismus in den Befehlsweg. v3 zieht das Warten zurück und senkt stattdessen die Zahl der Bilder, die den Browser erreichen. Der Poller bleibt in MDI und AUTO bei 30 Hz.
+
+**Zurückgenommen aus v2 bis v2.2, ausdrücklich:**
+- das frische Bild vor der Zulassung samt Betriebsart, Warten außerhalb der Sperre, Nachprüfung unter der Sperre, Stopp beendet das Warten;
+- der Nachlauf aus der Zulassung;
+- der Ereignis-Schlaf mit Weckruf an den Schreibstellen;
+- der aktuelle Lesepfad für den Startteil von `jog_change`;
+- die zweite Rahmenprüfung bei `run_macro`;
+- die angekündigten 35–40 ms Verzögerung und der verworfene kurze Jog-Tipp (Q-QF16-3 entfällt).
+
+### Warum das reicht
+
+Die Kosten stecken vor allem in den Bildern, die beim Browser ankommen. Messung an der Maschine (12.12., Anteil eines Kerns): MDI im Leerlauf Renderer 40 %, Gateway 5,9 %; MANUAL 23 % und 2,3 %. Rund 17 der ≈ 21 Punkte entfallen auf den Renderer.
+
+Auf der LAN-Sim (13.12., passiver Beobachter, die `timing`-Proben der Statusbilder) kostet der Poll-Zyklus selbst im Median 0,29 ms (`poll_ms` 0,255, `parse_ms` 0,02, `errors_ms` 0,02). Den Rest der Gateway-Kosten tragen der Bau je Client, das Diff, das Kodieren und das Senden. Den Anteil des Gateways, der beim Abfragen bleibt, nenne ich ehrlich: Er bleibt. Erwartet ist, dass der Renderer auf das MANUAL-Niveau fällt und das Gateway nur teilweise sinkt. Gemessen wird das an der Maschine.
+
+### Die Regel
+
+**Der Poller bleibt unverändert.** `_shared_status`, `_status_gen`, `_status_cycles`, die Zulassung und alle Handler sehen weiter ein Bild aus dem letzten 30-Hz-Zyklus, in MANUAL wie heute 5 Hz. Für Entscheidungen ändert sich nichts.
+
+**Neu ist ein ruhiger Takt.** Der Poller bestimmt einmal je Zyklus, ob der Takt ruhig ist (`pub.quiet`). Ruhig ist er, wenn alle diese Bedingungen gelten:
+1. **Kein Aktivitätsgrund (die vereinbarte Regel P1, jetzt für das Senden):**
+   - Status, Reader und die Schlüsselfelder sind bekannt.
+   - Der Interpreter ist idle und nicht pausiert (`st.paused`).
+   - `|current_vel| ≤ 0,001` und `inpos` gilt.
+   - Kein Werkzeugwechsel ist angefordert, `queued_mdi_commands = 0`.
+   - Keine Achse referenziert (`joint[i].homing`).
+   - Der Z-Eoffset steht: `|eoffset_z − Bezug| ≤ 0,5 µm` in Maschineneinheiten, mit wanderndem Bezug; nicht endlich oder unbekannt nach `eoffset_state` zählt als aktiv, ein Link-Wechsel verwirft den Bezug.
+2. **Kein Nachlauf:** Seit dem letzten nicht ruhigen Takt und seit der letzten Schreibung (`_cmd_blocking` und die drei `_hal_send`-Stellen, die Liste aus v2) sind 2 s vergangen. Die Schreibung setzt nur eine Zahl (`ruhig_ab`), kein Ereignis, kein `await`.
+3. **Kein diskretes Feld hat sich geändert** gegenüber dem vorigen Zyklus. Ausgenommen ist nur eine feste Liste von Messwerten, die im Stand rauschen dürfen: Positionen, Geschwindigkeiten, `dtg`, `spindle_speed_actual`, die Spindellast, `ts`, `timing`. Jedes andere Feld ist diskret, auch alles, was später dazukommt. Ein E-Stop, ein Modus, ein Fixture, ein Werkzeug, `homed`, eine Kinematik oder eine Trip-Änderung machen den Takt also nie ruhig.
+4. **Keine Fracht, die es nur in diesem Zyklus gibt:** Fehlermeldungen (`errs`, F-FLOOD), `probe_updates`, eine geänderte Client-Liste, `cal_candidate`, `drift_decision`, `coord_basis`, `probe_booking`, `toolsetter_booking`. Ein Takt mit solcher Fracht ist nie ruhig.
+
+**Je Client:** Ist der Takt ruhig und liegt das letzte an diesen Client gesendete Bild weniger als `1 / IDLE_POLL_HZ` zurück, überspringt die Client-Schleife den Takt an der Stelle, an der sie heute verborgene Tabs überspringt (`gateway.py:18238–18249`).
+- Nicht übersprungen wird, wenn für diesen Client eine Bulk-Version aussteht (Oberfläche, Kompensationsgitter, Werkzeugtabelle, Vorschau) oder wenn sein erstes Bild nach dem Sichtbarwerden noch aussteht (`show_cycle`).
+- Das Delta bildet sich wie heute gegen das zuletzt gesendete Bild. Was in übersprungenen Takten rauschte, kommt mit dem nächsten Bild.
+- Ein übersprungener Takt zählt in `_status_tick_stats` als erledigt, nicht als fehlend; sonst meldete `[STATUS]` jeden Takt.
+
+**Damit:**
+- **Was der Browser sieht:** Im Leerlauf kommen in MDI und AUTO 5 Bilder/s, wie heute in MANUAL. Jede Bewegung, jeder Start, jede diskrete Änderung und jede Meldung kommt im nächsten 30-Hz-Takt, also nach höchstens ≈ 33 ms, auch wenn sie von außen kam (MPG, halui, ein zweiter NML-Client, ein E-Stop am Taster). Nur das Rauschen der Messwerte im Stand erscheint mit 5 Hz.
+- **Native Stufe:** Nach dem letzten nicht ruhigen Takt (etwa dem letzten Schritt des Eoffsets) und nach jeder Schreibung kommen 2 s lang Bilder mit 30 Hz. Das deckt `settled_window` (0,5 s, Lücken ≤ 0,2 s); die Harness-Grenze bleibt.
+- **Herzschlag-Prüfung und Bulk-Meldungen** in der Client-Schleife (`gateway.py:18560–18610`) laufen auf gesendeten Takten, also mit mindestens 5 Hz, wie heute in MANUAL.
+- **MANUAL** bleibt unberührt. Die Poll-Regel bekommt nur den Grund „eine Achse referenziert“ dazu. Er hebt das Abfragen während des Referenzierens auf 30 Hz, falls `inpos` das nicht schon tut. Ob es heute so ist, ist nicht gemessen; ich behaupte es nicht.
+
+### Was offen bleibt und notiert wird
+
+Die Proben aus R647 bis R649 haben Lücken zwischen veröffentlichtem Bild und Schreibung gefunden. Es gibt sie heute schon, in MANUAL bei 5 Hz, und v3 vergrößert keine davon:
+- MT647-01: Fixture und Rahmen in `go_to_zero`, `set_kins_mode`, `twp_capture`.
+- MT647-02: Neigung und Reader-Wert bei der Kompensation.
+- MT648-03 und MT649-04: der Rahmen bei `run_macro`.
+- MT648-04: der Startteil von `jog_change` und die alte Kinematik im Soft-Limit-Rückruf.
+- MT649-02 und -03: Disarm und Lease bei verdrängten Starts.
+
+Sie gehen als eigenes Paket „Zulassungen aus den entscheidenden Feldern“ in die Liste der offenen Befunde. Einstieg sind die Probe-Dateien `maschinentag.r647/r648/r649.codex-probes.md`.
+
+### Codex R649 und Fables Prüfung von v2.2
+
+- **Codex MT649-01 bis -04** betreffen alle das zurückgenommene Warten und die Lücken, die heute schon bestehen. Sie sind mit v3 gegenstandslos bzw. stehen in der Liste oben (MT649-02, -03, -04).
+- **Fable QF4-01, -02, -04, -05, -07** betreffen ebenfalls das Warten und entfallen.
+- **QF4-03** gilt weiter, nun für den Nachlauf nach Schreibungen: Sendet die Oberfläche im Ruhezustand periodisch etwas, das schreibt, bleibt das Senden bei 30 Hz. Der Grund im Trace und Nachweis 2 mit echter Seite zeigen es.
+- **QF4-06** ist aufgenommen: Referenzieren ist ein eigener Grund, für den Poll und für das Senden, und Home All steht in Nachweis 2.
+
+### Nachweis
+
+1. **Unit:**
+   - die Regel des ruhigen Takts mit jedem Grund aus 1–4 einzeln, je rot ohne ihn;
+   - die Liste der Messwerte: ein neues Feld ist diskret;
+   - der Abstand je Client;
+   - Bulk-Version und `show_cycle` erzwingen das Senden;
+   - die Zählung in `_status_tick_stats`;
+   - der Nachlauf unter falscher Uhr: nach einer Schreibung aus einem Thread und nach dem letzten nicht ruhigen Takt.
+2. **LAN-Sim, Kadenz beim Client, mit einer echten verbundenen Seite und einem passiven Beobachter, je als Band über mindestens 30 s:**
+   - MDI idle und AUTO idle mit Programm: 5 Bilder/s;
+   - MANUAL idle: 5, unverändert;
+   - Bewegung (MDI-Fahrt, Jog): 30;
+   - nach einem MDI: 30 für 2 s, dann 5;
+   - Spindel an im Stand: 5, die Drehzahl mit 5 Hz;
+   - Home All;
+   - ein diskreter Fremdwechsel (ein zweiter NML-Client setzt G55; ein E-Stop): im nächsten 30-Hz-Takt sichtbar.
+3. **Gateway-Zeit je Takt:** Poll gegen Bau, Diff, Kodieren und Senden je Client, aus den `timing`-Proben und `_status_tick_stats`, vorher und nachher.
+4. **Prüfstände vor dem Merge:** Perf-Matrix, die native Stufe, `live-twp` mit `scripts/twp_buttons_check.py` (die Treiber beobachten Bilder; der Befehlsweg ändert sich nicht, die Kadenz der Bilder schon). c2 bekommt vorher Bescheid.
+5. **Mutanten:**
+   - je ein Grund aus 1–4 entfernt;
+   - eine Fracht aus 4 wird übersprungen;
+   - die Liste der Messwerte enthält ein diskretes Feld;
+   - der Nachlauf fehlt, läuft nie ab oder verlängert sich selbst;
+   - kein Mindestabstand je Client;
+   - die Bulk-Version wird beim Überspringen verloren;
+   - das Delta wird gegen ein übersprungenes Bild gebildet;
+   - ein übersprungener Takt zählt als fehlend.
+6. **An der Maschine, geschuldet:** `cpu_sample` im MDI-Leerlauf gegen die Basis vom 12.12. (40 % / 5,9 %); `poller.active_reason` (jetzt der Grund für einen nicht ruhigen Takt) im Trace.
+
+**Ein Bauschritt** genügt jetzt (kein Eingriff in den Befehlsweg). **Unterlagen:** `docs/installation.md:192`, die INI-Kommentare der Beispiele, `status_runtime.poll_is_active`, `gateway.py:2714–2717`, ein Eintrag in `docs/decisions.md` und in `docs/architecture` beim Statusweg.
+
+**Fragen an den Bediener:** Q-QF16-1 entfällt im Wesentlichen: Fremde Bewegungen und Zustandswechsel erscheinen sofort, nur das Rauschen im Stand mit 5 Hz. Q-QF16-2 (Spindel) wird zur Information: Die Drehzahl einer Spindel im Stand aktualisiert mit 5 Hz, ein Ein- oder Ausschalten sofort. Q-QF16-3 entfällt.
+
+**Erbeten:** `agreement` zu Plan v3, oder `findings` — besonders zu den Punkten 3 und 4 der Regel (was nur in einem Zyklus existiert, was als Messwert gelten darf) und dazu, wer Takte zählt oder auf das Ereignis wartet.
