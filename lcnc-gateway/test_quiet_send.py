@@ -306,14 +306,21 @@ class _Route(unittest.TestCase):
         self.h.__enter__()
         self.addCleanup(self.h.__exit__)
         saved = (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
-                 gateway._HB_STALL_SEC, gateway.load_tool_library, gateway._tool_meta_version)
+                 gateway._HB_STALL_SEC, gateway.load_tool_library, gateway._tool_meta_version,
+                 gateway.get_machine_units, gateway._quiet_tol, gateway._units_fallback_active)
 
         def restore():
             (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
-             gateway._HB_STALL_SEC, gateway.load_tool_library, gateway._tool_meta_version) = saved
+             gateway._HB_STALL_SEC, gateway.load_tool_library, gateway._tool_meta_version,
+             gateway.get_machine_units, gateway._quiet_tol, gateway._units_fallback_active) = saved
         self.addCleanup(restore)
         gateway._ADAPTIVE_POLL_ENABLED = True
         gateway._quiet_from = 0.0
+        # the fake binding has no INI: the units fall back and the bound would
+        # be 0 (every change counts — the safe default); a mm machine here
+        gateway.get_machine_units = lambda: "mm"
+        gateway._quiet_tol = (object(), 0.0)   # re-read on the first cycle
+        gateway._units_fallback_active = False
         status_runtime.quiet_reason = lambda st, stale, ref, tol: (type(self).reason, ref)
         # every decision, for the failure messages: what kept frames going
         self.decisions = []
