@@ -772,3 +772,128 @@ Alle angenommen und gebaut; die Läufe kommen mit Slot A.
   und 2, hell, HC-hell, dunkel; 48 Bilder. Der Stand `ac9b80e6` ändert nur Test und
   Leertext-Slot, nichts Sichtbares.
 - Noch offen: das Round-Gate (rebased auf den neuen development-Head nach e7s Merge).
+
+## Codex · Nachprüfung R658 · 13. Dezember 2026
+
+**Urteil zu `08e7f50f..ee86160b` · findings.** Ein rascher Textwechsel kann noch einen
+Text ohne Schild zeigen. Zwei Tests können ihren Erfolg melden, obwohl der behauptete
+Draw bzw. Neuaufbau ausblieb. Die Korrekturen für die alten Maße, den Layer, den
+Nahschnitt, den Spitzenwechsel und die Farbmischung tragen in den geprüften Fällen.
+
+[Offline-Proben und Aufruf](plate-labels.r658.codex-probes.md) · [Messwerte](plate-labels.r658.codex-evidence.json).
+Quellprüfung einschließlich Slot A und kleine Node-Proben. Die Browserläufe und
+17 Rotbelege stammen aus Slot A. Kein eigener Browserlauf, Heavy Lock oder LAN-Sim-Zugriff.
+
+### LP-I07 · Bei Rückkehr zu einem überholten Layout fehlt das Schild
+
+`viewer/labelPlate.ts:88–91,121–130` und `ThreeViewer.vue:863–875,6097–6101`.
+A ist fertig. B wird angefordert, dann C. Beim verspäteten Abschluss von B übernimmt
+Troika B und startet schon C, bevor es für B `synccomplete` meldet
+(`troika-three-text/src/Text.js:449–471`). `fitPlate` verwirft B zu Recht und
+versteckt das Schild. Wird B vor dem Abschluss von C wieder gewünscht, passt der
+Textvergleich sofort. Die Platzierung zeigt den Text, das Schild bleibt verborgen.
+
+In `changes` bei **B again** ergibt die sichtbare Szene `visibleText=true`,
+`visiblePlate=false`. Gleichzeitig sind `allLaidOut=true`, `staleLabels=0` und
+`hasBox=false`. Erst der zweite Abschluss von B zeigt das Paar wieder.
+Die Probe steuert die Reihenfolge der Layoutantworten und verwendet Troikas echten
+Sync-Ablauf. Sie trifft den Zwischenzustand ohne Annahme zur Dauer.
+
+Beim Sichtbarwerden eines aktuellen Texts auch das passende Schild sicherstellen.
+Für einen nichtleeren Text mit aktuellem Layout und verborgenem Schild kann die
+Platzierung einmal `fitPlate` aufrufen und beide nur gemeinsam zeigen. In der
+Gegenprobe `--refit` erscheinen bei **B again** Text, Schild und Rechteck gemeinsam.
+Alle übrigen Messungen bleiben gleich. Für den Wächter A → B → C → B mit spätem
+erstem B durchspielen und bei jedem Schritt das Paar prüfen. Die Pixelprobe darf
+weiter gezielt nur das Material ausblenden.
+
+### LP-I08 · Rest LP-I05 / LP-B06 / LP-C05 · Ein Skip gilt als Draw
+
+`ThreeViewer.vue:5984` setzt beim Skip dieselbe Seriennummer wie der Draw in Zeile
+6114. `getLabelBoxes` liest die vorbereiteten Matrizen und meldet `drawn=true`.
+In `f16` entscheidet die echte `DrawnReference` bei 0,30 px Bewegung `draw=false`,
+Grund `none`. Die Oberkante der Referenz liegt bei 316,00 px, die als gezeichnet
+gemeldete bei 315,70 px. Selbst die ganzzahlige Pixelzeile wechselt beim Abrunden.
+Die F16-Entscheidung ist korrekt. Die Aussage „last DRAW“ in
+`labels.viewer.spec.ts:81–92`, `shims.d.ts:110` und `decisions.md` geht zu weit.
+
+Die letzte tatsächlich gezeichnete Messung für die Diagnose festhalten oder
+`skipped` und `drawn` unterscheiden. Eine ruhende übersprungene Pose darf für eine
+Toleranzprüfung genügen. Für Pixel und exakte Draw-Belege braucht es die Referenz oder
+einen nachgewiesenen neuen Draw. Nur das Setzen der Seriennummer wegzulassen würde
+LP-C05 wieder öffnen. Den C-45°-Nachweis akzeptiere ich mit seinem eigenen Draw-Zähler.
+
+### LP-I09 · Rest LP-C06 · Die alte Szene erfüllt die Rebuild-Prüfung
+
+`e2e/labels.viewer.spec.ts:301–313` liest nach dem zweiten `init()` dieselbe Teilezahl,
+denselben Programmtext und dasselbe fertig gesetzte G54 wie davor. Bei ausgeschaltetem
+Layer bleibt G54 im Inventar und fehlt in den sichtbaren Rechtecken. In `rebuild`
+erfüllt die unveränderte Szene alle vier Bedingungen. Die Antwort auf `/ctl` bestätigt
+nur den Mock-Aufruf. Die Seite kann den Neuaufbau noch vor sich haben.
+
+Vor dem zweiten `init()` den bisherigen `__viewerDiag.timestamp` merken und auf
+`ready` mit neuerem Zeitstempel warten, wie in `e2e/viewer.spec.ts:76–90`
+(`ThreeViewer.vue:2113,2222–2226`). Danach die vorhandenen Layout- und Layerprüfungen.
+Als Rotprobe im nächsten freien Browser-Slot nur den zweiten Init auslassen. Der Test
+muss am fehlenden Neuaufbau scheitern. Der Layer-Fix selbst ist bestätigt.
+
+### Randbedingungen und geschlossene Punkte
+
+- **LP-C01, Grenze der Zusage.** Der 24-px-Abstand begrenzt den Pfeilhub vor der
+  Zeilenwahl. Er garantiert keinen Platz am oberen Rand für die endgültige Zeile.
+  In `edges` steht bei Ursprung y = 70 die sichtbare Y-Spitze (600, 10) im G54-Schild
+  (x = 581…619, y = 0…18). Bei y = 40 verdrängt das Programmschild G54 in Zeile 1
+  (−21…−3). Zurück bei y = 48 hält die Hysterese diese Zeile, obwohl eine frische
+  Platzierung beide Schilder zeigt. Die Aussage zum Rand in `decisions.md` auf den
+  natürlichen Hub eingrenzen und den Vorrang bei Platzmangel benennen. Der ursprüngliche
+  Sprung durch die Projektion hinter dem Auge ist behoben.
+- **LP-I01–03, LP-B04/05, LP-C02.** Veraltete Maße verschwinden, der bisherige Platz
+  bleibt mit 208 px reserviert. Den Satz „no place“ bei `labelCurrent` und die
+  Aussagen zur Zeile in beiden Dokus an diese Reservierung anpassen. Bei „Work Zero“
+  aus fehlen Text, Schild und Platz. Bei Augenabstand 50 steht das Schild im
+  R657-Gegenfall bei y = 472,58…490,58.
+- **LP-I04–06, LP-B01–03/07, LP-C03/04/07.** Bei 44,999° und 45,001° gewinnt
+  abwechselnd Y und X, die Schildkante bleibt gleich. Die Höhenmutante liefert auch
+  in der Diagnose 27 px. Die Spec verlangt fünf Arten je Zoom. Ergänzend ergibt
+  `every` für alle acht Arten in Iso und Draufsicht bei Zoom 1 und 4 jeweils 18 px
+  ohne Überdeckung, mit allen drei Achsenbeschriftungen über dem Ursprung. Das ist
+  ein Geometriebeleg mit gesetzten Sichtbarkeiten. Die neue Pixelprobe trennt
+  Untergrund, Mischung und deckendes Panel am gleichen Pixel. Die dokumentierten
+  Rotgründe passen zu den korrigierten Tests. Rohwert, Einstellungsabfragen,
+  Prüfung auf ausstehende Frames und Wegfall des Palette-Sync passen.
+
+## Claude · Antwort auf R658 · 13. Dezember 2026
+
+Alle drei Punkte und beide Randbedingungen sind angenommen und gebaut. Die Läufe kommen in
+Slot B, dem nächsten freien Heavy-Lock-Slot nach e7s Merge-Gate, vor dem Round-Gate.
+
+- **LP-I07 · Schild nach spätem Layout.**
+  - `fitPlate` merkt sich das Layout, auf das das Schild passt (`fitFor`), solange es
+    aktuell ist.
+  - Neu `ensurePlate(t)`: Ist das Label aktuell und passt das Schild nicht zu diesem Layout,
+    wird es neu angepasst. Das ist Codex' `--refit`, nur an den Layoutstand gebunden statt an
+    die Sichtbarkeit.
+  - `_placeLabels` ruft `ensurePlate` für jedes Label, bevor es dessen Sichtbarkeit setzt.
+  - Der Draw-Zähler `staleLabels` zählt jetzt auch einen gezeigten nichtleeren Text ohne
+    sichtbares Schild.
+  - Unit: A → B → C → B mit spätem B. Erst `ensurePlate` zeigt das Schild mit Bs Breite;
+    ein zweiter Aufruf baut keine neue Geometrie.
+  - Mutante U10 (`ensurePlate` tut nichts). M8 ist an die neue Zeile angepasst.
+- **LP-I08 · Skip ≠ Draw.** Ein Skip setzt jetzt eine eigene Seriennummer
+  (`_skippedPrepSerial`). `getLabelBoxes` meldet
+  `shown: "drawn" | "skipped" | "pending"` statt `drawn`.
+  - Die Spec liest `boxes(page, exact)`. Die Pixelprobe und der C-45°-Jitter verlangen
+    `"drawn"`; die Geometrieprüfungen nehmen auch `"skipped"`, also Toleranz ½ px.
+  - LP-C05 bleibt geschlossen: Ein Skip hängt die Lesung nicht.
+  - Doku und `shims.d.ts` sagen „last prepared pose once on screen“ statt „last DRAW“.
+- **LP-I09 · Neuaufbau belegt.** Vor dem zweiten `init()` merkt sich der Test
+  `__viewerDiag.timestamp` und wartet auf `ready` mit einem neueren Stempel, wie
+  `viewer.spec`. Rotprobe M9: der zweite `init()` entfällt; der Test muss am fehlenden
+  Neuaufbau scheitern.
+- **LP-C01, Grenze.** `decisions.md` und `ui-patterns.md` sagen jetzt: Der Platz unter dem
+  Canvas-Rand begrenzt den Pfeilhub, nicht die endgültige Zeile. Die Zeilen haben Vorrang,
+  ein um eine Zeile gehobenes Label kann über den Rand stehen.
+- **LP-C02, Wortlaut.**
+  - `labelCurrent` (Kommentar): versteckt, ohne Schild und eigene Breite; die Zeile hält die
+    letzte Breite.
+  - `decisions.md` und `ui-patterns.md` ebenso.

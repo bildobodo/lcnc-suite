@@ -4,7 +4,7 @@
 import { describe, it, expect, vi } from "vitest";
 import * as THREE from "three";
 import type { Text } from "troika-three-text";
-import { disposeSceneLabel, fitPlate, LABEL_PLATE, labelBlock, labelCurrent, labelKindOf, labelPlateOf, labelSlotWidthPx, labelWidthPx,
+import { disposeSceneLabel, ensurePlate, fitPlate, LABEL_PLATE, labelBlock, labelCurrent, labelKindOf, labelPlateOf, labelSlotWidthPx, labelWidthPx,
   makeSceneLabel, plateGeometry, plateRect, styleSceneLabel, type LabelStyle } from "./labelPlate";
 import { labelOrder } from "./onTop";
 
@@ -144,6 +144,24 @@ describe("labelCurrent: only the layout of the text the label carries now", () =
     expect([labelCurrent(t), labelPlateOf(t)!.visible, labelWidthPx(t)]).toEqual([false, false, 0]);
     layOut(t, [-7, -7, 7, 6], "C");
     expect([labelCurrent(t), labelPlateOf(t)!.visible]).toEqual([true, true]);
+  });
+  // Codex R658 LP-I07: B lands late (C asked for) and is refused; the label
+  // returns to B before C lands — B is current again, its plate must follow
+  it("A → B → C → B, B landing late: ensurePlate fits the plate to B once B is current again", () => {
+    const t = make("A");
+    layOut(t, [-5, -7, 5, 6]);
+    t.text = "B";
+    t.text = "C";
+    layOut(t, [-6, -7, 6, 6], "B");                         // refused: C is asked for
+    expect(labelPlateOf(t)!.visible).toBe(false);
+    t.text = "B";                                           // back to B before C lands
+    expect(labelCurrent(t)).toBe(true);
+    expect(labelPlateOf(t)!.visible, "no layout event: the plate still hidden").toBe(false);
+    ensurePlate(t);
+    expect([labelPlateOf(t)!.visible, labelWidthPx(t)]).toEqual([true, 12 + 2 * LABEL_PLATE.padXPx]);
+    const g = labelPlateOf(t)!.geometry;
+    ensurePlate(t);
+    expect(labelPlateOf(t)!.geometry, "fitted once per layout").toBe(g);
   });
   it("nothing laid out: not current", () => {
     expect(labelCurrent(make())).toBe(false);

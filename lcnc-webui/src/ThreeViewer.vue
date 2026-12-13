@@ -31,7 +31,7 @@ import { confirmedToolsetter } from "./toolsetterVars";
 import { toolChangePlacement, toolsetterPlacement } from "./viewer/toolsetterMarker";
 import { toolOffsetState } from "./viewer/toolOffsetState";
 import { axesLabelScreen, buildPointMarker, LABEL_LIFT_PX, LABEL_ROW_PX, labelRows, posePointMarker, POINT_MARKER, type LabelBox, type PointMarker } from "./viewer/pointMarker";
-import { disposeSceneLabel, LABEL_PLATE, labelCurrent, labelKindOf, labelPlateOf, labelSlotWidthPx, labelWidthPx, makeSceneLabel, styleSceneLabel,
+import { disposeSceneLabel, ensurePlate, LABEL_PLATE, labelCurrent, labelKindOf, labelPlateOf, labelSlotWidthPx, labelWidthPx, makeSceneLabel, styleSceneLabel,
   type LabelStyle } from "./viewer/labelPlate";
 import { fetchG30, type G30Response } from "./lcncApi";
 import { g30Confirmed } from "./g30Shared";
@@ -514,10 +514,13 @@ const _clipChainNow: number[] = [];
 // decideN / decideMsSum / decideMsMax: the cost of a pose decision (the
 // preparation and the bound), per decision — R633 asked for it at the built
 // head; boundMsSum / boundMsMax: the bound's share alone (DrawnReference.decide)
-/** Frame preparations, and the one the last draw showed (getLabelBoxes' `drawn`). */
-let _prepSerial = 0, _drawnPrepSerial = 0;
+/** Frame preparations, the one the last draw showed and the one a pose
+ *  decision left undrawn (within half a px — getLabelBoxes' `shown`). */
+let _prepSerial = 0, _drawnPrepSerial = 0, _skippedPrepSerial = 0;
 const _drawStats = { draws: 0, poseSkip: 0, poseDraw: {} as Record<string, number>,
-  /** Labels a draw showed with the layout of an OLDER text (LP-I01): never expected. */
+  /** Labels a draw showed not as their current text on its plate — the
+   *  layout of an older text (LP-I01) or a text without its plate (LP-I07):
+   *  never expected. */
   staleLabels: 0,
   decideN: 0, decideMsSum: 0, decideMsMax: 0, boundMsSum: 0, boundMsMax: 0 };
 // renderer.info of the last main render (perf probe context).
@@ -872,7 +875,7 @@ function _placeLabels(el: HTMLCanvasElement, fresh: boolean) {
     programZeroGhost: _ghostAxesLabel, workZero: _workZeroAxes, workPlane: _planeAxesLabel };
   // a label shows only its CURRENT layout (LP-I01) — the one writer of a
   // label's own visibility (its layer and marker switch its parents)
-  for (const t of _billboardLabels) t.visible = labelCurrent(t);
+  for (const t of _billboardLabels) { ensurePlate(t); t.visible = labelCurrent(t); }
   if (fresh) {
     _labelRows = labelRows(LABEL_SLOTS.map(k =>
       k === "machineBounds" ? _typeLabelBox(_machineTypeLabel, machineAt, el)
@@ -2515,15 +2518,16 @@ async function buildFromInit(init: ViewerInit) {
         // Every shown label's plate: its screen rectangle (page CSS px) from
         // the plate mesh's OWN vertices (Codex R657 LP-I05: a rectangle
         // rebuilt from the layout hid a wrong geometry) under its current
-        // matrices — the last PREPARED pose; `drawn` says whether that
-        // preparation is on screen (F16 prepares poses it never draws, Fable
-        // LP-B06; a skipped one stands within half a px) with nothing pending. An axes label adds its triad origin and each arrow tip's
+        // matrices — the last PREPARED pose; `shown` says what the screen
+        // shows of it with nothing pending: "drawn" (exactly), "skipped" (a
+        // pose decision left it undrawn: within half a drawing-buffer px — F16,
+        // Fable LP-B06, Codex R658 LP-I08) or "pending". An axes label adds its triad origin and each arrow tip's
         // height over it (px, up positive).
         getLabelBoxes: () => {
           type B = { kind: string; text: string; x0: number; y0: number; x1: number; y1: number;
             origin: { x: number; y: number } | null; tips: number[] | null };
           const boxes: B[] = [];
-          if (!camera || !renderer) return { drawn: false, boxes };
+          if (!camera || !renderer) return { shown: "pending" as const, boxes };
           const rect = renderer.domElement.getBoundingClientRect();
           const v = new THREE.Vector3();
           const axes = [_workZeroAxes, _ghostAxesLabel, _planeAxesLabel];
@@ -2544,10 +2548,12 @@ async function buildFromInit(init: ViewerInit) {
             boxes.push({ kind, text: String(t.text), x0, y0, x1, y1,
               origin: s ? { x: rect.left + s.x, y: rect.top + s.y } : null, tips: s ? tips : null });
           }
-          // drawn: the last preparation is on screen and nothing waits for a
-          // frame — a status applied before its frame moved origin and tips
-          // already (Fable LP-C04)
-          return { drawn: _drawnPrepSerial === _prepSerial && !_needsRender && !_poseDirty, boxes };
+          // nothing may wait for a frame — a status applied before its frame
+          // moved origin and tips already (Fable LP-C04)
+          const idle = !_needsRender && !_poseDirty;
+          const shown = !idle ? "pending" as const : _drawnPrepSerial === _prepSerial ? "drawn" as const
+            : _skippedPrepSerial === _prepSerial ? "skipped" as const : "pending" as const;
+          return { shown, boxes };
         },
         // Hide or show every label's PLATE (its text stays): the pixel probe
         // reads the scene behind a plate at the very pixel (LP-I06).
@@ -5980,8 +5986,9 @@ function animate() {
     _drawStats.decideMsSum += decideMs;
     if (decideMs > _drawStats.decideMsMax) _drawStats.decideMsMax = decideMs;
     // not drawn: what was prepared stands on screen within half a drawing-
-    // buffer px (the decision) — the labels' read counts it as drawn (LP-C05)
-    if (reason === "none") { _drawStats.poseSkip++; _drawnPrepSerial = _prepSerial; return; }
+    // buffer px (the decision) — the labels' read says so, never "drawn"
+    // (LP-C05, Codex R658 LP-I08: 0.3 px off the drawn frame)
+    if (reason === "none") { _drawStats.poseSkip++; _skippedPrepSerial = _prepSerial; return; }
     _drawStats.poseDraw[reason] = (_drawStats.poseDraw[reason] ?? 0) + 1;
     _prepareFrame(true);
     _drawFrame();
@@ -6092,12 +6099,14 @@ function _onViewerContextRestored() { _drawn.invalidate(); requestRender(); }
 
 /** The draw itself, and what it showed for the next pose decision. */
 function _drawFrame() {
-  // a label shown in this draw must carry the layout of its CURRENT text
-  // (Codex R657 LP-I01 — troika draws its old glyphs until the new layout lands)
+  // a label shown in this draw is its CURRENT text on its plate (Codex R657
+  // LP-I01 — troika draws its old glyphs until the new layout lands; R658
+  // LP-I07 — a text whose late layout returned without its plate)
   for (const t of _billboardLabels) {
     let shown = true;
     for (let p: THREE.Object3D | null = t; p && shown; p = p.parent) shown = p.visible;
-    if (shown && labelKindOf(t) && !labelCurrent(t)) _drawStats.staleLabels++;
+    if (shown && labelKindOf(t) && (!labelCurrent(t) || (String(t.text ?? "") !== "" && !labelPlateOf(t)?.visible)))
+      _drawStats.staleLabels++;
   }
   const _tRender = performance.now();
   renderer?.render(scene!, camera!);

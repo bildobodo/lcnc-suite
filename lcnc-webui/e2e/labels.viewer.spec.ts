@@ -78,24 +78,27 @@ async function scene(page: Page, context: BrowserContext, c: number) {
 type Box = { kind: string; text: string; x0: number; y0: number; x1: number; y1: number;
   origin: { x: number; y: number } | null; tips: number[] | null };
 const draws = (page: Page) => page.evaluate(() => window.__viewerDiag!.getDrawStats!().draws);
-/** The plates as the last DRAW showed them: read only once the last prepared
- *  pose was drawn (F16 prepares poses it never draws — Fable LP-B06). */
-const boxes = async (page: Page): Promise<Box[]> => {
+/** The plates of the last prepared pose, read once the screen shows it with
+ *  nothing pending: `exact` — that pose was DRAWN (a pixel read, a draw
+ *  proof); otherwise a pose a decision left undrawn counts too (F16: on
+ *  screen within half a drawing-buffer px — a tolerance check; Fable LP-B06,
+ *  Codex R658 LP-I08). */
+const boxes = async (page: Page, exact = false): Promise<Box[]> => {
   await framesDrawn(page, 2);
   let got: Box[] = [];
   await expect.poll(async () => {
     const r = (await page.evaluate(() => window.__viewerDiag!.getLabelBoxes!()))!;
     got = r.boxes;
-    return r.drawn;
-  }, { message: "the prepared pose is drawn" }).toBe(true);
+    return r.shown === "drawn" || (!exact && r.shown === "skipped");
+  }, { message: exact ? "the prepared pose is drawn" : "the prepared pose is on screen" }).toBe(true);
   return got;
 };
 /** A view preset tweens the camera: settled once two reads a few frames
  *  apart give the same plates (Codex R657 LP-I05). */
-const settledBoxes = async (page: Page): Promise<Box[]> => {
+const settledBoxes = async (page: Page, exact = false): Promise<Box[]> => {
   let last = "", got: Box[] = [];
   await expect.poll(async () => {
-    got = await boxes(page);
+    got = await boxes(page, exact);
     const key = JSON.stringify(got.map(b => [b.kind, Math.round(b.x0 * 10), Math.round(b.y0 * 10)]));
     const same = key === last;
     last = key;
@@ -185,7 +188,7 @@ test("the drawn plate is --panel at --overlay-alpha over the model, in a light a
     // the style reaches the labels with the theme's refresh
     await expect.poll(async () => (await page.evaluate(() => window.__viewerDiag!.getLabels!()))!.labels
       .every(l => l.plate === "#" + want.plate.map(v => v.toString(16).padStart(2, "0")).join(""))).toBe(true);
-    const bs = await settledBoxes(page);
+    const bs = await settledBoxes(page, true);
     // each plate's side rooms: 2 px in from its edge (the glyphs start at
     // padXPx 4), 3 px clear of its top and bottom (the rounded corners)
     const pts: { x: number; y: number }[] = [];
@@ -243,7 +246,7 @@ test("C = 45° from above: the X and the Y tip swap with the table's jitter — 
   await page.evaluate(() => window.__viewerDiag!.setView!("z+"));
   await topViewStands(page);
   const g54Of = (bs: Box[]) => bs.find(b => b.kind === "workZero");
-  const first = g54Of(await settledBoxes(page));
+  const first = g54Of(await settledBoxes(page, true));
   expect(first?.tips, "the G54 label shows with its tips").toBeTruthy();
   const [tx, ty, tz] = first!.tips!;
   expect(Math.abs(tx! - ty!), `X and Y level at C = 45°: ${JSON.stringify(first!.tips)}`).toBeLessThan(0.01);
@@ -261,7 +264,7 @@ test("C = 45° from above: the X and the Y tip swap with the table's jitter — 
     let now: Box | undefined;
     await expect.poll(async () => {
       if (await draws(page) <= n) return "not drawn";
-      now = g54Of(await boxes(page));
+      now = g54Of(await boxes(page, true));
       // C > 45° lifts X over Y (c_platter turns +Z)
       return now?.tips && (now.tips[0]! > now.tips[1]!) === d > 0 ? "posed" : JSON.stringify(now?.tips);
     }, { message: `jitter ${k} drawn` }).toBe("posed");
@@ -297,8 +300,12 @@ test("Work Zero off: the G54 label goes with its cross, also after a rebuild; on
     expect(b.y0 - was.y0, `${b.text}: never lifted when G54 goes`).toBeGreaterThan(-1);
     expect(Math.abs(b.x0 - was.x0), `${b.text}: stays on its anchor`).toBeLessThan(1);
   }
-  // a rebuild of the scene makes the cross and its label anew
+  // a rebuild of the scene makes the cross and its label anew — proven by the
+  // rebuild's own stamp, never by a scene that looks the same (Codex R658 LP-I09)
+  const before = await page.evaluate(() => window.__viewerDiag?.timestamp ?? 0);
   await init();
+  await expect.poll(() => page.evaluate(() => (window.__viewerDiag?.ready && window.__viewerDiag.timestamp) || 0),
+    { timeout: 20_000, message: "the scene was rebuilt" }).toBeGreaterThan(before);
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready ? window.__viewerDiag.getAppearance?.().parts.length ?? 0 : 0),
     { timeout: 20_000 }).toBe(machine.parts.length);
   await expect.poll(async () => {

@@ -1,0 +1,438 @@
+{
+  "off": {
+    "c": 180,
+    "layer": false,
+    "text": false,
+    "plate": false,
+    "slot": false,
+    "meshHeight": 18
+  },
+  "jitter": [
+    {
+      "c": 44.999,
+      "layer": true,
+      "text": true,
+      "plate": true,
+      "slot": true,
+      "y": 400,
+      "top": 333.5728739,
+      "bottom": 351.5728739,
+      "diagHeight": 18,
+      "meshHeight": 18,
+      "lifts": [
+        42.4256452,
+        42.4271261,
+        0.06
+      ]
+    },
+    {
+      "c": 45.001,
+      "layer": true,
+      "text": true,
+      "plate": true,
+      "slot": true,
+      "y": 400,
+      "top": 333.5728739,
+      "bottom": 351.5728739,
+      "diagHeight": 18,
+      "meshHeight": 18,
+      "lifts": [
+        42.4271261,
+        42.4256452,
+        0.06
+      ]
+    },
+    {
+      "c": 179.999,
+      "layer": true,
+      "text": true,
+      "plate": true,
+      "slot": true,
+      "y": 400,
+      "top": 375.94,
+      "bottom": 393.94,
+      "diagHeight": 18,
+      "meshHeight": 18,
+      "lifts": [
+        0.0010472,
+        -59.99997,
+        0.06
+      ]
+    },
+    {
+      "c": 180.001,
+      "layer": true,
+      "text": true,
+      "plate": true,
+      "slot": true,
+      "y": 400,
+      "top": 375.94,
+      "bottom": 393.94,
+      "diagHeight": 18,
+      "meshHeight": 18,
+      "lifts": [
+        -0.0010472,
+        -59.99997,
+        0.06
+      ]
+    }
+  ],
+  "altered": {
+    "c": 180,
+    "layer": true,
+    "text": true,
+    "plate": true,
+    "slot": true,
+    "y": 400,
+    "top": 371.44,
+    "bottom": 398.44,
+    "diagHeight": 27,
+    "meshHeight": 27,
+    "lifts": [
+      0,
+      -59.99997,
+      0.06
+    ]
+  },
+  "scaled": {
+    "c": 35,
+    "layer": true,
+    "text": true,
+    "plate": true,
+    "slot": true,
+    "y": 400,
+    "top": 289.6880905,
+    "bottom": 307.6880905,
+    "diagHeight": 18,
+    "meshHeight": 18,
+    "lifts": [
+      60.4362497,
+      86.3119095,
+      -57.425726
+    ]
+  },
+  "persp": [
+    {
+      "c": 180,
+      "layer": true,
+      "text": true,
+      "plate": true,
+      "slot": true,
+      "y": 468.9824232,
+      "top": 444.9824232,
+      "bottom": 462.9824232,
+      "diagHeight": 18,
+      "meshHeight": 18,
+      "lifts": [
+        0,
+        -828.5584535,
+        -408.303149
+      ],
+      "d": 70,
+      "tipDepth": 9.99503
+    },
+    {
+      "c": 180,
+      "layer": true,
+      "text": true,
+      "plate": true,
+      "slot": true,
+      "y": 480.4804519,
+      "top": 456.4804519,
+      "bottom": 474.4804519,
+      "diagHeight": 18,
+      "meshHeight": 18,
+      "lifts": [
+        0,
+        -966.8128025,
+        -47625.3216633
+      ],
+      "d": 60,
+      "tipDepth": -0.00497
+    },
+    {
+      "c": 180,
+      "layer": true,
+      "text": true,
+      "plate": true,
+      "slot": true,
+      "y": 496.578152,
+      "top": 472.578152,
+      "bottom": 490.578152,
+      "diagHeight": 18,
+      "meshHeight": 18,
+      "lifts": [
+        0,
+        -1160.4464038,
+        -47705.7924091
+      ],
+      "d": 50,
+      "tipDepth": -10.00497
+    }
+  ],
+  "changes": [
+    {
+      "tag": "A",
+      "want": "Program bounds · 120 × 80 × 30 mm",
+      "layout": "Program bounds · 120 × 80 × 30 mm",
+      "visibleText": true,
+      "visiblePlate": true,
+      "current": true,
+      "staleLabels": 0,
+      "allLaidOut": true,
+      "hasBox": true,
+      "slot": 208,
+      "pending": 0
+    },
+    {
+      "tag": "want B",
+      "want": "Program bounds · 35 × 40 × 0 mm",
+      "layout": "Program bounds · 120 × 80 × 30 mm",
+      "visibleText": false,
+      "visiblePlate": false,
+      "current": false,
+      "staleLabels": 0,
+      "allLaidOut": false,
+      "hasBox": false,
+      "slot": 208,
+      "pending": 1
+    },
+    {
+      "tag": "want C",
+      "want": "Program bounds · 50 × 40 × 20 mm",
+      "layout": "Program bounds · 120 × 80 × 30 mm",
+      "visibleText": false,
+      "visiblePlate": false,
+      "current": false,
+      "staleLabels": 0,
+      "allLaidOut": false,
+      "hasBox": false,
+      "slot": 208,
+      "pending": 1
+    },
+    {
+      "tag": "B ready",
+      "want": "Program bounds · 50 × 40 × 20 mm",
+      "layout": "Program bounds · 35 × 40 × 0 mm",
+      "visibleText": false,
+      "visiblePlate": false,
+      "current": false,
+      "staleLabels": 0,
+      "allLaidOut": false,
+      "hasBox": false,
+      "slot": 208,
+      "pending": 1
+    },
+    {
+      "tag": "B again",
+      "want": "Program bounds · 35 × 40 × 0 mm",
+      "layout": "Program bounds · 35 × 40 × 0 mm",
+      "visibleText": true,
+      "visiblePlate": false,
+      "current": true,
+      "staleLabels": 0,
+      "allLaidOut": true,
+      "hasBox": false,
+      "slot": 198,
+      "pending": 1
+    },
+    {
+      "tag": "C ready",
+      "want": "Program bounds · 35 × 40 × 0 mm",
+      "layout": "Program bounds · 50 × 40 × 20 mm",
+      "visibleText": false,
+      "visiblePlate": false,
+      "current": false,
+      "staleLabels": 0,
+      "allLaidOut": false,
+      "hasBox": false,
+      "slot": 198,
+      "pending": 1
+    },
+    {
+      "tag": "B ready again",
+      "want": "Program bounds · 35 × 40 × 0 mm",
+      "layout": "Program bounds · 35 × 40 × 0 mm",
+      "visibleText": true,
+      "visiblePlate": true,
+      "current": true,
+      "staleLabels": 0,
+      "allLaidOut": true,
+      "hasBox": true,
+      "slot": 198,
+      "pending": 0
+    }
+  ],
+  "edges": [
+    {
+      "fresh": true,
+      "left": 581,
+      "right": 619,
+      "tipX": 600,
+      "y": 70.000165,
+      "tipY": 10.000195,
+      "top": 0,
+      "bottom": 18,
+      "progTop": 46.000165,
+      "progBottom": 64.000165,
+      "row": 0
+    },
+    {
+      "fresh": false,
+      "left": 581,
+      "right": 619,
+      "tipX": 600,
+      "y": 40.00018,
+      "tipY": -19.99979,
+      "top": -21,
+      "bottom": -3,
+      "progTop": 16.00018,
+      "progBottom": 34.00018,
+      "row": 1
+    },
+    {
+      "fresh": false,
+      "left": 581,
+      "right": 619,
+      "tipX": 600,
+      "y": 48.000176,
+      "tipY": -11.999794,
+      "top": -21,
+      "bottom": -3,
+      "progTop": 24.000176,
+      "progBottom": 42.000176,
+      "row": 1
+    },
+    {
+      "fresh": true,
+      "left": 581,
+      "right": 619,
+      "tipX": 600,
+      "y": 48.000176,
+      "tipY": -11.999794,
+      "top": 0,
+      "bottom": 18,
+      "progTop": 24.000176,
+      "progBottom": 42.000176,
+      "row": 0
+    },
+    {
+      "fresh": false,
+      "left": 581,
+      "right": 619,
+      "tipX": 600,
+      "y": 52.000174,
+      "tipY": -7.999796,
+      "top": 0,
+      "bottom": 18,
+      "progTop": 28.000174,
+      "progBottom": 46.000174,
+      "row": 0
+    }
+  ],
+  "f16": {
+    "decision": {
+      "draw": false,
+      "reason": "none",
+      "px": 0.2999999
+    },
+    "drawn": true,
+    "poseSkip": 1,
+    "previousTop": 316.00003,
+    "reportedTop": 315.7000301,
+    "afterSkipTop": 315.7000301
+  },
+  "every": [
+    {
+      "view": "iso",
+      "zoom": 1,
+      "heights": {
+        "workZero": 18,
+        "programBounds": 18,
+        "programZeroGhost": 18,
+        "workPlane": 18,
+        "toolsetter": 18,
+        "toolChange": 18,
+        "controlPoint": 18,
+        "machineBounds": 18
+      },
+      "missing": [],
+      "overlaps": [],
+      "axes": [
+        "workZero",
+        "programZeroGhost",
+        "workPlane"
+      ]
+    },
+    {
+      "view": "iso",
+      "zoom": 4,
+      "heights": {
+        "workZero": 18,
+        "programBounds": 18,
+        "programZeroGhost": 18,
+        "workPlane": 18,
+        "toolsetter": 18,
+        "toolChange": 18,
+        "controlPoint": 18,
+        "machineBounds": 18
+      },
+      "missing": [],
+      "overlaps": [],
+      "axes": [
+        "workZero",
+        "programZeroGhost",
+        "workPlane"
+      ]
+    },
+    {
+      "view": "z+",
+      "zoom": 1,
+      "heights": {
+        "workZero": 18,
+        "programBounds": 18,
+        "programZeroGhost": 18,
+        "workPlane": 18,
+        "toolsetter": 18,
+        "toolChange": 18,
+        "controlPoint": 18,
+        "machineBounds": 18
+      },
+      "missing": [],
+      "overlaps": [],
+      "axes": [
+        "workZero",
+        "programZeroGhost",
+        "workPlane"
+      ]
+    },
+    {
+      "view": "z+",
+      "zoom": 4,
+      "heights": {
+        "workZero": 18,
+        "programBounds": 18,
+        "programZeroGhost": 18,
+        "workPlane": 18,
+        "toolsetter": 18,
+        "toolChange": 18,
+        "controlPoint": 18,
+        "machineBounds": 18
+      },
+      "missing": [],
+      "overlaps": [],
+      "axes": [
+        "workZero",
+        "programZeroGhost",
+        "workPlane"
+      ]
+    }
+  ],
+  "rebuild": {
+    "timestamp": 1,
+    "parts": true,
+    "program": true,
+    "g54LaidOut": true,
+    "g54Absent": true
+  }
+}

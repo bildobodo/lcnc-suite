@@ -63,7 +63,9 @@ export interface LabelStyle {
   /** `--radius-sm` in CSS px */ radius: number;
 }
 
-interface SceneLabelData { kind: LabelKind; muted: boolean; plate: THREE.Mesh; radius: number }
+interface SceneLabelData { kind: LabelKind; muted: boolean; plate: THREE.Mesh; radius: number;
+  /** The layout the plate was last fitted to while it was current (ensurePlate). */
+  fitFor?: unknown }
 
 const _data = (t: Text) => t.userData.sceneLabel as SceneLabelData | undefined;
 
@@ -83,8 +85,9 @@ const _info = (t: Text): RenderInfo => (t as unknown as { textRenderInfo?: Rende
  *  a new layout arrives — a program's size changed to "35 × 40 × 0 mm"
  *  while the drawn label still read "120 × 80 × 30 mm" at the new box —
  *  and reports a superseded layout complete too (A → B → C: B's layout
- *  lands after C was asked for). Until it is current a label is hidden, has
- *  no plate, no width and no place. */
+ *  lands after C was asked for). Until it is current a label is hidden and
+ *  has no plate and no width of its own; its row is held at its last width
+ *  (labelSlotWidthPx). */
 export function labelCurrent(t: Text): boolean {
   const info = _info(t);
   return !!info && info.parameters?.text === String(t.text ?? "");
@@ -121,12 +124,23 @@ export function labelSlotWidthPx(t: Text): number {
 export function fitPlate(t: Text): void {
   const d = _data(t);
   if (!d) return;
+  d.fitFor = labelCurrent(t) ? _info(t) : undefined;
   const r = String(t.text ?? "") === "" ? null : plateRect(labelBlock(t));
   if (!r) { d.plate.visible = false; return; }
   const old = d.plate.geometry;
   d.plate.geometry = plateGeometry(r, d.radius);
   old.dispose();
   d.plate.visible = true;
+}
+
+/** The plate fitted to the CURRENT layout: a layout that completed while it
+ *  was superseded (A → B → C, B landing late) was refused by fitPlate — when
+ *  the label returns to B before C lands, B is current again and the plate
+ *  must follow it (Codex R658 LP-I07: the text showed without its plate).
+ *  The host calls it for every label before it sets the label's visibility. */
+export function ensurePlate(t: Text): void {
+  const d = _data(t);
+  if (d && labelCurrent(t) && d.fitFor !== _info(t)) fitPlate(t);
 }
 
 /** Colour a label and its plate from the theme's pair. */
