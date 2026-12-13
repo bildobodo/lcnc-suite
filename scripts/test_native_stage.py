@@ -5543,15 +5543,22 @@ class DiscClient(FrameClient):
 def _disc_step(tmp_path, monkeypatch, events=None, sessions=1, publish_after=None):
     """`publish_after` (s): the load's identity reaches B's status and its
     publication only that long after the load's reply (a same-path reload:
-    the identity exists from the first poll pass after the open)."""
+    the identity exists from the first poll pass after the open); a pair
+    (status s, publication s) lets the two arrive apart, in either order."""
     import hashlib
     import threading
     c, log, made, loads = DiscClient(), [], [], []
     c.starts = []
 
-    def publish(pid):
+    def publish_preview(pid):
         c.preview_origin = {"source": hashlib.sha256(nr.DISC_PROGRAM.encode()).hexdigest(), "program_id": pid}
+
+    def publish_status(pid):
         c.frames.append((time.monotonic(), {**c.status, "program_id": pid}))
+
+    def publish(pid):
+        publish_preview(pid)
+        publish_status(pid)
 
     class FakeHelper:
         def __init__(self, ctx, session):
@@ -5566,6 +5573,9 @@ def _disc_step(tmp_path, monkeypatch, events=None, sessions=1, publish_after=Non
                 pid = f"1.{len(loads)}"
                 if publish_after is None:
                     publish(pid)
+                elif isinstance(publish_after, tuple):
+                    threading.Timer(publish_after[0], publish_status, (pid,)).start()
+                    threading.Timer(publish_after[1], publish_preview, (pid,)).start()
                 else:
                     threading.Timer(publish_after, publish, (pid,)).start()
                 return {"ok": True, "program_id": pid}
@@ -5631,6 +5641,18 @@ def test_a_same_path_reload_starts_only_on_its_own_identity(tmp_path, monkeypatc
     start waits for the load's own identity in B's status and publication,
     and names it."""
     ctx, c, log = _disc_step(tmp_path, monkeypatch, publish_after=0.15)
+    rows = nr.disconnect_cases()[1](ctx)
+    assert [(r["case"], r["status"]) for r in rows] == [("disconnect-close", "PASS"), ("disconnect-heartbeat", "PASS")], rows
+    assert c.starts == [("1.1", "1.1", "1.1"), ("1.2", "1.2", "1.2")], c.starts
+
+
+@pytest.mark.parametrize("apart", [(0.1, 0.3), (0.3, 0.1)], ids=["status-first", "publication-first"])
+def test_a_reload_starts_only_once_status_and_publication_both_name_it(tmp_path, monkeypatch, apart):
+    """Codex R659: B's status and the publication carry the load's identity
+    at different moments, in either order — the start waits for the later
+    of the two (each comparison is load-bearing: dropping either one starts
+    on the other's identity alone)."""
+    ctx, c, log = _disc_step(tmp_path, monkeypatch, publish_after=apart)
     rows = nr.disconnect_cases()[1](ctx)
     assert [(r["case"], r["status"]) for r in rows] == [("disconnect-close", "PASS"), ("disconnect-heartbeat", "PASS")], rows
     assert c.starts == [("1.1", "1.1", "1.1"), ("1.2", "1.2", "1.2")], c.starts
