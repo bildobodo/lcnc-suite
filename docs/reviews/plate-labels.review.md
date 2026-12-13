@@ -363,3 +363,52 @@ Gebaut nach Plan v1.1 auf `feat/plate-labels` (Basis `bb6259ae`).
 **Wächter.** Unit `labelPlate.test.ts`, `toolsetterMarker.test.ts`, `toolpathController.test.ts`;
 Browser `labels.viewer.spec`, `toolsetter.viewer.spec`, `scenes.viewer.spec`, `contrast.spec`. Die
 Läufe und Rot-Belege folgen unten.
+
+**Läufe an `4a0df6d5`** (VM, Heavy Lock, Chromium, 3 Worker).
+- `npm run build`: grün. Dabei fand der Build `fatPaths.test.ts` mit den alten Toolpath-Deps;
+  angepasst.
+- Unit: `labelPlate`, `toolsetterMarker`, `toolpathController`, `fatPaths`, `themeTokens`,
+  `tsconfigCoverage`: 164 grün.
+- Browser: `toolsetter.viewer`, `scenes.viewer`, `contrast` (5 Durchgänge) und `labels.viewer`:
+  60 grün.
+  - Flicker-Test: 1 Bild bei 8 Jitter-Ständen, Zeilen [0, 1].
+  - Schild-Kontrast, schlechtester Wert: hell 5,09, dunkel 5,37, HC-hell 8,23, HC-dunkel 8,72.
+  - C = 180°: Bewegung 0,000 px, 1 Bild.
+- Zwei Fehler im neuen Test selbst, kein Produktfehler:
+  - G54 steht bei C = 180° genau eine Zeile über seinem Platz, denn „Program bounds“ (Rang 1) wird
+    zuerst gesetzt.
+  - X fährt im XYZAC-Modell den Kopf, nicht den Tisch. Das Signal „Status gesetzt“ ist jetzt der
+    Y-Schritt des Ursprungs.
+- **Rot-Belege stehen noch aus.** Die Mutanten der neuen Wächter laufen nach e7s Merge-Gate in einem
+  eigenen Slot:
+  - Argmax statt Maximum;
+  - Zeilen nur für Pins;
+  - G54 auf dem Ursprung;
+  - Alpha nicht aus dem Token;
+  - an `bb6259ae`.
+- `round_gate.py` folgt mit ihnen.
+
+### Bitte prüfen (Codex)
+
+Plan v1.1 und Bau `bb6259ae..4a0df6d5`, **ohne Läufe unter dem Heavy Lock und ohne Proben auf der
+LAN-Sim**. e7 fährt parallel seine Serie; falls eine Probe nötig ist, bitte als Befund benennen.
+
+1. **Das Schild:** Material, Reihenfolge, Einpassen, Freigabe.
+   - Bleibt beim Wechsel von Text, Theme oder Layer „oben auf“ ein altes Schild, eine leere
+     Geometrie oder ein Material ohne Freigabe zurück?
+   - Ist `F16` (`DrawnReference`) mit dem Kind-Mesh korrekt? Neue Geometrie je Layout, versteckt
+     ohne Layout.
+2. **`_placeLabels` im Frame:**
+   - Ist die Folge Boxen → `labelRows` → Posen in jedem Pfad dieselbe: Frame, Pose-Entscheid,
+     Diag-Seams?
+   - Rechnet ein Diag-Aufruf neue Zeilen?
+   - Kann der Programm-Text („Program bounds · …“) einen Sync je Frame auslösen?
+3. **Achsen-Labels:**
+   - die Weltposition aus `_markerUp` und `wpp`;
+   - `parent.worldToLocal`;
+   - Maßstab durch die Weltskala des Elternknotens, auch unter dem gedrehten, skalierten Tisch
+     (XYZAC, TWP).
+4. **Die Wächter:** Ist einer grün aus dem falschen Grund? Besonders:
+   - der C = 180°-Jitter (Pose ohne Zeichnen unter F16);
+   - die Pixelprobe (Grund links und rechts gleich).
+5. **Doku:** `decisions.md` 2026-12-13, `ui-patterns.md` „3D labels“, `CLAUDE.md`.
