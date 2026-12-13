@@ -94,6 +94,25 @@ export async function measureLayout(root: Locator, name: string,
           detail: `${controls[i]!.label} overlaps ${controls[j]!.label} by ${dx.toFixed(1)} × ${dy.toFixed(1)}px` });
       }
     }
+    // A "?" pressed against a control on its row (operator 2026-12-13:
+    // Calibrate's Diameter / X Width / Y Width fields stood 2 px from their
+    // "?", "kein sauberer Abstand"): at least --gap-tight between the icon's
+    // glyph and any control whose box crosses the icon's middle line — the
+    // one spacing rule for clickable neighbours. The icon is a span, never a
+    // candidate above, so the overlap pairs never saw it.
+    const gapTight = parseFloat(getComputedStyle(element).getPropertyValue('--gap-tight')) || 4;
+    for (const icon of element.querySelectorAll<HTMLElement>('.helpIcon')) {
+      if (!icon.getClientRects().length) continue;
+      const r = icon.getBoundingClientRect(), cy = r.top + r.height / 2;
+      candidates.forEach((c, i) => {
+        if (controls[i]!.scrolledOut || c.contains(icon) || icon.contains(c)) return;
+        const b = c.getBoundingClientRect();
+        if (b.top > cy || b.bottom < cy || b.width < 1) return;
+        const gap = b.left >= r.left ? b.left - r.right : r.left - b.right;
+        if (gap < gapTight - 0.5) issues.push({ kind: 'help-crowded', controls: [controls[i]!.id],
+          detail: `${icon.getAttribute('aria-label') ?? '"?"'} stands ${gap.toFixed(1)}px from ${controls[i]!.label} (at least ${gapTight}px)` });
+      });
+    }
     // A separator crossed by a control: content that ran past its section
     // lies on the rule that ends it (the probe grid's Edge Width row sat on
     // the Parameters separator — design wave D1 live look).

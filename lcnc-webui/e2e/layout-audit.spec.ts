@@ -21,6 +21,27 @@ test('layout guard finds injected overlaps, clipping, collapsed and missing cont
   expect(layoutChanges(good, await measureLayout(root, 'fixture')).map(i => i.kind)).toContain('control-count');
 });
 
+test('layout guard finds a "?" pressed against a control on its row', async ({ page }) => {
+  // Operator 2026-12-13: Calibrate's size fields stood 2 px from their "?".
+  // At --gap-tight the pair is clean; 2 px — or the icon over the field — is not.
+  await page.setContent(`<style>
+    #panel { --gap-tight: 4px; width: 300px; display: flex; align-items: center; }
+    .helpIcon { display: inline-block; width: 13px; height: 13px; flex: none; }
+    input { width: 80px; height: 32px; flex: none; }
+  </style><div id="panel"><span>Diameter</span><span class="helpIcon" role="button" aria-label="Help: Diameter"></span><input></div>`);
+  const root = page.locator('#panel');
+  const field = page.locator('input');
+  await field.evaluate(el => { el.style.marginLeft = '4px'; });
+  expect((await measureLayout(root, 'fixture')).issues).toEqual([]);
+  await field.evaluate(el => { el.style.marginLeft = '2px'; });
+  expect((await measureLayout(root, 'fixture')).issues.map(i => i.kind)).toEqual(['help-crowded']);
+  await field.evaluate(el => { el.style.marginLeft = '-6px'; });
+  expect((await measureLayout(root, 'fixture')).issues.map(i => i.kind)).toContain('help-crowded');
+  // a control on another row is no neighbour
+  await field.evaluate(el => { el.style.marginLeft = '2px'; el.style.marginTop = '80px'; });
+  expect((await measureLayout(root, 'fixture')).issues.map(i => i.kind)).not.toContain('help-crowded');
+});
+
 test('layout guard holds a locked value readout to its button\'s footprint', async ({ page }) => {
   // Operator P5: an offset value is a button while editable and TEXT while
   // its gate is closed; the text is that control's slot (data-layout-slot),
