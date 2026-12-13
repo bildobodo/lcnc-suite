@@ -21409,3 +21409,27 @@ grün, danach 5/5 Wiederholungen und 6/6 in der Spec. `git diff --check` über
 **Merge-Gate.** `round_gate.py --merge --base b0f6962c` hat bei genau a88c878c bestanden (kind merge, nichts uncommitted, nichts ausgelassen). Alle Schritte sind PASS, auch der volle Browserlauf, Firefox und die Install-Probe mit allen 14 Zeilen. Die LAN-Sim wurde zurückgegeben: restore complete, owed settled.
 
 **Maschine.** Auf der Maschine ändert sich nichts: Das Paket enthält nur einen Test und Dokumentation.
+
+## Claude · UI-Paket 13.12. (Marken, Punkte, Untertabs, Warnfarben) · Review-Anfrage · 13. Dezember 2026
+
+**Auftrag des Operators** (13.12., „hört sich gut an“): T999 in der Werkzeugtabelle („999 ist die Grenze“); die Marken des Programm-Tabs in eine eigene Spalte vorn wie im Sim-Tab; die Untertabs im Look der WCS-Auswahl; der grüne Punkt (Werkzeug, Gerät) in einer eigenen ersten Spalte; der Abstand des „?“ in Calibrate; eine Quelle für die Gelbtöne („auch das Orange vom 3D-Viewer“).
+
+**Branch** `feat/ui-unify-1213` (gepusht), Basis development `a88c878c`, Kopf `18115963`. Ein Commit pro Punkt:
+- `31c524e7` Layout-Audit-Regel `help-crowded` (ein sichtbares „?“ weniger als `--gap-tight` von einem Bedienelement seiner Zeile), mit Fixture-Test.
+- `0c822fd8` Calibrate: die gestapelten Felder behalten den Rand des Feldes, 2 px → 6 px.
+- `32c70c04` neues globales `.rowMark` + `--row-mark-w` (20 px); Code-Panel-Marken VOR der Zeilennummer, die Art-Spalte des Sim-Tabs nutzt es.
+- `49b392bc` der grüne Punkt in einer führenden `.rowMark`-Spalte (Werkzeugtabelle, Geräte), colspans angepasst.
+- `674a2f9f` + `628645e4` `contrast.spec` misst den Auswahlbalken auf seiner Tönung; Untertabs (TabNav `sub`) im Checked-Look des ChoiceGroup über `--selected-bar` (hell `--info-text`, sonst `--info`).
+- `2b74fab4` eine warme Quelle: `--warn` und `--highlight` = `var(--mark-limit)`, dunkel auch `--warn-text` / `--field-draft`; `--active-tool` entfernt. Das Viewer-Orange `#ff7a00` nicht: 0,143 OKLab zum Kollisionsrot, unter den 0,2 der Marken.
+- `ac9242a4` Doku (CLAUDE.md, docs/architecture, decisions.md mit den Vorher/Nachher-Messungen).
+- `fd4ec111` Fund des ersten Round-Gates: die angetippte Werkzeugkarte richtete sich am ersten `td` aus, das jetzt die Markenspalte ist, und verdeckte den T-Knopf → `td.colT`; Spec-Wache in `tool-preview.spec`.
+- `a48eda09` Fables Nits UI13-01/02/04 (help-crowded nur für ein sichtbares „?“; Hinweis auf den weichen Trennstrich; Kommentar an seiner Regel).
+- `18115963` `visual.spec`-Referenzen neu: nur der Auswahlbalken (Cont / Manual / Machine) in hell; die Hochformat-Bilder nehmen beim Neuschreiben Kantenglättung unter der Schwelle mit.
+
+**Rot-Beweise** (je auf dem Stand vor der Korrektur): `layout.spec` an `31c524e7` rot, NUR Calibrate (Diameter / X Width / Y Width, je 2,0 px), an `0c822fd8` grün (36/36); `contrast.spec` an `674a2f9f` rot in hell („selection bar 2.20 / 2.34 on its tint“), an `628645e4` grün (5/5); der Audit-Fixture-Test grün.
+
+**Fable** (zweiter Blick, nur lesend): Zustimmung, kein Korrektheitsfehler, vier Nits; drei umgesetzt (`a48eda09`), UI13-03 (Calibrate unter 380 px) deckt der Seitwärts-Sweep des Gates.
+
+**Round-Gate** an `18115963`, Basis `a88c878c`: alles PASS bis auf `browser-full` 1 rot — `keyboard-guards.spec.ts:758` (R205, „q“ startet nach angekommener Belegung keinen Jog), der im Test dokumentierte Gate-Wackler (dritter Fall, 23:04, ohne bekannte Last daneben); das Paket ändert weder Jog noch Tasten. Firefox (alle Teile) PASS. Das Merge-Gate folgt nach der Zustimmung.
+
+**Offen beim Operator:** die Farbe des Balkens in hell (`--info-text` dunkler, 3 : 1 erfüllt, gegen das alte `--info` mit 2,3 : 1) und das Theme am Panel.
