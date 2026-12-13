@@ -185,6 +185,33 @@ describe("the labels' order and rows", () => {
       last = s!.lift;
     }
   });
+  // Fable LP-C01: an arrow RISING past the eye — clipped at the near plane,
+  // its end stands far above the canvas (near 1, fov 45, 800 px: ~10 700 px)
+  it("an arrow rising past the eye: the label keeps its room under the canvas top, never leaves the canvas", () => {
+    const cam = new THREE.PerspectiveCamera(45, 1.5, 1, 5000);
+    cam.position.set(0, 0, 0); cam.up.set(0, 1, 0); cam.lookAt(0, 0, -1); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    const o = new THREE.Vector3(0, -10, -30);
+    const tips = [new THREE.Vector3(30, -10, -30), new THREE.Vector3(0, 20, 12)];   // level; up and behind the eye
+    const oy = (1 + 10 / 30 / Math.tan(Math.PI / 8)) / 2 * 800;
+    const raw = axesLabelScreen(o, tips, cam, 1200, 800)!;
+    expect(raw.y).toBeCloseTo(oy, 6);
+    expect(raw.lift, "unbounded the clip lifts it thousands of px").toBeGreaterThan(5000);
+    const lifts: number[] = [];
+    const s = axesLabelScreen(o, tips, cam, 1200, 800, lifts, 24)!;
+    expect(s.lift).toBeCloseTo(oy - 24, 6);
+    expect(lifts.length).toBe(2);
+    expect(lifts[0]).toBeCloseTo(0, 6);
+    expect(lifts[1]).toBeCloseTo(oy - 24, 6);
+  });
+  it("the room under the top: a tip lower than it is untouched; an origin above it lifts nothing", () => {
+    const cam = new THREE.OrthographicCamera(-600, 600, 400, -400, 0.1, 5000);
+    cam.position.set(0, 0, 1000); cam.up.set(0, 1, 0); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    const up = (oy: number, tipUp: number) => axesLabelScreen(new THREE.Vector3(0, 400 - oy, 0), [new THREE.Vector3(0, 400 - oy + tipUp, 0)],
+      cam, 1200, 800, undefined, 24)!.lift;
+    expect(up(400, 60)).toBeCloseTo(60, 9);
+    expect(up(70, 60)).toBeCloseTo(46, 9);      // the tip would stand at 10 px: counts at 24
+    expect(up(10, 5)).toBe(0);
+  });
   it("the origin behind the eye or at the near plane: no place", () => {
     const cam = new THREE.PerspectiveCamera(45, 1.5, 0.1, 5000);
     cam.position.set(0, 0, 10); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();

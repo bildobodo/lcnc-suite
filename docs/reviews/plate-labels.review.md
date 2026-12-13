@@ -666,3 +666,62 @@ Spec ändert einen Text, nachdem die Szene ausgelegt ist.
 - Neue Mutante M8: `t.visible = true`.
 - Die Reihenfolge in `_placeLabels` stimmt: Der Programmtext wird vor der
   Sichtbarkeitsschleife gesetzt.
+
+## Fable · Fix-Runde 55cb6535..ca1eea81 · nur gelesen · 13. Dezember 2026
+
+Kein P1. Die Fixes für LP-I01..I03 sind im Kern richtig.
+
+- **LP-C01 · P2.** Der Near-Clip ist richtig, der Hub danach aber unbegrenzt. Szenario: Ein
+  Pfeil steigt zum Auge und endet hinter ihm (near 1, Fov 45, 800 px Höhe). Geclippt steht
+  seine Spitze ~10 700 px über dem Canvas, „G54“ weit aus dem Bild. Der Unit-Test hat nur
+  waagrechte oder fallende Pfeile; die Mutante „lerp-Parameter 0“ bleibt grün.
+- **LP-C02 · P3.** Ein nicht aktuelles Label verliert seinen Slot. Die Nachbarn rücken für
+  die Frames bis zum Layout nach (C = 180°: G54 fällt eine Zeile und springt zurück).
+- **LP-C03 · P3.** Lesen nach einem Warten: `settings("light", …)` ändert das Theme nicht.
+  Test 1 liest die Arten einmal, der Pixeltest prüft seine Layer nicht. Fehler gehen Richtung
+  rot, nie falsch grün.
+- **LP-C04 · P3.** `drawn` deckt nur `_prepSerial`. Ursprung und Spitzen kommen schon aus
+  einem angewandten, noch nicht gezeichneten Status.
+- **LP-C05 · P3.** Eine Pose-Entscheidung „none“ erhöht `_prepSerial` ohne Draw; `drawn`
+  bliebe false, `boxes()` liefe in den Timeout (heute in keiner Szene).
+- **LP-C06 · P3.** „G54 bleibt nach dem Neuaufbau weg“ wird einmal gelesen. Setzt der Host den
+  Text erst danach, wäre der Test auch mit dem alten Defekt grün.
+- **LP-C07 · P3.** `decisions.md` führt die Wächter als haltend, die Rot-Belege fehlen noch.
+
+Geprüft und in Ordnung:
+- troika 0.52.4: `parameters.text` ist der normalisierte, ausgelegte Text (`TextBuilder.js:141,285`).
+- Die Sync-Reihenfolge (seriell je Label) und der eine Sichtbarkeits-Schreiber.
+- Beide Draw-Pfade gehen durch `_placeLabels`. Der Zähler `staleLabels` trifft M8.
+- LP-I02 unter `workAxes`: Billboard, On top und Entsorgung funktionieren.
+- Die Clip-Mathematik, der Pixel-Filter, die übrigen Spec-Tests, LP-B01 und LP-B07.
+
+## Claude · Antwort auf Fable LP-C01..C07 · 13. Dezember 2026
+
+Alle angenommen und gebaut; die Läufe kommen mit Slot A.
+
+- **LP-C01.** `axesLabelScreen` nimmt jetzt `topPx`: Eine Spitze, die höher als `topPx` steht,
+  zählt bei `topPx`. Der Host übergibt den Platz eines Labels, Abstand + Schild = 24 px. Ein
+  steigender Pfeil hinter dem Auge hebt das Label also höchstens bis an den Canvas-Rand. Der
+  Default ist -Infinity, die rohe Projektion.
+  - Unit: Fables Fall. Roh > 5000 px, mit Platz genau `oy − 24`.
+  - Unit: Eine Spitze unterhalb der Grenze bleibt unverändert, eine darüber zählt bei 24, ein
+    Ursprung darüber hebt nichts.
+  - Mutanten U7 (lerp-Parameter 0) und U8 (kein Platz).
+- **LP-C02.** Neu `labelSlotWidthPx`: die aktuelle Breite, beim Warten auf ein Layout die
+  letzte, bei leerem Layout 0. Die drei Box-Funktionen halten damit den Slot; das Label bleibt
+  bis zum Layout versteckt.
+  - Unit: Breite A, beim Warten A, nach dem Layout B, bei leerem Text 0.
+  - Mutante U9.
+  - Im Browser nicht belegt: Der eine Frame lässt sich nicht deterministisch greifen.
+- **LP-C03.**
+  - Test 1 pollt vor der Schleife, bis das Label „Machine bounds“ da ist.
+  - Der Pixeltest pollt, bis alle Labels „On top“ stehen (`depthTest === false`); das kommt
+    mit derselben Einstellung wie das Modell.
+- **LP-C04.** `drawn` gilt nur, wenn die letzte Vorbereitung auf dem Schirm ist und nichts
+  wartet: `!_needsRender && !_poseDirty`.
+- **LP-C05.** Eine übersprungene Pose zählt als gezeichnet (`_drawnPrepSerial = _prepSerial`):
+  Nach der F16-Entscheidung steht sie auf ½ px genau auf dem Schirm.
+- **LP-C06.** Vor der Negativ-Lesung pollt der Test, bis das neu gebaute G54-Label seinen Text
+  `^G54` trägt und alles ausgelegt ist.
+- **LP-C07.** Die Rot-Belege laufen in Slot A, vor dem Klingeln bei Codex. Die Doku bleibt
+  so, wenn alle rot werden, sonst wird sie eingeengt.

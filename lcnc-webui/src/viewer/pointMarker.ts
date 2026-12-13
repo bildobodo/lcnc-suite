@@ -113,11 +113,16 @@ const _tipYs: number[] = [];
  *  clips each arrow at its near plane in VIEW space before the divide
  *  (Codex R657 LP-I03: a tip behind the eye projected mirrored — 573 px of
  *  lift, the plate off the canvas); null when the origin itself is not in
- *  front of the near plane or past the far one. `tipLifts` receives each
- *  tip's height over the origin (px, up positive — after the clip). Pure
- *  apart from scratch vectors. */
+ *  front of the near plane or past the far one. A tip higher on the canvas
+ *  than `topPx` (the room a label needs over a tip) counts at `topPx`: an
+ *  arrow running off the canvas top — or rising past a perspective eye,
+ *  which the clip ends far above it (Fable LP-C01: 10 700 px) — never lifts
+ *  the label out of the canvas (default: no room — the raw projection).
+ *  `tipLifts` receives each tip's height over
+ *  the origin (px, up positive — after the clip and the room). Pure apart
+ *  from scratch vectors. */
 export function axesLabelScreen(origin: THREE.Vector3, tips: readonly THREE.Vector3[], camera: THREE.Camera,
-                                w: number, h: number, tipLifts?: number[]): { x: number; y: number; lift: number } | null {
+                                w: number, h: number, tipLifts?: number[], topPx = -Infinity): { x: number; y: number; lift: number } | null {
   const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
   const lim = persp ? -(camera as THREE.PerspectiveCamera).near * (1 + 1e-6) : Infinity;
   _vo.copy(origin).applyMatrix4(camera.matrixWorldInverse);
@@ -131,7 +136,7 @@ export function axesLabelScreen(origin: THREE.Vector3, tips: readonly THREE.Vect
     // the arrow from the origin (in front) to where it crosses the near plane
     if (_vt.z > lim) _vt.lerpVectors(_vo, _vt, (lim - _vo.z) / (_vt.z - _vo.z));
     _pt.copy(_vt).applyMatrix4(camera.projectionMatrix);
-    _tipYs.push((1 - _pt.y) / 2 * h);
+    _tipYs.push(Math.max(topPx, (1 - _pt.y) / 2 * h));
   }
   if (tipLifts) { tipLifts.length = 0; for (const y of _tipYs) tipLifts.push(oy - y); }
   return { x: (_po.x + 1) / 2 * w, y: oy, lift: axesLabelLift(oy, _tipYs) };

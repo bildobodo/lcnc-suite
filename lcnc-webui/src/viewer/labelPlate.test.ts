@@ -4,8 +4,8 @@
 import { describe, it, expect, vi } from "vitest";
 import * as THREE from "three";
 import type { Text } from "troika-three-text";
-import { disposeSceneLabel, fitPlate, LABEL_PLATE, labelBlock, labelCurrent, labelKindOf, labelPlateOf, labelWidthPx, makeSceneLabel,
-  plateGeometry, plateRect, styleSceneLabel, type LabelStyle } from "./labelPlate";
+import { disposeSceneLabel, fitPlate, LABEL_PLATE, labelBlock, labelCurrent, labelKindOf, labelPlateOf, labelSlotWidthPx, labelWidthPx,
+  makeSceneLabel, plateGeometry, plateRect, styleSceneLabel, type LabelStyle } from "./labelPlate";
 import { labelOrder } from "./onTop";
 
 const STYLE: LabelStyle = { text: "#213547", muted: "#525e6a", plate: "#f5f5f5", alpha: 0.92, radius: 3 };
@@ -147,6 +147,22 @@ describe("labelCurrent: only the layout of the text the label carries now", () =
   });
   it("nothing laid out: not current", () => {
     expect(labelCurrent(make())).toBe(false);
+  });
+  // Fable LP-C02: hidden while its new layout is pending, a label keeps its
+  // row at its last width — its neighbours never step down and back
+  it("labelSlotWidthPx: the current width, the last one while a new layout is pending, 0 when laid out empty", () => {
+    const t = make("Program bounds · 120 × 80 × 30 mm");
+    expect(labelSlotWidthPx(t), "never laid out").toBe(0);
+    layOut(t, [-110, -7, 110, 6]);
+    const wA = 220 + 2 * LABEL_PLATE.padXPx;
+    expect(labelSlotWidthPx(t)).toBe(wA);
+    t.text = "Program bounds · 35 × 40 × 0 mm";
+    expect([labelWidthPx(t), labelSlotWidthPx(t)], "pending: no width of its own, its slot kept").toEqual([0, wA]);
+    layOut(t, [-80, -7, 80, 6]);
+    expect(labelSlotWidthPx(t)).toBe(160 + 2 * LABEL_PLATE.padXPx);
+    t.text = "";
+    layOut(t, null, "");
+    expect(labelSlotWidthPx(t), "laid out empty: no slot").toBe(0);
   });
 });
 

@@ -102,6 +102,17 @@ export function labelWidthPx(t: Text | null | undefined): number {
   return r ? r[2] - r[0] : 0;
 }
 
+/** The width a label holds its ROW with (CSS px): its current layout's,
+ *  else the last current one it had — a label waiting for the layout of a
+ *  new text is hidden but keeps its slot, so its neighbours never step down
+ *  and back for the frames until it lands (Fable LP-C02). 0: never laid out,
+ *  or laid out empty. */
+export function labelSlotWidthPx(t: Text): number {
+  const u = t.userData as { slotWidthPx?: number };
+  if (labelCurrent(t)) u.slotWidthPx = labelWidthPx(t);
+  return u.slotWidthPx ?? 0;
+}
+
 /** Refit the plate to the laid-out text: a new geometry (the old one freed),
  *  hidden while the layout is not the current text's or the text is empty.
  *  The text's own visibility is the host's (one writer: the frame's label

@@ -119,6 +119,8 @@ test("every 3D label is one plate high at every zoom; no plate overlaps another;
   test.setTimeout(90_000);
   await scene(page, context, 0);
   await settings("light", { ...LAYERS, bounds: true });
+  // the theme stays: the bounds' label showing is the sign the layers landed (Fable LP-C03)
+  await expect.poll(async () => (await settledBoxes(page)).some(b => b.kind === "machineBounds"), { message: "the bounds layer is on" }).toBe(true);
   for (const view of ["iso", "z+"] as const) {
     await page.evaluate(v => window.__viewerDiag!.setView!(v), view);
     if (view === "z+") await topViewStands(page);
@@ -167,6 +169,9 @@ test("the drawn plate is --panel at --overlay-alpha over the model, in a light a
   for (const theme of ["light", "dark"] as const) {
     await settings(theme, { ...LAYERS, machine: true }, { workzero: true, toolsetter: true, toolChange: true, toolpathBounds: true, bounds: true });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    // the light pass changes no theme: every plate on top is the sign these settings landed (Fable LP-C03)
+    await expect.poll(async () => (await page.evaluate(() => window.__viewerDiag!.getLabels!()))!.labels.every(l => l.depthTest === false),
+      { message: "every label on top" }).toBe(true);
     const want = await page.evaluate(() => {
       const css = getComputedStyle(document.documentElement);
       const cx = document.createElement("canvas").getContext("2d")!;
@@ -297,6 +302,11 @@ test("Work Zero off: the G54 label goes with its cross, also after a rebuild; on
     const l = await page.evaluate(() => window.__viewerDiag?.getLabels?.());
     return l && l.laidOut === l.total && l.labels.some(x => /^Program bounds · /.test(x.text)) ? "laid out" : JSON.stringify(l);
   }, { timeout: 20_000 }).toBe("laid out");
+  // the rebuilt G54 label carries its text, laid out — only then is its absence the layer's (Fable LP-C06)
+  await expect.poll(async () => {
+    const l = (await page.evaluate(() => window.__viewerDiag!.getLabels!()))!;
+    return l.laidOut === l.total && l.labels.some(x => x.kind === "workZero" && /^G54\b/.test(x.text));
+  }, { message: "the rebuilt G54 label laid out" }).toBe(true);
   expect((await settledBoxes(page)).map(b => b.kind), "G54 stays gone through the rebuild").not.toContain("workZero");
   await settings("light");
   await expect.poll(async () => /^G54\b/.test((await settledBoxes(page)).find(b => b.kind === "workZero")?.text ?? ""), { message: "G54 back" }).toBe(true);

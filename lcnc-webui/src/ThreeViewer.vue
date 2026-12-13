@@ -31,7 +31,8 @@ import { confirmedToolsetter } from "./toolsetterVars";
 import { toolChangePlacement, toolsetterPlacement } from "./viewer/toolsetterMarker";
 import { toolOffsetState } from "./viewer/toolOffsetState";
 import { axesLabelScreen, buildPointMarker, LABEL_LIFT_PX, LABEL_ROW_PX, labelRows, posePointMarker, POINT_MARKER, type LabelBox, type PointMarker } from "./viewer/pointMarker";
-import { disposeSceneLabel, LABEL_PLATE, labelCurrent, labelKindOf, labelPlateOf, labelWidthPx, makeSceneLabel, styleSceneLabel, type LabelStyle } from "./viewer/labelPlate";
+import { disposeSceneLabel, LABEL_PLATE, labelCurrent, labelKindOf, labelPlateOf, labelSlotWidthPx, labelWidthPx, makeSceneLabel, styleSceneLabel,
+  type LabelStyle } from "./viewer/labelPlate";
 import { fetchG30, type G30Response } from "./lcncApi";
 import { g30Confirmed } from "./g30Shared";
 import { INTERP_IDLE, TASK_MODE_AUTO } from "./lcnc";
@@ -749,12 +750,15 @@ function _poseTypeLabel(g: THREE.Group | null, at: THREE.Vector3 | null, hPx: nu
     .multiplyScalar(TYPE_LABEL_GAP_PX + labelWidthPx(t) / 2).add(_typeUp);
   t.position.copy(_typeOff);
 }
-/** A type label's plate centre where row 0 puts it (CSS px), null while hidden. */
+/** A type label's plate centre where row 0 puts it (CSS px), null while
+ *  hidden. A label waiting for a new layout keeps its slot at its last width
+ *  (labelSlotWidthPx — hidden meanwhile, its neighbours stay). */
 function _typeLabelBox(g: THREE.Group | null, at: THREE.Vector3 | null, el: HTMLCanvasElement): LabelBox | null {
-  if (!g || !at || !_boxTypeLabelsOn || !camera || !labelCurrent(g.children[0] as Text)) return null;
+  if (!g || !at || !_boxTypeLabelsOn || !camera) return null;
+  const w = labelSlotWidthPx(g.children[0] as Text);
+  if (w === 0) return null;
   _pinPos.copy(at).project(camera);
   if (_pinPos.z > 1) return null;
-  const w = labelWidthPx(g.children[0] as Text);
   return { x: (_pinPos.x + 1) / 2 * el.clientWidth + TYPE_LABEL_GAP_PX + w / 2,
            y: (1 - _pinPos.y) / 2 * el.clientHeight - TYPE_LABEL_GAP_PX - LABEL_PLATE.heightPx / 2, w };
 }
@@ -785,13 +789,15 @@ function _axesLabelScreen(a: AxesLabel | null, el: HTMLCanvasElement, tipLifts?:
   _axO.set(0, 0, 0).applyMatrix4(a.frame.matrixWorld);
   for (let i = 0; i < 3; i++)
     _axTipW[i]!.set(i === 0 ? a.len : 0, i === 1 ? a.len : 0, i === 2 ? a.len : 0).applyMatrix4(a.frame.matrixWorld);
-  return axesLabelScreen(_axO, _axTipW, camera, el.clientWidth, el.clientHeight, tipLifts);
+  // a tip counts at most a label's room under the canvas top (Fable LP-C01)
+  return axesLabelScreen(_axO, _axTipW, camera, el.clientWidth, el.clientHeight, tipLifts, AXES_LABEL_GAP_PX + LABEL_PLATE.heightPx);
 }
 function _axesLabelBox(a: AxesLabel | null, el: HTMLCanvasElement): LabelBox | null {
-  if (!a || !labelCurrent(a.label)) return null;
+  const w = a ? labelSlotWidthPx(a.label) : 0;
+  if (w === 0) return null;
   const s = _axesLabelScreen(a, el);
   if (!s) return null;
-  return { x: s.x, y: s.y - s.lift - AXES_LABEL_GAP_PX - LABEL_PLATE.heightPx / 2, w: labelWidthPx(a!.label) };
+  return { x: s.x, y: s.y - s.lift - AXES_LABEL_GAP_PX - LABEL_PLATE.heightPx / 2, w };
 }
 /** Pose an axes label in its row; false when it has no place (hidden by
  *  the caller — never left standing in an old pose, Fable LP-B05). */
@@ -826,8 +832,9 @@ function _pinLabelBox(m: PointMarker | null, el: HTMLCanvasElement): LabelBox | 
   m.getWorldPosition(_pinPos).project(camera);
   if (_pinPos.z > 1) return null;
   const label = m.children.find(c => c instanceof Text) as Text | undefined;
-  if (!label || !labelCurrent(label)) return null;
-  return { x: (_pinPos.x + 1) / 2 * el.clientWidth, y: (1 - _pinPos.y) / 2 * el.clientHeight - LABEL_LIFT_PX, w: labelWidthPx(label) };
+  const w = label ? labelSlotWidthPx(label) : 0;
+  if (w === 0) return null;
+  return { x: (_pinPos.x + 1) / 2 * el.clientWidth, y: (1 - _pinPos.y) / 2 * el.clientHeight - LABEL_LIFT_PX, w };
 }
 /** The machine box's type-label corner (its (max, max, max) one) while it shows. */
 function _machineTypeAnchor(): THREE.Vector3 | null {
@@ -2509,8 +2516,8 @@ async function buildFromInit(init: ViewerInit) {
         // the plate mesh's OWN vertices (Codex R657 LP-I05: a rectangle
         // rebuilt from the layout hid a wrong geometry) under its current
         // matrices — the last PREPARED pose; `drawn` says whether that
-        // preparation was drawn (F16 prepares poses it never draws, Fable
-        // LP-B06). An axes label adds its triad origin and each arrow tip's
+        // preparation is on screen (F16 prepares poses it never draws, Fable
+        // LP-B06; a skipped one stands within half a px) with nothing pending. An axes label adds its triad origin and each arrow tip's
         // height over it (px, up positive).
         getLabelBoxes: () => {
           type B = { kind: string; text: string; x0: number; y0: number; x1: number; y1: number;
@@ -2537,7 +2544,10 @@ async function buildFromInit(init: ViewerInit) {
             boxes.push({ kind, text: String(t.text), x0, y0, x1, y1,
               origin: s ? { x: rect.left + s.x, y: rect.top + s.y } : null, tips: s ? tips : null });
           }
-          return { drawn: _drawnPrepSerial === _prepSerial, boxes };
+          // drawn: the last preparation is on screen and nothing waits for a
+          // frame — a status applied before its frame moved origin and tips
+          // already (Fable LP-C04)
+          return { drawn: _drawnPrepSerial === _prepSerial && !_needsRender && !_poseDirty, boxes };
         },
         // Hide or show every label's PLATE (its text stays): the pixel probe
         // reads the scene behind a plate at the very pixel (LP-I06).
@@ -5969,7 +5979,9 @@ function animate() {
     _drawStats.decideN++;
     _drawStats.decideMsSum += decideMs;
     if (decideMs > _drawStats.decideMsMax) _drawStats.decideMsMax = decideMs;
-    if (reason === "none") { _drawStats.poseSkip++; return; }
+    // not drawn: what was prepared stands on screen within half a drawing-
+    // buffer px (the decision) — the labels' read counts it as drawn (LP-C05)
+    if (reason === "none") { _drawStats.poseSkip++; _drawnPrepSerial = _prepSerial; return; }
     _drawStats.poseDraw[reason] = (_drawStats.poseDraw[reason] ?? 0) + 1;
     _prepareFrame(true);
     _drawFrame();
