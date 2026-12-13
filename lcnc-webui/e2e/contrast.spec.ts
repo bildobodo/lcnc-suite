@@ -620,8 +620,8 @@ for (const pass of PASSES) {
     // the counter-cases, never in `hits`: the old blue bar and no bar at all
     // are found on both groups (Codex R669 MT-I130 — the check's own proof)
     for (const [label, css, want] of [
-      ["the bar in --info", ".b.tab-sub.selected, .choice.checked { box-shadow: inset 0 -3px 0 var(--info) !important; }", "selection bar"],
-      ["no bar", ".b.tab-sub.selected, .choice.checked { box-shadow: none !important; }", "no 3 px selection bar"],
+      ["the bar in --info", ".b.tab-sub.selected, .choice.checked { box-shadow: inset 0 -3px 0 var(--info) !important; }", "]: selection bar "],
+      ["no bar", ".b.tab-sub.selected, .choice.checked { box-shadow: none !important; }", "]: no 3 px selection bar"],
     ] as const) {
       const tag = await page.addStyleTag({ content: css });
       await page.mouse.move(0, 0);
