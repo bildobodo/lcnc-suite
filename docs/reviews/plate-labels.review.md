@@ -1124,3 +1124,23 @@ Urteil: einverstanden, kein Muss. Fünf Hinweise; Claudes Umsetzung:
 4. `ui-patterns.md` (Sim tool setter) nannte noch „≥ 14 px apart“. Korrigiert auf 19 px wie
    `CLAUDE.md`.
 5. Die Kurzform in `CLAUDE.md` nennt jetzt „Rang = Zeilenpriorität, G54 vor dem Geist“.
+
+**Operator, 13. Dezember 2026:** „ja, G54 bleibt stehen, Geist weicht aus – passt“. LP-S01 ist damit
+auch in der Optik entschieden. Offen bleiben die Optik des Schilds selbst und ob „Program bounds“
+immer über allem stehen soll.
+
+### Round-Gate an `e78e7492`, Basis `bb6259ae` · FAIL, nicht durch das Paket
+
+- Slot E vorher: Build grün, Unit 176 von 176 (mit dem korrigierten Geist-Fall), U12 ROT.
+- Gate (14:08–14:43): Selektion, Lint, Build, Unit, Firefox (alle Teile) PASS.
+  - **backend FAIL:** pyright fehlte. Der Worktree verlinkte das `node_modules` des Haupt-Baums,
+    dessen Branch pyright noch nicht pinnt; sonst sind die Lockfiles gleich. Jetzt verlinkt er
+    ein `node_modules` mit genau diesem Lockfile; nichts installiert.
+  - **browser-full: 1357 grün, 2 rot, 11 nicht gelaufen** (die e2e-alone-Gruppe läuft nur nach
+    einer grünen e2e-Gruppe):
+    - `appearance.spec.ts:96` (Pol des Banner-Pulses bei 50 %: 12 statt ≤ 1);
+    - `keyboard-guards.spec.ts:758` (R205, gehaltene Jog-Taste: kein `jog_cont` in 10 s).
+    - Beide zeitabhängig. Das Paket ändert weder Banner noch Jog (`style.css` nur
+      `--overlay-alpha`). Beide liefen in Slot D (1370/1370) am selben Produktcode grün. Den
+      Puls-Fall habe ich e7 gemeldet (F16).
+- Das Gate läuft erneut nach e7s Merge-Gate, auf dem rebasten Stand.
