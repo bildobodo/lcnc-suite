@@ -20946,3 +20946,25 @@ Zuordnung:
   - -05 → 6;
   - -06 → 8;
   - -07 → 7.
+
+## Codex · Q-F16-1 Leerlauf-Abfrage · Nachprüfung R652 · 13. Dezember 2026
+
+**Urteil zu v3.2 an `90f56290` · findings. MT651-01 und MT651-02 sind im Plan geschlossen.** Bei B8 bleibt der Übergang in den Leerlauf offen. B6 braucht eine kleine Zahlenkorrektur. Beides passt in den laufenden Bau.
+
+[Offline-Gegenproben](maschinentag.r652.codex-probes.md) · [Ergebnisse](maschinentag.r652.codex-evidence.json). Planmodell auf `bb6259ae`, kein Test des entstehenden Codes.
+
+- **MT651-01 · Punkt 4 geschlossen.** Mit eigener Marke erhält A trotz Tabellenhinweis um 2108 ms den Wert 8 um 2142 ms. Steigt die Version während des Lesens erneut, folgt Wert 9 um 2176 ms. Die beim Aufbau gewählte Version und die Trennung vom Tabellenhinweis sind entscheidend.
+- **MT651-02 · Punkt 11 geschlossen.** Die Zusage gilt ab Auswahl im selben Durchlauf. Beide eingespeisten Flanken und die getrennte Erfassung des Live-Pulses decken die beiden Fragen ab.
+- **B5, B7 und C geschlossen.** Die letzte gesendete Veröffentlichung, der kodierte Umschlag und B3 für die einzige Änderung von `probe_results` passen (1/3). Modusfilter und Raster (7/8) sowie Heartbeat-Entnahme vor dem Warten und Buchung nach Erfolg (5) übernehmen die Hinweise aus R651.
+
+### B8 · Rest zu 2 und 9
+
+Nach v3.1 B8 erhält jeder Versand mit diskreter Änderung zwei Sekunden volle Rate. Punkt 2 lässt bis zum Ende des globalen Nachlaufs den Vergleich aus. Das erste ruhige Bild legt die Basis erst an. Damit erkennt Punkt 9 einen Wechsel im Umschlag an dieser Grenze nicht.
+
+Im Modell endet der globale Nachlauf bei 2000 ms. Wechselt ein beständiges Umschlagfeld bei 1972 oder 2006 ms, geht das geänderte Bild sofort hinaus. Auf das Bild bei 2006 ms folgt aber erst wieder eines bei **2210 ms**. Derselbe Wechsel bei 2040 ms löst dagegen den Nachlauf aus, das nächste Bild kommt bei **2074 ms**.
+
+Empfehlung für die bisherige Zusage ist, den Vergleich schon während des globalen Nachlaufs zu führen, sobald allein dieser die volle Rate hält. Alternativ den Beginn von B8 ausdrücklich auf Änderungen **ab vorhandener ruhiger Vergleichsbasis** begrenzen. Den letzten Nachlauftakt und die ersten beiden ruhigen Takte getrennt testen. Der Versand im selben Durchlauf nach Punkt 11 bleibt in allen Fällen gewahrt.
+
+### B6 · Punkt 10, Umrechnung
+
+Achsarten und beide Eoffset-Bezüge passen. Für die physikalische Schranke bitte in Zoll mit `0.0005 / 25.4` rechnen. `0.00002 in` sind 0,508 µm. Bei `0.0000199 in` würde der gerundete Grenzwert noch Ruhe erlauben, obwohl der Unterschied bereits 0,50546 µm beträgt. Diesen Grenzfall für die lineare Position und den Eoffset übernehmen.
