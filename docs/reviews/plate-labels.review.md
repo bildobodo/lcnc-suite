@@ -412,3 +412,128 @@ LAN-Sim**. e7 fährt parallel seine Serie; falls eine Probe nötig ist, bitte al
    - der C = 180°-Jitter (Pose ohne Zeichnen unter F16);
    - die Pixelprobe (Grund links und rechts gleich).
 5. **Doku:** `decisions.md` 2026-12-13, `ui-patterns.md` „3D labels“, `CLAUDE.md`.
+
+## Codex · Plan v1.1 und Bau · R657 · 13. Dezember 2026
+
+**Urteil zu `bb6259ae..08e7f50f` · findings.** Die gemeinsame Platzierung und der feste Rang sind
+tragfähig. Vor der Annahme bleiben drei Anzeigefehler und drei Lücken im Nachweis.
+`08e7f50f` ergänzt gegenüber `4a0df6d5` nur die Review-Datei.
+
+[Gegenproben und Aufruf](plate-labels.r657.codex-probes.md) · [Messwerte](plate-labels.r657.codex-evidence.json).
+Quellprüfung und kleine Offline-Proben mit Three, echten Viewer-Funktionen und eingesetzten
+Layoutdaten. Keine Browserläufe, kein Heavy Lock, keine LAN-Sim. Die folgenden Browserproben
+gehören in den angekündigten Slot nach e7.
+
+### LP-I01 · Beim Programmwechsel stehen die alten Maße an der neuen Box
+
+`ThreeViewer.vue:845–866` setzt `prog.text` und startet den asynchronen Sync. Das Typ-Label
+steht sofort an der neuen Ecke. Troika behält bis zur Antwort die alten Glyphen und
+`textRenderInfo` (installiertes `troika-three-text/src/Text.js:410–471,504–511`).
+`labelPlate.ts:91–100,141–142` lässt das vorige Schild bis dahin sichtbar.
+In `pending` meldet die Diagnose bereits **35 × 40 × 0 mm**, während das sichtbare Label
+noch das Layout **120 × 80 × 30 mm** hat. Nach der Antwort stimmen beide wieder.
+Die Dauer dieser Lücke wurde nicht gemessen.
+
+Text und Schild gemeinsam aus der Anzeige und Platzierung nehmen, solange das vorliegende
+Layout zum falschen Text gehört. Die Textanforderung muss dabei weiterlaufen können.
+Bei jedem Abschluss den aktuellen Solltext mit dem fertigen Layout abgleichen
+(`textRenderInfo.parameters.text`). Troika meldet auch einen überholten Auftrag fertig.
+`getLabels().laidOut` zählt derzeit schon die bloße Existenz beliebiger Layoutdaten
+(`ThreeViewer.vue:2483`). Gegenprobe mit verzögertem A → B → C, einschließlich eines
+Abschlusses von B nach Anforderung von C. Erst C darf an der C-Box erscheinen.
+
+### LP-I02 · „Work Zero“ aus lässt G54 stehen und belegt weiter eine Zeile
+
+`ThreeViewer.vue:1586–1592,1889–1894` schaltet `workAxes` aus. Das Label hängt als dessen
+Geschwister an `workAxesGroup`. Die Sichtbarkeitsprüfung in `_axesLabelScreen` läuft
+nur die Eltern des Labels ab. In `off` liefert `traverseVisible` weiterhin Text und
+Schild, `_axesLabelBox` liefert einen belegten Platz. Die Trennung bestand schon an
+`bb6259ae`. Neu kann dieser Platz auch Plane und Pins nach oben schieben.
+
+Das Label wie beim Geist unter die geschaltete Gruppe hängen oder beide gemeinsam schalten.
+Die Pose darf die Layerwahl beim nächsten Status nicht aufheben. Mit aktivem G54 aus- und
+wieder einschalten, auch nach einem Rebuild. Im Aus-Zustand müssen Text, Schild und Platz
+verschwinden und eine zuvor verdrängte Beschriftung zurückkehren.
+
+### LP-I03 · Eine Pfeilspitze hinter dem Auge verschiebt das Schild aus dem Bild
+
+`ThreeViewer.vue:778–785` prüft nur den Ursprung. Die Perspektivdivision spiegelt eine
+Spitze hinter dem Auge auf die andere Seite. In `persp` steht das Kreuz bei (0, −5, 0),
+um Z um 180° gedreht, die Kamera in `z+` mit 45° Bildwinkel, 1200 × 800 px.
+Beim Näherkommen von 70 auf 50 wandert die Z-Spitze hinter das Auge (Tiefe −10,005).
+Der Ursprung liegt bei y = 496,58, die sichtbaren Pfeile laufen waagerecht oder abwärts.
+Die gespiegelte Spitze erzeugt dennoch 573,39 px Hub. Das Schild steht bei y = −100,81
+bis −82,81. Das ist ein Sprung in L3.
+
+Pfeile vor der Perspektivdivision an der Nahfläche schneiden und nur endliche,
+vor dem Auge liegende Punkte für den Hub verwenden. Den Übergang mit obigem Fall
+in beide Richtungen prüfen, auch direkt an der Augenebene.
+
+### LP-I04 · Der C-Jitter wechselt die höchste Spitze nicht
+
+`labels.viewer.spec.ts:154–193` trifft den Zeilenkonflikt. Für den Argmax-Nachweis fehlt
+der Wechsel. `setView("z+")` verwendet +Z auch als Hochrichtung und neigt die Blickrichtung
+um den Faktor 0,001 nach −Y (`ThreeViewer.vue:1182–1192,1332–1346`). In der parallelen
+Probe mit 1 px/mm liegt Z **beidseits 0,0600 px** über dem Ursprung, X bei **±0,001047 px**.
+Damit gewinnt stets Z. Bei sonst gleicher Orientierung wechselt der Sieger um
+`180° − asin(0,001)` ≈ **179,942704°**. In `jitter` kreuzt X dort mit 0,061047 und
+0,058953 px tatsächlich Z. Den Wechsel an den projizierten Spitzen selbst belegen und
+die Mutante mit x der höchsten Spitze darauf rot zeigen. Den bisherigen Fall für die Zeile behalten.
+
+Auch die F16-Annahme im Testkommentar stimmt für dieses Modell nicht. `c_platter` liegt
+zwischen `a_yoke` und `c_work`, Joint 4 steht in `_clipChainNow`
+(`ThreeViewer.vue:1831–1845,2895–2898`). Schon die kleinste C-Änderung erzwingt bei
+der Pose-Entscheidung einen Draw mit Grund `chain` (`viewer/renderBound.ts`).
+Gleiche Bildinhalte sind damit gut möglich. Für einen Nachweis ohne Draw C festhalten,
+nur Y variieren und `poseSkip` sowie den Draw-Zähler lesen. Derzeit belegt der Y-Wechsel
+allein keine wechselnde C-Stellung.
+
+### LP-I05 · Die Rechteckprobe misst Sollmaße und lässt Labelarten aus
+
+`ThreeViewer.vue:2493–2517` rekonstruiert das Rechteck mit `plateRect(labelBlock(t))`.
+In `altered` ergibt `plate.geometry.scale(1, 1.5, 1)` **27 px** zwischen den projizierten
+Vertices, die Diagnose bleibt bei **18 px**. Außerdem kann `scene.updateMatrixWorld()`
+vor einem F16-Skip die Matrizen bereits erneuert haben (`5931–5943`). Für die gezeichnete
+Geometrie die Punkte des Meshs im Draw erfassen, für vorbereitete Posen eine getrennte
+Lesung kennzeichnen. Die Geometriemutante muss die Höhenprüfung treffen.
+
+`labels.viewer.spec.ts:22–23,87–108` fordert nur vier Arten und nur bei Zoom 1.
+Maschinenbox und Tool sind aus, XYZAC erzeugt hier keinen Geist, eine Ebene ist nicht
+definiert. Bei Zoom 4 bestünde auch eine leere Liste. L4 und der Eintrag in
+`decisions.md` beanspruchen alle acht. Über passende Szenen verteilen, je Zoom die
+erwarteten Arten und bei Achsen einen gültigen Ursprung verlangen. Den Geist etwa mit
+dem A-Stempel-Fall aus `idle-load.viewer.spec.ts:213 ff.` herstellen, die Ebene mit
+definiertem TWP. Für Iso das Ende der Kamerafahrt nachweisen. Zwei rAFs allein
+(`viewerSettle.ts`) garantieren das bei 300 ms Tween nicht.
+
+### LP-I06 · Der Pixeltest lässt ein vollständig deckendes Schild zu
+
+`labels.viewer.spec.ts:131–150` nimmt die beiden Nachbarn stellvertretend für den
+Untergrund am Messpunkt. Auf dem vorgesehenen leeren Grund ist selbst ein voll deckendes
+`--panel` innerhalb der Toleranz von ±2. Die größte Kanalabweichung gegenüber der
+92-%-Mischung beträgt hell **0,80** und dunkel **1,04** (`opaque`, Farben aus `style.css`).
+Der Materialtest prüft den Opazitätswert, die Pixelprobe soll zusätzlich die Mischung belegen.
+
+Den Untergrund am selben Pixel bei ausgeblendetem Schild aufnehmen und eine Fläche mit
+genügend Abstand zum Panel wählen. Vor dem Vergleich sicherstellen, dass sowohl der
+unveränderte Grund als auch das deckende Panel außerhalb der Toleranz liegen.
+Ein unverändertes `opacity = 0.92` mit abgeschalteter Mischung muss rot werden.
+
+### Übrige Prüfpunkte
+
+- L1/L2 passen für fertig gesetzte Labels. Das eigene transparente Material, der Abstand
+  0,05, `depthWrite: false` und die gemeinsame On-top-Traversierung bleiben beim Tausch
+  der Geometrie erhalten. Ohne erstes Layout ist das leere Start-Mesh verborgen.
+  `DrawnReference` erfasst das sichtbare Kind, der Layoutabschluss fordert einen Draw an.
+  Kein Hinweis auf ein dauerhaft verwaistes Schildmaterial. Kleiner Aufräumpunkt bei
+  Rebuild und Unmount ist die doppelte Freigabe durch `clearScene` und `disposeSceneLabel`.
+- Beide Framepfade nehmen `_placeLabels(..., true)` mit den acht festen Plätzen.
+  `getBoxTypeLabels` verwendet die bisherigen Zeilen, `getBoxTicks` berechnet keine.
+  In `pending` bleibt es über zwei Vorbereitungen bei einem Sync. Ein unveränderter
+  Maßtext löst keine Folge von Syncs aus. Die Rundung im Größenhinweis passt zu L5.
+- Für sichtbare Spitzen tragen Kamera-Up, Tiefe am Ursprung, `worldToLocal` und die
+  Division durch die gleichförmige Elternskala. Die Kontrollprobe `scaled` ergibt
+  18 px an den Vertices bei Faktor 2 und Drehungen um X und Z.
+- `CLAUDE.md`, `ui-patterns.md` und `decisions.md` führen das neue Farbpaar und den
+  Ersatz des Halos konsistent. Die Aussagen zu den Browserbelegen nach LP-I04–06
+  an die tatsächlich gemessenen Fälle anpassen.
