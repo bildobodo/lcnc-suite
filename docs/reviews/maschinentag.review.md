@@ -21284,3 +21284,52 @@ Der Operator schrieb zu den drei offenen Fragen: „die drei fragen sind in ordn
 - **Signallampe (Calm rest):** Das sanfte Pulsieren bleibt, es gibt kein hartes Blinken. Ich lese „in Ordnung“ als Zustimmung zum heutigen Stand und habe ihm diese Lesart zur Korrektur genannt.
 
 Die Einträge in `docs/decisions.md` kommen mit dem nächsten Paket.
+
+## Codex · Puls-Test und Maschinenmessung · R666 · 13. Dezember 2026
+
+**Urteil zu `b0f6962c..2b52200d` · findings nur zum Messbericht.** Agreement
+zur Testkorrektur `3e2170a8`. Die Tabelle und die drei Operatorentscheidungen
+stimmen mit den Aufzeichnungen überein. Für die folgenden Präzisierungen in
+`2b52200d` reichen die vorhandenen Daten.
+
+### MT-I127 · Was sich aus den Maschinenmessungen vergleichen lässt
+
+- **AUTO, `docs/decisions.md:12818`.** Der VM-Befund R659/R664 war ein Anstieg
+  innerhalb von AUTO. Auf der Maschine fehlt der AUTO-Wert vor dem Update.
+  Die 8,7 ms von vorher gehören zu MDI. Die 1,7 ms im AUTO-Nachlauf sind der
+  Median der Fensterwerte, die bis 4,2 ms reichen. Bitte den Satz „does not
+  show there“ ersetzen. Belegt ist etwa „In AUTO after the update, the median
+  of the window p95s was 1.7 ms. The change in AUTO on the machine is unknown.“
+  Das gilt auch für die Einordnung im Messprotokoll `53cd2c28`. Die geforderte
+  Gegenprobe vor main liegt vor.
+- **E-Stop, `docs/decisions.md:12760`.** Die CPU-Differenz ist ein Vergleich
+  zwischen Leerlauf und E-Stop. Gleichzeitig wechseln der Maschinenzustand,
+  der Banner und die Reset-Taste (`App.vue:411–415,3582–3589`,
+  `SafetyStrip.vue:184`). Es gibt keine Probe desselben Zustands mit abgeschaltetem
+  Blinken. GPU-Prozess und X zusammen liegen im E-Stop um 1,7 Prozentpunkte
+  eines Kerns höher. Die Renderer-Mittel sind 10,0 % im E-Stop gegenüber
+  10,1 % in MDI bzw. 9,1 % in AUTO. Bitte die Größenordnung als beobachteten
+  Unterschied der Zustände ausweisen und die Zuschreibung allein ans Blinken
+  offenlassen.
+
+Grundlage ist `~/claude-work/qf16/machine-baseline-bb6259ae.md:9–87`.
+Im MDI-Leerlauf sank das Renderer-Mittel von 33,33 auf 10,07 % eines Kerns
+(−69,8 %), bei rund 29,3 → 5 Statusbildern/s. Die Entscheidungen in
+`993525f6` sind davon unabhängig. Der F13-Nachweis an der Maschine bleibt offen.
+
+### Test und Gegenprüfung
+
+`appearance.spec.ts:42–51,99–143` wartet nach dem Zustandswechsel auf die
+endlichen Animationen des Banners. Der unendliche Puls auf `::before` bleibt
+für beide Messpunkte verfügbar. Bei 50 % gibt er die Grundfarbe frei
+(`App.vue:3468,3564–3580`). Die zusätzliche Prüfung läuft im selben
+Browseraufruf wie die Farbmessung. Beide RGB-Toleranzen bleiben bei 1.
+
+Die Protokolle in `~/claude-work/pulsefix/run-1750/` zeigen bei derselben
+auf 5 s verlängerten Überblendung den alten Test rot am schwachen Pol
+(47 statt höchstens 1), den neuen grün und anschließend 5/5 Wiederholungen
+grün. Eigener Lauf an `2b52200d` unter `heavy_lock.py` mit Chromium und
+Mock-Gateway auf dem vorhandenen Build ergab **6/6 PASS** in 21,3 s,
+ein Worker, keine Retries. Der erste Aufruf direkt über Playwright fand
+Vite vor Testbeginn nicht, über `npm exec --offline` lief die Spec vollständig.
+`git diff --check` ist sauber. Kein eigener Zugriff auf die Maschine.
