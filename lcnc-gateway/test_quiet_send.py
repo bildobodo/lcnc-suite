@@ -114,6 +114,19 @@ class TheNoise(unittest.TestCase):
         self.assertIsNone(self.change({"current_vel": 0.0}, {"current_vel": 0.0009}))
         self.assertEqual(self.change({"current_vel": 0.0}, {"current_vel": 0.002}), "current_vel")
 
+    def test_a_discrete_change_wins_over_a_measured_one_in_both_orders(self):
+        """Codex R653 MT-I116: a position past its bound and a changed
+        override in one frame — the override decides (it holds the rate),
+        whichever key the diff names first."""
+        last = {"machine_pos": [0.0, 0.0, 0.0, 0.0], "feed_override": 1.0}
+        cur = {"machine_pos": [0.0006, 0.0, 0.0, 0.0], "feed_override": 0.9}
+        for keys in (["machine_pos", "feed_override"], ["feed_override", "machine_pos"]):
+            self.assertEqual(wf.data_change(last, cur, keys, self.masks, MM), "feed_override", keys)
+        # a measured value alone: the first exceeded one
+        cur = {"machine_pos": [0.0006, 0.0, 0.0, 0.0], "feed_override": 1.0, "current_vel": 0.5}
+        self.assertEqual(wf.data_change(last, cur, ["machine_pos", "current_vel"], self.masks, MM),
+                         "machine_pos")
+
     def test_the_clock_is_noise_and_every_other_field_discrete(self):
         self.assertIsNone(self.change({"ts": 1.0}, {"ts": 2.0}))
         for k, a, b in (("rotary_abc", [0.009, 0, 0], [0.011, 0, 0]), ("spindle_speed", 0, 1000),
@@ -123,15 +136,29 @@ class TheNoise(unittest.TestCase):
 
 
 class ThePlaceTypes(unittest.TestCase):
-    def test_a_place_is_a_length_only_where_every_fitting_map_says_so(self):
-        joints, axes = (True, True, True, False, False), (True, True, True, False, False)
-        self.assertEqual(wf.linear_mask(5, joints, axes), joints)
+    def test_a_joint_vector_is_masked_by_its_configured_joints_whatever_its_width(self):
+        """Codex R653 MT-I115: LinuxCNC 2.9 hands 16 joint places; the
+        configured joints' types on their places, every place past them exact."""
+        m = wf.vector_mask("joint", 16, (True, True, True), (True, True, True))
+        self.assertEqual(m, (True, True, True) + (False,) * 13)
+        self.assertEqual(wf.vector_mask("joint", 3, (True, True, True), (True, True, True)), (True,) * 3)
+        # a rotary joint, the axis set agreeing (X Y Z A)
+        self.assertEqual(wf.vector_mask("joint", 16, (True, True, True, False), (True, True, True, False)),
+                         (True, True, True, False) + (False,) * 12)
         # a disagreement at a place: exact there
-        self.assertEqual(wf.linear_mask(3, (True, False, True), (True, True, True)), (True, False, True))
-        # only one map fits the length (a gantry: 4 joints, 3 axes)
-        self.assertEqual(wf.linear_mask(4, (True, True, True, True), (True, True, True)), (True,) * 4)
-        self.assertEqual(wf.linear_mask(3, (True, True, True, True), (True, True, True)), (True,) * 3)
-        self.assertIsNone(wf.linear_mask(6, (True,) * 4, (True,) * 3))
+        self.assertEqual(wf.vector_mask("joint", 3, (True, False, True), (True, True, True)), (True, False, True))
+        # a gantry (4 joints, 3 axes): the joint types alone
+        self.assertEqual(wf.vector_mask("joint", 16, (True,) * 4, (True,) * 3), (True,) * 4 + (False,) * 12)
+        # unknown types, or a vector shorter than the configured joints: exact
+        self.assertIsNone(wf.vector_mask("joint", 16, None, (True, True, True)))
+        self.assertIsNone(wf.vector_mask("joint", 2, (True, True, True), None))
+
+    def test_a_compact_world_vector_takes_the_axis_set_and_an_unknown_source_nothing(self):
+        self.assertEqual(wf.vector_mask("axis", 4, (True,) * 5, (True, True, True, False)),
+                         (True, True, True, False))
+        self.assertIsNone(wf.vector_mask("axis", 16, (True,) * 3, (True, True, True)))
+        self.assertIsNone(wf.vector_mask(None, 3, (True,) * 3, (True,) * 3))
+        self.assertIsNone(wf.vector_mask("canonical", 9, (True,) * 3, (True,) * 3))
 
     def test_joint_types_and_axis_mask(self):
         self.assertEqual(status_runtime.joint_linear_of([{"jointType": 1}, {"jointType": 2}], 2), (True, False))
@@ -263,8 +290,8 @@ class _St:
 
 
 class TheP1Rule(unittest.TestCase):
-    def r(self, ref=0.0, stale=False, **kw):
-        return status_runtime.quiet_reason(_St(**kw), stale, ref, MM)
+    def r(self, ref=0.0, stale=False, queued=0, **kw):
+        return status_runtime.quiet_reason(_St(**kw), stale, ref, MM, queued)
 
     def test_only_the_mode_keeps_it_fast(self):
         self.assertEqual(self.r(), (None, 0.0))
@@ -280,7 +307,15 @@ class TheP1Rule(unittest.TestCase):
                         (dict(task_mode=None), "unknown")):
             self.assertEqual(self.r(**kw)[0], why, kw)
         self.assertEqual(self.r(stale=True)[0], "unknown")
-        self.assertEqual(status_runtime.quiet_reason(None, False, 0.0, MM)[0], "unknown")
+        self.assertEqual(status_runtime.quiet_reason(None, False, 0.0, MM, 0)[0], "unknown")
+
+    def test_only_a_known_empty_mdi_queue_and_a_finite_velocity_rest(self):
+        """Codex R653 MT-I117 (plan v3.1 A: queued_mdi_commands == 0)."""
+        self.assertEqual(self.r(queued=1)[0], "mdi_queue")
+        self.assertEqual(self.r(queued=None)[0], "mdi_queue_unknown")
+        self.assertEqual(self.r(current_vel=float("nan"))[0], "velocity_unknown")
+        self.assertEqual(self.r(current_vel=float("-inf"))[0], "velocity_unknown")
+        self.assertEqual(self.r(queued=0, current_vel=-0.0009)[0], None)
 
     def test_the_eoffset_reference_follows_a_step(self):
         self.assertEqual(self.r(ref=0.0, eoffset_z=0.0004), (None, 0.0))
@@ -301,40 +336,53 @@ class _Route(unittest.TestCase):
     rule patched to the case at hand, the adaptive poll on."""
 
     reason = None   # what quiet_reason answers (None = quiet)
+    real_rule = False   # True: the real P1 rule (no patch)
 
     def setUp(self):
         self.h = _Harness()
         self.h.__enter__()
         self.addCleanup(self.h.__exit__)
         saved = (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
-                 gateway._HB_STALL_SEC, gateway.load_tool_library, gateway._tool_meta_version,
-                 gateway.get_machine_units, gateway._quiet_tol, gateway._units_fallback_active)
+                 gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
+                 gateway.get_machine_units, gateway._quiet_tol, gateway._declared_linear_unit,
+                 gateway._TOOL_META_RETRY_S)
 
         def restore():
             (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
-             gateway._HB_STALL_SEC, gateway.load_tool_library, gateway._tool_meta_version,
-             gateway.get_machine_units, gateway._quiet_tol, gateway._units_fallback_active) = saved
+             gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
+             gateway.get_machine_units, gateway._quiet_tol, gateway._declared_linear_unit,
+             gateway._TOOL_META_RETRY_S) = saved
         self.addCleanup(restore)
         gateway._ADAPTIVE_POLL_ENABLED = True
         gateway._quiet_from = 0.0
-        # the fake binding has no INI: the units fall back and the bound would
+        # the fake binding has no INI: no unit is declared and the bound would
         # be 0 (every change counts — the safe default); a mm machine here
         gateway.get_machine_units = lambda: "mm"
+        gateway._declared_linear_unit = lambda ini=None: "mm"
         gateway._quiet_tol = (object(), 0.0)   # re-read on the first cycle
-        gateway._units_fallback_active = False
-        status_runtime.quiet_reason = lambda st, stale, ref, tol: (type(self).reason, ref)
+        if not type(self).real_rule:
+            status_runtime.quiet_reason = lambda st, stale, ref, tol, queued: (type(self).reason, ref)
         # every decision, for the failure messages: what kept frames going
         self.decisions = []
         real_qd = wf.quiet_decision
 
+        self.started = []   # the decisions that started this connection's hold
+
         def qd(**kw):
             r = real_qd(**kw)
             self.decisions.append((time.monotonic(), r[0]))
+            if r[1]:
+                self.started.append((time.monotonic(), r[0]))
             return r
         self.addCleanup(setattr, wf, "quiet_decision", real_qd)
         wf.quiet_decision = qd
         stat = link_fixture.current().stat
-        for k, v in (("feedrate", 1.0), ("task_mode", linuxcnc.MODE_MDI)):
+        # a configured XYZ machine as LinuxCNC 2.9 reports it: three linear
+        # joints, 16 joint places (EMCMOT_MAX_JOINTS — Codex R653 MT-I115)
+        joint = tuple({"jointType": 1, "homing": False} for _ in range(3))
+        for k, v in (("feedrate", 1.0), ("task_mode", linuxcnc.MODE_MDI), ("joints", 3),
+                     ("joint", joint), ("axis_mask", 7), ("queued_mdi_commands", 0),
+                     ("joint_actual_position", (0.0,) * 16)):
             if hasattr(stat, k):
                 self.addCleanup(setattr, stat, k, getattr(stat, k))
             else:
@@ -473,12 +521,9 @@ class AQuietMachine(_Route):
 
         def poll():
             pos["x"] += step
-            self.stat.joint_actual_position = (pos["x"], 0.0, 0.0)
+            self.stat.joint_actual_position = (pos["x"],) + (0.0,) * 15
             return real()
         self.addCleanup(setattr, gateway, "_poll_and_serialize", real)
-        self.addCleanup(lambda: hasattr(self.stat, "joint_actual_position")
-                        and delattr(self.stat, "joint_actual_position"))
-        self.stat.joint_actual_position = (0.0, 0.0, 0.0)
         with TestClient(gateway.app) as client:
             with self.opened(client, "creep") as ws:
                 self.settle(ws)
@@ -494,8 +539,11 @@ class AQuietMachine(_Route):
                 xs.append(cur)
         steps = [round(b - a, 6) for a, b in zip(xs, xs[1:]) if b != a]
         self.assertTrue(steps, "the creep never reached the client")
-        # a measured value past its bound sends, but holds nothing (QF7-02)
-        holds = [r for t, r in self.decisions if got[0][0] <= t <= got[-1][0] and r == "client_hold"]
+        # a measured value past its bound sends, but holds nothing (QF7-02;
+        # only a hold a NOISE key started — a real change of the fake binding
+        # may start one of its own, Fable QF8-03)
+        holds = [r for t, r in self.started if got[0][0] <= t <= got[-1][0]
+                 and r.startswith("data:") and r[5:] in wf.NOISE_KEYS]
         self.assertEqual(holds, [], "a position step started this connection's 2 s hold")
         self.assertLessEqual(max(steps), 0.0005 + step + 1e-9, steps)
 
@@ -536,8 +584,8 @@ class AQuietMachine(_Route):
                 bump["armed"] = False
                 lib["7"] = dict(lib["7"], oal=70)
                 gateway._tool_meta_version += 1
-            return snap
-        gateway.load_tool_library = load
+            return snap, False
+        gateway.load_tool_library_marked = load
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-a") as a, self.opened(client, "tm-b") as b:
                 self.pump([a, b], 3.6)
@@ -550,6 +598,179 @@ class AQuietMachine(_Route):
         # the version raised during A's (or B's) read went out afterwards to BOTH
         self.assertEqual(metas_a[-1].get("oal"), 70, metas_a)
         self.assertEqual(metas_b[-1].get("oal"), 70, metas_b)
+
+
+    def dithering(self, place, amp):
+        """Every poll moves joint `place` between 0 and `amp` (16 places)."""
+        real = gateway._poll_and_serialize
+        n = {"i": 0}
+
+        def poll():
+            n["i"] += 1
+            v = [0.0] * 16
+            v[place] = amp if n["i"] % 2 else 0.0
+            self.stat.joint_actual_position = tuple(v)
+            return real()
+        self.addCleanup(setattr, gateway, "_poll_and_serialize", real)
+        gateway._poll_and_serialize = poll
+        return real
+
+    def test_a_16_wide_dither_inside_the_bound_is_skipped(self):
+        """Codex R653 MT-I115: ±0.3 µm on a linear joint of LinuxCNC's 16
+        joint places leaves at the idle rate — skipped frames, not one per tick."""
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "dither") as ws:
+                self.settle(ws)
+                self.dithering(0, 0.0003)
+                for _try in range(4):
+                    gen0 = gateway._status_gen
+                    got = self.frames(ws, 3.0)
+                    pubs = gateway._status_gen - gen0
+                    if not self.changes(got[0][0] - 2.1, got[-1][0]):
+                        break
+        why = collections.Counter(r for t, r in self.decisions if got[0][0] <= t <= got[-1][0])
+        self.assertGreater(why[None], 0.6 * pubs, why)
+        self.assertAlmostEqual(self.rate(got), 5.0, delta=1.2, msg=str(why))
+        self.assertNotIn("data:joint_pos", why, why)
+
+    def test_a_rotary_place_counts_exactly(self):
+        """An angle joint (X Y Z A, jointType 2) compares exactly: 0.3 µ° of
+        dither sends every tick — and holds nothing (a measured value)."""
+        joint = tuple({"jointType": t, "homing": False} for t in (1, 1, 1, 2))
+        for k, v in (("joints", 4), ("joint", joint), ("axis_mask", 0b1111)):
+            self.addCleanup(setattr, self.stat, k, getattr(self.stat, k))
+            setattr(self.stat, k, v)
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "rotary") as ws:
+                self.settle(ws)
+                self.dithering(3, 0.0003)
+                self.frames(ws, 0.3)
+                gen0 = gateway._status_gen
+                got = self.frames(ws, 2.0)
+                pubs = gateway._status_gen - gen0
+        why = collections.Counter(r for t, r in self.decisions if got[0][0] <= t <= got[-1][0])
+        self.assertGreater(len(got), 0.8 * pubs, (len(got), pubs, why))
+        self.assertGreater(why["data:joint_pos"], 0.5 * pubs, why)
+
+    def test_tool_meta_after_a_failed_and_a_fallback_read_goes_out_again(self):
+        """Codex R653 MT-I118: a read that raised or answered from the
+        library's fallback books nothing — the connection asks again (at
+        most every _TOOL_META_RETRY_S) and gets the value once it is read."""
+        self.stat.tool_in_spindle = 7
+        self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
+        gateway._TOOL_META_RETRY_S = 0.4
+        reads = []
+        script = {"mode": "ok"}
+
+        def load():
+            reads.append((time.monotonic(), script["mode"]))
+            if script["mode"] == "raise":
+                script["mode"] = "fallback"
+                raise OSError("temporarily unreadable")
+            if script["mode"] == "fallback":
+                script["mode"] = "ok70"
+                return {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": 60}}, True
+            oal = 70 if script["mode"] == "ok70" else 60
+            return {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": oal}}, False
+        gateway.load_tool_library_marked = load
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "tm-fail") as ws:
+                self.settle(ws)
+                script["mode"] = "raise"
+                gateway._tool_meta_version += 1
+                got = self.frames(ws, 2.5)
+        metas = [f["tool_meta"].get("oal") for _t, f in got if "tool_meta" in f]
+        self.assertEqual(metas[-1:], [70], (metas, reads))
+        modes = [m for _t, m in reads]
+        self.assertEqual(modes[-3:], ["raise", "fallback", "ok70"], reads)
+        gaps = [round(b[0] - a[0], 2) for a, b in zip(reads[-3:], reads[-2:])]
+        self.assertTrue(all(g >= 0.35 for g in gaps), gaps)   # not every tick
+
+
+class TheRealRule(_Route):
+    """The real P1 rule on the route (every other route test replaces it):
+    a known empty MDI queue and a finite velocity rest (Codex R653 MT-I117)."""
+    real_rule = True
+
+    def setUp(self):
+        super().setUp()
+        rt = gateway._status_runtime
+        for k, v in (("_reader_get", {"tool_change": False, "z_eoffset": 0.0}.get),
+                     ("_get_reader_fresh", lambda: True)):
+            self.addCleanup(setattr, rt, k, getattr(rt, k))
+            setattr(rt, k, v)
+        self.addCleanup(setattr, gateway, "_reader_is_stale", gateway._reader_is_stale)
+        gateway._reader_is_stale = lambda: False
+        for k, v in (("interp_state", linuxcnc.INTERP_IDLE), ("current_vel", 0.0), ("inpos", True),
+                     ("paused", False)):
+            if hasattr(self.stat, k):
+                self.addCleanup(setattr, self.stat, k, getattr(self.stat, k))
+            else:
+                self.addCleanup(lambda k=k: hasattr(self.stat, k) and delattr(self.stat, k))
+            setattr(self.stat, k, v)
+
+    def sent_share(self, **stat):
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "rule") as ws:
+                self.settle(ws)
+                skipping = self.wait_skipping(ws)
+                for k, v in stat.items():
+                    setattr(self.stat, k, v)
+                self.frames(ws, 0.3)
+                gen0 = gateway._status_gen
+                got = self.frames(ws, 2.0)
+                pubs = gateway._status_gen - gen0
+        return skipping, len(got), pubs
+
+    def test_a_queued_mdi_command_sends_every_publication(self):
+        skipping, n, pubs = self.sent_share(queued_mdi_commands=1)
+        self.assertTrue(skipping, "the real rule never let the quiet machine rest")
+        self.assertGreater(n, 0.85 * pubs, (n, pubs))
+
+    def test_an_unread_queue_and_a_nan_velocity_send_every_publication(self):
+        skipping, n, pubs = self.sent_share(queued_mdi_commands=None, current_vel=float("nan"))
+        self.assertTrue(skipping)
+        self.assertGreater(n, 0.85 * pubs, (n, pubs))
+
+
+class TheUnitBound(_Route):
+    """The bound comes from a RECOGNISED [TRAJ] LINEAR_UNITS only (Codex
+    R653 MT-I115): the display's "mm" for an unknown word is no bound."""
+
+    def bound_with(self, declared):
+        gateway._declared_linear_unit = lambda ini=None: declared
+        gateway.get_machine_units = lambda: "mm"
+        gateway._quiet_tol = (object(), 0.0)   # read again on the first cycle
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "unit") as ws:
+                self.frames(ws, 0.5)
+        return gateway._quiet_tol[1]
+
+    def test_only_a_recognised_unit_gives_a_bound(self):
+        self.assertEqual(self.bound_with(None), 0.0)
+        self.assertEqual(self.bound_with("mm"), MM)
+        self.assertAlmostEqual(self.bound_with("in"), 0.0005 / 25.4)
+
+
+class TheHalWrite(unittest.TestCase):
+    """A command's HAL write holds from its END, in the executor job (Codex
+    R653 MT-I119); the heartbeat path stays untouched."""
+
+    def test_the_hold_counts_from_the_end_of_the_write(self):
+        saved = (gateway._hal_send, gateway._quiet_from)
+        self.addCleanup(lambda: (setattr(gateway, "_hal_send", saved[0]),
+                                 setattr(gateway, "_quiet_from", saved[1])))
+        gateway._quiet_from = 0.0
+        gateway._hal_send = lambda payload: (time.sleep(0.3), True)[1]
+        t0 = time.monotonic()
+        self.assertTrue(gateway._hal_write({"tool_changed": True}))
+        self.assertGreaterEqual(gateway._quiet_from, t0 + 0.3 + wf.QUIET_HOLD_S - 0.01)
+
+    def test_every_command_write_goes_through_it(self):
+        src = open(gateway.__file__).read()
+        for key in ('{"compensation_enable": enable}', '{"compensation_method": method}',
+                    '{"tool_changed": True}'):
+            self.assertIn(f"run_in_executor(None, _hal_write, {key})", src)
 
 
 class AnActiveMachine(_Route):

@@ -547,11 +547,13 @@ def axis_linear_of(axis_mask) -> Optional[Tuple[bool, ...]]:
 
 
 def quiet_reason(st, reader_stale: bool, eoffset_ref: Optional[float],
-                 tol: float) -> Tuple[Optional[str], Optional[float]]:
+                 tol: float, queued_mdi: Optional[int]) -> Tuple[Optional[str], Optional[float]]:
     """The quiet send's P1 rule (Q-F16-1 v3.1 A, v3.2 §7): None when the ONLY
     reason for the fast poll is the MDI/AUTO mode — the state read, the
-    interpreter idle and not paused, nothing moving and in position, no tool
-    change, no homing, the eoffset steady. Else the reason (for the trace).
+    interpreter idle and not paused, the MDI queue known empty (read in the
+    same poll — Codex R653 MT-I117), a finite velocity within the bound and
+    in position, no tool change, no homing, the eoffset steady. Else the
+    reason (for the trace).
     MANUAL (and anything but MDI/AUTO) is "mode": the poller already runs at
     the idle rate there and every publication is sent. The eoffset is steady
     while within `tol` of a reference that follows it; a step past it is one
@@ -567,7 +569,14 @@ def quiet_reason(st, reader_stale: bool, eoffset_ref: Optional[float],
         return "interp", eoffset_ref
     if getattr(st, "paused", None) is not False:
         return "paused", eoffset_ref
-    if abs(st.current_vel) > 0.001:
+    if queued_mdi is None:
+        return "mdi_queue_unknown", eoffset_ref
+    if queued_mdi != 0:
+        return "mdi_queue", eoffset_ref
+    v = st.current_vel
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+        return "velocity_unknown", eoffset_ref
+    if abs(v) > 0.001:
         return "motion", eoffset_ref
     if st.inpos is not True:
         return "inpos", eoffset_ref
@@ -716,6 +725,8 @@ class StatusRuntime:
         # the quiet send's place types (Q-F16-1 v3.2 §10), set per poll
         self.joint_linear: Optional[Tuple[bool, ...]] = None
         self.axis_linear: Optional[Tuple[bool, ...]] = None
+        self.pos_origin: Dict[str, str] = {}
+        self.queued_mdi: Optional[int] = None
         self._epoch = epoch   # the gateway process's epoch: the program identity's first part
         # Kins declaration for the touch-off gates; default "unknown" = closed
         # (see policy_state_from_payload). The gateway wires _kins_is_switchable,
@@ -1205,11 +1216,16 @@ class StatusRuntime:
         _canon_pos = to_float_list(safe_get("actual_position", None))
         rotary_abc = _canon_pos[3:6] if _canon_pos and len(_canon_pos) >= 6 else None
         machine_pos = to_float_list(safe_get("joint_actual_position", None))
+        # where each position vector comes from — the quiet send's bound
+        # follows the source, never the length (Codex R653 MT-I115)
+        _machine_origin: Optional[str] = "joint" if machine_pos is not None else None
         if machine_pos is None:
             machine_pos = canonical_to_joint_order(_canon_pos, axis_mask)
+            _machine_origin = "axis" if machine_pos is not None else None
         if machine_pos is None:
             machine_pos = canonical_to_joint_order(
                 to_float_list(safe_get("position", None)), axis_mask)
+            _machine_origin = "axis" if machine_pos is not None else None
         if machine_pos is None:
             if not self._machine_pos_warned:
                 _trace.emit("poller.no_machine_pos", level="warn",
@@ -1242,8 +1258,10 @@ class StatusRuntime:
         _kt_raw = reader_get("kins_type")
         _kins_nonzero = _kt_raw is not None and int(round(float(_kt_raw))) != 0
         pos_src = machine_pos
+        _work_origin = _machine_origin
         if _kins_nonzero:
             pos_src = canonical_to_joint_order(_canon_pos, axis_mask)
+            _work_origin = "axis"
             if pos_src is None:
                 if not getattr(self, "_world_pos_warned", False):
                     _trace.emit("poller.world_pos_missing", level="warn",
@@ -1316,6 +1334,10 @@ class StatusRuntime:
         # the wire: the poller reads them from the runtime.
         self.joint_linear = joint_linear_of(jinfo, safe_get("joints", 0))
         self.axis_linear = axis_linear_of(axis_mask)
+        # The MDI queue of this poll (Codex R653 MT-I117): the quiet send
+        # needs it KNOWN empty; internal, never on the wire.
+        _q = safe_get("queued_mdi_commands", None)
+        self.queued_mdi = _q if isinstance(_q, int) and not isinstance(_q, bool) else None
         # Homing under way on a configured joint (button gates BG-04).
         try:
             homing_active = homing_active_of(jinfo, safe_get("joints", 0))
@@ -1325,6 +1347,10 @@ class StatusRuntime:
         if jpos is None:
             jpos = safe_get("joint_position", None)
         joint_pos = to_float_list(jpos)
+        self.pos_origin = {k: o for k, o in (("joint_pos", "joint" if joint_pos is not None else None),
+                                             ("machine_pos", _machine_origin),
+                                             ("work_pos", _work_origin if work_pos is not None else None))
+                           if o is not None}
 
         dtg = to_float_list(safe_get("dtg", None))
 

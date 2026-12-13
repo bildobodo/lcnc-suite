@@ -391,7 +391,7 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
         self.addCleanup(lambda: setattr(stat, "tool_in_spindle", old) if had else delattr(stat, "tool_in_spindle"))
         stat.tool_in_spindle = 1
         seen, marked = {}, {}
-        real = gateway.load_tool_library
+        real = gateway.load_tool_library_marked       # the status loop's read (MT-I118)
 
         def switching(*a, **k):
             if marked.get("armed") and "pub" not in seen:
@@ -404,9 +404,9 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
                     trip_basis={**pub.trip_basis, "gen": pub.gen + 1000, "reader_seq": 999})
             return real(*a, **k)
 
-        self.addCleanup(setattr, gateway, "load_tool_library", real)
+        self.addCleanup(setattr, gateway, "load_tool_library_marked", real)
         self.addCleanup(setattr, gateway, "_tool_meta_version", gateway._tool_meta_version)
-        gateway.load_tool_library = switching
+        gateway.load_tool_library_marked = switching
 
         def on_frame(msg):
             if "armed" not in marked and msg["type"] == "status_delta":

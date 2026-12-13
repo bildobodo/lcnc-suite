@@ -289,17 +289,30 @@ def _same(a: Any, b: Any) -> bool:
     return a == b
 
 
-def linear_mask(n: int, joint_linear: Optional[Sequence[bool]],
+def vector_mask(origin: Optional[str], n: int, joint_linear: Optional[Sequence[bool]],
                 axis_linear: Optional[Sequence[bool]]) -> Optional[Tuple[bool, ...]]:
-    """Which places of a joint- or axis-ordered vector of length `n` are
-    lengths (v3.2 §10): a place is linear only where every mapping that fits
-    the length says so — the joints' types (n = joint count) and the
-    configured axes in canonical order (n = axis count). No mapping fits:
-    None (every place compared exactly)."""
-    maps = [m for m in (joint_linear, axis_linear) if m is not None and len(m) == n]
-    if not maps:
-        return None
-    return tuple(all(m[i] for m in maps) for i in range(n))
+    """Which places of a position vector of length `n` are lengths (v3.2
+    §10), by where the payload build took the vector from — never guessed
+    from its length (Codex R653 MT-I115):
+    - "joint": joint-ordered. LinuxCNC hands EMCMOT_MAX_JOINTS places (16 on
+      2.9), the configured joints first: their types on their places — where
+      the axis set has exactly as many entries, both must say length — and
+      every place past the configured joints exact.
+    - "axis": a compact world vector in configured-axis order (the
+      `canonical_to_joint_order` fallback, the kins-mode world position):
+      the axis set's types, only when it fits the length.
+    Anything else (no origin, unknown types, a vector shorter than the
+    configured joints): None — every place compared exactly."""
+    if origin == "joint":
+        if joint_linear is None or n < len(joint_linear):
+            return None
+        nj = len(joint_linear)
+        ax = axis_linear if axis_linear is not None and len(axis_linear) == nj else None
+        return (tuple(bool(joint_linear[i]) and (ax is None or bool(ax[i])) for i in range(nj))
+                + (False,) * (n - nj))
+    if origin == "axis":
+        return tuple(bool(x) for x in axis_linear) if axis_linear is not None and len(axis_linear) == n else None
+    return None
 
 
 def _vector_within(a: Any, b: Any, mask: Optional[Sequence[bool]], tol: float) -> bool:
@@ -320,32 +333,37 @@ def _vector_within(a: Any, b: Any, mask: Optional[Sequence[bool]], tol: float) -
 
 def data_change(last: Dict[str, Any], cur: Dict[str, Any], keys: Iterable[str],
                 masks: Dict[str, Optional[Sequence[bool]]], tol: float) -> Optional[str]:
-    """The first of `keys` (the fields that differ from the last SENT data)
-    that is a real change; None when every difference is noise within its
-    bound (v3.1 B6, v3.2 §10). Positions: same shape, every finite place
-    within `tol` where the place is a length, exact elsewhere; a validity
-    change (finite ↔ missing / not finite) always counts. `current_vel`
-    only inside the P1 bound, `eoffset_z` within `tol` of the value last
-    sent, spindle actual / load while both stay finite."""
+    """A real change among `keys` (the fields that differ from the last SENT
+    data), or None when every difference is noise within its bound (v3.1
+    B6, v3.2 §10). A DISCRETE key wins over a measured one, whatever their
+    order: the caller holds the rate only for a discrete change, and a
+    position step in the same frame must not hide a changed override
+    (Codex R653 MT-I116); only a frame whose real changes are all measured
+    values answers with the first of them. Positions: same shape, every
+    finite place within `tol` where the place is a length, exact elsewhere;
+    a validity change (finite ↔ missing / not finite) always counts.
+    `current_vel` only inside the P1 bound, `eoffset_z` within `tol` of the
+    value last sent, spindle actual / load while both stay finite."""
+    measured: Optional[str] = None
     for k in keys:
         if k not in NOISE_KEYS:
             return k
-        if k == "ts":
+        if k == "ts" or measured is not None:
             continue
         a, b = last.get(k), cur.get(k)
         if k in NOISE_POS_KEYS:
             if not _vector_within(a, b, masks.get(k), tol):
-                return k
+                measured = k
         elif k == "current_vel":
             if not (_finite(a) and _finite(b) and abs(a) <= VEL_STILL and abs(b) <= VEL_STILL):
-                return k
+                measured = k
         elif k == "eoffset_z":
             if not (_finite(a) and _finite(b) and abs(b - a) <= tol):
-                return k
+                measured = k
         else:   # spindle_speed_actual, spindle_load
             if _finite(a) != _finite(b) or (not _finite(a) and not _same(a, b)):
-                return k
-    return None
+                measured = k
+    return measured
 
 
 def envelope_state(msg: Dict[str, Any], encode: Callable[[Any], bytes]) -> Dict[str, bytes]:
@@ -457,6 +475,9 @@ class StatusPublication:
     # set) — the frame and its bound from ONE tick (Fable QF7-06).
     joint_linear: Optional[Tuple[bool, ...]] = None
     axis_linear: Optional[Tuple[bool, ...]] = None
+    # Where each position vector came from ("joint" / "axis", absent =
+    # unknown: exact) — the mask follows the source (Codex R653 MT-I115).
+    pos_origin: Optional[Dict[str, str]] = None
 
 
 def build_status_envelope(

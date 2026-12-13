@@ -43,6 +43,7 @@ class ToolLibraryStore:
         # cache and the read-modify-write. threading.Lock (not asyncio) because
         # the guarded methods run in executor threads, like SettingsStore.
         self._lock = threading.Lock()
+        self._degraded = False   # the last tolerant read answered from a fallback (MT-I118)
 
     def _emit(self, event: str, level: str, e: Exception) -> None:
         if self._on_error is not None:
@@ -57,6 +58,7 @@ class ToolLibraryStore:
         cached data or {} — from the cache too (Codex R468 MT-I36): the
         tolerant status reader shares it and caches what it read, whatever
         its form, so a hit is no proof of the form."""
+        self._degraded = False
         if not self._path.exists():
             self._cache = None
             return {}
@@ -67,6 +69,7 @@ class ToolLibraryStore:
             self._emit("tool_lib.stat_failed", "warn", e)
             if strict:
                 raise ToolLibraryUnreadable(f"not read ({e.strerror})") from None
+            self._degraded = True
             return self._cache[1] if self._cache else {}
         if self._cache is not None and self._cache[0] == sig:
             if strict:
@@ -79,11 +82,13 @@ class ToolLibraryStore:
             self._emit("tool_lib.corrupt", "error", e)
             if strict:
                 raise ToolLibraryUnreadable(f"not JSON (line {e.lineno})") from None
+            self._degraded = True
             return self._cache[1] if self._cache else {}
         except OSError as e:
             self._emit("tool_lib.read_failed", "warn", e)
             if strict:
                 raise ToolLibraryUnreadable(f"not read ({e.strerror})") from None
+            self._degraded = True
             return self._cache[1] if self._cache else {}
         if strict:
             self._require_object(data)
@@ -110,36 +115,49 @@ class ToolLibraryStore:
         file, a section or a seed that is not an object raise
         ToolLibraryUnreadable — never the cached rows or {} as the library."""
         with self._lock:
-            all_data = self._load_all(strict)
-            ini = self._ini_key() if ini_key is None else ini_key
-            # (an object only: a list of digit strings is no flat library — the
-            # tolerant reader rewrote it, and the strict answer followed, MT-I36)
-            if (isinstance(all_data, dict) and all_data and not any(k.startswith("/") for k in all_data)
-                    and any(k.isdigit() for k in all_data)):
-                all_data = {ini: all_data}
-                self._save_all(all_data)
-            if ini in all_data:
-                if strict and not isinstance(all_data[ini], dict):
-                    raise ToolLibraryUnreadable(f"section is {type(all_data[ini]).__name__}, not an object")
-                return all_data[ini]  # An explicitly saved empty table stays empty.
-            # Fresh example installations carry geometry beside their tool.tbl.
-            # Never overlay a saved library, including legacy flat libraries.
-            path = self._seed_path() if self._seed_path else None
-            if path is None or not path.is_file():
-                return {}
-            try:
-                key = (str(path), path.stat().st_mtime_ns)
-                if self._seed_cache is None or self._seed_cache[0] != key:
-                    data = json.loads(path.read_text())
-                    if not isinstance(data, dict):
-                        raise ValueError('Tool metadata seed must be an object')
-                    self._seed_cache = (key, data)
-                return self._seed_cache[1]
-            except (OSError, ValueError) as e:
-                self._emit('tool_lib.seed_failed', 'warn', e)
-                if strict:
-                    raise ToolLibraryUnreadable(f"seed not read ({e})") from None
-                return {}
+            return self._load_locked(strict, ini_key)
+
+    def load_marked(self, *, ini_key: Optional[str] = None) -> Tuple[dict, bool]:
+        """The tolerant read, and whether it answered from a FALLBACK — the file
+        (or the seed) not read, the cached rows or {} given instead. The status
+        loop keeps a connection's tool_meta mark open on that and asks again
+        (Codex R653 MT-I118); what the rows show stays the tolerant answer."""
+        with self._lock:
+            data = self._load_locked(False, ini_key)
+            return data, self._degraded
+
+    def _load_locked(self, strict: bool, ini_key: Optional[str]) -> dict:
+        all_data = self._load_all(strict)
+        ini = self._ini_key() if ini_key is None else ini_key
+        # (an object only: a list of digit strings is no flat library — the
+        # tolerant reader rewrote it, and the strict answer followed, MT-I36)
+        if (isinstance(all_data, dict) and all_data and not any(k.startswith("/") for k in all_data)
+                and any(k.isdigit() for k in all_data)):
+            all_data = {ini: all_data}
+            self._save_all(all_data)
+        if ini in all_data:
+            if strict and not isinstance(all_data[ini], dict):
+                raise ToolLibraryUnreadable(f"section is {type(all_data[ini]).__name__}, not an object")
+            return all_data[ini]  # An explicitly saved empty table stays empty.
+        # Fresh example installations carry geometry beside their tool.tbl.
+        # Never overlay a saved library, including legacy flat libraries.
+        path = self._seed_path() if self._seed_path else None
+        if path is None or not path.is_file():
+            return {}
+        try:
+            key = (str(path), path.stat().st_mtime_ns)
+            if self._seed_cache is None or self._seed_cache[0] != key:
+                data = json.loads(path.read_text())
+                if not isinstance(data, dict):
+                    raise ValueError('Tool metadata seed must be an object')
+                self._seed_cache = (key, data)
+            return self._seed_cache[1]
+        except (OSError, ValueError) as e:
+            self._emit('tool_lib.seed_failed', 'warn', e)
+            if strict:
+                raise ToolLibraryUnreadable(f"seed not read ({e})") from None
+            self._degraded = True
+            return {}
 
     def rev_of(self, section: dict) -> str:
         """The revision of a section `load` answered (tool_proof.library_rev),

@@ -355,9 +355,12 @@ _quiet_from = 0.0
 _quiet_eoffset: Tuple[Optional[int], Optional[float]] = (None, None)
 _quiet_tol: Tuple[Any, float] = (None, 0.0)
 _quiet_tol_read = 0.0                 # when the bound was last read (a fallback re-reads)
-_quiet_held: Tuple[Optional[str], float, float] = (None, 0.0, 0.0)   # (reason, since, next trace)
-# Reasons that are activity (a program, a move): never traced as held.
-_QUIET_ACTIVITY = frozenset(("mode", "interp", "paused", "motion", "inpos"))
+# The held-reason window (Fable QF7-01, QF8-01/-02): the cycles of each
+# reason that is no activity, since the machine last reached the quiet send.
+_quiet_held_start = 0.0
+_quiet_held_counts: "collections.Counter[str]" = collections.Counter()
+# Reasons that are activity (a program, a move, queued MDI): never traced as held.
+_QUIET_ACTIVITY = frozenset(("mode", "interp", "paused", "motion", "inpos", "mdi_queue"))
 
 
 def _note_write() -> None:
@@ -368,11 +371,26 @@ def _note_write() -> None:
     _quiet_from = max(_quiet_from, time.monotonic() + _ws_fanout_mod.QUIET_HOLD_S)
 
 
+def _hal_write(payload: Dict[str, Any]) -> Any:
+    """A HAL WRITE of a command (never the heartbeat — `_hal_send` stays the
+    shared path): the quiet send's hold from the write's END too, inside the
+    executor job, so a write the queue delayed still holds its 2 s (Codex
+    R653 MT-I119); the caller marks before it queues the job."""
+    try:
+        return _hal_send(payload)
+    finally:
+        _note_write()
+
+
 # The grid: one frame per idle period, a sixth tick at 30/5 Hz, half a
 # NOMINAL poll tick early (Fable QF5-04 / QF6-06).
 _QUIET_PERIOD = 1.0 / _IDLE_POLL_HZ
 _QUIET_HALF_TICK = 0.5 / POLL_HZ
 _QUIET_REPORT_S = 10.0
+# A tool_meta read that failed or answered from the library's fallback is
+# asked again after this long (Codex R653 MT-I118): each retry is a booking
+# frame, so not every tick.
+_TOOL_META_RETRY_S = 5.0
 _quiet_encoder = _msgspec.msgpack.Encoder(order="deterministic")
 _quiet_unencodable_traced = False
 
@@ -391,13 +409,17 @@ def _quiet_envelope_state(msg: Dict[str, Any]) -> Optional[Dict[str, bytes]]:
 
 
 def _quiet_masks(d: Dict[str, Any], jl: Optional[Tuple[bool, ...]],
-                 al: Optional[Tuple[bool, ...]]) -> Dict[str, Any]:
+                 al: Optional[Tuple[bool, ...]], origin: Optional[Dict[str, str]]) -> Dict[str, Any]:
     """Which places of each position vector are lengths (v3.2 §10), from
-    the place types published with the same tick (Fable QF7-06)."""
+    the place types and the vectors' sources published with the same tick
+    (Fable QF7-06, Codex R653 MT-I115: LinuxCNC's joint vectors are 16
+    wide — the mask follows the source, never the length)."""
     out: Dict[str, Any] = {}
+    org = origin or {}
     for k in ("joint_pos", "machine_pos", "work_pos"):
         v = d.get(k)
-        out[k] = _ws_fanout_mod.linear_mask(len(v), jl, al) if isinstance(v, list) else None
+        out[k] = (_ws_fanout_mod.vector_mask(org.get(k), len(v), jl, al)
+                  if isinstance(v, list) else None)
     dtg = d.get("dtg")
     out["dtg"] = (_ws_fanout_mod.CANON_LINEAR if isinstance(dtg, list) and len(dtg) == 9 else None)
     return out
@@ -1949,7 +1971,7 @@ async def _status_poller():
     global _shared_status, _published, _errors_total
     global _status_gen, _reconnect_fails, _shared_timing
     global _status_event, _poll_cycle
-    global _quiet_from, _quiet_eoffset, _quiet_tol, _quiet_tol_read, _quiet_held
+    global _quiet_from, _quiet_eoffset, _quiet_tol, _quiet_tol_read, _quiet_held_start
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _last_pid_check = 0.0
@@ -2174,6 +2196,8 @@ async def _status_poller():
                     _trace.emit("comp.reload_req_failed", level="warn",
                                 exc=type(e).__name__, msg=str(e),
                                 hint="compensation.py not loaded?")
+                finally:
+                    _note_write()   # …and from the write's end (Codex R653 MT-I119)
 
             # Comp grid startup init: push existing probe-results-grid.json on first connect
             if not _bulk.grid_initialized and getattr(_stat_now(), "ini_filename", None):
@@ -2727,35 +2751,45 @@ async def _status_poller():
             # lower bound of a fresh display's delay (R376 Q-L4).
             # The quiet send's basis (Q-F16-1 v3.1 A, v3.2 §7): ONE decision
             # per cycle. The bound (0.5 µm in machine units) is read once per
-            # link; a units fallback compares exactly.
+            # link from a RECOGNISED [TRAJ] LINEAR_UNITS only — an unknown or
+            # unread unit compares exactly (Codex R653 MT-I115; the display's
+            # get_machine_units answers "mm" for an unknown word).
             _qlink = current_link()
             _qseq = _qlink.seq if _qlink is not None else None
             _qnow = time.monotonic()
             if _quiet_tol[0] != _qseq or (_quiet_tol[1] == 0.0 and _qnow - _quiet_tol_read >= 30.0):
-                # once per link; a units fallback (bound 0: every change
-                # counts) is read again every 30 s, and named (Fable QF7-05)
-                _qunits = get_machine_units()
-                _qtol = 0.0 if _units_fallback_active else _ws_fanout_mod.length_tolerance(_qunits)
+                # once per link; an exact bound (every change counts) is read
+                # again every 30 s, and named (Fable QF7-05)
+                _qunit = _declared_linear_unit()
+                _qtol = _ws_fanout_mod.length_tolerance(_qunit) if _qunit else 0.0
                 if _qtol == 0.0 and (_quiet_tol[0] != _qseq or _quiet_tol[1] != 0.0):
-                    _trace.emit("status.quiet_exact", level="warn", units=_qunits,
-                                fallback=_units_fallback_active, reason=_units_fallback_reason)
+                    _trace.emit("status.quiet_exact", level="warn", units=_qunit,
+                                msg="[TRAJ] LINEAR_UNITS not read or not recognised")
                 _quiet_tol, _quiet_tol_read = (_qseq, _qtol), _qnow
             _qreason, _qref = _status_runtime_mod.quiet_reason(
                 st, _reader_is_stale(), _quiet_eoffset[1] if _quiet_eoffset[0] == _qseq else None,
-                _quiet_tol[1])
+                _quiet_tol[1], _status_runtime.queued_mdi)
             _quiet_eoffset = (_qseq, _qref)
             if _qreason is not None:
                 _quiet_from = max(_quiet_from, _qnow + _ws_fanout_mod.QUIET_HOLD_S)
-            # A reason that is no activity and never ends (an unread eoffset,
-            # homing that reads None, a tool change left open) keeps the
-            # quiet send off for good: named every 30 s (Fable QF7-01)
-            if _qreason != _quiet_held[0]:
-                _quiet_held = (_qreason, _qnow, _qnow + 30.0)
-            elif (_qreason is not None and _qreason not in _QUIET_ACTIVITY
-                  and _qnow >= _quiet_held[2]):
-                _trace.emit("status.quiet_reason_held", reason=_qreason,
-                            held_s=round(_qnow - _quiet_held[1]))
-                _quiet_held = (_qreason, _quiet_held[1], _qnow + 30.0)
+            # A reason that is no activity and keeps the quiet send off (an
+            # unread eoffset or queue, homing that reads None, a tool change
+            # left open — or one that comes back faster than the 2 s hold):
+            # named once per 30 s window in which the machine never reached
+            # the quiet send, with its cycle counts; only with the adaptive
+            # poll on (Fable QF7-01, QF8-01/-02)
+            if _ADAPTIVE_POLL_ENABLED:
+                if _qreason is not None and _qreason not in _QUIET_ACTIVITY:
+                    _quiet_held_counts[_qreason] += 1
+                if _qnow >= _quiet_from:
+                    _quiet_held_start = _qnow
+                    _quiet_held_counts.clear()
+                elif _qnow - _quiet_held_start >= 30.0:
+                    if _quiet_held_counts:
+                        _trace.emit("status.quiet_reason_held", reasons=dict(_quiet_held_counts),
+                                    window_s=round(_qnow - _quiet_held_start))
+                    _quiet_held_start = _qnow
+                    _quiet_held_counts.clear()
             _gen = _status_gen + 1
             _t_pub = time.monotonic()
             _published = _ws_fanout_mod.StatusPublication(
@@ -2765,7 +2799,8 @@ async def _status_poller():
                 poll_cycle=_cycle_of_poll,
                 p1_quiet=_ADAPTIVE_POLL_ENABLED and _qreason is None,
                 hold_over=_qnow >= _quiet_from, quiet_reason=_qreason,
-                joint_linear=_status_runtime.joint_linear, axis_linear=_status_runtime.axis_linear)
+                joint_linear=_status_runtime.joint_linear, axis_linear=_status_runtime.axis_linear,
+                pos_origin=dict(_status_runtime.pos_origin))
             # Broadcast: swap in a fresh unset event for future waiters, then
             # set the old one to wake all current waiters. This avoids the
             # clear/set race where a client checking _status_gen between set()
@@ -4637,6 +4672,12 @@ _tool_lib_store = ToolLibraryStore(TOOL_LIBRARY_PATH, _current_ini_path,
 
 def load_tool_library(*, strict: bool = False, ini_key: Optional[str] = None) -> dict:
     return _tool_lib_store.load(strict, ini_key=ini_key)
+
+
+def load_tool_library_marked() -> Tuple[dict, bool]:
+    """The status loop's tool_meta read: the tolerant library and whether it
+    answered from a fallback (ToolLibraryStore.load_marked, MT-I118)."""
+    return _tool_lib_store.load_marked()
 
 
 def load_tool_library_with_rev(*, strict: bool = False, ini_key: Optional[str] = None) -> Tuple[dict, str]:
@@ -13070,7 +13111,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             require_no_rotary_tilt()
         _loop = asyncio.get_event_loop()
         _note_write()   # a HAL write: the quiet send's hold (Q-F16-1 v3.1 A)
-        delivered = await _loop.run_in_executor(None, _hal_send, {"compensation_enable": enable})
+        delivered = await _loop.run_in_executor(None, _hal_write, {"compensation_enable": enable})
         return _compensation_reply("compensation.enable", delivered, enable=enable)
 
     if cmd == "set_compensation_method":
@@ -13080,7 +13121,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         method = finite_int(msg["method"])
         _loop = asyncio.get_event_loop()
         _note_write()
-        delivered = await _loop.run_in_executor(None, _hal_send, {"compensation_method": method})
+        delivered = await _loop.run_in_executor(None, _hal_write, {"compensation_method": method})
         return _compensation_reply("compensation.method", delivered, method=method)
 
     if cmd == "confirm_tool_change":
@@ -13092,7 +13133,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": refused}
         _loop = asyncio.get_event_loop()
         _note_write()
-        delivered = await _loop.run_in_executor(None, _hal_send, {"tool_changed": True})
+        delivered = await _loop.run_in_executor(None, _hal_write, {"tool_changed": True})
         # Booked only when delivered (button gates BG-20, Codex R206): a
         # message that never left must not use the request up. A retry
         # names the same request — the binding keeps it off any other.
@@ -18274,6 +18315,10 @@ async def ws_endpoint(ws: WebSocket):
             _client_hold_until = 0.0
             _q_counts: Dict[str, int] = {}
             _q_report_at = time.monotonic() + _QUIET_REPORT_S
+            # tool_meta after a failed or fallback read (MT-I118): when to ask
+            # again, and the selection already traced as failed
+            _tm_retry_at = 0.0
+            _tm_failed_sel: Optional[tuple] = None
             while True:
                 try:
                     # The settings reconcile FIRST, for every connection —
@@ -18401,7 +18446,12 @@ async def ws_endpoint(ws: WebSocket):
                     # tool_meta: this connection's own mark (v3.2 §4) — the triple
                     # selected NOW; it becomes the mark only once this frame is out
                     _tm_sel = (st.tool_number, _tool_meta_version, _tool_table_version)
-                    _tool_meta_tick = _tm_sel != client.tool_meta_sent
+                    # a failed or fallback read leaves the mark open and is
+                    # asked again at most every _TOOL_META_RETRY_S (Codex R653
+                    # MT-I118) — never a read and a forced frame every tick
+                    _tool_meta_tick = (_tm_sel != client.tool_meta_sent
+                                       and time.monotonic() >= _tm_retry_at)
+                    _tm_ok = True
                     _use_shared = (
                         _WIRE_FORMAT == "msgpack"
                         and not _STATUS_DELTA_ENABLED
@@ -18475,15 +18525,24 @@ async def ws_endpoint(ws: WebSocket):
                                 # off the loop. ToolLibraryStore is mtime-cached and
                                 # now lock-guarded (B3), so this is safe against a
                                 # concurrent WS tool-command write on another thread.
-                                _lib = await asyncio.to_thread(load_tool_library)
+                                _lib, _tm_fallback = await asyncio.to_thread(load_tool_library_marked)
                                 _meta = _lib.get(str(st.tool_number), {})
                                 if _meta:
                                     _tm = tool_visual_metadata(_meta)
                                     if _tm:
                                         status_msg["tool_meta"] = _tm
-                            except (KeyError, TypeError, OSError) as e:
-                                _trace.emit("status.tool_meta_failed", level="warn",
-                                            tool=st.tool_number, exc=type(e).__name__, msg=str(e))
+                                if _tm_fallback:
+                                    # the rows went out as the tolerant read gave
+                                    # them; the file itself was not read
+                                    _tm_ok = False
+                            except (KeyError, TypeError, ValueError, OSError) as e:
+                                _tm_ok = False
+                                if _tm_failed_sel != _tm_sel:
+                                    _trace.emit("status.tool_meta_failed", level="warn",
+                                                tool=st.tool_number, exc=type(e).__name__, msg=str(e))
+                            if not _tm_ok:
+                                _tm_failed_sel = _tm_sel
+                                _tm_retry_at = time.monotonic() + _TOOL_META_RETRY_S
 
                     # The quiet send (Q-F16-1 plan v3.1 B, v3.2): send this frame
                     # or skip ONLY its send — every other step of this pass runs
@@ -18514,7 +18573,8 @@ async def ws_endpoint(ws: WebSocket):
                         _q_held[1] = _diff_status_data(_q_last, _q_cur)
                         return _ws_fanout_mod.data_change(
                             _q_last, _q_cur, _q_held[1].keys(),
-                            _quiet_masks(_q_cur, _q_pub.joint_linear, _q_pub.axis_linear), _quiet_tol[1])
+                            _quiet_masks(_q_cur, _q_pub.joint_linear, _q_pub.axis_linear,
+                                         _q_pub.pos_origin), _quiet_tol[1])
 
                     _q_quiet = pub.p1_quiet and pub.status_dict is not None
                     _q_reason, _q_change = _ws_fanout_mod.quiet_decision(
@@ -18643,7 +18703,7 @@ async def ws_endpoint(ws: WebSocket):
                         if _STATUS_DELTA_ENABLED:
                             _cycles_since_full = 0 if _full else _cycles_since_full + 1
                         _env_last = _q_held[0] if _q_quiet else None
-                        if _tool_meta_tick:
+                        if _tool_meta_tick and _tm_ok:
                             client.tool_meta_sent = _tm_sel
                         _next_due = _ws_fanout_mod.next_due(_q_now, _next_due, _QUIET_PERIOD,
                                                             regular=_q_reason == "due")
