@@ -999,3 +999,62 @@ damit kein zweiter Fehler im Browser-Gesamtlauf verborgen bleibt.
   - Grenze: Die Bedingung `drew` in `_drawFrame` hat keinen eigenen beobachtbaren Fall. Der
     Wiederherstellungs-Draw wird immer angefordert, bis dahin gilt `pending`. Sie hält die
     Seriennummer ehrlich; eine eigene Rotprobe gibt es dafür nicht.
+
+### Läufe · Slot C · Head `c1de05db` · und ein eigener Befund
+
+- Das Round-Gate an `39e6afaf` habe ich um 12:35 abgebrochen (SIGINT an die Prozessgruppe),
+  nachdem es am Schrift-Wächter schon sicher rot war. Bis dahin: 170 Browser-Tests grün, 0 rot,
+  3 unterbrochen, keine Prozesse übrig, Ports frei.
+- Build grün. Unit: 175 von 175 grün, mit `labelFont.test.ts`.
+- `labels.viewer`: 6 von 6 grün (21/48 und 14/48 Pixel, 0,0001 px, 0 veraltete Draws).
+- `idle-load.viewer`: der Kontextverlust-Fall grün mit den vier neuen Prüfungen; 7 von 8 grün.
+- Rot-Belege:
+  - M10 (Kontextbedingung aus `getLabelBoxes` entfernt): ROT direkt nach dem Verlust
+    („a lost context shows nothing — the labels are pending“).
+  - U11 (`t.font = String(LABEL_FONT_URL)`): ROT im Wächter (`./labelPlate.ts:165`).
+
+**Eigener Befund LP-S01 · MT632-01 rot, eine Regression des Pakets.**
+
+- `idle-load.viewer.spec.ts` „a ghost that appears or goes with the table pose alone is drawn
+  the next frame (MT632-01)“: Der Geist wird richtig im nächsten Frame gezeichnet, aber aus dem
+  Grund `bound` statt `set`.
+  - Basis `bb6259ae`: 3 von 3 grün, jede Umschaltung `set`.
+  - Paket `c1de05db`: 3 von 3 rot, `bound`.
+- Ursache, gemessen mit `getLabelBoxes` vor und nach jeder Umschaltung:
+  - Der Rang ist auch die Zeilenpriorität, und der Geist stand vor „G54“ (2 vor 3).
+  - Er steht auf G54s Platz und nimmt Zeile 0; „G54“ springt bei jeder Umschaltung um 21 px
+    (y 463,9 ↔ 442,9).
+  - Diese Bewegung findet die Draw-Entscheidung vor dem neuen Objekt. Damit beweist der Wächter
+    den Set-Pfad nicht mehr.
+- Seit wann: seit das Paket alle acht Labels in die Zeilen nimmt (die Basis hatte nur die drei
+  Pins). `c1de05db` ändert keine Eingabe von `decide`. Die Regression war also schon vor R660
+  da und blieb unentdeckt: Meine Slot-Listen enthielten nur `labels.viewer`, und das Gate kam
+  nicht bis `idle-load`.
+- Änderung (`11c98d54`), zur Prüfung, denn es ist eine Designentscheidung:
+  - `workZero` rangiert jetzt vor `programZeroGhost` (2 und 3). Ein Label, das kommt und geht,
+    weicht aus; das aktive „G54“ behält seine Zeile.
+  - Die Zeichenreihenfolge der beiden tauscht mit. Sie überlappen nie, dafür sorgen die Zeilen.
+  - Neuer Unit-Fall in `toolsetterMarker.test.ts`: G54 bleibt in Zeile 0, wenn der Geist kommt
+    und wenn er geht. Der bestehende Fall (Typlabel und G54 auf einem Punkt) ist auf die neuen
+    Indizes umgestellt.
+  - MT632-01 bleibt unverändert und zeigt mit dem Tausch wieder `set`.
+  - Rotprobe U12 (Ränge zurück) gegen den Unit-Fall. Gegen MT632-01 ist der Rotbeleg die
+    Messung an `c1de05db` oben.
+- Die Alternative, den Test auf „set oder bound“ zu lockern, habe ich verworfen: Dann zeichnete
+  das Springen jede Umschaltung, und der Wächter wäre tot.
+- Vor dem nächsten Round-Gate laufen alle `*.viewer.spec.ts` und `contrast.spec` einmal.
+- Kosten des Tauschs: Der Anker des Geists liegt 5 px unter dem von G54. Eine Zeile höher
+  hätte er nur 16 px Abstand, unter dem Halt von 19 px; er geht deshalb zwei Zeilen hoch, und
+  zwischen den Schildern bleibt eine Lücke von etwa 19 px. Mit der alten Reihenfolge standen
+  sie kompakt (26 px), dafür sprang G54. Die Frage, was das Auge lieber hat, gebe ich mit der
+  Optikfrage an den Operator weiter.
+
+### Läufe · Slot D · Head `11c98d54`
+
+- Build grün. Unit: 175 von 176. Der neue Fall erwartete den Geist in Zeile 1; er steht in
+  Zeile 2 (siehe Kosten oben). G54 bleibt in beiden Richtungen in Zeile 0. Die Erwartung ist
+  korrigiert und muss noch einmal laufen.
+- MT632-01, dreimal: 3 von 3 grün, jede Umschaltung `set`.
+- Browser: Mein Aufruf mit allen `*.viewer.spec.ts` und `contrast.spec` hat die ganze Suite
+  laufen lassen: 1370 von 1370 grün in 51 Minuten, 3 Worker, Chromium.
+- Rot-Beleg U12 (Ränge zurück): ROT (`expected 3 to be less than 2`).

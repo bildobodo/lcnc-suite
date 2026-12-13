@@ -176,7 +176,9 @@ describe("the labels' order and rows", () => {
     const both = [...alone]; both[3] = box(531, 478, 160);   // the ghost on G54's place (5 px apart)
     const r1 = labelRows(both, r0);
     expect(r1[2], "G54 stays").toBe(0);
-    expect(r1[3], "the ghost takes the next row").toBe(1);
+    // the ghost's anchor lies 5 px under G54's (as in the TWP scene): one row
+    // up would leave 16 px — under the hold — so it goes up two; it moves, G54 never
+    expect(r1[3], "the ghost goes up, clear of G54").toBe(2);
     apart(both, r1);
     expect(labelRows(alone, r1)[2], "the ghost gone: G54 still there").toBe(0);
   });
