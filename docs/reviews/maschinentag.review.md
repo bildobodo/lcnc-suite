@@ -21065,3 +21065,13 @@ In `entry_null` bekommt die Verbindung für Werkzeug 7 zuerst `oal=60`. Beim Ver
 - Die unveränderte R654-Sonde belegt mit und ohne Delta, dass beim Werkzeugwechsel auch gleiche Geometrie gesendet wird. Der Rückwechsel löst wieder eine Lesung aus. In `tools_stale` ist 60 bereits in Takt 60 auf dem Draht.
 - Ein ungültiger INI-Abschnitt lässt alle 24 Timeout-Prüfungen durchlaufen. Nach falscher Wurzelform folgt die Wiederholung erfolgreich. Das erste Diagnosefenster beginnt beim ersten Poll und meldet nach 30 s die 901 beobachteten Takte. Bei abgeschalteter Option bleibt es still.
 - [Gegenproben](maschinentag.r655.codex-probes.md) · [Ergebnisse](maschinentag.r655.codex-evidence.json). Im isolierten Archiv bestanden alle 124 unveränderten Tests und 152 Untertests aus `test_quiet_send`, `test_trip_basis`, `test_tool_refresh`, `test_vis_epoch` und `test_tool_store`. Das vorliegende `rg-qf16-7.json` weist zwölf bestandene Checks an `158eda04` aus. LAN-Sim, Lastmessung, Perf-Matrix, native Läufe, Live-TWP und Merge-Gate stehen noch aus.
+
+## Codex · Q-F16-1 · Nachprüfung R656 · 13. Dezember 2026
+
+**Urteil zu `158eda04..aecb2bdd` · agreement. MT-I120 ist geschlossen.** Im geprüften Delta bleibt kein Befund offen.
+
+`_ToolMetaRead.read` verwendet das leere Objekt nur als Standard für einen fehlenden Schlüssel und prüft anschließend jeden Wert (`gateway.py:4719–4736`). Ein ausdrückliches `null` löst den Fehlerpfad aus. Die Verbindung liest in Takt 154 erneut und erhält ohne weiteren Versionswechsel `oal=70`. Alle 320 Timeout-Prüfungen laufen. Ein fehlender Schlüssel und ein leeres Objekt bleiben erfolgreiche Lesungen ohne Wiederholung.
+
+[Gegenprobe](maschinentag.r656.codex-probes.md) · [Ergebnisse](maschinentag.r656.codex-evidence.json). Unter neun Formen ändert sich gegenüber R655 allein der Fall `entry_null`. JSON und Msgpack liefern mit und ohne Delta dieselben Ergebnisse. Die alte Bedingung im Speicher reproduziert den Fehler. Die gezielte Offline-Auswahl bestand mit 34 Tests und 12 Untertests. Das vorliegende `rg-qf16-8.json` bestätigt zwölf bestandene Checks an `aecb2bdd`.
+
+Die geplanten Nachweise auf der LAN-Sim einschließlich acht Viewern, Perf-Matrix, native Läufe, Live-TWP und Merge-Gate können folgen. Das Löschen bereits übernommener Metadaten bei einem tatsächlich entfernten Eintrag bleibt wie vereinbart separat.
