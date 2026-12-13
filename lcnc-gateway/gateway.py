@@ -4725,7 +4725,7 @@ class _ToolMetaRead:
             if entry:
                 meta = tool_visual_metadata(entry) or None
             ok = not fallback   # a fallback's rows still go out as read
-        except (KeyError, TypeError, ValueError, OSError) as e:
+        except Exception as e:  # noqa: BLE001 - closed by construction (Fable QF10-01): whatever the read raises (a deeply nested file's RecursionError, the INI lookup) is a failed read, traced by its type — never the end of the status loop
             ok = False
             if self.failed_sel != sel:
                 _trace.emit("status.tool_meta_failed", level="warn",

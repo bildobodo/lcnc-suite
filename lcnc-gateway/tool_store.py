@@ -44,6 +44,7 @@ class ToolLibraryStore:
         # the guarded methods run in executor threads, like SettingsStore.
         self._lock = threading.Lock()
         self._degraded = False   # the last tolerant read answered from a fallback (MT-I118)
+        self._form_traced: Optional[tuple] = None   # the wrong form last traced (QF10-02)
 
     def _emit(self, event: str, level: str, e: Exception) -> None:
         if self._on_error is not None:
@@ -101,8 +102,13 @@ class ToolLibraryStore:
             raise ToolLibraryUnreadable(f"top level is {type(data).__name__}, not an object")
 
     def _form_failed(self, why: str) -> None:
-        """The marked read met a library of the wrong form: a fallback."""
-        self._emit("tool_lib.form_invalid", "warn", ToolLibraryUnreadable(why))
+        """The marked read met a library of the wrong form: a fallback —
+        traced once per fault, the file's signature and the form named (each
+        connection asks again every few seconds; Fable QF10-02)."""
+        fault = (self._cache[0] if self._cache else None, why)
+        if fault != self._form_traced:
+            self._form_traced = fault
+            self._emit("tool_lib.form_invalid", "warn", ToolLibraryUnreadable(why))
         self._degraded = True
 
     def _save_all(self, all_data: dict) -> None:

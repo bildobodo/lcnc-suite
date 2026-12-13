@@ -871,6 +871,18 @@ class TheMarkedRead(unittest.TestCase):
                 self.assertEqual(s.load_marked(), ({}, True), body)
             self.assertIn("tool_lib.form_invalid", self.traced, body)
 
+    def test_one_trace_per_fault(self):
+        """Fable QF10-02: every connection asks again — the fault is named
+        once, and again only when the file or its form changes."""
+        s, path = self.store({"/ini": []})
+        for _ in range(3):
+            s.load_marked()
+        self.assertEqual(self.traced, ["tool_lib.form_invalid"])
+        path.write_text(json.dumps({"/ini": "x"}))
+        s.load_marked()
+        s.load_marked()
+        self.assertEqual(self.traced, ["tool_lib.form_invalid"] * 2)
+
     def test_a_valid_empty_table_is_a_read(self):
         for body in ({"/ini": {}}, {}):
             s, _path = self.store(body)
@@ -919,6 +931,19 @@ class TheToolMetaRead(unittest.TestCase):
             self.assertEqual(r.failed_sel, (7, 0, 0), entry)
         # no entry at all is a read: nothing to show, booked
         self.assertEqual(self.read(gateway._ToolMetaRead(), 7, {}), (None, True, True))
+
+    def test_whatever_the_read_raises_is_a_failed_read(self):
+        """Fable QF10-01: a deeply nested file's RecursionError or the INI
+        lookup's error stays in the read — never the status loop's end."""
+        for exc in (RecursionError("maximum recursion depth exceeded"), RuntimeError("no link")):
+            r = gateway._ToolMetaRead()
+
+            def boom(exc=exc):
+                raise exc
+            gateway.load_tool_library_marked = boom
+            with mock.patch.object(gateway._trace, "emit") as emit:
+                self.assertEqual(asyncio.run(r.read(7, (7, 0, 0))), (None, False, False), exc)
+            self.assertEqual(emit.call_args.kwargs.get("exc"), type(exc).__name__)
 
 
 class TheHeldWindow(_Route):
