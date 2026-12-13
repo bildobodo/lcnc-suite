@@ -20968,3 +20968,52 @@ Empfehlung für die bisherige Zusage ist, den Vergleich schon während des globa
 ### B6 · Punkt 10, Umrechnung
 
 Achsarten und beide Eoffset-Bezüge passen. Für die physikalische Schranke bitte in Zoll mit `0.0005 / 25.4` rechnen. `0.00002 in` sind 0,508 µm. Bei `0.0000199 in` würde der gerundete Grenzwert noch Ruhe erlauben, obwohl der Unterschied bereits 0,50546 µm beträgt. Diesen Grenzfall für die lineare Position und den Eoffset übernehmen.
+
+## Codex · Q-F16-1 · Code-Review R653 · 13. Dezember 2026
+
+**Urteil zu `bb6259ae..f4023dea` · findings.** Vor dem Lastnachweis besonders MT-I115 beheben. Der Test mit drei Einträgen bildet die Länge der LinuxCNC-Vektoren auf diesem Host nicht ab.
+
+[Offline-Gegenproben mit Aufruf](maschinentag.r653.codex-probes.md) · [Ergebnisse](maschinentag.r653.codex-evidence.json). Eigener Lauf mit 75 bestandenen Tests aus `test_quiet_send`, `test_trip_basis`, `test_tool_refresh` und `test_vis_epoch`. Das vorliegende Round-Gate `rg-qf16-2.json` steht an diesem Kopf auf PASS mit zwölf Checks. LAN-Sim, acht Viewer, native Läufe, Live-TWP, Perf-Matrix und Merge-Gate bleiben ausstehend.
+
+### MT-I115 · B6 · Bei 16 Positionseinträgen geht die lineare Schranke verloren
+
+`Stat_joint_actual` und `Stat_joint_position` der lokalen LinuxCNC-2.9.4-Anbindung liefern immer `EMCMOT_MAX_JOINTS` Einträge, hier 16. `status_runtime.py:1190–1212,1244–1254,1317–1327` erhält diese Breite für die Gelenkwerte und im Identitätsfall auch für Maschinen- und Werkposition. Die Typen beschränkt `joint_linear_of` auf die konfigurierten Gelenke, bei XYZ also drei. `gateway.py:389–402` und `ws_fanout.py:292–315` akzeptieren nur eine Maske derselben Länge wie der Vektor.
+
+Mit demselben XYZ-Status und einer Änderung von **0,3 µm** ergibt `width_3` einen Skip, `width_16` dagegen keine Maske und Versand wegen `data:joint_pos`. Pendelt der Geber zwischen diesen Werten, kann jeder Takt senden. Der bisherige Kriechtest prüft die maximale Abweichung und den Nachlauf. Auch ein Versand in jedem Takt erfüllt beides.
+
+Die Maske an die Herkunft des Vektors binden. Bei voller Gelenkbreite die bestätigten konfigurierten Stellen auswerten und den Rest exakt vergleichen. Kompakte Weltposition und kanonisches `dtg` getrennt behandeln. Die Drahtform beibehalten. Im Test mit 16 Stellen auch tatsächlich ausgelassene Takte verlangen, dazu eine Drehachse, unklare Stellen und eine kumulierte Überschreitung gegenüber dem letzten Versand prüfen.
+
+Die Zollgrenze aus R652 ist korrekt. Ein Nebenfall bleibt bei der Einheit. Für unbekanntes, aber gefülltes `LINEAR_UNITS` liefert `get_machine_units` bereits `mm` bei ausgeschaltetem Fallback. Damit bekommt die Drosselung 0,0005 statt 0 (`unknown_units`, `gateway.py:2733–2743,14015–14032`). Für die Schranke nur eine erkannte Deklaration übernehmen.
+
+### MT-I116 · B8 und QF7-02 · Ein Messwert verdeckt den gleichzeitigen diskreten Wechsel
+
+`data_change` gibt die erste relevante Differenz zurück. An deren Namen entscheidet `quiet_decision` allein über den Nachlauf (`ws_fanout.py:321–348,398–407`, `gateway.py:18511–18529,18649–18651`). Bei Positionsschritt und geändertem Vorschub-Override im selben Bild kommt beides sofort an. Steht die Position zuerst, entfällt aber der Nachlauf. In umgekehrter Reihenfolge beginnt er (`both`, `both_reordered`).
+
+Auch mit passender Dreiermaske sendet die echte Schleife bei 34 ms Takt in `loop_both` nur in den Takten **0, 1, 7, 13, 19**. Mit dem Override allein sendet sie in allen 24 Takten. Im vorhandenen Diff den ersten überschrittenen Messwert merken und weiter nach einer diskreten Änderung suchen. Nur der reine Messwertfall bleibt ohne Nachlauf. Beide Reihenfolgen auch direkt vor Ende des globalen Nachlaufs prüfen.
+
+### MT-I117 · A und B1 · Unvollständige Prüfung des Leerlaufs
+
+Plan v3.1 A fordert `queued_mdi_commands == 0`. In `gateway.py:2742–2768` und `status_runtime.py:550–583` geht die Warteschlange nicht in die Entscheidung ein. Mit ruhigem MDI liefern 0, 1 und unbekannt jeweils `quiet_reason=None`. Auch `current_vel=NaN` passiert den Vergleich `abs(v) > 0.001`. Bei längerem Bestehen kann die Drosselung in beiden Fällen greifen.
+
+Den Zähler im selben Poll erfassen und intern weiterreichen. Nur eine bekannte leere Warteschlange und eine endliche Geschwindigkeit innerhalb der Schranke erlauben Ruhe. Die Fälle mit echter P1-Funktion prüfen. Die Routentests ersetzen sie derzeit (`test_quiet_send.py:325`).
+
+### MT-I118 · B4 · Die Werkzeugmarke kann einen fehlgeschlagenen Leseversuch quittieren
+
+Die Auswahl je Verbindung und die während des Lesens erhöhte Version sind richtig getrennt. Bei einem Lesefehler sendet der Gateway aber ein Bild ohne neue Metadaten und verbucht trotzdem `_tm_sel` (`gateway.py:18403–18404,18471–18486,18646–18647`). Bei gleicher Werkzeugnummer trägt der Browser den letzten Wert weiter (`lcnc-webui/src/ws/statusStore.ts:680–683`).
+
+Für Werkzeug 7 liest `loop_ok` in Takt 0 und 6 die Werte 60 und 70. Bei einmaligem Fehler bleibt es bis Takt 23 bei 60 und derselben Endmarke `[7,1,0]`. Im Fall `loop_cached` liefert der echte tolerante Store nach einem Parsefehler nochmals 60. Ab Takt 7 ist 70 lesbar. Die Schleife fragt nicht erneut. Ein erfolgreich entfernter Eintrag (`loop_empty`) lässt im Browser ebenfalls den alten Wert stehen.
+
+Die Lesegültigkeit bis zur Buchung erhalten. Bei Fehler die Version offen lassen und mit begrenzter Häufigkeit erneut lesen. Ein zuverlässiges „kein Eintrag mehr“ braucht ein ausdrückliches Löschen beim Empfänger. Der tolerante Cache und das Weitertragen im Browser bestanden schon vor diesem Umbau.
+
+### MT-I119 · A · Bei HAL-Aufträgen läuft der Nachlauf schon in der Warteschlange
+
+Die vereinbarten Aufrufstellen sind vorhanden und `_hal_send` selbst bleibt frei. Bei `set_compensation`, `set_compensation_method` und `confirm_tool_change` steht die einzige Marke vor `run_in_executor` (`gateway.py:13072–13095`). In `hal_delay` wird der Auftrag bei 10 s eingereiht. Der Nachlauf endet bei 12 s, der erfolgreiche Schreibaufruf erfolgt bei 12,5 s. Das ist eine synthetische Verzögerung. Schon kürzere Wartezeiten verkürzen die zugesagten zwei Sekunden, etwa beim erneuten Setzen desselben Werts ohne diskrete Folgeänderung.
+
+Die Marke beim Einreihen kann bleiben. Wie bei `_cmd_blocking` den tatsächlichen Schreibabschluss zusätzlich im ausführenden Auftrag markieren, damit auch nach Abbruch des Wartens ein verspäteter Schreibversuch zählt. Den gemeinsamen Heartbeat-Pfad unverändert lassen.
+
+### Bestätigt
+
+- Der Vergleich läuft bereits während des globalen Nachlaufs. Der R652-Rest ist damit für einzelne diskrete Änderungen geschlossen. Ein reiner Messwert über der Schranke sendet ohne eigenen Nachlauf. Beide Eoffset-Bezüge sind getrennt.
+- Bei JSON und Msgpack, je mit und ohne Delta, ergaben 610 synthetische Veröffentlichungen jeweils 104 Statusbilder, 506 Skips und 610 Timeout-Prüfungen. Makro-, Oberflächen- und Gitterhinweis sowie die eingespeiste Rücknahme von `tool_changed` gingen auch im ausgelassenen Takt durch. Die Heartbeats 11 und 12 blieben erhalten.
+- Im Deltamodus lagen die Vollbilder an den Sendeindizes 0 und 101. Der erste fällige Versand enthielt die seit dem Skip offene Positionsänderung. Basis und Zähler werden erst nach positivem Sendeergebnis gebucht. Die Änderung desselben Umschlagobjekts während der Sendung wurde im Folgetakt erkannt (`loop_envelope`).
+- In `docs/installation.md:192` den Nachlauf auf diskrete Änderungen, Ereignisse und Buchungen eingrenzen. In `docs/decisions.md:12782` die Zusage aus v3.2 Punkt 11 beibehalten. Der gewählte Wechsel geht im selben Durchlauf hinaus. Aus dem nominellen Polltakt folgt keine maximale Erfassungszeit.
