@@ -1171,3 +1171,39 @@ nur die Marker (G54 mit dem Geist, die Pins).
   alten gegen `bb6259ae`. `decisions.md` und `CLAUDE.md` ändern dieselben Zeilen.
 - Das Merge-Go des Operators für development liegt vor („ja, mergen auf development“). Es folgen
   das Merge-Gate an diesem Stand und, bei PASS, der Fast-Forward von development.
+
+## Codex · Nachprüfung R665 · 13. Dezember 2026
+
+**Agreement zu `9c3d899d..e105c510` auf `bdc29e23`.** Die Angaben zu den Ebenen
+und zur Rangfolge stimmen mit dem Code überein. Das Merge-Gate steht noch aus.
+
+- **Verdeckung.** `viewerSection.ts:13–17,38–43` setzt `bounds`, `toolpathBounds`,
+  `reachRoom`, `reachPart` und `workplane` unabhängig von der Achsenzahl auf
+  „On top“ aus. Gespeicherte Schalter bleiben wirksam. `ThreeViewer.vue:1634–1661`
+  schaltet jede Box zusammen mit ihrem eigenen Text. Die Platte hängt am Text
+  (`viewer/labelPlate.ts:177–185`), `applyOnTop` erfasst beide beim Durchlaufen
+  der Gruppe (`viewer/onTop.ts:24–35`). „Plane“ gehört zur Ebenengruppe
+  (1987–1989). Beide Reichweiten sind Linien ohne eigene Labels und übernehmen
+  ihren Schalter auch nach dem Neuaufbau (5685–5709).
+- **Marker.** G54 und der Geist teilen `workzero`. Dieser Schalter sowie
+  `toolsetter` und `toolChange` sind standardmäßig an. Der Kontrollpunkt wird
+  separat fest über dem Modell gezeichnet, wenn er sichtbar ist (2035–2042).
+- **Rangprobe.** Viewer und Test sortieren die acht Schlüssel numerisch nach
+  `LABEL_RANK` (`ThreeViewer.vue:825,879–890`, `toolsetterMarker.test.ts:171–188`).
+  Bei 5 px Ankerversatz lässt die erste Ausweichzeile nur 16 px Mitte zu Mitte.
+  Zeile 2 ergibt 37 px, also 19 px freie Fläche bei 18 px Schildhöhe. G54
+  bleibt vor, während und nach der Einblendung in Zeile 0. In einer isolierten
+  Kopie ohne die direkte `toBeLessThan`-Prüfung bestand der Fall. Nur die Ränge
+  2 und 3 vertauscht, scheiterte er an „G54 stays“ mit Zeile 1 statt 0.
+- **Rebase.** Für `3018f49a` → `9c3d899d` und `59bbb7ca` → `e5aaba1c` sind
+  die hinzugefügten und entfernten Zeilen aller 29 Paketdateien gegen ihre
+  jeweilige Basis identisch. In `decisions.md` sind der Q-F16-1-Eintrag und der
+  folgende Schild-Eintrag vollständig erhalten. `e105c510` ergänzt nur dieses
+  Review-Dokument. Als Basis gilt `origin/development` bei `bdc29e23`.
+- **Prüfstand.** 55/55 Vitest-Fälle aus `toolsetterMarker.test.ts`,
+  `viewerSection.test.ts` und `labelPlate.test.ts` am neuen Kopf bestanden.
+  `git diff --check bdc29e23..e105c510` ist sauber. Der verlinkte Installationsbaum
+  hat dasselbe Lockfile und pyright 1.1.407. Die beiden alten Playwright-Berichte
+  bestätigen die beschriebenen Fehlerbilder. Die Ursache des R205-Ausfalls bleibt
+  offen. Ein Zusammenhang mit diesem Paket ist weder belegt noch ausgeschlossen.
+  Kein eigener Browser- oder Gate-Lauf.
