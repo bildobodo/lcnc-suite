@@ -24,6 +24,7 @@ import { HOLD_STALL_MS } from "../src/holdGesture";
 import { HOLD_FIRE_MS } from "../src/machineControls";
 import { judgeHold, STALL_HINT } from "./holdJudge";
 import { readHints, resetHints } from "./hintRecorder";
+import { pageAtRest } from "./pageRest";
 
 test.use({ hasTouch: true, viewport: { width: 1280, height: 800 } });
 
@@ -50,6 +51,7 @@ async function open(page: Page) {
   await ctl({ op: "status_delta", data: { active_file: "/A.ngc", homed: [1, 1, 1], permissions: PERMS_ALL } });
   await expect(page.getByRole("button", { name: "Unhome All", exact: true })).toBeEnabled();
   const box = (await page.getByRole("button", { name: "Unhome All", exact: true }).boundingBox())!;
+  await pageAtRest(page);
   return { cdp: await page.context().newCDPSession(page), p: { x: box.x + box.width / 2, y: box.y + box.height / 2 } };
 }
 

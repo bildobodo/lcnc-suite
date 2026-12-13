@@ -12,6 +12,7 @@ import { ctl, MOCK } from "./ctl";
 import { enterTouch } from "./touchMode";
 import { HOLD_FIRE_MS } from "../src/machineControls";
 import { HOLD_STALL_MS } from "../src/holdGesture";
+import { pageAtRest } from "./pageRest";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -111,6 +112,7 @@ test("a refused hold reports its own gap for a stall, none for an early release"
   // press and its release ends it as stalled — the product's answer, not a
   // tap (1 in 80 under three workers at 029f2d8e, 1 in 48 at the R640 fix):
   // tried again, only on the tap's own pair; a stalled tap without it fails
+  await pageAtRest(page);
   let from: number;
   const refused = () => events.slice(from).filter(e => e.kind === "hold.refused");
   for (let attempt = 1; ; attempt++) {
@@ -164,6 +166,7 @@ test("a hold reports its fill once: its start, its rate and the page's frames (F
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const unhomes = async () => ((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string }[] }).cmds
     ?.filter(c => c.cmd === "unhome_all").length ?? 0;
+  await pageAtRest(page);
   // a tap: the fill ends with the release
   await page.mouse.down();
   await page.mouse.up();
@@ -229,6 +232,7 @@ test.describe("touch", () => {
       const cdp = await page.context().newCDPSession(page);
       const pts = [{ x: box.x + box.width * 0.3, y: box.y + box.height / 2, id: 1 },
                    { x: box.x + box.width * 0.7, y: box.y + box.height / 2, id: 2 }];
+      await pageAtRest(page);
       let r!: Probe;
       let first!: Ev, second!: Ev;
       // the new fill's evidence: a new animation, its start the first frame

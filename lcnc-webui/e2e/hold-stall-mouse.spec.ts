@@ -24,6 +24,7 @@ import { ctl, MOCK } from "./ctl";
 import { installHoldClock, onPageClock } from "./holdClock";
 import { judgeHold, STALL_HINT } from "./holdJudge";
 import { readHints, resetHints } from "./hintRecorder";
+import { pageAtRest } from "./pageRest";
 import { HOLD_FIRE_MS } from "../src/machineControls";
 
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -39,7 +40,8 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const unhomes = async () => ((await ctl({ op: "lastCmds" }) as { cmds?: { cmd?: string }[] }).cmds ?? [])
   .filter(c => c.cmd === "unhome_all").length;
 
-async function open(page: Page) {
+/** → the ms the page took to come to rest after the load (pageRest.ts). */
+async function open(page: Page): Promise<number> {
   await ctl({ op: "reset" });
   await page.goto(MOCK);
   await expect(page.locator("input.setupInput").first()).toBeVisible();
@@ -50,6 +52,7 @@ async function open(page: Page) {
   const box = (await btn.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await ctl({ op: "clearCmds" });
+  return pageAtRest(page);
 }
 
 type Seen = { t: string; at: number };
@@ -254,10 +257,10 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
                firstStart?: number | null; firstCurrent?: number | null;   // at the fill's ready, BEFORE the fit
                fitCurrent?: number | null; fitTimeline?: number | null; firstTimeline?: number | null;   // the same timeline point, AFTER the fit
                hintsAtRead?: string[]; sentAtRead?: number[] };   // the end's proof, AT the read (sends: ms since the press)
-  const tried: (F13 & { hintsAfter: string[]; firedAfter: number })[] = [];   // after: diagnostics only
+  const tried: (F13 & { rest: number; hintsAfter: string[]; firedAfter: number })[] = [];   // rest, after: diagnostics only
   let f: F13;                                         // the valid read (the loop ends only with one)
   for (let attempt = 1; ; attempt++) {
-    await open(page);
+    const rest = await open(page);
     await record(page);
     await page.evaluate(() => {
       const w = window as unknown as { __f13: F13; __f13Sends: number[]; __f13Spy?: boolean; __f13RateSpy?: boolean; __hints: string[] };
@@ -342,7 +345,7 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
     await page.mouse.up();
     await sleep(300);                                // the hold's own end (a stall's hint) is in by now
     const r = await page.evaluate(() => (window as unknown as { __f13: F13 }).__f13);
-    tried.push({ ...r, hintsAfter: (await seen(page)).hints, firedAfter: await unhomes() });
+    tried.push({ ...r, rest, hintsAfter: (await seen(page)).hints, firedAfter: await unhomes() });
     if (r.holding === true) { f = r; break; }
     const stalled = (r.hintsAtRead ?? []).includes(STALL_HINT);
     const sends = r.sentAtRead ?? [];
