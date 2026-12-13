@@ -4717,10 +4717,11 @@ class _ToolMetaRead:
         try:
             # off the loop: the store is mtime-cached and lock-guarded (B3)
             lib, fallback = await asyncio.to_thread(load_tool_library_marked)
-            entry = lib.get(str(tool_number))
-            # an entry that is no object is no geometry: a failed read, never
-            # "no entry" booked (the library's own form: load_marked, R654)
-            if entry is not None and not isinstance(entry, dict):
+            # a missing key is no entry; a value that is no object — JSON null
+            # too — is no geometry: a failed read, never "no entry" booked
+            # (the library's own form: load_marked, R654; null: Codex R655)
+            entry = lib.get(str(tool_number), {})
+            if not isinstance(entry, dict):
                 raise TypeError(f"entry is {type(entry).__name__}, not an object")
             if entry:
                 meta = tool_visual_metadata(entry) or None

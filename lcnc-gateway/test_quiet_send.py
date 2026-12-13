@@ -925,12 +925,13 @@ class TheToolMetaRead(unittest.TestCase):
         self.assertEqual(self.read(r, 7, lib, True), (None, False, False))
 
     def test_an_entry_that_is_no_object_is_a_failed_read(self):
-        for entry in ([], ["oal"], "oal", 5):
+        for entry in ([], ["oal"], "oal", 5, None, False):   # None: JSON null (Codex R655)
             r = gateway._ToolMetaRead()
             self.assertEqual(self.read(r, 7, {"7": entry}), (None, False, False), entry)
             self.assertEqual(r.failed_sel, (7, 0, 0), entry)
-        # no entry at all is a read: nothing to show, booked
+        # no entry at all, or an empty one, is a read: nothing to show, booked
         self.assertEqual(self.read(gateway._ToolMetaRead(), 7, {}), (None, True, True))
+        self.assertEqual(self.read(gateway._ToolMetaRead(), 7, {"7": {}}), (None, True, True))
 
     def test_whatever_the_read_raises_is_a_failed_read(self):
         """Fable QF10-01: a deeply nested file's RecursionError or the INI
