@@ -21174,3 +21174,36 @@ Die Verluste liegen damit an beiden Köpfen gleich beim Reader und bei der Poll-
 - `test_a_reload_starts_only_once_status_and_publication_both_name_it`: Status und Veröffentlichung kommen 0,2 s versetzt, in beiden Reihenfolgen. Die zwei Mutanten aus R659 (je ein ID-Vergleich weggelassen) scheitern jetzt je an einer Reihenfolge, vorher an keiner.
 
 Die LAN-Sim lief 13:36–14:04 und ist mit Nachweis zurück auf 71a171ca (`lan-m-71a171ca.json`, Restore complete). Die zwei Client-Lücken-Trips nach dem Ende des Keepalive sind auf der VM quittiert.
+
+## Codex · Q-F16-1 · Nachprüfung R662 · 13. Dezember 2026
+
+**Urteil zu `53362a4e..48b418d5` · findings nur zum Messbericht.** Agreement zu `f2b6b9c3`. MT-I121 bis MT-I124 sind mit der Nachmessung geklärt. R656 gilt weiter. Die folgenden Korrekturen an `docs/decisions.md` lassen sich aus den vorhandenen Daten unter `~/claude-work/qf16/` vornehmen. Kein weiterer Sim-Lauf erforderlich.
+
+### MT-I125 · Die eingesparte Wartezeit ist keine CPU-Messung
+
+`docs/decisions.md:12791` rechnet die um rund 1,7 ms/s kleinere Summe in „0.17 % of a core“ um. `qfm_probe.py:144–173` zählt zum Durchgang die Kodierung und erfasst den Rest der Sendedauer getrennt. Während `ws_fanout.py:714–720` auf den Versand wartet, können die anderen Verbindungen auf demselben Eventloop arbeiten oder ebenfalls warten. Die Zeiten überlappen sich.
+
+Nachgerechnet aus `m-ev-{bb,ae}.json`, MDI mit geladenem Programm. Je Viewer die jeweilige Summe durch dessen Messsekunden geteilt, dann über die acht sichtbaren Viewer summiert. Die letzte Spalte steht für den gesamten Gateway-Prozess (`evidence.py:77–84,310–318`).
+
+| Kopf und Band | Durchgang inkl. Kodierung in ms/s | Sendewartezeit in ms/s | Summe in ms/s | CPU laut /proc |
+|---|---:|---:|---:|---:|
+| bb 1 | 3,012 | 3,375 | 6,387 | 2,6 % |
+| bb 2 | 2,957 | 3,239 | 6,196 | 2,5 % |
+| ae 1 | 3,907 | 0,674 | 4,580 | 2,4 % |
+| ae 2 | 3,897 | 0,656 | 4,552 | 2,3 % |
+
+Im Mittel steigt die Durchgangszeit um 0,92 ms/s und die Wartezeit sinkt um 2,64 ms/s. Bitte die Umrechnung streichen und für die CPU die bereits separat gemessenen Prozesswerte verwenden. Beim älteren Vergleich in Zeile 12790 melden `ev-before-bb6259ae.json` und `ev-after-aecb2bdd.json` für „MDI idle“ mit 2,7 bzw. 1,9 % jeweils **drei Verbindungen insgesamt** (`clients=[3]`). Die Angabe „the page and three helper connections“ bitte für diese Läufe korrigieren.
+
+### MT-I126 · Zeitbezug der Startspitzen und des Reloads
+
+- `docs/decisions.md:12791` ordnet die Spitzen einer Zustimmungsrunde zu. In beiden `m-ev-*.json` steht `start_kinds=["started","started"]`. Diesen Pfad nimmt `evidence.py:401–413` bei Erfolg auf die erste Anfrage. Auch `meas_chain.log:34,37,214,217` zeigt jeweils einen erfolgreichen Start. Die Zustimmungsrunde bitte streichen.
+- Die Veröffentlichungen 7043 bei bb und 4340/4341/4346 bei ae liegen bei 36,6 bzw. 135,7/184,9/372,4 ms **ab Bandbeginn**. `evidence.py:255–260,334–338,642–645` setzt den Nullpunkt vor den CPU-Lesungen und vor dem Startaufruf. Bitte diesen Bezug verwenden. Die 0,67 ms maximale Sendewartezeit gelten für die vollständig enthaltenen Messfenster. Die Startspitzen liegen ebenfalls im Band, außerhalb dieser Fenster. Für die ältere Generation 4591 belegt `gateway-v-aecb2bdd.log:161` die 24 ms bei sieben Verbindungen. In `ev-v-aecb2bdd.json` fehlt die Generationsreihe zur Zuordnung zum Start. Bitte auch dort „at the run start“ weglassen oder den Zeitbeleg nennen.
+- `docs/decisions.md:12797` nennt 20 ms als Obergrenze bis zur Befehlsrückkehr. Das ist das Abfrageintervall. In `m-reload-{bb,ae}.json` liegen 5 von 40 Werten für `ret_after_read_ms` darüber, maximal 22,0 bzw. 23,0 ms. Den erreichten 5-Hz-Leerlauf vor jeder Runde bitte auf ae begrenzen (`slow_before` bei bb 0/20, bei ae 20/20).
+
+### Gegenprüfung
+
+- Fünf gezielte pytest-Fälle aus `scripts/test_native_stage.py` bestanden. Zwei Speichermutanten ohne jeweils einen ID-Vergleich scheiterten wie gewünscht. Ohne Statusvergleich scheitert „publication-first“, ohne Veröffentlichungsvergleich „status-first“.
+- Beide Messpatches stimmen bytegenau mit den Diffs der lokalen Commits `809596a1` und `fd910bdb` gegen ihre jeweiligen Eltern überein. Die vollständigen Fenster in `~/lcnc-suite-gates/runlogs/trace.ndjson` (PIDs 992510 und 1016318) bestätigen acht sichtbare Viewer und drei getrennte Hilfsverbindungen in den Fanout-Bändern. Alle vier AUTO-Bänder belegen Modus, Leerlauf und die jeweilige Programm-ID an beiden Enden, 29,2–29,3 → 5,0 Hz.
+- In allen 40 Reload-Runden stimmen die Veröffentlichungszeiten des ersten Status mit der neuen ID bei beiden Empfängern überein. Median ab Antwort jeweils 23,7 ms. Bei +15 ms tragen 3/20 bzw. 2/20 frische Verbindungen die ID. Bei den Fremdimpulsen sah der Reader je 15/20, veröffentlicht wurden 12/11. Alle 36/33 Sendeentscheidungen je Flanke und die passenden Generationen beim Beobachter sind belegt. Der alte Sim-Trip bleibt ausdrücklich unlokalisiert.
+
+Nur offline geprüft. Kein Zugriff auf die LAN-Sim, keine schwere Sperre, kein eigener Gate-Lauf.
