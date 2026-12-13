@@ -2,8 +2,10 @@
 // ONE height on screen at every zoom, an axes label never stands on its own
 // origin, no two plates overlap — the placement covers every label, not only
 // the pins' (the top view put "G54" on "Program bounds", renders 13.12.) —
-// and an axes label's place is continuous: the table's jitter at C = 180°
-// (two arrow tips level on screen) never moves it (Fable LP-F03).
+// and an axes label's place is continuous: the table's jitter at C = 45°
+// from above (the X and the Y tip level on screen, far over the origin)
+// switches the highest tip and never moves the label (Fable LP-F03, Codex
+// R657 LP-I04: at C = 180° the Z tip always won by 0.06 px — no switch).
 import { test, expect, type Page, type BrowserContext } from "./test";
 import { readFileSync } from "node:fs";
 import { encode } from "@msgpack/msgpack";
@@ -40,6 +42,14 @@ function program() {
 
 const pose = (c: number, y = 0) => [0, y, -100, 0, c];
 
+const settings = (theme: string, layers: Record<string, boolean> = LAYERS) =>
+  ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: SET_UP, display: { theme },
+    viewer: { machineEdges: false, layers } } } });
+const init = () => ctl({ op: "setViewerInit", data: { units: "mm", stl_base_url: "/xyzac-model/", axes: ["X", "Y", "Z", "A", "C"],
+  parts: machine.parts, groups: machine.groups, kinematics: machine.kinematics,
+  workGroup: machine.workGroup, toolGroup: machine.toolGroup,
+  joint_limits: [[-250, 250], [-200, 200], [-400, 0], [-110, 110], [-360, 360]] } });
+
 async function scene(page: Page, context: BrowserContext, c: number) {
   const prog = program();
   await context.route("**/xyzac-model/*.stl", r => r.fulfill({ contentType: "application/octet-stream",
@@ -48,15 +58,12 @@ async function scene(page: Page, context: BrowserContext, c: number) {
   await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body: prog.body }));
   await routeText(context, Array.from({ length: prog.lines + 1 }, (_, i) => i === 0 ? "(labels)" : `G1 X${i}`).join("\n") + "\n");
   await openLayout(page, PROFILES[1]!, VIEWPORTS.find(v => v.name === "desktop")!);
-  await ctl({ op: "setViewerInit", data: { units: "mm", stl_base_url: "/xyzac-model/", axes: ["X", "Y", "Z", "A", "C"],
-    parts: machine.parts, groups: machine.groups, kinematics: machine.kinematics,
-    workGroup: machine.workGroup, toolGroup: machine.toolGroup } });
+  await init();
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready ? window.__viewerDiag.getAppearance?.().parts.length ?? 0 : 0),
     { timeout: 20_000 }).toBe(machine.parts.length);
   await ctl({ op: "status_delta", data: { joint_pos: pose(c), actual_position: pose(c), position: pose(c),
     g5x_index: 1, g5x_offset: Z9, g92_offset: Z9, tool_offset: Z9, rotation_xy: 0, interp_state: 1 } });
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: SET_UP, display: { theme: "light" },
-    viewer: { machineEdges: false, layers: LAYERS } } } });
+  await settings("light");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await ctl({ op: "status_delta", data: { active_file: "/labels.ngc" } });
   await publishFile("/labels.ngc", 4711, null, { active_file: "/labels.ngc" });
@@ -67,10 +74,33 @@ async function scene(page: Page, context: BrowserContext, c: number) {
   }, { timeout: 20_000 }).toBe("laid out");
 }
 
-type Box = { kind: string; text: string; x0: number; y0: number; x1: number; y1: number; origin: { x: number; y: number } | null };
+type Box = { kind: string; text: string; x0: number; y0: number; x1: number; y1: number;
+  origin: { x: number; y: number } | null; tips: number[] | null };
+const draws = (page: Page) => page.evaluate(() => window.__viewerDiag!.getDrawStats!().draws);
+/** The plates as the last DRAW showed them: read only once the last prepared
+ *  pose was drawn (F16 prepares poses it never draws — Fable LP-B06). */
 const boxes = async (page: Page): Promise<Box[]> => {
   await framesDrawn(page, 2);
-  return (await page.evaluate(() => window.__viewerDiag!.getLabelBoxes!()))!;
+  let got: Box[] = [];
+  await expect.poll(async () => {
+    const r = (await page.evaluate(() => window.__viewerDiag!.getLabelBoxes!()))!;
+    got = r.boxes;
+    return r.drawn;
+  }, { message: "the prepared pose is drawn" }).toBe(true);
+  return got;
+};
+/** A view preset tweens the camera: settled once two reads a few frames
+ *  apart give the same plates (Codex R657 LP-I05). */
+const settledBoxes = async (page: Page): Promise<Box[]> => {
+  let last = "", got: Box[] = [];
+  await expect.poll(async () => {
+    got = await boxes(page);
+    const key = JSON.stringify(got.map(b => [b.kind, Math.round(b.x0 * 10), Math.round(b.y0 * 10)]));
+    const same = key === last;
+    last = key;
+    return same;
+  }, { message: "the view stands", intervals: [100, 100, 200, 250] }).toBe(true);
+  return got;
 };
 const overlaps = (bs: Box[]) => {
   const out: string[] = [];
@@ -87,15 +117,18 @@ const onOrigin = (bs: Box[]) => bs.filter(b => b.origin && b.origin.x > b.x0 && 
 test("every 3D label is one plate high at every zoom; no plate overlaps another; G54 never stands on its origin", async ({ page, context }) => {
   test.setTimeout(90_000);
   await scene(page, context, 0);
+  await settings("light", { ...LAYERS, bounds: true });
   for (const view of ["iso", "z+"] as const) {
     await page.evaluate(v => window.__viewerDiag!.setView!(v), view);
     if (view === "z+") await topViewStands(page);
     for (const zoom of [1, 4]) {
       if (zoom !== 1) await page.evaluate(z => window.__viewerDiag!.zoomBy!(z), zoom);
-      const bs = await boxes(page);
+      const bs = await settledBoxes(page);
       const kinds = new Set(bs.map(b => b.kind));
-      for (const k of ["programBounds", "workZero", "toolsetter", "toolChange"])
-        if (zoom === 1) expect(kinds.has(k), `${view}: the ${k} label shows: ${JSON.stringify(bs.map(b => b.text))}`).toBe(true);
+      // every kind this scene shows, at EVERY zoom: a check of the plates
+      // present is no check of a plate missing (Codex R657 LP-I05)
+      for (const k of ["machineBounds", "programBounds", "workZero", "toolsetter", "toolChange"])
+        expect(kinds.has(k), `${view} ×${zoom}: the ${k} label shows: ${JSON.stringify(bs.map(b => b.text))}`).toBe(true);
       for (const b of bs)
         expect(b.y1 - b.y0, `${view} ×${zoom}: "${b.text}" is a plate high`).toBeGreaterThan(LABEL_PLATE.heightPx - 1);
       for (const b of bs)
@@ -110,13 +143,26 @@ test("every 3D label is one plate high at every zoom; no plate overlaps another;
 // The plate as DRAWN: a pixel in its side room (no glyph there) is --panel at
 // --overlay-alpha over the scene behind it, ±2 per channel — the same mix the
 // contrast guard computes (contrast.spec), so the guard holds for the pixels.
-test("the drawn plate is --panel at --overlay-alpha over the scene, in a light and a dark theme", async ({ page, context }) => {
+// The scene behind is read at the SAME pixel with the plates hidden, over the
+// machine model (Codex R657 LP-I06: over the empty ground — near --panel — an
+// opaque plate passed): only pixels where neither the bare ground nor an
+// opaque plate would be within ±2 of the mix count.
+test("the drawn plate is --panel at --overlay-alpha over the model, in a light and a dark theme", async ({ page, context }) => {
   test.setTimeout(90_000);
   await scene(page, context, 0);
   await page.evaluate(() => window.__viewerDiag!.setView!("iso"));
+  const pixels = (png: Buffer, pts: { x: number; y: number }[]) => page.evaluate(async ({ png, pts }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const cv = document.createElement("canvas");
+    cv.width = img.width; cv.height = img.height;
+    const cx = cv.getContext("2d", { willReadFrequently: true })!;
+    cx.drawImage(img, 0, 0);
+    return pts.map(p => Array.from(cx.getImageData(p.x, p.y, 1, 1).data.slice(0, 3)));
+  }, { png: png.toString("base64"), pts });
   for (const theme of ["light", "dark"] as const) {
-    await ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: SET_UP, display: { theme },
-      viewer: { machineEdges: false, layers: LAYERS } } } });
+    await settings(theme, { ...LAYERS, machine: true });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const want = await page.evaluate(() => {
       const css = getComputedStyle(document.documentElement);
@@ -128,36 +174,42 @@ test("the drawn plate is --panel at --overlay-alpha over the scene, in a light a
     // the style reaches the labels with the theme's refresh
     await expect.poll(async () => (await page.evaluate(() => window.__viewerDiag!.getLabels!()))!.labels
       .every(l => l.plate === "#" + want.plate.map(v => v.toString(16).padStart(2, "0")).join(""))).toBe(true);
-    const b = (await boxes(page)).find(x => x.kind === "toolChange")!;
-    expect(b, "the G30 label shows").toBeTruthy();
-    const y = (b.y0 + b.y1) / 2;
-    const shot = await page.screenshot();
-    const [px] = await page.evaluate(async ({ png, pts }) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${png}`;
-      await img.decode();
-      const cv = document.createElement("canvas");
-      cv.width = img.width; cv.height = img.height;
-      const cx = cv.getContext("2d", { willReadFrequently: true })!;
-      cx.drawImage(img, 0, 0);
-      return [pts.map(p => Array.from(cx.getImageData(Math.floor(p.x), Math.floor(p.y), 1, 1).data.slice(0, 3)))];
-    }, { png: shot.toString("base64"), pts: [{ x: b.x0 - 6, y }, { x: b.x1 + 6, y }, { x: b.x0 + 2, y }] });
-    const [left, right, inside] = px!;
-    // a uniform ground on both sides: the scene behind the plate is known
-    expect(left!.map((v, i) => Math.abs(v - right![i]!)).every(d => d <= 2), `${theme}: one ground beside the plate ${JSON.stringify(px)}`).toBe(true);
-    const mix = want.plate.map((p, i) => p * want.alpha + left![i]! * (1 - want.alpha));
-    expect(inside!.map((v, i) => Math.abs(v - mix[i]!)).every(d => d <= 2),
-      `${theme}: the plate's pixel ${JSON.stringify(inside)} is the mix ${JSON.stringify(mix.map(Math.round))}`).toBe(true);
+    const bs = await settledBoxes(page);
+    // each plate's side rooms: 2 px in from its edge (the glyphs start at
+    // padXPx 4), 3 px clear of its top and bottom (the rounded corners)
+    const pts: { x: number; y: number }[] = [];
+    for (const b of bs)
+      for (let y = Math.ceil(b.y0) + 3; y <= Math.floor(b.y1) - 3; y += 2)
+        pts.push({ x: Math.floor(b.x0) + 2, y }, { x: Math.ceil(b.x1) - 3, y });
+    const withPlate = await pixels(await page.screenshot(), pts);
+    let n = await draws(page);
+    await page.evaluate(() => window.__viewerDiag!.setLabelPlatesShown!(false));
+    await expect.poll(() => draws(page), { message: "drawn without the plates" }).toBeGreaterThan(n);
+    await framesDrawn(page, 2);
+    const ground = await pixels(await page.screenshot(), pts);
+    n = await draws(page);
+    await page.evaluate(() => window.__viewerDiag!.setLabelPlatesShown!(true));
+    await expect.poll(() => draws(page), { message: "drawn with the plates again" }).toBeGreaterThan(n);
+    const far = (a: number[], b: number[]) => a.some((v, i) => Math.abs(v - b[i]!) > 2);
+    const probes = pts.map((p, i) => {
+      const mix = want.plate.map((v, c) => v * want.alpha + ground[i]![c]! * (1 - want.alpha));
+      return { p, ground: ground[i]!, drawn: withPlate[i]!, mix };
+    }).filter(q => far(q.ground, q.mix) && far(want.plate, q.mix));
+    console.log(`labels-pixel ${theme}: ${probes.length} of ${pts.length} pixels tell a plate from none and from an opaque one`);
+    expect(probes.length, `${theme}: pixels over the model that tell the blend apart`).toBeGreaterThanOrEqual(4);
+    const bad = probes.filter(q => far(q.drawn, q.mix));
+    expect(bad.map(q => `${JSON.stringify(q.p)} ${JSON.stringify(q.drawn)} ≠ ${JSON.stringify(q.mix.map(Math.round))} over ${JSON.stringify(q.ground)}`),
+      `${theme}: every such pixel is the mix`).toEqual([]);
   }
 });
 
-test("C = 180° from above: G54 and Program bounds start on one spot — a row apart, and the table's jitter never moves them", async ({ page, context }) => {
+test("C = 180° from above: G54 and Program bounds start on one spot — a row apart", async ({ page, context }) => {
   test.setTimeout(90_000);
   await scene(page, context, 180);
   await page.evaluate(() => window.__viewerDiag!.setView!("z+"));
   await topViewStands(page);
   const pick = (bs: Box[], kind: string) => bs.find(b => b.kind === kind);
-  const bs = await boxes(page);
+  const bs = await settledBoxes(page);
   const g54 = pick(bs, "workZero"), prog = pick(bs, "programBounds");
   expect(g54 && prog, `both labels show: ${JSON.stringify(bs)}`).toBeTruthy();
   // the zero's arrows lie level or below it on screen (X left, Y down, Z at the eye):
@@ -166,29 +218,84 @@ test("C = 180° from above: G54 and Program bounds start on one spot — a row a
   expect(Math.abs(g54!.origin!.y - 6 - LABEL_ROW_PX - g54!.y1), `G54 one row over its place: ${JSON.stringify({ g54, prog })}`).toBeLessThan(1.5);
   expect(overlaps([g54!, prog!]), "a row apart").toEqual([]);
   expect(onOrigin([g54!])).toEqual([]);
-  // the table's jitter: two arrow tips swap which one is higher — the label
-  // stays where it is (a maximum of the tips' heights, never which tip). Y
-  // jitters with C (the table rides Y — X moves the head): the origin's own
-  // sub-pixel step is the signal that each status is posed (a sub-pixel pose
-  // is prepared, never drawn — F16 — so the labels' matrices are compared).
-  // A frame drawn for anything else would show the pose prepared here.
-  const clip = { x: Math.round(g54!.x0) + 2, y: Math.round(g54!.y0) + 2,
-    width: Math.round(g54!.x1 - g54!.x0) - 4, height: Math.round(g54!.y1 - g54!.y0) - 4 };
-  const pics = new Set<string>();
-  let moved = 0, lastY = g54!.origin!.y;
+});
+
+// The table's jitter where two arrow tips tie: at C = 45° from above the X
+// and the Y tip stand level, well over the origin; ±0.001° swaps which one is
+// higher. The label stands over the MAXIMUM of the tips' heights, never over
+// a chosen tip — it does not move. A C change always draws (it moves the
+// bounds planes' chain, F16 reason "chain"): the draw counter, and the plates
+// read from that draw, are the signal that each status is shown.
+test("C = 45° from above: the X and the Y tip swap with the table's jitter — the G54 label never moves", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await scene(page, context, 45);
+  await page.evaluate(() => window.__viewerDiag!.setView!("z+"));
+  await topViewStands(page);
+  const g54Of = (bs: Box[]) => bs.find(b => b.kind === "workZero");
+  const first = g54Of(await settledBoxes(page));
+  expect(first?.tips, "the G54 label shows with its tips").toBeTruthy();
+  const [tx, ty, tz] = first!.tips!;
+  expect(Math.abs(tx! - ty!), `X and Y level at C = 45°: ${JSON.stringify(first!.tips)}`).toBeLessThan(0.01);
+  expect(Math.min(tx!, ty!) - Math.abs(tz!), `X and Y well over the origin and the Z tip: ${JSON.stringify(first!.tips)}`).toBeGreaterThan(10);
+  const clip = { x: Math.round(first!.x0) + 2, y: Math.round(first!.y0) + 2,
+    width: Math.round(first!.x1 - first!.x0) - 4, height: Math.round(first!.y1 - first!.y0) - 4 };
+  const pics = new Set<string>(), highest = new Set<number>();
+  let moved = 0;
   for (let k = 0; k < 8; k++) {
-    const d = k % 2 ? 0.001 : -0.001, j = pose(180 + d, d);
+    const d = k % 2 ? 0.001 : -0.001, j = pose(45 + d);
+    const n = await draws(page);
     await ctl({ op: "status_delta", data: { joint_pos: j, actual_position: j, position: j } });
     let now: Box | undefined;
     await expect.poll(async () => {
-      now = pick(await boxes(page), "workZero");
-      return !!now?.origin && now.origin.y !== lastY;
-    }, { message: `jitter ${k} drawn` }).toBe(true);
-    lastY = now!.origin!.y;
-    moved = Math.max(moved, Math.abs(now!.x0 - g54!.x0), Math.abs(now!.y0 - g54!.y0));
+      if (await draws(page) <= n) return "not drawn";
+      now = g54Of(await boxes(page));
+      // C > 45° lifts X over Y (c_platter turns +Z)
+      return now?.tips && (now.tips[0]! > now.tips[1]!) === d > 0 ? "posed" : JSON.stringify(now?.tips);
+    }, { message: `jitter ${k} drawn` }).toBe("posed");
+    highest.add(now!.tips![0]! > now!.tips![1]! ? 0 : 1);
+    moved = Math.max(moved, Math.abs(now!.x0 - first!.x0), Math.abs(now!.y0 - first!.y0));
     pics.add((await page.screenshot({ clip })).toString("base64"));
   }
-  console.log(`labels-c180: moved ${moved.toFixed(3)} px, ${pics.size} picture(s)`);
+  console.log(`labels-c45: moved ${moved.toFixed(4)} px, ${pics.size} picture(s), highest tips ${[...highest]}`);
+  expect([...highest].sort(), "the highest tip switched between X and Y").toEqual([0, 1]);
   expect(moved, "the G54 label never jumps with the jitter").toBeLessThan(1);
   expect(pics.size, "one picture of the label through the jitter").toBe(1);
+});
+
+// Work Zero off: the G54 label goes with its cross — text, plate and row — and
+// stays gone through a rebuild of the scene (Codex R657 LP-I02: the label hung
+// beside the cross and stayed, taking a row).
+test("Work Zero off: the G54 label goes with its cross, also after a rebuild; on again it is back at its place", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await scene(page, context, 0);
+  await page.evaluate(() => window.__viewerDiag!.setView!("iso"));
+  const on = await settledBoxes(page);
+  const g54 = on.find(b => b.kind === "workZero");
+  expect(g54, "G54 shows with Work Zero on").toBeTruthy();
+  const shown = async () => (await page.evaluate(() => window.__viewerDiag!.getLabels!()))!.labels
+    .filter(l => l.kind === "workZero" && l.plateShown).length;
+  await settings("light", { ...LAYERS, workzero: false });
+  await expect.poll(async () => (await settledBoxes(page)).map(b => b.kind).includes("workZero"), { message: "G54 gone" }).toBe(false);
+  const off = await settledBoxes(page);
+  expect(off.length, `only G54 went: ${JSON.stringify(off.map(b => b.text))}`).toBe(on.length - 1);
+  // no label takes its row: each stays, or one G54 had lifted comes back down
+  for (const b of off) {
+    const was = on.find(o => o.kind === b.kind)!;
+    expect(b.y0 - was.y0, `${b.text}: never lifted when G54 goes`).toBeGreaterThan(-1);
+    expect(Math.abs(b.x0 - was.x0), `${b.text}: stays on its anchor`).toBeLessThan(1);
+  }
+  // a rebuild of the scene makes the cross and its label anew
+  await init();
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready ? window.__viewerDiag.getAppearance?.().parts.length ?? 0 : 0),
+    { timeout: 20_000 }).toBe(machine.parts.length);
+  await expect.poll(async () => {
+    const l = await page.evaluate(() => window.__viewerDiag?.getLabels?.());
+    return l && l.laidOut === l.total && l.labels.some(x => /^Program bounds · /.test(x.text)) ? "laid out" : JSON.stringify(l);
+  }, { timeout: 20_000 }).toBe("laid out");
+  expect((await settledBoxes(page)).map(b => b.kind), "G54 stays gone through the rebuild").not.toContain("workZero");
+  await settings("light");
+  await expect.poll(async () => (await settledBoxes(page)).find(b => b.kind === "workZero")?.text ?? null, { message: "G54 back" }).toBe("G54");
+  const back = (await settledBoxes(page)).find(b => b.kind === "workZero")!;
+  expect(Math.abs(back.x0 - g54!.x0) + Math.abs(back.y0 - g54!.y0), "back at its place").toBeLessThan(1);
+  expect(await shown()).toBe(1);
 });

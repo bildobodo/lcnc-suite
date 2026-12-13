@@ -105,6 +105,38 @@ export function axesLabelLift(originY: number, tipYs: readonly number[]): number
   return up;
 }
 
+const _vo = new THREE.Vector3(), _po = new THREE.Vector3(), _vt = new THREE.Vector3(), _pt = new THREE.Vector3();
+const _tipYs: number[] = [];
+/** An axes triad on the canvas (CSS px, y down): its origin and its label's
+ *  lift over it (`axesLabelLift`), from the origin and the three arrow tips
+ *  in WORLD and a camera whose matrices are current. A perspective camera
+ *  clips each arrow at its near plane in VIEW space before the divide
+ *  (Codex R657 LP-I03: a tip behind the eye projected mirrored — 573 px of
+ *  lift, the plate off the canvas); null when the origin itself is not in
+ *  front of the near plane or past the far one. `tipLifts` receives each
+ *  tip's height over the origin (px, up positive — after the clip). Pure
+ *  apart from scratch vectors. */
+export function axesLabelScreen(origin: THREE.Vector3, tips: readonly THREE.Vector3[], camera: THREE.Camera,
+                                w: number, h: number, tipLifts?: number[]): { x: number; y: number; lift: number } | null {
+  const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
+  const lim = persp ? -(camera as THREE.PerspectiveCamera).near * (1 + 1e-6) : Infinity;
+  _vo.copy(origin).applyMatrix4(camera.matrixWorldInverse);
+  if (_vo.z > lim) return null;
+  _po.copy(_vo).applyMatrix4(camera.projectionMatrix);
+  if (_po.z > 1) return null;
+  const oy = (1 - _po.y) / 2 * h;
+  _tipYs.length = 0;
+  for (const tip of tips) {
+    _vt.copy(tip).applyMatrix4(camera.matrixWorldInverse);
+    // the arrow from the origin (in front) to where it crosses the near plane
+    if (_vt.z > lim) _vt.lerpVectors(_vo, _vt, (lim - _vo.z) / (_vt.z - _vo.z));
+    _pt.copy(_vt).applyMatrix4(camera.projectionMatrix);
+    _tipYs.push((1 - _pt.y) / 2 * h);
+  }
+  if (tipLifts) { tipLifts.length = 0; for (const y of _tipYs) tipLifts.push(oy - y); }
+  return { x: (_po.x + 1) / 2 * w, y: oy, lift: axesLabelLift(oy, _tipYs) };
+}
+
 /** Rows for the 3D labels (operator 2026-12-06: two labels over each
  *  other at the tool-change position — the control point under G49 parked
  *  on the stored G30 — were unreadable and flickered; since 2026-12-13

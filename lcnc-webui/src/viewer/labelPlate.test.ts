@@ -4,15 +4,16 @@
 import { describe, it, expect, vi } from "vitest";
 import * as THREE from "three";
 import type { Text } from "troika-three-text";
-import { disposeSceneLabel, fitPlate, LABEL_PLATE, labelKindOf, labelPlateOf, labelWidthPx, makeSceneLabel, plateGeometry,
-  plateRect, styleSceneLabel, type LabelStyle } from "./labelPlate";
+import { disposeSceneLabel, fitPlate, LABEL_PLATE, labelBlock, labelCurrent, labelKindOf, labelPlateOf, labelWidthPx, makeSceneLabel,
+  plateGeometry, plateRect, styleSceneLabel, type LabelStyle } from "./labelPlate";
 import { labelOrder } from "./onTop";
 
 const STYLE: LabelStyle = { text: "#213547", muted: "#525e6a", plate: "#f5f5f5", alpha: 0.92, radius: 3 };
 
-/** troika lays out in its worker; here the layout is set as troika sets it, then its event. */
-function layOut(t: Text, bb: number[] | null) {
-  (t as unknown as { _textRenderInfo: unknown })._textRenderInfo = bb ? { blockBounds: bb } : null;
+/** troika lays out in its worker; here the layout is set as troika sets it —
+ *  the block and the text it was made for — then its event. */
+function layOut(t: Text, bb: number[] | null, text = String(t.text)) {
+  (t as unknown as { _textRenderInfo: unknown })._textRenderInfo = bb ? { blockBounds: bb, parameters: { text } } : null;
   t.dispatchEvent({ type: "synccomplete" } as never);
 }
 const make = (text = "tool setter", o: { muted?: boolean; onLaidOut?: () => void } = {}) =>
@@ -115,6 +116,37 @@ describe("makeSceneLabel", () => {
     expect(labelPlateOf(o)).toBeNull();
     expect(labelKindOf(o)).toBeNull();
     expect(labelWidthPx(null)).toBe(0);
+  });
+});
+
+// Codex R657 LP-I01: troika keeps the previous layout until the next one
+// arrives, and reports a superseded layout complete too.
+describe("labelCurrent: only the layout of the text the label carries now", () => {
+  it("a text change: the old layout is no longer current — no block, no width, no plate — until its own arrives", () => {
+    const t = make("Program bounds · 120 × 80 × 30 mm");
+    layOut(t, [-110, -7, 110, 6]);
+    expect(labelCurrent(t)).toBe(true);
+    t.text = "Program bounds · 35 × 40 × 0 mm";           // the host set the text and asked for a sync
+    expect(labelCurrent(t), "the old layout is still held").toBe(false);
+    expect(labelBlock(t)).toBeNull();
+    expect(labelWidthPx(t)).toBe(0);
+    fitPlate(t);
+    expect(labelPlateOf(t)!.visible).toBe(false);
+    layOut(t, [-80, -7, 80, 6]);
+    expect([labelCurrent(t), labelPlateOf(t)!.visible, labelWidthPx(t)]).toEqual([true, true, 160 + 2 * LABEL_PLATE.padXPx]);
+  });
+  it("A → B → C: B's layout completing after C was asked for is not current; only C's is", () => {
+    const t = make("A");
+    layOut(t, [-5, -7, 5, 6]);
+    t.text = "B";
+    t.text = "C";
+    layOut(t, [-6, -7, 6, 6], "B");                         // B's sync completes late
+    expect([labelCurrent(t), labelPlateOf(t)!.visible, labelWidthPx(t)]).toEqual([false, false, 0]);
+    layOut(t, [-7, -7, 7, 6], "C");
+    expect([labelCurrent(t), labelPlateOf(t)!.visible]).toEqual([true, true]);
+  });
+  it("nothing laid out: not current", () => {
+    expect(labelCurrent(make())).toBe(false);
   });
 });
 

@@ -4,7 +4,7 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { toolChangePlacement, toolsetterPlacement } from "./toolsetterMarker";
-import { axesLabelLift, buildPointMarker, labelRows, LABEL_GAP_X_PX, LABEL_HOLD_PX, LABEL_LIFT_PX, LABEL_ROW_PX, LABEL_UNSTACK_PX, pointMarkerSegments, posePointMarker, POINT_MARKER } from "./pointMarker";
+import { axesLabelLift, axesLabelScreen, buildPointMarker, labelRows, LABEL_GAP_X_PX, LABEL_HOLD_PX, LABEL_LIFT_PX, LABEL_ROW_PX, LABEL_UNSTACK_PX, pointMarkerSegments, posePointMarker, POINT_MARKER } from "./pointMarker";
 import { LABEL_PLATE } from "./labelPlate";
 import { LABEL_RANK, labelOrder } from "./onTop";
 import { toolsetterSetup, TOOLSETTER_FALLBACK } from "../toolsetterSetup";
@@ -163,6 +163,46 @@ describe("the labels' order and rows", () => {
     apart(s, rows);
     const gone = [...s]; gone[1] = null;   // the program unloaded
     expect(labelRows(gone, rows)[3]).toBe(0);
+  });
+  // Codex R657 LP-I03: a tip behind a perspective eye projected mirrored —
+  // the cross at (0, −5, 0) turned 180° about Z, seen from above at 45°,
+  // the eye coming down from 70 to 50 past the Z tip (60): 573 px of lift.
+  it("a perspective eye past an arrow's tip: the arrow is clipped at the near plane — no jump, never off the canvas", () => {
+    const cam = new THREE.PerspectiveCamera(45, 1200 / 800, 0.1, 5000);
+    const o = new THREE.Vector3(0, -5, 0);
+    const tips = [new THREE.Vector3(-60, -5, 0), new THREE.Vector3(0, -65, 0), new THREE.Vector3(0, -5, 60)];   // X, Y turned 180°; Z
+    let last: number | null = null;
+    const ds = [70, 65, 61, 60.2, 60.1 + 1e-9, 60.1, 60.1 - 1e-9, 60, 59.9, 55, 50];
+    for (const d of ds) {
+      cam.position.set(0, 0, d); cam.up.set(0, 1, 0); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+      const lifts: number[] = [];
+      const s = axesLabelScreen(o, tips, cam, 1200, 800, lifts);
+      expect(s, `eye at ${d}: the origin is in front`).not.toBeNull();
+      expect(lifts.every(Number.isFinite), `eye at ${d}: finite tips ${JSON.stringify(lifts)}`).toBe(true);
+      // every arrow runs level or down on screen: the label stands at the origin
+      expect(s!.lift, `eye at ${d}: lift ${s!.lift} (tips ${JSON.stringify(lifts)})`).toBeLessThan(1);
+      if (last !== null) expect(Math.abs(s!.lift - last)).toBeLessThan(1);
+      last = s!.lift;
+    }
+  });
+  it("the origin behind the eye or at the near plane: no place", () => {
+    const cam = new THREE.PerspectiveCamera(45, 1.5, 0.1, 5000);
+    cam.position.set(0, 0, 10); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    const tips = [new THREE.Vector3(1, 0, 20), new THREE.Vector3(0, 1, 20), new THREE.Vector3(0, 0, 21)];
+    expect(axesLabelScreen(new THREE.Vector3(0, 0, 20), tips, cam, 1200, 800)).toBeNull();
+    expect(axesLabelScreen(new THREE.Vector3(0, 0, 9.95), tips, cam, 1200, 800)).toBeNull();
+    expect(axesLabelScreen(new THREE.Vector3(0, 0, 9.8), tips, cam, 1200, 800)).not.toBeNull();
+  });
+  it("a parallel view: the tips' heights over the origin as drawn, the label over the highest", () => {
+    const cam = new THREE.OrthographicCamera(-600, 600, 400, -400, 0.1, 5000);
+    cam.position.set(0, 0, 1000); cam.up.set(0, 1, 0); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    const lifts: number[] = [];
+    const s = axesLabelScreen(new THREE.Vector3(0, 0, 0), [new THREE.Vector3(60, 0, 0), new THREE.Vector3(0, 60, 0), new THREE.Vector3(0, 0, 60)],
+      cam, 1200, 800, lifts);
+    expect(s!.x).toBeCloseTo(600, 9);
+    expect(s!.y).toBeCloseTo(400, 9);
+    expect(lifts.map(v => Math.round(v * 1e6) / 1e6 + 0)).toEqual([0, 60, 0]);
+    expect(s!.lift).toBeCloseTo(60, 9);
   });
   it("an axes label stands over its HIGHEST arrow tip, never under the origin; continuous where two tips tie", () => {
     expect(axesLabelLift(200, [150, 180, 210])).toBe(50);

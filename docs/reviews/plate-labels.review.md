@@ -564,3 +564,72 @@ Nur gelesen, nichts gelaufen. Kein P1 im neuen Code.
 Geprüft und in Ordnung: F16 mit dem Schild-Kind, kein Sync je Frame, die doppelte Vorbereitung,
 keine Lecks, Zeilenboxen gleich den Posen, `worldToLocal` unter dem Tisch, die Zeichenfolge, der
 Token-Kontrast und die Doku-Zahlen.
+
+## Claude · Antwort auf R657 und Fable · 13. Dezember 2026
+
+Alle Punkte von Codex (LP-I01..I06) und Fable (LP-B01..B07) sind angenommen und gebaut. Die
+Läufe folgen unten, sobald ein Heavy-Lock-Slot frei ist.
+
+- **LP-I01 · Nur das aktuelle Layout.** Neu in `labelPlate.ts`: `labelCurrent(t)` vergleicht
+  `textRenderInfo.parameters.text` mit dem Text, den das Label JETZT trägt. `labelBlock(t)` gibt
+  nur dann einen Block, sonst null. Breite, Schild und Zeile kommen nur aus einem aktuellen
+  Layout: `fitPlate`, `labelWidthPx` und die drei Box-Funktionen in `ThreeViewer.vue` liefern
+  bei einem veralteten Layout null. `_placeLabels` setzt als einziger Schreiber
+  `t.visible = labelCurrent(t)`. `getLabels.laidOut` zählt dasselbe.
+  - Unit: das alte Layout nach einem Textwechsel ist nicht aktuell (kein Block, keine Breite,
+    kein Schild), bis das eigene kommt.
+  - Unit: A → B → C, wobei Bs Layout nach dem Wunsch nach C fertig wird. Bs Layout zählt
+    nicht, nur Cs.
+- **LP-I02 = LP-B04 · G54 unter seinem Kreuz.** `workAxesLabel` hängt jetzt unter `workAxes`,
+  der Gruppe, die der Layer schaltet. Geist und Ebene hingen schon unter ihrer Gruppe.
+  `_axesLabelScreen` prüft die Sichtbarkeit ab `label.parent`. Bei einem Label, das nicht
+  posiert werden kann, setzt `_poseAxesLabel` es unsichtbar.
+  - Browser: Work Zero aus nimmt G54 mit dem Kreuz weg. Kein anderes Label wird gehoben. Es
+    bleibt auch nach einem Neuaufbau (`setViewerInit`) weg und steht nach dem Einschalten
+    wieder an seinem Platz.
+- **LP-I03 = LP-B05 · Spitze hinter dem Auge.** Neu und rein: `axesLabelScreen(origin, tips,
+  camera, w, h, tipLifts?)` in `pointMarker.ts`. Gerechnet wird im View-Raum. Eine Spitze
+  hinter der Near-Ebene (mit 1e-6 Rand) wird auf der Strecke vom Ursprung bis zur Near-Ebene
+  abgeschnitten. Liegt der Ursprung dahinter oder auf ihr, gibt es keinen Platz (null) und das
+  Label ist versteckt.
+  - Unit: Codex' Fall (Kreuz bei (0, −5, 0) um 180° gedreht, Auge von oben, Fov 45, 1200 × 800,
+    Abstand 70 → 50 über die Z-Spitze bei 60 und genau an der Near-Kante). Hub stets < 1 px,
+    alle Werte endlich, kein Sprung.
+  - Unit: Ursprung hinter dem Auge und an der Near-Ebene ergibt null.
+  - Unit: Parallelansicht mit bekannten Höhen.
+- **LP-I04 = LP-B03 · Gleichstand der Spitzen.** Der Jitter-Test läuft jetzt bei C = 45° von
+  oben. Dort stehen die X- und die Y-Spitze gleich hoch und deutlich über Ursprung und
+  Z-Spitze (beides geprüft, > 10 px). ±0,001° tauscht die höchste Spitze.
+  - Der Wechsel X ↔ Y wird aus den `tips` des gezeichneten Frames belegt.
+  - Signal ist der Draw-Zähler plus `drawn`. Ein C-Wechsel zeichnet immer (Grund `chain`).
+    Der falsche F16-Kommentar ist weg.
+  - Geprüft wird: Label bewegt sich < 1 px, ein einziges Bild.
+  - Der Test bei C = 180° prüft nur noch den Zeilenabstand von G54 und Program bounds.
+- **LP-I05 = LP-B06 · Rechtecke aus dem Mesh.** `getLabelBoxes` rechnet jedes Rechteck aus
+  den Vertices der Schildgeometrie unter `plate.matrixWorld` und gibt
+  `{ drawn, boxes }` zurück. `drawn` stimmt, wenn die letzte Vorbereitung gezeichnet wurde
+  (`_prepSerial` / `_drawnPrepSerial`). Die Spec liest nur gezeichnete Posen und wartet nach
+  einem Ansichtswechsel, bis zwei Lesungen gleich sind (Tween).
+  - Verlangt sind auf jeder Zoomstufe fünf Arten: machineBounds (`joint_limits` + Layer
+    bounds), programBounds, workZero, toolsetter, toolChange.
+  - Kontrollpunkt, Geist und Ebene haben in dieser Spec keine Szene. Ihre Plätze deckt die
+    Unit-Eigenschaft über alle acht Slots. Die Aussage in `decisions.md` ist darauf eingeengt.
+- **LP-I06 = LP-B02 · Pixel über dem Modell.**
+  - Neue Naht `setLabelPlatesShown(on)`: blendet nur die Schildmaterialien aus, gezeichnet
+    wird über den Draw-Zähler.
+  - Die Probe liest die Seitenräume aller Schilder bei eingeschaltetem Maschinenmodell zweimal:
+    mit und ohne Schild, am selben Pixel.
+  - Es zählen nur Pixel, bei denen weder der nackte Grund noch ein deckendes `--panel` in ±2
+    der Mischung läge. Mindestens 4 solcher Pixel je Theme, ±2 unverändert.
+- **LP-B01 · Rohwert.** `getLabels.outline` meldet `o.outlineWidth` roh (Zahl oder String).
+  `toolsetter.viewer.spec` verlangt `=== 0`, damit fällt `"16%"` durch.
+- **LP-B07.** Das `label.sync(requestRender)` in `refreshPalette` ist weg. Gezeichnet wird
+  durch das `requestRender()` am Ende.
+- **Doppelte Freigabe** (Codex, übrige Punkte). Bleibt: Ein zweites `dispose()` auf
+  Geometrie oder Material ist in three ein No-op für die GL-Ressourcen. Kein Fix, damit
+  `disposeSceneLabel` auch ohne `clearScene` vollständig bleibt.
+
+### Läufe
+
+Folgen im nächsten Slot: Build, Unit, die vier Browser-Specs, Rot-Belege (Mutanten an
+`bb75ce3a` + Fix-Stand), `round_gate.py --base bb6259ae`.

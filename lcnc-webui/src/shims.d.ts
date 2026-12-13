@@ -105,10 +105,13 @@ interface ViewerDiag {
   getCollisionActivity?: () => { starts: number; busy: boolean; resumable: boolean; result: boolean; progress: number };
   getCollisionRange?: () => { fromCum: number; fromLine: number; empty?: true; boundary: number } | null;
   /** Every troika label, how many laid out, and every 3D label as drawn (viewer/labelPlate.ts): its text colour, outline width, plate colour and alpha. */
-  getLabels?: () => { total: number; laidOut: number; labels: { text: string; kind: string; color: string; outline: number; plate: string | null;
+  getLabels?: () => { total: number; laidOut: number; labels: { text: string; kind: string; color: string; outline: number | string; plate: string | null;
     alpha: number | null; plateShown: boolean; depthTest: boolean | null }[] };
-  /** Every shown label's plate on the page (CSS px), from the last drawn frame; an axes label's triad origin. */
-  getLabelBoxes?: () => { kind: string; text: string; x0: number; y0: number; x1: number; y1: number; origin: { x: number; y: number } | null }[];
+  /** Every shown label's plate on the page (CSS px) from its mesh's vertices, the last PREPARED pose (`drawn`: that pose was drawn); an axes label's triad origin and its tips' heights over it. */
+  getLabelBoxes?: () => { drawn: boolean; boxes: { kind: string; text: string; x0: number; y0: number; x1: number; y1: number;
+    origin: { x: number; y: number } | null; tips: number[] | null }[] };
+  /** Hide / show every 3D label's plate (the text stays) — the pixel probe's ground. */
+  setLabelPlatesShown?: (on: boolean) => void;
   // Viewer contrast plan (R1/R2): each role's drawn material kind (the form
   // cue), width and opacity; the longest visible segment of a role on screen.
   getRoleMaterials?: () => { role: string; kind: string; widthPx: number | null; dashed: boolean; opacity: number; transparent: boolean }[];

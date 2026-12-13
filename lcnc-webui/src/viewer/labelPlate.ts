@@ -75,9 +75,25 @@ export function labelKindOf(t: THREE.Object3D): LabelKind | null {
   return (t.userData.sceneLabel as SceneLabelData | undefined)?.kind ?? null;
 }
 
-/** The laid-out text's block in local px, or null before the first layout. */
+type RenderInfo = { blockBounds?: number[]; parameters?: { text?: unknown } } | null | undefined;
+const _info = (t: Text): RenderInfo => (t as unknown as { textRenderInfo?: RenderInfo }).textRenderInfo;
+
+/** The layout troika holds is the one of the text the label carries NOW
+ *  (Codex R657 LP-I01): troika keeps the previous glyphs and block until
+ *  a new layout arrives — a program's size changed to "35 × 40 × 0 mm"
+ *  while the drawn label still read "120 × 80 × 30 mm" at the new box —
+ *  and reports a superseded layout complete too (A → B → C: B's layout
+ *  lands after C was asked for). Until it is current a label is hidden, has
+ *  no plate, no width and no place. */
+export function labelCurrent(t: Text): boolean {
+  const info = _info(t);
+  return !!info && info.parameters?.text === String(t.text ?? "");
+}
+
+/** The CURRENT laid-out text's block in local px; null before the layout
+ *  of the text the label carries now. */
 export function labelBlock(t: Text): number[] | null {
-  return (t as unknown as { textRenderInfo?: { blockBounds?: number[] } }).textRenderInfo?.blockBounds ?? null;
+  return labelCurrent(t) ? _info(t)?.blockBounds ?? null : null;
 }
 
 /** The plate's width on screen (CSS px), 0 before the layout. */
@@ -87,7 +103,9 @@ export function labelWidthPx(t: Text | null | undefined): number {
 }
 
 /** Refit the plate to the laid-out text: a new geometry (the old one freed),
- *  hidden while nothing is laid out or the text is empty. */
+ *  hidden while the layout is not the current text's or the text is empty.
+ *  The text's own visibility is the host's (one writer: the frame's label
+ *  placement sets it from `labelCurrent`). */
 export function fitPlate(t: Text): void {
   const d = _data(t);
   if (!d) return;
