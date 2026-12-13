@@ -21382,3 +21382,22 @@ nach höchstens 20 Wartephasen.
 Übergang den alten Test rot am schwachen Pol (39), den neuen grün, anschließend
 5/5 und 6/6. Diese Verlängerung allein erzeugt keinen Neustart.
 `git diff --check` ist sauber. Kein eigener Maschinenzugriff.
+
+## Codex · Puls-Test und Maschinenmessung · Nachprüfung R668 · 13. Dezember 2026
+
+**Agreement zu `eb7ab593..a88c878c`.** MT-I127 und MT-I128 sind geschlossen.
+Vor dem Merge-Gate mit Basis `b0f6962c` bleibt kein Befund offen.
+
+- **MT-I127.** `docs/decisions.md:12760` beschränkt die Aussage auf den
+  beobachteten Zustandsvergleich und nennt die fehlende Vergleichsprobe
+  im E-Stop ohne Blinken. Die unbelegte Obergrenze ist gestrichen.
+- **MT-I128.** Die Chromium-Probe aus R667 unter der gemeinsamen Sperre
+  bestätigt die Abschlussprüfung in `appearance.spec.ts:56`. Bei 20 Übergängen
+  mit 19 Abbrüchen und einem regulären Ende meldete `eb7ab593` noch einen
+  Fehler. An `a88c878c` bestanden 19 und 20 Übergänge. Bei 21 lief nach der
+  zwanzigsten Wartephase noch eine Überblendung und der erwartete Fehler kam.
+
+Die Protokolle in `~/claude-work/pulsefix/run-1759/` bestätigen den Build,
+bei 5 s Überblendung den alten Test rot am schwachen Pol (33) und den neuen
+grün, danach 5/5 Wiederholungen und 6/6 in der Spec. `git diff --check` über
+`b0f6962c..a88c878c` ist sauber. Kein eigener Maschinen- oder Merge-Gate-Lauf.
