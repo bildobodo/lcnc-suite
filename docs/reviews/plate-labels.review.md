@@ -631,5 +631,24 @@ Läufe folgen unten, sobald ein Heavy-Lock-Slot frei ist.
 
 ### Läufe
 
-Folgen im nächsten Slot: Build, Unit, die vier Browser-Specs, Rot-Belege (Mutanten an
-`bb75ce3a` + Fix-Stand), `round_gate.py --base bb6259ae`.
+Am Head `b689b819` (Fix `14371708`, darauf die Spec-Korrekturen):
+
+- Build grün. Unit: 170 von 170 grün (labelPlate, toolsetterMarker, toolpathController,
+  fatPaths, themeTokens, tsconfigCoverage).
+- Browser (labels, toolsetter, scenes, contrast; 3 Worker): 56 grün, 3 rot, alle drei in
+  meiner neuen Spec. Behoben und `labels.viewer` neu gelaufen: 5 von 5 grün.
+  - Pixel-Probe: Das Program-bounds-Label stand hinter dem Modell. Es ist standardmäßig
+    nicht „On top“ und wird darum verdeckt, Schild und Text. Für die Probe stehen jetzt alle
+    Label-Layer auf „On top“.
+  - C = 45°: Das Kreuz ist über der ganzen Maschine nur ~4,6 px lang. Die 10-px-Schwelle
+    ist ersetzt durch: X und Y > 3 px und > 100 × Z-Spitze.
+  - Work Zero: Nach dem Neuaufbau heißt das Label „G54 · machine“, und die Ansicht ist
+    neu eingepasst (der Ursprung liegt 3 px anders). Geprüft wird jetzt der eigene Platz:
+    mittig über dem Ursprung und gleich hoch über der höchsten Spitze wie vorher.
+- Messwerte:
+  - `labels-pixel`: hell 21 von 48, dunkel 14 von 48 Pixeln unterscheiden ein Schild von
+    keinem und von einem deckenden. Alle sind die Mischung ±2.
+  - `labels-c45`: 0,0001 px Bewegung, 1 Bild, die höchste Spitze wechselt X ↔ Y.
+  - `plate-contrast` unverändert: hell 5,09, dunkel 5,37, HC-hell 8,23, HC-dunkel 8,72.
+  - `labels-flicker`: 1 Bild, Zeilen [0, 1].
+- Rot-Belege und `round_gate.py --base bb6259ae` folgen im nächsten Slot.
