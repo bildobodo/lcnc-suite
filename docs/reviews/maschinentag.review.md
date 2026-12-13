@@ -20837,3 +20837,36 @@ Jede diskrete Änderung und jede Positionsänderung über `POS_TOL` erreicht den
 - Ein Bauschritt (beide). Das Zulassungspaket aus R647–R649 bleibt getrennt.
 
 Keine neuen Fragen an den Bediener.
+
+## Codex · Q-F16-1 Leerlauf-Abfrage · Planreview R651 · 13. Dezember 2026
+
+**Urteil zu v3.1 an `bbf222a6` · findings.** Die Stelle für den Filter passt. MT650-01 ist im Plan geschlossen. Auch die Trennung von Ereignissen, Buchungen und Zustand sowie der Vergleich je Verbindung tragen. **Ein Bauschritt genügt.** Bitte vor dem Bau die Versionsbuchung in B2/B4/C und den Abnahmenachweis in D/E3 präzisieren.
+
+[Offline-Proben und Wiederholungsanleitung](maschinentag.r651.codex-probes.md) · [Ergebnisse](maschinentag.r651.codex-evidence.json). Codebasis `bb6259ae`, Client-Schleife mit abgefangenen Sendungen und vorgegebenen Zeitpunkten. Die beiden Eingriffe zum Überspringen und zur Versionsbindung sind Modelle. Kein Live-Lauf.
+
+### MT651-01 · B2/B4/C · Ein Tabellenhinweis kann die noch offene Metadatenlieferung erledigen
+
+`_last_tool_table_version` hat zwei Aufgaben. Beim Bildaufbau entscheidet sie über `tool_meta` (`gateway.py:18286–18287,18354–18370`). Beim späteren Tabellenhinweis wird sie auf die **dann** aktuelle Version gesetzt (18577–18584). Dazwischen kann auch ein Durchlauf ohne Statusversand etwa bei `macros_changed` warten (18484–18486). Der gemeinsame Merker `_tool_meta_dirty` wird vom ersten lesenden Client gelöscht.
+
+In der Sonde hat A für Werkzeug 7 den Wert 6. Bei 2108 ms überspringt A einen ruhigen Status. Während A den Makrohinweis sendet, aktualisiert `_save_refreshed_metadata` die Bibliothek auf Wert 8 und Version 1 (16497–16506). B holt die neuen Metadaten und löscht den Merker. A sendet anschließend den Tabellenhinweis für Version 1. Damit ist beim nächsten Aufbau auch der Versionsvergleich gleich. Obwohl A ab 2142 ms **jeden** Status sendet, kommt Wert 8 bei A nie an. Die Seite trägt für dieselbe Werkzeugnummer den alten Wert weiter (`ws/statusStore.ts:680–683`). Der Tabellenhinweis hat einen eigenen Empfänger (`ws/bulkData.ts:1193`).
+
+Das Rennen besteht bereits in der Basis. Es widerspricht der neuen B2-Zusage, dass erst ein qualifiziertes Bild die Pflicht beendet. **Den Stand des Tabellenhinweises und den Stand der im Status berücksichtigten Metadaten je Client trennen** oder für beide nur die beim Aufbau ausgewählte Version verwenden. In der Kontrolle `bound` erhält A bei 2142 ms Wert 8 samt Hinweis 1. Beim zweiten Ansatz auch einen weiteren Versionswechsel während des Bibliothekslesens prüfen. Eine später hinzugekommene Version muss offen bleiben.
+
+### MT651-02 · D/E3 · Erfassung und Weitergabe getrennt abnehmen
+
+Der 20-ms-Sim-Trip ist ein Puls auf `probe-in` (`gateway.py:11507–11533`). Der HAL-Reader tastet `motion.probe-input` mit nominell 30 Hz ab (`hal_reader.py:47,66,245–262,381–390`). Der Status übernimmt den gelesenen Pegel (`status_runtime.py:1407`). Bei Abtastung um 0 und 33,33 ms ergibt ein Puls von 5 bis 25 ms **kein einziges TRUE**, einer von 25 bis 45 ms eines. Das war in v2.1 bereits als Grenze benannt. Auch eine vorhandene Veröffentlichung kann vor der Auswahl durch einen beschäftigten Client durch die nächste ersetzt sein (`gateway.py:2672–2681,18166–18176,18209–18229`).
+
+Als harte Zusage empfehle ich für jeden sichtbaren, sendebereiten Client, dass eine von ihm ausgewählte Änderung nach B3–B6 **im selben Durchlauf** zum Versand kommt. Für E3 einen genau einen Takt langen `probe_input`-Wechsel gezielt in die Publikationen einspeisen und beide Flanken bis zum Empfänger prüfen. Im Live-Lauf Impuls, erste passende Veröffentlichung, gewählte Generation und Empfang getrennt belegen. Ein nicht erfasster Puls bleibt als solcher ausgewiesen und liefert keinen positiven Versandnachweis. 33 ms sind die nominelle Pollperiode. Readerphase, Pollphase und Transport können sich addieren.
+
+### B5/B6 · Vergleich und Maße
+
+- Im gebauten Umschlag finde ich keinen weiteren fachlichen Schlüssel, der pauschal ausgenommen werden sollte. Bei `trip_basis` nur die fünf genannten flüchtigen Schlüssel herausnehmen. Heute gibt es keinen eigenen Fehlerschlüssel. Eine ausgefallene Lesung zeigt sich etwa an `latched=None` (`gateway_util.py:251–257`). Neue Schlüssel bleiben so diskret. Den Vergleichsstand vor Änderungen am Drahtbild festhalten. `client.probe_results` wird am selben Dictionary aktualisiert (18276–18278, 18332), B3 bleibt deshalb notwendig.
+- Bei allen Drahtformaten das vollständige `pub.status_dict` mit dem letzten gesendeten Vollstand vergleichen. Bei Msgpack ohne Delta steht in `status_msg.data` bereits `Raw` einschließlich Uhr (18288–18299), bei Delta nach 18385 nur die Differenz. Die Vergleichsbasis wird auch bei abgeschaltetem Delta gebraucht.
+- Die beiden linearen Zahlen sind als vorläufige Schwellen vertretbar. Die Begründung „halber Anzeigeschritt“ stimmt im HUD nur für mm. `fmtCoord` zeigt linear auch in Zoll drei Stellen und rotatorisch zwei (`format.ts:11–16`, `ThreeViewer.vue:6725–6726`). 0,00005 in entsprechen 1,27 µm. Die Einheit an die Maschine binden. Winkel in gemischten Vektoren bei unklarer Zuordnung diskret lassen. `machine_pos` kann vom Encoder kommen, während `rotary_abc` aus der kanonischen Position stammt (`status_runtime.py:1107–1137`).
+- Für `eoffset_z` gelten **zwei Bezüge**. Bei Referenz 0 liegen +0,49 und −0,49 µm beide innerhalb P1. War der erste Wert zuletzt gesendet, muss B6 wegen 0,98 µm Unterschied senden. Auf Zollmaschinen sind 0,5 µm rund 0,000019685 in. Diesen Gegenfall und den Gültigkeitswechsel testen.
+
+### B7/B8 und C · Hinweise für den Bau
+
+- Das Raster trägt. In 30 s ergeben sich bei 34 ms Takt 150 Intervalle mit 170 oder 204 ms, mit dem getesteten Zittern 171–207 ms. Ein später Poll bei 395 ms erlaubt einen weiteren Versand bei 429 ms. Eine kurze Folge ist also möglich. Für den Nachlauf zählt der auslösende Wechsel je Client. Ein reiner Nachlauftakt, das periodische Vollbild und die bloße Rückkehr zum leeren Ereignisblock starten keine neuen zwei Sekunden. Den Modusfilter aus Punkt 6 ausdrücklich in A aufnehmen. `poll_is_active` prüft E-Stop selbst nicht und liefert bei sonst ruhigem MDI/AUTO auch mit gesetztem E-Stop wahr (`status_runtime.py:974–995`).
+- Deltabasis, Vergleichsstand, Vollbildzähler und erfüllte Sendepflichten nach erfolgreicher Sendung fortschreiben. Für `done/skipped` gilt die ausgewählte Generation. Keine Bytes, Kodierzeit oder Versandzeit für einen ausgelassenen Status buchen.
+- **Heartbeat beim Sendeantritt entnehmen.** Bei einem Skip beide Felder stehen lassen. Beim Senden das Paar wie heute vor dem ersten `await` übernehmen und leeren (18395–18441). Andernfalls nur das noch identische Paar löschen. Die Sonde liefert Nummer 11 bei 2142 ms und die währenddessen eingetroffene 12 bei 2176 ms. Der Mutant `late_clear` verliert Nummer 12. Bei mehreren Eingängen vor einem Sendetermin gilt heute der jüngste Eingang (18864–18875). Bei 1 Hz und 35-ms-Polls passen bereits zwei reguläre Heartbeats bei 5 und 1005 ms vor den Versand bei 1015 ms. C sollte das benennen. Die sofortige `pong`-Antwort und die Timeout-Prüfung bleiben davon unabhängig.
