@@ -1048,7 +1048,10 @@ class StatusRuntime:
         machine. A None key field or a stale reader means we don't actually know the
         machine is idle, so we must keep polling fast, never coast at the idle rate on
         uncertainty. (The old per-field `is not None and …` guards made an unknown field
-        contribute nothing, so a fully-unknown status read as idle.)"""
+        contribute nothing, so a fully-unknown status read as idle.) A joint homing is
+        active too (it moves without a trajectory velocity). MDI/AUTO stay at the full
+        rate — the handlers decide from the published image; there the quiet send
+        (`quiet_reason`, Q-F16-1) thins the frames to the browsers instead."""
         if st is None or reader_stale:
             return True
         if (st.interp_state is None or st.task_mode is None

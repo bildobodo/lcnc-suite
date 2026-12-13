@@ -2783,9 +2783,12 @@ async def _status_poller():
         elapsed = time.monotonic() - _cycle_start
 
         # Experiment 4: adaptive poll rate — poll at IDLE_POLL_HZ when the
-        # machine is idle (interp idle, not moving, no motion mode); full
+        # machine is idle (interp idle, MANUAL, not moving, no homing); full
         # POLL_HZ otherwise. Instant wake-up on idle→active transition keeps
         # first-motion latency at most one poll cycle, not one idle cycle.
+        # MDI/AUTO at rest keeps POLL_HZ — the handlers decide from a fresh
+        # image — and thins the SENDS instead (the quiet send, Q-F16-1 v3:
+        # `pub.p1_quiet` / `hold_over`, decided above, applied per connection).
         if _ADAPTIVE_POLL_ENABLED:
             _is_active = _poll_is_active(_shared_status, _reader_is_stale())
             if _is_active and not _was_active:
