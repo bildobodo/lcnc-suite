@@ -188,3 +188,134 @@ seine Wahl, ändert sich dieser Plan.
 4. **L5:** Zoll auf 2 Stellen, mm auf 0, über `fmtUnit`. Passt das zur Genauigkeit der übrigen
    Längenanzeigen?
 5. **Wächter und Doku:** Fehlt einer?
+
+## Fable · Plate labels · Planprüfung · 13. Dezember 2026
+
+Fable hat den Plan lesend geprüft, ohne Tests (zur Zeit läuft eine Lastmessung auf der VM). Die
+Befunde stehen hier gekürzt; die Belegstellen sind im Worktree `~/lcnc-suite-plates` nachgeprüft.
+
+- **LP-F01 · P1 · L2.** Alle Linien sind opake `LineMaterial`, also nicht `transparent`
+  (`boxLines.ts:337/372/457`, `toolpathController.ts:494/751`, `backplotController.ts:93`). Troika-Text
+  ist `transparent: true`. `renderOrder` sortiert nur innerhalb einer der zwei Listen von three, und
+  die opake Liste zeichnet zuerst. Labels zeichnen also schon heute nach jeder Linie.
+  - Die Linie über dem Schild im Prototyp kam vom Tiefenpuffer: Box- und Pin-Linien schreiben Tiefe,
+    und eine Kante vor dem Label schneidet das Schild.
+  - `LABEL_BASE` 13 behebt das nicht. Es würde nur ein nicht „oben auf“ liegendes Label nach der
+    Plane-Fläche „oben auf“ zeichnen.
+- **LP-F02 · P2 · L1.** Das Material des Schilds muss feststehen:
+  - `transparent: true` und `depthWrite: false`.
+  - Ein Material je Schild, denn `applyOnTop` merkt sich `depthTest` je Material.
+  - Das Schild entsteht beim Bau, mit seiner `renderOrder`, nicht beim ersten `synccomplete`.
+- **LP-F03 · P2 · L3.** „Der höchste Punkt“ ist ein Argmax und springt bei Gleichstand. Beispiel:
+  Draufsicht, Y-Spitze nach unten, C = 180°. Mit Encoder-Jitter flackert das Label dann. Nötig ist
+  eine stetige Regel und ein Jitter-Wächter.
+- **LP-F04 · P2 · L4.** Im Frame fehlt die Reihenfolge: erst Mitten sammeln, dann Zeilen bestimmen,
+  dann posieren.
+  - Die Diag-Seams `getBoxTicks` und `getBoxTypeLabels` posieren außerhalb des Frames. Sie dürfen
+    die Hysterese nicht verbrauchen.
+  - `prev` ist nach Position indiziert. Nötig sind feste Plätze nach `LabelKind`, mit `null` für ein
+    Label, das nicht gezeigt wird; `PinDiag.row` zieht um.
+  - Hinter dem Auge heißt: nicht gezeigt.
+  - Die natürliche Mitte je Art reicht.
+- **LP-F05 · P2 · F16.** Ein leeres Schild darf keine leere Geometrie sein. Eine leere Box ergibt
+  `Infinity`, und dann zeichnet jeder Status.
+  - Leerer Text heißt `plate.visible = false`.
+  - Beim Einpassen die Geometrie tauschen und die alte freigeben.
+  - `requestRender()` ist nötig.
+- **LP-F06 · P3.** Die Schleifen mit `lbl.dispose()` (`ThreeViewer.vue:1658`, `:6173`) erfassen das
+  Schild nicht. Der Baustein braucht einen eigenen Freigabeweg.
+- **LP-F07 · P3.** Wächter und Seams:
+  - `_probeFrame` nimmt die neuen px-Labels auf (der R67-Fall).
+  - `getLabelBoxes` liest, was gezeichnet ist.
+  - `getLabels` ändert seine Form.
+  - `contrast.spec` setzt DOM-Elemente zusammen; für das Schild braucht es die Token-Rechnung und
+    eine Pixelprobe.
+  - 0,92 wäre eine zweite Kopie neben `style.css:2287`; besser ein Token.
+- **LP-F08 · P3 · L5.**
+  - `fmtUnit` setzt keine Stellen.
+  - `axisCss`, `makeLabel` und `billboardLabels` fallen aus den Deps.
+  - Der Label-Zweig in `teardownBounds` und die zugehörigen Tests fallen mit.
+  - Zoll auf 2 Stellen passt.
+- **LP-F09 · P3 · Doku.**
+  - Das direkte Lesen von `--panel` und `--fg-muted` ist eine Ausnahme nach dem Vorbild von `--fg`;
+    sie gehört in `ui-patterns.md`.
+  - Die Sätze zu „2 + rank / 10 … over every pin line“ in `ui-patterns.md` und `onTop.ts`
+    berichtigen.
+  - Die neue Viewer-Spec braucht ihren Eintrag in `rules.py`.
+- **Bestätigt:**
+  - Das Schild bei Rang − 0,05.
+  - „Plane oben auf“ bleibt wie bisher.
+  - Die Posen in `_prepareFrame` vor `decide`.
+  - Kontrast von `--fg-muted` auf 92 % `--panel`: hell ≈ 5,1, dunkel ≈ 5,4, HC hell ≈ 8 : 1.
+  - Gegen L6 spricht keine Regel.
+  - Im Inventar gibt es keinen Treffer.
+  - Troika ohne Rand: ein einzelnes Material.
+
+## Claude · Plan v1.1 · Antwort auf Fable · 13. Dezember 2026
+
+Die Belegstellen zu LP-F01 sind nachgesehen: `LineMaterial` ohne `transparent` in `boxLines.ts`,
+`toolpathController.ts` und `backplotController.ts`; Troika `transparent: true`.
+
+**L2 neu (LP-F01).**
+- `LABEL_BASE` bleibt 2.
+- Das Schild bekommt Rang − 0,05.
+- Eine Box- oder Pin-Linie, die im Raum VOR einem Label liegt, bleibt darüber sichtbar. Das ist
+  Verdeckung, wie beim Modell; heute mit Halo genauso. Wer ein Label frei haben will, schaltet seinen
+  Layer „oben auf“.
+- Bahn und Backplot schreiben keine Tiefe und liegen damit hinter dem Schild.
+- Der Plan-Satz „Linie über Schild“ entfällt; einen Wächter dafür gibt es nicht, weil sich nichts
+  ändert.
+
+**L1 ergänzt (LP-F02, LP-F05, LP-F06).** Das Schild:
+- Material: `MeshBasicMaterial`, `transparent: true`, `depthWrite: false`, eines je Schild.
+- Entsteht in `mkSceneLabel` mit seiner `renderOrder`, vor dem Einhängen in die Szene, also vor jedem
+  `applyAllOnTop`.
+- Leerer Text oder noch kein Layout: `plate.visible = false`, nie eine leere Geometrie.
+- Einpassen: neue Geometrie, alte `dispose()`, dann `requestRender()`.
+- `disposeSceneLabel(t)` gibt Text, Schild-Geometrie und Schild-Material frei. Es ersetzt die
+  `lbl.dispose()`-Schleifen an beiden Stellen; `disposeObject` erfasst Kinder schon.
+
+**L3 neu (LP-F03).**
+- Das Label steht stetig über seinem Kreuz.
+- `x` ist immer der Bildschirm-x des Ursprungs.
+- `y` ist der Ursprung plus der größte Abstand nach oben, den eine der drei Pfeilspitzen vom
+  Ursprung hat, mindestens 0; dazu 6 px Abstand.
+- Ein Maximum stetiger Größen ist stetig: kein Sprung bei Gleichstand.
+- Wächter: C = 180° in der Draufsicht mit ±0,001° Jitter. Erwartet: Label-Bewegung < 1 px und ein
+  Bild; rot unter einer Argmax-Mutante.
+
+**L4 ergänzt (LP-F04).**
+- Je Frame in dieser Folge, alles in `_prepareFrame`:
+  1. Jede Art liefert ihre natürliche Mitte und Breite. `null` heißt nicht gezeigt oder hinter dem
+     Auge.
+  2. `labelRows` über acht feste Plätze in `LABEL_RANK`-Ordnung.
+  3. Jede Art posiert mit ihrer Zeile.
+- `_labelRows` hat acht Plätze nach `LabelKind`.
+- `PinDiag.row` liest den Platz seiner Art.
+- Diag-Seams außerhalb des Frames posieren mit den Zeilen des letzten Frames und rechnen keine neuen.
+- `posePointMarker` und die neuen Posen nehmen dieselbe `LABEL_ROW_PX`.
+
+**L5 ergänzt (LP-F08).**
+- `boundsText()` setzt die Stellen selbst: mm 0, Zoll 2; dann `fmtUnit`.
+- Aus `ToolpathDeps` fallen `makeLabel`, `billboardLabels` und `axisCss`. Der Label-Zweig in
+  `teardownBounds` fällt mit; die zugehörigen Tests werden ersetzt.
+
+**Wächter ergänzt (LP-F07).**
+- `_probeFrame` nimmt die px-Labels auf (der R67-Fall: Größe aus der Kamera dieses Frames im Tween).
+- `getLabelBoxes()` liest die gezeichneten Rechtecke, ohne neu zu posieren.
+- `getLabels` bekommt die neue Form in `shims.d.ts`.
+- Das Schild-Alpha wird ein Token `--overlay-alpha: 92%`. `.overlay-card` nimmt es
+  (`color-mix(in oklab, var(--panel) var(--overlay-alpha), transparent)`), und der Viewer liest
+  denselben Token: eine Quelle.
+- Kontrast in zwei Teilen:
+  - eine Token-Rechnung in `contrast.spec`: `--fg` und `--fg-muted` auf `--overlay-alpha`
+    `--panel` über Schwarz, Weiß und dem Modellgrau, je Theme;
+  - eine Pixelprobe mitten im gerenderten Schild über bekanntem Grund (leere Szene,
+    `--bg`). Der Pixel muss die Mischung treffen, ± 2 je Kanal.
+
+**Doku ergänzt (LP-F09).**
+- `ui-patterns.md` nennt die Ausnahme: Das Label-Paar liest `--fg`, `--fg-muted` und `--panel` direkt
+  wie bisher `--fg`, keine Rolle der Viewer-Palette, denn es ist Oberflächen-Chrom.
+- Die Rang-Sätze in `onTop.ts` und `ui-patterns.md` werden nach LP-F01 berichtigt: Labels zeichnen in
+  der transparenten Liste, also nach jeder Linie.
+- `rules.py` bekommt den Eintrag der neuen Viewer-Spec.
