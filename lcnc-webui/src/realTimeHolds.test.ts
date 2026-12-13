@@ -9,6 +9,7 @@
 // press no hold button are listed with what they press, per file.
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
+import ts from "typescript";
 import { HOLD_STALL_MS } from "./holdGesture";
 
 const DIR = new URL("../e2e/", import.meta.url);
@@ -58,52 +59,108 @@ function realTimeHolds(file: string, text: string): string[] {
   return out;
 }
 
-/** A line without its `//` comment (a URL's `://` stays). */
-const code = (l: string) => l.replace(/(^|\s)\/\/.*$/, "$1");
+/** A call whose result is waited for: awaited, returned, or an arrow's
+ *  concise body (a helper hands it to an awaiting caller). */
+function awaited(n: ts.Node): boolean {
+  const p = n.parent;
+  return ts.isAwaitExpression(p) || ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === n);
+}
+
+const calleeName = (c: ts.CallExpression | ts.NewExpression) =>
+  ts.isIdentifier(c.expression) ? c.expression.text
+    : ts.isPropertyAccessExpression(c.expression) ? c.expression.name.text : "";
+
+/** A delivered press at this node (the scan's DOWN, on the syntax tree):
+ *  Playwright's `….mouse.down(`, a "touchStart" handed on as a value (an
+ *  argument, a property, an array element — never a type), a dispatched
+ *  "pointerdown" (`dispatchEvent(` / `new PointerEvent(`). */
+function isPress(n: ts.Node): boolean {
+  if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "down"
+      && /\bmouse$/.test(n.expression.expression.getText())) return true;
+  if (ts.isStringLiteralLike(n) && n.text === "touchStart")
+    return ts.isCallExpression(n.parent) || ts.isPropertyAssignment(n.parent) || ts.isArrayLiteralExpression(n.parent);
+  if (ts.isStringLiteralLike(n) && n.text === "pointerdown" && (ts.isCallExpression(n.parent) || ts.isNewExpression(n.parent))
+      && n.parent.arguments?.[0] === n)
+    return ts.isCallExpression(n.parent) ? calleeName(n.parent) === "dispatchEvent" : calleeName(n.parent) === "PointerEvent";
+  return false;
+}
 
 /** The lines of each test's first press that comes before the test WAITS
- *  for the page at rest. A press is a delivered press (DOWN) or a call of a
- *  top-level helper that makes one (`press(page, …)`, `gesture(…)`, and
- *  `smoothHold` through `gesture` — Codex R644 MT-I113); a wait is an
- *  AWAITED `pageAtRest(page` or an awaited call of a helper that awaits or
- *  returns it (`await open(page)`) — `void pageAtRest(page)` or a commented
- *  call waits for nothing. A test runs from its `test(` line to the next. */
+ *  for the page at rest — read from the syntax tree, in source order, so a
+ *  comment of any form is no call and two statements on one line keep their
+ *  order (Codex R645). A wait is a waited-for `pageAtRest(page` (a `void`
+ *  call waits for nothing); a call of a top-level helper counts as what the
+ *  helper does FIRST: a press before any wait of its own is a press, a wait
+ *  first is a wait — for the caller only when the call is waited for
+ *  (`gesture` pressing and then waiting is a press, R645 MT-I113 rest A;
+ *  `open` waiting is a wait; `smoothHold` through `gesture`). */
 function pressesBeforeRest(text: string): number[] {
-  const lines = text.split("\n").map(code);
-  // top-level helpers: from the definition to the next top-level statement
-  const DEF = /^(?:export\s+)?(?:(?:async\s+)?function\s+(\w+)\s*\(|const\s+(\w+)\s*=\s*(?:async\s*)?\()/;
-  const helpers: { name: string; from: number; to: number }[] = [];
-  lines.forEach((l, i) => {
-    const m = DEF.exec(l);
-    if (!m) return;
-    let j = i + 1;
-    while (j < lines.length && !/^[^\s})\]]/.test(lines[j]!)) j++;
-    helpers.push({ name: (m[1] ?? m[2])!, from: i, to: j });
-  });
-  const isDef = (i: number) => helpers.some(h => h.from === i);
-  const calls = (names: Set<string>, l: string, awaited: boolean) =>
-    [...names].some(n => new RegExp(awaited ? `\\b(?:await|return)\\s+${n}\\(page\\b` : `\\b${n}\\(`).test(l));
-  // the closure over the helpers: which press, which wait
-  const pressing = new Set<string>(), waiting = new Set<string>();
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const h of helpers) {
-      const body = lines.slice(h.from + 1, h.to);
-      if (!pressing.has(h.name) && body.some(l => DOWN.test(l) || calls(pressing, l, false))) { pressing.add(h.name); grew = true; }
-      if (!waiting.has(h.name) && body.some(l => /\b(?:await|return)\s+pageAtRest\(page\b/.test(l) || calls(waiting, l, true))) {
-        waiting.add(h.name); grew = true;
+  const sf = ts.createSourceFile("spec.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const helpers = new Map<string, ts.Node>();
+  for (const st of sf.statements) {
+    if (ts.isFunctionDeclaration(st) && st.name && st.body) helpers.set(st.name.text, st.body);
+    if (ts.isVariableStatement(st))
+      for (const d of st.declarationList.declarations)
+        if (ts.isIdentifier(d.name) && d.initializer && (ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer)))
+          helpers.set(d.name.text, d.initializer.body);
+  }
+  type First = "press" | "wait" | null;
+  const memo = new Map<string, First>();
+  /** The first press or wait in a body, in source order. */
+  const firstOf = (body: ts.Node): { kind: First; pos: number } => {
+    let found: { kind: First; pos: number } = { kind: null, pos: -1 };
+    const visit = (n: ts.Node): void => {
+      if (found.kind) return;
+      if (isPress(n)) { found = { kind: "press", pos: n.getStart(sf) }; return; }
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
+        const name = n.expression.text;
+        const arg = n.arguments[0];
+        if (name === "pageAtRest" && arg && ts.isIdentifier(arg) && arg.text === "page") {
+          if (awaited(n)) { found = { kind: "wait", pos: n.getStart(sf) }; return; }
+        } else if (helpers.has(name)) {
+          const h = summary(name);
+          if (h === "press" || (h === "wait" && awaited(n))) { found = { kind: h, pos: n.getStart(sf) }; return; }
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(body);
+    return found;
+  };
+  const summary = (name: string): First => {
+    if (memo.has(name)) return memo.get(name)!;
+    memo.set(name, null);   // a cycle adds nothing
+    const k = firstOf(helpers.get(name)!).kind;
+    memo.set(name, k);
+    return k;
+  };
+  const out: number[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "test") {
+      const fn = n.arguments[n.arguments.length - 1];
+      if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
+        const f = firstOf(fn.body);
+        if (f.kind === "press") out.push(sf.getLineAndCharacterOfPosition(f.pos).line + 1);
+        return;
       }
     }
-  }
-  const out: number[] = [];
-  let inTest = false, rested = false;
-  lines.forEach((l, i) => {
-    if (TEST_START.test(l)) { inTest = true; rested = false; }
-    if (!inTest || isDef(i)) return;
-    if (/\bawait\s+pageAtRest\(page\b/.test(l) || calls(waiting, l, true)) rested = true;
-    if ((DOWN.test(l) || calls(pressing, l, false)) && !rested) { out.push(i + 1); rested = true; }
-  });
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
   return out;
+}
+
+/** Whether the file makes a waited-for `pageAtRest(page` call at all (a
+ *  comment of any form makes none). */
+function waitsAtAll(text: string): boolean {
+  const sf = ts.createSourceFile("spec.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  let yes = false;
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "pageAtRest" && awaited(n)) yes = true;
+    if (!yes) ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return yes;
 }
 
 describe("a hold in a browser spec runs on the page's clock", () => {
@@ -145,29 +202,39 @@ describe("a hold in a browser spec runs on the page's clock", () => {
   // telemetry spec's holds, whose waits are polls the scan does not see
   // (start-cost was missed once, Codex R643 MT-I111)
   it("the rest scan finds a test's press before its wait, directly or through a local function", () => {
-    expect(pressesBeforeRest('test("a", async () => {\nawait pageAtRest(page);\nawait page.mouse.down();')).toEqual([]);
-    expect(pressesBeforeRest('test("a", async () => {\nawait page.mouse.down();\nawait pageAtRest(page);')).toEqual([2]);
-    expect(pressesBeforeRest('async function open(page) {\n  return pageAtRest(page);\n}\ntest("a", async () => {\nconst r = await open(page);\nawait page.mouse.down();'))
-      .toEqual([]);
+    const t = (name: string, body: string) => `test("${name}", async () => {\n${body}\n});\n`;
+    expect(pressesBeforeRest(t("a", "await pageAtRest(page);\nawait page.mouse.down();"))).toEqual([]);
+    expect(pressesBeforeRest(t("a", "await page.mouse.down();\nawait pageAtRest(page);"))).toEqual([2]);
+    const open = "async function open(page) {\n  return pageAtRest(page);\n}\n";
+    expect(pressesBeforeRest(open + t("a", "const r = await open(page);\nawait page.mouse.down();"))).toEqual([]);
     // each test waits for itself: the wait of the test before is not this one's
-    expect(pressesBeforeRest('test("a", async () => {\nawait pageAtRest(page);\n});\ntest("b", async () => {\nawait touch(cdp, "touchStart", [p]);'))
-      .toEqual([5]);
+    expect(pressesBeforeRest(t("a", "await pageAtRest(page);") + t("b", 'await touch(cdp, "touchStart", [p]);'))).toEqual([5]);
     // a shared press helper (directly and through another), only one test waiting (R644 MT-I113)
-    const helper = 'async function press(page, ms) {\n  await page.mouse.down();\n}\nconst twice = async (page) => {\n  await press(page, 1);\n};\n';
-    expect(pressesBeforeRest(helper + 'test("a", async () => {\nawait pageAtRest(page);\nawait press(page, 700);\n});\ntest("b", async () => {\nawait twice(page);'))
-      .toEqual([12]);
-    // a wait that waits for nothing: commented, not awaited, a helper not awaited
-    expect(pressesBeforeRest('test("a", async () => {\n// await pageAtRest(page);\nawait page.mouse.down();')).toEqual([3]);
-    expect(pressesBeforeRest('test("a", async () => {\nvoid pageAtRest(page);\nawait page.mouse.down();')).toEqual([3]);
-    expect(pressesBeforeRest('async function open(page) {\n  return pageAtRest(page);\n}\ntest("a", async () => {\nvoid open(page);\nawait page.mouse.down();'))
-      .toEqual([6]);
+    const helper = "async function press(page, ms) {\n  await page.mouse.down();\n}\nconst twice = async (page) => {\n  await press(page, 1);\n};\n";
+    expect(pressesBeforeRest(helper + t("a", "await pageAtRest(page);\nawait press(page, 700);") + t("b", "await twice(page);"))).toEqual([12]);
+    // a wait that waits for nothing: commented (either form), not awaited, a helper not awaited
+    expect(pressesBeforeRest(t("a", "// await pageAtRest(page);\nawait page.mouse.down();"))).toEqual([3]);
+    expect(pressesBeforeRest(t("a", "/* await pageAtRest(page); */\nawait page.mouse.down();"))).toEqual([3]);
+    expect(pressesBeforeRest(t("a", "void pageAtRest(page);\nawait page.mouse.down();"))).toEqual([3]);
+    expect(pressesBeforeRest(open + t("a", "void open(page);\nawait page.mouse.down();"))).toEqual([6]);
+    // the order inside a helper and on one line (R645 MT-I113 rest A)
+    const after = "async function gesture(page) {\n  await page.mouse.down();\n  await page.mouse.up();\n  await pageAtRest(page);\n}\n";
+    const before = "async function gesture(page) {\n  await pageAtRest(page);\n  await page.mouse.down();\n}\n";
+    expect(pressesBeforeRest(after + t("a", "await gesture(page);"))).toEqual([7]);
+    expect(pressesBeforeRest(before + t("a", "await gesture(page);"))).toEqual([]);
+    expect(pressesBeforeRest(t("a", "await page.mouse.down(); await pageAtRest(page);"))).toEqual([2]);
+    // a type or a listener that names the event is no press
+    expect(pressesBeforeRest(t("a", 'type T = "touchStart" | "touchEnd";\nwindow.addEventListener("pointerdown", f);'))).toEqual([]);
+    expect(waitsAtAll("/* await pageAtRest(page); */")).toBe(false);
+    expect(waitsAtAll("void pageAtRest(page);")).toBe(false);
+    expect(waitsAtAll("async function open(page) {\n  return pageAtRest(page);\n}")).toBe(true);
   });
 
   it("every real-clock hold spec waits for the page at rest before each test's first press", () => {
     const found: Record<string, number[]> = {};
     for (const f of [...STALL_GUARDS, "telemetry-metrics.spec.ts"]) {
       const text = readFileSync(new URL(f, DIR), "utf8");
-      expect(text.split("\n").map(code).join("\n"), f).toMatch(/\b(?:await|return)\s+pageAtRest\(page\b/);
+      expect(waitsAtAll(text), `${f} waits for the page at rest`).toBe(true);
       const lines = pressesBeforeRest(text);
       if (lines.length) found[f] = lines;
     }
