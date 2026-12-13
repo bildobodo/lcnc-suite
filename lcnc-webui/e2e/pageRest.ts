@@ -17,24 +17,39 @@
 import { expect, type Page } from "./test";
 
 /** Waits until the page's frames came at most `gapMs` apart for `windowMs`
- *  in a row; fails with the gaps seen when that takes past `timeout`.
+ *  in a row — by their stamps AND by when each callback actually ran (a
+ *  callback held up inside a frame keeps the frame's stamp: a 310 ms block
+ *  in the last frame read as 16 ms, Codex R643 MT-I112) — and decides only
+ *  within `timeout`: the deadline is checked before every release, the timer
+ *  for a page with no frames lies on it. Fails with the gaps seen.
  *  → the ms waited (diagnostics). */
 export async function pageAtRest(page: Page, { windowMs = 1000, gapMs = 120, timeout = 20_000 } = {}): Promise<number> {
   const r = await page.evaluate(({ windowMs, gapMs, timeout }) => new Promise<{ ok: boolean; waited: number; gaps: number[][] }>(done => {
     const t0 = performance.now();
     const gaps: number[][] = [];
-    let last = 0, calmSince = 0;
-    const tick = (t: number) => {
-      if (last === 0) calmSince = t;
-      else if (t - last > gapMs) { gaps.push([Math.round(last - t0), Math.round(t - last)]); calmSince = t; }
-      last = t;
-      if (t - calmSince >= windowMs) return done({ ok: true, waited: Math.round(performance.now() - t0), gaps });
-      if (performance.now() - t0 > timeout) return done({ ok: false, waited: Math.round(performance.now() - t0), gaps });
-      requestAnimationFrame(tick);
+    let last: number | undefined, lastRan = t0, calmSince = 0, calmRan = t0, frame = 0;
+    const finish = (ok: boolean, now: number) => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      done({ ok, waited: Math.round(now - t0), gaps });
     };
-    requestAnimationFrame(tick);
-    // no frame at all (a hidden page): the timeout still answers
-    setTimeout(() => done({ ok: false, waited: Math.round(performance.now() - t0), gaps }), timeout + 100);
+    const tick = (t: number) => {
+      const now = performance.now();
+      const gap = last === undefined ? 0 : Math.max(t - last, now - lastRan);
+      if (last === undefined || gap > gapMs) {
+        if (last !== undefined) gaps.push([Math.round(lastRan - t0), Math.round(gap)]);
+        calmSince = t;
+        calmRan = now;
+      }
+      last = t;
+      lastRan = now;
+      if (now - t0 >= timeout) return finish(false, now);
+      if (Math.min(t - calmSince, now - calmRan) >= windowMs) return finish(true, now);
+      frame = requestAnimationFrame(tick);
+    };
+    // no frame at all (a hidden page): the deadline still answers
+    const timer = setTimeout(() => finish(false, performance.now()), timeout);
+    frame = requestAnimationFrame(tick);
   }), { windowMs, gapMs, timeout });
   expect(r.ok, `the page at rest (frames ≤ ${gapMs} ms apart for ${windowMs} ms) within ${timeout} ms: ${JSON.stringify(r)}`).toBe(true);
   return r.waited;

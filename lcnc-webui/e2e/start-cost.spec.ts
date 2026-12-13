@@ -12,6 +12,7 @@ import { test, expect, type Page } from "./test";
 import { ctl } from "./ctl";
 import { STALL_HINT } from "./holdJudge";
 import { readHints, resetHints } from "./hintRecorder";
+import { pageAtRest } from "./pageRest";
 import { ASK, HOLD_MS, dialog, pointAt, ready, startBtn, starts } from "./startAskFixture";
 
 test.afterEach(async () => { await ctl({ op: "reset" }); });
@@ -37,6 +38,8 @@ const read = (page: Page) => page.evaluate(() => {
 test("the cost on the main thread: the start gesture and the dialog opening (the longest task, measured)", async ({ page }, info) => {
   await ready(page, {}, true);
   await ctl({ op: "startPolicy", policy: { ask: ASK } });
+  // the load's own work out of all three measurements (pageRest.ts, Codex R643 MT-I111)
+  await pageAtRest(page);
   await arm(page);
   await page.waitForTimeout(1500);
   const idle = await read(page);

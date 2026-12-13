@@ -942,9 +942,14 @@ tail, which the gate's `judge` fails as skipped.
 
 **Real-clock holds wait for the page at rest** (`e2e/pageRest.ts`,
 mg-f13-1 / mg-f13-2): every hold test on the real clock
-(`hold-stall-mouse`, `hold-stall`, the hold tests in `telemetry-metrics`)
-calls `pageAtRest` before its first press — the page's frames at most
-120 ms apart for 1 s in a row, 20 s at most, a timeout names the gaps.
+(`hold-stall-mouse`, `hold-stall`, `start-cost`, the hold tests in
+`telemetry-metrics`) calls `pageAtRest` before its first press — the
+page's frames at most 120 ms apart for 1 s in a row, by their stamps AND
+by when each callback ran (a block inside the last frame keeps its stamp,
+Codex R643), decided only within 20 s; a timeout names the gaps.
+`src/realTimeHolds.test.ts` requires the call in every real-clock hold
+spec, `e2e/pageRest.spec.ts` holds the helper against a block in the
+middle and in the last frame of its window and against its deadline.
 After a load the page still works (module start, the first renders on the
 software GL); under the gate's load that work reached past the press and a
 hold there is rightly ended as stalled. A stall later in the test is the

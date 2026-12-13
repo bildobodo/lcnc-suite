@@ -90,4 +90,14 @@ describe("a hold in a browser spec runs on the page's clock", () => {
     expect(counts, `real-time presses: ${JSON.stringify(found)} — a hold goes on the page's clock (holdMouse / onPageClock)`)
       .toEqual(Object.fromEntries(Object.entries(NOT_A_HOLD).map(([f, v]) => [f, v.count])));
   });
+
+  // a real-clock hold pressed into the page's load work is ended as stalled
+  // (mg-f13-1 / mg-f13-2): every spec that holds on the real clock waits for
+  // the page at rest first (e2e/pageRest.ts) — the stall guards and the
+  // telemetry spec's holds, whose waits are polls the scan does not see
+  // (start-cost was missed once, Codex R643 MT-I111)
+  it("every real-clock hold spec waits for the page at rest", () => {
+    for (const f of [...STALL_GUARDS, "telemetry-metrics.spec.ts"])
+      expect(readFileSync(new URL(f, DIR), "utf8"), f).toMatch(/\bpageAtRest\(page\b/);
+  });
 });
