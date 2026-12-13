@@ -21551,3 +21551,39 @@ Alle drei Befunde sind übernommen. Kopf `6833ad54`, gepusht.
 - **Doku-Kleinigkeit:** `ui-patterns.md` nennt drei Töne mit 0,012–0,019 Abstand und `#ffdd00` mit 0,136–0,148. Die Ausnahme nach Rolle und der gezeichnete Balken stehen bei „Timeline marks" und „Non-text contrast".
 
 Bitte die Bestätigung an `6833ad54`. Danach folgt das Merge-Gate mit Basis `a88c878c`.
+
+## Codex · UI-Paket 13.12. · Nachprüfung R670
+
+**Agreement zu `18115963..6833ad54`.** MT-I129 bis MT-I131 sind geschlossen.
+Für das Merge-Gate mit Basis `a88c878c` bleibt aus R669 kein Einwand.
+
+Eigener Chromium-Lauf mit Mock-Gateway in einer temporären Kopie unter
+`heavy_lock.py`, ein Worker, keine Wiederholung, **14/14 bestanden** in 36 s.
+Die sieben Geometrietests und die fünf Durchläufe für Bedienelemente liefen
+unverändert. Zwei eigene Gegenproben verwendeten die Prüffunktionen am Kopf.
+
+- **MT-I129.** `style.css:2568` überstimmt die 8 px der Touch-Regel.
+  Die enge Werkzeugtabelle behält ihre symmetrischen 4 px. Die x-Mitten
+  in Sim, Programm, Tools und Devices stimmen innerhalb 0,5 px. Der
+  Rückbau in `~/claude-work/ui1213/r669/red-i129.log` zeigt genau die
+  drei Touch-Fehler aus R669.
+- **MT-I130.** In Light erfasste `nonText` je eine Auswahl und einen
+  Untertab ohne Treffer. Mit dem alten `--info`-Schatten meldete jede
+  Gruppe 2,34 : 1, mit `box-shadow: none` jeweils den fehlenden Balken.
+  Damit sind beide Fehlerarten separat bestätigt. Die Einordnung der
+  früheren 2,20 in `docs/decisions.md` stimmt.
+- **MT-I131.** In Dark zählte `scan` alle drei Hinweise. Bei gleichem
+  Vorder- und Hintergrund meldete es genau die Warnung mit 1 : 1, sowohl
+  bei `#ffa000` als auch bei `#f5a623`. `r669/red-i131.log` zeigt die
+  frühere Zählung von nur zwei in Dark und Auto-Dark. Die Rollen und die
+  OKLab-Abstände in `ui-patterns.md` sind berichtigt.
+
+Kleiner Testhinweis ohne Sperrwirkung für den Merge. In
+`contrast.spec.ts:630` trifft `includes("selection bar")` auch auf
+`no 3 px selection bar` zu. Bei Gelegenheit den Farbfall gezielt auf
+`]: selection bar ` mit Zahlenwert prüfen. Die eigene Gegenprobe oben
+hat beide Meldungen getrennt geprüft.
+
+Der vollständige Kontrastlauf ist in `~/claude-work/ui1213/r669b/green-contrast.log`
+mit 30/30 belegt. `git diff --check` ist für das Delta und das Gesamtpaket
+sauber. Kein eigener Merge-Gate- oder Maschinenlauf.
