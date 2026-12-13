@@ -1,0 +1,505 @@
+{
+  "review": "R644",
+  "base": "6b1bd468574363623d27313944d74d65a069595e",
+  "head": "53bcf28b03a1a75e3c8c22a302fc247130803166",
+  "rg-f13-rest3": {
+    "base": "4d7a95996de120640e7bc67b629d194163c4f7d0",
+    "head": "53bcf28b03a1a75e3c8c22a302fc247130803166",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "browser_specs": [
+      {
+        "file": "hold-stall.spec.ts",
+        "ms": 49155
+      },
+      {
+        "file": "telemetry-metrics.spec.ts",
+        "ms": 45155
+      },
+      {
+        "file": "hold-stall-mouse.spec.ts",
+        "ms": 22722
+      },
+      {
+        "file": "pageRest.spec.ts",
+        "ms": 7081
+      },
+      {
+        "file": "start-cost.spec.ts",
+        "ms": 5834
+      }
+    ],
+    "firefox": {
+      "startTime": "2026-12-13T01:13:36.460Z",
+      "duration": 95014.796,
+      "expected": 107,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "playwright": {
+      "startTime": "2026-12-13T01:12:35.089Z",
+      "duration": 60040.409999999996,
+      "expected": 22,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "unit-light": {
+      "numTotalTests": 3825,
+      "numPassedTests": 3825,
+      "numFailedTests": 0,
+      "numPendingTests": 0,
+      "numTodoTests": 0
+    }
+  },
+  "selector": {
+    "issues": [],
+    "reaches": [
+      "hold-stall",
+      "hold-stall-mouse",
+      "pageRest",
+      "start-cost",
+      "telemetry-metrics"
+    ]
+  },
+  "build": "PASS",
+  "vitest": {
+    "passed": 34,
+    "suites": [
+      "realTimeHolds",
+      "holdGesture",
+      "holdFill"
+    ]
+  },
+  "chromium": {
+    "stats": {
+      "startTime": "2026-12-13T01:17:01.996Z",
+      "duration": 61677.208,
+      "expected": 22,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "counts": {
+      "hold-stall-mouse.spec.ts": 5,
+      "hold-stall.spec.ts": 4,
+      "pageRest.spec.ts": 5,
+      "start-cost.spec.ts": 1,
+      "telemetry-metrics.spec.ts": 7
+    },
+    "startCost": "[start-cost] longest task ms: idle 6.2, hold+send+reply 10.6, dialog opening 7.2"
+  },
+  "r643": {
+    "specSha256": "b16c22b4b8fc543d4daba0e7c7e64fd46071a16ec59d1c7152879ccb26c4a43a",
+    "stats": {
+      "startTime": "2026-12-13T01:18:03.961Z",
+      "duration": 40132.269,
+      "expected": 13,
+      "skipped": 1,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "runs": [
+      {
+        "mode": "plain",
+        "browserName": "chromium",
+        "waited": 1019,
+        "fail": null,
+        "options": {},
+        "blocks": [],
+        "status": "passed",
+        "callbacks": 62
+      },
+      {
+        "mode": "middle",
+        "browserName": "chromium",
+        "waited": 1880,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            564.6339999999999,
+            563.6999998092651,
+            873.6999998092651
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 97,
+        "sinceBlockEnd": 1006.3
+      },
+      {
+        "mode": "last",
+        "browserName": "chromium",
+        "waited": 2330,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            1014.734,
+            1014.7999997138977,
+            1324.7999997138977
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 124,
+        "sinceBlockEnd": 1005.2
+      },
+      {
+        "mode": "no-frames",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 250 ms: {\"ok\":false,\"waited\":253,\"gaps\":[]}",
+        "options": {
+          "timeout": 250
+        },
+        "blocks": [],
+        "status": "passed",
+        "callbacks": 0
+      },
+      {
+        "mode": "not-calm",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1550 ms: {\"ok\":false,\"waited\":1564,\"gaps\":[[255,198],[453,186],[638,185],[824,185],[1009,185],[1194,185],[1379,185]]}",
+        "options": {
+          "timeout": 1550
+        },
+        "blocks": [
+          [
+            266.70000000000005,
+            267.7999997138977,
+            452.7999997138977
+          ],
+          [
+            450,
+            453.19999980926514,
+            638.2999997138977
+          ],
+          [
+            633.4,
+            638.5,
+            823.5
+          ],
+          [
+            816.7,
+            823.5999999046326,
+            1008.5999999046326
+          ],
+          [
+            1000,
+            1008.6999998092651,
+            1193.6999998092651
+          ],
+          [
+            1183.3999999999999,
+            1193.7999997138977,
+            1378.7999997138977
+          ],
+          [
+            1366.6,
+            1378.8999996185303,
+            1563.8999996185303
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 23
+      },
+      {
+        "mode": "deadline",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1100 ms: {\"ok\":false,\"waited\":1332,\"gaps\":[[1004,328]]}",
+        "options": {
+          "timeout": 1100
+        },
+        "blocks": [
+          [
+            1016.5999999999999,
+            1022.0999999046326,
+            1332.0999999046326
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 62
+      },
+      {
+        "mode": "default-limit",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 20000 ms: {\"ok\":false,\"waited\":20222,\"gaps\":[[19534,689]]}",
+        "options": {},
+        "blocks": [
+          [
+            1000,
+            19552.099999904633,
+            20222.099999904633
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 61
+      },
+      {
+        "mode": "plain",
+        "browserName": "firefox",
+        "waited": 1025,
+        "fail": null,
+        "options": {},
+        "blocks": [],
+        "status": "passed",
+        "callbacks": 62
+      },
+      {
+        "mode": "middle",
+        "browserName": "firefox",
+        "waited": 1871,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            550.06,
+            555,
+            865
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 96,
+        "sinceBlockEnd": 1006
+      },
+      {
+        "mode": "last",
+        "browserName": "firefox",
+        "waited": 2324,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            1000.36,
+            1008,
+            1318
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 123,
+        "sinceBlockEnd": 1006
+      },
+      {
+        "mode": "no-frames",
+        "browserName": "firefox",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 250 ms: {\"ok\":false,\"waited\":253,\"gaps\":[]}",
+        "options": {
+          "timeout": 250
+        },
+        "blocks": [],
+        "status": "passed",
+        "callbacks": 0
+      },
+      {
+        "mode": "not-calm",
+        "browserName": "firefox",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1550 ms: {\"ok\":false,\"waited\":1550,\"gaps\":[[239,201],[440,185],[625,185],[810,185],[995,185],[1180,185],[1365,185]]}",
+        "options": {
+          "timeout": 1550
+        },
+        "blocks": [
+          [
+            250.08000000000004,
+            255,
+            440
+          ],
+          [
+            433.46000000000004,
+            440,
+            625
+          ],
+          [
+            616.5,
+            625,
+            810
+          ],
+          [
+            800.0799999999999,
+            810,
+            995
+          ],
+          [
+            983.36,
+            995,
+            1180
+          ],
+          [
+            1166.8000000000002,
+            1180,
+            1365
+          ],
+          [
+            1349.6200000000001,
+            1365,
+            1550
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 22
+      },
+      {
+        "mode": "deadline",
+        "browserName": "firefox",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1100 ms: {\"ok\":false,\"waited\":1341,\"gaps\":[[1012,329]]}",
+        "options": {
+          "timeout": 1100
+        },
+        "blocks": [
+          [
+            1016.6800000000001,
+            1031,
+            1341
+          ]
+        ],
+        "status": "passed",
+        "callbacks": 62
+      }
+    ]
+  },
+  "guard": [
+    {
+      "case": "original",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "start-gone",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts: expected '// The start question\\'s cost on the …' to match /\\bpageAtRest\\(page\\b/"
+    },
+    {
+      "case": "tel-third-gone",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { Object (telemetry-metrics.spec.ts) } to deeply equal {}"
+    },
+    {
+      "case": "mouse-all-gone",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: hold-stall-mouse.spec.ts: expected '// Hold after a stall with the MOUSE …' to match /\\bpageAtRest\\(page\\b/"
+    },
+    {
+      "case": "touch-all-gone",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: hold-stall.spec.ts: expected '// Hold after a stall, real time (Cod…' to match /\\bpageAtRest\\(page\\b/"
+    },
+    {
+      "case": "touch-last-only",
+      "file": "hold-stall.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "touch-first-only",
+      "file": "hold-stall.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "mouse-without-wait-1",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "mouse-without-wait-2",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "mouse-without-wait-3",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 179 ] } to deeply equal {}"
+    },
+    {
+      "case": "start-void",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "start-comment",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    }
+  ],
+  "swapOriginalTests": {
+    "startTime": "2026-12-13T01:18:44.559Z",
+    "duration": 7678.548,
+    "expected": 5,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "gap500": {
+    "stats": {
+      "startTime": "2026-12-13T01:18:52.508Z",
+      "duration": 7981.853999999999,
+      "expected": 2,
+      "skipped": 0,
+      "unexpected": 2,
+      "flaky": 0
+    },
+    "runs": [
+      {
+        "timeout": 1100,
+        "start": 23.09999990463257,
+        "blockEnd": 1350.1999998092651,
+        "fail": "Error: the page at rest (frames ≤ 500 ms apart for 1000 ms) within 1100 ms: {\"ok\":false,\"waited\":1327,\"gaps\":[]}",
+        "file": "r644-gap500-head.spec.ts",
+        "project": "e2e",
+        "status": "passed",
+        "elapsedToBlockEnd": 1327.1
+      },
+      {
+        "timeout": 1100,
+        "start": 83,
+        "blockEnd": 1402,
+        "fail": "Error: the page at rest (frames ≤ 500 ms apart for 1000 ms) within 1100 ms: {\"ok\":false,\"waited\":1319,\"gaps\":[]}",
+        "file": "r644-gap500-head.spec.ts",
+        "project": "firefox-core",
+        "status": "passed",
+        "elapsedToBlockEnd": 1319
+      },
+      {
+        "timeout": 1100,
+        "start": 18.59999990463257,
+        "blockEnd": 1342.2999997138977,
+        "fail": null,
+        "file": "r644-gap500-swap.spec.ts",
+        "project": "e2e",
+        "status": "failed",
+        "elapsedToBlockEnd": 1323.7
+      },
+      {
+        "timeout": 1100,
+        "start": 37,
+        "blockEnd": 1348,
+        "fail": null,
+        "file": "r644-gap500-swap.spec.ts",
+        "project": "firefox-core",
+        "status": "failed",
+        "elapsedToBlockEnd": 1311
+      }
+    ]
+  }
+}

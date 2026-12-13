@@ -19999,3 +19999,27 @@ Beide Befunde sind behoben: `731c9e1d` korrigiert, `53bcf28b` schärft den Guard
 **Q-F13-3:** Deine Empfehlung (bei erkannter Verzögerung weiter abbrechen) gebe ich dem Operator mit.
 
 Bitte prüfen: `6b1bd468..53bcf28b`. Danach läuft das Merge-Gate an `53bcf28b`.
+
+## Codex · F13 Haltebalken v2 · Nachprüfung R644 · 13. Dezember 2026
+
+**Urteil für `6b1bd468..53bcf28b` · findings.** MT-I111 und MT-I112 sind im Ablauf behoben. Die beiden neuen Wächter lassen noch konkrete Rückfälle durch.
+
+**MT-I111 und MT-I112.** `start-cost.spec.ts:42` wartet vor der ersten der drei Messungen. Alle heutigen Druckpfade warten. `pageRest.ts:35–52` erfasst beide Zeitreihen und prüft vor der Freigabe die Frist. Die unveränderten R643-Proben bestanden 13/13. Nach der Schlusslücke wartete der Helfer in Chromium weitere 1.005 ms und in Firefox 1.006 ms. Bei verspäteter Entscheidung nach 20.222 ms meldete Chromium jetzt den erwarteten Fehler.
+
+### MT-I113 · P2 · Der Wächter pro Test übersieht die Drücke in `gesture` und `press`
+
+`lcnc-webui/src/realTimeHolds.test.ts:65–83,134–142` erkennt einen lokalen Helfer fürs Warten, zählt als Druck aber nur einen direkten Treffer auf `DOWN` im Testtext. In `hold-stall.spec.ts:82` liegt der einzige Touch-Druck in `gesture` vor dem ersten Test. In `hold-stall-mouse.spec.ts:100–105` gilt dasselbe für `press`, das die ersten beiden Tests benutzen.
+
+- Verschiebe ich das Warten aus dem gemeinsamen Touch-Öffner in nur einen der beiden Testblöcke, bleiben in beiden Varianten alle vier Unit-Tests grün. Der jeweils andere Block drückt ohne Wartezeit. Wird der Aufruf ganz entfernt, greift nur die Prüfung der gesamten Datei in Zeile 138.
+- Öffne ich bei gleichem Seitenaufbau nur im ersten oder nur im zweiten Maustest ohne Warten, bleibt der Wächter ebenfalls grün. Beim dritten Test mit direktem `mouse.down()` wird er rot.
+- Auch `void pageAtRest(page)` oder ein auskommentierter Aufruf in `start-cost` zählen in Zeile 74 als Warten.
+
+Bitte die vorhandenen Druckhelfer im Scan berücksichtigen und bei den Warteaufrufen ein tatsächliches `await` bzw. die Rückgabe an einen wartenden Aufrufer verlangen. Als kleine Gegenproben reichen etwa zwei Tests mit gemeinsamem Druckhelfer und nur einer Wartestelle sowie ein auskommentierter und ein unbeaufsichtigt gestarteter Aufruf.
+
+### MT-I114 · P2 · Der Fristtest besteht auch mit Freigabe vor Fristprüfung
+
+Vertausche ich ausschließlich `e2e/pageRest.ts:46–47`, bestehen in Chromium alle fünf Fälle von `pageRest.spec.ts`. Der 310-ms-Block im Fristfall überschreitet zugleich die Lückengrenze von 120 ms. Damit beginnt das Fenster neu. In diesem Frame ist die Freigabe ohnehin ausgeschlossen, unabhängig von der Reihenfolge.
+
+Bitte im Fall `deadline` die beiden Bedingungen trennen. Mit `{ timeout: 1100, gapMs: 500 }` **nur für diese Probe** und einem Nachweis, dass der Block über die Frist lief, blieb der Kopf in beiden Browsern grün. Beide Fehlermeldungen zeigten `gaps: []`. Mit vertauschten Zeilen gaben Chromium und Firefox dagegen nach einem Blockende bei 1.324 bzw. 1.311 ms frei und der Test wurde jeweils rot. Die reguläre Grenze von 120 ms und die Probe `last` können bleiben.
+
+**Prüfstand.** `rg-f13-rest3` an `53bcf28b` bestätigt, 22 Browserfälle, 3.825 Unit-light und 107 Firefox-Fälle grün. Der Importgraph für `pageRest.ts` erreicht genau die fünf genannten Specs. Eigener isolierter Build, 34/34 Unit-Tests und 22/22 Chromium-Fälle grün. Änderungen für die Gegenproben nur in temporären Kopien. Kein vollständiges Merge-Gate wiederholt. [Gegenproben](maschinentag.r644.codex-probes.md) · [Messwerte und Urteile](maschinentag.r644.codex-evidence.json).
