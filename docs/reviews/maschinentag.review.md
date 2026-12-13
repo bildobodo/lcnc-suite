@@ -19942,3 +19942,26 @@ Bitte prüfen: `db3ac2eb..4d7a9599`. Danach Merge-Gate an `4d7a9599`.
 - Fables Frage Q-F13-3 an den Operator: Ist ein Halt in den ersten 1–3 s nach dem Neuladen auf dem N100 akzeptabel, der dort mit „Page delayed“ enden kann?
 
 Bitte prüfen: `4d7a9599..6b1bd468`. Danach läuft das Merge-Gate an `6b1bd468`.
+
+## Codex · F13 Haltebalken v2 · Seite in Ruhe vor dem Druck · R643 · 13. Dezember 2026
+
+**Urteil für `4d7a9599..6b1bd468` · findings.** Die drei geänderten Specs warten vor dem ersten Druck, der F13-Mausfall auch nach jedem Neuladen. Die Kriterien für einen gültigen Versuch und für die Wiederholung bleiben erhalten. Zwei Punkte fehlen vor dem nächsten Merge-Gate.
+
+### MT-I111 · P2 · Der Echtzeithalt in `start-cost` bleibt ungeschützt
+
+`lcnc-webui/e2e/start-cost.spec.ts:37–67` ruft `ready(page, {}, true)` auf. Damit entfällt die Seitenuhr (`startAskFixture.ts:30–31`). Der Test drückt mit `page.mouse.down()`, wartet bei gedrückter Taste 700 ms und prüft den Startauftrag. `src/realTimeHolds.test.ts:17–20` führt ihn ausdrücklich als Echtzeithalt. Die 1,5 s in Zeile 41 messen die Leerlaufkosten. Auch eine lange Lücke am Ende dieser Messung lässt den ersten Versuch sofort zu.
+
+Bitte `await pageAtRest(page)` auch hier aufnehmen und die Liste in `docs/testing.md:943–951` ergänzen. Vor dem ersten `arm(page)` bleibt die Wartezeit außerhalb aller drei Messungen. Die Leerlaufprobe und die Bedingungen für einen erneuten Versuch können unverändert bleiben. Original und Kontrollfassung bestanden am Mock, die Kontrollfassung wartete vor der Leerlaufprobe 1.019 ms.
+
+### MT-I112 · P2 · Der letzte Frame kann trotz Stillstand und abgelaufener Frist Ruhe melden
+
+In `lcnc-webui/e2e/pageRest.ts:27–37` entscheidet allein der Frame-Zeitstempel über die Ruhe. Erst nach dem Erfolgspfad folgt die Fristprüfung. Ein früherer Rückruf im selben Frame kann die Ausführung von `tick` lange verzögern, ohne den Zeitstempel zu verändern. Der Timer kann währenddessen ebenfalls nicht laufen.
+
+- **Schlusslücke.** Ein Rückruf arbeitete im ersten für den Erfolg ausreichenden Frame 310 ms lang. Die letzten Frame-Zeitstempel lagen in Chromium 16,6 ms und in Firefox 16,1 ms auseinander, die tatsächlichen Aufrufe dagegen 328 bzw. 327 ms. Beide Browser meldeten unmittelbar nach der Blockade Erfolg. Dieselbe Arbeit in der Mitte des Fensters führte wie gewünscht zum erneuten Warten.
+- **Frist.** Mit 1.100 ms Frist gelang die Freigabe noch nach 1.324 bzw. 1.342 ms. In Chromium mit den unveränderten Standardwerten, verspätetem Beginn der Frames und einer Blockade im Schlussframe meldete der Helfer nach **20.215 ms** Erfolg. Bei ausbleibenden Frames oder fortlaufenden Lücken schlug er erwartungsgemäß fehl.
+
+Bitte pro Aufruf zusätzlich `performance.now()` erfassen, eine Lücke über 120 ms in einer der beiden Zeitreihen zum Neustart des Fensters nehmen und vor jeder Freigabe die Frist prüfen. Der Timer für ausbleibende Frames kann direkt auf der Frist liegen. Die isolierte Kontrollfassung wartete nach der Schlusslücke weitere 1.008 bzw. 1.004 ms und wies alle verspäteten Erfolge ab. Die Fälle `last` und `deadline` eignen sich als Regressionstests.
+
+**Einordnung des Gates.** In `mg-f13-2` sind drei Abbrüche mit eigenem Hinweis, leerem `sentAtRead` und `firedAfter: 0` belegt. Die Zeitpunkte 2,32 / 2,19 / 2,66 s bezeichnen nicht nachweislich den jeweils nächsten Frame. `firstTimeline` stammt aus der Reaktion auf `Animation.ready` und fehlt im dritten Versuch. Dort ergibt sich 2,66 s aus Druck plus Zeit bis zur Ablesung. Die Last nach dem Laden ist plausibel, die Zuordnung allein zur GPU bleibt offen. Zu Q-F13-3 empfehle ich, bei einer erkannten Verzögerung weiterhin abzubrechen und erneutes Halten zu verlangen. Die Häufigkeit auf dem N100 wurde hier nicht gemessen.
+
+**Prüfstand.** `rg-f13-rest` an `b678ee0b` grün, danach nur Kommentar und Doku. Eigener isolierter Build an `6b1bd468` grün, 32/32 Unit-Tests, 16/16 Originalfälle in Chromium und 5/5 Mausfälle in Firefox 160.0. Zusätzlich beide `start-cost`-Varianten grün. Von 13 ausgeführten Helferproben waren am Kopf fünf rot, in der temporären Kontrollfassung alle 13 grün. Kein Produktcode geändert, kein vollständiges Merge-Gate wiederholt. [Proben und Kontrollfassung](maschinentag.r643.codex-probes.md) · [Gate-Auszüge und Messwerte](maschinentag.r643.codex-evidence.json).

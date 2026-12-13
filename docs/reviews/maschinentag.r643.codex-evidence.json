@@ -1,0 +1,1156 @@
+{
+  "base": "4d7a95996de120640e7bc67b629d194163c4f7d0",
+  "head": "6b1bd468574363623d27313944d74d65a069595e",
+  "gates": {
+    "mg-f13-1": {
+      "base": "029f2d8ee0c9dba8feed08e91348afff67808a68",
+      "head": "5ffcccc7f2aaade989249590ec6b46ffbe3a1d58",
+      "verdict": "FAIL",
+      "stats": {
+        "startTime": "2026-12-12T21:39:31.370Z",
+        "duration": 2244571.515,
+        "expected": 1342,
+        "skipped": 11,
+        "unexpected": 1,
+        "flaky": 0
+      },
+      "F13": {
+        "e2e": {
+          "status": "passed",
+          "attempts": [
+            {
+              "press": 1291.4000000953674,
+              "blockEnd": 100,
+              "firstStart": 104.9189999550581,
+              "firstCurrent": 500,
+              "firstTimeline": 1946.3,
+              "fitCurrent": 500,
+              "fitTimeline": 1946.3,
+              "since": 654.8999999046325,
+              "holding": false,
+              "hintsAtRead": [
+                "Page delayed — hold again"
+              ],
+              "sentAtRead": [],
+              "current": null,
+              "startOffset": null,
+              "duration": 500,
+              "rate": 1,
+              "hintsAfter": [
+                "Page delayed — hold again"
+              ],
+              "firedAfter": 0
+            },
+            {
+              "press": 1798.3000001907349,
+              "blockEnd": 100,
+              "firstStart": 102.27899970114231,
+              "firstCurrent": 499.9210001081229,
+              "firstTimeline": 2400.5,
+              "fitCurrent": 499.9210001081229,
+              "fitTimeline": 2400.5,
+              "since": 602.1999998092651,
+              "holding": false,
+              "hintsAtRead": [
+                "Page delayed — hold again"
+              ],
+              "sentAtRead": [],
+              "current": null,
+              "startOffset": null,
+              "duration": 500,
+              "rate": 1,
+              "hintsAfter": [
+                "Page delayed — hold again"
+              ],
+              "firedAfter": 0
+            },
+            {
+              "press": 2145.199999809265,
+              "blockEnd": 100,
+              "firstStart": 95.29400045052171,
+              "firstCurrent": 16.70599974021325,
+              "firstTimeline": 2257.2,
+              "fitCurrent": 16.705999740213173,
+              "fitTimeline": 2257.2,
+              "since": 112.00000019073468,
+              "holding": true,
+              "hintsAtRead": [],
+              "sentAtRead": [],
+              "current": 16.705999740213173,
+              "startOffset": 98.65024393927024,
+              "duration": 500,
+              "rate": 1.2514085969457351,
+              "hintsAfter": [
+                "Page delayed — hold again"
+              ],
+              "firedAfter": 0
+            }
+          ]
+        }
+      }
+    },
+    "mg-f13-2": {
+      "base": "029f2d8ee0c9dba8feed08e91348afff67808a68",
+      "head": "4d7a95996de120640e7bc67b629d194163c4f7d0",
+      "verdict": "FAIL",
+      "stats": {
+        "startTime": "2026-12-12T23:29:35.103Z",
+        "duration": 2222166.483,
+        "expected": 1342,
+        "skipped": 11,
+        "unexpected": 1,
+        "flaky": 0
+      },
+      "F13": {
+        "e2e": {
+          "status": "failed",
+          "attempts": [
+            {
+              "press": 1364.2999997138977,
+              "blockEnd": 100,
+              "firstStart": 152.2960004620254,
+              "firstCurrent": 500,
+              "firstTimeline": 2316.6,
+              "fitCurrent": 500,
+              "fitTimeline": 2316.6,
+              "since": 952.3000002861022,
+              "holding": false,
+              "hintsAtRead": [
+                "Page delayed — hold again"
+              ],
+              "sentAtRead": [],
+              "current": null,
+              "startOffset": null,
+              "duration": 500,
+              "rate": 1,
+              "hintsAfter": [
+                "Page delayed — hold again"
+              ],
+              "firedAfter": 0
+            },
+            {
+              "press": 1536.0999999046326,
+              "blockEnd": 100,
+              "firstStart": 102.67100041359663,
+              "firstCurrent": 500,
+              "firstTimeline": 2188.8,
+              "fitCurrent": 500,
+              "fitTimeline": 2188.8,
+              "since": 652.7000000953676,
+              "holding": false,
+              "hintsAtRead": [
+                "Page delayed — hold again"
+              ],
+              "sentAtRead": [],
+              "current": null,
+              "startOffset": null,
+              "duration": 500,
+              "rate": 1,
+              "hintsAfter": [
+                "Page delayed — hold again"
+              ],
+              "firedAfter": 0
+            },
+            {
+              "press": 1714.1999998092651,
+              "blockEnd": 100,
+              "since": 946.700000190735,
+              "holding": false,
+              "hintsAtRead": [
+                "Page delayed — hold again"
+              ],
+              "sentAtRead": [],
+              "current": null,
+              "startOffset": null,
+              "duration": 500,
+              "rate": 1,
+              "hintsAfter": [
+                "Page delayed — hold again"
+              ],
+              "firedAfter": 0
+            }
+          ]
+        }
+      }
+    },
+    "rg-f13-rest": {
+      "base": "4d7a95996de120640e7bc67b629d194163c4f7d0",
+      "head": "b678ee0bc141b0d9b1901316772933ab05f09789",
+      "verdict": "PASS",
+      "stats": {
+        "startTime": "2026-12-13T00:41:23.759Z",
+        "duration": 52117.14,
+        "expected": 16,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "F13": {
+        "e2e": {
+          "status": "passed",
+          "attempts": [
+            {
+              "press": 2328.800000190735,
+              "blockEnd": 100,
+              "firstStart": 91.9839996509254,
+              "firstCurrent": 16.71600015833974,
+              "firstTimeline": 2437.5,
+              "fitCurrent": 16.716000158339497,
+              "fitTimeline": 2437.5,
+              "since": 108.69999980926514,
+              "holding": true,
+              "hintsAtRead": [],
+              "sentAtRead": [],
+              "current": 16.716000158339497,
+              "startOffset": 95.22091656086104,
+              "duration": 500,
+              "rate": 1.2401436989654921,
+              "rest": 1272,
+              "hintsAfter": [
+                "Hold to activate"
+              ],
+              "firedAfter": 0
+            }
+          ]
+        }
+      },
+      "firefox": {
+        "startTime": "2026-12-13T00:42:17.228Z",
+        "duration": 113405.54999999999,
+        "expected": 107,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      }
+    }
+  },
+  "build": "PASS",
+  "vitest": {
+    "passed": 32,
+    "suites": [
+      "realTimeHolds",
+      "holdGesture",
+      "holdFill"
+    ]
+  },
+  "baseline": {
+    "stats": {
+      "startTime": "2026-12-13T00:46:06.959Z",
+      "duration": 52487.482,
+      "expected": 21,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "F13": {
+      "e2e": {
+        "status": "passed",
+        "attempts": [
+          {
+            "press": 2526.2999997138977,
+            "blockEnd": 100,
+            "firstStart": 91.27700034156442,
+            "firstCurrent": 16.622999944537753,
+            "firstTimeline": 2634.2,
+            "fitCurrent": 16.622999944537526,
+            "fitTimeline": 2634.2,
+            "since": 107.90000028610211,
+            "holding": true,
+            "hintsAtRead": [],
+            "sentAtRead": [],
+            "current": 16.622999944537526,
+            "startOffset": 94.46409812449565,
+            "duration": 500,
+            "rate": 1.237207575985341,
+            "rest": 1006,
+            "hintsAfter": [
+              "Hold to activate"
+            ],
+            "firedAfter": 0
+          }
+        ]
+      },
+      "firefox-core": {
+        "status": "passed",
+        "attempts": [
+          {
+            "press": 1758,
+            "blockEnd": 100,
+            "firstStart": 86.27999999999997,
+            "firstCurrent": 17.06,
+            "firstTimeline": 1861.36,
+            "fitCurrent": 17.06,
+            "fitTimeline": 1861.36,
+            "since": 103.3599999999999,
+            "holding": true,
+            "hintsAtRead": [],
+            "sentAtRead": [],
+            "current": 17.06,
+            "startOffset": 89.33999999999992,
+            "duration": 500,
+            "rate": 1.2175776522791446,
+            "rest": 1004,
+            "hintsAfter": [
+              "Hold to activate"
+            ],
+            "firedAfter": 0
+          }
+        ]
+      }
+    },
+    "cases": {
+      "e2e/hold-stall-mouse.spec.ts/passed": 5,
+      "firefox-core/hold-stall-mouse.spec.ts/passed": 5,
+      "e2e/hold-stall.spec.ts/passed": 4,
+      "e2e/telemetry-metrics.spec.ts/passed": 7
+    }
+  },
+  "startCost": {
+    "stats": {
+      "startTime": "2026-12-13T00:49:33.641Z",
+      "duration": 10637.47,
+      "expected": 2,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "output": [
+      "[start-cost] longest task ms: idle 22.7, hold+send+reply 15.4, dialog opening 14.5",
+      "rest before idle 1019",
+      "[start-cost] longest task ms: idle 5.2, hold+send+reply 17.9, dialog opening 4.9"
+    ]
+  },
+  "probe": {
+    "stats": {
+      "startTime": "2026-12-13T00:47:13.186Z",
+      "duration": 41328.748,
+      "expected": 8,
+      "skipped": 1,
+      "unexpected": 5,
+      "flaky": 0
+    },
+    "executed": [
+      {
+        "mode": "plain",
+        "browserName": "chromium",
+        "waited": 1003,
+        "fail": null,
+        "options": {},
+        "blocks": [],
+        "callCount": 61,
+        "lastTwo": [
+          [
+            983.4,
+            988.1000003814697
+          ],
+          [
+            1000.0000000000001,
+            1002.6000003814697
+          ]
+        ],
+        "lastGap": [
+          16.6,
+          14.5
+        ]
+      },
+      {
+        "mode": "middle",
+        "browserName": "chromium",
+        "waited": 1858,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            563.7339999999999,
+            557.8000001907349,
+            867.8000001907349
+          ]
+        ],
+        "callCount": 96,
+        "lastTwo": [
+          [
+            1847.134,
+            1841.5
+          ],
+          [
+            1863.7340000000002,
+            1857.7000002861023
+          ]
+        ],
+        "lastGap": [
+          16.6,
+          16.2
+        ],
+        "sinceBlockEnd": 990.2
+      },
+      {
+        "mode": "last",
+        "browserName": "chromium",
+        "waited": 1325,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            1014.9339999999999,
+            1014.8999996185303,
+            1325
+          ]
+        ],
+        "callCount": 62,
+        "lastTwo": [
+          [
+            998.334,
+            997
+          ],
+          [
+            1014.9339999999999,
+            1325
+          ]
+        ],
+        "lastGap": [
+          16.6,
+          328
+        ],
+        "sinceBlockEnd": 0
+      },
+      {
+        "mode": "no-frames",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 250 ms: {\"ok\":false,\"waited\":350,\"gaps\":[]}",
+        "options": {
+          "timeout": 250
+        },
+        "blocks": [],
+        "callCount": 0,
+        "lastTwo": []
+      },
+      {
+        "mode": "not-calm",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1550 ms: {\"ok\":false,\"waited\":1571,\"gaps\":[[273,183],[456,183],[639,183],[823,183],[1006,183],[1189,183]]}",
+        "options": {
+          "timeout": 1550
+        },
+        "blocks": [
+          [
+            266.59999999999997,
+            274.40000009536743,
+            459.40000009536743
+          ],
+          [
+            450,
+            459.7999997138977,
+            644.7999997138977
+          ],
+          [
+            633.2,
+            645,
+            830
+          ],
+          [
+            816.6,
+            830.0999999046326,
+            1015.0999999046326
+          ],
+          [
+            1000,
+            1015.2999997138977,
+            1200.2999997138977
+          ],
+          [
+            1183.3,
+            1200.4000000953674,
+            1385.4000000953674
+          ],
+          [
+            1366.6000000000001,
+            1385.5,
+            1570.5
+          ]
+        ],
+        "callCount": 23,
+        "lastTwo": [
+          [
+            1183.3,
+            1385.4000000953674
+          ],
+          [
+            1366.6000000000001,
+            1570.5
+          ]
+        ],
+        "lastGap": [
+          183.3,
+          185.1
+        ]
+      },
+      {
+        "mode": "deadline",
+        "browserName": "chromium",
+        "waited": 1324,
+        "fail": null,
+        "options": {
+          "timeout": 1100
+        },
+        "blocks": [
+          [
+            1016.034,
+            1013.5999999046326,
+            1323.5999999046326
+          ]
+        ],
+        "callCount": 62,
+        "lastTwo": [
+          [
+            999.434,
+            996.8999996185303
+          ],
+          [
+            1016.034,
+            1323.5999999046326
+          ]
+        ],
+        "lastGap": [
+          16.6,
+          326.7
+        ],
+        "sinceBlockEnd": 0.4
+      },
+      {
+        "mode": "default-limit",
+        "browserName": "chromium",
+        "waited": 20215,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            1000,
+            19545,
+            20215
+          ]
+        ],
+        "callCount": 61,
+        "lastTwo": [
+          [
+            983.3000000000029,
+            19527.199999809265
+          ],
+          [
+            1000,
+            20215
+          ]
+        ],
+        "lastGap": [
+          16.7,
+          687.8
+        ],
+        "sinceBlockEnd": 0
+      },
+      {
+        "mode": "plain",
+        "browserName": "firefox",
+        "waited": 1022,
+        "fail": null,
+        "options": {},
+        "blocks": [],
+        "callCount": 62,
+        "lastTwo": [
+          [
+            999.72,
+            1006
+          ],
+          [
+            1016.8199999999999,
+            1022
+          ]
+        ],
+        "lastGap": [
+          17.1,
+          16
+        ]
+      },
+      {
+        "mode": "middle",
+        "browserName": "firefox",
+        "waited": 1872,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            550,
+            559,
+            869
+          ]
+        ],
+        "callCount": 96,
+        "lastTwo": [
+          [
+            1849.3799999999999,
+            1853
+          ],
+          [
+            1866.6599999999999,
+            1872
+          ]
+        ],
+        "lastGap": [
+          17.28,
+          19
+        ],
+        "sinceBlockEnd": 1003
+      },
+      {
+        "mode": "last",
+        "browserName": "firefox",
+        "waited": 1321,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            1000.2800000000001,
+            1011,
+            1321
+          ]
+        ],
+        "callCount": 61,
+        "lastTwo": [
+          [
+            984.18,
+            994
+          ],
+          [
+            1000.2800000000001,
+            1321
+          ]
+        ],
+        "lastGap": [
+          16.1,
+          327
+        ],
+        "sinceBlockEnd": 0
+      },
+      {
+        "mode": "no-frames",
+        "browserName": "firefox",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 250 ms: {\"ok\":false,\"waited\":350,\"gaps\":[]}",
+        "options": {
+          "timeout": 250
+        },
+        "blocks": [],
+        "callCount": 0,
+        "lastTwo": []
+      },
+      {
+        "mode": "not-calm",
+        "browserName": "firefox",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1550 ms: {\"ok\":false,\"waited\":1576,\"gaps\":[[281,166],[448,183],[631,201],[832,183],[1015,184],[1199,183]]}",
+        "options": {
+          "timeout": 1550
+        },
+        "blocks": [
+          [
+            266.17999999999995,
+            281,
+            466
+          ],
+          [
+            432.53999999999996,
+            466,
+            651
+          ],
+          [
+            615.84,
+            651,
+            836
+          ],
+          [
+            816.44,
+            836,
+            1021
+          ],
+          [
+            999.8,
+            1021,
+            1206
+          ],
+          [
+            1183.34,
+            1206,
+            1391
+          ],
+          [
+            1366.68,
+            1391,
+            1576
+          ]
+        ],
+        "callCount": 23,
+        "lastTwo": [
+          [
+            1183.34,
+            1391
+          ],
+          [
+            1366.68,
+            1576
+          ]
+        ],
+        "lastGap": [
+          183.34,
+          185
+        ]
+      },
+      {
+        "mode": "deadline",
+        "browserName": "firefox",
+        "waited": 1342,
+        "fail": null,
+        "options": {
+          "timeout": 1100
+        },
+        "blocks": [
+          [
+            1016.68,
+            1032,
+            1342
+          ]
+        ],
+        "callCount": 62,
+        "lastTwo": [
+          [
+            999.4,
+            1014
+          ],
+          [
+            1016.68,
+            1342
+          ]
+        ],
+        "lastGap": [
+          17.28,
+          328
+        ],
+        "sinceBlockEnd": 0
+      }
+    ]
+  },
+  "control": {
+    "stats": {
+      "startTime": "2026-12-13T00:49:44.555Z",
+      "duration": 39799.447,
+      "expected": 13,
+      "skipped": 1,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "executed": [
+      {
+        "mode": "plain",
+        "browserName": "chromium",
+        "waited": 1022,
+        "fail": null,
+        "options": {},
+        "blocks": [],
+        "callCount": 62,
+        "lastTwo": [
+          [
+            999.9000000000001,
+            1003.9000000953674
+          ],
+          [
+            1016.5999999999999,
+            1021.9000000953674
+          ]
+        ],
+        "lastGap": [
+          16.7,
+          18.0
+        ]
+      },
+      {
+        "mode": "middle",
+        "browserName": "chromium",
+        "waited": 1881,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            564.7339999999999,
+            563.8000001907349,
+            873.8000001907349
+          ]
+        ],
+        "callCount": 97,
+        "lastTwo": [
+          [
+            1864.634,
+            1862.4000000953674
+          ],
+          [
+            1881.2340000000002,
+            1880.4000000953674
+          ]
+        ],
+        "lastGap": [
+          16.6,
+          18.0
+        ],
+        "sinceBlockEnd": 1007.2
+      },
+      {
+        "mode": "last",
+        "browserName": "chromium",
+        "waited": 2333,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            1015.9339999999999,
+            1014.6000003814697,
+            1324.6000003814697
+          ]
+        ],
+        "callCount": 124,
+        "lastTwo": [
+          [
+            2315.9339999999997,
+            2319.5
+          ],
+          [
+            2332.5339999999997,
+            2333.300000190735
+          ]
+        ],
+        "lastGap": [
+          16.6,
+          13.8
+        ],
+        "sinceBlockEnd": 1008.4
+      },
+      {
+        "mode": "no-frames",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 250 ms: {\"ok\":false,\"waited\":251,\"gaps\":[]}",
+        "options": {
+          "timeout": 250
+        },
+        "blocks": [],
+        "callCount": 0,
+        "lastTwo": []
+      },
+      {
+        "mode": "not-calm",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1550 ms: {\"ok\":false,\"waited\":1565,\"gaps\":[[251,204],[454,185],[640,185],[825,185],[1010,185],[1195,185],[1380,185]]}",
+        "options": {
+          "timeout": 1550
+        },
+        "blocks": [
+          [
+            266.6,
+            269.40000009536743,
+            454.40000009536743
+          ],
+          [
+            449.90000000000003,
+            454.69999980926514,
+            639.6999998092651
+          ],
+          [
+            633.2,
+            639.9000000953674,
+            824.9000000953674
+          ],
+          [
+            816.6,
+            825,
+            1010
+          ],
+          [
+            1000,
+            1010,
+            1195
+          ],
+          [
+            1183.1999999999998,
+            1195,
+            1380
+          ],
+          [
+            1366.6,
+            1380,
+            1565
+          ]
+        ],
+        "callCount": 23,
+        "lastTwo": [
+          [
+            1183.1999999999998,
+            1380
+          ],
+          [
+            1366.6,
+            1565
+          ]
+        ],
+        "lastGap": [
+          183.4,
+          185
+        ]
+      },
+      {
+        "mode": "deadline",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1100 ms: {\"ok\":false,\"waited\":1334,\"gaps\":[[1006,328]]}",
+        "options": {
+          "timeout": 1100
+        },
+        "blocks": [
+          [
+            1016.6,
+            1023.9000000953674,
+            1333.9000000953674
+          ]
+        ],
+        "callCount": 62,
+        "lastTwo": [
+          [
+            999.9999999999999,
+            1006.0999999046326
+          ],
+          [
+            1016.6,
+            1333.9000000953674
+          ]
+        ],
+        "lastGap": [
+          16.6,
+          327.8
+        ]
+      },
+      {
+        "mode": "default-limit",
+        "browserName": "chromium",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 20000 ms: {\"ok\":false,\"waited\":20211,\"gaps\":[[19524,687]]}",
+        "options": {},
+        "blocks": [
+          [
+            1000,
+            19540.5,
+            20210.5
+          ]
+        ],
+        "callCount": 61,
+        "lastTwo": [
+          [
+            983.2999999999993,
+            19523.800000190735
+          ],
+          [
+            1000,
+            20210.5
+          ]
+        ],
+        "lastGap": [
+          16.7,
+          686.7
+        ]
+      },
+      {
+        "mode": "plain",
+        "browserName": "firefox",
+        "waited": 1024,
+        "fail": null,
+        "options": {},
+        "blocks": [],
+        "callCount": 62,
+        "lastTwo": [
+          [
+            999.98,
+            1006
+          ],
+          [
+            1017.3800000000001,
+            1024
+          ]
+        ],
+        "lastGap": [
+          17.4,
+          18
+        ]
+      },
+      {
+        "mode": "middle",
+        "browserName": "firefox",
+        "waited": 1892,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            566.6800000000001,
+            576,
+            886
+          ]
+        ],
+        "callCount": 97,
+        "lastTwo": [
+          [
+            1866.68,
+            1878
+          ],
+          [
+            1883.3,
+            1892
+          ]
+        ],
+        "lastGap": [
+          16.62,
+          14
+        ],
+        "sinceBlockEnd": 1006
+      },
+      {
+        "mode": "last",
+        "browserName": "firefox",
+        "waited": 2343,
+        "fail": null,
+        "options": {},
+        "blocks": [
+          [
+            1017.12,
+            1029,
+            1339
+          ]
+        ],
+        "callCount": 124,
+        "lastTwo": [
+          [
+            2316.54,
+            2326
+          ],
+          [
+            2333.6,
+            2343
+          ]
+        ],
+        "lastGap": [
+          17.06,
+          17
+        ],
+        "sinceBlockEnd": 1004
+      },
+      {
+        "mode": "no-frames",
+        "browserName": "firefox",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 250 ms: {\"ok\":false,\"waited\":250,\"gaps\":[]}",
+        "options": {
+          "timeout": 250
+        },
+        "blocks": [],
+        "callCount": 0,
+        "lastTwo": []
+      },
+      {
+        "mode": "not-calm",
+        "browserName": "firefox",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1550 ms: {\"ok\":false,\"waited\":1557,\"gaps\":[[245,202],[447,185],[632,185],[817,185],[1002,185],[1187,185],[1372,185]]}",
+        "options": {
+          "timeout": 1550
+        },
+        "blocks": [
+          [
+            250.42000000000002,
+            262,
+            447
+          ],
+          [
+            433.62,
+            447,
+            632
+          ],
+          [
+            616.68,
+            632,
+            817
+          ],
+          [
+            800.42,
+            817,
+            1002
+          ],
+          [
+            983.4,
+            1002,
+            1187
+          ],
+          [
+            1167.1,
+            1187,
+            1372
+          ],
+          [
+            1350.42,
+            1372,
+            1557
+          ]
+        ],
+        "callCount": 22,
+        "lastTwo": [
+          [
+            1167.1,
+            1372
+          ],
+          [
+            1350.42,
+            1557
+          ]
+        ],
+        "lastGap": [
+          183.32,
+          185
+        ]
+      },
+      {
+        "mode": "deadline",
+        "browserName": "firefox",
+        "waited": null,
+        "fail": "Error: the page at rest (frames ≤ 120 ms apart for 1000 ms) within 1100 ms: {\"ok\":false,\"waited\":1319,\"gaps\":[[993,326]]}",
+        "options": {
+          "timeout": 1100
+        },
+        "blocks": [
+          [
+            1000.0000000000001,
+            1009,
+            1319
+          ]
+        ],
+        "callCount": 61,
+        "lastTwo": [
+          [
+            983.34,
+            993
+          ],
+          [
+            1000.0000000000001,
+            1319
+          ]
+        ],
+        "lastGap": [
+          16.66,
+          326
+        ]
+      }
+    ]
+  }
+}
