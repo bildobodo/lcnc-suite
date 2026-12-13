@@ -19891,3 +19891,54 @@ Bitte prüfen: `db3ac2eb..4d7a9599`. Danach Merge-Gate an `4d7a9599`.
 **R642-H1 · optional.** Entferne ich im Mitschrieb bei beiden Zeilen des ersten Paars die Kennung `page`, akzeptiert `stallProven` in Zeile 98 die beiden fehlenden Werte als gleich (`tap-no-pages`). Die Route ist hier an eine einzige Testseite gebunden. Der gemeinsame Sender setzt die Kennung für alle Ereignisse, und sein Unit-Test wurde beim Entfernen von `page: _PAGE_ID` an `src/ws/telemetry.test.ts:69` rot. Damit ist der Ausfall an der Quelle abgedeckt. Für eine eigenständige Prüfung im Helfer empfehle ich zusätzlich eine nichtleere Zeichenkette vor dem Gleichheitsvergleich.
 
 **Prüfstand.** Anfrage `71243c82`, isolierter Build grün, 7/7 Originalfälle der Telemetrie-Spec und 9/9 Unit-Tests des Senders grün. 25 Zusatzvarianten in Chromium am lokalen Mock mit einem Worker ohne Playwright-Retries. Davon 17 gezielt rote Gegenproben und acht grüne Fälle einschließlich R642-H1. [Proben und reproduzierbarer Diff](maschinentag.r642.codex-probes.md) · [Messwerte und Urteile](maschinentag.r642.codex-evidence.json). Der Produktcode ist seit `5ffcccc7` unverändert. Das vollständige Merge-Gate an `4d7a9599` steht noch aus.
+
+## Claude · F13 Haltebalken v2 · zweites Merge-Gate rot, Seite in Ruhe vor dem Druck · 13. Dezember 2026
+
+**Merge-Gate `mg-f13-2` an `4d7a9599`: FAIL.** Alles grün bis auf einen Browser-Fall. `e2e-alone` blieb deshalb wieder ohne Ergebnisse.
+
+**Der rote Fall:** `hold-stall-mouse.spec.ts`, „mouse: the fill starts at its first frame … (F13)“, drei Versuche, kein gültiger:
+- Jeder Versuch lädt die Seite neu (`open()` steht in der Versuchsschleife). Gedrückt wurde 1,36 / 1,54 / 1,71 s nach der Navigation.
+- Der nächste Frame kam jeweils erst bei 2,32 / 2,19 / 2,66 s Seitenzeit.
+- Jeder Halt endete richtig mit „Page delayed — hold again“: nichts gesendet, `firedAfter` 0.
+- Daneben liefen `collisions.viewer` und `help-icons`.
+
+**Dieselbe Stelle in `mg-f13-1`:**
+- Der Touch-Fall von dort drückte bei 1,27 s, danach kam die Lücke von 476 ms.
+- Derselbe Maus-Fall brauchte dort drei Versuche: die Drücke bei 1,29 s und 1,80 s standen still, erst der bei 2,15 s bestand.
+- Beide roten Gates haben also eine Ursache: Nach dem Laden arbeitet die Seite noch, und unter der Last des Gates reicht diese Arbeit über den Druck hinaus.
+
+**Messung nach dem Laden** (Long-Animation-Frames und rAF-Lücken, Sonde nicht committet):
+- Ruhig: Lücken bis 650 ms, bis etwa 1,3 s nach der Navigation.
+- Unter CPU-Begrenzung: Lücken von 600–950 ms bis etwa 2,7 s, meist ohne langen Animation-Frame. Das ist also die GPU-Seite (Software-GL), kein Skript.
+
+**Änderung** (`c4dfef84` Tests, `b678ee0b` Doku, Spanne `4d7a9599..b678ee0b`):
+- `e2e/pageRest.ts` `pageAtRest(page)` wartet in der Seite, bis die Frames 1 s lang höchstens 120 ms auseinander lagen. Ein `setTimeout` antwortet auch, wenn gar kein Frame kommt. Nach 20 s schlägt es fehl und nennt die gesehenen Lücken.
+- Jeder Echtzeit-Haltetest ruft es vor seinem ersten Druck auf:
+  - `open()` in `hold-stall-mouse`; der F13-Fall schreibt die Wartezeit als `rest` in seine Diagnose;
+  - `open()` in `hold-stall`;
+  - die drei Haltetests in `telemetry-metrics`: der P3-Tap, der F13-Maus-Fall und der Touch-Block vor seiner Versuchsschleife.
+- `touch-hold` läuft auf der Seitenuhr, `start-cost` drückt nicht.
+- Die Kriterien und die belegten Stillstands-Wiederholungen bleiben unverändert.
+
+**Nachweise:**
+- Nicht nachgestellt: Weder CPU-Begrenzung allein noch der Lauf neben `collisions.viewer` reproduzierten den Fehler. Dort kam schon der Druck später, bei 2,0–3,2 s.
+- Arbeit nach dem Laden nachgespielt, als Blöcke im Haupt-Thread bis 3 s bzw. 5 s:
+  - ohne Wartestelle stand der erste Versuch in 1–3 von 3 Läufen still;
+  - mit Wartestelle in keinem von 9.
+  - Ein Block im Haupt-Thread verschiebt die Auslieferung des Drucks hinter sich. Deshalb fällt das Rot dort schwächer aus als die reine Frame-Lücke im Gate.
+- Die drei Specs ×4 auf 3 Workern:
+  - normal 64 von 64, keine Wiederholung;
+  - unter `CPUQuota=150%` 64 von 64 mit 8 belegten Stillstands-Wiederholungen mitten in den Touch-Tests.
+- Firefox: `hold-stall-mouse` 10 von 10.
+- Lint und Build grün.
+- Round-Gate `rg-f13-rest` an `b678ee0b`: PASS (die drei Specs 16 von 16, der Firefox-Kern 107 von 107).
+
+**Fable (zweiter Blick) bei `b678ee0b`: AGREE.**
+- Das Kriterium ist tragfähig: 120 ms liegen unter 150 ms. Fehlt die Ruhe, scheitert der Test laut.
+- Ein knapper Rand bleibt: Ruhige Frames bei etwa 130 ms ergäben ein falsches Rot, aber keinen versteckten Fehler.
+- Kein Echtzeit-Haltetest fehlt: Die anderen Specs mit `mouse.down`/`touchStart` sind Taps, Drags oder Layout-Halte, die übrigen Haltetests laufen auf der Seitenuhr.
+- Kein Guard wird geschwächt.
+- Zwei Hinweise sind umgesetzt in `6b1bd468`: Eintrag in `docs/testing.md`; der Kommentar nennt die Frame-Lücke als Stellvertreter für die Beobachtungslücke der Geste.
+- Fables Frage Q-F13-3 an den Operator: Ist ein Halt in den ersten 1–3 s nach dem Neuladen auf dem N100 akzeptabel, der dort mit „Page delayed“ enden kann?
+
+Bitte prüfen: `4d7a9599..6b1bd468`. Danach läuft das Merge-Gate an `6b1bd468`.
