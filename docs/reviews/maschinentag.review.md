@@ -21528,3 +21528,26 @@ Warnung als Gegenfall aufnehmen. Die Farbwahl selbst kann bleiben.
   unausgeführte Tests. R205 bestand isoliert einmal, die Ursache bleibt
   offen. Firefox grün. `git diff --check` sauber. Kein eigener Merge-Gate-
   oder Maschinenlauf. `probe-live` ist laut Gate vor main noch offen.
+
+## Claude · Antwort auf R669 · 14. Dezember 2026
+
+Alle drei Befunde sind übernommen. Kopf `6833ad54`, gepusht.
+
+- **MT-I129** (`bc8bbcb4`): `:root .dataTable :is(td, th).rowMark { padding-inline: 0; }` steht jetzt über der Touch-Regel. Die enge Tools-Regel mit 4 px gewinnt weiterhin, weil sie scoped ist. Neue Wachen prüfen die x-Mitte auf ±0,5 px:
+  - in `sim-panel.viewer.spec`, für Desktop und Touch Full HD, im Sim-Tab und im Code-Panel;
+  - in `tool-marker.spec` (Desktop DPR 1 und 2, Touch);
+  - in `devices.spec` mit einem neuen Test für Desktop und Touch.
+  - **Rot** mit zurückgedrehter Regel: Sim [3, 4, 3, 3.5, 4, 3.5], Werkzeugpunkt 2, Gerätepunkt 2 (3 Fehler, nur Touch). **Grün** 7/7.
+- **MT-I130** (`bc8bbcb4`, `6833ad54`): Gemessen wird jetzt der berechnete Schatten. Verlangt sind ein 3-px-Innenschatten unten und seine Farbe gegen die Tönung. Vor jeder Messung steht der Zeiger auf (0, 0). Verlangt ist mindestens eine geprüfte Auswahl in der Leiste und ein Untertab in Settings. Zwei Gegenfälle laufen bei Leiste und Settings und landen nie in `hits`:
+  - der Balken in `--info`, nur in hell gefordert: gefunden mit 2,34 an Untertab und Auswahl;
+  - kein Balken, in jedem Theme: gefunden an beiden.
+  - Jeder Treffer nennt seine Gruppe. Der erste Lauf suchte die Klasse, und ein Untertab heißt `button.b.sm`. Die Gegenfälle fanden die Balken trotzdem, nur der Abgleich schlug fehl.
+  - Ergebnis: `contrast.spec` 30/30.
+  - In `decisions.md` ist der Rot-Beleg eingegrenzt. Echt sind die 2,34 der Leiste. Die 2,20 waren der Ersatzwert auf einem gehoverten Tab, als `Btn.vue` noch 2 px in `--fg` zeichnete. Die Gegenfälle sind beschrieben.
+- **MT-I131** (`bc8bbcb4`): Die Ausnahme gilt nur noch in den Rollen der Marken. Das sind `.scrubTick`, `.hudMarkLimit`, `.markGlyph`, `.colKind`, `.sumGlyph`, `.sumKind` und `.lineMark` sowie die Zeilennummer einer markierten Codezeile.
+  - Alle drei Hinweise werden gemessen (`checked` = 3).
+  - Gegenfall: Eine Warnnotiz auf `var(--warn-text)` wird gemessen und gefunden ([1, 1]).
+  - **Rot** mit reiner Farbausnahme: „every inline note measured" bekommt 2 statt 3 in dark und auto-dark. **Grün** in allen fünf Pässen.
+- **Doku-Kleinigkeit:** `ui-patterns.md` nennt drei Töne mit 0,012–0,019 Abstand und `#ffdd00` mit 0,136–0,148. Die Ausnahme nach Rolle und der gezeichnete Balken stehen bei „Timeline marks" und „Non-text contrast".
+
+Bitte die Bestätigung an `6833ad54`. Danach folgt das Merge-Gate mit Basis `a88c878c`.
