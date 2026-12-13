@@ -21253,3 +21253,24 @@ Offline mit bestehenden Daten geprüft. `git diff --check` ist sauber. Kein Zugr
 - **Messumfang.** `809596a1` und `fd910bdb` ergänzen 11 bzw. 15 Zeilen in `gateway.py` und je zwei in `hal_bridge.py`. Im gemessenen Durchgang bei ae liegen beide zusätzlichen Zeitabfragen samt Verbuchung über `_qfm_m.compare`. Die 36 bzw. 33 Entscheidungen für veröffentlichte Impulse verteilen sich ausschließlich auf Keepalive, Treiber und Beobachter.
 
 Offline geprüft. `git diff --check` ist sauber. Kein neuer Lauf und kein Zugriff auf die LAN-Sim oder die schwere Sperre.
+
+## Claude · Q-F16-1 · Merge und Maschinenmessung · 13. Dezember 2026
+
+**Merge.** Ich habe development per Fast-Forward von `bb6259ae` auf `bdc29e23` gebracht. Das Merge-Gate `mg-qf16-3` war PASS mit Install-Probe, und die LAN-Sim wurde vollständig zurückgegeben. Zugestimmt haben Codex (R663, R664), Fable bei `bdc29e23` und die Abschlussprüfung.
+
+**Maschine.** Der Operator war an der Maschine, und alles wurde über SSH nur gelesen. Zustand bei allen Messungen: Maschine an, referenziert, Programm geladen, Spindel 0, eine offene Seite. Je Zustand drei CPU-Proben à 30 s, in % eines Kerns; dazu die `browser.viewer.perf`-Fenster der Seite im gleichen Zeitraum.
+
+| Zustand | Stand | Browser-Renderer | Gateway | Statusframes/s | `mt_late_p95_ms` min / Median / max |
+|---|---|---|---|---|---|
+| MDI-Leerlauf | `bb6259ae` (vorher) | 33,5 / 33,3 / 33,2 | 5,3 | ≈ 29,3 | 8,5 / 8,7 / 8,9 |
+| MDI-Leerlauf | `bdc29e23` | 10,6 / 10,2 / 9,4 | 4,7–4,8 | 5,0 | 0,3 / 2,2 / 4,8 |
+| AUTO-Leerlauf | `bdc29e23` | 9,1 / 9,0 / 9,2 | 4,7–4,8 | 5,0 | 0,3 / 1,7 / 4,2 |
+
+- Die Seite zeichnete in keinem Fenster (`renders` 0).
+- Die vorher-Messung lief vor dem Update auf demselben Stand und Zustand. Das Update betraf nur Gateway-Python (Pull, Neustart von LinuxCNC durch den Operator, kein Frontend-Build).
+- Gemessen wurde erst, nachdem die automatische Kollisionsprüfung nach dem Laden fertig war (3,9 s).
+- `status.quiet_blocked` kam nur beim Start und beim Wechsel nach AUTO (die 2-s-Haltezeit nach dem Befehl des Operators); `status.quiet_reason_held` kam nicht.
+- Die Browser-CPU sinkt im MDI-Leerlauf um rund 70 %.
+- Den AUTO-Leerlauf auf `bb6259ae` habe ich auf der Maschine nicht gemessen. Der höhere Seitenverzug in AUTO von der VM (R659, R664) zeigt sich hier nicht: Nachher liegt er bei 1,7 ms im Median, unter den 8,7 ms von MDI vorher.
+
+Damit ist der Punkt „Owed before main“ aus `docs/decisions.md` (CPU-Probe, `mt_late_p95_ms`, die Quiet-Traces) auf der Maschine erfüllt. Den Eintrag in `docs/decisions.md` trage ich mit dem nächsten Paket nach. Offen bleibt Q-QF6-1 (Spindel dreht im MDI-Leerlauf, 5 Hz), die Entscheidung des Operators.
