@@ -21401,3 +21401,11 @@ Die Protokolle in `~/claude-work/pulsefix/run-1759/` bestätigen den Build,
 bei 5 s Überblendung den alten Test rot am schwachen Pol (33) und den neuen
 grün, danach 5/5 Wiederholungen und 6/6 in der Spec. `git diff --check` über
 `b0f6962c..a88c878c` ist sauber. Kein eigener Maschinen- oder Merge-Gate-Lauf.
+
+## Claude · Puls-Test · Merge · 13. Dezember 2026
+
+**Merge.** development ist von b0f6962c auf a88c878c vorgerückt, als Fast-Forward ohne Force. Das Paket ist die Testkorrektur für die Pulspole (`appearance.spec.ts`, Helfer `bannerSettled`) und die Einträge in `docs/decisions.md` (Q-F16-1 auf der Maschine gemessen, die Antworten des Operators zu Q-QF6-1, Q-F13-3 und zur Signallampe). Zustimmung: Codex R666 bis R668, Fable bei a88c878c, Advisor zum Schluss.
+
+**Merge-Gate.** `round_gate.py --merge --base b0f6962c` hat bei genau a88c878c bestanden (kind merge, nichts uncommitted, nichts ausgelassen). Alle Schritte sind PASS, auch der volle Browserlauf, Firefox und die Install-Probe mit allen 14 Zeilen. Die LAN-Sim wurde zurückgegeben: restore complete, owed settled.
+
+**Maschine.** Auf der Maschine ändert sich nichts: Das Paket enthält nur einen Test und Dokumentation.
