@@ -303,16 +303,25 @@ test("a lost and restored WebGL context draws the scene again, at rest too (Fabl
     if (what === "lose") w.__f16Ext.loseContext(); else w.__f16Ext.restoreContext();
   }), what);
   const before = await inkOf(page);
+  // the labels' read says what the screen shows: nothing while the context is
+  // gone — at rest too, where no frame was prepared since the last draw — and
+  // the restore's frame once it is drawn (Codex R660 LP-I11)
+  const shownNow = () => page.evaluate(() => window.__viewerDiag!.getLabelBoxes!().shown);
+  // settled: on screen — so the "pending" below is the loss's, not a frame's
+  expect(["drawn", "skipped"], "settled: the labels' frame is on screen").toContain(await shownNow());
   await ctx("lose");
+  expect(await shownNow(), "a lost context shows nothing — the labels are pending").toBe("pending");
   // jitter while the context is gone: nothing is drawn, nothing breaks
   await stream(page, 10, () => { const j = [noise(0.002), noise(0.002), noise(0.002)]; return { joint_pos: j, machine_pos: j }; });
   const lost = await inkOf(page);
+  expect(await shownNow(), "after the jitter the labels are still pending").toBe("pending");
   // AT REST — no status at all — the restore alone must bring the picture back
   await ctl({ op: "quiet", on: true });
   await ctx("restore");
   await framesDrawn(page, 3);
   await settled(page);
   const restored = await inkOf(page);
+  expect(await shownNow(), "the restore's frame is drawn").toBe("drawn");
   note("context lost and restored, at rest (ink: share of pixels off the commonest colour)", { before, lost, restored });
   expect(before - lost, "losing the context empties the canvas (the guard can see a missing picture)").toBeGreaterThan(0.02);
   expect(restored - lost, "the restored canvas shows the scene again, at rest").toBeGreaterThan((before - lost) * 0.8);

@@ -1,0 +1,202 @@
+{
+  "head": "39e6afaf",
+  "unchanged_from_R658": [
+    "off",
+    "jitter",
+    "altered",
+    "scaled",
+    "persp",
+    "edges",
+    "every"
+  ],
+  "changes": [
+    {
+      "tag": "A",
+      "want": "Program bounds · 120 × 80 × 30 mm",
+      "layout": "Program bounds · 120 × 80 × 30 mm",
+      "visibleText": true,
+      "visiblePlate": true,
+      "current": true,
+      "staleLabels": 0,
+      "allLaidOut": true,
+      "hasBox": true,
+      "slot": 208,
+      "pending": 0
+    },
+    {
+      "tag": "want B",
+      "want": "Program bounds · 35 × 40 × 0 mm",
+      "layout": "Program bounds · 120 × 80 × 30 mm",
+      "visibleText": false,
+      "visiblePlate": false,
+      "current": false,
+      "staleLabels": 0,
+      "allLaidOut": false,
+      "hasBox": false,
+      "slot": 208,
+      "pending": 1
+    },
+    {
+      "tag": "want C",
+      "want": "Program bounds · 50 × 40 × 20 mm",
+      "layout": "Program bounds · 120 × 80 × 30 mm",
+      "visibleText": false,
+      "visiblePlate": false,
+      "current": false,
+      "staleLabels": 0,
+      "allLaidOut": false,
+      "hasBox": false,
+      "slot": 208,
+      "pending": 1
+    },
+    {
+      "tag": "B ready",
+      "want": "Program bounds · 50 × 40 × 20 mm",
+      "layout": "Program bounds · 35 × 40 × 0 mm",
+      "visibleText": false,
+      "visiblePlate": false,
+      "current": false,
+      "staleLabels": 0,
+      "allLaidOut": false,
+      "hasBox": false,
+      "slot": 208,
+      "pending": 1
+    },
+    {
+      "tag": "B again",
+      "want": "Program bounds · 35 × 40 × 0 mm",
+      "layout": "Program bounds · 35 × 40 × 0 mm",
+      "visibleText": true,
+      "visiblePlate": true,
+      "current": true,
+      "staleLabels": 0,
+      "allLaidOut": true,
+      "hasBox": true,
+      "slot": 198,
+      "pending": 1
+    },
+    {
+      "tag": "C ready",
+      "want": "Program bounds · 35 × 40 × 0 mm",
+      "layout": "Program bounds · 50 × 40 × 20 mm",
+      "visibleText": false,
+      "visiblePlate": false,
+      "current": false,
+      "staleLabels": 0,
+      "allLaidOut": false,
+      "hasBox": false,
+      "slot": 198,
+      "pending": 1
+    },
+    {
+      "tag": "B ready again",
+      "want": "Program bounds · 35 × 40 × 0 mm",
+      "layout": "Program bounds · 35 × 40 × 0 mm",
+      "visibleText": true,
+      "visiblePlate": true,
+      "current": true,
+      "staleLabels": 0,
+      "allLaidOut": true,
+      "hasBox": true,
+      "slot": 198,
+      "pending": 0
+    }
+  ],
+  "f16": {
+    "decision": {
+      "draw": false,
+      "reason": "none",
+      "px": 0.2999999
+    },
+    "shown": "skipped",
+    "poseSkip": 1,
+    "previousTop": 316.00003,
+    "reportedTop": 315.7000301,
+    "afterSkipTop": 315.7000301
+  },
+  "states": [
+    [
+      "skip",
+      "skipped",
+      true,
+      false
+    ],
+    [
+      "dirty",
+      "pending",
+      false,
+      false
+    ],
+    [
+      "request",
+      "pending",
+      false,
+      false
+    ],
+    [
+      "prepared",
+      "pending",
+      false,
+      false
+    ],
+    [
+      "draw",
+      "drawn",
+      true,
+      true
+    ],
+    [
+      "second skip",
+      "skipped",
+      true,
+      false
+    ],
+    [
+      "lost after skip",
+      "skipped",
+      true,
+      false
+    ],
+    [
+      "lost after render call",
+      "drawn",
+      true,
+      true
+    ]
+  ],
+  "context": {
+    "reported": 2,
+    "rendered": 1
+  },
+  "rebuild": [
+    {
+      "timestamp": 1,
+      "newer": false,
+      "parts": true,
+      "program": true,
+      "g54LaidOut": true,
+      "g54Absent": true
+    },
+    {
+      "timestamp": 2,
+      "newer": true,
+      "parts": true,
+      "program": true,
+      "g54LaidOut": true,
+      "g54Absent": true
+    }
+  ],
+  "omit_ensurePlate": {
+    "tag": "B again",
+    "want": "Program bounds · 35 × 40 × 0 mm",
+    "layout": "Program bounds · 35 × 40 × 0 mm",
+    "visibleText": true,
+    "visiblePlate": false,
+    "current": true,
+    "staleLabels": 1,
+    "allLaidOut": true,
+    "hasBox": false,
+    "slot": 198,
+    "pending": 1
+  }
+}

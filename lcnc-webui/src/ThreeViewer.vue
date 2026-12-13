@@ -5,7 +5,6 @@ import { computed, inject, onMounted, onUnmounted, reactive, ref, shallowRef, to
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Text } from "troika-three-text";
-import { LABEL_FONT_URL } from "./viewer/labelFont";
 import { resolveViewerPalette, type ViewerPalette } from "./viewer/viewerPalette";
 import { makeBoxEdges, makeGeoTwoTone, GeoDashState, patternDiag, worldPerPixel, MACHINE_BOX_PX, REACH_PX, type BoxEdges, type GeoTwoTone } from "./viewer/boxLines";
 import { buildChains } from "./viewer/geoDash";
@@ -708,7 +707,7 @@ function _labelStyle(): LabelStyle {
  *  the theme. A label lays out in troika's worker AFTER the frame that added
  *  it, and the viewer renders on demand: every layout requests a render. */
 function mkSceneLabel(text: string, kind: LabelKind, muted = false): Text {
-  const t = makeSceneLabel({ text, kind, muted, font: LABEL_FONT_URL, fontSize: POINT_MARKER.labelPx,
+  const t = makeSceneLabel({ text, kind, muted, fontSize: POINT_MARKER.labelPx,
     style: _labelStyle(), onLaidOut: requestRender });
   _billboardLabels.push(t);
   t.sync(requestRender);
@@ -2528,6 +2527,9 @@ async function buildFromInit(init: ViewerInit) {
             origin: { x: number; y: number } | null; tips: number[] | null };
           const boxes: B[] = [];
           if (!camera || !renderer) return { shown: "pending" as const, boxes };
+          // a lost context shows nothing: "pending" until the restore's draw
+          // (Codex R660 LP-I11)
+          const lost = renderer.getContext().isContextLost();
           const rect = renderer.domElement.getBoundingClientRect();
           const v = new THREE.Vector3();
           const axes = [_workZeroAxes, _ghostAxesLabel, _planeAxesLabel];
@@ -2550,7 +2552,7 @@ async function buildFromInit(init: ViewerInit) {
           }
           // nothing may wait for a frame — a status applied before its frame
           // moved origin and tips already (Fable LP-C04)
-          const idle = !_needsRender && !_poseDirty;
+          const idle = !lost && !_needsRender && !_poseDirty;
           const shown = !idle ? "pending" as const : _drawnPrepSerial === _prepSerial ? "drawn" as const
             : _skippedPrepSerial === _prepSerial ? "skipped" as const : "pending" as const;
           return { shown, boxes };
@@ -6120,14 +6122,17 @@ function _drawFrame() {
   _needsRender = false;
   _poseDirty = false;
   _drawStats.draws++;
-  _drawnPrepSerial = _prepSerial;
+  // a lost context drew nothing (three's render returns at once): the
+  // prepared pose is not on screen (Codex R660 LP-I11)
+  const drew = !!renderer && !renderer.getContext().isContextLost();
+  if (drew) _drawnPrepSerial = _prepSerial;
   if (_lagProbe && scene) {
     const probe = _lagProbe;
     probe.clear();
     scene.traverseVisible(o => { if (isDrawable(o)) probe.set(o.id, { o, m: Float64Array.from(o.matrixWorld.elements) }); });
   }
   // a lost context drew nothing: no frame to compare the next pose against
-  if (scene && camera && renderer && !renderer.getContext().isContextLost()) {
+  if (scene && camera && renderer && drew) {
     _drawn.record(scene, camera, renderer.domElement.width, renderer.domElement.height, _clipChainNow);
   }
 }

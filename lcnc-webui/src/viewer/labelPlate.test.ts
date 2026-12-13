@@ -17,7 +17,7 @@ function layOut(t: Text, bb: number[] | null, text = String(t.text)) {
   t.dispatchEvent({ type: "synccomplete" } as never);
 }
 const make = (text = "tool setter", o: { muted?: boolean; onLaidOut?: () => void } = {}) =>
-  makeSceneLabel({ text, kind: "toolsetter", font: "/font.woff", fontSize: 13, style: STYLE, onLaidOut: o.onLaidOut ?? (() => {}), muted: o.muted });
+  makeSceneLabel({ text, kind: "toolsetter", fontSize: 13, style: STYLE, onLaidOut: o.onLaidOut ?? (() => {}), muted: o.muted });
 
 describe("plateRect", () => {
   it("the laid-out block with side room, ONE height centred on the line — whatever the glyphs' own height", () => {

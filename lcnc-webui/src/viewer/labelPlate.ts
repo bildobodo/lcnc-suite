@@ -18,6 +18,7 @@
 // status, viewer/renderBound.ts).
 import * as THREE from "three";
 import { Text } from "troika-three-text";
+import { LABEL_FONT_URL } from "./labelFont";
 import { labelOrder, type LabelKind } from "./onTop";
 
 /** The plate in CSS px (the label's local units): a FIXED height — the row
@@ -158,11 +159,13 @@ export function styleSceneLabel(t: Text, s: LabelStyle): void {
  *  outline, its FIXED draw rank (viewer/onTop.ts), and its plate. `onLaidOut`
  *  runs after every layout (the viewer draws on demand: a request). */
 export function makeSceneLabel(o: {
-  text: string; kind: LabelKind; font: string; fontSize: number; style: LabelStyle;
+  text: string; kind: LabelKind; fontSize: number; style: LabelStyle;
   muted?: boolean; onLaidOut: () => void;
 }): Text {
   const t = new Text();
-  t.font = o.font;
+  // the bundled face, never an argument: a Text without it fetches its font
+  // from a CDN (labelFont.ts; the guard reads THIS assignment — Codex R660 LP-I10)
+  t.font = LABEL_FONT_URL;
   t.text = o.text;
   t.fontSize = o.fontSize;
   t.anchorX = "center";

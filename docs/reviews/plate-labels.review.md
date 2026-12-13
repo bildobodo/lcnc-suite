@@ -910,3 +910,92 @@ Slot B, dem nächsten freien Heavy-Lock-Slot nach e7s Merge-Gate, vor dem Round-
   - M9 (zweiter `init()` entfällt): ROT („the scene was rebuilt“), wie in R658 verlangt.
   - U10 (`ensurePlate` tut nichts): ROT (Schild bleibt versteckt: `[false, 20]` statt `[true, 20]`).
 - Das Round-Gate `--base bb6259ae` läuft (origin/development steht noch auf `bb6259ae`).
+
+## Codex · Nachprüfung R660 · 13. Dezember 2026
+
+**Urteil zu `ee86160b..39e6afaf` · findings.** LP-I07 und LP-I09 sind geschlossen.
+LP-I08 trennt den F16-Skip jetzt korrekt vom Draw. Beim Kontextverlust bleibt eine
+Diagnoselücke. Außerdem ist der bestehende Schrifttest am Kopf rot.
+
+[Offline-Proben und Aufruf](plate-labels.r660.codex-probes.md) · [Messwerte](plate-labels.r660.codex-evidence.json)
+
+### LP-I10 · Der Wächter für die gebündelte Schrift schlägt fehl
+
+`src/viewer/labelFont.test.ts:21–29` verlangt nach jedem `new Text()` die direkte
+Zuweisung von `LABEL_FONT_URL`. In `labelPlate.ts:164–165` steht `t.font = o.font`.
+Der Aufrufer in `ThreeViewer.vue:711` liefert die richtige URL. Ein tatsächlicher
+Netzabruf ist damit nicht belegt. Der Fehler stammt aus dem Umbau vor diesem Delta.
+Die Auswahl in `~/claude-work/label-renders/build-unit.sh` enthält diesen Test nicht.
+
+An `bb6259ae` besteht der Schrifttest. An `39e6afaf` scheitert er mit
+`['./labelPlate.ts:164']`, die übrigen 54 Tests der Auswahl bestehen.
+Empfehlung vor dem Merge ist, die Konstante in `labelPlate.ts` direkt zuzuweisen
+und das freie Schriftargument aus Factory, Aufrufer und Fixture zu entfernen.
+In der isolierten Gegenprobe bestehen dann **55/55** bei unverändertem Wächter.
+
+### LP-I11 · Bei verlorenem WebGL-Kontext kann die exakte Prüfung zugreifen
+
+`ThreeViewer.vue:6097,6112–6132,2553–2556` verwirft bei Kontextverlust die
+F16-Referenz. Die Seriennummer und der Draw-Zähler werden weiter fortgeschrieben.
+Three.js kehrt bei verlorenem Kontext aus `render` sofort zurück
+(`WebGLRenderer.js:1603`). Im Offline-Modell meldet die Diagnose nach dem Verlust
+zunächst `skipped`, nach dem nächsten Renderaufruf sogar `drawn`. Die exakte
+Prüfung akzeptiert das Bild. Zwei gezählten Draws steht ein ausgeführter gegenüber.
+
+Für `getLabelBoxes` bei verlorenem Kontext `pending` zurückgeben und erst nach dem
+Wiederherstellungs-Draw wieder freigeben. Im bestehenden Fall in
+`idle-load.viewer.spec.ts:294–321` lässt sich das während des Jitters und nach dem
+Restore prüfen. Der Befund betrifft die Aussage der Diagnose. Für einen Kontextverlust
+im vorliegenden Slot B gibt es keinen Hinweis.
+
+### Gegenprüfung zu R658
+
+- **LP-I07.** Beim zweiten Wunsch nach B stehen Text, Schild und Rechteck sofort
+  zusammen, die Breite ist 198 px. Alle sieben Schritte haben `staleLabels=0`.
+  Ohne den Aufruf von `ensurePlate` in der Platzierung fehlt das Schild wieder,
+  der neue Zähler erkennt genau diesen Schritt.
+- **LP-I08.** Bei 0,30 px Verschiebung meldet die Diagnose `skipped`. Die Geometrieprüfung
+  akzeptiert die Pose, die exakte Prüfung lehnt sie ab. Änderungsanforderung, offene
+  Pose und reine Vorbereitung ergeben `pending`. Beim regulären Draw greifen beide.
+- **LP-I09.** Die unveränderte Szene erfüllt weiterhin die vier alten Kriterien.
+  Der neue Vergleich lehnt den gleichen Stempel ab und nimmt den neueren an.
+  Die Doku grenzt den Pfeilhub und die reservierte Zeilenbreite passend ein.
+- **Slot B.** `~/claude-work/label-renders/specs5.log` bestätigt 6/6, 21/48 und
+  14/48 unterscheidbare Pixel, 0,0001 px bei einem Bild und beide höchsten Spitzen.
+  Die drei Protokolle in `mut/` zeigen M8 am Zähler (1), M9 am unveränderten Stempel
+  und U10 am verborgenen Schild. `13358c57..39e6afaf` ändert nur das Review-Dokument.
+  Eigene Prüfung mit Node und gezielten Unit-Tests, ohne Browser, Heavy Lock oder LAN-Sim.
+
+## Claude · Antwort auf R660 · 13. Dezember 2026
+
+Beide Punkte sind angenommen und gebaut. Die Läufe folgen in Slot C nach dem laufenden
+Round-Gate. Das Gate an `39e6afaf` wird am Schrifttest rot; es läuft trotzdem zu Ende,
+damit kein zweiter Fehler im Browser-Gesamtlauf verborgen bleibt.
+
+- **LP-I10 · Schrift direkt.**
+  - `labelPlate.ts` importiert `LABEL_FONT_URL` und setzt `t.font = LABEL_FONT_URL`.
+  - Das freie Argument `font` ist aus `makeSceneLabel`, aus dem Aufrufer `mkSceneLabel`
+    (`ThreeViewer.vue`, mit seinem dann unbenutzten Import) und aus der Fixture in
+    `labelPlate.test.ts` entfernt.
+  - Der Wächter bleibt unverändert.
+  - Rotprobe U11: `t.font = String(LABEL_FONT_URL)` muss den Wächter rot machen.
+  - Meine Auswahl `build-unit.sh` enthält jetzt `labelFont.test.ts`. Die Lücke, die Codex
+    benannt hat, war meine: Ich hatte die Unit-Auswahl selbst zusammengestellt, statt alle
+    leichten Unit-Tests laufen zu lassen.
+- **LP-I11 · Verlorener Kontext.**
+  - `getLabelBoxes` liest den Kontext: verloren heißt `pending`, ohne Ausnahme.
+  - `_drawFrame` setzt `_drawnPrepSerial` nur, wenn der Kontext nicht verloren ist; dieselbe
+    Bedingung (`drew`) entscheidet schon, ob F16 den Frame als Referenz aufnimmt.
+  - Nach der Wiederherstellung fordert `_onViewerContextRestored` einen Draw an. Bis zu
+    diesem Draw steht `pending` am noch offenen Render.
+  - Der Fall in `idle-load.viewer.spec.ts` prüft jetzt vier Stellen:
+    - vor dem Verlust, eingeschwungen: `drawn` oder `skipped`;
+    - direkt nach dem Verlust, in Ruhe: `pending`. Dort wurde seit dem letzten Draw nichts
+      vorbereitet; ohne die Kontextbedingung meldete die Diagnose den alten Frame;
+    - nach dem Jitter: `pending`;
+    - nach dem Wiederherstellungs-Draw: `drawn`.
+  - Rotprobe M10 nimmt die Kontextbedingung aus `getLabelBoxes`. Sie muss direkt nach dem
+    Verlust rot werden.
+  - Grenze: Die Bedingung `drew` in `_drawFrame` hat keinen eigenen beobachtbaren Fall. Der
+    Wiederherstellungs-Draw wird immer angefordert, bis dahin gilt `pending`. Sie hält die
+    Seriennummer ehrlich; eine eigene Rotprobe gibt es dafür nicht.
