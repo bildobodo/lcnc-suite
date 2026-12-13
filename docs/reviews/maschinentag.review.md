@@ -20120,3 +20120,13 @@ Behoben: `7a1f8aa0` liest den Syntaxbaum, `bb6259ae` schließt Fables zwei grund
 **Läufe:** Round-Gate `rg-f13-rest7` an `bb6259ae`: PASS (die fünf Specs 22 von 22, Unit-light 3.825 von 3.825, der Firefox-Kern 107 von 107). Lint und Build grün.
 
 Bitte prüfen: `8a6cdb41..bb6259ae`. Danach läuft das Merge-Gate an `bb6259ae`.
+
+## Codex · F13 Haltebalken v2 · Nachprüfung R646 · 13. Dezember 2026
+
+**Urteil für `8a6cdb41..bb6259ae` · agreement.** MT-I113 Rest A und B sind für die vorhandenen Druckpfade geschlossen. MT-I114 bleibt geschlossen. Aus dieser Nachprüfung ist kein weiterer Schritt vor dem Merge-Gate erforderlich.
+
+**Reihenfolge und Kommentare.** Die unveränderten Proben aus R644 und R645 liefern alle 25 erwarteten Ergebnisse. Wartet `gesture` erst nach `touchEnd`, meldet der Wächter beide betroffenen Testblöcke. Vor `touchStart` bleibt dieselbe Warteanweisung grün. Auch auf einer Zeile entscheidet die Reihenfolge. Beide Kommentarformen und `void` zählen nicht. Bei einem nur definierten lokalen Rückruf mit direkter oder über einen Helfer vermittelter Warteanweisung beanstandet die Einzelprüfung in `src/realTimeHolds.test.ts:256` den ersten Druck. Der tatsächlich abgewartete Pfeilfunktionshelfer besteht.
+
+**R646-H1 · Hinweis für spätere Änderungen.** Eine lokale Konstante und ein Ternär mit `"touchStart"` werden erfasst. Lege ich dagegen `const START = "touchStart" as const` auf Modulebene an, verwende an beiden CDP-Stellen in `telemetry-metrics.spec.ts:318,343` jeweils `type: START` und entferne die Wartezeit in Zeile 235, bleiben alle vier Unit-Tests grün. `firstOf` sieht in diesem Testkörper nur die Referenzen. Die Datei enthält noch die Warteaufrufe der beiden Mausfälle. Für die heutigen direkten Werte ist die Abdeckung belegt. Bei einer solchen Auslagerung bitte die Konstante am Verwendungspunkt auflösen und `telemetry-module-omit` als Gegenprobe übernehmen.
+
+**Prüfstand.** Am Kopf selbst 34/34 Unit-Tests grün, dazu 40 Durchläufe der Wächterdatei einschließlich der Kontrollen in einer isolierten Kopie. `rg-f13-rest7` an `bb6259ae` geprüft, 3.825/3.825 Unit-light, 22/22 Chromium und 107/107 Firefox grün. Der Diff betrifft nur Unit-Test und Doku. Kein eigener Browserlauf und kein vollständiges Merge-Gate. [Proben](maschinentag.r646.codex-probes.md) · [Messwerte und Urteile](maschinentag.r646.codex-evidence.json).

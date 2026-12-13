@@ -1,0 +1,373 @@
+{
+  "review": "R646",
+  "base": "8a6cdb41b99de7563e98e63ff2c5806f53a9ca8a",
+  "head": "bb6259ae8a92476299f00d748736cf3f7736a571",
+  "rg-f13-rest7": {
+    "base": "4d7a95996de120640e7bc67b629d194163c4f7d0",
+    "head": "bb6259ae8a92476299f00d748736cf3f7736a571",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "browser_specs": [
+      {
+        "file": "hold-stall.spec.ts",
+        "ms": 48791
+      },
+      {
+        "file": "telemetry-metrics.spec.ts",
+        "ms": 46768
+      },
+      {
+        "file": "hold-stall-mouse.spec.ts",
+        "ms": 22619
+      },
+      {
+        "file": "pageRest.spec.ts",
+        "ms": 7149
+      },
+      {
+        "file": "start-cost.spec.ts",
+        "ms": 5822
+      }
+    ],
+    "firefox": {
+      "startTime": "2026-12-13T02:04:24.236Z",
+      "duration": 95330.781,
+      "expected": 107,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "playwright": {
+      "startTime": "2026-12-13T02:03:21.270Z",
+      "duration": 61674.456,
+      "expected": 22,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "unit-light": {
+      "numTotalTests": 3825,
+      "numPassedTests": 3825,
+      "numFailedTests": 0,
+      "numPendingTests": 0,
+      "numTodoTests": 0
+    }
+  },
+  "independentVitest": {
+    "passed": 34,
+    "suites": [
+      "realTimeHolds",
+      "holdGesture",
+      "holdFill"
+    ]
+  },
+  "R644": [
+    {
+      "case": "original",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "start-gone",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts waits for the page at rest: expected false to be true // Object.is equality",
+      "site": "252"
+    },
+    {
+      "case": "tel-third-gone",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { Object (telemetry-metrics.spec.ts) } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "mouse-all-gone",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: hold-stall-mouse.spec.ts waits for the page at rest: expected false to be true // Object.is equality",
+      "site": "252"
+    },
+    {
+      "case": "touch-all-gone",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: hold-stall.spec.ts waits for the page at rest: expected false to be true // Object.is equality",
+      "site": "252"
+    },
+    {
+      "case": "touch-last-only",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 121 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "touch-first-only",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 140 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "mouse-without-wait-1",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 118 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "mouse-without-wait-2",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 155 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "mouse-without-wait-3",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 179 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "start-void",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts waits for the page at rest: expected false to be true // Object.is equality",
+      "site": "252"
+    },
+    {
+      "case": "start-comment",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts waits for the page at rest: expected false to be true // Object.is equality",
+      "site": "252"
+    }
+  ],
+  "R645order": [
+    {
+      "case": "touch-gesture-before",
+      "file": "hold-stall.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "touch-gesture-after",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 121, 139 ] } to deeply equal {}",
+      "site": "256"
+    }
+  ],
+  "R645additional": [
+    {
+      "case": "start-block-comment",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts waits for the page at rest: expected false to be true // Object.is equality",
+      "site": "252"
+    },
+    {
+      "case": "start-remove-await",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts waits for the page at rest: expected false to be true // Object.is equality",
+      "site": "252"
+    },
+    {
+      "case": "wait-then-press",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "press-then-wait",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'start-cost.spec.ts': [ 58 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "ordered-inline",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "reversed-inline",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'start-cost.spec.ts': [ 53 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "reversed-lines",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'start-cost.spec.ts': [ 53 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "touch-both",
+      "file": "hold-stall.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "touch-void",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 121 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "touch-comment",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 121 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "touch-block-comment",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 121 ] } to deeply equal {}",
+      "site": "256"
+    }
+  ],
+  "R646": [
+    {
+      "case": "telemetry-omit-1",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { Object (telemetry-metrics.spec.ts) } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "telemetry-omit-2",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { Object (telemetry-metrics.spec.ts) } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "mouse-omit-4",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 208 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "mouse-omit-5",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 343 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "start-defined-only",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'start-cost.spec.ts': [ 54 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "start-defined-helper",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'start-cost.spec.ts': [ 55 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "start-concise",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "start-concise-void",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'start-cost.spec.ts': [ 55 ] } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "start-comment-in-string",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts waits for the page at rest: expected false to be true // Object.is equality",
+      "site": "252"
+    },
+    {
+      "case": "telemetry-local-wait",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "telemetry-local-omit",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { Object (telemetry-metrics.spec.ts) } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "telemetry-ternary-wait",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "telemetry-ternary-omit",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { Object (telemetry-metrics.spec.ts) } to deeply equal {}",
+      "site": "256"
+    },
+    {
+      "case": "telemetry-module-wait",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "telemetry-module-omit",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)",
+      "note": "R646-H1"
+    }
+  ]
+}
