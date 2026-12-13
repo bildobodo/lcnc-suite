@@ -1149,3 +1149,9 @@ immer über allem stehen soll.
       ist der im Test selbst dokumentierte Gate-Wackler: „q“ startete nach angekommener Belegung
       keinen Jog, bisher zweimal in vollen Gate-Läufen, in 100 Einzelläufen nie.
 - Das Gate läuft erneut nach e7s Merge-Gate, auf dem rebasten Stand.
+
+**Operator, 13. Dezember 2026:** „schaut gut aus. und die bounds sollen verdeckt werden. nicht nur
+programm sondern auch maschinenbounds“. Die Optik des Schilds ist damit abgenommen. Die beiden
+Bounds-Labels folgen schon dem „On top“ ihrer Box, und das steht für `toolpathBounds` und `bounds`
+standardmäßig auf aus (`viewerSection.ts` `ON_TOP_FALLBACK`). Beide Labels werden also verdeckt wie
+ihre Box; keine Codeänderung, die Entscheidung steht in `decisions.md`.
