@@ -181,7 +181,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
                   patch.object(gateway, "save_tool_library", save),
                   patch.object(gateway, "_cmd_lock", asyncio.Lock()),
                   patch.object(gateway, "_tool_table_version", 10),
-                  patch.object(gateway, "_tool_meta_dirty", False),
+                  patch.object(gateway, "_tool_meta_version", 3),
                   patch.object(gateway, "write_tool_table", side_effect=AssertionError("table write")),
                   patch.object(gateway, "_reload_tool_table", side_effect=AssertionError("NML reload"))]:
             p.start()
@@ -211,7 +211,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(meta["8"]["description"], "unrelated")
         self.assertEqual(self.saved_under_lock, [True])
         self.assertEqual(gateway._tool_table_version, 11)
-        self.assertTrue(gateway._tool_meta_dirty)
+        self.assertEqual(gateway._tool_meta_version, 4)   # every connection resends tool_meta
 
     async def test_it_sends_no_reload_so_nothing_of_one_is_asked(self):
         # tool guard: a jog, a prepared tool of another pocket, a preparation

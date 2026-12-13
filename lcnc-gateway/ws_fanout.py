@@ -21,11 +21,12 @@ stall forensics. This module never imports gateway.
 """
 import asyncio
 import collections
+import math
 import os
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Optional, Sequence, Tuple
 
 import msgspec as _msgspec
 from fastapi import WebSocket
@@ -132,7 +133,12 @@ class ClientState:
     viewer_init_sent: bool = False
     probe_results: dict = field(default_factory=dict)  # per-client probe DRO results
     prev_tc_req: Optional[bool] = False   # tool-change-requested edge detection
-    prev_tool_num: Optional[int] = None   # tool_number edge for tool_meta resend
+    # The (tool number, metadata version, table version) whose `tool_meta`
+    # went out with a status frame to THIS connection (Q-F16-1 v3.2 §4,
+    # Codex R651 MT651-01): set only after the frame's successful send, to
+    # the triple selected when the frame was built — a version raised while
+    # the library was read stays open. The table notice keeps its own mark.
+    tool_meta_sent: Optional[tuple] = None
     ts_booking_sent: Optional[int] = None  # the toolsetter booking version this connection has (P2)
     probe_state_sent: Optional[tuple] = None  # the calibration record / candidate / probe booking it has (P5)
     # The device profile this CONNECTION is bound to (settings split,
@@ -235,6 +241,185 @@ def diff_status_data(last: Dict[str, Any], current: Dict[str, Any]) -> Dict[str,
     return diff
 
 
+# ---- The quiet send (Q-F16-1 plan v3 / v3.1 / v3.2) ----
+# The poller keeps its rate; a client whose frame carries nothing but noise
+# skips the SEND down to the idle rate. Only the status send and its
+# bookkeeping are skipped — every other step of the pass runs (the stall
+# check, the notices, the bulk pushes). Pure helpers; the loop composes them.
+QUIET_HOLD_S = 2.0
+# Measured values that may change without a send — within their bounds.
+NOISE_POS_KEYS = ("joint_pos", "machine_pos", "work_pos", "dtg")
+NOISE_KEYS = frozenset(("ts", "current_vel", "spindle_speed_actual", "spindle_load", "eoffset_z")
+                       + NOISE_POS_KEYS)
+VEL_STILL = 0.001   # the P1 bound of a standing machine (poll_is_active's)
+# The canonical slots X Y Z A B C U V W: which are lengths.
+CANON_LINEAR = (True, True, True, False, False, False, True, True, True)
+# Envelope keys outside the state compare: the data (its own compare), the
+# frame type and the heartbeat answer; the tick's events (`errors`) and the
+# per-connection probe results (changed only by `probe_updates`) — both an
+# event that always sends (B3); and the one-shot bookings that ride only the
+# frame that booked them (`tool_meta`, the toolsetter booking, the probe
+# state) — a booking always sends (B4), its absence afterwards is no change.
+ENVELOPE_SKIP = frozenset(("data", "type", "timing", "errors", "probe_results", "tool_meta",
+                           "toolsetter_booking", "probe_calibration", "cal_candidate", "probe_booking"))
+# The provenance counters of `trip_basis` (Codex R650 MT650-02): every
+# sent frame carries its own complete basis; the compare leaves these out.
+TRIP_BASIS_VOLATILE = frozenset(("gen", "read", "reader_seq", "arrival", "t_pub"))
+
+
+def length_tolerance(machine_units: Optional[str]) -> float:
+    """0.5 µm in machine units (v3.2 §10, Codex R652): 0.0005 mm or
+    0.0005 / 25.4 in. Unknown units: 0.0 — every change counts."""
+    u = (machine_units or "").strip().lower()
+    if u in ("mm", "metric", "millimeter", "millimetre"):
+        return 0.0005
+    if u in ("inch", "in", "imperial"):
+        return 0.0005 / 25.4
+    return 0.0
+
+
+def _finite(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Equal, NaN equal to NaN (a NaN field is no change by itself)."""
+    if isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b):
+        return True
+    return a == b
+
+
+def linear_mask(n: int, joint_linear: Optional[Sequence[bool]],
+                axis_linear: Optional[Sequence[bool]]) -> Optional[Tuple[bool, ...]]:
+    """Which places of a joint- or axis-ordered vector of length `n` are
+    lengths (v3.2 §10): a place is linear only where every mapping that fits
+    the length says so — the joints' types (n = joint count) and the
+    configured axes in canonical order (n = axis count). No mapping fits:
+    None (every place compared exactly)."""
+    maps = [m for m in (joint_linear, axis_linear) if m is not None and len(m) == n]
+    if not maps:
+        return None
+    return tuple(all(m[i] for m in maps) for i in range(n))
+
+
+def _vector_within(a: Any, b: Any, mask: Optional[Sequence[bool]], tol: float) -> bool:
+    if not isinstance(a, (list, tuple)) or not isinstance(b, (list, tuple)) or len(a) != len(b):
+        return False
+    for i, (x, y) in enumerate(zip(a, b)):
+        if _finite(x) and _finite(y):
+            lin = mask is not None and i < len(mask) and mask[i]
+            if lin:
+                if abs(y - x) > tol:
+                    return False
+            elif x != y:
+                return False
+        elif not _same(x, y):
+            return False
+    return True
+
+
+def data_change(last: Dict[str, Any], cur: Dict[str, Any], keys: Iterable[str],
+                masks: Dict[str, Optional[Sequence[bool]]], tol: float) -> Optional[str]:
+    """The first of `keys` (the fields that differ from the last SENT data)
+    that is a real change; None when every difference is noise within its
+    bound (v3.1 B6, v3.2 §10). Positions: same shape, every finite place
+    within `tol` where the place is a length, exact elsewhere; a validity
+    change (finite ↔ missing / not finite) always counts. `current_vel`
+    only inside the P1 bound, `eoffset_z` within `tol` of the value last
+    sent, spindle actual / load while both stay finite."""
+    for k in keys:
+        if k not in NOISE_KEYS:
+            return k
+        if k == "ts":
+            continue
+        a, b = last.get(k), cur.get(k)
+        if k in NOISE_POS_KEYS:
+            if not _vector_within(a, b, masks.get(k), tol):
+                return k
+        elif k == "current_vel":
+            if not (_finite(a) and _finite(b) and abs(a) <= VEL_STILL and abs(b) <= VEL_STILL):
+                return k
+        elif k == "eoffset_z":
+            if not (_finite(a) and _finite(b) and abs(b - a) <= tol):
+                return k
+        else:   # spindle_speed_actual, spindle_load
+            if _finite(a) != _finite(b) or (not _finite(a) and not _same(a, b)):
+                return k
+    return None
+
+
+def envelope_state(msg: Dict[str, Any], encode: Callable[[Any], bytes]) -> Dict[str, bytes]:
+    """The envelope's STATE as encoded bytes per key (v3.2 §3): everything
+    outside `data` but the type, the heartbeat answer and the probe results;
+    `trip_basis` without its provenance counters. Encoded, so a container the
+    gateway changes in place can never compare equal to itself."""
+    out: Dict[str, bytes] = {}
+    for k, v in msg.items():
+        if k in ENVELOPE_SKIP:
+            continue
+        if k == "trip_basis" and isinstance(v, dict):
+            v = {kk: vv for kk, vv in v.items() if kk not in TRIP_BASIS_VOLATILE}
+        out[k] = encode(v)
+    return out
+
+
+def envelope_change(last: Dict[str, bytes], cur: Dict[str, bytes]) -> Optional[str]:
+    """The first envelope key that appeared, vanished or changed; None = same."""
+    for k, v in cur.items():
+        if last.get(k) != v:
+            return k
+    for k in last:
+        if k not in cur:
+            return k
+    return None
+
+
+def quiet_decision(*, p1_quiet: bool, hold_over: bool, duty: Optional[str], event: bool,
+                   booking: bool, have_base: bool, env_key: Callable[[], Optional[str]],
+                   data_key: Callable[[], Optional[str]], client_hold: bool,
+                   due: bool) -> Tuple[Optional[str], bool]:
+    """Send this frame, and why — or None: skip it (v3.1 B, v3.2, R652 B8).
+
+    Returns (reason, change). `change` = a change that starts this client's
+    2 s of full rate (an event, a booking, a changed envelope or data). The
+    compare runs as soon as nothing but the hold keeps the full rate, so a
+    change at the hold's end is never missed (Codex R652 B8); the active
+    path compares nothing. `env_key` / `data_key` are evaluated lazily."""
+    if not p1_quiet:
+        return "active", False
+    if duty is not None:
+        return duty, False
+    if event:
+        return "event", True
+    if booking:
+        return "booking", True
+    if not have_base:
+        return "base", False
+    k = env_key()
+    if k is not None:
+        return "envelope:" + k, True
+    k = data_key()
+    if k is not None:
+        return "data:" + k, True
+    if not hold_over:
+        return "hold", False
+    if client_hold:
+        return "client_hold", False
+    if due:
+        return "due", False
+    return None, False
+
+
+def next_due(now: float, due_at: float, period: float, regular: bool) -> float:
+    """The next send on the grid (v3.1 B7, QF5-04): after a send ON the grid
+    the due time moves on by one period, never into the past (no catch-up
+    series); after any other send it starts one period from now."""
+    if regular:
+        nd = due_at + period
+        return nd if nd > now else now + period
+    return now + period
+
+
 @dataclass(frozen=True)
 class StatusPublication:
     """ONE poller tick, published with ONE rebind (package 3b latch-sticky
@@ -257,6 +442,14 @@ class StatusPublication:
     # counted before the poll is dispatched): the show boundary of the
     # visibility epoch compares against it (plan checks v3 §2.1, R516 B).
     poll_cycle: int = 0
+    # The quiet send (Q-F16-1 v3.1 A / v3.2 §7): `p1_quiet` — adaptive poll
+    # on and the ONLY reason for the fast poll is the MDI/AUTO mode (nothing
+    # moves, no program, no tool change, no homing, a steady eoffset);
+    # `hold_over` — 2 s have passed since the last cycle with a reason and
+    # since the last write. `quiet_reason` names what kept it active.
+    p1_quiet: bool = False
+    hold_over: bool = False
+    quiet_reason: Optional[str] = None
 
 
 def build_status_envelope(

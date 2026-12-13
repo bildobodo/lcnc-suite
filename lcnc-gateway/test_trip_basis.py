@@ -405,13 +405,13 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
             return real(*a, **k)
 
         self.addCleanup(setattr, gateway, "load_tool_library", real)
-        self.addCleanup(setattr, gateway, "_tool_meta_dirty", gateway._tool_meta_dirty)
+        self.addCleanup(setattr, gateway, "_tool_meta_version", gateway._tool_meta_version)
         gateway.load_tool_library = switching
 
         def on_frame(msg):
             if "armed" not in marked and msg["type"] == "status_delta":
                 marked["armed"] = True
-                gateway._tool_meta_dirty = True        # the next build reads the tool library
+                gateway._tool_meta_version += 1        # the next build reads the tool library
         frames = self._frames(10, on_frame)
         self.assertIn("pub", seen, f"the switch never happened; types {[f['type'] for f in frames]}")
         fake = seen["pub"].gen + 1000

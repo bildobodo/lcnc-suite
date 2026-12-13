@@ -1,0 +1,556 @@
+"""The quiet send (Q-F16-1 plan v3 / v3.1 / v3.2, Codex R650–R652, Fable
+QF5/QF6): the poller keeps its rate; a connection whose frame carries nothing
+but noise skips the SEND down to the idle rate. Only the status send and its
+bookkeeping are skipped — the stall check and the rest of the pass run.
+
+Pure rules (ws_fanout / status_runtime):
+- the P1 rule: only the MDI/AUTO mode keeps the poll fast; homing, a tool
+  change, motion, an unsteady or unknown eoffset, an unread state are active;
+- noise with bounds: a length place within 0.5 µm (mm and inch), an angle or
+  an unmapped place exactly, a validity change always; `eoffset_z` against the
+  value last SENT (two references); `current_vel` only inside the P1 bound;
+- the envelope's state by encoded value: the provenance counters of
+  `trip_basis` out, events and one-shot bookings out, an in-place change seen;
+- the decision's order (active compares nothing; the compare runs during the
+  hold — R652 B8) and the due-time grid without catch-up series.
+
+On the route (the real client loop, a TestClient):
+- a quiet machine gets ~5 frames/s, a non-quiet one every publication;
+- the stall check runs on every pass, sent or not (MT650-01);
+- a discrete change leaves in the same pass and starts 2 s of full rate;
+- an event leaves every time, also twice the same;
+- `tool_meta` per connection: a version raised while the library is read
+  stays open (MT651-01).
+"""
+import collections
+import statistics
+import time
+import unittest
+
+import fake_linuxcnc
+
+linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import gateway  # noqa: E402
+import link_fixture  # noqa: E402
+import status_runtime  # noqa: E402
+import ws_fanout as wf  # noqa: E402
+from test_vis_epoch import _receive  # noqa: E402
+from test_ws_command_worker import _Harness, _decode  # noqa: E402
+
+MM = wf.length_tolerance("mm")
+INCH = wf.length_tolerance("inch")
+
+
+# ---------------------------------------------------------------- pure rules
+class TheBound(unittest.TestCase):
+    def test_half_a_micrometre_in_machine_units(self):
+        self.assertEqual(MM, 0.0005)
+        self.assertAlmostEqual(INCH, 0.0005 / 25.4)
+        self.assertEqual(wf.length_tolerance(None), 0.0)
+        self.assertEqual(wf.length_tolerance("furlong"), 0.0)
+
+    def test_the_inch_edge_counts(self):
+        """Codex R652: 0.0000199 in are 0.50546 µm — past the bound (a
+        rounded 0.00002 in would have let it rest)."""
+        last = {"machine_pos": [1.0, 2.0, 3.0]}
+        cur = {"machine_pos": [1.0 + 0.0000199, 2.0, 3.0]}
+        self.assertEqual(wf.data_change(last, cur, ["machine_pos"], {"machine_pos": (True,) * 3}, INCH),
+                         "machine_pos")
+        cur = {"machine_pos": [1.0 + 0.0000196, 2.0, 3.0]}
+        self.assertIsNone(wf.data_change(last, cur, ["machine_pos"], {"machine_pos": (True,) * 3}, INCH))
+
+
+class TheNoise(unittest.TestCase):
+    masks = {"machine_pos": (True, True, True, False), "joint_pos": (True, True, True, False),
+             "work_pos": (True, True, True, False), "dtg": wf.CANON_LINEAR}
+
+    def change(self, last, cur, tol=MM):
+        keys = [k for k in set(last) | set(cur) if last.get(k) != cur.get(k)]
+        return wf.data_change(last, cur, sorted(keys), self.masks, tol)
+
+    def test_a_length_within_the_bound_rests_past_it_sends(self):
+        last = {"machine_pos": [0.0, 0.0, 0.0, 10.0]}
+        self.assertIsNone(self.change(last, {"machine_pos": [0.0004, -0.0004, 0.0, 10.0]}))
+        self.assertEqual(self.change(last, {"machine_pos": [0.0006, 0.0, 0.0, 10.0]}), "machine_pos")
+
+    def test_the_bound_is_against_the_value_last_sent_not_the_previous_tick(self):
+        sent = {"work_pos": [0.0, 0.0, 0.0, 0.0]}
+        # three ticks of 0.0002 each: the third is 0.0006 from what was sent
+        self.assertIsNone(self.change(sent, {"work_pos": [0.0004, 0.0, 0.0, 0.0]}))
+        self.assertEqual(self.change(sent, {"work_pos": [0.0006, 0.0, 0.0, 0.0]}), "work_pos")
+
+    def test_an_angle_place_counts_exactly(self):
+        last = {"joint_pos": [0.0, 0.0, 0.0, 10.0]}
+        self.assertEqual(self.change(last, {"joint_pos": [0.0, 0.0, 0.0, 10.0000001]}), "joint_pos")
+
+    def test_an_unmapped_vector_counts_exactly(self):
+        last, cur = {"machine_pos": [0.0, 0.0]}, {"machine_pos": [0.0001, 0.0]}
+        self.assertEqual(wf.data_change(last, cur, ["machine_pos"], {"machine_pos": None}, MM), "machine_pos")
+
+    def test_a_validity_or_shape_change_always_sends(self):
+        last = {"machine_pos": [0.0, 0.0, 0.0, 0.0]}
+        self.assertEqual(self.change(last, {"machine_pos": [float("nan"), 0.0, 0.0, 0.0]}), "machine_pos")
+        self.assertEqual(self.change(last, {"machine_pos": None}), "machine_pos")
+        self.assertEqual(self.change(last, {"machine_pos": [0.0, 0.0, 0.0]}), "machine_pos")
+        self.assertEqual(self.change({"spindle_load": 3.0}, {"spindle_load": None}), "spindle_load")
+        self.assertEqual(self.change({"spindle_speed_actual": None}, {"spindle_speed_actual": 0.0}),
+                         "spindle_speed_actual")
+        self.assertIsNone(self.change({"spindle_speed_actual": 1000.0}, {"spindle_speed_actual": 1003.0}))
+
+    def test_nan_staying_nan_is_no_change(self):
+        self.assertIsNone(self.change({"spindle_load": float("nan")}, {"spindle_load": float("nan")}))
+
+    def test_the_eoffset_has_two_references(self):
+        """Codex R651: +0.49 µm sent, −0.49 µm now — both inside P1's bound
+        around 0, but 0.98 µm from what this connection has: send."""
+        self.assertEqual(self.change({"eoffset_z": 0.00049}, {"eoffset_z": -0.00049}), "eoffset_z")
+        self.assertIsNone(self.change({"eoffset_z": 0.00049}, {"eoffset_z": 0.0}))
+
+    def test_velocity_rests_only_inside_the_p1_bound(self):
+        self.assertIsNone(self.change({"current_vel": 0.0}, {"current_vel": 0.0009}))
+        self.assertEqual(self.change({"current_vel": 0.0}, {"current_vel": 0.002}), "current_vel")
+
+    def test_the_clock_is_noise_and_every_other_field_discrete(self):
+        self.assertIsNone(self.change({"ts": 1.0}, {"ts": 2.0}))
+        for k, a, b in (("rotary_abc", [0.009, 0, 0], [0.011, 0, 0]), ("spindle_speed", 0, 1000),
+                        ("feed_override", 1.0, 0.99), ("probe_input", False, True),
+                        ("some_new_field", None, 1)):
+            self.assertEqual(self.change({k: a}, {k: b}), k)
+
+
+class ThePlaceTypes(unittest.TestCase):
+    def test_a_place_is_a_length_only_where_every_fitting_map_says_so(self):
+        joints, axes = (True, True, True, False, False), (True, True, True, False, False)
+        self.assertEqual(wf.linear_mask(5, joints, axes), joints)
+        # a disagreement at a place: exact there
+        self.assertEqual(wf.linear_mask(3, (True, False, True), (True, True, True)), (True, False, True))
+        # only one map fits the length (a gantry: 4 joints, 3 axes)
+        self.assertEqual(wf.linear_mask(4, (True, True, True, True), (True, True, True)), (True,) * 4)
+        self.assertEqual(wf.linear_mask(3, (True, True, True, True), (True, True, True)), (True,) * 3)
+        self.assertIsNone(wf.linear_mask(6, (True,) * 4, (True,) * 3))
+
+    def test_joint_types_and_axis_mask(self):
+        self.assertEqual(status_runtime.joint_linear_of([{"jointType": 1}, {"jointType": 2}], 2), (True, False))
+        self.assertIsNone(status_runtime.joint_linear_of([{"jointType": 1}, {}], 2))
+        self.assertIsNone(status_runtime.joint_linear_of(None, 0))
+        self.assertEqual(status_runtime.axis_linear_of(0b100111), (True, True, True, False))   # X Y Z C
+        self.assertIsNone(status_runtime.axis_linear_of(0))
+
+
+class TheEnvelope(unittest.TestCase):
+    enc = staticmethod(gateway._quiet_encoder.encode)
+
+    def state(self, m):
+        return wf.envelope_state(m, self.enc)
+
+    def base(self, **kw):
+        m = {"type": "status", "data": {"x": 1}, "errors": [], "clients": [{"ip": "a", "armed": False}],
+             "armed": False, "coord_basis": {"read": {"at": 1}},
+             "trip_basis": {"gen": 5, "epoch": "E", "latched": False, "stale": False, "read": 1.0,
+                            "reader_seq": 3, "arrival": 2.0, "t_pub": 4.0}}
+        m.update(kw)
+        return m
+
+    def test_provenance_counters_are_no_change_the_latch_is(self):
+        a = self.state(self.base())
+        b = self.base()
+        b["trip_basis"] = dict(b["trip_basis"], gen=6, read=1.1, reader_seq=4, arrival=2.1, t_pub=4.1)
+        self.assertIsNone(wf.envelope_change(a, self.state(b)))
+        b["trip_basis"]["latched"] = True
+        self.assertEqual(wf.envelope_change(a, self.state(b)), "trip_basis")
+        b["trip_basis"]["latched"] = None   # a failed read
+        self.assertEqual(wf.envelope_change(a, self.state(b)), "trip_basis")
+
+    def test_appearing_and_vanishing_state_both_count(self):
+        a = self.state(self.base())
+        self.assertEqual(wf.envelope_change(a, self.state(self.base(safety_trip={"id": "x"}))), "safety_trip")
+        with_ack = self.state(self.base(safety_trip_acked={"id": "x"}))
+        self.assertEqual(wf.envelope_change(with_ack, a), "safety_trip_acked")
+
+    def test_an_in_place_change_is_seen(self):
+        m = self.base()
+        a = self.state(m)
+        m["coord_basis"]["read"]["at"] = 2   # the same object, changed in place
+        self.assertEqual(wf.envelope_change(a, self.state(m)), "coord_basis")
+
+    def test_events_and_one_shot_bookings_are_outside_the_state(self):
+        a = self.state(self.base())
+        b = self.base(errors=[{"kind": "x"}], tool_meta={"d": 1}, toolsetter_booking={"version": 2},
+                      probe_calibration={}, cal_candidate=None, probe_booking={}, probe_results={"1": 2},
+                      timing={"server_ms": 1})
+        self.assertIsNone(wf.envelope_change(a, self.state(b)))
+
+
+class TheDecision(unittest.TestCase):
+    def decide(self, **kw):
+        calls = []
+        args = dict(p1_quiet=True, hold_over=True, duty=None, event=False, booking=False, have_base=True,
+                    env_key=lambda: calls.append("env"), data_key=lambda: calls.append("data"),
+                    client_hold=False, due=False)
+        args.update(kw)
+        return wf.quiet_decision(**args), calls
+
+    def test_the_active_path_compares_nothing(self):
+        (r, ch), calls = self.decide(p1_quiet=False)
+        self.assertEqual((r, ch, calls), ("active", False, []))
+
+    def test_duty_event_booking_base_come_before_the_compare(self):
+        self.assertEqual(self.decide(duty="first")[0], ("first", False))
+        self.assertEqual(self.decide(event=True)[0], ("event", True))
+        self.assertEqual(self.decide(booking=True)[0], ("booking", True))
+        (r, ch), calls = self.decide(have_base=False)
+        self.assertEqual((r, ch, calls), ("base", False, []))
+
+    def test_a_change_during_the_hold_starts_this_connections_hold(self):
+        """Codex R652 B8: the compare runs while only the hold keeps the rate."""
+        (r, ch), _ = self.decide(hold_over=False, env_key=lambda: "armed")
+        self.assertEqual((r, ch), ("envelope:armed", True))
+        (r, ch), _ = self.decide(hold_over=False, data_key=lambda: "feed_override")
+        self.assertEqual((r, ch), ("data:feed_override", True))
+        (r, ch), calls = self.decide(hold_over=False)
+        self.assertEqual((r, ch, calls), ("hold", False, ["env", "data"]))
+
+    def test_then_the_client_hold_the_grid_and_the_skip(self):
+        self.assertEqual(self.decide(client_hold=True)[0], ("client_hold", False))
+        self.assertEqual(self.decide(due=True)[0], ("due", False))
+        self.assertEqual(self.decide()[0], (None, False))
+
+
+class TheGrid(unittest.TestCase):
+    def run_grid(self, tick, jitter, period=0.2, seconds=30.0):
+        half = 0.5 / 30
+        t, due, sends = 0.0, 0.0, []
+        k = 0
+        while t < seconds:
+            k += 1
+            t = k * tick + jitter(k)
+            if t >= due - half:
+                # the first quiet frame is the base (a forced send), then the grid
+                due = wf.next_due(t, due, period, regular=bool(sends))
+                sends.append(t)
+        return [round((b - a) * 1000) for a, b in zip(sends, sends[1:])]
+
+    def test_six_ticks_without_drift_or_catch_up(self):
+        gaps = self.run_grid(1 / 30, lambda k: 0.0)
+        self.assertTrue(all(199 <= g <= 201 for g in gaps), set(gaps))
+
+    def test_with_jitter_a_period_stays_a_period(self):
+        gaps = self.run_grid(0.034, lambda k: ((k * 7919) % 11 - 5) / 1000)
+        self.assertLessEqual(max(gaps), 245, gaps)
+        self.assertGreaterEqual(statistics.median(gaps), 170)
+        self.assertAlmostEqual(len(gaps) / 30.0, 5.0, delta=0.6)
+
+    def test_a_late_poll_brings_no_catch_up_series(self):
+        # a 0.6 s stall: the next due time starts from the send, not the past
+        due = wf.next_due(1.0, 0.2, 0.2, regular=True)
+        self.assertAlmostEqual(due, 1.2)
+
+    def test_an_idle_rate_at_or_above_the_poll_rate_sends_every_tick(self):
+        gaps = self.run_grid(1 / 30, lambda k: 0.0, period=1 / 30)
+        self.assertTrue(all(33 <= g <= 34 for g in gaps), set(gaps))
+
+
+class _St:
+    def __init__(self, **kw):
+        d = dict(interp_state=linuxcnc.INTERP_IDLE, task_mode=linuxcnc.MODE_MDI, current_vel=0.0,
+                 inpos=True, paused=False, tool_change_requested=False, homing_active=False, eoffset_z=0.0)
+        d.update(kw)
+        self.__dict__.update(d)
+
+
+class TheP1Rule(unittest.TestCase):
+    def r(self, ref=0.0, stale=False, **kw):
+        return status_runtime.quiet_reason(_St(**kw), stale, ref, MM)
+
+    def test_only_the_mode_keeps_it_fast(self):
+        self.assertEqual(self.r(), (None, 0.0))
+        self.assertEqual(self.r(task_mode=linuxcnc.MODE_AUTO)[0], None)
+        self.assertEqual(self.r(task_mode=linuxcnc.MODE_MANUAL)[0], "mode")
+
+    def test_every_other_reason_and_every_unknown_is_active(self):
+        for kw, why in ((dict(interp_state=linuxcnc.INTERP_READING), "interp"), (dict(paused=None), "paused"),
+                        (dict(paused=True), "paused"), (dict(current_vel=0.01), "motion"),
+                        (dict(inpos=False), "inpos"), (dict(tool_change_requested=None), "tool_change"),
+                        (dict(homing_active=True), "homing"), (dict(homing_active=None), "homing"),
+                        (dict(eoffset_z=None), "eoffset_unknown"), (dict(eoffset_z=float("inf")), "eoffset_unknown"),
+                        (dict(task_mode=None), "unknown")):
+            self.assertEqual(self.r(**kw)[0], why, kw)
+        self.assertEqual(self.r(stale=True)[0], "unknown")
+        self.assertEqual(status_runtime.quiet_reason(None, False, 0.0, MM)[0], "unknown")
+
+    def test_the_eoffset_reference_follows_a_step(self):
+        self.assertEqual(self.r(ref=0.0, eoffset_z=0.0004), (None, 0.0))
+        self.assertEqual(self.r(ref=0.0, eoffset_z=0.0006), ("eoffset", 0.0006))
+        self.assertEqual(self.r(ref=0.0006, eoffset_z=0.0006), (None, 0.0006))
+        self.assertEqual(self.r(ref=None, eoffset_z=0.0), ("eoffset", 0.0))
+
+    def test_homing_is_active_for_the_poller_too(self):
+        st = _St(task_mode=linuxcnc.MODE_MANUAL, homing_active=True)
+        self.assertTrue(gateway._poll_is_active(st, False))
+        st.homing_active = False
+        self.assertFalse(gateway._poll_is_active(st, False))
+
+
+# ---------------------------------------------------------------- on the route
+class _Route(unittest.TestCase):
+    """The real client loop against the real poller (fake binding), the P1
+    rule patched to the case at hand, the adaptive poll on."""
+
+    reason = None   # what quiet_reason answers (None = quiet)
+
+    def setUp(self):
+        self.h = _Harness()
+        self.h.__enter__()
+        self.addCleanup(self.h.__exit__)
+        saved = (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
+                 gateway._HB_STALL_SEC, gateway.load_tool_library, gateway._tool_meta_version)
+
+        def restore():
+            (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
+             gateway._HB_STALL_SEC, gateway.load_tool_library, gateway._tool_meta_version) = saved
+        self.addCleanup(restore)
+        gateway._ADAPTIVE_POLL_ENABLED = True
+        gateway._quiet_from = 0.0
+        status_runtime.quiet_reason = lambda st, stale, ref, tol: (type(self).reason, ref)
+        # every decision, for the failure messages: what kept frames going
+        self.decisions = []
+        real_qd = wf.quiet_decision
+
+        def qd(**kw):
+            r = real_qd(**kw)
+            self.decisions.append((time.monotonic(), r[0]))
+            return r
+        self.addCleanup(setattr, wf, "quiet_decision", real_qd)
+        wf.quiet_decision = qd
+        stat = link_fixture.current().stat
+        for k, v in (("feedrate", 1.0), ("task_mode", linuxcnc.MODE_MDI)):
+            if hasattr(stat, k):
+                self.addCleanup(setattr, stat, k, getattr(stat, k))
+            else:
+                self.addCleanup(lambda k=k: hasattr(stat, k) and delattr(stat, k))
+            setattr(stat, k, v)
+        self.stat = stat
+
+    def frames(self, ws, seconds, *, hb=0.2, stop=None):
+        out, end, beat = [], time.monotonic() + seconds, 0.0
+        while time.monotonic() < end:
+            if hb and time.monotonic() - beat > hb:
+                ws.send_json({"cmd": "heartbeat"})
+                beat = time.monotonic()
+            m = _receive(ws, 0.3)
+            if m is None or m.get("type") == "websocket.close":
+                continue
+            f = _decode(m)
+            if f.get("type") in ("status", "status_delta"):
+                out.append((time.monotonic(), f))
+                if stop is not None and stop(f):
+                    break
+        return out
+
+    def pump(self, wss, seconds):
+        """Frames of several connections, every one kept alive by heartbeats."""
+        out = {id(w): [] for w in wss}
+        end, beat = time.monotonic() + seconds, 0.0
+        while time.monotonic() < end:
+            if time.monotonic() - beat > 0.2:
+                for w in wss:
+                    w.send_json({"cmd": "heartbeat"})
+                beat = time.monotonic()
+            for w in wss:
+                m = _receive(w, 0.02)
+                if m is None or m.get("type") == "websocket.close":
+                    continue
+                f = _decode(m)
+                if f.get("type") in ("status", "status_delta"):
+                    out[id(w)].append((time.monotonic(), f))
+        return [out[id(w)] for w in wss]
+
+    def settle(self, ws):
+        """Past the hold after connecting AND past one connection hold: the
+        lifespan's first polls may still see the binding being set up (one
+        data change ~0.5 s in) — a change correctly holds 2 s of full rate."""
+        self.frames(ws, 3.6)
+
+    def connect(self, client, session):
+        before = set(gateway._clients)
+        ws = client.websocket_connect("/ws").__enter__()
+        ws.send_json({"cmd": "hello", "session": session, "resume_armed": False})
+        self.frames(ws, 0.3)
+        cid = (set(gateway._clients) - before).pop()
+        return ws, gateway._clients[cid]
+
+    def changes(self, t0, t1):
+        """The real changes decided between t0 and t1 (a change holds 2 s)."""
+        return [(round(t - t0, 2), r) for t, r in self.decisions
+                if t0 <= t <= t1 and r and r.startswith(("envelope:", "data:", "event", "booking"))]
+
+    def rate(self, frames):
+        ts = [t for t, _ in frames]
+        return (len(ts) - 1) / (ts[-1] - ts[0]) if len(ts) > 1 else 0.0
+
+
+class AQuietMachine(_Route):
+    reason = None
+
+    def test_gets_the_idle_rate_and_every_pass_runs_the_stall_check(self):
+        calls = []
+        real = gateway._hb_stalled
+        self.addCleanup(setattr, gateway, "_hb_stalled", real)
+        gateway._hb_stalled = lambda *a: (calls.append(1), real(*a))[1]
+        with TestClient(gateway.app) as client:
+            ws, _c = self.connect(client, "quiet")
+            self.settle(ws)
+            for _try in range(4):
+                gen0, calls[:] = gateway._status_gen, []
+                got = self.frames(ws, 3.0)
+                pubs = gateway._status_gen - gen0
+                changes = self.changes(got[0][0] - 2.1, got[-1][0])
+                if not changes:
+                    break   # a window no real change (and its hold) touched
+            ws.__exit__(None, None, None)
+        self.assertEqual(changes, [], "no window without a change in four tries")
+        self.assertGreater(pubs, 60, "the poller keeps its rate (stale reader: 30 Hz)")
+        why = collections.Counter(r for t, r in self.decisions if got[0][0] <= t <= got[-1][0])
+        self.assertAlmostEqual(self.rate(got), 5.0, delta=1.2, msg=str(why))
+        gaps = [round((b[0] - a[0]) * 1000) for a, b in zip(got, got[1:])]
+        self.assertLess(statistics.median(gaps), 260, gaps)
+        # MT650-01: the stall check runs on every pass, sent or skipped
+        self.assertGreater(len(calls), 0.8 * pubs, (len(calls), pubs, len(got)))
+
+    def test_a_discrete_change_leaves_in_the_same_pass_and_holds_the_rate(self):
+        with TestClient(gateway.app) as client:
+            ws, _c = self.connect(client, "change")
+            self.settle(ws)
+            self.frames(ws, 0.6)
+            self.stat.feedrate = 0.5
+            t0 = time.monotonic()
+            got = self.frames(ws, 1.5)
+            ws.__exit__(None, None, None)
+        first = next(t for t, f in got if (f.get("data") or {}).get("feed_override") == 0.5)
+        self.assertLess(first - t0, 0.15, "the change waited for the grid")
+        after = [(t, f) for t, f in got if first <= t <= first + 1.5]
+        self.assertGreater(self.rate(after), 15, "2 s of full rate after a change")
+
+    def test_a_creeping_position_is_never_more_than_the_bound_behind(self):
+        """QF5-03 / MT650-03: a joint that creeps with the drives off (no
+        trajectory velocity) is compared with what was SENT, so the client
+        never lags it by more than the bound plus one poll step."""
+        real = gateway._poll_and_serialize
+        step = 0.0003
+        pos = {"x": 0.0}
+
+        def poll():
+            pos["x"] += step
+            self.stat.joint_actual_position = (pos["x"], 0.0, 0.0)
+            return real()
+        self.addCleanup(setattr, gateway, "_poll_and_serialize", real)
+        self.addCleanup(lambda: hasattr(self.stat, "joint_actual_position")
+                        and delattr(self.stat, "joint_actual_position"))
+        self.stat.joint_actual_position = (0.0, 0.0, 0.0)
+        with TestClient(gateway.app) as client:
+            ws, _c = self.connect(client, "creep")
+            self.settle(ws)
+            gateway._poll_and_serialize = poll
+            got = self.frames(ws, 1.5)
+            gateway._poll_and_serialize = real
+            ws.__exit__(None, None, None)
+        xs, cur = [], None
+        for _t, f in got:
+            mp = (f.get("data") or {}).get("machine_pos")
+            if mp is not None:
+                cur = mp[0]
+            if cur is not None:
+                xs.append(cur)
+        steps = [round(b - a, 6) for a, b in zip(xs, xs[1:]) if b != a]
+        self.assertTrue(steps, "the creep never reached the client")
+        self.assertLessEqual(max(steps), 0.0005 + step + 1e-9, steps)
+
+    def test_an_event_leaves_every_time_also_twice_the_same(self):
+        real = wf.StatusPublication
+        inject = {"n": 0}
+
+        def pub(**kw):
+            if inject["n"] > 0:
+                inject["n"] -= 1
+                kw["errors"] = [{"kind": "operator_text", "text": "same", "origin": "linuxcnc"}]
+            return real(**kw)
+        self.addCleanup(setattr, gateway._ws_fanout_mod, "StatusPublication", real)
+        gateway._ws_fanout_mod.StatusPublication = pub
+        with TestClient(gateway.app) as client:
+            ws, _c = self.connect(client, "events")
+            self.settle(ws)
+            self.frames(ws, 0.5)
+            inject["n"] = 2
+            got = self.frames(ws, 1.0)
+            ws.__exit__(None, None, None)
+        carrying = [f for _t, f in got if f.get("errors")]
+        self.assertEqual(len(carrying), 2, [f.get("errors") for _t, f in got])
+
+    def test_tool_meta_reaches_each_connection_also_a_version_raised_while_reading(self):
+        """MT651-01: each connection has its own mark; a version raised while
+        the library is read stays open and goes out on the next pass."""
+        self.stat.tool_in_spindle = 7
+        self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
+        lib = {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": 60}}
+        bump = {"armed": False}
+
+        def load():
+            # the read returns what it read BEFORE a change that lands while
+            # it runs: that connection sent 60 and must resend
+            snap = {k: dict(v) for k, v in lib.items()}
+            if bump["armed"]:
+                bump["armed"] = False
+                lib["7"] = dict(lib["7"], oal=70)
+                gateway._tool_meta_version += 1
+            return snap
+        gateway.load_tool_library = load
+        with TestClient(gateway.app) as client:
+            a, _ca = self.connect(client, "tm-a")
+            b, _cb = self.connect(client, "tm-b")
+            self.pump([a, b], 3.6)
+            bump["armed"] = True
+            gateway._tool_meta_version += 1
+            got_a, got_b = self.pump([a, b], 1.5)
+            a.__exit__(None, None, None)
+            b.__exit__(None, None, None)
+        metas_a = [f["tool_meta"] for _t, f in got_a if "tool_meta" in f]
+        metas_b = [f["tool_meta"] for _t, f in got_b if "tool_meta" in f]
+        self.assertTrue(metas_a and metas_b, (len(metas_a), len(metas_b)))
+        # the version raised during A's (or B's) read went out afterwards to BOTH
+        self.assertEqual(metas_a[-1].get("oal"), 70, metas_a)
+        self.assertEqual(metas_b[-1].get("oal"), 70, metas_b)
+
+
+class AnActiveMachine(_Route):
+    reason = "motion"
+
+    def test_gets_every_publication(self):
+        with TestClient(gateway.app) as client:
+            ws, _c = self.connect(client, "active")
+            self.frames(ws, 0.5)
+            gen0 = gateway._status_gen
+            got = self.frames(ws, 2.0)
+            pubs = gateway._status_gen - gen0
+            ws.__exit__(None, None, None)
+        self.assertGreater(len(got), 0.85 * pubs, (len(got), pubs))
+
+
+class ManualIsTheModeReason(_Route):
+    reason = "mode"
+
+    def test_is_not_throttled_by_the_client(self):
+        with TestClient(gateway.app) as client:
+            ws, _c = self.connect(client, "manual")
+            self.settle(ws)
+            gen0 = gateway._status_gen
+            got = self.frames(ws, 1.5)
+            pubs = gateway._status_gen - gen0
+            ws.__exit__(None, None, None)
+        self.assertGreater(len(got), 0.85 * pubs, (len(got), pubs))
+
+
+if __name__ == "__main__":
+    unittest.main()

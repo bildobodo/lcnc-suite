@@ -346,6 +346,56 @@ _DELTA_FULL_INTERVAL = _ws_fanout_mod.DELTA_FULL_INTERVAL
 # msgspec stays imported here: the poller's bulk-payload encodes (surface/grid/
 # preview — M4 territory) use it directly.
 import msgspec as _msgspec
+# The quiet send (Q-F16-1 plan v3.1 A): the monotonic time from which a quiet
+# status frame may be skipped. Every poll cycle with a P1 reason and every
+# WRITE push it 2 s ahead — a write at its CALL SITES, never inside _hal_send,
+# which also carries the heartbeat (Fable QF5-05). The eoffset reference and
+# the position bound are kept per link.
+_quiet_from = 0.0
+_quiet_eoffset: Tuple[Optional[int], Optional[float]] = (None, None)
+_quiet_tol: Tuple[Optional[int], float] = (None, 0.0)
+
+
+def _note_write() -> None:
+    """A write reaches LinuxCNC or HAL: 2 s of full status rate (v3.1 A).
+    Called from worker threads too: the float rebind is atomic, and a lost
+    race between two writers loses nothing (both push to ~now + 2 s)."""
+    global _quiet_from
+    _quiet_from = max(_quiet_from, time.monotonic() + _ws_fanout_mod.QUIET_HOLD_S)
+
+
+# The grid: one frame per idle period, a sixth tick at 30/5 Hz, half a
+# NOMINAL poll tick early (Fable QF5-04 / QF6-06).
+_QUIET_PERIOD = 1.0 / _IDLE_POLL_HZ
+_QUIET_HALF_TICK = 0.5 / POLL_HZ
+_QUIET_REPORT_S = 10.0
+_quiet_encoder = _msgspec.msgpack.Encoder(order="deterministic")
+_quiet_unencodable_traced = False
+
+
+def _quiet_envelope_state(msg: Dict[str, Any]) -> Optional[Dict[str, bytes]]:
+    """The envelope's state for the quiet compare (v3.2 §3), or None when a
+    value cannot be encoded — the frame then sends (traced once)."""
+    global _quiet_unencodable_traced
+    try:
+        return _ws_fanout_mod.envelope_state(msg, _quiet_encoder.encode)
+    except (TypeError, ValueError, _msgspec.EncodeError) as e:
+        if not _quiet_unencodable_traced:
+            _quiet_unencodable_traced = True
+            _trace.emit("status.quiet_unencodable", level="warn", exc=type(e).__name__, msg=str(e))
+        return None
+
+
+def _quiet_masks(d: Dict[str, Any]) -> Dict[str, Any]:
+    """Which places of each position vector are lengths (v3.2 §10)."""
+    jl, al = _status_runtime.joint_linear, _status_runtime.axis_linear
+    out: Dict[str, Any] = {}
+    for k in ("joint_pos", "machine_pos", "work_pos"):
+        v = d.get(k)
+        out[k] = _ws_fanout_mod.linear_mask(len(v), jl, al) if isinstance(v, list) else None
+    dtg = d.get("dtg")
+    out["dtg"] = (_ws_fanout_mod.CANON_LINEAR if isinstance(dtg, list) and len(dtg) == 9 else None)
+    return out
 
 _json_encoder_encode = _ws_fanout_mod.json_encoder_encode
 _msgpack_encoder = _ws_fanout_mod.msgpack_encoder
@@ -1894,6 +1944,7 @@ async def _status_poller():
     global _shared_status, _published, _errors_total
     global _status_gen, _reconnect_fails, _shared_timing
     global _status_event, _poll_cycle
+    global _quiet_from, _quiet_eoffset, _quiet_tol
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _last_pid_check = 0.0
@@ -2112,6 +2163,7 @@ async def _status_poller():
                 # Tell compensation.py the file is complete and ready to load.
                 # Wrapped: compensation.py may not be loaded in all configs.
                 try:
+                    _note_write()   # the reload bump is a HAL write (Q-F16-1 v3.1 A)
                     await _reader_request("set_p", pin="compensation.reload-req", value=str(int(time.time())))
                 except Exception as e:
                     _trace.emit("comp.reload_req_failed", level="warn",
@@ -2649,6 +2701,7 @@ async def _status_poller():
                     print(
                         f"[STATUS] tick gen={_s['gen']} "
                         f"clients={_s['done']}/{_s['expected']} "
+                        f"skipped={_s.get('skipped', 0)} "
                         f"poll_ms={poll_ms:.0f} "
                         f"errors_ms={errors_ms:.0f} "
                         f"parse_ms={parse_ms:.0f} "
@@ -2667,13 +2720,31 @@ async def _status_poller():
             # Publish the tick: ONE object, ONE rebind, `t_pub` stamped right
             # before it — the publish time, never a reading time (R370 2); the
             # lower bound of a fresh display's delay (R376 Q-L4).
+            # The quiet send's basis (Q-F16-1 v3.1 A, v3.2 §7): ONE decision
+            # per cycle. The bound (0.5 µm in machine units) is read once per
+            # link; a units fallback compares exactly.
+            _qlink = current_link()
+            _qseq = _qlink.seq if _qlink is not None else None
+            if _quiet_tol[0] != _qseq:
+                _qunits = get_machine_units()
+                _quiet_tol = (_qseq, 0.0 if _units_fallback_active
+                              else _ws_fanout_mod.length_tolerance(_qunits))
+            _qreason, _qref = _status_runtime_mod.quiet_reason(
+                st, _reader_is_stale(), _quiet_eoffset[1] if _quiet_eoffset[0] == _qseq else None,
+                _quiet_tol[1])
+            _quiet_eoffset = (_qseq, _qref)
+            _qnow = time.monotonic()
+            if _qreason is not None:
+                _quiet_from = max(_quiet_from, _qnow + _ws_fanout_mod.QUIET_HOLD_S)
             _gen = _status_gen + 1
             _t_pub = time.monotonic()
             _published = _ws_fanout_mod.StatusPublication(
                 gen=_gen, status=st, status_dict=status_dict, data_msgpack=_data_msgpack,
                 errors=errs, clients_list=_clients_list, probe_updates=probe_updates,
                 trip_basis={"gen": _gen, "epoch": _TRIP_EPOCH, **_trip_basis_in, "t_pub": _t_pub},
-                poll_cycle=_cycle_of_poll)
+                poll_cycle=_cycle_of_poll,
+                p1_quiet=_ADAPTIVE_POLL_ENABLED and _qreason is None,
+                hold_over=_qnow >= _quiet_from, quiet_reason=_qreason)
             # Broadcast: swap in a fresh unset event for future waiters, then
             # set the old one to wake all current waiters. This avoids the
             # clear/set race where a client checking _status_gen between set()
@@ -2691,7 +2762,7 @@ async def _status_poller():
                 "tick_start": time.monotonic(),
                 "expected": sum(1 for c in _clients.values() if not c.hidden),
                 "done": 0, "encode_sum": 0.0, "send_sum": 0.0, "send_max": 0.0,
-                "bytes_sum": 0, "bytes_max": 0, "tool_meta_count": 0,
+                "bytes_sum": 0, "bytes_max": 0, "tool_meta_count": 0, "skipped": 0,
             })
             if old_evt is not None:
                 old_evt.set()
@@ -3646,7 +3717,11 @@ def get_nc_files_dir() -> str:
 TOOL_LIBRARY_PATH = BASE_DIR / "tool_library.json"
 _tool_tbl_path: Optional[str] = None
 _tool_tbl_ini: Optional[str] = None
-_tool_meta_dirty = False
+# Raised on every tool-metadata change (a library write, the metadata
+# refresh): each connection resends `tool_meta` until its own mark holds
+# the version (Q-F16-1 v3.2 §4 — a shared flag was cleared by the first
+# connection that read it, Codex R651 MT651-01).
+_tool_meta_version = 0
 
 
 def get_tool_tbl_path() -> Optional[str]:
@@ -6117,6 +6192,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _coord_book_begin(conn, command, coord_job, coord_own)   # before the effect (F-G5X v2 §2.2)
             if began is not None:
                 began()
+            _note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
             try:
                 getattr(conn.cmd, command.name)(*args)
             except BaseException:
@@ -6129,6 +6205,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                     run_basis["state"] = "unsent"   # no run
                 raise
             _coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
+            _note_write()   # …and again from the write's end
         finally:
             if start_ctx is not None:
                 _calc_gen.fence_release(start_ctx.token)
@@ -9237,12 +9314,12 @@ async def _persist_tool_edit(tbl_path: str, tools: list, conn_key, update_librar
     written: List[_ToolWriteJob] = []
 
     async def section():
-        global _tool_meta_dirty
+        global _tool_meta_version
         data, library = await asyncio.to_thread(_write_tool_table_admitted, tbl_path, tools, conn_key, check, owner,
                                                 update_library)
         written.append(await _finish_tool_write(data, library, owner))
         if meta_dirty:
-            _tool_meta_dirty = True
+            _tool_meta_version += 1
     try:
         await _thread_to_end(asyncio.ensure_future(section()))
     except asyncio.CancelledError:
@@ -12968,6 +13045,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         if enable:
             require_no_rotary_tilt()
         _loop = asyncio.get_event_loop()
+        _note_write()   # a HAL write: the quiet send's hold (Q-F16-1 v3.1 A)
         delivered = await _loop.run_in_executor(None, _hal_send, {"compensation_enable": enable})
         return _compensation_reply("compensation.enable", delivered, enable=enable)
 
@@ -12977,6 +13055,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Method not sent — none given"}
         method = finite_int(msg["method"])
         _loop = asyncio.get_event_loop()
+        _note_write()
         delivered = await _loop.run_in_executor(None, _hal_send, {"compensation_method": method})
         return _compensation_reply("compensation.method", delivered, method=method)
 
@@ -12988,6 +13067,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         if refused or not isinstance(request, int):   # (the refusal admits only an int)
             return {"ok": False, "error": refused}
         _loop = asyncio.get_event_loop()
+        _note_write()
         delivered = await _loop.run_in_executor(None, _hal_send, {"tool_changed": True})
         # Booked only when delivered (button gates BG-20, Codex R206): a
         # message that never left must not use the request up. A retry
@@ -16495,7 +16575,7 @@ async def _save_refreshed_metadata(plan: dict, conn_key=None) -> None:
     # A disconnected HTTP request must not release _cmd_lock while its executor
     # write is still running. Finish that write and publish its version first.
     async def persist():
-        global _tool_table_version, _tool_meta_dirty
+        global _tool_table_version, _tool_meta_version
         def _save():
             why = _write_admission_refusal(conn_key, tool_table=True)
             if why:
@@ -16503,7 +16583,7 @@ async def _save_refreshed_metadata(plan: dict, conn_key=None) -> None:
             save_tool_library(plan["library"], ini_key=plan["ini_key"])
         await asyncio.to_thread(_save)
         _tool_table_version += 1
-        _tool_meta_dirty = True
+        _tool_meta_version += 1
 
     # to its end through a second cancel too (button gates BG-22)
     await _thread_to_end(asyncio.ensure_future(persist()))
@@ -18139,7 +18219,7 @@ async def ws_endpoint(ws: WebSocket):
                     raise _ConnectionEnded(why)
 
             _set_phase(f"status_loop.entry client#{client_id}")
-            global _tool_meta_dirty, _fb_scale, _spindle_load_pin
+            global _fb_scale, _spindle_load_pin
             loop = asyncio.get_event_loop()
             _last_settings_ver = _settings_store.version
             _last_macros_ver = _macros_version
@@ -18158,8 +18238,18 @@ async def ws_endpoint(ws: WebSocket):
             _last_tool_table_version = 0  # tracks which _tool_table_version was last sent to this client
             _last_gcode_preview_version = _init_preview_ver  # initialized from connect-time snapshot
             # Experiment 2: status-delta per-client state
-            _last_status_data: Optional[Dict[str, Any]] = None
+            # The data of the last SENT frame: the delta base and the quiet
+            # compare's (Q-F16-1 v3.2 §1) — a published dict is never changed.
+            _last_sent_dict: Optional[Dict[str, Any]] = None
             _cycles_since_full = 0
+            # The quiet send's per-connection state (v3.1 B / v3.2): the last
+            # sent envelope state (None = no quiet base yet), the grid's due
+            # time, this connection's own hold, the reasons for the trace.
+            _env_last: Optional[Dict[str, bytes]] = None
+            _next_due = 0.0
+            _client_hold_until = 0.0
+            _q_counts: Dict[str, int] = {}
+            _q_report_at = time.monotonic() + _QUIET_REPORT_S
             while True:
                 try:
                     # The settings reconcile FIRST, for every connection —
@@ -18254,6 +18344,7 @@ async def ws_endpoint(ws: WebSocket):
                     # successful poll, so it always carries live axis data. Also
                     # re-fires after a LinuxCNC reconnect (the not-connected branch
                     # above resets viewer_init_sent).
+                    _vinit_now = not client.viewer_init_sent   # a status duty (v3.2 §6)
                     if not client.viewer_init_sent:
                         print(f"[VINIT] client#{client_id} sending viewer_init (post-poll), STAT={'OK' if _stat_now() else 'None'}", flush=True)
                         _t = time.monotonic()
@@ -18283,8 +18374,10 @@ async def ws_endpoint(ws: WebSocket):
                     # client. tool_meta now lives at top-level (not inside data),
                     # so tool-change ticks no longer mutate the shared dict and the
                     # shared-encode path stays engaged.
-                    _tool_meta_tick = (st.tool_number != client.prev_tool_num or _tool_meta_dirty
-                                       or _tool_table_version != _last_tool_table_version)
+                    # tool_meta: this connection's own mark (v3.2 §4) — the triple
+                    # selected NOW; it becomes the mark only once this frame is out
+                    _tm_sel = (st.tool_number, _tool_meta_version, _tool_table_version)
+                    _tool_meta_tick = _tm_sel != client.tool_meta_sent
                     _use_shared = (
                         _WIRE_FORMAT == "msgpack"
                         and not _STATUS_DELTA_ENABLED
@@ -18352,8 +18445,6 @@ async def ws_endpoint(ws: WebSocket):
                     # 3D rendering). Lives at top level — sibling of `data` — so
                     # the shared-encode of `data` stays valid every tick.
                     if _tool_meta_tick:
-                        client.prev_tool_num = st.tool_number
-                        _tool_meta_dirty = False
                         if st.tool_number is not None:
                             try:
                                 # Hot path (per tool-number change × client): read
@@ -18370,115 +18461,184 @@ async def ws_endpoint(ws: WebSocket):
                                 _trace.emit("status.tool_meta_failed", level="warn",
                                             tool=st.tool_number, exc=type(e).__name__, msg=str(e))
 
-                    # Experiment 2: delta encoding of the `data` field.
-                    # After all mutations to status_msg["data"] are done, compare
-                    # against this client's last-sent baseline and swap the full
-                    # dict for a diff when delta mode is on. On a forced-full
-                    # cadence (every _DELTA_FULL_INTERVAL cycles) or first send,
-                    # stay with the full payload. `errors`, `clients`, `timing`,
-                    # `surface_points`, etc. always go through as-is — they're
-                    # already sparse or cheap.
-                    if _STATUS_DELTA_ENABLED:
-                        if _last_status_data is None or _cycles_since_full >= _DELTA_FULL_INTERVAL:
-                            _cycles_since_full = 0
-                        else:
+                    # The quiet send (Q-F16-1 plan v3.1 B, v3.2): send this frame
+                    # or skip ONLY its send — every other step of this pass runs
+                    # (the stall check below, the notices, the bulk pushes; Codex
+                    # R650 MT650-01). Nothing is compared while the machine is
+                    # active (the active path pays nothing, v3.2 §2); once only the
+                    # MDI/AUTO mode keeps the poll fast, the BUILT frame is compared
+                    # with the last one SENT to this connection: an event or a
+                    # booking always sends, the envelope's state by value, `data`
+                    # by ONE diff with the noise bounds — then the hold, this
+                    # connection's own hold and the due-time grid.
+                    _q_now = time.monotonic()
+                    _q_held: List[Any] = [None, None]   # [envelope state, diff] of this pass
+                    _sent_base = pub.status_dict if pub.status_dict is not None else status_data
+
+                    def _q_env_key() -> Optional[str]:
+                        _q_held[0] = _quiet_envelope_state(status_msg)
+                        if _q_held[0] is None:
+                            return "unencodable"
+                        return _ws_fanout_mod.envelope_change(_env_last, _q_held[0])
+
+                    def _q_data_key() -> Optional[str]:
+                        _q_held[1] = _diff_status_data(_last_sent_dict, pub.status_dict)
+                        return _ws_fanout_mod.data_change(
+                            _last_sent_dict, pub.status_dict, _q_held[1].keys(),
+                            _quiet_masks(pub.status_dict), _quiet_tol[1])
+
+                    _q_quiet = pub.p1_quiet and pub.status_dict is not None
+                    _q_reason, _q_change = _ws_fanout_mod.quiet_decision(
+                        p1_quiet=_q_quiet, hold_over=pub.hold_over,
+                        duty=("first" if _last_sent_dict is None
+                              else "viewer_init" if _vinit_now else None),
+                        event=bool(pub.errors) or bool(pub.probe_updates),
+                        booking=_booking is not None or _probe_state is not None or _tool_meta_tick,
+                        have_base=_env_last is not None,
+                        env_key=_q_env_key, data_key=_q_data_key,
+                        client_hold=_q_now < _client_hold_until,
+                        due=_q_now >= _next_due - _QUIET_HALF_TICK)
+                    if _q_quiet:
+                        _q_counts[_q_reason or "skipped"] = _q_counts.get(_q_reason or "skipped", 0) + 1
+                    if _q_now >= _q_report_at:
+                        if any(k.startswith(("envelope:", "data:")) for k in _q_counts):
+                            # what kept this connection's frames going (v3.1 E5,
+                            # Fable QF5-02): a field that never rests is named
+                            _trace.emit("status.quiet_blocked", client_id=client_id,
+                                        counts=dict(sorted(_q_counts.items())))
+                        _q_counts = {}
+                        _q_report_at = _q_now + _QUIET_REPORT_S
+
+                    if _q_reason is None:
+                        # Skipped: the tick counts as done for its generation;
+                        # no bytes, no times, no timing log, the connection open,
+                        # the heartbeat answer kept for the next sent frame (v3.2 §5).
+                        if _status_tick_stats["gen"] == _last_gen:
+                            _status_tick_stats["done"] += 1
+                            _status_tick_stats["skipped"] = _status_tick_stats.get("skipped", 0) + 1
+                    else:
+                        # Delta encoding of the `data` field against the data of the
+                        # last SENT frame (one diff: the quiet compare's, when it ran).
+                        # On a forced-full cadence (every _DELTA_FULL_INTERVAL SENT
+                        # frames) or the first send, the full payload. The base and
+                        # the counter move only once the frame is out (v3.2 §5).
+                        _full = _last_sent_dict is None or _cycles_since_full >= _DELTA_FULL_INTERVAL
+                        if _STATUS_DELTA_ENABLED and not _full:
                             status_msg["type"] = "status_delta"
-                            status_msg["data"] = _diff_status_data(_last_status_data, status_msg["data"])
-                            _cycles_since_full += 1
-                        _last_status_data = status_data
+                            status_msg["data"] = (_q_held[1] if _q_held[1] is not None
+                                                  else _diff_status_data(_last_sent_dict, _sent_base))
+                        # Timing: only on first status after heartbeat so all
+                        # components share the same ~1Hz sample rate.
+                        # Two exact sums:
+                        #   RT = Network + Server  (client-side, by construction)
+                        #   Cycle = Poll + Errors + Parse + Overhead  (server-side)
+                        hb_mono = _clients[client_id].hb_mono if client_id in _clients else 0.0
+                        if hb_mono > 0:
+                            # ONE stamp for the hold time and `g_mono_ms`: taken
+                            # after the heartbeat's receipt and before this reply
+                            # leaves — the browser-PC report orders a parse's own
+                            # bounds (the worker's, same monotonic clock) against
+                            # the page's send and receipt by it (Codex R185).
+                            # `g_pid` names the gateway that stamped it.
+                            _g_mono = time.monotonic()
+                            status_msg["timing"] = {
+                                "server_ms": round((_g_mono - hb_mono) * 1000, 2),
+                                "g_mono_ms": round(_g_mono * 1000, 3),
+                                "g_pid": os.getpid(),
+                                "cycle_ms": _shared_timing.get("cycle_ms", 0),
+                                "poll_ms": _shared_timing.get("poll_ms", 0),
+                                "errors_ms": _shared_timing.get("errors_ms", 0),
+                                "parse_ms": _shared_timing.get("parse_ms", 0),
+                                "overhead_ms": _shared_timing.get("overhead_ms", 0),
+                                # shared_encode_ms: cost of the poller's one-per-tick
+                                # msgpack pre-encode that each client's envelope
+                                # splices via msgspec.Raw. Keeps the Debug tab honest
+                                # — per-client encode_ms drops to envelope-only when
+                                # shared-encode is active, masking the shared cost.
+                                "shared_encode_ms": _shared_timing.get("shared_encode_ms", 0),
+                                # Prior-cycle encode time (status_msg built before the
+                                # encode happens → we attach the last known value).
+                                # ws_bytes is measured client-side from the received frame.
+                                "encode_ms": _prev_encode_ms,
+                            }
+                            if client_id in _clients:
+                                # the heartbeat this answers, by the client's own number
+                                if _clients[client_id].hb_seq is not None:
+                                    status_msg["timing"]["hb_seq"] = _clients[client_id].hb_seq
+                                _clients[client_id].hb_mono = 0.0
+                                _clients[client_id].hb_seq = None
 
-                    # Timing: only on first status after heartbeat so all
-                    # components share the same ~1Hz sample rate.
-                    # Two exact sums:
-                    #   RT = Network + Server  (client-side, by construction)
-                    #   Cycle = Poll + Errors + Parse + Overhead  (server-side)
-                    hb_mono = _clients[client_id].hb_mono if client_id in _clients else 0.0
-                    if hb_mono > 0:
-                        # ONE stamp for the hold time and `g_mono_ms`: taken
-                        # after the heartbeat's receipt and before this reply
-                        # leaves — the browser-PC report orders a parse's own
-                        # bounds (the worker's, same monotonic clock) against
-                        # the page's send and receipt by it (Codex R185).
-                        # `g_pid` names the gateway that stamped it.
-                        _g_mono = time.monotonic()
-                        status_msg["timing"] = {
-                            "server_ms": round((_g_mono - hb_mono) * 1000, 2),
-                            "g_mono_ms": round(_g_mono * 1000, 3),
-                            "g_pid": os.getpid(),
-                            "cycle_ms": _shared_timing.get("cycle_ms", 0),
-                            "poll_ms": _shared_timing.get("poll_ms", 0),
-                            "errors_ms": _shared_timing.get("errors_ms", 0),
-                            "parse_ms": _shared_timing.get("parse_ms", 0),
-                            "overhead_ms": _shared_timing.get("overhead_ms", 0),
-                            # shared_encode_ms: cost of the poller's one-per-tick
-                            # msgpack pre-encode that each client's envelope
-                            # splices via msgspec.Raw. Keeps the Debug tab honest
-                            # — per-client encode_ms drops to envelope-only when
-                            # shared-encode is active, masking the shared cost.
-                            "shared_encode_ms": _shared_timing.get("shared_encode_ms", 0),
-                            # Prior-cycle encode time (status_msg built before the
-                            # encode happens → we attach the last known value).
-                            # ws_bytes is measured client-side from the received frame.
-                            "encode_ms": _prev_encode_ms,
-                        }
+                        pre_send = time.monotonic()
+                        # Mark the client as having an in-flight send. Cleared in
+                        # finally so even an exception path doesn't leave the flag
+                        # stuck (which would silently mute future fan-out for this
+                        # client). The skip check at the top of the loop reads this
+                        # flag to bound outstanding work to one send per peer.
                         if client_id in _clients:
-                            # the heartbeat this answers, by the client's own number
-                            if _clients[client_id].hb_seq is not None:
-                                status_msg["timing"]["hb_seq"] = _clients[client_id].hb_seq
-                            _clients[client_id].hb_mono = 0.0
-                            _clients[client_id].hb_seq = None
+                            _clients[client_id].send_pending = True
+                        _send_why = None
+                        try:
+                            _prev_encode_ms, _bytes_sent = await ws_send_measured(ws, status_msg)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as _send_e:  # noqa: BLE001 — terminal: the connection ends below
+                            _prev_encode_ms, _bytes_sent = 0.0, 0
+                            _send_why = f"status send raised {type(_send_e).__name__}"
+                        finally:
+                            if client_id in _clients:
+                                _clients[client_id].send_pending = False
+                        if _bytes_sent <= 0:
+                            # A terminal outcome (R516 rest A, R555 on deviation
+                            # 10, measured on a real uvicorn socket): the send gave
+                            # up on a peer that stopped reading — its own close
+                            # cannot finish against a full socket — or it raised.
+                            # The CONNECTION ends: a bounded close and the reader's
+                            # end, so the endpoint's cleanup runs; never a status
+                            # loop retrying into a socket nobody reads.
+                            await _end_ws_connection(ws, client, client_id, _reader_task,
+                                                     _send_why or "status send delivered nothing")
+                            return
+                        _prev_send_ms = round((time.monotonic() - pre_send) * 1000, 2)
 
-                    pre_send = time.monotonic()
-                    # Mark the client as having an in-flight send. Cleared in
-                    # finally so even an exception path doesn't leave the flag
-                    # stuck (which would silently mute future fan-out for this
-                    # client). The skip check at the top of the loop reads this
-                    # flag to bound outstanding work to one send per peer.
-                    if client_id in _clients:
-                        _clients[client_id].send_pending = True
-                    _send_why = None
-                    try:
-                        _prev_encode_ms, _bytes_sent = await ws_send_measured(ws, status_msg)
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as _send_e:  # noqa: BLE001 — terminal: the connection ends below
-                        _prev_encode_ms, _bytes_sent = 0.0, 0
-                        _send_why = f"status send raised {type(_send_e).__name__}"
-                    finally:
-                        if client_id in _clients:
-                            _clients[client_id].send_pending = False
-                    if _bytes_sent <= 0:
-                        # A terminal outcome (R516 rest A, R555 on deviation
-                        # 10, measured on a real uvicorn socket): the send gave
-                        # up on a peer that stopped reading — its own close
-                        # cannot finish against a full socket — or it raised.
-                        # The CONNECTION ends: a bounded close and the reader's
-                        # end, so the endpoint's cleanup runs; never a status
-                        # loop retrying into a socket nobody reads.
-                        await _end_ws_connection(ws, client, client_id, _reader_task,
-                                                 _send_why or "status send delivered nothing")
-                        return
-                    _prev_send_ms = round((time.monotonic() - pre_send) * 1000, 2)
+                        # The frame is out: the bookkeeping that counts SENT frames
+                        # (v3.2 §5) — the delta base and its counter, the envelope
+                        # state while quiet (none while active: the first quiet
+                        # frame takes it), this connection's tool_meta mark, the
+                        # grid and this connection's hold.
+                        _last_sent_dict = _sent_base
+                        if _STATUS_DELTA_ENABLED:
+                            _cycles_since_full = 0 if _full else _cycles_since_full + 1
+                        if _q_quiet:
+                            _env_last = (_q_held[0] if _q_held[0] is not None
+                                         else _quiet_envelope_state(status_msg))
+                        else:
+                            _env_last = None
+                        if _tool_meta_tick:
+                            client.tool_meta_sent = _tm_sel
+                        _next_due = _ws_fanout_mod.next_due(_q_now, _next_due, _QUIET_PERIOD,
+                                                            regular=_q_reason == "due")
+                        if _q_change:
+                            _client_hold_until = _q_now + _ws_fanout_mod.QUIET_HOLD_S
 
-                    # Contribute to per-tick aggregate stats (logged by poller on
-                    # next cycle). Only record for the current generation to avoid
-                    # double-counting if a client is slow and rolls into next tick.
-                    if _status_tick_stats["gen"] == _last_gen:
-                        _status_tick_stats["done"] += 1
-                        _status_tick_stats["encode_sum"] += _prev_encode_ms
-                        _status_tick_stats["send_sum"] += _prev_send_ms
-                        if _prev_send_ms > _status_tick_stats["send_max"]:
-                            _status_tick_stats["send_max"] = _prev_send_ms
-                        # === STATUS-PAYLOAD DIAGNOSTICS === wire-size accounting.
-                        _status_tick_stats["bytes_sum"] += _bytes_sent
-                        if _bytes_sent > _status_tick_stats["bytes_max"]:
-                            _status_tick_stats["bytes_max"] = _bytes_sent
-                        if "tool_meta" in status_msg:
-                            _status_tick_stats["tool_meta_count"] += 1
+                        # Contribute to per-tick aggregate stats (logged by poller on
+                        # next cycle). Only record for the current generation to avoid
+                        # double-counting if a client is slow and rolls into next tick.
+                        if _status_tick_stats["gen"] == _last_gen:
+                            _status_tick_stats["done"] += 1
+                            _status_tick_stats["encode_sum"] += _prev_encode_ms
+                            _status_tick_stats["send_sum"] += _prev_send_ms
+                            if _prev_send_ms > _status_tick_stats["send_max"]:
+                                _status_tick_stats["send_max"] = _prev_send_ms
+                            # === STATUS-PAYLOAD DIAGNOSTICS === wire-size accounting.
+                            _status_tick_stats["bytes_sum"] += _bytes_sent
+                            if _bytes_sent > _status_tick_stats["bytes_max"]:
+                                _status_tick_stats["bytes_max"] = _bytes_sent
+                            if "tool_meta" in status_msg:
+                                _status_tick_stats["tool_meta_count"] += 1
 
-                    # Log timing to file if enabled
-                    if _timing_log_enabled and "timing" in status_msg:
-                        _log_timing({**status_msg["timing"], "send_ms": _prev_send_ms})
+                        # Log timing to file if enabled
+                        if _timing_log_enabled and "timing" in status_msg:
+                            _log_timing({**status_msg["timing"], "send_ms": _prev_send_ms})
 
                     # Macro folder changed (package 5): the client reloads the list
                     if _last_macros_ver != _macros_version:
@@ -18514,6 +18674,7 @@ async def ws_endpoint(ws: WebSocket):
 
                     # Tool change: auto-deassert when request clears
                     if client.prev_tc_req and not st.tool_change_requested:
+                        _note_write()
                         _hal_send({"tool_changed": False})
                     client.prev_tc_req = st.tool_change_requested
 

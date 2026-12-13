@@ -517,6 +517,72 @@ def homing_active_of(jinfo, joints) -> Optional[bool]:
     return None if any(f is None for f in flags) else any(bool(f) for f in flags)
 
 
+def joint_linear_of(jinfo, joints) -> Optional[Tuple[bool, ...]]:
+    """Per configured joint: is it a LINEAR joint (STAT joint[i].jointType
+    1)? None when STAT lists no joints or a type is missing or unknown —
+    every place then compares exactly (Q-F16-1 v3.2 §10). Pure."""
+    if not jinfo:
+        return None
+    try:
+        nj = int(joints or 0) or len(jinfo)
+        types = [j.get("jointType") if isinstance(j, dict) else None for j in jinfo[:nj]]
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if any(t not in (1, 2) for t in types):
+        return None
+    return tuple(t == 1 for t in types)
+
+
+def axis_linear_of(axis_mask) -> Optional[Tuple[bool, ...]]:
+    """Per configured axis in canonical order (the axis-ordered vectors'
+    layout): is it a length (X Y Z U V W)? None without a mask. Pure."""
+    try:
+        m = int(axis_mask or 0)
+    except (TypeError, ValueError):
+        return None
+    if not m:
+        return None
+    lin = (True, True, True, False, False, False, True, True, True)
+    return tuple(lin[i] for i in range(9) if m & (1 << i))
+
+
+def quiet_reason(st, reader_stale: bool, eoffset_ref: Optional[float],
+                 tol: float) -> Tuple[Optional[str], Optional[float]]:
+    """The quiet send's P1 rule (Q-F16-1 v3.1 A, v3.2 §7): None when the ONLY
+    reason for the fast poll is the MDI/AUTO mode — the state read, the
+    interpreter idle and not paused, nothing moving and in position, no tool
+    change, no homing, the eoffset steady. Else the reason (for the trace).
+    MANUAL (and anything but MDI/AUTO) is "mode": the poller already runs at
+    the idle rate there and every publication is sent. The eoffset is steady
+    while within `tol` of a reference that follows it; a step past it is one
+    active cycle and the new reference. Returns (reason, the reference)."""
+    if st is None or reader_stale:
+        return "unknown", None
+    if (getattr(st, "interp_state", None) is None or getattr(st, "task_mode", None) is None
+            or getattr(st, "current_vel", None) is None or getattr(st, "inpos", None) is None):
+        return "unknown", None
+    if st.task_mode not in (linuxcnc.MODE_MDI, linuxcnc.MODE_AUTO):
+        return "mode", eoffset_ref
+    if st.interp_state != linuxcnc.INTERP_IDLE:
+        return "interp", eoffset_ref
+    if getattr(st, "paused", None) is not False:
+        return "paused", eoffset_ref
+    if abs(st.current_vel) > 0.001:
+        return "motion", eoffset_ref
+    if st.inpos is not True:
+        return "inpos", eoffset_ref
+    if getattr(st, "tool_change_requested", None) is not False:
+        return "tool_change", eoffset_ref
+    if getattr(st, "homing_active", None) is not False:
+        return "homing", eoffset_ref
+    e = getattr(st, "eoffset_z", None)
+    if not isinstance(e, (int, float)) or isinstance(e, bool) or not math.isfinite(e):
+        return "eoffset_unknown", None
+    if eoffset_ref is None or abs(e - eoffset_ref) > tol:
+        return "eoffset", float(e)
+    return None, eoffset_ref
+
+
 def policy_state_from_payload(p: "StatusPayload", armed: bool,
                               kins_switchable: bool = True,
                               twp_capable: bool = False,
@@ -647,6 +713,9 @@ class StatusRuntime:
         epoch: str = "",
     ) -> None:
         self._get_stat = get_stat
+        # the quiet send's place types (Q-F16-1 v3.2 §10), set per poll
+        self.joint_linear: Optional[Tuple[bool, ...]] = None
+        self.axis_linear: Optional[Tuple[bool, ...]] = None
         self._epoch = epoch   # the gateway process's epoch: the program identity's first part
         # Kins declaration for the touch-off gates; default "unknown" = closed
         # (see policy_state_from_payload). The gateway wires _kins_is_switchable,
@@ -991,6 +1060,9 @@ class StatusRuntime:
             or abs(st.current_vel) > 0.001
             or st.inpos is False
             or st.tool_change_requested is True
+            # a joint homing moves without a trajectory velocity (Q-F16-1
+            # v3 QF4-06): the homing grid follows at the full rate
+            or getattr(st, "homing_active", None) is True
         )
 
     # ---- error channel ----
@@ -1236,6 +1308,11 @@ class StatusRuntime:
             except (TypeError, ValueError, AttributeError) as exc:
                 _trace.emit("poller.joint_limits_unreadable", level="warn", error=repr(exc))
                 joint_limits = None
+        # Which joints / configured axes are lengths — the quiet send's
+        # position bound applies only there (Q-F16-1 v3.2 §10). Never on
+        # the wire: the poller reads them from the runtime.
+        self.joint_linear = joint_linear_of(jinfo, safe_get("joints", 0))
+        self.axis_linear = axis_linear_of(axis_mask)
         # Homing under way on a configured joint (button gates BG-04).
         try:
             homing_active = homing_active_of(jinfo, safe_get("joints", 0))
