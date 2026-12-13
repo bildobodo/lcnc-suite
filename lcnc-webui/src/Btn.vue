@@ -192,8 +192,11 @@ html:not(.touch-device) .b.muted:hover:not(:disabled),
 /* ---- Tabs (TabNav, design wave D3, UI-K12/K17) ----
    Selection is a SHAPE, not a colour alone: the selected main tab opens
    into the content below it (it covers the list's baseline), the selected
-   sub tab carries a 2 px bar. Focus is the global :focus-visible ring —
-   selection and focus never share a signal. Height: --control-h. */
+   sub tab carries the checked choice's look — its light blue tint and its
+   3 px bar (--selected-bar, operator 2026-12-13: "gleich highlighten wie die
+   WCS-Selektion"; the label keeps its weight, so a row of tabs never moves).
+   Focus is the global :focus-visible ring — selection and focus never share
+   a signal. Height: --control-h. */
 .b.tab-main,
 .b.tab-sub { min-height: var(--control-h); }
 .b.tab-main {
@@ -214,8 +217,8 @@ html:not(.touch-device) .b.muted:hover:not(:disabled),
   background: transparent;
 }
 .b.tab-sub.selected {
-  background: transparent;
-  box-shadow: inset 0 -2px 0 var(--fg);
+  background: color-mix(in oklab, var(--info) var(--tint-active), var(--button-bg));
+  box-shadow: inset 0 -3px 0 var(--selected-bar);
 }
 
 /* ---- Mono — tabular-nums (digit column alignment, sans font) ---- */

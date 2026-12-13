@@ -160,6 +160,11 @@
   --info-text: #146197;
   --accent-text: #5442dd;
   --focus-ring: #146197;
+  /* The bar under a checked choice (the WCS row) and a selected sub tab:
+     ONE source, so the two looks never drift (operator 2026-12-13); 3 : 1
+     on its own tint — --info in the dark and HC themes, the info TEXT tone
+     where --info reaches 2.3 : 1 (light). */
+  --selected-bar: var(--info-text);
   --syntax-gcode: #146197;
   --syntax-mcode: #82487e;
   --syntax-coord: #006955;
@@ -398,6 +403,7 @@
     --info-text: #65abe6;
     --accent-text: #9493ff;
     --focus-ring: #569cd6;
+    --selected-bar: var(--info);
     --syntax-gcode: #65abe6;
     --syntax-mcode: #c98ac4;
     --syntax-coord: #4ec9b0;
@@ -446,6 +452,7 @@
   --info-text: #146197;
   --accent-text: #5442dd;
   --focus-ring: #146197;
+  --selected-bar: var(--info-text);
   --syntax-gcode: #146197;
   --syntax-mcode: #82487e;
   --syntax-coord: #006955;
@@ -493,6 +500,7 @@
   --info-text: #65abe6;
   --accent-text: #9493ff;
   --focus-ring: #569cd6;
+  --selected-bar: var(--info);
   --syntax-gcode: #65abe6;
   --syntax-mcode: #c98ac4;
   --syntax-coord: #4ec9b0;
@@ -550,6 +558,7 @@
   --info-text: #004bc1;
   --accent-text: #483cd3;
   --focus-ring: #0055cc;
+  --selected-bar: var(--info);
   --syntax-gcode: #005489;
   --syntax-mcode: #753c71;
   --syntax-coord: #005c48;
@@ -606,6 +615,7 @@
   --info-text: #66aaff;
   --accent-text: #9b93ff;
   --focus-ring: #66aaff;
+  --selected-bar: var(--info);
   --syntax-gcode: #5da4de;
   --syntax-mcode: #c889c3;
   --syntax-coord: #4ec9b0;
@@ -2634,7 +2644,7 @@ html:not(.touch-device) .choice:hover:not(.dimmed) { background: var(--hl-hover)
 .choice.checked {
   background: color-mix(in oklab, var(--info) var(--tint-active), var(--button-bg));
   font-weight: var(--fw-semibold);
-  box-shadow: inset 0 -3px 0 var(--info);
+  box-shadow: inset 0 -3px 0 var(--selected-bar);
 }
 /* A checked option is semibold; every option keeps the room of its semibold
    label (an invisible, zero-high copy), so a choice never moves an option
