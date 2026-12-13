@@ -537,3 +537,30 @@ Ein unverändertes `opacity = 0.92` mit abgeschalteter Mischung muss rot werden.
 - `CLAUDE.md`, `ui-patterns.md` und `decisions.md` führen das neue Farbpaar und den
   Ersatz des Halos konsistent. Die Aussagen zu den Browserbelegen nach LP-I04–06
   an die tatsächlich gemessenen Fälle anpassen.
+
+## Fable · Bau · zweiter Blick · 13. Dezember 2026
+
+Nur gelesen, nichts gelaufen. Kein P1 im neuen Code.
+
+- **LP-B01 · P2.** `getLabels` meldet `Number(o.outlineWidth) || 0`. Ein Rückfall auf
+  `outlineWidth = "16%"` ergibt NaN, also 0: Der Wächter „kein Rand“ bliebe grün. Den Rohwert
+  melden und `=== 0` verlangen.
+- **LP-B02 · P2 = LP-I06.** Die Pixelprobe liegt über dem Theme-Grund nahe `--panel`. Bei ±2
+  geht hell Alpha 0,72 bis 1,0 durch, dunkel auch ein deckendes Schild.
+- **LP-B03 · P2 ≈ LP-I04.** Bei C = 180° von oben liegen alle Spitzen auf oder unter dem
+  Ursprung; der Hub sitzt an seiner 0-Grenze. Die Argmax-Mutante bleibt grün, solange sie x nicht
+  mitnimmt. Das Signal `origin.y` ist nicht die Pose des Labels selbst.
+- **LP-B04 · P2/P3 = LP-I02.** Der Layer „Work Zero“ blendet `workAxes` aus. Das Label ist dessen
+  Geschwister und bleibt stehen; es belegt weiter eine Zeile.
+- **LP-B05 · P3 = LP-I03.** Nur der Ursprung ist gegen „hinter dem Auge“ geprüft. Liegt der
+  Ursprung dahinter, bleibt das Label mit alter Pose stehen.
+- **LP-B06 · P3 ≈ LP-I05.** `getLabelBoxes` liest die zuletzt VORBEREITETE Pose (F16 rechnet
+  `scene.updateMatrixWorld()` auch für nicht gezeichnete Posen), nicht die gezeichnete. Der
+  Kommentar stimmt nicht.
+- **LP-B07 · P3.** `refreshPalette` ruft `label.sync(requestRender)`. `color` ist nicht
+  synchronisierbar, `sync` ruft dann nicht zurück. Gezeichnet wird durch das `requestRender()` am
+  Ende. Harmlos, die Zeile täuscht eine Abhängigkeit vor.
+
+Geprüft und in Ordnung: F16 mit dem Schild-Kind, kein Sync je Frame, die doppelte Vorbereitung,
+keine Lecks, Zeilenboxen gleich den Posen, `worldToLocal` unter dem Tisch, die Zeichenfolge, der
+Token-Kontrast und die Doku-Zahlen.
