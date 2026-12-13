@@ -12,6 +12,7 @@ import { framesDrawn, topViewStands } from "./viewerSettle";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
 import { fulfillPreview, publishFile, routeText } from "./programFixture";
 import { LABEL_PLATE } from "../src/viewer/labelPlate";
+import { LABEL_ROW_PX } from "../src/viewer/pointMarker";
 
 const MODEL = new URL("../../examples/sim_config/machine-5axis-xyzac/", import.meta.url);
 const machine = JSON.parse(readFileSync(new URL("machine.json", MODEL), "utf8"));
@@ -37,7 +38,7 @@ function program() {
   };
 }
 
-const pose = (c: number, x = 0) => [x, 0, -100, 0, c];
+const pose = (c: number, y = 0) => [0, y, -100, 0, c];
 
 async function scene(page: Page, context: BrowserContext, c: number) {
   const prog = program();
@@ -160,27 +161,30 @@ test("C = 180° from above: G54 and Program bounds start on one spot — a row a
   const g54 = pick(bs, "workZero"), prog = pick(bs, "programBounds");
   expect(g54 && prog, `both labels show: ${JSON.stringify(bs)}`).toBeTruthy();
   // the zero's arrows lie level or below it on screen (X left, Y down, Z at the eye):
-  // its label stands just over the origin — where the program's label starts
-  expect(Math.abs(g54!.y1 - (g54!.origin!.y - 6)), `G54 just over its origin: ${JSON.stringify(g54)}`).toBeLessThan(1.5);
+  // its label's own place is just over the origin — where the program's label
+  // stands (rank 1, placed first) — so it stands exactly one row higher
+  expect(Math.abs(g54!.origin!.y - 6 - LABEL_ROW_PX - g54!.y1), `G54 one row over its place: ${JSON.stringify({ g54, prog })}`).toBeLessThan(1.5);
   expect(overlaps([g54!, prog!]), "a row apart").toEqual([]);
   expect(onOrigin([g54!])).toEqual([]);
   // the table's jitter: two arrow tips swap which one is higher — the label
-  // stays where it is (a maximum of the tips' heights, never which tip). X
-  // jitters with C (the table rides X): the origin's own sub-pixel step is the
-  // signal that each status is drawn.
+  // stays where it is (a maximum of the tips' heights, never which tip). Y
+  // jitters with C (the table rides Y — X moves the head): the origin's own
+  // sub-pixel step is the signal that each status is posed (a sub-pixel pose
+  // is prepared, never drawn — F16 — so the labels' matrices are compared).
+  // A frame drawn for anything else would show the pose prepared here.
   const clip = { x: Math.round(g54!.x0) + 2, y: Math.round(g54!.y0) + 2,
     width: Math.round(g54!.x1 - g54!.x0) - 4, height: Math.round(g54!.y1 - g54!.y0) - 4 };
   const pics = new Set<string>();
-  let moved = 0, lastX = g54!.origin!.x;
+  let moved = 0, lastY = g54!.origin!.y;
   for (let k = 0; k < 8; k++) {
     const d = k % 2 ? 0.001 : -0.001, j = pose(180 + d, d);
     await ctl({ op: "status_delta", data: { joint_pos: j, actual_position: j, position: j } });
     let now: Box | undefined;
     await expect.poll(async () => {
       now = pick(await boxes(page), "workZero");
-      return !!now?.origin && now.origin.x !== lastX;
+      return !!now?.origin && now.origin.y !== lastY;
     }, { message: `jitter ${k} drawn` }).toBe(true);
-    lastX = now!.origin!.x;
+    lastY = now!.origin!.y;
     moved = Math.max(moved, Math.abs(now!.x0 - g54!.x0), Math.abs(now!.y0 - g54!.y0));
     pics.add((await page.screenshot({ clip })).toString("base64"));
   }
