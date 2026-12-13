@@ -71,14 +71,18 @@ const calleeName = (c: ts.CallExpression | ts.NewExpression) =>
     : ts.isPropertyAccessExpression(c.expression) ? c.expression.name.text : "";
 
 /** A delivered press at this node (the scan's DOWN, on the syntax tree):
- *  Playwright's `….mouse.down(`, a "touchStart" handed on as a value (an
- *  argument, a property, an array element — never a type), a dispatched
- *  "pointerdown" (`dispatchEvent(` / `new PointerEvent(`). */
+ *  Playwright's `….mouse.down(`, a "touchStart" as a VALUE — anywhere but a
+ *  type or a comparison (a constant or a ternary too, Fable 13.12.: towards
+ *  red) — a dispatched "pointerdown" (`dispatchEvent(` / `new PointerEvent(`). */
 function isPress(n: ts.Node): boolean {
   if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "down"
       && /\bmouse$/.test(n.expression.expression.getText())) return true;
-  if (ts.isStringLiteralLike(n) && n.text === "touchStart")
-    return ts.isCallExpression(n.parent) || ts.isPropertyAssignment(n.parent) || ts.isArrayLiteralExpression(n.parent);
+  if (ts.isStringLiteralLike(n) && n.text === "touchStart") {
+    const p = n.parent;
+    const compared = ts.isBinaryExpression(p) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken,
+      ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken].includes(p.operatorToken.kind);
+    return !ts.isLiteralTypeNode(p) && !compared && !ts.isCaseClause(p);
+  }
   if (ts.isStringLiteralLike(n) && n.text === "pointerdown" && (ts.isCallExpression(n.parent) || ts.isNewExpression(n.parent))
       && n.parent.arguments?.[0] === n)
     return ts.isCallExpression(n.parent) ? calleeName(n.parent) === "dispatchEvent" : calleeName(n.parent) === "PointerEvent";
@@ -106,25 +110,29 @@ function pressesBeforeRest(text: string): number[] {
   }
   type First = "press" | "wait" | null;
   const memo = new Map<string, First>();
-  /** The first press or wait in a body, in source order. */
+  /** The first press or wait in a body, in source order. Inside a function
+   *  nested in it (a callback, a local arrow) a press still counts where it
+   *  is written, a wait never: defining a function waits for nothing
+   *  (Fable 13.12.). */
   const firstOf = (body: ts.Node): { kind: First; pos: number } => {
     let found: { kind: First; pos: number } = { kind: null, pos: -1 };
-    const visit = (n: ts.Node): void => {
+    const visit = (n: ts.Node, nested: boolean): void => {
       if (found.kind) return;
       if (isPress(n)) { found = { kind: "press", pos: n.getStart(sf) }; return; }
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
         const name = n.expression.text;
         const arg = n.arguments[0];
         if (name === "pageAtRest" && arg && ts.isIdentifier(arg) && arg.text === "page") {
-          if (awaited(n)) { found = { kind: "wait", pos: n.getStart(sf) }; return; }
+          if (awaited(n) && !nested) { found = { kind: "wait", pos: n.getStart(sf) }; return; }
         } else if (helpers.has(name)) {
           const h = summary(name);
-          if (h === "press" || (h === "wait" && awaited(n))) { found = { kind: h, pos: n.getStart(sf) }; return; }
+          if (h === "press" || (h === "wait" && awaited(n) && !nested)) { found = { kind: h, pos: n.getStart(sf) }; return; }
         }
       }
-      ts.forEachChild(n, visit);
+      const inner = nested || ts.isFunctionLike(n);
+      ts.forEachChild(n, c => visit(c, inner));
     };
-    visit(body);
+    visit(body, false);
     return found;
   };
   const summary = (name: string): First => {
@@ -223,6 +231,13 @@ describe("a hold in a browser spec runs on the page's clock", () => {
     expect(pressesBeforeRest(after + t("a", "await gesture(page);"))).toEqual([7]);
     expect(pressesBeforeRest(before + t("a", "await gesture(page);"))).toEqual([]);
     expect(pressesBeforeRest(t("a", "await page.mouse.down(); await pageAtRest(page);"))).toEqual([2]);
+    // a wait inside a function that is only defined waits for nothing; a press there counts (Fable 13.12.)
+    expect(pressesBeforeRest(t("a", "const w = async () => { await pageAtRest(page); };\nawait page.mouse.down();"))).toEqual([3]);
+    expect(pressesBeforeRest(t("a", "const w = async () => { await page.mouse.down(); };\nawait pageAtRest(page);"))).toEqual([2]);
+    // "touchStart" as a constant or in a ternary is a press; compared, it is none
+    expect(pressesBeforeRest(t("a", 'const START = "touchStart";\nawait pageAtRest(page);'))).toEqual([2]);
+    expect(pressesBeforeRest(t("a", 'await touch(cdp, on ? "touchStart" : "touchEnd", [p]);'))).toEqual([2]);
+    expect(pressesBeforeRest(t("a", 'if (e.type === "touchStart") n++;\nawait pageAtRest(page);'))).toEqual([]);
     // a type or a listener that names the event is no press
     expect(pressesBeforeRest(t("a", 'type T = "touchStart" | "touchEnd";\nwindow.addEventListener("pointerdown", f);'))).toEqual([]);
     expect(waitsAtAll("/* await pageAtRest(page); */")).toBe(false);
