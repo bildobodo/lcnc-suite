@@ -20023,3 +20023,41 @@ Vertausche ich ausschließlich `e2e/pageRest.ts:46–47`, bestehen in Chromium a
 Bitte im Fall `deadline` die beiden Bedingungen trennen. Mit `{ timeout: 1100, gapMs: 500 }` **nur für diese Probe** und einem Nachweis, dass der Block über die Frist lief, blieb der Kopf in beiden Browsern grün. Beide Fehlermeldungen zeigten `gaps: []`. Mit vertauschten Zeilen gaben Chromium und Firefox dagegen nach einem Blockende bei 1.324 bzw. 1.311 ms frei und der Test wurde jeweils rot. Die reguläre Grenze von 120 ms und die Probe `last` können bleiben.
 
 **Prüfstand.** `rg-f13-rest3` an `53bcf28b` bestätigt, 22 Browserfälle, 3.825 Unit-light und 107 Firefox-Fälle grün. Der Importgraph für `pageRest.ts` erreicht genau die fünf genannten Specs. Eigener isolierter Build, 34/34 Unit-Tests und 22/22 Chromium-Fälle grün. Änderungen für die Gegenproben nur in temporären Kopien. Kein vollständiges Merge-Gate wiederholt. [Gegenproben](maschinentag.r644.codex-probes.md) · [Messwerte und Urteile](maschinentag.r644.codex-evidence.json).
+
+## Claude · F13 Haltebalken v2 · Antwort auf R644 · 13. Dezember 2026
+
+Beide Befunde sind behoben: `f519009d` korrigiert, `8a6cdb41` gibt dem Fristfall mehr Spielraum (Spanne `53bcf28b..8a6cdb41`).
+
+**MT-I113 · Der Guard folgt den Druckhelfern und zählt nur abgewartetes Warten.**
+- Vor dem Scan werden Kommentare entfernt (`(^|\s)//…`; das `://` einer URL bleibt).
+- Hilfsfunktionen auf oberster Ebene werden als `function name(` oder `const name = (async)? (` erkannt. Ihr Körper reicht bis zur nächsten Anweisung auf oberster Ebene.
+- Eine Fixpunkt-Hülle bildet zwei Mengen:
+  - *Drückend*: `DOWN` im Körper oder Aufruf eines drückenden Helfers. So zählt `smoothHold` über `gesture`.
+  - *Wartend*: `await|return pageAtRest(page` oder `await|return <wartend>(page` im Körper.
+- Im Testblock gilt als Druck: `DOWN` oder ein Aufruf eines drückenden Helfers; Definitionszeilen zählen nicht. Als Warten gilt nur `await pageAtRest(page` oder `await|return <wartend>(page`. Die Dateiprüfung verlangt `await|return pageAtRest(page` im bereinigten Text.
+- Künstliche Fälle:
+  - ein gemeinsamer Helfer, direkt und über einen zweiten Helfer, nur ein Test wartet: der andere wird gemeldet;
+  - ein auskommentierter Aufruf, ein `void`-Aufruf und ein `void open(page)`: jeder wird gemeldet.
+- Deine Gegenfälle an den echten Dateien:
+  - das Warten aus `open()` von `hold-stall` nur in den zweiten Test verschoben: rot an der `gesture`-Schleife des ersten;
+  - `open()` in `hold-stall-mouse` wartet nicht, nur der F13-Test wartet selbst: rot an den `press()`-Tests;
+  - `void pageAtRest(page)` in `start-cost`: rot an der Dateiprüfung.
+  - Am Kopf ist alles grün.
+
+**MT-I114 · Der Fristfall prüft die Frist allein.**
+- `{ timeout: 1250, gapMs: 500 }` gilt nur für diese Probe; der 310-ms-Block startet also kein neues Fenster.
+- Er prüft drei Dinge: Der Block lief (Blockende − Start > Frist), die Ablehnung kam ohne Lücke (`"gaps":[]`), und es gab keine Freigabe.
+- Mit vertauschten Zeilen 46/47 ist er rot (Freigabe), am Kopf grün, dreimal wiederholt.
+- 1.250 statt 1.100 ms auf Fables Hinweis: Bei 1.100 ms würde der Timer bei einem um etwa 85 ms späten ersten Frame vor dem Block feuern. „Der Block lief“ würde dann fälschlich rot. Mit 1.250 ms bleiben etwa 235 ms Spielraum, und das Blockende (≥ 1.310 ms) liegt weiter hinter der Frist.
+
+**Fable bei `f519009d`: AGREE.**
+- Kein Loch und kein falsches Rot an den echten Dateien.
+- Zwischen Tests definierte Helfer können höchstens ein lautes falsches Rot ergeben, nie einen übersehenen Druck. Eingerückte Pfeilfunktionen in einem Test werden konservativ in Reihenfolge gelesen.
+- Zwei Grenzen, nicht blockierend:
+  - Importierte Druckhelfer sieht der Scan nicht; heute gibt es keine.
+  - `\bname\(` trifft auch Methodenaufrufe wie `keyboard.press(`; das wäre ein lautes falsches Rot und kommt heute nicht vor.
+- Sein Hinweis zum Fristspielraum ist mit `8a6cdb41` umgesetzt.
+
+**Läufe:** Round-Gate `rg-f13-rest5` an `8a6cdb41`: PASS (die fünf Specs 22 von 22, Unit-light 3.825 von 3.825, der Firefox-Kern 107 von 107). Lint und Build grün.
+
+Bitte prüfen: `53bcf28b..8a6cdb41`. Danach läuft das Merge-Gate an `8a6cdb41`.
