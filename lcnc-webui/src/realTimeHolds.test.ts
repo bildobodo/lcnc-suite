@@ -58,6 +58,31 @@ function realTimeHolds(file: string, text: string): string[] {
   return out;
 }
 
+/** The lines of each test's first press that comes before the test waits
+ *  for the page at rest — `pageAtRest(page` itself or a call of a local
+ *  function whose body makes it (`open(page)`). A test runs from its
+ *  `test(` line to the next. */
+function pressesBeforeRest(text: string): number[] {
+  const lines = text.split("\n");
+  const waiting: string[] = [];
+  lines.forEach((l, i) => {
+    const m = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\(/.exec(l);
+    if (!m) return;
+    for (let j = i + 1; j < lines.length && !/^\}/.test(lines[j]!); j++)
+      if (/\bpageAtRest\(page\b/.test(lines[j]!)) { waiting.push(m[1]!); break; }
+  });
+  const waits = (l: string) => /\bpageAtRest\(page\b/.test(l) || waiting.some(f => new RegExp(`\\b${f}\\(page\\b`).test(l));
+  const out: number[] = [];
+  let inTest = false, rested = false;
+  lines.forEach((l, i) => {
+    if (TEST_START.test(l)) { inTest = true; rested = false; }
+    if (!inTest) return;
+    if (waits(l)) rested = true;
+    if (DOWN.test(l) && !rested) { out.push(i + 1); rested = true; }
+  });
+  return out;
+}
+
 describe("a hold in a browser spec runs on the page's clock", () => {
   it("the scan sees a real-time hold in each of its forms, and none on the page's clock", () => {
     expect(realTimeHolds("a", "await page.mouse.down();\nawait page.waitForTimeout(700);\nawait page.mouse.up();")).toEqual(["a:2"]);
@@ -96,8 +121,24 @@ describe("a hold in a browser spec runs on the page's clock", () => {
   // the page at rest first (e2e/pageRest.ts) — the stall guards and the
   // telemetry spec's holds, whose waits are polls the scan does not see
   // (start-cost was missed once, Codex R643 MT-I111)
-  it("every real-clock hold spec waits for the page at rest", () => {
-    for (const f of [...STALL_GUARDS, "telemetry-metrics.spec.ts"])
-      expect(readFileSync(new URL(f, DIR), "utf8"), f).toMatch(/\bpageAtRest\(page\b/);
+  it("the rest scan finds a test's press before its wait, directly or through a local function", () => {
+    expect(pressesBeforeRest('test("a", async () => {\nawait pageAtRest(page);\nawait page.mouse.down();')).toEqual([]);
+    expect(pressesBeforeRest('test("a", async () => {\nawait page.mouse.down();\nawait pageAtRest(page);')).toEqual([2]);
+    expect(pressesBeforeRest('async function open(page) {\n  return pageAtRest(page);\n}\ntest("a", async () => {\nconst r = await open(page);\nawait page.mouse.down();'))
+      .toEqual([]);
+    // each test waits for itself: the wait of the test before is not this one's
+    expect(pressesBeforeRest('test("a", async () => {\nawait pageAtRest(page);\n});\ntest("b", async () => {\nawait touch(cdp, "touchStart", [p]);'))
+      .toEqual([5]);
+  });
+
+  it("every real-clock hold spec waits for the page at rest before each test's first press", () => {
+    const found: Record<string, number[]> = {};
+    for (const f of [...STALL_GUARDS, "telemetry-metrics.spec.ts"]) {
+      const text = readFileSync(new URL(f, DIR), "utf8");
+      expect(text, f).toMatch(/\bpageAtRest\(page\b/);
+      const lines = pressesBeforeRest(text);
+      if (lines.length) found[f] = lines;
+    }
+    expect(found, "a press before the test's wait for the page at rest (e2e/pageRest.ts)").toEqual({});
   });
 });

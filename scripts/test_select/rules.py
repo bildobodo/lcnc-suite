@@ -166,6 +166,8 @@ FULL_ONLY = {
                       "preview_failed — central",
     "preview-failed.viewer": "a failed re-parse keeps the old path stale and the simulation closed (M1, "
                              "R585 MT-I95): statusStore's preview_failed, ThreeViewer, ScrubBar — central",
+    "pageRest": "the real-clock hold tests' wait for the page at rest (e2e/pageRest.ts, Codex R643): test "
+                "infrastructure, no product source — a change to the helper selects it as an importer",
 }
 
 # ── Spec groups ──────────────────────────────────────────────────────────
