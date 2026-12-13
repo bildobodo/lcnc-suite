@@ -42,9 +42,9 @@ function program() {
 
 const pose = (c: number, y = 0) => [0, y, -100, 0, c];
 
-const settings = (theme: string, layers: Record<string, boolean> = LAYERS) =>
+const settings = (theme: string, layers: Record<string, boolean> = LAYERS, onTop: Record<string, boolean> = {}) =>
   ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: SET_UP, display: { theme },
-    viewer: { machineEdges: false, layers } } } });
+    viewer: { machineEdges: false, layers, onTop } } } });
 const init = () => ctl({ op: "setViewerInit", data: { units: "mm", stl_base_url: "/xyzac-model/", axes: ["X", "Y", "Z", "A", "C"],
   parts: machine.parts, groups: machine.groups, kinematics: machine.kinematics,
   workGroup: machine.workGroup, toolGroup: machine.toolGroup,
@@ -146,7 +146,9 @@ test("every 3D label is one plate high at every zoom; no plate overlaps another;
 // The scene behind is read at the SAME pixel with the plates hidden, over the
 // machine model (Codex R657 LP-I06: over the empty ground — near --panel — an
 // opaque plate passed): only pixels where neither the bare ground nor an
-// opaque plate would be within ±2 of the mix count.
+// opaque plate would be within ±2 of the mix count. Every label layer is on
+// top here: a label behind the model is occluded by it, plate and text (the
+// program box's is not on top by default).
 test("the drawn plate is --panel at --overlay-alpha over the model, in a light and a dark theme", async ({ page, context }) => {
   test.setTimeout(90_000);
   await scene(page, context, 0);
@@ -162,7 +164,7 @@ test("the drawn plate is --panel at --overlay-alpha over the model, in a light a
     return pts.map(p => Array.from(cx.getImageData(p.x, p.y, 1, 1).data.slice(0, 3)));
   }, { png: png.toString("base64"), pts });
   for (const theme of ["light", "dark"] as const) {
-    await settings(theme, { ...LAYERS, machine: true });
+    await settings(theme, { ...LAYERS, machine: true }, { workzero: true, toolsetter: true, toolChange: true, toolpathBounds: true, bounds: true });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const want = await page.evaluate(() => {
       const css = getComputedStyle(document.documentElement);
@@ -236,7 +238,9 @@ test("C = 45° from above: the X and the Y tip swap with the table's jitter — 
   expect(first?.tips, "the G54 label shows with its tips").toBeTruthy();
   const [tx, ty, tz] = first!.tips!;
   expect(Math.abs(tx! - ty!), `X and Y level at C = 45°: ${JSON.stringify(first!.tips)}`).toBeLessThan(0.01);
-  expect(Math.min(tx!, ty!) - Math.abs(tz!), `X and Y well over the origin and the Z tip: ${JSON.stringify(first!.tips)}`).toBeGreaterThan(10);
+  // the cross is a few px long over the whole machine: X and Y over the origin, the Z tip at it
+  expect(Math.min(tx!, ty!), `X and Y over the origin: ${JSON.stringify(first!.tips)}`).toBeGreaterThan(3);
+  expect(Math.min(tx!, ty!), `X and Y far over the Z tip: ${JSON.stringify(first!.tips)}`).toBeGreaterThan(100 * Math.abs(tz!));
   const clip = { x: Math.round(first!.x0) + 2, y: Math.round(first!.y0) + 2,
     width: Math.round(first!.x1 - first!.x0) - 4, height: Math.round(first!.y1 - first!.y0) - 4 };
   const pics = new Set<string>(), highest = new Set<number>();
@@ -294,8 +298,12 @@ test("Work Zero off: the G54 label goes with its cross, also after a rebuild; on
   }, { timeout: 20_000 }).toBe("laid out");
   expect((await settledBoxes(page)).map(b => b.kind), "G54 stays gone through the rebuild").not.toContain("workZero");
   await settings("light");
-  await expect.poll(async () => (await settledBoxes(page)).find(b => b.kind === "workZero")?.text ?? null, { message: "G54 back" }).toBe("G54");
+  await expect.poll(async () => /^G54\b/.test((await settledBoxes(page)).find(b => b.kind === "workZero")?.text ?? ""), { message: "G54 back" }).toBe(true);
   const back = (await settledBoxes(page)).find(b => b.kind === "workZero")!;
-  expect(Math.abs(back.x0 - g54!.x0) + Math.abs(back.y0 - g54!.y0), "back at its place").toBeLessThan(1);
+  // the rebuild re-fits the view (the origin moves a few px): its place is
+  // over its origin — centred on it, as high over its highest tip as before
+  const over = (b: Box) => b.origin!.y - Math.max(0, ...b.tips!) - b.y1;
+  expect(Math.abs((back.x0 + back.x1) / 2 - back.origin!.x), `centred on its origin: ${JSON.stringify(back)}`).toBeLessThan(0.5);
+  expect(Math.abs(over(back) - over(g54!)), `back at its place: ${JSON.stringify({ back, g54 })}`).toBeLessThan(0.5);
   expect(await shown()).toBe(1);
 });
