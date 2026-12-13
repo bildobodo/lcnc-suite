@@ -20141,3 +20141,114 @@ Bitte prüfen: `8a6cdb41..bb6259ae`. Danach läuft das Merge-Gate an `bb6259ae`.
 - **Tests:** die Haltetests mit echter Uhr warten vor ihrem ersten Druck auf die Seite in Ruhe (`e2e/pageRest.ts`, Wächter in `realTimeHolds.test.ts` auf dem Syntaxbaum, `pageRest.spec.ts`). Ursache der beiden roten Gates `mg-f13-1` (`5ffcccc7`) und `mg-f13-2` (`4d7a9599`): die Drücke fielen 1,3–1,7 s nach dem Laden in die Arbeit der Seite und endeten zu Recht als `stalled`.
 - **Zustimmungen:** Codex R640–R646 (Zustimmung an `bb6259ae`, R646-H1 als Hinweis), Fable (zustimmend an `bb6259ae`), Advisor (Bedingung: Lastprobe, dann Merge-Gate — beides erfüllt). Lastprobe an `bb6259ae`: fünf Specs ×4 unter CPUQuota=150 %, drei Worker, 88/88.
 - **Geschuldet:** der Nachweis an der Maschine (Balken sichtbar ohne Sprung, `hold.fill`- und `hold.refused`-Zeilen nach einem Neuladen, Q-F13-3); im Repo R646-H1, importierte Druckhelfer im Wächter, die vorsichtigere Formulierung der GPU-Zuordnung in `pageRest.ts` und `decisions.md`.
+
+## Claude · Q-F16-1 Leerlauf-Abfrage im Gateway · Plan v2 · 13. Dezember 2026
+
+Plan v1 und Fables Planprüfung (QF-01 bis QF-08) stehen oben unter dem 10. Dezember. Dieser Plan ersetzt v1 und nimmt alle acht Befunde auf.
+
+**Basis:** `development` = `bb6259ae`. Der Gateway-Code ist seit `71a171ca` unverändert (`git diff 71a171ca bb6259ae -- lcnc-gateway`: 0 Zeilen), die Messungen aus v1 gelten also weiter. Gemessen wurde auf der LAN-Sim an `71a171ca`. Sie läuft mit `WEBUI_ADAPTIVE_POLL = 1` und `WEBUI_IDLE_POLL_HZ = 5`, wie die Maschine.
+
+**Ziel:** MDI und AUTO fallen im Leerlauf auf die Leerlaufrate (5 Hz) wie MANUAL. Auf dem N100 kostet MDI im Leerlauf heute Renderer 40 % und Gateway 5,9 % eines Kerns, MANUAL dagegen 23 % und 2,3 % (Messung an der Maschine, 12.12.).
+
+### P1 · Die Regel
+
+`status_runtime.poll_is_active` gibt **aktiv** (30 Hz) zurück, wenn einer dieser Gründe gilt:
+1. **Unbekannt wie heute:** kein Status, Reader veraltet, `interp_state` / `task_mode` / `current_vel` / `inpos` unbekannt.
+2. **Heutige Gründe:** Interpreter nicht idle, `|current_vel| > 0,001`, `inpos` falsch, Werkzeugwechsel angefordert.
+3. **Neu, Spindel kommandiert (QF-01):** `spindle_direction ≠ 0`.
+   - `spindle_direction` unbekannt zählt als aktiv. Ein leeres `STAT.spindle` hält also dauerhaft 30 Hz; das bekommt einen Unit-Fall.
+   - Den Messwert `spindle_speed_actual` liest die Regel nicht. Eine Schwelle für ihn ist nicht gemessen und wird nicht gebraucht: Nach M5 hält das Haltefenster (P2) 2 s lang 30 Hz, den Auslauf zeigt danach die Leerlaufrate.
+4. **Neu, MDI-Warteschlange (QF-08):** `queued_mdi_commands > 0`, im selben Zyklus gelesen. Das Feld geht nicht auf den Draht. Unbekannt zählt als aktiv.
+5. **Neu, Z-Eoffset bewegt sich (QF-03):** `|eoffset_z − Bezug| > 0,5 µm`. Der Bezug ist der Wert beim letzten erkannten Wechsel; jedes Überschreiten setzt ihn neu. Ein langsames Kriechen summiert sich also und wird erkannt.
+   - Unbekannt folgt der Regel der Policy (`eoffset_state`): Reader veraltet ist unbekannt, ein fehlender Pin auf einer Maschine mit Z ist unbekannt (also aktiv), ohne Z gibt es keinen Eoffset.
+   - Die Schwelle ist `SETTLE_TOL` der nativen Stufe. Ob der Eoffset im Stand exakt steht oder rauscht, wird im Bau an der Sim gemessen (Kompensation an, Oberflächenkette des 3-Achs-Profils), bevor die Schwelle fest wird.
+
+**Nicht mehr aktiv für sich:** `task_mode` AUTO oder MDI. Diese Regel stammt aus `107e3afb` (19.04.2026, „no motion mode“) und ersetzte einen fehlenden Weckruf. Den liefert jetzt P2.
+
+**Bleibt bei 30 Hz (verbleibende Last, QF-08):** pausiert, M0/M1, ein wartender M6, ein laufendes Programm oder MDI, eine kommandierte Spindel, 2 s nach jeder Aktivität. Kühlmittel zählt nicht.
+
+### P2 · Haltefenster und Weckruf (QF-02, QF-03)
+
+**Haltefenster:** Nach dem letzten aktiven Zyklus bleibt die Rate `POLL_HOLD_S` = 2 s lang bei 30 Hz.
+- Das verallgemeinert das Fenster aus v1, das nur nach einer Schreibung galt. Es braucht beides: die native Stufe liest einen Messwert der Kompensation erst als „gesetzt“, wenn 0,5 s lang Bilder höchstens 0,2 s auseinander gleich bleiben (`settled_window`, `SETTLE_S` / `SETTLE_GAP_S`, `native_cases.py:1083`).
+- Die Leerlaufrate liefert Abstände von 200–209 ms (Messung unten), das ist schon über der Grenze. Ohne Nachlauf fiele die Rate in dem Moment, in dem der Eoffset steht, und das Lesen ergäbe nie einen ruhigen Abschnitt.
+- 2 s geben 1,5 s Rand über `SETTLE_S`. Die Grenze im Harness wird nicht angehoben.
+
+**Weckruf:**
+1. Der Schlaf im Leerlauf wird ein Warten auf ein Ereignis mit Timeout.
+2. Jede Schreibung setzt `aktiv_bis = Ende + 2 s`; eine neue Schreibung verlängert es.
+3. Der Weckruf verkürzt nur einen Leerlauf-Schlaf. Der nächste Zyklus beginnt nie früher als `1 / POLL_HZ` nach dem Beginn des vorigen; die Rate steigt nie über `POLL_HZ`.
+4. Er wird threadsicher gesetzt (`loop.call_soon_threadsafe`), darf weder verzögern noch werfen; ein Fehler wird einmal je Art getraced.
+
+**Haken (die Liste aus den Schreibstellen, nicht aus der Zahl der Aufrufe):**
+
+| Stelle | Was | Weckruf |
+|---|---|---|
+| `_cmd_blocking._run`, `gateway.py:6121` | jede NML-Schreibung (alle `_cmd_blocking`-Aufrufe: WS-Befehle, HTTP-Schreiber, Jog-Stopp bei Disconnect, Toolsetter-Sync) | nach `getattr(conn.cmd, …)(*args)`, auch wenn sie wirft (Wirkung unbekannt); eine Ablehnung davor weckt nicht |
+| `set_compensation`, `gateway.py:12971` | `_hal_send({"compensation_enable"})` | nach der Zustellung |
+| `set_compensation_method`, `gateway.py:12980` | `_hal_send({"compensation_method"})` | nach der Zustellung |
+| `confirm_tool_change`, `gateway.py:12991` | `_hal_send({"tool_changed": True})` | nach der Zustellung |
+| Kompensations-Neuladen, `gateway.py:2115` | `_reader_request("set_p", compensation.reload-req)` | nach der Anfrage |
+
+Kein Weckruf: Herzschlag, `connected`, `trip_reset` und das Zurücksetzen von `tool_changed` an die Watchdog-Seite (`gateway.py:1065–1159, 11636–11678, 15391, 18517, 19354`), `set_extra_pins` / `set_servo_read` / `halshow_dump` am Reader, Var-Datei-Schreiber. Keine davon bewegt etwas.
+
+**Unverändert:** die Flanke idle → aktiv weckt sofort (`_was_active`, `gateway.py:2719–2724`).
+
+### P3 · Fremd gestartete Bewegung
+
+halui, MPG, ein zweiter NML-Client oder ein M-Code ohne das Gateway: bis zum ersten aktiven Status höchstens eine Leerlaufperiode (≈ 210 ms), danach weckt die Flanke sofort. In MANUAL ist das heute schon so. Es wird gemessen (Nachweis 4).
+
+### QF-05 · Wie alt das Bild sein kann, an dem der Dispatcher urteilt
+
+Fable hat recht: Der Dispatcher urteilt auf dem veröffentlichten Bild (`check_command(cmd, _live_policy_state(armed))`, `gateway.py:13631`). Nach einer eigenen Schreibung bleibt dieses Bild wie heute höchstens einen 30-Hz-Zyklus alt, denn jede Schreibung weckt (P2). Älter, bis zu einer Leerlaufperiode, wird es nur nach einem **fremden** Start, während der Task ruhend in MDI oder AUTO steht. In MANUAL gilt dasselbe Fenster schon heute.
+
+Liste aller Befehle mit einer Schreibung, an `bb6259ae` (ein Agent hat sie aufgestellt, ich habe die Zeilen zu Kompensation, G30, `run_macro`, `auto_run` und `set_mode` selbst nachgelesen):
+- **Lesen den Controller in der Schreibung selbst (`admit=`):** `set_mode` (beim tatsächlichen Wechsel, `_interp_idle_refusal`), alle Jogs, Home/Unhome und die manuelle Spindel (`_manual_command`), `cycle_start` und `auto_step` aus idle (`_start_admit`), `set_params` / `probe_run` / `surface_scan_run` / `tool_measure` / `tool_unload_measure` (`_interp_idle_refusal` bei jeder Schreibung), `cal_apply` / `cal_reset` (`_controller_gate_refusal`), `touchoff`, die Werkzeugtabelle, `coord_read`.
+- **Lesen den Controller beim Start des Handlers:** `mdi` (`reject_if_auto_running`), `set_kins_mode`, `go_to_zero`, `tool_change`, `clear_wcs`, `set_wcs`, `twp_capture`, `load_file` / `unload_file` (`_write_admission_refusal`), `machine_on`. Die Lücke bis zur Schreibung liegt im Gateway und hängt nicht an der Abfragerate.
+- **Stopps, nie wegen des Zustands abgelehnt:** E-Stop, Abort, die Jog-Stopps, `spindle_stop` (liest selbst), `cycle_pause` (siehe unten).
+- **Nur das Bild, gewollt zustandsfrei:** Overrides, maximale Geschwindigkeit, optionaler Halt, Satz ausblenden, Kühlmittel (Gate `override` ohne Leerlauf-Term); `cycle_resume`, `machine_off`, `estop_reset`, `simulate_probe_trip`. Keiner davon startet eine Bewegung.
+- **Nur das Bild, mit Wirkung auf eine laufende Maschine:**
+  - `set_compensation` / `set_compensation_method` (`gateway.py:12963–12982`): Der Pin geht über die Watchdog-Seite, HAL nimmt ihn ohne Prüfung. Ein Ein-/Ausschalten oder ein Methodenwechsel landete mitten in einer Bewegung.
+  - `set_g30` (`gateway.py:17322–17323`): Steht der Task schon in MDI, schreibt `set_mode` nicht, und die `#518x=`-Zeile hat kein `admit`. Hinter einem laufenden MDI wird sie eingereiht und landet später.
+  - Die Synch in `read_g30` / `capture_g30` / `set_g30` (`_synch_interp_params`, `gateway.py:17186–17190`): Sie liest Modus und Zustand, nicht den Interpreter, und geht in MDI während eines laufenden MDI sofort hinaus. Die Folge ist nicht geprüft.
+  - `auto_run`, wenn der Task schon in AUTO steht (`gateway.py:12368–12372`): `_program_start_refusal` prüft Kinematik und Fixture, keinen Leerlauf. Task lehnt PLAN_RUN außerhalb von idle ab, eine Bewegung entsteht nicht. Ob das Gateway den Start dann als gesendet bucht, prüfe ich im Bau.
+
+**Dieses Paket schließt die Zeilen mit Wirkung** durch ein aktuelles Lesen vor der Schreibung, unabhängig von der Abfragerate:
+- `set_compensation` / `set_compensation_method`: `_controller_gate_refusal("ready")` bzw. `("probe")` vor `_hal_send`, dieselben Terme wie das Gate, aber aktuell gelesen.
+- `set_g30`: die MDI-Zeile mit `admit=_interp_idle_refusal`.
+- Die G30-Synch: `admit=_interp_idle_refusal` an der Schreibung von `task_plan_synch`.
+- `run_macro`: Die Lücke wächst nicht, weil `set_mode(MDI, force=True)` immer schreibt und damit weckt (`_status_cycles(2)` bleibt bei ≈ 66 ms). Die MDI-Zeile bekommt trotzdem `admit=_interp_idle_refusal`; das ist eine Zeile.
+- Jede dieser Ergänzungen bekommt einen Unit-Fall, der ohne sie rot ist.
+
+**Umgekehrter Fall:** Nach einem fremden Start lehnt der Dispatcher Pause bis zum nächsten Poll ab, höchstens eine Leerlaufperiode lang, weil das Bild noch nicht „läuft“ zeigt. Abort und E-Stop sind zustandsfrei und gehen immer durch.
+
+### QF-06 · Die 8 Status/s in MANUAL
+
+Geklärt, kein Widerspruch: In der F16-Messung zählte Phase B (`~/claude-work/f16/sim_renders.mjs:81`) die Status bis zum Beginn von Phase C weiter, also auch den anschließenden Wechsel nach MDI mit `M61 Q1` (30 Hz). Ihre ruhigen 3-s-Fenster zeigen je 15 Bilder (2, 11, 15, 14, 15), also 5/s. Auf der Gateway-Seite gemessen (13.12., passiver WS-Beobachter, MANUAL, E-Stop): 4,94 Status/s über 32 s, Abstände p10/p50/p90 200 / 201 / 205 ms, höchstens 209 ms. Die Messung im Zustand „ein, referenziert“ gehört in den Bau (Nachweis 2).
+
+### Folgen für die Prüfstände
+
+- **Perf-Matrix:** Sie startet nach einem frischen Start (E-Stop, MANUAL) und läuft damit schon heute bei 5 Hz. Der Lauf vom 10.12. an `71a171ca`: `idle_baseline` 198 Status für 2 Betrachter in ≈ 20 s, also ≈ 5/s je Betrachter; `fanout` 400 für 8 Betrachter, davon einige verborgen. Ihre Last ändert sich also nicht, sie wird aber auch nicht „grün aus falschem Grund“. Im Bau schreibt sie die Status-Rate je Betrachter in ihr Ergebnis, damit eine Änderung der Rate sichtbar wird. Ein `fanout` mit schwerer 30-Hz-Last ist Teil des späteren Pakets „Modell tauschen, schweres Fixture behalten“.
+- **Native Stufe:** `_comp_read` (`native_run.py:3131`) lief bisher in MDI bei 30 Hz und braucht dort Bilder höchstens 0,2 s auseinander. Das deckt das Haltefenster. `LEASE_SAMPLE_GAP_S` = 0,25 (`native_cases.py:1502`) und `WINDOW_GAP_S` = 0,3 (`native_cases.py:212`) sind schon für 5 Hz gebaut. Im Bau prüfe ich jede weitere Abstandsgrenze der Stufe mit Fundstelle.
+- **live-twp und twp-buttons:** Ihre Annahmen über den Abstand der Bilder werden im Bau mit Fundstelle geprüft.
+
+### Nachweis
+
+1. **Unit** (`lcnc-gateway/test_adaptive_poll.py`):
+   - Die Regel: AUTO idle und MDI idle sind nicht aktiv, getrennt; Spindel kommandiert ist aktiv; Spindel unbekannt ist aktiv; Warteschlange > 0 ist aktiv; Eoffset über und unter der Schwelle, Kriechen, unbekannt nach `eoffset_state`.
+   - Haltefenster und Weckruf unter falscher Uhr: das Fenster läuft ab, eine neue Schreibung verlängert, ein Weckruf verkürzt nur einen Leerlauf-Schlaf, nie über `POLL_HZ`, ein werfender Weckruf stört die Schreibung nicht.
+   - Jeder Fall ist rot ohne die jeweilige Änderung.
+2. **LAN-Sim, Kadenz, auf der Gateway-Seite als Band über mindestens 30 s:** MANUAL idle (ein, referenziert), MDI idle, AUTO idle mit Programm, Spindel an. Erwartet 5 / 5 / 5 / 30 Hz. Dazu: nach einem MDI fällt die Rate innerhalb von 2 s plus einem Zyklus zurück.
+3. **Latenz (QF-04):** die Zeit vom Ende der Schreibung bis zum Beginn des ersten Polls danach und bis `source.claim_released`. Die Schreibung kommt gezielt kurz nach Beginn einer Leerlaufpause. Vorher und nachher je 20 Läufe; erwartet höchstens ein Zyklus bei 30 Hz (≈ 33 ms) wie heute in MDI.
+4. **Fremder Start:** ein MDI über einen zweiten NML-Client auf der Sim. Erwartet: der erste aktive Status nach höchstens einer Leerlaufperiode plus einem aktiven Zyklus.
+5. **Eoffset im Stand:** die Messung, die die Schwelle aus P1.5 festlegt.
+6. **Prüfstände vor dem Merge:** Perf-Matrix, die native Stufe, `live-twp` mit `twp-buttons`. c2 bekommt vorher Bescheid, bevor ich die Sim übernehme.
+7. **Mutanten (QF-07):** AUTO wieder aktiv; MDI wieder aktiv; kein Weckruf; Weckruf ohne Unterbrechung des Schlafs; Haken nur im Befehls-Worker statt in `_cmd_blocking`; Haken an der Kompensation fehlt; Fenster 0; Fenster läuft nie ab; kein Nachlauf nach dem letzten aktiven Zyklus; Spindel unbekannt = idle; Eoffset ignoriert; Rate über `POLL_HZ`; je eine der neuen Prüfungen an Kompensation, G30-Zeile, G30-Synch und `run_macro` entfernt.
+
+### Unterlagen, die heute „nicht in AUTO/MDI“ sagen (QF-07)
+
+`docs/installation.md:192`, die INI-Kommentare der Beispiele (`examples/sim_config/*.ini`), der Docstring von `status_runtime.poll_is_active`, der Kommentar `gateway.py:2714–2717`, `test_adaptive_poll.py`. Dazu ein Eintrag in `docs/decisions.md`.
+
+**Frage an den Bediener (Q-QF16-1, stelle ich):** Reichen ≈ 200 ms, bis der DRO bei einer Bewegung, die nicht über die Weboberfläche startet (MPG, Taster), auf volle Rate geht? In MANUAL ist es heute schon so.
+
+**Erbeten:** `agreement` zum Plan v2, oder `findings`.
