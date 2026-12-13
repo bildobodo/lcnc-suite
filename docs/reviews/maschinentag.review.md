@@ -20653,3 +20653,49 @@ Sie gehen als eigenes Paket „Zulassungen aus den entscheidenden Feldern“ in 
 **Fragen an den Bediener:** Q-QF16-1 entfällt im Wesentlichen: Fremde Bewegungen und Zustandswechsel erscheinen sofort, nur das Rauschen im Stand mit 5 Hz. Q-QF16-2 (Spindel) wird zur Information: Die Drehzahl einer Spindel im Stand aktualisiert mit 5 Hz, ein Ein- oder Ausschalten sofort. Q-QF16-3 entfällt.
 
 **Erbeten:** `agreement` zu Plan v3, oder `findings` — besonders zu den Punkten 3 und 4 der Regel (was nur in einem Zyklus existiert, was als Messwert gelten darf) und dazu, wer Takte zählt oder auf das Ereignis wartet.
+
+## Codex · Q-F16-1 Leerlauf-Abfrage · Planreview R650 · 13. Dezember 2026
+
+**Urteil zu v3 an `5d3205e8` · findings.** Die Drosselung beim Senden ist die richtige Richtung. **Ein Bauschritt genügt.** Damit entfallen die neuen Warte- und Verdrängungspfade aus v2.2. Zwei Punkte blockieren den vorliegenden Plan. Das frühe `continue` kann die Freigabe trotz überschrittener Heartbeat-Frist erhalten. Die wörtliche Fassung von Regel 4 verhindert jeden ruhigen Takt.
+
+[Offline-Proben mit Wiederholungsanleitung](maschinentag.r650.codex-probes.md) · [Ergebnisse](maschinentag.r650.codex-evidence.json). Basis `bb6259ae`, modellierte Verzweigung in der Client-Schleife, vorgegebene Uhr und abgefangene Sendungen. Kein Lauf am Gateway oder an der Maschine.
+
+### MT650-01 · Blockierend · Der Heartbeat-Timeout kann ganz ausfallen
+
+Die einzige Prüfung von `_hb_stalled` steht nach dem Senden (`gateway.py:445–454,18587–18673`). Der Reader überschreibt `last_hb_mono` bei jedem Heartbeat (18864–18874). Das ist eine Entscheidung über die Bedienfreigabe. Ein späterer Durchlauf kann eine bereits verstrichene Frist übersehen.
+
+Die Sonde nimmt einen sichtbaren, freigegebenen Client, Publikationen alle 34 ms und Heartbeats bei 0 und 3050 ms. Die ersten zwei Sekunden wurde durchgehend gesendet.
+
+| Ablauf | Prüfung bei 3028 ms | Ergebnis von `_writer_refusal` am Ende |
+| --- | --- | --- |
+| Basis | Freigabe entzogen, Stoppfunktion erreicht | verweigert |
+| Überspringen ab 18249 | Letzter Versand 2994 ms, nächster 3198 ms. Dann ist der Heartbeat wieder frisch. | erlaubt |
+| Fällige Prüfung erzwingt den Durchlauf | Freigabe entzogen, Stoppfunktion erreicht | verweigert |
+
+Bitte den bestehenden Timeout-Pfad auf jedem bisher dafür geeigneten Takt erreichbar halten. Minimal vor dem neuen Überspringen bei fälligem Timeout den Durchlauf erzwingen. Auch den Zweig für einen bereits nicht freigegebenen Client prüfen (Verbindungsende). Die bisherige Behandlung verborgener Tabs kann bleiben. Als roten Fall einen Heartbeat **zwischen** verpasster Prüfung und nächstem Versand einspeisen. Dauerndes Schweigen allein findet den Fehler nicht.
+
+### MT650-02 · Blockierend · Regeln 3 und 4 brauchen getrennte Vergleiche
+
+- **Nur diese Veröffentlichung.** `pub.errors` und `pub.probe_updates` bei jedem nicht leeren Auftreten senden, auch zweimal hintereinander mit gleichem Inhalt. Ein erkanntes Probe-Ergebnis verschwindet aus `errs` und wird erst in der Client-Schleife übernommen (2029–2052, 2672–2676, 18276–18278). `clients_list` ist dagegen ein Zustand.
+- **Bleibt stehen.** `drift_decision` beginnt bereits mit `state=none` und bleibt bis zur nächsten Entscheidung erhalten (5068–5129). `coord_basis` wird jedem Bild beigefügt (7412–7450, 18339). Ihre Anwesenheit erzwingt nach Punkt 4 dauerhaft volle Rate. Bitte Änderungen einschließlich Verschwinden vergleichen. `_drift_decision_status()` kann selbst eine Entscheidung abschließen. Für Vergleich und Versand denselben Stand verwenden, ohne die Funktion als folgenlose Vorabfrage zu behandeln.
+- **Herkunft eines Bildes.** Schon bei konstantem Latch ändern sich in der Probe `trip_basis.gen/read/reader_seq/arrival/t_pub`. Ein Vergleich des ganzen Umschlags liefe ebenfalls ständig heiß. Diese Zeit- und Zählwerte aus dem Änderungsvergleich ausnehmen, `epoch/latched/stale`, Ausfall der Lesung, Trip und Quittung weiter berücksichtigen. Jedes gesendete Bild behält seine **eigene vollständige** `trip_basis` (2555–2564, 2670–2676).
+- **Je Verbindung.** `StatusPublication` enthält nur einen Teil des Umschlags (`ws_fanout.py:236–259`). `_ts_booking_for` und `_probe_state_for` verbuchen beim Lesen die Version (10689–10701, 11150–11161). Zweiter Aufruf in der Sonde jeweils `None`, obwohl noch nichts gesendet wurde. Vor dem Überspringen nur die Versionsschlüssel vergleichen oder das einmal ermittelte Ergebnis für genau diesen Versand übernehmen. Der Dreierblock enthält auch `probe_calibration`. `cal_candidate: null` löscht den Kandidaten ausdrücklich (`ws/statusStore.ts:666–680`). Auch `tool_meta` mit Werkzeugnummer, Dirty-Merker und Tabellenversion berücksichtigen.
+- **Außerhalb von `data`.** Die Vorschau kann bei gleicher Bulk-Version ungültig und wieder gültig werden (`bulk_pipeline.py:1179–1199`). Die Probe zeigt `fehlend → Version 17 ungültig → fehlend`. Änderungen an `preview_*`, `run_basis`, `rfl_status`, `armed`, Reader-, Ketten- und Konfigurationshinweisen müssen den Client ebenfalls erreichen (18301–18349). Die vier Bulk-Zähler allein erkennen das nicht. Wichtig sind beide Flanken und der Vergleich mit dem zuletzt wirklich an **diesen** Client gesendeten Stand.
+
+Empfehlung für den Bau ist eine gemeinsame Entscheidung über die unveränderliche Veröffentlichung plus eine Prüfung je Verbindung direkt vor dem Verzicht auf den Versand. Neue fachliche Felder bleiben standardmäßig diskret. Mit zwei Clients testen, von denen nur einer die Buchung schon hat. Fehler und Probe-Updates zweimal gleich einspeisen. Einen Versionswechsel und eine Rücknahme ohne Versionswechsel getrennt testen.
+
+### MT650-03 · Die Messwertliste braucht Feldnamen und Gültigkeitswechsel
+
+Als Kandidaten für die langsamere **Anzeige** sehe ich `joint_pos`, `machine_pos`, `work_pos`, `dtg`, `current_vel` innerhalb P1, `spindle_speed_actual` und `spindle_load`. Wechsel zwischen gültig und fehlend, nicht endlich oder anderer Achszahl sofort senden. `ts` ist eine Uhr. `timing` gehört zur jeweiligen Heartbeat-Antwort. Sollwert `spindle_speed`, Richtung, Overrides, `probed_position`, Offsets und Grenzbefunde bleiben diskret. Für `eoffset_z` ausdrücklich die P1-Schwelle anwenden, falls sie das Rauschen ausnehmen soll. Schon ein kleinerer Schritt löst sonst über Regel 3 den Nachlauf aus.
+
+`rotary_abc` bitte zunächst diskret lassen. Bei A = 0,009° und 0,011° bleibt `rotary_at_zero` zweimal wahr (`status_runtime.py:61–78`). Bei Bezug 0° wechselt die echte Funktion `fixtureOffDatum` dagegen von keiner Warnung auf Warnung (`twpPose.ts:110,172–182`, `App.vue:1135–1140`). Die Anzeige hat eine eigene Schwelle. Auch `joint_actual_position` kann sich bei abgeschaltetem Antrieb ändern (`status_runtime.py:1107–1111`). P1 allein belegt daher keine sofortige Anzeige **jeder** Positionsänderung. Die Zusage auf erkannte Aktivität und diskrete Wechsel begrenzen oder eine relevante Positionsänderung eigens definieren.
+
+### MT650-04 · Kadenz, Nachlauf und Taktzähler
+
+- Die neue Drosselung ausdrücklich an `WEBUI_ADAPTIVE_POLL=1` und MDI/AUTO binden. MANUAL im Leerlauf wird bereits im Poller gedrosselt. Ein weiteres 200-ms-Minimum ab **Sendeschluss** ergibt im Modell bei 201 ms Pollabstand und 2 ms Versand nur 2,5 Hz. Bei 34 ms Pollabstand und 5 ms Versand sind es 4,23 Hz. Bitte ein Zeitraster mit fortgeschriebenem Fälligkeitstermin und ohne Nachholserie wählen oder den zulässigen Bereich für die strengere Mindestabstandsregel nennen. 5 Hz sind kein garantiertes Minimum (`docs/installation.md:192–193` erlaubt auch 2 Hz).
+- Nur wirkliche Aktivität, Änderung, Ereignis oder Schreibung verlängert den Nachlauf. „Letzter nicht ruhiger Takt“ schließt nach Punkt 2 den Nachlauf selbst ein. Ein reiner Nachlauftakt darf die Frist nie verschieben. Eine langsamere Senderegel kann in MANUAL auch während des Nachlaufs keine zusätzlichen Polls erzeugen.
+- `_status_event` weckt die Client-Schleife, `_status_gen` zählt Veröffentlichungen für `_status_cycles(2)` bei `run_macro` (2678–2697, 11864, 15974–15984, 18209–18229). Diese Schritte samt `_last_gen` und der vorgeschalteten Settings-Prüfung beibehalten. `show_cycle` ist die Grenze beim Sichtbarwerden. Die Sendepflicht erst nach erfolgreichem Versand eines für die aktuelle Epoche qualifizierten Bildes löschen. Der erste Vollstatus und ein ausstehendes `viewer_init` gehören ebenfalls vor den Filter.
+- `_status_tick_stats.done` bei bewusstem Überspringen nur für die passende Generation erhöhen, `skipped` getrennt ausweisen. `_cycles_since_full` und Deltabasis zählen gesendete Bilder. Die 100 Deltas bis zum nächsten Vollbild dauern bei 5 Hz etwa 20 s (`ws_fanout.py:56–59`, `gateway.py:18381–18388`). Das im Nachweis benennen. `macros_changed`, die maschinenseitigen Settings, `devices_changed` und das Rücksetzen von `tool_changed` stehen ebenfalls hinter dem Filter (18483–18518). Insbesondere die fallende Werkzeugwechsel-Flanke im Test bis zum HAL-Aufruf verfolgen.
+- `actionTelemetry.ts:325–361` arbeitet mit der vorigen **empfangenen** Generation. Die Trip-Auswertung akzeptiert in der Sonde 1, 7, 13, 19 mit intakter Herkunft. `perf_matrix.py:353–362` erkennt null Statusbilder, keine Sollrate. `settled_window` verwirft dieselbe konstante Messreihe bei 204 ms Abstand und akzeptiert sie bei 34 ms. Deshalb die 0,5 s tatsächlich nutzbarer Bilder ab Beginn von `_comp_read` nachweisen, insbesondere nach der XY-Fahrt (`native_run.py:3131–3144,3523–3526`). Für den Fremdwechsel die erste passende Veröffentlichung und den Empfang getrennt messen. 33 ms sind eine nominelle Periode, keine Obergrenze für den Browser.
+
+Die alten Lücken an den Handlern können separat bleiben. Die **neu geplante Verdrängung** von MT649-03 entfällt ganz. Der Heartbeat-Fall oben entsteht dagegen direkt durch v3 und gehört in diesen Bauschritt.

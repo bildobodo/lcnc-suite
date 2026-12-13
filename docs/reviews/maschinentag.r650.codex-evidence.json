@@ -1,0 +1,123 @@
+{
+  "basis": "bb6259ae",
+  "plan": "5d3205e8",
+  "kind": "offline model",
+  "base": {
+    "sent_from_2960_ms": [
+      2960,
+      2994,
+      3028,
+      3062,
+      3096,
+      3130,
+      3164,
+      3198
+    ],
+    "stop_calls_ms": [
+      3028
+    ],
+    "writer_permitted": false
+  },
+  "thin": {
+    "sent_from_2960_ms": [
+      2994,
+      3198
+    ],
+    "stop_calls_ms": [],
+    "writer_permitted": true
+  },
+  "force_due": {
+    "sent_from_2960_ms": [
+      2994,
+      3028,
+      3062,
+      3096,
+      3130,
+      3164,
+      3198
+    ],
+    "stop_calls_ms": [
+      3028
+    ],
+    "writer_permitted": false
+  },
+  "quiet_envelopes": {
+    "always_present": [
+      "coord_basis",
+      "drift_decision"
+    ],
+    "changed_provenance": [
+      "arrival",
+      "gen",
+      "read",
+      "reader_seq",
+      "t_pub"
+    ]
+  },
+  "first_then_repeat": {
+    "first_probe_fields": [
+      "cal_candidate",
+      "probe_booking",
+      "probe_calibration"
+    ],
+    "candidate": null,
+    "first_ts_version": 1,
+    "second_calls": [
+      null,
+      null
+    ]
+  },
+  "same_version_envelope": [
+    null,
+    {
+      "version": 17,
+      "program_id": "g.2"
+    },
+    null
+  ],
+  "trip_generations": {
+    "gen": [
+      1,
+      7,
+      13,
+      19
+    ],
+    "issues": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "settled_window": {
+    "34ms": true,
+    "204ms": false
+  },
+  "from_completion": [
+    {
+      "poll_ms": 34,
+      "send_ms": 0,
+      "frames_30s": 148,
+      "gap_ms": 204,
+      "hz": 4.933
+    },
+    {
+      "poll_ms": 34,
+      "send_ms": 5,
+      "frames_30s": 127,
+      "gap_ms": 238,
+      "hz": 4.233
+    },
+    {
+      "poll_ms": 201,
+      "send_ms": 2,
+      "frames_30s": 75,
+      "gap_ms": 402,
+      "hz": 2.5
+    }
+  ],
+  "zero_gate": [
+    true,
+    true
+  ]
+}
