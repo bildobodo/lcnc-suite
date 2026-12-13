@@ -309,6 +309,8 @@ test("tool table: T# and description first, the sort announced, the loaded tool 
   await publishToolTable([TOOL, { ...TOOL, T: 7, P: 7, D: 3, description: "Drill 3" }]);
   await expect(table.getByRole("button", { name: "T7", exact: true })).toBeVisible();
   // Recognition first: T#, what the tool is, then its numbers; no P#, no Flutes.
+  // The head reads "Descrip&shy;tion" (a soft hyphen, U+00AD, where it may break):
+  // a text or name match on "Description" must strip it.
   const heads = (await table.locator("thead th").allTextContents()).map(t => t.replace(/[▲▼\u00ad]/g, "").trim()).filter(Boolean);
   expect(heads).toEqual(["T#", "Description", "Ø", "Z Offset", "Type"]);
   // The sort order is announced, not only drawn.

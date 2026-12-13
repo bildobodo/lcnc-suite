@@ -102,8 +102,18 @@ export async function measureLayout(root: Locator, name: string,
     // candidate above, so the overlap pairs never saw it.
     const gapTight = parseFloat(getComputedStyle(element).getPropertyValue('--gap-tight')) || 4;
     for (const icon of element.querySelectorAll<HTMLElement>('.helpIcon')) {
-      if (!icon.getClientRects().length) continue;
-      const r = icon.getBoundingClientRect(), cy = r.top + r.height / 2;
+      // only a "?" someone sees: not hidden, and its middle inside every
+      // scroll box around it (a scrolled-out "?" under a sticky control is
+      // no crowding — Fable UI13-01)
+      if (!icon.getClientRects().length || !icon.checkVisibility({ visibilityProperty: true })) continue;
+      const r = icon.getBoundingClientRect(), cy = r.top + r.height / 2, cx = r.left + r.width / 2;
+      let seen = true;
+      for (let parent = icon.parentElement; seen && parent && parent !== element; parent = parent.parentElement) {
+        const css = getComputedStyle(parent), clip = parent.getBoundingClientRect();
+        if (css.overflowY !== 'visible' && (cy < clip.top || cy > clip.bottom)) seen = false;
+        if (css.overflowX !== 'visible' && (cx < clip.left || cx > clip.right)) seen = false;
+      }
+      if (!seen) continue;
       candidates.forEach((c, i) => {
         if (controls[i]!.scrolledOut || c.contains(icon) || icon.contains(c)) return;
         const b = c.getBoundingClientRect();
