@@ -1,0 +1,88 @@
+{
+  "commit": "bb6259ae8a92476299f00d748736cf3f7736a571",
+  "policy": {
+    "tilt_snapshot_allowed": true,
+    "current_rotary_at_zero": false,
+    "probe_snapshot_allowed": true,
+    "probe_current_refusal": "Surface compensation on — switch it off first",
+    "tcp_machine_frame_refusal": "Machine frame only",
+    "idle_interpreter_with_motion_allowed": [
+      "ready",
+      "probe"
+    ],
+    "reading_refused_by": [
+      "ready",
+      "probe",
+      "_interp_idle_refusal"
+    ]
+  },
+  "go_to_zero": {
+    "controller_g5x_index": 2,
+    "published_indices": [
+      1,
+      2
+    ],
+    "captured_lines": [
+      "O<go_to_zero> CALL [10.0000]",
+      "O<go_to_zero> CALL [20.0000]"
+    ]
+  },
+  "paused_terms": {
+    "interp_known": true,
+    "is_idle": true,
+    "is_running": false,
+    "is_paused": true
+  },
+  "modeled_cycle_ms": {
+    "duration": 2,
+    "idle_to_active": 2,
+    "active_to_active": 33.3333
+  },
+  "synthetic_settled_windows_s": {
+    "idle_201ms": null,
+    "hold_2s": [
+      0.0333,
+      0.5333
+    ],
+    "hold_2s_read_from_1_4s": [
+      1.4333,
+      1.9333
+    ],
+    "hold_2s_read_from_1_6s": null
+  },
+  "synthetic_claim_ms": {
+    "write_end": 10,
+    "sent_t": 12,
+    "serial": 3,
+    "polls": [
+      11,
+      45
+    ],
+    "echo": [
+      3,
+      3
+    ],
+    "outcomes": [
+      null,
+      "done"
+    ],
+    "alternate_echo_2_at_45": null
+  },
+  "hal_send_executor_lines": [
+    12971,
+    12980,
+    12991
+  ],
+  "nml": {
+    "cmd_blocking_calls": 66,
+    "binding_invoke": [
+      6121
+    ]
+  },
+  "reader": {
+    "set_extra_pins": 1042,
+    "set_servo_read": 1048,
+    "halshow_dump": 17087,
+    "set_p": 2115
+  }
+}

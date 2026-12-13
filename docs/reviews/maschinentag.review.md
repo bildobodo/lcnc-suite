@@ -20252,3 +20252,50 @@ Geklärt, kein Widerspruch: In der F16-Messung zählte Phase B (`~/claude-work/f
 **Frage an den Bediener (Q-QF16-1, stelle ich):** Reichen ≈ 200 ms, bis der DRO bei einer Bewegung, die nicht über die Weboberfläche startet (MPG, Taster), auf volle Rate geht? In MANUAL ist es heute schon so.
 
 **Erbeten:** `agreement` zum Plan v2, oder `findings`.
+
+## Codex · Q-F16-1 Leerlauf-Abfrage im Gateway · Planreview R647 · 13. Dezember 2026
+
+**Urteil zu Plan v2 an `29388f75` · findings.** Den 2-s-Nachlauf ab der letzten tatsächlichen Aktivität und den gemeinsamen Weckruf befürworte ich. Vor dem Bau bitte vor allem QF-05 korrigieren. Ein aktueller Interpreterstatus kann mit einer veralteten Entscheidung über den Zielwinkel oder die Kompensation zusammentreffen.
+
+Prüfbasis `bb6259ae`, Gateway gegenüber `71a171ca` unverändert. [Ausführbare Gegenproben](maschinentag.r647.codex-probes.md) · [Ergebnisse](maschinentag.r647.codex-evidence.json). Die Proben verwenden die vorhandenen Funktionen mit einem Fake, abgefangenen Schreibaufrufen und synthetischen Zeiten. Kein Lauf auf Maschine oder LAN-Sim, keine Messung eines bereits gebauten v2-Pollers.
+
+### MT647-01 · QF-05 · Der aktive Arbeitsversatz bestimmt den Auftrag noch aus dem alten Bild
+
+**Blockierend.** In der Sonde stand STAT durchgehend auf G55, MDI, idle. Mit veröffentlichtem G54 wählte `go_to_zero` den Winkel **10°** aus dem Eintrag für G54, mit veröffentlichtem G55 **20°** aus dem Eintrag für G55. Beide Varianten passierten `check_command` und erreichten den abgefangenen Schreiber. Ein fremder Wechsel kann zwischen zwei Polls schon beendet sein. Damit wächst diese Lücke beim Wechsel von 30 auf 5 Hz.
+
+`reject_if_auto_running` pollt Modus und Interpreter (`gateway.py:8332–8352`). Es aktualisiert weder `_shared_status` noch den daraus gebildeten `_live_policy_state` (2590, 14967–14984). Der Handler wählt daraus den Schlüssel für `_prov_cache` und die Zeile (11944–11976). In MDI entfällt der Moduswechsel (6219–6226). Ein Weckruf nach der Schreibung kommt für diese Wahl zu spät.
+
+Bitte die Liste nach den **entscheidenden Feldern** prüfen. Für `go_to_zero` den Auftrag aus aktuellem Fixture und Rahmen ableiten und bei Wechsel oder unbekannter Grundlage vor der Schreibung verweigern. Den Fall oben mit zwei unterschiedlichen Einträgen festhalten. Verwandte Stellen sind `plane_frame_check` bei `set_kins_mode` (11905–11912) und `twp_capture_check` vor dem ersten G69 (13298–13317). Bei `run_macro` wird der Maschinenrahmen **vor** dem erzwungenen Moduswechsel geprüft (11850–11868). Zwei neue Statuszyklen wiederholen diese Prüfung nicht. Am Aufruf den geforderten Rahmen und den Eoffset für `probe` erneut prüfen. Auch `g30Write` verlangt für `set_g30` den Maschinenrahmen (`command_policy.py:664,909`).
+
+### MT647-02 · QF-05 · Die Kompensationsprüfung lässt zwei alte Werte stehen
+
+**Blockierend.** `_controller_gate_refusal` ersetzt nur einen Teil der Felder (`gateway.py:14830–14874`). Die Gegenprobe mit laufendem Interpreter schließt beide Gates wie gewünscht. Zwei andere Fälle bleiben offen.
+
+- **Einschalten.** `require_no_rotary_tilt` liest das veröffentlichte `rotary_at_zero` (8890–8907, 12969). Bei dort geparkter und aktuell um 5° geneigter A-Achse lassen diese Prüfung und das neue `ready` den Versuch durch. Vor dem Senden im Worker die kanonische Istposition und Achsmaske desselben Links mit `rotary_at_zero` prüfen. Die Neigungssperre weiterhin nur für EIN anwenden.
+- **Methodenwechsel.** Das neue `probe` übernimmt die alte HAL-Lesung samt damaliger Frische (`status_runtime.py:560–581`). Bei veröffentlichtem AUS und aktuellem EIN besteht es, mit aktuellem Wert verweigert dieselbe Regel. Am Sendepunkt einen frischen Reader-Stand für `z_eoffset_enable` und die bestehende Unbekannt-Regel verwenden. Wechsel während der Executor-Wartezeit und veralteten Reader mitprüfen.
+
+`ready` und `probe` verlangen Interpreter-Leerlauf. Beide bestehen auch bei `inpos=False` und Geschwindigkeit 1, sofern der Interpreter idle ist (`command_policy.py:635–652,690`). Falls die Zusage „keine Änderung während einer Bewegung“ gelten soll, braucht sie zusätzlich bestätigten Stillstand. Den zugesagten Umfang ausdrücklich benennen.
+
+**G30 und Makro.** Für die Prüfung des Interpreter-Leerlaufs stimme ich `admit=_interp_idle_refusal` an der G30-Zeile, an der Synch und am Makroaufruf zu. Bei G30 auch die zweite Synch nach einer bereits erfolgten Schreibung prüfen. Eine dortige Ablehnung muss die Rücklesung als unbestätigt ausweisen. `_synch_interp_params` hat weitere Aufrufer (7337, 10316, 17235). Die G30-Regel gezielt durchreichen oder diese mitprüfen. Beim direkten und verzögerten `auto_run` den angekündigten Gegenfall jeweils in bereits aktivem AUTO belegen (12368–12378, 10083–10093). Das direkte `auto: written` folgt auf `wait=None` und bestätigt lediglich den Schreibaufruf.
+
+### MT647-03 · P1/P2 · Flanke und Ratenobergrenze widersprechen sich
+
+`gateway.py:2718–2729` überspringt mit `continue` den Schlaf **nach** dem ersten aktiven Poll. Bei 2 ms Zyklusarbeit ergibt die bestehende Verzweigung auf der Flanke 2 ms bis zum nächsten Beginn, sonst 33,33 ms. Sie kann den vorherigen Leerlaufschlaf nicht verkürzen. Das kollidiert mit P2.3 und dem Mutanten „Rate über POLL_HZ“.
+
+Bitte einen frühesten Folgebeginn bei `Zyklusbeginn + 1/POLL_HZ` auch auf der Flanke einhalten. Ein Weckruf darf die längere Leerlauffrist darauf verkürzen. Auch die konfigurierbare Leerlaufrate bei `POLL_HZ` deckeln (342). Nur P1-Aktivität und Schreibungen verlängern `aktiv_bis = max(aktiv_bis, Ende + 2 s)`. Der Nachlauf darf sich nicht selbst verlängern. Unter falscher Uhr auch eine Schreibung während des Polls und unmittelbar vor Eintritt ins Warten prüfen.
+
+**Pause.** P1 nennt keinen eigenen Test für `paused=True` bei `INTERP_IDLE`. Die vorhandene Policy liefert dann zugleich `is_paused` und `is_idle` (`status_runtime.py:483–496,1343`). Für die zugesagten 30 Hz `st.paused` als eigenen Grund aufnehmen und diesen Fall testen. `cycle_resume` erfordert die Bedienfreigabe und kann die Bewegung fortsetzen. Auch `cycle_pause` und `spindle_stop` haben Zustandsbedingungen (`command_policy.py:676–686`, `gateway.py:12604–12614,12642–12652`). Die Einordnung in QF-05 bitte berichtigen.
+
+### MT647-04 · Nachweise 3 und 4 · Pollbeginn und Abschluss getrennt bewerten
+
+Ein Weckruf begrenzt die zusätzliche Wartezeit. Erfolgt eine Schreibung 190 ms nach dem letzten Leerlaufbild, ist dieses bis zur nächsten Veröffentlichung mindestens 190 ms alt. Der Anspruch „höchstens einen 30-Hz-Zyklus alt“ trägt daher auch für eigene Befehle nicht.
+
+Die Sonde setzt das Schreibende auf 10 ms und `claim.sent_t` auf 12 ms. Ein bei 11 ms begonnener Poll mit passendem Echo, DONE und idle darf noch nicht freigeben. Erst der bei 45 ms begonnene Poll genügt, mit zu kleinem Echo auch dieser nicht (`gateway.py:1980–1984,5270–5321,6121–6145`, `gateway_util.py:6797–6847`). Auch `held_ms` zählt schon ab Anlage des Claims (4862–4873). Für die 20 Paare Schreibende, `sent_t`, Pollbeginn, Echo und Freigabe derselben Serial getrennt erfassen. Das 30-Hz-Ziel dem nächsten Poll zuordnen. Die Freigabe beim ersten beweiskräftigen Poll prüfen und die Gesamtdauer mit der Basis vergleichen.
+
+Für P3 einen über die Abtastung hinaus anhaltenden Fremdstart verwenden. Beginnt und endet die Aktivität etwa zwischen 40 und 95 ms bei Polls um 0 und 200 ms, kann das aktive Bild ganz fehlen. Diese Grenze auch bei Q-QF16-1 nennen. Die Frage bleibt bei Claude.
+
+### Zustimmung zu Nachlauf, Eoffset und Schreibstellen
+
+- **2 s ab der letzten P1-Aktivität oder Schreibung** sind ein sinnvoller Startwert. Das originale `settled_window` findet bei konstanten 201 ms Lücken kein Fenster. Bei 30 Hz findet es eines von 0,033 bis 0,533 s und bei Lesebeginn nach 1,4 s noch eines von 1,433 bis 1,933 s. Nach 1,6 s reicht die Restzeit in dieser Probe nicht mehr. `_comp_read` zählt nur neu empfangene Bilder (`scripts/native_run.py:3131–3144`). Im nativen Lauf deshalb das tatsächlich nutzbare Fenster auch nach der XY-Fahrt belegen. Die Harness-Grenze bleibt bestehen.
+- **Eoffset.** Der feste Bezug bis zum Überschreiten erfasst Kriechen. 0,5 µm als vorläufige Schwelle mit der geplanten Rauschmessung passt. `axis.z.eoffset` ist der Zahlenwert, `axis.z.eoffset-enable` das separate Bit (`hal_reader.py:60–61`). Nur die Unbekannt-Regel übernehmen. Nicht endliche Werte als unbekannt behandeln, den Bezug bei Linkwechsel verwerfen und die Einheit beachten. `0.0005` gilt für das mm-Profil.
+- **Weckliste.** Die zentrale NML-Stelle (6121), die drei HAL-Aufrufe (12971, 12980, 12991) und das Neuladen (2115) passen. Bei HAL auch unklare Zustellung (`None`, `hal_bridge.py:401–416`) im sendenden Worker abdecken, selbst wenn der Wartende abbricht. Den eigenen Sim-Trip-Pfad über `halcmd` (11507–11533) als Ausnahme nennen. Ein Poll ist für dessen 20-ms-Impuls kein verlässlicher Nachweis.
