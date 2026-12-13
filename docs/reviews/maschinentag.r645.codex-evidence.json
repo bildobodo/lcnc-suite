@@ -1,0 +1,315 @@
+{
+  "review": "R645",
+  "base": "53bcf28b03a1a75e3c8c22a302fc247130803166",
+  "head": "8a6cdb41b99de7563e98e63ff2c5806f53a9ca8a",
+  "rg-f13-rest5": {
+    "base": "4d7a95996de120640e7bc67b629d194163c4f7d0",
+    "head": "8a6cdb41b99de7563e98e63ff2c5806f53a9ca8a",
+    "verdict": "PASS",
+    "uncommitted": 0,
+    "browser_specs": [
+      {
+        "file": "hold-stall.spec.ts",
+        "ms": 48975
+      },
+      {
+        "file": "telemetry-metrics.spec.ts",
+        "ms": 46885
+      },
+      {
+        "file": "hold-stall-mouse.spec.ts",
+        "ms": 22598
+      },
+      {
+        "file": "pageRest.spec.ts",
+        "ms": 7091
+      },
+      {
+        "file": "start-cost.spec.ts",
+        "ms": 5697
+      }
+    ],
+    "firefox": {
+      "startTime": "2026-12-13T01:40:22.075Z",
+      "duration": 95471.96,
+      "expected": 107,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "playwright": {
+      "startTime": "2026-12-13T01:39:19.174Z",
+      "duration": 61608.208999999995,
+      "expected": 22,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "unit-light": {
+      "numTotalTests": 3825,
+      "numPassedTests": 3825,
+      "numFailedTests": 0,
+      "numPendingTests": 0,
+      "numTodoTests": 0
+    }
+  },
+  "build": "PASS",
+  "vitest": {
+    "passed": 34,
+    "suites": [
+      "realTimeHolds",
+      "holdGesture",
+      "holdFill"
+    ]
+  },
+  "chromium": {
+    "stats": {
+      "startTime": "2026-12-13T01:43:38.578Z",
+      "duration": 62662.707,
+      "expected": 22,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "counts": {
+      "hold-stall-mouse.spec.ts": 5,
+      "hold-stall.spec.ts": 4,
+      "pageRest.spec.ts": 5,
+      "start-cost.spec.ts": 1,
+      "telemetry-metrics.spec.ts": 7
+    }
+  },
+  "R644": [
+    {
+      "case": "original",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "start-gone",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts: expected '\\n\\n\\n\\n\\n\\n\\n\\n\\n\\nimport { test, ex…' to match /\\b(?:await|return)\\s+pageAtRest\\(page…/"
+    },
+    {
+      "case": "tel-third-gone",
+      "file": "telemetry-metrics.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { Object (telemetry-metrics.spec.ts) } to deeply equal {}"
+    },
+    {
+      "case": "mouse-all-gone",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: hold-stall-mouse.spec.ts: expected '\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\…' to match /\\b(?:await|return)\\s+pageAtRest\\(page…/"
+    },
+    {
+      "case": "touch-all-gone",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: hold-stall.spec.ts: expected '\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\…' to match /\\b(?:await|return)\\s+pageAtRest\\(page…/"
+    },
+    {
+      "case": "touch-last-only",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 121 ] } to deeply equal {}"
+    },
+    {
+      "case": "touch-first-only",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 140 ] } to deeply equal {}"
+    },
+    {
+      "case": "mouse-without-wait-1",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 118 ] } to deeply equal {}"
+    },
+    {
+      "case": "mouse-without-wait-2",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 155 ] } to deeply equal {}"
+    },
+    {
+      "case": "mouse-without-wait-3",
+      "file": "hold-stall-mouse.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall-mouse.spec.ts': [ 179 ] } to deeply equal {}"
+    },
+    {
+      "case": "start-void",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts: expected '\\n\\n\\n\\n\\n\\n\\n\\n\\n\\nimport { test, ex…' to match /\\b(?:await|return)\\s+pageAtRest\\(page…/"
+    },
+    {
+      "case": "start-comment",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts: expected '\\n\\n\\n\\n\\n\\n\\n\\n\\n\\nimport { test, ex…' to match /\\b(?:await|return)\\s+pageAtRest\\(page…/"
+    }
+  ],
+  "order": [
+    {
+      "case": "touch-gesture-before",
+      "file": "hold-stall.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "touch-gesture-after",
+      "file": "hold-stall.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    }
+  ],
+  "additional": [
+    {
+      "case": "start-block-comment",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "start-remove-await",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: start-cost.spec.ts: expected '\\n\\n\\n\\n\\n\\n\\n\\n\\n\\nimport { test, ex…' to match /\\b(?:await|return)\\s+pageAtRest\\(page…/"
+    },
+    {
+      "case": "wait-then-press",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "press-then-wait",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "ordered-inline",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "reversed-inline",
+      "file": "start-cost.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "reversed-lines",
+      "file": "start-cost.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'start-cost.spec.ts': [ 53 ] } to deeply equal {}"
+    },
+    {
+      "case": "touch-both",
+      "file": "hold-stall.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    },
+    {
+      "case": "touch-void",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 121 ] } to deeply equal {}"
+    },
+    {
+      "case": "touch-comment",
+      "file": "hold-stall.spec.ts",
+      "exit": 1,
+      "summary": "Tests  1 failed | 3 passed (4)",
+      "assertion": "AssertionError: a press before the test's wait for the page at rest (e2e/pageRest.ts): expected { 'hold-stall.spec.ts': [ 121 ] } to deeply equal {}"
+    },
+    {
+      "case": "touch-block-comment",
+      "file": "hold-stall.spec.ts",
+      "exit": 0,
+      "summary": "Tests  4 passed (4)"
+    }
+  ],
+  "deadline": {
+    "stats": {
+      "startTime": "2026-12-13T01:44:41.543Z",
+      "duration": 11052.773,
+      "expected": 4,
+      "skipped": 0,
+      "unexpected": 2,
+      "flaky": 0
+    },
+    "runs": [
+      {
+        "file": "pageRest.spec.ts",
+        "project": "e2e",
+        "status": "passed"
+      },
+      {
+        "file": "pageRest.spec.ts",
+        "project": "firefox-core",
+        "status": "passed"
+      },
+      {
+        "file": "r645-delay.spec.ts",
+        "project": "e2e",
+        "status": "passed",
+        "o": {
+          "start": 21.40000009536743,
+          "blockEnd": 1500.8000001907349
+        },
+        "fail": "Error: the page at rest (frames ≤ 500 ms apart for 1000 ms) within 1250 ms: {\"ok\":false,\"waited\":1480,\"gaps\":[]}",
+        "toBlockEndMs": 1479.4
+      },
+      {
+        "file": "r645-delay.spec.ts",
+        "project": "firefox-core",
+        "status": "passed",
+        "o": {
+          "start": 38,
+          "blockEnd": 1518
+        },
+        "fail": "Error: the page at rest (frames ≤ 500 ms apart for 1000 ms) within 1250 ms: {\"ok\":false,\"waited\":1480,\"gaps\":[]}",
+        "toBlockEndMs": 1480
+      },
+      {
+        "file": "r645-swap.spec.ts",
+        "project": "e2e",
+        "status": "failed",
+        "error": [
+          "Error: expect(received).toContain(expected) // indexOf",
+          "Matcher error: received value must not be null nor undefined"
+        ]
+      },
+      {
+        "file": "r645-swap.spec.ts",
+        "project": "firefox-core",
+        "status": "failed",
+        "error": [
+          "Error: expect(received).toContain(expected) // indexOf",
+          "Matcher error: received value must not be null nor undefined"
+        ]
+      }
+    ]
+  }
+}

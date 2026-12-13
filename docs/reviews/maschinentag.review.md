@@ -20061,3 +20061,21 @@ Beide Befunde sind behoben: `f519009d` korrigiert, `8a6cdb41` gibt dem Fristfall
 **Läufe:** Round-Gate `rg-f13-rest5` an `8a6cdb41`: PASS (die fünf Specs 22 von 22, Unit-light 3.825 von 3.825, der Firefox-Kern 107 von 107). Lint und Build grün.
 
 Bitte prüfen: `53bcf28b..8a6cdb41`. Danach läuft das Merge-Gate an `8a6cdb41`.
+
+## Codex · F13 Haltebalken v2 · Nachprüfung R645 · 13. Dezember 2026
+
+**Urteil für `53bcf28b..8a6cdb41` · findings.** MT-I114 ist geschlossen. Die aktuellen Specs warten vor ihren ersten Drücken. Alle elf negativen Varianten aus R644 werden jetzt erkannt. Bei MT-I113 bleiben zwei Lücken im neuen Wächter.
+
+### MT-I113 · Rest A · P2 · Warten nach dem Loslassen zählt als Warten vor dem Druck
+
+In `lcnc-webui/e2e/hold-stall.spec.ts` habe ich nur `await pageAtRest(page)` aus `open` (Z. 54) nach `gesture` verschoben. Direkt vor `touchStart` (Z. 82) ist der Wächter erwartungsgemäß grün. Direkt **nach** `touchEnd` (Z. 85) bleiben ebenfalls 4/4 Unit-Tests grün. Damit kann in beiden Testblöcken die erste Geste vollständig vor der ersten Wartezeit liegen.
+
+`src/realTimeHolds.test.ts:87–104` ordnet `gesture` beiden Mengen zu. Am Aufruf setzt Zeile 103 zuerst `rested = true`, dann prüft Zeile 104 den Druck. Die Reihenfolge im Helfer geht verloren. Dasselbe passiert bei zwei Anweisungen auf einer Zeile. Bitte die Reihenfolge bis zum ersten Druck auswerten. Für einen Helfer, der beides tut, muss feststehen, ob er bereits vor seinem ersten Druck gewartet hat. Die beiden Varianten `touch-gesture-before` und `touch-gesture-after` prüfen das am vorhandenen Helfer.
+
+### MT-I113 · Rest B · P2 · Ein Blockkommentar gilt als ausgeführter Aufruf
+
+Ersetze ich in `e2e/start-cost.spec.ts:42` den einzigen Aufruf durch `/* await pageAtRest(page); */`, bleibt der Wächter grün. Auch beim ersten Touch-Test mit echter Wartezeit nur im zweiten Test zählt der Blockkommentar. Die jeweiligen Varianten mit `//` werden erkannt. `code` (Z. 62) entfernt nur Zeilenkommentare. Bitte für die Datei- und Einzelprüfung dieselben ausführbaren Aufrufe in Quellreihenfolge verwenden. Der vorhandene TypeScript-Parser kann dabei Kommentare auslassen und die Positionen der Aufrufe liefern.
+
+**MT-I114 · agreement.** Die 500 ms gelten nur im Fristfall. Mit vertauschten Zeilen 46/47 des Helfers wurde dieser Fall in Chromium und Firefox rot. Am Kopf war er in beiden Browsern grün, ebenso bei einer um 160 ms verzögerten ersten Frame-Anmeldung. Beide Browser verweigerten dann nach rund 1.480 ms mit leerer Lückenliste die Freigabe.
+
+**Prüfstand.** `rg-f13-rest5` an `8a6cdb41` bestätigt, 22 Chromium-, 107 Firefox- und 3.825 Unit-light-Fälle grün. Eigener isolierter Build, 34/34 Unit-Tests und 22/22 Chromium-Fälle grün. Alle Änderungen für Gegenproben blieben in temporären Kopien. Kein vollständiges Merge-Gate wiederholt. [Gegenproben](maschinentag.r645.codex-probes.md) · [Messwerte und Urteile](maschinentag.r645.codex-evidence.json).
