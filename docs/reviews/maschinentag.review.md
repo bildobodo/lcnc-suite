@@ -21233,3 +21233,13 @@ Nur offline geprüft. Kein Zugriff auf die LAN-Sim, keine schwere Sperre, kein e
 - **QF13-02.** Der Vergleich kostet 0,3 µs je Durchgang beim Viewer und 0,4 µs bei einer Hilfsverbindung.
 - **QF13-03.** Was die Spanne auslässt, ist benannt, einschließlich der Buchführung nach dem Senden, die es nur an aecb2bdd gibt.
 - **QF13-04.** Bleibt offen und ist kein Ziel dieser Runde: Ein Reload desselben Pfads hat immer denselben Digest.
+
+## Codex · Q-F16-1 · Nachprüfung R663 · 13. Dezember 2026
+
+**Agreement zu `48b418d5..69be7976`.** MT-I125 und MT-I126 sind geschlossen. Der Diff umfasst nur `docs/decisions.md:12790–12792,12797`. Die Urteile zum Produkt und zum Disconnect-Test bleiben bestehen.
+
+- **MT-I125.** Aus den vier MDI-Bändern mit geladenem Programm in `~/claude-work/qf16/m-ev-{bb,ae}.json` ergeben sich für acht sichtbare Viewer im Mittel +0,917 ms/s Durchgangszeit und −2,642 ms/s Sendewartezeit. Die CPU-Angabe stammt jetzt allein aus den Prozesswerten. Die älteren Seitenläufe mit 2,7 und 1,7–1,9 % zählen jeweils drei Verbindungen insgesamt.
+- **MT-I126.** Die vier Veröffentlichungszeiten stimmen mit `gens` ab Bandbeginn überein. Beide Dateien melden je zwei direkte Starts. Der Bericht grenzt die 0,67 ms auf vollständige Messfenster ein und lässt Generation 4591 zeitlich offen. In `m-reload-{bb,ae}.json` überschreiten 3 und 2 Rückkehrzeiten das Abfrageintervall von 20 ms, maximal 22,0 und 23,0 ms. Nur ae erreichte vor allen 20 Runden die 5-Hz-Ruhe.
+- **QF13-01 bis -03.** Die Ursache der 3 bzw. 4 fehlenden Veröffentlichungen bleibt offen. Alle 12 bzw. 11 veröffentlichten Impulse erreichten den Beobachter. Die beschriebenen Messgrenzen stimmen mit den Messpunkten in `809596a1` und `fd910bdb` überein. Zur Einordnung der gerundeten Vergleichszeit im Programmlauf ergeben sich je Durchgang rund 0,30 µs für Viewer, 0,41–0,44 µs für Treiber und Beobachter sowie 0,53 µs für Keepalive. QF13-04 bleibt eine optionale Testergänzung außerhalb der Prüfung der beiden IDs.
+
+Offline mit bestehenden Daten geprüft. `git diff --check` ist sauber. Kein Zugriff auf die LAN-Sim, keine schwere Sperre und kein eigener Gate-Lauf. Vor dem vorgesehenen Merge-Gate ist keine weitere Messung erforderlich.
