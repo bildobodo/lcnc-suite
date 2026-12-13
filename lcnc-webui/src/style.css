@@ -106,6 +106,9 @@
      the flow reserves exactly this much beside its text. */
   --help-icon-size: calc(var(--fs-xs) * 1.3);
   --help-hit: 24px;
+  /* A row's leading mark column (.rowMark): the widest mark (× 12 px) with
+     4 px either side — clear of a row's 3 px highlight bar. */
+  --row-mark-w: 20px;
   /* The "?": Inter Bold's outline (wght 700), a mask over the icon's whole
      border box — the glyph is placed INSIDE the box's own tile, so it lands
      on the same device pixels as the circle at every position (a text
@@ -2075,16 +2078,8 @@ label:has(input:disabled, select:disabled) {
 .codeLine.collision .lineMark {
   color: var(--mark-clash);
 }
-/* The finding's glyph (viewer contrast plan, V3) in the 16 px the number's
-   margin used to hold: the code starts where it did. */
-.lineMark {
-  flex: none;
-  width: calc(16px - var(--gap-tight));
-  margin-right: var(--gap-tight);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
+/* The finding's glyph (viewer contrast plan, V3) is the row's leading mark
+   (.rowMark, operator 2026-12-13): before the number, as in the Sim tab. */
 
 .lineNumber {
   display: inline-block;
@@ -2093,6 +2088,7 @@ label:has(input:disabled, select:disabled) {
   color: var(--fg-muted);
   user-select: none;
   flex-shrink: 0;
+  margin-right: var(--gap-section);
 }
 
 .lineContent {
@@ -2543,6 +2539,19 @@ label:has(input:disabled, select:disabled) {
 /* A row that is THIS one (Settings › Devices: "This device", M8) */
 .statusDot.ok { background: var(--ok); }
 @keyframes statusPulse { from { opacity: 0.4; } to { opacity: 1; } }
+
+/* A row's leading MARK (operator 2026-12-13: "eine eigene Spalte am Anfang
+   der Zeile"): the glyph that says what a row is — a finding in the code
+   panel and the Sim tab (× ▲ ●), the loaded tool and this device (the green
+   dot) — in its own first column, before the row's number or name, centred
+   on the row. ONE width (--row-mark-w), no padding: a sticky column after it
+   (the tool table's T#) is offset by exactly that. A table cell (td / th,
+   the th named by aria-label) or a flex row's first item; an empty mark
+   keeps its column. */
+.rowMark { flex: none; width: var(--row-mark-w); min-width: var(--row-mark-w); max-width: var(--row-mark-w); text-align: center; }
+.dataTable :is(td, th).rowMark { padding-inline: 0; }   /* over .dataTable td / th */
+.rowMark > svg, .rowMark > .statusDot { display: block; margin-inline: auto; }
+:not(td, th).rowMark { display: inline-flex; align-items: center; justify-content: center; }
 
 /* Load bar — single-color fill that recolors by zone (zone-ok/warn/danger) */
 .loadBar {

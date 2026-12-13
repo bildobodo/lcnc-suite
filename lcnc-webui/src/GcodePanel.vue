@@ -1322,19 +1322,22 @@ async function saveEdit() {
                  }"
                  :title="item.kind === 'main' ? lineMarkTitle(item.lineNum) : undefined"
                  @click="item.kind === 'main' && onLineClick(item.lineNum)">
-              <span class="lineNumber">{{ item.lineNum }}</span>
               <!-- A finding is a FORM, not only the number's colour (viewer
                    contrast plan, V3): the timeline's glyphs, × wins the look,
                    then ▲, then ● (a tool change, operator 2026-11-01); the
-                   name says every finding of the line. -->
-              <span class="lineMark">
-                <X v-if="item.kind === 'main' && !!collisionMarkAt(item.lineNum)" :size="11" role="img"
+                   name says every finding of the line. In the row's leading
+                   mark column BEFORE the number, in the Sim tab's sizes
+                   (.rowMark, operator 2026-12-13: "eine eigene Spalte am
+                   Anfang wie beim Sim-Tab"). -->
+              <span class="lineMark rowMark">
+                <X v-if="item.kind === 'main' && !!collisionMarkAt(item.lineNum)" :size="12" :stroke-width="3" role="img"
                    :aria-label="lineMarkName(item.lineNum)" />
-                <Triangle v-else-if="item.kind === 'main' && violationsByLine.has(item.lineNum)" :size="9" fill="currentColor"
+                <Triangle v-else-if="item.kind === 'main' && violationsByLine.has(item.lineNum)" :size="11" fill="currentColor"
                           role="img" :aria-label="lineMarkName(item.lineNum)" />
-                <Circle v-else-if="item.kind === 'main' && toolsByLine.has(item.lineNum)" :size="9" fill="currentColor"
+                <Circle v-else-if="item.kind === 'main' && toolsByLine.has(item.lineNum)" :size="10" fill="currentColor"
                         role="img" :aria-label="lineMarkName(item.lineNum)" />
               </span>
+              <span class="lineNumber">{{ item.lineNum }}</span>
               <span class="lineContent">
                 <span
                   v-for="(token, ti) in item.tokens"

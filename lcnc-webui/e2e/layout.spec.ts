@@ -1512,9 +1512,11 @@ test('a help icon in the viewer warnings card scrolls nothing and keeps its hit 
 
 // Viewer contrast plan, V3: a finding on a code line is a FORM, not only the
 // number's colour — under deuteranopia the warn and danger text sit 0.02
-// apart. A glyph in the slot between the number and the code (the 16 px the
-// number's margin gave): ▲ limit, × collision, × when both (danger wins the
-// look), named for every finding of the line; the code starts where it did.
+// apart. A glyph in the row's leading mark column BEFORE the number, centred
+// on the row as in the Sim tab (.rowMark, operator 2026-12-13: "eine eigene
+// Spalte am Anfang wie beim Sim-Tab"): ▲ limit, × collision, × when both
+// (danger wins the look), named for every finding of the line; the code
+// starts at one x on every line.
 // ● a tool change too (operator 2026-11-01: "wie schaut das mit dem punkt für
 // die werkzeugwechsel aus? … in der spalte im programmcode"): the timeline's
 // tool-change lines, in their colour, the others' glyph winning the look.
@@ -1552,8 +1554,12 @@ test('a code line names its findings with a glyph: ▲ limit, × collision, ● 
     await expect(line(n)).toHaveCount(1);
     return line(n).evaluate(el => {
       const g = el.querySelector('.lineMark [role="img"]');
+      const row = el.getBoundingClientRect(), num = el.querySelector('.lineNumber')!.getBoundingClientRect();
+      const box = g?.getBoundingClientRect();
       return { name: g?.getAttribute('aria-label') ?? null, glyph: g ? [...g.classList].find(c => c.startsWith('lucide-') && c !== 'lucide-icon') ?? null : null,
         codeX: el.querySelector('.lineContent')!.getBoundingClientRect().left,
+        before: box ? box.right <= num.left : null,
+        offRow: box ? Math.round((box.top + box.height / 2 - (row.top + row.height / 2)) * 10) / 10 : null,
         color: getComputedStyle(el.querySelector('.lineMark')!).color, title: el.getAttribute('title') };
     });
   };
@@ -1578,6 +1584,10 @@ test('a code line names its findings with a glyph: ▲ limit, × collision, ● 
   expect(signed.title, `T+9: a plain number names the tool ${dump}`).toBe('Tool change → T9');
   expect(fn.title, `TABS[-7]: unknown, never the T before it ${dump}`).toBe('Tool change → T?');
   expect(new Set([limitOnly.codeX, collisionOnly.codeX, all.codeX, tool.codeX, plain.codeX, named.codeX, compact.codeX, signed.codeX, fn.codeX]).size, `the code starts at one x ${dump}`).toBe(1);
+  for (const m of [limitOnly, collisionOnly, all, tool, compact]) {
+    expect(m.before, `the mark stands before the number ${dump}`).toBe(true);
+    expect(Math.abs(m.offRow!), `the mark is centred on its row ${dump}`).toBeLessThanOrEqual(0.5);
+  }
 });
 
 // Viewer contrast plan, V4 (VK-02/03): the tilted work plane names its state

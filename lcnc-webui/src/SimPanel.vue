@@ -699,7 +699,7 @@ function onRootKey(e: KeyboardEvent) {
         <div ref="bandEl" v-show="bandKey" class="simFollowBand" aria-hidden="true"></div>
         <table>
           <thead>
-            <tr><th class="colKind" aria-label="Kind"></th><th class="colLine">Line</th><th class="colWhat">What</th><th class="colMove">Move</th><th class="colAt">Time</th></tr>
+            <tr><th class="colKind rowMark" aria-label="Kind"></th><th class="colLine">Line</th><th class="colWhat">What</th><th class="colMove">Move</th><th class="colAt">Time</th></tr>
           </thead>
           <!-- the list is a window (plan 4.4): what lies before and after it,
                counted — ‹ › reach every row -->
@@ -709,14 +709,14 @@ function onRootKey(e: KeyboardEvent) {
           <tbody>
             <!-- every shape of the window's lines and times with each digit, both moves: the columns' widths from the first portion on -->
             <tr class="sizerRow" aria-hidden="true">
-              <td class="colKind"></td><td class="colLine mono"><span v-for="t in widest.line" :key="t" class="sizerText">{{ t }}</span></td><td class="colWhat"></td>
+              <td class="colKind rowMark"></td><td class="colLine mono"><span v-for="t in widest.line" :key="t" class="sizerText">{{ t }}</span></td><td class="colWhat"></td>
               <td class="colMove"><span v-for="t in widest.move" :key="t" class="sizerText">{{ t }}</span></td>
               <td class="colAt mono"><span v-for="t in widest.at" :key="t" class="sizerText">{{ t }}</span></td>
             </tr>
             <tr v-if="range.lo > 0" class="listSpacer" aria-hidden="true"><td colspan="5" :style="{ height: `calc(var(--sim-row-h) * ${range.lo})` }"></td></tr>
             <tr v-for="r in renderedRows" :key="r.key" :data-sim-row="r.key" :data-sim-at="r.kind === 'clash' ? `${r.key[0]}${r.line}` : r.key"
                 :class="{ shownRow: shown(r), nextRow: isNext(r), followed: r.key === bandKey }" @click="show(r, $event)">
-              <td class="colKind" :class="r.kind">
+              <td class="colKind rowMark" :class="r.kind">
                 <!-- lucide's own glyphs written out, as the components render
                      them: one component per row cost the first 400 rows' render (plan 3.6) -->
                 <template v-if="r.kind === 'clash'"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="12" height="12" fill="none" stroke-width="3" class="lucide lucide-x-icon lucide-x"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></template>
@@ -806,14 +806,12 @@ tbody tr[data-sim-row] { cursor: pointer; }
 .nextRow.followed { background: none; }
 .followed td:first-child { box-shadow: none; }
 .simTable tbody tr[data-sim-row] { position: relative; }
-.colKind { width: 1%; text-align: center; }
+/* The glyph is the row's leading mark (.rowMark: a block centred on its
+   row — inline, it stood on the text's baseline, each size at its own
+   height above the line's middle, operator 2026-11-03). */
 .colKind.clash, .sumGlyph.clash { color: var(--mark-clash); }
 .colKind.limit, .sumGlyph.limit { color: var(--mark-limit); }
 .colKind.tool, .sumGlyph.tool { color: var(--mark-tool); }
-/* The glyph is a block the cell centres on its row, as the Program tab's
-   mark sits in its line: inline, it stood on the text's baseline, each size
-   at its own height above the line's middle (operator 2026-11-03). */
-.colKind svg { display: block; margin-inline: auto; }
 /* The words that count a kind take its mark's colour (operator 2026-10-06);
    the collision verdict where it found collisions. */
 .sumKind.clash { color: var(--mark-clash); }
