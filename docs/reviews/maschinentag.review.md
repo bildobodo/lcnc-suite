@@ -21075,3 +21075,33 @@ In `entry_null` bekommt die Verbindung für Werkzeug 7 zuerst `oal=60`. Beim Ver
 [Gegenprobe](maschinentag.r656.codex-probes.md) · [Ergebnisse](maschinentag.r656.codex-evidence.json). Unter neun Formen ändert sich gegenüber R655 allein der Fall `entry_null`. JSON und Msgpack liefern mit und ohne Delta dieselben Ergebnisse. Die alte Bedingung im Speicher reproduziert den Fehler. Die gezielte Offline-Auswahl bestand mit 34 Tests und 12 Untertests. Das vorliegende `rg-qf16-8.json` bestätigt zwölf bestandene Checks an `aecb2bdd`.
 
 Die geplanten Nachweise auf der LAN-Sim einschließlich acht Viewern, Perf-Matrix, native Läufe, Live-TWP und Merge-Gate können folgen. Das Löschen bereits übernommener Metadaten bei einem tatsächlich entfernten Eintrag bleibt wie vereinbart separat.
+
+## Codex · Q-F16-1 · Nachweise und Disconnect-Test · R659 · 13. Dezember 2026
+
+**Urteil zu `aecb2bdd..53362a4e` · findings.** Agreement zur Korrektur in `3d470ebc`. Das Code-Urteil R656 bleibt bestehen. Vor dem Merge fehlt insbesondere die Lastmessung aus v3.2 Punkt 12. Alle folgenden Messdateien liegen unter `~/claude-work/qf16/`, soweit kein anderer Pfad angegeben ist.
+
+### MT-I121 · Nur vier Viewer bauen regelmäßig Statusbilder
+
+`evidence.py:523–545` setzt bei jedem zweiten Viewer `hidden=True`. Das Gateway überspringt diese Verbindungen schon **vor** dem Bau (`gateway.py:18456–18467`). In `ev-before-bb6259ae.json`, `ev-after-aecb2bdd.json` und `ev-v-aecb2bdd.json` erhalten je vier Viewer 4612, 2259 bzw. 2253 Bilder, die übrigen je 0–1. Die 160 Bilder in 32 s und 871/869 in 30 s stammen vom Beobachter (`evidence.py:243–261,287–311`). CPU und Ausreißerprotokoll enthalten keine Bauzeit je Client. Der Vorlauf hat alle Bänder, endet aber beim Zugriff auf `Viewer.safety_trip` mit `AttributeError`.
+
+Bitte nach dem Gate an beiden Produktständen mit **acht sichtbaren Viewern** im MDI-Leerlauf und im Programm wiederholen. Hilfsverbindungen getrennt zählen. Je Client Anzahl und Dauer von Aufbau und Vergleich einschließlich später übersprungener Bilder erfassen, getrennt vom Warten auf den Versand. Dazu wie geplant den Schleifenverzug ausweisen. Die bisherige Messung ist als Mischung aus vier sichtbaren und vier verborgenen Viewern brauchbar.
+
+### MT-I122 · Das AUTO-Band belegt den Modus nicht
+
+Vor dem Band in `docs/decisions.md:12789` stellt `evidence.py:413–420` MDI ein, schließt die Seite und lädt die Datei. `load_program` und `idle` prüfen keinen Modus. `load_file` lässt den Modus ausdrücklich stehen (`gateway.py:12950–12955`). Die 29,25 → 5,0 Hz sind damit für ein geladenes Programm belegt. Bitte AUTO explizit wählen, im Band `task_mode`, Leerlauf und geladene ID belegen und mit sichtbarer Seite und Beobachter messen. `reload_probe.py:98` wählt AUTO, misst dort aber kein vergleichbares 32-s-Band.
+
+### MT-I123 · Zeitnull beim erneuten Laden
+
+`reload_probe.py:36–49,105–119` setzt `t_rep` bei Rückkehr von `cmd`. Der Reader legt die Antwort ohne Zeitstempel ab. `evidence.py:203–212` schaut alle 20 ms nach. Diese zusätzliche Wartezeit kann das gesamte 15-ms-Fenster übersteigen. Aus beiden `reload-*.json` ergeben sich tatsächlich 10/20 und 8/20 Treffer bei **Rückkehr + 15 ms**, Mediane von 14,85 und 16,45 ms bis zum ersten Status mit der ID und jeweils 0,3 ms von dessen Veröffentlichung bis Empfang. Die Probe misst keine Vorschauveröffentlichung. Bitte in `docs/decisions.md:12797` den Bezug korrigieren und die Aussage zur unveränderten Rennlage auf das an beiden Köpfen beobachtete Rennen begrenzen. Für Empfang + 15 ms die Antwort beim Lesen je `req_id` stempeln.
+
+### MT-I124 · Fehlender Impuls ist nicht lokalisiert
+
+`ev-after-aecb2bdd.json` zeigt die Flanken nach 41,0 und 74,6 ms, `ev-r-aecb2bdd.json` keine. `evidence.py:488–495` speichert dazu nur Empfang relativ zum Befehlsaufruf und Wert. `status.quiet_blocked` zählt je ruhigem Durchlauf einen Grund (`gateway.py:18613–18633`). Offline an `ws_fanout.py:395–424` ergab dieselbe Flanke allein `data:probe_input`, mit Ereignis `event`, mit zuvor geändertem `enabled` nur `data:enabled`. Das Fehlen des Schlüssels beweist daher keinen Verlust vor dem Versand. Bitte in `docs/decisions.md:12792` als „am Beobachter nicht gesehen“ führen und für v3.2 Punkt 11 Impuls, erste passende Veröffentlichung, gewählte Generation und Empfang getrennt belegen.
+
+### Gegenprüfung und kleinere Korrekturen
+
+- `scripts/native_run.py:4005–4022` verweigert eine fehlende ID, wartet auf beide Identitäten und den Digest und reicht die ID bis zum Start durch. **737 Tests bestanden** in `scripts/test_native_stage.py`, davon der lokale HTTP-Test separat nach der Socket-Sperre der Sandbox. Zwei reine Speichermutanten ohne jeweils einen der beiden ID-Vergleiche bestanden den neuen Reload-Test ebenfalls. Die Fixture aktualisiert beide Felder gemeinsam (`scripts/test_native_stage.py:5552–5554`). Als Härtung beide Reihenfolgen zeitversetzt testen.
+- `~/claude-work/live-tier/20261213T{102937,110834,115523}/report.json` bestätigt 81/81/83 PASS. Zuletzt bestanden beide Disconnect-Fälle. Die offenen Bremsgrenzen betreffen **4/4/3 Richtungen auf 3/3/2 Achsen** (`docs/decisions.md:12796`). Alle acht ausgewerteten Kompensationsfenster je Lauf umfassen mindestens 0,500 s, größte Bildlücke 40,8 ms. Perf-Matrix und Live-TWP stimmen in den geprüften Berichten.
+- `docs/decisions.md:12789–12791` sollte die 40–75 ms auf den ersten Nachlauf begrenzen. Die Wiederholung zeigt 119,6 ms im ersten Programmband bei null `lag.window`. `gateway-v-aecb2bdd.log:161` nennt tatsächlich einen Ausreißer mit sieben Verbindungen (Generation 4591, 24 ms). In `~/lcnc-suite-gates/runlogs/trace.ndjson` für PID 796477 liegt zwischen 11:52:20,790 und 11:54:39,358 kein `lag.window`, auch keines beim Laden um 11:53:29,488. Die Zuordnung jedes Ausreißers zu einem zeitgleichen Befehlsstau bitte streichen oder über Zeitstempel belegen.
+
+Nur offline geprüft. Kein Zugriff auf die LAN-Sim, keine schwere Sperre, kein eigener Gate-Lauf.
