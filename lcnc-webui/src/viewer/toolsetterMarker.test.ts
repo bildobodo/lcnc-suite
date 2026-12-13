@@ -4,7 +4,8 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { toolChangePlacement, toolsetterPlacement } from "./toolsetterMarker";
-import { buildPointMarker, labelRows, LABEL_GAP_X_PX, LABEL_HOLD_PX, LABEL_ROW_PX, pointMarkerSegments, posePointMarker, POINT_MARKER } from "./pointMarker";
+import { axesLabelLift, buildPointMarker, labelRows, LABEL_GAP_X_PX, LABEL_HOLD_PX, LABEL_LIFT_PX, LABEL_ROW_PX, LABEL_UNSTACK_PX, pointMarkerSegments, posePointMarker, POINT_MARKER } from "./pointMarker";
+import { LABEL_PLATE } from "./labelPlate";
 import { LABEL_RANK, labelOrder } from "./onTop";
 import { toolsetterSetup, TOOLSETTER_FALLBACK } from "../toolsetterSetup";
 
@@ -93,28 +94,34 @@ describe("the labels' order and rows", () => {
     expect(labelRows([box(100, 100), box(300, 100), box(100, 200)], [])).toEqual([0, 0, 0]);
     expect(labelRows([null, box(100, 100), box(100, 100)], []), "a hidden pin moves nothing").toEqual([0, 0, 1]);
   });
+  it("the rows step by a plate: its height and a gap; held while a plate and a pixel apart", () => {
+    expect(LABEL_ROW_PX).toBe(LABEL_PLATE.heightPx + 3);
+    expect(LABEL_HOLD_PX).toBe(LABEL_PLATE.heightPx + 1);
+    expect(LABEL_LIFT_PX).toBe(POINT_MARKER.stemPx + POINT_MARKER.labelGapPx + LABEL_PLATE.heightPx / 2);
+  });
   it("Codex R594 MT-I97: the PLACED labels keep a row apart — a pin a little below or above, a held pair, a third beside a lifted one", () => {
-    for (const dy of [-15, -9, 0, 9, 15]) {
+    for (const dy of [-25, -20, -15, -9, 0, 9, 15, 20, 25]) {
       const boxes = [null, box(100, 100), box(100, 100 + dy)];
       apart(boxes, labelRows(boxes, []));
       apart(boxes, labelRows(boxes, [0, 0, 1]));            // with the history of a coincidence
     }
-    const held = [null, box(100, 100), box(100, 119)];       // a held pair at 19 px
+    const held = [null, box(100, 100), box(100, 100 + LABEL_ROW_PX + 3)];   // a held pair
     apart(held, labelRows(held, [0, 0, 1]));
-    const third = [box(100, 100), box(100, 100), box(100, 83)];   // the third beside the lifted second
+    const third = [box(100, 100), box(100, 100), box(100, 100 - LABEL_ROW_PX)];   // the third beside the lifted second
     apart(third, labelRows(third, [0, 1, 0]));
     apart(third, labelRows(third, []));
   });
-  it("any placement keeps every pair apart, and small jitter never changes a row (seeded)", () => {
+  it("any placement keeps every pair apart, and small jitter never changes a row (seeded; 3 pins and all 8 slots)", () => {
     let seed = 7;
     const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-    for (let n = 0; n < 400; n++) {
-      const boxes: B[] = [0, 1, 2].map(() => rnd() < 0.15 ? null : box(100 + rnd() * 120, 100 + rnd() * 60, 60 + rnd() * 80));
-      const prev = [0, 1, 2].map(() => Math.floor(rnd() * 3));
+    for (let n = 0; n < 800; n++) {
+      const slots = n < 400 ? [0, 1, 2] : [0, 1, 2, 3, 4, 5, 6, 7];
+      const boxes: B[] = slots.map(() => rnd() < 0.15 ? null : box(100 + rnd() * 160, 100 + rnd() * 80, 40 + rnd() * 140));
+      const prev = slots.map(() => Math.floor(rnd() * 3));
       let rows = labelRows(boxes, prev);
       apart(boxes, rows);
       // ±0.5 px about the place: a row may change ONCE (crossing a band), never back and forth
-      const changes = [0, 0, 0];
+      const changes = slots.map(() => 0);
       for (let k = 0; k < 20; k++) {
         const jit = boxes.map(b => b && { ...b, x: b.x + (rnd() - 0.5), y: b.y + (rnd() - 0.5) });
         const next = labelRows(jit, rows);
@@ -126,26 +133,52 @@ describe("the labels' order and rows", () => {
     }
   });
   it("a label goes down only with room to spare: the hysteresis keeps a free place, never an overlap", () => {
-    // lifted while together; the pin 20 px ABOVE: row 0 is clear (20 px) but not by the margin (22) —
-    // the held row 1 stands 36 px away: kept; 23 px above: back down
-    expect(labelRows([null, box(100, 100), box(100, 80)], [0, 0, 1])).toEqual([0, 0, 1]);
-    expect(labelRows([null, box(100, 100), box(100, 77)], [0, 0, 1])).toEqual([0, 0, 0]);
-    // the pin 20 px BELOW: lifted it stands 4 px from the other — not kept; row 0 keeps 20 px: taken
-    expect(labelRows([null, box(100, 100), box(100, 120)], [0, 0, 1])).toEqual([0, 0, 0]);
-    // the pin 2 px below: held at row 1 (14 px apart) — never back to row 0 (2 px)
+    const R = LABEL_ROW_PX, H = LABEL_HOLD_PX, U = LABEL_UNSTACK_PX;   // 21, 19, 6
+    // lifted while together; the pin R+U−1 px ABOVE: row 0 is clear by a row but not by the
+    // margin — the held row 1 stands far off: kept; R+U+1 px above: back down
+    expect(labelRows([null, box(100, 100), box(100, 100 - (R + U - 1))], [0, 0, 1])).toEqual([0, 0, 1]);
+    expect(labelRows([null, box(100, 100), box(100, 100 - (R + U + 1))], [0, 0, 1])).toEqual([0, 0, 0]);
+    // the pin R+4 px BELOW: lifted it stands 4 px from the other — not kept; row 0 keeps R+4: taken
+    expect(labelRows([null, box(100, 100), box(100, 100 + R + 4)], [0, 0, 1])).toEqual([0, 0, 0]);
+    // the pin 2 px below: held at row 1 (R−2 = H px apart) — never back to row 0 (2 px)
+    expect(R - 2).toBe(H);
     expect(labelRows([null, box(100, 100), box(100, 102)], [0, 0, 1])).toEqual([0, 0, 1]);
-    // a row 0 at 15 px is kept (≥ 14); at 13 px BELOW it goes up — one row would stand 3 px off, two rows 19 px
-    expect(labelRows([null, box(100, 100), box(100, 115)], [0, 0, 0])).toEqual([0, 0, 0]);
-    expect(labelRows([null, box(100, 100), box(100, 113)], [0, 0, 0])).toEqual([0, 0, 2]);
+    // a row 0 at H+1 px is kept; at H−1 px BELOW it goes up — one row would stand R−H+1 px off, two rows 2R−H+1
+    expect(labelRows([null, box(100, 100), box(100, 100 + H + 1)], [0, 0, 0])).toEqual([0, 0, 0]);
+    expect(labelRows([null, box(100, 100), box(100, 100 + H - 1)], [0, 0, 0])).toEqual([0, 0, 2]);
     // a held row that became an overlap is left at once
-    const third = [box(100, 100), box(100, 84), box(100, 100)];
+    const third = [box(100, 100), box(100, 100 - R), box(100, 100)];
     apart(third, labelRows(third, [0, 0, 1]));
   });
-  it("a row puts the label one row higher up on screen", () => {
+  // Since 2026-12-13 EVERY label takes part (8 fixed slots in LABEL_RANK
+  // order): the top view put "G54" on "Program bounds" — the type label at
+  // the box's corner and the work zero's label over its origin, both at the
+  // part's corner on screen (renders 13.12.).
+  it("a type label and an axes label on one spot: one row apart; a slot that empties lets the other back down", () => {
+    // slots: machineBounds, programBounds, programZeroGhost, workZero, workPlane, toolsetter, toolChange, controlPoint
+    const s: B[] = [null, box(400, 300, 150), null, box(410, 300, 40), null, null, null, null];
+    const rows = labelRows(s, []);
+    expect(rows[1]).toBe(0);
+    expect(rows[3]).toBe(1);
+    apart(s, rows);
+    const gone = [...s]; gone[1] = null;   // the program unloaded
+    expect(labelRows(gone, rows)[3]).toBe(0);
+  });
+  it("an axes label stands over its HIGHEST arrow tip, never under the origin; continuous where two tips tie", () => {
+    expect(axesLabelLift(200, [150, 180, 210])).toBe(50);
+    expect(axesLabelLift(200, [210, 220, 205]), "every tip below the origin: at the origin").toBe(0);
+    // two tips swapping order by a hair move the lift by that hair, never by a jump
+    const a = axesLabelLift(200, [160, 160.2, 230]), b = axesLabelLift(200, [160.2, 160, 230]);
+    expect(Math.abs(a - b)).toBeLessThan(1e-9);
+    expect(Math.abs(axesLabelLift(200, [160, 160.3, 230]) - axesLabelLift(200, [160.1, 160, 230]))).toBeLessThanOrEqual(0.1 + 1e-9);
+  });
+  it("a row puts the label one row higher up on screen; row 0 centres the plate over the stem", () => {
     const label = new THREE.Object3D();
     const m = buildPointMarker({ color: "#15181c", alt: "#f0f2f4", label, name: "controlPoint" });
     posePointMarker(m, 1, new THREE.Vector3(0, 0, 1));
     const z0 = label.position.z;
+    expect(z0).toBeCloseTo(LABEL_LIFT_PX, 9);
+    expect(z0 - LABEL_PLATE.heightPx / 2, "the plate's foot keeps the gap over the stem").toBeCloseTo(POINT_MARKER.stemPx + POINT_MARKER.labelGapPx, 9);
     posePointMarker(m, 1, new THREE.Vector3(0, 0, 1), 1);
     expect(label.position.z - z0).toBeCloseTo(LABEL_ROW_PX, 9);
   });

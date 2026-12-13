@@ -12,6 +12,7 @@
 // whole-machine view.
 import * as THREE from "three";
 import { makeTwoToneSegments, type TwoToneLines } from "./boxLines";
+import { LABEL_PLATE } from "./labelPlate";
 
 /** Every size in CSS px (the group is scaled to world units per frame). */
 export const POINT_MARKER = {
@@ -19,7 +20,7 @@ export const POINT_MARKER = {
   stemPx: 40,
   /** Half the cross's arm length. */
   crossPx: 12,
-  /** The label's text height and its gap over the stem. */
+  /** The label's text height and its plate's gap over the stem. */
   labelPx: 13,
   labelGapPx: 12,
   /** Line width and dash — the path's width: a marker is looked for. */
@@ -52,7 +53,7 @@ export function buildPointMarker(o: { color: string; alt: string; label: THREE.O
     color: o.color, alt: o.alt, width: POINT_MARKER.px, dashPx: POINT_MARKER.dashPx, role: "marker",
   });
   group.add(lines);
-  o.label.position.set(0, 0, POINT_MARKER.stemPx + POINT_MARKER.labelGapPx + POINT_MARKER.labelPx / 2);
+  o.label.position.set(0, 0, LABEL_LIFT_PX);
   group.add(o.label);
   group.setColors = (color, alt) => lines.setColors(color, alt);
   return group;
@@ -72,27 +73,44 @@ export function posePointMarker(m: THREE.Object3D, worldPerPx: number, cameraUp:
   if (!label) return;
   m.getWorldQuaternion(_q).invert();
   _up.copy(cameraUp).applyQuaternion(_q).normalize();
-  label.position.copy(_up).multiplyScalar(POINT_MARKER.stemPx + POINT_MARKER.labelGapPx + POINT_MARKER.labelPx / 2 + row * LABEL_ROW_PX);
+  label.position.copy(_up).multiplyScalar(LABEL_LIFT_PX + row * LABEL_ROW_PX);
 }
 
-/** One label row: the label's height and a small gap (CSS px). */
-export const LABEL_ROW_PX = POINT_MARKER.labelPx + 3;
+/** A pin's label centre over its point (CSS px): the stem, the gap, half a plate. */
+export const LABEL_LIFT_PX = POINT_MARKER.stemPx + POINT_MARKER.labelGapPx + LABEL_PLATE.heightPx / 2;
+/** One label row: a plate's height and a small gap (CSS px) — every 3D
+ *  label stands on a plate (viewer/labelPlate.ts), so rows step by it. */
+export const LABEL_ROW_PX = LABEL_PLATE.heightPx + 3;
 /** A label may move DOWN to a lower row only when that row is clear by this
  *  much more than a row (CSS px, also sideways) — no row flips with jitter. */
 export const LABEL_UNSTACK_PX = 6;
 /** A label keeps its row while it stays this far from every placed label
- *  (CSS px): the 13 px text and a pixel — no text ever overlaps, and the
+ *  (CSS px): a plate's height and a pixel — no plate ever overlaps, and the
  *  jitter around a row's edge never moves it. */
-export const LABEL_HOLD_PX = POINT_MARKER.labelPx + 1;
-/** Room kept between two labels side by side (CSS px). */
+export const LABEL_HOLD_PX = LABEL_PLATE.heightPx + 1;
+/** Room kept between two plates side by side (CSS px). */
 export const LABEL_GAP_X_PX = 4;
-/** A pin as its label needs it: its point on screen and its label's width (CSS px). */
+/** A label as its placement needs it: the centre of its plate on screen
+ *  where row 0 puts it, and the plate's width (CSS px; y grows down). */
 export interface LabelBox { x: number; y: number; w: number }
 
-/** Rows for the pins' labels (operator 2026-12-06: two labels over each
+/** How far up on screen an axes label stands over its triad's origin (CSS
+ *  px, y down): the highest of the three arrow tips above the origin, never
+ *  below it — a MAXIMUM of continuous values, so the label never jumps where
+ *  two tips tie (Fable LP-F03: an argmax flipped with the rotary's jitter).
+ *  Pure. */
+export function axesLabelLift(originY: number, tipYs: readonly number[]): number {
+  let up = 0;
+  for (const y of tipYs) if (originY - y > up) up = originY - y;
+  return up;
+}
+
+/** Rows for the 3D labels (operator 2026-12-06: two labels over each
  *  other at the tool-change position — the control point under G49 parked
- *  on the stored G30 — were unreadable and flickered). `boxes` in draw rank
- *  (null = not shown). Each label is PLACED in turn against EVERY label
+ *  on the stored G30 — were unreadable and flickered; since 2026-12-13
+ *  every label, not only the pins'). `boxes` in draw rank (null = not
+ *  shown) — the slots are FIXED per label kind, so `prev` stays each
+ *  label's own while others appear and vanish. Each label is PLACED in turn against EVERY label
  *  placed before it — the placed rectangles, never the pins' first positions
  *  (Codex R594 MT-I97: a pin 15 px below another, lifted one row, stood 1 px
  *  from it; a third label beside an already lifted one was not checked).

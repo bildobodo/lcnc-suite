@@ -104,8 +104,11 @@ interface ViewerDiag {
   /** Main checks started; one running, one parked, a result on hand (E1). */
   getCollisionActivity?: () => { starts: number; busy: boolean; resumable: boolean; result: boolean; progress: number };
   getCollisionRange?: () => { fromCum: number; fromLine: number; empty?: true; boundary: number } | null;
-  /** Every troika label and how many laid out; the marker labels' drawn colours (operator 2026-12-06). */
-  getLabels?: () => { total: number; laidOut: number; markers: { text: string; color: string; outline: string; width: string; blur: string }[] };
+  /** Every troika label, how many laid out, and every 3D label as drawn (viewer/labelPlate.ts): its text colour, outline width, plate colour and alpha. */
+  getLabels?: () => { total: number; laidOut: number; labels: { text: string; kind: string; color: string; outline: number; plate: string | null;
+    alpha: number | null; plateShown: boolean; depthTest: boolean | null }[] };
+  /** Every shown label's plate on the page (CSS px), from the last drawn frame; an axes label's triad origin. */
+  getLabelBoxes?: () => { kind: string; text: string; x0: number; y0: number; x1: number; y1: number; origin: { x: number; y: number } | null }[];
   // Viewer contrast plan (R1/R2): each role's drawn material kind (the form
   // cue), width and opacity; the longest visible segment of a role on screen.
   getRoleMaterials?: () => { role: string; kind: string; widthPx: number | null; dashed: boolean; opacity: number; transparent: boolean }[];
@@ -159,8 +162,8 @@ interface ViewerDiag {
   /** The toolpath box's dimension end marks (package 4), world, 6 floats each. */
   getBoxTicks?: () => number[][] | null;
   /** The bounds' type labels (package 4, label variant (ii)). */
-  getBoxTypeLabels?: () => { machine: { visible: boolean; onTop: boolean; screen: { x: number; y: number } } | null;
-    program: { visible: boolean; onTop: boolean; screen: { x: number; y: number } } | null; count: number };
+  getBoxTypeLabels?: () => { machine: { visible: boolean; onTop: boolean; text: string; screen: { x: number; y: number } } | null;
+    program: { visible: boolean; onTop: boolean; text: string; screen: { x: number; y: number } } | null; count: number };
   /** Test seam: hide / show the type labels (the variant (i) render). */
   setBoxTypeLabelsShown?: (on: boolean) => void;
   /** The viewer canvas on the page (CSS px). */

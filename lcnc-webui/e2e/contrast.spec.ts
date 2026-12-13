@@ -5,6 +5,8 @@ import { openSimTab } from "./simTab";
 import { withLimitRuns } from "./limitRuns";
 import { encode } from "@msgpack/msgpack";
 import { fulfillPreview, publishFile, routeText } from "./programFixture";
+import { MACHINE_PALETTE } from "../src/viewer/palette";
+import { MODEL_SURFACES } from "../src/viewer/customContrast";
 
 // Design wave D8 (UI-K08 / K09, UI-D07): every text the operator reads
 // meets 4.5 : 1 against what is RENDERED behind it — in the four themes,
@@ -773,5 +775,45 @@ for (const pass of PASSES) {
     expect(await look(".simPanel .simFollowBand", "fill"), "the band ahead: the same fill").toBe(code.fill);
     await readable("Sim/next row", ".simPanel tr.nextRow");
     await readable("Sim/next", ".simPanel");
+  });
+}
+
+// The 3D labels' plate (plate labels, operator 2026-12-13): the viewer's text
+// --fg — the program-zero ghost's --fg-muted — on a card of --panel at
+// --overlay-alpha, the overlay card's pair, over whatever the scene shows
+// through it: black, white, the model's grey ladder and its lit surfaces.
+// The viewer reads these same tokens (ThreeViewer _labelStyle); the HUD card
+// above covers --fg in the DOM scan, this covers both for the plate.
+const SCENE_BEHIND = ["#000000", "#ffffff", ...MODEL_SURFACES,
+  ...Object.values(MACHINE_PALETTE).map(h => "#" + h.toString(16).padStart(6, "0"))];
+for (const pass of PASSES) {
+  test(`${pass}: the 3D labels' text keeps 4.5 : 1 on its plate over any scene`, async ({ page }) => {
+    await ready(page, pass);
+    const r = await page.evaluate((behind: string[]) => {
+      const cx = document.createElement("canvas").getContext("2d")!;
+      const rgb = (css: string) => { cx.fillStyle = "#000"; cx.fillStyle = css.trim(); const h = cx.fillStyle;
+        return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); };
+      const lum = (c: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!); };
+      const ratio = (a: number[], b: number[]) => { const l = [lum(a), lum(b)].sort((x, y) => y - x); return (l[0]! + 0.05) / (l[1]! + 0.05); };
+      const css = getComputedStyle(document.documentElement);
+      const alpha = parseFloat(css.getPropertyValue("--overlay-alpha")) / 100;
+      const plate = rgb(css.getPropertyValue("--panel"));
+      const hits: string[] = [];
+      let min = Infinity;
+      for (const role of ["--fg", "--fg-muted"]) {
+        const text = rgb(css.getPropertyValue(role));
+        for (const b of behind) {
+          const under = rgb(b), card = plate.map((p, i) => p * alpha + under[i]! * (1 - alpha));
+          const q = ratio(text, card);
+          min = Math.min(min, q);
+          if (q < 4.5) hits.push(`${role} over ${b}: ${q.toFixed(2)}`);
+        }
+      }
+      return { alpha, min, hits };
+    }, SCENE_BEHIND);
+    console.log(`plate-contrast ${pass}: alpha ${r.alpha}, worst ${r.min.toFixed(2)}`);
+    expect(r.alpha, "--overlay-alpha read").toBeGreaterThan(0.5);
+    expect(r.hits, `${pass}: the plate's text`).toEqual([]);
   });
 }

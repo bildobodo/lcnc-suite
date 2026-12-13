@@ -6,15 +6,15 @@
 // explicit bounding sphere so frustum culling and display LOD work per
 // chunk; the outside-limits overlay is a per-chunk index SUBSET of the pairs
 // touching a vertex the producing worker flagged beyond a joint limit —
-// joint-side, TLO-inclusive, no clip planes), the toolpath bounding box +
-// axis labels + out-of-bounds edges, and the machine-bounds overflow check.
+// joint-side, TLO-inclusive, no clip planes), the toolpath bounding box, its
+// size for the type label (boundsText) and out-of-bounds edges, and the
+// machine-bounds overflow check.
 // No 3D highlight of the current line (operator 2026-09-28): the code panel
 // names the line, the tool shows where it is.
 //
 // Factory deps are STABLE references (created once, mutated in place): the two
-// clip-plane arrays (transformed per-frame by the orchestrator), the billboard-
-// label registry, the troika label factory, the live colour getter, the
-// disposeObject helper, and the overflow ref the HUD reads. Per-call ToolpathCtx
+// clip-plane arrays (transformed per-frame by the orchestrator), the live
+// colour getter, the disposeObject helper, and the overflow ref the HUD reads. Per-call ToolpathCtx
 // carries the REASSIGNED scene-graph pointers (scene/workOrigin/workRotGroup)
 // plus per-program data (units) — never cached.
 import * as THREE from "three";
@@ -28,7 +28,7 @@ import { fatBytes, fatGeometry, packPairs, PATH_PX } from "./fatPaths";
 import { allocatedBytes, counted, f32, u32 } from "./allocMeter";
 import { applyOnTop, ON_TOP_ORDER } from "./onTop";
 import type { Ref } from "vue";
-import type { Text } from "troika-three-text";
+import { fmtUnit } from "../format";
 import type { ViewerGcode } from "../lcncWs";
 import type { Vec3 } from "../defaults";
 
@@ -41,12 +41,18 @@ export interface PathSection { run: [number, number]; feed: boolean; rapid: bool
 
 type Colors = { feed: string; rapid: string; toolpathBounds: string; boundsAlt: string; limit: string };
 
+/** The program box's size as its type label shows it: "120 × 80 × 30 mm"
+ *  — whole millimetres (the edge labels' precision) or inches to two places
+ *  (an inch label used to round to whole inches). Pure. */
+export function boundsSizeText(size: readonly number[], units: string | undefined): string {
+  const inch = units === "in" || units === "inch";
+  return fmtUnit(size.map(v => v.toFixed(inch ? 2 : 0)).join(" × "), inch ? "in" : "mm");
+}
+
 export interface ToolpathDeps {
   requestRender: () => void;
   boundsClipPlanes: THREE.Plane[];
   insideBoundsClipPlanes: THREE.Plane[];
-  billboardLabels: Text[];
-  makeLabel: (text: string, color: string, fontSize: number) => Text;
   disposeObject: (o: THREE.Object3D) => void;
   colors: () => Colors;              // the resolved palette, read fresh each call
   /** How much of the path colour survives the stale mute (the
@@ -61,7 +67,6 @@ export interface ToolpathDeps {
    *  theme (operator, 2026-09-12: "make it a real grey", not a dim cyan). */
   sceneBackground: () => THREE.Color;
   sceneForeground: () => THREE.Color;
-  axisCss: { x: string; y: string; z: string };
   overflow: Ref<boolean>;            // HUD warning flag, owned by ThreeViewer for the template
   /** The validator's violation count behind the flag (the HUD chip shows it). */
   overflowCount?: Ref<number>;
@@ -121,6 +126,11 @@ export interface ToolpathController {
    *  world coordinates, written into `out` (per frame: no allocation) — null
    *  without a SHOWN box. */
   boxLabelAnchor(out: THREE.Vector3): THREE.Vector3 | null;
+  /** The program's size for its type label ("120 × 80 × 30 mm" — operator
+   *  2026-12-12, variant b: the three edge labels folded into one line), or
+   *  null without a box. The same box as its end marks; mm whole, inches to
+   *  two places. */
+  boundsText(): string | null;
   setVisible(on: boolean): void;
   /** The Rapids layer (fixed palette P3): the rapid lines only — their
    *  limit overlay stays with the toolpath layer. */
@@ -138,7 +148,7 @@ export interface ToolpathController {
    *  Toolpath row = feed, the Rapids row = rapid); its limit overlay and a
    *  finding's section on it follow it. */
   setOnTop(stream: "feed" | "rapid", on: boolean): void;
-  /** The toolpath box, its overflow edges and size labels over the machine. */
+  /** The toolpath box and its overflow edges over the machine. */
   setBoxOnTop(on: boolean): void;
   /** Test seam: rebuild the last applied program in the given line mode —
    *  never both held, so each mode's memory is its own (fatPaths.test). */
@@ -338,7 +348,7 @@ export function createToolpathController(deps: ToolpathDeps): ToolpathController
 
   let toolpathBoundsBox: BoxEdges | null = null;
   let toolpathBoxTicks: BoxTicks | null = null;   // a child of the box: built, drawn and disposed with it
-  let toolpathBoundsLabels: THREE.Group | null = null;
+  let _boundsText: string | null = null;
   let toolpathOverflowEdges: THREE.Object3D | null = null;
 
   let toolpathVisible = true;
@@ -820,7 +830,7 @@ export function createToolpathController(deps: ToolpathDeps): ToolpathController
     _chunksVisible = _overlayChunks = _frameMixed = 0;
   }
 
-  /** Detach + free the bounds box, its labels, and the overflow edges.
+  /** Detach + free the bounds box and the overflow edges.
    *  Removes from the object's ACTUAL parent (may be an older workRotGroup). */
   function teardownBounds() {
     if (toolpathBoundsBox) {
@@ -829,17 +839,7 @@ export function createToolpathController(deps: ToolpathDeps): ToolpathController
       toolpathBoundsBox = null;
       toolpathBoxTicks = null;
     }
-    if (toolpathBoundsLabels) {
-      toolpathBoundsLabels.traverse((c: any) => {
-        if (c.dispose) {
-          c.dispose();
-          const i = deps.billboardLabels.indexOf(c);
-          if (i >= 0) deps.billboardLabels.splice(i, 1);
-        }
-      });
-      toolpathBoundsLabels.parent?.remove(toolpathBoundsLabels);
-      toolpathBoundsLabels = null;
-    }
+    _boundsText = null;
     if (toolpathOverflowEdges) {
       toolpathOverflowEdges.parent?.remove(toolpathOverflowEdges);
       deps.disposeObject(toolpathOverflowEdges);
@@ -850,7 +850,7 @@ export function createToolpathController(deps: ToolpathDeps): ToolpathController
   /** The box's on-top state onto what is built now (the box is rebuilt per
    *  program; viewer/onTop.ts keeps each object's built values). */
   function _applyBoxOnTop() {
-    for (const o of [toolpathBoundsBox, toolpathOverflowEdges, toolpathBoundsLabels]) applyOnTop(o, boxOnTop, ON_TOP_ORDER.box);
+    for (const o of [toolpathBoundsBox, toolpathOverflowEdges]) applyOnTop(o, boxOnTop, ON_TOP_ORDER.box);
   }
 
   function rebuildToolpathBounds(ctx: ToolpathCtx) {
@@ -895,23 +895,7 @@ export function createToolpathController(deps: ToolpathDeps): ToolpathController
       workRotGroup.add(toolpathOverflowEdges);
     }
 
-    toolpathBoundsLabels = new THREE.Group();
-    const fs = Math.max(sx, sy, sz) * 0.05;
-    const unit = ctx.units === "in" || ctx.units === "inch" ? "in" : "mm";
-    const ox = toolpathBBox.min[0], oy = toolpathBBox.min[1], oz = toolpathBBox.min[2];
-    const axes: [string, number, THREE.Vector3, string][] = [
-      ["X", sx, new THREE.Vector3(ox + sx / 2, oy, oz), deps.axisCss.x],
-      ["Y", sy, new THREE.Vector3(ox, oy + sy / 2, oz), deps.axisCss.y],
-      ["Z", sz, new THREE.Vector3(ox, oy, oz + sz / 2), deps.axisCss.z],
-    ];
-    for (const [name, size, pos, c] of axes) {
-      const lbl = deps.makeLabel(`${name}: ${size.toFixed(0)} ${unit}`, c, fs);
-      lbl.position.copy(pos);
-      toolpathBoundsLabels.add(lbl);
-      deps.billboardLabels.push(lbl);
-    }
-    toolpathBoundsLabels.visible = toolpathBoundsVisible;
-    workRotGroup.add(toolpathBoundsLabels);
+    _boundsText = boundsSizeText([sx, sy, sz], ctx.units);
     _applyBoxOnTop();
   }
 
@@ -1231,6 +1215,8 @@ export function createToolpathController(deps: ToolpathDeps): ToolpathController
       return toolpathBoxTicks.worldSegments();
     },
 
+    boundsText() { return toolpathBoundsBox ? _boundsText : null; },
+
     boxLabelAnchor(out) {
       const box = toolpathBoundsBox;
       if (!box || !box.visible) return null;
@@ -1329,7 +1315,6 @@ export function createToolpathController(deps: ToolpathDeps): ToolpathController
     setBoundsVisible(on) {
       toolpathBoundsVisible = on;
       if (toolpathBoundsBox) toolpathBoundsBox.visible = on;
-      if (toolpathBoundsLabels) toolpathBoundsLabels.visible = on;
       if (toolpathOverflowEdges) toolpathOverflowEdges.visible = on;
     },
 
@@ -1410,7 +1395,7 @@ export function createToolpathController(deps: ToolpathDeps): ToolpathController
       _chunksVisible = _overlayChunks = _frameMixed = 0;
       toolpathBoundsBox = toolpathOverflowEdges = null;
       toolpathBoxTicks = null;
-      toolpathBoundsLabels = null;
+      _boundsText = null;
       toolpathBBox = null;
       motionBBox = null;
       deps.overflow.value = false;

@@ -104,6 +104,7 @@ READ_SITES: dict[str, tuple[Read, ...]] = {
              ("scripts/test_fixtures/start_dep_payloads/**",)),),
     _E + "simulation-off.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
     _E + "toolsetter.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 4, _MODEL5)),
+    _E + "labels.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
     _E + "sim-panel.viewer.spec.ts": (
         Read("readFileSync(new URL(`../../scripts/test_fixtures/limit_origin_payloads/", 1,
              ("scripts/test_fixtures/limit_origin_payloads/**",)),),
@@ -176,7 +177,7 @@ UI_SWEEP = ("layout", "layout-audit", "contrast", "visual", "dialogs", "help-ico
 VIEWER = ("bake-hold.viewer", "checks-through.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer",
           "rapids.viewer", "reach.viewer", "scenes.viewer", "scrub-start.viewer", "sim-panel.viewer",
           "start-believed.viewer", "program-header.viewer", "idle-load.viewer",
-          "tool-shape-sim.viewer", "toolsetter.viewer", "viewcube.viewer", "viewer", "frames")
+          "tool-shape-sim.viewer", "toolsetter.viewer", "labels.viewer", "viewcube.viewer", "viewer", "frames")
 PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
            "keyboard-guards", "feedback-channels", "disarmed", "tabs", "select-writes",
            "sim-panel.viewer", "scrub-start.viewer", "strip-actions", "program-identity", "start-ask",

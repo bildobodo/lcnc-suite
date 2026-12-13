@@ -319,3 +319,47 @@ Die Belegstellen zu LP-F01 sind nachgesehen: `LineMaterial` ohne `transparent` i
 - Die Rang-Sätze in `onTop.ts` und `ui-patterns.md` werden nach LP-F01 berichtigt: Labels zeichnen in
   der transparenten Liste, also nach jeder Linie.
 - `rules.py` bekommt den Eintrag der neuen Viewer-Spec.
+
+## Claude · Bau v1 · 13. Dezember 2026
+
+Gebaut nach Plan v1.1 auf `feat/plate-labels` (Basis `bb6259ae`).
+
+**Code.**
+- `viewer/labelPlate.ts` (neu): `LABEL_PLATE` (18 px hoch, 4 px Seitenraum, Schild 0,05 unter seinem
+  Text), `plateRect`, `plateGeometry`, `makeSceneLabel`, `styleSceneLabel`, `fitPlate`,
+  `disposeSceneLabel` und die Leser `labelPlateOf`, `labelKindOf`, `labelBlock`, `labelWidthPx`.
+- `viewer/pointMarker.ts`: `LABEL_LIFT_PX`; Zeilen 21 px, Halten 19 px; `axesLabelLift` (das Maximum
+  der drei Spitzen über dem Ursprung, mindestens 0).
+- `viewer/toolpathController.ts`: Die Kanten-Labels fallen; `boundsText()` und das reine
+  `boundsSizeText` (mm ganz, Zoll zwei Stellen, `fmtUnit`).
+- `ThreeViewer.vue`:
+  - `mkSceneLabel` für jedes Label; `_labelStyle()` liest `--fg`, `--fg-muted`, `--panel`,
+    `--overlay-alpha`, `--radius-sm`.
+  - `_placeLabels` im Frame: acht feste Plätze (`LABEL_SLOTS` nach `LABEL_RANK`), dann posiert jede
+    Art in ihrer Zeile. Typ-Labels 6 px rechts oben der Ecke; Achsen-Labels über dem Ursprung,
+    `axesLabelLift` + 6 px; Pins wie bisher.
+  - Der Programm-Text bekommt die Maße: „Program bounds · W × D × H mm“, Vergleich je Frame, Sync
+    nur bei Änderung.
+  - `updateTwpPlane` setzt nur noch den Text (L6).
+  - Diag: `getLabels` in neuer Form; `getLabelBoxes()` liest die gezeichneten Rechtecke und je
+    Achsen-Label den Bildschirmpunkt seines Ursprungs; `getBoxTypeLabels` nennt den Text;
+    `_probeFrame` nimmt die drei Achsen-Labels auf.
+- `style.css`: `--overlay-alpha: 92%`; `.overlay-card` mischt damit.
+- `onTop.ts`: nur der Kommentar zum Rang (LP-F01).
+
+**Abweichungen vom Plan.**
+- `t.depthWrite = false` fällt ersatzlos. Ein Troika-`Text` ist ein Mesh; sein Material entsteht in
+  Troika. Die Zeile setzte schon in den alten Labels nichts. Die Glyphen schreiben Tiefe wie bisher;
+  das Schild schreibt keine und zeichnet vorher.
+- Die neue Viewer-Spec heißt `labels.viewer.spec.ts` und nutzt das XYZAC-Modell, Maschine aus. Ein
+  Programm von G54 nach +X +Y legt die Ecke des Programm-Labels auf den Nullpunkt. Bei C = 180° von
+  oben stehen beide Labels damit auf einem Fleck.
+- Das Programm-Label wird in der Spec über `getBoxTypeLabels().program.text` geprüft und die
+  Abwesenheit der Kanten-Labels so: jeder Troika-Text der Szene ist ein Szenen-Label
+  (`getLabels().total === labels.length`).
+- Die Pixelprobe liegt am G30-Schild in hell und dunkel. Gemessen wird im Seitenraum des Schilds
+  (x0 + 2) gegen den Grund links und rechts daneben, der gleich sein muss.
+
+**Wächter.** Unit `labelPlate.test.ts`, `toolsetterMarker.test.ts`, `toolpathController.test.ts`;
+Browser `labels.viewer.spec`, `toolsetter.viewer.spec`, `scenes.viewer.spec`, `contrast.spec`. Die
+Läufe und Rot-Belege folgen unten.

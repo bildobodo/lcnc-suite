@@ -132,6 +132,10 @@
   --opacity-disabled: 0.4;
   --opacity-muted: 0.6;     /* decoration only (ticks, strokes) — muted TEXT is --fg-muted */
   --opacity-secondary: 0.8; /* decoration and icon hover — never text */
+  /* The overlay chrome's panel share (.overlay-card, the 3D labels' plates —
+     viewer/labelPlate.ts reads it): the scene shows through, the text keeps
+     4.5 : 1 over dark geometry (contrast.spec). */
+  --overlay-alpha: 92%;
 
   /* Text roles (design wave D8, UI-K08/K09, UI-D07): the colour a TEXT
      takes in a secondary or a state role, and the syntax palette — each a
@@ -2284,7 +2288,7 @@ label:has(input:disabled, select:disabled) {
 .overlay-card {
   /* 92 %: the scene shows through, and the card's text keeps 4.5 : 1 with
      foreground-dark geometry behind it (contrast.spec composites both). */
-  background: color-mix(in oklab, var(--panel) 92%, transparent);
+  background: color-mix(in oklab, var(--panel) var(--overlay-alpha), transparent);
   /* The edge holds 3 : 1 against the scene behind the card (viewer contrast
      plan, V5, the operator's "outline"): a light card on the lit table or
      the white background had a 1.4 : 1 rim and blurred into the model. */

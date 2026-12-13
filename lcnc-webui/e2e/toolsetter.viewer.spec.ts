@@ -426,20 +426,24 @@ test("the three pins are cyan over their dark carrier in every theme, after a sw
   }
 });
 
-// The pins' labels are the viewer's text on a soft halo of its background
-// (operator 2026-12-06: "tool change" / "tool setter" bold on a Retina Mac —
-// light text on a 12 % dark rim reads heavy at device-pixel ratio 2). In every theme, and a Custom bounds
-// colour (the machine's stored white, 2026-11-21) never moves them.
-test("the pins' labels are the viewer's text on a soft halo of its background in every theme", async ({ page, context }) => {
+// Every 3D label is the viewer's text on a PLATE of the overlay card
+// (operator 2026-12-13: a halo or a 1 px rim read as an outline font on the
+// grey model; the plate reads the same on the model, the path and the
+// background). In every theme, and a Custom bounds colour (the machine's
+// stored white, 2026-11-21) never moves them.
+test("the 3D labels are the viewer's text on a plate of the overlay card in every theme", async ({ page, context }) => {
   test.setTimeout(90_000);
   await xyzacScene(page, context, () => ({ ok: true, values: { X: -100, Y: 50, Z: -20, A: 0, C: 0 }, mtime_ms: 1, units: "mm" }));
   const labels = () => page.evaluate(() => {
     const css = getComputedStyle(document.documentElement);
     const hex = (v: string) => { const c = document.createElement("canvas").getContext("2d")!; c.fillStyle = v.trim(); return c.fillStyle.toLowerCase(); };
-    const want = { color: hex(css.getPropertyValue("--fg")), outline: hex(css.getPropertyValue("--bg")) };
-    const got = (window.__viewerDiag?.getLabels?.().markers ?? []).filter(m => m.text === "tool setter" || m.text === "tool change (G30)")
-      .map(m => ({ text: m.text, color: m.color.toLowerCase(), outline: m.outline.toLowerCase(), width: m.width, blur: m.blur }));
-    return { want, got };
+    const alpha = parseFloat(css.getPropertyValue("--overlay-alpha")) / 100;
+    const want = { color: hex(css.getPropertyValue("--fg")), muted: hex(css.getPropertyValue("--fg-muted")),
+      plate: hex(css.getPropertyValue("--panel")), alpha };
+    const l = window.__viewerDiag?.getLabels?.();
+    const got = (l?.labels ?? []).map(m => ({ text: m.text, kind: m.kind, color: m.color.toLowerCase(), outline: m.outline,
+      plate: m.plate?.toLowerCase() ?? null, alpha: m.alpha, plateShown: m.plateShown }));
+    return { want, got, total: l?.total ?? 0 };
   });
   const show = async (theme: string, viewer: object = {}) => {
     await ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: SET_UP, display: { theme },
@@ -448,10 +452,13 @@ test("the pins' labels are the viewer's text on a soft halo of its background in
   };
   const expectFollows = async (where: string) => {
     await expect.poll(async () => {
-      const { want, got } = await labels();
-      const bad = got.filter(m => m.color !== want.color || m.outline !== want.outline || m.width !== "16%" || m.blur !== "12%");
-      return got.length === 2 && bad.length === 0 ? "follows" : JSON.stringify({ want, got });
-    }, { message: `${where}: the labels are --fg on a soft --bg halo` }).toBe("follows");
+      const { want, got, total } = await labels();
+      const bad = got.filter(m => m.color !== (m.kind === "programZeroGhost" ? want.muted : want.color) || m.outline !== 0
+        || m.plate !== want.plate || Math.abs((m.alpha ?? -1) - want.alpha) > 1e-6);
+      const pins = got.filter(m => (m.text === "tool setter" || m.text === "tool change (G30)") && m.plateShown);
+      return total === got.length && pins.length === 2 && bad.length === 0 && want.alpha > 0.5 && want.alpha <= 1
+        ? "follows" : JSON.stringify({ want, got, total });
+    }, { message: `${where}: every label is --fg on a --panel plate at --overlay-alpha, no outline` }).toBe("follows");
   };
   for (const theme of ["light", "dark", "hc-light", "hc-dark"]) {
     await show(theme);
@@ -519,7 +526,7 @@ test("labels over each other never flicker: the control point parked on G30 — 
 // Codex R594 MT-I97: the rows are placed against the labels as DRAWN — a
 // control point 15 px below G30 (with the history of a coincidence) and a
 // third label 17 px above a lifted one each stood 1 px from another text.
-// Every two shown labels side by side keep the text's height (13 px) apart.
+// Every two shown labels side by side keep a plate's height (18 px) apart.
 for (const third of [false, true]) {
   test(`labels stay readable: ${third ? "a third label beside a lifted one" : "a pin moved just below another"} (Codex R594 MT-I97)`, async ({ page, context }) => {
     test.setTimeout(90_000);
@@ -551,7 +558,7 @@ for (const third of [false, true]) {
     for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
       const [na, a] = shown[i]!, [nb, b] = shown[j]!;
       const gap = Math.abs(a!.labelScreen!.y - b!.labelScreen!.y);
-      expect(gap, `${na}–${nb}: the drawn labels keep the 13 px text apart: ${JSON.stringify(d)}`).toBeGreaterThanOrEqual(LABEL_HOLD_PX - 0.5);
+      expect(gap, `${na}–${nb}: the drawn labels keep a plate's height apart: ${JSON.stringify(d)}`).toBeGreaterThanOrEqual(LABEL_HOLD_PX - 0.5);
     }
   });
 }

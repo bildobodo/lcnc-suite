@@ -7,18 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { ref, type Ref } from "vue";
 import { disposeObject } from "./disposal";
-import { createToolpathController, LIMIT_OVERLAY_RENDER_ORDER, type ToolpathCtx, type ToolpathController } from "./toolpathController";
+import { boundsSizeText, createToolpathController, LIMIT_OVERLAY_RENDER_ORDER, type ToolpathCtx, type ToolpathController } from "./toolpathController";
 import { BACKPLOT_RENDER_ORDER } from "./backplotController";
 import { TOOLPATH_BOX_PX } from "./boxLines";
 import type { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-
-// Fake troika label: an Object3D (addable, has .position) with a dispose spy.
-function fakeLabel() {
-  const o = new THREE.Object3D() as THREE.Object3D & { dispose: () => void };
-  o.dispose = vi.fn();
-  return o;
-}
 
 // The resolved palette the host hands over (viewer/viewerPalette.ts).
 const PALETTE = { feed: "#22b8cf", rapid: "#f5a623", toolpathBounds: "#15181c", boundsAlt: "#f0f2f4", limit: "#ffcc00" };
@@ -27,13 +20,10 @@ function makeDeps(overflow: Ref<boolean>) {
     requestRender: vi.fn(),
     boundsClipPlanes: [] as THREE.Plane[],       // empty → no overflow overlay lines
     insideBoundsClipPlanes: [] as THREE.Plane[],
-    billboardLabels: [] as any[],
-    makeLabel: vi.fn(() => fakeLabel()),
     disposeObject,
     colors: () => PALETTE,
     sceneBackground: () => new THREE.Color(SCENE_BG),
     sceneForeground: () => new THREE.Color(SCENE_FG),
-    axisCss: { x: "#f00", y: "#0f0", z: "#00f" },
     overflow,
     // The selection semantics below (chunks, levels, overlays, reveal) are
     // written against the GL lines' index ranges; the fat lines draw the SAME
@@ -86,21 +76,21 @@ let c: ToolpathController;
 beforeEach(() => {
   overflow = ref(false);
   deps = makeDeps(overflow);
-  // deps uses fake troika labels (Object3D + dispose) rather than real Text,
-  // which need a font loader — cast at this test-only boundary.
+  // The test-only deps object — cast at this boundary.
   c = createToolpathController(deps as any);
 });
 
 describe("toolpathController.apply", () => {
-  it("builds feed/rapid lines + bounds box + labels under workRotGroup", () => {
+  it("builds feed/rapid lines + bounds box under workRotGroup; the size is the type label's text", () => {
     const ctx = makeCtx();
     c.apply(ctx, GCODE);
     expect(c.feedSegs).toBe(3);
     expect(c.rapidSegs).toBe(2);
     expect(feedLineOf(ctx.workRotGroup)).toBeTruthy();
-    // 3 axis labels created + registered for billboarding.
-    expect(deps.makeLabel).toHaveBeenCalledTimes(3);
-    expect(deps.billboardLabels).toHaveLength(3);
+    // No edge labels any more (plate labels 2026-12-13): the box's size is
+    // ONE text the host folds into "Program bounds · …".
+    expect(ctx.workRotGroup.children.some(o => (o as any).isText)).toBe(false);
+    expect(c.boundsText()).toBe("10 × 10 × 0 mm");
     expect(deps.requestRender).toHaveBeenCalled();
   });
 
@@ -116,13 +106,21 @@ describe("toolpathController.apply", () => {
     expect(matSpy).toHaveBeenCalledOnce(); // ad-hoc feed material freed
   });
 
-  it("labels are disposed + unregistered on rebuild (billboard registry does not grow)", () => {
+  it("the size text follows the rebuild and the box's life", () => {
     const ctx = makeCtx();
     c.apply(ctx, GCODE);
-    const firstLabels = [...deps.billboardLabels];
-    c.apply(ctx, GCODE);
-    for (const lbl of firstLabels) expect((lbl as any).dispose).toHaveBeenCalled();
-    expect(deps.billboardLabels).toHaveLength(3);   // 3 freed, 3 added — not 6
+    expect(c.boundsText()).toBe("10 × 10 × 0 mm");
+    c.apply(ctx, { ...GCODE, bounds: { min: [0, 0, -3], max: [25, 10, 0] } });
+    expect(c.boundsText()).toBe("25 × 10 × 3 mm");
+    c.dispose();
+    expect(c.boundsText()).toBeNull();
+  });
+
+  it("boundsSizeText: whole millimetres, inches to two places", () => {
+    expect(boundsSizeText([120.4, 80, 29.6], "mm")).toBe("120 × 80 × 30 mm");
+    expect(boundsSizeText([4.726, 3.1, 0.5], "in")).toBe("4.73 × 3.10 × 0.50 in");
+    expect(boundsSizeText([1, 2, 3], "inch")).toBe("1.00 × 2.00 × 3.00 in");
+    expect(boundsSizeText([1, 2, 3], undefined)).toBe("1 × 2 × 3 mm");
   });
 
   it("no-op before scene/workOrigin exist", () => {
@@ -302,10 +300,8 @@ describe("overflow / visibility / colours", () => {
       bounds: undefined,
       rapidPos: new Float32Array([0, 0, 5, 50, 0, 5]),
     });
-    // Labels render the cut box sizes: X spans rapids (50), Z ignores rapid Z (0).
-    const texts = (deps.makeLabel as any).mock.calls.map((args: any[]) => args[0]);
-    expect(texts).toContain("X: 50 mm");
-    expect(texts).toContain("Z: 0 mm");
+    // The size text is the cut box: X spans rapids (50), Z ignores rapid Z (0).
+    expect(c.boundsText()).toBe("50 × 10 × 0 mm");
   });
 
   it("setVisible / setBoundsVisible toggle the live objects", () => {
@@ -339,7 +335,7 @@ describe("overflow / visibility / colours", () => {
     expect(byRole("limit").every(m => m.color.getHexString() === "a16207")).toBe(true);
   });
 
-  it("dispose frees the toolpath and unregisters labels", () => {
+  it("dispose frees the toolpath and its size text", () => {
     const ctx = makeCtx();
     c.apply(ctx, GCODE);
     const feed = feedLineOf(ctx.workRotGroup);
@@ -351,7 +347,7 @@ describe("overflow / visibility / colours", () => {
     c.dispose();
     expect(geomSpy).toHaveBeenCalled();
     expect(boundsGeomSpy).toHaveBeenCalled();
-    expect(deps.billboardLabels).toHaveLength(0);
+    expect(c.boundsText()).toBeNull();
     expect(c.feedSegs).toBe(0);
   });
 

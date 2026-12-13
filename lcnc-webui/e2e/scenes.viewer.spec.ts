@@ -880,6 +880,12 @@ test("the toolpath box's end marks stand off the background and the model in fou
   await page.waitForTimeout(300);
   const labels = (await page.evaluate(() => window.__viewerDiag!.getBoxTypeLabels!()))!;
   expect(labels.machine?.visible && labels.program?.visible, "both type labels show").toBe(true);
+  // the program's size is its type label's text (plate labels 2026-12-13):
+  // no edge labels — every text in the scene is a plated scene label
+  expect(labels.machine!.text).toBe("Machine bounds");
+  expect(labels.program!.text).toMatch(/^Program bounds · \d+ × \d+ × \d+ mm$/);
+  const all = (await page.evaluate(() => window.__viewerDiag!.getLabels!()))!;
+  expect(all.labels.length, `every troika text is a scene label: ${JSON.stringify(all.labels.map(l => l.text))}`).toBe(all.total);
   expect([labels.machine?.onTop, labels.program?.onTop], "neither box on top: neither label").toEqual([false, false]);
   const apart = Math.hypot(labels.machine!.screen.x - labels.program!.screen.x, labels.machine!.screen.y - labels.program!.screen.y);
   expect(apart, "the labels stand apart where the boxes coincide").toBeGreaterThan(80);

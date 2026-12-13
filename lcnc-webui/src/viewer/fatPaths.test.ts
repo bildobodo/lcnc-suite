@@ -81,10 +81,9 @@ function controller(mode: PathLineMode) {
   } as unknown as ToolpathCtx & { workRotGroup: THREE.Group };
   const c = createToolpathController({
     requestRender: vi.fn(), boundsClipPlanes: [new THREE.Plane(new THREE.Vector3(1, 0, 0), -150)], insideBoundsClipPlanes: [],
-    billboardLabels: [], makeLabel: vi.fn(() => { const o = new THREE.Object3D() as any; o.dispose = vi.fn(); return o; }),
     disposeObject, colors: () => ({ feed: "#00a83c", rapid: "#3d8bff", toolpathBounds: "#15181c", boundsAlt: "#f0f2f4", limit: "#e66b00" }),
     sceneBackground: () => new THREE.Color("#ffffff"), sceneForeground: () => new THREE.Color("#000000"),
-    axisCss: { x: "#f00", y: "#0f0", z: "#00f" }, overflow: ref(false), chunkCells: 8, lineMode: mode,
+    overflow: ref(false), chunkCells: 8, lineMode: mode,
   });
   return { c, ctx };
 }

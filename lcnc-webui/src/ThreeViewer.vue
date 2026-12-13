@@ -11,7 +11,7 @@ import { makeBoxEdges, makeGeoTwoTone, GeoDashState, patternDiag, worldPerPixel,
 import { buildChains } from "./viewer/geoDash";
 import { drawableToolGeometries, type ToolMeta } from "./toolGeometry";
 import { toolUnitsPerMillimeter } from "./toolUnits";
-import { AXIS_HEX, AXIS_CSS } from "./axisColors";
+import { AXIS_HEX } from "./axisColors";
 import {
   failedParts, loadMachineAssets, getCachedGeometry, getCollisionGeometry, getToolMeta, setToolMeta, machineReady,
 } from "./viewer/machineAssetCache";
@@ -25,12 +25,13 @@ import { pipVisible, storeCard } from "./cameraCard";
 import { useProgramMarks, useRunDisplay } from "./viewer/runDisplay";
 import { simShown } from "./simShown";
 import { featureShown } from "./features";
-import { applyOnTop, labelOrder, ON_TOP_ORDER, type LabelKind } from "./viewer/onTop";
+import { applyOnTop, LABEL_RANK, ON_TOP_ORDER, type LabelKind } from "./viewer/onTop";
 import { layerAvailable, machineCapsOf } from "./viewerLayerGroups";
 import { confirmedToolsetter } from "./toolsetterVars";
 import { toolChangePlacement, toolsetterPlacement } from "./viewer/toolsetterMarker";
 import { toolOffsetState } from "./viewer/toolOffsetState";
-import { buildPointMarker, labelRows, posePointMarker, POINT_MARKER, type LabelBox, type PointMarker } from "./viewer/pointMarker";
+import { axesLabelLift, buildPointMarker, LABEL_LIFT_PX, LABEL_ROW_PX, labelRows, posePointMarker, POINT_MARKER, type LabelBox, type PointMarker } from "./viewer/pointMarker";
+import { disposeSceneLabel, LABEL_PLATE, labelBlock, labelKindOf, labelPlateOf, labelWidthPx, makeSceneLabel, plateRect, styleSceneLabel, type LabelStyle } from "./viewer/labelPlate";
 import { fetchG30, type G30Response } from "./lcncApi";
 import { g30Confirmed } from "./g30Shared";
 import { INTERP_IDLE, TASK_MODE_AUTO } from "./lcnc";
@@ -678,29 +679,31 @@ watch(g30Confirmed, c => {
   _g30 = { ok: true, values: { ...c.values } };
   applyToolChangeMarker();
 });
-/** A marker's label (tool setter, G30, control point, the bounds' type
- *  labels): the viewer's text colour (`--fg`) on a thin halo of its
- *  background (`--bg`) — the pair the ground grid and the machine edges
- *  take, never the bounds' two tones, which a Custom colour moves. Light
- *  text on a 12 % dark rim read heavy on a Retina Mac (operator
- *  2026-12-06; the same look on the machine's Full HD read fine). The halo
- *  is SOFT (screenshots at ratio 1 and 2, light / HC light / dark): over the
- *  background it vanishes and the text stays thin; over the grey model it
- *  carries the text — a 1 px hard halo read noisy there at ratio 1. */
-const MARKER_LABEL_HALO = "16%";            // of the 13 px label: ~2 CSS px …
-const MARKER_LABEL_HALO_BLUR = "12%";       // … softened: a glow over the model, nothing over the background
-function styleMarkerLabel(t: Text) {
-  t.color = "#" + sceneForegroundFromTheme().getHexString();
-  t.outlineColor = "#" + sceneBgFromTheme().getHexString();
-  t.outlineWidth = MARKER_LABEL_HALO;
-  t.outlineBlur = MARKER_LABEL_HALO_BLUR;
+/** Every 3D label (operator 2026-12-13, viewer/labelPlate.ts): 13 CSS px
+ *  of the viewer's text on a plate of the overlay card's chrome — the HUD
+ *  card's pair (`--fg` / `--fg-muted` on `--panel` at `--overlay-alpha`),
+ *  read here like the ground grid reads `--fg`: chrome, not a palette role
+ *  a Custom colour moves. Re-read on every theme and palette change. */
+function _labelStyle(): LabelStyle {
+  const css = getComputedStyle(document.documentElement);
+  const alpha = parseFloat(css.getPropertyValue("--overlay-alpha")) / 100;
+  const radius = parseFloat(css.getPropertyValue("--radius-sm"));
+  return {
+    text: "#" + sceneForegroundFromTheme().getHexString(),
+    muted: "#" + cssColor("--fg-muted", "#8b949e").getHexString(),
+    plate: "#" + cssColor("--panel", "#121821").getHexString(),
+    alpha: Number.isFinite(alpha) ? alpha : 0.92,
+    radius: Number.isFinite(radius) ? radius : 3,
+  };
 }
-function mkMarkerLabel(text: string, kind: LabelKind): Text {
-  const t = mkTextLabel(text, "#" + sceneForegroundFromTheme().getHexString(), POINT_MARKER.labelPx);
-  styleMarkerLabel(t);
-  t.renderOrder = labelOrder(kind);   // a fixed place, never by depth (viewer/onTop.ts)
-  t.userData.markerLabel = true;
+/** A 3D label, registered for the billboard turn, the per-frame px pose and
+ *  the theme. A label lays out in troika's worker AFTER the frame that added
+ *  it, and the viewer renders on demand: every layout requests a render. */
+function mkSceneLabel(text: string, kind: LabelKind, muted = false): Text {
+  const t = makeSceneLabel({ text, kind, muted, font: LABEL_FONT_URL, fontSize: POINT_MARKER.labelPx,
+    style: _labelStyle(), onLaidOut: requestRender });
   _billboardLabels.push(t);
+  t.sync(requestRender);
   return t;
 }
 // The bounds' TYPE labels (package 4, plan Fassung 2 A'' — label variant
@@ -720,40 +723,150 @@ const _machineCorner = new THREE.Vector3(), _programCorner = new THREE.Vector3()
 function _mkTypeLabel(text: string, name: string, kind: LabelKind): THREE.Group {
   const g = new THREE.Group();
   g.name = name;
-  const t = mkMarkerLabel(text, kind);
-  t.anchorX = "left";
-  t.anchorY = "bottom";
-  g.add(t);
+  g.add(mkSceneLabel(text, kind));
   g.visible = false;   // drawn on top or not by its box's layer (applyAllOnTop after the build)
   return g;
 }
-/** Stand a type label at `at` (world), CSS-px sized, 6 px up-right on screen. */
-function _poseTypeLabel(g: THREE.Group | null, at: THREE.Vector3 | null, hPx: number) {
+/** A type label's plate stands this far right of and above its corner (CSS px). */
+const TYPE_LABEL_GAP_PX = 6;
+/** Stand a type label at `at` (world), CSS-px sized, its plate 6 px up-right
+ *  of the corner on screen, `row` rows higher (labelRows). */
+function _poseTypeLabel(g: THREE.Group | null, at: THREE.Vector3 | null, hPx: number, row: number) {
   if (!g || !camera) return;
   g.visible = !!at && _boxTypeLabelsOn;
   if (!at || !g.visible) return;
   g.position.copy(at);
   g.scale.setScalar(worldPerPixel(camera, g, hPx));
   // the camera's own right and up: the diagnostics pose outside the frame loop too
-  _typeUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-  _typeOff.set(1, 0, 0).applyQuaternion(camera.quaternion).add(_typeUp).multiplyScalar(6);
-  g.children[0]!.position.copy(_typeOff);
+  const t = g.children[0] as Text;
+  _typeUp.set(0, 1, 0).applyQuaternion(camera.quaternion)
+    .multiplyScalar(TYPE_LABEL_GAP_PX + LABEL_PLATE.heightPx / 2 + row * LABEL_ROW_PX);
+  _typeOff.set(1, 0, 0).applyQuaternion(camera.quaternion)
+    .multiplyScalar(TYPE_LABEL_GAP_PX + labelWidthPx(t) / 2).add(_typeUp);
+  t.position.copy(_typeOff);
+}
+/** A type label's plate centre where row 0 puts it (CSS px), null while hidden. */
+function _typeLabelBox(g: THREE.Group | null, at: THREE.Vector3 | null, el: HTMLCanvasElement): LabelBox | null {
+  if (!g || !at || !_boxTypeLabelsOn || !camera) return null;
+  _pinPos.copy(at).project(camera);
+  if (_pinPos.z > 1) return null;
+  const w = labelWidthPx(g.children[0] as Text);
+  return { x: (_pinPos.x + 1) / 2 * el.clientWidth + TYPE_LABEL_GAP_PX + w / 2,
+           y: (1 - _pinPos.y) / 2 * el.clientHeight - TYPE_LABEL_GAP_PX - LABEL_PLATE.heightPx / 2, w };
+}
+
+/** An axes label — "G54", the program-zero ghost, the work plane — stands
+ *  over its triad (operator 2026-12-13: on its own origin in the top view):
+ *  over the origin's x, as high as the highest arrow tip and 6 px more
+ *  (axesLabelLift — a maximum, continuous), 13 CSS px at every zoom. */
+interface AxesLabel { label: Text; frame: THREE.Object3D; len: number }
+let _workZeroAxes: AxesLabel | null = null;
+let _ghostAxesLabel: AxesLabel | null = null;
+let _planeAxesLabel: AxesLabel | null = null;
+const AXES_LABEL_GAP_PX = 6;
+const _axO = new THREE.Vector3(), _axT = new THREE.Vector3(), _axW = new THREE.Vector3(), _axS = new THREE.Vector3();
+const _axTips: number[] = [0, 0, 0];
+/** The triad's origin on screen (CSS px) and the label's lift over it; null
+ *  while hidden, empty or behind the eye. */
+function _axesLabelScreen(a: AxesLabel | null, el: HTMLCanvasElement): { x: number; y: number; lift: number } | null {
+  if (!a || !camera || String(a.label.text ?? "") === "") return null;
+  let top: THREE.Object3D = a.label;
+  for (let p: THREE.Object3D | null = a.label; p; p = p.parent) { if (!p.visible) return null; top = p; }
+  if (top !== scene) return null;   // a group of a cleared scene
+  a.frame.updateWorldMatrix(true, false);
+  const w = el.clientWidth, h = el.clientHeight;
+  _axO.set(0, 0, 0).applyMatrix4(a.frame.matrixWorld).project(camera);
+  if (_axO.z > 1) return null;
+  const oy = (1 - _axO.y) / 2 * h;
+  for (let i = 0; i < 3; i++) {
+    _axT.set(i === 0 ? a.len : 0, i === 1 ? a.len : 0, i === 2 ? a.len : 0).applyMatrix4(a.frame.matrixWorld).project(camera);
+    _axTips[i] = (1 - _axT.y) / 2 * h;
+  }
+  return { x: (_axO.x + 1) / 2 * w, y: oy, lift: axesLabelLift(oy, _axTips) };
+}
+function _axesLabelBox(a: AxesLabel | null, el: HTMLCanvasElement): LabelBox | null {
+  const s = _axesLabelScreen(a, el);
+  if (!s) return null;
+  return { x: s.x, y: s.y - s.lift - AXES_LABEL_GAP_PX - LABEL_PLATE.heightPx / 2, w: labelWidthPx(a!.label) };
+}
+function _poseAxesLabel(a: AxesLabel | null, el: HTMLCanvasElement, hPx: number, row: number) {
+  const s = _axesLabelScreen(a, el);
+  if (!s || !camera) return;
+  const { label, frame } = a!;
+  const wpp = worldPerPixel(camera, frame, hPx);
+  _axW.set(0, 0, 0).applyMatrix4(frame.matrixWorld)
+    .addScaledVector(_markerUp, (s.lift + AXES_LABEL_GAP_PX + LABEL_PLATE.heightPx / 2 + row * LABEL_ROW_PX) * wpp);
+  const parent = label.parent!;
+  parent.updateWorldMatrix(true, false);
+  label.position.copy(parent.worldToLocal(_axW));
+  parent.getWorldScale(_axS);
+  label.scale.setScalar(wpp / (_axS.x || 1));
 }
 const _billboardLabels: Text[] = [];
 const _bbQ = new THREE.Quaternion();  // reused for billboard parent compensation
 const _markerUp = new THREE.Vector3();   // the camera's up in world, per frame (posePointMarker)
-/** The pins' label rows last frame (labelRows' hysteresis and the diag). */
-let _labelRows: number[] = [0, 0, 0];
+/** Every label's FIXED slot in the placement, in draw rank (LABEL_RANK):
+ *  labelRows' hysteresis stays each label's own while others come and go. */
+const LABEL_SLOTS = (Object.keys(LABEL_RANK) as LabelKind[]).sort((a, b) => LABEL_RANK[a] - LABEL_RANK[b]);
+/** The labels' rows last frame (labelRows' hysteresis and the diag), per slot. */
+let _labelRows: number[] = LABEL_SLOTS.map(() => 0);
+const _labelRow = (k: LabelKind) => _labelRows[LABEL_SLOTS.indexOf(k)] ?? 0;
 const _pinPos = new THREE.Vector3();
-/** A shown pin's point on screen and its label's width, CSS px (null: not shown, behind the eye). */
+/** A shown pin's label centre where row 0 puts it and its plate's width, CSS px (null: not shown, behind the eye). */
 function _pinLabelBox(m: PointMarker | null, el: HTMLCanvasElement): LabelBox | null {
   if (!m || !camera) return null;
   for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) return null;
   m.getWorldPosition(_pinPos).project(camera);
   if (_pinPos.z > 1) return null;
   const label = m.children.find(c => c instanceof Text) as Text | undefined;
-  const bb = (label as unknown as { textRenderInfo?: { blockBounds: number[] } } | undefined)?.textRenderInfo?.blockBounds;
-  return { x: (_pinPos.x + 1) / 2 * el.clientWidth, y: (1 - _pinPos.y) / 2 * el.clientHeight, w: bb ? bb[2]! - bb[0]! : 0 };
+  return { x: (_pinPos.x + 1) / 2 * el.clientWidth, y: (1 - _pinPos.y) / 2 * el.clientHeight - LABEL_LIFT_PX, w: labelWidthPx(label) };
+}
+/** The machine box's type-label corner (its (max, max, max) one) while it shows. */
+function _machineTypeAnchor(): THREE.Vector3 | null {
+  if (!machineBoundsMesh?.geo) return null;
+  let shown = machineBoundsMesh.visible;
+  for (let p = machineBoundsMesh.parent; p && shown; p = p.parent) shown = p.visible;
+  if (!shown) return null;
+  const P = machineBoundsMesh.geo.positions;
+  let x = -Infinity, y = -Infinity, z = -Infinity;
+  for (let i = 0; i < P.length; i += 3) { x = Math.max(x, P[i]!); y = Math.max(y, P[i + 1]!); z = Math.max(z, P[i + 2]!); }
+  machineBoundsMesh.updateWorldMatrix(true, false);
+  return machineBoundsMesh.localToWorld(_machineCorner.set(x, y, z));
+}
+/** Place and pose every 3D label (the frame preparation, after the camera's
+ *  matrices): each label's centre where row 0 puts it, then the rows for
+ *  all of them (labelRows — no two plates overlap), then each label posed
+ *  in its row. `fresh` = false: a diagnostic outside the frame poses with
+ *  the last frame's rows and spends no hysteresis. */
+function _placeLabels(el: HTMLCanvasElement, fresh: boolean) {
+  if (!camera) return;
+  const hPx = el.clientHeight;
+  _markerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  const machineAt = _machineTypeAnchor();
+  const programAt = toolpath.boxLabelAnchor(_programCorner);
+  // the program's size in its type label (operator 2026-12-12, variant b)
+  const prog = _programTypeLabel?.children[0] as Text | undefined;
+  if (prog) {
+    const dims = toolpath.boundsText();
+    const want = dims ? `Program bounds · ${dims}` : "Program bounds";
+    if (prog.text !== want) { prog.text = want; prog.sync(requestRender); }
+  }
+  const pins: Partial<Record<LabelKind, PointMarker | null>> = {
+    toolsetter: toolsetterMarker, toolChange: toolChangeMarker, controlPoint: controlPointMarker };
+  const axes: Partial<Record<LabelKind, AxesLabel | null>> = {
+    programZeroGhost: _ghostAxesLabel, workZero: _workZeroAxes, workPlane: _planeAxesLabel };
+  if (fresh) {
+    _labelRows = labelRows(LABEL_SLOTS.map(k =>
+      k === "machineBounds" ? _typeLabelBox(_machineTypeLabel, machineAt, el)
+      : k === "programBounds" ? _typeLabelBox(_programTypeLabel, programAt, el)
+      : k in axes ? _axesLabelBox(axes[k] ?? null, el)
+      : _pinLabelBox(pins[k] ?? null, el)), _labelRows);
+  }
+  _poseTypeLabel(_machineTypeLabel, machineAt, hPx, _labelRow("machineBounds"));
+  _poseTypeLabel(_programTypeLabel, programAt, hPx, _labelRow("programBounds"));
+  for (const [k, a] of Object.entries(axes) as [LabelKind, AxesLabel | null][]) _poseAxesLabel(a, el, hPx, _labelRow(k));
+  for (const [k, m] of Object.entries(pins) as [LabelKind, PointMarker | null][])
+    if (m?.visible) posePointMarker(m, worldPerPixel(camera, m, hPx), _markerUp, _labelRow(k));
 }
 const boundsClipPlanes: THREE.Plane[] = [];
 const insideBoundsClipPlanes: THREE.Plane[] = [];
@@ -761,7 +874,7 @@ const _localBoundsPlanes: THREE.Plane[] = [];
 let machineMeshes: THREE.Mesh[] = [];
 
 // Toolpath preview controller. Stable deps (clip-plane arrays mutated in place,
-// the billboard registry, mkTextLabel, disposeObject, the live colour getter,
+// disposeObject, the live colour getter,
 // the HUD overflow ref) are bound once; apply() takes a fresh ToolpathCtx
 // with the reassigned scene-graph pointers (never cached). The overflow ref
 // is set from the per-line VALIDATOR at apply time — one source of truth
@@ -770,11 +883,8 @@ const toolpath = createToolpathController({
   requestRender,
   boundsClipPlanes,
   insideBoundsClipPlanes,
-  billboardLabels: _billboardLabels,
-  makeLabel: mkTextLabel,
   disposeObject,
   colors: () => palette,
-  axisCss: AXIS_CSS,
   overflow: toolpathOverflow,
   overflowCount: toolpathOverflowCount,
   // Stale-path opacity from the design token (never a bare number here).
@@ -856,26 +966,6 @@ let themeMedia: MediaQueryList | null = null;
 let _groupDirMap: Record<string, string | null> = {};  // group → direction (x/y/z/null)
 let _partGroupMap: Record<string, string | null> = {};  // partId → group
 
-function mkTextLabel(text: string, color: string, fontSize: number): Text {
-  const t = new Text();
-  t.font = LABEL_FONT_URL;
-  t.text = text;
-  t.fontSize = fontSize;
-  t.color = color;
-  t.anchorX = "center";
-  t.anchorY = "middle";
-  t.outlineWidth = "4%";
-  t.outlineColor = "#000000";
-  t.depthWrite = false;
-  // A label lays out in troika's worker AFTER the frame that added it, and
-  // the viewer renders on demand: without a render request when the sync
-  // completes, the glyphs appeared only with the next unrelated frame (a
-  // camera move) — found by the offline viewer spec's flake 2026-09-26.
-  // Every sync here passes it (the fixture label's text change too).
-  t.sync(requestRender);
-  return t;
-}
-
 function resetBackplot() {
   backplot.reset();
 }
@@ -926,20 +1016,6 @@ function _updateBoundsPattern(): boolean {
     if (g.geo.update(g, camera, w, h)) changed = true;
   }
   if (toolpath.updateBoxPattern(camera, w, h)) changed = true;
-  // the type labels: the machine box's (max, max, max) corner while it shows
-  let machineAt: THREE.Vector3 | null = null;
-  if (machineBoundsMesh?.geo) {
-    let shown = machineBoundsMesh.visible;
-    for (let p = machineBoundsMesh.parent; p && shown; p = p.parent) shown = p.visible;
-    if (shown) {
-      const P = machineBoundsMesh.geo.positions;
-      let x = -Infinity, y = -Infinity, z = -Infinity;
-      for (let i = 0; i < P.length; i += 3) { x = Math.max(x, P[i]!); y = Math.max(y, P[i + 1]!); z = Math.max(z, P[i + 2]!); }
-      machineAt = machineBoundsMesh.localToWorld(_machineCorner.set(x, y, z));
-    }
-  }
-  _poseTypeLabel(_machineTypeLabel, machineAt, h);
-  _poseTypeLabel(_programTypeLabel, toolpath.boxLabelAnchor(_programCorner), h);
   return changed;
 }
 
@@ -963,6 +1039,12 @@ function _probeFrame() {
   for (const o of [toolsetterMarker, toolChangeMarker, controlPointMarker, _machineTypeLabel, _programTypeLabel] as (THREE.Object3D | null)[]) {
     if (o?.visible) scales.push({ name: o.name || "pin", factor: o.scale.x / worldPerPixel(cam, o, h) });
   }
+  // the axes labels sit in scaled, rotated groups: their WORLD scale
+  for (const a of [_workZeroAxes, _ghostAxesLabel, _planeAxesLabel]) {
+    if (!a || !_axesLabelScreen(a, el)) continue;
+    a.label.getWorldScale(_axS);
+    scales.push({ name: `${labelKindOf(a.label)}Label`, factor: _axS.x / worldPerPixel(cam, a.frame, h) });
+  }
   return { bars, scales };
 }
 
@@ -978,15 +1060,15 @@ function _markerDiag(m: PointMarker | null) {
   }
   let onTop = true;
   m.traverse(o => { const mat = (o as THREE.Mesh).material as THREE.Material | undefined; if (mat && !Array.isArray(mat)) onTop &&= !mat.depthTest; });
-  const k = [toolsetterMarker, toolChangeMarker, controlPointMarker].indexOf(m);
   const label = m.children.find(c => c instanceof Text);
+  const kind = label ? labelKindOf(label) : null;
   let labelScreen: { x: number; y: number } | null = null;
   if (label && camera && renderer) {
     const rect = renderer.domElement.getBoundingClientRect();
     const w = label.getWorldPosition(new THREE.Vector3()).project(camera);
     labelScreen = { x: rect.left + (w.x + 1) / 2 * rect.width, y: rect.top + (1 - w.y) / 2 * rect.height };
   }
-  return { visible: shown, top: m.position.toArray(), screen, onTop, row: k >= 0 ? _labelRows[k] ?? 0 : 0,
+  return { visible: shown, top: m.position.toArray(), screen, onTop, row: kind ? _labelRow(kind) : 0,
            renderOrder: label?.renderOrder ?? null, labelScreen };
 }
 
@@ -1410,9 +1492,10 @@ function updateTwpPlane(plane: unknown, defined: boolean, view: PlaneView) {
     twpEdgeMat.userData.role = view.role;
     twpEdgeMat.gapSize = view.dashed ? twpEdgeMat.dashSize * 0.6 : 0;
   }
-  if (twpPlaneLabel) {
+  // the label names the state in words; its text is the label pair's
+  // (a line colour as text held no 4.5 : 1 on the plate — 2026-12-13)
+  if (twpPlaneLabel && twpPlaneLabel.text !== view.label) {
     twpPlaneLabel.text = view.label;
-    twpPlaneLabel.color = color;
     twpPlaneLabel.sync(requestRender);
   }
   twpPlaneGroup.visible = true;
@@ -1655,7 +1738,7 @@ function ensureCoreGroups(init: ViewerInit) {
   if (!scene) return;
 
   // reset pointers
-  for (const lbl of _billboardLabels) lbl.dispose();
+  for (const lbl of _billboardLabels) disposeSceneLabel(lbl);
   _billboardLabels.length = 0;
   workOrigin = null;
   workRotGroup = null;
@@ -1665,6 +1748,7 @@ function ensureCoreGroups(init: ViewerInit) {
   ghostGroup = null;
   machineBoundsMesh = null;
   _machineTypeLabel = _programTypeLabel = null;   // disposed with the scene
+  _workZeroAxes = _ghostAxesLabel = _planeAxesLabel = null;   // their labels freed above
   reachRoomMesh = reachPartMesh = null;   // disposed with the scene; rebuilt from _reachData
   twpNormalArrow = null;
   twpEdgeMat = null;
@@ -1804,11 +1888,9 @@ function ensureCoreGroups(init: ViewerInit) {
   // comment).
   workAxesGroup = new THREE.Group();
   workAxesGroup.add(workAxes);
-  workAxesLabel = mkTextLabel("", "#" + AXIS_HEX.z.toString(16).padStart(6, "0"), _al * 0.28);
-  workAxesLabel.position.set(0, 0, _al * 1.35);
-  workAxesLabel.renderOrder = labelOrder("workZero");
+  workAxesLabel = mkSceneLabel("", "workZero");
   workAxesGroup.add(workAxesLabel);
-  _billboardLabels.push(workAxesLabel);
+  _workZeroAxes = { label: workAxesLabel, frame: workAxes, len: _al };
   _workGrp.add(workAxesGroup);
 
   // The muted "program zero (machine)" marker — the same arrows at 0.6× and
@@ -1823,12 +1905,9 @@ function ensureCoreGroups(init: ViewerInit) {
     (ah.cone.material as THREE.MeshBasicMaterial).opacity = 0.5;
     ghostAxes.add(ah);
   }
-  ghostLabel = mkTextLabel("program zero (machine)", "#" + AXIS_HEX.z.toString(16).padStart(6, "0"), _dl * 0.35);
-  (ghostLabel as unknown as { fillOpacity: number }).fillOpacity = 0.6;
-  ghostLabel.position.set(0, 0, _dl * 1.4);
-  ghostLabel.renderOrder = labelOrder("programZeroGhost");
+  ghostLabel = mkSceneLabel("program zero (machine)", "programZeroGhost", true);   // muted: a colour, never an opacity
   ghostAxes.add(ghostLabel);
-  _billboardLabels.push(ghostLabel);
+  _ghostAxesLabel = { label: ghostLabel, frame: ghostAxes, len: _dl };
   ghostGroup = new THREE.Group();
   ghostGroup.name = "programZeroGhost";   // the F16 ghost guard reads it by name
   ghostGroup.add(ghostAxes);
@@ -1882,11 +1961,9 @@ function ensureCoreGroups(init: ViewerInit) {
     // stale warning (see updateTwpPlane) — keep a handle on it.
     twpNormalArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(), _tl, AXIS_HEX.z, _th, _tw);
     twpPlaneGroup.add(twpNormalArrow);
-    twpPlaneLabel = mkTextLabel("Plane", palette.planeActive, _tl * 0.45);
-    twpPlaneLabel.position.set(0, 0, _tl * 1.5);
-    twpPlaneLabel.renderOrder = labelOrder("workPlane");
+    twpPlaneLabel = mkSceneLabel("Plane", "workPlane");
     twpPlaneGroup.add(twpPlaneLabel);
-    _billboardLabels.push(twpPlaneLabel);
+    _planeAxesLabel = { label: twpPlaneLabel, frame: twpPlaneGroup, len: _tl };
     // _workGrp local frame = machine coordinates (see header comment) — and
     // the fresh group starts hidden, so the stale signature must be cleared
     // or an unchanged status would skip re-showing it after a rebuild.
@@ -1925,16 +2002,16 @@ function ensureCoreGroups(init: ViewerInit) {
   // The tool setter and the tool-change position (operator 2026-09-29/30):
   // pins with a label in the MACHINE frame.
   toolsetterMarker = buildPointMarker({ color: palette.bounds, alt: palette.pin,
-    label: mkMarkerLabel("tool setter", "toolsetter"), name: "toolsetter" });
+    label: mkSceneLabel("tool setter", "toolsetter"), name: "toolsetter" });
   (machineFrameGrp ?? _workGrp)!.add(toolsetterMarker);
   applyToolsetterMarker();
   toolChangeMarker = buildPointMarker({ color: palette.bounds, alt: palette.pin,
-    label: mkMarkerLabel("tool change (G30)", "toolChange"), name: "toolChange" });
+    label: mkSceneLabel("tool change (G30)", "toolChange"), name: "toolChange" });
   (machineFrameGrp ?? _workGrp)!.add(toolChangeMarker);
   applyToolChangeMarker();
   // the control point hangs where the tool group's position is expressed
   // (its parent): the tip and the pin are one offset apart in that frame
-  _controlPointLabel = mkMarkerLabel("control point · G49", "controlPoint");
+  _controlPointLabel = mkSceneLabel("control point · G49", "controlPoint");
   controlPointMarker = buildPointMarker({ color: palette.bounds, alt: palette.pin,
     label: _controlPointLabel, name: "controlPoint" });
   controlPointMarker.visible = false;
@@ -2336,17 +2413,18 @@ async function buildFromInit(init: ViewerInit) {
         // The bounds' type labels: shown and where on the page.
         getBoxTypeLabels: () => {
           _updateBoundsPattern();
+          if (renderer) _placeLabels(renderer.domElement, false);   // the last frame's rows
           const at = (g: THREE.Group | null) => {
             if (!g || !camera || !renderer) return null;
             const rect = renderer.domElement.getBoundingClientRect();
             const v = g.getWorldPosition(new THREE.Vector3()).project(camera);
-            // an outlined troika label draws two materials: on top = both without a depth test
+            // the text and its plate: on top = both without a depth test
             let onTop = true;
             g.traverse(o => {
               const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
               for (const x of m ? (Array.isArray(m) ? m : [m]) : []) onTop &&= !x.depthTest;
             });
-            return { visible: g.visible, onTop,
+            return { visible: g.visible, onTop, text: String((g.children[0] as Text).text),
               screen: { x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height } };
           };
           // one of each in the scene — a rebuild must not leave an old one
@@ -2398,13 +2476,45 @@ async function buildFromInit(init: ViewerInit) {
         simulatePlane: (plane: number[] | null | undefined) => { _diagSimulatedPlane = plane; _twpSig = ""; _twpRefresh(); },
         getLabels: () => {
           let total = 0, laidOut = 0;
-          const markers: { text: string; color: string; outline: string; width: string; blur: string }[] = [];
+          const labels: { text: string; kind: string; color: string; outline: number; plate: string | null;
+            alpha: number | null; plateShown: boolean; depthTest: boolean | null }[] = [];
           scene?.traverse(o => {
             if (!(o instanceof Text)) return;
             total++; if ((o as any).textRenderInfo) laidOut++;
-            if (o.userData.markerLabel) markers.push({ text: String(o.text), color: String(o.color), outline: String(o.outlineColor), width: String(o.outlineWidth), blur: String(o.outlineBlur) });
+            const kind = labelKindOf(o), plate = labelPlateOf(o);
+            if (!kind) return;
+            const m = plate?.material as THREE.MeshBasicMaterial | undefined;
+            labels.push({ text: String(o.text), kind, color: String(o.color), outline: Number(o.outlineWidth) || 0,
+              plate: m ? "#" + m.color.getHexString() : null, alpha: m?.opacity ?? null,
+              plateShown: !!plate?.visible, depthTest: m ? m.depthTest : null });
           });
-          return { total, laidOut, markers };
+          return { total, laidOut, labels };
+        },
+        // Every shown label's plate as DRAWN: its screen rectangle (page CSS
+        // px) from the plate's own geometry under the last frame's matrices —
+        // read, never re-posed (Fable LP-F07).
+        getLabelBoxes: () => {
+          if (!camera || !renderer) return [];
+          const rect = renderer.domElement.getBoundingClientRect();
+          const out: { kind: string; text: string; x0: number; y0: number; x1: number; y1: number; origin: { x: number; y: number } | null }[] = [];
+          const v = new THREE.Vector3();
+          const axes = [_workZeroAxes, _ghostAxesLabel, _planeAxesLabel];
+          for (const t of _billboardLabels) {
+            let shown = true;
+            for (let p: THREE.Object3D | null = t; p && shown; p = p.parent) shown = p.visible;
+            const plate = labelPlateOf(t), r = plateRect(labelBlock(t)), kind = labelKindOf(t);
+            if (!shown || !plate?.visible || !r || !kind) continue;
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            for (const [x, y] of [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]] as const) {
+              v.set(x, y, 0).applyMatrix4(plate.matrixWorld).project(camera);
+              const sx = rect.left + (v.x + 1) / 2 * rect.width, sy = rect.top + (1 - v.y) / 2 * rect.height;
+              x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+            }
+            // an axes label's triad origin on the page: the label must never cover it
+            const s = _axesLabelScreen(axes.find(a => a?.label === t) ?? null, renderer.domElement);
+            out.push({ kind, text: String(t.text), x0, y0, x1, y1, origin: s ? { x: rect.left + s.x, y: rect.top + s.y } : null });
+          }
+          return out;
         },
         tintPart: (id: string, on: boolean) => { for (const m of _clashMeshes(id)) _tintMesh(m, on); requestRender(); },
         // Collision findings on the swept track without a model that collides
@@ -5923,14 +6033,10 @@ function _prepareFrame(cameraUpkeep: boolean): boolean {
   camera?.updateMatrixWorld();
   // the point markers: the same size on screen at every zoom, their labels up on screen
   if (camera && renderer) {
-    const hPx = renderer.domElement.clientHeight;
-    _markerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    // the pins in draw rank (viewer/onTop.ts LABEL_RANK): a label that would
-    // cover an earlier pin's goes a row up (labelRows, with hysteresis)
-    const pins = [toolsetterMarker, toolChangeMarker, controlPointMarker];
-    const rows = labelRows(pins.map(m => _pinLabelBox(m, renderer!.domElement)), _labelRows);
-    pins.forEach((m, k) => { if (m?.visible) posePointMarker(m, worldPerPixel(camera!, m, hPx), _markerUp, rows[k]); });
-    _labelRows = rows;
+    // every label in draw rank (viewer/onTop.ts LABEL_RANK): a label that
+    // would cover an earlier one's plate goes a row up (labelRows, with
+    // hysteresis); the pins sized to the screen with them
+    _placeLabels(renderer.domElement, true);
     patternChanged = _updateBoundsPattern();
   }
   // Per-chunk overlay gate + frustum count (viewer/lineChunks.ts): decides
@@ -6170,7 +6276,7 @@ onUnmounted(() => {
     }
   }
   // Dispose troika text labels
-  for (const lbl of _billboardLabels) lbl.dispose();
+  for (const lbl of _billboardLabels) disposeSceneLabel(lbl);
   _billboardLabels.length = 0;
 
 
@@ -6638,16 +6744,11 @@ function refreshPalette() {
   toolpath.setColors(palette);
   backplot.setColor(palette.backplot);
   machineBoundsMesh?.setColors(palette.bounds, palette.boundsAlt);
-  for (const m of [toolsetterMarker, toolChangeMarker, controlPointMarker]) {
-    m?.setColors(palette.bounds, palette.pin);
-    const label = m?.children.find(c => c instanceof Text) as Text | undefined;
-    if (label) { styleMarkerLabel(label); label.sync(requestRender); }
-  }
+  for (const m of [toolsetterMarker, toolChangeMarker, controlPointMarker]) m?.setColors(palette.bounds, palette.pin);
   for (const g of [reachRoomMesh, reachPartMesh]) g?.setColors(palette.reach, palette.boundsAlt);
-  for (const g of [_machineTypeLabel, _programTypeLabel]) {
-    const label = g?.children[0] as Text | undefined;
-    if (label) { styleMarkerLabel(label); label.sync(requestRender); }
-  }
+  // every 3D label: the theme's pair (viewer/labelPlate.ts)
+  { const style = _labelStyle();
+    for (const label of _billboardLabels) { styleSceneLabel(label, style); label.sync(requestRender); } }
   MAT.tool.color.set(palette.tool);
   MAT.cutter.color.set(palette.cutter);
   for (const mesh of [...machineMeshes, toolCutterMesh, toolBodyMesh]) {
