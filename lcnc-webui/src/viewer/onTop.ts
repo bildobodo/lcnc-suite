@@ -45,10 +45,14 @@ export function applyOnTop(root: THREE.Object3D | null | undefined, on: boolean,
  *  is opaque: three draws the opaque list first, so a label always comes
  *  after every line — renderOrder sorts only within one list (Fable LP-F01,
  *  2026-12-13). A line in FRONT of a label in depth still shows over it,
- *  like the model; the layer's "on top" frees it. */
+ *  like the model; the layer's "on top" frees it. The rank is also the
+ *  labels' row priority (pointMarker.ts `labelRows`): the active fixture's
+ *  label comes BEFORE the program-zero ghost — a label that comes and goes
+ *  yields, so "G54" never jumps a row when the ghost appears or goes beside
+ *  it (MT632-01, 2026-12-13). */
 export const LABEL_BASE = 2;
 export const LABEL_RANK = {
-  machineBounds: 0, programBounds: 1, programZeroGhost: 2, workZero: 3, workPlane: 4,
+  machineBounds: 0, programBounds: 1, workZero: 2, programZeroGhost: 3, workPlane: 4,
   toolsetter: 5, toolChange: 6, controlPoint: 7,
 } as const;
 export type LabelKind = keyof typeof LABEL_RANK;

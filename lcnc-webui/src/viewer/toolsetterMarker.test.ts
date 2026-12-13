@@ -155,14 +155,30 @@ describe("the labels' order and rows", () => {
   // the box's corner and the work zero's label over its origin, both at the
   // part's corner on screen (renders 13.12.).
   it("a type label and an axes label on one spot: one row apart; a slot that empties lets the other back down", () => {
-    // slots: machineBounds, programBounds, programZeroGhost, workZero, workPlane, toolsetter, toolChange, controlPoint
-    const s: B[] = [null, box(400, 300, 150), null, box(410, 300, 40), null, null, null, null];
+    // slots: machineBounds, programBounds, workZero, programZeroGhost, workPlane, toolsetter, toolChange, controlPoint
+    const s: B[] = [null, box(400, 300, 150), box(410, 300, 40), null, null, null, null, null];
     const rows = labelRows(s, []);
     expect(rows[1]).toBe(0);
-    expect(rows[3]).toBe(1);
+    expect(rows[2]).toBe(1);
     apart(s, rows);
     const gone = [...s]; gone[1] = null;   // the program unloaded
-    expect(labelRows(gone, rows)[3]).toBe(0);
+    expect(labelRows(gone, rows)[2]).toBe(0);
+  });
+  // The ghost ("program zero (machine)") comes and goes with the table's
+  // angle beside "G54": the active fixture keeps its row, the ghost yields —
+  // "G54" jumped 21 px with every toggle while the ghost ranked first
+  // (idle-load MT632-01 drew for "bound", 2026-12-13).
+  it("the ghost beside G54 yields: G54 keeps row 0 when the ghost appears and when it goes", () => {
+    expect(LABEL_RANK.workZero).toBeLessThan(LABEL_RANK.programZeroGhost);
+    const alone: B[] = [null, null, box(535, 473, 40), null, null, null, null, null];
+    const r0 = labelRows(alone, []);
+    expect(r0[2]).toBe(0);
+    const both = [...alone]; both[3] = box(531, 478, 160);   // the ghost on G54's place (5 px apart)
+    const r1 = labelRows(both, r0);
+    expect(r1[2], "G54 stays").toBe(0);
+    expect(r1[3], "the ghost takes the next row").toBe(1);
+    apart(both, r1);
+    expect(labelRows(alone, r1)[2], "the ghost gone: G54 still there").toBe(0);
   });
   // Codex R657 LP-I03: a tip behind a perspective eye projected mirrored —
   // the cross at (0, −5, 0) turned 180° about Z, seen from above at 45°,
