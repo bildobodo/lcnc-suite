@@ -820,6 +820,30 @@ class AnActiveMachine(_Route):
                 pubs = gateway._status_gen - gen0
         self.assertGreater(len(got), 0.85 * pubs, (len(got), pubs))
 
+    def test_a_failed_tool_meta_read_books_nothing_on_a_sent_frame(self):
+        """Codex R653 MT-I118 where every frame goes out: the frame of a
+        failed read is SENT, and still books no mark — the read comes again."""
+        self.stat.tool_in_spindle = 7
+        self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
+        gateway._TOOL_META_RETRY_S = 0.4
+        script = {"mode": "ok60"}
+
+        def load():
+            if script["mode"] == "raise":
+                script["mode"] = "ok70"
+                raise OSError("temporarily unreadable")
+            oal = 70 if script["mode"] == "ok70" else 60
+            return {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": oal}}, False
+        gateway.load_tool_library_marked = load
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "tm-active") as ws:
+                self.frames(ws, 0.8)
+                script["mode"] = "raise"
+                gateway._tool_meta_version += 1
+                got = self.frames(ws, 1.5)
+        metas = [f["tool_meta"].get("oal") for _t, f in got if "tool_meta" in f]
+        self.assertEqual(metas[-1:], [70], metas)
+
 
 class ManualIsTheModeReason(_Route):
     reason = "mode"
