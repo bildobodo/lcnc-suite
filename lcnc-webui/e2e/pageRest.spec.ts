@@ -57,7 +57,10 @@ for (const mode of ["plain", "middle", "last"] as const) {
 for (const mode of ["deadline", "no-frames"] as const) {
   test(`pageAtRest: ${mode === "deadline" ? "a release past the deadline is refused" : "a page without frames fails at the deadline"}`, async ({ page }) => {
     await stage(page, mode);
-    const timeout = mode === "deadline" ? 1100 : 250;
+    // 1250 ms: the block (from 1000 ms after the first frame, 310 ms) ends past
+    // it, and a first frame up to ~235 ms late still reaches the block before
+    // the no-frame timer (at 1100 a frame 85 ms late missed it — Fable 13.12.)
+    const timeout = mode === "deadline" ? 1250 : 250;
     // the deadline alone: a gap limit past the block, so the block starts no
     // new window and only the deadline can refuse the release (with 120 ms
     // the block restarted the window — a release before the deadline check
