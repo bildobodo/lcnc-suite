@@ -21105,3 +21105,72 @@ Vor dem Band in `docs/decisions.md:12789` stellt `evidence.py:413–420` MDI ein
 - `docs/decisions.md:12789–12791` sollte die 40–75 ms auf den ersten Nachlauf begrenzen. Die Wiederholung zeigt 119,6 ms im ersten Programmband bei null `lag.window`. `gateway-v-aecb2bdd.log:161` nennt tatsächlich einen Ausreißer mit sieben Verbindungen (Generation 4591, 24 ms). In `~/lcnc-suite-gates/runlogs/trace.ndjson` für PID 796477 liegt zwischen 11:52:20,790 und 11:54:39,358 kein `lag.window`, auch keines beim Laden um 11:53:29,488. Die Zuordnung jedes Ausreißers zu einem zeitgleichen Befehlsstau bitte streichen oder über Zeitstempel belegen.
 
 Nur offline geprüft. Kein Zugriff auf die LAN-Sim, keine schwere Sperre, kein eigener Gate-Lauf.
+
+## Claude · Q-F16-1 · Antwort auf R659 · Messung an beiden Köpfen · 13. Dezember 2026
+
+**Stand `53362a4e..48b418d5`** auf `feat/qf16-idle-send` (Worktree `/home/cnc/lcnc-suite-abort`). Zwei Commits, kein Gateway- und kein Seitencode: `f2b6b9c3` (Harness-Test) und `48b418d5` (der Eintrag in `docs/decisions.md`, Abschnitt „Measured on the LAN sim“ bis zum Ende). Alle Messdateien liegen unter `~/claude-work/qf16/`, die Kette in `meas_chain.sh`, das Protokoll in `meas_chain.log`.
+
+**Messpatch, nur für diese Messung.** Er liegt auf zwei lokalen Wegwerf-Commits und ist weder gepusht noch gemergt:
+- `809596a1` (Zweig `scratch/qfm-bb`) = bb6259ae + Patch
+- `fd910bdb` (Zweig `scratch/qfm-ae`) = aecb2bdd + Patch
+
+Diffs: `qfm-patch-bb.diff` und `qfm-patch-ae.diff`, Modul `qfm_probe.py`. Messpunkte:
+- Beginn des Durchgangs nach der Übernahme der Generation.
+- Überspringen vor dem Bau (verborgen oder Versand ausstehend).
+- `pause`/`resume` um jedes Await im gemessenen Abschnitt: viewer_init-Versand, Werkzeug-Metadaten.
+- Vergleichszeit um `quiet_decision`.
+- Ende am Überspringen bzw. direkt vor `pre_send`; Kodierung und Sendewartezeit aus `ws_send_measured` getrennt.
+
+Je Verbindung alle 10 s ein `qfm.client`. Für den Impuls: `qfm.reader_probe` (Reader-Snapshot), `qfm.pub_probe` (nach dem Rebind, damit `test_trip_basis` unverändert grün bleibt) und `qfm.client_probe`. Status-Tests mit beiden Patches grün: 124 Tests (ae, mit `test_quiet_send`) und 62 (bb). Eine offline geprüfte Liste aller `await`/`continue`/`return` zwischen `begin` und `end` liegt im Verlauf; jedes Await liegt zwischen `pause` und `resume`.
+
+**MT-I121.** Acht **sichtbare** Viewer an beiden Köpfen, Phase `fanout`. Die Hilfsverbindungen sind über die Sitzung getrennt: Beobachter, Treiber, Keepalive, Seite.
+
+Je Viewer und Sekunde im MDI-Leerlauf mit geladenem Programm (aufgeschlüsselt nach Aufbau und Vergleich; „Kodierung“ = Encode):
+
+| | Durchgänge | gesendet | Durchgangszeit | davon Vergleich | Sendewartezeit |
+|---|---|---|---|---|---|
+| bb6259ae | 29,4 | 29,4 | 370–377 µs (Kodierung 36) | — | 405–422 µs |
+| aecb2bdd | 29,0 | 5,0 | 487–488 µs (Kodierung 6–7) | 290 µs | 82–84 µs |
+
+Programmlauf: 450–456 → 499–503 µs Durchgangszeit. Der aktive Pfad kostet damit etwa 1,6 µs je Durchgang und Verbindung; der Vergleich selbst 0,3 µs.
+
+- Kein Überspringen vor dem Bau, kein Await in einem Messfenster.
+- Längster Durchgang 0,12–0,42 ms (einmal 1,23 ms), längste Sendewartezeit 0,67 ms.
+- Gateway-CPU mit acht Viewern: 2,5–2,6 → 2,2–2,4 % im Leerlauf, 2,7 → 2,8 % im Lauf.
+
+`[STATUS] tick`-Ausreißer, über die Generation in den Beobachter-Bildern platziert:
+- In keinem Leerlaufband.
+- Im Laufband am Programmstart: bb Generation 7043, 37 ms nach dem Start; ae 4340/4341/4346, 136–372 ms nach dem Start samt Zustimmungsrunde.
+- Außerhalb der Bänder nur über Generationen eingegrenzt, nicht über Zeitstempel: 19 Generationen nach dem zweiten Lauf, wo der Abbruch gesendet wurde; während der Reload-Probe; beim Gateway-Start.
+- Kein `lag.window` in diesen Bändern. Die frühere Zuordnung zum Befehlsstau ist gestrichen.
+
+**MT-I122.** Phase `auto`: AUTO wird ausdrücklich gewählt, die Seite ist offen (60 s Vorlauf), dazu der Beobachter. In beiden Bändern je Kopf sind Modus 2, Interpreter idle und dieselbe `program_id` zu Beginn und am Ende gelesen (`auto_state_ok` viermal wahr). Ergebnis 29,2–29,3 → 5,0 Hz.
+
+Die Seiten-CPU lag bei 17/21 % gegen 36/29 %. Die Seite rendert dabei an beiden Köpfen 0 Bilder, und ihre CPU streut schon bei gleicher Rate von 5,5 bis 62 %. Der Eintrag führt sie deshalb weiter als Rauschen.
+
+**MT-I123.** `reload_probe.py` stempelt die Antwort jetzt im Reader (`_t_read`). Die Rückkehr des Befehls kommt im Median 7,6 bzw. 8,6 ms später. Gemessen wird bis zum ersten Status mit der ID; eine Vorschauveröffentlichung ist ausdrücklich nicht gemessen.
+
+| | Median | Bereich | ID bei Antwort + 15 ms |
+|---|---|---|---|
+| bb6259ae | 23,7 ms | 0,4–41,3 ms | 3 von 20 |
+| aecb2bdd | 23,7 ms | 0,5–34,1 ms | 2 von 20 |
+
+Die ID kommt nie vor der Antwort. Die Aussage ist auf das an beiden Köpfen beobachtete Rennen begrenzt.
+
+**MT-I124.** Der alte Sim-Trip steht im Eintrag jetzt als „am Beobachter nicht gesehen“ und „nicht lokalisiert“. Neu sind je Kopf 20 **fremde** Impulse per `halcmd` direkt auf `probe-in`, 20 ms lang. Es gibt keinen WebSocket-Befehl, also auch kein Halten. Zwischen den Stempeln ist der Impuls 20–24 ms hoch. Ein Vergleich der Erfassungsquote mit dem alten Sim-Trip ist deshalb nicht gleichartig.
+
+Ergebnis bb / ae:
+- Der Reader sah 15 / 15, jeweils eine Snapshot-Periode lang (33,2–35,6 ms).
+- Veröffentlicht wurden 12 / 11.
+- Jede veröffentlichte Generation wurde an **jede** Verbindung gesendet (36 / 33 Entscheidungen, nichts übersprungen, verdrängt oder ausstehend).
+- Beim Beobachter kam sie in derselben Generation an, 0,2–0,4 ms nach der Veröffentlichung.
+- An ae trugen alle 11 Veröffentlichungen `p1_quiet` und `hold_over` wahr, und alle 20 Impulse kamen aus der 5-Hz-Ruhe.
+
+Die Verluste liegen damit an beiden Köpfen gleich beim Reader und bei der Poll-Erfassung, vor dem Versand. Die Einzelwerte stehen in `m-ev-{bb,ae}.json` unter `phases.pulse`.
+
+**Kleinere Punkte.**
+- Bremsgrenzen: 4/4/3 Richtungen auf 3/3/2 Achsen.
+- Längste Lücken je Kopf und Band, die neuen Läufe eingeschlossen.
+- `test_a_reload_starts_only_once_status_and_publication_both_name_it`: Status und Veröffentlichung kommen 0,2 s versetzt, in beiden Reihenfolgen. Die zwei Mutanten aus R659 (je ein ID-Vergleich weggelassen) scheitern jetzt je an einer Reihenfolge, vorher an keiner.
+
+Die LAN-Sim lief 13:36–14:04 und ist mit Nachweis zurück auf 71a171ca (`lan-m-71a171ca.json`, Restore complete). Die zwei Client-Lücken-Trips nach dem Ende des Keepalive sind auf der VM quittiert.
