@@ -22,11 +22,17 @@ On the route (the real client loop, a TestClient):
 - `tool_meta` per connection: a version raised while the library is read
   stays open (MT651-01).
 """
+import asyncio
 import collections
 import contextlib
+import json
+import pathlib
+import shutil
 import statistics
+import tempfile
 import time
 import unittest
+from unittest import mock
 
 import fake_linuxcnc
 
@@ -37,6 +43,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
 import status_runtime  # noqa: E402
+import tool_store  # noqa: E402
 import ws_fanout as wf  # noqa: E402
 from test_vis_epoch import _receive  # noqa: E402
 from test_ws_command_worker import _Harness, _decode  # noqa: E402
@@ -720,6 +727,224 @@ class AQuietMachine(_Route):
         firsts = [t for t, f in got if (f.get("tool_meta") or {}).get("oal") == 80]
         self.assertTrue(firsts, "the new tool's tool_meta waited for the retry")
         self.assertLess(firsts[0] - t_switch, 0.5)
+
+    def test_the_same_geometry_for_another_tool_goes_out(self):
+        """Codex R654 MT-I118 (tools_equal): a fallback read for a new tool
+        whose geometry equals what the last tool got still brings it — the
+        comparison carries the tool number."""
+        self.stat.tool_in_spindle = 7
+        self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
+        gateway._TOOL_META_RETRY_S = 3.0
+        geo = {"type": "flat_end_mill", "flute_length": 20, "oal": 60}
+        script = {"fallback": False}
+
+        def load():
+            return {"7": dict(geo), "8": dict(geo)}, script["fallback"]
+        gateway.load_tool_library_marked = load
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "tm-equal") as ws:
+                self.settle(ws)
+                script["fallback"] = True
+                t_switch = time.monotonic()
+                self.stat.tool_in_spindle = 8
+                got = self.frames(ws, 1.2)
+        firsts = [t for t, f in got if "tool_meta" in f and (f.get("data") or {}).get("tool_number") == 8]
+        self.assertTrue(firsts, "tool 8 got no tool_meta: same geometry as tool 7's")
+        self.assertLess(firsts[0] - t_switch, 0.5)
+
+    def test_a_mark_left_behind_by_a_sent_fallback_is_read_again(self):
+        """Codex R654 MT-I118 (tools_return): once a fallback's rows for tool
+        8 went out, the mark on tool 7 no longer says what the receiver has —
+        a return to 7 is read and brings 7's tool_meta."""
+        self.stat.tool_in_spindle = 7
+        self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
+        gateway._TOOL_META_RETRY_S = 3.0
+        lib = {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": 60},
+               "8": {"type": "flat_end_mill", "flute_length": 20, "oal": 80}}
+        script = {"fallback": False}
+        reads = []
+
+        def load():
+            reads.append((round(time.monotonic(), 2), self.stat.tool_in_spindle, script["fallback"]))
+            return {k: dict(v) for k, v in lib.items()}, script["fallback"]
+        gateway.load_tool_library_marked = load
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "tm-return") as ws:
+                self.settle(ws)
+                script["fallback"] = True
+                self.stat.tool_in_spindle = 8
+                got8 = self.frames(ws, 0.8)
+                script["fallback"] = False
+                t_back = time.monotonic()
+                self.stat.tool_in_spindle = 7
+                got7 = self.frames(ws, 1.0)
+        self.assertTrue(any((f.get("tool_meta") or {}).get("oal") == 80 for _t, f in got8), reads)
+        back = [t for t, f in got7 if (f.get("tool_meta") or {}).get("oal") == 60]
+        self.assertTrue(back, ("no tool_meta for the return to 7", reads))
+        self.assertLess(back[0] - t_back, 0.5)
+
+    def real_store(self, body):
+        """The real store on a temporary file, read the way the loop reads it."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = pathlib.Path(d) / "tool_library.json"
+        path.write_text(json.dumps(body))
+        store = tool_store.ToolLibraryStore(path, lambda: "/ini")
+        reads = []
+
+        def load():
+            r = store.load_marked()
+            reads.append((time.monotonic(), r[1]))
+            return r
+        gateway.load_tool_library_marked = load
+        return path, reads
+
+    def wrong_form(self, bad):
+        """Codex R654 MT-I120: tool 7 got 60; the library turns into `bad`
+        (its version raised), then reads 70 again with NO version raised.
+        Returns the frames of both windows, the passes and stall checks of
+        the bad one, and the reads."""
+        self.stat.tool_in_spindle = 7
+        self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
+        gateway._TOOL_META_RETRY_S = 0.4
+        calls = []
+        real = gateway._hb_stalled
+        self.addCleanup(setattr, gateway, "_hb_stalled", real)
+        gateway._hb_stalled = lambda *a: (calls.append(1), real(*a))[1]
+        geo = {"type": "flat_end_mill", "flute_length": 20}
+        path, reads = self.real_store({"/ini": {"7": dict(geo, oal=60)}})
+        with TestClient(gateway.app) as client:
+            with self.opened(client, "tm-form") as ws:
+                self.settle(ws)
+                path.write_text(json.dumps(bad))
+                gateway._tool_meta_version += 1
+                version = gateway._tool_meta_version
+                gen0, calls[:] = gateway._status_gen, []
+                bad_frames = self.frames(ws, 1.5)
+                passes, checks = gateway._status_gen - gen0, len(calls)
+                path.write_text(json.dumps({"/ini": {"7": dict(geo, oal=70)}}))
+                t_fixed = time.monotonic()
+                good = self.frames(ws, 1.5)
+        self.assertEqual(gateway._tool_meta_version, version)
+        return bad_frames, passes, checks, good, t_fixed, reads
+
+    def check_wrong_form(self, bad):
+        bad_frames, passes, checks, good, t_fixed, reads = self.wrong_form(bad)
+        # the status goes on and every pass runs the stall check
+        self.assertGreater(len(bad_frames), 4, (len(bad_frames), reads))
+        self.assertGreater(bad_frames[-1][0] - bad_frames[0][0], 1.0)
+        self.assertGreater(checks, 0.8 * passes, (checks, passes))
+        self.assertFalse([f for _t, f in bad_frames if "tool_meta" in f])
+        # read as a fallback, asked again — not every tick
+        failed = [t for t, degraded in reads if degraded]
+        self.assertGreaterEqual(len(failed), 2, reads)
+        self.assertTrue(all(b - a >= 0.35 for a, b in zip(failed, failed[1:])), failed)
+        # and the value comes once the form is right, without a version raised
+        back = [t for t, f in good if (f.get("tool_meta") or {}).get("oal") == 70]
+        self.assertTrue(back, reads[-4:])
+        self.assertLess(back[0] - t_fixed, 0.8)
+
+    def test_a_section_of_the_wrong_form_keeps_the_loop_and_recovers(self):
+        self.check_wrong_form({"/ini": []})
+
+    def test_a_top_level_of_the_wrong_form_books_nothing_and_recovers(self):
+        self.check_wrong_form([])
+
+
+class TheMarkedRead(unittest.TestCase):
+    """Codex R654 MT-I120: for the marked read a library of the wrong form is
+    a fallback — from a warm cache too; a valid empty table is a read."""
+
+    def store(self, body):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = pathlib.Path(d) / "tool_library.json"
+        path.write_text(json.dumps(body))
+        self.traced = []
+        return tool_store.ToolLibraryStore(
+            path, lambda: "/ini", on_error=lambda ev, lvl, e: self.traced.append(ev)), path
+
+    def test_a_section_or_a_top_level_of_the_wrong_form(self):
+        for body in ({"/ini": []}, {"/ini": "x"}, {"/ini": 5}, [], "/ini", 5):
+            s, _path = self.store(body)
+            for _warm in range(2):
+                self.assertEqual(s.load_marked(), ({}, True), body)
+            self.assertIn("tool_lib.form_invalid", self.traced, body)
+
+    def test_a_valid_empty_table_is_a_read(self):
+        for body in ({"/ini": {}}, {}):
+            s, _path = self.store(body)
+            self.assertEqual(s.load_marked(), ({}, False), body)
+            self.assertEqual(self.traced, [], body)
+
+    def test_the_next_read_of_the_right_form_is_a_read(self):
+        s, path = self.store({"/ini": []})
+        self.assertTrue(s.load_marked()[1])
+        path.write_text(json.dumps({"/ini": {"7": {"oal": 70}}}))
+        self.assertEqual(s.load_marked(), ({"7": {"oal": 70}}, False))
+
+    def test_the_strict_and_the_plain_read_are_unchanged(self):
+        s, _path = self.store({"/ini": []})
+        with self.assertRaises(tool_store.ToolLibraryUnreadable):
+            s.load(strict=True)
+        self.assertEqual(s.load(), [])   # the plain tolerant read as before
+
+
+class TheToolMetaRead(unittest.TestCase):
+    """The read itself (Codex R654 MT-I118/-I120): the comparison carries the
+    tool number; an entry that is no object is a failed read."""
+
+    def setUp(self):
+        self.addCleanup(setattr, gateway, "load_tool_library_marked", gateway.load_tool_library_marked)
+        self.addCleanup(setattr, gateway, "_TOOL_META_RETRY_S", gateway._TOOL_META_RETRY_S)
+        gateway._TOOL_META_RETRY_S = 5.0
+        self.geo = {"type": "flat_end_mill", "flute_length": 20, "oal": 60}
+
+    def read(self, r, tool, lib, fallback=False):
+        gateway.load_tool_library_marked = lambda: (lib, fallback)
+        with mock.patch.object(gateway._trace, "emit"):
+            return asyncio.run(r.read(tool, (tool, 0, 0)))
+
+    def test_a_fallback_with_the_same_geometry_for_another_tool_is_new(self):
+        r = gateway._ToolMetaRead()
+        r.last_meta = (7, dict(self.geo))
+        lib = {"7": dict(self.geo), "8": dict(self.geo)}
+        self.assertEqual(self.read(r, 8, lib, True), (self.geo, False, True))
+        self.assertEqual(self.read(r, 7, lib, True), (None, False, False))
+
+    def test_an_entry_that_is_no_object_is_a_failed_read(self):
+        for entry in ([], ["oal"], "oal", 5):
+            r = gateway._ToolMetaRead()
+            self.assertEqual(self.read(r, 7, {"7": entry}), (None, False, False), entry)
+            self.assertEqual(r.failed_sel, (7, 0, 0), entry)
+        # no entry at all is a read: nothing to show, booked
+        self.assertEqual(self.read(gateway._ToolMetaRead(), 7, {}), (None, True, True))
+
+
+class TheHeldWindow(_Route):
+    """Codex R654: the held-reason trace's first window starts with the
+    first poll, never at the monotonic clock's zero."""
+
+    reason = "unknown"   # no activity, and the quiet send stays off
+
+    def test_the_first_window_counts_from_the_first_poll(self):
+        saved = (gateway._quiet_held_start, gateway._QUIET_HELD_WINDOW_S)
+        self.addCleanup(lambda: (setattr(gateway, "_quiet_held_start", saved[0]),
+                                 setattr(gateway, "_QUIET_HELD_WINDOW_S", saved[1])))
+        gateway._quiet_held_start = None
+        gateway._QUIET_HELD_WINDOW_S = 1.0
+        traced = []
+        with mock.patch.object(gateway._trace, "emit",
+                               lambda tag, *a, **kw: traced.append((time.monotonic(), tag, kw))):
+            t0 = time.monotonic()   # before the lifespan starts the poller
+            with TestClient(gateway.app) as client:
+                with self.opened(client, "held") as ws:
+                    self.frames(ws, 2.6)
+        held = [(round(t - t0, 2), kw) for t, tag, kw in traced if tag == "status.quiet_reason_held"]
+        self.assertTrue(held, "no window traced")
+        self.assertGreater(held[0][0], 0.8, held)
+        self.assertTrue(all(kw["window_s"] == 1 for _t, kw in held), held)
+        self.assertIn("unknown", held[0][1]["reasons"], held)
 
 
 class TheRealRule(_Route):

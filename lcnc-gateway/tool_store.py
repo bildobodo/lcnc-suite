@@ -100,6 +100,11 @@ class ToolLibraryStore:
         if not isinstance(data, dict):
             raise ToolLibraryUnreadable(f"top level is {type(data).__name__}, not an object")
 
+    def _form_failed(self, why: str) -> None:
+        """The marked read met a library of the wrong form: a fallback."""
+        self._emit("tool_lib.form_invalid", "warn", ToolLibraryUnreadable(why))
+        self._degraded = True
+
     def _save_all(self, all_data: dict) -> None:
         atomic_write_bytes(str(self._path), json.dumps(all_data, indent=2).encode("utf-8"))
         self._cache = None  # invalidate; next read re-loads with fresh mtime
@@ -121,14 +126,20 @@ class ToolLibraryStore:
         """The tolerant read, and whether it answered from a FALLBACK — the file
         (or the seed) not read, the cached rows or {} given instead. The status
         loop keeps a connection's tool_meta mark open on that and asks again
-        (Codex R653 MT-I118); what the rows show stays the tolerant answer."""
+        (Codex R653 MT-I118); what the rows show stays the tolerant answer.
+        A top level or a selected section that is not an object is no library
+        either — from a warm cache too: answered as {} and marked (Codex R654
+        MT-I120); a valid empty table is a read."""
         with self._lock:
-            data = self._load_locked(False, ini_key)
+            data = self._load_locked(False, ini_key, marked=True)
             return data, self._degraded
 
-    def _load_locked(self, strict: bool, ini_key: Optional[str]) -> dict:
+    def _load_locked(self, strict: bool, ini_key: Optional[str], *, marked: bool = False) -> dict:
         all_data = self._load_all(strict)
         ini = self._ini_key() if ini_key is None else ini_key
+        if marked and not isinstance(all_data, dict):
+            self._form_failed(f"top level is {type(all_data).__name__}, not an object")
+            return {}
         # (an object only: a list of digit strings is no flat library — the
         # tolerant reader rewrote it, and the strict answer followed, MT-I36)
         if (isinstance(all_data, dict) and all_data and not any(k.startswith("/") for k in all_data)
@@ -136,8 +147,13 @@ class ToolLibraryStore:
             all_data = {ini: all_data}
             self._save_all(all_data)
         if ini in all_data:
-            if strict and not isinstance(all_data[ini], dict):
-                raise ToolLibraryUnreadable(f"section is {type(all_data[ini]).__name__}, not an object")
+            if not isinstance(all_data[ini], dict):
+                why = f"section is {type(all_data[ini]).__name__}, not an object"
+                if strict:
+                    raise ToolLibraryUnreadable(why)
+                if marked:
+                    self._form_failed(why)
+                    return {}
             return all_data[ini]  # An explicitly saved empty table stays empty.
         # Fresh example installations carry geometry beside their tool.tbl.
         # Never overlay a saved library, including legacy flat libraries.

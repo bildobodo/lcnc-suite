@@ -357,7 +357,7 @@ _quiet_tol: Tuple[Any, float] = (None, 0.0)
 _quiet_tol_read = 0.0                 # when the bound was last read (a fallback re-reads)
 # The held-reason window (Fable QF7-01, QF8-01/-02): the cycles of each
 # reason that is no activity, since the machine last reached the quiet send.
-_quiet_held_start = 0.0
+_quiet_held_start: Optional[float] = None   # set by the first poll (Codex R654)
 _quiet_held_counts: "collections.Counter[str]" = collections.Counter()
 # Reasons that are activity (a program, a move, queued MDI): never traced as held.
 _QUIET_ACTIVITY = frozenset(("mode", "interp", "paused", "motion", "inpos", "mdi_queue"))
@@ -391,6 +391,8 @@ _QUIET_REPORT_S = 10.0
 # asked again after this long (Codex R653 MT-I118): each retry is a booking
 # frame, so not every tick.
 _TOOL_META_RETRY_S = 5.0
+# The held-reason window: one status.quiet_reason_held per window at most
+_QUIET_HELD_WINDOW_S = 30.0
 _quiet_encoder = _msgspec.msgpack.Encoder(order="deterministic")
 _quiet_unencodable_traced = False
 
@@ -2779,12 +2781,14 @@ async def _status_poller():
             # the quiet send, with its cycle counts; only with the adaptive
             # poll on (Fable QF7-01, QF8-01/-02)
             if _ADAPTIVE_POLL_ENABLED:
+                if _quiet_held_start is None:
+                    _quiet_held_start = _qnow
                 if _qreason is not None and _qreason not in _QUIET_ACTIVITY:
                     _quiet_held_counts[_qreason] += 1
                 if _qnow >= _quiet_from:
                     _quiet_held_start = _qnow
                     _quiet_held_counts.clear()
-                elif _qnow - _quiet_held_start >= 30.0:
+                elif _qnow - _quiet_held_start >= _QUIET_HELD_WINDOW_S:
                     if _quiet_held_counts:
                         _trace.emit("status.quiet_reason_held", reasons=dict(_quiet_held_counts),
                                     window_s=round(_qnow - _quiet_held_start))
@@ -4687,14 +4691,16 @@ class _ToolMetaRead:
     fallback books nothing and is asked again after _TOOL_META_RETRY_S (Codex
     R653 MT-I118); the wait belongs to the selection that failed — a new one
     is read at once (Fable QF9-01) — and such a read forces no frame unless it
-    brings this connection a different tool_meta (QF9-02)."""
+    brings this connection a different tool_meta (QF9-02): compared WITH its
+    tool number, the same geometry for another tool is new (Codex R654 MT-I118)."""
 
     __slots__ = ("retry_at", "failed_sel", "last_meta")
 
     def __init__(self) -> None:
         self.retry_at = 0.0
         self.failed_sel: Optional[tuple] = None
-        self.last_meta: Any = None   # the tool_meta this connection last got
+        # (tool number, tool_meta) this connection last got
+        self.last_meta: Optional[Tuple[int, Any]] = None
 
     def due(self, sel: tuple, sent: Optional[tuple]) -> bool:
         """A selection this connection has not got yet — a failed one only
@@ -4711,7 +4717,11 @@ class _ToolMetaRead:
         try:
             # off the loop: the store is mtime-cached and lock-guarded (B3)
             lib, fallback = await asyncio.to_thread(load_tool_library_marked)
-            entry = lib.get(str(tool_number), {})
+            entry = lib.get(str(tool_number))
+            # an entry that is no object is no geometry: a failed read, never
+            # "no entry" booked (the library's own form: load_marked, R654)
+            if entry is not None and not isinstance(entry, dict):
+                raise TypeError(f"entry is {type(entry).__name__}, not an object")
             if entry:
                 meta = tool_visual_metadata(entry) or None
             ok = not fallback   # a fallback's rows still go out as read
@@ -4724,7 +4734,7 @@ class _ToolMetaRead:
             return meta, True, True
         self.failed_sel = sel
         self.retry_at = time.monotonic() + _TOOL_META_RETRY_S
-        if meta is None or meta == self.last_meta:
+        if meta is None or (tool_number, meta) == self.last_meta:
             return None, False, False
         return meta, False, True
 
@@ -18728,8 +18738,14 @@ async def ws_endpoint(ws: WebSocket):
                         _env_last = _q_held[0] if _q_quiet else None
                         if _tool_meta_tick and _tm_ok:
                             client.tool_meta_sent = _tm_sel
+                        elif "tool_meta" in status_msg:
+                            # a fallback's rows went out: the receiver's last
+                            # tool_meta is no longer the mark's — the mark's
+                            # selection is read again when it comes back
+                            # (Codex R654 MT-I118)
+                            client.tool_meta_sent = None
                         if "tool_meta" in status_msg:
-                            _tm_read.last_meta = status_msg["tool_meta"]
+                            _tm_read.last_meta = (_tm_sel[0], status_msg["tool_meta"])
                         _next_due = _ws_fanout_mod.next_due(_q_now, _next_due, _QUIET_PERIOD,
                                                             regular=_q_reason == "due")
                         if _q_change:
