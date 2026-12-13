@@ -43,8 +43,18 @@ async function pulsing(page: Page) {
  *  colour transition, not motion; the fade-in of the words is gone under
  *  reduced motion, so the new text no longer waits it out) — every finite
  *  animation on the banner has finished. */
-const bannerSettled = (page: Page) => page.locator(".statusBanner").evaluate(b => Promise.all(b.getAnimations()
-  .filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished)));
+const bannerSettled = (page: Page) => page.locator(".statusBanner").evaluate(async b => {
+  // A fill that changes again inside the crossfade cancels the running
+  // transition (its `finished` rejects) and starts a new one: wait on what
+  // runs now, settled or cancelled, until nothing finite runs (Fable QF15-01).
+  const running = () => b.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === "running");
+  for (let round = 0; round < 20; round++) {
+    const now = running();
+    if (now.length === 0) return;
+    await Promise.allSettled(now.map(a => a.finished));
+  }
+  throw new Error("the banner's fill never settled (20 crossfades in a row)");
+});
 /** Computed styles of the banner sampled over one pulse period — from the
  *  moment its state settled. */
 async function sampleBanner(page: Page, n = 12, everyMs = 100) {
