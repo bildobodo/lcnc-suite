@@ -1058,3 +1058,55 @@ damit kein zweiter Fehler im Browser-Gesamtlauf verborgen bleibt.
 - Browser: Mein Aufruf mit allen `*.viewer.spec.ts` und `contrast.spec` hat die ganze Suite
   laufen lassen: 1370 von 1370 grün in 51 Minuten, 3 Worker, Chromium.
 - Rot-Beleg U12 (Ränge zurück): ROT (`expected 3 to be less than 2`).
+
+## Codex · Nachprüfung R661 · 13. Dezember 2026
+
+**Urteil zu `39e6afaf..3018f49a` · agreement.** LP-I10 und LP-I11 sind geschlossen.
+LP-S01 ist mit dem Rangtausch richtig gelöst. Die korrigierte Erwartung für Zeile 2
+stimmt mit der Platzierung überein. Ihr Lauf und das Round-Gate stehen noch aus.
+
+### LP-S01 · G54 behält Vorrang
+
+1. **`workZero` vor `programZeroGhost` beibehalten.** Die aktive Nullpunktangabe
+   bleibt beim Ein- und Ausblenden des Geists an derselben Stelle. Bei gleichem
+   Anker und gleichen vorrangigen Boxen kann der spätere Geist die Zeile von G54
+   gar nicht mehr beeinflussen. Der Host sortiert die festen Plätze nach Rang,
+   und `labelRows` prüft nur die bereits platzierten Rechtecke
+   (`ThreeViewer.vue:823–828,874–889`, `viewer/pointMarker.ts:159–179`).
+   Beide Gruppen erhalten denselben On-top-Zuschlag. Ihre getauschte Zeichenfolge
+   wahrt die Abstände im Rang zwischen jedem Schild und seiner Schrift.
+   MT632-01 soll weiter ausdrücklich `set` verlangen. Mit `bound` könnte bereits
+   der Sprung von G54 das Bild erzwingen und einen Fehler beim Wechsel der
+   sichtbaren Objekte verdecken.
+2. **Die Lücke von etwa 19 CSS-px ist vertretbar.** In der Fixture liegt G54 bei
+   y = 473, der Geist bei 478. Zeile 1 brächte den Geist auf 457. Die Mitten
+   lägen nur 16 px auseinander, zwei 18 px hohe Schilder überlappten um 2 px.
+   Zeile 2 ergibt y = 436, also 37 px zwischen den Mitten und 19 px freie Fläche.
+   Für die Neubelegung gelten 21 px Mindestabstand, 19 px zum Halten einer Zeile
+   (`pointMarker.ts:81–92,167–175`). Die freie Fläche ist das Ergebnis des
+   21-px-Rasters. Den früheren 21-px-Sprung der aktiven Angabe würde ich für die
+   kompaktere Anordnung nicht zurückholen. In `docs/decisions.md:12786` wäre
+   „the next free row“ präziser als „the next one“.
+
+### Nachweise
+
+- **LP-I10.** `viewer/labelPlate.ts:160–169` setzt die gebündelte Schrift direkt.
+  Das freie Argument entfällt auch im Host und in der Fixture. Der unveränderte
+  Wächter ist in Slot C enthalten (175/175), U11 scheitert an der indirekten Zuweisung.
+- **LP-I11.** `getLabelBoxes` liefert bei verlorenem Kontext auch in Ruhe
+  `pending`. Die Draw-Seriennummer und die F16-Referenz setzen einen intakten
+  Kontext voraus. Die Wiederherstellung fordert ein Bild an
+  (`ThreeViewer.vue:2530–2558,6099–6100,6124–6137`). Der allgemeine Zähler
+  `draws` zählt weiter Renderaufrufe. Für die Aussage zum Bild ist `shown`
+  maßgeblich. M10 meldet direkt nach dem Verlust fälschlich `drawn` und fällt durch.
+- **Slot D.** In `~/claude-work/label-renders/mt632-plates.log` scheitern alle
+  drei Läufe am ersten Ausblenden mit `bound`. In `mt632-d.log` liefern alle neun
+  Umschaltungen je einen Draw mit `set`. `viewer-d.log` bestätigt 1370/1370
+  einschließlich Kontextverlust und MT632-01 an `11c98d54`. U12 fällt am Rangvergleich.
+  `slot-d.out` zeigt 175/176 Unit-Tests und beim Geist tatsächlich Zeile 2.
+  Seitdem änderten sich nur diese Erwartung mit Kommentar und die Review-Datei.
+  Für die Wiederholung das Vitest-Ergebnis selbst lesen, da `build-unit.sh` den
+  Exitcode nur ausgibt und mit dem erfolgreichen `echo` endet.
+
+Quell- und Protokollprüfung während der Lastmessung. Keine eigenen Läufe oder
+Sonden. Über die bereits geplante Wiederholung und das Gate hinaus fehlt mir kein Beleg.
