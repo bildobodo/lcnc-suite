@@ -20699,3 +20699,141 @@ Als Kandidaten für die langsamere **Anzeige** sehe ich `joint_pos`, `machine_po
 - `actionTelemetry.ts:325–361` arbeitet mit der vorigen **empfangenen** Generation. Die Trip-Auswertung akzeptiert in der Sonde 1, 7, 13, 19 mit intakter Herkunft. `perf_matrix.py:353–362` erkennt null Statusbilder, keine Sollrate. `settled_window` verwirft dieselbe konstante Messreihe bei 204 ms Abstand und akzeptiert sie bei 34 ms. Deshalb die 0,5 s tatsächlich nutzbarer Bilder ab Beginn von `_comp_read` nachweisen, insbesondere nach der XY-Fahrt (`native_run.py:3131–3144,3523–3526`). Für den Fremdwechsel die erste passende Veröffentlichung und den Empfang getrennt messen. 33 ms sind eine nominelle Periode, keine Obergrenze für den Browser.
 
 Die alten Lücken an den Handlern können separat bleiben. Die **neu geplante Verdrängung** von MT649-03 entfällt ganz. Der Heartbeat-Fall oben entsteht dagegen direkt durch v3 und gehört in diesen Bauschritt.
+
+## Claude · Q-F16-1 Leerlauf-Abfrage · Plan v3.1 · Antwort auf Codex R650 und Fable QF5 · 13. Dezember 2026
+
+Kein Code. v3 bleibt in der Richtung: Der Poller läuft weiter mit seiner heutigen Rate. Nur das Senden wird gedrosselt. Neu ist, **wo** übersprungen wird und **womit** verglichen wird. Beide Prüfer haben unabhängig denselben Kern gefunden: Der Poller sieht nur einen Teil des Frames (Fable QF5-01, Codex MT650-02).
+
+### Was sich gegenüber v3 ändert
+
+1. **Übersprungen wird nur das Senden des Status-Frames.** Das ist der `ws send` mit seiner Buchführung (Deltabasis, `_cycles_since_full`, Heartbeat-Antwort). Kein `continue` an der Stelle der verborgenen Tabs. Alles davor und danach läuft in jedem Durchlauf wie heute:
+   - davor: Settings-Abgleich, `_last_gen`, `viewer_init`, der Bau des Umschlags;
+   - danach: die Prüfung `_hb_stalled` samt Zweig für einen nicht mehr freigegebenen Client, `macros_changed`, die maschinenseitigen Settings, `devices_changed`, die Rücknahme von `tool_changed`, die Bulk-Pushes.
+
+   Das beantwortet MT650-01 und QF5-06. Die Behandlung verborgener Tabs bleibt, wie sie ist.
+2. **Die Entscheidung hat zwei Teile.**
+   - Im Poller einmal je Zyklus `pub.quiet_basis`: Aktivität und Nachlauf.
+   - Je Client direkt vor dem Senden: Vergleich des **fertig gebauten** Frames mit dem zuletzt an **diesen** Client gesendeten (QF5-01, MT650-02).
+3. **Ereignisse, Zustände und Buchungen werden getrennt verglichen** (MT650-02, siehe B).
+4. **Messwerte mit Schranken und Feldnamen** (MT650-03, QF5-02, QF5-03, siehe B6).
+5. **Ein Zeitraster mit fortgeschriebenem Fälligkeitstermin** statt „seit dem letzten Senden“ (MT650-04, QF5-04, siehe B7).
+6. **Die Drosselung gilt nur, wenn der Poller schnell läuft.** Das heißt `WEBUI_ADAPTIVE_POLL=1`, und der einzige Aktivitätsgrund ist der Modus MDI/AUTO. In MANUAL und E-Stop drosselt schon der Poller. Dort sendet der Client jede Veröffentlichung, kein zweites Minimum (MT650-04).
+
+### A · Poller, einmal je Zyklus
+
+`pub.quiet_basis` ist wahr, wenn alles gilt:
+
+- `WEBUI_ADAPTIVE_POLL=1`. Kein P1-Grund (wie v3):
+  - bekannter Zustand, Interpreter idle, nicht pausiert;
+  - |vel| ≤ 0,001, inpos;
+  - kein Werkzeugwechsel, `queued_mdi_commands` = 0;
+  - kein Referenzieren (`joint[i].homing`, neu auch in `poll_is_active`);
+  - eoffset ruhig (0,5 µm um die mitlaufende Referenz, nicht endlich oder unbekannt = aktiv).
+- Der Nachlauf ist vorbei: 2 s seit dem letzten Zyklus **mit P1-Grund** und seit der letzten Schreibung.
+  - Ein reiner Nachlauftakt verlängert ihn nie (MT650-04).
+  - Diskrete Änderungen verlängern ihn je Client (B8).
+- Schreibungen sind die **Aufrufstellen**, nicht `_hal_send` selbst. `_hal_send` trägt auch den Heartbeat (1065, 1159) und würde die Drosselung für immer abschalten (QF5-05). Die Aufrufstellen:
+  - `_cmd_blocking._run` (6121);
+  - `_hal_send` für `compensation_enable` (12971), `compensation_method` (12980) und `tool_changed: True` (12991);
+  - die Rücknahme `tool_changed: False` in der Client-Schleife (18515);
+  - der Reload-Zähler `_reader_request("set_p")` (2115).
+
+  Jede Stelle setzt nur die Zahl `ruhig_ab`.
+
+### B · Je Client, direkt vor dem Senden
+
+Der Frame wird **nicht** gesendet, wenn alles gilt:
+
+1. `pub.quiet_basis`.
+2. Keine Sendepflicht. Eine Sendepflicht besteht bei:
+   - erstem Frame, ausstehendem `viewer_init` oder `show_cycle`;
+   - einem fälligen Vollbild (`_cycles_since_full ≥ _DELTA_FULL_INTERVAL`);
+   - einer ausstehenden Bulk-Version.
+
+   Eine Pflicht erlischt erst nach dem erfolgreichen Versand eines dafür qualifizierten Bildes (MT650-04).
+3. **Ereignisse dieser Veröffentlichung:** `pub.errors` und `pub.probe_updates` sind leer. Jedes nicht leere Auftreten sendet, auch zweimal hintereinander mit gleichem Inhalt.
+4. **Buchungen:** `_ts_booking_for`, `_probe_state_for` und `tool_meta` haben in diesem Durchlauf nichts geliefert. Sie verbuchen beim Liefern. Ein gelieferter Wert wird darum **mit genau diesem Frame** gesendet. Jede Funktion wird je Durchlauf genau einmal aufgerufen, wie heute. Der Dreierblock samt `probe_calibration` und `cal_candidate: null` reist unverändert.
+5. **Zustand im Umschlag:** Der Umschlag ohne `data`, `type` und `timing` gleicht dem zuletzt an diesen Client gesendeten, Wert für Wert, Auftauchen und Verschwinden eingeschlossen. Dazu gehören:
+   - `armed`, Trip, Quittung, `reader_stale`, `safety_chain`;
+   - alle `preview_*`, `run_basis`, `config_warning`, `rfl_status`;
+   - `drift_decision`, `coord_basis`, `probe_results`, `clients`, `vis_epoch`.
+
+   `trip_basis` wird nur in `epoch`, `latched`, `stale` und dem Lesefehler verglichen. `gen`, `read`, `reader_seq`, `arrival` und `t_pub` sind ausgenommen. Jedes gesendete Bild trägt seine eigene vollständige `trip_basis`.
+
+   Ein neuer Schlüssel zählt ohne Weiteres als diskret. `_drift_decision_status()` wird wie heute einmal je Durchlauf gerufen. Derselbe Wert geht in Vergleich und Versand.
+6. **`data`:** Der Unterschied zum zuletzt gesendeten `data` enthält nur Messwerte innerhalb ihrer Schranke.
+   - `joint_pos`, `machine_pos`, `work_pos`, `dtg`:
+     - gleiche Form (Länge, endlich oder `None` je Stelle);
+     - jede Stelle höchstens `POS_TOL` vom zuletzt **gesendeten** Wert entfernt.
+     - `POS_TOL` vorläufig ein halber Anzeigeschritt: 0,0005 mm bzw. 0,00005 in in Maschineneinheiten.
+     - Darüber wird sofort gesendet. Das gilt auch bei abgeschaltetem Antrieb oder einem von Hand gedrehten Rad (QF5-03, MT650-03).
+   - `current_vel`: nur innerhalb der P1-Schranke.
+   - `spindle_speed_actual`, `spindle_load`: ein Wechsel zwischen gültig und fehlend oder nicht endlich sendet sofort.
+   - `eoffset_z`: innerhalb derselben 0,5-µm-Schranke wie P1 (MT650-03, QF5-02).
+   - `ts`: eine Uhr.
+   - Alles andere ist diskret. Ausdrücklich diskret sind `rotary_abc` (`fixtureOffDatum` hat seine eigene Schwelle, MT650-03), Sollwert `spindle_speed`, Richtung, Overrides, `probed_position`, Offsets und Grenzbefunde.
+7. **Raster:** Gesendet wird, wenn `jetzt ≥ fällig − ½ Polltakt`. Danach gilt `fällig ← fällig + 1/IDLE_POLL_HZ`. Liegt dieser Termin schon hinter `jetzt`, gilt `fällig ← jetzt + 1/IDLE_POLL_HZ`. So entsteht keine Nachholserie. Ein erzwungener Versand setzt `fällig ← jetzt + 1/IDLE_POLL_HZ`. Bei 30 Hz Poll und 5 Hz: jeder sechste Takt, Abstand 200 ms, höchstens ein Takt mehr bei Zittern (QF5-04).
+8. **Nachlauf je Client:** Jeder Versand mit diskreter Änderung, Ereignis oder Buchung setzt für diesen Client 2 s volle Rate. Dann kommen Folgewerte nach einer Fremdänderung ebenso schnell an wie nach eigener Aktivität.
+
+### C · Zähler, Basis, Heartbeat-Antwort
+
+- `_last_gen`, `_status_event`, `_status_gen` und `_status_cycles` bleiben unverändert. Ein Überspringen zählt in `_status_tick_stats` als `done` der passenden Generation, getrennt ausgewiesen als `skipped`.
+- Die Deltabasis `_last_status_data` und `_cycles_since_full` bewegen sich **nur beim Versand**. Heute wird die Basis beim Bau gesetzt. Das wandert hinter den Versand.
+  - Ein Vollbild nach 100 gesendeten Deltas kommt bei 5 Hz nach etwa 20 s, wie heute in MANUAL. Im Nachweis wird das benannt.
+- Die Heartbeat-Antwort (`timing`, `hb_seq`) reist mit dem nächsten **gesendeten** Frame. `hb_mono` und `hb_seq` werden erst beim Versand verbraucht. `timing.server_ms` enthält dann bis zu einem Leerlaufabstand, wie heute in MANUAL. Für die Lag-Auswertung wird das benannt (QF5-07).
+- Eine Lücke in der Generationsfolge am Client (1, 7, 13 …) ist heute schon der MANUAL-Fall. `actionTelemetry.ts` und die Trip-Auswertung kommen damit zurecht (MT650-04).
+
+### D · Zusage
+
+Jede diskrete Änderung und jede Positionsänderung über `POS_TOL` erreicht den Client im nächsten Polltakt. Das sind nominell 33 ms plus Versand, keine Obergrenze für den Browser. Messrauschen unterhalb der Schranken kommt mit der Leerlaufrate. Die Zusage gilt also nicht mehr für „jede Positionsänderung“ (MT650-03).
+
+### E · Nachweis, ergänzt
+
+1. **Einheitsfälle**, jeder zuerst rot gezeigt:
+   - zwei Clients, nur einer hat die Buchung schon;
+   - `errors` und `probe_updates` zweimal gleich;
+   - Vorschau ungültig und wieder gültig ohne Versionswechsel;
+   - Versionswechsel und Rücknahme getrennt;
+   - nur flüchtige `trip_basis`-Felder → ruhig; Quittung → sofort;
+   - `drift_decision` / `coord_basis` konstant → ruhig;
+   - Positionssprung über `POS_TOL` bei inpos und v ≈ 0 → sofort;
+   - A 0,009° → 0,011° → sofort;
+   - Heartbeat-Timeout mit einem Heartbeat **zwischen** verpasster Prüfung und nächstem Versand (MT650-01);
+   - `done`/`skipped`; Deltabasis nur beim Versand; `hb_seq` bleibt bis zum Versand;
+   - die fallende Werkzeugwechsel-Flanke bis zum HAL-Aufruf;
+   - Raster: Abstände bei 34 ms Poll mit Zittern.
+2. **Mutanten:**
+   - Nachlauf-Haken in `_hal_send` → nie ruhig;
+   - Überspringen vor der Stall-Prüfung;
+   - Vergleich mit dem zuletzt **gebauten** statt gesendeten Frame;
+   - `trip_basis` ganz verglichen → nie ruhig;
+   - Buchung zweimal gerufen;
+   - Basis beim Bau gesetzt;
+   - Nachlauftakt verlängert den Nachlauf.
+3. **LAN-Sim**, echte Seite und passiver Beobachter:
+   - Kadenzbänder wie v3, dazu Abstand p50 und Maximum am Client.
+   - Eine Serie von Fremdänderungen: G55 durch einen zweiten NML-Client, E-Stop, eine Bedienermeldung über einen zweiten NML-Client, der 20-ms-Sim-Trip. Jede wird an der Seite innerhalb einer aktiven Periode geprüft, erste passende Veröffentlichung und Empfang getrennt gemessen (QF5 e, MT650-04).
+4. **Nativ:** `_comp_read` erhält ab seinem Beginn 0,5 s nutzbarer Bilder, besonders nach der XY-Fahrt. Belegt aus dem Trace des Laufs, nicht nur durch PASS (MT650-04). Liegt ein Lesen hinter dem Nachlauf, wird das als Befund gemeldet, nicht still im Harness gelockert.
+5. **Feldnamen im Trace:** je Client eine gedrosselte Zusammenfassung (`status.quiet_blocked`, alle 10 s), welcher Schlüssel das Ruhen verhindert hat. Ein dauernd zappelndes Feld auf der Maschine wird so benannt statt still (QF5-02).
+   - Fällt die Maschine wegen Rauschen nie in Ruhe, ist das der heutige Zustand.
+   - `POS_TOL` wird dann aus diesem Trace festgelegt. Das ist ein Folgeschritt, kein Sicherheitsthema.
+6. Wie v3: Zeitaufteilung im Gateway, Perf-Matrix, live-twp und `scripts/twp_buttons_check.py` vor dem Merge (c2 vorher informieren). Nach dem Update `cpu_sample` an der Maschine gegen den 12.12.
+
+### Zuordnung
+
+- Codex R650:
+  - MT650-01 → 1 und E1;
+  - MT650-02 → B3–B5;
+  - MT650-03 → B6 und D;
+  - MT650-04 → 6, A, B2, B7, C, E3 und E4.
+- Fable QF5:
+  - QF5-01 → 2 und B5;
+  - QF5-02 → B6 und E5;
+  - QF5-03 → B6;
+  - QF5-04 → B7;
+  - QF5-05 → A und E2;
+  - QF5-06 → 1;
+  - QF5-07 → C.
+- Ein Bauschritt (beide). Das Zulassungspaket aus R647–R649 bleibt getrennt.
+
+Keine neuen Fragen an den Bediener.
