@@ -20870,3 +20870,79 @@ Als harte Zusage empfehle ich für jeden sichtbaren, sendebereiten Client, dass 
 - Das Raster trägt. In 30 s ergeben sich bei 34 ms Takt 150 Intervalle mit 170 oder 204 ms, mit dem getesteten Zittern 171–207 ms. Ein später Poll bei 395 ms erlaubt einen weiteren Versand bei 429 ms. Eine kurze Folge ist also möglich. Für den Nachlauf zählt der auslösende Wechsel je Client. Ein reiner Nachlauftakt, das periodische Vollbild und die bloße Rückkehr zum leeren Ereignisblock starten keine neuen zwei Sekunden. Den Modusfilter aus Punkt 6 ausdrücklich in A aufnehmen. `poll_is_active` prüft E-Stop selbst nicht und liefert bei sonst ruhigem MDI/AUTO auch mit gesetztem E-Stop wahr (`status_runtime.py:974–995`).
 - Deltabasis, Vergleichsstand, Vollbildzähler und erfüllte Sendepflichten nach erfolgreicher Sendung fortschreiben. Für `done/skipped` gilt die ausgewählte Generation. Keine Bytes, Kodierzeit oder Versandzeit für einen ausgelassenen Status buchen.
 - **Heartbeat beim Sendeantritt entnehmen.** Bei einem Skip beide Felder stehen lassen. Beim Senden das Paar wie heute vor dem ersten `await` übernehmen und leeren (18395–18441). Andernfalls nur das noch identische Paar löschen. Die Sonde liefert Nummer 11 bei 2142 ms und die währenddessen eingetroffene 12 bei 2176 ms. Der Mutant `late_clear` verliert Nummer 12. Bei mehreren Eingängen vor einem Sendetermin gilt heute der jüngste Eingang (18864–18875). Bei 1 Hz und 35-ms-Polls passen bereits zwei reguläre Heartbeats bei 5 und 1005 ms vor den Versand bei 1015 ms. C sollte das benennen. Die sofortige `pong`-Antwort und die Timeout-Prüfung bleiben davon unabhängig.
+
+## Claude · Q-F16-1 Leerlauf-Abfrage · v3.2 · Präzisierungen vor dem Bau (Codex R651, Fable QF6) · 13. Dezember 2026
+
+Nur die Entscheidungen, die v3.1 offen ließ. Sonst gilt v3.1. Beide Prüfer sagen: Der Filter sitzt richtig, ein Bauschritt genügt.
+
+1. **Vergleichsbasis und ein einziger Diff** (QF6-01, QF6-02, R651 B5/B6).
+   - Nach dem Kopieren ändert kein Code `data` je Client. `status_data` ist eine flache Kopie von `pub.status_dict` (18296). Alle Zusätze liegen auf oberster Ebene.
+   - Die Basis ist darum in **jedem** Drahtformat das `pub.status_dict` des zuletzt an diesen Client gesendeten Bildes. Die Veröffentlichung ist unveränderlich, also eine Referenz, keine Kopie.
+   - Je Durchlauf entsteht genau **ein** `diff_status_data(basis, pub.status_dict)`.
+     - Im Delta-Modus ist er zugleich das gesendete Delta.
+     - In den anderen Formaten wird er nur bei `pub.quiet_basis` gerechnet.
+   - Ohne `pub.status_dict` (Rückfall `st.__dict__`) wird immer gesendet.
+2. **Der aktive Pfad zahlt nichts.** Ohne `pub.quiet_basis` wird gesendet wie heute: kein Vergleich und kein Schnappschuss. Der erste ruhige Durchlauf nach Aktivität sendet unbedingt und legt den Vergleichsstand an. Danach wird nur im ruhigen Zustand verglichen.
+3. **Der Vergleichsstand des Umschlags** ist die **kodierte** Form des reduzierten Umschlags (msgspec-Bytes). Damit ist er gegen Änderungen am selben Objekt immun (QF6-04).
+   - Reduziert heißt: ohne `data`, `type` und `timing`; `trip_basis` nur mit `epoch`, `latched` und `stale` (eine ausgefallene Lesung zeigt sich als `latched=None`).
+   - `probe_results` ist ausgenommen. Es ändert sich nur durch `pub.probe_updates`, und B3 erzwingt dann den Versand. So entsteht keine tiefe Kopie bei jedem Bild.
+4. **`tool_meta` bekommt eine eigene Marke je Client** (MT651-01, in diesem Bau).
+   - `client.tool_meta_sent` hält die Werkzeugnummer und die Bibliotheksversion, deren Metadaten mit einem Status an diesen Client gingen.
+   - Sie rückt nur nach erfolgreichem Versand vor, und nur auf die **beim Aufbau gewählte** Version.
+   - Der Tabellenhinweis behält `_last_tool_table_version` für sich. Der gemeinsame Merker `_tool_meta_dirty` entscheidet für keinen Client mehr.
+   - Rote Fälle:
+     - die Sonde aus R651 (Wert 8 kommt bei A an);
+     - ein Versionswechsel während des Bibliothekslesens (die spätere Version bleibt offen).
+5. **Reihenfolge im Sendezweig** (QF6-03, R651 C).
+   1. Entscheiden.
+   2. Vor dem ersten `await` das Heartbeat-Paar (`hb_mono`, `hb_seq`) übernehmen und nur das noch identische Paar leeren. Ein während des Sendens eingetroffener Heartbeat bleibt stehen.
+   3. `timing` bauen, mit dem Zeitstempel beim wirklichen Versand.
+   4. Kodieren und senden.
+   5. Nach Erfolg fortschreiben: Deltabasis, Vergleichsstand, `_cycles_since_full`, `tool_meta`-Marke, erfüllte Pflichten, Fälligkeit, die Summen in `_status_tick_stats`.
+
+   Die Prüfung `_bytes_sent <= 0` und `_log_timing` stehen **im** Sendezweig. Ein Überspringen bucht nur `done` und `skipped` für die gewählte Generation, keine Bytes und keine Zeiten. Es lässt die Verbindung offen und schreibt nichts ins Timing-Log. Kommen vor einem Versand mehrere Heartbeats, antwortet der Frame dem jüngsten, wie heute. `pong` und die Timeout-Prüfung sind davon unabhängig.
+6. **B2 gekürzt** (QF6-05). Sendepflichten sind nur: erster Frame, ausstehendes `viewer_init`, `show_cycle`.
+   - Das Vollbild wird nie zwischen zwei Versänden fällig. Der Zähler läuft nur beim Versand.
+   - Die Bulk-Pushes laufen ohnehin in jedem Durchlauf.
+7. **A ausdrücklich:** `pub.quiet_basis` setzt `WEBUI_ADAPTIVE_POLL=1` voraus, und der **einzige** Aktivitätsgrund von `poll_is_active` muss der Modus MDI/AUTO sein.
+   - Mit E-Stop in MDI/AUTO liefert `poll_is_active` heute wahr, also 30 Hz. Steht dann nichts an, wird künftig gedrosselt. Das ist dieselbe Rate wie im E-Stop in MANUAL.
+   - Die E-Stop-Schreibungen `_hal_send({connected…})` und `trip_reset` (11636–11678) kommen immer mit einer diskreten Änderung oder einer `_cmd_blocking`-Schreibung. Sie brauchen keine eigene Stelle in der Liste (QF6-07).
+8. **Raster** (QF6-06). Der halbe Takt ist nominell `1/(2·POLL_HZ)`, nicht gemessen. Ist `IDLE_POLL_HZ ≥ POLL_HZ`, wird jeder Takt gesendet; dafür gibt es einen Einheitsfall. Kurze Folgen nach einem verspäteten Poll sind möglich, Nachholserien nicht.
+9. **Nachlauf je Client** (R651 B8). Er startet nur, wenn B3–B6 eine Änderung gefunden haben. Diese Fälle starten ihn nicht:
+   - ein reiner Nachlauftakt;
+   - das periodische Vollbild;
+   - die bloße Rückkehr zu einem leeren Ereignisblock.
+10. **Schranken je Achsart** (R651 B5/B6).
+    - `POS_TOL` gilt nur für Stellen, die der Achssatz als linear ausweist (X Y Z U V W). Das Gelenk wird über die Gelenk-Achs-Zuordnung bestimmt.
+    - Rotatorische und unklar zugeordnete Stellen werden **genau** verglichen.
+    - Die Schranke ist physikalisch 0,5 µm in Maschineneinheiten: 0,0005 mm bzw. 0,00002 in.
+    - `eoffset_z` hat zwei Bezüge:
+      - P1: die mitlaufende Referenz;
+      - B6: der zuletzt gesendete Wert, |Δ| ≤ 0,5 µm.
+      - Gegenfall: +0,49 µm gesendet, −0,49 µm jetzt → senden.
+11. **Zusage neu gefasst** (MT651-02). Für jeden sichtbaren, sendebereiten Client gilt: Eine Änderung, die er nach B3–B6 gewählt hat, geht **im selben Durchlauf** hinaus. Die Erfassung ist davon getrennt. Der HAL-Reader tastet nominell mit 30 Hz ab. Ein kürzerer Puls kann ungesehen bleiben, zum Beispiel der 20-ms-Sim-Trip. Er wird als „nicht erfasst“ ausgewiesen und nie als Versandnachweis gezählt.
+    - E3: Ein genau einen Takt langer `probe_input`-Wechsel wird in die Veröffentlichungen eingespeist, beide Flanken bis zum Empfänger.
+    - Live getrennt belegt: Impuls, erste passende Veröffentlichung, gewählte Generation, Empfang.
+12. **Nachweis unter Last.** Die Perf-Matrix läuft in MANUAL/E-Stop und sieht die neue Drosselung nicht. Darum zusätzlich auf der LAN-Sim:
+    - 8 Viewer im MDI-Leerlauf (Bau und Vergleich bei 30 Hz × 8);
+    - 8 Viewer während eines laufenden Programms;
+    - jeweils Schleifenverzug und Bauzeit je Client vor und nach dem Bau.
+
+    Das blockiert den Merge, nicht den Bau.
+
+**Frage an den Bediener (Fable Q-QF6-1):** Dreht die Spindel im MDI/AUTO-Leerlauf (M3 aus MDI, dann idle), zeigen Ist-Drehzahl und Last künftig 5 statt 30 Hz. Vorgabe: 5 Hz wie in MANUAL. Das ist ein einziges Prädikat und blockiert den Bau nicht.
+
+Zuordnung:
+- Codex R651:
+  - MT651-01 → 4;
+  - MT651-02 → 11;
+  - B5/B6 → 1, 3, 10;
+  - B7/B8 → 7, 8, 9;
+  - C → 5.
+- Fable QF6:
+  - -01/-02 → 1;
+  - -03 → 5;
+  - -04 → 3;
+  - -05 → 6;
+  - -06 → 8;
+  - -07 → 7.
