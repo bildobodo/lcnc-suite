@@ -499,14 +499,15 @@ function nonText(args: { rootSel: string; scene: string[] }): { hits: string[]; 
     for (const sel of root.querySelectorAll(".choice.checked, .b.tab-sub.selected")) {
       if (!shown(sel) || inactive(sel)) continue;
       checked++;
-      if (sel.matches(".choice")) bars.choice++; else bars.tab++;
+      const group = sel.matches(".choice") ? "choice" : "sub tab";
+      if (group === "choice") bars.choice++; else bars.tab++;
       const shadow = getComputedStyle(sel).boxShadow;
       const m = /(rgba?\([^)]*\))\s+0px\s+-3px\s+0px(?:\s+0px)?\s+inset/.exec(shadow);
-      if (!m) { hits.push(`${name(sel)}: no 3 px selection bar (box-shadow ${shadow})`); continue; }
+      if (!m) { hits.push(`${name(sel)} [${group}]: no 3 px selection bar (box-shadow ${shadow})`); continue; }
       const bar = rgba(m[1]!);
       for (const back of behind(sel)) {
         const q = ratio(over(bar, back), back);
-        if (q < 3) hits.push(`${name(sel)}: selection bar ${q.toFixed(2)} on its tint`);
+        if (q < 3) hits.push(`${name(sel)} [${group}]: selection bar ${q.toFixed(2)} on its tint`);
       }
     }
   }
@@ -628,7 +629,7 @@ for (const pass of PASSES) {
       await tag.evaluate(t => (t as Element).remove());
       const found = r.hits.filter(h => h.includes(want));
       if (label === "no bar" || pass === "light") {
-        expect(found.some(h => h.includes("tab-sub")) && found.some(h => h.includes("choice")), `${pass}: ${label} found on a tab and a choice\n${r.hits.join("\n")}`).toBe(true);
+        expect(found.some(h => h.includes("[sub tab]")) && found.some(h => h.includes("[choice]")), `${pass}: ${label} found on a tab and a choice\n${r.hits.join("\n")}`).toBe(true);
       }
     }
     expect(hits, `${pass}: ${checked} controls checked`).toEqual([]);
