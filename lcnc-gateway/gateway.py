@@ -353,7 +353,11 @@ import msgspec as _msgspec
 # the position bound are kept per link.
 _quiet_from = 0.0
 _quiet_eoffset: Tuple[Optional[int], Optional[float]] = (None, None)
-_quiet_tol: Tuple[Optional[int], float] = (None, 0.0)
+_quiet_tol: Tuple[Any, float] = (None, 0.0)
+_quiet_tol_read = 0.0                 # when the bound was last read (a fallback re-reads)
+_quiet_held: Tuple[Optional[str], float, float] = (None, 0.0, 0.0)   # (reason, since, next trace)
+# Reasons that are activity (a program, a move): never traced as held.
+_QUIET_ACTIVITY = frozenset(("mode", "interp", "paused", "motion", "inpos"))
 
 
 def _note_write() -> None:
@@ -386,9 +390,10 @@ def _quiet_envelope_state(msg: Dict[str, Any]) -> Optional[Dict[str, bytes]]:
         return None
 
 
-def _quiet_masks(d: Dict[str, Any]) -> Dict[str, Any]:
-    """Which places of each position vector are lengths (v3.2 §10)."""
-    jl, al = _status_runtime.joint_linear, _status_runtime.axis_linear
+def _quiet_masks(d: Dict[str, Any], jl: Optional[Tuple[bool, ...]],
+                 al: Optional[Tuple[bool, ...]]) -> Dict[str, Any]:
+    """Which places of each position vector are lengths (v3.2 §10), from
+    the place types published with the same tick (Fable QF7-06)."""
     out: Dict[str, Any] = {}
     for k in ("joint_pos", "machine_pos", "work_pos"):
         v = d.get(k)
@@ -1944,7 +1949,7 @@ async def _status_poller():
     global _shared_status, _published, _errors_total
     global _status_gen, _reconnect_fails, _shared_timing
     global _status_event, _poll_cycle
-    global _quiet_from, _quiet_eoffset, _quiet_tol
+    global _quiet_from, _quiet_eoffset, _quiet_tol, _quiet_tol_read, _quiet_held
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _last_pid_check = 0.0
@@ -2725,17 +2730,32 @@ async def _status_poller():
             # link; a units fallback compares exactly.
             _qlink = current_link()
             _qseq = _qlink.seq if _qlink is not None else None
-            if _quiet_tol[0] != _qseq:
+            _qnow = time.monotonic()
+            if _quiet_tol[0] != _qseq or (_quiet_tol[1] == 0.0 and _qnow - _quiet_tol_read >= 30.0):
+                # once per link; a units fallback (bound 0: every change
+                # counts) is read again every 30 s, and named (Fable QF7-05)
                 _qunits = get_machine_units()
-                _quiet_tol = (_qseq, 0.0 if _units_fallback_active
-                              else _ws_fanout_mod.length_tolerance(_qunits))
+                _qtol = 0.0 if _units_fallback_active else _ws_fanout_mod.length_tolerance(_qunits)
+                if _qtol == 0.0 and (_quiet_tol[0] != _qseq or _quiet_tol[1] != 0.0):
+                    _trace.emit("status.quiet_exact", level="warn", units=_qunits,
+                                fallback=_units_fallback_active, reason=_units_fallback_reason)
+                _quiet_tol, _quiet_tol_read = (_qseq, _qtol), _qnow
             _qreason, _qref = _status_runtime_mod.quiet_reason(
                 st, _reader_is_stale(), _quiet_eoffset[1] if _quiet_eoffset[0] == _qseq else None,
                 _quiet_tol[1])
             _quiet_eoffset = (_qseq, _qref)
-            _qnow = time.monotonic()
             if _qreason is not None:
                 _quiet_from = max(_quiet_from, _qnow + _ws_fanout_mod.QUIET_HOLD_S)
+            # A reason that is no activity and never ends (an unread eoffset,
+            # homing that reads None, a tool change left open) keeps the
+            # quiet send off for good: named every 30 s (Fable QF7-01)
+            if _qreason != _quiet_held[0]:
+                _quiet_held = (_qreason, _qnow, _qnow + 30.0)
+            elif (_qreason is not None and _qreason not in _QUIET_ACTIVITY
+                  and _qnow >= _quiet_held[2]):
+                _trace.emit("status.quiet_reason_held", reason=_qreason,
+                            held_s=round(_qnow - _quiet_held[1]))
+                _quiet_held = (_qreason, _quiet_held[1], _qnow + 30.0)
             _gen = _status_gen + 1
             _t_pub = time.monotonic()
             _published = _ws_fanout_mod.StatusPublication(
@@ -2744,7 +2764,8 @@ async def _status_poller():
                 trip_basis={"gen": _gen, "epoch": _TRIP_EPOCH, **_trip_basis_in, "t_pub": _t_pub},
                 poll_cycle=_cycle_of_poll,
                 p1_quiet=_ADAPTIVE_POLL_ENABLED and _qreason is None,
-                hold_over=_qnow >= _quiet_from, quiet_reason=_qreason)
+                hold_over=_qnow >= _quiet_from, quiet_reason=_qreason,
+                joint_linear=_status_runtime.joint_linear, axis_linear=_status_runtime.axis_linear)
             # Broadcast: swap in a fresh unset event for future waiters, then
             # set the old one to wake all current waiters. This avoids the
             # clear/set race where a client checking _status_gen between set()
@@ -18477,18 +18498,23 @@ async def ws_endpoint(ws: WebSocket):
                     _q_now = time.monotonic()
                     _q_held: List[Any] = [None, None]   # [envelope state, diff] of this pass
                     _sent_base = pub.status_dict if pub.status_dict is not None else status_data
+                    # this pass's inputs, bound once (the closures run inside
+                    # quiet_decision, synchronously, in this pass)
+                    _q_last, _q_cur, _q_env_prev, _q_pub = _last_sent_dict, pub.status_dict, _env_last, pub
 
                     def _q_env_key() -> Optional[str]:
                         _q_held[0] = _quiet_envelope_state(status_msg)
                         if _q_held[0] is None:
                             return "unencodable"
-                        return _ws_fanout_mod.envelope_change(_env_last, _q_held[0])
+                        return _ws_fanout_mod.envelope_change(_q_env_prev or {}, _q_held[0])
 
                     def _q_data_key() -> Optional[str]:
-                        _q_held[1] = _diff_status_data(_last_sent_dict, pub.status_dict)
+                        if _q_last is None or _q_cur is None:
+                            return "unread"
+                        _q_held[1] = _diff_status_data(_q_last, _q_cur)
                         return _ws_fanout_mod.data_change(
-                            _last_sent_dict, pub.status_dict, _q_held[1].keys(),
-                            _quiet_masks(pub.status_dict), _quiet_tol[1])
+                            _q_last, _q_cur, _q_held[1].keys(),
+                            _quiet_masks(_q_cur, _q_pub.joint_linear, _q_pub.axis_linear), _quiet_tol[1])
 
                     _q_quiet = pub.p1_quiet and pub.status_dict is not None
                     _q_reason, _q_change = _ws_fanout_mod.quiet_decision(
@@ -18526,10 +18552,15 @@ async def ws_endpoint(ws: WebSocket):
                         # frames) or the first send, the full payload. The base and
                         # the counter move only once the frame is out (v3.2 §5).
                         _full = _last_sent_dict is None or _cycles_since_full >= _DELTA_FULL_INTERVAL
-                        if _STATUS_DELTA_ENABLED and not _full:
+                        if _STATUS_DELTA_ENABLED and _last_sent_dict is not None and not _full:
                             status_msg["type"] = "status_delta"
                             status_msg["data"] = (_q_held[1] if _q_held[1] is not None
                                                   else _diff_status_data(_last_sent_dict, _sent_base))
+                        # the envelope state this frame carries, taken BEFORE the
+                        # send's await (Fable QF7-04): a change during the send is
+                        # not booked as sent
+                        if _q_quiet and _q_held[0] is None:
+                            _q_held[0] = _quiet_envelope_state(status_msg)
                         # Timing: only on first status after heartbeat so all
                         # components share the same ~1Hz sample rate.
                         # Two exact sums:
@@ -18611,11 +18642,7 @@ async def ws_endpoint(ws: WebSocket):
                         _last_sent_dict = _sent_base
                         if _STATUS_DELTA_ENABLED:
                             _cycles_since_full = 0 if _full else _cycles_since_full + 1
-                        if _q_quiet:
-                            _env_last = (_q_held[0] if _q_held[0] is not None
-                                         else _quiet_envelope_state(status_msg))
-                        else:
-                            _env_last = None
+                        _env_last = _q_held[0] if _q_quiet else None
                         if _tool_meta_tick:
                             client.tool_meta_sent = _tm_sel
                         _next_due = _ws_fanout_mod.next_due(_q_now, _next_due, _QUIET_PERIOD,

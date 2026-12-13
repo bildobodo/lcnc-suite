@@ -26,7 +26,7 @@ import os
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Optional, Sequence, Tuple, TypeGuard
 
 import msgspec as _msgspec
 from fastapi import WebSocket
@@ -278,7 +278,7 @@ def length_tolerance(machine_units: Optional[str]) -> float:
     return 0.0
 
 
-def _finite(x: Any) -> bool:
+def _finite(x: Any) -> TypeGuard[float]:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
@@ -400,7 +400,10 @@ def quiet_decision(*, p1_quiet: bool, hold_over: bool, duty: Optional[str], even
         return "envelope:" + k, True
     k = data_key()
     if k is not None:
-        return "data:" + k, True
+        # a measured value past its bound sends, but holds nothing: the next
+        # step past the bound sends itself (Fable QF7-02 — one encoder count
+        # of dither must not keep a connection at the full rate)
+        return "data:" + k, k not in NOISE_KEYS
     if not hold_over:
         return "hold", False
     if client_hold:
@@ -450,6 +453,10 @@ class StatusPublication:
     p1_quiet: bool = False
     hold_over: bool = False
     quiet_reason: Optional[str] = None
+    # The place types of this tick's position vectors (joint types, axis
+    # set) — the frame and its bound from ONE tick (Fable QF7-06).
+    joint_linear: Optional[Tuple[bool, ...]] = None
+    axis_linear: Optional[Tuple[bool, ...]] = None
 
 
 def build_status_envelope(

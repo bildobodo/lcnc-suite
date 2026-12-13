@@ -23,6 +23,7 @@ On the route (the real client loop, a TestClient):
   stays open (MT651-01).
 """
 import collections
+import contextlib
 import statistics
 import time
 import unittest
@@ -375,11 +376,33 @@ class _Route(unittest.TestCase):
                     out[id(w)].append((time.monotonic(), f))
         return [out[id(w)] for w in wss]
 
+    def wait_skipping(self, ws, seconds=6.0):
+        """Read until this connection's frames are being SKIPPED (a None
+        decision in the last 0.3 s) — a real change of the fake binding
+        holds 2 s of full rate; never assert inside the TestClient block."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.frames(ws, 0.3)
+            now = time.monotonic()
+            if None in [r for t, r in self.decisions if t >= now - 0.3]:
+                return True
+        return False
+
     def settle(self, ws):
         """Past the hold after connecting AND past one connection hold: the
         lifespan's first polls may still see the binding being set up (one
         data change ~0.5 s in) — a change correctly holds 2 s of full rate."""
         self.frames(ws, 3.6)
+
+    @contextlib.contextmanager
+    def opened(self, client, session):
+        """A connection closed whatever happens: an open one makes the
+        TestClient's exit wait for ever (a failed assert hung the run)."""
+        ws, _c = self.connect(client, session)
+        try:
+            yield ws
+        finally:
+            ws.__exit__(None, None, None)
 
     def connect(self, client, session):
         before = set(gateway._clients)
@@ -408,16 +431,15 @@ class AQuietMachine(_Route):
         self.addCleanup(setattr, gateway, "_hb_stalled", real)
         gateway._hb_stalled = lambda *a: (calls.append(1), real(*a))[1]
         with TestClient(gateway.app) as client:
-            ws, _c = self.connect(client, "quiet")
-            self.settle(ws)
-            for _try in range(4):
-                gen0, calls[:] = gateway._status_gen, []
-                got = self.frames(ws, 3.0)
-                pubs = gateway._status_gen - gen0
-                changes = self.changes(got[0][0] - 2.1, got[-1][0])
-                if not changes:
-                    break   # a window no real change (and its hold) touched
-            ws.__exit__(None, None, None)
+            with self.opened(client, "quiet") as ws:
+                self.settle(ws)
+                for _try in range(4):
+                    gen0, calls[:] = gateway._status_gen, []
+                    got = self.frames(ws, 3.0)
+                    pubs = gateway._status_gen - gen0
+                    changes = self.changes(got[0][0] - 2.1, got[-1][0])
+                    if not changes:
+                        break   # a window no real change (and its hold) touched
         self.assertEqual(changes, [], "no window without a change in four tries")
         self.assertGreater(pubs, 60, "the poller keeps its rate (stale reader: 30 Hz)")
         why = collections.Counter(r for t, r in self.decisions if got[0][0] <= t <= got[-1][0])
@@ -429,13 +451,13 @@ class AQuietMachine(_Route):
 
     def test_a_discrete_change_leaves_in_the_same_pass_and_holds_the_rate(self):
         with TestClient(gateway.app) as client:
-            ws, _c = self.connect(client, "change")
-            self.settle(ws)
-            self.frames(ws, 0.6)
-            self.stat.feedrate = 0.5
-            t0 = time.monotonic()
-            got = self.frames(ws, 1.5)
-            ws.__exit__(None, None, None)
+            with self.opened(client, "change") as ws:
+                self.settle(ws)
+                skipping = self.wait_skipping(ws)
+                self.stat.feedrate = 0.5
+                t0 = time.monotonic()
+                got = self.frames(ws, 1.5)
+        self.assertTrue(skipping, "the connection was not skipping before the change (Fable QF7-03)")
         first = next(t for t, f in got if (f.get("data") or {}).get("feed_override") == 0.5)
         self.assertLess(first - t0, 0.15, "the change waited for the grid")
         after = [(t, f) for t, f in got if first <= t <= first + 1.5]
@@ -458,12 +480,11 @@ class AQuietMachine(_Route):
                         and delattr(self.stat, "joint_actual_position"))
         self.stat.joint_actual_position = (0.0, 0.0, 0.0)
         with TestClient(gateway.app) as client:
-            ws, _c = self.connect(client, "creep")
-            self.settle(ws)
-            gateway._poll_and_serialize = poll
-            got = self.frames(ws, 1.5)
-            gateway._poll_and_serialize = real
-            ws.__exit__(None, None, None)
+            with self.opened(client, "creep") as ws:
+                self.settle(ws)
+                gateway._poll_and_serialize = poll
+                got = self.frames(ws, 1.5)
+                gateway._poll_and_serialize = real
         xs, cur = [], None
         for _t, f in got:
             mp = (f.get("data") or {}).get("machine_pos")
@@ -473,6 +494,9 @@ class AQuietMachine(_Route):
                 xs.append(cur)
         steps = [round(b - a, 6) for a, b in zip(xs, xs[1:]) if b != a]
         self.assertTrue(steps, "the creep never reached the client")
+        # a measured value past its bound sends, but holds nothing (QF7-02)
+        holds = [r for t, r in self.decisions if got[0][0] <= t <= got[-1][0] and r == "client_hold"]
+        self.assertEqual(holds, [], "a position step started this connection's 2 s hold")
         self.assertLessEqual(max(steps), 0.0005 + step + 1e-9, steps)
 
     def test_an_event_leaves_every_time_also_twice_the_same(self):
@@ -487,12 +511,12 @@ class AQuietMachine(_Route):
         self.addCleanup(setattr, gateway._ws_fanout_mod, "StatusPublication", real)
         gateway._ws_fanout_mod.StatusPublication = pub
         with TestClient(gateway.app) as client:
-            ws, _c = self.connect(client, "events")
-            self.settle(ws)
-            self.frames(ws, 0.5)
-            inject["n"] = 2
-            got = self.frames(ws, 1.0)
-            ws.__exit__(None, None, None)
+            with self.opened(client, "events") as ws:
+                self.settle(ws)
+                skipping = self.wait_skipping(ws)
+                inject["n"] = 2
+                got = self.frames(ws, 1.0)
+        self.assertTrue(skipping, "the connection was not skipping before the events (Fable QF7-03)")
         carrying = [f for _t, f in got if f.get("errors")]
         self.assertEqual(len(carrying), 2, [f.get("errors") for _t, f in got])
 
@@ -515,14 +539,11 @@ class AQuietMachine(_Route):
             return snap
         gateway.load_tool_library = load
         with TestClient(gateway.app) as client:
-            a, _ca = self.connect(client, "tm-a")
-            b, _cb = self.connect(client, "tm-b")
-            self.pump([a, b], 3.6)
-            bump["armed"] = True
-            gateway._tool_meta_version += 1
-            got_a, got_b = self.pump([a, b], 1.5)
-            a.__exit__(None, None, None)
-            b.__exit__(None, None, None)
+            with self.opened(client, "tm-a") as a, self.opened(client, "tm-b") as b:
+                self.pump([a, b], 3.6)
+                bump["armed"] = True
+                gateway._tool_meta_version += 1
+                got_a, got_b = self.pump([a, b], 1.5)
         metas_a = [f["tool_meta"] for _t, f in got_a if "tool_meta" in f]
         metas_b = [f["tool_meta"] for _t, f in got_b if "tool_meta" in f]
         self.assertTrue(metas_a and metas_b, (len(metas_a), len(metas_b)))
@@ -536,27 +557,41 @@ class AnActiveMachine(_Route):
 
     def test_gets_every_publication(self):
         with TestClient(gateway.app) as client:
-            ws, _c = self.connect(client, "active")
-            self.frames(ws, 0.5)
-            gen0 = gateway._status_gen
-            got = self.frames(ws, 2.0)
-            pubs = gateway._status_gen - gen0
-            ws.__exit__(None, None, None)
+            with self.opened(client, "active") as ws:
+                self.frames(ws, 0.5)
+                gen0 = gateway._status_gen
+                got = self.frames(ws, 2.0)
+                pubs = gateway._status_gen - gen0
         self.assertGreater(len(got), 0.85 * pubs, (len(got), pubs))
 
 
 class ManualIsTheModeReason(_Route):
     reason = "mode"
 
-    def test_is_not_throttled_by_the_client(self):
+    def test_the_idle_poller_and_every_publication_sent(self):
+        """MANUAL at rest: the POLLER runs at the idle rate (a fresh reader,
+        a confidently idle machine) and the client sends every publication
+        — no second minimum (Codex R650 MT650-04, Fable QF7-03)."""
+        stat = self.stat
+        for k, v in (("task_mode", linuxcnc.MODE_MANUAL), ("interp_state", linuxcnc.INTERP_IDLE),
+                     ("current_vel", 0.0), ("inpos", True)):
+            if hasattr(stat, k):
+                self.addCleanup(setattr, stat, k, getattr(stat, k))
+            else:
+                self.addCleanup(lambda k=k: hasattr(stat, k) and delattr(stat, k))
+            setattr(stat, k, v)
+        real_stale = gateway._reader_is_stale
+        self.addCleanup(setattr, gateway, "_reader_is_stale", real_stale)
+        gateway._reader_is_stale = lambda: False
         with TestClient(gateway.app) as client:
-            ws, _c = self.connect(client, "manual")
-            self.settle(ws)
-            gen0 = gateway._status_gen
-            got = self.frames(ws, 1.5)
-            pubs = gateway._status_gen - gen0
-            ws.__exit__(None, None, None)
-        self.assertGreater(len(got), 0.85 * pubs, (len(got), pubs))
+            with self.opened(client, "manual") as ws:
+                self.settle(ws)
+                gen0 = gateway._status_gen
+                got = self.frames(ws, 2.0)
+                pubs = gateway._status_gen - gen0
+        self.assertLess(pubs, 16, f"the poller was not at the idle rate: {pubs} in 2 s")
+        self.assertGreaterEqual(len(got), pubs - 1, (len(got), pubs))
+        self.assertNotIn(None, [r for _t, r in self.decisions[-pubs:]], "MANUAL skipped a frame")
 
 
 if __name__ == "__main__":
