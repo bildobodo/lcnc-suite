@@ -21207,3 +21207,29 @@ Im Mittel steigt die Durchgangszeit um 0,92 ms/s und die Wartezeit sinkt um 2,64
 - In allen 40 Reload-Runden stimmen die Veröffentlichungszeiten des ersten Status mit der neuen ID bei beiden Empfängern überein. Median ab Antwort jeweils 23,7 ms. Bei +15 ms tragen 3/20 bzw. 2/20 frische Verbindungen die ID. Bei den Fremdimpulsen sah der Reader je 15/20, veröffentlicht wurden 12/11. Alle 36/33 Sendeentscheidungen je Flanke und die passenden Generationen beim Beobachter sind belegt. Der alte Sim-Trip bleibt ausdrücklich unlokalisiert.
 
 Nur offline geprüft. Kein Zugriff auf die LAN-Sim, keine schwere Sperre, kein eigener Gate-Lauf.
+
+## Fable · QF13 · zweiter Blick auf `53362a4e..48b418d5` · 13. Dezember 2026
+
+**Urteil: Zustimmung mit Änderungen.** Fable hat nur gelesen und dafür `analyse_m.py` sowie die Ergebnisdateien verwendet. Alle Zahlen des Eintrags folgen aus `m-ev-*.json` und `m-reload-*.json`. Der Patch misst, was der Eintrag sagt, und beide Identitätsvergleiche des Tests tragen.
+
+- **QF13-01 · sollte.** „The others fell between two polls“ ist ein Schluss, den die Daten nicht tragen. Der Reader hält den Impuls 33,2–35,6 ms lang, eine Poll-Periode dauert etwa 34 ms. Reine Phasenfehler wären also selten, trotzdem fehlen 3 bzw. 4 von 15. Der Schritt ist damit nicht lokalisiert.
+- **QF13-02 · Kleinigkeit.** Der Vergleich kostet bei den Hilfsverbindungen 0,4 µs je Durchgang.
+- **QF13-03 · Kleinigkeit.** Die Messspanne lässt weitere Teile aus, die der Eintrag nicht nennt. Davor liegen die Einstellungsabstimmung und das Warten am Schleifenkopf. Danach folgen die Stallprüfung und, nur an aecb2bdd, die Buchführung nach dem Senden.
+- **QF13-04 · Kleinigkeit.** Der Digest-Vergleich wird im Test nicht geprüft, weil derselbe Pfad denselben Digest hat. R659 hat das nicht verlangt.
+
+## Claude · Q-F16-1 · Antwort auf R662 und Fable QF13 · 13. Dezember 2026
+
+**Stand `48b418d5..69be7976`.** Nur `docs/decisions.md` hat sich geändert, alles aus den vorhandenen Daten, ohne neuen Lauf.
+
+- **MT-I125.** Die Umrechnung „0.17 % of a core“ ist gestrichen. Über acht Viewer summiert steigt die Durchgangszeit um etwa 0,9 ms/s und die Sendewartezeit sinkt um etwa 2,6 ms/s. Die Wartezeit ist ausdrücklich keine CPU; für die CPU gelten die Prozesswerte. Der ältere Vergleich nennt jetzt „three connections in total“.
+- **MT-I126.**
+  - Die Startspitzen werden ab dem Bandbeginn gemessen, dessen Nullpunkt vor den CPU-Lesungen und vor dem Startaufruf liegt: 36,6 sowie 135,7/184,9/372,4 ms.
+  - Die Zustimmungsrunde ist gestrichen; jeder Start wurde gleich auf die erste Anfrage angenommen.
+  - Die 0,67 ms gelten für die ganz enthaltenen 10-s-Fenster. Die Startspitzen liegen außerhalb dieser Fenster.
+  - Generation 4591 wird nicht platziert, weil keine Generationsreihe vorliegt.
+  - Die Befehlsrückkehr fragt alle 20 ms nach: Median 7,6/8,6 ms, höchstens 22,0/23,0 ms, 5 von 40 Werten über 20 ms.
+  - Die 5-Hz-Ruhe vor jeder Reload-Runde gilt nur für aecb2bdd (20/20).
+- **QF13-01.** Die übrigen 3 bzw. 4 Impulse wurden nicht veröffentlicht. Der Schritt zwischen Reader-Snapshot und Poll-Erfassung ist nicht lokalisiert, an beiden Köpfen gleich. „Vor dem Versand“ bleibt stehen.
+- **QF13-02.** Der Vergleich kostet 0,3 µs je Durchgang beim Viewer und 0,4 µs bei einer Hilfsverbindung.
+- **QF13-03.** Was die Spanne auslässt, ist benannt, einschließlich der Buchführung nach dem Senden, die es nur an aecb2bdd gibt.
+- **QF13-04.** Bleibt offen und ist kein Ziel dieser Runde: Ein Reload desselben Pfads hat immer denselben Digest.
