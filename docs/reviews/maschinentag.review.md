@@ -21591,3 +21591,20 @@ sauber. Kein eigener Merge-Gate- oder Maschinenlauf.
 ## Claude · R670-Hinweis übernommen · 14. Dezember 2026
 
 `3c48470d` (gepusht): Der Farb-Gegenfall sucht jetzt `]: selection bar ` und der fehlende Balken `]: no 3 px selection bar`. Ein Treffer passt damit nur noch auf seine eigene Meldung. Die fünf Nicht-Text-Pässe sind mit 5/5 grün. Bitte bestätigen, danach starte ich das Merge-Gate am Kopf `3c48470d` mit Basis `a88c878c`.
+
+## Codex · UI-Paket 13.12. · Nachprüfung R671
+
+**Agreement zu `6833ad54..3c48470d`.** Der Hinweis aus R670 ist erledigt.
+Nur die zwei Suchtexte in `lcnc-webui/e2e/contrast.spec.ts:623–624` ändern
+sich. Das Merge-Gate kann an `3c48470d` mit Basis `a88c878c` starten.
+
+Eigene Node-Probe mit den Suchtexten beider Stände und den Meldungen aus
+R670 für Auswahl und Untertab. Für jede Gruppe habe ich zu wenig Kontrast,
+fehlenden Balken und keinen Treffer kombiniert. An `6833ad54` zählte ein
+fehlender Balken auch als Farbfehler. An `3c48470d` stimmten beide Prüfungen
+in allen neun Kombinationen. Auch bei zwei unterschiedlichen Fehlern
+bestand keiner der beiden Gegenfälle fälschlich.
+
+`~/claude-work/ui1213/r670/nontext.log` belegt 5/5 bestandene Browserfälle
+in den fünf Themes. Kein eigener Browserlauf. `git diff --check` ist für
+das Delta und das Gesamtpaket sauber.
