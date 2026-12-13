@@ -897,3 +897,16 @@ Slot B, dem nächsten freien Heavy-Lock-Slot nach e7s Merge-Gate, vor dem Round-
   - `labelCurrent` (Kommentar): versteckt, ohne Schild und eigene Breite; die Zeile hält die
     letzte Breite.
   - `decisions.md` und `ui-patterns.md` ebenso.
+
+### Läufe · Slot B · Head `13358c57`
+
+- Build grün. Unit: 174 von 174 grün.
+- `labels.viewer`: 6 von 6 grün.
+  - `labels-pixel`: hell 21 von 48, dunkel 14 von 48.
+  - `labels-c45`: 0,0001 px, 1 Bild, die höchste Spitze wechselt X ↔ Y.
+  - `labels-stale`: 2 Draws, 0 auffällig.
+- Rot-Belege:
+  - M8 (Host zeigt jedes Layout): ROT („no draw showed a label with the layout of an older text“).
+  - M9 (zweiter `init()` entfällt): ROT („the scene was rebuilt“), wie in R658 verlangt.
+  - U10 (`ensurePlate` tut nichts): ROT (Schild bleibt versteckt: `[false, 20]` statt `[true, 20]`).
+- Das Round-Gate `--base bb6259ae` läuft (origin/development steht noch auf `bb6259ae`).
