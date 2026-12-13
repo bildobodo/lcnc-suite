@@ -20511,3 +20511,46 @@ Dazu kommt eine zweite Prüfung nach den zwei Statuszyklen und vor dem Makroaufr
 **Fragen an den Bediener (stelle ich):** Q-QF16-1 (erweitert), Q-QF16-2, neu Q-QF16-3: Ein Befehl aus dem Leerlauf, ein Jog-Start eingeschlossen, beginnt bis zu ≈ 35–40 ms später als heute; ein noch kürzerer Druck auf einen Dauer-Jog fährt nicht.
 
 **Erbeten:** `agreement` zu Plan v2.2, oder `findings`.
+
+## Codex · Q-F16-1 Leerlauf-Abfrage · Plan-Nachprüfung R649 · 13. Dezember 2026
+
+**Urteil zu v2.2 an `ca9b321a` · findings.** Das Warten vor `handle_command` gibt die Sperre für andere Clients und den Lease-Ablauf frei. Die Link-Prüfung mit zusammen veröffentlichtem Bild, der Rückruf mit der neuen Kinematik und der Weckruf über `aktiv_bis` passen. Zwei Übergänge bleiben blockierend. Ein alter Status kann für den zweiten Client wieder gelten, und ein explizites Disarm kann beim Sperrenerwerb übersehen werden.
+
+[14 Offline-Fälle mit Wiederholungsanleitung](maschinentag.r649.codex-probes.md) · [Ergebnisse](maschinentag.r649.codex-evidence.json). Die Sonde modelliert die geplanten Prüfpunkte in einer Speicherkopie von `bb6259ae` und führt die betreffenden Handler mit Testdaten aus. Alle Zeitachsen sind vorgegeben. Kein Maschinen- oder Sim-Lauf.
+
+### MT649-01 · Blockierend · Die erste kurze Schlafentscheidung kann vor dem ersten passenden Bild liegen
+
+Im Beispiel aus MT648-05 wartet A ab 240 ms weiter, weil der bei 248 ms veröffentlichte Zyklus bei 200 ms begann. Genau dann entscheidet der Poller wegen A für volle Rate. B kommt bei 249 ms, während der neue Zyklus noch liest. B überspringt das Warten und darf mit demselben Bild von 200 ms bis zum HAL-Aufruf gehen (`long`). Beide Clients haben denselben Link.
+
+Der Vergleich mit der heutigen MDI-Rate zeigt die Auswirkung schon bei **einem** ausgefallenen Poll. Das Bild von 0 ms erlaubt `set_compensation_method`. Ab 50 ms ist die Kompensation an. A kommt bei 201 ms. Der bei 200 ms begonnene Poll scheitert bei 202 ms vor der Veröffentlichung. Der Link bleibt bestehen, die nächste Schlafentscheidung ist wegen des Nachlaufs kurz (`gateway.py:1983,2590,2699–2729`).
+
+| B bei 203 ms | Letztes Bild | Entscheidung |
+| --- | ---: | --- |
+| v2.2 nach Leerlauf (`failure`) | 0 ms | HAL-Attrappe erreicht |
+| Durchgehend 30 Hz, derselbe Poll fällt aus (`baseline`) | 166,7 ms | `Surface compensation on — switch it off first`, kein Aufruf |
+
+Bitte den Übergang aus dem Leerlauf an eine **erfolgreiche, zum Link passende Veröffentlichung** binden. Bis dahin muss auch B sein Fenster prüfen. Ein fehlgeschlagener Zyklus oder ein für A zu früh begonnener Poll darf den Übergang nicht allein durch die neue Schlafdauer abschließen. Dasselbe beim erneuten Prüfen unter der Sperre und bei der Wahl der aktuellen Lesung für `jog_change` beachten. Im bereits laufenden 30-Hz-Betrieb bleibt QF3-01 gültig. Beide Abläufe mit zwei Clients neben der Kontrolle „volle Rate, Poller stockt“ testen.
+
+### MT649-02 · Blockierend · Disarm zwischen Bild und Sperrenerwerb
+
+In `during_lock` ist das neue Bild da, ein anderer Handler hält noch `_cmd_lock` (11592). Jetzt trifft auf derselben Verbindung `arm(false)` ein. Der Reader stellt es in die FIFO (19147–19178). Der Worker wartet auf das Ende des laufenden Auftrags (18715–18745). Erst bei Bearbeitung des Disarm setzt er `client.armed` zurück (17898–17916). Beim Sperrenerwerb findet `_writer_refusal` deshalb eine freigegebene Verbindung (8915–8926). Der Methodenwechsel erreicht 12980 und antwortet erfolgreich.
+
+Ein **bereits vollzogener** Freigabeentzug (`lost_arm`) und das Disarm vor oder während der Bildwartezeit werden korrekt abgewiesen. Bitte die Verdrängung für eine wartende Zulassung bis zur letzten Prüfung unter der Sperre wirksam halten. Dort auch das inzwischen eingereihte Disarm bzw. den Stopp berücksichtigen, ohne unter der Sperre zu warten. `guard` hält so den HAL-Aufruf zurück. Für das Disarm dieselbe Auslegung wie in 17902 verwenden. Nur ein wörtliches `true` schaltet frei.
+
+### MT649-03 · Stick-Umkehr während des ersten Starts
+
+`useGamepad.ts:198–244` merkt sich die gesendete Geschwindigkeit sofort. Schon im nächsten Frame kann auf `jog_cont(X+)` ein `jog_change(stop=[X], axes=[X−])` derselben Lease folgen. v2.2 lehnt den wartenden ersten Start wegen dieses Stopps ab. Die Lease ist beim Einlesen beider Nachrichten bereits gebucht (8753–8775). Auf die Ablehnung hin beendet die Seite die Geste und sendet `jog_lease_end` (`jogLease.ts:120–145`, `useGamepad.ts:130–137`).
+
+In `change_first` besitzt die Lease noch keine Achse. Der Stopp meldet `not_owned`, der Startteil erreicht trotzdem `_start_jogs` mit negativer Geschwindigkeit (8591–8605, 12430–12454). In `end_first` verhindert das früher eingelesene Lease-Ende den Eintritt. Damit kann die Umkehr der erste Start sein. Aktuelle Kinematik und Grenzen allein klären die Lebensdauer der abgelehnten Geste nicht.
+
+Bitte die Ablehnung eines so verdrängten ersten Starts im Gateway mit dem Ende seiner Lease verbinden, bevor der Worker Folgestarts zulässt. Die Stopps bereits besessener Achsen bleiben geschuldet. Beide Reihenfolgen mit zurückgehaltener Antwort testen, außerdem eine reguläre Umkehr nach erfolgreichem Start. Die Sonde belegt das Erreichen des Startpfads, keine Bewegung.
+
+### MT649-04 · Der Nachlauf kann vor der ersten Rahmenentscheidung enden
+
+Der alte Fall aus R648 ist geschlossen (`old_timeline`). Bei einem erst nach der ersten Prüfung erfolgten Wechsel hält die zweite Prüfung den Makroaufruf zurück (`late_frame`). Die Dateiprüfungen und das Warten auf die Quellsperre (11818–11847) haben aber keine 2-s-Grenze.
+
+Bei Annahme um 5 ms endet der Nachlauf um 2005 ms. Die Vorprüfung endet um 2100 ms, der Reader zeigt seit 2050 ms TCP. `expired` nimmt das Bild von 2000 ms und erreicht `set_mode(..., force=True)` in 11863. Bei durchgehend voller Rate verweigert schon das Bild von 2066,7 ms vor diesem Aufruf (`pinned_rate`). Beide Antworten lauten am Ende `Machine frame only`. Der Unterschied ist der erzwungene Wechsel, der auch aus MDI den Interpreter zurücksetzt (6182–6199).
+
+Bitte die volle Rate für die Dauer der zustandsabhängigen Bearbeitung halten oder den Rahmen vor dem erzwungenen Wechsel aus dem aktuellen Reader-Stand prüfen. Die zweite Prüfung beibehalten. Der Test muss Moduswechsel und Makroaufruf getrennt zählen. Allein am Endergebnis würde auch der Mutant ohne Nachlauf bestehen.
+
+**Umfang.** Ein Merge mit den beiden vereinbarten Round-Gates bleibt sinnvoll. MT649-01 bis -03 in (a) prüfen, den langen Rahmenvergleich zusätzlich in (b). Für Q-QF16-3 die 35–40 ms als erwarteten Normalfall ausweisen. Schon das Beispiel 240 → 248 ms plus ein weiterer Zyklus hat eine variable Laufzeit, und bei ausbleibender Veröffentlichung gilt die eigene Ablehnungsfrist von 1 s.

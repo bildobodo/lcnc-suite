@@ -1,0 +1,122 @@
+{
+  "basis": "bb6259ae",
+  "kind": "offline v2.2 model",
+  "already": {
+    "checks": [],
+    "writes": [],
+    "ok": false
+  },
+  "during_image": {
+    "checks": [],
+    "writes": [],
+    "ok": false
+  },
+  "during_lock": {
+    "checks": [
+      {
+        "writer_refusal": null,
+        "queued": true
+      }
+    ],
+    "writes": [
+      "HAL"
+    ],
+    "ok": true
+  },
+  "lost_arm": {
+    "checks": [
+      {
+        "writer_refusal": "Not armed — press Arm",
+        "queued": false
+      }
+    ],
+    "writes": [],
+    "ok": false
+  },
+  "guard": {
+    "checks": [
+      {
+        "writer_refusal": null,
+        "queued": true
+      }
+    ],
+    "writes": [],
+    "ok": false
+  },
+  "long": {
+    "first_waiting_at_end": true,
+    "second_ms": 249,
+    "image_ms": 200,
+    "wait": false,
+    "last_sleep_ms": 0,
+    "writes": [
+      "HAL"
+    ],
+    "current_refusal": "Surface compensation on — switch it off first"
+  },
+  "failure": {
+    "first_waiting_at_end": true,
+    "second_ms": 203,
+    "image_ms": 0,
+    "wait": false,
+    "last_sleep_ms": 31.3,
+    "writes": [
+      "HAL"
+    ],
+    "current_refusal": "Surface compensation on — switch it off first"
+  },
+  "baseline": {
+    "first_waiting_at_end": false,
+    "second_ms": 203,
+    "image_ms": 166.7,
+    "wait": false,
+    "last_sleep_ms": 31.3,
+    "writes": [],
+    "current_refusal": "Surface compensation on — switch it off first"
+  },
+  "change_first": {
+    "first_ok": false,
+    "change_ok": true,
+    "start_entries": [
+      [
+        "jog_change",
+        -1.0
+      ]
+    ]
+  },
+  "end_first": {
+    "first_ok": false,
+    "change_ok": false,
+    "start_entries": []
+  },
+  "old_timeline": {
+    "ok": false,
+    "reason": "Machine frame only",
+    "poll_ms_then_calls": [
+      66.7
+    ]
+  },
+  "late_frame": {
+    "ok": false,
+    "reason": "Machine frame only",
+    "poll_ms_then_calls": [
+      66.7,
+      "force_MDI"
+    ]
+  },
+  "expired": {
+    "ok": false,
+    "reason": "Machine frame only",
+    "poll_ms_then_calls": [
+      2000.0,
+      "force_MDI"
+    ]
+  },
+  "pinned_rate": {
+    "ok": false,
+    "reason": "Machine frame only",
+    "poll_ms_then_calls": [
+      2066.7
+    ]
+  }
+}
