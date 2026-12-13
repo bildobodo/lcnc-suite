@@ -1,0 +1,1044 @@
+{
+  "width_3": {
+    "mask": [
+      true,
+      true,
+      true
+    ],
+    "delta": [
+      "ts",
+      "joint_pos",
+      "machine_pos",
+      "work_pos"
+    ],
+    "reason": null,
+    "hold": false
+  },
+  "width_16": {
+    "mask": [
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "delta": [
+      "ts",
+      "joint_pos",
+      "machine_pos",
+      "work_pos"
+    ],
+    "reason": null,
+    "hold": false
+  },
+  "position": {
+    "delta": [
+      "ts",
+      "joint_pos",
+      "machine_pos",
+      "work_pos"
+    ],
+    "reason": "data:joint_pos",
+    "hold": false
+  },
+  "override": {
+    "delta": [
+      "ts",
+      "feed_override"
+    ],
+    "reason": "data:feed_override",
+    "hold": true
+  },
+  "both": {
+    "delta": [
+      "ts",
+      "joint_pos",
+      "machine_pos",
+      "work_pos",
+      "feed_override"
+    ],
+    "reason": "data:feed_override",
+    "hold": true
+  },
+  "both_reordered": {
+    "delta": [
+      "feed_override",
+      "work_pos",
+      "machine_pos",
+      "joint_pos",
+      "ts"
+    ],
+    "reason": "data:feed_override",
+    "hold": true
+  },
+  "source_joint": {
+    "origin": {
+      "joint_pos": "joint",
+      "machine_pos": "joint",
+      "work_pos": "joint"
+    },
+    "linear": {
+      "joint_pos": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "machine_pos": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "work_pos": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "dtg": [
+        0,
+        1,
+        2,
+        6,
+        7,
+        8
+      ]
+    }
+  },
+  "source_world": {
+    "origin": {
+      "joint_pos": "joint",
+      "machine_pos": "joint",
+      "work_pos": "axis"
+    },
+    "linear": {
+      "joint_pos": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "machine_pos": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "work_pos": [
+        0,
+        1,
+        2
+      ],
+      "dtg": [
+        0,
+        1,
+        2,
+        6,
+        7,
+        8
+      ]
+    }
+  },
+  "source_fallback": {
+    "origin": {
+      "joint_pos": "joint",
+      "machine_pos": "axis",
+      "work_pos": "axis"
+    },
+    "linear": {
+      "joint_pos": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "machine_pos": [
+        0,
+        1,
+        2
+      ],
+      "work_pos": [
+        0,
+        1,
+        2
+      ],
+      "dtg": [
+        0,
+        1,
+        2,
+        6,
+        7,
+        8
+      ]
+    }
+  },
+  "queue_0": {
+    "quiet_reason": null,
+    "on_wire": false
+  },
+  "queue_1": {
+    "quiet_reason": "mdi_queue",
+    "on_wire": false
+  },
+  "queue_None": {
+    "quiet_reason": "mdi_queue_unknown",
+    "on_wire": false
+  },
+  "queue_False": {
+    "quiet_reason": "mdi_queue_unknown",
+    "on_wire": false
+  },
+  "queue_0.0": {
+    "quiet_reason": "mdi_queue_unknown",
+    "on_wire": false
+  },
+  "nan_velocity_reason": "velocity_unknown",
+  "unknown_units": {
+    "declared": null,
+    "normalized": "mm",
+    "fallback": false,
+    "tol": 0.0005,
+    "quiet_tol": 0.0
+  },
+  "loop_both": {
+    "ticks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ]
+  },
+  "loop_override": {
+    "ticks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ]
+  },
+  "loop_envelope": {
+    "ticks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ]
+  },
+  "loop_ok": {
+    "ticks": [
+      0,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "reads": [
+      0,
+      6
+    ],
+    "mark": [
+      7,
+      1,
+      0
+    ],
+    "values": [
+      60,
+      70
+    ],
+    "errors": 0
+  },
+  "loop_error": {
+    "ticks": [
+      0,
+      6,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "reads": [
+      0,
+      6,
+      9
+    ],
+    "mark": [
+      7,
+      1,
+      0
+    ],
+    "values": [
+      60,
+      70
+    ],
+    "errors": 1
+  },
+  "loop_empty": {
+    "ticks": [
+      0,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "reads": [
+      0,
+      6
+    ],
+    "mark": [
+      7,
+      1,
+      0
+    ],
+    "values": [
+      60
+    ],
+    "errors": 0
+  },
+  "loop_cached": {
+    "ticks": [
+      0,
+      6,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "recovered": 70.0,
+    "library_trace": [
+      "tool_lib.corrupt"
+    ],
+    "reads": [
+      0,
+      6,
+      9
+    ],
+    "mark": [
+      7,
+      1,
+      0
+    ],
+    "values": [
+      60,
+      70.0
+    ],
+    "errors": 0
+  },
+  "loop_root": {
+    "ticks": [
+      0,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "recovered": 70.0,
+    "library_trace": [],
+    "reads": [
+      0,
+      6
+    ],
+    "mark": [
+      7,
+      1,
+      0
+    ],
+    "values": [
+      60
+    ],
+    "errors": 0
+  },
+  "loop_section": {
+    "reads": [
+      0,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "faults": [
+      "AttributeError",
+      "AttributeError",
+      "AttributeError",
+      "AttributeError",
+      "AttributeError",
+      "AttributeError",
+      "AttributeError",
+      "AttributeError",
+      "AttributeError",
+      "AttributeError"
+    ],
+    "aborted": true,
+    "stall_checks": 6
+  },
+  "loop_offgrid": {
+    "ticks": [
+      0,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "reads": [
+      0,
+      3,
+      6
+    ],
+    "mark": [
+      7,
+      1,
+      0
+    ],
+    "values": [
+      60,
+      70
+    ],
+    "errors": 1
+  },
+  "tools_control_True": {
+    "reads": [
+      0,
+      6,
+      60
+    ],
+    "mark": [
+      7,
+      0,
+      0
+    ],
+    "changes": [
+      {
+        "tick": 0,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      },
+      {
+        "tick": 6,
+        "tool": 8,
+        "wire": 80,
+        "status": 80,
+        "with_viewer_cache": 80
+      },
+      {
+        "tick": 60,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      }
+    ],
+    "faults": [],
+    "last_tick": 236,
+    "last_tool": 7,
+    "last_oal": 60,
+    "on_disk": 60
+  },
+  "tools_control_False": {
+    "reads": [
+      0,
+      6,
+      60
+    ],
+    "mark": [
+      7,
+      0,
+      0
+    ],
+    "changes": [
+      {
+        "tick": 0,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      },
+      {
+        "tick": 6,
+        "tool": 8,
+        "wire": 80,
+        "status": 80,
+        "with_viewer_cache": 80
+      },
+      {
+        "tick": 60,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      }
+    ],
+    "faults": [],
+    "last_tick": 236,
+    "last_tool": 7,
+    "last_oal": 60,
+    "on_disk": 60
+  },
+  "tools_return_True": {
+    "reads": [
+      0,
+      6
+    ],
+    "mark": [
+      7,
+      0,
+      0
+    ],
+    "changes": [
+      {
+        "tick": 0,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      },
+      {
+        "tick": 6,
+        "tool": 8,
+        "wire": 80,
+        "status": 80,
+        "with_viewer_cache": 80
+      },
+      {
+        "tick": 60,
+        "tool": 7,
+        "wire": null,
+        "status": null,
+        "with_viewer_cache": 60
+      }
+    ],
+    "faults": [
+      "tool_lib.corrupt"
+    ],
+    "last_tick": 236,
+    "last_tool": 7,
+    "last_oal": null,
+    "on_disk": 60
+  },
+  "tools_return_False": {
+    "reads": [
+      0,
+      6
+    ],
+    "mark": [
+      7,
+      0,
+      0
+    ],
+    "changes": [
+      {
+        "tick": 0,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      },
+      {
+        "tick": 6,
+        "tool": 8,
+        "wire": 80,
+        "status": 80,
+        "with_viewer_cache": 80
+      },
+      {
+        "tick": 60,
+        "tool": 7,
+        "wire": null,
+        "status": null,
+        "with_viewer_cache": 60
+      }
+    ],
+    "faults": [
+      "tool_lib.corrupt"
+    ],
+    "last_tick": 236,
+    "last_tool": 7,
+    "last_oal": null,
+    "on_disk": 60
+  },
+  "tools_equal_True": {
+    "reads": [
+      0,
+      6
+    ],
+    "mark": [
+      7,
+      0,
+      0
+    ],
+    "changes": [
+      {
+        "tick": 0,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      },
+      {
+        "tick": 6,
+        "tool": 8,
+        "wire": null,
+        "status": null,
+        "with_viewer_cache": null
+      },
+      {
+        "tick": 60,
+        "tool": 7,
+        "wire": null,
+        "status": 60,
+        "with_viewer_cache": 60
+      }
+    ],
+    "faults": [
+      "tool_lib.corrupt"
+    ],
+    "last_tick": 236,
+    "last_tool": 7,
+    "last_oal": 60,
+    "on_disk": 60
+  },
+  "tools_equal_False": {
+    "reads": [
+      0,
+      6
+    ],
+    "mark": [
+      7,
+      0,
+      0
+    ],
+    "changes": [
+      {
+        "tick": 0,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      },
+      {
+        "tick": 6,
+        "tool": 8,
+        "wire": null,
+        "status": null,
+        "with_viewer_cache": null
+      },
+      {
+        "tick": 60,
+        "tool": 7,
+        "wire": null,
+        "status": 60,
+        "with_viewer_cache": 60
+      }
+    ],
+    "faults": [
+      "tool_lib.corrupt"
+    ],
+    "last_tick": 236,
+    "last_tool": 7,
+    "last_oal": 60,
+    "on_disk": 60
+  },
+  "tools_stale_True": {
+    "reads": [
+      0,
+      6,
+      60,
+      208
+    ],
+    "mark": [
+      8,
+      1,
+      0
+    ],
+    "changes": [
+      {
+        "tick": 0,
+        "tool": 8,
+        "wire": 45,
+        "status": 45,
+        "with_viewer_cache": 45
+      },
+      {
+        "tick": 6,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      },
+      {
+        "tick": 60,
+        "tool": 8,
+        "wire": null,
+        "status": null,
+        "with_viewer_cache": 45
+      },
+      {
+        "tick": 208,
+        "tool": 8,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      }
+    ],
+    "faults": [
+      "tool_lib.corrupt"
+    ],
+    "last_tick": 239,
+    "last_tool": 8,
+    "last_oal": 60,
+    "on_disk": 60
+  },
+  "tools_stale_False": {
+    "reads": [
+      0,
+      6,
+      60,
+      208
+    ],
+    "mark": [
+      8,
+      1,
+      0
+    ],
+    "changes": [
+      {
+        "tick": 0,
+        "tool": 8,
+        "wire": 45,
+        "status": 45,
+        "with_viewer_cache": 45
+      },
+      {
+        "tick": 6,
+        "tool": 7,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      },
+      {
+        "tick": 60,
+        "tool": 8,
+        "wire": null,
+        "status": null,
+        "with_viewer_cache": 45
+      },
+      {
+        "tick": 208,
+        "tool": 8,
+        "wire": 60,
+        "status": 60,
+        "with_viewer_cache": 60
+      }
+    ],
+    "faults": [
+      "tool_lib.corrupt"
+    ],
+    "last_tick": 239,
+    "last_tool": 8,
+    "last_oal": 60,
+    "on_disk": 60
+  },
+  "msgpack_True": {
+    "n": 104,
+    "skips": 506,
+    "full_indices": [
+      0,
+      101
+    ],
+    "hb": [
+      11,
+      12
+    ],
+    "aux": [
+      [
+        1,
+        "macros_changed"
+      ],
+      [
+        1,
+        "surface_points_ready"
+      ],
+      [
+        1,
+        "comp_grid_ready"
+      ]
+    ],
+    "hal": [
+      {
+        "tool_changed": false
+      }
+    ],
+    "stall_checks": 610
+  },
+  "msgpack_False": {
+    "n": 104,
+    "skips": 506,
+    "full_indices": "all",
+    "hb": [
+      11,
+      12
+    ],
+    "aux": [
+      [
+        1,
+        "macros_changed"
+      ],
+      [
+        1,
+        "surface_points_ready"
+      ],
+      [
+        1,
+        "comp_grid_ready"
+      ]
+    ],
+    "hal": [
+      {
+        "tool_changed": false
+      }
+    ],
+    "stall_checks": 610
+  },
+  "json_True": {
+    "n": 104,
+    "skips": 506,
+    "full_indices": [
+      0,
+      101
+    ],
+    "hb": [
+      11,
+      12
+    ],
+    "aux": [
+      [
+        1,
+        "macros_changed"
+      ],
+      [
+        1,
+        "surface_points_ready"
+      ],
+      [
+        1,
+        "comp_grid_ready"
+      ]
+    ],
+    "hal": [
+      {
+        "tool_changed": false
+      }
+    ],
+    "stall_checks": 610
+  },
+  "json_False": {
+    "n": 104,
+    "skips": 506,
+    "full_indices": "all",
+    "hb": [
+      11,
+      12
+    ],
+    "aux": [
+      [
+        1,
+        "macros_changed"
+      ],
+      [
+        1,
+        "surface_points_ready"
+      ],
+      [
+        1,
+        "comp_grid_ready"
+      ]
+    ],
+    "hal": [
+      {
+        "tool_changed": false
+      }
+    ],
+    "stall_checks": 610
+  },
+  "hal_delay": {
+    "ok": true,
+    "writes": [
+      12.5
+    ],
+    "hold_until": 14.5
+  },
+  "held_on": [
+    {
+      "t": 3600.0,
+      "reasons": {
+        "unknown": 1
+      },
+      "window_s": 3600
+    },
+    {
+      "t": 3630.0,
+      "reasons": {
+        "mdi_queue_unknown": 450,
+        "unknown": 450
+      },
+      "window_s": 30
+    }
+  ],
+  "held_off": []
+}

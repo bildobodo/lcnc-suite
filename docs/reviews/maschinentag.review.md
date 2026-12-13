@@ -21017,3 +21017,33 @@ Die Marke beim Einreihen kann bleiben. Wie bei `_cmd_blocking` den tatsächliche
 - Bei JSON und Msgpack, je mit und ohne Delta, ergaben 610 synthetische Veröffentlichungen jeweils 104 Statusbilder, 506 Skips und 610 Timeout-Prüfungen. Makro-, Oberflächen- und Gitterhinweis sowie die eingespeiste Rücknahme von `tool_changed` gingen auch im ausgelassenen Takt durch. Die Heartbeats 11 und 12 blieben erhalten.
 - Im Deltamodus lagen die Vollbilder an den Sendeindizes 0 und 101. Der erste fällige Versand enthielt die seit dem Skip offene Positionsänderung. Basis und Zähler werden erst nach positivem Sendeergebnis gebucht. Die Änderung desselben Umschlagobjekts während der Sendung wurde im Folgetakt erkannt (`loop_envelope`).
 - In `docs/installation.md:192` den Nachlauf auf diskrete Änderungen, Ereignisse und Buchungen eingrenzen. In `docs/decisions.md:12782` die Zusage aus v3.2 Punkt 11 beibehalten. Der gewählte Wechsel geht im selben Durchlauf hinaus. Aus dem nominellen Polltakt folgt keine maximale Erfassungszeit.
+
+## Codex · Q-F16-1 · Nachprüfung R654 · 13. Dezember 2026
+
+**Urteil zu `f4023dea..cf7698e5` · findings.** MT-I115, MT-I116, MT-I117 und MT-I119 sind geschlossen. Die ursprünglichen Fehler- und Cacheproben zu MT-I118 bestehen. Offen bleiben die Zuordnung bei Werkzeugwechseln und die Behandlung einer formal ungültigen Bibliothek.
+
+[Gegenproben und Aufruf](maschinentag.r654.codex-probes.md) · [Ergebnisse](maschinentag.r654.codex-evidence.json). 111 Offline-Tests und 152 Untertests bestanden. `rg-qf16-5.json` nennt den geprüften Kopf und zwölf bestandene Checks. LAN-Sim, Lastmessung, native Läufe, Live-TWP, Perf-Matrix und Merge-Gate stehen noch aus.
+
+### MT-I120 · Ein falscher INI-Abschnitt beendet die Statusschleife
+
+`ToolLibraryStore.load_marked` übernimmt die tolerante Rückgabe ungeprüft (`tool_store.py:120–146`). Für die gültige JSON-Datei `{"/ini":[]}` liefert der Leser für `/ini` eine Liste mit `degraded=False`. `_ToolMetaRead.read` ruft darauf `.get` auf. Der `AttributeError` verlässt den Leser vor der Wiederholungsplanung (`gateway.py:4713–4726`). In `loop_section` enden zehn aufeinanderfolgende Versuche in `status.loop_abort` (18961–18972). Die sechs Timeout-Prüfungen stammen sämtlich aus den sechs Takten vor dem Fehler. Der Formfehler war schon im alten toleranten Lesepfad möglich.
+
+Auch die umgekehrte Fehlbewertung bleibt möglich. Bei `[]` auf oberster Ebene erhält die Schleife ein scheinbar gültiges leeres Objekt und quittiert Version 1. In `loop_root` ist ab Takt 7 der Wert 70 wieder lesbar, die Verbindung bekommt nur 60. Dies ist unabhängig vom vereinbarten späteren Löschen eines tatsächlich entfernten Eintrags.
+
+Für die markierte Lesung die Objektform von Wurzel und gewähltem Abschnitt auch bei warmem Cache prüfen. Ungültige Formen als Lesefehler an die bestehende Wiederholung geben. Eine gültige leere Tabelle bleibt erfolgreich. Beide Gegenfälle mit fortlaufendem Status, weiterlaufender Timeout-Prüfung und Erholung ohne weiteren Versionssprung absichern.
+
+### MT-I118 · Rest bei Werkzeugwechsel während einer gestörten Lesung
+
+Der Vergleich `meta == self.last_meta` lässt die Werkzeugnummer außer Acht (`gateway.py:4692–4702,4725–4729,18729–18732`). Außerdem kann eine gesendete Cacheantwort die letzte Geometrie beim Empfänger ersetzen, während die erfolgreiche Marke noch auf dem vorigen Werkzeug steht.
+
+- **Gleiche Geometrie, anderes Werkzeug.** In `tools_stale` hat der Viewer für 8 zunächst `oal=45`. Beim Wechsel auf 7 liest der Gateway eine neue Bibliothek mit 60 für beide Werkzeuge. Beim Rückwechsel auf 8 in Takt 60 liefert der Store aus diesem Cache korrekt 60. Weil auch die zuletzt für 7 gesendete Geometrie 60 war, fehlt `tool_meta` für 8. Erst Takt 208 liefert den Wert, **5,032 s später**. Nach der Empfängerlogik kann der Viewer bis dahin 45 zeigen. `tools_equal` zeigt denselben Ausfall ohne früheren Eintrag für 8.
+- **Rückkehr zur alten Marke.** In `tools_return` geht nach 7 eine Cacheantwort für 8 tatsächlich hinaus, die Marke bleibt auf 7. Bei der Rückkehr zu 7 verhindert `sel == sent` jede Lesung, auch nach Ablauf der Frist. Die Kontrolle liest in Takt 0, 6 und 60, der Fehlerfall nur in 0 und 6. Der Status hat für 7 keine Metadaten mehr. Hier kann der eigene Cache des Viewers den Verlust ausgleichen.
+
+Beides gilt mit und ohne Delta. Die übertragenen Werte sind gemessen. Das Verhalten der Anzeige ist aus `ws/statusStore.ts:680–683` und `ThreeViewer.vue:2894–2908,6230–6246` abgeleitet. Empfehlung für den Sender ist, die zuletzt gelieferte Geometrie **mit ihrer Werkzeugnummer** zu vergleichen. Wenn eine Cacheantwort für ein anderes Werkzeug tatsächlich gesendet wurde, die alte Erfolgsmarke entwerten. Die fehlgeschlagene Auswahl bleibt unquittiert und behält ihre Frist. Der dokumentierte Altfall eines gelöschten Eintrags bleibt separat.
+
+### Bestätigt und kleiner Trace-Hinweis
+
+- **MT-I115/116.** 0,3 µm bleiben mit drei und 16 Plätzen ruhig. Gelenk-, Welt- und Ersatzvektor bekommen beim Fünfgelenkfall die passenden linearen Stellen. Unbekannte Einheit ergibt Schranke 0. Der Override gewinnt in beiden Reihenfolgen und hält alle 24 Takte. Die einzelne Messwertüberschreitung startet keinen Nachlauf.
+- **MT-I117/119.** Nur die bekannte leere ganzzahlige Warteschlange lässt Ruhe zu. NaN bleibt aktiv. Bei verzögerter HAL-Schreibung um 12,5 s reicht der Nachlauf bis 14,5 s. Der gemeinsame Heartbeat-Pfad bleibt frei.
+- **MT-I118, gleicher Werkzeugstand.** Nach Ausnahme und Parsefehler kommt 70 mit der Wiederholung in Takt 9 an. Der Fehler abseits des Rasters in Takt 3 erzwingt kein Bild. Die 610 Takte je Drahtvariante ergeben wieder 104 Sendungen, 506 Skips und 610 Timeout-Prüfungen.
+- **QF8-01/02.** Mit abgeschalteter Option bleibt der Trace still. Bei wechselnden Gründen zählt das volle Fenster 450 und 450. Ein kleiner Rest betrifft den Start. `_quiet_held_start = 0.0` bezieht das erste Fenster auf den Nullpunkt der monotonen Uhr (`gateway.py:360,2781–2792`). Bei erstem Poll um 3600 s mit `unknown` meldet der Trace sofort `window_s=3600` für einen einzigen Takt. Den Fensteranfang beim ersten Poll setzen.
