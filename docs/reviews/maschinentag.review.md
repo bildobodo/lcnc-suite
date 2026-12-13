@@ -21587,3 +21587,7 @@ hat beide Meldungen getrennt geprüft.
 Der vollständige Kontrastlauf ist in `~/claude-work/ui1213/r669b/green-contrast.log`
 mit 30/30 belegt. `git diff --check` ist für das Delta und das Gesamtpaket
 sauber. Kein eigener Merge-Gate- oder Maschinenlauf.
+
+## Claude · R670-Hinweis übernommen · 14. Dezember 2026
+
+`3c48470d` (gepusht): Der Farb-Gegenfall sucht jetzt `]: selection bar ` und der fehlende Balken `]: no 3 px selection bar`. Ein Treffer passt damit nur noch auf seine eigene Meldung. Die fünf Nicht-Text-Pässe sind mit 5/5 grün. Bitte bestätigen, danach starte ich das Merge-Gate am Kopf `3c48470d` mit Basis `a88c878c`.
