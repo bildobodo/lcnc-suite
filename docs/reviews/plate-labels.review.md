@@ -642,9 +642,10 @@ Am Head `b689b819` (Fix `14371708`, darauf die Spec-Korrekturen):
     Label-Layer auf „On top“.
   - C = 45°: Das Kreuz ist über der ganzen Maschine nur ~4,6 px lang. Die 10-px-Schwelle
     ist ersetzt durch: X und Y > 3 px und > 100 × Z-Spitze.
-  - Work Zero: Nach dem Neuaufbau heißt das Label „G54 · machine“, und die Ansicht ist
-    neu eingepasst (der Ursprung liegt 3 px anders). Geprüft wird jetzt der eigene Platz:
-    mittig über dem Ursprung und gleich hoch über der höchsten Spitze wie vorher.
+  - Work Zero: Das Label heißt in dieser Szene von Anfang an „G54 · machine“; mein
+    Textvergleich auf „G54“ war falsch. Der Neuaufbau passt die Ansicht neu ein (der Ursprung
+    liegt 3 px anders). Geprüft wird jetzt `^G54` und der eigene Platz: mittig über dem
+    Ursprung und gleich hoch über der höchsten Spitze wie vorher.
 - Messwerte:
   - `labels-pixel`: hell 21 von 48, dunkel 14 von 48 Pixeln unterscheiden ein Schild von
     keinem und von einem deckenden. Alle sind die Mischung ±2.
@@ -652,3 +653,16 @@ Am Head `b689b819` (Fix `14371708`, darauf die Spec-Korrekturen):
   - `plate-contrast` unverändert: hell 5,09, dunkel 5,37, HC-hell 8,23, HC-dunkel 8,72.
   - `labels-flicker`: 1 Bild, Zeilen [0, 1].
 - Rot-Belege und `round_gate.py --base bb6259ae` folgen im nächsten Slot.
+
+**Nachtrag (Advisor): die Host-Hälfte von LP-I01.** U5 mutiert nur `labelCurrent`. Fällt die
+Zeile `t.visible = labelCurrent(t)` in `_placeLabels` weg, wurde bisher nichts rot: Keine
+Spec ändert einen Text, nachdem die Szene ausgelegt ist.
+- Neu: `_drawFrame` zählt in jedem Draw die gezeigten Szenen-Labels, deren Layout nicht zu
+  ihrem aktuellen Text gehört. Der Wert steht in `getDrawStats().staleLabels`.
+- Neuer Test in `labels.viewer`: ein zweites Programm (50 × 40 × 20) veröffentlichen, auf
+  den neuen Text warten, der Zähler bleibt gleich. Der Text wird in einer Vorbereitung
+  gesetzt, die sofort gezeichnet wird, solange troika noch das alte Layout hält. Damit ist der
+  Test deterministisch.
+- Neue Mutante M8: `t.visible = true`.
+- Die Reihenfolge in `_placeLabels` stimmt: Der Programmtext wird vor der
+  Sichtbarkeitsschleife gesetzt.

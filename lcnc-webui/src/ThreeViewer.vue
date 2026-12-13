@@ -516,6 +516,8 @@ const _clipChainNow: number[] = [];
 /** Frame preparations, and the one the last draw showed (getLabelBoxes' `drawn`). */
 let _prepSerial = 0, _drawnPrepSerial = 0;
 const _drawStats = { draws: 0, poseSkip: 0, poseDraw: {} as Record<string, number>,
+  /** Labels a draw showed with the layout of an OLDER text (LP-I01): never expected. */
+  staleLabels: 0,
   decideN: 0, decideMsSum: 0, decideMsMax: 0, boundMsSum: 0, boundMsMax: 0 };
 // renderer.info of the last main render (perf probe context).
 let _glCalls = 0;
@@ -2242,7 +2244,7 @@ async function buildFromInit(init: ViewerInit) {
         setView: (p: string) => setView(p as ViewPreset),
         // The ViewCube's faces and straight-view arrows (ViewCube diag()).
         getViewCube: () => viewCubeRef.value?.diag() ?? null,
-        getDrawStats: () => ({ draws: _drawStats.draws, poseSkip: _drawStats.poseSkip,
+        getDrawStats: () => ({ draws: _drawStats.draws, poseSkip: _drawStats.poseSkip, staleLabels: _drawStats.staleLabels,
           poseDraw: { ..._drawStats.poseDraw }, cubeDraws: viewCubeRef.value?.drawCount() ?? 0,
           decideN: _drawStats.decideN, decideMsSum: _drawStats.decideMsSum, decideMsMax: _drawStats.decideMsMax,
           boundMsSum: _drawStats.boundMsSum, boundMsMax: _drawStats.boundMsMax }),
@@ -6078,6 +6080,13 @@ function _onViewerContextRestored() { _drawn.invalidate(); requestRender(); }
 
 /** The draw itself, and what it showed for the next pose decision. */
 function _drawFrame() {
+  // a label shown in this draw must carry the layout of its CURRENT text
+  // (Codex R657 LP-I01 — troika draws its old glyphs until the new layout lands)
+  for (const t of _billboardLabels) {
+    let shown = true;
+    for (let p: THREE.Object3D | null = t; p && shown; p = p.parent) shown = p.visible;
+    if (shown && labelKindOf(t) && !labelCurrent(t)) _drawStats.staleLabels++;
+  }
   const _tRender = performance.now();
   renderer?.render(scene!, camera!);
   if (_frameProbe && camera && renderer) _frameProbe.push(_probeFrame());

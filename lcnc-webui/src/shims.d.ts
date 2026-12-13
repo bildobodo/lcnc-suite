@@ -193,7 +193,7 @@ interface ViewerDiag {
   /** F16: the viewer's draws since load (any cause), the pose decisions
    *  (skipped / drawn by reason), the ViewCube's own draws and what the
    *  decisions cost (count, summed and largest ms; the bound's share alone). */
-  getDrawStats?: () => { draws: number; poseSkip: number; poseDraw: Record<string, number>; cubeDraws: number;
+  getDrawStats?: () => { draws: number; poseSkip: number; staleLabels: number; poseDraw: Record<string, number>; cubeDraws: number;
     decideN: number; decideMsSum: number; decideMsMax: number; boundMsSum: number; boundMsMax: number };
   /** F16 oracle: the largest screen distance (px) of a real vertex between its drawn and its current matrix. */
   getPoseLag?: () => number | null;

@@ -27,20 +27,21 @@ const LAYERS = { hud: false, toolpath: true, rapids: false, backplot: false, too
 /** A pocket from the work zero into +X +Y, down to Z −30: the program box's
  *  label corner (min X, min Y, max Z) IS the work zero — both labels start
  *  on one spot whenever the zero's arrows do not lift its label. */
-function program() {
+function program(sx = 120, sy = 80, zs = [0, -10, -20, -30], file = "/labels.ngc") {
   const feed: number[][] = [], lines: number[] = [];
   let line = 3;
-  for (const z of [0, -10, -20, -30])
-    for (const p of [[0, 0], [120, 0], [120, 80], [0, 80], [0, 0]]) { feed.push([p[0]!, p[1]!, z]); lines.push(line++); }
+  for (const z of zs)
+    for (const p of [[0, 0], [sx, 0], [sx, sy], [0, sy], [0, 0]]) { feed.push([p[0]!, p[1]!, z]); lines.push(line++); }
   return {
     lines: line,
-    body: Buffer.from(encode({ file: "/labels.ngc", preview_schema: 11, feed, feed_lines: lines,
+    body: Buffer.from(encode({ file, preview_schema: 11, feed, feed_lines: lines,
       feed_outside: new Uint8Array(feed.length), rapid: [], rapid_outside: new Uint8Array(0), violations: [], violations_total: 0,
       wcs_basis: { g5x: Z9, g92: Z9, rotation: 0 }, wcs_basis_index: 1, wcs_used: [1] })),
   };
 }
 
 const pose = (c: number, y = 0) => [0, y, -100, 0, c];
+const textOf = (lines: number) => Array.from({ length: lines + 1 }, (_, i) => i === 0 ? "(labels)" : `G1 X${i}`).join("\n") + "\n";
 
 const settings = (theme: string, layers: Record<string, boolean> = LAYERS, onTop: Record<string, boolean> = {}) =>
   ctl({ op: "raw", frame: { type: "settings_changed", settings: { toolsetter: SET_UP, display: { theme },
@@ -56,7 +57,7 @@ async function scene(page: Page, context: BrowserContext, c: number) {
     body: readFileSync(new URL(new URL(r.request().url()).pathname.split("/").pop()!, MODEL)) }));
   await context.route(/\/g30(\?|$)/, r => r.fulfill({ json: { ok: true, values: { X: -150, Y: 60, Z: -40, A: 0, C: 0 }, mtime_ms: 1, units: "mm" } }));
   await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body: prog.body }));
-  await routeText(context, Array.from({ length: prog.lines + 1 }, (_, i) => i === 0 ? "(labels)" : `G1 X${i}`).join("\n") + "\n");
+  await routeText(context, textOf(prog.lines));
   await openLayout(page, PROFILES[1]!, VIEWPORTS.find(v => v.name === "desktop")!);
   await init();
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready ? window.__viewerDiag.getAppearance?.().parts.length ?? 0 : 0),
@@ -306,4 +307,27 @@ test("Work Zero off: the G54 label goes with its cross, also after a rebuild; on
   expect(Math.abs((back.x0 + back.x1) / 2 - back.origin!.x), `centred on its origin: ${JSON.stringify(back)}`).toBeLessThan(0.5);
   expect(Math.abs(over(back) - over(g54!)), `back at its place: ${JSON.stringify({ back, g54 })}`).toBeLessThan(0.5);
   expect(await shown()).toBe(1);
+});
+
+// A new program's size: its label takes the new text in a frame that is drawn
+// at once, while troika still holds the old layout. No draw may show a label
+// with the layout of an older text (Codex R657 LP-I01: the old size stood at
+// the new box until the layout landed) — counted in the draw itself.
+test("a new program: its label is never drawn with the old size's layout", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await scene(page, context, 0);
+  await page.evaluate(() => window.__viewerDiag!.setView!("iso"));
+  expect((await settledBoxes(page)).find(b => b.kind === "programBounds")?.text).toBe("Program bounds · 120 × 80 × 30 mm");
+  const before = await page.evaluate(() => window.__viewerDiag!.getDrawStats!());
+  const next = program(50, 40, [0, -10, -20], "/labels2.ngc");
+  await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body: next.body }));
+  await routeText(context, textOf(next.lines));
+  await ctl({ op: "status_delta", data: { active_file: "/labels2.ngc" } });
+  await publishFile("/labels2.ngc", 4712, null, { active_file: "/labels2.ngc" });
+  await expect.poll(async () => (await settledBoxes(page)).find(b => b.kind === "programBounds")?.text ?? "", { timeout: 30_000 })
+    .toBe("Program bounds · 50 × 40 × 20 mm");
+  const after = await page.evaluate(() => window.__viewerDiag!.getDrawStats!());
+  console.log(`labels-stale: ${after.draws - before.draws} draws, ${after.staleLabels - before.staleLabels} with an older layout`);
+  expect(after.draws, "drawn through the change").toBeGreaterThan(before.draws);
+  expect(after.staleLabels - before.staleLabels, "no draw showed a label with the layout of an older text").toBe(0);
 });
