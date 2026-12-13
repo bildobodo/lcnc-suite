@@ -170,17 +170,22 @@ describe("the labels' order and rows", () => {
   // (idle-load MT632-01 drew for "bound", 2026-12-13).
   it("the ghost beside G54 yields: G54 keeps row 0 when the ghost appears and when it goes", () => {
     expect(LABEL_RANK.workZero).toBeLessThan(LABEL_RANK.programZeroGhost);
-    const alone: B[] = [null, null, box(535, 473, 40), null, null, null, null, null];
+    // the slots as the viewer orders them (ThreeViewer's LABEL_SLOTS): by rank
+    const slots = (Object.keys(LABEL_RANK) as (keyof typeof LABEL_RANK)[]).sort((a, b) => LABEL_RANK[a] - LABEL_RANK[b]);
+    const g54 = slots.indexOf("workZero"), ghost = slots.indexOf("programZeroGhost");
+    const alone: B[] = slots.map(() => null);
+    alone[g54] = box(535, 473, 40);
     const r0 = labelRows(alone, []);
-    expect(r0[2]).toBe(0);
-    const both = [...alone]; both[3] = box(531, 478, 160);   // the ghost on G54's place (5 px apart)
+    expect(r0[g54]).toBe(0);
+    const both = [...alone]; both[ghost] = box(531, 478, 160);   // the ghost on G54's place (5 px apart)
     const r1 = labelRows(both, r0);
-    expect(r1[2], "G54 stays").toBe(0);
+    expect(r1[g54], "G54 stays").toBe(0);
     // the ghost's anchor lies 5 px under G54's (as in the TWP scene): one row
-    // up would leave 16 px — under the hold — so it goes up two; it moves, G54 never
-    expect(r1[3], "the ghost goes up, clear of G54").toBe(2);
+    // up would leave 16 px — less than the row the search keeps (21 px) — so it
+    // goes up two; it moves, G54 never
+    expect(r1[ghost], "the ghost goes up, clear of G54").toBe(2);
     apart(both, r1);
-    expect(labelRows(alone, r1)[2], "the ghost gone: G54 still there").toBe(0);
+    expect(labelRows(alone, r1)[g54], "the ghost gone: G54 still there").toBe(0);
   });
   // Codex R657 LP-I03: a tip behind a perspective eye projected mirrored —
   // the cross at (0, −5, 0) turned 180° about Z, seen from above at 45°,

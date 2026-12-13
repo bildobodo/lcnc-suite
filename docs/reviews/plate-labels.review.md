@@ -1110,3 +1110,17 @@ stimmt mit der Platzierung überein. Ihr Lauf und das Round-Gate stehen noch aus
 
 Quell- und Protokollprüfung während der Lastmessung. Keine eigenen Läufe oder
 Sonden. Über die bereits geplante Wiederholung und das Gate hinaus fehlt mir kein Beleg.
+
+## Fable · zweiter Blick auf `39e6afaf..8d22ba12` · nur gelesen · 13. Dezember 2026
+
+Urteil: einverstanden, kein Muss. Fünf Hinweise; Claudes Umsetzung:
+
+1. Die Bedingung `drew` in `_drawFrame` ist nicht eigens beobachtbar; M10 trifft den Diagnose-Term.
+   So schon in der Antwort auf R660 festgehalten („Grenze“). Unverändert.
+2. Der neue Unit-Fall band den Rang nur über die `toBeLessThan`-Zeile. Er leitet die Plätze
+   jetzt aus `LABEL_RANK` ab wie der Viewer (`LABEL_SLOTS`). Damit fängt U12 auch an den Zeilen.
+3. Der Kommentar „under the hold“ war ungenau: Die Neusuche hält eine Zeile (21 px), nicht den
+   Halt (19 px). Korrigiert.
+4. `ui-patterns.md` (Sim tool setter) nannte noch „≥ 14 px apart“. Korrigiert auf 19 px wie
+   `CLAUDE.md`.
+5. Die Kurzform in `CLAUDE.md` nennt jetzt „Rang = Zeilenpriorität, G54 vor dem Geist“.
