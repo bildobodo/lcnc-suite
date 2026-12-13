@@ -527,6 +527,7 @@ class AQuietMachine(_Route):
         with TestClient(gateway.app) as client:
             with self.opened(client, "creep") as ws:
                 self.settle(ws)
+                t_start = time.monotonic()   # a decision precedes its frame's arrival
                 gateway._poll_and_serialize = poll
                 got = self.frames(ws, 1.5)
                 gateway._poll_and_serialize = real
@@ -542,7 +543,7 @@ class AQuietMachine(_Route):
         # a measured value past its bound sends, but holds nothing (QF7-02;
         # only a hold a NOISE key started — a real change of the fake binding
         # may start one of its own, Fable QF8-03)
-        holds = [r for t, r in self.started if got[0][0] <= t <= got[-1][0]
+        holds = [r for t, r in self.started if t_start <= t <= got[-1][0]
                  and r.startswith("data:") and r[5:] in wf.NOISE_KEYS]
         self.assertEqual(holds, [], "a position step started this connection's 2 s hold")
         self.assertLessEqual(max(steps), 0.0005 + step + 1e-9, steps)
