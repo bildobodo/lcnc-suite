@@ -39,13 +39,16 @@ async function pulsing(page: Page) {
   await expect(page.locator(".statusBanner")).toContainText("NOT HOMED");
   await expect(page.locator(".statusBanner")).toHaveClass(/banner-pulse/);
 }
-/** Computed styles of the banner sampled over one pulse period — from the
- *  moment its state settled: a state change cross-fades the fill (0.4 s
+/** The banner's state settled: a state change cross-fades its fill (0.4 s
  *  colour transition, not motion; the fade-in of the words is gone under
- *  reduced motion, so the new text no longer waits it out). */
+ *  reduced motion, so the new text no longer waits it out) — every finite
+ *  animation on the banner has finished. */
+const bannerSettled = (page: Page) => page.locator(".statusBanner").evaluate(b => Promise.all(b.getAnimations()
+  .filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished)));
+/** Computed styles of the banner sampled over one pulse period — from the
+ *  moment its state settled. */
 async function sampleBanner(page: Page, n = 12, everyMs = 100) {
-  await page.locator(".statusBanner").evaluate(b => Promise.all(b.getAnimations()
-    .filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished)));
+  await bannerSettled(page);
   const out: { opacity: string; animation: string; bg: string }[] = [];
   for (let i = 0; i < n; i++) {
     out.push(await page.locator(".statusBanner").evaluate(b => {
@@ -95,6 +98,11 @@ test("a pulse moves the background, never the text: the banner stays fully opaqu
 // move between — the strong one at 0 / 100 %, the faint one at 50 %.
 test("the pulse's poles are the banner's two fills: strong at the start, faint at half the period", async ({ page }) => {
   await pulsing(page);
+  // At 50 % the layer is clear and the BASE fill shows — which cross-fades
+  // for 0.4 s after the state change; measured inside it, half read the old
+  // fill (labels' round gate 2026-12-13: "Received 12"; 0 % passed, the
+  // opaque layer covers the base).
+  await bannerSettled(page);
   const r = await page.locator(".statusBanner").evaluate(b => {
     const cv = document.createElement("canvas");
     cv.width = cv.height = 1;
@@ -121,10 +129,12 @@ test("the pulse's poles are the banner's two fills: strong at the start, faint a
       const a = top[3]! * Number(pre.opacity);
       return [0, 1, 2].map(i => top[i]! * a + base[i]! * (1 - a));
     };
-    return { start: seen(0), half: seen(0.5), strong: fill("--tint-fill"), faint: fill("--tint-faint"),
+    const fading = b.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === "running").length;
+    return { start: seen(0), half: seen(0.5), strong: fill("--tint-fill"), faint: fill("--tint-faint"), fading,
              target: (anim.effect as KeyframeEffect).pseudoElement, pointer: getComputedStyle(b, "::before").pointerEvents };
   });
   expect(r, "the pulse runs on the banner's layer").not.toBeNull();
+  expect(r!.fading, "the base fill no longer cross-fades").toBe(0);
   expect(r!.target).toBe("::before");
   expect(r!.pointer, "the layer takes no press").toBe("none");
   for (let i = 0; i < 3; i++) {
