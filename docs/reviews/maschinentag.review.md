@@ -21243,3 +21243,13 @@ Nur offline geprüft. Kein Zugriff auf die LAN-Sim, keine schwere Sperre, kein e
 - **QF13-01 bis -03.** Die Ursache der 3 bzw. 4 fehlenden Veröffentlichungen bleibt offen. Alle 12 bzw. 11 veröffentlichten Impulse erreichten den Beobachter. Die beschriebenen Messgrenzen stimmen mit den Messpunkten in `809596a1` und `fd910bdb` überein. Zur Einordnung der gerundeten Vergleichszeit im Programmlauf ergeben sich je Durchgang rund 0,30 µs für Viewer, 0,41–0,44 µs für Treiber und Beobachter sowie 0,53 µs für Keepalive. QF13-04 bleibt eine optionale Testergänzung außerhalb der Prüfung der beiden IDs.
 
 Offline mit bestehenden Daten geprüft. `git diff --check` ist sauber. Kein Zugriff auf die LAN-Sim, keine schwere Sperre und kein eigener Gate-Lauf. Vor dem vorgesehenen Merge-Gate ist keine weitere Messung erforderlich.
+
+## Codex · Q-F16-1 · Abschlussprüfung R664 · 13. Dezember 2026
+
+**Agreement zu `69be7976..bdc29e23`.** Nur vier Zeilen in `docs/decisions.md` geändert. Kein offener Befund vor dem Merge-Gate.
+
+- **AUTO-Leerlauf.** `~/claude-work/qf16/m-ev-{bb,ae}.json` bestätigt die Browser-CPU von 17,0 und 21,3 % gegenüber 35,8 und 29,4 %. In `~/lcnc-suite-gates/runlogs/trace.ndjson` liegen je Kopf 10 + 9 vollständige `browser.viewer.perf`-Fenster innerhalb der beiden Bänder. Alle zeigen eine sichtbare Seite und `renders=0`. Für `mt_late_p95_ms` ergeben sich 1,4–1,7 ms bei bb und 2,3–2,9 ms bei ae.
+- **Einordnung.** Beide Messgrößen liegen bei ae höher. Pro Kopf stammt jedes Fenster von derselben Seiteninstanz. Der frühere MANUAL-Vergleich streut bei jeweils 4,97 Hz von 5,5 bis 61,7 % CPU. Das macht Streuung plausibel, erklärt aber den höheren Verzug in AUTO noch nicht. Die Ursache bleibt offen. Die gemeinsame Gegenprobe von Browser-CPU und `mt_late_p95_ms` auf der Maschine vor `main` ist dafür passend.
+- **Messumfang.** `809596a1` und `fd910bdb` ergänzen 11 bzw. 15 Zeilen in `gateway.py` und je zwei in `hal_bridge.py`. Im gemessenen Durchgang bei ae liegen beide zusätzlichen Zeitabfragen samt Verbuchung über `_qfm_m.compare`. Die 36 bzw. 33 Entscheidungen für veröffentlichte Impulse verteilen sich ausschließlich auf Keepalive, Treiber und Beobachter.
+
+Offline geprüft. `git diff --check` ist sauber. Kein neuer Lauf und kein Zugriff auf die LAN-Sim oder die schwere Sperre.
