@@ -1148,6 +1148,9 @@ immer über allem stehen soll.
       die Puls-Ebene durchsichtig). e7 behebt den Test nach dem eigenen Merge-Gate. Der Jog-Fall
       ist der im Test selbst dokumentierte Gate-Wackler: „q“ startete nach angekommener Belegung
       keinen Jog, bisher zweimal in vollen Gate-Läufen, in 100 Einzelläufen nie.
+    - Nachtrag e7: Der Jog-Fall (14:21:46) fiel in dieselbe Minute wie e7s Codex-Klingel und
+      Trace-Scan; das passt zur Lasthypothese. e7 führt ihn als undiagnostiziert in den offenen
+      Befunden; hier ebenso: **undiagnostiziert, nicht vom Paket**.
 - Das Gate läuft erneut nach e7s Merge-Gate, auf dem rebasten Stand.
 
 **Operator, 13. Dezember 2026:** „schaut gut aus. und die bounds sollen verdeckt werden. nicht nur
@@ -1159,3 +1162,12 @@ Nachtrag des Operators am selben Tag: „und das gilt auch für tool reach usw b
 Das ist schon so: `reachRoom`, `reachPart` und `workplane` stehen standardmäßig ohne „On top“.
 Die Reichweiten-Hüllen tragen kein Label; „Plane“ folgt seiner Ebene. Über allem stehen standardmäßig
 nur die Marker (G54 mit dem Geist, die Pins).
+
+### Rebase auf development `bdc29e23` (Q-F16-1), 13. Dezember 2026
+
+- 26 Commits rebast; ein Konflikt: Beide Seiten hatten ans Ende von `docs/decisions.md` angehängt.
+  Beide Einträge sind behalten, Q-F16-1 zuerst.
+- Geprüft: Der Diff des Pakets gegen `bdc29e23` ist in Code, Specs und Docs zeilengleich mit dem
+  alten gegen `bb6259ae`. `decisions.md` und `CLAUDE.md` ändern dieselben Zeilen.
+- Das Merge-Go des Operators für development liegt vor („ja, mergen auf development“). Es folgen
+  das Merge-Gate an diesem Stand und, bei PASS, der Fast-Forward von development.
