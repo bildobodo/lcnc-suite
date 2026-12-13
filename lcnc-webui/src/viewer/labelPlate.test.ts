@@ -150,7 +150,7 @@ describe("labelCurrent: only the layout of the text the label carries now", () =
   });
   // Fable LP-C02: hidden while its new layout is pending, a label keeps its
   // row at its last width — its neighbours never step down and back
-  it("labelSlotWidthPx: the current width, the last one while a new layout is pending, 0 when laid out empty", () => {
+  it("labelSlotWidthPx: the current width, the last one while a new layout is pending, 0 for an empty text", () => {
     const t = make("Program bounds · 120 × 80 × 30 mm");
     expect(labelSlotWidthPx(t), "never laid out").toBe(0);
     layOut(t, [-110, -7, 110, 6]);
@@ -161,8 +161,9 @@ describe("labelCurrent: only the layout of the text the label carries now", () =
     layOut(t, [-80, -7, 80, 6]);
     expect(labelSlotWidthPx(t)).toBe(160 + 2 * LABEL_PLATE.padXPx);
     t.text = "";
-    layOut(t, null, "");
-    expect(labelSlotWidthPx(t), "laid out empty: no slot").toBe(0);
+    expect(labelSlotWidthPx(t), "an empty text: no slot, laid out or not").toBe(0);
+    t.text = "Program bounds";
+    expect(labelSlotWidthPx(t), "the next text pending: the empty one's slot, none").toBe(0);
   });
 });
 

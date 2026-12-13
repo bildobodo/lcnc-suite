@@ -169,9 +169,12 @@ test("the drawn plate is --panel at --overlay-alpha over the model, in a light a
   for (const theme of ["light", "dark"] as const) {
     await settings(theme, { ...LAYERS, machine: true }, { workzero: true, toolsetter: true, toolChange: true, toolpathBounds: true, bounds: true });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    // the light pass changes no theme: every plate on top is the sign these settings landed (Fable LP-C03)
-    await expect.poll(async () => (await page.evaluate(() => window.__viewerDiag!.getLabels!()))!.labels.every(l => l.depthTest === false),
-      { message: "every label on top" }).toBe(true);
+    // the light pass changes no theme: this scene's plates on top are the sign these settings landed (Fable LP-C03)
+    await expect.poll(async () => {
+      const ls = (await page.evaluate(() => window.__viewerDiag!.getLabels!()))!.labels
+        .filter(l => ["programBounds", "workZero", "toolsetter", "toolChange"].includes(l.kind));
+      return ls.length === 4 && ls.every(l => l.depthTest === false);
+    }, { message: "the scene's labels on top" }).toBe(true);
     const want = await page.evaluate(() => {
       const css = getComputedStyle(document.documentElement);
       const cx = document.createElement("canvas").getContext("2d")!;
