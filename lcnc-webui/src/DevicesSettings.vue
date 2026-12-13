@@ -182,13 +182,15 @@ async function confirmAsk() {
       <div v-if="listError" class="statusNote error" role="status">{{ listError }}</div>
       <div class="dataTable">
         <table>
-          <thead><tr><th>Name</th><th>Last address</th><th>Last seen</th><th>Simulation</th><th aria-label="Actions"></th></tr></thead>
+          <thead><tr><th class="rowMark" aria-label="This device"></th><th>Name</th><th>Last address</th><th>Last seen</th><th>Simulation</th><th aria-label="Actions"></th></tr></thead>
           <tbody>
             <!-- THIS device: always the first row, in its state (M8) -->
             <tr data-device-row="this" :data-device-state="deviceState">
+              <!-- the green dot in the row's leading mark column, as the tool
+                   table marks the loaded tool (.rowMark, operator 2026-12-13) -->
+              <td class="rowMark"><span class="statusDot ok" aria-hidden="true"></span></td>
               <td>
                 <div class="row-tight">
-                  <span class="statusDot ok" aria-hidden="true"></span>
                   <span v-if="deviceState === 'saved'">{{ ownLabel }}</span>
                   <MachineInput v-else-if="deviceState === 'unsaved'" gate="deviceSetting" type="text" v-model="newName"
                                 maxlength="40" aria-label="Name of this device" placeholder="Name this device" />
@@ -221,6 +223,7 @@ async function confirmAsk() {
               </template>
             </tr>
             <tr v-for="d in others" :key="d.id" :data-device-row="d.id">
+              <td class="rowMark"></td>
               <td>{{ label(d) }}</td>
               <td class="mono">{{ d.last_address ?? NO_VALUE }}</td>
               <td>{{ seen(d) }}</td>
@@ -238,7 +241,7 @@ async function confirmAsk() {
                             @click="ask = { kind: 'delete', d }"><Trash2 :size="14" /></MachineBtn>
               </td>
             </tr>
-            <tr v-if="devices === null && !listError"><td colspan="5" class="emptyState loading">Reading the device list…</td></tr>
+            <tr v-if="devices === null && !listError"><td colspan="6" class="emptyState loading">Reading the device list…</td></tr>
           </tbody>
         </table>
       </div>

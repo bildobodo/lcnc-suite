@@ -8,7 +8,10 @@ import { ctl, MOCK, publishToolTable } from "./ctl";
 // pixels (mark = |drawn − mark hidden|; the button's drawn box from its
 // layout, which the browser draws snapped to device pixels), at DPR 1 and 2,
 // desktop and touch. TOOL_OUT=<file> writes the rows. Red at 5bdfdde3: the mark 1.5 px
-// below the button (inline, `vertical-align: middle` beside it).
+// below the button (inline, `vertical-align: middle` beside it). Since
+// 2026-12-13 the mark is the green dot in the row's leading mark column
+// (.rowMark, operator: "grüner Punkt in einer separaten Spalte am Anfang der
+// Zeile"), before the T button — still centred on it.
 
 const PERMS_ALL = {
   idle: true, jog: true, override: true, ready: true, run: true, pause: false,
@@ -33,7 +36,7 @@ async function measure(page: Page, tool: number, dpr: number) {
   await row.evaluate(el => el.scrollIntoView({ block: "center" }));
   const geo = await row.evaluate(tr => {
     const btn = tr.querySelector(".colT button")!.getBoundingClientRect();
-    const mark = tr.querySelector(".colT .inSpindle svg")!.getBoundingClientRect();
+    const mark = tr.querySelector("td.rowMark .inSpindle")!.getBoundingClientRect();
     const r = tr.getBoundingClientRect();
     return { btn: [btn.left, btn.top, btn.width, btn.height], mark: [mark.left, mark.top, mark.width, mark.height],
              row: [r.top, r.height] };

@@ -9,7 +9,7 @@ import { TOOL_TYPE_LABELS, toolTypeLabel } from "./toolTypes";
 import { fmtCell } from "./format";
 import { authHeaders } from "./auth";
 import { connHeaders } from "./connKey";
-import { CircleDot, Pencil, Trash2, X } from "lucide-vue-next";
+import { Pencil, Trash2, X } from "lucide-vue-next";
 import Gate from "./Gate.vue";
 import MachineBtn from "./MachineBtn.vue";
 import FileBrowser from "./FileBrowser.vue";
@@ -1180,8 +1180,11 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
                then its numbers; pocket and flutes live in the editor. The
                sort order is announced (aria-sort), not only drawn. -->
           <tr>
+            <th class="rowMark" aria-label="In spindle"></th>
             <th class="colT" :aria-sort="ariaSort('T')"><button class="sortHeader" @click="toggleSort('T')">T# {{ sortKey === 'T' ? (sortAsc ? '▲' : '▼') : '' }}</button></th>
-            <th class="colDesc">Description</th>
+            <!-- a soft hyphen: a narrow column breaks the word there, never
+                 after its ninth letter -->
+            <th class="colDesc">Descrip&shy;tion</th>
             <th class="colNum" :aria-sort="ariaSort('D')"><button class="sortHeader" @click="toggleSort('D')">Ø {{ sortKey === 'D' ? (sortAsc ? '▲' : '▼') : '' }}</button></th>
             <th class="colNum" :aria-sort="ariaSort('Z')"><button class="sortHeader" @click="toggleSort('Z')">Z Offset {{ sortKey === 'Z' ? (sortAsc ? '▲' : '▼') : '' }}</button></th>
             <th class="colType">Type</th>
@@ -1196,20 +1199,17 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
             :class="{ activeTool: tool.T === currentTool }"
             @click="onToolTap(tool, $event)"
           >
+            <!-- The loaded tool: a mark, not only the row's tint (K07) — the
+                 green dot in the row's leading mark column, as Settings ›
+                 Devices marks this device (.rowMark, operator 2026-12-13) -->
+            <td class="rowMark"><span v-if="tool.T === currentTool" class="statusDot ok inSpindle" role="img" aria-label="In spindle" title="In spindle"></span></td>
             <td class="colT"
                 @mouseenter="onToolEnter(tool, $event)"
                 @mouseleave="onToolLeave">
-              <!-- the button and the loaded tool's mark centred on each other:
-                   inline, `vertical-align: middle` set the mark 1.5 px below
-                   the button's middle (operator 2026-11-07) -->
-              <span class="row-tight">
-                <!-- A hold (M7): it starts the tool change; its release's click
-                     is not the row's tap (onToolTap skips the button) -->
-                <MachineBtn type="toolLoad" :hold-key="`load:T${tool.T}:${loadRoute}`" :title="`Hold to load T${tool.T}`"
-                            @click="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
-                <!-- The loaded tool: a mark, not only the row's tint (K07) -->
-                <span v-if="tool.T === currentTool" class="inSpindle" role="img" aria-label="In spindle" title="In spindle"><CircleDot :size="12" /></span>
-              </span>
+              <!-- A hold (M7): it starts the tool change; its release's click
+                   is not the row's tap (onToolTap skips the button) -->
+              <MachineBtn type="toolLoad" :hold-key="`load:T${tool.T}:${loadRoute}`" :title="`Hold to load T${tool.T}`"
+                          @click="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
             </td>
             <td class="colDesc" :title="rowNotices.get(tool.T)?.full || tool.description">{{ tool.description || tool.remark || "-" }}
               <span v-if="rowNotices.get(tool.T)?.short" class="noteWarn"><br />{{ rowNotices.get(tool.T)!.short }}</span>
@@ -1235,18 +1235,18 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
           </tr>
           <!-- Empty, no match and loading say different things (N84) -->
           <tr v-if="loading && tools.length === 0">
-            <td colspan="7" class="emptyState loading">Loading tools…</td>
+            <td colspan="8" class="emptyState loading">Loading tools…</td>
           </tr>
           <!-- a table that was not read is not empty (the note above says why) -->
           <tr v-else-if="tools.length === 0 && tableError">
-            <td colspan="7" class="emptyState">Tool table not read.</td>
+            <td colspan="8" class="emptyState">Tool table not read.</td>
           </tr>
           <!-- "No tools" only for a COMPLETE read; partial / unchecked say so -->
           <tr v-else-if="tools.length === 0">
-            <td colspan="7" class="emptyState">{{ emptyText }}</td>
+            <td colspan="8" class="emptyState">{{ emptyText }}</td>
           </tr>
           <tr v-else-if="filteredTools.length === 0">
-            <td colspan="7" class="emptyState noMatch">No tools match the search.</td>
+            <td colspan="8" class="emptyState noMatch">No tools match the search.</td>
           </tr>
         </tbody>
       </table>
@@ -1373,25 +1373,28 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
   background: var(--hl-active);
 }
 
+/* The mark column and T# stay in view when the table scrolls sideways: the
+   mark at the edge, T# right after its exact width (.rowMark). T# takes its
+   button's width — T999, the largest number in use (operator 2026-12-13),
+   without a fixed floor that a larger number outgrew. */
+.rowMark,
 .colT {
-  width: 50px;
-  white-space: nowrap;
-  font-weight: var(--fw-semibold);
-  font-variant-numeric: tabular-nums;
   position: sticky;
   left: 0;
   z-index: var(--z-raised);
   background: var(--panel);
 }
+.colT {
+  left: var(--row-mark-w);
+  width: 1%;
+  white-space: nowrap;
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
 
 .colNum {
   width: 1%;   /* the content's width: the description takes the rest */
   white-space: nowrap;
-}
-
-.inSpindle {
-  display: inline-flex;
-  color: var(--ok-text);
 }
 
 .colType { width: 80px; }
@@ -1402,6 +1405,9 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
 .colDesc {
   overflow-wrap: anywhere;
 }
+/* the head breaks only at its soft hyphen ("Descrip-tion"), never at any
+   letter (operator 2026-12-13: T999 left it "Descriptio" / "n") */
+th.colDesc { overflow-wrap: normal; }
 
 /* The two pinned row actions: ONE exact width (the 42 px action plus the
    cell's 8 px padding either side), and the pencil's offset IS it — a
