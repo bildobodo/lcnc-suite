@@ -120,8 +120,11 @@ async function stream(page: Page, n: number, at: (i: number) => Record<string, u
  *  three values, never two: should a stray draw let one status through
  *  early and two land in one frame, the pose shown is still not the one
  *  drawn before — the merge costs one count, never the test (a status equal
- *  to the applied pose is neither decided nor drawn: the poll would wait). */
-const cycle3 = (i: number, a: number) => [-a, 0, a][i % 3]!;
+ *  to the applied pose is neither decided nor drawn: the poll would wait).
+ *  The start counts: the steps begin at 0, so the cycle ENDS on it (−a, +a,
+ *  0) and the whole sequence with its start is a three-cycle — begun −a, 0,
+ *  the first two merged went back to the start (Codex R676 MT-I135). */
+const cycle3 = (i: number, a: number) => [-a, a, 0][i % 3]!;
 async function streamDecided(page: Page, n: number, at: (i: number) => Record<string, unknown>) {
   for (let i = 0; i < n; i++) {
     const s = await stats(page);
@@ -190,7 +193,7 @@ test("3-axis table chain at rest with encoder noise: the noise draws nothing; vi
   expect(d.draws, `a real move draws (${JSON.stringify(d)})`).toBeGreaterThanOrEqual(27);
   // G2: closed in until the same ±2 µm are pixels: now the noise IS visible
   // and draws — by the bound (it stays below the trail's 0.01 mm step).
-  // −2 / 0 / +2 µm in turn (2–4 µm from status to status), paced by the
+  // −2 / +2 / 0 µm in turn from 0 (2–4 µm from status to status), paced by the
   // page (streamDecided): every status is decided and draws.
   await stream(page, 1, () => ({ joint_pos: [0, 0, 0], machine_pos: [0, 0, 0] }));
   await page.evaluate(() => window.__viewerDiag!.zoomBy!(1500));
@@ -198,7 +201,7 @@ test("3-axis table chain at rest with encoder noise: the noise draws nothing; vi
   s0 = await stats(page);
   await streamDecided(page, 40, i => { const a = cycle3(i, 0.002); const j = [a, a, 0]; return { joint_pos: j, machine_pos: j }; });
   d = delta(s0, await stats(page));
-  note("3-axis zoomed ×1500, −2 / 0 / +2 µm, 40 statuses", d);
+  note("3-axis zoomed ×1500, −2 / +2 / 0 µm, 40 statuses", d);
   expect(d.decided, `each status decided (${JSON.stringify(d)})`).toBeGreaterThanOrEqual(36);
   expect(d.skip, `visible noise is never left undrawn (${JSON.stringify(d)})`).toBe(0);
   expect(d.why.bound ?? 0, `visible noise draws by the bound (${JSON.stringify(d)})`).toBeGreaterThanOrEqual(36);
@@ -245,7 +248,7 @@ test("5-axis table chain: linear noise draws nothing; any move of the rotary bet
   s0 = await stats(page);
   await streamDecided(page, 20, i => ({ joint_pos: [0, 0, 0, cycle3(i, 1e-5)], machine_pos: [0, 0, 0, cycle3(i, 1e-5)] }));
   d = delta(s0, await stats(page));
-  note("5-axis rotary −1e-5 / 0 / +1e-5°, 20 statuses", d);
+  note("5-axis rotary −1e-5 / +1e-5 / 0°, 20 statuses", d);
   expect(d.decided, `each status decided (${JSON.stringify(d)})`).toBeGreaterThanOrEqual(18);
   expect(d.skip, `a rotary change is never left undrawn (${JSON.stringify(d)})`).toBe(0);
   expect(d.why.chain ?? 0, `a rotary change draws by its chain (${JSON.stringify(d)})`).toBeGreaterThanOrEqual(18);
