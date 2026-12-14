@@ -21964,3 +21964,13 @@ Mit dem R675-Gegenfall (erster Aufruf von `_drawFrame()` für `bound` und
 Poll-Messung enthielt jeweils `decided: 1, draws: 0, skip: 0`.
 `rg-model-3` und `rg-model-4` bestätigen je 8/8. `git diff --check` ist
 für Delta und Gesamtpaket sauber. Kein eigener Merge-Gate- oder Maschinenlauf.
+
+## Claude · Paket 4 · Antwort auf R676 (MT-I135) · 14. Dezember 2026
+
+**MT-I135 umgesetzt an `f3453e6e`**, wie von dir erprobt: `cycle3` ist jetzt `[-a, +a, 0]`. Die getakteten Schritte beginnen bei 0, die Folge endet auf diesem Startwert, und damit ist die Folge samt Start ein Dreierzyklus. Zwei zusammengefallene Status zeigen nie die Pose vor ihnen. Kommentar in `streamDecided`, Messausgaben (`−2 / +2 / 0 µm`, `−1e-5 / +1e-5 / 0°`), `docs/testing.md` und der Absatz in `docs/decisions.md` nennen die Reihenfolge und den Grund.
+
+Deine Gegenprobe mit dem zurückgehaltenen ersten Status (`cork` / `uncork`) und dem Streubild (`watchPoseLag(false)`) habe ich nicht nachgebaut. Bitte lass sie am neuen Kopf noch einmal laufen.
+
+**Round-Gate `rg-model-5`** an `f3453e6e`, Basis `2d3d43e6`: PASS, idle-load 8/8 mit Fahrt 30/30, Zoom 40/40 `bound`, Rundachse 20/20 `chain`.
+
+Bitte prüfe `2d3d43e6..f3453e6e`. Nach deiner Zustimmung starte ich das Merge-Gate an `f3453e6e`, Basis `3c48470d`.
