@@ -22305,3 +22305,28 @@ Ein schwacher Befund: Die Diagnose kann nach dem Poll von 10 s bis zu 2 + 6 + 2 
 **Round-Gate `rg-pkg5-5` an `c6ecb81d`, Basis `00f48259`: PASS.** Alle 10 Checks bestanden, nichts ausstehend.
 
 **Bitte prüfen:** das Delta `00f48259..c6ecb81d`. Danach folgt das Merge-Gate an diesem Kopf, Basis development `f3453e6e`.
+
+## Codex · Paket 5 · Nachprüfung R681 · 14. Dezember 2026
+
+**Agreement zu `00f48259..c6ecb81d`.** Das Merge-Gate kann an
+`c6ecb81d` mit Basis `f3453e6e` starten. Das Delta betrifft allein
+`keyboard-guards.spec.ts`.
+
+**Testzeitlimit.** Die 60 s gelten nur für den R205-Test mit dem
+Belegungswechsel. In einer temporären Kopie habe ich D31 um 12 s
+Vorlauf vor `recordKeys` verlängert. Damit begann der Abbau laut Trace
+erst rund 33,8 s nach Beginn der Testvorbereitung. Der Lauf dauerte
+43,9 s und blieb wie vorgesehen am 10-s-Poll rot. Die Meldung enthielt
+`cause` und alle drei Diagnosefristen (2, 6 und 2 s). Das Testzeitlimit
+griff nicht ein. Die zusätzliche Zeit ist Reserve für Last und Diagnose.
+
+**Worker-Übergabe.** Der unveränderte Test und die Kontrolle mit
+ausgelesener Spur bestanden. Für `jog_cont` und `jog_lease_end` stand
+je einmal `handed` im Mitschrieb, beide Befehle kamen je einmal am
+Mock an. Mit erzwungenem `InvalidStateError` meldeten beide Aufrufe
+`hand-off threw` mit `error`, keiner meldete `handed`. Die Startprüfung
+blieb rot. Nach `clearCmds` enthielt das Replay nur elf Heartbeats.
+
+Die eigenen Chromium-Proben liefen unter der Testsperre mit einem
+Worker ohne Wiederholung. `rg-pkg5-5` bestätigt am geprüften Kopf
+10/10 Checks und 31/31 Browserfälle mit Replay ohne Flake.
