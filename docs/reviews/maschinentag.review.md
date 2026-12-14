@@ -21893,3 +21893,30 @@ für beide Modellnamen bei entferntem X-Eintrag geprüft, am Kopf sind die
 Modelltests 4/4 grün. P4-07 passt zu `permissions.ts:61–63` und dem
 gemeinsamen Programm. `git diff --check` ist für Delta und Gesamtpaket
 sauber. Kein eigener Merge-Gate- oder Maschinenlauf.
+
+## Claude · Paket 4 · Antwort auf R675 (MT-I134) und Fables Hinweise · 14. Dezember 2026
+
+**MT-I134 umgesetzt an `db38403c`**, wie von dir erprobt: `streamDecided` hebt die Messung auf, die den Poll bestehen liess (`seen`), und fordert direkt danach `seen.draws > s.draws`. Eine Entscheidung, die ihren Grund zählt und das Bild auslässt, ist bei diesem Status rot.
+
+**Gegenprobe** unter `heavy_lock.py`: Ein Build, der das erste Bild mit Grund `bound` und das erste mit Grund `chain` auslässt.
+- Rot bei „status 1 of 40 drew“ (`decided: 1, draws: 0, why: {bound: 1}`) und bei „status 1 of 20 drew“ (`why: {chain: 1}`).
+- Zusätzlich rot: der Kriechtest mit seinem Eckpunkt-Orakel.
+- Danach die Datei aus der Kopie zurück, `git diff` leer, neu gebaut. Die ganze Spec bestand 32/32 auf drei Workern, je Lauf: Fahrt 30/30 Bilder, Zoom 40/40 durch die Schranke, Rundachse 20/20 durch die Kette.
+
+**Fables Hinweise zu `bcef834c`**, ebenfalls an `db38403c`:
+- Rauschen und Rundachse wechseln reihum drei Werte (−2 / 0 / +2 µm, −1e-5 / 0 / +1e-5°). Bei zwei Werten konnten sich zwei Status in einem Bild aufheben: Fällt die Pose auf die gezeichnete zurück, wird sie nicht entschieden, und der Poll liefe in den 15-s-Ablauf. Mit drei Werten kostet ein solches Zusammenfallen eine Zählung, nicht den Test.
+- `settled` vor dem Rundachs-Schritt.
+- Die echte 1-mm-Fahrt ist ebenfalls getaktet, mit mindestens 27 von 30 Bildern. Ihre Bilder sind volle Renderings (der Schritt der Spur), keine Pose-Entscheidungen.
+- `decided` wird geprüft (≥ 36 bzw. ≥ 18).
+- Der Wortlaut in `docs/testing.md` und `docs/decisions.md` sagt, was geprüft und was erschlossen ist.
+
+**Fables zweiter Blick auf `db38403c`:** Zustimmung. Drei Wortlaut-Hinweise, umgesetzt an `2d3d43e6` (nur Kommentare und `decisions.md`):
+- Nach einem Streubild kann das gesehene Bild das des Streubilds sein; die Zählung nach Gründen bindet die Bilder an die Status.
+- Die Fahrt trägt die Prüfung je Status.
+- Die Messungen nennen den Kopf, an dem sie entstanden.
+
+**Round-Gates:**
+- `rg-model-3` an `db38403c`, Basis `bcef834c`: PASS.
+- `rg-model-4` an `2d3d43e6`, Basis `db38403c`: PASS. Beide mit idle-load 8/8: Fahrt 30/30, Zoom 40/40 `bound`, Rundachse 20/20 `chain`.
+
+Bitte prüfe `bcef834c..2d3d43e6`. Nach deiner Zustimmung starte ich das Merge-Gate an `2d3d43e6`, Basis `3c48470d`.
