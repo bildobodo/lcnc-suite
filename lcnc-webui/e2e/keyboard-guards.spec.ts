@@ -774,8 +774,9 @@ async function endOfStart(axis: number) {
  *    the codes). The strip's X+ button's `disabled` AT the keydown (the jog
  *    gate or the pad's refusal, as last rendered) separates those two from
  *    "sent".
- *  A jog command handed to the socket's worker is recorded too (`handed`,
- *  a throw named — `sendCommand` then reports nothing handed over): prevented
+ *  A jog command handed to the socket's worker is recorded too (`handed`;
+ *  `hand-off threw` when the hand-off throws — `sendCommand` then reports
+ *  nothing handed over): prevented
  *  and no `handed` = the app sent nothing or found no worker; `handed` and
  *  no command at the mock = lost in the worker or the socket (Codex R679
  *  MT-I137). Read only when the wait fails, so a failure names its branch. The
@@ -807,7 +808,7 @@ async function recordKeys(page: Page) {
         (post as any).call(this, msg, ...rest);
         seen.push({ stage: "handed", cmd: msg.cmd });
       } catch (e) {
-        seen.push({ stage: "handed", cmd: msg.cmd, threw: String(e) });
+        seen.push({ stage: "hand-off threw", cmd: msg.cmd, error: String(e) });
         throw e;
       }
     } as typeof Worker.prototype.postMessage;
@@ -857,6 +858,10 @@ async function keyDiagnosis(page: Page): Promise<string> {
 }
 
 test("a held jog key keeps its stop when the key map changes on another client (Codex R205)", async ({ page }) => {
+  // room for the diagnosis after a failed wait (up to 2 + 6 + 2 s) on a
+  // loaded gate run, so the test ends on the wait's own message, never on its
+  // timeout (Fable, 00f48259); every wait and assertion keeps its own limit
+  test.setTimeout(60_000);
   await holdContJog(page, "ArrowRight");
   // another client saves a map where X+ is "q": the held ArrowRight is no
   // jog key any more — its release must still stop the jog it started
