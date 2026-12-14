@@ -755,6 +755,42 @@ async function endOfStart(axis: number) {
   return expect.objectContaining({ cmd: "jog_lease_end", lease: start?.lease ?? -1 });
 }
 
+/** What the page did with a key — for R205's rare "q starts no jog" (full
+ *  gate runs only: button gates B run 1 and C run 4, twice on 2026-12-13;
+ *  never alone; on 12-13 the mock saw the map arrive, then no frame at all). A window listener registered AFTER the
+ *  app's sees each keydown once the app's handler ran: whether it was
+ *  prevented (the app prevents a jog key's default before its permission
+ *  check — not prevented = no map entry, jogging off, or an early return),
+ *  where the focus was, whether a dialog or helper was open. Read only when
+ *  the wait fails, so a failure names its branch. */
+async function recordKeys(page: Page) {
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__keySeen = [];
+    window.addEventListener("keydown", (e: KeyboardEvent) => {
+      const a = document.activeElement as HTMLElement | null;
+      w.__keySeen.push({
+        key: e.key, code: e.code, repeat: e.repeat, prevented: e.defaultPrevented,
+        active: a ? a.tagName + (a.id ? `#${a.id}` : "") + (a.getAttribute("title") ? `[${a.getAttribute("title")}]` : "") : null,
+        modal: w.__modalRegistry?.open?.() ?? null, dialogs: document.querySelectorAll('[role="dialog"]').length,
+      });
+    });
+  });
+}
+
+async function keyDiagnosis(page: Page): Promise<string> {
+  const state = await page.evaluate(() => {
+    const w = window as any;
+    const jog = [...document.querySelectorAll("button")]
+      .filter(b => (b.textContent ?? "").trim().endsWith("X+") || (b.getAttribute("aria-label") ?? "").includes("X+"))
+      .map(b => ({ label: b.getAttribute("aria-label") ?? (b.textContent ?? "").trim(),
+                   disabled: b.disabled || b.closest("fieldset:disabled") != null }));
+    return { keys: w.__keySeen ?? null, modal: w.__modalRegistry?.open?.() ?? null,
+             top: w.__modalRegistry?.top?.() ?? null, jogXPlus: jog };
+  }).catch((e: Error) => ({ unreadable: e.message }));
+  return `what the page did with the key: ${JSON.stringify(state)}`;
+}
+
 test("a held jog key keeps its stop when the key map changes on another client (Codex R205)", async ({ page }) => {
   await holdContJog(page, "ArrowRight");
   // another client saves a map where X+ is "q": the held ArrowRight is no
@@ -775,9 +811,14 @@ test("a held jog key keeps its stop when the key map changes on another client (
   await expect(settings).toHaveCount(0);
   await focusBody(page);
   // the new map: "q" starts a jog of its own and stops it
+  await recordKeys(page);
   await ctl({ op: "clearCmds" });
   await page.keyboard.down("q");
-  await expect.poll(jogCmds).toContainEqual(expect.objectContaining({ cmd: "jog_cont", axis: 0 }));
+  try {
+    await expect.poll(jogCmds).toContainEqual(expect.objectContaining({ cmd: "jog_cont", axis: 0 }));
+  } catch (e) {
+    throw new Error(`${(e as Error).message}\n${await keyDiagnosis(page)}`, { cause: e });
+  }
   await page.keyboard.up("q");
   await expect.poll(jogCmds).toContainEqual(await endOfStart(0));
 });

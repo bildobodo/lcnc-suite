@@ -121,9 +121,11 @@ async function stream(page: Page, n: number, at: (i: number) => Record<string, u
  *  early and two land in one frame, the pose shown is still not the one
  *  drawn before — the merge costs one count, never the test (a status equal
  *  to the applied pose is neither decided nor drawn: the poll would wait).
- *  The start counts: the steps begin at 0, so the cycle ENDS on it (−a, +a,
- *  0) and the whole sequence with its start is a three-cycle — begun −a, 0,
- *  the first two merged went back to the start (Codex R676 MT-I135). */
+ *  Two in one frame is the limit this covers: three would come back to the
+ *  pose drawn before (Fable, f3453e6e). The start counts: the cycled value
+ *  begins at 0, so the cycle ENDS on it (−a, +a, 0) and the whole sequence
+ *  with its start is a three-cycle — begun −a, 0, the first two merged went
+ *  back to the start (Codex R676 MT-I135). */
 const cycle3 = (i: number, a: number) => [-a, a, 0][i % 3]!;
 async function streamDecided(page: Page, n: number, at: (i: number) => Record<string, unknown>) {
   for (let i = 0; i < n; i++) {
