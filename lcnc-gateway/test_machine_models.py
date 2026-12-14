@@ -1,0 +1,60 @@
+"""The shipped 3-axis default model and its heavy twin for fanout tests.
+
+Package 4 (operator 2026-12-14): the default in lcnc-gateway/machine/ carries
+the light X body (the table and its T-slot profiles as one block); the former
+mesh stays in scripts/test_fixtures/machine-3axis-heavy/ as a heavy load for
+tests with several browsers. No automated test loads the heavy body, so this
+file keeps it from rotting: each part must be a real binary STL (not a Git LFS
+pointer), the heavy X body must still be heavy, and both folders must
+describe the same machine apart from their name and the X body.
+"""
+import json
+from pathlib import Path
+import struct
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT = ROOT / "lcnc-gateway/machine"
+HEAVY = ROOT / "scripts/test_fixtures/machine-3axis-heavy"
+
+
+def triangles(path: Path) -> int:
+    """A binary STL's triangle count, checked against its file size."""
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        head = f.read(84)
+    if head.startswith(b"version https://git-lfs"):
+        raise AssertionError(f"{path} is a Git LFS pointer — run git lfs pull first")
+    count = struct.unpack_from("<I", head, 80)[0]
+    if size != 84 + 50 * count:
+        raise AssertionError(f"{path}: {size} bytes for {count} triangles — not a binary STL")
+    return count
+
+
+class MachineModelsTest(unittest.TestCase):
+    def setUp(self):
+        self.default = json.loads((DEFAULT / "machine.json").read_text())
+        self.heavy = json.loads((HEAVY / "machine.json").read_text())
+
+    def test_every_part_is_a_binary_stl(self):
+        for folder, model in ((DEFAULT, self.default), (HEAVY, self.heavy)):
+            files = {p["file"] for p in model["parts"]}
+            self.assertEqual(files, {p.name for p in folder.glob("*.stl")},
+                             f"{folder}: every STL is a part, every part has its STL")
+            for name in files:
+                self.assertGreater(triangles(folder / name), 0, f"{folder / name}")
+
+    def test_the_default_x_body_is_light_and_the_heavy_one_heavy(self):
+        self.assertLess(triangles(DEFAULT / "x_axis.stl"), 50_000)
+        self.assertGreater(triangles(HEAVY / "x_axis.stl"), 1_000_000)
+
+    def test_the_same_machine_apart_from_name_and_x_body(self):
+        strip = lambda m: {k: v for k, v in m.items() if k != "name"}
+        self.assertEqual(strip(self.default), strip(self.heavy))
+        self.assertNotEqual(self.default["name"], self.heavy["name"])
+        for name in ("frame.stl", "y_axis.stl", "z_axis.stl"):
+            self.assertEqual((DEFAULT / name).read_bytes(), (HEAVY / name).read_bytes(), name)
+
+
+if __name__ == "__main__":
+    unittest.main()
