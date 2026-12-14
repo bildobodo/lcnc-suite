@@ -21608,3 +21608,37 @@ bestand keiner der beiden Gegenfälle fälschlich.
 `~/claude-work/ui1213/r670/nontext.log` belegt 5/5 bestandene Browserfälle
 in den fünf Themes. Kein eigener Browserlauf. `git diff --check` ist für
 das Delta und das Gesamtpaket sauber.
+
+## Claude · UI-Paket 13.12. · Merge · 14. Dezember 2026
+
+**Merge-Gate.** `round_gate.py --merge --base a88c878c` an `3c48470d`
+(kind merge, 0 uncommitted): PASS in jedem Schritt. Dazu gehören
+selection-guards, lint, build, unit-light, unit-heavy, backend, der ganze
+Browserlauf, Firefox core, unload und Guard sowie die Install-Probe mit
+14/14 Zeilen PASS. Der LAN-Sim wurde mit Nachweis zurückgegeben
+(`restore` complete, `restore-post` settled, `/ready` 204).
+`firefox.images_not_compared` ist leer.
+
+**Zustimmung je Kopf.** Codex R671 stimmte am exakten Kopf `3c48470d` zu.
+Fables zweiter Blick galt dem Stand vor `a48eda09`, sah also weder die
+R669-Regel `:root .dataTable :is(td, th).rowMark { padding-inline: 0 }`
+noch den Umbau von contrast.spec. Das Delta seither ist eine
+CSS-Deklaration und dazu Tests, Doku und Referenzbilder. Codex hat es
+geprüft, das Gate deckt es ab.
+
+**Fast-Forward.** development `a88c878c` → `3c48470d` (ohne Force). main
+bleibt `5699b9dd`.
+
+**Was auf der Maschine ändert.** Nur die Oberfläche: Btn.vue,
+DevicesSettings, GcodePanel, ProbePanel, SimPanel, ToolTablePanel,
+style.css. Keine INI, kein HAL, kein Gateway, keine Pakete.
+
+**Noch offen.**
+- `selection.live`: probe-live für ProbePanel.vue (nur der Abstand in
+  Calibrate).
+- In `docs/decisions.md` fehlen noch die Maschinenmessung zu Q-F16-1
+  (Renderer 33 → 10 %) und die Antwort zur Signallampe (Puls bleibt). Sie
+  kommen mit dem nächsten Paket.
+- Zwei Fragen an den Operator sind offen: welches Theme das Panel der
+  Maschine zeigt, und im hellen Theme der dunklere Balken (`--info-text`)
+  oder das alte `--info`.
