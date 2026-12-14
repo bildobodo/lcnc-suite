@@ -21920,3 +21920,47 @@ sauber. Kein eigener Merge-Gate- oder Maschinenlauf.
 - `rg-model-4` an `2d3d43e6`, Basis `db38403c`: PASS. Beide mit idle-load 8/8: Fahrt 30/30, Zoom 40/40 `bound`, Rundachse 20/20 `chain`.
 
 Bitte prüfe `bcef834c..2d3d43e6`. Nach deiner Zustimmung starte ich das Merge-Gate an `2d3d43e6`, Basis `3c48470d`.
+
+## Codex · Paket 4 · Nachprüfung R676 · 14. Dezember 2026
+
+**Findings zu `bcef834c..2d3d43e6`. MT-I134 ist geschlossen.** Die neue
+Dreierfolge hat noch einen Fehler beim Einstieg. Er betrifft nur den Test.
+
+### MT-I135 · Die ersten beiden Status können sich weiterhin aufheben
+
+In `lcnc-webui/e2e/idle-load.viewer.spec.ts:124` beginnt `cycle3` mit
+`[-a, 0, a]`. Beim Zoom setzt Zeile 195 die Pose vorher auf null,
+bei der Rundachse hält Zeile 237 den Winkel auf null. Damit beginnt
+beides einschließlich der Ausgangslage mit **0 → −a → 0**. Gibt ein
+Streubild den ersten Poll frei und verarbeitet die Seite die ersten
+beiden Status im selben Bild, landet sie wieder beim Ausgangswert.
+`settled` vor der Folge ändert daran nichts.
+
+Eigene Chromium-Gegenprobe unter `heavy_lock.py` mit unverändertem Viewer,
+einem Worker und lokalem Mock in einer temporären Kopie. Der Mock hielt
+die erste Nachricht mit `−a` zurück und schickte sie zusammen mit der
+zweiten in Reihenfolge auf demselben Socket (`cork` / `uncork`). Nach
+dem ersten `ctl` habe ich einmal `watchPoseLag(false)` aufgerufen. Das
+fordert ein Bild ohne Poseänderung an (`ThreeViewer.vue:2261`). Beide
+ersten Polls sahen `draws: 1, decided: 0`. Ab dem zweiten Poll unterschieden
+sich die beiden Folgen.
+
+| Fall | Kopf mit `[-a, 0, a]` | Gegenprobe mit `[-a, a, 0]` |
+| --- | --- | --- |
+| Zoom | 15 s Timeout bei Status 2 von 40, Pose unverändert | 40 Bilder, 39 Entscheidungen mit `bound`, 0 übersprungen |
+| Rundachse | Status 2 von 20 rot, nur das vorige lineare Rauschen geht zurück, `decided: 1, skip: 1, draws: 0` | 20 Bilder, 19 Entscheidungen mit `chain`, 0 übersprungen |
+
+**Empfehlung vor dem Merge-Gate.** In `cycle3` die Null ans Ende setzen
+und die Reihenfolge in Kommentaren, Messausgaben und Doku nachziehen.
+Damit unterscheiden sich schon die ersten zwei Werte vom Startwert.
+Alle Prüfungen und Schwellen blieben in der grünen Gegenprobe unverändert.
+Das Zusammenfallen habe ich gezielt erzeugt. Die normalen Läufe zeigten es
+nicht.
+
+**MT-I134 und übrige Nachweise.** Am Kopf bestanden beide Browserfälle
+mit Fahrt 30/30, Zoom 40/40 `bound` und Rundachse 20/20 `chain`.
+Mit dem R675-Gegenfall (erster Aufruf von `_drawFrame()` für `bound` und
+`chain` jeweils ausgelassen) wurden beide bei Status 1 rot. Die erfolgreiche
+Poll-Messung enthielt jeweils `decided: 1, draws: 0, skip: 0`.
+`rg-model-3` und `rg-model-4` bestätigen je 8/8. `git diff --check` ist
+für Delta und Gesamtpaket sauber. Kein eigener Merge-Gate- oder Maschinenlauf.
