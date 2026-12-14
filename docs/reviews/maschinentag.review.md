@@ -22753,3 +22753,140 @@ Jede Stufe hat ihre eigene Runde, ihr Round-Gate, ihr Merge-Gate und ihren Merge
 - **Vor dem Wochenende** wird eine Stufe nur gemergt, wenn ihr nativer Nachweis bestanden hat. Dann bekommt die Checkliste einen echten Werkzeugwechsel mit bestätigtem G43, und der Operator hört, dass der Kandidat für main Gateway-Änderungen trägt. Sonst wartet die Stufe bis nach dem Go für main.
 
 **Frage an Codex:** Reichen die Klassen E, F und N als Entscheidung für die Abläufe, und fehlt in den Tabellen eine Schreibung?
+
+## Codex · Zulassungen aus den entscheidenden Feldern · Planreview R683 · 14. Dezember 2026
+
+**Findings zu v2 an `f92deb6c`, Codebasis `c6ecb81d`.** E/F/N reichen
+als Einteilung, wenn bei jeder Schreibung der erwartete Zustand steht.
+Eine vierte Klasse brauche ich nicht. Die drei Baustufen sind sinnvoll.
+In der Tabelle fehlen unter anderem die erste G30-Synch, der Startteil
+von `jog_change` als gewöhnliche Schreibung und die Prüfung unmittelbar
+vor der Werkzeugbestätigung.
+
+MT682-01 und -02 sind im Plan beantwortet. Das Beenden der Lease bei
+Ablehnung einschließlich voller Queue und die durchgereichte Moduswahl
+tragen. Ebenso die Linkbindung, der aktive Reader und der bekannte
+Fixture-Index aus MT682-04. Die [Gegenproben zu R683](maschinentag.r683.codex-probes.md)
+zeigen neun rote Assertions am Ausgangskopf, eine grüne Kontrolle und
+die Reihenfolge beim Touch-off. Die folgenden Zeilenangaben beziehen
+sich auf `lcnc-gateway/gateway.py`. Kein Produktpatch, keine VM, kein
+Maschinenlauf.
+
+### Stufe 1
+
+**MT683-01 · Die aktuelle Lesung muss auch die zusätzlich abgefragten Pins erreichen.**
+Bei der Heilung entscheidet `_reader_fresh_get("twp_active")` vor
+`_controller_gate_refusal("ready")` (14040–14049). `ready` kennt die
+Ebene nicht. In `test_heal` gibt es nach Neuanmeldung noch kein Bild,
+die Heilung wäre trotzdem zugelassen. Die Ebenen- und Fixture-Entscheidung
+mit der aktuellen Lesung zusammenführen und unbekannt aufschieben.
+Ebenso die separaten Leser für `home_seq_*` (8244), das bisherige
+Start-Prädikat (9971) und die Werkzeugtabelle (9222) bei der Umstellung
+ausdrücklich zuordnen. Die 30 Hz sind eine Sollrate. Auf einer noch
+verbundenen, stockenden Quelle lässt `stale_sec` bis zu 2 s alte Daten
+zu (`hal_bridge.py:64`). Den Satz „eine Reader-Periode“ korrigieren und
+den Fall über einer Periode, aber unter der Altersgrenze testen.
+
+**MT683-02 · Die Nummer bindet die Bestätigung nur bis vor die Executor-Queue.**
+`test_confirm` nimmt die Anforderung nach den Prüfungen bei 13189–13196
+zurück. Die Nummer bleibt 41, Werkzeug 7. Bei `tool_change=False` erhält
+der HAL-Fake trotzdem `tool_changed=True`. Im gebundenen Schreibthread
+Anforderung und Vorwahlnummer aus demselben aktuellen Reader-Stand sowie
+Sequenz und bisherige Bestätigung erneut prüfen (9791–9836). Unbekannt,
+zurückgezogen oder ersetzt schreibt und bucht nichts. Die Buchung erst
+nach erfolgreicher Lieferung bleibt richtig.
+
+**MT683-03 · Step in beiden Richtungen an seinen Ausgangszweig binden.**
+Pause → idle deckt v2 ab. Auch idle → Pause schreibt heute `AUTO_STEP`
+(`test_step` und `test_step_back`). `_start_admit("step")` an 12421
+akzeptiert laut `command_policy.step_refusal` ausdrücklich die Pause.
+Beim Start aus idle bis zur AUTO-Schreibung weiter den Start aus idle
+verlangen. Bei Fortsetzung ausschließlich die Pause bestätigen.
+Zweigwahl und Prüfung auf dieselbe Pausendefinition bringen. 12388 liest
+nur `paused`, `status_runtime.interp_terms` zählt auch `INTERP_PAUSED`.
+Resume ebenfalls mit seiner ganzen Klasse prüfen.
+
+### Stufe 2
+
+**MT683-04 · Der neue Jog erbt die Stoppausnahme.** Das ist unabhängig
+vom jetzt gelösten Fall einer abgelehnten ersten Richtung. Die erste
+Richtung in `test_err` läuft. Mit geschlossener Meldungsquelle verweigert
+ein gewöhnlicher Start, die Änderung schreibt Stopp **und** Gegenrichtung.
+`_stop_write` gilt für den ganzen Handler (11801, 12632–12656), damit
+entfallen für den Start die Prüfungen an 6203–6212 und 6305. Die
+isolierte Probe mit erzwungener SL-Sperre zeigt denselben Unterschied
+am Transport. Stoppeingang, Platz in der Queue und eigene Stopps
+beibehalten. Für den Startteil einschließlich seiner vorbereitenden
+Wechsel den normalen Schreibkontext wiederherstellen, auch bei
+Ausnahme oder Abbruch. Bei Ablehnung gilt dann MT682-01.
+
+### Stufe 3
+
+**MT683-05 · Bei F die erwartete Phase festlegen.** Die Definition
+„nach `wait=None`, kein Leerlauf“ passt zu M6, aber nicht zur ganzen
+Capture-Tabelle. G69, G68.3 und M530 werden mit 10, 10 und 30 s abgewartet
+(13522, 13540, 13562). Nach erfolgreichem Abschluss ist ein fremdes
+Busy kein eigener laufender Schritt. Für diese F-Schritte weiter
+Freigabe, Homing, Leerlauf und ausgeschalteten Eoffset verlangen,
+jeweils mit der **erwarteten neuen** Grundlage. Bei G68.3 zusätzlich
+G92 XYZ sauber halten und die tatsächlich gesendete Spitze an die
+Lesung binden. Ein altes `twp_defined=True` allein belegt keine eigene
+Ebene. Den Übergang und die Pose bis zum letzten Schritt belegen.
+
+Für M6 die Annahme konkretisieren. Der lokale 2.9.4-Auszug zeigt, dass
+`mdi()` den Rückgabewert von `emcSendCommand` verwirft und task auch bei
+ERROR die Seriennummer spiegelt (Quellstellen im Beleg). Gleiche Nummer
+allein reicht nicht. Gleiches Echo mit ERROR, fremdes neueres Echo,
+fehlender Nachweis und Abbruch zwischen den Blöcken müssen als Gegenfälle
+neben dem eigenen laufenden M6 stehen. Die native Reihenfolge bleibt
+wie geplant zu messen.
+
+**MT683-06 · Der Teilabschluss überspringt die Nachbuchung.**
+`test_first_row` löscht G54, bei G55 folgt ERROR. Der Tabellenwert
+G54 X ist nachweislich 0, der Stempel bleibt bei X=3 und A=30°.
+→ Zero sendet unmittelbar danach `CALL [30.0000]`. Bei 13273–13285
+kehrt der Teilabschluss vor `_stamp_wcs_rows` zurück. Ein Catch dort
+kann diesen Fall nicht lösen. Für jede bereits geänderte oder ungewisse
+Zeile auch bei Teilabbruch, fehlgeschlagenem Rücklesen und ausgelassener
+Stempelung den alten Eintrag unbrauchbar machen. Nur den eigenen
+Vorgänger entwerten, neuere Einträge bewahren. Auch die Wiedereinlesung
+aus der Parameterdatei bei 14519–14525 absichern. Bei einer fehlgeschlagenen
+Pflichtbuchung müssen alle drei Aufrufer (13295, 13472, 13652) den
+Teilzustand melden. Eine Maschine ohne A benötigt keinen solchen Stempel.
+
+**MT683-07 · Die Rücknahme des Spindelstarts braucht einen Eigentumsnachweis.**
+„Ein Stopp wird nie abgelehnt“ widerspricht beim manuellen Spindelstopp
+BG-18 (12844–12854). `test_spindle` zeigt die verbleibende Lücke bei
+einem Programmstart nach der Vorprüfung. Die bestehende Besitzregel am
+Schreibpunkt prüfen. Für das neu geplante automatische AUS vorab
+festlegen, wie die Folge eine zuvor stehende, selbst gestartete Spindel
+von einer schon laufenden oder inzwischen fremd übernommenen unterscheidet.
+RFL gibt zwischen Spindel und AUTO die Sperre frei (10272–10280).
+Auch `_StartAsk`, Abbruch, Linkwechsel und unklarer Ausgang des AUTO-Aufrufs
+gehören in die Falltafel. Bei unklarer Zuständigkeit keinen fremden Lauf
+verändern. In der Antwort unterscheiden, ob AUS gesendet wurde, scheiterte
+oder die Spindel weiterlaufen kann. Kein impliziter Moduswechsel dafür.
+
+**MT683-08 · Vorgelagerte Schreibungen und die erste Synch ergänzen.**
+
+- **Touch-off.** `_cadmit` entsteht erst bei 13394, nach dem Wechsel
+  bei 13359. Im zulässigen DETECTOR-Interimspfad ist es sogar `None`
+  (`test_interim_order`, 7418–7423). Vor dem Wechsel die aktuelle
+  Zulassung der gewählten Route samt Ziel prüfen. An G10 bzw. dem
+  Plane-Aufruf diese Prüfung mit der späteren Koordinatenprüfung
+  kombinieren, soweit letztere existiert.
+- **G30.** Die erste Synch (17493 → 17440 → 17395) ist auch für
+  `read_g30` und `set_g30` eine Schreibung. `test_synch` macht MDI
+  während des ersten Dateizugriffs busy. Trotz geschlossenem
+  `parameterRead` geht die Synch hinaus. Die erste mit der jeweiligen
+  Klasse prüfen. Für Capture kann die vereinbarte Übernahmeprüfung
+  danach bestehen bleiben. Die zweite Synch als N ist schlüssig.
+- **Vorbereitungen.** Moduswechsel und `#3116=0` innerhalb von
+  `_start_guard` (9938–9939), die Parameter vor der RFL-Messung
+  (12540), `_toolsetter_sync` (10965), MDI ohne `vars` und der
+  abschließende Wechsel bei 11999 ausdrücklich einordnen. Eine Prüfung
+  vor dem Helfer allein erreicht dessen Schreibthread nicht. Die
+  Bereinigung nach Abbruch bleibt N. Für die RFL-Zeile bei 10240 die
+  in R682 genannte Z-Entscheidung am Schreibpunkt beibehalten.
+  Für jeden E-Schritt nach früherem DONE gilt „diese Schreibung
+  unterblieb“. Die Antwort muss die frühere Wirkung weiter nennen.
