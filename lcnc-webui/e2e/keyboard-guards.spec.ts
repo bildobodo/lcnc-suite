@@ -757,8 +757,9 @@ async function endOfStart(axis: number) {
 
 /** What the page did with a key — for R205's rare "q starts no jog" (full
  *  gate runs only: button gates B run 1 and C run 4, twice on 2026-12-13,
- *  never alone; on 12-13 Settings showed the new map, then the page sent no
- *  frame at all). Three listeners, each a stage on the key's way:
+ *  never alone; on 12-13 Settings showed the new map, then no jog command
+ *  arrived — the heartbeats did). Three listeners, each a stage on the key's
+ *  way:
  *  - window CAPTURE — after the app's own window capture listeners (none
  *    stops the key), and under any later stopPropagation: the key reached
  *    the page at all;
@@ -773,8 +774,11 @@ async function endOfStart(axis: number) {
  *    the codes). The strip's X+ button's `disabled` AT the keydown (the jog
  *    gate or the pad's refusal, as last rendered) separates those two from
  *    "sent".
- *  All clean and still no frame: sent, and lost between the page and the
- *  mock. Read only when the wait fails, so a failure names its branch. The
+ *  A jog command handed to the socket's worker is recorded too (`handed`,
+ *  a throw named — `sendCommand` then reports nothing handed over): prevented
+ *  and no `handed` = the app sent nothing or found no worker; `handed` and
+ *  no command at the mock = lost in the worker or the socket (Codex R679
+ *  MT-I137). Read only when the wait fails, so a failure names its branch. The
  *  recorder adds one round trip before the press — should the miss stop
  *  appearing, that may be why (Fable, 90cf9ad1). */
 async function recordKeys(page: Page) {
@@ -796,6 +800,17 @@ async function recordKeys(page: Page) {
         xPlusDisabled: b ? b.disabled || b.closest("fieldset:disabled") != null : null,
       });
     };
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, msg: any, ...rest: any[]) {
+      if (msg?.type !== "send" || !String(msg.cmd).startsWith("jog_")) return (post as any).call(this, msg, ...rest);
+      try {
+        (post as any).call(this, msg, ...rest);
+        seen.push({ stage: "handed", cmd: msg.cmd });
+      } catch (e) {
+        seen.push({ stage: "handed", cmd: msg.cmd, threw: String(e) });
+        throw e;
+      }
+    } as typeof Worker.prototype.postMessage;
     window.addEventListener("keydown", e => at("reached", e), true);
     document.addEventListener("keydown", e => at("before-app", e));
     window.addEventListener("keydown", e => at("after-app", e));
@@ -803,11 +818,12 @@ async function recordKeys(page: Page) {
 }
 
 /** A page read that cannot hang the test: a page that does not answer in
- *  2 s is itself the diagnosis, and the wait's own message stays. */
-async function answered<T>(read: Promise<T>, what: string): Promise<T | { unreadable: string }> {
+ *  time is itself the diagnosis, and the wait's own message stays. A read
+ *  still running then may end later, in the teardown. */
+async function answered<T>(read: Promise<T>, what: string, ms = 2_000): Promise<T | { unreadable: string }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<{ unreadable: string }>(res => {
-    timer = setTimeout(() => res({ unreadable: `${what}: the page did not answer in 2 s` }), 2_000);
+    timer = setTimeout(() => res({ unreadable: `${what}: the page did not answer in ${ms / 1000} s` }), ms);
   });
   try {
     return await Promise.race([read.catch((e: Error) => ({ unreadable: `${what}: ${e.message.split("\n")[0]}` })), late]);
@@ -826,16 +842,16 @@ async function keyDiagnosis(page: Page): Promise<string> {
   const again = () => answered(page.evaluate(() => (window as any).__keySeen ?? null), "keys again");
   // the map the page holds NOW: Settings shows the same blob the acting map
   // reads while no draft is open — a later blob without the keyboard section
-  // (a full replace) would have put X+ back on its default key
-  let xPlusKeyNow: string;
-  try {
+  // (a full replace) would have put X+ back on its default key. The read as
+  // a WHOLE is bounded: a locator's own timeout does not hold on a stalled
+  // page (Codex R679 MT-I136: one click took 19.5 s at `timeout: 2_000`)
+  const readKey = async () => {
     await page.getByTitle("Settings", { exact: true }).click({ timeout: 2_000 });
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await settings.getByRole("tab", { name: "Keyboard", exact: true }).click({ timeout: 2_000 });
-    xPlusKeyNow = await settings.locator("tr").filter({ hasText: "Jog X+" }).locator(".kbKeyCell").first().innerText({ timeout: 2_000 });
-  } catch (e) {
-    xPlusKeyNow = `unreadable: ${(e as Error).message.split("\n")[0]}`;
-  }
+    return settings.locator("tr").filter({ hasText: "Jog X+" }).locator(".kbKeyCell").first().innerText({ timeout: 2_000 });
+  };
+  const xPlusKeyNow = await answered(readKey(), "settings", 6_000);
   const keysAgain = "unreadable" in (state as object) ? await again() : undefined;
   return `what the page did with the key: ${JSON.stringify({ ...state, xPlusKeyNow, ...(keysAgain !== undefined ? { keysAgain } : {}) })}`;
 }
