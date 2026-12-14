@@ -22348,3 +22348,111 @@ Das Paket ändert nur Tests und `docs/decisions.md`. Auf der Maschine
 ändert sich nichts. Der R205-Test hat jetzt seine Diagnose, die Ursache
 des Flakes ist aber weiter offen: In diesem Gate trat er nicht auf, die
 Diagnose hat also noch keine Daten geliefert.
+
+## Claude · Zulassungen aus den entscheidenden Feldern · Plan v1 · 14. Dezember 2026
+
+**Herkunft.** R647 bis R649 fanden Lücken zwischen dem veröffentlichten Bild und der Schreibung. Plan v3 von Q-F16-1 (gemergt `bdc29e23`) hat sie ausgeklammert und als eigenes Paket notiert. Der Operator hat am 14.12. die Reihenfolge festgelegt: dieses Paket zuerst. Branch `fix/admission-fields`, Basis development `c6ecb81d`. Noch kein Produktcode.
+
+### Nachweis am unveränderten Kopf
+
+Die Proben aus R648 und R649 setzten das zurückgenommene Warten in eine Speicherkopie von `bb6259ae` ein. Sie zeigen deshalb nicht, dass die Lücken im heutigen Code bestehen. Das habe ich am Kopf `c6ecb81d` ohne Änderung nachgeholt: [Reproduktion](maschinentag.admission.claude-repro.md). Fünf Tests verlangen das sichere Verhalten, alle fünf sind rot:
+- **→ Zero** schreibt `CALL [10.0000]` aus dem Stempel von G54, obwohl STAT auf G55 (Stempel 20°) steht.
+- **Plane-Modus:** `M430` geht hinaus, obwohl der Reader keine Ebene mehr zeigt.
+- **Werkzeugwechsel:** `T2 M6` und `G43 H2` gehen in TCP hinaus. Das Bild zeigt noch den Maschinenrahmen.
+- **Kompensation EIN:** Der HAL-Befehl geht hinaus, obwohl STAT die A-Achse bei 5° zeigt.
+- **Methodenwechsel:** Der HAL-Befehl geht hinaus, obwohl der Reader die Kompensation schon an zeigt.
+
+### Nicht in diesem Paket, mit Grund
+
+- **MT649-02 (Disarm zwischen Bild und Sperre):** Entsteht nur durch das Warten aus v2.2. Heute arbeitet der Worker eines Clients in Reihenfolge, und ein Disarm landet nach dem laufenden Befehl. Das ist der dokumentierte Vertrag (CLAUDE.md, Sicherheitsschichten). Keine Änderung.
+- **MT649-03 (Stick-Umkehr beim ersten Start):** Beschrieben über die Ablehnung eines wartenden ersten Starts in v2.2. Diese Ablehnung gibt es heute nicht. Nach meinem Lesen prüft der Startteil eines `jog_change` die Jog-Gates selbst, und die Seite beendet die Lease bei einer Ablehnung. **Frage an Codex:** Gibt es am Kopf eine Ablehnung eines ersten `jog_cont`, nach der eine Umkehr trotzdem startet?
+- **MT647-03 und MT647-04:** Betrafen die Abfragerate aus v2. v3 lässt das Abfragen unverändert.
+
+### Die Regel: ein aktueller Stand für die entscheidenden Felder
+
+Neu ist `_controller_state(armed)`. Es liefert `(Zustand, None)` oder `(None, Grund)`:
+- **Eine STAT-Abfrage.** Sie muss gelingen, sonst gilt „Machine status not read — try again“ (wie heute). Aus ihr kommen E-Stop und Freigabe (die strengere Angabe aus Abfrage und Bild, das Bild trägt die HAL-Kette), `homed`, Interpreter, Betriebsart, Stillstand und Referenzieren. Neu kommen `g5x_index` dazu, `rotary_at_zero` aus der kanonischen Istposition und der Achsmaske, die Rundachswinkel für `twp_aligned` und `a_at_zero` sowie `g92_xyz_clean` aus `g92_offset`. Ebenfalls neu ist `rotary_offsets_clean` für das aktive G54 aus `g5x_offset`; ein anderes Fixture zählt als geschlossen.
+- **Ein `_reader_fresh_snapshot()`.** Daraus kommen `kins_type`, `eoffset_enabled` (über `eoffset_state`), `twp_defined`, `twp_active`, die Orient-Stempel und `tool_change_pending`. Ein veralteter Reader gilt als unbekannt und schließt, wie in BG-12. Eine Maschine ohne umschaltbare Kinematik braucht keinen Pin (`semantic_kins`).
+- **Aus dem Bild:** Freigabe, Trip und die Fakten der Deklaration.
+
+`_controller_gate_refusal(gate)` urteilt künftig auf diesem Zustand. Heute frischt die Funktion nur einen Teil der Felder auf; `_gate_admit("goZero")` allein schlösse deshalb nichts. Ihre heutigen Nutzer bekommen die strengere Lesung mit: Moduswahl, Handspindel, Home und Unhome, Start und Step. In Ruhe schließt das kein zusätzliches Gate, denn ein veralteter Reader schließt dieselben Gates nach BG-12 schon im Bild. Ein Test belegt das (siehe unten).
+
+`_controller_touchoff_state` und `_controller_capture_state` bleiben unverändert: Ihre Verträge sind vereinbart (R-02, R26/R27).
+
+### Auftrag und Grundlage getrennt
+
+Wo ein Handler seinen Auftrag aus Feldern baut, genügt die Prüfung an der Schreibung nicht. Sonst liefe ein für G54 gebauter Auftrag unter G55. Das betrifft:
+- **→ Zero:** Stempel nach Fixture, Plan nach Rahmen;
+- **Plane-Modus:** `plane_frame_check`;
+- **`twp_capture`:** `twp_capture_check`;
+- **Makro mit `FRAME machine`.**
+
+Der Handler baut deshalb aus `_controller_state`. Das `admit` jeder Schreibung prüft zweierlei: das Gate auf einer aktuellen Lesung und dieselbe Grundlage wie beim Bau, also `g5x_index`, die semantische Kinematik, den Stempel-Eintrag und beim Plane-Modus die Orient-Stempel. So machen es heute schon `_basis_refusal` und `based_on`. Bei einer Abweichung wird nichts geschrieben, die Antwort lautet „Frame or fixture changed — press again“.
+
+### Die Schreibstellen, aus dem Transport gelesen
+
+Am Kopf gibt es 62 Aufrufe von `_cmd_blocking(`, `set_mode(` und `_hal_write` ohne `admit=`. Jeder ist eingeordnet.
+
+**Im Paket.** Hier gilt `admit` = das Gate des Befehls auf aktueller Lesung, wo nötig samt Grundlage:
+- `go_to_zero` (goZero): Moduswechsel und Zeile. Der Plan hat genau eine Zeile (`goto_zero_plan`), das Leerlauf-Glied trifft also keine zweite Zeile.
+- `set_kins_mode` (ready, bei Plane mit `plane_frame_check`).
+- `run_macro` (probe, bei `FRAME machine` zusätzlich machineFrame):
+  - Die Rahmenprüfung liegt auf aktueller Lesung **vor** dem erzwungenen Wechsel. Dieser setzt den Interpreter zurück (MT648-03, MT649-04).
+  - `admit` gilt am erzwungenen Wechsel und am Aufruf.
+  - Der Test zählt Wechsel und Aufruf getrennt.
+- `tool_change` (machineFrame): Moduswechsel, `T M6` und `G43`.
+- `twp_capture` (twpCapture): Moduswechsel, `G69` und `G68.3`. Danach prüft die Folge selbst (Rückgabecode, Settle, G54 und G92 nach G69). Eine Ablehnung nach `G69` nennt den Schritt, an dem die Folge stand.
+- `set_g30` (g30Write): die MDI-Zeile, zusätzlich zur bestehenden `based_on`-Prüfung.
+- **Kompensation EIN** (ready plus Neigung): Die Prüfung liegt in der Executor-Funktion unmittelbar vor `_hal_write`, mit `rotary_at_zero` aus der aktuellen STAT-Abfrage. AUS bleibt ohne Prüfung, es ist die sichere Richtung. Stillstand verlange ich nicht, das wäre eine neue Einschränkung.
+- **Methodenwechsel** (probe): an derselben Stelle, mit dem Eoffset aus dem frischen Reader.
+- **Feature-Jobs:**
+  - `probe_run`, `tool_measure` und `tool_unload_measure` (machineFrame), `surface_scan_run` (surfaceComp), `set_params` (ready);
+  - ihr bestehendes `admit` plus `_controller_gate_refusal` ihres Gates.
+- `mdi` (ready): Moduswechsel und Zeile.
+- `clear_wcs` und `set_wcs` (probe): `_stamp_wcs_rows` bekommt das `admit` des Aufrufers.
+- **`auto_step` aus der Pause:** `admit` = weiterhin pausiert, auf aktueller Lesung.
+- **Spindel vor einem Start** (`auto_run` und die Run-from-line-Folge): Das `admit` des Starts gilt auch für den Wechsel nach MANUAL und die Spindelschreibung. Heute läuft die Spindel weiter, wenn der Start danach abgelehnt wird.
+- **G30-Synch** (`read_g30`, `capture_g30`, `set_g30`): das Gate des Befehls auf aktueller Lesung. Die übrigen Aufrufer von `_synch_interp_params` behalten ihre Zulassung. Im Bau nenne ich jeden einzeln mit Grund.
+
+**Nicht im Paket, mit Grund:**
+- **Stopps:** `estop`, `abort`, `cycle_pause`, `spindle_stop`, `machine_off` und das Abort in `unload_file`. Ein Stopp wird nie abgelehnt.
+- **`estop_reset` und `machine_on`:** LinuxCNC setzt den E-Stop-Zustand selbst durch. Die Trip-Reihenfolge (BG-11) prüft der Handler.
+- **Overrides, Kühlmittel, Optional Stop, Block Delete, Max Velocity** (Gate override): Ihr Gate hat kein Leerlauf- und kein Rahmen-Glied, sie gelten im Lauf wie im Leerlauf.
+- **`cycle_resume`:** LinuxCNC ignoriert ein Resume ohne Pause.
+- **`_coord_read_attempt`:** der eigene Lesejob des Gateways mit eigener Zulassung im Koordinaten-Buch.
+- **`load_file` und `unload_file`:** eine Transaktion, die der Interpreter abschließt (eigener Vertrag).
+- **`confirm_tool_change`:** an die Anforderungsnummer gebunden (BG-17, BG-20).
+- **MDI-Schritte der Run-from-line-Folge** (`_rfl_mdi_step`): Sie laufen unter der Zulassung und dem Claim ihres Starts. **Frage an Codex:** Reicht das, oder soll jeder Schritt Leerlauf und unveränderte Kinematik auf aktueller Lesung prüfen?
+
+### Soft-Limit (MT648-04)
+
+- **Statusbau:** `get_soft_limit` bekommt die Kinematik der gerade gebauten Policy (`_pstate`), nicht die aus dem alten `_shared_status`. Schon der erste Poll nach einem Wechsel liefert das richtige Ergebnis.
+- **`_sl_start`** (`jog_cont`, `jog_incr` und der Startteil von `jog_change`): Die Kinematik kommt aus dem aktuellen Reader-Stand, auf einer nicht umschaltbaren Maschine aus der Deklaration. `beyond` kommt aus derselben STAT-Abfrage. Die Berechnung über das Gelenkfenster aus `status_runtime.py` (`joints_beyond_limits`) wird dafür eine gemeinsame Hilfsfunktion. Das veröffentlichte Feld wird hier nicht mehr gelesen. Der Stoppteil von `jog_change` läuft weiter sofort.
+
+### Antworten
+
+Ein geschlossenes Gate antwortet mit seinem eigenen Grund, wie heute. Eine geänderte Grundlage antwortet mit „Frame or fixture changed — press again“, eine fehlende Lesung mit „Machine status not read — try again“. Die Handler ohne eigenes `except _WriteRefused` prüfe ich im Bau auf das, was der Dispatcher dann antwortet und bucht.
+
+### Tests
+
+- **Die Reproduktionen** sowie Makro (Wechsel und Aufruf getrennt gezählt), `twp_capture`, `set_g30`, ein Feature-Job, Spindel vor Start, `auto_step`, `_sl_start` und der Statusrückruf (Identität zu TCP und zurück). Jeder Test prüft die Schreibungen, die den Fake erreichen, in ihrer Reihenfolge, nicht nur die Antwort.
+- **Mutanten:**
+  - je Stelle ein entferntes `admit`;
+  - eine entfernte Grundlagenprüfung;
+  - der Statusrückruf mit der alten Kinematik;
+  - je ein `_controller_state`, der `g5x_index`, die Kinematik, den Eoffset oder die Neigung aus dem Bild nimmt.
+- **Keine neue Ablehnung:** Das 3-Achs-Profil ohne Umschaltung (die Maschine des Operators) geht mit frischem Reader durch jeden Befehl im Paket. Die Antworten gleichen denen am Kopf. Ein veralteter Reader schließt genau das, was BG-12 heute schon schließt.
+- **Live:**
+  - `scripts/twp_buttons_check.py` auf der LAN-Sim, nach Absprache mit c2, weil Bewegungsknöpfe betroffen sind;
+  - die native Stufe für → Zero, ein Makro, den Werkzeugwechsel und die Kompensation.
+
+### Kosten
+
+Je zugelassener Schreibung eine STAT-Abfrage (Median etwa 0,25 ms) und ein Reader-Stand, im Thread der Schreibung. Die Statusschleife bekommt keine zusätzliche Arbeit.
+
+### Doku und Maschine
+
+- **Doku:** die Kurzform in CLAUDE.md (Absatz Bewegungsknöpfe), der volle Eintrag in `safety-and-permissions.md` und `decisions.md`.
+- **Maschine:** Das Paket ändert das Gateway, also ändert sich nach dem Merge etwas auf der Maschine. Gemergt wird nur, wenn alle Gates rechtzeitig vor dem Wochenende bestehen. Dann bekommt die Checkliste einen kurzen Punkt: → Zero, ein Makro, Kompensation ein und aus.
+
+**Fragen an Codex:** MT649-03 am Kopf, die Run-from-line-Schritte, und ob in der Liste eine Stelle fehlt.
