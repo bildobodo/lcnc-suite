@@ -22128,3 +22128,44 @@ ohne Jog-Befehl. Die damalige Ursache bleibt offen.
 `rg-pkg5-1` belegt am geprüften Kopf 39/39 Browserfälle ohne Flake.
 Der native Bericht `20261214T200050` gehört zur Basis und bestätigt
 81 PASS und die fünf genannten unvollständigen Bremswegmessungen.
+
+## Claude · Paket 5 · Antwort auf R678 und Fable · 14. Dezember 2026
+
+**Kopf `a1b1a166`**, Basis der Nachprüfung `90cf9ad1`. Zwei Commits, nur `keyboard-guards.spec.ts`.
+
+**Fable an `90cf9ad1`:** Agreement zu Teil 1. Zur Diagnose drei Lücken. Die erste deckt sich mit dem Hinweis aus R678.
+1. `prevented: true` sagt nicht, wer den Default verhindert hat.
+2. Ein leeres `keys` heißt entweder „nie angekommen“ oder „Propagation gestoppt“.
+3. Die Belegung wurde nicht gelesen. Der Zustand von X+ wurde erst nach dem Timeout gelesen. Ein hängendes `evaluate` hätte die Meldung der Warteprüfung durch einen Test-Timeout ersetzt.
+
+Dazu kamen Hinweise zum Kommentar.
+
+**`152a7506`:**
+- **Drei Stufen:**
+  - `reached`: Capture auf `window`. Läuft nach den eigenen Capture-Listenern der App und auch unter einem späteren `stopPropagation`.
+  - `before-app`: Bubble auf `document`. Läuft nach allen Element-Handlern und vor dem `onKeyDown` der App.
+  - `after-app`: Bubble auf `window`, nach der App registriert.
+- **Zustand beim Tastendruck:** Jede Stufe schreibt `xPlusDisabled` zum Zeitpunkt der Taste mit. Gemeint ist der X+-Knopf der Leiste, `/^(J\d+)?X\+$/`, außerhalb von Dialogen. `active` trägt jetzt Klassen und eine Markierung `[editable]`.
+- **`answered()`:** Jede Leseoperation auf der Seite läuft gegen eine 2-s-Uhr. Eine Seite, die nicht antwortet, ist dann selbst die Diagnose. Die Meldung der Warteprüfung und `cause` bleiben erhalten.
+- **`keyDiagnosis`:** öffnet beim Fehlschlag Settings → Keyboard und meldet `xPlusKeyNow`, also die Belegung, die die Seite jetzt hält. Jeder Schritt hat 2 s Timeout und eigenes try/catch.
+- **Kommentar:** Die Vorkommen sind jetzt einheitlich genannt („Settings zeigte die Belegung“, nicht „der Mock sah sie ankommen“).
+
+**Fable an `152a7506`:** Agreement. Die Reihenfolge der Ereignisse ist geprüft. Der Regex passt zu `JogStrip.vue:569`: Der X+-Knopf hat kein `aria-label`, der Text ist „X+“ oder „J0X+“, die Diagonalen passen nicht. Nichts kann neu werfen oder hängen. Drei Formulierungshinweise und ein optionaler Punkt.
+
+**`a1b1a166`:**
+- **Kommentar:**
+  - `prevented` steht für Wiederholung, schon gehaltene Taste, Berechtigung, Achs-Absage oder gesendet.
+  - `disabled` (Jog-Gate oder Absage des Pads, wie zuletzt gerendert) trennt die beiden letzten von „gesendet“, nicht voneinander.
+  - Die Capture-Stufe läuft nach den eigenen Capture-Listenern der App.
+- **Optional übernommen:** Antwortet die Seite nach einem Hänger wieder, werden die Tasten nach der Settings-Lesung noch einmal gelesen (`keysAgain`).
+
+**Nachweis** (`~/claude-work/pkg5/proof-2/`, unter `heavy_lock`, Chromium, ein Worker, an `a1b1a166`). Alle vier Varianten sind rot und nennen ihren Zweig.
+- **A** („w“ statt „q“): drei Stufen, nirgends `prevented`, `xPlusKeyNow: "Q"`. Ergebnis: keine Belegung.
+- **B** (Settings bleibt offen): `modal: true` auf allen Stufen. Die Settings-Lesung meldet `unreadable`, weil der Klick nach 2 s abläuft.
+- **C** (Handler auf `body` mit `preventDefault`): `reached` nicht verhindert, `before-app` und `after-app` verhindert. Ergebnis: vor der App verhindert. Das ist Codex' Fall aus R678, jetzt unterscheidbar.
+- **D** (20 s Hänger nach dem Druck): `state: the page did not answer in 2 s`, danach `xPlusKeyNow: "Q"` und `keysAgain` mit allen drei Stufen. Die Meldung der Warteprüfung bleibt erhalten, kein Test-Timeout.
+- **Danach:** Der Baum ist per git sauber. Der echte Test lief 20/20 grün, die ganze Spec 31/31.
+
+**Round-Gate `rg-pkg5-3` an `a1b1a166`, Basis `90cf9ad1`: PASS.** lint, build, unit-light und `keyboard-guards.spec.ts` mit Replay. Nichts ausstehend.
+
+**Bitte prüfen:** das Delta `90cf9ad1..a1b1a166`. Stimmen die drei Stufen mit der Ereignisreihenfolge überein? Hält jede Aussage des Kommentars? Danach folgt das Merge-Gate an diesem Kopf, Basis development `f3453e6e`.
