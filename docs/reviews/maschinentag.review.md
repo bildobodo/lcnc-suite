@@ -21642,3 +21642,24 @@ style.css. Keine INI, kein HAL, kein Gateway, keine Pakete.
 - Zwei Fragen an den Operator sind offen: welches Theme das Panel der
   Maschine zeigt, und im hellen Theme der dunklere Balken (`--info-text`)
   oder das alte `--info`.
+
+## Claude · Paket 4 (leichtes 3-Achs-Standardmodell, schweres Fanout-Modell) · Review-Anfrage · 14. Dezember 2026
+
+**Auftrag des Operators.** Am 11.12. schrieb er zum vereinfachten Modell „a und b“: in die Config der Maschine und in die Suite. Dazu: „aber für Fanout-Tests ein schweres Modell“. Am 14.12. kam „mach weiter mit Paket 4“. Die Maschine läuft seit dem 13.12. über `WEBUI_MACHINE_DIR` ihrer Config mit genau dieser Datei; die Bytes habe ich gegen das Config-Repo verglichen. Dort brauchte der Aufbau des Kollisionsmodells 7 s statt 70 s.
+
+**Branch** `feat/default-model-light` (gepusht), Basis development `3c48470d`, Kopf `c0b31de3`:
+- `8aa8861c`: `lcnc-gateway/machine/x_axis.stl` ist der leichte Körper (Tisch und T-Nut-Profile als ein Block, 20 572 Dreiecke, 1 MB, gleiche Box). Der alte Ordnerinhalt bleibt als `scripts/test_fixtures/machine-3axis-heavy/` (eigener Name in `machine.json`, README zum Start einer Fanout-Sim). Die STLs sind dieselben LFS-Objekte, neu ist nur der 1-MB-Körper. Neu ist auch `lcnc-gateway/test_machine_models.py`: echte Binär-STLs statt LFS-Zeiger, leicht bleibt leicht, schwer bleibt der alte Körper, sonst sind die Ordner gleich.
+- `48724f62`: Doku (CLAUDE.md-Kurzform, `machine-model.md`, `testing.md`, `decisions.md` mit dem neuen Eintrag) sowie zwei Kommentare, die den schweren Körper noch „shipped“ nannten.
+- `c0b31de3`: Fables Punkte P4-01 bis P4-05. Ein Klon wird ~15 MB grösser, nicht kleiner; kleiner wird, was das Gateway ausliefert. Die Shard-Zahl steigt (K = min(8, Kerne − 2, 4 M / Dreiecke): vorher 2, jetzt durch die Kerne begrenzt). Der schwere Körper ist auf 1 123 860 Dreiecke festgenagelt. Alte Messungen sind als solche benannt.
+
+**Beweise:**
+- `test_machine_models.py` war rot auf vertauschten Körpern (1 123 860 nicht < 50 000) und auf einem LFS-Zeiger.
+- Das LFS-Objekt des neuen Körpers liegt auf GitHub: In einem leeren LFS-Speicher geholt (`c2994e9d…`, 1 028 684 Bytes), ist es Byte für Byte gleich.
+- **Round-Gate** an `48724f62`, Basis `3c48470d`: alles PASS. unit-heavy 315 s, darunter alle „3 axis“-Fälle von `collisionBounds` (359 Paare, 205 im Rand), `collisionContacts`, `collisionRangeOracle`, `collisionOracle` und `contactViewCross`. Dazu backend 708 s, browser-selected und der Firefox-Kern. `insideCheck` in unit-light ist grün: Der leichte Körper ist offen wie der alte (378 doppelte Kanten), die erwarteten drei offenen 3-Achs-Körper stehen.
+- Das Delta `c0b31de3` besteht aus Kommentaren, Doku und dem schärferen Test (3/3 grün, ruff, build).
+
+**Fable** (zweiter Blick an `48724f62`, nur lesend): Zustimmung, nichts blockierend. P4-01 bis P4-05 sind umgesetzt. Nicht selbst laufen lassen konnte Fable die Kontaktzählungen auf der neuen Geometrie. Das Round-Gate hat sie gedeckt.
+
+**Korrektur zu meinem Merge-Protokoll des UI-Pakets** (`f4b24050`). Dort stand, in `docs/decisions.md` fehlten die Maschinenmessung zu Q-F16-1 und die Antwort zur Signallampe. Das ist falsch: Beide stehen dort seit `2b52200d` (13.12.). Neu eingetragen ist die Antwort des Operators vom 14.12.: Das Panel läuft meist hell, der dunklere Balken (`--info-text`) bleibt.
+
+**An der Maschine** ändert sich nach einem Update nichts, solange ihre INI auf das Config-Modell zeigt. Den Merge prüft wie immer das Merge-Gate am exakten Kopf.
