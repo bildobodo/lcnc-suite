@@ -8,6 +8,10 @@ several browsers. No automated test loads the heavy body, so this file keeps
 it from rotting: each part must be a real binary STL (not a Git LFS pointer),
 the heavy X body must still be the former one (1 123 860 triangles), and both
 folders must describe the same machine apart from their name and the X body.
+The X body has its own FILE NAME in each folder (Codex R672 MT-I132): the
+browser's asset cache keys a file by URL = name + whole-second mtime, so two
+x_axis.stl unpacked in the same second served the light table to the heavy
+sim without a fetch.
 """
 import json
 from pathlib import Path
@@ -32,6 +36,11 @@ def triangles(path: Path) -> int:
     return count
 
 
+def x_file(model: dict) -> str:
+    """The file of the model's x_axis part."""
+    return next(p["file"] for p in model["parts"] if p["id"] == "x_axis")
+
+
 class MachineModelsTest(unittest.TestCase):
     def setUp(self):
         self.default = json.loads((DEFAULT / "machine.json").read_text())
@@ -46,11 +55,18 @@ class MachineModelsTest(unittest.TestCase):
                 self.assertGreater(triangles(folder / name), 0, f"{folder / name}")
 
     def test_the_default_x_body_is_light_and_the_heavy_one_heavy(self):
-        self.assertLess(triangles(DEFAULT / "x_axis.stl"), 50_000)
-        self.assertEqual(triangles(HEAVY / "x_axis.stl"), 1_123_860, "the default's former X body")
+        self.assertLess(triangles(DEFAULT / x_file(self.default)), 50_000)
+        self.assertEqual(triangles(HEAVY / x_file(self.heavy)), 1_123_860, "the default's former X body")
+
+    def test_the_x_bodies_have_different_file_names(self):
+        # one name in both would let the asset cache hand one model's X body
+        # to the other (same URL when the mtimes share a second)
+        self.assertNotEqual(x_file(self.default), x_file(self.heavy))
 
     def test_the_same_machine_apart_from_name_and_x_body(self):
-        strip = lambda m: {k: v for k, v in m.items() if k != "name"}
+        def strip(m):
+            parts = [{**p, "file": None} if p["id"] == "x_axis" else p for p in m["parts"]]
+            return {**{k: v for k, v in m.items() if k != "name"}, "parts": parts}
         self.assertEqual(strip(self.default), strip(self.heavy))
         self.assertNotEqual(self.default["name"], self.heavy["name"])
         for name in ("frame.stl", "y_axis.stl", "z_axis.stl"):

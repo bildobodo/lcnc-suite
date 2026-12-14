@@ -1339,8 +1339,13 @@ actual touchscreen acceptance remain separate gates with their own evidence.
 
 A fanout run that should load each browser with a heavy model starts the sim on
 `scripts/test_fixtures/machine-3axis-heavy/` (absolute `WEBUI_MACHINE_DIR`, README
-there): every browser downloads its 56 MB X body and builds the collision model
-from 1.1 M triangles. The shipped default has the light X body since 2026-12-14.
+there): every browser downloads its 56 MB X body. A browser builds the collision
+model from its 1.1 M triangles only with its simulation on (Settings › Devices,
+saved device) and a program with motion loaded, not started; each build is a
+`browser.collision.model_built` line in the trace (`model_reused`: none built).
+Reload every page after switching models; the heavy X body has its own file name
+so the STL cache cannot hand one model's body to the other (Codex R672). The
+shipped default has the light X body since 2026-12-14.
 `perf_matrix.py`'s `fanout` scenario loads no model; its eight viewers only
 receive status.
 

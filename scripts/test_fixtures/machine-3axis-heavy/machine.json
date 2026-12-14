@@ -8,7 +8,7 @@
   ],
   "parts": [
     { "id": "frame",  "file": "frame.stl",  "group": null, "translate": [-760, -122, -294] },
-    { "id": "x_axis", "file": "x_axis.stl", "group": "x",  "translate": [319, 398, -244] },
+    { "id": "x_axis", "file": "x_axis_heavy.stl", "group": "x",  "translate": [319, 398, -244] },
     { "id": "y_axis", "file": "y_axis.stl", "group": "y",  "translate": [-140, 0, 21] },
     { "id": "z_axis", "file": "z_axis.stl", "group": "z",  "translate": [0, 0, 0] }
   ],

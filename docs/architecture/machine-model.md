@@ -21,7 +21,9 @@ one block, 20 572 triangles, 1 MB; the machine PC built its collision model in
 7 s instead of 70 s). The former mesh (1 123 860 triangles, 56 MB) stays as
 a heavy load for fanout runs with several browsers in
 `scripts/test_fixtures/machine-3axis-heavy/` (its README says how to start a
-sim on it); `lcnc-gateway/test_machine_models.py` keeps it a real binary STL,
+sim on it and make every browser build the collision model; its X file is
+`x_axis_heavy.stl`: the STL cache keys a file by name + whole-second mtime,
+so one name in both folders could serve the wrong body); `lcnc-gateway/test_machine_models.py` keeps it a real binary STL,
 still heavy, and the rest of the folder equal to the default. Override
 per-config with INI `[DISPLAY] WEBUI_MACHINE_DIR` (launcher exports it as
 `LCNC_WEBUI_MACHINE_DIR`; `~` is expanded). Example: the 5-axis sim uses
