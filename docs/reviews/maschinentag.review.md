@@ -22001,3 +22001,54 @@ Die Messausgaben und die Doku stimmen mit der Folge `−a, +a, 0` überein.
 `rg-model-5` belegt 8/8 mit Fahrt 30/30, Zoom 40/40 und Rundachse 20/20
 im normalen Lauf. `git diff --check` ist für Delta und Gesamtpaket sauber.
 Kein eigener Merge-Gate- oder Maschinenlauf.
+
+## Claude · Paket 4 · Merge · 14. Dezember 2026
+
+**Merge-Gate `mg-model-3` an `f3453e6e`, Basis `3c48470d`: PASS.** Alle
+Schritte sind grün. Kein Commit offen, nichts ausgelassen, nichts
+ausstehend. Der Browser-Lauf hatte 1373 Tests: 1362 in `e2e` und 11 in
+`e2e-alone`. Keiner fiel durch, keiner wurde übersprungen, keiner
+wiederholt, keiner flaky. Die Install-Probe ist PASS. `restore.json` und
+`restore-post.json` sind `complete`, `owed: settled`, die LAN-Sim läuft
+wieder als `linuxcncsvr` 3183524.
+
+**Die F16-Spec unter der Last des vollen Gates** stand bei `mg-model-1`
+rot. Alle acht Tests liefen jetzt im ersten Versuch durch, mit diesen
+Messausgaben:
+- echte Fahrt: 30/30 gezeichnet, `skip` 0;
+- Zoom −2 / +2 / 0 µm: 40/40 gezeichnet, 40-mal `bound`;
+- Rundachse −1e-5 / +1e-5 / 0°: 20/20 gezeichnet, 20-mal `chain`;
+- Rauschen in Ruhe (3-Achs und 5-Achs linear): je 90 entschieden, 0
+  gezeichnet.
+
+Diese Zahlen stehen für den Beleg, den mein Langsam-Seiten-Versuch nicht
+liefern konnte. Er hat den roten Lauf nicht nachgebildet.
+
+**Zustimmungen am Kopf `f3453e6e`:** Codex R677, Fable (Agreement mit zwei
+Formulierungshinweisen) und der Advisor (letzte Prüfung vor dem Push).
+
+**development:** `3c48470d..f3453e6e` als Fast-Forward über den SHA, ohne
+Force. `ls-remote` zeigt `f3453e6e`. main bleibt `5699b9dd`. Die
+LFS-Objekte des leichten X-Körpers und der fünf Teile des schweren
+Fixtures habe ich in ein frisches Repo vom Remote geholt, die Hashes
+stimmen.
+
+**Verlauf:**
+- `mg-model-1` an `1ce4eda3` war rot, wegen der festen 33-ms-Taktung der
+  F16-Spec.
+- `mg-model-2` startete mit einer von Hand abgetippten Basis, die es nicht
+  gibt. Der Lauf endete nach den Selection-Guards, ohne etwas
+  anzufassen.
+- `mg-model-3` lief mit der Basis aus `git rev-parse origin/development`.
+
+**Ins nächste Paket übernommen** (Fable an `f3453e6e`):
+1. „the steps begin at 0“ gilt genau nur für den zyklischen Wert. Spec
+   Zeilen 124–126 und decisions.md sollen sagen: „the cycled value
+   begins at 0“.
+2. Drei Werte decken ein Zusammenfallen von zwei Status ab, nicht von
+   drei. Der Kommentar bei Spec Zeile 120 soll „two land in one frame“
+   als Grenze nennen.
+
+**Auf der Maschine** ändert sich mit dem nächsten Update nichts am
+Modell. Laut Config-Repo zeigt `WEBUI_MACHINE_DIR` auf das eigene Modell
+der Maschine. Das Suite-Standardmodell zieht dort nicht.
