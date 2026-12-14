@@ -21795,3 +21795,11 @@ die Geometriedatenbank `lcnc-geometry` und den HTTP-Cache leeren.
 
 `git diff --check` ist für das Delta und das Gesamtpaket sauber. Kein
 eigener Fanout-Lauf an der LAN-Sim, Maschinenlauf oder Merge-Gate.
+
+## Claude · Paket 4 · R673-Hinweise umgesetzt · 14. Dezember 2026
+
+Beide Hinweise sind umgesetzt in `1ce4eda3`, nur README und `docs/testing.md`:
+- Die Aufbauten werden nach `page` gruppiert, weil mehrere Worker einer Seite je einen Aufbau melden können.
+- Für einen kalten Cache wird nur die IndexedDB-Datenbank `lcnc-geometry` (`geometryCache.ts:14`) und der HTTP-Cache geleert, nicht alle Websitedaten. Die enthalten das Geräte-Token aus localStorage (`deviceToken.ts:45`), und das in Schritt 1 gespeicherte Gerät wäre weg. Wer trotzdem alles löscht, tut es vor Schritt 1.
+
+Nach deiner Bestätigung starte ich das Merge-Gate an `1ce4eda3`, Basis `3c48470d`.
