@@ -38,7 +38,10 @@ def triangles(path: Path) -> int:
 
 def x_file(model: dict) -> str:
     """The file of the model's x_axis part."""
-    return next(p["file"] for p in model["parts"] if p["id"] == "x_axis")
+    found = next((p["file"] for p in model["parts"] if p["id"] == "x_axis"), None)
+    if found is None:
+        raise AssertionError(f"machine.json {model.get('name')!r} has no x_axis part")
+    return found
 
 
 class MachineModelsTest(unittest.TestCase):

@@ -22,7 +22,7 @@ type Stats = { draws: number; poseSkip: number; poseDraw: Record<string, number>
   decideN: number; decideMsSum: number; decideMsMax: number; boundMsSum: number; boundMsMax: number };
 const stats = (page: Page) => page.evaluate(() => window.__viewerDiag!.getDrawStats!()) as Promise<Stats>;
 const delta = (a: Stats, b: Stats) => ({
-  draws: b.draws - a.draws, skip: b.poseSkip - a.poseSkip, cube: b.cubeDraws - a.cubeDraws,
+  draws: b.draws - a.draws, skip: b.poseSkip - a.poseSkip, cube: b.cubeDraws - a.cubeDraws, decided: b.decideN - a.decideN,
   why: Object.fromEntries(Object.keys(b.poseDraw).map(k => [k, b.poseDraw[k]! - (a.poseDraw[k] ?? 0)]).filter(([, n]) => (n as number) > 0)),
 });
 
@@ -110,6 +110,23 @@ async function stream(page: Page, n: number, at: (i: number) => Record<string, u
   await framesDrawn(page, 3);
 }
 
+/** `n` statuses, each sent once the page has handled the one before (a pose
+ *  decision, or a draw that needed none): the counts are then the viewer's
+ *  decisions, never the frames a loaded page found in a fixed time. A step
+ *  whose statuses DRAW is paced so — the merge gate of 2026-12-14 decided 12
+ *  of 40 statuses at the 33 ms pace (each zoomed draw took longer), and the
+ *  draw count measured the page's frame rate under load. */
+async function streamDecided(page: Page, n: number, at: (i: number) => Record<string, unknown>) {
+  for (let i = 0; i < n; i++) {
+    const s = await stats(page);
+    const before = s.decideN + s.draws;
+    await ctl({ op: "status_delta", data: at(i) });
+    await expect.poll(async () => { const t = await stats(page); return t.decideN + t.draws; },
+      { intervals: [16], timeout: 15_000, message: `status ${i + 1} of ${n} handled` }).toBeGreaterThan(before);
+  }
+  await framesDrawn(page, 3);
+}
+
 const noise = (amp: number) => (Math.random() * 2 - 1) * amp;
 /** The measured numbers, in the run's output (the build's record). */
 const note = (what: string, v: unknown) => console.log(`[F16] ${what} ${JSON.stringify(v)}`);
@@ -155,15 +172,18 @@ test("3-axis table chain at rest with encoder noise: the noise draws nothing; vi
   expect(d.skip, `a real move skips nothing (${JSON.stringify(d)})`).toBe(0);
   expect(d.draws).toBeGreaterThan(10);
   // G2: closed in until the same ±2 µm are pixels: now the noise IS visible
-  // and draws — by the bound (it stays below the trail's 0.01 mm step)
+  // and draws — by the bound (it stays below the trail's 0.01 mm step).
+  // Alternating ±2 µm, each status 4 µm from the one before, paced by the
+  // page's decisions (streamDecided): every status is decided and draws.
   await stream(page, 1, () => ({ joint_pos: [0, 0, 0], machine_pos: [0, 0, 0] }));
   await page.evaluate(() => window.__viewerDiag!.zoomBy!(1500));
   await settled(page);
   s0 = await stats(page);
-  await stream(page, 40, () => { const j = [noise(0.002), noise(0.002), 0]; return { joint_pos: j, machine_pos: j }; });
+  await streamDecided(page, 40, i => { const a = i % 2 ? 0.002 : -0.002; const j = [a, a, 0]; return { joint_pos: j, machine_pos: j }; });
   d = delta(s0, await stats(page));
-  note("3-axis zoomed ×1500, noise ±2 µm, 40 statuses", d);
-  expect(d.why.bound ?? 0, `visible noise draws by the bound (${JSON.stringify(d)})`).toBeGreaterThan(10);
+  note("3-axis zoomed ×1500, alternating ±2 µm, 40 statuses", d);
+  expect(d.skip, `visible noise is never left undrawn (${JSON.stringify(d)})`).toBe(0);
+  expect(d.why.bound ?? 0, `visible noise draws by the bound (${JSON.stringify(d)})`).toBeGreaterThanOrEqual(36);
 });
 
 test("a slow creep draws when it becomes visible: the drawn pose never lags half a pixel (vertex oracle)", async ({ page }) => {
@@ -204,10 +224,11 @@ test("5-axis table chain: linear noise draws nothing; any move of the rotary bet
   // the clip edge can slide far on a tiny relative move: the rotary chain is
   // compared exactly, no tolerance (R633) — conservative by design
   s0 = await stats(page);
-  await stream(page, 20, i => ({ joint_pos: [0, 0, 0, i % 2 ? 1e-5 : -1e-5], machine_pos: [0, 0, 0, i % 2 ? 1e-5 : -1e-5] }));
+  await streamDecided(page, 20, i => ({ joint_pos: [0, 0, 0, i % 2 ? 1e-5 : -1e-5], machine_pos: [0, 0, 0, i % 2 ? 1e-5 : -1e-5] }));
   d = delta(s0, await stats(page));
   note("5-axis rotary ±1e-5°, 20 statuses", d);
-  expect(d.why.chain ?? 0, `a rotary change draws by its chain (${JSON.stringify(d)})`).toBeGreaterThan(5);
+  expect(d.skip, `a rotary change is never left undrawn (${JSON.stringify(d)})`).toBe(0);
+  expect(d.why.chain ?? 0, `a rotary change draws by its chain (${JSON.stringify(d)})`).toBeGreaterThanOrEqual(18);
 });
 
 test("a ghost that appears or goes with the table pose alone is drawn the next frame (MT632-01)", async ({ page }) => {

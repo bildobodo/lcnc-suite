@@ -47,7 +47,9 @@ program with a path is loaded. For each browser of the run:
 1. Settings › Devices: save the browser as a device (a new browser runs on
    the defaults, without the simulation), switch **Simulation** on in its
    row and wait until the switch holds (the server confirmed it).
-2. Load a small program with motion in the sim. Do not start it: the
+2. Load a small program with motion in the sim. Loading needs an armed
+   browser (`programLoad`); one is enough, since the loaded program is
+   the gateway's and every browser shows it. Do not start it: the
    automatic check runs at idle on the loaded program's path.
 3. Reload the pages. Each page's build is a `browser.collision.model_built`
    line in `trace.ndjson`, with its time in `ms`;
