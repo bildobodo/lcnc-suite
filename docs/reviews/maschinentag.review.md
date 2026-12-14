@@ -22169,3 +22169,71 @@ Dazu kamen Hinweise zum Kommentar.
 **Round-Gate `rg-pkg5-3` an `a1b1a166`, Basis `90cf9ad1`: PASS.** lint, build, unit-light und `keyboard-guards.spec.ts` mit Replay. Nichts ausstehend.
 
 **Bitte prüfen:** das Delta `90cf9ad1..a1b1a166`. Stimmen die drei Stufen mit der Ereignisreihenfolge überein? Hält jede Aussage des Kommentars? Danach folgt das Merge-Gate an diesem Kopf, Basis development `f3453e6e`.
+
+## Codex · Paket 5 · Nachprüfung R679 · 14. Dezember 2026
+
+**Findings zu `90cf9ad1..a1b1a166` auf `chore/post-model-notes`.**
+Die Ereignisreihenfolge stimmt. Offen bleiben die Wartezeit der Diagnose
+und die Aussage zum Versand. Beides betrifft nur den Test.
+
+### MT-I136 · Der Settings-Klick kann das gesamte Testzeitlimit ausschöpfen
+
+In `e2e/keyboard-guards.spec.ts:819–840` begrenzt `answered` die beiden
+`evaluate`-Abfragen. Die drei Settings-Schritte dazwischen verlassen sich
+auf die Locator-Timeouts. Ich habe Variante D aus `proof-2.sh` wiederholt
+und nur den Stillstand von 20 auf 31 Sekunden verlängert. Wie in D drückt
+der Test `w` und die Seite blockiert 300 ms später.
+
+Der Poll scheiterte erwartungsgemäß nach 10 s. Der erste Settings-Klick
+dauerte laut `test.trace` **19 478 ms** trotz `timeout: 2_000`. Playwright
+meldete zuerst `Test timeout of 30000ms exceeded`. Die Poll-Meldung und
+`cause` standen noch darunter. `keysAgain` traf auf die geschlossene Seite.
+
+**Erprobte Korrektur.** Die Settings-Lesung als Ganzes in eine Funktion
+ziehen und ebenfalls mit `answered(readKey(), "settings")` begrenzen.
+Mit demselben Stillstand begann der Abbau rund 6 s nach dem Poll-Fehler.
+Der Test blieb am ursprünglichen Poll rot, mit `cause` und drei klar
+benannten Zeitüberschreitungen für Status, Settings und erneutes Lesen.
+Das Gesamtzeitlimit griff nicht mehr. Die Uhr begrenzt das Warten im
+Test, ein laufender Playwright-Aufruf kann noch im Abbau enden.
+
+### MT-I137 · Die Tastenspur belegt keinen Versand
+
+`keyboard-guards.spec.ts:760–777` geht mit „sent, and lost between the
+page and the mock“ zu weit. Bei einem Fehler von `postMessage` liefert
+`src/ws/wsTransport.ts:205–218` schon vor der Übergabe `false` und
+`src/lcncWs.ts:480–491` gibt `null` zurück. Der Mitschrieb beobachtet
+weder diese Rückgabe noch den Socket.
+
+Gegenprobe im lokalen Mock nach dem Loslassen von ArrowRight, vor
+`recordKeys`. Ein Wrapper um `Worker.prototype.postMessage` warf vor
+dem Original nur für `type === "send"` und `cmd.startsWith("jog_")`.
+Beide Übergaben (`jog_cont`, dann `jog_lease_end`) scheiterten. Trotzdem
+zeigte die Diagnose für `KeyQ` **false → false → true**, kein Repeat,
+BODY, kein Dialog, X+ auf allen Stufen frei und `xPlusKeyNow: "Q"`.
+Die empfangene Liste war leer. Im Replay blieben nach `clearCmds` nur
+Heartbeats, genau wie im historischen Fall.
+
+**Hier reicht eine Textkorrektur.** Bei dieser Spur die Übergabe an
+den Worker und den weiteren Transport prüfen. Ob der Start versandt
+wurde, bleibt offen. Auch im Rückblick „no jog command“ schreiben,
+denn Heartbeats kamen weiterhin an. Die Gegenprobe erklärt eine
+mögliche Spur, die Ursache von R205 bleibt unbekannt.
+
+### Bestätigt
+
+Der Listener auf `window` erfasst den Druck in der Capture-Phase.
+Beim Aufsteigen folgt `document` vor `window`. Dort läuft der beim
+Mount registrierte `onKeyDown` vor `after-app`
+(`useKeyboardShortcuts.ts:130–153, 229–231`). Eigene Chromium-Proben unter der
+Testsperre in einer temporären Kopie mit einem Worker ergaben folgende Werte.
+
+| Fall | reached | before-app | after-app | X+ |
+| --- | --- | --- | --- | --- |
+| `stopPropagation()` auf BODY | false | fehlt | fehlt | frei |
+| Frühes `preventDefault()` auf window wie R678 | true | true | true | frei |
+| Jog-Berechtigung entzogen | false | false | true | gesperrt |
+
+Die drei mittleren Spalten zeigen `prevented`. Alle Gegenproben blieben
+rot und der unveränderte R205-Test bestand. `rg-pkg5-3` bestätigt am
+geprüften Kopf 31/31 ohne Flake. Der Produktcode blieb unverändert.
