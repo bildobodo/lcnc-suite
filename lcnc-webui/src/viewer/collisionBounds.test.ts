@@ -16,7 +16,7 @@
 // minimum, and null or a result at or above e proves no pair is closer. The
 // checks ask it at the sweep's own scale (≤ HORIZON): the unbounded query,
 // the obvious truth, took 278 s for one pair on the 1.1 M-triangle 3-axis
-// table, and a 60 mm one minutes per pose. That answer rests on the
+// table (the default's former X body, now the heavy test model), and a 60 mm one minutes per pose. That answer rests on the
 // library's pruning, so small pairs are also held to a BRUTE-FORCE minimum
 // over every triangle pair (triDistance.ts — written apart from the library).
 // It found the pruning wrong: the library's box-to-box distance came out too
@@ -70,7 +70,7 @@ const triCount = (b: BuiltBody) => ((b.geom.index ? b.geom.index.count : b.geom.
 // past it (a program can drive a joint beyond its window — haus.ngc reached
 // Y −477 on a −200 window), rotaries over their whole range.
 // `brute`: a model whose bodies are all too large for the brute force (the
-// 3-axis model: 22 844 to 1.1 M triangles) relies on the others for it.
+// 3-axis model: 20 572 to 209 644 triangles per body) relies on the others for it.
 const MODELS: Array<{ name: string; dir: string; poses: number; brute?: false; ranges: Array<[number, number]> }> = [
   { name: "3 axis", dir: "lcnc-gateway/machine", poses: 60, brute: false, ranges: [[-100, 800], [-100, 800], [-300, 50]] },
   { name: "XYZAC", dir: "examples/sim_config/machine-5axis-xyzac", poses: 30, ranges: [[-350, 350], [-550, 300], [-500, 50], [-120, 120], [-180, 180]] },

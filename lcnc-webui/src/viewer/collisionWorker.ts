@@ -605,7 +605,7 @@ function stampFinal(run: Run): void {
 // R90 — one busy worker once held the Mac's GPU frames behind; four cores
 // make two shards), at most MAX_SHARDS, and never more copies of the model
 // than SHARD_TRIANGLES allows (every shard holds the whole BVH model: the
-// shipped 3-axis table alone is 1.1 M triangles). One shard, no Worker in
+// heavy 3-axis test model's table alone is 1.1 M triangles). One shard, no Worker in
 // this scope, or a pool that failed: the single-core path, as before.
 const MAX_SHARDS = 8;
 const SHARD_TRIANGLES = 4_000_000;

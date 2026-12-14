@@ -1337,6 +1337,13 @@ rotated backups, `trace.ndjson.1` … `.5`, so a rotation during a run keeps the
 and browser worker/camera latency), operator walkthroughs, real hardware and
 actual touchscreen acceptance remain separate gates with their own evidence.
 
+A fanout run that should load each browser with a heavy model starts the sim on
+`scripts/test_fixtures/machine-3axis-heavy/` (absolute `WEBUI_MACHINE_DIR`, README
+there): every browser downloads its 56 MB X body and builds the collision model
+from 1.1 M triangles. The shipped default has the light X body since 2026-12-14.
+`perf_matrix.py`'s `fanout` scenario loads no model; its eight viewers only
+receive status.
+
 ## Current example acceptance
 
 The three installed profiles are listed in
