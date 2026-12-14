@@ -756,40 +756,80 @@ async function endOfStart(axis: number) {
 }
 
 /** What the page did with a key — for R205's rare "q starts no jog" (full
- *  gate runs only: button gates B run 1 and C run 4, twice on 2026-12-13;
- *  never alone; on 12-13 the mock saw the map arrive, then no frame at all). A window listener registered AFTER the
- *  app's sees each keydown once the app's handler ran: whether it was
- *  prevented (the app prevents a jog key's default before its permission
- *  check — not prevented = no map entry, jogging off, or an early return),
- *  where the focus was, whether a dialog or helper was open. Read only when
- *  the wait fails, so a failure names its branch. */
+ *  gate runs only: button gates B run 1 and C run 4, twice on 2026-12-13,
+ *  never alone; on 12-13 Settings showed the new map, then the page sent no
+ *  frame at all). Three listeners, each a stage on the key's way:
+ *  - window CAPTURE — first of all, and under any later stopPropagation:
+ *    the key reached the page at all;
+ *  - document bubble — after every element handler, before the app's window
+ *    handler: prevented BEFORE the app (`onKeyDown` then returns at once);
+ *  - window bubble, registered after the app's `onKeyDown` (same target and
+ *    phase: registration order) — prevented AFTER the app. The app prevents
+ *    a jog key's default before its permission check: not prevented = no map
+ *    entry, jogging off, or an early return (a dialog or helper, an input
+ *    focused); prevented = permission, axis refusal or sent. The strip's X+
+ *    button's `disabled` AT the keydown separates the permission.
+ *  All clean and still no frame: sent, and lost between the page and the
+ *  mock. Read only when the wait fails, so a failure names its branch. The
+ *  recorder adds one round trip before the press — should the miss stop
+ *  appearing, that may be why (Fable, 90cf9ad1). */
 async function recordKeys(page: Page) {
-  await page.evaluate(() => {
+  await answered(page.evaluate(() => {
     const w = window as any;
-    w.__keySeen = [];
-    window.addEventListener("keydown", (e: KeyboardEvent) => {
+    const seen: Record<string, unknown>[] = (w.__keySeen = []);
+    const xPlus = () => [...document.querySelectorAll("button")]
+      .filter(b => !b.closest('[role="dialog"]'))
+      .find(b => /^(J\d+)?X\+$/.test(b.getAttribute("aria-label") ?? (b.textContent ?? "").trim()));
+    const at = (stage: string, e: KeyboardEvent) => {
       const a = document.activeElement as HTMLElement | null;
-      w.__keySeen.push({
-        key: e.key, code: e.code, repeat: e.repeat, prevented: e.defaultPrevented,
-        active: a ? a.tagName + (a.id ? `#${a.id}` : "") + (a.getAttribute("title") ? `[${a.getAttribute("title")}]` : "") : null,
+      const cls = a && typeof a.className === "string" ? a.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : [];
+      const b = xPlus();
+      seen.push({
+        stage, key: e.key, code: e.code, repeat: e.repeat, prevented: e.defaultPrevented,
+        active: a ? a.tagName + (a.id ? `#${a.id}` : "") + cls.map(c => `.${c}`).join("")
+          + (a.isContentEditable ? "[editable]" : "") + (a.getAttribute("title") ? `[${a.getAttribute("title")}]` : "") : null,
         modal: w.__modalRegistry?.open?.() ?? null, dialogs: document.querySelectorAll('[role="dialog"]').length,
+        xPlusDisabled: b ? b.disabled || b.closest("fieldset:disabled") != null : null,
       });
-    });
+    };
+    window.addEventListener("keydown", e => at("reached", e), true);
+    document.addEventListener("keydown", e => at("before-app", e));
+    window.addEventListener("keydown", e => at("after-app", e));
+  }), "recorder");
+}
+
+/** A page read that cannot hang the test: a page that does not answer in
+ *  2 s is itself the diagnosis, and the wait's own message stays. */
+async function answered<T>(read: Promise<T>, what: string): Promise<T | { unreadable: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<{ unreadable: string }>(res => {
+    timer = setTimeout(() => res({ unreadable: `${what}: the page did not answer in 2 s` }), 2_000);
   });
+  try {
+    return await Promise.race([read.catch((e: Error) => ({ unreadable: `${what}: ${e.message.split("\n")[0]}` })), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function keyDiagnosis(page: Page): Promise<string> {
-  const state = await page.evaluate(() => {
+  const state = await answered(page.evaluate(() => {
     const w = window as any;
-    const jog = [...document.querySelectorAll("button")]
-      .filter(b => !b.closest('[role="dialog"]'))
-      .filter(b => (b.textContent ?? "").trim().endsWith("X+") || (b.getAttribute("aria-label") ?? "").includes("X+"))
-      .map(b => ({ label: b.getAttribute("aria-label") ?? (b.textContent ?? "").trim(),
-                   disabled: b.disabled || b.closest("fieldset:disabled") != null }));
-    return { keys: w.__keySeen ?? null, modal: w.__modalRegistry?.open?.() ?? null,
-             top: w.__modalRegistry?.top?.() ?? null, jogXPlus: jog };
-  }).catch((e: Error) => ({ unreadable: e.message }));
-  return `what the page did with the key: ${JSON.stringify(state)}`;
+    return { keys: w.__keySeen ?? null, modal: w.__modalRegistry?.open?.() ?? null, top: w.__modalRegistry?.top?.() ?? null };
+  }), "state");
+  // the map the page holds NOW: Settings shows the same blob the acting map
+  // reads while no draft is open — a later blob without the keyboard section
+  // (a full replace) would have put X+ back on its default key
+  let xPlusKeyNow: string;
+  try {
+    await page.getByTitle("Settings", { exact: true }).click({ timeout: 2_000 });
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await settings.getByRole("tab", { name: "Keyboard", exact: true }).click({ timeout: 2_000 });
+    xPlusKeyNow = await settings.locator("tr").filter({ hasText: "Jog X+" }).locator(".kbKeyCell").first().innerText({ timeout: 2_000 });
+  } catch (e) {
+    xPlusKeyNow = `unreadable: ${(e as Error).message.split("\n")[0]}`;
+  }
+  return `what the page did with the key: ${JSON.stringify({ ...state, xPlusKeyNow })}`;
 }
 
 test("a held jog key keeps its stop when the key map changes on another client (Codex R205)", async ({ page }) => {
@@ -801,8 +841,8 @@ test("a held jog key keeps its stop when the key map changes on another client (
   await page.keyboard.up("ArrowRight");
   await expect.poll(jogCmds).toContainEqual(await endOfStart(0));
   // The precondition, asserted (not a blind wait): the page holds the new
-  // map — Settings → Keyboard shows X+ on "q". In two full gate runs (B run 1,
-  // C run 4, never in 100 isolated runs) "q" started no jog; a failure here
+  // map — Settings → Keyboard shows X+ on "q". In full gate runs (see
+  // recordKeys; never in 100 isolated runs) "q" started no jog; a failure here
   // says the map never arrived, one below that the key did not act on it.
   await page.getByTitle("Settings", { exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
