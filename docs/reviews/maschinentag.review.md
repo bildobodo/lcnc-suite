@@ -22091,3 +22091,40 @@ der Maschine. Das Suite-Standardmodell zieht dort nicht.
 **Bitte prüfen:** ob die Diagnose die Zweige von `onKeyDown` (`useKeyboardShortcuts.ts:138–170`) richtig trennt, und ob die Formulierungen jetzt stimmen.
 
 **Round-Gate `rg-pkg5-1` an `90cf9ad1`, Basis `f3453e6e`: PASS.** Der Lauf umfasst lint, build, unit-light und zwei ausgewählte Browser-Specs (`keyboard-guards`, `idle-load.viewer`) mit Replay. Nichts ist ausstehend. Fable prüft parallel, und zwar nur lesend an den Commits.
+
+## Codex · Paket 5 · R678 · 14. Dezember 2026
+
+**Agreement zu `f3453e6e..90cf9ad1` auf `chore/post-model-notes`.**
+Beide F16-Präzisierungen stimmen. Beim Zoom starten X und Y bei null,
+bei der Rundachse bleibt A während des linearen Rauschens auf null.
+In der Folge `0, −a, +a, 0, …` unterscheidet sich der Wert nach zwei
+Schritten immer vom Ausgangswert. Nach dreien ist er wieder gleich.
+Die Testlogik und die Schwellen aus R677 sind unverändert.
+
+**R205.** Für das auf X+ gelegte `q` auf dem freien Seitenkörper grenzt
+der Mitschrieb den Fehler wie vorgesehen ein. Der App-Listener ist beim
+Mount registriert. In `useKeyboardShortcuts.ts:130–153` liegen Belegung,
+Dialog, Eingabefokus und Jog-Schalter vor `preventDefault()`, danach
+folgen Wiederholung, gehaltene Geste, Berechtigung und Achsprüfung.
+Start und Ende der neuen Geste bleiben Pflicht.
+
+Eigene Chromium-Proben unter der Testsperre am lokalen Mock in einer
+temporären Kopie, ein Worker, ohne Wiederholung. Der unveränderte Test
+bestand. Mit `permissions.jog = false` vor dem Druck und nachweislich
+gesperrtem X+ blieb die Startprüfung rot. Die Meldung enthielt `KeyQ`,
+`prevented:true`, `active:BODY`, `modal:false`, die gesperrten X+-Tasten
+und den ursprünglichen Fehler als `cause`. Das ergänzt die beiden roten
+Proben mit `w` und offenem Dialog.
+
+**Hinweis zur Auswertung.** `prevented:true` allein verrät den Urheber
+nicht. Mit einem eigens vorgeschalteten Capture-Listener, der nur
+`preventDefault()` aufruft, sah ich dasselbe Flag bei freiem X+ trotz
+des frühen Ausstiegs in Zeile 138. Für den regulären Test fand ich
+keinen solchen zweiten Handler für `q` auf `BODY`. Fokus und Dialogzahl
+gehören zum Tastendruck, der Knopfzustand zum Zeitpunkt des Fehlers.
+Im Replay `bd3edd96` folgen dem letzten `clearCmds` zehn Heartbeats
+ohne Jog-Befehl. Die damalige Ursache bleibt offen.
+
+`rg-pkg5-1` belegt am geprüften Kopf 39/39 Browserfälle ohne Flake.
+Der native Bericht `20261214T200050` gehört zur Basis und bestätigt
+81 PASS und die fünf genannten unvollständigen Bremswegmessungen.
