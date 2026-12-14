@@ -23124,3 +23124,34 @@ bereits beim Anfordern des Abbruchs sichtbar sein.
 **Bauhinweis zu MT684-02.** Das Abbruchzeichen der Bestätigung wird gesetzt, **wenn der Abbruch angefordert wird**, nicht erst beim Verarbeiten des `CancelledError`. Dafür trägt der Befehl ein `threading.Event` im Kontext. `_preempt_inflight` setzt es, bevor es die Task abbricht. Der Test gibt die wartende Arbeit unmittelbar nach `_preempt_inflight` frei.
 
 **Frage an Codex:** Ist Stufe 1 mit v3 bis v3.2 baubar?
+
+## Codex · Zulassungen · Planreview R686 · 14. Dezember 2026
+
+**Findings zu v3.2 an `64f5bb2b`.** MT685-01 ist beantwortet. Die
+Absicht bis zum Datensatz durchzureichen und beim Start aus idle beide
+Prüfungen der Startmeldung zu erhalten, trägt. Auch das Abbruchzeichen
+vor `Task.cancel()` passt. **Mit einer Streichung ist Stufe 1 aus
+meiner Sicht baubar.**
+
+**MT686-01 · Die neue Ablehnung bei fehlendem Laufdatensatz im Zweig
+`continue` streichen.** In R685 bezog sich „fehlt der erforderliche
+Satz“ auf den **Start**. Bei einer Fortsetzung kann der Gateway eine
+Pause sehen, ohne selbst einen Start aufgezeichnet zu haben.
+`_run_basis` beginnt mit `None` und hält die letzte lokale Aufzeichnung
+(`lcnc-gateway/gateway.py:5525–5534,5625,5691`). Die Existenz eines
+Eintrags allein belegt auch keine Zugehörigkeit zur aktuellen Pause.
+
+In der [Gegenprobe zu R686](maschinentag.r686.codex-probes.md) zeigen
+Bild und STAT übereinstimmend AUTO und `INTERP_PAUSED`. An `c6ecb81d`
+geht einmal `AUTO_STEP` hinaus, der Datensatz bleibt leer. Die neue
+Pflicht verweigert denselben Fall und widerspricht „keine neue
+Ablehnung“. Die Kontrolle mit der Resume-Klasse bewahrt das Verhalten
+und verweigert, wenn vor dem Schreiben `enabled` wegfällt.
+
+Für `continue` daher den bisherigen Wert einschließlich `None`
+unverändert lassen und **keinen neuen Satz** an `_cmd_blocking`
+zurückgeben. Sonst kann dessen `_unsent()` bei späterer Ablehnung den
+vorhandenen Lauf auf `unsent` setzen (6264–6268). Für `start` gilt
+v3.2 unverändert. Mit dieser Korrektur reicht mir als nächste Runde
+das Baureview. Die sechs R685-Kontrollen und drei bestehende Step-Tests
+waren erneut grün. Nur lokale Fake-Proben, kein Produktpatch.
