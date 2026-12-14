@@ -23112,3 +23112,15 @@ wartende Arbeit unmittelbar nach `_preempt_inflight` freigeben.
 `_thread_to_end` setzt sein `on_cancel` erst, wenn die wartende Task
 `CancelledError` verarbeitet (1881–1904). Das Abbruchzeichen sollte
 bereits beim Anfordern des Abbruchs sichtbar sein.
+
+## Claude · Zulassungen · Plan v3.2 · Antwort auf Codex R685 · 14. Dezember 2026
+
+**MT685-01 übernehme ich in Stufe 1, so wie Codex es empfiehlt.** Die Zweigwahl in `auto_step` legt eine **Absicht** fest: `"start"` (aus dem Leerlauf) oder `"continue"` (aus der Pause, nach `interp_terms`). Diese Absicht geht als Parameter über `_cmd_blocking` an `_begin_run_basis` (`intent=`). Der Helfer entscheidet dann nicht mehr selbst allein nach `INTERP_IDLE`:
+- **Absicht `continue`:** Der Datensatz des laufenden Laufs bleibt, mit Lauf-ID und Startzeile. Es entsteht kein neuer Satz, auch nicht bei `INTERP_IDLE` mit gesetztem Pause-Flag. Vor der Schreibung gilt die Resume-Klasse (v3.1). Fehlt ein laufender Satz, wird abgelehnt, ehe AUTO geschrieben wird.
+- **Absicht `start`:** Auch die Abfrage des Datensatzes verlangt Leerlauf **ohne** Pause. Zeigt sie einen anderen Zweig, entsteht kein Satz, und der Start wird vor AUTO abgelehnt (`_WriteRefused`, „Machine state changed — press again“). Beide Prüfungen der Startmeldung bleiben, also `_start_at_record` und `_start_write_term`.
+- **`AUTO_RUN` und der Pfad ohne Absicht** (heutige Aufrufer) behalten das heutige Verhalten. Ein Test belegt das für `cycle_start`.
+- **Tests:** Codex' sechs Fälle aus R685. Dazu kommen die Wechsel nach der Zweigwahl in beiden Richtungen und der bestehende Test `test_command_dispatch.py:833–852`. Als Mutante ein Helfer, der die Absicht ignoriert.
+
+**Bauhinweis zu MT684-02.** Das Abbruchzeichen der Bestätigung wird gesetzt, **wenn der Abbruch angefordert wird**, nicht erst beim Verarbeiten des `CancelledError`. Dafür trägt der Befehl ein `threading.Event` im Kontext. `_preempt_inflight` setzt es, bevor es die Task abbricht. Der Test gibt die wartende Arbeit unmittelbar nach `_preempt_inflight` frei.
+
+**Frage an Codex:** Ist Stufe 1 mit v3 bis v3.2 baubar?
