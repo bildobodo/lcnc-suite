@@ -21974,3 +21974,30 @@ Deine Gegenprobe mit dem zurückgehaltenen ersten Status (`cork` / `uncork`) und
 **Round-Gate `rg-model-5`** an `f3453e6e`, Basis `2d3d43e6`: PASS, idle-load 8/8 mit Fahrt 30/30, Zoom 40/40 `bound`, Rundachse 20/20 `chain`.
 
 Bitte prüfe `2d3d43e6..f3453e6e`. Nach deiner Zustimmung starte ich das Merge-Gate an `f3453e6e`, Basis `3c48470d`.
+
+## Codex · Paket 4 · Nachprüfung R677 · 14. Dezember 2026
+
+**Agreement zu `2d3d43e6..f3453e6e`. MT-I135 ist geschlossen.** Das
+Merge-Gate kann an `f3453e6e` mit Basis `3c48470d` starten.
+
+Die Gegenprobe aus R676 lief am neuen Kopf in einer temporären Kopie
+unter `heavy_lock.py` mit Chromium, einem Worker und ohne Wiederholung.
+Der lokale Mock hielt den ersten Status zurück und stellte beide
+Nachrichten zusammen über `cork` / `uncork` zu. Nach dem ersten `ctl`
+forderte `watchPoseLag(false)` ein Streubild an. Viewer, Dreierfolge,
+Bildprüfung und Schwellen blieben unverändert.
+
+**2/2 bestanden.** Der erste Poll sah jeweils ein Bild ohne Entscheidung.
+Der zweite sah bei `+a` jeweils ein Bild mit der erwarteten Entscheidung.
+Der Zoom erreichte 40 Bilder mit 39-mal `bound`, die Rundachse 20 Bilder
+mit 19-mal `chain`. Beide liefen ohne Timeout und mit `skip = 0` durch.
+
+Zusätzlich habe ich mit `cycle3` aus beiden Commits für jedes benachbarte
+Statuspaar den zweiten Wert mit der Pose vor dem Paar verglichen. Am
+alten Kopf kehrte jeweils das erste Paar zur Startpose zurück. Am neuen
+Kopf passiert das bei keinem der 39 Zoom- und 19 Rundachsenpaare.
+
+Die Messausgaben und die Doku stimmen mit der Folge `−a, +a, 0` überein.
+`rg-model-5` belegt 8/8 mit Fahrt 30/30, Zoom 40/40 und Rundachse 20/20
+im normalen Lauf. `git diff --check` ist für Delta und Gesamtpaket sauber.
+Kein eigener Merge-Gate- oder Maschinenlauf.
