@@ -130,10 +130,12 @@ async function streamDecided(page: Page, n: number, at: (i: number) => Record<st
     let seen = s;
     await expect.poll(async () => { seen = await stats(page); return seen.decideN + seen.draws; },
       { intervals: [16], timeout: 15_000, message: `status ${i + 1} of ${n} handled` }).toBeGreaterThan(before);
-    // the handling DREW, in the very read that let the status through: a
+    // a draw happened in the very read that let the status through: a
     // decision that counted its reason but skipped the draw is red here,
     // never hidden by a later frame (Codex R675 MT-I134); the counters move
-    // in one synchronous call (ThreeViewer's animate)
+    // in one synchronous call (ThreeViewer's animate). After a stray draw
+    // the draw seen may be the stray's: the reason counts of the step tie
+    // the draws to the statuses
     expect(seen.draws, `status ${i + 1} of ${n} drew (${JSON.stringify(delta(s, seen))})`).toBeGreaterThan(s.draws);
   }
   await framesDrawn(page, 3);
@@ -177,7 +179,9 @@ test("3-axis table chain at rest with encoder noise: the noise draws nothing; vi
   expect(d.skip, `decisions were made (${JSON.stringify(d)})`).toBeGreaterThan(30);
   expect(d.draws, `the noise drew (${JSON.stringify(d)})`).toBeLessThanOrEqual(1);
   // G4: a real move — every applied status moves 1 mm: none is skipped, each
-  // draws (paced by the page: the count is the viewer's, not the frames)
+  // draws (paced by the page: the count is the viewer's, not the frames). Its
+  // draws are full renders (the trail's step), not pose decisions: the
+  // per-status draw check in streamDecided carries this step
   s0 = await stats(page);
   await streamDecided(page, 30, i => ({ joint_pos: [i + 1, 0, 0], machine_pos: [i + 1, 0, 0] }));
   d = delta(s0, await stats(page));
