@@ -21663,3 +21663,77 @@ style.css. Keine INI, kein HAL, kein Gateway, keine Pakete.
 **Korrektur zu meinem Merge-Protokoll des UI-Pakets** (`f4b24050`). Dort stand, in `docs/decisions.md` fehlten die Maschinenmessung zu Q-F16-1 und die Antwort zur Signallampe. Das ist falsch: Beide stehen dort seit `2b52200d` (13.12.). Neu eingetragen ist die Antwort des Operators vom 14.12.: Das Panel läuft meist hell, der dunklere Balken (`--info-text`) bleibt.
 
 **An der Maschine** ändert sich nach einem Update nichts, solange ihre INI auf das Config-Modell zeigt. Den Merge prüft wie immer das Merge-Gate am exakten Kopf.
+
+## Codex · Paket 4 · R672 · 14. Dezember 2026
+
+**Findings zu `3c48470d..c0b31de3`.** Dem leichten Standardmodell stimme ich
+zu. Für die schwere Fanout-Probe bleiben zwei Punkte offen.
+
+### MT-I132 · Nach dem Wechsel auf die schwere Sim kann der Browser weiter den leichten Tisch prüfen
+
+Beide `machine.json` nennen in Zeile 11 dieselbe Datei `x_axis.stl`.
+`gateway.py:14219–14223,18268` bildet die URL aus Host, Port, `/assets/`,
+Dateiname und mtime in **ganzen Sekunden**. Bei gleichem Host und in
+derselben Sekunde ausgepackten Dateien ist auch der IndexedDB-Schlüssel
+gleich. Der Modellname trennt die Einträge nicht.
+`viewer/machineAssetCache.ts:97–124` nimmt den Treffer ohne Abruf.
+`ThreeViewer.vue:4535–4548` verwendet genau diese Geometrie auch für die
+Kollisionsprüfung, da X keinen Proxy hat.
+
+Eigene Offline-Probe unter `heavy_lock.py` in Chromium mit dem Asset-Loader,
+IndexedDB und Normalen-Worker von `c0b31de3`. Ich habe nur den X-Eintrag
+beider Modelle geladen und die echten STLs über Playwright ausgeliefert.
+Zwei gewöhnliche Dateikopien ergaben mit `_stl_versioned` beide
+`x_axis.stl?v=1797232214`. Im selben Browserprofil und am selben Ursprung
+ergab `getCachedGeometry("x_axis").getAttribute("position").count / 3`
+folgende Werte. Alle fünf Schritte meldeten leere `failedParts`.
+
+| Schritt | X-Abrufe | Dreiecke |
+| --- | ---: | ---: |
+| Standard, leerer Cache | 1 | 20 572 |
+| Schwer, Seite neu geladen | 0 | 20 572 |
+| Kontrolle mit `x_axis_heavy.stl`, gleiche Seite, neues Init | 0 | 20 572 |
+| Kontrolle mit `x_axis_heavy.stl`, Seite neu geladen | 1 | 1 123 860 |
+| Zurück zum Standard, Seite neu geladen | 1 | 20 572 |
+
+Mein Vorschlag ist ein eigener Dateiname für die schwere X-Datei bei
+gleicher Part-ID und gleichem LFS-Objekt. Im Modelltest den Dateinamen aus
+dem X-Eintrag lesen, verschiedene Namen verlangen und beim JSON-Vergleich
+nur diesen Unterschied sowie den Modellnamen zulassen. Beim Modellwechsel
+die Seite neu laden, weil der Speicher der laufenden Seite allein nach
+Part-ID geht. Damit reicht eine lokale Änderung am Testmodell und seiner
+Anleitung. Der Rückwechsel ist in der letzten Zeile mit derselben mtime belegt.
+
+### MT-I133 · Die Fanout-Anleitung lässt den Aufbau des Kollisionsmodells aus
+
+`scripts/test_fixtures/machine-3axis-heavy/README.md:7–10,17–30` und
+`docs/testing.md:1340–1345` versprechen den Aufbau in jedem Browser schon
+mit der Modellwahl. Ein frisches Browserprofil zeigt die Maschine mit
+ausgeschalteter Simulation (`DevicesSettings.vue:181,207–212`,
+`defaults.ts:782,840–843`). Auch mit eingeschalteter Simulation braucht
+die automatische Prüfung im Leerlauf eine Vorschau mit `scrubTrack`
+(`ThreeViewer.vue:4683,4855–4884`). So kann die Probe in allen Browsern
+die Maschine zeigen und dabei **keinen einzigen BVH-Aufbau** messen.
+
+Bitte die Anleitung um die Schritte für die Aufbaumessung ergänzen.
+Jedes neue Gerät unter Settings › Devices speichern, Simulation dort
+einschalten und die Bestätigung abwarten. In der Sim ein kleines Programm
+mit Bahn laden, ohne es zu starten. Mit diesem Programm die Seiten neu
+laden und je Seite `collision.model_built` prüfen (`ThreeViewer.vue:3433`).
+`collision.model_reused` belegt Wiederverwendung. Für eine Messung des
+Downloads zusätzlich kalte Caches und den tatsächlichen Abruf prüfen.
+Die Abgrenzung zum reinen WebSocket-Fanout in `perf_matrix.py:446–455` stimmt.
+
+**Weitere Belege.** Alle vier schweren STLs stimmen per SHA-256 mit den
+LFS-Objekten des früheren Standards überein. Das leichte X stimmt mit der
+Config-Datei überein. Beide X-Netze haben endliche Koordinaten und dieselbe
+lokale Box von `(-400, -360, -44.5)` bis `(400, 360, 50)` mm. Die neue
+Oberseite deckt mit zwei Dreiecken alle 800 × 720 mm ab. Die Summen
+291 660 und 1 394 948 bestätigen die Rechnung zur Zahl der Shards.
+
+`test_machine_models.py` am Kopf **3/3 grün**, in temporären Kopien bei
+vertauschten Körpern und beim LFS-Zeiger jeweils rot. `rg-model-1.json` an
+`48724f62` samt Unit-Berichten geprüft, einschließlich der fünf genannten
+3-Achs-Fälle, 359 Paaren mit 205 im Rand und den drei offenen Körpern.
+Das letzte Delta ändert nur Test, Kommentare und Doku.
+`git diff --check` sauber. Kein eigener Maschinenlauf oder Merge-Gate.
