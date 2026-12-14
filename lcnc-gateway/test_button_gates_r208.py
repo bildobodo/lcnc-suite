@@ -137,8 +137,7 @@ class TestConcurrentRecovery(base._Handlers):
         def restore():
             rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
         self.addCleanup(restore)
-        gateway._reader_is_stale=lambda:False
-        gateway._reader_get={'tool_change':True,'tool_prep_number':7}.get
+        base.publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
         gateway._shared_status=base._payload(tool_change_requested=True,tool_change_tool=7,
                         tool_change_seq=41,interp_state=linuxcnc.INTERP_WAITING)
 

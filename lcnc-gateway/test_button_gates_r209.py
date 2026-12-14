@@ -38,8 +38,7 @@ class TestBusyM6(base._Handlers):
         def restore():
             rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
         self.addCleanup(restore)
-        gateway._reader_is_stale=lambda:False
-        gateway._reader_get={'tool_change':True,'tool_prep_number':7}.get
+        base.publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
         rx=base.receiver()
         sock=base.PartialSocket(rx,partial=False)
         b=new_bridge();b._wd_sock=sock;b._wd_state='admitted';b._wd_poll_reply=lambda:None

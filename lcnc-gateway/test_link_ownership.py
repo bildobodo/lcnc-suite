@@ -483,6 +483,19 @@ class OneConnectAtATime(unittest.TestCase):
         self.assertIs(gateway._link, published["link"])
 
 
+def _heal_read(case):
+    """The heal's ONE current read (admission package stage 1, Codex R683
+    MT683-01): the fixture from a poll of the current Link's status, the
+    plane from the test's reader (`case.plane`, the live connection's fresh
+    snapshot); its gate is `case.not_ready` (_gate_on patched beside it)."""
+    def read(armed):
+        st = gateway.link().stat
+        st.poll()
+        return gateway._ControllerRead(types.SimpleNamespace(g5x_index=getattr(st, "g5x_index", None)),
+                                       case.plane, None)
+    return read
+
+
 class _ModeStat:
     """A status whose task mode the test sets; poll() runs a hook once."""
 
@@ -661,8 +674,8 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         # reader), ready
         self.plane = {"twp_active": 0}
         self.not_ready = None
-        for name, value in (("_reader_fresh_get", lambda f: self.plane.get(f)),
-                            ("_controller_gate_refusal", lambda gate, armed: self.not_ready),
+        for name, value in (("_controller_read", _heal_read(self)),
+                            ("_gate_on", lambda gate, read, armed: self.not_ready),
                             ("_twp_capability", lambda: True)):
             # create=True: the red check runs these against the product
             # before _twp_capability existed
@@ -1206,8 +1219,8 @@ class AnAbortDuringTheHeal(unittest.TestCase):
         # reader), ready
         self.plane = {"twp_active": 0}
         self.not_ready = None
-        for name, value in (("_reader_fresh_get", lambda f: self.plane.get(f)),
-                            ("_controller_gate_refusal", lambda gate, armed: self.not_ready),
+        for name, value in (("_controller_read", _heal_read(self)),
+                            ("_gate_on", lambda gate, read, armed: self.not_ready),
                             ("_twp_capability", lambda: True)):
             # create=True: the red check runs these against the product
             # before _twp_capability existed

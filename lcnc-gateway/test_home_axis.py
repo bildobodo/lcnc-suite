@@ -21,6 +21,7 @@ from gateway_util import (axis_joint_rows, home_admission, home_targets, unhome_
 from link_fixture import connect_fake, current  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
+from tool_io_fixture import publish_reader  # noqa: E402
 
 XYZ_ROWS = axis_joint_rows(list("XYZ"), 3, list("XYZ"))[0]
 
@@ -110,12 +111,13 @@ class _HomeDispatch(unittest.TestCase):
         self.cmd = _RecordingCmd()
         connect_fake(self, cmd=self.cmd)
         controller_reads(current().stat, task_mode=None)
+        publish_reader(self, gateway, {"z_eoffset_enable": False})   # fresh, compensation off (stage 1)
         current().stat.joints = 3
         self.seqs = [1, 2, 3]
         self.amap = {"axes": [dict(r, max_vel=10.0, joint_span=100.0, axis_span=100.0) for r in XYZ_ROWS],
                      "reason": None}
         for patch in (unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: self.amap),
-                      unittest.mock.patch.object(gateway, "_home_sequences", lambda: list(self.seqs))):
+                      unittest.mock.patch.object(gateway, "_home_sequences", lambda hal=None: list(self.seqs))):
             patch.start()
             self.addCleanup(patch.stop)
 

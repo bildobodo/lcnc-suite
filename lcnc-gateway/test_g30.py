@@ -16,6 +16,7 @@ import asyncio
 import os
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 
@@ -365,6 +366,11 @@ class TestG30Read(_G30Case):
                             ("_twp_capable", lambda: False), ("_reader_get", lambda name: pin.get(name)),
                             ("_reader_is_stale", stale)):
             stack.enter_context(unittest.mock.patch.object(gateway, name, value))
+        # the live connection's "now" (admission stage 1: the capture reads its
+        # frame through reader_current) — the same pins, stale past stale_sec
+        stack.enter_context(unittest.mock.patch.object(
+            gateway._hal_bridge, "reader_current",
+            lambda: (pin, time.monotonic() - (3600.0 if stale() else 0.0))))
         return stack
 
     def test_the_display_route_names_a_missing_row_as_none_never_zero(self):

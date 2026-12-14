@@ -205,7 +205,10 @@ def controller_reads(stat, *, homed=True, homing=False, **over):
     stat.axis = tuple({"min_position_limit": -1e6, "max_position_limit": 1e6} for _ in range(9))
     now = dict(estop=False, enabled=True, interp_state=linuxcnc.INTERP_IDLE, paused=False,
                task_mode=linuxcnc.MODE_MANUAL, inpos=True, current_vel=0.0, pocket_prepped=-1,
-               joint_position=(0.0,) * 16, position=(0.0,) * 9)
+               joint_position=(0.0,) * 16, position=(0.0,) * 9,
+               # the canonical position: rotaries parked, as the snapshot's
+               # rotary_at_zero (a write's own read judges the tilt, stage 1)
+               actual_position=(0.0,) * 9)
     for k, v in {**now, **over}.items():
         setattr(stat, k, v)
 
@@ -285,6 +288,10 @@ class _Handlers(unittest.TestCase):
         self.cmd = _RecordingCmd()
         connect_fake(self, cmd=self.cmd)
         controller_reads(current().stat)   # on, idle, MANUAL, standing, homed — as _payload()
+        # the reader as _payload() says: fresh, the compensation off — the
+        # current read takes its reader fields from the live connection
+        # (admission package stage 1)
+        publish_reader(self, gateway, {"z_eoffset_enable": False})
         saved = dict(shared=gateway._shared_status, reader_get=gateway._reader_get,
                      stale=gateway._reader_is_stale, switchable=gateway._kins_is_switchable,
                      capable=gateway._twp_capable, jogs=dict(gateway._active_jogs),
@@ -414,8 +421,7 @@ class TestToolChangeConfirmHandler(_Handlers):
         self.addCleanup(restore)
 
     def _confirm(self, *, stale, pending, request=5, tool=7):
-        gateway._reader_is_stale = lambda: stale
-        gateway._reader_get = {"tool_change": pending, "tool_prep_number": tool}.get
+        publish_reader(self, gateway, {"tool_change": pending, "tool_prep_number": tool}, stale=stale)
         sent = []
         msg = {"cmd": "confirm_tool_change"}
         if request is not None:
@@ -706,8 +712,7 @@ class TestToolChangeDelivery(_Handlers):
         def restore():
             rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
         self.addCleanup(restore)
-        gateway._reader_is_stale=lambda:False
-        gateway._reader_get={'tool_change':True,'tool_prep_number':7}.get
+        publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
         self.bridge=HalBridge(set_phase=lambda _:None,on_reader_connect=lambda:None,hello=lambda:{},
                               watchdog_path='/tmp/r206-unused-watchdog',reader_path='/tmp/r206-unused-reader')
         # Socket already connected and accepted; no IO in reply-draining.
@@ -883,8 +888,7 @@ class TestPartialToolConfirmation(_Handlers):
         def restore():
             rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
         self.addCleanup(restore)
-        gateway._reader_is_stale=lambda:False
-        gateway._reader_get={'tool_change':True,'tool_prep_number':7}.get
+        publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
         self.bridge=HalBridge(set_phase=lambda _:None,on_reader_connect=lambda:None,hello=lambda:{},
             watchdog_path='/tmp/r207-never-connected',reader_path='/tmp/r207-never-connected-reader')
         self.bridge._wd_poll_reply=lambda:None

@@ -25,8 +25,10 @@ On the route (the real client loop, a TestClient):
 import asyncio
 import collections
 import contextlib
+import inspect
 import json
 import pathlib
+import re
 import shutil
 import statistics
 import tempfile
@@ -1054,9 +1056,15 @@ class TheHalWrite(unittest.TestCase):
 
     def test_every_command_write_goes_through_it(self):
         src = open(gateway.__file__).read()
-        for key in ('{"compensation_enable": enable}', '{"compensation_method": method}',
+        # switching the compensation OFF: a plain write; switching it ON, the
+        # method and the M6 confirmation: an ADMITTED write (admission stage 1),
+        # whose thread half sends through _hal_write too
+        self.assertIn('run_in_executor(None, _hal_write, {"compensation_enable": False})', src)
+        for key in ('{"compensation_enable": True}', '{"compensation_method": method}',
                     '{"tool_changed": True}'):
-            self.assertIn(f"run_in_executor(None, _hal_write, {key})", src)
+            self.assertRegex(src, r"_admitted_hal_write\(\s*" + re.escape(key))
+        self.assertIn("return _hal_write(payload)", inspect.getsource(gateway._admitted_hal_call))
+        self.assertNotIn("_hal_send", inspect.getsource(gateway._admitted_hal_call))
 
 
 class AnActiveMachine(_Route):

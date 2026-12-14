@@ -41,6 +41,9 @@ class _StartCoord(_Base):
         st = self.conn.stat
         st.gcodes = GCODES
         st.enabled, st.paused = True, False
+        # the controller the snapshot describes: the step's own read (admission
+        # stage 1) judges E-Stop, power and homing on this poll
+        st.estop, st.homed, st.joints = 0, (1, 1, 1), 3
         b = gateway._bulk
         saved = (gateway._status_runtime.program, b.last_file, b.published_program, b.preview_version,
                  b.published_source, b.published_toolsetter, dict(gateway._asks.open), gateway._run_basis,

@@ -1,0 +1,716 @@
+"""Admission package stage 1 (Codex R682–R686, plan v3–v3.3 in
+docs/reviews/maschinentag.review.md): a write's deciding fields on a CURRENT
+read inside its write thread — never only on the published snapshot.
+
+Every test scripts the snapshot the dispatcher judges on (`_shared_status`)
+apart from what the controller reads NOW (the fake STAT, the reader's live
+view), and asserts what reaches the fake controller or HAL, in order — not
+only the reply. The reader is scripted at the bridge (reader_fixture): the
+admission view (`reader_current`) and the display's history can disagree
+the way the bridge's do.
+
+    .venv/bin/python3 -m unittest test_admission_fields
+"""
+import asyncio
+import contextvars
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import fake_linuxcnc
+linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import gateway  # noqa: E402
+import status_runtime  # noqa: E402
+import coord_fixture  # noqa: E402
+from link_fixture import connect_fake, current, use  # noqa: E402
+from reader_fixture import ReaderStandIn  # noqa: E402
+from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
+
+
+class _Base(unittest.TestCase):
+    """XYZAC, homed, idle, on, MANUAL, standing; a fresh reader with the
+    compensation off; the published snapshot the same unless a test says
+    otherwise."""
+
+    def setUp(self):
+        connect_fake(self)
+        st = current().stat
+        st.axis_mask = 0b101111
+        st.interp_state, st.paused = linuxcnc.INTERP_IDLE, False
+        st.estop, st.enabled = False, True
+        st.joints, st.homed = 5, (1,) * 5 + (0,) * 4
+        st.joint = tuple({"homing": 0} for _ in range(9))
+        st.inpos, st.current_vel = True, 0.0
+        st.task_mode = linuxcnc.MODE_MANUAL
+        st.g5x_index = 1
+        st.actual_position = (0.0,) * 9
+        self._limits = gateway._machine_limits
+        gateway._machine_limits = None
+        self.addCleanup(lambda: setattr(gateway, "_machine_limits", self._limits))
+        self.cmd = _RecordingCmd()
+        use(self, cmd=self.cmd)
+        for name in ("_kins_is_switchable", "_twp_capable", "_identity_first", "_kins_mode_cmd_cache",
+                     "_skip_flag_unknown", "_tool_change_confirmed", "_run_basis"):
+            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+        prov = dict(gateway._prov_cache)
+        gateway._prov_cache.clear()
+        self.addCleanup(lambda: (gateway._prov_cache.clear(), gateway._prov_cache.update(prov)))
+        gateway._skip_flag_unknown = False
+        self.reader = ReaderStandIn(self, gateway, {"z_eoffset_enable": False})
+        coord_fixture.interim(self)
+
+    # --- helpers -------------------------------------------------------------
+    def _send(self, msg, **state):
+        gateway._shared_status = _payload(**state)
+        return _run(gateway.handle_command(msg, True))
+
+    def _mdi_lines(self):
+        return [a[0] for n, a, _k in self.cmd.calls if n == "mdi"]
+
+    def _names(self):
+        return [n for n, _a, _k in self.cmd.calls]
+
+    def _hal_calls(self):
+        calls = []
+
+        def fake(req):
+            calls.append(dict(req))
+            return True
+        p = mock.patch.object(gateway, "_hal_write", fake)
+        p.start()
+        self.addCleanup(p.stop)
+        return calls
+
+    def _change_at_read(self, n, change):
+        """Run `change` when _controller_read is called for the n-th time
+        (1 = the handler's check before the queue): the controller changes
+        between the build and the write."""
+        real = gateway._controller_read
+        count = [0]
+
+        def read(armed):
+            count[0] += 1
+            if count[0] == n:
+                change()
+            return real(armed)
+        p = mock.patch.object(gateway, "_controller_read", read)
+        p.start()
+        self.addCleanup(p.stop)
+        return count
+
+    def _switchable(self, *, twp, identity_first=False, cmds=None):
+        gateway._kins_is_switchable = lambda: True
+        gateway._twp_capable = lambda: twp
+        gateway._identity_first = lambda: identity_first
+        if cmds is not None:
+            gateway._kins_mode_cmd_cache = dict(cmds)
+
+
+# ---------------------------------------------------------------------------
+# 1. The reader for admissions is bound to the live connection (MT682-04)
+# ---------------------------------------------------------------------------
+class TestReaderBinding(_Base):
+
+    def test_a_fresh_snapshot_of_the_live_connection(self):
+        self.reader.snapshot(kins_type=0)
+        self.assertEqual(gateway._reader_fresh_snapshot(), {"kins_type": 0})
+        self.assertEqual(gateway._reader_fresh_get("kins_type"), 0)
+
+    def test_older_than_a_period_but_inside_the_bound_counts(self):
+        self.reader.snapshot(age=1.0, kins_type=0)   # a stuttering source, connected (R683)
+        self.assertEqual(gateway._reader_fresh_get("kins_type"), 0)
+
+    def test_past_the_bound_is_unknown(self):
+        self.reader.snapshot(age=gateway._hal_bridge.stale_sec + 0.5, kins_type=0)
+        self.assertIsNone(gateway._reader_fresh_snapshot())
+
+    def test_a_loss_leaves_nothing_now_while_the_history_is_young(self):
+        self.reader.snapshot(kins_type=0)
+        self.reader.lose()
+        self.assertFalse(gateway._reader_is_stale(), "the display's history is still young")
+        self.assertIsNone(gateway._reader_fresh_snapshot())
+        self.assertIsNone(gateway._reader_fresh_get("kins_type"))
+
+    def test_a_new_registration_before_its_first_snapshot_is_unknown(self):
+        self.reader.snapshot(kins_type=1)
+        self.reader.reconnect()
+        self.assertIsNone(gateway._reader_fresh_get("kins_type"),
+                          "the old connection's value is no answer for the new one (Codex test_generation)")
+
+    def test_home_per_axis_closes_at_a_loss(self):
+        self.reader.snapshot(home_seq_0=0, home_seq_1=1, home_seq_2=2, home_seq_3=3, home_seq_4=4)
+        self.assertEqual(gateway._home_sequences(), [0, 1, 2, 3, 4])
+        self.reader.lose()
+        self.assertEqual(gateway._home_sequences(), [None] * 5, "Home per axis closes at the loss (R684 note)")
+
+    def test_eoffset_pin_and_freshness_from_one_read(self):
+        # MT684-03: on XY a missing snapshot and a fresh empty one differ
+        current().stat.axis_mask = 0b11
+        self.reader.snapshot()
+        gateway.require_no_eoffset()               # fresh, no Z pin on XY: off
+        self.reader.reconnect()
+        with self.assertRaisesRegex(PermissionError, "unknown"):
+            gateway.require_no_eoffset()           # no snapshot: unknown
+        # on XYZ a fresh snapshot without the pin stays unknown
+        current().stat.axis_mask = 0b111
+        self.reader.snapshot()
+        with self.assertRaisesRegex(PermissionError, "unknown"):
+            gateway.require_no_eoffset()
+
+
+class TestPolicyReaderFieldsParity(unittest.TestCase):
+    """The current read builds its reader fields by the payload's rule: the
+    status build and policy_reader_fields give the same values."""
+
+    def test_the_payload_and_the_current_read_agree(self):
+        from test_status_runtime import TestPollStatus, _runtime
+        snap = {"emc_enable_in": True, "kins_type": 2.0, "twp_defined": 1, "twp_active": 0,
+                "twp_pose_a": 10.0, "twp_pose_b": 0.0, "twp_pose_c": -5.0,
+                "z_eoffset_enable": True, "tool_change": False}
+        p = _runtime(stat=TestPollStatus()._stat(), snapshot=snap).poll_status()
+        fields = status_runtime.policy_reader_fields(snap)
+        for name, value in fields.items():
+            if name == "reader_fresh":
+                self.assertTrue(p.reader_fresh)
+                continue
+            self.assertEqual(getattr(p, name), value, name)
+
+    def test_no_snapshot_is_every_field_unknown(self):
+        fields = status_runtime.policy_reader_fields(None)
+        self.assertFalse(fields.pop("reader_fresh"))
+        self.assertTrue(all(v is None for v in fields.values()), fields)
+
+
+# ---------------------------------------------------------------------------
+# 2. The controller read: one STAT poll + one bound reader snapshot
+# ---------------------------------------------------------------------------
+class TestControllerRead(_Base):
+
+    def test_the_fixture_kinematics_and_tilt_are_read_now(self):
+        self._switchable(twp=False)
+        self.reader.snapshot(kins_type=1, z_eoffset_enable=False)   # trt: raw 1 identity
+        current().stat.g5x_index = 3
+        current().stat.actual_position = (0.0, 0.0, 0.0, 12.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        gateway._shared_status = _payload(g5x_index=1, kins_type=0, rotary_at_zero=True)
+        r = gateway._controller_read(True)
+        self.assertEqual(r.state.g5x_index, 3)
+        self.assertEqual(r.state.kins_type, 1)
+        self.assertFalse(r.state.rotary_at_zero)
+
+    def test_a_stale_reader_closes_only_what_needs_it(self):
+        self.reader.lose()
+        gateway._shared_status = _payload()
+        r = gateway._controller_read(True)
+        self.assertIsNone(r.hal)
+        self.assertIsNone(gateway._gate_on("jog", r, True), "a jog needs no reader field")
+        self.assertIsNone(gateway._gate_on("modeManual", r, True))
+        self.assertIsNotNone(gateway._gate_on("probe", r, True), "the eoffset is unknown")
+
+    def test_no_status_is_no_read(self):
+        gateway._shared_status = None
+        r = gateway._controller_read(True)
+        self.assertIsNone(r.state)
+        self.assertEqual(gateway._gate_on("ready", r, True), gateway._STATUS_NOT_READ)
+
+    def test_a_failed_poll_is_no_read(self):
+        gateway._shared_status = _payload()
+        with mock.patch.object(current().stat, "poll", side_effect=RuntimeError("nml")):
+            r = gateway._controller_read(True)
+        self.assertIsNone(r.state)
+
+    def test_estop_from_the_snapshots_safety_chain_still_counts(self):
+        gateway._shared_status = _payload(emc_enable_in=False)   # the HAL chain is the snapshot's
+        r = gateway._controller_read(True)
+        self.assertTrue(r.state.is_estop)
+
+
+# ---------------------------------------------------------------------------
+# 3. → Zero (E): the plan from the current read (R647 MT647-01, MT682-04)
+# ---------------------------------------------------------------------------
+class TestGoToZero(_Base):
+
+    def setUp(self):
+        super().setUp()
+        self._switchable(twp=True)
+        gateway._prov_cache[1] = {"kins": 0.0, "a": 10.0, "x": 0.0, "y": 0.0, "z": 0.0}
+        gateway._prov_cache[2] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
+        current().stat.task_mode = linuxcnc.MODE_MDI
+
+    def _zero(self, **state):
+        state.setdefault("kins_type", 0)
+        state.setdefault("twp_active", False)
+        state.setdefault("g5x_index", 1)
+        state.setdefault("task_mode", linuxcnc.MODE_MDI)
+        return self._send({"cmd": "go_to_zero"}, **state)
+
+    def test_repro_the_published_fixture_no_longer_picks_the_stamp(self):
+        current().stat.g5x_index = 2
+        r = self._zero()
+        self.assertEqual(self._mdi_lines(), ["O<go_to_zero> CALL [20.0000]"], r)
+
+    def test_an_unread_fixture_is_refused_not_planned_at_zero_degrees(self):
+        current().stat.g5x_index = None
+        r = self._zero()
+        self.assertEqual(r, {"ok": False, "error": gateway._FIXTURE_NOT_READ})
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_a_fixture_changed_between_the_check_and_the_write(self):
+        self._change_at_read(2, lambda: setattr(current().stat, "g5x_index", 2))
+        r = self._zero()
+        self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_the_switch_is_admitted_on_the_same_plan(self):
+        current().stat.task_mode = linuxcnc.MODE_MANUAL
+        self._change_at_read(2, lambda: setattr(current().stat, "g5x_index", 2))
+        r = self._zero(task_mode=linuxcnc.MODE_MANUAL)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._names(), [], "neither the switch nor the call")
+
+    def test_a_frame_switched_since_the_snapshot(self):
+        self.reader.snapshot(kins_type=1, z_eoffset_enable=False)   # TCP now
+        r = self._zero()
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_unchanged_it_writes_as_before(self):
+        r = self._zero()
+        self.assertEqual(r, {"ok": True, "lines": ["O<go_to_zero> CALL [10.0000]"]})
+
+
+# ---------------------------------------------------------------------------
+# 4. set_kins_mode (E): Plane on the current read, its orient stamps the basis
+# ---------------------------------------------------------------------------
+class TestKinsMode(_Base):
+    ALIGNED = dict(twp_defined=True, twp_pose_a=0.0, twp_pose_b=0.0, twp_pose_c=0.0)
+
+    def setUp(self):
+        super().setUp()
+        from test_command_dispatch import TestGoToZeroAndJogStopDispatch as T
+        self._switchable(twp=True, cmds=T._shipped_cmds("twp"))
+        current().stat.task_mode = linuxcnc.MODE_MDI
+
+    def _plane(self):
+        return self._send({"cmd": "set_kins_mode", "mode": 2}, kins_type=0, g5x_index=1,
+                          rotary_abc=[0.0, 0.0, 0.0], task_mode=linuxcnc.MODE_MDI, **self.ALIGNED)
+
+    def test_repro_a_plane_cleared_since_the_snapshot(self):
+        self.reader.snapshot(kins_type=0, twp_defined=False, z_eoffset_enable=False)
+        r = self._plane()
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_a_new_orient_between_the_check_and_the_write(self):
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False, **self.ALIGNED)
+
+        def reorient():
+            self.reader.snapshot(kins_type=0, z_eoffset_enable=False,
+                                 **{**self.ALIGNED, "twp_pose_c": 0.0001})
+        self._change_at_read(2, reorient)
+        r = self._plane()
+        self.assertEqual(r["error"], gateway._PLANE_BASIS_CHANGED)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_the_head_moved_off_the_plane_before_the_write(self):
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False, **self.ALIGNED)
+        self._change_at_read(2, lambda: setattr(current().stat, "actual_position",
+                                                (0.0, 0.0, 0.0, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0)))
+        r = self._plane()
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_machine_frame_needs_no_reader_field(self):
+        self.reader.lose()
+        with mock.patch.object(gateway, "_settle_kins_type", return_value=None):
+            r = self._send({"cmd": "set_kins_mode", "mode": 0}, kins_type=0, g5x_index=1,
+                           task_mode=linuxcnc.MODE_MDI)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self._mdi_lines()), 1)
+
+
+# ---------------------------------------------------------------------------
+# 5. The compensation's HAL writes, admitted in their thread (R647 MT647-02)
+# ---------------------------------------------------------------------------
+class TestCompensation(_Base):
+
+    def test_repro_tilted_since_the_snapshot(self):
+        calls = self._hal_calls()
+        current().stat.actual_position = (0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        r = self._send({"cmd": "set_compensation", "enable": True}, rotary_at_zero=True)
+        self.assertEqual(calls, [], r)
+        self.assertEqual(r["error"], gateway._COMP_TILT_REFUSAL)
+
+    def test_switched_off_since_the_snapshot(self):
+        calls = self._hal_calls()
+        current().stat.enabled = False
+        r = self._send({"cmd": "set_compensation", "enable": True})
+        self.assertEqual(calls, [], r)
+        self.assertFalse(r["ok"])
+
+    def test_off_stays_unchecked(self):
+        calls = self._hal_calls()
+        current().stat.actual_position = (0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        current().stat.enabled = False
+        r = self._send({"cmd": "set_compensation", "enable": False})
+        self.assertEqual(calls, [{"compensation_enable": False}], r)
+        self.assertTrue(r["ok"])
+
+    def test_on_unchanged_is_delivered(self):
+        calls = self._hal_calls()
+        r = self._send({"cmd": "set_compensation", "enable": True})
+        self.assertEqual(calls, [{"compensation_enable": True}], r)
+        self.assertEqual(r, {"ok": True})
+
+    def test_repro_method_change_with_the_compensation_on_now(self):
+        calls = self._hal_calls()
+        self.reader.snapshot(z_eoffset_enable=True)
+        r = self._send({"cmd": "set_compensation_method", "method": 1}, eoffset_enabled=False)
+        self.assertEqual(calls, [], r)
+
+    def test_a_link_changed_before_the_write(self):
+        calls = self._hal_calls()
+        with mock.patch.object(gateway, "_link_is_current", return_value=False):
+            r = self._send({"cmd": "set_compensation_method", "method": 1})
+        self.assertEqual(calls, [])
+        self.assertEqual(r["error"], gateway.LINK_CHANGED)
+
+    def test_an_abort_asked_before_the_thread_sends_nothing(self):
+        calls = self._hal_calls()
+        sign = threading.Event()
+        sign.set()
+        ctx = contextvars.copy_context()
+        ctx.run(gateway._cmd_abort_sign.set, sign)
+        gateway._shared_status = _payload()
+
+        async def go():
+            gateway._cmd_lock = None
+            return await asyncio.create_task(
+                gateway.handle_command({"cmd": "set_compensation_method", "method": 1}, True), context=ctx)
+        r = asyncio.run(go())
+        self.assertEqual(calls, [])
+        self.assertEqual(r["error"], gateway._ABORTED_BEFORE_WRITE)
+
+
+# ---------------------------------------------------------------------------
+# 6. The tool-change confirmation (MT683-02, MT684-02, R685 note)
+# ---------------------------------------------------------------------------
+class TestConfirmToolChange(_Base):
+
+    def setUp(self):
+        super().setUp()
+        rt = gateway._status_runtime
+        for name in ("tool_change_seq", "tool_change_tool"):
+            self.addCleanup(setattr, rt, name, getattr(rt, name))
+        rt.tool_change_seq, rt.tool_change_tool = 41, 7
+        gateway._tool_change_confirmed = None
+        self.reader.snapshot(tool_change=True, tool_prep_number=7, z_eoffset_enable=False)
+        gateway._shared_status = _payload(tool_change_requested=True)
+
+    def _confirm(self):
+        return _run(gateway.handle_command({"cmd": "confirm_tool_change", "request": 41}, True))
+
+    def test_delivered_and_booked(self):
+        calls = self._hal_calls()
+        self.assertEqual(self._confirm(), {"ok": True})
+        self.assertEqual(calls, [{"tool_changed": True}])
+        self.assertEqual(gateway._tool_change_confirmed, 41)
+
+    def test_withdrawn_between_the_check_and_the_thread(self):
+        calls = self._hal_calls()
+        real = gateway._tool_change_request_refusal
+        n = [0]
+
+        def refusal(request, snap):
+            n[0] += 1
+            if n[0] == 2:   # the thread's check: the request withdrawn meanwhile
+                self.reader.snapshot(tool_change=False, tool_prep_number=7, z_eoffset_enable=False)
+                snap = gateway._reader_fresh_snapshot()
+            return real(request, snap)
+        with mock.patch.object(gateway, "_tool_change_request_refusal", refusal):
+            r = self._confirm()
+        self.assertEqual(calls, [], r)
+        self.assertIsNone(gateway._tool_change_confirmed)
+        self.assertEqual(r["error"], "No tool change pending")
+
+    def test_replaced_by_the_next_tool_in_the_thread(self):
+        calls = self._hal_calls()
+        real = gateway._tool_change_request_refusal
+        n = [0]
+
+        def refusal(request, snap):
+            n[0] += 1
+            if n[0] == 2:
+                self.reader.snapshot(tool_change=True, tool_prep_number=8, z_eoffset_enable=False)
+                snap = gateway._reader_fresh_snapshot()
+            return real(request, snap)
+        with mock.patch.object(gateway, "_tool_change_request_refusal", refusal):
+            r = self._confirm()
+        self.assertEqual(calls, [], r)
+        self.assertIsNone(gateway._tool_change_confirmed)
+
+    def _preempt_case(self, *, hold_in):
+        """The confirmation as a client's in-flight command; `hold_in`:
+        'write' holds inside the HAL message, 'admit' inside the thread's
+        check. An abort from another client preempts while it is held."""
+        sent = []
+        entered, release = threading.Event(), threading.Event()
+
+        def hal(req):
+            if hold_in == "write":
+                entered.set()
+                release.wait(5)
+            sent.append(dict(req))
+            return True
+        real = gateway._tool_change_request_refusal
+        n = [0]
+
+        def refusal(request, snap):
+            n[0] += 1
+            if hold_in == "admit" and n[0] == 2:
+                entered.set()
+                release.wait(5)
+            return real(request, snap)
+        clients = dict(gateway._clients)
+        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
+
+        async def go():
+            gateway._cmd_lock = None
+            sign = threading.Event()
+            ctx = contextvars.copy_context()
+            ctx.run(gateway._cmd_abort_sign.set, sign)
+            task = asyncio.create_task(
+                gateway.handle_command({"cmd": "confirm_tool_change", "request": 41}, True), context=ctx)
+            client = SimpleNamespace(cmd_inflight_task=task, cmd_inflight="confirm_tool_change",
+                                     cmd_inflight_since_mono=time.monotonic(), cmd_preempted_by=None,
+                                     cmd_abort_sign=sign)
+            gateway._clients.clear()
+            gateway._clients[99] = client
+            while not entered.is_set():
+                await asyncio.sleep(0.005)
+            gateway._preempt_inflight("abort", 1)
+            release.set()   # the held work goes on at once (Codex R685 note)
+            try:
+                await task
+                return "finished"
+            except asyncio.CancelledError:
+                return "cancelled"
+        with mock.patch.object(gateway, "_hal_write", hal), \
+                mock.patch.object(gateway, "_tool_change_request_refusal", refusal):
+            outcome = asyncio.run(go())
+        return outcome, sent
+
+    def test_preempted_after_the_send_is_booked_before_the_cancel(self):
+        outcome, sent = self._preempt_case(hold_in="write")
+        self.assertEqual(outcome, "cancelled")
+        self.assertEqual(sent, [{"tool_changed": True}], "exactly one message")
+        self.assertEqual(gateway._tool_change_confirmed, 41, "booked although preempted (MT684-02)")
+        r = self._confirm()
+        self.assertEqual(r["error"], "Tool change already confirmed")
+
+    def test_preempted_before_the_write_began_sends_nothing(self):
+        outcome, sent = self._preempt_case(hold_in="admit")
+        self.assertEqual(outcome, "cancelled")
+        self.assertEqual(sent, [], "a write not begun at the abort stays unwritten (R685)")
+        self.assertIsNone(gateway._tool_change_confirmed)
+
+
+# ---------------------------------------------------------------------------
+# 7. Step and Resume (MT683-03, MT684-01, MT685-01, MT686-01)
+# ---------------------------------------------------------------------------
+class TestStepAndResume(_Base):
+
+    def setUp(self):
+        super().setUp()
+        st = current().stat
+        st.task_mode = linuxcnc.MODE_AUTO
+        st.interp_state, st.paused = linuxcnc.INTERP_PAUSED, True
+
+    def _auto_steps(self):
+        return [a for n, a, _k in self.cmd.calls if n == "auto" and a and a[0] == linuxcnc.AUTO_STEP]
+
+    def _paused_state(self):
+        return dict(task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_PAUSED, paused=True)
+
+    def test_a_step_in_a_pause_without_a_record_still_steps(self):
+        # R686: AUTO + INTERP_PAUSED, the gateway recorded no start
+        gateway._run_basis = None
+        r = self._send({"cmd": "auto_step"}, **self._paused_state())
+        self.assertEqual(r, {"ok": True})
+        self.assertEqual(len(self._auto_steps()), 1)
+        self.assertIsNone(gateway._run_basis, "no record made for a continuation")
+
+    def test_a_step_in_a_pause_keeps_the_running_record(self):
+        rb = {"run_id": 7, "state": "sent", "start_line": 2}
+        gateway._run_basis = rb
+        self._send({"cmd": "auto_step"}, **self._paused_state())
+        self.assertIs(gateway._run_basis, rb)
+        self.assertEqual((rb["run_id"], rb["state"], rb["start_line"]), (7, "sent", 2))
+
+    def test_idle_with_the_pause_flag_is_a_continuation(self):
+        # INTERP_IDLE + the pause flag: both predicates true; the branch is the
+        # pause (interp_terms), and the record stays (R685 second case)
+        st = current().stat
+        st.interp_state, st.paused = linuxcnc.INTERP_IDLE, True
+        rb = {"run_id": 7, "state": "sent", "start_line": 2}
+        gateway._run_basis = rb
+        r = self._send({"cmd": "auto_step"}, task_mode=linuxcnc.MODE_AUTO,
+                       interp_state=linuxcnc.INTERP_IDLE, paused=True)
+        self.assertEqual(r, {"ok": True})
+        self.assertIs(gateway._run_basis, rb)
+        self.assertEqual(len(self._auto_steps()), 1)
+
+    def test_interp_paused_without_the_flag_is_a_pause(self):
+        # ONE pause definition (MT683-03): INTERP_PAUSED counts while the flag lags
+        st = current().stat
+        st.interp_state, st.paused = linuxcnc.INTERP_PAUSED, False
+        rb = {"run_id": 9, "state": "sent", "start_line": 0}
+        gateway._run_basis = rb
+        r = self._send({"cmd": "auto_step"}, task_mode=linuxcnc.MODE_AUTO,
+                       interp_state=linuxcnc.INTERP_PAUSED, paused=False)
+        self.assertEqual(r, {"ok": True})
+        self.assertEqual(len(self._auto_steps()), 1)
+        self.assertIs(gateway._run_basis, rb)
+
+    def test_power_lost_between_the_branch_and_the_write(self):
+        # MT684-01 test_pause: the pause still holds, only `enabled` drops
+        self._change_at_read(1, lambda: setattr(current().stat, "enabled", False))
+        r = self._send({"cmd": "auto_step"}, **self._paused_state())
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._auto_steps(), [])
+
+    def test_resume_on_the_current_read(self):
+        self._change_at_read(1, lambda: setattr(current().stat, "paused", False) or
+                             setattr(current().stat, "interp_state", linuxcnc.INTERP_IDLE))
+        r = self._send({"cmd": "cycle_resume"}, **self._paused_state())
+        self.assertFalse(r["ok"], r)
+        self.assertNotIn("auto", self._names())
+
+    def test_resume_unchanged_is_sent(self):
+        r = self._send({"cmd": "cycle_resume"}, **self._paused_state())
+        self.assertEqual(r, {"ok": True})
+        self.assertEqual([a[0] for n, a, _k in self.cmd.calls if n == "auto"], [linuxcnc.AUTO_RESUME])
+
+
+class TestRunRecordIntent(_Base):
+    """_begin_run_basis decides by the branch the Step chose (R685 / R686)."""
+
+    def test_continue_leaves_the_record_and_returns_none(self):
+        rb = {"run_id": 3, "state": "sent", "start_line": 5}
+        gateway._run_basis = rb
+        current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, True
+        out = asyncio.run(gateway._begin_run_basis(0, step=True, intent="continue"))
+        self.assertIsNone(out)
+        self.assertIs(gateway._run_basis, rb)
+
+    def test_continue_without_a_record_stays_without_one(self):
+        gateway._run_basis = None
+        out = asyncio.run(gateway._begin_run_basis(0, step=True, intent="continue"))
+        self.assertIsNone(out)
+        self.assertIsNone(gateway._run_basis)
+
+    def test_start_on_a_pause_is_refused_before_auto(self):
+        current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_PAUSED, True
+        with self.assertRaisesRegex(gateway._WriteRefused, "press again"):
+            asyncio.run(gateway._begin_run_basis(0, step=True, intent="start"))
+
+    def test_start_on_idle_with_the_pause_flag_is_refused(self):
+        current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, True
+        with self.assertRaises(gateway._WriteRefused):
+            asyncio.run(gateway._begin_run_basis(0, step=True, intent="start"))
+
+    def test_without_an_intent_the_old_rule(self):
+        # a program start (no branch): INTERP_IDLE makes a record as before
+        current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, True
+        gateway._run_basis = None
+        out = asyncio.run(gateway._begin_run_basis(0, step=False))
+        self.assertIsNotNone(out)
+        self.assertIs(gateway._run_basis, out)
+
+
+# ---------------------------------------------------------------------------
+# 8. The status build's soft-limit callback takes THIS poll's kinematics
+# ---------------------------------------------------------------------------
+class TestSoftLimitKins(_Base):
+
+    def test_the_given_policy_decides_not_the_snapshot(self):
+        self._switchable(twp=True)
+        gateway._shared_status = _payload(kins_type=0)       # the previous poll: identity
+        now = gateway._policy_state_from_payload(_payload(kins_type=1), True, kins_switchable=True,
+                                                 twp_capable=True)
+        self.assertEqual(gateway._sl_kins_class(now), 1)
+        self.assertEqual(gateway._sl_kins_class(), 0, "without a policy: the snapshot, as before")
+
+    def test_the_status_build_hands_its_policy_over(self):
+        from test_status_runtime import TestPollStatus
+        seen = []
+        rt = status_runtime.StatusRuntime(
+            get_stat=lambda: TestPollStatus()._stat(), get_err=lambda: None, reader_get=lambda _k: None,
+            get_tool_tbl_path=lambda: None, load_tool_library=lambda: {}, get_fb_scale=lambda: 60,
+            get_soft_limit=lambda p: (seen.append(p), ([], None))[1])
+        rt.poll_status()
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(hasattr(seen[0], "kins_type"), "the policy the build made")
+
+
+# ---------------------------------------------------------------------------
+# 9. Feature jobs: their class on a current read too
+# ---------------------------------------------------------------------------
+class TestFeatureJobGate(_Base):
+
+    def test_a_tool_measure_with_the_compensation_on_now(self):
+        self.reader.snapshot(z_eoffset_enable=True)
+        with mock.patch.object(gateway, "_feature_refusal", return_value=None):
+            r = self._send({"cmd": "tool_measure", "tool": 1}, task_mode=linuxcnc.MODE_MDI)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._mdi_lines(), [])
+
+
+# ---------------------------------------------------------------------------
+# 10. No new refusal on the operator's machine: 3 axes, no switchable kins
+# ---------------------------------------------------------------------------
+class TestNoNewRefusalOnThreeAxes(_Base):
+
+    def setUp(self):
+        super().setUp()
+        st = current().stat
+        st.axis_mask = 0b111
+        st.joints, st.homed = 3, (1, 1, 1) + (0,) * 6
+        gateway._kins_is_switchable = lambda: False
+        gateway._twp_capable = lambda: False
+
+    def test_go_to_zero(self):
+        current().stat.task_mode = linuxcnc.MODE_MDI
+        r = self._send({"cmd": "go_to_zero"}, task_mode=linuxcnc.MODE_MDI)
+        self.assertEqual(r, {"ok": True, "lines": ["O<go_to_zero> CALL [0.0000]"]})
+
+    def test_compensation_on_off_and_method(self):
+        calls = self._hal_calls()
+        for msg in ({"cmd": "set_compensation", "enable": True},
+                    {"cmd": "set_compensation", "enable": False},
+                    {"cmd": "set_compensation_method", "method": 1}):
+            self.assertEqual(self._send(msg), {"ok": True}, msg)
+        self.assertEqual(len(calls), 3)
+
+    def test_resume(self):
+        st = current().stat
+        st.task_mode, st.interp_state, st.paused = linuxcnc.MODE_AUTO, linuxcnc.INTERP_PAUSED, True
+        r = self._send({"cmd": "cycle_resume"}, task_mode=linuxcnc.MODE_AUTO,
+                       interp_state=linuxcnc.INTERP_PAUSED, paused=True)
+        self.assertEqual(r, {"ok": True})
+
+    def test_a_stale_reader_closes_what_bg12_closes(self):
+        self.reader.lose()
+        calls = self._hal_calls()
+        r = self._send({"cmd": "set_compensation_method", "method": 1}, reader_fresh=False)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(calls, [])
+        current().stat.task_mode = linuxcnc.MODE_MDI
+        r = self._send({"cmd": "go_to_zero"}, task_mode=linuxcnc.MODE_MDI)
+        self.assertTrue(r["ok"], "→ Zero on a 3-axis machine reads no reader field")
+
+
+if __name__ == "__main__":
+    unittest.main()

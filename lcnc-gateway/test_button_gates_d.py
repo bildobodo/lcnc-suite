@@ -506,7 +506,7 @@ def _identity_home_axes(case):
     every joint its own home sequence — the shipped 3-axis profile."""
     rows = [{"letter": L, "joint": j, "reason": None} for j, L in enumerate("XYZ")]
     for patch in (unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": rows, "reason": None}),
-                  unittest.mock.patch.object(gateway, "_home_sequences", lambda: [1, 1, 0])):
+                  unittest.mock.patch.object(gateway, "_home_sequences", lambda hal=None: [1, 1, 0])):
         patch.start()
         case.addCleanup(patch.stop)
 

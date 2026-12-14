@@ -23,6 +23,7 @@ import fusion_import  # noqa: E402
 import bulk_pipeline  # noqa: E402
 from gateway_util import kins_mode_commands, read_load_record  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
+from tool_io_fixture import publish_reader  # noqa: E402
 
 
 def _run(coro):
@@ -97,6 +98,19 @@ class _RecordingCmd:
             if n == name:
                 return a
         return None
+
+
+class _RemapCmd(_RecordingCmd):
+    """_RecordingCmd whose MDI line has the machine's remap effect on the
+    scripted reader (TestGoToZeroAndJogStopDispatch._remap_effect)."""
+    def __init__(self, case):
+        super().__init__()
+        self._case = case
+
+    def mdi(self, line, *args, **kwargs):
+        self.calls.append(("mdi", (line, *args), kwargs))
+        self._case._remap_effect(line)
+        return 0
 
 
 def _ts_section(case, **over):
@@ -252,6 +266,9 @@ class TestHandlerExecution(unittest.TestCase):
         # task mode stays UNREAD as before — set_mode then sends every switch
         # and cannot verify it, which the tests below count on.
         controller_reads(current().stat, task_mode=None)
+        # ...and the reader too: fresh, the compensation off (the current read
+        # takes its reader fields from the live connection, admission stage 1)
+        publish_reader(self, gateway, {"z_eoffset_enable": False})
         # Payload bounds are cached per session (get_machine_limits); a test
         # that widens axis_mask must not meet an earlier test's XYZ counts
         # (the jog tests failed whenever another test of this class ran first).
@@ -1609,7 +1626,7 @@ class TestHandlerExecution(unittest.TestCase):
         # per AXIS since package 3a (F-HOME.S2b): the gateway names the joint
         rows = [{"letter": L, "joint": j, "reason": None} for j, L in enumerate("XYZ")]
         with unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": rows, "reason": None}), \
-                unittest.mock.patch.object(gateway, "_home_sequences", lambda: [1, 1, 0]):
+                unittest.mock.patch.object(gateway, "_home_sequences", lambda hal=None: [1, 1, 0]):
             r = self._send({"cmd": "home", "axis": 2})
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.cmd.args_of("home"), (2,))
@@ -2187,7 +2204,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self._limits = gateway._machine_limits
         gateway._machine_limits = None
         self.addCleanup(lambda: setattr(gateway, "_machine_limits", self._limits))
-        self.cmd = _RecordingCmd()
+        self.cmd = _RemapCmd(self)
         use(self, cmd=self.cmd)
         self._switchable = gateway._kins_is_switchable
         self._capable = gateway._twp_capable
@@ -2223,9 +2240,10 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         distinct from the published status payload (R-02). A FRESH one that
         carries the eoffset pin like the real reader: unknown refuses
         (button gates BG-12)."""
+        self._explicit = dict(pins)
         pins.setdefault("z_eoffset_enable", False)
-        gateway._reader_get = pins.get
-        gateway._reader_is_stale = lambda: False
+        self._held = dict(pins)
+        publish_reader(self, gateway, self._held)   # the live connection's too (admission stage 1)
 
     # The two shipped switchkins configurations, read from the remap subs
     # THEMSELVES rather than restated here (R-01): the point of the finding is
@@ -2264,7 +2282,43 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
 
     def _send(self, msg, **state):
         gateway._shared_status = _payload(**state)
+        self._mirror(state)
         return _run(gateway.handle_command(msg, True))
+
+    _MIRRORED_PINS = ("kins_type", "twp_active", "twp_defined", "twp_pose_a", "twp_pose_b", "twp_pose_c")
+
+    def _mirror(self, state):
+        """The controller reads NOW what the snapshot says (admission package
+        stage 1 judges the deciding fields on a current read): the reader
+        pins the snapshot carries — a pin the test scripted itself
+        (`_reader`) wins — and STAT's fixture and rotaries. A snapshot and a
+        controller that DISAGREE are test_admission_fields'."""
+        pins = {k: state[k] for k in self._MIRRORED_PINS if k in state}
+        if "eoffset_enabled" in state:
+            pins["z_eoffset_enable"] = state["eoffset_enabled"]
+        self._held.clear()
+        self._held.update({"z_eoffset_enable": False, **pins, **self._explicit})
+        # STAT: a field the test set itself stays (a controller that moved
+        # past the snapshot is the point of some tests here); one this
+        # mirror set follows the next snapshot
+        st = current().stat
+        mirrored = self.__dict__.setdefault("_stat_mirrored", set())
+        pos = None
+        if "rotary_abc" in state:
+            a, b, c = state["rotary_abc"]
+            pos = (0.0, 0.0, 0.0, a, b, c, 0.0, 0.0, 0.0)
+        for field, value in (("g5x_index", state.get("g5x_index")), ("actual_position", pos)):
+            if value is not None and (field in mirrored or not hasattr(st, field)):
+                setattr(st, field, value)
+                mirrored.add(field)
+
+    def _remap_effect(self, line):
+        """What the machine's own remap does after an M-code that selects a
+        switchkins type: the reader's pin follows (the handler reads it back,
+        _settle_kins_type) — unless the test scripted the pin itself."""
+        raw = {v: k for k, v in (gateway._kins_mode_cmd_cache or {}).items()}.get(line)
+        if raw is not None and "kins_type" not in self._explicit:
+            self._held["kins_type"] = raw
 
     def _mdi_lines(self):
         return [a[0] for n, a, _k in self.cmd.calls if n == "mdi"]

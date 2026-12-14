@@ -480,6 +480,30 @@ def eoffset_state(value, reader_fresh: bool, axis_mask) -> Optional[bool]:
     return None if has_z else False
 
 
+def policy_reader_fields(hal) -> Dict[str, Any]:
+    """The payload's reader-derived POLICY inputs from ONE reader snapshot, in
+    the payload's names and conversions (admission package stage 1, Codex
+    R682): the gateway's current controller read builds a payload-shaped
+    object from them and runs policy_state_from_payload on it, so the
+    snapshot and the current read follow one rule (the payload build sets the
+    same fields from reader_get — test_admission_fields holds the two equal).
+    `hal` None: no fresh snapshot of the live connection — every field
+    unknown, reader_fresh False. A field the snapshot lacks is None. Pure."""
+    def get(name):
+        return None if hal is None else hal.get(name)
+    twpd, twpa = get("twp_defined"), get("twp_active")
+    return dict(
+        reader_fresh=hal is not None,
+        emc_enable_in=get("emc_enable_in"),
+        kins_type=get("kins_type"),
+        twp_defined=None if twpd is None else bool(twpd),
+        twp_active=None if twpa is None else bool(twpa),
+        twp_pose_a=get("twp_pose_a"), twp_pose_b=get("twp_pose_b"), twp_pose_c=get("twp_pose_c"),
+        eoffset_enabled=get("z_eoffset_enable"),
+        tool_change_requested=get("tool_change"),
+    )
+
+
 def interp_terms(interp, paused) -> Dict[str, bool]:
     """The interpreter's policy terms from STAT.interp_state / STAT.paused —
     one rule for the snapshot and the gateway's current read (Codex R216).
@@ -715,7 +739,7 @@ class StatusRuntime:
         get_joint_jog_before_homing: Callable[[], bool] = lambda: False,
         get_reader_fresh: Callable[[], bool] = lambda: False,
         get_home_axes: Callable[[], Optional[List[Dict[str, Any]]]] = lambda: None,
-        get_soft_limit: Callable[[], Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]] = lambda: ([], None),
+        get_soft_limit: Callable[[Any], Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]] = lambda _p: ([], None),
         get_prov_a: Callable[[], Optional[List[Optional[float]]]] = lambda: None,
         get_instance: Callable[[], Optional[tuple]] = lambda: None,
         load_record_path: Optional[str] = None,
@@ -1545,8 +1569,10 @@ class StatusRuntime:
         payload.permission_reasons = permission_reasons(_pstate)
         payload.home_axes = self._get_home_axes()
         # SL: the states from THIS poll; on an identity machine the old
-        # joints_beyond_limit is derived from them (one decision, G1)
-        payload.limit_state, _jbl = self._get_soft_limit()
+        # joints_beyond_limit is derived from them (one decision, G1). The
+        # kinematics are THIS poll's policy, never the published snapshot's
+        # (admission package stage 1, MT648-04)
+        payload.limit_state, _jbl = self._get_soft_limit(_pstate)
         if _jbl is not None:
             payload.joints_beyond_limit = _jbl
         return payload

@@ -29,7 +29,13 @@ def publish_reader(testcase: Any, gateway: Any, fields: Any, stale: bool = False
     change it), arrived now — or past the stale window. In the product's own
     bridge, read by the product's own accessors: a decision on several pins
     takes ONE snapshot (_reader_fresh_snapshot), which a fake of the single
-    reads would hide. Restored after the test."""
+    reads would hide. Restored after the test.
+
+    The snapshot is the LIVE connection's too (admission package stage 1,
+    Codex R682 MT682-04): an admission reads the bridge's `reader_current`,
+    which here serves whatever `_reader_state` holds at the call (a test may
+    publish the next snapshot mid-read). A loss — history kept, nothing now —
+    is reader_fixture.ReaderStandIn's."""
     bridge = gateway._hal_bridge
     arrived = time.monotonic() + (-3600.0 if stale else 3600.0)    # (a test may take its time)
     for owner, name, value in ((bridge, "_reader_state", (fields, arrived)),
@@ -37,6 +43,9 @@ def publish_reader(testcase: Any, gateway: Any, fields: Any, stale: bool = False
                                (gateway, "_reader_is_stale", bridge.reader_is_stale)):
         testcase.addCleanup(setattr, owner, name, getattr(owner, name))
         setattr(owner, name, value)
+    if "reader_current" not in vars(bridge):
+        testcase.addCleanup(vars(bridge).pop, "reader_current", None)
+        bridge.reader_current = lambda: bridge._reader_state
 
 
 def at_rest(stat: Any) -> None:

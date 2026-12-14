@@ -212,6 +212,9 @@ class TestEachSwitch(_Store, unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         current().stat.program_units = 2
+        # the canonical position the snapshot's rotary_at_zero describes: a job's
+        # own gate (admission stage 1) judges the tilt on the controller's poll
+        current().stat.actual_position = (0.0,) * 9
         # the probe routine is the bundled one and reads no #3032 (_routine_facts'
         # own tests: test_cal_gateway)
         p = unittest.mock.patch.object(gateway, "_routine_facts", lambda name: (frozenset(), False))

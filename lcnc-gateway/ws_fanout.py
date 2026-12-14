@@ -205,6 +205,11 @@ class ClientState:
     # the worker can reply "Preempted by <cmd>" instead of nothing.
     cmd_inflight_task: Optional["asyncio.Task"] = None
     cmd_preempted_by: Optional[str] = None
+    # That command's abort sign (admission package stage 1, Codex R684
+    # MT684-02 / R685): set by the preemption and the disconnect BEFORE the
+    # task's cancel, so a write thread that has not begun sees it and writes
+    # nothing (a threading.Event; the worker makes one per command).
+    cmd_abort_sign: Optional[Any] = None
     # The command this connection's worker runs (the message itself): the
     # disconnect hand-off reads WHICH arm it is (a disarm in flight finishes,
     # Codex R514), not only its name.

@@ -342,7 +342,9 @@ class TestWhatIsNotKnown(_Guard):
         def state():
             taken.append(1)
             return stale if len(taken) == 1 else fresh
-        with patch.object(gateway, "_reader_state_now", state):
+        # the live connection's "now" (admission stage 1: reader_current, never
+        # the cached history a display reads)
+        with patch.object(gateway._hal_bridge, "reader_current", state):
             self.assertEqual(gateway._write_admission_refusal(self.writer.conn_key, tool_table=True),
                              "Tool change request unknown — HAL reader stale")
         self.assertEqual(len(taken), 1, "one snapshot")

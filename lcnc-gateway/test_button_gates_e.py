@@ -20,6 +20,7 @@ from link_fixture import connect_fake, current  # noqa: E402
 from command_policy import evaluate_permissions, permission_reasons  # noqa: E402
 from gateway_util import (GANTRY_AXIS, JOINT_ORDER_UNDECLARED, NO_JOINT_FOR_AXIS,  # noqa: E402
                           NO_JOINT_MAX_VEL, joint_jog_map, parse_joint_letters, trivkins_coordinates)
+from tool_io_fixture import publish_reader  # noqa: E402
 from test_button_gates import _payload, _run  # noqa: E402
 from test_button_gates_d import _Ini, _Writer, state  # noqa: E402
 
@@ -195,11 +196,12 @@ class TestNoSwitchOntoARunningInterpreter(_Writer):
         current().stat.g5x_index = 7
         self.addCleanup(setattr, gateway, "_shared_status", gateway._shared_status)
         gateway._shared_status = _payload(inpos=True, current_vel=0.0)
-        for name, value in (("_reader_fresh_get", lambda f: 0 if f == "twp_active" else None),
-                            ("_twp_capability", lambda: True)):   # a TWP machine: the row is reserved
-            p = mock.patch.object(gateway, name, value)
-            p.start()
-            self.addCleanup(p.stop)
+        # no plane on the live connection's fresh snapshot (the heal reads
+        # the plane, the fixture and its gate from ONE read, stage 1)
+        publish_reader(self, gateway, {"twp_active": 0, "z_eoffset_enable": False})
+        p = mock.patch.object(gateway, "_twp_capability", lambda: True)   # a TWP machine: the row is reserved
+        p.start()
+        self.addCleanup(p.stop)
         self.assertEqual(gateway._reserved_heal_check(), (None, ""), "the check before the write must pass")
         traced = []
         with mock.patch.object(gateway._trace, "emit", lambda tag, **kw: traced.append((tag, kw))):

@@ -14,6 +14,7 @@ import coord_fixture  # noqa: E402
 from coord_fixture import FakeController, with_poller  # noqa: E402
 from link_fixture import FakeConnection, connect_fake, current, swap_connection  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
+from tool_io_fixture import publish_reader  # noqa: E402
 
 
 def _run(coro):
@@ -29,11 +30,7 @@ class _Base(unittest.TestCase):
         self.inst = coord_fixture.path(self, self.PATH)
         coord_fixture.delivery(self, cb.DELIVERY_ACTIVE)
         self.ctl = FakeController(self, current())
-        saved = (gateway._reader_get, gateway._reader_is_stale)
-        gateway._reader_get = {"z_eoffset": 0.0, "z_eoffset_enable": False, "eoffset_applied": False}.get
-        gateway._reader_is_stale = lambda: False
-        self.addCleanup(lambda: (setattr(gateway, "_reader_get", saved[0]),
-                                 setattr(gateway, "_reader_is_stale", saved[1])))
+        publish_reader(self, gateway, {"z_eoffset": 0.0, "z_eoffset_enable": False, "eoffset_applied": False})
         self.link = gateway.link()
 
     def read(self, rows=(1,), deliberate=False):
@@ -1382,10 +1379,8 @@ class TestEoffsetApplied(_Base):
     active`, canon's GET_EXTERNAL_OFFSET_APPLIED); unknown refuses."""
 
     def reader(self, z, applied):
-        saved = gateway._reader_get
-        gateway._reader_get = {"z_eoffset": z, "z_eoffset_enable": applied is True,
-                               "eoffset_applied": applied}.get
-        self.addCleanup(setattr, gateway, "_reader_get", saved)
+        publish_reader(self, gateway, {"z_eoffset": z, "z_eoffset_enable": applied is True,
+                                       "eoffset_applied": applied})
 
     def at(self, position_z, interp_z):
         st = self.ctl.conn.stat

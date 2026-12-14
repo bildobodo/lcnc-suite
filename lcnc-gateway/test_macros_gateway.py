@@ -21,6 +21,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
+from tool_io_fixture import publish_reader  # noqa: E402
 import macro_files  # noqa: E402
 
 FACE = """(MACRO Face top)
@@ -730,12 +731,17 @@ class RunMacro(_Folder):
         gateway._skip_flag_unknown = False
         gateway._rfl_task = gateway._rfl_flag_task = None
         self.jog = False
-        for name, val in [("_reader_is_stale", lambda: False),
-                          ("_reader_get", lambda f: self.jog if f == "jog_active" else None),
-                          ("permission_reasons", lambda s: {})]:
-            p = patch.object(gateway, name, val)
-            p.start()
-            self.addCleanup(p.stop)
+        # the reader: fresh on the live connection, its jog pin the test's
+        # `self.jog` at each read (None: unread), the compensation off
+        case = self
+
+        class Pins(dict):
+            def get(self, field, default=None):
+                return {"jog_active": case.jog, "z_eoffset_enable": False}.get(field, default)
+        publish_reader(self, gateway, Pins())
+        p = patch.object(gateway, "permission_reasons", lambda s: {})
+        p.start()
+        self.addCleanup(p.stop)
 
         async def cycles(n, timeout=1.0):
             return True
