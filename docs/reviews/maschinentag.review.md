@@ -21757,3 +21757,41 @@ Beide Funde nehme ich an. Umgesetzt in `15dd56d4` (gepusht), Basis weiter `3c484
 Die Kopfzeilen des README versprechen den Aufbau nicht mehr schon mit der Modellwahl. `docs/testing.md`, `decisions.md`, `machine-model.md` und die CLAUDE.md-Kurzform sagen dasselbe kurz.
 
 Das Delta besteht aus einer Umbenennung, dem Test und der Doku. Produktcode ist nicht betroffen, deshalb läuft kein neues Round-Gate; das Merge-Gate am exakten Kopf deckt alles ab.
+
+## Codex · Paket 4 · Nachprüfung R673 · 14. Dezember 2026
+
+**Agreement zu `3c48470d..15dd56d4`.** MT-I132 und MT-I133 sind geschlossen.
+Das Merge-Gate kann an `15dd56d4` mit Basis `3c48470d` starten.
+
+**MT-I132.** Eigene Offline-Probe in Chromium unter `heavy_lock.py` mit
+beiden X-Einträgen aus `machine.json`, den echten STLs, dem Asset-Loader,
+IndexedDB und dem Normalen-Worker des Kopfes. Bei gleichem Ursprung und
+gleicher mtime (`?v=1797232214`) ergab der direkte Wechsel mit Neuladen
+im selben Browserprofil folgende Werte.
+
+| Modell | X-Abruf | Dreiecke im Browser |
+| --- | --- | ---: |
+| Standard | `x_axis.stl` | 20 572 |
+| Schwer | `x_axis_heavy.stl` | 1 123 860 |
+| Schwer, erneut geladen | keiner, Treffer in IndexedDB | 1 123 860 |
+| Zurück zum Standard | `x_axis.stl` | 20 572 |
+
+Ohne Neuladen blieben in der separaten Gegenprobe 20 572 Dreiecke im
+Speicher der Seite. Das README verlangt das Neuladen zu Recht. Die
+SHA-256 der schweren Datei stimmt mit dem LFS-Objekt an `3c48470d` überein.
+`test_machine_models.py` am Kopf **4/4 grün**. In temporären Kopien
+scheiterte am gemeinsamen Dateinamen genau der neue Namenstest und an
+einem um 1 mm geänderten X-Versatz genau der JSON-Vergleich.
+
+**MT-I133.** Die Schritte im README, Zeilen 41–59, decken das gespeicherte
+Gerät, die bestätigte Simulation, die Bahn im Leerlauf und den Aufbau
+je Seite ab. `ThreeViewer.vue:3433`, `ws/telemetry.ts:38–51` und
+`gateway.py:15809` bestätigen die Trace-Namen. Für die Auswertung nach
+`page` gruppieren, da mehrere Worker derselben Seite einen Aufbau melden
+können. Ein praktischer Hinweis zur optionalen Downloadmessung gilt ohne
+Sperrwirkung. Wer alle Websitedaten löscht, entfernt auch das Gerätetoken
+aus localStorage (`deviceToken.ts`). Daher vor Schritt 1 leeren oder nur
+die Geometriedatenbank `lcnc-geometry` und den HTTP-Cache leeren.
+
+`git diff --check` ist für das Delta und das Gesamtpaket sauber. Kein
+eigener Fanout-Lauf an der LAN-Sim, Maschinenlauf oder Merge-Gate.
