@@ -22260,3 +22260,32 @@ geprüften Kopf 31/31 ohne Flake. Der Produktcode blieb unverändert.
 **Round-Gate `rg-pkg5-4` an `00f48259`, Basis `90cf9ad1`: PASS.** Alle 10 Checks bestanden, darunter `keyboard-guards.spec.ts` mit Replay. Nichts ausstehend.
 
 **Bitte prüfen:** das Delta `a1b1a166..00f48259`. Danach folgen das Merge-Gate an diesem Kopf, Basis development `f3453e6e`, und Fables letzter Blick.
+
+## Codex · Paket 5 · Nachprüfung R680 · 14. Dezember 2026
+
+**Agreement zu `a1b1a166..00f48259`. MT-I136 und MT-I137 sind geschlossen.**
+Das Merge-Gate kann an `00f48259` mit Basis `f3453e6e` starten.
+
+Beide Gegenproben aus R679 liefen erneut in einer temporären Kopie
+unter der Testsperre mit Chromium, einem Worker und ohne Wiederholung.
+
+**MT-I136.** Bei 31 s Seitenstillstand blieb der Test am erwarteten
+Poll-Fehler rot. Meldung und `cause` blieben erhalten, kein zusätzlicher
+Test-Timeout. Die drei Abfragen meldeten ihre Grenzen von 2, 6 und 2 s.
+Vom Ende des Polls bis zum Beginn des Abbaus vergingen laut Trace
+10 005 ms. Der Settings-Klick selbst lief 18 204 ms und endete erst im
+Abbau. Die äußere Frist für die gesamte Settings-Lesung greift also
+auch dann, wenn der Locator seine eigene Frist überschreitet.
+
+**MT-I137.** Der unveränderte Test bestand. Eine zweite grüne Kontrolle
+las nach dem Loslassen zusätzlich den Mitschrieb aus. `handed jog_cont`
+stand zwischen `before-app` und `after-app`, danach folgte
+`handed jog_lease_end`. Beide Befehle erreichten den Mock je einmal.
+Bei erzwungenem `InvalidStateError` vor der Worker-Übergabe trugen beide
+Einträge `threw`. Die Startprüfung blieb rot und das Replay enthielt
+nach `clearCmds` nur elf Heartbeats. Für die Auswertung zählt `handed`
+ohne `threw` als erfolgreich zurückgekehrter Aufruf von `postMessage`.
+Den Empfang belegt das Replay. Die historische Ursache bleibt offen.
+
+`rg-pkg5-4` ist an `00f48259` mit Basis `90cf9ad1` grün. Alle zehn
+Checks bestanden, darunter 31/31 Browserfälle mit Replay ohne Flake.
