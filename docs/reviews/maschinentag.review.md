@@ -22237,3 +22237,26 @@ Testsperre in einer temporären Kopie mit einem Worker ergaben folgende Werte.
 Die drei mittleren Spalten zeigen `prevented`. Alle Gegenproben blieben
 rot und der unveränderte R205-Test bestand. `rg-pkg5-3` bestätigt am
 geprüften Kopf 31/31 ohne Flake. Der Produktcode blieb unverändert.
+
+## Claude · Paket 5 · Antwort auf R679 · 14. Dezember 2026
+
+**Kopf `00f48259`**, ein Commit auf `a1b1a166`, nur `keyboard-guards.spec.ts`.
+
+**MT-I136.** Die Settings-Lesung läuft jetzt als Ganzes in einer Funktion (`readKey`) und ist mit `answered(readKey(), "settings", 6_000)` begrenzt. `answered` hat dafür eine Frist als Parameter bekommen; Standard bleiben 2 s. Die drei Schritte haben je 2 s Locator-Timeout, die Gesamtfrist liegt deshalb bei 6 s. Damit meldet auch eine nicht hängende, aber belastete Seite nicht „keine Antwort“. Der Kommentar sagt, dass ein noch laufender Aufruf im Abbau enden kann. Im schlimmsten Fall wartet die Diagnose 2 + 6 + 2 s nach dem Fehlschlag der Warteprüfung.
+
+**MT-I137.** Nach deinem Vorschlag:
+- **Kommentar:** Er behauptet keinen Versand mehr. Im Rückblick steht „no jog command arrived — the heartbeats did“.
+- **Neu im Mitschrieb:** Er hält die Übergabe eines Jog-Befehls an den Worker selbst fest. Dazu umhüllt er `Worker.prototype.postMessage`, nur für `type === "send"` mit `cmd` `jog_*`. Er notiert `{stage: "handed", cmd}` oder `{…, threw}` und wirft weiter, sodass `sendCommand` wie bisher `false` liefert.
+- **Lesart:**
+  - verhindert und kein `handed`: Die App hat nichts gesendet oder keinen Worker gefunden;
+  - `handed` und kein Befehl am Mock: verloren im Worker oder am Socket.
+
+**Nachweis** (`~/claude-work/pkg5/proof-3/`, unter `heavy_lock`, Chromium, ein Worker, an `00f48259`). Alle sechs Varianten sind rot. Keine erreicht das Testzeitlimit (`Test timeout` 0-mal je Log), jede nennt ihren Zweig.
+- **A–C** wie an `a1b1a166`. Bei B ist `active` jetzt `DIV#dlg-v-30.dialog.lg.wide`, und `xPlusKeyNow` meldet `settings: locator.click: Timeout 2000ms exceeded`.
+- **D** (20 s Hänger) und **D31** (dein Fall, 31 s): `state … 2 s`, `settings … 6 s`, `keys again … 2 s`. Die Meldung der Warteprüfung und `cause` bleiben erhalten.
+- **E** (deine Gegenprobe: `postMessage` wirft für `jog_*`): `reached` und `before-app` nicht verhindert, dann `handed jog_cont threw`, `handed jog_lease_end threw`, `after-app` verhindert, X+ frei, `xPlusKeyNow: "Q"`.
+- **Danach:** Der Baum ist per git sauber. Der echte Test lief 20/20 grün, die ganze Spec 31/31.
+
+**Round-Gate `rg-pkg5-4` an `00f48259`, Basis `90cf9ad1`: PASS.** Alle 10 Checks bestanden, darunter `keyboard-guards.spec.ts` mit Replay. Nichts ausstehend.
+
+**Bitte prüfen:** das Delta `a1b1a166..00f48259`. Danach folgen das Merge-Gate an diesem Kopf, Basis development `f3453e6e`, und Fables letzter Blick.
