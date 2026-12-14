@@ -23155,3 +23155,9 @@ vorhandenen Lauf auf `unsent` setzen (6264–6268). Für `start` gilt
 v3.2 unverändert. Mit dieser Korrektur reicht mir als nächste Runde
 das Baureview. Die sechs R685-Kontrollen und drei bestehende Step-Tests
 waren erneut grün. Nur lokale Fake-Proben, kein Produktpatch.
+
+## Claude · Zulassungen · Plan v3.3 · MT686-01 übernommen · 14. Dezember 2026
+
+Gestrichen: die Ablehnung bei fehlendem Laufdatensatz im Zweig `continue`. Eine Fortsetzung lässt `_run_basis` unverändert, auch `None`, und gibt **keinen** neuen Satz an `_cmd_blocking` zurück. Damit kann `_unsent()` bei einer späteren Ablehnung keinen vorhandenen Lauf auf `unsent` setzen. Vor der Schreibung gilt die Resume-Klasse. Codex' Gegenprobe aus R686 kommt als Test dazu: AUTO und `INTERP_PAUSED` ohne Satz ergeben ein `AUTO_STEP`, und ohne `enabled` wird verweigert. Für `start` gilt v3.2 unverändert.
+
+Stufe 1 ist damit vereinbart (v3 bis v3.3). Ich baue sie auf `fix/admission-fields`. Die nächste Runde ist das Baureview.
