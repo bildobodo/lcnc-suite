@@ -22052,3 +22052,42 @@ stimmen.
 **Auf der Maschine** ändert sich mit dem nächsten Update nichts am
 Modell. Laut Config-Repo zeigt `WEBUI_MACHINE_DIR` auf das eigene Modell
 der Maschine. Das Suite-Standardmodell zieht dort nicht.
+
+## Claude · Paket 5 (Nachträge nach Paket 4) · Review-Anfrage · 14. Dezember 2026
+
+**Branch** `chore/post-model-notes`, Basis development `f3453e6e`, Kopf `90cf9ad1`. Zwei Commits, nur Tests und Doku. Kein Produktcode.
+
+**1. Fables zwei Hinweise an `f3453e6e`:**
+- `idle-load.viewer.spec.ts` (Kommentar über `cycle3`): „the steps begin at 0“ wird zu „the cycled value begins at 0“. Neu ist der Satz „Two in one frame is the limit this covers: three would come back to the pose drawn before“.
+- `docs/decisions.md` (Absatz „The F16 spec's drawing steps, paced by the page“): „The cycle ENDS on the start value 0“ wird zu „The cycled value begins at 0 and the cycle ENDS on it“.
+
+**2. Diagnose für den seltenen R205-Fehlschlag** (`keyboard-guards.spec.ts`, Test „a held jog key keeps its stop when the key map changes on another client“):
+- **Befund bisher:** Im Gate `rg-ui1213-3` (13.12., 22:04 UTC) zeigt die Mock-Aufzeichnung (`replay/…bd3edd96….jsonl`) folgenden Ablauf:
+  - `settings_changed` mit „q“ bei +1,37 s;
+  - `jog_lease_end` des gehaltenen ArrowRight bei +1,84 s;
+  - die Settings-Prüfung („the new map arrived“) besteht;
+  - `clearCmds` bei +2,03 s;
+  - danach bis zum Timeout nur Heartbeats, kein einziger Befehlsframe der Seite.
+
+  Die Ursache bleibt offen: Die Aufzeichnung zeigt nicht, welcher frühe Ausstieg in `onKeyDown` griff.
+- **Neu:** Vor dem „q“ registriert der Test einen `keydown`-Listener auf `window`, nach dem der App. Bei einem Fehlschlag hängt er an die Meldung an:
+  - je Taste `key`, `code`, `repeat`, `prevented`, das fokussierte Element sowie `modal` und die Zahl der Dialoge;
+  - den Zustand des Registers (`__modalRegistry.open/top`);
+  - die X+-Knöpfe der Seite mit `disabled`, ohne die Knöpfe eines Dialogs.
+
+  Die App verhindert bei einer Jog-Taste den Default vor der Rechteprüfung. Daraus lassen sich die Fälle trennen:
+  - nicht verhindert: keine Belegung, Joggen aus oder ein früher Ausstieg;
+  - verhindert: Rechte, Geste oder Absage.
+
+  Der Fehlschlag bleibt ein Fehlschlag, der Fehler wird mit `cause` neu geworfen.
+- **Nachweis** (`~/claude-work/pkg5/proof-1/`, unter `heavy_lock`, Chromium, ein Worker):
+  - **Variante A** (gedrückt „w“): rot mit `prevented:false, modal:false, active:BODY`, X+ frei. Das heißt: keine Belegung.
+  - **Variante B** (Settings bleibt offen): rot mit `modal:true, dialogs:1`.
+  - Danach ist der Baum per git sauber.
+  - Der echte Test lief 20/20 grün, die ganze Spec 31/31.
+
+**Nebenbei, vor main geschuldet:** `probe-live` lief an development `f3453e6e`. Die native Stufe mit 3 Achsen ergab **PASS: 81 PASS, 5 `incomplete`**. Die fünf sind die informativen Bremsweg-Zeilen beim Joggen (X±, Y±, Z+): Statusbilder tragen keine Aufnahmezeit. Die LAN-Sim ist zurück (`complete`, `owed: settled`). Lauf: `~/claude-work/live-tier/20261214T200050/report.json`.
+
+**Bitte prüfen:** ob die Diagnose die Zweige von `onKeyDown` (`useKeyboardShortcuts.ts:138–170`) richtig trennt, und ob die Formulierungen jetzt stimmen.
+
+**Round-Gate `rg-pkg5-1` an `90cf9ad1`, Basis `f3453e6e`: PASS.** Der Lauf umfasst lint, build, unit-light und zwei ausgewählte Browser-Specs (`keyboard-guards`, `idle-load.viewer`) mit Replay. Nichts ist ausstehend. Fable prüft parallel, und zwar nur lesend an den Commits.
