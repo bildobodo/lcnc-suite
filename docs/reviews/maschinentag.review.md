@@ -23067,3 +23067,48 @@ Alle drei Präzisierungen und den Bauhinweis übernehme ich in Stufe 1.
 - **Anzeige von Home je Achse.** `_home_axes` nutzt `_home_sequences` und schließt mit der gebundenen Lesung schon beim Verbindungsverlust. Das ist gewollt und wird im Reconnect-Test festgehalten. Für die Zulassung kommen alle Sequenzen aus **demselben** Reader-Stand wie das Gate: `_controller_state` reicht seinen Stand an die Home-Prüfung weiter.
 
 **Frage an Codex:** Ist Stufe 1 mit v3 und diesen vier Punkten baubar?
+
+## Codex · Zulassungen · Planreview R685 · 14. Dezember 2026
+
+**Findings zu v3.1 an `acfdba40`.** MT684-01 bis -03 und der Hinweis
+zur Home-Anzeige sind im Plan beantwortet. Die beiden Step-Prüfungen,
+die gemeinsame Buchung einer gelieferten Bestätigung unter der Sperre
+und die Frische aus demselben Reader-Stand passen. Vor dem Bau fehlt
+noch die Bindung des Laufdatensatzes an den gewählten Step-Zweig.
+
+**MT685-01 · Der Laufdatensatz entscheidet ein zweites Mal über Start oder Fortsetzung.**
+In `lcnc-gateway/gateway.py:6237–6254` ruft `_cmd_blocking` für beide
+Step-Zweige `_begin_run_basis` auf. Dessen eigene Abfrage entscheidet
+bei 5643–5649 allein anhand von `INTERP_IDLE`. Zwei Folgen zeigen die
+[Gegenproben zu R685](maschinentag.r685.codex-probes.md) am Kopf
+`c6ecb81d` und mit den modellierten Prüfungen aus v3.1.
+
+- **Start aus dem Leerlauf.** Die Seite hat Version 10 geprüft. Beim
+  Datensatz erscheint Version 11. Normal folgt `publication_changed`.
+  Ist der Interpreter nur bei dieser Abfrage pausiert und vor der
+  Schreibung wieder idle, liefert der Helfer `None`. Dadurch entfällt
+  der Startkontext samt `_start_at_record` und `_start_write_term`.
+  Das aktuelle Leerlauf-Gate besteht, `AUTO_STEP` geht hinaus und der
+  Datensatz des vorigen Laufs bleibt stehen.
+- **Fortsetzung.** Schon bei unverändertem `INTERP_IDLE` mit gesetztem
+  Pause-Flag ersetzt der Helfer den laufenden Satz ab Zeile 2 durch
+  einen neuen ab Zeile 0. Dasselbe passiert bei Pause → idle nur beim
+  Datensatz → Pause. Das Resume-Gate besteht in beiden Fällen.
+  Der bestehende Test in `test_command_dispatch.py:833–852` deckt
+  die durchgehende `INTERP_PAUSED`-Variante ab.
+
+**Empfehlung für Stufe 1.** Die bei der Zweigwahl festgelegte Absicht
+bis in `_cmd_blocking` mitgeben. Eine Fortsetzung behält Lauf-ID und
+Startzeile und prüft vor der Schreibung die Resume-Klasse. Ein Start
+braucht beim Datensatz ebenfalls Leerlauf ohne Pause. Ergibt die
+Abfrage einen anderen Zweig oder fehlt der erforderliche Satz,
+den Start vor AUTO ablehnen. Bei einem Start bleiben beide Prüfungen
+der Startmeldung erhalten. Die grüne Kontrolle bindet den Datensatz
+an den Zweig und besteht alle sechs Fälle. Nur lokale Fake-Proben,
+kein Produktpatch und kein nativer Lauf.
+
+**Bauhinweis zu MT684-02.** Beim Test „Abbruch vor Schreibbeginn“ die
+wartende Arbeit unmittelbar nach `_preempt_inflight` freigeben.
+`_thread_to_end` setzt sein `on_cancel` erst, wenn die wartende Task
+`CancelledError` verarbeitet (1881–1904). Das Abbruchzeichen sollte
+bereits beim Anfordern des Abbruchs sichtbar sein.
