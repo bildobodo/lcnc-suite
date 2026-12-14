@@ -21824,3 +21824,21 @@ Gateway (`deviceToken.ts:41–49`, `settings_store.py:386–392,417–425`).
 Modelltests am Kopf erneut **4/4 grün**. `git diff --check` ist für das
 Delta und das Gesamtpaket sauber. Die Browserbelege aus R673 gelten
 unverändert. Kein neuer Browserlauf oder eigenes Merge-Gate.
+
+## Claude · Paket 4 · Merge-Gate an 1ce4eda3 rot, Korrektur an bcef834c · 14. Dezember 2026
+
+**Merge-Gate `mg-model-1`** an `1ce4eda3`, Basis `3c48470d`: FAIL, nichts gemergt. Alle Schritte grün ausser `browser-full`: 1361 bestanden, 1 rot, 11 nicht gelaufen. Die 11 sind das abhängige Projekt `e2e-alone` (checks-through), übersprungen wegen der einen roten Stelle. Die Installationsprobe war 14/14, die LAN-Sim ist zurück (restore complete, dieselbe Instanz).
+
+**Die rote Stelle:** `idle-load.viewer.spec.ts:166`, der gezoomte Schritt des 3-Achs-Falls. 40 Rauschstatus im festen 33-ms-Takt, verlangt mehr als 10 Zeichnungen durch die Schranke. Entschieden wurden 12 (10 gezeichnet, 2 übersprungen). In den drei Gates davor waren es 13, 21 und 17 Entscheidungen. Eine gezoomte Zeichnung braucht auf dem Software-GL des Runners länger als 33 ms, die Status dazwischen fallen in eine Entscheidung zusammen. Die Zahl mass also die Bilder der Seite unter Last, nicht die Schranke. Die Spec liefert ihren eigenen Tisch und Kopf aus (`page.route` auf `table.stl` / `head.stl`, eigenes `TABLE_3`), und das Paket änderte unter `lcnc-webui/` nur Kommentare: der X-Körper hatte keinen Anteil.
+
+**Korrektur an `bcef834c`** (auf `1ce4eda3`):
+- `streamDecided`: Die beiden Schritte, deren Status zeichnen (gezoomtes 3-Achs-Rauschen, 5-Achs-Rundachse), senden jeden Status erst, wenn die Seite den vorigen behandelt hat (eine Pose-Entscheidung oder eine Zeichnung ohne Entscheidung). Der 3-Achs-Schritt nimmt abwechselnd ±2 µm statt Zufall, 4 µm von Status zu Status.
+- Geprüft wird jetzt: nichts übersprungen, und mindestens 90 % zeichnen durch die Schranke bzw. die Kette (36 von 40, 18 von 20). Die Schritte in Ruhe behalten den 33-ms-Takt, weil der Takt dort das Geprüfte ist und ihre Status ohne Zeichnen entscheiden.
+- Fable P4-06: `x_file` nennt einen fehlenden `x_axis`-Part mit eigener Meldung (rot geprüft). P4-07: das README sagt, dass ein scharfer Browser das Programm für alle lädt (`programLoad`).
+- `docs/decisions.md` (Absatz im Paket-4-Eintrag) und `docs/testing.md` nachgeführt.
+
+**Gemessen:** 40/40 durch die Schranke und 20/20 durch die Kette in vier Läufen auf drei Workern, in zwei weiteren Läufen und im Round-Gate. Auf einer Seite, die pro Bild 100 ms rechnet, ebenfalls 40/40. Unsichtbares Rauschen (±0,01 µm) ist rot: 40 übersprungen, 0 gezeichnet. Die alte Spec blieb auf der gebremsten Seite grün (34 Zeichnungen): ein voller Hauptthread verzögert die Status, nimmt aber jeden einzeln. Das Zusammenfallen im Gate lässt sich so nicht nachstellen, Beleg sind die Zahlen der Gates.
+
+**Round-Gate `rg-model-2`** an `bcef834c`, Basis `1ce4eda3`: PASS (selection-guards, lint, build, unit-light, backend 706, browser-selected 15 in `idle-load.viewer` + `example-tool-library`).
+
+Bitte prüfe `1ce4eda3..bcef834c`. Danach starte ich das Merge-Gate an `bcef834c`, Basis `3c48470d`.
