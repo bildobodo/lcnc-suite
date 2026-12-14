@@ -782,6 +782,7 @@ async function keyDiagnosis(page: Page): Promise<string> {
   const state = await page.evaluate(() => {
     const w = window as any;
     const jog = [...document.querySelectorAll("button")]
+      .filter(b => !b.closest('[role="dialog"]'))
       .filter(b => (b.textContent ?? "").trim().endsWith("X+") || (b.getAttribute("aria-label") ?? "").includes("X+"))
       .map(b => ({ label: b.getAttribute("aria-label") ?? (b.textContent ?? "").trim(),
                    disabled: b.disabled || b.closest("fieldset:disabled") != null }));
