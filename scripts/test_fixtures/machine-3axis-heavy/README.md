@@ -52,11 +52,14 @@ program with a path is loaded. For each browser of the run:
 3. Reload the pages. Each page's build is a `browser.collision.model_built`
    line in `trace.ndjson`, with its time in `ms`;
    `browser.collision.model_reused` means the page's worker already held
-   the model and built nothing.
+   the model and built nothing. Group the lines by `page`: the several
+   workers of one page can each report a build.
 
-To measure the download as well, start with cold caches (clear the site
-data: the STL cache lives in the browser's IndexedDB) and confirm that the
-X body was actually fetched.
+To measure the download as well, start with cold caches and confirm that
+the X body was actually fetched. Clear only the IndexedDB database
+`lcnc-geometry` (the STL cache) and the HTTP cache. Clearing all site data
+also removes the device token from localStorage and with it the device
+saved in step 1; if you do that, do it before step 1.
 
 `lcnc-gateway/test_machine_models.py` checks that this folder still holds
 the heavy X body under its own name and that the rest matches the default.

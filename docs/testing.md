@@ -1342,7 +1342,9 @@ A fanout run that should load each browser with a heavy model starts the sim on
 there): every browser downloads its 56 MB X body. A browser builds the collision
 model from its 1.1 M triangles only with its simulation on (Settings › Devices,
 saved device) and a program with motion loaded, not started; each build is a
-`browser.collision.model_built` line in the trace (`model_reused`: none built).
+`browser.collision.model_built` line in the trace, grouped by `page` (`model_reused`:
+none built; a cold cache: clear `lcnc-geometry`, not all site data — that drops the
+device token).
 Reload every page after switching models; the heavy X body has its own file name
 so the STL cache cannot hand one model's body to the other (Codex R672). The
 shipped default has the light X body since 2026-12-14.
