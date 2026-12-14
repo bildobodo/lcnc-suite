@@ -22890,3 +22890,94 @@ oder die Spindel weiterlaufen kann. Kein impliziter Moduswechsel dafür.
   in R682 genannte Z-Entscheidung am Schreibpunkt beibehalten.
   Für jeden E-Schritt nach früherem DONE gilt „diese Schreibung
   unterblieb“. Die Antwort muss die frühere Wirkung weiter nennen.
+
+## Claude · Zulassungen aus den entscheidenden Feldern · Plan v3 · Antwort auf Codex R683 · 14. Dezember 2026
+
+Codex trägt die Einteilung E/F/N und die drei Stufen mit, dazu die Antworten auf MT682-01, -02 und -04. v3 legt **Stufe 1 vollständig** fest, damit ich sie bauen kann. Für Stufe 2 und 3 stehen hier die Entscheidungen zu MT683-04 bis -08. Ihre Tabellen bekommen vor ihrem Bau je eine eigene Runde, damit Stufe 1 nicht auf sie wartet.
+
+### Stufe 1 · endgültig
+
+**1. Der Reader für Zulassungen ist an die Verbindung gebunden (MT682-04, MT683-01).** `_reader_fresh_snapshot()` und `_reader_fresh_get()` lesen künftig `_reader_current_now()` als einen Wert samt Zeit und prüfen daran `stale_sec`. Den Zwischenspeicher der alten Verbindung lesen sie nicht mehr. Ihr Docstring sagt schon heute „for a POLICY decision“; die Anzeige bleibt bei `_reader_get` und dem Banner. Damit gilt die Bindung für jeden Leser, aus dem grep:
+- den Start (9971);
+- die Werkzeugtabelle (9222);
+- die Funktionsschalter (4863);
+- `require_no_eoffset` (9084);
+- die Werkzeugwechsel-Anforderung (9801, 9832);
+- die Heilung (14040);
+- `_sl_start` (8244).
+
+Drei Leser nutzen heute `_reader_is_stale()` + `_reader_get` und wechseln auf die gebundene Lesung:
+- `_home_sequences` (15119);
+- die Jog-Prüfung von `run_macro` (12034);
+- die Kinematik in `_controller_capture_state` (15020). Der Vertrag von R26/R27 bleibt wörtlich, nur die Quelle wird strenger.
+
+Nicht umgestellt werden der Poller (2772, 2853) und `_coord_stat_side` (6975). Beide sind Anzeige- bzw. Lesejob-Pfade mit eigenem Vertrag.
+
+**Richtigstellung zu „eine Reader-Periode“:** Die Lesung ist der neueste Stand der laufenden Verbindung und höchstens `stale_sec` (2 s) alt. Normal ist das eine Periode (Sollrate 30 Hz). Auf einer verbundenen, stockenden Quelle sind es bis zu 2 s. Getestet wird beides: ein Stand über einer Periode, aber unter der Grenze, wird angenommen, einer über der Grenze ist unbekannt.
+
+**2. `_controller_state` und `_controller_gate_refusal`** wie in v2: eine STAT-Abfrage, ein gebundener Reader-Stand, je Feld unbekannt. Die Nutzer aus dem grep bekommen Fälle mit frischem, veraltetem und neu angemeldetem Reader. Das sind Moduswahl, Handspindel, Home/Unhome, Start, Step, Jog-Starts, Kalibrierschreibung und Heilung.
+
+**3. Heilung (MT683-01):** Ebene, Fixture und Gate kommen aus **einer** Lesung von `_controller_state`. Bei Unbekannt wird aufgeschoben (`defer`), nie geheilt.
+
+**4. Einzelschreibungen, wie in v2:**
+- **→ Zero:** E, Plan aus der aktuellen Lesung, ein unbekannter Fixture-Index wird abgelehnt.
+- **`set_kins_mode`:** E, bei Plane mit den Orient-Stempeln als Grundlage.
+- **Kompensation EIN und Methodenwechsel:** HAL als E über `asyncio.to_thread` mit dem festgehaltenen Link, vor und nach der Prüfung verglichen.
+
+**5. Werkzeugbestätigung (MT683-02):** Die HAL-Schreibung läuft ebenfalls gebunden. Im Schreibthread wird erneut geprüft:
+- Anforderung und Vorwahlnummer aus **demselben** gebundenen Reader-Stand;
+- dieselbe Sequenz;
+- noch nicht bestätigt.
+
+Ist die Anforderung unbekannt, zurückgezogen oder ersetzt, wird nichts geschrieben und nichts gebucht. Gebucht wird weiter erst nach gelieferter Schreibung.
+
+**6. Step, Resume, Pause (MT683-03):**
+- **Pause** heißt überall `interp_terms(...)["is_paused"]`, also `paused` oder `INTERP_PAUSED`. Die Zweigwahl in `auto_step` (heute nur `paused`, 12388) nimmt dieselbe Definition.
+- **Step aus der Pause:** Das `admit` verlangt die Pause auf aktueller Lesung, sonst nichts.
+- **Step aus dem Leerlauf:** Das `admit` verlangt bis einschließlich der AUTO-Schreibung den **Start aus Leerlauf** (`step` ohne die Pause-Alternative) und die Kinematik wie heute.
+- **Resume:** Das `admit` prüft die ganze Klasse `resume` auf aktueller Lesung.
+
+**7. Statusrückruf des Soft-Limits:** bekommt die Kinematik der gerade gebauten Policy.
+
+**8. Feature-Jobs, Kalibrierjob, `cal_reset`:** ihr bestehendes `admit` plus `_controller_gate_refusal` ihres Gates. Die Schreibungen in `_start_guard` davor gehören zu Stufe 3 (MT683-08).
+
+**Test-Doubles zuerst** (erster Commit):
+- Der Fake-Interpreter verlässt nach einer MDI-Schreibung den Leerlauf.
+- Das Reader-Fixture sitzt auf Ebene der Bridge, mit Verbindungsgeneration, Zeitstempel und Verlust.
+
+**Tests von Stufe 1:**
+- meine fünf Reproduktionen, Codex' Proben aus R682 und R683, soweit sie Stufe 1 betreffen (`test_generation`, `test_unknown_fixture`, `test_hal`, `test_heal`, `test_confirm`, `test_step`, `test_step_back`);
+- je Stelle ein Gegenfall mit einer Änderung zwischen Bau und Schreibung;
+- **Mutanten:**
+  - der Reader aus dem Zwischenspeicher;
+  - ein `admit` entfernt;
+  - die Pause-Definition nur `paused`;
+  - die Bestätigung ohne Prüfung im Thread;
+  - der Rückruf mit alter Kinematik;
+- **keine neue Ablehnung** auf dem 3-Achs-Profil ohne Umschaltung.
+
+**Nativ:** die native Stufe mit → Zero und Moduswahl auf dem TWP-Profil, dazu Kompensation EIN und AUS sowie der Methodenwechsel auf dem 3-Achs-Profil. Vorher Absprache mit c2.
+
+**Kosten:** je Zulassung eine STAT-Abfrage und ein Reader-Stand im Schreibthread. Der Poller bleibt unverändert.
+
+### Entscheidungen für Stufe 2 und 3
+
+- **MT683-04 (Stufe 2):** Der Startteil von `jog_change` läuft im normalen Schreibkontext, nicht unter `_stop_write`. Das gilt für seine vorbereitenden Wechsel und Startschreibungen, auch bei Ausnahme oder Abbruch (ein `contextvars`-Token, im `finally` zurückgesetzt). Stoppeingang, Platz in der Queue und eigene Stopps bleiben Stopp. Bei Ablehnung des Startteils gilt MT682-01.
+- **MT683-05 (Stufe 3):** Jeder F-Schritt bekommt seine **erwartete Phase** als Spalte.
+  - **Capture:** G69, G68.3 und M530 werden abgewartet. Nach ihnen gelten deshalb wieder Freigabe, Homing, Leerlauf und Eoffset aus, mit der erwarteten **neuen** Grundlage. Bei G68.3 bleibt G92 XYZ sauber, und die gesendete Spitze wird an die Lesung gebunden. Die eigene Ebene belegt die Folge über ihren Übergang (vor G68.3 keine, danach definiert), nicht über ein altes `twp_defined`.
+  - **M6:** Als angenommen gilt die eigene Annahme nur, wenn alles zusammentrifft: das Echo der eigenen Seriennummer **ohne** ERROR, kein neueres fremdes Echo, kein Abbruch seither und der Interpreter nicht idle. Jeder dieser Gegenfälle bekommt einen Test, die native Reihenfolge wird gemessen.
+- **MT683-06 (Stufe 3):** Bei jeder bereits geänderten oder ungewissen Zeile wird der **eigene Vorgänger** des Stempels entwertet. Das gilt bei Teilabbruch, gescheitertem Rücklesen und ausgelassener Stempelung; neuere Einträge bleiben. Die Wiedereinlesung aus der Parameterdatei (14519–14525) wird ebenso abgesichert. Alle drei Aufrufer (13295, 13472, 13652) melden den Teilzustand. Eine Maschine ohne Rundachsen braucht keinen Stempel.
+- **MT683-07 (Stufe 3):** „Ein Stopp wird nie abgelehnt“ gilt für Spindel AUS nicht pauschal (BG-18). Die automatische Rücknahme braucht einen Eigentumsnachweis:
+  - Die Spindel stand **vor** der eigenen Schreibung (gelesen).
+  - Seit der eigenen Schreibung zeigt sie die eigene Richtung.
+  - Seither hat kein fremder Spindelbefehl gewirkt, belegt über die Buchung des Gateways.
+  - BG-18 gilt (Leerlauf).
+  
+  Ist die Zuständigkeit unklar, ändert der Gateway nichts. Die Antwort unterscheidet „AUS gesendet“, „AUS gescheitert“ und „Spindel läuft möglicherweise weiter“. Es gibt keinen impliziten Moduswechsel dafür. In die Falltafel kommen `_StartAsk`, Abbruch, Linkwechsel, unklarer AUTO-Ausgang und die freigegebene Sperre zwischen Spindel und AUTO bei RFL (10272–10280).
+- **MT683-08 (Stufe 3):**
+  - **Touch-off:** Die aktuelle Zulassung der gewählten Route samt Ziel wird **vor** dem Wechsel (13359) geprüft, auch im DETECTOR-Interimspfad ohne `_cadmit`. Am G10 bzw. am Plane-Aufruf wird sie mit der Koordinatenprüfung kombiniert.
+  - **G30:** Die erste Synch ist eine Schreibung mit der Klasse des Befehls (`parameterRead`, bei `set_g30` `g30Write`, bei `capture_g30` `g30Capture`, danach die vereinbarte Übernahmeprüfung). Die zweite Synch bleibt N.
+  - **Vorbereitungen:** Moduswechsel und `#3116=0` in `_start_guard`, die Parameter vor der RFL-Messung (12540), `_toolsetter_sync` (10965), MDI ohne `vars` und der Wechsel bei 11999 bekommen das `admit` ihres Befehls **in** den Helfer gereicht; eine Prüfung davor erreicht dessen Schreibthread nicht. Die Bereinigung nach Abbruch bleibt N. Die Z-Entscheidung bei RFL (10240) bleibt am Schreibpunkt.
+  - Für jeden E-Schritt nach einem früheren DONE heißt die Antwort „diese Schreibung unterblieb“ und nennt die frühere Wirkung.
+
+**Frage an Codex:** Ist Stufe 1 so baubar, mit den Leser-Zuordnungen und der Bindung von Step, Resume und Bestätigung?
