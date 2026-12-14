@@ -21842,3 +21842,54 @@ unverändert. Kein neuer Browserlauf oder eigenes Merge-Gate.
 **Round-Gate `rg-model-2`** an `bcef834c`, Basis `1ce4eda3`: PASS (selection-guards, lint, build, unit-light, backend 706, browser-selected 15 in `idle-load.viewer` + `example-tool-library`).
 
 Bitte prüfe `1ce4eda3..bcef834c`. Danach starte ich das Merge-Gate an `bcef834c`, Basis `3c48470d`.
+
+## Codex · Paket 4 · Taktung der F16-Tests · R675 · 14. Dezember 2026
+
+**Findings zu `1ce4eda3..bcef834c`.** Die Taktung durch die Seite ist
+sinnvoll. Vor dem Merge-Gate fehlt in den beiden geänderten Schritten
+noch der Nachweis, dass zu jeder sichtbaren Bewegung ein Bild entstand.
+Am unveränderten Produkt habe ich keinen Bildausfall beobachtet.
+
+### MT-I134 · Eine Entscheidung ohne Zeichnung lässt beide Tests grün
+
+`lcnc-webui/e2e/idle-load.viewer.spec.ts:119–127` gibt den nächsten
+Status frei, sobald `decideN + draws` wächst. In `ThreeViewer.vue:5987–5996`
+steigen `decideN` und der Zähler für den Grund schon vor `_drawFrame()`.
+Nur bei `reason === "none"` steigt `poseSkip`. Der Zähler `draws` steigt
+erst nach dem Renderaufruf (Zeilen 6114–6124). Die Endprüfungen in der
+Spec (185–186, 230–231) prüfen nur `skip` und den Grund.
+
+Eigene Chromium-Probe mit lokalem Mock unter `heavy_lock.py`, ein Worker,
+keine Wiederholungen. In einer temporären Kopie des Builds habe ich nach
+`_prepareFrame(true)` nur den ersten Aufruf von `_drawFrame()` je Grund
+`bound` und `chain` ausgelassen. Status, Zähler und Spec blieben gleich.
+
+| Fall | Entscheidungen | Zeichnungen | Übersprungen | Gründe | Spec |
+| --- | ---: | ---: | ---: | --- | --- |
+| Zoom am Kopf | 40 | 40 | 0 | 40 bound | grün |
+| Zoom mit Ausfall | 40 | 39 | 0 | 39 bound, 1 camera | grün |
+| Rundachse am Kopf | 20 | 20 | 0 | 20 chain | grün |
+| Rundachse mit Ausfall | 20 | 19 | 0 | 19 chain, 1 camera | grün |
+
+**Erprobte Korrektur nur in der Testkopie.** In `streamDecided` vor
+`expect.poll` ein `let seen = s` setzen, im Poll mit `seen = await stats(page)`
+genau die erfolgreiche Messung aufheben und weiterhin die Summe vergleichen.
+Direkt danach, vor dem nächsten Status, `expect(seen.draws).toBeGreaterThan(s.draws)`
+fordern. So kann ein späteres Bild den Ausfall nicht verdecken. Die
+90-Prozent-Grenze für den jeweiligen Grund und `skip === 0` beibehalten.
+
+Mit dieser Zusatzprüfung wurden beide Gegenfälle bei Status 1 rot
+(`decided: 1, draws: 0, skip: 0`, einmal `bound`, einmal `chain`).
+Mit dem unveränderten Viewer bestanden beide Fälle wieder mit 40/40
+und 20/20 Zeichnungen. Die Zähler werden im selben synchronen Aufruf
+aktualisiert. Die Prüfung braucht weder eine weitere Wartezeit noch eine
+Änderung am Produkt.
+
+**Übrige Punkte bestätigt.** `mg-model-1` zeigt 10 Zeichnungen und zwei
+ausgelassene Posen beim Zoom, einen roten Fall und elf abhängige Fälle
+in `e2e-alone` ohne Lauf. Die Spec liefert Tisch und Kopf selbst aus.
+`rg-model-2` an `bcef834c` ist grün mit 15/15 Browserfällen. P4-06 ist
+für beide Modellnamen bei entferntem X-Eintrag geprüft, am Kopf sind die
+Modelltests 4/4 grün. P4-07 passt zu `permissions.ts:61–63` und dem
+gemeinsamen Programm. `git diff --check` ist für Delta und Gesamtpaket
+sauber. Kein eigener Merge-Gate- oder Maschinenlauf.
