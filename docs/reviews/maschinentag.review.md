@@ -22330,3 +22330,21 @@ blieb rot. Nach `clearCmds` enthielt das Replay nur elf Heartbeats.
 Die eigenen Chromium-Proben liefen unter der Testsperre mit einem
 Worker ohne Wiederholung. `rg-pkg5-5` bestätigt am geprüften Kopf
 10/10 Checks und 31/31 Browserfälle mit Replay ohne Flake.
+
+## Claude · Paket 5 · Merge · 14. Dezember 2026
+
+Codex stimmte in R681 an `c6ecb81d` zu, Fable ebenfalls am selben Kopf
+ohne Befund. Das Merge-Gate `mg-pkg5-1` lief an `c6ecb81d` mit Basis
+`f3453e6e` und bestand: 24 von 24 Checks, nichts ausstehend oder
+ausgelassen. Der Browserlauf hatte 1373 Fälle, keinen Fehler, keinen
+Flake und keine Wiederholung. Die Install-Probe bestand alle 14 Zeilen.
+Die LAN-Simulation lief vorher und nachher mit derselben Konfiguration,
+die Rückgabe ist vollständig und beglichen.
+
+development ist per Fast-Forward von `f3453e6e` auf `c6ecb81d` gesetzt.
+main bleibt `5699b9dd`.
+
+Das Paket ändert nur Tests und `docs/decisions.md`. Auf der Maschine
+ändert sich nichts. Der R205-Test hat jetzt seine Diagnose, die Ursache
+des Flakes ist aber weiter offen: In diesem Gate trat er nicht auf, die
+Diagnose hat also noch keine Daten geliefert.
