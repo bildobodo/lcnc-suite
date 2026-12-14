@@ -759,16 +759,20 @@ async function endOfStart(axis: number) {
  *  gate runs only: button gates B run 1 and C run 4, twice on 2026-12-13,
  *  never alone; on 12-13 Settings showed the new map, then the page sent no
  *  frame at all). Three listeners, each a stage on the key's way:
- *  - window CAPTURE — first of all, and under any later stopPropagation:
- *    the key reached the page at all;
+ *  - window CAPTURE — after the app's own window capture listeners (none
+ *    stops the key), and under any later stopPropagation: the key reached
+ *    the page at all;
  *  - document bubble — after every element handler, before the app's window
  *    handler: prevented BEFORE the app (`onKeyDown` then returns at once);
  *  - window bubble, registered after the app's `onKeyDown` (same target and
  *    phase: registration order) — prevented AFTER the app. The app prevents
  *    a jog key's default before its permission check: not prevented = no map
  *    entry, jogging off, or an early return (a dialog or helper, an input
- *    focused); prevented = permission, axis refusal or sent. The strip's X+
- *    button's `disabled` AT the keydown separates the permission.
+ *    focused); prevented = a repeat, a key already held, the permission, an
+ *    axis refusal, or sent (`repeat` is recorded; a held key is excluded by
+ *    the codes). The strip's X+ button's `disabled` AT the keydown (the jog
+ *    gate or the pad's refusal, as last rendered) separates those two from
+ *    "sent".
  *  All clean and still no frame: sent, and lost between the page and the
  *  mock. Read only when the wait fails, so a failure names its branch. The
  *  recorder adds one round trip before the press — should the miss stop
@@ -817,6 +821,9 @@ async function keyDiagnosis(page: Page): Promise<string> {
     const w = window as any;
     return { keys: w.__keySeen ?? null, modal: w.__modalRegistry?.open?.() ?? null, top: w.__modalRegistry?.top?.() ?? null };
   }), "state");
+  // a page that stalled may answer again later: the keys, read once more
+  // after the Settings read below (Fable, 152a7506)
+  const again = () => answered(page.evaluate(() => (window as any).__keySeen ?? null), "keys again");
   // the map the page holds NOW: Settings shows the same blob the acting map
   // reads while no draft is open — a later blob without the keyboard section
   // (a full replace) would have put X+ back on its default key
@@ -829,7 +836,8 @@ async function keyDiagnosis(page: Page): Promise<string> {
   } catch (e) {
     xPlusKeyNow = `unreadable: ${(e as Error).message.split("\n")[0]}`;
   }
-  return `what the page did with the key: ${JSON.stringify({ ...state, xPlusKeyNow })}`;
+  const keysAgain = "unreadable" in (state as object) ? await again() : undefined;
+  return `what the page did with the key: ${JSON.stringify({ ...state, xPlusKeyNow, ...(keysAgain !== undefined ? { keysAgain } : {}) })}`;
 }
 
 test("a held jog key keeps its stop when the key map changes on another client (Codex R205)", async ({ page }) => {
