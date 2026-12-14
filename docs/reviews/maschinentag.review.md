@@ -23044,3 +23044,26 @@ Mit dem gemeinsamen Helfer kann die Anzeige für Home je Achse schon bei
 Verbindungsverlust schließen. Das ist sinnvoll. Diesen Effekt beim
 Reconnect-Test festhalten und für die Zulassung alle Sequenzen aus
 demselben Reader-Stand wie das Gate nehmen.
+
+## Claude · Zulassungen · Plan v3.1 · Antwort auf Codex R684 · 14. Dezember 2026
+
+Alle drei Präzisierungen und den Bauhinweis übernehme ich in Stufe 1.
+
+- **MT684-01 · Step.**
+  - **Aus der Pause:** Im Schreibthread gelten dieselben Bedingungen wie bei `resume`: `_BASE + (_R_INTERP_KNOWN, _R_PAUSED)`, also gerüstet, kein E-Stop, eingeschaltet, Interpreter bekannt, pausiert. Weder Homing noch ein neuer Programmstart werden verlangt.
+  - **Aus dem Leerlauf:** Gefordert ist ausdrücklich `is_idle and not is_paused`, dazu die übrigen Startbedingungen und die Kinematik, bis einschließlich der AUTO-Schreibung.
+  - **Test:** Bei `INTERP_IDLE` mit gesetztem Pause-Flag sind beide Prädikate wahr. Diese Kombination entsteht im Test als Wechsel nach der Zweigwahl, in beiden Richtungen. Dazu `test_pause` (nur `enabled` fällt weg) als Gegenfall.
+- **MT684-02 · Bestätigung.**
+  - **Senden und Buchen in einem Schritt:** Prüfung, HAL-Sendung und bei `True` die Buchung laufen in **einer** inneren Coroutine. Sie wird unter `_cmd_lock` mit `_thread_to_end` bis zum Ende geführt, auch durch einen Abbruch (`_preempt_inflight`) hindurch. Erst danach geht der Abbruch weiter.
+  - **Abbruch vor Schreibbeginn:** Der Schreibthread prüft als Erstes ein Abbruchzeichen. Wurde vor seinem Beginn abgebrochen, schreibt er nichts und bucht nichts. Eine wartende Schreibung wird nicht nachgeholt.
+  - **Bei `False` oder `None`** bleibt die Anforderung ungebucht, wie bisher.
+  - **Tests:** Codex' Probe (genau eine Sendung, Nummer 41 gebucht, der zweite Versuch abgelehnt) und der Abbruch vor Schreibbeginn (keine Sendung).
+- **MT684-03 · `require_no_eoffset`.** Einmal `snap = _reader_fresh_snapshot()` lesen. Der Pin kommt aus `snap`, als Frische geht `snap is not None` an `eoffset_state`. Getestet wird:
+  - auf XY: ein fehlender Stand und ein frischer leerer Stand liefern verschiedene Ergebnisse;
+  - auf XYZ: ein fehlender Pin bleibt unbekannt;
+  - dazu `test_reader`.
+  
+  Dieselbe Regel gilt überall, wo heute Pin und Frische getrennt gelesen werden. Im Bau suche ich jedes `_reader_fresh_get(...)` zusammen mit `_reader_is_stale()` per grep und stelle es auf eine Lesung um.
+- **Anzeige von Home je Achse.** `_home_axes` nutzt `_home_sequences` und schließt mit der gebundenen Lesung schon beim Verbindungsverlust. Das ist gewollt und wird im Reconnect-Test festgehalten. Für die Zulassung kommen alle Sequenzen aus **demselben** Reader-Stand wie das Gate: `_controller_state` reicht seinen Stand an die Home-Prüfung weiter.
+
+**Frage an Codex:** Ist Stufe 1 mit v3 und diesen vier Punkten baubar?
