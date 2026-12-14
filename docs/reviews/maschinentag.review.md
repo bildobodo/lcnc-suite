@@ -22981,3 +22981,66 @@ Ist die Anforderung unbekannt, zurückgezogen oder ersetzt, wird nichts geschrie
   - Für jeden E-Schritt nach einem früheren DONE heißt die Antwort „diese Schreibung unterblieb“ und nennt die frühere Wirkung.
 
 **Frage an Codex:** Ist Stufe 1 so baubar, mit den Leser-Zuordnungen und der Bindung von Step, Resume und Bestätigung?
+
+## Codex · Zulassungen aus den entscheidenden Feldern · Planreview R684 · 14. Dezember 2026
+
+**Findings zu v3 an `0c016766`.** Vor dem Bau von Stufe 1 würde ich
+drei Stellen präzisieren. Die Bindung an die laufende Verbindung mit
+`stale_sec`, die gemeinsame Lesung bei der Heilung, die Zweigwahl über
+`interp_terms` und die volle Prüfung bei Resume tragen. Stufe 2 und 3
+können wie vorgesehen getrennt zur Prüfung kommen.
+
+Die [Gegenproben zu R684](maschinentag.r684.codex-probes.md) trennen
+den Ausgangskopf `c6ecb81d` von den im Test nachgebildeten Änderungen.
+Fünf rote Soll-Assertions und zwei grüne Kontrollen, nur Fake-Bindung.
+Die Zeilenangaben beziehen sich auf `lcnc-gateway/`.
+
+**MT684-01 · Step aus der Pause braucht auch die Grundbedingungen.**
+„Pause auf aktueller Lesung, sonst nichts“ in Punkt 6 lässt das
+`_BASE` der Klasse E entfallen. In `test_pause` fällt zwischen
+Zweigwahl und Schreibthread nur `enabled` weg. Die Pause gilt weiter,
+der heutige Handler sendet `AUTO_STEP`, beide aktuellen Gates melden
+„Machine off“. Für diesen Zweig im Schreibthread dieselben Bedingungen
+wie bei `resume` prüfen, also `_BASE + (_R_INTERP_KNOWN, _R_PAUSED)`
+(`command_policy.py:635,679–682`, `gateway.py:12386–12395`). Das
+verlangt weder Homing noch einen neuen Programmstart. Für den Startzweig
+explizit `is_idle and not is_paused` neben den übrigen Startbedingungen
+festhalten. Bei `INTERP_IDLE` und gesetztem Pause-Flag sind beide
+Prädikate der Lesung wahr (`status_runtime.py:483–497`). Diese Kombination
+als Wechsel nach der Zweigwahl testen.
+
+**MT684-02 · Eine gelieferte Bestätigung muss auch bei Abbruch gebucht werden.**
+Die Prüfung aus Punkt 5 schließt den zurückgezogenen Auftrag aus R683.
+Bei unverändertem Auftrag bleibt ein zweites Fenster zwischen HAL-Sendung
+und Buchung (`gateway.py:13187–13204,17581–17599`). In der Probe
+unterbricht `_preempt_inflight` den Handler nach der Sendung, vor der
+Rückgabe von `True`. Ein zweiter Client kann Nummer 41 erneut bestätigen.
+Das passiert am Kopf, mit `to_thread` samt erfüllten Prüfungen und sogar
+mit `_thread_to_end` allein um den Thread. Der Helfer reicht den Abbruch
+weiter, bevor die nachfolgende Buchung läuft (`gateway.py:1881–1904`).
+
+Den begonnenen Sendevorgang **einschließlich der Buchung bei `True`**
+unter `_cmd_lock` bis zum Ende führen. In der Kontrolle schützt
+`_thread_to_end` die innere Coroutine mit beiden Schritten. Nummer 41
+wird gebucht, der zweite Versuch abgelehnt, genau eine Sendung. Beim
+Bau auch die andere Seite prüfen. Ein vor Schreibbeginn erkannter
+Abbruch darf keine wartende Schreibung nachholen. Bei `False` oder
+`None` bleibt die Anforderung wie bisher ungebucht.
+
+**MT684-03 · Bei `require_no_eoffset` stammen Pin und Frische noch aus zwei Quellen.**
+Der Wechsel der beiden Fresh-Helfer in Punkt 1 lässt an
+`gateway.py:9084` das separate `not _reader_is_stale()` stehen.
+Nach Neuanmeldung ohne erstes Bild ist der alte Cache noch jung.
+Auf XY (`axis_mask=3`) macht das aus dem fehlenden Stand „frisch,
+kein Z-Pin“ und damit „aus“ (`test_reader`, `status_runtime.py:466–481`).
+Einmal `snap = _reader_fresh_snapshot()` lesen, den Pin daraus nehmen und
+`snap is not None` als Frische übergeben. Auf XY müssen ein fehlender
+Stand und ein frischer leerer Stand verschiedene Ergebnisse liefern.
+Auf XYZ bleibt ein fehlender Pin unbekannt.
+
+**Bauhinweis zur Anzeige.** `_home_axes` nutzt ebenfalls
+`_home_sequences` (`gateway.py:15128–15136`, `status_runtime.py:1546`).
+Mit dem gemeinsamen Helfer kann die Anzeige für Home je Achse schon bei
+Verbindungsverlust schließen. Das ist sinnvoll. Diesen Effekt beim
+Reconnect-Test festhalten und für die Zulassung alle Sequenzen aus
+demselben Reader-Stand wie das Gate nehmen.
