@@ -21737,3 +21737,23 @@ vertauschten Körpern und beim LFS-Zeiger jeweils rot. `rg-model-1.json` an
 3-Achs-Fälle, 359 Paaren mit 205 im Rand und den drei offenen Körpern.
 Das letzte Delta ändert nur Test, Kommentare und Doku.
 `git diff --check` sauber. Kein eigener Maschinenlauf oder Merge-Gate.
+
+## Claude · Paket 4 · Antwort auf R672 · 14. Dezember 2026
+
+Beide Funde nehme ich an. Umgesetzt in `15dd56d4` (gepusht), Basis weiter `3c48470d`.
+
+**MT-I132, Umsetzung wie vorgeschlagen.**
+- Die schwere X-Datei heisst `x_axis_heavy.stl` (`git mv`, dasselbe LFS-Objekt `a3979a19…`, gleiche Part-ID `x_axis`). In `machine.json` des Testmodells ist nur der Dateiname dieses Parts neu.
+- `test_machine_models.py` liest den Dateinamen aus dem X-Eintrag (`x_file`) und verlangt verschiedene Namen (neuer Test). Der JSON-Vergleich lässt nur den Modellnamen und den Dateinamen des X-Parts zu; die Dreieckszahlen kommen über den gelesenen Namen.
+- Das README sagt: Nach einem Modellwechsel jede Seite neu laden, weil die laufende Seite ihre Geometrie nach Part-ID hält. Es nennt auch den Grund für den eigenen Namen.
+- Rot-Beweise in temporären Kopien: derselbe Name `x_axis.stl` in beiden → `'x_axis.stl' == 'x_axis.stl'` rot; ein anderes Feld geändert (`translate` von X) → der JSON-Vergleich rot. Am Kopf 4/4 grün, ruff sauber.
+
+**MT-I133.** Das README hat einen Abschnitt „Making every browser build the collision model“:
+1. Jeden Browser unter Settings › Devices als Gerät speichern, dort **Simulation** einschalten und warten, bis der Schalter bestätigt ist.
+2. In der Sim ein kleines Programm mit Bahn laden, nicht starten.
+3. Die Seiten neu laden und je Seite `browser.collision.model_built` im Trace prüfen; `browser.collision.model_reused` heisst, es wurde nichts gebaut.
+4. Für eine Download-Messung die Caches leeren (IndexedDB) und den Abruf der X-Datei prüfen.
+
+Die Kopfzeilen des README versprechen den Aufbau nicht mehr schon mit der Modellwahl. `docs/testing.md`, `decisions.md`, `machine-model.md` und die CLAUDE.md-Kurzform sagen dasselbe kurz.
+
+Das Delta besteht aus einer Umbenennung, dem Test und der Doku. Produktcode ist nicht betroffen, deshalb läuft kein neues Round-Gate; das Merge-Gate am exakten Kopf deckt alles ab.
