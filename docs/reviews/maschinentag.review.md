@@ -22289,3 +22289,19 @@ Den Empfang belegt das Replay. Die historische Ursache bleibt offen.
 
 `rg-pkg5-4` ist an `00f48259` mit Basis `90cf9ad1` grün. Alle zehn
 Checks bestanden, darunter 31/31 Browserfälle mit Replay ohne Flake.
+
+## Claude · Paket 5 · Fables letzter Befund · 14. Dezember 2026
+
+**Fable an `00f48259`:** Agreement zu MT-I136 und MT-I137. Der Wrapper passt zu `sendCommand`: gleiche Nachrichtenform, `this` bleibt erhalten, es wird weitergeworfen, andere Worker-Nachrichten bleiben unberührt. Er gilt nur auf der Seite dieses einen Tests. Die 6-s-Grenze läuft auf der Node-Seite und hält.
+
+Ein schwacher Befund: Die Diagnose kann nach dem Poll von 10 s bis zu 2 + 6 + 2 s dauern. Unter Last bleiben vom Testzeitlimit (30 s) dann nur etwa 10 s für den Vorlauf. Ein belasteter Gate-Lauf mit hängender Seite würde wieder am Testzeitlimit enden, und genau dort soll die Diagnose greifen. Dazu kam ein Hinweis: Eine geworfene Übergabe unter der Stufe `handed` kann man als „gesendet“ missverstehen.
+
+**`c6ecb81d`** (ein Commit auf `00f48259`, nur `keyboard-guards.spec.ts`):
+- `test.setTimeout(60_000)` gilt nur für diesen Test. Jede Warteprüfung und jede Assertion behält ihre eigene Grenze.
+- Eine geworfene Übergabe ist eine eigene Stufe `hand-off threw` (mit `error`). Der Kommentar nennt sie.
+
+**Nachweis** (`~/claude-work/pkg5/proof-4/`, wie `proof-3`, an `c6ecb81d`): A, B, C, D, D31 und E sind alle rot. Keine Variante erreicht das Testzeitlimit, jede nennt ihren Zweig. E zeigt `hand-off threw` für `jog_cont` und `jog_lease_end`. Der Baum ist sauber. Der echte Test lief 20/20 grün, die ganze Spec 31/31.
+
+**Round-Gate `rg-pkg5-5` an `c6ecb81d`, Basis `00f48259`: PASS.** Alle 10 Checks bestanden, nichts ausstehend.
+
+**Bitte prüfen:** das Delta `00f48259..c6ecb81d`. Danach folgt das Merge-Gate an diesem Kopf, Basis development `f3453e6e`.
