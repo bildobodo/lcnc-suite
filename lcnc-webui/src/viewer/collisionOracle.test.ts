@@ -82,7 +82,8 @@ function oracleWalk(c: Case, model: CollisionModel, stock: Set<string>,
   // A body wholly inside another: a pose the winding number finds, and a
   // short track from it (`insideTrack`).
   // The gate takes the case's recorded pose (a case without one has none
-  // to find: the 3-axis model's search costs 73 s for nothing); a hunt
+  // to find: the 3-axis model's search cost 73 s for nothing, measured on
+  // its former 1.1 M-triangle X body); a hunt
   // searches afresh.
   const found = DEEP || insideTries ? insidePose(model, c, rand, DEEP ? 4000 : insideTries) : c.inside ? insideAt(model, c, c.inside) : null;
   if (!DEEP && !insideTries && c.inside && !found) expect.fail(`${c.name}: the recorded inside pose has no body inside another any more — search again (COLLISION_HUNT=deep)`);

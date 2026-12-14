@@ -1,12 +1,13 @@
 """The shipped 3-axis default model and its heavy twin for fanout tests.
 
-Package 4 (operator 2026-12-14): the default in lcnc-gateway/machine/ carries
-the light X body (the table and its T-slot profiles as one block); the former
-mesh stays in scripts/test_fixtures/machine-3axis-heavy/ as a heavy load for
-tests with several browsers. No automated test loads the heavy body, so this
-file keeps it from rotting: each part must be a real binary STL (not a Git LFS
-pointer), the heavy X body must still be heavy, and both folders must
-describe the same machine apart from their name and the X body.
+Package 4 (decided by the operator 2026-12-11, shipped 2026-12-14): the
+default in lcnc-gateway/machine/ carries the light X body (the table and its
+T-slot profiles as one block); the former mesh stays in
+scripts/test_fixtures/machine-3axis-heavy/ as a heavy load for tests with
+several browsers. No automated test loads the heavy body, so this file keeps
+it from rotting: each part must be a real binary STL (not a Git LFS pointer),
+the heavy X body must still be the former one (1 123 860 triangles), and both
+folders must describe the same machine apart from their name and the X body.
 """
 import json
 from pathlib import Path
@@ -46,7 +47,7 @@ class MachineModelsTest(unittest.TestCase):
 
     def test_the_default_x_body_is_light_and_the_heavy_one_heavy(self):
         self.assertLess(triangles(DEFAULT / "x_axis.stl"), 50_000)
-        self.assertGreater(triangles(HEAVY / "x_axis.stl"), 1_000_000)
+        self.assertEqual(triangles(HEAVY / "x_axis.stl"), 1_123_860, "the default's former X body")
 
     def test_the_same_machine_apart_from_name_and_x_body(self):
         strip = lambda m: {k: v for k, v in m.items() if k != "name"}

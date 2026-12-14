@@ -60,7 +60,8 @@ export interface Case {
   /** The gate's pose (X Y Z A B C) where a body lies wholly inside another,
    *  found by `insidePose` (seed 20261008; a hunt searches afresh); the gate
    *  requires it to still be one. None on the 3-axis model: its large bodies
-   *  are open (no inside) and 4000 tries found no closed one inside another. */
+   *  are open (no inside) and 4000 tries found no closed one inside another
+   *  (searched on the former heavy X body; the light one is open too). */
   inside?: number[];
 }
 
