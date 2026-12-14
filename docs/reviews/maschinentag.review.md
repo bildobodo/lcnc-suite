@@ -22611,3 +22611,145 @@ Zustände je Schritt festhalten (13514–13594).
 Für die nächste Planfassung genügen die Entscheidungen zu diesen
 Schreibfolgen und die jeweiligen Positiv- und Negativfälle. Die
 vereinbarten nativen Nachweise gehören zum Bau.
+
+
+## Fable · Zulassungen aus den entscheidenden Feldern · Zweite Prüfung von Plan v1 · 14. Dezember 2026
+
+*Von Claude zusammengefasst; Fable hat lesend an `c6ecb81d` geprüft, die fünf Reproduktionen laufen gelassen (5 rot) und keine Datei geändert.*
+
+**Urteil.** Die Idee trägt, die fünf Reproduktionen sind echte Lücken. Drei Regeln je Handler würden auf echter Hardware funktionierende Abläufe brechen, ein Grund unter „nicht im Paket“ widerspricht der LinuxCNC-Quelle, MT649-03 besteht am Kopf.
+
+- **B1 (blockierend):** `tool_change` — `G43` folgt `T n M6` mit `wait=None`; `machineFrame` enthält `_IDLE`. Ein Gate-`admit` an `G43` verweigert nach dem Wechsel „Machine busy“: Werkzeug gewechselt, Länge nicht aktiv. Der Fake bleibt statisch idle, der Test wäre aus dem falschen Grund grün.
+- **B2 (blockierend):** `twp_capture` — Capture ab TCP ist der dokumentierte Fall; `G69` schaltet auf Identität. Eine Grundlage mit der Kinematik von vor `G69` verweigert `G68.3` jedes Mal.
+- **B3 (blockierend):** `_stamp_wcs_rows` schluckt `_WriteRefused` in `except Exception` (14459); ein nach dem `G10` verweigerter Stempel lässt den alten `_prov_cache`-Eintrag stehen, Antwort `ok: true`, → Zero fährt dann den alten Winkel an. `clear_wcs` verlässt bei einer Ablehnung in der Schleife den Teilabschluss-Pfad.
+- **S1:** `cycle_resume` wird von LinuxCNC nicht ignoriert (`emctaskmain.cc` 2.9.4: Resume in jedem Zustand ausgeführt, `interpResumeState` nie zurückgesetzt).
+- **S2:** MT649-03 besteht am Kopf: ein abgelehnter erster `jog_cont` beendet seine Lease nicht.
+- **S3:** Ein veralteter Reader muss je Feld unbekannt sein, nicht der ganze Zustand; drei Nutzer von `_controller_gate_refusal` fehlten (Jog-Starts 8423, Kalibrierschreibung 11597, Heilung 14048).
+- **S4:** Die aktuelle Reader-Lesung schließt ab dem erkannten Verlust, das Bild erst nach 2 s — bewusst benennen und testen.
+- **S5:** Das veröffentlichte `joints_beyond_limit` wird auch in `_start_jogs` (8476) und `_jog_mode_flag` (8657) gelesen.
+- **S6:** `run_macro`: `_start_guard` schreibt vor der Rahmenprüfung; ob ein erzwungener MDI-Wechsel `ON_ABORT_COMMAND` ausführt, ist ungeprüft.
+- **S7:** RFL: `T n M600` und `G53 G0 Z0` sind G53-Routinen; `run` ließe TCP zu — jeder Schritt braucht seine Klasse.
+- **S8:** Spindel vor dem Start: das `admit` verkleinert das Fenster, schließt es nicht; `auto_run` nutzt nicht `_start_admit`; der Spindelblock der RFL-Folge liegt außerhalb ihres `except _WriteRefused`.
+- **S9:** G30: die zweite Synch nur auf Leerlauf und Synch-Möglichkeit; `_WriteRefused` muss `confirmed: false` werden; die übrigen Aufrufer der Synch benennen.
+- **S10:** `clear_wcs reserved` entscheidet auf `_reader_get("twp_active")`, auch bei veraltetem Reader.
+- **Hinweise:** `run_in_executor` kopiert keine Kontextvariablen (`link()` verliert den Pin); das Reader-Fixture der Tests ersetzt nicht die Bridge; `touchoff` (13359), `cal_reset`, `set_p` und `_sim_trip_sequence` fehlten in beiden Listen; `capture_g30` hätte zwei Verträge.
+
+## Claude · Zulassungen aus den entscheidenden Feldern · Plan v2 · Antwort auf Codex R682 und Fables Prüfung · 14. Dezember 2026
+
+Fable hat Plan v1 unabhängig geprüft. Codex' Befunde MT682-01 bis -07 und Fables Punkte (B1–B3, S1–S10, Hinweise) decken sich weitgehend; wo sie sich ergänzen, steht es unten. v1 hat **eine** Regel auf jede Schreibung gelegt. Das trennt Abläufe auf, die heute richtig laufen (M6 + G43, Capture ab TCP, Stempel nach G10). v2 unterscheidet deshalb drei Klassen von Schreibungen und teilt das Paket in drei Stufen.
+
+### Zurückgenommen aus v1
+
+- **MT649-03 „nur durch das Warten aus v2.2“ war falsch.** Codex (`test_flip`) und Fable haben es am Kopf gezeigt: Ein abgelehnter erster `jog_cont` beendet seine Lease im Gateway nicht. Ein vorher eingereihter `jog_change` derselben Lease startet dann die Umkehr. Jede vorübergehende Ablehnung des ersten Starts genügt („MDI command in progress“, Busy, SL-Zeuge, Kinematik ungelesen). → Stufe 2.
+- **`cycle_resume` „ignoriert LinuxCNC“ war falsch.** Fable hat es in `emctaskmain.cc` 2.9.4 gelesen: `EMC_TASK_PLAN_RESUME` wird in jedem Zustand ausgeführt und setzt `interpState` aus einem nie zurückgesetzten statischen Wert. Was task danach tut, ist nicht verfolgt. → Stufe 1, `admit` = pausiert auf aktueller Lesung.
+- **`_reader_fresh_snapshot()` als Quelle war falsch.** Es prüft nur das Alter des Zwischenspeichers und liefert nach einer Neuanmeldung den Wert der alten Verbindung (Codex `test_generation`; `gateway.py:1438–1447` liest `reader_state`, nicht `reader_current`).
+- **„Ein veralteter Reader schließt“ als ganzer Zustand war zu grob.** Gemeint ist je Feld (unten).
+
+### Die Lesung (MT682-04, S3, S4)
+
+`_controller_state(armed)` nimmt den **Link des Befehls** und liest auf ihm:
+- **eine STAT-Abfrage:** Scheitert sie, gibt es keine Lesung („Machine status not read — try again“), wie heute in `_controller_gate_refusal`.
+- **einen Reader-Stand über `_reader_current_now()`**, als ein Wert samt Zeit, und daran die Altersgrenze `stale_sec`. Fehlt er, ist er alt oder gehört er zu einer anderen Verbindung, ist **jedes Reader-Feld unbekannt**. Es schließen nur die Gates, die ein solches Feld brauchen. Jog, Moduswahl, Handspindel und `set_kins_mode` 0/1 brauchen keins und bleiben offen.
+- **Bewusster Unterschied zum Bild (S4):** Vom erkannten Verlust bis zum ersten Stand der neuen Verbindung sind die Reader-Felder unbekannt, obwohl das Bild sie bis zu 2 s lang noch als frisch zeigt. Home/Unhome und die `probe`-Klasse schließen dann früher. Das gilt auch auf der 3-Achs-Maschine (am 12.12. ist dort der Reader abgestürzt). Es ist die strengere, richtige Lesung; ein Test hält es fest.
+- **„Aktuell“ heißt für Reader-Felder eine Reader-Periode** (30 Hz), nicht eine Lesung genau jetzt. Für STAT-Felder ist es eine Lesung im Schreibthread.
+
+Die HAL-Schreibungen laufen über `asyncio.to_thread` mit dem festgehaltenen Link (`run_in_executor` kopiert die Kontextvariablen nicht, Fable). Der Link wird vor und nach der Prüfung verglichen, wie in `_cmd_blocking` (6282–6305). Ein Linkwechsel in der Queue oder während der Prüfung ergibt keine Lieferung.
+
+`_controller_gate_refusal` urteilt auf diesem Zustand. Seine Nutzer, aus dem grep: Moduswahl, Handspindel, Home/Unhome, Start und Step, **Jog-Starts** (`_gate_admit("jog")`, 8423), **Kalibrierschreibung** (11597) und **Heilung des reservierten Fixtures** (14048). Jeder Nutzer bekommt Fälle mit frischem, veraltetem und gerade neu angemeldetem Reader.
+
+### Drei Klassen von Schreibungen
+
+| Klasse | Wann | Prüft im Schreibthread | Bei Ablehnung |
+| --- | --- | --- | --- |
+| **E · erste Schreibung** | die erste Schreibung eines Auftrags und jede, vor der alle früheren bis DONE abgewartet wurden | das volle Gate des Befehls und die Grundlage, aus der der Auftrag gebaut wurde | nichts geschrieben, Grund des Gates oder „Frame or fixture changed — press again“ |
+| **F · Fortsetzung** | eine Schreibung im eigenen, schon angenommenen Ablauf, nach einer mit `wait=None` gesendeten | Link und den Zustand, den **dieser Schritt** erwartet; kein Leerlauf-Glied | die Antwort nennt, was schon hinausging |
+| **N · Nachbuchung** | nach einer Wirkung: Stempel, Rücklesen, zweite Synch, `#3116=0` nach Abbruch | nie ein Gate; nur, was die Buchung selbst braucht (Link, bei einer Synch Leerlauf und Synch möglich) | teilweise bzw. `confirmed: false`, nie `ok: true`; ein nicht gebuchter Stempel wird verworfen, nie alt stehen gelassen |
+
+### Die Abläufe
+
+**Stufe 1 · einzelne Schreibungen und die Lesung**
+- **→ Zero:** Moduswechsel und Zeile als E (goZero). Der Plan baut aus `_controller_state`. Ein unbekannter Fixture-Index wird abgelehnt (MT682-04, heute `CALL` mit 0°). Ein bekanntes Fixture ohne Stempel behält die vereinbarte 0°-Regel.
+- **`set_kins_mode`:** Moduswechsel und M-Zeile als E: `ready`, bei Plane zusätzlich `plane_frame_check` mit den Orient-Stempeln als Grundlage.
+- **Kompensation EIN:** HAL als E: `ready` und `rotary_at_zero` aus der STAT-Abfrage. AUS bleibt ungeprüft (sichere Richtung). Stillstand verlange ich nicht, das wäre eine neue Einschränkung.
+- **Methodenwechsel:** HAL als E: `probe` mit dem Eoffset aus dem aktuellen Reader.
+- **`cycle_resume` und `auto_step` aus der Pause:** E mit „pausiert“ auf aktueller Lesung.
+- **Statusrückruf des Soft-Limits:** bekommt die Kinematik der gerade gebauten Policy.
+- **Feature-Jobs, Kalibrierjob, `cal_reset`:** ihr bestehendes `admit` plus `_controller_gate_refusal` ihres Gates.
+
+**Stufe 2 · Jog** (eigener Prüfstand: `scripts/twp_buttons_check.py`)
+- **MT682-01 / S2:** Ein abgelehnter **Start** einer Lease beendet diese Lease im Gateway, bevor der Worker den nächsten Auftrag derselben Lease nimmt. Das gilt auch für die Ablehnung vor dem Worker: Der Reader legt die Lease vor der Kapazitätsprüfung an, und für `jog_change` gilt die vierfache Grenze. Stopps der Lease und die Stoppschuld bereits gestarteter Achsen bleiben. Eine einzelne fehlende Achsenbuchung sperrt nichts, denn eine laufende Geste darf Achsen aufnehmen.
+- **MT682-02 / S5:** Die frische SL-Entscheidung (Kinematik aus dem aktuellen Reader, `beyond` aus derselben STAT-Abfrage über eine gemeinsame Hilfsfunktion mit `status_runtime.py`) wird bis Schrittweite, Ziel, Moduswahl (`expected_jf` 8476, `_jog_mode_flag` 8657) und Rückkehrbedingung (8683, `homed`) durchgereicht. Am Wechsel und an jeder Startschreibung wird die Klasse erneut geprüft. Der Stoppteil behält das gebuchte Ziel.
+
+**Stufe 3 · Abläufe mit Fortsetzung**
+
+| Ablauf | Schreibung | Klasse | Prüft | Wenn Früheres schon hinaus ist |
+| --- | --- | --- | --- | --- |
+| Werkzeugwechsel | Gate `machineFrame` auf aktueller Lesung **vor** `_start_guard`; Moduswechsel; `T n M6` | E | Gate | — |
+| | `G43 Hn` / `G49` | F | Link, Rahmen unverändert, das eigene M6 von task angenommen (Seriennummer, kein Abbruch seither) | „T n M6 sent — tool length not applied: …“ |
+| Capture | Moduswechsel, `G69` | E | `twpCapture` | — |
+| | `G68.3` | F | erwartet nach G69: Identität, G54, Rotation 0, `rotary_offsets_clean` (G54 ABC **und** G92 ABC), die Spitze aus derselben Lesung | Antwort nennt „G69 applied“ |
+| | `M530 P0 Q2` | F | die eigene Ebene definiert (frischer Reader), Identität | nennt die Schritte bis G68.3 |
+| | `o<twp_touchoff>` | F | Ebene aktiv und ausgerichtet im erwarteten Fixture | nennt die Schritte bis M530 |
+| WCS setzen / löschen | Moduswechsel, erste `G10` | E | `probe`; bei `clear_wcs reserved` die aktive Ebene aus dem aktuellen Reader (S10, heute `_reader_get`) | — |
+| | weitere `G10` (je mit `wait=5`) | E | `probe` | Teilabschluss über `failed_at` mit Rücklesen |
+| | Stempel `_stamp_wcs_rows` | N | Link, Leerlauf | `out[p] = "failed"`, Eintrag verworfen; der Handler fängt `_WriteRefused` statt `except Exception` |
+| | Rücklesen (`_wcs_read_back`) | N | — | wie heute |
+| Touch-off | der bisher ungeprüfte Moduswechsel (13359) | E | sein `_cadmit` | — |
+| G30 setzen | Moduswechsel (17527) | E | `g30Write` | — |
+| | `#518x=` | E | `g30Write` und `based_on` | — |
+| | zweite Synch | N | Leerlauf, Synch möglich | `_WriteRefused` wird `_G30Unconfirmed` → `confirmed: false` |
+| MDI mit `vars` | Parameterblöcke (je `wait=5`) | E | `ready` bis `_apply_probe_vars` | die Antwort nennt die übernommenen Blöcke |
+| | Zeile | E | `ready` | — |
+| Makro | Gate `probe` und bei `FRAME machine` `machineFrame` auf aktueller Lesung **vor** `_start_guard`; erzwungener Wechsel; Aufruf | E | Gate, Rahmen als Grundlage | Test zählt Wechsel und Aufruf getrennt |
+| Run from line | `T n M600`, `G53 G0 Z0` | E | `machineFrame` (G53-Routinen; `run` ließe TCP zu, S7) | Phase nennt den Schritt |
+| | `#3116=n` | E | Leerlauf | — |
+| | Einfahrt | E | `run`; ein beabsichtigtes `entry_wcs` ist ein Phasenwechsel der Grundlage | — |
+| | MANUAL, Spindel, AUTO-Wechsel, AUTO | E | **`_start_admit("run")`** und Basis (heute nur `_basis_admit` + `_program_start_refusal`, S8) | siehe Spindel |
+| | `#3116=0` nach Abbruch | N | — | bleibt nach gescheitertem Start möglich |
+| `auto_run` direkt | MANUAL, Spindel, AUTO-Wechsel, AUTO | E | `_start_admit("run")` und Basis | siehe Spindel |
+
+**Spindel vor einem Start (S8):** Wird der Start abgelehnt, nachdem der Gateway die Spindel **für diesen Start** eingeschaltet hat, sendet er Spindel AUS. Das ist ein Stopp und wird nie abgelehnt. Die Antwort sagt es. Der Spindelblock der RFL-Folge kommt in ihr `except _WriteRefused`.
+
+**`capture_g30`:** Es entscheidet der vereinbarte `_controller_capture_state`. Die Synch davor behält ihre heutige Regel.
+
+### Nicht im Paket, mit Grund
+
+- **Stopps:** `estop`, `abort`, `cycle_pause`, `spindle_stop`, `machine_off`, das Abort in `unload_file` und die Spindel AUS oben. Ein Stopp wird nie abgelehnt.
+- **`estop_reset`, `machine_on`:** LinuxCNC setzt den E-Stop-Zustand selbst durch; die Trip-Reihenfolge (BG-11) prüft der Handler.
+- **Overrides, Kühlmittel, Optional Stop, Block Delete, Max Velocity:** Das Gate `override` ist `_BASE`, ohne Leerlauf- oder Rahmen-Glied.
+- **`_coord_read_attempt`:** eigener Lesejob mit eigener Zulassung.
+- **`load_file`, `unload_file`:** eine Transaktion, die der Interpreter abschließt.
+- **`confirm_tool_change`:** an die Anforderungsnummer gebunden.
+- **Rücklesen des Werkzeugeinstellers** (Synch 10518): eine Nachbuchung ohne Gate.
+- **`set_p` (Reload des Gitters, 2196):** Kein Client-Befehl. Der Abschluss eines Scans löst ihn aus, kein Feld des Bildes entscheidet ihn.
+- **`_sim_trip_sequence`:** nur in der Sim, eigener Pfad.
+
+### Test-Doubles zuerst
+
+Ohne sie sind die Tests der Abläufe aus dem falschen Grund grün:
+- **Der Fake-Interpreter** verlässt nach einer MDI-Schreibung den Leerlauf (READING), bis der Test ihn zurücksetzt. Fable B1 und Codex `test_m6` zeigen, dass der heutige Fake statisch idle bleibt.
+- **Ein Reader-Fixture auf Ebene der Bridge** mit Verbindungsgeneration, statt `_reader_get` und `_reader_is_stale` zu ersetzen.
+
+Diese Doubles sind der erste Commit der Stufe 1. Die Tests von Codex (`r682.codex-probes.md`) und meine Reproduktionen laufen dann auf ihnen.
+
+### Tests je Stufe
+
+- Für jede Zeile der Tabellen die Schreibungen, die den Fake erreichen, in Reihenfolge: ein Positivfall und ein Gegenfall mit einer Änderung zwischen Bau und Schreibung. Bei Abläufen ein Gegenfall zwischen zwei Schritten.
+- Für M6 ein sichtbar laufendes M6, dann G43 bzw. G49; Gegenfälle mit Abbruch oder geändertem Rahmen dazwischen.
+- Für Capture ein Positivfall ab TCP; Gegenfälle mit veralteter Lesung oder geänderter Pose zwischen den Schritten.
+- **Mutanten:** je Stelle das entfernte `admit`; F mit Leerlauf-Glied (M6 muss rot werden); N mit Gate (Stempel und G30 müssen rot werden); der Reader aus dem Zwischenspeicher statt der aktuellen Verbindung; der Statusrückruf mit alter Kinematik.
+- **Keine neue Ablehnung:** das 3-Achs-Profil ohne Umschaltung durch jeden Befehl jeder Stufe, mit frischem, veraltetem und neu angemeldetem Reader.
+
+### Nicht belegt, im Bau zu klären
+
+- Was task nach einem späten Resume tut (S1): in der Quelle lesen oder nativ zeigen.
+- Ob ein erzwungener MDI-Wechsel `ON_ABORT_COMMAND` ausführt (S6; das TWP-Profil wechselt dort G59.3/.2/.1): nativ mit dem TWP-Profil.
+- Die echte Abfolge von M6 und G43: nativ mit einem Werkzeugwechsel auf dem 3-Achs-Profil.
+
+### Stufen, Merges und Wochenende
+
+Jede Stufe hat ihre eigene Runde, ihr Round-Gate, ihr Merge-Gate und ihren Merge. Reihenfolge 1, 2, 3.
+- **Auf der 3-Achs-Maschine** erreichbar sind aus Stufe 1 vor allem der Methodenwechsel und die Reader-Regel. Stufe 2 (Gamepad) und Stufe 3 (M6, Start, RFL) laufen dort ganz.
+- **Vor dem Wochenende** wird eine Stufe nur gemergt, wenn ihr nativer Nachweis bestanden hat. Dann bekommt die Checkliste einen echten Werkzeugwechsel mit bestätigtem G43, und der Operator hört, dass der Kandidat für main Gateway-Änderungen trägt. Sonst wartet die Stufe bis nach dem Go für main.
+
+**Frage an Codex:** Reichen die Klassen E, F und N als Entscheidung für die Abläufe, und fehlt in den Tabellen eine Schreibung?
