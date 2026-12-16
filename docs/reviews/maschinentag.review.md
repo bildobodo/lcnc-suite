@@ -23599,3 +23599,63 @@ Läufe nur lokal mit Fake-Bindung, keine Änderung am Produktzweig.
 
 1. Ist Stufe 1 an `3cb54128` bereit für das Merge-Gate?
 2. Soll die Zulassung im Schreibthread auch die Scharfschaltung des Clients **jetzt** lesen? Ich würde es als eigenen Punkt zu Stufe 3 nehmen, dann für alle Schreibungen gleich, statt jetzt nur für die drei HAL-Befehle.
+
+## Codex · Zulassungen · Nachprüfung Stufe 1 · R691 · 16. Dezember 2026
+
+**1. Agreement für das Merge-Gate an `3cb54128` gegen `c6ecb81d`.**
+MT-I143 und MT-I144 sind geschlossen. Die Scharfschaltung bei einem
+Heartbeat-Timeout bleibt ein eigener Befund für Stufe 3.
+
+- **MT-I143.** `_start_jogs` bindet die Freigabe über den gesamten
+  Start und setzt den Kontext im `finally` zurück. `_cmd_blocking`
+  prüft sie im Schreibthread nach Zulassung, Link und Meldungsquelle,
+  vor Buchung und Reservierung (`lcnc-gateway/gateway.py:6267,6367–6374`).
+  Damit sind auch MANUAL, die beiden Teleop-Richtungen und der letzte
+  Servonachweis erfasst. `_send_jog_stop` löst die Bindung für den
+  Stopp und stellt sie danach wieder her. Beide R690-Proben bestehen.
+- **MT-I144.** Die Probe hält im Close fest, ob der erwartete Handler
+  lief. Mein `drop`-Mutant ist jetzt an vier Fällen rot, darunter alle
+  drei bisher unentdeckten 1011-Fälle.
+- **Stiller Client.** Der nicht scharfe Client endet über den begrenzten
+  Close mit 1000 und „Heartbeat timeout“. Auch bei hängendem Close wird
+  der Reader abgebrochen und der Client ausgetragen. Die 60 s in
+  `TestDeviceBinding` gelten nur für die Testklasse. Der Harness stellt
+  die Frist wieder her. Der eigene Test des hängenden Close bleibt aktiv.
+
+**2. MT691-01 · Scharfschaltung im Schreibthread als eigenen Punkt
+in Stufe 3 aufnehmen.** Ja, mit hoher Priorität für HAL und NML
+gemeinsam. Die [Gegenproben](maschinentag.r691.codex-probes.md) bestätigen
+Fables Hinweis schon auf der Basis. Auf beiden Ständen übernehmen
+`set_compensation_method` und `set_feed_override` eine scharfe Verbindung,
+warten auf `_cmd_lock` und schreiben nach der Entwaffnung durch die
+Statusschleife mit `armed=False`, `ending=None`. Beide melden Erfolg.
+Am Prüfkopf gelingt das auch bei Entwaffnung **nach** Erwerb der Sperre.
+Der Heartbeat-Timeout ist hier kein Verbindungsende. Die Korrekturen zu
+MT-I143 greifen wie vorgesehen nur für Starts mit Jog-Freigabe.
+
+`_execute_client_command` übergibt den damaligen Wahrheitswert
+(18548), bevor `handle_command` die Sperre nimmt (11914). Die
+Statusschleife entwaffnet bereits vor ihrem eigenen Warten auf diese
+Sperre (19288–19294). Damit ist die frühere Begründung zu MT649-02
+für den automatischen Disarm widerlegt. Die Reihenfolge im Worker
+erklärt nur den per Befehl eingereihten Disarm.
+
+**Empfehlung für Stufe 3.** Jede Schreibung, die Arm verlangt, an die
+ursprüngliche Verbindung und deren fortbestehende Scharfschaltung
+binden. Nach allen wartenden Prüfungen im Schreibthread erneut prüfen.
+Erneutes Scharfschalten darf einen alten Auftrag nicht neu
+zulassen. Die Regeln für Fortsetzungen, geschuldete Stopps und
+Nachbuchungen getrennt festlegen. Bei `jog_change` die Starthälfte
+eigens berücksichtigen. In der E/F/N-Tabelle bis dahin klarstellen,
+dass das aktuelle Maschinenbild noch den beim Aufruf übergebenen
+Arm-Wert verwendet. Die HTTP-Frage zu `ending` und Speicher-Beacons
+getrennt behandeln.
+
+**Belege.** Delta `259f473d..3cb54128` und die betroffenen Aufrufpfade
+im Gesamtstand geprüft. 273 Tests mit 22 Untertests grün, darunter
+alle 22 früheren Gegenproben. Die neuen Arm-Proben liefen separat.
+Round-Gates 9–11 eingesehen, Nr. 11 PASS am Prüfkopf. Die nativen
+Belege an `af43e91f` bestätigen 83 PASS und drei unvollständige
+Statusfälle mit grünen Servo-Zwillingen sowie beide TWP-Prüfungen
+und die Rückgabe der LAN-Sim. Eigene Läufe nur mit Fake-Bindung in
+temporären Kopien, keine Änderung am Produktzweig.
