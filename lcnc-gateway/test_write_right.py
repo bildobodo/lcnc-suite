@@ -172,7 +172,7 @@ HAL_SITES = {
     ("_hal_send", "_hal_write"): (1, "the one way a command's message leaves: its callers are asked"),
     ("_hal_send", "_disconnect_grace"): (2, "sign of life"),
     ("_hal_send", "_heartbeat_loop"): (1, "sign of life"),
-    ("_hal_send", "_cmds_machine_state"): (3, "E-Stop (a stop); reset: the right before the pulse; then its follow-up"),
+    ("_hal_send", "_cmds_machine_state"): (3, "E-Stop (a stop); reset: require_armed right before the pulse; then its follow-up"),
     ("_hal_send", "lifespan"): (1, "sign of life: the end"),
     ("_hal_send", "ws_endpoint.status_loop"): (1, "the confirmation taken back: its request is gone"),
     ("_hal_send", "ws_endpoint"): (1, "sign of life: a client came"),
@@ -727,6 +727,35 @@ class TestHalOutputs(_Right):
                 self.assertTrue(self.behind_the_lock(msg, revoke=False)["ok"])
                 self.assertEqual(self.hal, sent)
 
+    def test_disarmed_during_the_admission_nothing_leaves(self):
+        """The thread's LAST question: the disarm lands after every other
+        check of the HAL write was passed."""
+        status = dict(compensation_method=1, eoffset_enabled=False)
+        for msg in ({"cmd": "set_compensation", "enable": False}, {"cmd": "set_compensation", "enable": True},
+                    {"cmd": "set_compensation_method", "method": 1}):
+            with self.subTest(**msg):
+                self.hal.clear()
+                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                real, asked = gateway._link_is_current, []
+
+                def current(lk, real=real, asked=asked):
+                    out = real(lk)
+                    if threading.current_thread() is not threading.main_thread() and not asked:
+                        asked.append(lk)
+                        # as _revoke does, from the thread: single assignments
+                        self.writer.revocation += 1
+                        self.writer.armed = False
+                    return out
+                with mock.patch.object(gateway, "_link_is_current", current), \
+                        mock.patch.object(gateway, "_controller_read", lambda _a: types.SimpleNamespace(
+                            state=types.SimpleNamespace(rotary_at_zero=True))), \
+                        mock.patch.object(gateway, "_gate_on", lambda *_a: None), \
+                        mock.patch.object(gateway, "check_command", lambda *_a, **_k: None, create=True), \
+                        mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None):
+                    r = self.act(msg, **status)
+                self.assertTrue(asked, r)
+                self.assertEqual((r, self.hal), ({"ok": False, "error": NOT_ARMED}, []))
+
     def test_a_reset_cut_after_its_pulse_says_so(self):
         with mock.patch.object(gateway, "_estop_hold", True):
             r = self.act({"cmd": "estop_reset"}, at=lambda n, _a: n == "state", in_the_thread=True)
@@ -759,6 +788,50 @@ class TestHalOutputs(_Right):
         self.assertEqual(self.sim_trip(2), ({"ok": False, "error": NOT_ARMED}, [unlink]), "nothing set: no reset")
         self.writer.armed = True
         self.assertEqual(self.sim_trip(0), ({"ok": True}, [unlink, up, down]))
+
+
+class TestWhatEachRevocationLeaves(_Right):
+    """Plan v5 §2's table: the stop owed, the resume entry, the number."""
+
+    def revoked(self, why, hb_age=0.0):
+        stops = []
+
+        async def stop(lk):
+            stops.append(lk)
+            return []
+
+        async def go():
+            self.writer.last_hb_mono = time.monotonic() - hb_age
+            gateway._revoke(self.writer, why)
+            locked = gateway._resume_holds.peek(self.writer.session_id, time.monotonic(), lambda _l: True)
+            await _settled()
+            return locked, gateway._resume_holds.peek(self.writer.session_id, time.monotonic(), lambda _l: True)
+        gateway._cmd_lock = None
+        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        self.writer.session_id = "s"
+        gateway._resume_holds.begin("s", gateway.link())        # an older one
+        with mock.patch.object(gateway, "_jog_stop_for_client", stop), mock.patch.object(gateway, "_shutting_down", False):
+            entry = asyncio.run(go())
+        return len(stops), *entry
+
+    def test_each_way(self):
+        pending, granted, none = "stop_pending", "granted", "no_match"
+        for why, age, want in (("disarm", 0.0, (1, pending, granted)), ("disarm", 5.0, (1, pending, granted)),
+                               ("disconnect", 0.5, (1, pending, granted)), ("disconnect", 2.5, (1, none, none)),
+                               ("hb_stall", 3.5, (1, none, none)), ("not_connected", 0.0, (0, none, none)),
+                               ("link_changed", 0.0, (0, none, none)), ("shutdown", 0.0, (0, none, none))):
+            with self.subTest(why=why, hb_age=age):
+                n = self.writer.revocation
+                self.assertEqual(self.revoked(why, age), want)
+                self.assertEqual((self.writer.armed, self.writer.armed_link, self.writer.revocation), (False, None, n + 1))
+
+    def test_unarmed_it_owes_nothing_and_still_takes_an_older_arm(self):
+        self.writer.armed, self.writer.armed_link = False, None
+        right = gateway._receipt_right(self.writer)
+        self.assertIsNone(gateway._arm_refusal(self.writer, right))
+        self.revoke()
+        self.assertEqual(gateway._arm_refusal(self.writer, right), arming.DISARMED_MEANWHILE)
+        self.assertIsNone(gateway._arm_refusal(self.writer, gateway._receipt_right(self.writer)), "a later one arms")
 
 
 class TestAStopGoesToItsOwnLink(_Right):
@@ -796,6 +869,42 @@ class TestAStopGoesToItsOwnLink(_Right):
         self.disarm_with(_replace_link)
         self.assertEqual((self.stops(), self.b.calls), ([], []))
         self.assertIn(0, gateway._active_jogs, "its stop did not go out: it stays booked")
+
+    def test_a_jog_of_the_new_connection_is_not_the_old_ones_to_stop(self):
+        """Another client jogs on the new Link while the old debt still waits."""
+        def then():
+            b = _replace_link()
+            gateway._active_jogs[0] = (*row[:-1], gateway.link()) if row[-1] is old else None
+            return b
+        old = gateway.link()
+        self.assertTrue(self.send_as({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
+        row = gateway._active_jogs[0]
+        self.assertIs(gateway._jog_row_link(row), old)
+        self.disarm_with(then)
+        self.assertIs(gateway._jog_row_link(gateway._active_jogs[0]), gateway.link())
+        self.assertEqual((self.stops(), self.b.calls), ([], []))
+
+    def test_a_stop_bound_to_a_connection_writes_to_no_other(self):
+        """_send_jog_stop's own check, whoever calls it: the Link named is the
+        published one AND the booking's."""
+        self.assertTrue(self.send_as({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
+        old, row = gateway.link(), gateway._active_jogs[0]
+
+        def stop(conn):
+            async def go():
+                async with gateway._get_cmd_lock():
+                    await gateway._send_jog_stop(0, conn=conn)
+            gateway._cmd_lock = None
+            with self.assertRaises(gateway._WriteRefused) as caught:
+                asyncio.run(go())
+            return str(caught.exception)
+        b = _replace_link()
+        # booked on the former one, the stop bound to the new one
+        self.assertEqual(stop(gateway.link()), gateway.JOG_STOP_LINK_CHANGED)
+        # booked on the new one, the stop bound to the former
+        gateway._active_jogs[0] = (*row[:-1], gateway.link())
+        self.assertIn(stop(old), (gateway.JOG_STOP_LINK_CHANGED, gateway.LINK_CHANGED))
+        self.assertEqual((self.stops(), b.calls, 0 in gateway._active_jogs), ([], [], True))
 
     def test_changed_between_two_axes(self):
         for ax in (0, 1):
@@ -1069,24 +1178,32 @@ class TestBesideTheQueue(_Wire):
             self.saved.append(section)
             return 3
         self.enterContext(mock.patch.object(gateway, "save_settings_section", save))
+        # … and another device's name, the same commit check
+        self.enterContext(mock.patch.object(gateway._settings_store, "rename_device",
+                                            lambda device, _name, admit: save(device, None, admit)))
 
     def test_an_arm_queued_before_it_opens_nothing(self):
-        with self.http() as http, self.page(http) as ws:
-            c = self.client()
-            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
-            self.answer(ws, "off")
-            self.slow(ws)
-            ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
-            ws.send_json({"cmd": "save_settings", "section": "machine", "data": {}, "req_id": "save"})
-            self.assertTrue(self.entered.wait(2))
-            self.let.set()
-            end = time.monotonic() + 2
-            while not c.armed and time.monotonic() < end:
-                time.sleep(0.01)
-            self.assertTrue(c.armed, "the arm ran while the save waited")
-            self.go.set()
-            save, = self.answer(ws, "save")
-            self.assertEqual((save["ok"], save["error"], self.saved), (False, NOT_ARMED, []))
+        for msg in ({"cmd": "save_settings", "section": "machine", "data": {}},
+                    {"cmd": "device_rename", "device": "another", "name": "Panel"}):
+            with self.subTest(cmd=msg["cmd"]):
+                self.entered.clear()
+                self.go.clear()
+                with self.http() as http, self.page(http) as ws:
+                    c = self.client()
+                    ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+                    self.answer(ws, "off")
+                    self.slow(ws)
+                    ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+                    ws.send_json({**msg, "req_id": "save"})
+                    self.assertTrue(self.entered.wait(2))
+                    self.let.set()
+                    end = time.monotonic() + 2
+                    while not c.armed and time.monotonic() < end:
+                        time.sleep(0.01)
+                    self.assertTrue(c.armed, "the arm ran while the save waited")
+                    self.go.set()
+                    save, = self.answer(ws, "save")
+                    self.assertEqual((save["ok"], save["error"], self.saved), (False, NOT_ARMED, []))
 
     def test_disarmed_and_armed_again_meanwhile_is_not_the_same(self):
         for disarm in (True, False):

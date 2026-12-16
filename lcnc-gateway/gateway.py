@@ -12508,9 +12508,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # servo-thread estop_latch clears within a cycle. 20ms sleep ≈ 2×
         # hal_watchdog select slice, enough for the reset edge to propagate
         # and ok-out to land before STATE_ESTOP_RESET is evaluated.
-        why = _write_refusal()   # the right, right before the pulse (stage 3a)
-        if why:
-            return {"ok": False, "error": why}
+        # (The right for it is require_armed's, asked in this same step.)
         pulsed = _hal_send({"trip_reset": True})
         if pulsed is not True:
             _trace.emit("safety.trip_reset_not_delivered", level="warn", delivered=pulsed)
