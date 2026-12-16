@@ -24496,3 +24496,144 @@ Im Alltag ändert sich nichts. Wer während der Werkzeugmessung vor „Run from 
 1. Trägt das Entwaffnen beim Empfang, auch gegenüber einem Befehl, der auf derselben Verbindung **vorher** eingereiht wurde?
 2. Ist `load_tool_table` nach dem zugelassenen Schreiben als Nachführung richtig eingeordnet? Die Alternative wäre, das Recht nur vor dem Schreiben der Datei zu prüfen und den ganzen Abschnitt als eine Wirkung zu führen. Das liefe auf dasselbe hinaus.
 3. Fehlt in der Liste unter 4 eine Nachführung, oder steht eine zu viel darin?
+
+## Codex · Zulassungen · Plan Stufe 3a v2 · R697 · 16. Dezember 2026
+
+**findings** zum Plan `db3f5baa` auf `ce04df38`. Die Widerrufszahl
+beim Empfang, die Trennung von Auftrag und Stopp, der Erhalt des
+Link-Kontexts und die neue Grenze für M6, M530 und jede einzelne
+G10-Zeile tragen. Vor dem Bau bleiben fünf Punkte.
+
+[Proben und Kontrollen](maschinentag.r697.codex-probes.md) mit
+Fake-Bindung ergaben fünf rote und sieben grüne Fälle sowie vier
+grüne Untertests. Die Belege unterscheiden heutigen Code und
+simulierte Planänderungen. Kein Gate, kein nativer Lauf.
+
+### MT697-01 · A · Der vorgezogene Widerruf braucht einen Besitzer für den Stopp
+
+**Frage 1 · Ja, auch für vorher eingereihte Befehle.** Die alte
+Zahl sperrt ein wartendes `arm:true` im Worker und eine noch
+ausstehende Schreibung bei ihrer letzten Prüfung im Schreibthread.
+Auch ein Entwaffnen bei noch unscharfer Verbindung muss ein davor
+wartendes Scharfschalten entkräften. Der Reader darf dabei weder
+auf `_cmd_lock` warten noch an der vollen FIFO scheitern.
+
+Heute verwirft das Verbindungsende ein **eingereihtes** Entwaffnen.
+Der Disconnect übernimmt den Jog-Stopp, weil `client.armed` dann
+noch wahr ist. Auch der Worker leitet die Pflicht aus `_was_armed`
+ab (`gateway.py:510–527,18776–18798,20129–20150,20250–20263,20285–20294`).
+Beides entfällt mit dem frühen Rücksetzen. In `TestClose` bleibt
+ein zulässiger Skript-Jog ohne Lease nach dem Schließen gebucht,
+ohne Stopp. Die Kontrolle sendet genau einen. Für diesen Jog
+existiert kein Ablauf-Timer (`9380–9395`).
+
+Die Pflicht beim Widerruf zusammen mit dem bisherigen Scharfzustand
+festhalten. Ein Besitzer führt sie unter der Sperre genau einmal aus,
+auch bei voller FIFO, Abort, stillem Client und Disconnect vor oder
+während der Bearbeitung. Beim Verbindungsende den Zustand für
+Stopp und eventuelle Wiederaufnahme vor dem Rücksetzen sichern.
+Die Antwort darf keinen neueren Scharfzustand überschreiben.
+Den Hinweis auf die Seite korrigieren. Auch der Inaktivitätstimer
+sendet `arm(false)` (`App.vue:1664–1679`, Vorgabe 10 Minuten in
+`defaults.ts:606`).
+
+### MT697-02 · A · Eine spätere Scharfschaltung kann alte Aufträge freigeben
+
+Nach bestätigtem Entwaffnen habe ich auf derselben Verbindung einen
+Vorschubbefehl eingereiht. Ein weiteres `hello` mit Wiederaufnahme
+überholte ihn im Reader. Der Worker schrieb anschließend
+`feedrate(0.8)`. Die Kontrolle ohne Wiederaufnahme verweigerte.
+Verbindung, Widerrufszahl und Link der geplanten Prüfung wären in
+diesem Intervall gleich geblieben (`18798,19668–19699,19852–19928`).
+
+Die Wiederaufnahme nur beim ersten Handshake einer neuen Verbindung
+zulassen. Bereits davor eingegangene Aufträge dürfen dadurch kein
+Recht erwerben. Das gilt auch für die neben der FIFO laufenden
+Einstellungen. Für `arm:true` mit sofort folgendem Befehl bleibt
+die explizite Reihenfolge in der FIFO zulässig.
+
+Zusätzlich am Schreibort den **Link der Scharfschaltung** mit
+Empfangs-Link und veröffentlichtem Link vergleichen. Sonst kann
+nach A → B ein erst auf B empfangener Auftrag noch unter der
+Scharfschaltung von A schreiben, bis die Statusschleife den
+Wechsel bemerkt (`814–844,19056–19069`). Diesen Fall zusätzlich
+zum bereits geplanten Wechsel zwischen Empfang und Anheften testen.
+
+### MT697-03 · A · Die Nachladung muss zur geschriebenen Datei gehören
+
+**Frage 2 · Ja, als einmalige Nachführung nach erfolgreichem
+Dateiersatz.** Die Zulassung am Dateischreiben und die an dessen
+Erfolg gebundene Nachladung bleiben getrennt prüfbar. Das direkte
+`tool_table_load` braucht stets den Auftrag. Die heutige
+`owner.refusal` prüft Link, Instanz und INI. Welche Bytes am Pfad
+liegen, prüft sie nicht (`4043–4068,4166–4206,4492–4539,9741–9779`).
+
+In `TestReload` lädt der Fake nach dem Widerruf die eigenen Z49
+genau einmal. Ersetzt ein zweiter Schreiber die Datei vor der
+Nachladung, lädt er bei identischem Besitzer Z77. Erst danach
+steht im Ergebnis `unconfirmed`.
+
+Die Nachführung auf den Besitzer und die tatsächlich geschriebenen
+Bytes begrenzen. In der letzten Zulassung die Datei stabil lesen
+(`_read_table_bytes`), mit `data` vergleichen und den Besitzer
+erneut prüfen. Bei Abweichung oder Lesefehler den Dateierfolg
+behalten, den ausgebliebenen Reload ausweisen, kein Nachholen.
+Die verbleibende Zeit bis LinuxCNC die Datei selbst öffnet bleibt
+als Grenze benannt. Der Befehl übergibt keine Bytes.
+
+### MT697-04 · B · In der abschließenden Liste fehlen Teile des Rücklesens
+
+**Frage 3 · Folgende Ergänzungen und Eingrenzungen.**
+
+- Nach erfolgreichem `set_g30` gehört der **zweite** Synch zum
+  Abgleich derselben Werte auf demselben Link. In der Probe mit
+  verweigertem zweiten Synch hält der Interpreter 120, die Datei
+  100. Die Antwort sagt nur `NOT_ARMED`. Den ersten Synch, den
+  Schreibbefehl und ein eigenständiges Lesen weiter dem Auftrag
+  zuordnen (`18074–18103,18134–18181`).
+- Beide Touch-off-Wege rufen nach Erfolg `_coord_read_safe` auf
+  (`13918,13949`). Auch hier die Nachführung an das Ergebnis und
+  den konkreten Leseauftrag binden. Der Leseauftrag für WCS und
+  Touch-off braucht den erzwungenen MDI-Wechsel und liest auch die
+  aktive Zeile, beim Ebenenweg den Satz `_COORD_PLANE_ROWS`
+  (`7214–7239,7518,7712`). Nur die bestätigten Zielzeilen dürfen
+  Stempel erhalten. Vorbereitende Leseaufträge bleiben gesperrt.
+- Das Löschen des RFL-Flags braucht einen Beleg, dass die eigene
+  Setzzeile mindestens **begonnen** hat. `flag_armed` steht schon
+  vor dem Moduswechsel und der letzten Prüfung auf wahr
+  (`10468–10476,10575–10582,10679–10684`). Bei vorheriger
+  Verweigerung keine Lösch-MDI, bei Abbruch nach Beginn mit
+  ungewisser Wirkung die Bereinigung erhalten. Das vorsorgliche
+  Löschen im nächsten `_start_guard` gehört zum neuen Auftrag.
+- G54-Heilung und Werkzeugmesser-Synch können als eng begrenzte
+  eigene Aufgaben bleiben. Den auslösenden Link bei der Planung
+  mitgeben. Beide heften heute erst nach dem Warten auf die Sperre
+  an (`10952–10958,10867–10880,14514,14567–14588`). Nach einem
+  Wechsel darf ein neuer Zyklus den Bedarf neu beurteilen.
+
+### MT697-05 · A · HAL-Ausgänge und Zustand nach teilweise ausgeführtem Reset
+
+Die letzte NML-Prüfung nach dem Reset-Impuls ist richtig. Die
+Aussage zum verbleibenden Hold ist zu stark. In `TestReset` endet
+der gleiche Widerruf je nach Anfangswert mit `_estop_hold=True`
+oder `False`. Nur der UI-E-Stop setzt ihn. Beim letzten Disconnect
+wird er gelöscht, die Überbrückung sendet `connected=True`
+(`1034,1231–1242,1332,12220–12264,20315–20326`). Als Ergebnis
+den bereits gesendeten Impuls und die unterbliebene NML-Schreibung
+angeben. Aus dem Hold allein lässt sich kein Zustand der Kette
+ableiten. Beide Anfangswerte und das Verbindungsende in der Lücke
+prüfen.
+
+Für den Wächter über alle Ausgänge fehlen drei Fälle.
+
+- Sim Trip führt vor dem Setzen bereits `unlinkp` aus. Das Recht
+  vor diesem Aufruf und erneut vor dem Setzen prüfen. Den Reset
+  nach jedem begonnenen Setzversuch erhalten (`12078–12108`).
+- Der Poller schreibt nach Scan-Ende über
+  `_reader_request("set_p", …)` auf `compensation.reload-req`
+  (`2234–2236,2289–2307`, `hal_reader.py:173–174`). Die Meldung
+  allein belegt keinen WS-Auftrag. Den Link vor dem Dateilesen
+  festhalten und vor dem Senden erneut prüfen.
+- Das automatische Rücksetzen von `tool_changed` nach Wegfall
+  der Anforderung (`19463–19467`) als eigenen Rückweg erhalten.
+  Ein bloßer Wächter über `_admitted_hal_call` erfasst ihn nicht.
