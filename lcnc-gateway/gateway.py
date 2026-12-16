@@ -26,7 +26,7 @@ from dataclasses import field as dataclass_field
 from dataclasses import replace as _dc_replace
 from types import SimpleNamespace
 from typing import (Any, AsyncIterator, Awaitable, Callable, Concatenate, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
-                    ParamSpec, Sequence, Tuple, Union)
+                    ParamSpec, Sequence, Tuple, Union, cast)
 from fastapi.staticfiles import StaticFiles
 import re
 from urllib.parse import urlsplit
@@ -15261,7 +15261,9 @@ def _controller_read(armed: bool) -> _ControllerRead:
         task_mode=safe_get("task_mode", None), homing_active=homing,
         **_status_runtime_mod.policy_reader_fields(hal))
     state = _policy_state_from_payload(
-        now, armed, kins_switchable=_kins_is_switchable(),
+        # payload-shaped, not the wire struct: exactly the fields the rule
+        # reads (test_admission_fields holds the two together)
+        cast("StatusPayload", now), armed, kins_switchable=_kins_is_switchable(),
         twp_capable=_twp_capable(), identity_first=_identity_first(),
         trip_unacked=_unacked_trip is not None,
         coord_without_homing=_coord_without_homing(),

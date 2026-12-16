@@ -198,6 +198,27 @@ class TestPolicyReaderFieldsParity(unittest.TestCase):
 # ---------------------------------------------------------------------------
 class TestControllerRead(_Base):
 
+    def test_every_field_the_rule_reads_is_on_the_read(self):
+        # the read is payload-shaped, not the wire struct (a cast): a field
+        # the rule gains and the read lacks would read "unknown" silently
+        real, seen = gateway._policy_state_from_payload, []
+
+        class Recorder:
+            def __init__(self, p):
+                self._p = p
+
+            def __getattr__(self, name):
+                seen.append((name, hasattr(self._p, name)))
+                return getattr(self._p, name)
+        gateway._shared_status = _payload()
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
+        with mock.patch.object(gateway, "_policy_state_from_payload",
+                               lambda p, *a, **kw: real(p if p is gateway._shared_status else Recorder(p),
+                                                        *a, **kw)):
+            self.assertIsNotNone(gateway._controller_read(True).state)
+        self.assertGreater(len(seen), 15, "the read went through the rule")
+        self.assertEqual([n for n, there in seen if not there], [])
+
     def test_the_fixture_kinematics_and_tilt_are_read_now(self):
         self._switchable(twp=False)
         self.reader.snapshot(kins_type=1, z_eoffset_enable=False)   # trt: raw 1 identity
