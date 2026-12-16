@@ -39,13 +39,17 @@ def _no_host_nml_and_the_connection_as_found():
     restores this), and no test leaves a connection behind for the next:
     the gateway's published Link after a test is the one before it — a
     test that connects goes through link_fixture (restored) or restores
-    itself."""
+    itself. A start's claim on the program source ends only on a status that
+    proves the command done; a test that starts something ends without one, so
+    the claims after a test are the ones before it."""
     gw = sys.modules.get("gateway")
     saved_probe = before = source_before = None
+    claims_before: list = []
     if gw is not None:
         saved_probe = gw._nml_connectable
         gw._nml_connectable = _host_nml_unreachable
         before = gw._link
+        claims_before = list(gw._source_claims)
         # the gateway's own message source (F-FLOOD) is the reader's stream —
         # in a test there is no reader: a connection the test makes through
         # the gateway's own path (try_connect_lcnc) carries a READY test
@@ -66,6 +70,8 @@ def _no_host_nml_and_the_connection_as_found():
         shared = f"a thread that writes read the shared status: {', '.join(read)}" if read else None
     else:
         shared = None
+    if gw is not None:
+        gw._source_claims[:] = claims_before
     if gw is not None and gw._link is not before:
         leaked = gw._link
         with gw._link_lock:
