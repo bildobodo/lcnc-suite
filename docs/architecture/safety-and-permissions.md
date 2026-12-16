@@ -794,6 +794,20 @@ joint jog before homing in E.
   nothing ended it, and its controller Link still the published one
   (`JOG_LEASE_FOREIGN_LINK`). A multi-jog whose lease dies between its writes
   stops what it wrote under it at once and answers `expired`.
+- *A refused start ends its gesture in the gateway* (admission package stage
+  2 B, Codex R682 MT682-01, R693 MT693-03): whatever refused a `jog_cont`,
+  `jog_cont_multi` or `jog_change` that names a lease — the gate, the arm, the
+  switch, the payload, the class or the choice at its write, the channel —,
+  `handle_command` ends that lease under the SAME `_cmd_lock`
+  (`_end_refused_start`) and stops every axis it still owns: a change already
+  queued behind it starts nothing (it started the opposite way after the first
+  way had been refused). Its failed stops and the command's own are ONE answer
+  (`stop_failed`), each tried and said once. A start the full queue dropped
+  never reaches the handler: the reader ends the lease, its timer stops what
+  it owns. A step and a start without a lease end nothing; a cancelled start
+  is no refusal. A start under `jog_change` is an ordinary write: the stop
+  class covers its stop half alone (2 A, MT683-04 — the start half went past
+  the message reader's admission and the soft-limit fence).
 - *Ownership* (Codex R425 MT425-01, R427 MT-I09): `_active_jogs[axis]` is
   (joint flag, CMD.jog index, owner, generation, the controller Link the jog
   was WRITTEN through) — owner (conn_key, lease id), None for a jog without a
@@ -1246,8 +1260,9 @@ named exception, an older page's `mdi` with `vars` included (R336).
   disarms. Traced `ws.payload_stop_widened`.
 - **The step jog** (Q363-1 operator: bound; Codex R364 VM364-01, R365): a
   step is bounded by the travel of the target it ADDRESSES — the mode is
-  fixed before any preparatory write by `_jog_mode_flag`'s own rule (not
-  homed or a joint beyond its window → joint mode, else teleop): joint mode
+  fixed before any preparatory write (not homed, or a known non-identity mode
+  with a joint outside its window on the current read → joint mode, else
+  teleop; "The jog's choice at every write"): joint mode
   takes the mapped joint's `[JOINT_n] MAX_LIMIT − MIN_LIMIT` from the PURE
   mapping (`_axis_joint_map`, independent of the jog-before-homing switch),
   teleop the axis' `[AXIS_L]` span (`gateway_util.step_span_refusal`). An
@@ -1255,8 +1270,9 @@ named exception, an older page's `mdi` with `vars` included (R336).
   unknown"); continuous jogs and the stops are not bounded. The mode the
   span was judged under is confirmed AT THE CONTROLLER (`stat.motion_mode`)
   in the last admission inside each jog's write thread — a mode not reached
-  or changed since refuses with no jog written ("Jog mode changed — step
-  again"). The shipped steps (≤ 100 mm, TWP) are below every shipped span
+  or changed since refuses with no jog written ("Jog mode changed — jog
+  again"; since the admission package stage 2 for every jog, continuous ones
+  too). The shipped steps (≤ 100 mm, TWP) are below every shipped span
   (≥ 190).
 - **The reader** (VM363-03): a frame that is no object or whose `cmd` is no
   string is answered ("Malformed frame — reload the page") and the socket
@@ -1886,7 +1902,7 @@ rows (an implementation rest), the live stages.
 
 **The latch.** From a record stop's `began` to its exact DONE (bound 0.5 s, a link change, an Abort, the record's end) the gateway's own non-stop NML writes are refused ("Stop being confirmed — try again", `fence.write_held`); stops and Abort never wait; `_cmd_lock` is not held for the observation. STAT reports DONE only once motion is DONE — every joint in position (emctaskmain.cc:3551–3560; taskintf.cc:980–984, 1610–1613, 2073–2090) — so a stop's exact DONE comes only at the rest: braking longer than 0.5 s outlives the latch (native `sl-slow-stop`), and an own non-stop write after that passes the stop's echo — the record goes `unclear` and only an Abort ends it (closed, never open). Codex R547: the 0.5 s bound STAYS — no extension from a computed braking time (no proof motion processed the stop); the timeout neither ends the record nor claims a result; this is a named operating rest, and a change of the latch brings its guard.
 
-**The exceptions.** A KNOWN non-identity mode (TCP / TOOL / Plane) keeps today's joint-window recovery (twp_buttons_check.py's soft-limit case certifies it); its axis-window state is closed with a reason. UNKNOWN kinematics, and an identity machine without a proven mapping, close with a reason — never a guessed joint-mode fallback. Teleop returns only with no record and a confirmed standstill — on the proven identity machine also no limit state — admitted before the queue AND inside the switch's own write on the current controller read, in both TELEOP-return branches (`_teleop_return_admit`, Codex R547: standstill lost after the preparation wrote the switch and the jog); the switch into FREE carries the jog's class admission too. On the proven identity machine with no state on the CURRENT read the ordinary jog runs in TELEOP only — an older published `joints_beyond_limit` never opens a FREE jog there; the mode a jog was chosen under (a step's, teleop-only's, the non-identity fallback's FREE) is re-admitted at its write (Codex R545 MT-I72).
+**The exceptions.** A KNOWN non-identity mode (TCP / TOOL / Plane) keeps today's joint-window recovery (twp_buttons_check.py's soft-limit case certifies it); its axis-window state is closed with a reason. An identity machine without a proven mapping closes with a reason — never a guessed joint-mode fallback. UNKNOWN kinematics (a switchable machine, a stale reader) jog in teleop only while EVERY mode's own calculation finds nothing on one read, else every axis closes with "Kinematics unread — wait for status"; an UNSUPPORTED mode closes the `jog` class itself (both: "The jog's choice at every write"). Teleop returns only with no record and a confirmed standstill — on the proven identity machine also no limit state — admitted before the queue AND inside the switch's own write on the current controller read, in both TELEOP-return branches (`_teleop_return_admit`, Codex R547: standstill lost after the preparation wrote the switch and the jog); the switch into FREE carries the jog's class admission too. On the proven identity machine with no state on the CURRENT read the ordinary jog runs in TELEOP only — an older published `joints_beyond_limit` never opens a FREE jog there; the mode a jog was chosen under is re-admitted at its write (Codex R545 MT-I72; every jog since the admission package stage 2). The move-off's own REASON is asked again at each of its writes, the switches to MANUAL and to joint mode included (`finding_admit`, Codex R694 MT694-03): the axis still maps to this joint and still stands past that limit, the same way off it — gone, reversed or unread, nothing is switched for it.
 
 **The WebUI** (`jointJog.ts`): ONE rule per button, its direction included — package E's axis rule before homing, the soft-limit rule homed — for the strip, the keyboard and the gamepad. The gamepad evaluates a gesture's leaving axis and its reversal STOP before the start block (Codex R542 (c)): a stop never waits on an admission. A HELD strip button stays live for its whole press (Codex R545 MT-I75): a refusal published during the press (its own move-off record) would disable it — a disabled button swallows the captured pointermove, the slide-off stop — so it shows from the release on. The banner names the axis, the amount and the open direction; the one admitted direction's button jogs in amber (`isMoveOffDirection`, the `warn` variant — M6, operator 2026-12-05), every other keeps its look and says why it is closed.
 
@@ -1940,6 +1956,24 @@ Tests: `test_hal_hb_gap.py` (the tracker against an injected clock — a fresh c
 **Cost:** one STAT poll and one reader snapshot per `_controller_read`, in the write's thread. An admission may read more than once: a Step from idle also reads the kinematics (`_program_start_refusal`), a feature job also polls the interpreter (`_interp_idle_refusal`). The poller is unchanged.
 
 Tests: `test_admission_fields.py` (the reproductions, a change between the build and the write per site, the preemption cases with the held work released at once, the record's intent, the soft-limit callback, no new refusal on the 3-axis non-switchable profile); `reader_fixture.ReaderStandIn` scripts the bridge's two views (`lose()` / `reconnect()`), `tool_io_fixture.publish_reader` serves the live view too. Native: → Zero and the frame choice on the TWP profile, the compensation ON / OFF and the method on the 3-axis profile.
+
+### The jog's choice at every write (admission package stage 2; Codex R682, R683, R693, R694)
+
+**Why.** A homed jog chose its mode (teleop or joint), its target and its step's travel from the PUBLISHED `joints_beyond_limit` and asked nothing of it again: an old list opened joint mode inside the window, and what changed between the choice and the write — a new joint or axis past its window, TCP to TOOL, motion fallen back to joint mode — went out with it. A value that was not read counted as inside.
+
+**The basis** (`_JogBasis`, from ONE `_controller_read`): the semantic kinematics in full (0 identity, 1 TCP, 2 TOOL; None unknown), the limit states (`_sl_states`), the joints outside their own window with the side (`joint_window_sides`; the proven identity machine's follow the COMMANDED positions like its states, G1; every other's the feedback). None anywhere is "not read" — missing, not finite — and refuses ("limits unread"). Chosen once per command: no finding → teleop; 1 or 2 with a joint outside → joint mode; a proven identity finding → the move-off.
+
+**At every write** — the switch to MANUAL, the teleop / joint switch, every axis' start — `_jog_basis_refusal` judges it again on that write's own read (`jog.basis_changed` names both):
+- the kinematics are the prepared ones ("Jog mode changed — jog again");
+- teleop needs every window free, at every axis;
+- joint mode needs no axis window violated and the same joints outside on the same side; only a joint this command already STARTED may have come back inside;
+- each start needs motion in the chosen mode; a switch that did not take refuses (it used to send the other kind of jog). The joint jog before homing holds its motion mode too.
+
+**Kinematics unknown** (MT694-01): free only when the identity machine's calculation (it needs the proven mapping), the world window and the joints' feedback are all read and empty on one read (`_sl_unknown_kins_states`) — the world window alone hid an identity machine's joint less than the feedback's tolerance past its window, or ahead of its feedback. Any finding closes EVERY axis, in the published `limit_state` as at the write, and nothing is switched for it. A machine that declares no switchable kinematics is identity without a reader.
+
+**Kinematics unsupported** (semantic 3, MT694-02): several raw modes share the 3 (raw 2 and 3 on a TRT machine), so it proves neither identity nor its opposite and a change between them compares equal. The `jog` class itself is closed once homed (`_R_JOG_KINS`, "Kinematics mode N unsupported — select Machine"), inside every window too; the stops and the joint jog before homing stay open. A joint left past its window there comes back after Machine is selected.
+
+Tests: `test_jog_admission.py` (Codex's probes as behaviours, at the first and the second write), `test_command_policy.py`, `test_gateway_util.py` `TestJointWindowSides`.
 
 ### The chain's second end: `motion.enable` (VM fault test, Codex R578/R579, 2026-12-05)
 
