@@ -13928,9 +13928,13 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                 _trace.emit("compensation.enable_refused", level="warn", reason=str(refused))
                 return {"ok": False, "error": str(refused)}
             return _compensation_reply("compensation.enable", delivered, enable=True)
-        _loop = asyncio.get_event_loop()
-        _note_write()   # a HAL write: the quiet send's hold (Q-F16-1 v3.1 A)
-        delivered = await _loop.run_in_executor(None, _hal_write, {"compensation_enable": False})
+        try:
+            # OFF asks no machine state (the safe direction) — but the
+            # command's right like every output (stage 3a plan v5 §8)
+            delivered = await _admitted_hal_write({"compensation_enable": False}, lambda: None)
+        except _WriteRefused as refused:
+            _trace.emit("compensation.disable_refused", level="warn", reason=str(refused))
+            return {"ok": False, "error": str(refused)}
         return _compensation_reply("compensation.enable", delivered, enable=False)
 
     if cmd == "set_compensation_method":

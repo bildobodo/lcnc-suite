@@ -1,0 +1,1262 @@
+"""Every write carries a right, asked at the write (admission package stage 3a,
+plan v5, Codex R696–R700; arming.py).
+
+Four levels. The rules themselves are pure (CommandRight, FollowUp,
+ResumeHolds). The source guard holds every write site of gateway.py against
+the closed lists below: a new write, a new follow-up or a second place that
+arms fails here until it is named. The handler level (_Right: the real
+handlers and write threads on a recording CMD) revokes the right at ONE write
+of a sequence — before it is queued, or inside its thread after its
+admission — and reads what went out. The WebSocket level (_Ws: the reader,
+the FIFO, the lock) pins what acts at the receipt."""
+import ast
+import asyncio
+import contextlib
+import threading
+import time
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import fake_linuxcnc
+linuxcnc = fake_linuxcnc.install()
+
+import arming  # noqa: E402
+import gateway  # noqa: E402
+import link_fixture  # noqa: E402
+from command_policy import NOT_ARMED  # noqa: E402
+from link_fixture import current  # noqa: E402
+from test_button_gates import _payload, _RecordingCmd  # noqa: E402
+from test_g30 import _G30Case  # noqa: E402
+from test_jog_lease_gateway import JC, JS, TestClient, _Lease, _Ws  # noqa: E402
+from test_sl_gateway import _SL  # noqa: E402
+from test_tool_proof_gateway import TABLE, _Tools  # noqa: E402
+
+LC = gateway.LINK_CHANGED
+
+
+def _is(link):
+    return lambda lk: lk is link
+
+
+# ---- the rules ---------------------------------------------------------------
+
+class TestTheCommandsRight(unittest.TestCase):
+    def setUp(self):
+        self.lk = object()
+        self.c = types.SimpleNamespace(armed=True, armed_link=self.lk, revocation=4, ending=None)
+        self.right = arming.CommandRight(self.c, 4, self.lk, True)
+
+    def why(self, right=None, published=None):
+        return (right or self.right).refusal(_is(published or self.lk), LC)
+
+    def test_armed_on_the_link_it_was_received_on(self):
+        self.assertIsNone(self.why())
+
+    def test_a_disarm_a_revocation_and_an_end_each_take_it(self):
+        for change in ({"armed": False}, {"revocation": 5}, {"ending": "disconnect"}):
+            with self.subTest(change=change):
+                c = types.SimpleNamespace(**{**vars(self.c), **change})
+                self.assertEqual(self.why(arming.CommandRight(c, 4, self.lk, True)), NOT_ARMED)
+
+    def test_three_links_must_be_one(self):
+        other = object()
+        self.assertEqual(self.why(published=other), LC, "the published one changed")
+        self.assertEqual(self.why(arming.CommandRight(self.c, 4, other, True), other), LC,
+                         "received on the new one, armed on the old")
+        self.assertEqual(self.why(arming.CommandRight(self.c, 4, None, True)), LC, "received without a connection")
+
+    def test_beside_the_queue_the_receipt_was_armed(self):
+        self.assertIsNone(self.right.beside_the_queue(_is(self.lk), LC))
+        early = arming.CommandRight(self.c, 4, self.lk, False)
+        self.assertIsNone(self.why(early), "in the queue the arm before it has run")
+        self.assertEqual(early.beside_the_queue(_is(self.lk), LC), NOT_ARMED)
+
+
+class TestAFollowUp(unittest.TestCase):
+    JOB = types.SimpleNamespace(rows=(2, 1), owns=lambda name, args: (name, *args) == ("mdi", "read"))
+
+    def test_only_its_calls_on_its_link(self):
+        lk = object()
+        f = arming.FollowUp("stamp", lk, frozenset({("mdi", "M1")}))
+        self.assertIsNone(f.refusal(_is(lk), LC, ("mdi", "M1")))
+        self.assertEqual(f.refusal(_is(lk), LC, ("mdi", "M2")), arming.NO_RIGHT)
+        self.assertEqual(f.refusal(_is(object()), LC, ("mdi", "M1")), LC)
+
+    def test_one_read_job_of_its_rows_and_the_active_one(self):
+        lk = object()
+
+        def why(rows, job, call=("mdi", "read")):
+            return arming.FollowUp("read", lk, frozenset(), frozenset(rows)).refusal(_is(lk), LC, call, job)
+        self.assertIsNone(why({2}, self.JOB), "its row and the active one")
+        self.assertIsNone(why({1, 2}, self.JOB))
+        self.assertEqual(why({3}, self.JOB), arming.NO_RIGHT, "not its row")
+        self.assertEqual(why(set(), self.JOB), arming.NO_RIGHT, "two rows more")
+        self.assertEqual(why({2}, self.JOB, ("mdi", "G54")), arming.NO_RIGHT, "a line that is not the job's")
+        self.assertEqual(why({2}, None), arming.NO_RIGHT)
+
+
+class TestTheResumeEntry(unittest.TestCase):
+    def setUp(self):
+        self.lk = object()
+        self.t = arming.ResumeHolds(grace=10.0)
+
+    def test_locked_until_its_own_stop_ended(self):
+        h = self.t.begin("s", self.lk)
+        self.assertEqual(self.t.peek("s", 0.0, _is(self.lk)), "stop_pending")
+        self.assertTrue(self.t.unlock("s", h, 5.0))
+        self.assertEqual(self.t.peek("s", 15.0, _is(self.lk)), "granted")
+        self.assertEqual(self.t.peek("s", 15.1, _is(self.lk)), "expired")
+        self.assertEqual(self.t.peek("s", 6.0, _is(object())), "link_changed")
+        self.assertEqual(self.t.peek("other", 6.0, _is(self.lk)), "no_match")
+
+    def test_an_older_stop_unlocks_nothing(self):
+        """MT699-02: a new disarm replaced the entry; the first one's stop
+        ends late."""
+        old, new = self.t.begin("s", self.lk), self.t.begin("s", self.lk)
+        self.assertFalse(self.t.unlock("s", old, 1.0))
+        self.assertEqual(self.t.peek("s", 1.0, _is(self.lk)), "stop_pending")
+        self.t.drop("s")
+        self.assertFalse(self.t.unlock("s", new, 1.0), "armed again meanwhile: nothing comes back")
+        self.assertEqual(len(self.t), 0)
+
+    def test_a_connection_without_a_session_leaves_none(self):
+        self.assertIsNone(self.t.begin(None, self.lk))
+        self.assertFalse(self.t.unlock(None, None, 1.0))
+
+    def test_an_expired_entry_goes_with_the_next(self):
+        self.t.unlock("a", self.t.begin("a", self.lk), 0.0)
+        self.t.begin("b", self.lk)
+        self.t.prune(11.0)
+        self.assertEqual(len(self.t), 1, "a locked one has no age")
+
+
+# ---- the source --------------------------------------------------------------
+
+#: where a write leaves the gateway, by the function that names it: how many
+#: calls, and whose right they carry. "command": the received command's (asked
+#: in _cmd_blocking's thread); "stop": none is asked; "follow-up": inside a
+#: _follow_up scope of the list below; "either": the caller's
+NML_SITES = {
+    "_reload_tool_table": (1, "follow-up"),
+    "_send_tool_load.section": (1, "command"),
+    "set_mode": (1, "either"),
+    "_coord_read_attempt": (1, "either"),
+    "_send_jog_stop": (1, "stop"),
+    "_sl_write": (2, "command"),
+    "_start_jogs_admitted": (2, "command"),
+    "_jog_take_mode": (2, "command"),
+    "_rfl_mdi_step": (1, "either"),
+    "_rfl_sequence": (3, "command"),
+    "_apply_probe_vars_detail": (1, "command"),
+    "_feature_job": (1, "command"),
+    "_calibration_job": (1, "command"),
+    "_cmds_machine_state": (5, "command"),      # two of them stops: abort, E-Stop
+    "_cmds_mdi_and_frames": (4, "command"),
+    "_cmds_tool_table": (2, "command"),
+    "_cmds_program_run": (5, "command"),
+    "_cmds_motion_and_overrides": (14, "command"),
+    "_cmds_files_and_probing": (3, "command"),
+    "_cmds_work_offsets": (4, "command"),
+    "_cmds_work_offsets.capture_step": (1, "command"),
+    "_reserved_fixture_heal": (1, "follow-up"),
+    "_stamp_wcs_rows": (2, "follow-up"),
+    "_manual_command": (1, "command"),
+    "_synch_interp_params": (1, "either"),
+    "_g30_command": (1, "command"),
+}
+
+#: every HAL output and process end outside _cmd_blocking, the same way
+HAL_SITES = {
+    ("_hal_send", "_hal_write"): (1, "the one way a command's message leaves: its callers are asked"),
+    ("_hal_send", "_disconnect_grace"): (2, "sign of life"),
+    ("_hal_send", "_heartbeat_loop"): (1, "sign of life"),
+    ("_hal_send", "_cmds_machine_state"): (3, "E-Stop (a stop); reset: the right before the pulse; then its follow-up"),
+    ("_hal_send", "lifespan"): (1, "sign of life: the end"),
+    ("_hal_send", "ws_endpoint.status_loop"): (1, "the confirmation taken back: its request is gone"),
+    ("_hal_send", "ws_endpoint"): (1, "sign of life: a client came"),
+    ("_hal_write", "_admitted_hal_call"): (1, "command"),
+    ("_admitted_hal_call", "_admitted_hal_write.send"): (1, "command"),
+    ("_admitted_hal_write", "_cmds_files_and_probing"): (4, "command"),
+    ("_reader_request", "_reader_configure_extra_pins"): (2, "sets up what is read"),
+    ("_reader_request", "_status_poller"): (1, "follow-up comp_reload"),
+    ("_reader_request", "_halshow_value_snapshot"): (1, "reads"),
+    ("_request_process_shutdown", "_on_helper_rejected"): (1, "the helper refused this gateway"),
+    ("_request_process_shutdown", "_on_instance_ended"): (1, "LinuxCNC ended"),
+    ("_request_process_shutdown", "_cmds_machine_state"): (1, "command: require_armed right before it"),
+    ("_sim_trip_sequence", "_cmds_files_and_probing"): (1, "command: asked inside, before the unlink and the set"),
+}
+
+#: the closed list of follow-ups (plan v5 §7 and §8): name → where it begins
+FOLLOW_UPS = {
+    "wcs_read_back": ["_wcs_read_back"],
+    "touchoff_read_back": ["_cmds_work_offsets", "_cmds_work_offsets"],
+    "wcs_stamp": ["_stamp_wcs_rows", "_stamp_wcs_rows"],
+    "g30_confirm": ["_g30_command"],
+    "skip_flag_clear": ["_rfl_clear_flag.clear"],
+    "tool_table_reload": ["_reload_tool_table"],
+    "reserved_fixture_heal": ["_reserved_fixture_heal"],
+    "toolsetter_read_back": ["_ts_read_back"],
+    "comp_reload": ["_status_poller"],
+}
+
+
+#: who marks a write as a stop (no right is asked): the stop commands'
+#: dispatch and every jog stop; a jog START clears the mark
+STOP_PLACES = ["_send_jog_stop", "_start_jogs", "handle_command"]
+
+
+class _Sites(ast.NodeVisitor):
+    """Every call of a name with the dotted function around it, and every
+    assignment to an attribute `armed`."""
+
+    def __init__(self):
+        self.at, self.calls, self.arms, self.refs, self.attrs = [], [], [], [], []
+
+    def _fn(self, n):
+        self.at.append(n.name)
+        self.generic_visit(n)
+        self.at.pop()
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _fn
+
+    def visit_Call(self, n):
+        f = n.func
+        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+        self.calls.append((name, ".".join(self.at), n))
+        self.generic_visit(n)
+
+    def visit_Name(self, n):
+        if isinstance(n.ctx, ast.Load):
+            self.refs.append((n.id, ".".join(self.at), n))
+
+    def visit_Attribute(self, n):
+        if isinstance(n.value, ast.Name):
+            self.attrs.append((n.value.id, n.attr, ".".join(self.at)))
+        self.generic_visit(n)
+
+    def _targets(self, targets):
+        for t in targets:
+            for x in ast.walk(t):
+                if isinstance(x, ast.Attribute) and x.attr == "armed" and isinstance(x.ctx, ast.Store):
+                    self.arms.append(".".join(self.at))
+
+    def visit_Assign(self, n):
+        self._targets(n.targets)
+        self.generic_visit(n)
+
+    def visit_AnnAssign(self, n):
+        self._targets([n.target])
+        self.generic_visit(n)
+
+    def visit_AugAssign(self, n):
+        self._targets([n.target])
+        self.generic_visit(n)
+
+
+def _sites(name="gateway.py"):
+    v = _Sites()
+    v.visit(ast.parse((Path(__file__).parent / name).read_text(encoding="utf-8")))
+    return v
+
+
+class TestTheSourceKeepsTheLists(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.src = _sites()
+
+    def found(self, *names):
+        out = {}
+        for name, where, _n in self.src.calls:
+            if name in names:
+                out[(name, where)] = out.get((name, where), 0) + 1
+        return out
+
+    def test_every_nml_write_is_named(self):
+        self.assertEqual({w: n for (_c, w), n in self.found("_cmd_blocking").items()},
+                         {w: n for w, (n, _why) in NML_SITES.items()},
+                         "a new write: whose right does it carry? Name it in NML_SITES")
+
+    def test_nml_leaves_at_one_place(self):
+        """`conn.cmd.<write>`: the one getattr in _cmd_blocking's thread."""
+        at = [w for name, w, n in self.src.calls if name == "getattr" and n.args
+              and isinstance(n.args[0], ast.Attribute) and n.args[0].attr == "cmd" and len(n.args) == 2]
+        self.assertEqual(at, ["_cmd_blocking._run"])
+
+    BY_NAME = ("_admitted_hal_call", "_sim_trip_sequence")
+    WRITERS = BY_NAME + ("_hal_send", "_hal_write", "_admitted_hal_write", "_reader_request", "_cmd_blocking",
+                         "_request_process_shutdown")
+
+    def test_every_hal_output_and_process_end_is_named(self):
+        self.assertEqual(self.found("_hal_send", "_hal_write", "_admitted_hal_write", "_reader_request",
+                                    "_request_process_shutdown"),
+                         {k: n for k, (n, _why) in HAL_SITES.items() if k[0] not in self.BY_NAME},
+                         "a new HAL output: whose right does it carry? Name it in HAL_SITES")
+        # handed to a thread by name, not called: exactly there — and no other
+        # writer that way (the compensation's OFF went out past its right so)
+        called = {id(n.func) for _name, _w, n in self.src.calls}
+        by_name = [(r, w) for r, w, n in self.src.refs if r in self.WRITERS and id(n) not in called]
+        self.assertEqual(sorted(by_name), sorted(k for k in HAL_SITES if k[0] in self.BY_NAME))
+
+    def test_halcmd_runs_in_the_sim_trip_alone(self):
+        at = {w for _name, w, n in self.src.calls for a in n.args if isinstance(a, ast.List) and a.elts
+              and isinstance(a.elts[0], ast.Constant) and a.elts[0].value == "halcmd"
+              and len(a.elts) > 1 and isinstance(a.elts[1], ast.Constant) and a.elts[1].value in ("sets", "setp", "unlinkp")}
+        self.assertEqual(at, {"_sim_trip_sequence"})
+
+    def test_the_follow_ups_are_the_closed_list(self):
+        found = {}
+        for name, where, n in self.src.calls:
+            if name == "_follow_up":
+                self.assertIsInstance(n.args[0], ast.Constant, f"{where}: a follow-up is named by a literal")
+                found.setdefault(n.args[0].value, []).append(where)
+        self.assertEqual(found, FOLLOW_UPS)
+
+    def test_one_place_arms_and_one_disarms(self):
+        self.assertEqual(sorted(self.src.arms), ["_arm", "_revoke"])
+        for other in ("ws_fanout.py", "arming.py", "jog_lease.py"):
+            self.assertEqual(_sites(other).arms, [], other)
+
+    def test_only_the_named_places_set_a_right(self):
+        self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_write_right", "set")),
+                         ["_follow_up", "ws_endpoint", "ws_endpoint.cmd_worker"])
+
+    def test_only_the_named_places_let_a_write_pass_as_a_stop(self):
+        self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_stop_write", "set")),
+                         STOP_PLACES)
+
+
+# ---- one command, its right taken at one write --------------------------------
+
+def _replace_link():
+    """Another Link over the same status: the connection changed."""
+    cmd, old = _RecordingCmd(), gateway.link()
+    assert link_fixture.publish(current().stat, cmd, old.err) is not old
+    return cmd
+
+
+async def _settled():
+    """The gateway's own tasks begun so far (a disarm's stop, a sequence)."""
+    mine = asyncio.current_task()
+    for _ in range(50):
+        left = [t for t in asyncio.all_tasks() if t is not mine]
+        if not left:
+            return
+        await asyncio.wait(left, timeout=5)
+
+
+@contextlib.contextmanager
+def _at_a_write(match, change, in_the_thread=False):
+    """`change()` — a step of the loop — at the first write whose command
+    `match(name, args)`: before it is queued (between two writes), or inside
+    its thread, after its Link and its admission were judged."""
+    real, admission, done = gateway._cmd_blocking, gateway._err_admission, []
+    this = gateway.contextvars.ContextVar("this write", default=False)
+
+    async def blocking(conn, command, *a, **kw):
+        hit = not done and match(command.name, command.args)
+        if hit and not in_the_thread:
+            done.append(command)
+            change()
+        tok = this.set(hit and in_the_thread)
+        try:
+            return await real(conn, command, *a, **kw)
+        finally:
+            this.reset(tok)
+    main = threading.get_ident()
+    loop = asyncio.get_running_loop()
+
+    def reads(conn):
+        if this.get() and not done and threading.get_ident() != main:
+            stepped = threading.Event()
+
+            def step():
+                change()
+                done.append(conn)
+                stepped.set()
+            loop.call_soon_threadsafe(step)
+            assert stepped.wait(2), "the loop never took the step"
+        return admission(conn)
+    with mock.patch.object(gateway, "_cmd_blocking", blocking), mock.patch.object(gateway, "_err_admission", reads):
+        yield
+    assert done, "the write it waited for never came"
+
+
+def _line(*texts):
+    return lambda name, args: name == "mdi" and args[0].startswith(texts)
+
+
+class _Right(_Lease):
+    """A received command's right, as the reader and the worker set it."""
+
+    def setUp(self):
+        super().setUp()
+        self.writer.armed_link = gateway.link()
+        self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
+        self.hal = []
+        self.enterContext(mock.patch.object(gateway, "_hal_send", lambda p: (self.hal.append(dict(p)), True)[1]))
+        self.cmd.wait_complete = lambda *_a: linuxcnc.RCS_DONE
+
+    def revoke(self):
+        gateway._revoke(self.writer, "disarm")
+
+    def lines(self):
+        return [a[0] for n, a, _k in self.cmd.calls if n == "mdi"]
+
+    def act(self, msg, at=None, in_the_thread=False, change=None, **status):
+        gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **status})
+
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            with contextlib.ExitStack() as stack:
+                if at is not None:
+                    stack.enter_context(_at_a_write(at, change or self.revoke, in_the_thread))
+                reply = await gateway.handle_command(msg, self.writer.armed, self.ck)
+            await _settled()
+            return reply
+        gateway._cmd_lock = None
+        return asyncio.run(go())
+
+
+class TestASequenceCutShort(_Right):
+    """Plan v5 §9: what went out stays, nothing more goes out, and the reply
+    names the state the machine is left in."""
+
+    def test_a_tool_change(self):
+        msg = {"cmd": "tool_change", "tool_number": 5}
+        self.assertTrue(self.act(msg)["ok"])
+        self.assertEqual(self.lines(), ["T5 M6", "G43 H5"])
+        for inside in (False, True):
+            with self.subTest(inside=inside):
+                self.cmd.calls.clear()
+                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                r = self.act(msg, at=_line("G43"), in_the_thread=inside)
+                self.assertEqual(r, {"ok": False, "error": "T5 sent, length offset not set — disarmed"})
+                self.assertEqual(self.lines(), ["T5 M6"])
+
+    def test_a_tool_change_on_a_changed_connection(self):
+        r = self.act({"cmd": "tool_change", "tool_number": 0}, at=_line("G49"), change=_replace_link)
+        self.assertEqual(r, {"ok": False, "error": "T0 sent, length offset not set — connection changed"})
+
+    def test_the_first_write_refused_names_no_step(self):
+        for at in (lambda n, _a: n == "mode", _line("T5")):
+            self.cmd.calls.clear()
+            self.writer.armed, self.writer.armed_link = True, gateway.link()
+            r = self.act({"cmd": "tool_change", "tool_number": 5}, at=at, in_the_thread=True)
+            self.assertEqual(r, {"ok": False, "error": NOT_ARMED})
+            self.assertEqual(self.lines(), [])
+
+    def test_clear_offsets_reads_and_stamps_the_confirmed_rows_only(self):
+        seen = []
+
+        async def read_back(what, rows, owner):
+            seen.append(("read", list(rows), type(gateway._write_right.get()).__name__))
+            return None
+
+        async def stamp(rows, xyz, **kw):
+            seen.append(("stamp", list(rows), sorted(xyz)))
+            return {}
+        with mock.patch.object(gateway, "_wcs_read_back_rows", read_back), \
+                mock.patch.object(gateway, "_stamp_wcs_provenance", stamp):
+            r = self.act({"cmd": "clear_wcs", "target": "all"}, at=_line("G10 L2 P3"), in_the_thread=True)
+            self.assertEqual(r["error"], "Only G54, G55 cleared — disarmed")
+            self.assertFalse(r["ok"])
+            self.assertEqual([x.split()[2] for x in self.lines()], ["P1", "P2"])
+            self.assertEqual(seen, [("read", [1, 2], "FollowUp"), ("stamp", [1, 2], [1, 2])])
+            # nothing cleared: nothing owed
+            seen.clear()
+            self.cmd.calls.clear()
+            self.writer.armed, self.writer.armed_link = True, gateway.link()
+            r = self.act({"cmd": "clear_wcs", "target": "all"}, at=_line("G10 L2 P1"))
+            self.assertEqual((r, self.lines(), seen), ({"ok": False, "error": NOT_ARMED}, [], []))
+
+    def test_capture_plane_names_the_last_confirmed_step(self):
+        st = current().stat
+        st.g5x_index, st.rotation_xy = 1, 0.0
+        st.g92_offset = st.g5x_offset = st.tool_offset = st.actual_position = (0.0,) * 9
+        reader = {"twp_defined": 1, "kins_type": 2, "twp_datum_seq": 4}
+        steps = ("G69", "G68.3", "M530", "o<twp_touchoff>")
+        pstate = types.SimpleNamespace(twp_defined=False, g5x_index=1, kins_type=0, rotary_offsets_clean=True,
+                                       g92_xyz_clean=True)
+
+        async def datum(*_a, **_k):
+            return None
+        for p in (mock.patch.object(gateway, "twp_capture_check", lambda _s: None),
+                  mock.patch.object(gateway, "_live_policy_state", lambda _a: pstate),
+                  mock.patch.object(gateway, "_reader_get", reader.get),
+                  mock.patch.object(gateway, "require_no_eoffset", lambda: None),
+                  mock.patch.object(gateway, "check_command", lambda *_a, **_k: None),
+                  mock.patch.object(gateway, "_settle_datum_after_m535", datum),
+                  mock.patch.object(gateway, "_adopt_m535_datum", lambda *_a, **_k: None)):
+            self.enterContext(p)
+        self.assertTrue(self.act({"cmd": "twp_capture"})["ok"])
+        self.assertEqual([x.split()[0] for x in self.lines()], list(steps))
+        for i, after in ((1, "G69"), (2, "G68.3"), (3, "the orient")):
+            with self.subTest(after=after):
+                self.cmd.calls.clear()
+                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                r = self.act({"cmd": "twp_capture"}, at=_line(steps[i]), in_the_thread=True)
+                self.assertEqual(r, {"ok": False, "error": f"Capture stopped after {after} — disarmed"})
+                self.assertEqual([x.split()[0] for x in self.lines()], list(steps[:i]))
+
+    def test_a_jog_of_two_axes_starts_no_second_and_stops_the_first(self):
+        r = self.act({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]},
+                     at=lambda n, a: n == "jog" and a[0] == JC and a[2] == 1, in_the_thread=True)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
+        self.assertEqual(gateway._active_jogs, {})
+
+
+class TestRunFromLine(_Right):
+    """The measurement ends by itself; nothing after it goes out."""
+
+    def setUp(self):
+        super().setUp()
+        st = current().stat
+        st.tool_in_spindle, st.tool_offset = 5, (0, 0, 45.7, 0, 0, 0, 0, 0, 0)
+        st.position = (0.0, 0.0, -100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        st.task_state = linuxcnc.STATE_ON
+
+        def mdi(line):
+            self.cmd.calls.append(("mdi", (line,), {}))
+            if line.startswith("G53"):
+                st.position = (0.0,) * 9        # the retract arrived
+        self.cmd.mdi = mdi
+        for name in ("_rfl_status", "_rfl_task", "_rfl_flag_task"):
+            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+
+        async def idle(*_a, **_k):
+            return True, ""
+        self.enterContext(mock.patch.object(gateway, "_rfl_wait_interp_idle", idle))
+        self.enterContext(mock.patch.object(gateway, "_program_start_refusal", lambda _a: None))
+
+    def run_from_line(self, at):
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            with contextlib.ExitStack() as stack:
+                if at is not None:
+                    stack.enter_context(_at_a_write(at, self.revoke, True))
+                with gateway._pinned_link():
+                    gateway._rfl_start(4, 5, True, None, 0)
+                await _settled()
+        gateway._cmd_lock = None
+        asyncio.run(go())
+        return self.lines(), [a for n, a, _k in self.cmd.calls if n == "auto"], gateway._rfl_status
+
+    def test_to_its_start(self):
+        lines, auto, status = self.run_from_line(None)
+        self.assertEqual((lines, len(auto)), (["T5 M600", "#3116=5", "G53 G0 Z0"], 1), status)
+
+    def test_disarmed_during_the_measurement_sets_no_flag_and_clears_none(self):
+        lines, auto, status = self.run_from_line(_line("#3116=5"))
+        self.assertEqual((lines, auto), (["T5 M600"], []))
+        self.assertEqual((status["phase"], status["error"]), ("failed", NOT_ARMED), status)
+        self.assertFalse(gateway._skip_flag_unknown, "a line refused before its begin set nothing")
+
+    def test_disarmed_after_the_flag_clears_it_as_owed(self):
+        lines, auto, status = self.run_from_line(_line("G53 G0 Z0"))
+        self.assertEqual((lines, auto), (["T5 M600", "#3116=5", "#3116=0"], []))
+        self.assertEqual((status["phase"], status["error"]), ("failed", NOT_ARMED), status)
+        self.assertFalse(gateway._skip_flag_unknown)
+
+    def test_disarmed_before_the_start_itself(self):
+        lines, auto, _status = self.run_from_line(lambda n, _a: n == "auto")
+        self.assertEqual((lines[-1], auto), ("#3116=0", []))
+
+
+class TestTheFollowUpsReachNothingElse(_Right):
+    """A scope's right at _cmd_blocking: its line, on its Link, once the
+    command itself lost its right."""
+
+    def write(self, line, change=None, **scope):
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            lk = gateway.link()
+            with gateway._follow_up("wcs_stamp", lk, ("mdi", "M1"), **scope):
+                if change is not None:
+                    change()
+                async with gateway._get_cmd_lock():
+                    return await gateway._cmd_blocking(lk, gateway.op(linuxcnc.command.mdi, line), wait=None)
+        gateway._cmd_lock = None
+        return asyncio.run(go())
+
+    def test_its_line_after_the_disarm(self):
+        self.write("M1", lambda: setattr(self.writer, "armed", False))
+        self.assertEqual(self.lines(), ["M1"])
+
+    def test_another_line_and_another_link(self):
+        for line, change, why in (("M2", None, arming.NO_RIGHT), ("M1", _replace_link, LC)):
+            with self.subTest(line=line), self.assertRaises(gateway._WriteRefused) as e:
+                self.write(line, change)
+            self.assertEqual(str(e.exception), why)
+        self.assertEqual(self.lines(), [])
+
+    def test_a_write_without_a_right_is_refused_and_said(self):
+        traced = []
+
+        async def go():
+            gateway._write_right.set(None)
+            async with gateway._get_cmd_lock():
+                await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
+        gateway._cmd_lock = None
+        with mock.patch.object(gateway._trace, "emit", lambda tag, **kw: traced.append((tag, kw))), \
+                self.assertRaises(gateway._WriteRefused) as e:
+            asyncio.run(go())
+        self.assertEqual((str(e.exception), self.cmd.calls), (arming.NO_RIGHT, []))
+        self.assertIn(("write.no_right", {"level": "error", "call": "mdi"}), traced)
+
+
+class TestG30IsShownAfterTheDisarm(_G30Case):
+    """The second synch of set_g30 follows LinuxCNC's RCS_DONE (R697)."""
+
+    def run_it(self, at):
+        c = gateway.ClientState(ip="g", ws=None, armed=True)
+        c.armed_link = gateway.link()
+        self.enterContext(mock.patch.dict(gateway._clients, {931: c}, clear=True))
+        self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
+        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        nth = []
+
+        def match(name, args):
+            nth.append(name)
+            return at(name, nth.count(name))
+
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(c))
+            with _at_a_write(match, lambda: gateway._revoke(c, "disarm"), True):
+                r = await gateway.handle_command({"cmd": "set_g30", "values": {"x": 120.0},
+                                                  "based_on": self.stored()}, True, c.conn_key)
+            await _settled()
+            return r
+        return asyncio.run(go())
+
+    def test_after_the_values_went_in(self):
+        r = self.run_it(lambda name, n: name == "task_plan_synch" and n == 2)
+        self.assertEqual((r["ok"], r["confirmed"], r["values"]["X"]), (True, True, 120.0), r)
+        self.assertEqual(self.task.names(), ["synch", "mdi", "synch"])
+
+    def test_before_them_nothing_is_written(self):
+        for at, sent in ((lambda n, _i: n == "task_plan_synch", []), (lambda n, _i: n == "mdi", ["synch"])):
+            self.task.calls.clear()
+            r = self.run_it(at)
+            self.assertEqual((r["ok"], self.task.names()), (False, sent), r)
+
+
+class TestTheToolTablesLoad(_Tools):
+    """The file is replaced: LinuxCNC loads it, whoever disarmed — and only
+    these bytes (R697 MT697-03)."""
+
+    def run_it(self, after):
+        write = gateway.write_tool_table
+        self.writer.armed_link = gateway.link()
+
+        def committed(*a):
+            data = write(*a)
+            self.writer.armed, self.writer.revocation = False, self.writer.revocation + 1
+            after()
+            return data
+
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            await gateway._execute_client_command(901, self.writer, None, {
+                "cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)})
+        gateway._cmd_lock = None
+        with mock.patch.object(gateway, "write_tool_table", committed), \
+                mock.patch.object(gateway, "TOOL_RELOAD_WAIT_S", .1):
+            asyncio.run(go())
+        return self.replies[-1]
+
+    def test_its_own_bytes_are_loaded(self):
+        r = self.run_it(lambda: None)
+        self.assertEqual((r["ok"], r["reload"], self.io.loads), (True, "confirmed", 1), r)
+
+    def test_another_writers_are_not(self):
+        r = self.run_it(lambda: self.table.write_text(TABLE.replace("Z50", "Z77")))
+        self.assertEqual((r["reload"], self.io.loads), ("reload not sent", 0), r)
+        self.assertEqual([k.get("msg") for e, k in self.events if e == "tools.reload_not_sent"],
+                         [gateway.TOOL_RELOAD_FILE_CHANGED], self.events)
+
+    def test_a_table_that_cannot_be_read_again_is_not(self):
+        r = self.run_it(lambda: self.table.unlink())
+        self.assertEqual((r["reload"], self.io.loads), ("reload not sent", 0), r)
+
+
+class TestHalOutputs(_Right):
+    """Plan v5 §8: HAL messages ask the same right as NML."""
+
+    def behind_the_lock(self, msg, revoke=True):
+        """`msg` waits for the lock; the disarm lands before it gets it."""
+        out = []
+
+        async def outcome(*_a):
+            return {"ok": True}
+
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            async with gateway._get_cmd_lock():
+                t = asyncio.create_task(gateway.handle_command(msg, True, self.ck))
+                await asyncio.sleep(0.01)
+                if revoke:
+                    self.revoke()
+            out.append(await t)
+            await _settled()
+        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gateway._cmd_lock = None
+        with mock.patch.object(gateway, "_estop_hold", True), \
+                mock.patch.object(gateway, "_estop_reset_outcome", outcome), \
+                mock.patch.object(gateway, "_request_process_shutdown", lambda why: self.hal.append({"shutdown": why})):
+            asyncio.run(go())
+        return out[0]
+
+    CASES = (({"cmd": "estop_reset"}, [{"trip_reset": True}, {"connected": True}]),
+             ({"cmd": "set_compensation", "enable": False}, [{"compensation_enable": False}]),
+             ({"cmd": "shutdown"}, [{"shutdown": "web UI shutdown"}]))
+
+    def test_disarmed_at_the_lock_nothing_leaves(self):
+        for msg, _sent in self.CASES:
+            with self.subTest(cmd=msg["cmd"]):
+                self.hal.clear()
+                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                r = self.behind_the_lock(msg)
+                self.assertEqual((r, self.hal, self.cmd.calls), ({"ok": False, "error": NOT_ARMED}, [], []))
+
+    def test_armed_each_reaches_its_output(self):
+        for msg, sent in self.CASES:
+            with self.subTest(cmd=msg["cmd"]):
+                self.hal.clear()
+                self.assertTrue(self.behind_the_lock(msg, revoke=False)["ok"])
+                self.assertEqual(self.hal, sent)
+
+    def test_a_reset_cut_after_its_pulse_says_so(self):
+        with mock.patch.object(gateway, "_estop_hold", True):
+            r = self.act({"cmd": "estop_reset"}, at=lambda n, _a: n == "state", in_the_thread=True)
+            self.assertEqual(r, {"ok": False, "error": "Disarmed — NML reset not sent"})
+            self.assertEqual((self.hal, self.cmd.names()), ([{"trip_reset": True}], []))
+            self.assertTrue(gateway._estop_hold)
+
+    def sim_trip(self, revoke_before):
+        ran = []
+        real = gateway._write_refusal
+        asked = []
+
+        def refusal(*a):
+            asked.append(a)
+            if len(asked) == revoke_before:
+                self.writer.armed = False
+            return real(*a)
+
+        def run(argv, **_kw):
+            ran.append(argv[1:])
+            return types.SimpleNamespace(returncode=0, stderr="")
+        with mock.patch.object(gateway, "_write_refusal", refusal), mock.patch.object(gateway.subprocess, "run", run):
+            r = self.act({"cmd": "simulate_probe_trip"})
+        return r, ran
+
+    def test_the_sim_trip_before_the_unlink_and_before_the_set(self):
+        unlink, up, down = (["unlinkp", "qtpyvcp.probe-in.out"], ["sets", "probe-in", "1"], ["sets", "probe-in", "0"])
+        self.assertEqual(self.sim_trip(1), ({"ok": False, "error": NOT_ARMED}, []))
+        self.writer.armed = True
+        self.assertEqual(self.sim_trip(2), ({"ok": False, "error": NOT_ARMED}, [unlink]), "nothing set: no reset")
+        self.writer.armed = True
+        self.assertEqual(self.sim_trip(0), ({"ok": True}, [unlink, up, down]))
+
+
+class TestAStopGoesToItsOwnLink(_Right):
+    """R698 MT698-01, R699 MT699-03: an automatic stop is written on the Link
+    its jog was booked on, or not at all — and said once."""
+
+    def disarm_with(self, change=None, between=None):
+        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+
+        async def go():
+            async with gateway._get_cmd_lock():
+                self.revoke()
+                await asyncio.sleep(0)
+                if change is not None:
+                    self.b = change()
+            with contextlib.ExitStack() as stack:
+                if between is not None:
+                    stack.enter_context(_at_a_write(lambda n, a: n == "jog" and a[2] == 1, between))
+                await _settled()
+        gateway._cmd_lock = None
+        asyncio.run(go())
+
+    def test_a_disarms_stop(self):
+        for leased in (True, False):
+            with self.subTest(leased=leased):
+                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.cmd.calls.clear()
+                msg = {"cmd": "jog_cont", "axis": 0, "vel": 5.0, **({"lease": 1} if leased else {})}
+                self.assertTrue(self.send_as(self.receive(msg) if leased else msg)["ok"])
+                self.disarm_with()
+                self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
+
+    def test_on_a_changed_connection_nothing_is_stopped_there(self):
+        self.assertTrue(self.jog(1)["ok"])
+        self.disarm_with(_replace_link)
+        self.assertEqual((self.stops(), self.b.calls), ([], []))
+        self.assertIn(0, gateway._active_jogs, "its stop did not go out: it stays booked")
+
+    def test_changed_between_two_axes(self):
+        for ax in (0, 1):
+            self.assertTrue(self.jog(1, axis=ax)["ok"])
+        self.disarm_with(between=lambda: setattr(self, "b", _replace_link()))
+        self.assertEqual((self.stops(), self.b.calls), ([(JS, 0, 0)], []))
+        self.assertEqual(set(gateway._active_jogs), {1})
+
+    def test_the_reply_names_an_axis_that_was_not_stopped(self):
+        self.assertTrue(self.jog(1)["ok"])
+        told = []
+        with mock.patch.object(gateway, "_client_reply", lambda _c, f: (told.append(f), True)[1]):
+            async def go():
+                async with gateway._get_cmd_lock():
+                    gateway._revoke(self.writer, "disarm", {"req_id": "d"})
+                    _replace_link()
+                await _settled()
+            gateway._cmd_lock = None
+            asyncio.run(go())
+        self.assertEqual([f for f in told if f.get("cmd") == "arm"],
+                         [{"type": "reply", "cmd": "arm", "ok": True, "armed": False, "stop_failed": [0], "req_id": "d"}])
+
+    def test_the_leases_expiry_tells_the_page_whatever_the_new_connection_does(self):
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                self.notes.clear()
+                gateway._active_jogs.clear()
+                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.controller()
+                self.assertTrue(self.jog(7 + auto)["ok"])
+                self.disarm_with(_replace_link)
+                if auto:
+                    self.controller(task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_READING)
+                self.expire(7 + auto)
+                self.assertIsNone(self.lease(7 + auto), "settled: no later end says it again")
+                self.assertNotIn("jog", self.b.names())
+                self.assertIn(0, gateway._active_jogs)
+                failed = [f["stop_failed"] for _ck, f in self.notes if f.get("stop_failed")]
+                self.assertEqual(failed, [[0]], "said once")
+
+
+class TestTheMoveOffsStop(_SL):
+    """R699: the fence stop of a safe move-off, its Link replaced while it
+    waits for the lock and no status cycle saw it yet."""
+
+    def fence(self, change):
+        self.at(-.5, 0., -1.)
+        self.warm()
+        self.assertTrue(self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5., "distance": 1.})["ok"])
+        rec = gateway._move_off
+        b = []
+
+        async def go():
+            async with gateway._get_cmd_lock():
+                job = asyncio.create_task(gateway._sl_fence_stop(rec))
+                await asyncio.sleep(0)
+                if change:
+                    b.append(_replace_link())
+            await job
+        gateway._cmd_lock = None
+        asyncio.run(go())
+        return b
+
+    def test_on_its_own_connection(self):
+        self.fence(False)
+        self.assertEqual(len(self.stops()), 1)
+
+    def test_a_replaced_connection_gets_nothing(self):
+        b, = self.fence(True)
+        self.assertEqual((self.stops(), b.calls), ([], []))
+        self.assertIn(0, gateway._active_jogs)
+
+
+# ---- the receipt, over the WebSocket -------------------------------------------
+
+class _Wire(_Ws):
+    """The real reader, FIFO, worker and lock; `zz_slow` waits for `let`."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
+        self.enterContext(mock.patch.object(gateway, "_unacked_trip", None))
+        self.enterContext(mock.patch.object(gateway, "_shutting_down", False))
+        self.began, self.let = threading.Event(), threading.Event()
+        self.events = []
+        emit = gateway._trace.emit
+        self.enterContext(mock.patch.object(gateway._trace, "emit", lambda tag, *a, **kw: (
+            self.events.append((tag, kw)), emit(tag, *a, **kw))[1]))
+        real = self.real_handle
+
+        async def handle(msg, armed, conn_key=None):
+            if msg.get("cmd") != "zz_slow":
+                return await real(msg, armed, conn_key)
+
+            async def wait():
+                self.began.set()
+                while not self.let.is_set():
+                    await asyncio.sleep(0.005)
+                return {"ok": True}
+            if not msg.get("lock"):
+                return await wait()
+            async with gateway._get_cmd_lock():
+                return await wait()
+        gateway.handle_command = handle
+
+    def tags(self, tag):
+        return [kw for t, kw in self.events if t == tag]
+
+    @contextlib.contextmanager
+    def http(self):
+        """A server with its own loop — and its own write lock: one that had
+        to wait in an earlier server's loop stays bound to that loop."""
+        gateway._cmd_lock = None
+        with TestClient(gateway.app) as http:
+            yield http
+
+    @contextlib.contextmanager
+    def page(self, http):
+        with http.websocket_connect("/ws") as ws:
+            self.frames = []
+            self.arm(ws)
+            yield ws
+
+    def client(self, session="jog-lease"):
+        return next(c for c in gateway._clients.values() if c.session_id == session)
+
+    def slow(self, ws, lock=False):
+        self.began.clear()
+        self.let.clear()
+        ws.send_json({"cmd": "zz_slow", "lock": lock})
+        self.assertTrue(self.began.wait(2))
+
+    def until(self, ws, cond, seconds=3.0):
+        """The beater's frames keep the receive loop going until `cond`."""
+        self.pump(ws, seconds, until=lambda _f: cond())
+        self.assertTrue(cond())
+
+    def answer(self, ws, *rids):
+        self.until(ws, lambda: all(self.reply(r) for r in rids))
+        return [self.reply(r) for r in rids]
+
+
+class TestADisarmActsAtItsReceipt(_Wire):
+    def test_past_a_command_in_flight_and_what_waits_behind_it(self):
+        with self.http() as http, self.page(http) as ws:
+            c = self.client()
+            self.slow(ws)
+            ws.send_json({"cmd": "arm", "armed": True, "req_id": "again"})
+            ws.send_json({"cmd": "set_feed_override", "scale": .8, "req_id": "old"})
+            self.until(ws, lambda: c.cmd_queue.qsize() == 2)
+            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+            off, = self.answer(ws, "off")
+            self.assertEqual((off["armed"], c.armed, c.cmd_queue.qsize()), (False, False, 2))
+            self.let.set()
+            again, old = self.answer(ws, "again", "old")
+            self.assertEqual((again["ok"], again["error"]), (False, arming.DISARMED_MEANWHILE))
+            self.assertEqual((old["ok"], old["error"]), (False, NOT_ARMED))
+            self.assertEqual((c.armed, "feedrate" in self.cmd.names()), (False, False))
+
+    def test_past_a_full_queue(self):
+        with self.http() as http, self.page(http) as ws:
+            c = self.client()
+            self.slow(ws)
+            for _ in range(gateway._WS_CMD_QUEUE_MAX + 2):
+                ws.send_json({"cmd": "set_feed_override", "scale": .8})
+            self.until(ws, lambda: c.cmd_queue.qsize() == gateway._WS_CMD_QUEUE_MAX)
+            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+            self.assertEqual(self.answer(ws, "off")[0]["armed"], False)
+            self.let.set()
+            self.until(ws, lambda: c.cmd_queue.empty() and c.cmd_inflight is None)
+            self.assertNotIn("feedrate", self.cmd.names())
+
+    def test_a_lost_heartbeat_takes_what_waits_too(self):
+        """R696 TestReceipt: the status loop disarmed, the FIFO kept `arm`
+        and a command from before."""
+        with mock.patch.object(gateway, "_HB_STALL_SEC", 0.6), self.http() as http, \
+                self.page(http) as ws:
+            c = self.client()
+            self.slow(ws)
+            ws.send_json({"cmd": "arm", "armed": True, "req_id": "again"})
+            ws.send_json({"cmd": "set_feed_override", "scale": .8, "req_id": "old"})
+            self.until(ws, lambda: c.cmd_queue.qsize() == 2)
+            end = time.monotonic() + 4
+            while c.armed and time.monotonic() < end:      # no heartbeat
+                self.fresh_reader()
+                time.sleep(0.02)
+            self.assertEqual((c.armed, c.ending, c.cmd_queue.qsize()), (False, None, 2))
+            self.let.set()
+            again, old = self.answer(ws, "again", "old")
+            self.assertEqual((again["ok"], old["ok"], "feedrate" in self.cmd.names()), (False, False, False))
+            self.assertTrue(self.tags("safety.hb_stall_disarmed"))
+            self.assertEqual(len(gateway._resume_holds), 0)
+
+    def test_a_changed_connection_disarms_and_stops_nothing_there(self):
+        with self.http() as http, self.page(http) as ws:
+            c = self.client()
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "req_id": "j"})
+            self.assertTrue(self.answer(ws, "j")[0]["ok"])
+            b = _replace_link()
+            self.until(ws, lambda: not c.armed)
+            self.assertEqual([f["why"] for f in self.tags("safety.link_disarmed")], ["link_changed"])
+            self.pump(ws, 0.3)
+            self.assertEqual((self.writes(), b.calls), ([(JC, 0, 0, 5.0)], []))
+            self.assertEqual(len(gateway._resume_holds), 0)
+
+    def test_one_stop_however_the_connection_goes_after_it(self):
+        """R697 TestClose: the disarm's stop is the gateway's — an Abort, a
+        close and a full worker do not lose it, none adds a second."""
+        for then in ("close", "abort", "rearm and close"):
+            with self.subTest(then=then):
+                self.cmd.calls.clear()
+                with self.http() as http:
+                    with self.page(http) as ws:
+                        ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "req_id": "j"})
+                        self.assertTrue(self.answer(ws, "j")[0]["ok"])
+                        self.slow(ws, lock=then != "abort")
+                        ws.send_json({"cmd": "arm", "armed": False})
+                        if then == "abort":
+                            ws.send_json({"cmd": "abort", "req_id": "ab"})
+                            self.answer(ws, "ab")
+                        elif then == "rearm and close":
+                            ws.send_json({"cmd": "arm", "armed": True})
+                        self.until(ws, lambda: bool(self.tags("safety.explicit_disarmed")))
+                    self.let.set()
+                    end = time.monotonic() + 3
+                    while gateway._active_jogs and time.monotonic() < end:
+                        time.sleep(0.02)
+                    time.sleep(0.2)
+                self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
+                self.events.clear()
+
+    def test_the_old_stop_then_the_new_jog(self):
+        """R700: disarm, arm and jog in one burst behind a held lock — the
+        owed stop is written before the new jog, never after it."""
+        with self.http() as http, self.page(http) as ws:
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "req_id": "j"})
+            self.assertTrue(self.answer(ws, "j")[0]["ok"])
+            lock = http.portal.call(self._hold_the_lock)
+            ws.send_json({"cmd": "arm", "armed": False})
+            ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 7.0, "req_id": "k"})
+            self.assertEqual(self.answer(ws, "on")[0]["armed"], True, "it waits for nothing")
+            self.assertEqual(self.writes(), [(JC, 0, 0, 5.0)])
+            http.portal.call(lock)
+            self.assertTrue(self.answer(ws, "k")[0]["ok"])
+            self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0), (JC, 0, 0, 7.0)])
+
+    async def _hold_the_lock(self):
+        lock = gateway._get_cmd_lock()
+        await lock.acquire()
+
+        async def release():
+            lock.release()
+        return release
+
+
+
+class TestBesideTheQueue(_Wire):
+    """A machine setting runs beside the FIFO: the reader awaits it, or its
+    own task does (`features`). The store's commit check asks the frame's own
+    right."""
+
+    def setUp(self):
+        super().setUp()
+        self.entered, self.go, self.saved = threading.Event(), threading.Event(), []
+
+        def save(section, _data, admit, **_kw):
+            self.entered.set()
+            self.assertTrue(self.go.wait(5))
+            admit()
+            self.saved.append(section)
+            return 3
+        self.enterContext(mock.patch.object(gateway, "save_settings_section", save))
+
+    def test_an_arm_queued_before_it_opens_nothing(self):
+        with self.http() as http, self.page(http) as ws:
+            c = self.client()
+            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+            self.answer(ws, "off")
+            self.slow(ws)
+            ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+            ws.send_json({"cmd": "save_settings", "section": "machine", "data": {}, "req_id": "save"})
+            self.assertTrue(self.entered.wait(2))
+            self.let.set()
+            end = time.monotonic() + 2
+            while not c.armed and time.monotonic() < end:
+                time.sleep(0.01)
+            self.assertTrue(c.armed, "the arm ran while the save waited")
+            self.go.set()
+            save, = self.answer(ws, "save")
+            self.assertEqual((save["ok"], save["error"], self.saved), (False, NOT_ARMED, []))
+
+    def test_disarmed_and_armed_again_meanwhile_is_not_the_same(self):
+        for disarm in (True, False):
+            with self.subTest(disarm=disarm):
+                self.entered.clear()
+                self.go.clear()
+                self.saved.clear()
+                with self.http() as http, self.page(http) as ws:
+                    ws.send_json({"cmd": "save_settings", "section": "features", "data": {}, "req_id": "save"})
+                    self.assertTrue(self.entered.wait(2))
+                    if disarm:
+                        ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+                        ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+                        self.assertTrue(self.answer(ws, "off", "on")[1]["armed"])
+                    self.go.set()
+                    save, = self.answer(ws, "save")
+                    self.assertEqual((save["ok"], self.saved), (not disarm, [] if disarm else ["features"]), save)
+
+    def test_a_free_section_needs_neither(self):
+        with self.http() as http, self.page(http) as ws:
+            c = self.client()
+            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+            self.answer(ws, "off")
+            c.device_id = "d" * 8
+            self.go.set()
+            ws.send_json({"cmd": "save_settings", "section": "display", "data": {}, "req_id": "save"})
+            self.assertTrue(self.answer(ws, "save")[0]["ok"])
+            self.assertEqual(self.saved, ["display"])
+
+
+class TestAnAbortAgainstAnArm(_Wire):
+    """Plan v5 §3: `arm: true` waits for nothing. What an Abort meets is
+    queued, taken and not begun, or done."""
+
+    def rearm(self, http, at, from_other):
+        """`arm: true` of a disarmed page meets an Abort `at` a stage."""
+        with self.page(http) as ws, contextlib.ExitStack() as stack:
+            c = self.client()
+            other = ws
+            if from_other:
+                other = stack.enter_context(http.websocket_connect("/ws"))
+                other.send_json({"cmd": "hello", "session": "other", "resume_armed": False})
+            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+            self.answer(ws, "off")
+            if at == "queued":
+                self.slow(ws)
+                ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+                self.until(ws, lambda: c.cmd_queue.qsize() == 1)
+                other.send_json({"cmd": "abort"})
+                self.until(ws, lambda: "abort" in self.cmd.names())
+                self.let.set()
+            elif at == "taken":
+                # the abort's arrival in the step between the worker's take
+                # and the task's first step
+                execute = gateway._execute_client_command
+
+                async def before(cid, cl, sock, msg):
+                    if msg.get("req_id") == "on" and not self.began.is_set():
+                        self.began.set()
+                        cid = next(i for i, x in gateway._clients.items() if (x is c) != from_other)
+                        gateway._stop_arrival("abort", cid, gateway._clients[cid], {"cmd": "abort"})
+                        await asyncio.sleep(0)     # where the cancel lands: not begun
+                    return await execute(cid, cl, sock, msg)
+                with mock.patch.object(gateway, "_execute_client_command", before):
+                    ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+                    self.answer(ws, "on")
+            else:
+                ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+                self.answer(ws, "on")
+                other.send_json({"cmd": "abort"})
+                self.until(ws, lambda: "abort" in self.cmd.names())
+            return self.answer(ws, "on")[0], c.armed
+
+    def test_each_stage_from_either_screen(self):
+        for from_other in (False, True):
+            who = " from another client" if from_other else ""
+            for at, error, armed in (("queued", f"Superseded by abort{who}", False),
+                                     ("taken", "Preempted by abort", False), ("done", None, True)):
+                with self.subTest(at=at, from_other=from_other), self.http() as http:
+                    self.cmd.calls.clear()
+                    self.began.clear()
+                    r, now = self.rearm(http, at, from_other)
+                    self.assertEqual((r.get("error"), r.get("ok"), now), (error, armed, armed), r)
+
+
+class TestAResume(_Wire):
+    """Plan v5 §4: one entry per session, locked until its own stop ended,
+    on its Link, for the first `hello` of a connection."""
+
+    def hello(self, ws, resume=True):
+        ws.send_json({"cmd": "hello", "session": "jog-lease", "resume_armed": resume})
+        return self.pump(ws, 2, until=lambda f: "conn_key" in f)[-1]
+
+    def left(self, why="stop_pending"):
+        end = time.monotonic() + 3
+        while gateway._resume_holds.peek("jog-lease", time.monotonic(), gateway._link_is_current) == why \
+                and time.monotonic() < end:
+            time.sleep(0.01)
+        return gateway._resume_holds.peek("jog-lease", time.monotonic(), gateway._link_is_current)
+
+    def test_a_reload_takes_it_up_on_the_same_connection_only(self):
+        for explicit in (False, True):
+            for change in (False, True):
+                with self.subTest(explicit=explicit, change=change), self.http() as http:
+                    with self.page(http) as ws:
+                        if explicit:
+                            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+                            self.answer(ws, "off")
+                    self.wait_gone()
+                    self.assertEqual(self.left(), "granted")
+                    if change:
+                        _replace_link()
+                    with http.websocket_connect("/ws") as ws:
+                        self.assertEqual(self.hello(ws)["armed"], not change)
+                        if not change:
+                            c = self.client()
+                            self.assertIs(c.armed_link, gateway._link)
+                            self.assertEqual(c.revocation, 1, "what came before it stays shut")
+                    self.wait_gone()
+                    gateway._resume_holds.drop("jog-lease")
+
+    def wait_gone(self):
+        end = time.monotonic() + 3
+        while gateway._clients and time.monotonic() < end:
+            time.sleep(0.01)
+
+    def test_while_its_stop_is_owed_nothing_is_taken_up(self):
+        """R699 TestResume: an older entry of the session never stands in."""
+        for prior in (False, True):
+            with self.subTest(prior=prior), self.http() as http:
+                with self.page(http) as ws:
+                    if prior:
+                        ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+                        ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+                        self.assertTrue(self.answer(ws, "off", "on")[1]["armed"])
+                    release = http.portal.call(self._hold_the_lock)
+                with http.websocket_connect("/ws") as ws:
+                    self.assertEqual(self.left("no_match"), "stop_pending")
+                    self.assertFalse(self.hello(ws)["armed"])
+                    http.portal.call(release)
+                    self.assertEqual(self.left(), "granted")
+                    self.assertFalse(self.hello(ws)["armed"], "only the first hello takes it up")
+                self.wait_gone()
+                gateway._resume_holds.drop("jog-lease")
+
+    _hold_the_lock = TestADisarmActsAtItsReceipt._hold_the_lock
+
+    def test_a_second_hello_lets_nothing_old_through(self):
+        """R697 TestResume: a command received disarmed, then a resume that
+        overtakes the FIFO."""
+        with self.http() as http, self.page(http) as ws:
+            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+            self.answer(ws, "off")
+            self.slow(ws)
+            ws.send_json({"cmd": "set_feed_override", "scale": .8, "req_id": "old"})
+            self.until(ws, lambda: self.client().cmd_queue.qsize() == 1)
+            self.assertFalse(self.hello(ws)["armed"])
+            self.let.set()
+            old, = self.answer(ws, "old")
+            self.assertEqual((old["ok"], "feedrate" in self.cmd.names()), (False, False))
+            self.assertTrue(self.tags("session.resume_denied_not_first"), [t for t, _k in self.events][-20:])
+
+    def test_a_late_first_stop_after_a_new_arm(self):
+        """The first disarm's stop ends after the page armed again: nothing
+        comes back for the next reload to take up."""
+        with self.http() as http, self.page(http) as ws:
+            release = http.portal.call(self._hold_the_lock)
+            ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+            ws.send_json({"cmd": "arm", "armed": True, "req_id": "on"})
+            self.assertTrue(self.answer(ws, "on")[0]["armed"])
+            http.portal.call(release)
+            self.answer(ws, "off")
+            self.assertEqual(len(gateway._resume_holds), 0)
