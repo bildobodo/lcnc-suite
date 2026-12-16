@@ -45,6 +45,7 @@ s = linuxcnc.stat()
 err = _err_observer.connect()
 RESULTS = []          # (row, mode, verdict, detail)
 MODES = ("Machine", "TCP", "Plane")
+JOG_REPS = 12         # how often the jog's choice is repeated where it is judged twice
 
 
 def cell(row, mode, verdict, detail=""):
@@ -700,9 +701,49 @@ if Z_CEIL is not None and Z_CEIL < 5:
     check("Plane: after the fault a UI −Z jog moves the joint back inside (joint mode), the report clears, and MDI works again", P,
           z_back < Z_CEIL - 0.5 and cleared == [] and mdi_ok,
           f"jointZ {z_fault:.3f} → {z_back:.3f}; reported after={cleared}; MDI G53 Z-60 ok={mdi_ok}" + ("" if mdi_ok else f" ({mdi_err[:160]})"))
+    # The jog's choice is judged again at every write (admission package stage
+    # 2, Codex R693 / R694): what stands at the limit must never read
+    # differently between the choice and the write. Counted by the answers —
+    # a refusal here is a jog the operator pressed for nothing.
+    stuck, refused = 0, []
+    for n in range(JOG_REPS):
+        _ws({"cmd": "jog_cont", "axis": 2, "vel": 20.0})
+        t0 = time.time()
+        while time.time() - t0 < 10:
+            poll()
+            if s.joint_actual_position[2] > Z_CEIL + 1e-6:
+                break
+            time.sleep(0.02)
+        _ws({"cmd": "jog_stop", "axis": 2}); _ws({"_sleep": 0.4}); poll()
+        z0 = s.joint_actual_position[2]
+        if z0 <= Z_CEIL + 1e-6:
+            stuck += 1
+            continue
+        r = _ws({"cmd": "jog_cont", "axis": 2, "vel": -10.0}); _ws({"_sleep": 0.3}); _ws({"cmd": "jog_stop", "axis": 2})
+        _ws({"_sleep": 0.3}); poll()
+        if r.get("ok") is not True or not s.joint_actual_position[2] < Z_CEIL:
+            refused.append((n, r.get("error"), round(z0, 4), round(s.joint_actual_position[2], 4)))
+    _drain_errors()
+    check(f"Plane: {JOG_REPS} times past the ceiling and back in joint mode: no way back refused", P,
+          not stuck and not refused, f"not past the ceiling: {stuck}; refused or not back: {refused}")
+    mdi("G53 G0 Z-60")
 else:
     skip("Plane: +Z jog past the joint ceiling / recovery through the UI jog", P,
          f"Z MAX_LIMIT {Z_CEIL}: the ceiling is not near zero, the fault is unreachable")
+
+# ---------------------------------------------------------------- a jog right after a coordinated move
+# Motion stands in COORD after an MDI: the jog's switch to teleop must be
+# taken by the time it is judged — a jog goes out only in the mode it was
+# chosen for, so a status that lags would refuse it (stage 2).
+refused = []
+for n in range(JOG_REPS):
+    mdi(f"G91 G0 Y{1 if n % 2 else -1}"); mdi("G90")
+    y0 = s.joint_actual_position[1]
+    r = _ws({"cmd": "jog_cont", "axis": 1, "vel": 10.0}); _ws({"_sleep": 0.2}); _ws({"cmd": "jog_stop", "axis": 1})
+    _ws({"_sleep": 0.3}); poll()
+    if r.get("ok") is not True or not abs(s.joint_actual_position[1] - y0) > 0.2:
+        refused.append((n, r.get("error"), round(y0, 4), round(s.joint_actual_position[1], 4)))
+check(f"{JOG_REPS} jogs right after an MDI move: none refused, each moves", P, not refused, str(refused))
 
 print("\n=== table ===")
 rows = []
