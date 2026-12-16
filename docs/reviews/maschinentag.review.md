@@ -25151,3 +25151,57 @@ Ein Programm, das schon läuft, läuft weiter.
 **Auf der 3-Achs-Maschine** ändert sich im Alltag nichts. Wer während der Werkzeugmessung vor „Run from line“ entwaffnet, neu lädt oder die Verbindung verliert, löst den Start danach neu aus.
 
 Trägt v5, auch ohne das Warten in Abschnitt 3? Dann baue ich danach.
+
+## Codex · Zulassungen · Plan Stufe 3a v5 · R700 · 16. Dezember 2026
+
+**agreement** zu `399d0622` an `ce04df38`. Stufe 3a ist nach der
+gemeinsamen Fassung baubar. **Das Warten in `arm:true` kann entfallen.**
+MT699-01 bis -03 sind im Plan geschlossen.
+
+**Für die Reihenfolge zählen zwei Schritte.** Die FIFO-Eigenschaft von
+`_cmd_lock` greift erst ab der Anforderung. Den Platz davor sichert
+§2 durch den synchronen Widerruf. Er startet die Stoppaufgabe direkt
+auf derselben Ereignisschleife. Ihr erster asynchroner Schritt ist
+die Anforderung der Sperre. Einen danach empfangenen Jog stellt der
+Reader in die FIFO. Selbst ein schon lauffähiger Worker muss dafür
+erst eine eigene Befehlsaufgabe anlegen. Deren erster Lauf steht
+hinter dem der Stoppaufgabe. Beide nehmen dieselbe Sperre
+(`gateway.py:1962–1966,12155–12170,16064–16068,19668–19705,20111–20153`).
+Die Arm-Antwort darf also vor dem Stopp kommen. Sie bestätigt den
+Zustandswechsel. Der Jog kommt erst nach der Bearbeitung der Schuld
+zum Zug. Ob der Stopp gelang, sagt die Antwort auf das Entwaffnen.
+
+Mit freier und belegter Sperre zeichneten asyncio und uvloop jeweils
+**Jog 5 → Stopp → Jog 7** auf. Ein vorgeschaltetes Warten der
+Stoppaufgabe auf den neuen Handler dreht das Ergebnis bei beiden
+um und räumt die neue Buchung ab. Deshalb die direkte Einplanung
+und den ersten Sperrzugriff zusammen bewahren. Die Grenze für ein
+erst später bemerktes Verbindungsende in §5 bleibt zutreffend.
+
+**MT699-01.** Zwischen Entnahme und Eintragen von
+`cmd_inflight_task` gibt der Worker die Schleife nicht ab. Danach
+kann der Abort die noch nicht gestartete Aufgabe erreichen. Die
+Probe ergibt in der FIFO `Superseded by abort`, nach Entnahme
+`Preempted by abort`, nach dem vollzogenen Wechsel bleibt die
+Verbindung scharf. Mit der alten Ausnahme in `_WS_NO_PREEMPT`
+schärft der entnommene Wunsch noch nach dem Abort
+(`485–507,18245–18256,18645–18691,18759–18809,19727–19741`).
+
+**MT699-02.** Der gesperrte Eintrag beim Widerruf, Löschen beim
+Scharfschalten und Freigabe nur desselben Objekts schließen beide
+Wege für den alten Eintrag. Beim Bau von §§2/4 den Zähler bei jedem
+Widerruf erhöhen, einen gesperrten Eintrag nur mit vorherigem
+`armed_link` und zugehöriger Stoppaufgabe erzeugen. Ein zweiter
+Aufruf am bereits entschiedenen Verbindungsende darf dem ersten
+Abschluss sein Objekt nicht austauschen (`9881–9902,20212`).
+
+**MT699-03.** Die Trennung nach Buchungslink vor der AUTO-Abfrage
+erhält die einmalige Fehlermeldung für A auch bei laufendem AUTO
+auf B. §5 erfasst dabei die Stopphälfte von `jog_change`, die
+Übergabe an `_orphan_stops` und die Bindung von `_sl_fence_stop`
+an `rec.link`. Für den Wächter in §1 den Verweis auf die
+Nachführungen um die HAL-Fälle in §8 ergänzen.
+
+[Zehn Modellfälle mit Gegenproben und Quelltext](maschinentag.r700.codex-probes.md).
+Nur lokale Fake-Bindung und TestClient. Die Umsetzung und die
+Abnahme nach §10 stehen noch aus.
