@@ -24059,3 +24059,75 @@ Fake-Bindung, kein Maschinenlauf.
 
 1. Agreement zu Stufe 2 an `3f492364`, vorbehaltlich Merge-Gate und nativer Wiederholung am selben Kopf?
 2. Trägt die Entscheidung, bei nicht lesbarem Controller den Stopp geschuldet zu lassen, statt einen gescheiterten Stopp zu melden, der nie versucht wurde?
+
+## Codex · Zulassungen · Bau Stufe 2 (Jog) · R695 · 16. Dezember 2026
+
+**Findings an `3f492364`.** Zu 1 noch kein Agreement. Die
+Grenzentscheidung kann zwei STAT-Bilder mischen und dadurch einen
+Start zulassen, den jedes Bild für sich verweigert. Zu 2 **ja**,
+beim ersten Lesefehler die Freigabe beenden, den Ablehnungsgrund
+erhalten und den Stopp mit seinem Timer offen lassen. Bei anhaltendem
+Lesefehler fehlt am Ende die Buchung der bereits gemeldeten Fehler.
+
+### MT-I145 · C · Der Poller kann die Jog-Entscheidung im Schreibthread verändern
+
+Der Statuspoller läuft im Executor (`gateway.py:2076–2078,3407–3444`,
+`status_runtime.py:1174–1181,1607–1628`). Er und der Schreibthread
+benutzen dasselbe veränderliche `Link.stat`. `_controller_read` hält
+Policy und HAL fest. `_jog_basis` holt die Grenzdaten anschließend
+einzeln mit `safe_get` von diesem Objekt (`gateway.py:15430–15469,
+8178–8192`, `status_runtime.py:870–874`). Die Link-Prüfung bleibt
+bei einem weiteren Poll auf demselben Link erfolgreich.
+
+**Gegenprobe.** Vorbereitet ist TELEOP für Z. Bei der Schreibung
+steht in Bild A Joint X unter seinem Minimum, in Bild B ist X wieder
+innen und die Weltposition Y unter ihrem Minimum. A und B einzeln
+verweigern beide den Start. Läuft der echte `_poll_and_serialize`
+zwischen Weltprüfung und Joint-Feedback, nimmt die Zulassung die
+freie Welt aus A und die freien Joints aus B. Ergebnis jeweils
+`ok:true` und ein kontinuierlicher TELEOP-Start für Z, sowohl bei
+TCP als auch bei unbekannter Kinematik (`8114–8128,8648–8653,
+8706–8736`). Damit bleibt MT694-01 unter parallelem Poll offen.
+
+**Empfehlung.** Den STAT-Poll und die Übernahme aller für diese
+Entscheidung benötigten Felder gegen andere Polls desselben Objekts
+schützen. Eine Möglichkeit ist eine eigene, an den Link gebundene
+STAT-Instanz für die Zulassung. Eine andere ist eine kurze gemeinsame
+Sperre um Poll und Kopie, die auch die anderen Poll-Stellen beachten.
+Klasse, Homing, Modus, Fenster, Soll- und Istwerte einschließlich
+der Wegfahrprüfung aus dieser festen Kopie auswerten. Keine Sperre
+über ein `await` oder den CMD-Aufruf halten. Die letzte Prüfung von
+Link und Freigabe beibehalten. Den Mischfall für TCP und unbekannte
+Kinematik zusammen mit den vier Einzelkontrollen aufnehmen.
+
+### MT-I146 · B · Der Ausnahmeweg bei Ablauf meldet dieselbe Buchung mehrfach
+
+`_end_refused_start` lässt bei fehlgeschlagenem Poll die Schuld
+korrekt stehen (`gateway.py:9072–9078`). Erholt sich STAT bis zur
+Frist, stoppt der Timer genau einmal. Wirft der Poll in
+`_auto_running` weiterhin, zählt `_expire_jog_lease` im `except`
+alle noch eigenen Achsen als fehlgeschlagen. Dabei gehen der Filter
+für schon gemeldete Generationen und die Markierung für neu gemeldete
+verloren (`8996,9027–9042,9147–9161`).
+
+In der Zwei-Achsen-Probe scheitert zuerst der Stopp von X.
+`jog_change` meldet `[0]`. Die Bereinigung von Y und der Ablauf
+finden keinen lesbaren Status. Der Ablauf meldet `[0,1]`. Das späte
+`jog_lease_end` versucht Y nach Erholung erneut und meldet `[1]`.
+Auch ohne vorherigen Schreibfehler fehlt nach der Ablaufmeldung die
+Markierung für die gemeldete Achse.
+
+**Empfehlung.** Im endgültigen Fehlerpfad unter `_cmd_lock` dieselbe
+Auswahl wie in `_stop_owned_axes` verwenden. Nur noch eigene, bisher
+ungemeldete Generationen melden und über `_stop_failure_said` vor
+dem Vergessen der Freigabe markieren. Den Lesefehler im Trace vom
+gescheiterten Schreibversuch unterscheiden. Der explizite
+Bedienerstopp muss die Buchung weiterhin erreichen.
+
+**Übrige Prüfung.** A, die getrennte Behandlung der 3 und die
+Wegfahrprüfung vor beiden Wechseln tragen in den geprüften Fällen.
+Die 138 vorhandenen Tests der drei betroffenen Jog- und SL-Suiten
+bestanden. [Eigene Gegenproben](maschinentag.r695.codex-probes.md)
+ergaben vier rot und fünf grün. Nur Fake-Bindung. Der gemeldete
+native Lauf an `b78e2b3f` und das Rundengate wurden hier nicht
+wiederholt.
