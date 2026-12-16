@@ -861,9 +861,9 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
             async with gateway._get_cmd_lock():
                 with gateway._pinned_link():
                     return await gateway._cmds_tool_table("tool_change", {"cmd": "tool_change", "tool_number": 7}, True, None)
-        with self.assertRaises(gateway.NotConnected) as cm:
-            asyncio.run(go())
-        self.assertEqual(str(cm.exception), gateway.LINK_CHANGED)
+        # the change is LinuxCNC's: the reply says what is missing (R701 MT-I149)
+        self.assertEqual(asyncio.run(go()),
+                         {"ok": False, "error": "T7 sent, length offset not set — connection changed"})
         self.assertEqual(self.events, [("old", ("mdi", "T7 M6"), 41)], "G43 H7 went to the new Link")
 
     def test_m6_then_g43_without_a_reconnect_both_on_one_link(self):

@@ -865,7 +865,7 @@ program's path, code and timeline under the new name (case c: RUNNING ·
 PW_BIG_C.NGC with A2's). Now:
 - *The identity.* `program_id = "<epoch>.<gen>"`: the gateway process's epoch
   (never stored) and the program generation THIS load began under
-  (`LoadedProgram.note_load_gen` in the write thread, adopted with the load).
+  (`LoadedProgram.request_load(gen=…)` in the write thread, adopted with the load).
   A reload of the same path and A→B→A are new loads; a restored record takes
   the generation at its first sight and is no own load. The status carries it
   beside `active_file` — null while no program is proven (the load window, a

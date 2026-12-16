@@ -1470,7 +1470,7 @@ class StatusRuntime:
         _interp = safe_get("interp_state", None)
         active_file = self.program_tick(
             safe_get("file", None), _interp is None or _interp == linuxcnc.INTERP_IDLE,
-            time.monotonic())
+            _stat_t0)   # when this status was asked for (R701 MT-I150)
 
         payload = StatusPayload(
             ts=time.time(),

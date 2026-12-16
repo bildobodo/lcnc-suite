@@ -5241,14 +5241,20 @@ def _file_effect_if_another_parse(names: Tuple[Optional[str], Optional[str]]) ->
         yield
 
 
-def _program_began(why: str) -> None:
+def _program_began(why: str, load: Optional[Tuple[str, Optional[str]]] = None) -> None:
     """A load's or an unload's begin (P2b-3), in its write thread right
     before the write: a new program generation, and the action counts as one
-    that wrote (its end opens a drift decision and the debounce)."""
+    that wrote (its end opens a drift decision and the debounce).
+
+    `load` — (path, the open file before it): only from HERE is an open file
+    of that name this load's (Codex R701 MT-I150). Asked before the open's
+    last admission, a refused load left its window standing, and a file the
+    interpreter had open for its own reasons was taken over as loaded."""
     gen = _calc_gen.new_program(why)
+    if load is not None:
+        # the load context with its own identity, before the open (P2b-F1-1)
+        _status_runtime.program.request_load(load[0], time.monotonic(), before=load[1], gen=gen[0])
     if why == "load":
-        # the load's own identity, before the open (P2b-F1-1)
-        _status_runtime.program.note_load_gen(gen[0])
         # a new program: a discard of the old one's parse asks for nothing
         # more — its file edge is a real load (Codex R446 MT-I28)
         if str(_bulk.reparse_pending_reason or "").startswith("discarded:"):
@@ -5856,6 +5862,15 @@ class _WriteRefused(PermissionError):
     """A write refused at its last moment by its `admit` (button gates BG-09 /
     BG-12 for a program start, R217 for the gateway's own mode switches and
     the manual commands): the reply says why, nothing was written."""
+
+
+#: A write that did not go out, however its sequence noticed: refused in its
+#: own thread, or the sequence's connection already gone where `link()` is
+#: asked again — between two writes, at a read between them. ONE cut: whoever
+#: catches the first catches the second, or the reply names only the lost
+#: connection and not how far the sequence got (Codex R701 MT-I149; the rule:
+#: test_write_right).
+_NOT_WRITTEN = (_WriteRefused, NotConnected)
 
 
 # ---- The start question (start message, plans v2 + v3, Codex R502–R504) ----
@@ -8584,7 +8599,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
             rc = await _cmd_blocking(lk, op(linuxcnc.command.teleop_enable, 0), wait=2, admit=finding_admit)
             _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=[letter], rc=rc,
                         msg="soft-limit move-off — joint mode")
-    except _WriteRefused as refused:
+    except _NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
     lk.stat.poll()
     if safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
@@ -8662,7 +8677,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     try:
         rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, 1, joint, sign * speed, distance),
                                  wait=None, admit=jog_admit, began=began, written=written)
-    except _WriteRefused as refused:
+    except _NOT_WRITTEN as refused:
         if "rec" in box:                 # refused after the reservation: never "not written"
             box["rec"].write_raised()
         return {"ok": False, "error": str(refused)}
@@ -8832,7 +8847,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                 rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist), wait=None, admit=jog_admit, written=book)
             _trace_jog(cmd, axis, jf, arg, vel=vel, dist=dist, rc=rc,
                        lease=lease_key[1] if lease_key is not None and dist is None else None)
-    except _WriteRefused as refused:
+    except _NOT_WRITTEN as refused:
         why = str(refused)
         return _lease_refused(why) if why in (JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK) else {"ok": False, "error": why}
     return {"ok": True}
@@ -9132,7 +9147,7 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
         try:
             await _send_jog_stop(ax, owner=owner)
             out["stopped"].append(ax)
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             if str(refused) == JOG_STOP_NOT_OWNED:
                 out["not_owned"].append(ax)
             else:
@@ -9416,14 +9431,14 @@ def _lease_key(conn_key: Optional[str], msg: Dict[str, Any],
 def require_armed(armed: bool):
     """A handler's first question: armed — by what the dispatcher was told
     and by the right the command carries, asked now (admission package stage
-    3a; each write asks again, _write_refusal)."""
-    if not armed:
-        raise PermissionError(NOT_ARMED)
-    right = _write_right.get()
-    if isinstance(right, _arming.CommandRight):
-        why = right.refusal(_link_is_current, LINK_CHANGED)
-        if why:
-            raise PermissionError(why)
+    3a; each write asks again, _write_refusal). The FULL question: a handler
+    without a right, or with one that stands for something else, is a defect
+    — refused and traced here too, before what it does beside NML: the latch
+    reset's pulse and the shutdown leave in its own step, and no write thread
+    asks after them (Codex R701 MT-I148)."""
+    why = NOT_ARMED if not armed else _write_refusal(("require_armed",))
+    if why:
+        raise PermissionError(why)
 
 
 def require_no_eoffset():
@@ -10006,20 +10021,27 @@ def _arm_refusal(client: "ClientState", right: Any) -> Optional[str]:
         return _arming.DISARMED_MEANWHILE
     if right.link is None:
         return str(NotConnected())
-    if not _link_is_current(right.link) or (client.armed and client.armed_link is not right.link):
+    if client.armed and client.armed_link is not right.link:
         return _arming.DISARMED_MEANWHILE
     return None
 
 
-def _arm(client: "ClientState", lk: Link) -> None:
+def _arm(client: "ClientState", lk: Optional[Link]) -> bool:
     """THE one place that arms — `arm: true` and a resume (admission package
-    stage 3a): on `lk`, with a fresh heartbeat budget; whatever an earlier
-    disarm of the session left to resume is gone."""
-    client.armed_link = lk
-    client.last_hb = time.time()
-    client.last_hb_mono = time.monotonic()
-    client.armed = True
+    stage 3a): on `lk`, the Link its caller CHECKED (the receipt's, the resume
+    entry's) — never the one published by now —, with a fresh heartbeat
+    budget; whatever an earlier disarm of the session left to resume is gone.
+    False, nothing armed: `lk` is no longer the published one. Compared and
+    armed under _link_lock: a connect publishes in a thread, between any
+    question and the arming after it (Codex R701 MT-I147)."""
+    now, mono = time.time(), time.monotonic()
+    with _link_lock:
+        if lk is None or _link is not lk:
+            return False
+        client.armed_link, client.last_hb, client.last_hb_mono = lk, now, mono
+        client.armed = True
     _resume_holds.drop(client.session_id)
+    return True
 
 
 #: the ways that owe a jog stop; the others owe none: LinuxCNC's connection
@@ -10900,7 +10922,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 # ended by name, nothing replayed (v3 §D.2)
                 _rfl_phase("failed", False, f"not started — {asked.decision.reason.replace('_', ' ')}")
                 return
-            except _WriteRefused as refused:
+            except _NOT_WRITTEN as refused:
                 _rfl_phase("failed", False, str(refused))
                 return
         # Consumed by the skim (o<450> self-clears #3116); _skip_flag_unknown
@@ -10911,7 +10933,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
         # abort/estop (_preempt_inflight): nothing further moves.
         _rfl_phase("aborted", False, "aborted")
         raise
-    except _WriteRefused as refused:
+    except _NOT_WRITTEN as refused:
         # disarmed, or another LinuxCNC connection, between two steps (stage
         # 3a): the step that ran is done, nothing further goes out
         _trace.emit("rfl.sequence_refused", level="warn", reason=str(refused))
@@ -11138,7 +11160,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link])
                     _ts_book({k: vals.get(str(k)) for k in TOOLSETTER_BASIS_KEYS}, "read")
                     _probe_book.book({k: vals.get(str(k)) for k in PROBE_KEYS}, "read", owner.seq, "read")
                     _ts_readback_ended(attempt, "confirmed")
-    except (NotConnected, _WriteRefused) as e:
+    except _NOT_WRITTEN as e:
         # no connection, or its Link changed: the synch's own write refused
         # (_WriteRefused) — nothing synched and nothing booked; due again on
         # the next idle poll (the latch that keeps it to once per version and
@@ -11677,7 +11699,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
         # routine ends — its observer owns the action past this return (P2b-3)
         await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=None, admit=admit,
                             probe_effect=effect, probe_job=cmd)
-    except _WriteRefused as refused:
+    except _NOT_WRITTEN as refused:
         _actions.stopped_short(_current_action.get())   # after its chunks: partial (P2b-3)
         return {"ok": False, "error": str(refused)}
     _trace.emit("features.job", cmd=cmd, line=line)
@@ -12142,7 +12164,7 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
                 if run.opened_t and run.state != "sent":
                     _cal.call_failed(run)       # its effect is unknown: nothing is offered
                 raise
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             _actions.stopped_short(_current_action.get())
             return {"ok": False, "error": str(refused)}
     _trace.emit("features.job", cmd="probe_run", line=line)
@@ -12508,14 +12530,16 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # servo-thread estop_latch clears within a cycle. 20ms sleep ≈ 2×
         # hal_watchdog select slice, enough for the reset edge to propagate
         # and ok-out to land before STATE_ESTOP_RESET is evaluated.
-        # (The right for it is require_armed's, asked in this same step.)
+        # (Its right is require_armed's above, asked in this same step.)
+        # The whole reset belongs to one connection, taken before the pulse:
+        # another one after it is answered by what did not go out (MT-I149).
+        conn = link()
         pulsed = _hal_send({"trip_reset": True})
         if pulsed is not True:
             _trace.emit("safety.trip_reset_not_delivered", level="warn", delivered=pulsed)
         await asyncio.sleep(0.02)
         # the write booked in its own thread (P4-1, MT418-05): its serial,
         # its time, on THIS Link — what the outcome is proven against
-        conn = link()
         booked: Dict[str, Any] = {}
 
         def _reset_written() -> None:
@@ -12523,7 +12547,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             await _cmd_blocking(conn, op(linuxcnc.command.state, linuxcnc.STATE_ESTOP_RESET), wait=None,
                                 written=_reset_written)
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             # the latch pulse went out, LinuxCNC's reset did not: it stays in E-Stop
             cut = _cut_short(refused)
             return {"ok": False, "error": f"{cut[:1].upper()}{cut[1:]} — NML reset not sent"}
@@ -12802,7 +12826,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             await set_mode(linuxcnc.MODE_MDI, admit=kins_admit, conn=conn)
             await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=None, admit=kins_admit)
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             _trace.emit("kins_mode.refused", level="warn", reason=str(refused), mode=mode, at="write")
             return {"ok": False, "error": str(refused)}
         # The scrape says what the remap SHOULD do; the pin says what
@@ -12882,7 +12906,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
                 # follows its own sent line (the interpreter is busy with it)
                 await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=None,
                                     admit=zero_admit if i == 0 else None)
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             _trace.emit("goto.zero_refused", level="warn", reason=str(refused), at="write")
             return {"ok": False, "error": str(refused)}
         _trace.emit("goto.zero", level="info", kins_type=read0.state.kins_type, lines=lines)
@@ -13084,7 +13108,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None)
         try:
             await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None)
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             # the change is LinuxCNC's already: say what it runs without
             _trace.emit("tool.change_cut_short", level="warn", tool=tool_num, reason=str(refused))
             return {"ok": False, "error": f"T{tool_num} sent, length offset not set — {_cut_short(refused)}"}
@@ -13116,7 +13140,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                 await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None,
                                     admit=lambda: _controller_gate_refusal("resume", armed),
                                     run_intent="continue")
-            except _WriteRefused as refused:
+            except _NOT_WRITTEN as refused:
                 return {"ok": False, "error": str(refused)}
         elif mode == linuxcnc.MODE_AUTO and interp != linuxcnc.INTERP_IDLE:
             # Running (not paused). The 'step' gate forbids stepping while
@@ -13158,7 +13182,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                                     start_ctx=sctx, run_intent="start")
             except _StartAsk as a:
                 return _start_ask_reply(sctx, a.at, a.decision, a.sit)
-            except _WriteRefused as refused:
+            except _NOT_WRITTEN as refused:
                 return {"ok": False, "error": str(refused)}
             return {"ok": True, "toolsetter": ts_note, "coord": coord_note}
         return {"ok": True}
@@ -13551,7 +13575,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None,
                                 admit=lambda: _controller_gate_refusal("resume", armed))
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             return {"ok": False, "error": str(refused)}
         return {"ok": True}
 
@@ -13724,18 +13748,20 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # lands after program_open went out (_cmd_blocking completes
             # a send it began): the window stays and the observation
             # decides, never the handler's end (Codex R18 XZ-08).
+            # Entered at the open's BEGIN, after its last admission: a load
+            # refused before it changed nothing, and the old program stays
+            # the loaded one (R701 MT-I150; the record is written again).
             # STAT.file NOW: a name already there is no proof of this
             # open (a refused reload leaves it standing — Codex R19).
             link().stat.poll()
-            _status_runtime.program.request_load(abs_path, time.monotonic(),
-                                                 before=safe_get("file", None))
+            before = safe_get("file", None)
             # The open's own status settles it: task has handled the open
             # when the send returns, so the first wait slice answers
             # (sliced — never a GIL-held wait_complete).
             # every load is a new program generation (A→B→A and the same
             # path again too), begun right before the open (P2b-3)
             rc = await _cmd_blocking(link(), op(linuxcnc.command.program_open, abs_path), wait=5,
-                                     began=lambda: _program_began("load"))
+                                     began=lambda: _program_began("load", (abs_path, before)))
         finally:
             _status_runtime.end_program_change()
         if rc == getattr(linuxcnc, "RCS_ERROR", 3):
@@ -13759,12 +13785,18 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": why}
         if not _status_runtime.begin_program_change():
             return {"ok": False, "error": "Load record not writable — nothing unloaded"}
+        went_out = False
+
+        def unload_began() -> None:
+            nonlocal went_out
+            went_out = True
+            _program_began("unload")
         try:
             # a new program generation right before the unload's first
             # write; a parse still running is cancelled and nothing restarts
             # it (P2b-3) — its late end publishes nothing
             rc_abort = await _cmd_blocking(link(), op(linuxcnc.command.abort),
-                                           began=lambda: _program_began("unload"))
+                                           began=unload_began)
             _bulk.cancel_inflight("unload")
             _bulk.reparse_pending = False
             rc_reset = await _cmd_blocking(link(), op(linuxcnc.command.reset_interpreter))
@@ -13777,9 +13809,11 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             _status_runtime.program.request_unload()
         except BaseException:
             # Cut short on its way: the loaded program is not known
-            # (Codex R18 XZ-08) — never the old one again.
-            _status_runtime.program.abandon_change("the unload was cut short")
-            _bulk.unloading = False
+            # (Codex R18 XZ-08) — never the old one again. Refused before its
+            # first write, nothing was on its way: the program stays loaded.
+            if went_out:
+                _status_runtime.program.abandon_change("the unload was cut short")
+                _bulk.unloading = False
             raise
         finally:
             _status_runtime.end_program_change()
@@ -13922,7 +13956,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                 return None if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
             try:
                 delivered = await _admitted_hal_write({"compensation_enable": True}, comp_admit)
-            except _WriteRefused as refused:
+            except _NOT_WRITTEN as refused:
                 _trace.emit("compensation.enable_refused", level="warn", reason=str(refused))
                 return {"ok": False, "error": str(refused)}
             return _compensation_reply("compensation.enable", delivered, enable=True)
@@ -13930,7 +13964,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # OFF asks no machine state (the safe direction) — but the
             # command's right like every output (stage 3a plan v5 §8)
             delivered = await _admitted_hal_write({"compensation_enable": False}, lambda: None)
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             _trace.emit("compensation.disable_refused", level="warn", reason=str(refused))
             return {"ok": False, "error": str(refused)}
         return _compensation_reply("compensation.enable", delivered, enable=False)
@@ -13945,7 +13979,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # current read inside the write thread (admission package stage 1)
             delivered = await _admitted_hal_write({"compensation_method": method},
                                                   lambda: _controller_gate_refusal("probe", armed))
-        except _WriteRefused as refused:
+        except _NOT_WRITTEN as refused:
             _trace.emit("compensation.method_refused", level="warn", reason=str(refused), method=method)
             return {"ok": False, "error": str(refused)}
         return _compensation_reply("compensation.method", delivered, method=method)
@@ -13971,7 +14005,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                 {"tool_changed": True},
                 lambda: _tool_change_request_refusal(request, _reader_fresh_snapshot()),
                 book=confirm_book)
-        except _WriteRefused as refused_late:
+        except _NOT_WRITTEN as refused_late:
             _trace.emit("toolchange.confirm_refused", level="warn", request=request, reason=str(refused_late))
             return {"ok": False, "error": str(refused_late)}
         if delivered is True:
@@ -14044,7 +14078,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         for p in indices:
             try:
                 rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
-            except _WriteRefused as refused:
+            except _NOT_WRITTEN as refused:
                 if not written:
                     raise              # nothing went out: the reason alone
                 cut = _cut_short(refused)
@@ -14208,7 +14242,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                 with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows=_COORD_PLANE_ROWS):
                     _cnote = (await _coord_read_safe(_cconn, _COORD_PLANE_ROWS, deliberate=False,
                                                      why="touchoff_after"))[1]
-            return {"ok": True, "route": "plane", "index": 6, "coord": _cnote}
+            return _wcs_link_lost(_cconn) or {"ok": True, "route": "plane", "index": 6, "coord": _cnote}
         if "Z" in values:
             z_eoff = _reader_get("z_eoffset")
             if z_eoff is None:
@@ -14241,8 +14275,14 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         if _cpost:
             with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows={p}):
                 _cnote = (await _coord_read_safe(_cconn, {p}, deliberate=False, why="touchoff_after"))[1]
-        link().stat.poll()
-        _p_after = finite_int(getattr(_stat_now(), "g5x_index", p))
+        # the row IS written: its connection gone is said as that, never as
+        # "try again" (R701 MT-I149; as set_wcs)
+        lost = _wcs_link_lost(_cconn)
+        if lost:
+            return lost
+        st = _cconn.stat
+        st.poll()
+        _p_after = finite_int(getattr(st, "g5x_index", p))
         if _p_after != p:
             # The row we wrote is no longer the active one, so STAT's
             # g5x_offset describes a DIFFERENT row: adopting it would
@@ -14251,7 +14291,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                         wrote=p, active=_p_after, words=words)
             return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
                     "table": [row.copy() for row in _wcs_cache]}
-        off = list(getattr(_stat_now(), "g5x_offset", None) or [])
+        off = list(getattr(st, "g5x_offset", None) or [])
         if len(off) < 3:
             _trace.emit("touchoff.no_readback", level="warn", index=p)
             return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
@@ -14264,7 +14304,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         wrote_all = {"X", "Y", "Z"} <= set(values)
         prov = await _stamp_wcs_provenance(
             [p], {p: [finite_float(off[i]) for i in range(3)]},
-            wrote_all_xyz=wrote_all, prewrite_by_index={p: prewrite})
+            wrote_all_xyz=wrote_all, prewrite_by_index={p: prewrite}, owner=_cconn)
+        lost = _wcs_link_lost(_cconn)      # the stamp catches its own errors (R520, as set_wcs)
+        if lost:
+            return lost
         _trace.emit("touchoff.mdi", level="info", index=p, words=words,
                     provenance=prov.get(p))
         resp = {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
@@ -14305,8 +14348,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                         kins_type=pstate.kins_type, g5x_index=pstate.g5x_index)
             return {"ok": False, "error": reason}
         await set_mode(linuxcnc.MODE_MDI)
-        link().stat.poll()
-        rot = finite_float(getattr(_stat_now(), "rotation_xy", 0.0) or 0.0)
+        st = link().stat
+        st.poll()
+        rot = finite_float(getattr(st, "rotation_xy", 0.0) or 0.0)
         if abs(rot) > 1e-9:
             # G68.3's origin words assume an unrotated G54 — honest
             # refusal beats a silently displaced plane origin.
@@ -14314,30 +14358,38 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                     "clear it (G10 L2 P1 R0) before capturing"}
         confirmed: Optional[str] = None      # the last step LinuxCNC confirmed
 
-        async def capture_step(line: str, wait: int) -> int:
-            """One step; a refused one ends the capture and names the last
-            confirmed (plan v5 §9): the operator knows which frame stands."""
+        @contextlib.contextmanager
+        def capture_part(what: str) -> Iterator[None]:
+            """One step, or the read between two: cut short, it ends the
+            capture and names the last confirmed (plan v5 §9) — the operator
+            knows which frame stands."""
             try:
-                return await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=wait)
-            except _WriteRefused as refused:
+                yield
+            except _NOT_WRITTEN as refused:
                 if confirmed is None:
                     raise
-                _trace.emit("twp.capture_cut_short", level="warn", reason=str(refused), after=confirmed, line=line)
+                _trace.emit("twp.capture_cut_short", level="warn", reason=str(refused), after=confirmed, at=what)
                 raise _WriteRefused(f"Capture stopped after {confirmed} — {_cut_short(refused)}") from refused
+
+        async def capture_step(line: str, wait: int) -> int:
+            with capture_part(line):
+                return await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=wait)
         rc = await capture_step("G69", 10)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="G69")
             return {"ok": False, "error": "Capture plane failed at G69 — see the error channel"}
         confirmed = "G69"
-        link().stat.poll()
-        if finite_int(getattr(_stat_now(), "g5x_index", 0)) != 1:
+        with capture_part("the tip"):
+            st = link().stat
+        st.poll()
+        if finite_int(getattr(st, "g5x_index", 0)) != 1:
             return {"ok": False, "error": "Capture: G69 did not land in G54 — refusing"}
-        _g92 = list(getattr(_stat_now(), "g92_offset", None) or [])
+        _g92 = list(getattr(st, "g92_offset", None) or [])
         if any(abs(finite_float(v)) > 1e-6 for v in _g92[:3]):
             return {"ok": False, "error": "A G92 X/Y/Z offset appeared — G92.1 before capturing"}
-        _pos = list(getattr(_stat_now(), "actual_position", None) or [])
-        _g5x = list(getattr(_stat_now(), "g5x_offset", None) or [])
-        _tofs = list(getattr(_stat_now(), "tool_offset", None) or [])
+        _pos = list(getattr(st, "actual_position", None) or [])
+        _g5x = list(getattr(st, "g5x_offset", None) or [])
+        _tofs = list(getattr(st, "tool_offset", None) or [])
         if len(_pos) < 3 or len(_g5x) < 3 or len(_tofs) < 3:
             return {"ok": False, "error": "Machine position unreadable — capture refused"}
         tip = [finite_float(_pos[i]) - finite_float(_g5x[i]) - finite_float(_tofs[i])
@@ -16113,7 +16165,7 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit, conn=conn)
         for command, wait in writes:
             await _cmd_blocking(conn, command, wait=wait, admit=admit)
-    except _WriteRefused as refused:
+    except _NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
     return {"ok": True}
 
@@ -18497,6 +18549,8 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
                 after = await _g30_synch_read(path, list(keys.values()))
         except _G30Unconfirmed as e:
             return {"ok": False, "confirmed": False, "error": str(e)}
+        except _NOT_WRITTEN as refused:    # the values ARE in: only their proof did not go out (R701 MT-I149)
+            return {"ok": False, "confirmed": False, "error": f"G30 sent, not confirmed — {_cut_short(refused)}"}
         after_l = {L: after[k] for L, k in keys.items()}
         # %f: six decimals whatever the magnitude — equal to 1e-6.
         wrong = [L for L, v in values.items() if abs(after_l[L] - v) > 1e-6]
@@ -19085,11 +19139,12 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
         # its first question to its reply — so an Abort, a disarm or the
         # connection's end comes either before it (refused, cancelled) or
         # after it (Codex R699 MT699-01).
-        why = _arm_refusal(client, right)
+        why, was = _arm_refusal(client, right), client.armed
+        if why is None and not _arm(client, right.link):
+            why = _arming.DISARMED_MEANWHILE     # another LinuxCNC connection since its receipt
         if why is None:
-            if not client.armed:
+            if not was:
                 _trace.emit("safety.explicit_armed", client_id=client_id)
-            _arm(client, right.link)
             _client_reply(client, {"type": "reply", "cmd": "arm", "ok": True, "armed": client.armed, **_echo})
         else:
             _trace.emit("arm.refused", level="info", client_id=client_id, reason=why)
@@ -20171,22 +20226,23 @@ async def ws_endpoint(ws: WebSocket):
                                 # (as _arm_refusal); the entry stays for the
                                 # session's next one
                                 _hold_state = "connection_ending"
-                            if _hold_state == "granted" and _unacked_trip is not None:
+                            elif _hold_state == "granted" and _unacked_trip is not None:
                                 # an unacked trip blocks a real resume, but it
                                 # does not poison the trace for a fresh tab with
                                 # no hold. Not consumed: once the operator acks
                                 # the trip and reconnects (still within the
                                 # window), the resume is still theirs.
-                                _trace.emit(
-                                    "session.resume_denied_unacked_trip",
-                                    client_id=client_id, session_id=_sid,
-                                )
+                                _hold_state = "unacked_trip"
                             elif _hold_state == "granted":
                                 # consumed by _arm; the number rises too: what
                                 # this connection sent before its resume keeps
-                                # no right (R697 MT697-02)
+                                # no right (R697 MT697-02). On the ENTRY's
+                                # Link: another one published since peek
+                                # looked resumes nothing (R701 MT-I147)
                                 client.revocation += 1
-                                _arm(client, link())
+                                if not _arm(client, _resume_holds.link_of(_sid)):
+                                    _hold_state = "link_changed"
+                            if _hold_state == "granted":
                                 _trace.emit(
                                     "session.resume_granted",
                                     client_id=client_id, session_id=_sid,

@@ -151,8 +151,10 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
         self.assertNotIn("wrote_file", s)
 
     def test_load_and_unload_begin_a_program_generation(self):
-        self.assertIn('began=lambda: _program_began("load")', SRC)
-        self.assertIn('began=lambda: _program_began("unload")', SRC)
+        # the load with its context: what it opens counts from here (R701)
+        self.assertIn('began=lambda: _program_began("load", (abs_path, before))', SRC)
+        self.assertIn("began=unload_began", SRC)
+        self.assertEqual(SRC.count('_program_began("unload")'), 1)
         (_n, s), = [(n, s) for n, s in functions() if n.name == "_program_began"]
         self.assertIn("_calc_gen.new_program(why)", s)
         self.assertIn("_actions.wrote_file(", s)

@@ -144,6 +144,12 @@ class ResumeHolds:
             return "expired"
         return "granted" if is_current(hold.link) else "link_changed"
 
+    def link_of(self, session: Optional[str]) -> Any:
+        """The LinuxCNC connection the session's entry was armed on — the one
+        a resume arms on, never the one published by now. None: no entry."""
+        hold = self._holds.get(session) if session else None
+        return None if hold is None else hold.link
+
     def prune(self, now: float) -> None:
         for sid in [s for s, h in self._holds.items() if h.expiry is not None and now > h.expiry]:
             del self._holds[sid]
