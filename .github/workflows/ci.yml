@@ -104,6 +104,8 @@ jobs:
       # import time (UploadFile/Form), even though no test posts a file.
       # requests: scripts/perf_matrix.py imports it at module level, and the
       # backend step perf-matrix (scripts/test_perf_matrix.py) imports the script.
+      # uvicorn: the camera and WebSocket back-pressure tests run the app on a
+      # real server (test_camera_gateway.py, test_ws_backpressure_end.py).
       # PINNED to the versions the dev venv runs (unpinned installs drifted:
       # a newer starlette switched TestClient to httpx2, which wasn't
       # installed, and collection died with exit 2 for two months). Bump
@@ -111,11 +113,13 @@ jobs:
       - run: >
           pip install fastapi==0.136.1 starlette==1.0.0 httpx==0.28.1
           msgspec==0.21.1 click==8.3.3 python-multipart==0.0.28 -r requirements-test.txt
-          numpy==2.2.4 scipy==1.15.3 websockets==16.0 requests==2.32.3
+          numpy==2.2.4 scipy==1.15.3 websockets==16.0 uvicorn==0.47.0 requests==2.32.3
           opencv-python-headless==4.11.0.86
-      # No LinuxCNC on the runner: the native name check of the binding is the
-      # one test this job skips, by name (test_lcnc_iface.py, package 2 Q352-4);
-      # the VM and the install probe run it.
+      # No LinuxCNC on the runner: LCNC_NO_BINDING=1 says so, and the tests that
+      # need its modules without a probe of their own skip on this word alone —
+      # never because an import failed (test_lcnc_iface.py's native name check,
+      # package 2 Q352-4; test_cal_routines.py; test_path_kinds_worker.py's
+      # chord tests; test_parse_witness.py's orphaned worker). The VM runs them.
       - run: python ../scripts/test_suite.py offline --component backend
         env:
           LCNC_NO_BINDING: "1"

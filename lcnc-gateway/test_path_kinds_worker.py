@@ -37,6 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+NO_BINDING = os.environ.get("LCNC_NO_BINDING") == "1"
 _CACHE = {}
 # the per-point channels of a stream and their width (the wire's dtypes)
 CHANNELS = (("", "<f4", 3), ("_abc", "<f4", 3), ("_seq", "<u4", 1), ("_lines", "<u4", 1), ("_tcum", "<f4", 1),
@@ -548,6 +549,7 @@ class TestTheClientsPayloadsAreFresh(unittest.TestCase):
         self.assertEqual(stale, [], "regenerate (scripts/gen_path_kinds_payloads.py) and review the difference")
 
 
+@unittest.skipIf(NO_BINDING, "LCNC_NO_BINDING=1: the worker imports LinuxCNC's gcode module")
 class TestTheChord(unittest.TestCase):
     """gcode_parse_worker._rdp_keep, pure: what a chord may replace."""
 

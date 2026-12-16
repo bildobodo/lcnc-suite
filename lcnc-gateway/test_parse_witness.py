@@ -305,6 +305,7 @@ class TestEdgesAskTheMarkerFirst(unittest.TestCase):
         self.assertIsNone(b.failed_attempt)
 
 
+@unittest.skipIf(os.environ.get("LCNC_NO_BINDING") == "1", "LCNC_NO_BINDING=1: gcode_canon imports LinuxCNC's rs274")
 class TestOrphanedWorker(unittest.TestCase):
     def test_a_witness_without_a_reader_ends_the_worker(self):
         # the worker runs in its own session (start_new_session): a gateway
