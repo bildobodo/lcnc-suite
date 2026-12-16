@@ -833,6 +833,16 @@ class TestWhatEachRevocationLeaves(_Right):
         self.assertEqual(gateway._arm_refusal(self.writer, right), arming.DISARMED_MEANWHILE)
         self.assertIsNone(gateway._arm_refusal(self.writer, gateway._receipt_right(self.writer)), "a later one arms")
 
+    def test_armed_on_the_former_connection_it_arms_on_no_other(self):
+        """The connection changed, its disarm has not run yet: an arm here
+        would move the client over and the disarm would find nothing to do."""
+        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        self.assertIsNone(gateway._arm_refusal(self.writer, gateway._receipt_right(self.writer)), "armed already")
+        _replace_link()
+        right = gateway._receipt_right(self.writer)
+        self.assertIs(right.link, gateway.link())
+        self.assertEqual(gateway._arm_refusal(self.writer, right), arming.DISARMED_MEANWHILE)
+
 
 class TestAStopGoesToItsOwnLink(_Right):
     """R698 MT698-01, R699 MT699-03: an automatic stop is written on the Link
@@ -883,6 +893,22 @@ class TestAStopGoesToItsOwnLink(_Right):
         self.disarm_with(then)
         self.assertIs(gateway._jog_row_link(gateway._active_jogs[0]), gateway.link())
         self.assertEqual((self.stops(), self.b.calls), ([], []))
+
+    def test_a_jog_of_the_former_connection_is_said_whatever_the_machine_does(self):
+        """Owed on today's Link: the former one's jog is not its to stop, and
+        named — with the machine off too, where nothing is stopped at all."""
+        self.assertTrue(self.send_as({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
+        b = _replace_link()
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                gateway.link().stat.enabled = enabled
+                gateway._cmd_lock = None
+
+                async def go():
+                    async with gateway._get_cmd_lock():
+                        return await gateway._jog_stop_for_client(gateway.link())
+                self.assertEqual(asyncio.run(go()), [0])
+                self.assertEqual((self.stops(), b.calls, 0 in gateway._active_jogs), ([], [], True))
 
     def test_a_stop_bound_to_a_connection_writes_to_no_other(self):
         """_send_jog_stop's own check, whoever calls it: the Link named is the
