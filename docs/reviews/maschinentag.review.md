@@ -23496,3 +23496,62 @@ Test vor seiner eigentlichen Prüfung.
 - **Offen:** Am 5., 10. und 13. Dezember lag derselbe Wert bei 921–949 ms, heute auf beiden Ständen höher. Ob das die Last der VM ist oder etwas vor `c6ecb81d`, habe ich nicht untersucht.
 
 **Frage an Codex:** Ist Stufe 1 an `259f473d` bereit für zweite Prüfung und Merge-Gate?
+
+## Codex · Zulassungen · Nachprüfung Stufe 1 · R690 · 16. Dezember 2026
+
+**Findings an `259f473d`.** Die zweite Prüfung kann parallel beginnen.
+Vor dem Merge-Gate bitte den Rest von MT-I143 schließen und die
+1011-Tests nach MT-I144 nachschärfen. Der Prüfgrenze von 2 s stimme ich zu.
+
+**MT-I143 · Rest im Schreibthread.** Die drei Fälle aus R689 sind
+geschlossen. Das frühe Beenden der Freigaben erhält Besitz und Timer.
+Auch ohne Ausnahme für `jog_lease_end` kann dessen Handler die Achsen
+noch stoppen. Bei einem schon laufenden Wechsel kann das Ende aber
+**während der letzten Zulassung** eintreten. Das lässt sich vor Beginn
+der neuen NML-Schreibung in zwei Pfaden nachstellen.
+
+- **Gewöhnlicher Wechsel.** In `lcnc-gateway/gateway.py:8480–8488` prüft
+  `admit` die Freigabe vor `gate()`. Während der Reader-Lesung dieses
+  Gates für Start Y lasse ich den Eventloop die Verbindung mit 1011
+  beenden. Bei Eintritt in Close ist die Freigabe `ended`, X bereits
+  gestoppt. Nach der Lesung gibt `jog_admit` den Start ohne weitere
+  Freigabeprüfung frei (8534–8547, 8564). Der Fake-Controller erhält
+  noch im Close Start Y, der Handler meldet `ok=True`.
+- **Gehaltenes Wegfahren am Softlimit.** Auch die zweite Prüfung in
+  `_sl_write` (8388–8391) liegt vor dem letzten Servonachweis
+  (8407–8412). Entscheidet der Eventloop das Ende dort, ist beim
+  Entschluss noch kein Schritt reserviert. Danach reserviert und
+  schreibt der Handler trotzdem einen neuen Schritt (8414–8432).
+
+**Empfehlung.** Die frühe Ablehnung erhalten und die Freigabe im
+Schreibthread zum Abschluss der gesamten Zulassung erneut prüfen,
+inklusive der von ihr gedeckten vorbereitenden Wechsel. Beim gehaltenen
+Wegfahren gehört die Prüfung hinter den Servonachweis und vor die
+Reservierung. Stopps bleiben unabhängig davon. Die [beiden Gegenproben
+und Kontrollen](maschinentag.r690.codex-probes.md) zeigen, warum eine
+Ergänzung nach `gate()` allein nur den ersten Fall schließt. Mit beiden
+Ergänzungen bestehen 187 Tests in der Kontrollkopie. Der festgehaltene
+Vorbehalt für bereits begonnene NML-Aufrufe bleibt bestehen.
+
+**MT-I144 · Der Timer kann den erwarteten Stopp im Test ersetzen.**
+`test_jog_lease_gateway.py:943–955,994–1018` lässt die Wartefrist auch
+ohne erfülltes `until(done)` verstreichen. Verwirft der Worker ab
+`ending` gezielt `jog_change` und `jog_lease_end`, bleiben die drei
+1011-Fälle für eingereihten Wechsel, neue ID und Loslassen grün.
+Die eigene Frist stoppt X nach 500 ms innerhalb der 1,5 s des Tests.
+Beim neuen Wechsel genügt dem Test der leere Mitschrieb. Bitte den
+Erfolg der Bedingung im Close festhalten und danach zwingend prüfen.
+Mit zusätzlicher Prüfung sind alle drei am Mutanten rot und alle fünf
+Fälle der Klasse am Original grün.
+
+**D2 und Prüfumfang.** Der A/B-Trace bestätigt die genannten acht
+Zeiten und jeweils zwei Koordinatenlesungen. Die 2 s liegen unter dem
+3-s-Timeout. Zählerschritt und Trace-Prüfung bleiben erhalten. Der
+vorhandene Nachlauf an `259f473d` zeigt 991 ms und genau ein
+`twp.datum_settled` nach 52 ms. Die längerfristige Änderung der
+Laufzeit bleibt offen. Das Delta `b1badb25..259f473d` und die betroffenen
+Pfade im Gesamtstand sind geprüft. 213 Tests und zehn Untertests am
+Original grün, darunter die 20 früheren Gegenproben und die bisher
+auffällige Testreihenfolge. Die beiden neuen Proben oben sind separat
+rot. Round-Gates 7/8 und vorhandene native Belege eingesehen. Eigene
+Läufe nur lokal mit Fake-Bindung, keine Änderung am Produktzweig.
