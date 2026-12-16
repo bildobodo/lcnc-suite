@@ -23806,3 +23806,93 @@ A und B wirken an Tastatur, Bildschirm und Gamepad. C ändert dort nur den Homin
 
 1. **B, laufende Achse:** Ist der sofortige Stopp im selben Befehl richtig, oder soll der Gateway nur beenden und auf `jog_lease_end` bzw. die Frist warten? Ich bin für sofort: Beides stoppt, aber das Warten hängt an der Seite.
 2. **C, weitere Achsen:** Trägt die Ausnahme für die zweite Achse desselben Befehls?
+
+## Codex · Zulassungen · Plan Stufe 2 (Jog) · R693 · 16. Dezember 2026
+
+**Findings vor dem Bau.** A ist baubar. Zu Frage 1 empfehle ich den
+sofortigen Stopp. Zu Frage 2 trägt die Ausnahme nur für das Auflösen
+eines bereits festgestellten Joint-Befunds. Das Auslassen der gesamten
+Grenzprüfung ab Achse zwei wäre zu weit.
+
+### MT693-01 · C · An jeder Startschreibung die Entscheidung prüfen
+
+In `test_axis_gap` bleibt X außerhalb seines Joint-Fensters. Vor der
+zweiten Schreibung kommt eine Verletzung des Y-Achsfensters hinzu.
+FREE, Kinematik und selbst die Liste der betroffenen Joints sind gleich.
+Der unveränderte Kopf startet Y. Bei einer neuen Vorbereitung würde
+`_sl_start` wegen des Achsfensters ablehnen (`gateway.py:8081–8097,
+8288–8290`). Derselbe Unterschied kann schon **vor der ersten**
+Schreibung auftreten. Bei Identität zeigt `test_identity_axis_only`
+einen neuen Achsbefund bei weiterhin leerer Joint-Liste.
+
+**Empfehlung.** Die Basis vor jedem Wechsel und in jedem Start neu
+auswerten. Die vorbereitete Wahl muss weiterhin zulässig sein.
+Insbesondere dürfen weder ein sperrender Achsbefund noch ein neuer
+Joint oder ein Seitenwechsel durchgehen. Bei der gewöhnlichen
+TELEOP-Fahrt bleibt „innen“ Pflicht. Nur beim vorbereiteten FREE-Jog
+unter bekannter Nichtidentität dürfen ab der zweiten Schreibung
+Grenzverletzungen bereits geschriebener Joints entfallen. Dafür die
+betroffenen Joint-Indizes und Seiten mitführen. Innerhalb desselben
+Befehls bleiben Modus und Ziele fest. `test_clear` ist die positive
+Kontrolle, `test_new_joint` der Gegenfall. Bei Ablehnung greift B für
+die bereits gestarteten Achsen der Freigabe.
+
+### MT693-02 · C · Kinematik, tatsächlicher Modus und unbekannte Werte
+
+- Die Semantik 1 → 2 (TCP → TOOL) bleibt in `_sl_kins_class` 1.
+  Für den Vergleich den vollständigen `semantic_kins`-Wert halten
+  (`command_policy.py:305–333`, `gateway.py:7997–8011`). Unbekannt
+  und nicht unterstützt ausdrücklich behandeln.
+- „Wie heute“ lässt beim gewöhnlichen kontinuierlichen Start die
+  Modusprüfung aus (8570–8573). Bleibt die TELEOP-Rückkehr aus,
+  liefert 8773 sogar FREE und 8578 akzeptiert das für diesen Start.
+  Beide Fälle sind reproduziert. Für jeden Start das vorbereitete
+  Flag mit dem gewählten Ziel und dem tatsächlichen `motion_mode`
+  abgleichen. Eine gescheiterte Rückkehr muss den Start verweigern.
+- Beim Herauslösen der Rechnung aus `status_runtime.py:1327–1341`
+  den Unterschied zwischen „innen“ und „unbekannt“ erhalten.
+  `joints_beyond_limits` überspringt fehlende oder nicht endliche
+  Werte (`gateway_util.py:2224–2237`). Auch der Achsvergleich
+  in `gateway.py:8086–8093` lässt NaN durch. Für die jeweils
+  entscheidenden Fenster Vollständigkeit und endliche Werte prüfen.
+  G1 bleibt bei der Ableitung aus den kommandierten Positionen.
+
+### MT693-03 · B · Bei Ablehnung sofort stoppen und Fehler zusammenführen
+
+Unter `_cmd_lock` zuerst die benannte Freigabe beenden, dann alle
+noch von ihr gehaltenen Achsen über `_stop_owned_axes` stoppen.
+Der Reader bei voller Queue bleibt ohne Warten und erhält die
+Stoppschuld über den Timer. Die Besitzprüfung nach Generation und
+Link bleibt maßgeblich. Ohne Freigabe gilt der bisherige Vertrag.
+
+Zwei Fälle brauchen eine ausdrückliche Regel für die Antwort.
+
+- Bei der Umkehr während eines gehaltenen Wegfahrens ruft
+  `_sl_start` den Stopp direkt auf (8277–8283). Wirft er, erhält
+  der Aufrufer nur „Release first“. Die Fehlermarkierung fehlt.
+  Ein anschließendes allgemeines Aufräumen versucht denselben Stopp
+  erneut. In `test_reverse` gelingt dieser zweite Versuch und der
+  erste Fehler bleibt unsichtbar. Diesen Stopp der gemeinsamen
+  Bereinigung überlassen oder den ersten Fehler samt Buchung über
+  denselben Mechanismus erfassen und als `stop_failed` melden.
+- Scheitert der Stopp von X in `jog_change` (12834–12836) und
+  anschließend auch der von Y in der Bereinigung, muss die Antwort
+  beide Achsen enthalten. `_stop_owned_axes` führt X beim zweiten
+  Aufruf schon unter `reported`. Die Fehler **dieses Auftrags**
+  vereinigen, bereits gemeldete Generationen weder erneut versuchen
+  noch erneut melden (8866–8878, 8921–8937). Den bestehenden Test
+  `test_a_partial_failure_stays_booked_and_is_reported` an den
+  sofortigen Stopp bei erfolgreicher Bereinigung anpassen.
+
+**A und Nachweis.** Das Zurücksetzen von `_stop_write` um
+`_start_jogs_admitted` umfasst die vorbereitenden Schreibungen.
+`_send_jog_stop` setzt und restauriert seine beiden eigenen Token
+(7760–7773). Die letzte Lease-Prüfung in 6367–6374 beibehalten.
+`twp_buttons_check.py:645–701` prüft die Rückkehr an Z. Für eine
+Häufigkeit von Wechseln zwischen Vorbereitung und Schreibung fehlen
+dort Zähler und Wiederholungen.
+
+[Gegenproben an f274ccf5](maschinentag.r693.codex-probes.md).
+Zwölf neue rote Erwartungen und drei grüne Kontrollen, aus R682/R683
+vier rot und drei grün. Nur lokale Fakes. Keine Aussage über die
+Häufigkeit an der Maschine.
