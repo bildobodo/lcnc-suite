@@ -6778,7 +6778,10 @@ def _coord_set_capability(cap: str) -> None:
 def _coord_config(conn: Optional[Link]) -> Dict[str, Any]:
     """The Link's INI facts the bookings and reads need, read once per Link:
     the abort hook, the REMAP codes (None: unread — every MDI line books
-    ALL), the delivery mode, the machine's linear unit in mm."""
+    ALL), the delivery mode, the machine's linear unit in mm. A status that
+    did not name the INI gives the conservative facts for THIS caller only:
+    one failed poll of a write (its own channel) must not hold them for the
+    Link's whole life."""
     global _coord_cfg
     seq = conn.seq if conn is not None else None
     cur = _coord_cfg
@@ -6786,6 +6789,7 @@ def _coord_config(conn: Optional[Link]) -> Dict[str, Any]:
         return cur
     cfg: Dict[str, Any] = {"seq": seq, "hook": True, "remapped": None, "delivery": _cb.DELIVERY_ACTIVE,
                            "delivery_invalid": None, "unit_mm": None}
+    path = None
     try:
         path = getattr(conn.stat, "ini_filename", None) if conn is not None else None
         if not path:
@@ -6801,7 +6805,7 @@ def _coord_config(conn: Optional[Link]) -> Dict[str, Any]:
         _trace.emit("coord.config_unread", level="warn", exc=type(e).__name__, msg=str(e))
     if cfg["delivery_invalid"]:
         _trace.emit("coord.delivery_invalid", level="warn", why=cfg["delivery_invalid"])
-    if conn is not None:
+    if path:
         _coord_cfg = cfg
     return cfg
 

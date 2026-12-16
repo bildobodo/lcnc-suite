@@ -323,6 +323,32 @@ class TheWritersOwnStatus(unittest.TestCase):
             return st.interp_state
         self.assertEqual(self.write(again), linuxcnc.INTERP_IDLE)
 
+    def test_a_failed_poll_does_not_hold_the_ini_facts_for_the_links_life(self):
+        """The bookings read the INI's name in the write: unread = the
+        conservative facts for that write, read again at the next one."""
+        self.stat.ini_filename = "/x/machine.ini"
+        opened = []
+
+        class Ini:
+            def __init__(self, path):
+                opened.append(path)
+
+            def find(self, section, key):
+                return {"ON_ABORT_COMMAND": None, "LINEAR_UNITS": "mm"}.get(key)
+
+            def findall(self, _section, _key):
+                return ["M6 modalgroup=6"]
+
+        def facts(_st):
+            cfg = gateway._coord_config(gateway.link())
+            return cfg["hook"], cfg["remapped"], cfg["unit_mm"]
+        with mock.patch.object(gateway, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", Ini):
+            self.stat.fails = True
+            self.assertEqual(self.write(facts), (True, None, None))
+            self.stat.fails = False
+            self.assertEqual([self.write(facts) for _ in range(2)], [(False, frozenset({"M6"}), 1.0)] * 2)
+        self.assertEqual(opened, ["/x/machine.ini"], "a name that was read is read once")
+
     def test_the_thread_is_everyones_again_after_every_end(self):
         """The poller runs in the same pool: a mark left behind would publish
         the writer's status."""
