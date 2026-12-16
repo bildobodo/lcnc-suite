@@ -609,7 +609,11 @@ rT = ws_cmd({"cmd": "touchoff", "axes": {"Z": 5.0}})
 dtT = time.monotonic() - t0
 check("D2: gateway Plane touch-off on the SAME datum ok",
       rT.get("ok") is True and rT.get("route") == "plane", str(rT))
-check("D2: same-datum touch-off replies in < 1 s", dtT < 1.0, f"{dtT * 1000:.0f} ms")
+# The bound separates two cases: a settle that ends on the epoch, and one that
+# burns its 3 s timeout. The reply also carries the two coordinate reads (before
+# and after the write, 0.4-0.5 s each): 930-1056 ms in all, measured 2026-12-16,
+# the settle itself 0-53 ms of it. A burned timeout would read close to 4 s.
+check("D2: same-datum touch-off replies in < 2 s", dtT < 2.0, f"{dtT * 1000:.0f} ms")
 seq_f = halget_moved("twp-helper-comp.twp-datum-seq", seq_e)
 check("D2: twp-datum-seq +1 through the gateway path", abs(seq_f - seq_e - 1) < 1e-9,
       f"{seq_e:.0f} → {seq_f:.0f}")
