@@ -404,6 +404,25 @@ class TheWritersOwnStatus(unittest.TestCase):
         self.assertEqual(gateway.link().stat.interp_state, linuxcnc.INTERP_IDLE)
         self.assertEqual(link_fixture.SHARED_READS, [])
 
+    def test_the_fixture_notes_a_write_that_never_asked_for_its_own_channel(self):
+        def read():
+            return gateway.link().stat.interp_state
+
+        def poll_status():
+            return read()
+
+        async def run(fn, held):
+            async with (gateway._get_cmd_lock() if held else contextlib.nullcontext()):
+                await asyncio.to_thread(fn)
+            return link_fixture.SHARED_READS[:]
+        for name, fn, held, noted in (("a worker under the command lock", read, True, ["interp_state"]),
+                                      ("the poller", poll_status, True, []),
+                                      ("no command runs", read, False, [])):
+            with self.subTest(name), mock.patch.object(gateway, "_cmd_lock", None):
+                got = asyncio.run(run(fn, held))
+                link_fixture.SHARED_READS.clear()
+                self.assertEqual(got, noted)
+
 
 class OneLinkPerCommand(unittest.TestCase):
     """A command runs on ONE Link (Fable's review of R359): handle_command

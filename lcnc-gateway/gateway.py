@@ -17345,7 +17345,7 @@ async def _save_refreshed_metadata(plan: dict, conn_key=None) -> None:
             if why:
                 raise HTTPException(status_code=409, detail=why)
             save_tool_library(plan["library"], ini_key=plan["ini_key"])
-        await asyncio.to_thread(_save)
+        await _in_write_status(_link, _save)
         _tool_table_version += 1
         _tool_meta_version += 1
 

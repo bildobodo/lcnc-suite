@@ -22,8 +22,9 @@ The Link's TWO status channels (Codex R695 MT-I145) are both views of that
 one fake: the write thread's own (WriteChannel) holds what its last poll
 copied, as the binding's does — a field the test changes afterwards is not
 seen there before the next poll; the shared one (SharedStatus) is the fake
-itself, and notes every read a thread makes there while it writes to this
-Link (SHARED_READS — conftest fails the test). `conn.stat` stays the fake.
+itself, and notes every field a write's thread reads there (SHARED_READS —
+conftest fails the test), also a write that never asked for its own channel
+(_writes_now). `conn.stat` stays the fake.
 
 The MESSAGE SOURCE (F-FLOOD): production Links carry err_client's
 ReaderSource — the reader's stream, writes admitted only while it is ready,
@@ -34,8 +35,11 @@ installs one itself. The product never imports this.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import copy
+import sys
+import threading
 import unittest
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -90,9 +94,40 @@ def raw_channel(err: Any) -> Any:
     return err.raw if isinstance(err, PollSource) else err
 
 
-#: (field, thread) of each read of a Link's SHARED status in a thread that
-#: was writing to that Link: the write's admission must read its own channel
+#: the fields of a Link's SHARED status a write's thread read: the write's
+#: admission must read its own channel
 SHARED_READS: list[str] = []
+#: the same in every channel: the mmap, and a constant of the instance
+_SAME_IN_EVERY_CHANNEL = {"tool_table", "ini_filename"}
+#: worker threads that may read the shared status while a command runs
+_MAY_READ_SHARED = {
+    "poll_status",           # the poller: it is the poller's status
+    "poll_and_serialize",
+    "_tool_load_preview",    # shown, then judged again at the write
+    "_tool_edit_basis",      # the edit's basis: the write asks again
+    "_features_change_refusal",   # a settings save: refuses while a command runs
+}
+
+
+def _writes_now(status: Any) -> bool:
+    """Is this the thread of a write — one that says so (_write_status), or
+    a worker thread at work while a command holds `_cmd_lock`: a write that
+    forgot to say it (_MAY_READ_SHARED names the others)."""
+    mine = getattr(gateway._writing, "mine", None)
+    if mine is not None:
+        return mine[0].status is status
+    lock = gateway._cmd_lock
+    if lock is None or not lock.locked() or threading.current_thread() is threading.main_thread():
+        return False
+    with contextlib.suppress(RuntimeError):
+        asyncio.get_running_loop()      # the event loop's thread (TestClient runs it in one of its own)
+        return False
+    frame = sys._getframe(2)
+    while frame is not None:
+        if frame.f_code.co_name in _MAY_READ_SHARED:
+            return False
+        frame = frame.f_back
+    return True
 
 
 class SharedStatus:
@@ -102,8 +137,7 @@ class SharedStatus:
         object.__setattr__(self, "raw", raw)
 
     def __getattr__(self, name: str) -> Any:
-        mine = getattr(gateway._writing, "mine", None)
-        if mine is not None and mine[0].status is self:
+        if name != "poll" and name not in _SAME_IN_EVERY_CHANNEL and _writes_now(self):
             SHARED_READS.append(name)
         return getattr(self.raw, name)
 
