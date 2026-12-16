@@ -820,9 +820,11 @@ class TestServerSideEnd(unittest.TestCase):
     def test_a_silent_client_counts_until_its_close_returned(self):
         """The eviction keeps the WS library's own bound on its close: the
         last client's leaving ends the HAL heartbeat, so a shorter end would
-        be an earlier E-Stop (a peer that answers nothing, measured on a real
-        server: 26.2 s before and with this package, 16.7 s with the 0.5 s
-        bound of _end_ws_connection)."""
+        be an earlier E-Stop. A peer that answers nothing, on a real server:
+        the first _hal_send(connected=False) after 26.2 s before and with
+        this package, after 16.7 s with the 0.5 s bound of
+        _end_ws_connection (that call is what the probe recorded; the E-Stop
+        itself was not measured)."""
         entered, let, returned = (threading.Event() for _ in range(3))
         real, codes = gateway.WebSocket.close, []
 
