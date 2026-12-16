@@ -782,6 +782,37 @@ class TestServerSideEnd(unittest.TestCase):
         self.assertEqual((sent, begun), ([], ["first"]))
         self.assertEqual(disarmed, [(False, False, "status send delivered nothing")])
 
+    def test_two_ends_in_one_step_are_one_end(self):
+        """The reply's send and the status send both gave up on a stalled
+        peer, and their closes end in the same step (round gate 5): the reader
+        is cancelled ONCE. Two cancels read as the server's shutdown — the
+        peer got `server_shutdown`, the endpoint ended cancelled."""
+        whys = ("mdi send delivered nothing", "status send delivered nothing")
+        waiting = []
+
+        async def both():
+            (cid, c), = gateway._clients.items()
+            gone, task = asyncio.Event(), ws_endpoint_task()
+
+            async def close(_ws, code=1000, reason=None):
+                waiting.append(code)
+                await gone.wait()
+            with mock.patch.object(gateway.WebSocket, "close", close):
+                ends = [asyncio.ensure_future(gateway._end_ws_connection(c.ws, c, cid, task, why)) for why in whys]
+                while len(waiting) < 2:
+                    await asyncio.sleep(0)
+                gone.set()
+                await asyncio.gather(*ends)
+        with ws_worker._Harness() as h, ws_worker.TestClient(gateway.app) as client:
+            with client.websocket_connect("/ws") as ws:   # a cancelled endpoint raises at this exit
+                ws_worker._arm(ws)
+                client.portal.call(both)
+                self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
+            self.assertEqual(waiting, [1011, 1011])
+            self.assertEqual([f["why"] for f in h.tags("ws.connection_ended")], [whys[0]])
+            self.assertEqual([f["reason"] for f in h.tags("ws.disconnect")], [f"ended: {whys[0]}"])
+            self.assertEqual(h.tags("ws.shutdown_goodbye_sent") + h.tags("ws.shutdown_goodbye_failed"), [])
+
     def test_the_lifespans_end_ends_every_connection_first(self):
         # before the goodbye broadcast is awaited
         seen = []

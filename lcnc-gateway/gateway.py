@@ -9642,14 +9642,16 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
     ends (its task is cancelled with `_END_CANCEL_MSG`; the endpoint's
     cleanup runs: the client leaves `_clients`, its leases and worker end).
     Idempotent: a second end, a close already sent, a reader already in its
-    cleanup do nothing more."""
+    cleanup do nothing more. Two ends whose closes return in ONE step (the
+    reply's send and the status send both gave up) cancel the reader once:
+    the endpoint reads a second cancel as the server's shutdown."""
     if _connection_ends(client, why):
         _trace.emit("ws.connection_ended", level="warn", client_id=client_id, why=why)
     try:
         await asyncio.wait_for(ws.close(code=1011), timeout=_END_CLOSE_S)
     except Exception:  # noqa: BLE001 — closed or closing already (the send timeout's own close): taken over
         pass
-    if client.reader_live and reader_task is not None and not reader_task.done():
+    if client.reader_live and not client.end_cancelled and reader_task is not None and not reader_task.done():
         client.end_cancelled = True
         reader_task.cancel(_END_CANCEL_MSG)
 
